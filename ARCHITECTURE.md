@@ -4860,6 +4860,29 @@ The chart app supports:
   independently (title-only, values-only, or hidden), and the price-pane
   indicator legend reflows its top offset based on legend-line and primary-logo
   visibility.
+- The main price plot owns a separate TradingView-style chart context menu in
+  `features/chart/components/chart-context-menu.tsx`. Its trigger is attached only through
+  `ChartStage`'s price-canvas `canvasProps.onContextMenu`; oscillator canvases intentionally have no
+  custom context-menu handler. Non-left mouse-downs and macOS Control-click return before
+  chart/drawing drag logic, preserving Windows Ctrl-based drawing magnet behavior. Empty panes and
+  panes without a live price range never create price-bearing menu state; the event-time guard reads
+  the current canvas bounds rather than a render-time snapshot.
+  `ChartStage` resolves the current plot hover into the clicked raw price, formatted price, symbol,
+  last price, and pane-local drawing/indicator counts, then keeps only the transient fixed-position
+  menu state. Domain actions remain in `ChartWorkspace`: reset and price copy reuse navigation and
+  clipboard paths; the displayed clicked price seeds the existing alert editor; broker entry,
+  Object Tree/Data Window, template save, chart settings, and scoped remove-all actions route through
+  their existing state owners. Pane indicator removal records one history snapshot for the whole
+  command. A legacy shared `ActiveIndicator` may persist `excludedPaneIndexes`; removing it from one
+  split chart adds that pane to the exclusion set instead of deleting the indicator from sibling
+  charts. Pane-owned indicators and indicator drawings on the clicked pane are removed normally.
+  The order rows open the safe broker-selection boundary and never simulate an execution. The Chart
+  template flyout and main menu are viewport-clamped portals, use the installed icon set and theme
+  tokens, expose synchronized submenu ARIA state, dismiss on Tab without trapping normal focus,
+  support arrow-key focus, and register as one `popup` in the shared dismiss-layer stack. Focused
+  Playwright coverage in `tests/e2e/chart-context-menu.spec.ts` pins price-canvas activation,
+  oscillator non-activation, empty-pane and macOS context gestures, shared-indicator pane scoping,
+  atomic undo, flyout behavior, action routing, and Escape/outside-pointer dismissal.
 - Chart canvas layout keeps an internal left plot gutter inside the chart layer
   so moving candle, grid, drawing, volume, indicator, and crosshair lines start
   away from the drawing-tool rail boundary, matching TradingView's visual

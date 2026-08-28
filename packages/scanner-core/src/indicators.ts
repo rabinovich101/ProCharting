@@ -167,6 +167,8 @@ export interface ActiveIndicator {
   id: string;
   definitionId: string;
   paneIndex?: number;
+  /** Pane indexes hidden from a legacy shared indicator that otherwise applies everywhere. */
+  excludedPaneIndexes?: number[];
   visible: boolean;
   settings: IndicatorSettings;
   proScript?: {

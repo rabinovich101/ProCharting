@@ -4201,6 +4201,116 @@ button.watchlist-advanced-row:hover {
   margin: 6px 0;
 }
 
+.chart-context-menu {
+  background: var(--surface-1);
+  border: 1px solid color-mix(in srgb, var(--border-subtle) 92%, transparent);
+  border-radius: 7px;
+  box-shadow:
+    0 2px 5px rgb(0 0 0 / 18%),
+    0 12px 32px rgb(0 0 0 / 12%);
+  box-sizing: border-box;
+  display: grid;
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 0;
+  position: fixed;
+  scrollbar-width: thin;
+  width: 292px;
+  z-index: 96;
+}
+
+.chart-context-menu-item {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: var(--text-bright);
+  cursor: pointer;
+  display: grid;
+  font: inherit;
+  font-size: var(--type-input-size);
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  height: 32px;
+  line-height: 1.2;
+  min-height: 32px;
+  padding: 0 13px 0 0;
+  text-align: left;
+  white-space: nowrap;
+  width: 100%;
+}
+
+.chart-context-menu-item:hover,
+.chart-context-menu[data-keyboard-navigation='true'] .chart-context-menu-item:focus-visible {
+  background: var(--surface-2);
+}
+
+.chart-context-menu-item:focus-visible {
+  outline: none;
+}
+
+.chart-context-menu[data-keyboard-navigation='true'] .chart-context-menu-item:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 76%, transparent);
+  outline-offset: -2px;
+}
+
+.chart-context-menu-item:disabled {
+  color: var(--text-muted);
+  cursor: default;
+  opacity: 0.48;
+}
+
+.chart-context-menu-item:disabled:hover {
+  background: var(--surface-2);
+}
+
+.chart-context-menu-icon {
+  align-items: center;
+  display: inline-flex;
+  justify-content: center;
+}
+
+.chart-context-menu-icon svg {
+  display: block;
+}
+
+.chart-context-menu-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chart-context-menu-shortcut {
+  align-items: center;
+  color: var(--text-muted);
+  display: inline-flex;
+  font-size: var(--type-control-size);
+  justify-content: flex-end;
+  margin-left: 18px;
+}
+
+.chart-context-menu-separator {
+  background: color-mix(in srgb, var(--border-subtle) 88%, transparent);
+  height: 1px;
+  margin: 6px 0;
+}
+
+.chart-context-menu-submenu {
+  min-width: 96px;
+  overflow: visible;
+  padding: 5px 0;
+  width: 96px;
+  z-index: 97;
+}
+
+.chart-context-menu-submenu .chart-context-menu-item {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-left: 12px;
+}
+
+.chart-context-menu-submenu .chart-context-menu-icon {
+  display: none;
+}
+
 .indicator-legend-layer {
   inset: 0;
   pointer-events: none;
