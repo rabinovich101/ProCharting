@@ -184,6 +184,49 @@ test('the URL follows the symbol the user picks', async ({ page }) => {
     .toBe('BTCUSDT');
 });
 
+test('the browser title follows live daily quotes while the watchlist is closed', async ({
+  page,
+}) => {
+  await signInAsTestUser(page);
+  await installMocks(page, []);
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      'procharting:workspace-ui:v1',
+      JSON.stringify({ widgetbarPage: null }),
+    );
+  });
+  await page.route(
+    (url) => url.pathname === '/api/crypto/quotes',
+    (route) => {
+      const ticker = new URL(route.request().url()).searchParams.get('symbols');
+      const change = ticker === 'ETHUSDT' ? -29 : 29;
+      return fulfilJson(route, {
+        tickers: [
+          {
+            symbol: ticker,
+            lastPrice: 2_929,
+            priceChange: change,
+            priceChangePercent: ticker === 'ETHUSDT' ? -0.98 : 1,
+            highPrice: 3_000,
+            lowPrice: 2_850,
+            volume: 10_000,
+            quoteVolume: 29_290_000,
+          },
+        ],
+      });
+    },
+  );
+
+  await page.goto('/?symbol=BTCUSDT');
+  await expect(page).toHaveTitle('BTCUSDT 2,929.00 ▲ +1.00% | ProCharting');
+
+  await symbolButton(page).click();
+  await page.getByRole('textbox', { name: 'Search symbols' }).fill('ETHUSDT');
+  await page.getByRole('option').first().click();
+
+  await expect(page).toHaveTitle('ETHUSDT 2,929.00 ▼ -0.98% | ProCharting');
+});
+
 test('an unknown venue prefix is not charted as a Binance pair', async ({ page }) => {
   await signInAsTestUser(page);
   await installMocks(page, []);

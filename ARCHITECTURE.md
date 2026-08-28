@@ -2795,6 +2795,25 @@ with that `last`, with `change`/`changePercent` recomputed against the 24h open
 are not on a chart keep the untouched polled quote — nothing on screen contradicts
 them, so they do not justify extra sockets.
 
+### Live Chart Browser Title
+
+The chart route's browser-tab title is client-owned by `ChartWorkspace`. It derives one
+primitive title string from the active symbol plus `resolveWatchlistQuote()`, so the price
+matches the newest streamed candle while the signed percentage remains anchored to the
+provider's daily/24-hour quote baseline. `features/chart/lib/document-title.ts` removes
+internal venue prefixes, reuses the chart's tick-precision rules, and formats rising,
+falling, and flat moves as `▲ +1.24%`, `▼ -1.24%`, and `• 0.00%`; incomplete quote data
+degrades to ticker and price rather than inventing a daily move.
+
+Because the title is page-level UI, the existing selected-symbol poll now remains active
+for the lifetime of every real chart instrument, independent of whether the watchlist
+widget is open. Yahoo-backed stocks/indices use `/api/stocks/snapshots`; all six crypto
+venues use the normalized `/api/crypto/quotes` boundary. Synthetic expressions have no
+single-instrument quote and therefore keep the ticker/price fallback. The title effect
+depends only on the derived string and restores the route metadata title when the
+workspace unmounts; no duplicate React state, saved-layout field, or server endpoint is
+introduced.
+
 The right widget's shared market block continues to show live price/change,
 session status, and day/24h range. Its second block is selected from the typed
 standard: stock fundamentals, crypto market/tokenomics values, or futures

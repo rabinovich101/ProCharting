@@ -199,6 +199,7 @@ import {
   getUiFontStack,
 } from '@/features/chart/lib/canvas-text';
 import { colorToInputValue, hexToRgba } from '@/features/chart/lib/color';
+import { formatChartDocumentTitle } from '@/features/chart/lib/document-title';
 import { clamp, maxOf, minOf } from '@/features/chart/lib/math';
 import { formatCompact } from '@/features/chart/lib/number-format';
 import {
@@ -5924,6 +5925,29 @@ function ChartWorkspaceContent() {
     };
   };
 
+  const activeTitleQuote = watchlistQuotes[activeSymbol]
+    ? resolveWatchlistQuote(activeSymbol)
+    : null;
+  const activeTitlePrice = activeTitleQuote?.last ?? liveLastBySymbol[activeSymbol] ?? null;
+  const chartDocumentTitle = formatChartDocumentTitle({
+    symbol: activeSymbol,
+    price: activeTitlePrice,
+    changePercent: activeTitleQuote?.changePercent,
+  });
+  const initialDocumentTitleRef = useRef<string | null>(null);
+  useEffect(() => {
+    initialDocumentTitleRef.current ??= document.title;
+    document.title = chartDocumentTitle;
+  }, [chartDocumentTitle]);
+  useEffect(
+    () => () => {
+      if (initialDocumentTitleRef.current !== null) {
+        document.title = initialDocumentTitleRef.current;
+      }
+    },
+    [],
+  );
+
   // Crypto quotes for whatever is actually in the watchlist, grouped by venue.
   // This used to fetch a hardcoded Binance-spot symbol list, so anything the user
   // added themselves — and every non-spot venue (Binance futures/COIN-M, all three
@@ -6257,9 +6281,8 @@ function ChartWorkspaceContent() {
     };
   }, [activeSymbol, selectedSymbolOption.base, widgetbarPage]);
   useEffect(() => {
-    if (widgetbarPage !== 'watchlist') return;
     const venue = getSymbolVenue(activeSymbol);
-    if (!isYahooFinanceVenue(venue) && venue !== 'binance-spot') return;
+    if (venue === 'expression') return;
 
     let cancelled = false;
     const loadSelectedQuote = async () => {
@@ -6267,7 +6290,7 @@ function ChartWorkspaceContent() {
         const ticker = stripExchangePrefix(activeSymbol);
         const endpoint = isYahooFinanceVenue(venue)
           ? `${STOCK_SNAPSHOTS_ENDPOINT}?symbols=${ticker}`
-          : `/api/binance/ticker24?symbols=${ticker}`;
+          : `/api/crypto/quotes?venue=${venue}&symbols=${ticker}`;
         const response = await fetch(endpoint);
         if (!response.ok) return;
         const data = await response.json();
@@ -6298,7 +6321,7 @@ function ChartWorkspaceContent() {
       cancelled = true;
       window.clearInterval(intervalId);
     };
-  }, [activeSymbol, widgetbarPage]);
+  }, [activeSymbol]);
   const indicatorCount = getIndicatorsForPane(activePaneIndex).length;
   const getOscillatorIndicatorIdsForPane = (paneIndex: number) =>
     getOscillatorIndicatorsForPane(paneIndex).map((indicator) => indicator.id);

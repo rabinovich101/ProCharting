@@ -1217,6 +1217,71 @@ features in the same worktree.
 
 ---
 
+# Live chart browser-tab title (2026-08-28)
+
+Requested 2026-08-28: make the chart page title mirror TradingView by showing the active ticker,
+current price, direction arrow, and daily percentage move.
+
+## Investigation and decisions
+
+- `ChartWorkspace` already owns the active pane, streamed candle close, and venue-normalized quote.
+  Reuse `resolveWatchlistQuote()` so the title price stays identical to the plotted price and the
+  percentage remains anchored to the quote provider's daily/24-hour baseline.
+- The existing selected-symbol quote poll stops whenever the watchlist widget closes. The title is
+  page-level UI, so keep that one active-symbol poll alive for every real instrument and route it
+  through the existing Yahoo/crypto quote endpoints; synthetic expressions retain the ticker-only
+  fallback because they have no single-instrument daily quote.
+- Keep formatting in a small pure helper so ticker prefix removal, price precision, arrows, signs,
+  zero movement, and incomplete data are directly testable. The React effect will depend on one
+  derived primitive title string and restore the route metadata title when the workspace unmounts.
+- No saved-layout schema, renderer package, auth boundary, server cache contract, or `.env` value
+  needs to change.
+
+## Plan and checklist
+
+### 1. Implement the title data path
+
+- [x] Add a pure TradingView-style chart-title formatter using the existing symbol and price-format
+      rules.
+- [x] Derive the active title from the active pane, streamed last price, and resolved daily
+      quote without introducing duplicate React state.
+- [x] Keep the active real instrument's normalized quote poll running while the chart is mounted,
+      including when the watchlist widget is closed.
+
+### 2. Add regression coverage and architecture notes
+
+- [x] Add focused formatter tests for rising, falling, flat, prefixed, high-precision, and
+      quote-unavailable states.
+- [x] Add Playwright coverage proving the real document title updates from quote data, follows a
+      symbol change, and remains live with the watchlist closed.
+- [x] Update `ARCHITECTURE.md` with the browser-title ownership and active-symbol quote contract.
+
+### 3. Verify, review, and deliver
+
+- [x] Run the focused tests, TypeScript, lint, production build, and `git diff --check`.
+- [x] Verify the title transition and symbol switch in a real browser with Playwright plus DevTools;
+      inspect console/network health and remove temporary screenshots, traces, and test artifacts.
+- [x] Review only the task diff, complete the review below, commit, push, and leave a clean worktree.
+
+## Review
+
+- Added a TradingView-style title formatter that strips internal venue prefixes, preserves the
+  chart's existing price precision, renders signed up/down/flat daily moves, and falls back cleanly
+  while quote data is loading.
+- `ChartWorkspace` now derives the title from the resolved active quote, so streamed candle ticks
+  keep the tab price aligned with the plot without another state store. The original route title is
+  restored on unmount.
+- The selected-instrument poll now remains active with the watchlist closed and uses the shared
+  Yahoo snapshot or normalized six-venue crypto quote boundary. Synthetic expressions remain on
+  the honest ticker/price fallback because no single daily quote exists for a ratio.
+- All 3 formatter tests and all 4 deep-link/title Playwright scenarios passed. TypeScript, ESLint,
+  the optimized production build, and `git diff --check` passed. A real production-browser session
+  showed live BTC and ETH ticker/price/down-arrow/daily-move titles, synchronized the URL and symbol
+  control on selection, and produced no DevTools console warnings or errors. Temporary Playwright
+  artifacts and the browser tab were removed.
+
+---
+
 # Production main-page QA repairs (2026-08-28)
 
 Requested 2026-08-28: repair the product gaps recorded in
