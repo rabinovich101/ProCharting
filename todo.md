@@ -1087,3 +1087,54 @@ chart-layout behavior, or unrelated workspace UI.
   dedicated performance/reconnect metrics are not exported. Production service/log/query-plan
   verification also remains blocked by the invalid configured SSH host. These limitations do not
   permit stale panes to claim authority.
+
+---
+
+# Authenticated main-page exploratory QA (2026-08-28)
+
+## Scope and checklist
+
+- [x] Preserve the clean worktree baseline and inventory the chart workspace, auth flow, existing
+      Playwright setup, and accessible control labels before interacting with the UI.
+- [x] Open the production application in Playwright and verify the signed-out entry state, initial
+      shell, console, and page-load health.
+- [x] Log in with the `TEST_EMAIL` / `TEST_PASSWORD` account and verify the authenticated identity
+      and session survive a reload without exposing credentials in logs or artifacts.
+- [x] Exercise primary chart controls: symbol search, timeframes, chart type, indicators/templates,
+      alerts, replay, undo/redo, pane layout, settings, fullscreen, snapshot, trade, and publish.
+- [x] Exercise chart interactions and left/right rails: drawing tools and their menus, zoom/pan/reset,
+      watchlist, details, news/data/calendar/ideas/notifications/help panels, and keyboard-accessible
+      controls where practical.
+- [x] Check dialogs and validation safely, avoiding irreversible mutations, deletion, file upload,
+      public publishing, real trading, or sign-out until the end of the session.
+- [x] Repeat smoke coverage at representative desktop, tablet, and mobile viewports; inspect visual
+      overflow, focus/labels, empty/loading/error states, and browser console errors.
+- [x] Inventory the existing Playwright coverage, avoid repointing its mock-driven destructive suites
+      to production, clean temporary artifacts, and record exact pass/fail evidence below.
+- [x] Review only task-owned documentation changes, update this review, and prepare a reproducible
+      documentation commit.
+
+## Review
+
+- Completed an authenticated production-only exploratory pass with the configured real test account.
+  The session survived reload, live BTCUSDT and AAPL data loaded, and the final chart was restored to
+  BTCUSDT, 1D, Candles, Cross cursor, Magnet Off, Feed live, with Watchlist open.
+- Core charting, the alert panel, replay, settings, drawings, navigation, panes, Object Tree/Data
+  Window, scanner, and Strategy Lab worked within the safe scope. The mutating alert lifecycle was
+  not run. The scanner loaded 12,461 production stock results and the default Strategy Lab backtest
+  returned Complete.
+- The two highest-risk defects are a broker Connect flow that closes without creating a connection
+  and five visible right-rail destinations that do nothing. Additional defects affect the tested
+  default price-indicator Hide actions, symbol-detail actions, desktop pointer activation, layout
+  overflow, and the indicator no-result state. Mobile feature access is a product-requirement gap:
+  the current automated contract intentionally expects the compact shell.
+- Desktop, tablet, and mobile screenshots were captured and inspected. Privacy-safe evidence and the
+  full audit are in `design/qa/2026-08-28-production-main-page/report.md`; redundant captures that
+  exposed the test-account label were removed.
+- Existing Playwright suites were not run against production because they force a local server, inject
+  fake authentication, and deliberately overwrite or delete user state. Their inventory was used to
+  identify coverage gaps instead.
+- No public publish, real trade, OAuth/broker connection, upload, deletion, password flow, or logout
+  was completed. Fullscreen and snapshot-new-tab behavior remain limited by the browser surface.
+- Final browser console checks returned no logs, warnings, or errors. No product code or architecture
+  changed, so `ARCHITECTURE.md` did not require an update.
