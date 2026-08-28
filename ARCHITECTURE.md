@@ -3994,7 +3994,12 @@ standalone `supabase.sh migrate` command still applies all phases for local
 setup; `pre-market-data` and `post-market-data` are explicit operator phases.
 Phase ordering supersedes numeric ordering across phases, so a pre migration
 must remain compatible with every pending post repair and cannot depend on its
-data side effects.
+data side effects. The disposable PostgreSQL migration fixture waits for
+`127.0.0.1:5432` and executes `psql` through that same TCP listener. The
+official image briefly exposes a Unix socket from its temporary initialization
+server before restarting into the final server; a socket-only readiness check
+can therefore pass during a shutdown window and is not a valid CI readiness
+contract.
 
 The app no longer runs under pm2. `restart: unless-stopped` on the container
 replaces pm2's boot persistence, and the deploy removes any surviving

@@ -807,3 +807,45 @@ This is generic to any newly listed or retention-bounded Yahoo series, not speci
 - Two independent reviews were completed and their findings were addressed. Repository-wide lint
   still reports 109 unrelated pre-existing findings in `middleware.ts` and `scanner-core`; every
   task-owned TypeScript/TSX file passes focused ESLint.
+
+## Stabilize the Supabase migration container readiness gate
+
+### Root cause and plan
+
+- Main CI run `33156999814` failed after `deploy-vm.test.sh` passed. The disposable
+  `postgres:15-alpine` container returned one successful Unix-socket `pg_isready` result from the
+  image entrypoint's temporary initialization server; that server then stopped before the test's
+  `psql` process opened the same socket. The missing socket is therefore a first-start race, not a
+  migration SQL failure or an auth-page regression.
+- Make readiness prove the final PostgreSQL server by probing its TCP listener on `127.0.0.1`.
+  PostgreSQL's temporary initialization server deliberately disables TCP, so it cannot satisfy this
+  gate. Run the migration fixture through that same TCP path with a test-only `PGPASSWORD`, keeping
+  the production migration and deployment scripts unchanged.
+- Keep the change confined to the disposable integration-test harness. Validate shell syntax, run
+  the migration test repeatedly, rerun the exact CI deployment/setup gate sequence, and record the
+  readiness contract in `ARCHITECTURE.md`.
+
+### Checklist
+
+- [x] Correlate the attached log with the exact workflow, job, commit, and failing command.
+- [x] Change the disposable Postgres readiness and `psql` connection to the final TCP listener.
+- [x] Update `ARCHITECTURE.md` with the temporary-server race and final-listener contract.
+- [x] Run shell syntax validation and repeat the Supabase migration integration test.
+- [x] Run the complete CI deployment/setup gate sequence and inspect the task-only diff.
+- [x] Complete the review below, commit, push, and leave the branch clean and synchronized.
+
+### Review
+
+- The failure was isolated to main CI run `33156999814`, job `98802050967`. All eight pull-request
+  checks had passed, the auth pages rendered locally without console errors, and
+  `deploy-vm.test.sh` completed before the migration harness failed, ruling out the auth change and
+  the expected negative-case deployment messages.
+- `supabase-migrations.test.sh` now waits on the final server's TCP listener instead of the
+  entrypoint's temporary Unix socket, and executes the SQL fixture through the same TCP transport.
+  This removes the initialization shutdown gap without sleeps, retries around migration execution,
+  or any production deployment change.
+- `bash -n` passed; the migration fixture passed five consecutive runs plus its run inside the exact
+  four-script CI deployment/setup sequence. `deploy-vm`, Supabase migrations, VM Caddy setup, and
+  Caddy routing all passed. The confirmation page also reloaded successfully in Playwright with no
+  browser console warnings or errors, and `git diff --check` passed. An independent final review
+  found no shell, Docker, portability, or security issues in the fix.
