@@ -5,6 +5,7 @@ import {
   type ChartWorkspaceState,
   type ChartWorkspaceStoreApi,
 } from '../features/chart/state/chart-workspace-store.ts';
+import { parseWorkspaceUiState } from '../features/chart/lib/workspace-ui-state.ts';
 
 const readState = (store: ChartWorkspaceStoreApi): ChartWorkspaceState => {
   const { activePaneIndex, chartStyle, cursorTool, widgetbarPage } = store.getState();
@@ -43,3 +44,17 @@ assert.deepEqual(readState(store), {
 const independentStore = createChartWorkspaceStore();
 
 assert.deepEqual(readState(independentStore), INITIAL_CHART_WORKSPACE_STATE);
+
+assert.deepEqual(parseWorkspaceUiState({ widgetbarPage: null }), { widgetbarPage: null });
+assert.deepEqual(parseWorkspaceUiState({ widgetbarPage: 'watchlist', ignored: true }), {
+  widgetbarPage: 'watchlist',
+});
+assert.deepEqual(parseWorkspaceUiState({ widgetbarPage: 'alerts' }), {
+  widgetbarPage: 'alerts',
+});
+assert.deepEqual(parseWorkspaceUiState({ widgetbarPage: 'objectTree' }), {
+  widgetbarPage: 'objectTree',
+});
+assert.equal(parseWorkspaceUiState({ widgetbarPage: 'news' }), null);
+assert.equal(parseWorkspaceUiState({}), null);
+assert.equal(parseWorkspaceUiState([]), null);

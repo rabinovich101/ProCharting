@@ -18,6 +18,7 @@ import type { ActiveIndicator } from '@/lib/indicators';
 import {
   PRICE_PANE_STACK_ID,
   getPaneStackGridTemplateRows,
+  getPaneTimeScaleBottomOffset,
   orderPaneStackSizes,
   type ChartPaneStackSize,
 } from '@/lib/paneStackSizes';
@@ -381,6 +382,12 @@ export function ChartStage<TPane extends ChartStagePane>({
             );
             const maximizedRowId = getValidMaximizedPaneRowId(paneIndex);
             const timeScaleOwnerRowId = getPaneTimeScaleOwnerRowId(paneIndex);
+            const timeScaleBottomOffset = getPaneTimeScaleBottomOffset(
+              orderedRowIds,
+              timeScaleOwnerRowId,
+              collapsedRowIds,
+              maximizedRowId,
+            );
             const rowOrderById = new Map(
               orderedRowIds.map((rowId, visualIndex) => [rowId, visualIndex * 2]),
             );
@@ -554,11 +561,16 @@ export function ChartStage<TPane extends ChartStagePane>({
                 indicatorPanes={indicatorPanes}
                 navigationControls={
                   <>
-                    <div className="chart-navigation-controls-trigger" aria-hidden="true" />
+                    <div
+                      className="chart-navigation-controls-trigger"
+                      aria-hidden="true"
+                      style={{ bottom: timeScaleBottomOffset }}
+                    />
                     <div
                       className="chart-navigation-controls"
                       role="toolbar"
                       aria-label={`Chart navigation for pane ${paneIndex + 1}`}
+                      style={{ bottom: 34 + timeScaleBottomOffset }}
                     >
                       <div className="chart-navigation-controls-group">
                         <button
@@ -620,6 +632,7 @@ export function ChartStage<TPane extends ChartStagePane>({
                         className="chart-scale-settings"
                         data-chart-scale-settings="true"
                         data-price-scale-position={pane.priceScaleAppearance.position}
+                        style={{ bottom: 4 + timeScaleBottomOffset }}
                       >
                         <button
                           ref={(node) => {

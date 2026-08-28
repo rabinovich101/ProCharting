@@ -14,11 +14,15 @@ import {
   COLLAPSED_PANE_ROW_PX,
   MIN_INDICATOR_PANE_PERCENT,
   MIN_PRICE_PANE_PERCENT,
+  PANE_ROW_GAP_PX,
+  createSavedPaneStackState,
   createDefaultPaneStackSizes,
   getPaneStackGridTemplateRows,
+  getPaneTimeScaleBottomOffset,
   normalizePaneStackSizes,
   orderPaneStackSizes,
   paneStackSizesFromPercents,
+  restoreSavedPaneStackState,
 } from '../lib/paneStackSizes.ts';
 
 interface TestLayout extends ChartLayoutIdentity {
@@ -42,7 +46,7 @@ const row = (overrides: Partial<ChartLayoutSyncRow> = {}): ChartLayoutSyncRow =>
   client_id: 'layout-a',
   name: 'Layout layout-a',
   snapshot: layout('layout-a', 2_000),
-  schema_version: 2,
+  schema_version: 3,
   is_autosave: false,
   deleted_at: null,
   ...overrides,
@@ -70,7 +74,7 @@ assert.equal(upsert.user_id, 'user-1');
 assert.equal(upsert.client_id, 'layout-a');
 assert.equal(upsert.is_autosave, true);
 assert.equal(upsert.deleted_at, null);
-assert.equal(upsert.schema_version, 2);
+assert.equal(upsert.schema_version, 3);
 assert.deepEqual(upsert.snapshot, layout('layout-a', 2_000));
 
 // Round trip preserves the full snapshot, pane percentages included.
@@ -266,6 +270,66 @@ assert.ok(Number.isFinite(poisoned[0]?.percent));
 // An unchanged stack survives a normalize round trip untouched.
 const stable = normalizePaneStackSizes(restored, ['rsi-777-0', 'macd-777-1']);
 assert.deepEqual(stable, restored);
+
+// --- Pane controls: positional persistence and bottom overlay geometry ------
+
+const savedPaneChrome = createSavedPaneStackState(
+  ['rsi-before-reload', 'macd-before-reload'],
+  1,
+  new Set(['rsi-before-reload']),
+  'macd-before-reload'
+);
+assert.deepEqual(savedPaneChrome, {
+  priceRowIndex: 1,
+  collapsedIndicatorIndexes: [0],
+  maximizedRow: 1,
+});
+
+// Restored instance ids are different, but the user's choices follow indicator order.
+const restoredPaneChrome = restoreSavedPaneStackState(savedPaneChrome, [
+  'rsi-after-reload',
+  'macd-after-reload',
+]);
+assert.equal(restoredPaneChrome.priceRowIndex, 1);
+assert.deepEqual(restoredPaneChrome.collapsedRowIds, new Set(['rsi-after-reload']));
+assert.equal(restoredPaneChrome.maximizedRowId, 'macd-after-reload');
+
+// Legacy and malformed snapshots fail soft. A maximized row wins over a contradictory
+// collapsed flag, indexes are clamped/deduplicated, and unknown rows are ignored.
+assert.deepEqual(restoreSavedPaneStackState(undefined, ['rsi-new']), {
+  priceRowIndex: 0,
+  collapsedRowIds: new Set(),
+  maximizedRowId: null,
+});
+const sanitizedPaneChrome = restoreSavedPaneStackState(
+  {
+    priceRowIndex: 99,
+    collapsedIndicatorIndexes: [0, 0, 1, -1, 1.5, 99, '1'],
+    maximizedRow: 1,
+  },
+  ['rsi-new', 'macd-new']
+);
+assert.equal(sanitizedPaneChrome.priceRowIndex, 2);
+assert.deepEqual(sanitizedPaneChrome.collapsedRowIds, new Set(['rsi-new']));
+assert.equal(sanitizedPaneChrome.maximizedRowId, 'macd-new');
+
+// The navigation hover layer clears the exact collapsed tail below the time-scale owner.
+const paneOrder = ['price', 'rsi-new', 'macd-new'];
+assert.equal(
+  getPaneTimeScaleBottomOffset(paneOrder, 'price', new Set(['rsi-new', 'macd-new']), null),
+  2 * (COLLAPSED_PANE_ROW_PX + PANE_ROW_GAP_PX)
+);
+assert.equal(
+  getPaneTimeScaleBottomOffset(paneOrder, 'rsi-new', new Set(['macd-new']), null),
+  COLLAPSED_PANE_ROW_PX + PANE_ROW_GAP_PX
+);
+assert.equal(getPaneTimeScaleBottomOffset(paneOrder, 'macd-new', new Set(), null), 0);
+assert.equal(
+  getPaneTimeScaleBottomOffset(paneOrder, 'price', new Set(['rsi-new', 'macd-new']), 'price'),
+  0
+);
+assert.equal(getPaneTimeScaleBottomOffset(paneOrder, 'missing', new Set(), null), 0);
+assert.equal(getPaneTimeScaleBottomOffset(paneOrder, 'price', new Set(['macd-new']), null), 0);
 
 // --- Pane controls: display ordering, collapse, maximize ---------------------
 

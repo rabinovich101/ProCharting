@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import { signInAsTestUser } from './support/session';
+import { E2E_BASE_URL, signInAsTestUser } from './support/session';
 
 const COLLAPSED_PANE_ROW_PX_FOR_E2E = 32;
 
@@ -14,6 +14,11 @@ const COLLAPSED_PANE_ROW_PX_FOR_E2E = 32;
 interface ChartLayoutSnapshot {
   panes?: Array<{
     paneStackPercents?: number[];
+    paneStackState?: {
+      priceRowIndex?: number;
+      collapsedIndicatorIndexes?: number[];
+      maximizedRow?: 'price' | number | null;
+    };
   }>;
 }
 
@@ -113,6 +118,17 @@ const installAppMocks = async (page: Page, server: FakeLayoutServer) => {
     async (route) => {
       await route.fulfill({
         body: JSON.stringify({ tickers: [{ symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT' }] }),
+        contentType: 'application/json',
+        status: 200,
+      });
+    },
+  );
+
+  await page.route(
+    (url) => url.pathname === '/api/indicators',
+    async (route) => {
+      await route.fulfill({
+        body: JSON.stringify({ indicators: [] }),
         contentType: 'application/json',
         status: 200,
       });
@@ -569,7 +585,7 @@ test.describe('indicator pane sizes', () => {
     expect(await getVisualRowIds(page)).toEqual([macdId, rsiId, 'price']);
   });
 
-  test('hiding and showing an oscillator preserves the price row position', async ({ page }) => {
+  test('hiding and showing an oscillator preserves the price row position across refresh', async ({ page }) => {
     const server: FakeLayoutServer = { rows: [], upserts: [] };
     await openApp(page, server);
     await addOscillatorIndicators(page);
@@ -583,16 +599,43 @@ test.describe('indicator pane sizes', () => {
     await hoverPaneRow(priceRow);
     await priceRow.getByRole('button', { name: 'Move pane down' }).click();
     expect(await getVisualRowIds(page)).toEqual([rsiId, 'price', macdId]);
+    await hoverPaneRow(priceRow);
+    await priceRow.getByRole('button', { name: 'Move pane down' }).click();
+    expect(await getVisualRowIds(page)).toEqual([rsiId, macdId, 'price']);
 
     await rsiLegend.hover();
     await rsiLegend.getByRole('button', { name: /^Hide / }).click();
     await expect(rsiRow).toHaveCount(0);
-    expect(await getVisualRowIds(page)).toEqual(['price', macdId]);
+    expect(await getVisualRowIds(page)).toEqual([macdId, 'price']);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const layout = JSON.parse(
+            window.localStorage.getItem('procharting.chartLayouts') ?? '[]',
+          )[0];
+          return layout?.panes?.[0]?.paneStackState?.priceRowIndex;
+        }),
+      )
+      .toBe(2);
 
-    await rsiLegend.hover();
-    await rsiLegend.getByRole('button', { name: /^Show / }).click();
-    await expect(rsiRow).toHaveCount(1);
-    expect(await getVisualRowIds(page)).toEqual([rsiId, 'price', macdId]);
+    await page.reload();
+    await expect(page.locator('.chart-indicator-pane-row')).toHaveCount(1);
+    const restoredMacdId = await page
+      .locator('.chart-indicator-pane-row')
+      .getAttribute('data-indicator-id');
+    expect(restoredMacdId).toBeTruthy();
+    expect(await getVisualRowIds(page)).toEqual([restoredMacdId, 'price']);
+
+    const restoredRsiLegend = page.locator('.indicator-legend-row').filter({ hasText: 'RSI' }).first();
+    await restoredRsiLegend.hover();
+    await restoredRsiLegend.getByRole('button', { name: /^Show / }).click();
+    await expect(page.locator('.chart-indicator-pane-row')).toHaveCount(2);
+    const restoredRsiId = await page
+      .locator('.chart-indicator-pane-row')
+      .nth(0)
+      .getAttribute('data-indicator-id');
+    expect(restoredRsiId).toBeTruthy();
+    expect(await getVisualRowIds(page)).toEqual([restoredRsiId, restoredMacdId, 'price']);
   });
 
   test('an active drawing tool suppresses pane double-click maximize', async ({ page }) => {
@@ -762,6 +805,173 @@ test.describe('indicator pane sizes', () => {
     await expect(stack).not.toHaveAttribute('data-has-maximized', 'true');
   });
 
+  test('collapsed bottom panes stay hoverable and pane/watchlist state survives refresh', async ({ page }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    const browserIssues: string[] = [];
+    const failedRequests: string[] = [];
+    const sameOriginHttpErrors: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error' || message.type() === 'warning') {
+        browserIssues.push(`${message.type()}: ${message.text()}`);
+      }
+    });
+    page.on('pageerror', (error) => browserIssues.push(`pageerror: ${error.message}`));
+    page.on('requestfailed', (request) => {
+      const failure = request.failure()?.errorText;
+      if (request.url().startsWith(E2E_BASE_URL) && failure !== 'net::ERR_ABORTED') {
+        failedRequests.push(`${failure ?? 'unknown'} ${request.url()}`);
+      }
+    });
+    page.on('response', (response) => {
+      if (response.url().startsWith(E2E_BASE_URL) && response.status() >= 400) {
+        sameOriginHttpErrors.push(`${response.status()} ${response.url()}`);
+      }
+    });
+    await openApp(page, server);
+    await addOscillatorIndicators(page);
+
+    const widgetbar = page.locator('.wb-container');
+    await expect(widgetbar).toHaveAttribute('data-wb-open', 'true');
+    await page.getByRole('button', { name: 'Hide widget bar' }).click();
+    await expect(widgetbar).toHaveAttribute('data-wb-open', 'false');
+
+    const oscillatorRows = page.locator('.chart-indicator-pane-row');
+    const rsiRow = oscillatorRows.nth(0);
+    const macdRow = oscillatorRows.nth(1);
+    await hoverPaneRow(rsiRow);
+    await rsiRow.getByRole('button', { name: 'Collapse pane' }).click();
+    await hoverPaneRow(macdRow);
+    await macdRow.getByRole('button', { name: 'Collapse pane' }).click();
+    await expect(rsiRow).toHaveAttribute('data-collapsed', 'true');
+    await expect(macdRow).toHaveAttribute('data-collapsed', 'true');
+
+    // This was the recording's failure: the transparent bottom navigation trigger covered
+    // both 32 px rows, so neither row received :hover and the visible toolbar sat inside RSI.
+    const triggerBox = await page.locator('.chart-navigation-controls-trigger').boundingBox();
+    const rsiBox = await rsiRow.boundingBox();
+    const macdBox = await macdRow.boundingBox();
+    expect(triggerBox).not.toBeNull();
+    expect(rsiBox).not.toBeNull();
+    expect(macdBox).not.toBeNull();
+    expect(triggerBox!.y + triggerBox!.height).toBeLessThanOrEqual(
+      Math.min(rsiBox!.y, macdBox!.y) + 0.5,
+    );
+    await expectPaneControls(rsiRow, [
+      'Move pane up',
+      'Move pane down',
+      'Delete pane',
+      'Restore pane',
+    ]);
+    await expectPaneControls(macdRow, [
+      'Move pane up',
+      'Delete pane',
+      'Restore pane',
+    ]);
+
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const layout = JSON.parse(
+            window.localStorage.getItem('procharting.chartLayouts') ?? '[]',
+          )[0];
+          return layout?.panes?.[0]?.paneStackState?.collapsedIndicatorIndexes ?? [];
+        }),
+      )
+      .toEqual([0, 1]);
+    expect(
+      await page.evaluate(() =>
+        JSON.parse(window.localStorage.getItem('procharting:workspace-ui:v1') ?? 'null'),
+      ),
+    ).toEqual({ widgetbarPage: null });
+
+    await page.reload();
+    await waitForOscillatorPanes(page);
+    await expect(page.locator('.wb-container')).toHaveAttribute('data-wb-open', 'false');
+    await expect(page.locator('.chart-indicator-pane-row')).toHaveCount(2);
+    await expect(page.locator('.chart-indicator-pane-row').nth(0)).toHaveAttribute(
+      'data-collapsed',
+      'true',
+    );
+    await expect(page.locator('.chart-indicator-pane-row').nth(1)).toHaveAttribute(
+      'data-collapsed',
+      'true',
+    );
+
+    // Regenerated indicator ids still restore the correct rows, and each toolbar remains
+    // reachable after the reload while another collapsed row stays below it.
+    const restoredRsiRow = page.locator('.chart-indicator-pane-row').nth(0);
+    const restoredMacdRow = page.locator('.chart-indicator-pane-row').nth(1);
+    await expectPaneControls(restoredRsiRow, [
+      'Move pane up',
+      'Move pane down',
+      'Delete pane',
+      'Restore pane',
+    ]);
+    await restoredRsiRow.getByRole('button', { name: 'Restore pane' }).click();
+    await expectPaneControls(restoredMacdRow, [
+      'Move pane up',
+      'Delete pane',
+      'Restore pane',
+    ]);
+    await restoredMacdRow.getByRole('button', { name: 'Restore pane' }).click();
+
+    await hoverPaneRow(restoredMacdRow);
+    await restoredMacdRow.getByRole('button', { name: 'Maximize pane' }).click();
+    await expect(restoredMacdRow).toHaveAttribute('data-maximized', 'true');
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const layout = JSON.parse(
+            window.localStorage.getItem('procharting.chartLayouts') ?? '[]',
+          )[0];
+          return layout?.panes?.[0]?.paneStackState?.maximizedRow;
+        }),
+      )
+      .toBe(1);
+
+    await page.reload();
+    await waitForOscillatorPanes(page);
+    await expect(page.locator('.chart-indicator-pane-row').nth(1)).toHaveAttribute(
+      'data-maximized',
+      'true',
+    );
+    await expect(page.locator('[data-pane-row="price"]')).toHaveCSS('visibility', 'hidden');
+    expect(browserIssues).toEqual([]);
+    expect(failedRequests).toEqual([]);
+    expect(sameOriginHttpErrors).toEqual([]);
+  });
+
+  test('guest enforcement does not overwrite the saved widget-bar page', async ({ page }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await installAppMocks(page, server);
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible({
+      timeout: 60_000,
+    });
+    await page.evaluate(() => {
+      window.localStorage.setItem(
+        'procharting:workspace-ui:v1',
+        JSON.stringify({ widgetbarPage: 'alerts' }),
+      );
+    });
+
+    await page.reload();
+    await expect(page.locator('.wb-container')).toHaveAttribute('data-wb-open', 'false');
+    expect(
+      await page.evaluate(() =>
+        JSON.parse(window.localStorage.getItem('procharting:workspace-ui:v1') ?? 'null'),
+      ),
+    ).toEqual({ widgetbarPage: 'alerts' });
+
+    await page.reload();
+    await expect(page.locator('.wb-container')).toHaveAttribute('data-wb-open', 'false');
+    expect(
+      await page.evaluate(() =>
+        JSON.parse(window.localStorage.getItem('procharting:workspace-ui:v1') ?? 'null'),
+      ),
+    ).toEqual({ widgetbarPage: 'alerts' });
+  });
+
   test('a reordered divider resizes only its visually adjacent pane ids', async ({ page }) => {
     const server: FakeLayoutServer = { rows: [], upserts: [] };
     await openApp(page, server);
@@ -851,6 +1061,51 @@ test.describe('indicator pane sizes', () => {
     await waitForOscillatorPanes(page);
 
     expect(await readStackTemplate(page)).toBe(resizedTemplate);
+  });
+
+  test('pane order and collapsed state follow the account onto a machine with no local layouts', async ({
+    page,
+  }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await openApp(page, server);
+    await addOscillatorIndicators(page);
+
+    const priceRow = page.locator('[data-pane-row="price"]');
+    const rsiRow = page.locator('.chart-indicator-pane-row').nth(0);
+    await hoverPaneRow(priceRow);
+    await priceRow.getByRole('button', { name: 'Move pane down' }).click();
+    await hoverPaneRow(rsiRow);
+    await rsiRow.getByRole('button', { name: 'Collapse pane' }).click();
+
+    await expect
+      .poll(
+        () =>
+          server.rows.find((row) => row.client_id === 'layout-default')?.snapshot?.panes?.[0]
+            ?.paneStackState,
+        { timeout: 10_000 },
+      )
+      .toEqual({
+        priceRowIndex: 1,
+        collapsedIndicatorIndexes: [0],
+        maximizedRow: null,
+      });
+
+    await page.evaluate(() => {
+      Object.keys(window.localStorage)
+        .filter((key) => key.startsWith('procharting.'))
+        .forEach((key) => window.localStorage.removeItem(key));
+    });
+    await page.reload();
+    await waitForOscillatorPanes(page);
+
+    const restoredRsiRow = page.locator('.chart-indicator-pane-row').nth(0);
+    const restoredRsiId = await restoredRsiRow.getAttribute('data-indicator-id');
+    const restoredMacdId = await page
+      .locator('.chart-indicator-pane-row')
+      .nth(1)
+      .getAttribute('data-indicator-id');
+    expect(await getVisualRowIds(page)).toEqual([restoredRsiId, 'price', restoredMacdId]);
+    await expect(restoredRsiRow).toHaveAttribute('data-collapsed', 'true');
   });
 
   test('a first-run seed never overwrites the layouts already on the account', async ({ page }) => {

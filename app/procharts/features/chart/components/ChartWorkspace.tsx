@@ -276,6 +276,7 @@ import {
   type ChartStyle,
   type CursorToolId,
   type StateUpdate,
+  type WidgetbarPageId,
 } from '@/features/chart/state/chart-workspace-store';
 import { createChartHistory, type ChartHistory } from '@/features/chart/state/chart-history';
 import {
@@ -374,13 +375,20 @@ import type {
   ViewRange,
 } from '@/features/chart/types/rendering';
 import {
+  createSavedPaneStackState,
   MIN_INDICATOR_PANE_PERCENT,
   MIN_PRICE_PANE_PERCENT,
   PRICE_PANE_STACK_ID,
   normalizePaneStackSizes,
   paneStackSizesFromPercents,
+  restoreSavedPaneStackState,
   type ChartPaneStackSize,
+  type SavedPaneStackState,
 } from '@/lib/paneStackSizes';
+import {
+  persistWorkspaceUiState,
+  readWorkspaceUiState,
+} from '@/features/chart/lib/workspace-ui-state';
 import { useDismissLayer } from '@/lib/useDismissLayer';
 import {
   fromChartLayoutRow,
@@ -583,6 +591,8 @@ interface SavedChartPaneSnapshot {
   // Pane-stack row heights as `[pricePercent, oscillator0, oscillator1, …]` — positional,
   // not keyed by indicator id. See `paneStackSizesFromPercents`.
   paneStackPercents?: number[];
+  // Pane chrome is positional for the same reason: restored indicators receive new ids.
+  paneStackState?: SavedPaneStackState;
 }
 
 interface SavedChartLayout {
@@ -714,8 +724,10 @@ const ACTIVE_CHART_LAYOUT_STORAGE_KEY = 'procharting.activeChartLayoutId';
  *
  * v1: strips `showCountdown` from layouts saved while the bar-close timer still
  *     defaulted on. Supersedes `procharting.migrations.countdownDefaultOff`.
+ * v2: adds optional positional pane-stack chrome (order/collapse/maximize). Older
+ *     layouts need no rewrite because omission intentionally restores expanded defaults.
  */
-const CHART_LAYOUT_SCHEMA_VERSION = 1;
+const CHART_LAYOUT_SCHEMA_VERSION = 2;
 const CHART_LAYOUT_SCHEMA_VERSION_STORAGE_KEY = 'procharting.chartLayouts.schemaVersion';
 const LEGACY_COUNTDOWN_MIGRATION_STORAGE_KEY = 'procharting.migrations.countdownDefaultOff';
 const CHART_DRAWINGS_STORAGE_KEY = 'procharting.drawings';
@@ -4537,6 +4549,29 @@ const createDefaultActiveIndicators = () =>
   }));
 const isIndicatorAssignedToPane = (indicator: ActiveIndicator, paneIndex: number) =>
   typeof indicator.paneIndex !== 'number' || indicator.paneIndex === paneIndex;
+const getOscillatorIndicatorIds = (
+  indicators: readonly ActiveIndicator[],
+  paneIndex: number,
+) =>
+  indicators
+    .filter(
+      (indicator) =>
+        isIndicatorAssignedToPane(indicator, paneIndex) &&
+        getIndicatorPane(indicator) === 'oscillator',
+    )
+    .map((indicator) => indicator.id);
+const getVisibleOscillatorIndicatorIds = (
+  indicators: readonly ActiveIndicator[],
+  paneIndex: number,
+) =>
+  indicators
+    .filter(
+      (indicator) =>
+        isIndicatorAssignedToPane(indicator, paneIndex) &&
+        indicator.visible &&
+        getIndicatorPane(indicator) === 'oscillator',
+    )
+    .map((indicator) => indicator.id);
 // Rehydrate the pane-stack row heights a layout saved. `paneStackPercents` is positional,
 // so it is zipped back onto the freshly regenerated indicator ids of THIS restore. A pane
 // whose indicator count changed since the save (a different machine, a removed oscillator)
@@ -4550,19 +4585,38 @@ const readSavedPaneStackSizes = (
   const sizesByPane: Record<number, ChartPaneStackSize[]> = {};
 
   layoutOption.cells.forEach((_cell, paneIndex) => {
-    const oscillatorIds = restoredIndicators
-      .filter(
-        (indicator) =>
-          isIndicatorAssignedToPane(indicator, paneIndex) &&
-          indicator.visible &&
-          getIndicatorPane(indicator) === 'oscillator'
-      )
-      .map((indicator) => indicator.id);
+    const oscillatorIds = getVisibleOscillatorIndicatorIds(restoredIndicators, paneIndex);
     const sizes = paneStackSizesFromPercents(paneSnapshots[paneIndex]?.paneStackPercents, oscillatorIds);
     if (sizes) sizesByPane[paneIndex] = sizes;
   });
 
   return sizesByPane;
+};
+const readSavedPaneStackStates = (
+  layoutOption: ChartLayoutOption,
+  paneSnapshots: SavedChartPaneSnapshot[],
+  restoredIndicators: ActiveIndicator[],
+) => {
+  const priceRowIndexes: Record<number, number> = {};
+  const collapsedRowIds: Record<number, Set<string>> = {};
+  const maximizedRowIds: Record<number, string | null> = {};
+
+  layoutOption.cells.forEach((_cell, paneIndex) => {
+    const oscillatorIds = getOscillatorIndicatorIds(restoredIndicators, paneIndex);
+    const restored = restoreSavedPaneStackState(
+      paneSnapshots[paneIndex]?.paneStackState,
+      oscillatorIds,
+    );
+    priceRowIndexes[paneIndex] = restored.priceRowIndex;
+    if (restored.collapsedRowIds.size > 0) {
+      collapsedRowIds[paneIndex] = restored.collapsedRowIds;
+    }
+    if (restored.maximizedRowId !== null) {
+      maximizedRowIds[paneIndex] = restored.maximizedRowId;
+    }
+  });
+
+  return { priceRowIndexes, collapsedRowIds, maximizedRowIds };
 };
 // The account sync merges against localStorage read fresh rather than against
 // `savedChartLayouts` state: the mount hydrator and the sync effect race, and the hydrator
@@ -4982,7 +5036,19 @@ function ChartWorkspaceContent() {
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   // TradingView right widget bar (watchlist / alerts / object tree + data window).
   const widgetbarPage = useChartWorkspaceStore((state) => state.widgetbarPage);
-  const setWidgetbarPage = useChartWorkspaceStore((state) => state.setWidgetbarPage);
+  const storeSetWidgetbarPage = useChartWorkspaceStore((state) => state.setWidgetbarPage);
+  const widgetbarPageRef = useRef(widgetbarPage);
+  widgetbarPageRef.current = widgetbarPage;
+  const setWidgetbarPage = useCallback(
+    (update: StateUpdate<WidgetbarPageId | null>) => {
+      const nextPage =
+        typeof update === 'function' ? update(widgetbarPageRef.current) : update;
+      widgetbarPageRef.current = nextPage;
+      storeSetWidgetbarPage(nextPage);
+      persistWorkspaceUiState({ widgetbarPage: nextPage });
+    },
+    [storeSetWidgetbarPage],
+  );
   const [widgetbarAlertsTab, setWidgetbarAlertsTab] = useState<WidgetbarAlertsTab>('alerts');
   const [alertDialogOpen, setAlertDialogOpen] = useState(false);
   const [editingAlert, setEditingAlert] = useState<ChartAlert | null>(null);
@@ -5526,9 +5592,9 @@ function ChartWorkspaceContent() {
   const [maximizedPaneRowIdByPane, setMaximizedPaneRowIdByPane] = useState<
     Record<number, string | null>
   >({});
-  // Bumped when a pane-divider drag ends, so the saved layout is written from a fresh
-  // closure instead of the stale one the pointer handler captured.
-  const [paneResizeCommitToken, setPaneResizeCommitToken] = useState(0);
+  // Bumped after pane chrome changes, so the saved layout is written from a fresh closure
+  // instead of the stale one an event or pointer handler captured.
+  const [paneStackCommitToken, setPaneStackCommitToken] = useState(0);
   const [settingsTarget, setSettingsTarget] = useState<IndicatorLegendTarget | null>(null);
   const [indicatorSettingsTab, setIndicatorSettingsTab] = useState<IndicatorSettingsTab>('inputs');
   const [automaticTrendLineInputDrafts, setAutomaticTrendLineInputDrafts] = useState<
@@ -6325,7 +6391,7 @@ function ChartWorkspaceContent() {
       // Persist through an effect rather than calling the saver here: this closure still
       // holds the PRE-drag `indicatorPaneSizesByPane` (the drag updates it functionally),
       // so saving from inside the pointer handler would write stale percentages.
-      setPaneResizeCommitToken((current) => current + 1);
+      setPaneStackCommitToken((current) => current + 1);
     };
 
     window.addEventListener('pointermove', handlePointerMove);
@@ -7476,6 +7542,16 @@ function ChartWorkspaceContent() {
     };
   }, [supabase]);
 
+  // Browser-local workspace chrome is deliberately separate from saved chart layouts.
+  // Hydrate after mount so the server and first client render share the same store state.
+  useEffect(() => {
+    const stored = readWorkspaceUiState();
+    if (stored === null) return;
+
+    widgetbarPageRef.current = stored.widgetbarPage;
+    storeSetWidgetbarPage(stored.widgetbarPage);
+  }, [storeSetWidgetbarPage]);
+
   // Bring the workspace back inside the free tier for a signed-out visitor: a
   // saved layout can restore a non-daily interval and account-added indicators
   // from localStorage, and the widget bar opens on the watchlist by default.
@@ -7498,8 +7574,9 @@ function ChartWorkspaceContent() {
     clearChartHistoryRef.current();
     activeIndicatorsRef.current = guestIndicators;
     setActiveIndicators(guestIndicators);
-    setWidgetbarPage(null);
-  }, [authResolved, isAuthenticated]);
+    widgetbarPageRef.current = null;
+    storeSetWidgetbarPage(null);
+  }, [authResolved, isAuthenticated, storeSetWidgetbarPage]);
 
   useEffect(() => {
     if (headerPanel !== 'symbolSearch') return;
@@ -8604,6 +8681,7 @@ function ChartWorkspaceContent() {
         return changed ? next : current;
       });
     }
+    setPaneStackCommitToken((current) => current + 1);
     requestLegendRender();
     // Removing an indicator removes its pane — and, like TradingView, every drawing
     // that lived on that pane goes with it.
@@ -8703,6 +8781,7 @@ function ChartWorkspaceContent() {
           [paneIndex]: clamp(nextPriceIndex, 0, fullIndicatorIds.length),
         };
       });
+      setPaneStackCommitToken((current) => current + 1);
     } else {
       moveIndicator(
         rowId,
@@ -8732,6 +8811,7 @@ function ChartWorkspaceContent() {
     setMaximizedPaneRowIdByPane((current) =>
       current[paneIndex] === rowId ? { ...current, [paneIndex]: null } : current
     );
+    setPaneStackCommitToken((current) => current + 1);
     requestLegendRender();
   };
 
@@ -8755,6 +8835,7 @@ function ChartWorkspaceContent() {
       ...current,
       [paneIndex]: current[paneIndex] === rowId ? null : rowId,
     }));
+    setPaneStackCommitToken((current) => current + 1);
     requestLegendRender();
   };
 
@@ -15896,10 +15977,25 @@ function ChartWorkspaceContent() {
     const now = Date.now();
     // `createSavedPaneSnapshot` is module-level and only sees the pane state, so the
     // pane-index-keyed stack sizes are folded in here where the index is available.
-    const visiblePaneSnapshots = chartPanes.slice(0, paneCount).map((pane, index) => ({
-      ...createSavedPaneSnapshot(pane),
-      paneStackPercents: getPaneStackSizes(index).map((size) => size.percent),
-    }));
+    const visiblePaneSnapshots = chartPanes.slice(0, paneCount).map((pane, index) => {
+      const oscillatorIds = getOscillatorIndicatorIds(indicatorsSnapshot, index);
+      const visibleOscillatorIds = getVisibleOscillatorIndicatorIds(indicatorsSnapshot, index);
+      const paneStackSizes = normalizePaneStackSizes(
+        indicatorPaneSizesByPane[index],
+        visibleOscillatorIds,
+      );
+
+      return {
+        ...createSavedPaneSnapshot(pane),
+        paneStackPercents: paneStackSizes.map((size) => size.percent),
+        paneStackState: createSavedPaneStackState(
+          oscillatorIds,
+          pricePaneRowIndexByPane[index],
+          collapsedPaneRowIdsByPane[index],
+          maximizedPaneRowIdByPane[index],
+        ),
+      };
+    });
 
     return {
       id: existingLayout?.id ?? `layout-${now}`,
@@ -15933,15 +16029,15 @@ function ChartWorkspaceContent() {
     });
   };
   persistActiveSavedChartLayoutRef.current = persistActiveSavedChartLayout;
-  // Save the pane-stack heights once a divider drag settles. Deliberately not auth-gated,
-  // matching `setAndPersistActiveIndicators` — resizing panes is free. A signed-out reload
-  // still shows defaults, but only because the guest-tier reset above drops the oscillator
-  // indicators themselves; the sizes are written either way.
+  // Save pane-stack geometry/chrome after its React state commits. Deliberately not
+  // auth-gated, matching `setAndPersistActiveIndicators` — resizing panes is free. A
+  // signed-out reload still shows defaults only because the guest-tier reset drops the
+  // oscillator indicators themselves; the snapshot is written either way.
   useEffect(() => {
-    if (paneResizeCommitToken === 0) return;
+    if (paneStackCommitToken === 0) return;
 
     persistActiveSavedChartLayout();
-  }, [paneResizeCommitToken]);
+  }, [paneStackCommitToken]);
   /**
    * Commit the indicator list and persist it into the active saved layout.
    *
@@ -16109,10 +16205,15 @@ const restoreSavedChartLayout = (layout: SavedChartLayout, closeOverlays = true)
     }));
     activeIndicatorsRef.current = restoredIndicators;
     setActiveIndicators(restoredIndicators);
+    const restoredPaneStackStates = readSavedPaneStackStates(
+      layoutOption,
+      paneSnapshots,
+      restoredIndicators,
+    );
     setIndicatorPaneSizesByPane(readSavedPaneStackSizes(layoutOption, paneSnapshots, restoredIndicators));
-    setPricePaneRowIndexByPane({});
-    setCollapsedPaneRowIdsByPane({});
-    setMaximizedPaneRowIdByPane({});
+    setPricePaneRowIndexByPane(restoredPaneStackStates.priceRowIndexes);
+    setCollapsedPaneRowIdsByPane(restoredPaneStackStates.collapsedRowIds);
+    setMaximizedPaneRowIdByPane(restoredPaneStackStates.maximizedRowIds);
     selectedDrawingIdRef.current = null;
     setSelectedDrawingId(null);
     setActiveDrawingToolbarMenu(null);
@@ -16372,6 +16473,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   setPricePaneRowIndexByPane({});
   setCollapsedPaneRowIdsByPane({});
   setMaximizedPaneRowIdByPane({});
+  setPaneStackCommitToken((current) => current + 1);
   setAndPersistActiveIndicators(
     copyActiveIndicatorsWithMigrations(template.indicators).map((indicator, index) => ({
       ...indicator,
