@@ -1087,3 +1087,141 @@ chart-layout behavior, or unrelated workspace UI.
   dedicated performance/reconnect metrics are not exported. Production service/log/query-plan
   verification also remains blocked by the invalid configured SSH host. These limitations do not
   permit stale panes to claim authority.
+
+---
+
+# Authenticated main-page exploratory QA (2026-08-28)
+
+## Scope and checklist
+
+- [x] Preserve the clean worktree baseline and inventory the chart workspace, auth flow, existing
+      Playwright setup, and accessible control labels before interacting with the UI.
+- [x] Open the production application in Playwright and verify the signed-out entry state, initial
+      shell, console, and page-load health.
+- [x] Log in with the `TEST_EMAIL` / `TEST_PASSWORD` account and verify the authenticated identity
+      and session survive a reload without exposing credentials in logs or artifacts.
+- [x] Exercise primary chart controls: symbol search, timeframes, chart type, indicators/templates,
+      alerts, replay, undo/redo, pane layout, settings, fullscreen, snapshot, trade, and publish.
+- [x] Exercise chart interactions and left/right rails: drawing tools and their menus, zoom/pan/reset,
+      watchlist, details, news/data/calendar/ideas/notifications/help panels, and keyboard-accessible
+      controls where practical.
+- [x] Check dialogs and validation safely, avoiding irreversible mutations, deletion, file upload,
+      public publishing, real trading, or sign-out until the end of the session.
+- [x] Repeat smoke coverage at representative desktop, tablet, and mobile viewports; inspect visual
+      overflow, focus/labels, empty/loading/error states, and browser console errors.
+- [x] Inventory the existing Playwright coverage, avoid repointing its mock-driven destructive suites
+      to production, clean temporary artifacts, and record exact pass/fail evidence below.
+- [x] Review only task-owned documentation changes, update this review, and prepare a reproducible
+      documentation commit.
+
+## Review
+
+- Completed an authenticated production-only exploratory pass with the configured real test account.
+  The session survived reload, live BTCUSDT and AAPL data loaded, and the final chart was restored to
+  BTCUSDT, 1D, Candles, Cross cursor, Magnet Off, Feed live, with Watchlist open.
+- Core charting, the alert panel, replay, settings, drawings, navigation, panes, Object Tree/Data
+  Window, scanner, and Strategy Lab worked within the safe scope. The mutating alert lifecycle was
+  not run. The scanner loaded 12,461 production stock results and the default Strategy Lab backtest
+  returned Complete.
+- The two highest-risk defects are a broker Connect flow that closes without creating a connection
+  and five visible right-rail destinations that do nothing. Additional defects affect the tested
+  default price-indicator Hide actions, symbol-detail actions, desktop pointer activation, layout
+  overflow, and the indicator no-result state. Mobile feature access is a product-requirement gap:
+  the current automated contract intentionally expects the compact shell.
+- Desktop, tablet, and mobile screenshots were captured and inspected. Privacy-safe evidence and the
+  full audit are in `design/qa/2026-08-28-production-main-page/report.md`; redundant captures that
+  exposed the test-account label were removed.
+- Existing Playwright suites were not run against production because they force a local server, inject
+  fake authentication, and deliberately overwrite or delete user state. Their inventory was used to
+  identify coverage gaps instead.
+- No public publish, real trade, OAuth/broker connection, upload, deletion, password flow, or logout
+  was completed. Fullscreen and snapshot-new-tab behavior remain limited by the browser surface.
+- Final browser console checks returned no logs, warnings, or errors. No product code or architecture
+  changed, so `ARCHITECTURE.md` did not require an update.
+
+---
+
+# Production main-page QA repairs (2026-08-28)
+
+Requested 2026-08-28: repair the product gaps recorded in
+`design/qa/2026-08-28-production-main-page/report.md` across the authenticated chart shell.
+
+## Investigation and decisions
+
+- The repository has no broker-account, order, or execution boundary. The current broker catalog is
+  presentation-only, so inventing a client-side “connected” state would be unsafe. Keep the catalog
+  explorable, make all three categories real tabs, and state clearly that connections are not yet
+  available; the final action must be disabled and must not close the dialog.
+- Calendars, Community, Notifications, and Products have no route or data service. They will open a
+  named, accessible unavailable page in the existing widget panel instead of leaving the previous
+  page visible. Help already has a real destination and will navigate to `/docs`.
+- The existing quick-search palette is already the canonical command surface and already dispatches
+  most hidden header actions. Use one responsive “More chart actions” entry to expose replay,
+  undo/redo, layouts/save, quick search, settings, fullscreen, snapshot, trade, publish, and widget
+  destinations. On phones an opened widget page becomes a viewport-contained drawer over the chart;
+  the chart remains the full-size default when no page is open.
+- The desktop Timeframe/Chart type pointer bug is caused by shrinkable dropdown wrappers colliding
+  with the non-shrinking right cluster at compact desktop widths. Switch to the responsive overflow
+  cluster before that collision and keep primary dropdowns non-collapsing.
+- Indicator visibility will resolve from the latest indicator ref through a functional update, so a
+  delayed or batched activation cannot replay a stale array. Add direct pointer and keyboard
+  regression coverage for both default indicators.
+- The details-area Advanced view can reuse the existing advanced watchlist table. Customize and More
+  have no specified behavior or backing state, so they will be visibly disabled and labelled coming
+  soon rather than remain focusable no-ops.
+- The layout matrix will wrap dense option rows, suppress horizontal overflow, and reserve bottom
+  viewport space while retaining internal vertical scrolling. Indicator search will show a status
+  message and Clear search action whenever a built-in category has no matches.
+
+## Plan and checklist
+
+### 1. Make incomplete affordances honest and deterministic
+
+- [x] Convert broker category labels into keyboard/pointer-operable tabs and replace fake Connect
+      success with an explicit unavailable state.
+- [x] Route Calendars, Community, Notifications, and Products to named unavailable widget pages and
+      Help to the documentation route.
+- [x] Wire the details Advanced view and visibly disable the two unsupported symbol-detail actions.
+
+### 2. Repair chart interactions and responsive access
+
+- [x] Make indicator Hide/Show update from the latest committed indicator list for pointer and
+      keyboard activation.
+- [x] Add responsive command-palette access to every hidden chart/widget action and re-home an open
+      mobile widget page as a contained drawer.
+- [x] Prevent compact-desktop command controls from overlapping and contain the layout menu in both
+      viewport axes.
+- [x] Add the built-in indicator no-results explanation and clear-search recovery action.
+
+### 3. Add regression coverage and documentation
+
+- [x] Extend the workspace-state unit test for the new widget destinations.
+- [x] Add focused Playwright coverage for QA-01 through QA-08, including 1120px pointer behavior and
+      the 390px command/widget access contract.
+- [x] Update `design/DESIGN.md` and `ARCHITECTURE.md` to record the responsive command palette,
+      mobile widget drawer, unavailable-destination contract, and broker safety boundary.
+
+### 4. Verify, review, and deliver
+
+- [x] Run scoped unit tests, TypeScript, lint, and a production build.
+- [x] Exercise the changed desktop and mobile flows with Playwright plus browser DevTools; confirm
+      console/network health and remove generated screenshots/traces afterward.
+- [x] Review the task-only diff, complete this review section, commit, push, and leave a clean
+      worktree.
+
+## Review
+
+- Closed QA-01 through QA-08 without inventing unsupported backend behavior: broker choices are an
+  accessible browse-only catalog, missing widget destinations render explicit unavailable states,
+  Help uses the real documentation route, and unfinished Details actions are visibly disabled.
+- Restored deterministic indicator visibility, reliable compact-desktop pointer menus, a
+  viewport-contained layout panel, and an explanatory indicator-search empty state. Responsive
+  **More chart actions** now exposes the hidden desktop commands, and explicitly selected widget
+  pages open in a contained phone drawer without covering the chart on initial load. The drawer
+  moves focus to its 44px Close control and restores focus to More on Escape or close.
+- Added focused state and Playwright regressions. Final verification passed ESLint, TypeScript, the
+  workspace-state test, the optimized production build, `git diff --check`, and all 5 focused
+  Playwright scenarios at 1120×720 and 390×844. Browser DevTools showed no console warnings or
+  errors; pointer menus, indicator toggles, unavailable states, Help navigation, layout scrolling,
+  and desktop/mobile viewport bounds were inspected directly. Temporary browser, server, and test
+  artifacts were removed.

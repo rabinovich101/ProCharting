@@ -1,5 +1,6 @@
 import { LAYOUT_GROUPS, type LayoutSyncKey } from '../lib/chart-layout-options';
 import type { HeaderPanelKey } from '../types/rendering';
+import type { RefObject } from 'react';
 import { HeaderIcon } from './header-icon';
 import { LayoutOptionIcon } from './layout-option-icon';
 
@@ -61,6 +62,7 @@ interface ChartAccountControlsProps<Layout extends SavedLayoutSummary> {
   formatSavedLayoutMetadata: (layout: Layout) => string;
   removeSavedChartLayout: (layoutId: string) => void;
   openQuickSearch: () => void;
+  mobileMoreActionsButtonRef: RefObject<HTMLButtonElement | null>;
   toggleFullscreen: () => void;
   downloadChartSnapshot: () => void;
   copySnapshotImage: () => void;
@@ -95,6 +97,7 @@ export function ChartAccountControls<Layout extends SavedLayoutSummary>({
   formatSavedLayoutMetadata,
   removeSavedChartLayout,
   openQuickSearch,
+  mobileMoreActionsButtonRef,
   toggleFullscreen,
   downloadChartSnapshot,
   copySnapshotImage,
@@ -110,7 +113,21 @@ export function ChartAccountControls<Layout extends SavedLayoutSummary>({
     <>
       {isAuthenticated ? (
         <div className="header-right-cluster" aria-label="TradingView desktop header controls">
-        <div className="header-tool-wrapper">
+        <button
+          ref={mobileMoreActionsButtonRef}
+          type="button"
+          className="tool-toggle icon-tool mobile-more-command"
+          aria-label="More chart actions"
+          title="More chart actions"
+          data-active={headerPanel === 'quickSearch'}
+          onClick={openQuickSearch}
+        >
+          <span className="more-actions-glyph" aria-hidden="true">•••</span>
+        </button>
+        <div
+          className="header-tool-wrapper"
+          data-responsive-panel-open={headerPanel === 'layout' ? 'true' : undefined}
+        >
           <button
             type="button"
             className="tool-toggle icon-tool"
@@ -183,7 +200,10 @@ export function ChartAccountControls<Layout extends SavedLayoutSummary>({
         >
           <span>Save</span>
         </button>
-        <div className="header-tool-wrapper">
+        <div
+          className="header-tool-wrapper"
+          data-responsive-panel-open={headerPanel === 'manageLayouts' ? 'true' : undefined}
+        >
           <button
             type="button"
             className="tool-toggle tv-save-menu-button"
@@ -281,7 +301,10 @@ export function ChartAccountControls<Layout extends SavedLayoutSummary>({
         >
           <HeaderIcon name="fullscreen" />
         </button>
-        <div className="header-tool-wrapper">
+        <div
+          className="header-tool-wrapper"
+          data-responsive-panel-open={headerPanel === 'snapshot' ? 'true' : undefined}
+        >
           <button
             type="button"
             className="tool-toggle icon-tool"
@@ -327,7 +350,10 @@ export function ChartAccountControls<Layout extends SavedLayoutSummary>({
         >
           <span>Trade</span>
         </button>
-        <div className="header-tool-wrapper">
+        <div
+          className="header-tool-wrapper"
+          data-responsive-panel-open={headerPanel === 'publish' ? 'true' : undefined}
+        >
           <button
             type="button"
             className="tool-toggle tv-publish-button"

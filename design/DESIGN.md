@@ -1941,9 +1941,14 @@ mono values on `{typography.price-mono}` / `{typography.mono-dense}`, the SQL ed
 
 | Name | Width | Key changes |
 |---|---|---|
-| Desktop | ≥ 1152px | Full chrome: left rail, right widget bar, all clusters |
-| Compact | 768–1151px | Widget bar collapses to its icon rail; the header's second cluster drops to the account button alone; toolbar clusters truncate |
+| Desktop | ≥ 1201px | Full chrome: left rail, right widget bar, all command clusters |
+| Compact | 768–1200px | Primary chart controls remain direct; secondary chart and widget actions move into **More chart actions** beside the account button |
 | Mobile | ≤ 767px | The mobile chart shell below |
+
+At Compact and Mobile widths, **More chart actions** opens the existing searchable command
+palette. It is the responsive home for replay, undo/redo, layout/save, settings, fullscreen,
+snapshot, trade, publish, and widget destinations; hiding a desktop trigger must never make its
+action unreachable.
 
 ### The mobile chart shell (`mobile-shell`)
 
@@ -1973,10 +1978,13 @@ Drawn in `gallery/components/mobile-shell.html`. Three parts, no fourth:
   tool groups exceed the height and padding its bottom by
   `env(safe-area-inset-bottom)`. It does not become a sheet: the reference product
   keeps the drawing tools one tap away, and a sheet costs a tap plus an occlusion.
-- **The right widget bar is hidden**, not re-homed. It returns on rotation to a
-  wider viewport; nothing about it changes state.
+- **The right widget rail is hidden by default.** Choosing a widget destination from
+  **More chart actions** opens that page as a contained drawer over the chart, inset by the
+  drawing rail and capped to the visible viewport. The drawer has its own label and Close control;
+  closing it restores the full chart. A persisted desktop widget selection does not open the
+  drawer automatically on a phone.
 - **The account cluster is pinned** (`position: sticky; right: 0`, bar background)
-  so Log in / Sign up — or the account button when signed in — can never be pushed
+  so Log in / Sign up — or More plus the account button when signed in — can never be pushed
   off the edge by a long symbol.
 - **Menus stay anchored dropdowns**, clamped to the viewport
   (`position: fixed; top: calc({frame.topbar-height} + 8px)`, insets of 10px, height
@@ -1986,8 +1994,8 @@ Drawn in `gallery/components/mobile-shell.html`. Three parts, no fourth:
 ### Touch & density
 - Interactive rows never shrink below 30px, inside a 38px bar; icon-only buttons
   keep a ≥32px wide hit area, and rail buttons are 44 × 38.
-- Density is preserved on mobile — the system drops *elements* (labels, the widget
-  bar, the header's save/publish cluster) rather than adding padding or growing type.
+- Density is preserved on mobile — the system drops *labels* and direct secondary triggers rather
+  than adding padding or growing type; the actions remain available through More.
 - The canvas owns touch: `touch-action: none` on the chart, and the page is
   published with `user-scalable=no`, because the chart implements its own pan and
   pinch-zoom. Browser zoom fighting chart zoom is the worst mobile-chart defect.

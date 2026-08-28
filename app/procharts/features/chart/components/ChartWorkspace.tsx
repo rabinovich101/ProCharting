@@ -1031,16 +1031,39 @@ const QUICK_ACTIONS: QuickAction[] = [
   { id: 'indicators', label: 'Indicators', description: 'Open indicators and strategies' },
   { id: 'templates', label: 'Indicator templates', description: 'Save or apply indicator sets' },
   { id: 'layout', label: 'Layout setup', description: 'Change layout and sync options' },
+  { id: 'manageLayouts', label: 'Manage layouts', description: 'Open, copy, or rename saved layouts' },
   { id: 'alert', label: 'Create alert', description: 'Set a market alert' },
   { id: 'replay', label: 'Bar replay', description: 'Replay historical candles' },
+  { id: 'undo', label: 'Undo chart change', description: 'Undo the latest chart edit' },
+  { id: 'redo', label: 'Redo chart change', description: 'Restore the latest undone chart edit' },
   { id: 'save', label: 'Save chart', description: 'Save the current chart layout' },
   { id: 'settings', label: 'Settings', description: 'Open chart settings' },
   { id: 'snapshot', label: 'Chart snapshot', description: 'Download, copy, or open image' },
   { id: 'trade', label: 'Trade', description: 'Choose a broker connection' },
   { id: 'publish', label: 'Publish idea', description: 'Share analysis with the community' },
   { id: 'fullscreen', label: 'Fullscreen mode', description: 'Toggle fullscreen chart' },
+  { id: 'watchlist', label: 'Watchlist', description: 'Open watchlist, details, and news' },
+  { id: 'alerts', label: 'Alerts panel', description: 'Open saved alerts and trigger log' },
+  { id: 'objectTree', label: 'Object tree', description: 'Open object tree and data window' },
+  { id: 'scanner', label: 'Screeners', description: 'Open the market scanner' },
+  { id: 'strategy', label: 'Strategy tester', description: 'Open Strategy Lab' },
+  { id: 'calendars', label: 'Calendars', description: 'Open the calendar availability page' },
+  { id: 'community', label: 'Community', description: 'Open the community availability page' },
+  { id: 'notifications', label: 'Notifications', description: 'Open the notification availability page' },
+  { id: 'products', label: 'Products', description: 'Open the product availability page' },
+  { id: 'help', label: 'Help', description: 'Open ProCharting documentation' },
+  { id: 'signOut', label: 'Sign out', description: 'End this account session' },
   { id: 'reset', label: 'Reset chart view', description: 'Restore automatic view' },
 ];
+const QUICK_ACTION_WIDGETBAR_PAGES: Partial<Record<QuickActionId, WidgetbarPageId>> = {
+  watchlist: 'watchlist',
+  alerts: 'alerts',
+  objectTree: 'objectTree',
+  calendars: 'calendars',
+  community: 'community',
+  notifications: 'notifications',
+  products: 'products',
+};
 const ACCOUNT_ONLY_HEADER_PANELS = new Set<HeaderPanelKey>([
   'templates',
   'templateSave',
@@ -1059,13 +1082,27 @@ const ACCOUNT_ONLY_HEADER_PANELS = new Set<HeaderPanelKey>([
 const ACCOUNT_ONLY_QUICK_ACTIONS = new Set<QuickActionId>([
   'templates',
   'layout',
+  'manageLayouts',
   'settings',
   'snapshot',
   'alert',
   'replay',
+  'undo',
+  'redo',
   'save',
   'trade',
   'publish',
+  'watchlist',
+  'alerts',
+  'objectTree',
+  'scanner',
+  'strategy',
+  'calendars',
+  'community',
+  'notifications',
+  'products',
+  'help',
+  'signOut',
 ]);
 const AUTH_ACTION_LABELS: Partial<Record<HeaderPanelKey | QuickActionId, string>> = {
   templates: 'indicator templates',
@@ -5114,11 +5151,14 @@ function ChartWorkspaceContent() {
   const storeSetWidgetbarPage = useChartWorkspaceStore((state) => state.setWidgetbarPage);
   const widgetbarPageRef = useRef(widgetbarPage);
   widgetbarPageRef.current = widgetbarPage;
+  const [mobileWidgetDrawerOpen, setMobileWidgetDrawerOpen] = useState(false);
+  const mobileMoreActionsButtonRef = useRef<HTMLButtonElement>(null);
   const setWidgetbarPage = useCallback(
     (update: StateUpdate<WidgetbarPageId | null>) => {
       const nextPage =
         typeof update === 'function' ? update(widgetbarPageRef.current) : update;
       widgetbarPageRef.current = nextPage;
+      if (nextPage === null) setMobileWidgetDrawerOpen(false);
       storeSetWidgetbarPage(nextPage);
       persistWorkspaceUiState({ widgetbarPage: nextPage });
     },
@@ -8797,11 +8837,11 @@ function ChartWorkspaceContent() {
   };
 
   const toggleIndicatorVisibility = (indicatorId: string) => {
-    const target = activeIndicators.find((indicator) => indicator.id === indicatorId);
+    const target = activeIndicatorsRef.current.find((indicator) => indicator.id === indicatorId);
     if (!target) return;
     recordChartHistory(getIndicatorHistoryLabel(target.visible ? 'hide' : 'show', target));
-    setAndPersistActiveIndicators(
-      activeIndicators.map((indicator) =>
+    setAndPersistActiveIndicators((current) =>
+      current.map((indicator) =>
         indicator.id === indicatorId ? { ...indicator, visible: !indicator.visible } : indicator
       )
     );
@@ -17120,6 +17160,18 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       return;
     }
 
+    if (actionId === 'undo') {
+      closeHeaderOverlays();
+      undoChartHistory();
+      return;
+    }
+
+    if (actionId === 'redo') {
+      closeHeaderOverlays();
+      redoChartHistory();
+      return;
+    }
+
     if (actionId === 'save') {
       openSaveLayoutDialog();
       return;
@@ -17128,6 +17180,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     if (
       actionId === 'templates' ||
       actionId === 'layout' ||
+      actionId === 'manageLayouts' ||
       actionId === 'settings' ||
       actionId === 'snapshot' ||
       actionId === 'trade' ||
@@ -17135,6 +17188,37 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     ) {
       setOpenMenu(null);
       setHeaderPanel(actionId);
+      return;
+    }
+
+    const widgetbarPageAction = QUICK_ACTION_WIDGETBAR_PAGES[actionId];
+    if (widgetbarPageAction) {
+      closeHeaderOverlays();
+      setWidgetbarPage(widgetbarPageAction);
+      setMobileWidgetDrawerOpen(true);
+      return;
+    }
+
+    if (actionId === 'scanner') {
+      closeHeaderOverlays();
+      window.location.assign('/scanner');
+      return;
+    }
+
+    if (actionId === 'strategy') {
+      closeHeaderOverlays();
+      setStrategyLabOpen(true);
+      return;
+    }
+
+    if (actionId === 'help') {
+      closeHeaderOverlays();
+      window.location.assign('/docs');
+      return;
+    }
+
+    if (actionId === 'signOut') {
+      void handleSignOut();
       return;
     }
 
@@ -17722,6 +17806,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   const renderWidgetbar = () => (
     <Widgetbar
       widgetbarPage={widgetbarPage}
+      mobileDrawerOpen={mobileWidgetDrawerOpen}
+      mobileDrawerReturnFocusRef={mobileMoreActionsButtonRef}
       widgetbarWidth={widgetbarWidth}
       widgetbarPagesRef={widgetbarPagesRef}
       isAuthenticated={isAuthenticated}
@@ -17900,6 +17986,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             formatSavedLayoutMetadata={formatSavedLayoutMetadata}
             removeSavedChartLayout={removeSavedChartLayout}
             openQuickSearch={openQuickSearch}
+            mobileMoreActionsButtonRef={mobileMoreActionsButtonRef}
             toggleFullscreen={toggleFullscreen}
             downloadChartSnapshot={downloadChartSnapshot}
             copySnapshotImage={copySnapshotImage}
