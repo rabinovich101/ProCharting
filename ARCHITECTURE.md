@@ -4200,6 +4200,38 @@ requests, with a streamed 16 KiB request ceiling; it intentionally does not
 apply the new-password policy to password login so legacy credentials remain
 usable.
 
+Email/password signup now has an explicit pending-confirmation state. A signup
+that returns no session, a session whose email-provider user has no
+`email_confirmed_at`, or a password-login `email_not_confirmed` response writes
+only `{ version: 1, email: <normalized address> }` to
+`procharting:pending-email-confirmation:v1` and enters
+`/auth/confirm-email`. The signup and resend `emailRedirectTo` value is that
+same route, so a confirmation link opened in either the original browser or a
+new browser returns through one canonical checkpoint.
+
+`EmailConfirmationGuard` wraps the ordinary app beneath the request-time
+Supabase config script. It reads the marker, then reconciles it with the shared
+Supabase client's initial session and every later auth event. A stored marker
+or an unconfirmed email-provider session redirects normal application routes
+to `/auth/confirm-email`; only a session with an authoritative
+`email_confirmed_at` whose normalized email matches the stored address clears
+the marker and returns the user to `/`. A confirmed session for a different
+account stays at the checkpoint until it is explicitly signed out. The guard
+also listens for browser `storage` events so marker changes synchronize across
+open tabs. It waits for session resolution while a marker exists, so auth-js
+can consume a confirmation callback before navigation removes its callback material.
+`/admin`, `/docs`, and the isolated `/auth/reset-password` recovery route keep
+their independent access contracts and are not intercepted by this account
+checkpoint.
+
+The confirmation page can resend the signup message, open a prefilled login
+dialog after the user confirms, and sign out. Sign-out deliberately preserves
+the marker, so browser back, reload, and a later visit remain at the checkpoint
+until a confirmed session is observed. The marker is a durable UX/navigation
+state, not an authorization token: it contains no password or session token,
+can never grant access, and does not replace Supabase Auth, RLS, or server-side
+bearer-token validation as the security boundary.
+
 Forgot-password requests stay inside the dialog and use enumeration-safe
 completion copy: the UI never confirms whether an address exists. Supabase is
 configured with `<SITE_URL>/auth/reset-password` in its URI allow-list. Because
@@ -5415,6 +5447,12 @@ Extracted so the three pages agree:
 - `lib/auth/useSupabaseAuthUser.ts` — `{ user, resolved, supabase }` for pages outside the
   chart terminal. `features/chart/components/ChartWorkspace.tsx` keeps its own richer session effect because it also emits
   analytics events.
+- `features/auth/lib/pendingEmailConfirmation.ts` — the versioned browser marker,
+  email-provider confirmation predicates, and canonical confirmation route.
+- `features/auth/components/EmailConfirmationGuard.tsx` — app-route reconciliation and
+  redirect state machine; admin, docs, and isolated recovery remain exempt.
+- `features/auth/components/EmailConfirmationPage.tsx` — resend, post-confirmation login,
+  and sign-out controls for `/auth/confirm-email`.
 - `features/auth/components/AuthDialog.tsx` / `features/auth/components/AuthGate.tsx`.
 
 ### The `authResolved` rule

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Rubik } from "next/font/google";
 import { GoogleAnalytics } from "@/components/GoogleAnalytics";
+import { EmailConfirmationGuard } from "@/features/auth/components/EmailConfirmationGuard";
 import { RecoveryCallbackBootstrap } from "@/features/auth/components/RecoveryCallbackBootstrap";
 import { SupabasePublicConfigScript } from "@/features/auth/components/SupabasePublicConfigScript";
 import "./globals.css";
@@ -63,8 +64,10 @@ export default function RootLayout({
         {/* Ahead of hydrated clients, so the browser Supabase client finds the
             deployment's public config on its first call. */}
         <SupabasePublicConfigScript />
-        <GoogleAnalytics />
-        {children}
+        <EmailConfirmationGuard>
+          <GoogleAnalytics />
+          {children}
+        </EmailConfirmationGuard>
       </body>
     </html>
   );

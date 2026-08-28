@@ -730,3 +730,80 @@ This is generic to any newly listed or retention-bounded Yahoo series, not speci
   values are 0.40/0.39/0.02, with visibly non-flat price and oscillator panes. `SKHY` 1m/5m/15m/1h
   and `AAPL` 30m also returned varied series; the separate signed-out pass had no page or console
   errors, same-origin HTTP errors, or non-aborted same-origin request failures.
+
+## Pending email confirmation account lock
+
+### Goal and architecture
+
+- Email/password registration that is waiting for Supabase email confirmation must leave the auth
+  dialog and land on a dedicated `/auth/confirm-email` page. A versioned, minimal browser marker
+  stores only the normalized email address so the checkpoint survives reload, sign-out, browser
+  back, and a later visit; passwords and tokens are never copied into it.
+- The shared root auth guard must reconcile that marker with the authoritative Supabase user on
+  every load and auth-state change. Only a confirmed user whose normalized email matches the
+  pending address clears the marker and returns to the market desk; an email-provider user without
+  `email_confirmed_at`, or a password-login response with `email_not_confirmed`, restores the
+  checkpoint. Browser `storage` events synchronize marker changes across open tabs. Admin, docs,
+  and isolated password recovery keep their existing independent access paths.
+- The marker is a durable UX/navigation lock, not an authorization claim. Supabase Auth, RLS, and
+  API token validation remain the security boundary; no client marker grants account access.
+- The confirmation page lets the user resend the confirmation message, open a prefilled login after
+  confirming, and sign out. Sign-out deliberately preserves the pending marker, so returning to an
+  app route still lands at the checkpoint until a confirmed session is observed.
+
+### Design plan
+
+- **Subject / audience / job:** ProCharting's market-research user has just opened an account; the
+  page has one job—make “confirm the inbox message before the workspace opens” obvious and
+  actionable.
+- **Palette:** consume the existing terminal tokens only: `--surface-0` (night canvas),
+  `--surface-1` (checkpoint panels), `--surface-2` (quiet wells), `--accent` (committed action),
+  `--positive` (delivered/confirmed state), and `--text-muted` (supporting copy).
+- **Type:** Rubik remains the restrained display/body face; Geist Mono carries delivery status,
+  account email, and checkpoint labels. No new font or bundle is introduced.
+- **Layout:** desktop keeps the existing auth split shell, with the visual/status brief beside one
+  focused action card; mobile removes the supporting brief and keeps the card inside the viewport.
+
+  ```text
+  ┌──────── delivery brief ────────┐  ┌──────── action card ───────────┐
+  │ ProCharting                    │  │ Check your inbox               │
+  │ chart line ───────╲ envelope   │  │ user@example.com               │
+  │ sent · required · unlocks      │  │ [Resend email] [Log in]        │
+  └────────────────────────────────┘  └────────────────────────────────┘
+  ```
+
+- **Signature:** one restrained SVG “market route” rises across a chart grid and folds into an
+  envelope. A single delivery pulse animates on load and stops under reduced-motion preferences.
+- **Self-critique:** the first concept risked becoming a generic centered verification card. The
+  split terminal brief, mono checkpoint labels, and chart-to-envelope route tie it specifically to
+  ProCharting; all other decoration is removed so the inbox action remains dominant.
+
+### Checklist
+
+- [x] Add validated, versioned pending-confirmation persistence and pure confirmation predicates.
+- [x] Add the root email-confirmation guard and preserve the independent admin/docs/recovery routes.
+- [x] Route sessionless signup and `email_not_confirmed` login results into the confirmation lock.
+- [x] Build the accessible, responsive confirmation page with resend, login, and sign-out behavior.
+- [x] Add focused browser regressions for signup routing, refresh/back persistence, later login,
+      resend, sign-out persistence, and automatic unlock after a confirmed session.
+- [x] Update `ARCHITECTURE.md` with the pending-confirmation state machine and trust boundary.
+- [x] Run focused tests, typecheck, lint, and production build; inspect only task-owned diffs.
+- [x] Verify desktop and mobile behavior with Playwright plus browser DevTools, then remove all
+      screenshots, traces, and temporary server artifacts.
+- [x] Complete the review below, commit, push, and leave the branch/worktree clean and synchronized.
+
+### Review
+
+- Added a durable, versioned pending-email marker that contains only the normalized address, plus a
+  root reconciliation guard. The marker survives refresh, back navigation, sign-out, later visits,
+  and other open tabs; only a confirmed session for the same address unlocks it.
+- Added the responsive `/auth/confirm-email` checkpoint with resend, prefilled login, and explicit
+  sign-out actions. Signup, confirmation callbacks, and `email_not_confirmed` login responses now
+  converge on that route while admin, docs, and password recovery remain exempt.
+- Added focused coverage for callback handling, persistence, cross-tab changes, account scoping,
+  accessibility focus, mobile layout, and reduced motion. Verification passed 22 Chromium email-auth
+  tests, 10 auth middleware/config tests, TypeScript, focused ESLint, the production build and
+  Pagefind postbuild, and desktop/320 px Playwright plus DevTools inspection.
+- Two independent reviews were completed and their findings were addressed. Repository-wide lint
+  still reports 109 unrelated pre-existing findings in `middleware.ts` and `scanner-core`; every
+  task-owned TypeScript/TSX file passes focused ESLint.
