@@ -357,6 +357,11 @@ Five components render it, all of them stateless:
 page, and the icon rail (`WB_RAIL_PAGES`/`WB_RAIL_EXTRAS` are private to it).
 Every rail button is account-gated: a signed-out click calls `openAuthPanel`
 with the entry's `authLabel` instead of switching pages.
+The selected page (including `null` for a closed bar) is browser-local workspace
+chrome, persisted as the sole field in `procharting:workspace-ui:v1` through
+`features/chart/lib/workspace-ui-state.ts`. Reads and writes fail soft when
+storage is unavailable or corrupt. Panel width, watchlist split, transient menus,
+and sub-tabs remain session-only; chart saved layouts do not own them.
 `components/widgetbar-object-tree.tsx` holds the "Object tree" / "Data window"
 segmented page and the tree's row list (this pane's drawings, the instrument,
 then this pane's indicators, each with hide and remove actions), and owns the
@@ -2573,7 +2578,9 @@ Crosshair movement and canvas focus do not create DOM controls beside the price 
 
 Each standalone chart cell models its visible price/oscillator stack by stable row id rather than DOM position. `price` is the fixed main-row id and oscillator ids remain the ids of their `ActiveIndicator` records. `ChartWorkspace` derives the visual order from the complete oscillator list plus a transient price-row insertion index, then filters hidden oscillators without losing their position. Rows and their divider handles use CSS `order`; saved pane percentages remain keyed to the same row ids while rendering, and `orderPaneStackSizes` defensively applies a visual order only when it contains the exact same id set once each. Crossing two indicators still uses the existing indicator-order mutation, while crossing the price row changes only its transient insertion index.
 
-Pane move, delete, collapse/restore, and maximize/restore controls live in `features/chart/components/pane-controls.tsx`. Legal move arrows are derived from visual position; the price row never exposes Delete or Collapse. Collapse is a fixed 32px indicator header and maximize assigns the whole stack to one row while zeroing other tracks and gaps. The bottom time axis follows the maximized row or the last expanded visible row, and divider drags resolve their two visually adjacent row ids instead of relying on array indexes. The shared maximized Restore control uses the canonical `--text-strong` background against its `--surface-0` glyph so price and indicator panes retain visible contrast in either theme. Collapse/maximize/order are session-only presentation state: applying an indicator template or restoring a saved chart layout clears them, while durable `paneStackPercents` keep their existing positional saved-layout contract.
+Pane move, delete, collapse/restore, and maximize/restore controls live in `features/chart/components/pane-controls.tsx`. Legal move arrows are derived from visual position; the price row never exposes Delete or Collapse. Collapse is a fixed 32px indicator header and maximize assigns the whole stack to one row while zeroing other tracks and gaps. The bottom time axis follows the maximized row or the last expanded visible row, and divider drags resolve their two visually adjacent row ids instead of relying on array indexes. Bottom-anchored navigation, its hover trigger, and the price-scale entry are offset by the exact collapsed-row-and-gap tail below that owner; otherwise their transparent 72px trigger covers the collapsed headers and prevents `:hover` from exposing Restore. The shared maximized Restore control uses the canonical `--text-strong` background against its `--surface-0` glyph so price and indicator panes retain visible contrast in either theme.
+
+Price-row order, collapsed oscillator rows, and the maximized row persist in each pane's `paneStackState`. Like pane percentages, the record is positional: it stores the price insertion index, oscillator indexes, and either `price`, an oscillator index, or `null`, because indicator instance ids are regenerated on restore. `createSavedPaneStackState` and `restoreSavedPaneStackState` sanitize that boundary against the restored indicator list; invalid indexes drop, duplicates collapse, and maximize wins over a contradictory collapsed flag. Collapse/maximize/price-row moves use the same post-render commit token as divider resizing so the saved-layout writer observes committed React state. Applying a template intentionally clears the chrome and commits that reset.
 
 Plain pane double-click toggles maximize and Command-double-click toggles indicator collapse. Control clicks, active drawing/eraser/zoom tools, drawing hits, and a replay start-point pick suppress the row-level double-click action so one gesture cannot trigger two chart modes. Entering collapse or maximize closes drawing selection/editor/drag UI for surfaces that are becoming unavailable without deleting their drawings; deleting an indicator still removes the indicator-owned drawings. Hidden or collapsed canvases are skipped by the animation loop, stale indicator bounds are discarded, and legends render only for rows that are actually expanded and visible.
 
@@ -4882,8 +4889,9 @@ The chart app supports:
   row-resize handles adjust adjacent stack percentages, so lower indicators can
   be resized TradingView-style without changing chart drawing storage or package
   renderer contracts. Those percentages persist through
-  `SavedChartPaneSnapshot.paneStackPercents` (see "Saved layout persistence and
-  account sync"). Lower-pane
+  `SavedChartPaneSnapshot.paneStackPercents`; row order, collapse, and maximize
+  persist through its positional `paneStackState` (see "Saved layout persistence
+  and account sync"). Lower-pane
   indicator canvases reuse the main chart time scale and draw the shared time
   axis on the bottom indicator pane when oscillator panes are present.
 - Dark/light UI themes.
@@ -5053,15 +5061,19 @@ and chart-setting defaults, `BTCUSDT`, and the `1d` timeframe.
 ### Saved layout persistence and account sync
 
 Each pane snapshot carries `paneStackPercents` — the pane-stack row heights as
-`[pricePercent, oscillator0, …]`. They are stored **positionally**, not keyed by
-`ActiveIndicator.id`, because `restoreSavedChartLayout` regenerates every indicator id
-on restore; an id-keyed map would fall back to defaults on each reload. Indicator array
-order survives a save/restore round trip, so position is the durable key.
-`paneStackSizesFromPercents` in `app/procharts/lib/paneStackSizes.ts` zips them back onto
-the live row ids, and a pane whose indicator count changed keeps the percentages that
-still line up while the rest take defaults. A divider drag saves through a commit token
-plus effect rather than from inside the pointer handler, whose closure still holds the
-pre-drag sizes.
+`[pricePercent, oscillator0, …]` — plus `paneStackState`, which stores the price-row
+insertion index, collapsed oscillator indexes, and the maximized price/oscillator row.
+Both are stored **positionally**, not keyed by `ActiveIndicator.id`, because
+`restoreSavedChartLayout` regenerates every indicator id on restore; an id-keyed map
+would fall back to defaults on each reload. Indicator array order survives a save/restore
+round trip, so position is the durable key. `paneStackSizesFromPercents` and
+`restoreSavedPaneStackState` in `app/procharts/lib/paneStackSizes.ts` zip them back onto
+the live row ids, and a pane whose indicator count changed keeps the state that still
+lines up while invalid surplus indexes drop. Divider drags, collapse/maximize, and price
+row moves save through a commit token plus effect rather than from inside their handlers,
+whose closures still hold pre-update state. The local-storage layout marker is v2 and the
+account-sync diagnostic schema marker is v3; older optional-field snapshots restore to
+price-first, expanded, non-maximized defaults without a destructive rewrite.
 
 Layouts sync to `public.chart_layouts` automatically whenever a Supabase session exists —
 there is no toggle, and the pre-existing `Autosave` switch remains a separate,

@@ -44,9 +44,9 @@ export interface ChartLayoutTombstone {
   deletedAt: number;
 }
 
-// Bumped when `paneStackPercents` joined the pane snapshot. Readers tolerate any version —
-// every snapshot field is optional-tolerant — so this is a diagnostic marker, not a gate.
-export const CHART_LAYOUT_SCHEMA_VERSION = 2;
+// v2 added `paneStackPercents`; v3 adds positional pane order/collapse/maximize state.
+// Readers tolerate every optional field, so this is a diagnostic marker, not a gate.
+export const CHART_LAYOUT_SCHEMA_VERSION = 3;
 
 const MAX_LAYOUT_NAME_LENGTH = 120;
 

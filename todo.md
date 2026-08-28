@@ -808,6 +808,90 @@ This is generic to any newly listed or retention-bounded Yahoo series, not speci
   still reports 109 unrelated pre-existing findings in `middleware.ts` and `scanner-core`; every
   task-owned TypeScript/TSX file passes focused ESLint.
 
+---
+
+# Indicator pane controls and reload persistence
+
+Requested 2026-08-28: keep collapsed indicator-pane controls usable, prevent the chart navigation
+toolbar from covering collapsed rows, and preserve pane/watchlist UI choices across refreshes.
+
+## Investigation and decisions
+
+- The recording collapses RSI and MACD into two 32 px rows at the bottom of the chart. The global
+  navigation hover target remains absolutely anchored across the bottom 72 px of the entire pane
+  stack, so it covers both collapsed rows, captures their hover area, and draws its toolbar inside
+  the RSI strip. The controls themselves are healthy; the overlay is attached to the wrong bottom
+  edge after the time-scale owner moves upward.
+- Keep the shared navigation controls where they are in the DOM, but offset their trigger, toolbar,
+  and price-scale entry by the exact collapsed tail below the resolved time-scale owner. This is a
+  small geometry correction and avoids duplicating or portalling the controls into every pane row.
+- Saved layouts already own indicator order and pane percentages. Extend each pane snapshot with a
+  compact positional stack-state record: price-row position, collapsed oscillator indexes, and the
+  maximized row. Indicator instance IDs are regenerated during restore, so persisting raw IDs would
+  be incorrect; oscillator indexes round-trip against the already-persisted indicator order.
+- The widget bar is workspace chrome rather than chart layout content. Persist only its selected
+  page (`watchlist`, `alerts`, `objectTree`, or closed) in a guarded, versioned local-storage key.
+  Width, transient menus, and hover state remain session-only.
+- Follow the existing post-render pane-resize commit pattern for collapse, maximize, and price-row
+  moves so the saved-layout writer sees the committed React state and account sync stays the single
+  durable layout boundary.
+
+## Plan and checklist
+
+### 1. Pane geometry and durable state model
+
+- [x] Add pure positional pane-stack snapshot/restore helpers with corrupt/changed-indicator
+      sanitization and a tested collapsed-tail offset calculation.
+- [x] Offset bottom navigation controls to the actual time-scale owner so collapsed rows receive
+      hover and pointer events and the toolbar no longer appears inside them.
+- [x] Extend saved pane snapshots and account-sync schema markers with pane order, collapse, and
+      maximize state; restore those fields instead of clearing them on reload.
+
+### 2. Widget-bar preference
+
+- [x] Add a minimal versioned workspace-UI storage helper with safe parsing and storage failures.
+- [x] Hydrate and persist the widget bar's open page/closed choice without changing guest access
+      rules or storing unrelated transient state.
+
+### 3. Regression coverage and documentation
+
+- [x] Add unit coverage for positional round trips, invalid snapshots, regenerated IDs, and
+      navigation offsets.
+- [x] Add Playwright coverage for collapsing both bottom panes, restoring each via hover, retaining
+      pane state after refresh, and retaining the hidden watchlist.
+- [x] Update `ARCHITECTURE.md` with the pane-stack persistence contract and versioned widget chrome.
+
+### 4. Verification and delivery
+
+- [x] Run focused tests, TypeScript, focused lint, and the production build.
+- [x] Reproduce the recording flow in Playwright and inspect layout, console, and failed requests
+      with browser DevTools; remove screenshots, traces, and temporary server artifacts.
+- [x] Review only task-owned changes, complete the review below, and commit/push them without
+      staging unrelated worktree changes.
+
+## Review
+
+- Moved the shared navigation trigger, toolbar, and price-scale entry above the exact collapsed tail
+  below the time-scale owner. RSI and MACD now both receive hover/pointer events when collapsed, and
+  their Restore controls remain usable instead of the navigation toolbar rendering over them.
+- Added positional pane chrome to the existing saved-layout boundary. Price-row order, collapsed
+  rows, and maximize state now survive reloads and account sync despite regenerated indicator ids;
+  hidden oscillators remain part of the stable order so they cannot shift the price row on refresh.
+- Persisted only the selected widget-bar page/closed state in a guarded browser-local record. The
+  signed-out guest reset uses a non-persisting store path, so logout cannot erase a signed-in user's
+  saved widget-bar choice.
+- Verification passed both focused unit suites, TypeScript, focused ESLint, the optimized production
+  build, and all 17 indicator-pane Playwright tests. The recording regression additionally asserts
+  clean console/page errors, non-aborted request failures, and same-origin HTTP responses. A rebuilt
+  in-app browser pass loaded the chart with the hidden widget bar retained and no console warnings or
+  errors. The temporary browser tabs, local servers, traces, screenshots, and test results were
+  removed.
+- An independent review found the hidden-oscillator order and guest-reset persistence edge cases;
+  both were corrected and covered with refresh, signed-out, and account-sync regressions. The final
+  re-review found no remaining actionable issues.
+- A concurrent candle-loading architecture review remains uncommitted in `ARCHITECTURE.md` and this
+  file; its documentation was preserved in the worktree and excluded from this delivery.
+
 ## Stabilize the Supabase migration container readiness gate
 
 ### Root cause and plan
