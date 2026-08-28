@@ -12,6 +12,11 @@ export interface StockStreamSubscription {
   timeframe: string;
 }
 
+export interface CanonicalStockBarsDelta {
+  candles: Array<CanonicalStockCandle & { revision: string }>;
+  replaceFrom?: number;
+}
+
 export const STOCK_STREAM_POLL_MS = 10_000;
 
 export const stockSeriesKey = ({ symbol, timeframe }: StockStreamSubscription): string =>
@@ -42,8 +47,51 @@ export const createStockStreamSearchParams = (
 export const stockCandleRevision = (candle: CanonicalStockCandle): string =>
   [candle.time, candle.open, candle.high, candle.low, candle.close, candle.volume].join(':');
 
-export const parseCanonicalStockCandles = (payload: unknown): CanonicalStockCandle[] => {
-  if (!Array.isArray(payload)) return [];
+export const createCanonicalStockBarsDelta = (
+  previous: Map<number, string>,
+  candles: readonly CanonicalStockCandle[],
+  authoritative: boolean,
+): CanonicalStockBarsDelta | null => {
+  const currentTimes = new Set(candles.map(({ time }) => time));
+  const missingPreviousTimes = authoritative
+    ? Array.from(previous.keys()).filter((time) => !currentTimes.has(time))
+    : [];
+  const authoritativeStart = candles[0]?.time ?? 1;
+  // A timestamp older than the new tail's first row normally just rolled out
+  // of the fixed latest-N window. Only an omission inside the returned suffix
+  // proves a canonical deletion that clients should apply.
+  const removedTimes = missingPreviousTimes.filter((time) => time >= authoritativeStart);
+  if (authoritative) {
+    for (const time of missingPreviousTimes) previous.delete(time);
+  }
+
+  const revisedCandles: CanonicalStockBarsDelta['candles'] = [];
+  for (const candle of candles) {
+    const revision = stockCandleRevision(candle);
+    if (previous.get(candle.time) === revision) continue;
+    previous.set(candle.time, revision);
+    revisedCandles.push({ ...candle, revision });
+  }
+
+  if (removedTimes.length === 0) {
+    return revisedCandles.length > 0 ? { candles: revisedCandles } : null;
+  }
+
+  return {
+    // When the authoritative tail becomes empty, 1 means replace the complete
+    // positive-timestamp series. Otherwise rebuild from the earliest affected
+    // point with the full current tail, not only the revised subset.
+    replaceFrom: candles.length === 0 ? 1 : Math.min(...removedTimes, authoritativeStart),
+    candles: candles.map((candle) => ({
+      ...candle,
+      revision: stockCandleRevision(candle),
+    })),
+  };
+};
+
+/** Rejects an SSE batch atomically so malformed rows can never accompany a replace directive. */
+export const parseCanonicalStockCandles = (payload: unknown): CanonicalStockCandle[] | null => {
+  if (!Array.isArray(payload)) return null;
 
   const byTime = new Map<number, CanonicalStockCandle>();
   for (const row of payload) {
@@ -59,10 +107,11 @@ export const parseCanonicalStockCandles = (payload: unknown): CanonicalStockCand
             (row as Partial<CanonicalStockCandle>).volume,
           ]
         : null;
-    if (!values || values.length < 6) continue;
+    if (!values || values.length < 6) return null;
     const [time, open, high, low, close, volume] = values;
     if (
       !Number.isSafeInteger(time) ||
+      (time as number) <= 0 ||
       typeof open !== 'number' ||
       !Number.isFinite(open) ||
       open <= 0 ||
@@ -81,9 +130,9 @@ export const parseCanonicalStockCandles = (payload: unknown): CanonicalStockCand
       high < Math.max(open, close) ||
       low > Math.min(open, close)
     ) {
-      continue;
+      return null;
     }
-    byTime.set(time, { time, open, high, low, close, volume });
+    byTime.set(time as number, { time: time as number, open, high, low, close, volume });
   }
 
   return Array.from(byTime.values()).sort((left, right) => left.time - right.time);

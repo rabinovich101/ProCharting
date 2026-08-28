@@ -14,6 +14,8 @@ export type BinanceKline = [number, string, string, string, string, string, ...u
 export interface MarketCandleRequest {
   limit: number;
   endTime?: number;
+  /** Ask cache-first stock routes to await an authoritative tail refresh. */
+  requireConfirmation?: boolean;
   signal?: AbortSignal;
 }
 

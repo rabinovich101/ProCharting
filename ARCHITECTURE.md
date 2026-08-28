@@ -942,6 +942,96 @@ the lake serves what it has from Postgres, fetches only the missing head/tail
 ranges from the external APIs, persists them, and thereby grows into a full
 historical archive over time.
 
+### Interactive candle load and long-idle recovery
+
+The interactive path is now a stale-while-revalidate series state machine. Every pane still starts a
+latest-1,000 request concurrently, and ratio legs still load concurrently, but a pane load owns an
+independent signature, generation, and abort controller. Unchanged panes are skipped when another
+pane changes. `CandleRequestPool` shares one abortable HTTP promise for duplicate series consumers;
+cancelling one pane releases only its lease and aborts the underlying request only after the final
+consumer leaves. Each bootstrap also captures a per-series authority generation. A crypto/stock
+repair or canonical SSE replacement advances that generation before its React commit, so an older
+HTTP result can neither overwrite the pane nor re-persist deleted rows. Same-identity cache-first and
+transport-first races preserve the user's time range and manual price scale.
+
+The browser starts IndexedDB and HTTP reads in parallel, so storage can win first paint but can never
+delay a completed network response. The browser snapshot cache is bounded to 24 identities and
+50,000 rows per identity in both its LRU memory layer and IndexedDB, expires after seven days, and is
+keyed by venue, normalized symbol, interval, session, adjustment policy, cache version, and schema
+generation. Persisted rows were canonical when written, but every read is forcibly reclassified as
+`display-only`: it clears `candlesConfirmed`/`confirmedThrough`, reports `connecting`, and cannot
+drive alerts. Alert evaluation requires an explicitly confirmed pane and at least two candles.
+Overlapping cold IndexedDB reads may finish after a parallel network write (including React
+Strict-Mode effect replay). A miss rechecks the memory layer, and invalid-record cleanup re-reads
+inside one serialized read/write transaction before deleting, so it cannot remove a newer
+canonical snapshot. When the network replaces a cache-first paint for the same generation, the
+time anchor, zoom, and manual price range are preserved instead of resetting under the user.
+
+Stock/index current-tail HTTP uses a separate server snapshot envelope with the same policy identity.
+Only successfully parsed lake output can enter its bounded L1/Redis cache, retained for seven days.
+The route starts Redis lookup and the shared lake refresh together. A sufficiently covered snapshot
+returns immediately with `X-Candle-Cache: stale` and `X-Candle-Confirmed: false`, while Next `after()`
+keeps the already-started canonical refresh alive. `confirm=true` waits for that refresh. Redis get
+and serialized set operations have a 250 ms abortable ceiling and therefore cannot become response
+authority or an unbounded latency gate. Historical `endTime` pagination stays an uncached lake read,
+and every stock path continues to fail closed rather than calling Yahoo/Alpaca around the lake.
+
+Confirmed latest-N stock results replace their authoritative suffix instead of unioning it with old
+rows, so a lake quarantine/deletion cannot be resurrected by Redis. SSE validates strict canonical
+tuples, merges fresh tails into an existing full snapshot, and emits `replaceFrom` plus the complete
+tail when a timestamp disappears inside that tail. Timestamps merely rolling out before the new
+latest-N boundary are preserved as history. A fresh empty result is a post-refresh database re-read
+and therefore tombstones the server/browser fallback; the first SSE observation emits an explicit
+full reset. A degraded empty result is not deletion proof and leaves the last canonical fallback
+displayable but unconfirmed. SSE batches are rejected atomically when any row is malformed, so a
+partially parsed batch can never accompany a replacement boundary. The client buffers those
+replacements while its `confirm=true` repair runs, commits REST plus SSE rows atomically, caps the
+result, preserves either a latest-pinned or timestamp-anchored viewport, and marks the series live
+only after confirmation. Stream errors, degraded statuses, and connection errors clear authority
+immediately.
+
+Synthetic ratio panes propagate the authority of both legs. A confirmed latest-N ratio window
+replaces its proven suffix, so timestamps removed from either canonical leg cannot survive from a
+browser snapshot. When both confirmed legs derive no overlap, the result is an authoritative empty
+tombstone that clears pane history and IndexedDB; degraded no-overlap still preserves the old ratio
+as display-only data.
+
+Crypto uses one coordinator only for venues with active subscriptions. It diffs subscriptions on a
+healthy socket; waits for a matching positive provider acknowledgement or first valid subscribed
+candle before reporting open; rejects negative acknowledgements; and bounds sockets stuck in either
+CONNECTING or open-without-authority. Every subscription added to an already-authorized socket gets
+the same bounded acknowledgement deadline; activity from another stream cannot mask a silently
+rejected addition, while a valid candle acknowledges only its own wire key. Authorized sockets have
+a 60-second inactivity watchdog, Bybit heartbeat/pong handling, and exponential reconnect with
+jitter capped at 30 seconds. Provider events are validated at the shared candle boundary. Normal
+events are keyed by series/timestamp and flushed once per animation frame, producing one ordered
+batch merge and one React update rather than one full-array copy per message.
+
+Every socket open, unexpected timestamp gap, browser `online` event, and return to a visible tab
+starts an overlapped latest-window REST repair. Stream rows received during repair are ordered and
+buffered; generation and abort checks reject obsolete work. Short gaps merge the REST suffix and
+buffer into existing history. When elapsed coverage exceeds the 1,000-row provider cap or has no
+timestamp overlap, the pane replaces its latest window and resets history pagination rather than
+claiming a continuous series. Pending animation-frame rows are transferred into repair, or retained
+as unconfirmed/offline data if the venue fails. All pane, repair, browser-cache, and live-event arrays
+are capped at 50,000 rows; monthly close boundaries are calendar-aware rather than fixed at 30 days.
+
+Deep history remains demand-paged in oldest-first batches of at most 1,000 and its exhausted/loading
+state remains memory-only. The browser snapshot stores the actual bounded rows and historical
+confirmation watermark, not a durable sparse coverage-interval map; long-gap replacement therefore
+repairs the visible/latest window first and lets ordinary pagination refill older history. Dedicated
+cache/reconnect timing telemetry is also not yet exported. Those are observability and deep-history
+enhancements, not authority shortcuts: incomplete or stale panes remain visibly unconfirmed.
+
+Production evidence on 2026-08-28 motivated the outage-safe fast path: the app
+document responded in roughly 0.19 seconds and a crypto chart painted its first candle in roughly
+1.0 second, while `/api/ready` returned 503 with `market-data` unreachable. A direct AAPL candle
+request waited roughly 14.35 seconds before 502, and the browser's stock pane failed after roughly
+6.2 seconds. These numbers describe the observed incident, not healthy-path service-level targets.
+The configured SSH host in the local environment is still not a resolvable production target, so
+container logs and a production database query plan remain external follow-up work rather than a
+reason to bypass the canonical lake.
+
 - **Schema** (`infra/supabase/migrations/006_market_data_candles.sql`,
   `007_market_data_backfill_progress.sql`, and
   `013_market_candles_integrity.sql`, plus token-owned live leases in

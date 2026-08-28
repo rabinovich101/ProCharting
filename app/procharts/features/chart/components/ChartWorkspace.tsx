@@ -74,7 +74,6 @@ import {
   applyLegacyStockMinuteCandle,
   createStockStreamSearchParams,
   parseCanonicalStockCandles,
-  preserveCandleWindowAfterInsertion,
   stockCandleRevision,
   stockSeriesKey,
 } from '@/lib/stock-stream';
@@ -111,14 +110,10 @@ import {
 import { PRICE_SCALE_MODE_OPTIONS } from '@/features/chart/data/price-scale-options';
 import {
   ASSET_DETAILS_ENDPOINT,
-  BINANCE_COINM_SYMBOL_PREFIX,
   BINANCE_COINM_TICKERS_ENDPOINT,
-  BINANCE_FUTURES_SYMBOL_PREFIX,
   BINANCE_FUTURES_TICKERS_ENDPOINT,
   BINANCE_TICKERS_ENDPOINT,
-  BYBIT_FUTURES_SYMBOL_PREFIX,
   BYBIT_FUTURES_TICKERS_ENDPOINT,
-  BYBIT_INVERSE_SYMBOL_PREFIX,
   BYBIT_INVERSE_TICKERS_ENDPOINT,
   BYBIT_SYMBOL_PREFIX,
   BYBIT_TICKERS_ENDPOINT,
@@ -168,10 +163,36 @@ import {
   type WatchlistDropPosition,
 } from '@/features/chart/lib/watchlist-symbols';
 import {
+  getCandleCloseTime,
   TIMELINE_STEPS,
   timeframeToMilliseconds,
   type TimeStep,
 } from '@/features/chart/lib/timeframes';
+import { CandleRequestPool } from '@/features/chart/lib/candle-request-pool';
+import {
+  MAX_CANDLE_SERIES_LENGTH,
+  canEvaluateCandleAlerts,
+  createCandleSeriesAuthorityTracker,
+  mergeOrderedCandleSeries,
+  planCandleTailUpdate,
+  preserveCandleViewRangeOnReplacement,
+  replaceCanonicalCandleSeriesSuffix,
+  updateOrderedCandleTail,
+} from '@/features/chart/lib/candle-series';
+import {
+  CRYPTO_WEBSOCKET_VENUES,
+  createCryptoWebSocketCoordinator,
+  type CryptoCandleEvent,
+  type CryptoCandleSubscription,
+  type CryptoVenueState,
+  type CryptoWebSocketCoordinator,
+  type CryptoWebSocketVenue,
+} from '@/features/chart/lib/crypto-websocket-coordinator';
+import {
+  candleSnapshotCache,
+  createCandleSnapshotIdentity,
+  type CandleSnapshotIdentity,
+} from '@/features/chart/lib/candle-snapshot-cache';
 import {
   fitCanvasText,
   getCanvasFont,
@@ -267,7 +288,12 @@ import {
   scaleValueToPrice,
   translatePriceByScaleDelta,
 } from '@/features/chart/lib/price-scale';
-import { fetchMarketCandles, parseCandles } from '@/features/chart/services/market-data';
+import {
+  fetchMarketCandleBatch,
+  fetchMarketCandles,
+  parseCandles,
+  type MarketCandleBatch,
+} from '@/features/chart/services/market-data';
 import {
   sendUserTrackingEvent,
   type UserTrackingEventType,
@@ -675,6 +701,10 @@ interface ChartPaneState {
   symbol: string;
   timeframe: string;
   candles: Candle[];
+  /** Cached display data cannot drive alerts until this series is reconciled. */
+  candlesConfirmed: boolean;
+  /** Latest candle timestamp covered by an authoritative reconciliation. */
+  confirmedThrough: number | null;
   loading: boolean;
   error: string | null;
   feedStatus: FeedStatus;
@@ -689,6 +719,37 @@ interface ChartPaneState {
   invertPriceScale: boolean;
   manualPriceRange: PriceRange | null;
   viewRange: ViewRange;
+}
+
+interface PaneCandleLoad {
+  signature: string;
+  generation: number;
+  authorityGeneration: number;
+  controller: AbortController;
+  cachedApplied: boolean;
+  networkApplied: boolean;
+}
+
+interface CryptoSeriesRepair {
+  seriesKey: string;
+  subscription: CryptoCandleSubscription;
+  generation: number;
+  startedAt: number;
+  controller: AbortController;
+  bufferedCandles: Candle[];
+  bufferedConfirmedThrough: number | null;
+}
+
+interface PendingCryptoCandleFrame {
+  subscription: CryptoCandleSubscription;
+  candleByTime: Map<number, Candle>;
+  confirmedThrough: number | null;
+}
+
+interface CryptoCandleFrameBatch {
+  subscription: CryptoCandleSubscription;
+  candles: Candle[];
+  confirmedThrough: number | null;
 }
 
 interface BinanceTickerOption {
@@ -3041,6 +3102,8 @@ const createChartPaneState = (
   symbol,
   timeframe,
   candles: [],
+  candlesConfirmed: false,
+  confirmedThrough: null,
   loading: true,
   error: null,
   feedStatus: 'connecting',
@@ -3144,27 +3207,43 @@ const cloneChartPaneState = (source: ChartPaneState): ChartPaneState => ({
   dragMode: 'none',
   pointerArea: 'outside',
 });
-const getStreamKey = (symbol: string, timeframe: string) =>
-  `${stripExchangePrefix(symbol).toLowerCase()}@kline_${timeframe}`;
 
-const OUR_TO_BYBIT_INTERVAL: Record<string, string> = {
-  '1m': '1',
-  '5m': '5',
-  '15m': '15',
-  '30m': '30',
-  '1h': '60',
-  '4h': '240',
-  '8h': '480',
-  '12h': '720',
-  '1d': 'D',
-  '1w': 'W',
-  '1M': 'M',
+const createPaneCandleSnapshotIdentity = (
+  symbol: string,
+  timeframe: string,
+): CandleSnapshotIdentity =>
+  createCandleSnapshotIdentity({
+    venue: getSymbolVenue(symbol),
+    symbol,
+    interval: timeframe,
+  });
+
+const paneCandleSeriesKey = (symbol: string, timeframe: string) =>
+  `${getSymbolVenue(symbol)}\u0000${stripExchangePrefix(symbol).toUpperCase()}\u0000${timeframe}`;
+
+const getLastClosedCandleTime = (
+  candles: readonly Candle[],
+  timeframe: string,
+  now = Date.now(),
+): number | null => {
+  for (let index = candles.length - 1; index >= 0; index -= 1) {
+    const candle = candles[index]!;
+    if (getCandleCloseTime(candle.time, timeframe) <= now) return candle.time;
+  }
+  return null;
 };
-const BYBIT_TO_OUR_INTERVAL: Record<string, string> = Object.fromEntries(
-  Object.entries(OUR_TO_BYBIT_INTERVAL).map(([ours, bybit]) => [bybit, ours])
-);
-const getBybitStreamTopic = (symbol: string, timeframe: string) =>
-  `kline.${OUR_TO_BYBIT_INTERVAL[timeframe] ?? timeframe}.${stripExchangePrefix(symbol)}`;
+
+const isAbortError = (error: unknown) =>
+  error instanceof DOMException && error.name === 'AbortError';
+
+const CRYPTO_REPAIR_PROVIDER_LIMIT = 1_000;
+const CRYPTO_REPAIR_OVERLAP_BARS = 3;
+// Calendar months are 28-31 days; a fixed 30-day successor check invents gaps.
+const getCryptoExpectedIntervalMs = (timeframe: string) =>
+  timeframe === '1M' ? undefined : timeframeToMilliseconds(timeframe);
+const CRYPTO_WEBSOCKET_VENUE_SET = new Set<Venue>(CRYPTO_WEBSOCKET_VENUES);
+const isCryptoWebSocketVenue = (venue: Venue): venue is CryptoWebSocketVenue =>
+  CRYPTO_WEBSOCKET_VENUE_SET.has(venue);
 
 
 const getLockedPriceRangeForView = (pane: ChartPaneState, viewRange: ViewRange) =>
@@ -4001,8 +4080,6 @@ const hitTestPatternRenderModel = (model: PatternRenderModel, x: number, y: numb
 
 const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const isBybitSymbol = (symbol: string) => getSymbolVenue(symbol) === 'bybit-spot';
 
 const isBinanceTickerOption = (value: unknown): value is BinanceTickerOption =>
   isObjectRecord(value) &&
@@ -4884,12 +4961,12 @@ function ChartWorkspaceContent() {
   };
   /** Wall-clock of the last countdown-driven repaint; see COUNTDOWN_FRAME_INTERVAL_MS. */
   const countdownFrameAtRef = useRef(0);
-  const socketRef = useRef<WebSocket | null>(null);
-  const bybitSocketRef = useRef<WebSocket | null>(null);
-  const binanceFuturesSocketRef = useRef<WebSocket | null>(null);
-  const binanceCoinMSocketRef = useRef<WebSocket | null>(null);
-  const bybitFuturesSocketRef = useRef<WebSocket | null>(null);
-  const bybitInverseSocketRef = useRef<WebSocket | null>(null);
+  const cryptoCoordinatorRef = useRef<CryptoWebSocketCoordinator | null>(null);
+  const cryptoVenueStatesRef = useRef<Map<CryptoWebSocketVenue, CryptoVenueState>>(new Map());
+  const cryptoRepairsRef = useRef<Map<string, CryptoSeriesRepair>>(new Map());
+  const cryptoRepairGenerationRef = useRef(0);
+  const pendingCryptoCandleFramesRef = useRef<Map<string, PendingCryptoCandleFrame>>(new Map());
+  const cryptoCandleFlushFrameRef = useRef<number | undefined>(undefined);
   // Yahoo Finance has no supported public stock WebSocket for this app, so the
   // browser consumes the server-side polling relay instead (see app/api/stocks/stream).
   const stockEventSourceRef = useRef<EventSource | null>(null);
@@ -4899,12 +4976,6 @@ function ChartWorkspaceContent() {
   const selectedDrawingToolbarRef = useRef<HTMLDivElement>(null);
   const symbolSearchInputRef = useRef<HTMLInputElement>(null);
   const indicatorLegendRef = useRef<HTMLDivElement>(null);
-  const activeStreamsRef = useRef<Set<string>>(new Set());
-  const bybitActiveStreamsRef = useRef<Set<string>>(new Set());
-  const binanceFuturesActiveStreamsRef = useRef<Set<string>>(new Set());
-  const binanceCoinMActiveStreamsRef = useRef<Set<string>>(new Set());
-  const bybitFuturesActiveStreamsRef = useRef<Set<string>>(new Set());
-  const bybitInverseActiveStreamsRef = useRef<Set<string>>(new Set());
   const paneStatesRef = useRef<ChartPaneState[]>([]);
   /** Untruncated panes, for the few callers that must see past the replay cursor. */
   const livePaneStatesRef = useRef<ChartPaneState[]>([]);
@@ -4917,6 +4988,10 @@ function ChartWorkspaceContent() {
   const shouldFollowLatestCandle = (viewRange: ViewRange, candleCount: number) =>
     !replayActiveRef.current && isLatestCandleVisible(viewRange, candleCount);
   const historyBackfillRef = useRef<Map<string, { loading: boolean; exhausted: boolean }>>(new Map());
+  const paneCandleLoadsRef = useRef<Map<number, PaneCandleLoad>>(new Map());
+  const paneCandleLoadGenerationRef = useRef(0);
+  const [candleSeriesAuthorityTracker] = useState(() => createCandleSeriesAuthorityTracker());
+  const candleRequestPoolRef = useRef(new CandleRequestPool<MarketCandleBatch>());
   const chartBoundsRefs = useRef<ChartInteractionBounds[]>([createDefaultChartBounds()]);
   const priceAxisWidthRefs = useRef<number[]>([]);
   const renderedPriceAxisWidthRefs = useRef<number[]>([]);
@@ -6420,7 +6495,9 @@ function ChartWorkspaceContent() {
     return nextCache.map((cache) => cache.seriesById);
   }, [displayPanes, paneIndicatorsByPane]);
   const chartAlertSnapshots = useMemo<ChartAlertRuntimeSnapshot[]>(() => {
-    return displayPanes.map((pane, paneIndex) => {
+    return displayPanes.flatMap((pane, paneIndex) => {
+      if (!canEvaluateCandleAlerts(pane.candlesConfirmed, pane.candles.length)) return [];
+
       const currentIndex = pane.candles.length - 1;
       const previousIndex = currentIndex - 1;
       const currentCandle = pane.candles[currentIndex];
@@ -6480,7 +6557,7 @@ function ChartWorkspaceContent() {
       }
 
       const symbolOption = getSymbolSearchOption(pane.symbol, symbolSearchOptions);
-      return {
+      return [{
         symbol: pane.symbol,
         interval: pane.timeframe,
         ticker: stripExchangePrefix(pane.symbol),
@@ -6491,7 +6568,7 @@ function ChartWorkspaceContent() {
         current: currentValues,
         previous: previousValues,
         sources,
-      };
+      }];
     });
   }, [displayPanes, paneIndicatorSeries, paneIndicatorsByPane, symbolSearchOptions]);
   const {
@@ -6660,6 +6737,8 @@ function ChartWorkspaceContent() {
             ? {
                 symbol,
                 candles: [],
+                candlesConfirmed: false,
+                confirmedThrough: null,
                 loading: true,
                 error: null,
                 mousePos: null,
@@ -6798,6 +6877,14 @@ function ChartWorkspaceContent() {
   });
   const paneMarketRequestKey = chartPanes
     .map((pane, index) => `${index}:${pane.symbol}:${pane.timeframe}:${pane.refreshNonce}`)
+    .join('|');
+  const cryptoPaneRequestKey = chartPanes
+    .flatMap((pane, index) => {
+      const venue = getSymbolVenue(pane.symbol);
+      return isCryptoWebSocketVenue(venue)
+        ? [`${index}:${paneCandleSeriesKey(pane.symbol, pane.timeframe)}`]
+        : [];
+    })
     .join('|');
   const stockSeriesRequestKey = Array.from(
     new Set(
@@ -7921,6 +8008,20 @@ function ChartWorkspaceContent() {
 
   const updatePaneState = (paneIndex: number, updater: (pane: ChartPaneState) => ChartPaneState) => {
     setChartPanes((current) => current.map((pane, index) => (index === paneIndex ? updater(pane) : pane)));
+  };
+
+  const persistCanonicalPaneSnapshot = (
+    symbol: string,
+    timeframe: string,
+    candles: readonly Candle[],
+    confirmedThrough: number | null,
+  ) => {
+    if (candles.length === 0 || confirmedThrough === null) return;
+    void candleSnapshotCache.put(createPaneCandleSnapshotIdentity(symbol, timeframe), {
+      candles,
+      confirmedAt: Date.now(),
+      confirmedThrough,
+    });
   };
 
   const getPaneHoverState = (paneIndex: number) =>
@@ -9137,78 +9238,363 @@ function ChartWorkspaceContent() {
   }, [paneCount, selectedLayoutId]);
 
   useEffect(() => {
-    const paneRequests = paneStatesRef.current.map((pane, index) => ({
-      index,
-      symbol: pane.symbol,
-      timeframe: pane.timeframe,
-    }));
-    const controllers: AbortController[] = [];
+    const retainedPaneIndexes = new Set<number>();
+    chartPanes.forEach((requestPane, index) => {
+      retainedPaneIndexes.add(index);
+      const seriesKey = paneCandleSeriesKey(requestPane.symbol, requestPane.timeframe);
+      const signature = `${seriesKey}\u0000${requestPane.refreshNonce}`;
+      const previousLoad = paneCandleLoadsRef.current.get(index);
+      if (previousLoad?.signature === signature) return;
+      previousLoad?.controller.abort();
 
-    paneRequests.forEach((request) => {
       const controller = new AbortController();
-      controllers.push(controller);
+      const load: PaneCandleLoad = {
+        signature,
+        generation: ++paneCandleLoadGenerationRef.current,
+        authorityGeneration: candleSeriesAuthorityTracker.capture(seriesKey),
+        controller,
+        cachedApplied: false,
+        networkApplied: false,
+      };
+      paneCandleLoadsRef.current.set(index, load);
+      const identity = createPaneCandleSnapshotIdentity(requestPane.symbol, requestPane.timeframe);
+      const isCurrentLoad = () =>
+        !controller.signal.aborted &&
+        paneCandleLoadsRef.current.get(index) === load &&
+        candleSeriesAuthorityTracker.isCurrent(seriesKey, load.authorityGeneration);
 
-      updatePaneState(request.index, (pane) =>
-        pane.symbol === request.symbol && pane.timeframe === request.timeframe
+      updatePaneState(index, (pane) =>
+        pane.symbol === requestPane.symbol &&
+        pane.timeframe === requestPane.timeframe &&
+        pane.refreshNonce === requestPane.refreshNonce
           ? {
               ...pane,
-              loading: true,
+              loading: pane.candles.length === 0,
               error: null,
+              candlesConfirmed: false,
+              confirmedThrough: null,
               feedStatus: pane.feedStatus === 'offline' ? 'connecting' : pane.feedStatus,
             }
           : pane
       );
 
-      const fetchData = async () => {
-        try {
-          const formattedCandles = await fetchMarketCandles(request.symbol, request.timeframe, {
-            limit: 1000,
-            signal: controller.signal,
-          });
-          // Fresh initial load drops previously backfilled history, so the
-          // exhausted/loading flags for this feed must start over as well.
-          historyBackfillRef.current.delete(`${request.symbol}|${request.timeframe}`);
-          setChartPanes((current) =>
-            current.map((pane, index) =>
-              index === request.index && pane.symbol === request.symbol && pane.timeframe === request.timeframe
-                ? {
-                    ...pane,
-                    candles: formattedCandles,
+      // IndexedDB and the network start together. The cache usually wins first paint,
+      // but a slow storage backend can never hold up an already-finished response.
+      void candleSnapshotCache.get(identity).then((snapshot) => {
+        if (!snapshot || snapshot.candles.length === 0 || !isCurrentLoad() || load.networkApplied) {
+          return;
+        }
+        setChartPanes((current) =>
+          current.map((pane, paneIndex) => {
+            if (
+              paneIndex !== index ||
+              pane.symbol !== requestPane.symbol ||
+              pane.timeframe !== requestPane.timeframe ||
+              pane.refreshNonce !== requestPane.refreshNonce ||
+              pane.candles.length > 0 ||
+              !isCurrentLoad() ||
+              load.networkApplied
+            ) {
+              return pane;
+            }
+            load.cachedApplied = true;
+            return {
+              ...pane,
+              candles: snapshot.candles,
+              candlesConfirmed: false,
+              confirmedThrough: null,
               loading: false,
               error: null,
-              feedStatus: getSymbolVenue(request.symbol) === 'expression' ? 'live' : pane.feedStatus,
+              feedStatus: 'connecting',
               lockedPriceToBarRatio: null,
               manualPriceRange: null,
-              viewRange: createResetViewRange(formattedCandles.length),
-            }
-                : pane
-            )
+              viewRange: createResetViewRange(snapshot.candles.length),
+            };
+          }),
+        );
+      });
+
+      const fetchData = async () => {
+        try {
+          const batch = await candleRequestPoolRef.current.acquire(
+            `${seriesKey}\u0000latest\u00001000`,
+            controller.signal,
+            (signal) =>
+              fetchMarketCandleBatch(requestPane.symbol, requestPane.timeframe, {
+                limit: 1000,
+                signal,
+              }),
           );
+          if (!isCurrentLoad()) return;
+          load.networkApplied = true;
+          const formattedCandles = mergeOrderedCandleSeries([], batch.candles, {
+            maximumLength: MAX_CANDLE_SERIES_LENGTH,
+          }).candles;
+          const confirmedThrough = batch.confirmed
+            ? getLastClosedCandleTime(formattedCandles, requestPane.timeframe)
+            : null;
+          const isConfirmedExpression =
+            batch.confirmed && getSymbolVenue(requestPane.symbol) === 'expression';
+          // Fresh initial load drops previously backfilled history, so the
+          // exhausted/loading flags for this feed must start over as well.
+          historyBackfillRef.current.delete(`${requestPane.symbol}|${requestPane.timeframe}`);
+          setChartPanes((current) =>
+            current.map((pane, paneIndex) => {
+              if (
+                paneIndex !== loadPaneIndex ||
+                pane.symbol !== requestPane.symbol ||
+                pane.timeframe !== requestPane.timeframe ||
+                pane.refreshNonce !== requestPane.refreshNonce ||
+                !isCurrentLoad()
+              ) {
+                return pane;
+              }
+
+              // A socket/SSE repair can finish while this bootstrap is still in
+              // flight. Preserve its newer canonical tail instead of allowing the
+              // older HTTP response to roll the pane backward.
+              const liveMerge = pane.candlesConfirmed && !isConfirmedExpression
+                ? mergeOrderedCandleSeries(formattedCandles, pane.candles, {
+                    maximumLength: MAX_CANDLE_SERIES_LENGTH,
+                  })
+                : null;
+              const candles = isConfirmedExpression
+                ? replaceCanonicalCandleSeriesSuffix(pane.candles, formattedCandles, {
+                    maximumLength: MAX_CANDLE_SERIES_LENGTH,
+                  })
+                : (liveMerge?.candles ?? formattedCandles);
+              const candlesConfirmed = batch.confirmed || pane.candlesConfirmed;
+              const nextConfirmedThrough = candlesConfirmed
+                ? isConfirmedExpression
+                  ? getLastClosedCandleTime(candles, requestPane.timeframe)
+                  : Math.max(confirmedThrough ?? 0, pane.confirmedThrough ?? 0) || null
+                : null;
+              const preserveSameIdentityViewport =
+                candles.length > 0 &&
+                pane.candles.length > 0 &&
+                (liveMerge !== null || load.cachedApplied || isConfirmedExpression);
+              return {
+                ...pane,
+                candles,
+                candlesConfirmed,
+                confirmedThrough: nextConfirmedThrough,
+                loading: false,
+                error: null,
+                feedStatus:
+                  getSymbolVenue(requestPane.symbol) === 'expression' && candlesConfirmed
+                    ? 'live'
+                    : pane.feedStatus,
+                lockedPriceToBarRatio: preserveSameIdentityViewport
+                  ? pane.lockedPriceToBarRatio
+                  : null,
+                manualPriceRange: preserveSameIdentityViewport ? pane.manualPriceRange : null,
+                viewRange: preserveSameIdentityViewport
+                  ? preserveCandleViewRangeOnReplacement(
+                      pane.candles,
+                      candles,
+                      pane.viewRange,
+                      shouldFollowLatestCandle(pane.viewRange, pane.candles.length),
+                    )
+                  : createResetViewRange(candles.length),
+              };
+            }),
+          );
+          if (batch.confirmed) {
+            if (formattedCandles.length === 0) {
+              const currentPane = livePaneStatesRef.current[loadPaneIndex];
+              const hasNewerConfirmedCandles =
+                currentPane?.symbol === requestPane.symbol &&
+                currentPane.timeframe === requestPane.timeframe &&
+                currentPane.candlesConfirmed &&
+                currentPane.candles.length > 0;
+              if (isConfirmedExpression || !hasNewerConfirmedCandles) {
+                void candleSnapshotCache.delete(identity);
+              }
+            } else {
+              persistCanonicalPaneSnapshot(
+                requestPane.symbol,
+                requestPane.timeframe,
+                formattedCandles,
+                confirmedThrough,
+              );
+            }
+          }
+
+          // Synthetic panes have no transport of their own. If a stock leg was
+          // served cache-first, explicitly join the server's shared tail refresh
+          // so the ratio can progress from display-only to authoritative.
+          if (!batch.confirmed && getSymbolVenue(requestPane.symbol) === 'expression') {
+            try {
+              const confirmationBatch = await candleRequestPoolRef.current.acquire(
+                `${seriesKey}\u0000confirmed\u00001000`,
+                controller.signal,
+                (signal) =>
+                  fetchMarketCandleBatch(requestPane.symbol, requestPane.timeframe, {
+                    limit: 1000,
+                    requireConfirmation: true,
+                    signal,
+                  }),
+              );
+              if (!isCurrentLoad() || !confirmationBatch.confirmed) {
+                if (isCurrentLoad()) {
+                  updatePaneState(loadPaneIndex, (pane) =>
+                    pane.symbol === requestPane.symbol &&
+                    pane.timeframe === requestPane.timeframe &&
+                    pane.refreshNonce === requestPane.refreshNonce
+                      ? {
+                          ...pane,
+                          candlesConfirmed: false,
+                          confirmedThrough: null,
+                          feedStatus: 'degraded',
+                        }
+                      : pane,
+                  );
+                }
+                return;
+              }
+
+              const confirmedCandles = mergeOrderedCandleSeries(
+                [],
+                confirmationBatch.candles,
+                { maximumLength: MAX_CANDLE_SERIES_LENGTH },
+              ).candles;
+              if (confirmedCandles.length === 0) {
+                historyBackfillRef.current.delete(
+                  `${requestPane.symbol}|${requestPane.timeframe}`,
+                );
+                setChartPanes((current) =>
+                  current.map((pane, paneIndex) =>
+                    paneIndex === loadPaneIndex &&
+                    pane.symbol === requestPane.symbol &&
+                    pane.timeframe === requestPane.timeframe &&
+                    pane.refreshNonce === requestPane.refreshNonce &&
+                    isCurrentLoad()
+                      ? {
+                          ...pane,
+                          candles: [],
+                          candlesConfirmed: true,
+                          confirmedThrough: null,
+                          loading: false,
+                          error: null,
+                          feedStatus: 'live',
+                          lockedPriceToBarRatio: null,
+                          manualPriceRange: null,
+                          viewRange: createResetViewRange(0),
+                        }
+                      : pane,
+                  ),
+                );
+                if (isCurrentLoad()) void candleSnapshotCache.delete(identity);
+                return;
+              }
+              const confirmationThrough = getLastClosedCandleTime(
+                confirmedCandles,
+                requestPane.timeframe,
+              );
+              setChartPanes((current) =>
+                current.map((pane, paneIndex) => {
+                  if (
+                    paneIndex !== loadPaneIndex ||
+                    pane.symbol !== requestPane.symbol ||
+                    pane.timeframe !== requestPane.timeframe ||
+                    pane.refreshNonce !== requestPane.refreshNonce ||
+                    !isCurrentLoad()
+                  ) {
+                    return pane;
+                  }
+                  const candles = replaceCanonicalCandleSeriesSuffix(
+                    pane.candles,
+                    confirmedCandles,
+                    {
+                      maximumLength: MAX_CANDLE_SERIES_LENGTH,
+                    },
+                  );
+                  return {
+                    ...pane,
+                    candles,
+                    candlesConfirmed: true,
+                    confirmedThrough: confirmationThrough,
+                    feedStatus: 'live',
+                    viewRange: preserveCandleViewRangeOnReplacement(
+                      pane.candles,
+                      candles,
+                      pane.viewRange,
+                      shouldFollowLatestCandle(pane.viewRange, pane.candles.length),
+                    ),
+                  };
+                }),
+              );
+              persistCanonicalPaneSnapshot(
+                requestPane.symbol,
+                requestPane.timeframe,
+                confirmedCandles,
+                confirmationThrough,
+              );
+            } catch (confirmationError) {
+              if (isAbortError(confirmationError) || !isCurrentLoad()) return;
+              updatePaneState(loadPaneIndex, (pane) =>
+                pane.symbol === requestPane.symbol &&
+                pane.timeframe === requestPane.timeframe &&
+                pane.refreshNonce === requestPane.refreshNonce
+                  ? {
+                      ...pane,
+                      candlesConfirmed: false,
+                      confirmedThrough: null,
+                      feedStatus: 'degraded',
+                    }
+                  : pane,
+              );
+            }
+          }
         } catch (fetchError) {
-          if (fetchError instanceof DOMException && fetchError.name === 'AbortError') return;
+          if (isAbortError(fetchError) || !isCurrentLoad()) return;
 
           setChartPanes((current) =>
             current.map((pane, index) =>
-              index === request.index && pane.symbol === request.symbol && pane.timeframe === request.timeframe
-                ? {
-                    ...pane,
-                    candles: [],
-                    loading: false,
-                    error: fetchError instanceof Error ? fetchError.message : 'Failed to fetch market data.',
-                  }
+              index === loadPaneIndex &&
+              pane.symbol === requestPane.symbol &&
+              pane.timeframe === requestPane.timeframe &&
+              pane.refreshNonce === requestPane.refreshNonce
+                ? pane.candlesConfirmed
+                  ? { ...pane, loading: false, error: null }
+                  : {
+                      ...pane,
+                      loading: false,
+                      candlesConfirmed: false,
+                      confirmedThrough: null,
+                      feedStatus: pane.candles.length > 0 ? 'degraded' : 'offline',
+                      error:
+                        pane.candles.length > 0 || load.cachedApplied
+                          ? null
+                          : fetchError instanceof Error
+                            ? fetchError.message
+                            : 'Failed to fetch market data.',
+                    }
                 : pane
-            )
+            ),
           );
         }
       };
 
+      const loadPaneIndex = index;
       void fetchData();
     });
 
-    return () => {
-      controllers.forEach((controller) => controller.abort());
-    };
+    for (const [paneIndex, load] of paneCandleLoadsRef.current) {
+      if (retainedPaneIndexes.has(paneIndex)) continue;
+      load.controller.abort();
+      paneCandleLoadsRef.current.delete(paneIndex);
+    }
   }, [paneMarketRequestKey]);
+
+  useEffect(
+    () => () => {
+      for (const load of paneCandleLoadsRef.current.values()) load.controller.abort();
+      paneCandleLoadsRef.current.clear();
+      candleRequestPoolRef.current.abortAll();
+    },
+    [],
+  );
 
   // TradingView-style history backfill: when the visible range nears the oldest loaded
   // candle, fetch another page of older candles. Fit-all ranges expand with each page;
@@ -9289,985 +9675,661 @@ function ChartWorkspaceContent() {
     });
   }, [chartPanes]);
 
-  useEffect(() => {
-    let isActive = true;
-    const ws = new WebSocket('wss://stream.binance.com:9443/ws');
-    socketRef.current = ws;
+  const getCurrentCryptoSubscriptions = () => {
+    const subscriptions = new Map<string, CryptoCandleSubscription>();
+    for (const pane of livePaneStatesRef.current) {
+      const venue = getSymbolVenue(pane.symbol);
+      if (!isCryptoWebSocketVenue(venue)) continue;
+      const subscription = { venue, symbol: pane.symbol, timeframe: pane.timeframe };
+      subscriptions.set(paneCandleSeriesKey(pane.symbol, pane.timeframe), subscription);
+    }
+    return subscriptions;
+  };
 
-    const sendStreamRequest = (method: 'SUBSCRIBE' | 'UNSUBSCRIBE', streams: string[]) => {
-      if (ws.readyState !== WebSocket.OPEN) return;
-      if (streams.length === 0) return;
+  const getCryptoRepairRequiredBars = (
+    pane: ChartPaneState,
+    intervalMs: number,
+    now: number,
+  ) => {
+    const anchorTime = pane.confirmedThrough ?? pane.candles[pane.candles.length - 1]?.time ?? null;
+    if (anchorTime === null) return Number.POSITIVE_INFINITY;
+    const barsSinceAnchor = Math.floor(Math.max(0, now - anchorTime) / intervalMs) + 1;
+    return barsSinceAnchor + CRYPTO_REPAIR_OVERLAP_BARS;
+  };
 
-      ws.send(
-        JSON.stringify({
-          method,
-          params: streams,
-          id: Date.now(),
-        })
-      );
-    };
+  const getCryptoRepairRequestLimit = (
+    seriesKey: string,
+    timeframe: string,
+    now: number,
+  ) => {
+    const intervalMs = timeframeToMilliseconds(timeframe);
+    let requiredBars = CRYPTO_REPAIR_OVERLAP_BARS;
+    for (const pane of livePaneStatesRef.current) {
+      if (paneCandleSeriesKey(pane.symbol, pane.timeframe) !== seriesKey) continue;
+      requiredBars = Math.max(requiredBars, getCryptoRepairRequiredBars(pane, intervalMs, now));
+    }
+    return Math.min(CRYPTO_REPAIR_PROVIDER_LIMIT, requiredBars);
+  };
 
-    ws.onopen = () => {
-      if (!isActive) return;
+  const getCryptoNextViewRange = (
+    pane: ChartPaneState,
+    nextCandleCount: number,
+    droppedFromStart: number,
+    insertions: readonly { index: number; count: number }[],
+    reset: boolean,
+  ) => {
+    if (reset || nextCandleCount === 0) return createResetViewRange(nextCandleCount);
 
-      const streams = Array.from(
-        new Set(
-          paneStatesRef.current
-            .filter((pane) => getSymbolVenue(pane.symbol) === 'binance-spot')
-            .map((pane) => getStreamKey(pane.symbol, pane.timeframe))
-        )
-      );
-      activeStreamsRef.current = new Set(streams);
-      sendStreamRequest('SUBSCRIBE', streams);
-      setChartPanes((current) =>
-        current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-spot' ? { ...pane, feedStatus: 'live' } : pane))
-      );
-    };
-    ws.onerror = () => {
-      if (isActive) {
-        setChartPanes((current) =>
-          current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-spot' ? { ...pane, feedStatus: 'offline' } : pane))
-        );
-      }
-    };
-    ws.onclose = () => {
-      if (isActive) {
-        setChartPanes((current) =>
-          current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-spot' ? { ...pane, feedStatus: 'offline' } : pane))
-        );
-      }
-    };
-
-    ws.onmessage = (event) => {
-      if (!isActive) return;
-
-      const data = JSON.parse(event.data);
-      if (data.result !== undefined || !data.k) return;
-
-      const eventSymbol = String(data.s);
-      const eventTimeframe = String(data.k.i);
-
-      const newCandle: Candle = {
-        time: Number(data.k.t),
-        open: Number(data.k.o),
-        high: Number(data.k.h),
-        low: Number(data.k.l),
-        close: Number(data.k.c),
-        volume: Number(data.k.v),
+    const currentRange = pane.viewRange;
+    if (shouldFollowLatestCandle(currentRange, pane.candles.length)) {
+      const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
+      const nextStartIndex = nextCandleCount + futureBars - currentRange.candlesPerView;
+      return {
+        ...currentRange,
+        startIndex: nextStartIndex,
+        endIndex: nextStartIndex + currentRange.candlesPerView,
       };
+    }
 
-      if (Object.values(newCandle).some((value) => !Number.isFinite(value))) return;
+    let startIndex = currentRange.startIndex - droppedFromStart;
+    let endIndex = currentRange.endIndex - droppedFromStart;
+    for (const insertion of insertions) {
+      if (insertion.index > startIndex) continue;
+      startIndex += insertion.count;
+      endIndex += insertion.count;
+    }
+    if (startIndex === currentRange.startIndex && endIndex === currentRange.endIndex) {
+      return currentRange;
+    }
+    return { ...currentRange, startIndex, endIndex };
+  };
 
-      // Field V = taker buy base asset volume (real aggressor buys).
-      const wsTakerBuyVolume = Number(data.k.V);
-      if (Number.isFinite(wsTakerBuyVolume) && wsTakerBuyVolume >= 0) {
-        newCandle.takerBuyVolume = wsTakerBuyVolume;
+  const bufferCryptoCandle = (repair: CryptoSeriesRepair, event: CryptoCandleEvent) => {
+    const expectedIntervalMs = getCryptoExpectedIntervalMs(repair.subscription.timeframe);
+    const currentTail = repair.bufferedCandles[repair.bufferedCandles.length - 1];
+    const plan = planCandleTailUpdate(currentTail, event.candle, expectedIntervalMs);
+    if (plan.kind !== 'duplicate') {
+      repair.bufferedCandles = updateOrderedCandleTail(
+        repair.bufferedCandles,
+        event.candle,
+        { expectedIntervalMs, maximumLength: MAX_CANDLE_SERIES_LENGTH },
+      ).candles;
+    }
+    if (event.closed === true) {
+      repair.bufferedConfirmedThrough = Math.max(
+        repair.bufferedConfirmedThrough ?? 0,
+        event.candle.time,
+      );
+    }
+  };
+
+  const takePendingCryptoCandleFrames = (
+    matches: (seriesKey: string, frame: PendingCryptoCandleFrame) => boolean = () => true,
+  ) => {
+    const batches = new Map<string, CryptoCandleFrameBatch>();
+    for (const [seriesKey, frame] of pendingCryptoCandleFramesRef.current) {
+      if (!matches(seriesKey, frame)) continue;
+      pendingCryptoCandleFramesRef.current.delete(seriesKey);
+      batches.set(seriesKey, {
+        subscription: frame.subscription,
+        candles: Array.from(frame.candleByTime.values())
+          .sort((left, right) => left.time - right.time)
+          .slice(-MAX_CANDLE_SERIES_LENGTH),
+        confirmedThrough: frame.confirmedThrough,
+      });
+    }
+
+    if (
+      pendingCryptoCandleFramesRef.current.size === 0 &&
+      cryptoCandleFlushFrameRef.current !== undefined
+    ) {
+      window.cancelAnimationFrame(cryptoCandleFlushFrameRef.current);
+      cryptoCandleFlushFrameRef.current = undefined;
+    }
+    return batches;
+  };
+
+  const mergeCryptoCandleFrameIntoRepair = (
+    repair: CryptoSeriesRepair,
+    batch: CryptoCandleFrameBatch,
+    batchIsNewer: boolean,
+  ) => {
+    const expectedIntervalMs = getCryptoExpectedIntervalMs(repair.subscription.timeframe);
+    const existing = batchIsNewer ? repair.bufferedCandles : batch.candles;
+    const incoming = batchIsNewer ? batch.candles : repair.bufferedCandles;
+    repair.bufferedCandles = mergeOrderedCandleSeries(existing, incoming, {
+      expectedIntervalMs,
+      maximumLength: MAX_CANDLE_SERIES_LENGTH,
+    }).candles;
+    repair.bufferedConfirmedThrough =
+      Math.max(repair.bufferedConfirmedThrough ?? 0, batch.confirmedThrough ?? 0) || null;
+  };
+
+  const cryptoCandleFrameHasGap = (
+    pane: ChartPaneState,
+    batch: CryptoCandleFrameBatch,
+    expectedIntervalMs: number | undefined,
+  ) => {
+    let tail = pane.candles[pane.candles.length - 1];
+    for (const candle of batch.candles) {
+      const plan = planCandleTailUpdate(tail, candle, expectedIntervalMs);
+      if (plan.gap) return true;
+      if (!tail || candle.time >= tail.time) tail = candle;
+    }
+    return false;
+  };
+
+  const mergeCryptoRepairForPane = (
+    pane: ChartPaneState,
+    repair: CryptoSeriesRepair,
+    repairCandles: readonly Candle[],
+  ) => {
+    const intervalMs = timeframeToMilliseconds(repair.subscription.timeframe);
+    const expectedIntervalMs = getCryptoExpectedIntervalMs(repair.subscription.timeframe);
+    const anchorTime = pane.confirmedThrough ?? pane.candles[pane.candles.length - 1]?.time ?? null;
+    const firstRepairTime = repairCandles[0]?.time ?? null;
+    const exceedsProviderWindow =
+      getCryptoRepairRequiredBars(pane, intervalMs, repair.startedAt) >
+      CRYPTO_REPAIR_PROVIDER_LIMIT;
+    const repairDoesNotReachTail =
+      anchorTime !== null &&
+      firstRepairTime !== null &&
+      firstRepairTime > anchorTime;
+    const replaceLatestWindow =
+      anchorTime === null || exceedsProviderWindow || repairDoesNotReachTail;
+    const merged = mergeOrderedCandleSeries(
+      replaceLatestWindow ? [] : pane.candles,
+      repairCandles,
+      { expectedIntervalMs, maximumLength: MAX_CANDLE_SERIES_LENGTH },
+    );
+    const wallClockConfirmedThrough = getLastClosedCandleTime(
+      merged.candles,
+      repair.subscription.timeframe,
+    );
+    const confirmedThrough = Math.max(
+      wallClockConfirmedThrough ?? 0,
+      repair.bufferedConfirmedThrough ?? 0,
+    ) || null;
+
+    return {
+      candles: merged.candles,
+      confirmedThrough,
+      replaceLatestWindow,
+      viewRange: getCryptoNextViewRange(
+        pane,
+        merged.candles.length,
+        merged.metadata.droppedFromStart,
+        merged.metadata.insertions,
+        replaceLatestWindow,
+      ),
+    };
+  };
+
+  const failCryptoRepair = (repair: CryptoSeriesRepair) => {
+    const currentRepair = cryptoRepairsRef.current.get(repair.seriesKey);
+    if (currentRepair !== repair || currentRepair.generation !== repair.generation) return;
+    cryptoRepairsRef.current.delete(repair.seriesKey);
+    const expectedIntervalMs = getCryptoExpectedIntervalMs(repair.subscription.timeframe);
+
+    setChartPanes((current) =>
+      current.map((pane) => {
+        if (paneCandleSeriesKey(pane.symbol, pane.timeframe) !== repair.seriesKey) return pane;
+        const merged =
+          repair.bufferedCandles.length === 0
+            ? null
+            : mergeOrderedCandleSeries(pane.candles, repair.bufferedCandles, {
+                expectedIntervalMs,
+                maximumLength: MAX_CANDLE_SERIES_LENGTH,
+              });
+        const candles = merged?.candles ?? pane.candles;
+        return {
+          ...pane,
+          candles,
+          candlesConfirmed: false,
+          confirmedThrough: null,
+          loading: false,
+          error: null,
+          feedStatus: 'degraded',
+          viewRange: merged
+            ? getCryptoNextViewRange(
+                pane,
+                candles.length,
+                merged.metadata.droppedFromStart,
+                merged.metadata.insertions,
+                false,
+              )
+            : pane.viewRange,
+        };
+      }),
+    );
+  };
+
+  const runCryptoRepair = async (repair: CryptoSeriesRepair, requestLimit: number) => {
+    const isCurrentRepair = () => {
+      const current = cryptoRepairsRef.current.get(repair.seriesKey);
+      return (
+        !repair.controller.signal.aborted &&
+        current === repair &&
+        current.generation === repair.generation
+      );
+    };
+
+    try {
+      const batch = await candleRequestPoolRef.current.acquire(
+        `${repair.seriesKey}\u0000latest\u0000${requestLimit}`,
+        repair.controller.signal,
+        (signal) =>
+          fetchMarketCandleBatch(
+            repair.subscription.symbol,
+            repair.subscription.timeframe,
+            { limit: requestLimit, signal },
+          ),
+      );
+      if (!isCurrentRepair()) return;
+      if (!batch.confirmed || batch.candles.length === 0) {
+        throw new Error('Crypto reconciliation did not return an authoritative candle window.');
+      }
+      if (
+        !livePaneStatesRef.current.some(
+          (pane) => paneCandleSeriesKey(pane.symbol, pane.timeframe) === repair.seriesKey,
+        )
+      ) {
+        repair.controller.abort();
+        cryptoRepairsRef.current.delete(repair.seriesKey);
+        return;
       }
 
-      setChartPanes((previous) =>
-        previous.map((pane) => {
-          if (pane.symbol !== eventSymbol || pane.timeframe !== eventTimeframe) return pane;
+      const expectedIntervalMs = getCryptoExpectedIntervalMs(repair.subscription.timeframe);
+      const canonicalRepairCandles = mergeOrderedCandleSeries([], batch.candles, {
+        expectedIntervalMs,
+        maximumLength: MAX_CANDLE_SERIES_LENGTH,
+      }).candles;
+      const repairCandles = mergeOrderedCandleSeries(
+        canonicalRepairCandles,
+        repair.bufferedCandles,
+        { expectedIntervalMs, maximumLength: MAX_CANDLE_SERIES_LENGTH },
+      ).candles;
+      if (!isCurrentRepair()) return;
+      // REST authority alone is not a live feed. Keep the repair buffered until
+      // the venue socket is open; `onVenueOpen` restarts it with a fresh overlap.
+      if (cryptoVenueStatesRef.current.get(repair.subscription.venue) !== 'open') return;
 
-          const updated = [...pane.candles];
-          const lastCandle = updated[updated.length - 1];
-          const currentRange = pane.viewRange;
-          const wasPinnedToLatest = shouldFollowLatestCandle(currentRange, pane.candles.length);
-          const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
-          let nextViewRange = currentRange;
+      candleSeriesAuthorityTracker.advance(repair.seriesKey);
+      cryptoRepairsRef.current.delete(repair.seriesKey);
+      let resetHistory = false;
+      let snapshotResult: ReturnType<typeof mergeCryptoRepairForPane> | null = null;
+      for (const pane of livePaneStatesRef.current) {
+        if (paneCandleSeriesKey(pane.symbol, pane.timeframe) !== repair.seriesKey) continue;
+        const result = mergeCryptoRepairForPane(pane, repair, repairCandles);
+        resetHistory ||= result.replaceLatestWindow;
+        if (!snapshotResult || result.candles.length > snapshotResult.candles.length) {
+          snapshotResult = result;
+        }
+      }
 
-          if (lastCandle && lastCandle.time === newCandle.time) {
-            updated[updated.length - 1] = newCandle;
-          } else if (!lastCandle || newCandle.time > lastCandle.time) {
-            updated.push(newCandle);
+      if (resetHistory) {
+        historyBackfillRef.current.delete(
+          `${repair.subscription.symbol}|${repair.subscription.timeframe}`,
+        );
+      }
+      if (snapshotResult) {
+        persistCanonicalPaneSnapshot(
+          repair.subscription.symbol,
+          repair.subscription.timeframe,
+          snapshotResult.candles,
+          snapshotResult.confirmedThrough,
+        );
+      }
 
-            if (wasPinnedToLatest) {
-              const nextStartIndex = updated.length + futureBars - currentRange.candlesPerView;
-
-              nextViewRange = {
-                ...currentRange,
-                startIndex: nextStartIndex,
-                endIndex: nextStartIndex + currentRange.candlesPerView,
-              };
-            }
-          }
-
+      setChartPanes((current) =>
+        current.map((pane) => {
+          if (paneCandleSeriesKey(pane.symbol, pane.timeframe) !== repair.seriesKey) return pane;
+          const result = mergeCryptoRepairForPane(pane, repair, repairCandles);
           return {
             ...pane,
-            candles: updated,
-            viewRange: nextViewRange,
+            candles: result.candles,
+            candlesConfirmed: true,
+            confirmedThrough: result.confirmedThrough,
+            loading: false,
+            error: null,
+            feedStatus: 'live',
+            viewRange: result.viewRange,
           };
-        })
+        }),
       );
+    } catch (repairError) {
+      if (isAbortError(repairError) || !isCurrentRepair()) return;
+      failCryptoRepair(repair);
+    }
+  };
+
+  const startCryptoSeriesRepair = (
+    subscription: CryptoCandleSubscription,
+    initialBatch?: CryptoCandleFrameBatch,
+  ) => {
+    const seriesKey = paneCandleSeriesKey(subscription.symbol, subscription.timeframe);
+    const pendingBatch = takePendingCryptoCandleFrames(
+      (candidateKey) => candidateKey === seriesKey,
+    ).get(seriesKey);
+    const existingRepair = cryptoRepairsRef.current.get(seriesKey);
+    const startedAt = Date.now();
+    const requestLimit = getCryptoRepairRequestLimit(
+      seriesKey,
+      subscription.timeframe,
+      startedAt,
+    );
+    existingRepair?.controller.abort();
+
+    const repair: CryptoSeriesRepair = {
+      seriesKey,
+      subscription,
+      generation: ++cryptoRepairGenerationRef.current,
+      startedAt,
+      controller: new AbortController(),
+      bufferedCandles: existingRepair?.bufferedCandles ?? [],
+      bufferedConfirmedThrough: existingRepair?.bufferedConfirmedThrough ?? null,
     };
+    // A frame queued before the repair necessarily predates rows already in an
+    // existing repair buffer, so preserve event-order precedence on collisions.
+    if (pendingBatch) mergeCryptoCandleFrameIntoRepair(repair, pendingBatch, false);
+    if (initialBatch) mergeCryptoCandleFrameIntoRepair(repair, initialBatch, true);
+    cryptoRepairsRef.current.set(seriesKey, repair);
+
+    setChartPanes((current) =>
+      current.map((pane) =>
+        paneCandleSeriesKey(pane.symbol, pane.timeframe) === seriesKey
+          ? {
+              ...pane,
+              candlesConfirmed: false,
+              confirmedThrough: null,
+              feedStatus: 'connecting',
+            }
+          : pane,
+      ),
+    );
+    void runCryptoRepair(repair, requestLimit);
+  };
+
+  const reconcileCryptoVenue = (venue: CryptoWebSocketVenue) => {
+    const subscriptions = getCurrentCryptoSubscriptions();
+    for (const subscription of subscriptions.values()) {
+      if (subscription.venue === venue) startCryptoSeriesRepair(subscription);
+    }
+  };
+
+  const reconcileAllCryptoSeries = () => {
+    for (const subscription of getCurrentCryptoSubscriptions().values()) {
+      if (cryptoVenueStatesRef.current.get(subscription.venue) !== 'open') continue;
+      startCryptoSeriesRepair(subscription);
+    }
+  };
+
+  const flushPendingCryptoCandleFrames = () => {
+    cryptoCandleFlushFrameRef.current = undefined;
+    const pendingBatches = takePendingCryptoCandleFrames();
+    if (pendingBatches.size === 0) return;
+
+    const applicableBatches = new Map<
+      string,
+      { batch: CryptoCandleFrameBatch; mode: 'live' | 'offline' }
+    >();
+    for (const [seriesKey, batch] of pendingBatches) {
+      const activeRepair = cryptoRepairsRef.current.get(seriesKey);
+      if (activeRepair) {
+        // These rows were queued before the repair became active. Rows received
+        // after that point are already in the repair buffer and must keep priority.
+        mergeCryptoCandleFrameIntoRepair(activeRepair, batch, false);
+        continue;
+      }
+
+      const matchingPanes = livePaneStatesRef.current.filter(
+        (pane) => paneCandleSeriesKey(pane.symbol, pane.timeframe) === seriesKey,
+      );
+      if (matchingPanes.length === 0) continue;
+
+      const venueState = cryptoVenueStatesRef.current.get(batch.subscription.venue);
+      if (venueState === 'offline') {
+        applicableBatches.set(seriesKey, { batch, mode: 'offline' });
+        continue;
+      }
+
+      const expectedIntervalMs = getCryptoExpectedIntervalMs(batch.subscription.timeframe);
+      const requiresRepair =
+        venueState !== 'open' ||
+        matchingPanes.some(
+          (pane) =>
+            !pane.candlesConfirmed || cryptoCandleFrameHasGap(pane, batch, expectedIntervalMs),
+        );
+      if (requiresRepair) {
+        startCryptoSeriesRepair(batch.subscription, batch);
+        continue;
+      }
+
+      applicableBatches.set(seriesKey, { batch, mode: 'live' });
+    }
+
+    if (applicableBatches.size === 0) return;
+    setChartPanes((current) =>
+      current.map((pane) => {
+        const seriesKey = paneCandleSeriesKey(pane.symbol, pane.timeframe);
+        const application = applicableBatches.get(seriesKey);
+        if (!application) return pane;
+
+        const expectedIntervalMs = getCryptoExpectedIntervalMs(
+          application.batch.subscription.timeframe,
+        );
+        const merged = mergeOrderedCandleSeries(pane.candles, application.batch.candles, {
+          expectedIntervalMs,
+          maximumLength: MAX_CANDLE_SERIES_LENGTH,
+        });
+        const remainsConfirmed = application.mode === 'live' && pane.candlesConfirmed;
+        const confirmedThrough = remainsConfirmed
+          ? Math.max(pane.confirmedThrough ?? 0, application.batch.confirmedThrough ?? 0) || null
+          : null;
+        const candles = merged.candles;
+        return {
+          ...pane,
+          candles,
+          candlesConfirmed: remainsConfirmed,
+          confirmedThrough,
+          loading: application.mode === 'offline' ? false : pane.loading,
+          error: application.mode === 'offline' ? null : pane.error,
+          feedStatus:
+            application.mode === 'offline'
+              ? 'offline'
+              : remainsConfirmed
+                ? 'live'
+                : 'connecting',
+          viewRange: getCryptoNextViewRange(
+            pane,
+            candles.length,
+            merged.metadata.droppedFromStart,
+            merged.metadata.insertions,
+            false,
+          ),
+        };
+      }),
+    );
+  };
+
+  const handleCryptoCandle = (event: CryptoCandleEvent) => {
+    const seriesKey = paneCandleSeriesKey(event.symbol, event.timeframe);
+    const activeRepair = cryptoRepairsRef.current.get(seriesKey);
+    if (activeRepair) {
+      bufferCryptoCandle(activeRepair, event);
+      return;
+    }
+
+    const hasMatchingPane = livePaneStatesRef.current.some(
+      (pane) => paneCandleSeriesKey(pane.symbol, pane.timeframe) === seriesKey,
+    );
+    if (!hasMatchingPane) return;
+
+    let pendingFrame = pendingCryptoCandleFramesRef.current.get(seriesKey);
+    if (!pendingFrame) {
+      pendingFrame = {
+        subscription: { venue: event.venue, symbol: event.symbol, timeframe: event.timeframe },
+        candleByTime: new Map(),
+        confirmedThrough: null,
+      };
+      pendingCryptoCandleFramesRef.current.set(seriesKey, pendingFrame);
+    }
+    // Map replacement preserves provider event order: the last revision received
+    // for one timestamp is the revision merged on the next paint frame.
+    pendingFrame.candleByTime.set(event.candle.time, event.candle);
+    // requestAnimationFrame can be suspended for a hidden tab while sockets keep
+    // delivering. Retain only the provider-sized latest window; visibility resume
+    // runs an authoritative overlap repair before this buffer can become live.
+    while (pendingFrame.candleByTime.size > CRYPTO_REPAIR_PROVIDER_LIMIT) {
+      const oldestTime = pendingFrame.candleByTime.keys().next().value;
+      if (oldestTime === undefined) break;
+      pendingFrame.candleByTime.delete(oldestTime);
+    }
+    if (event.closed === true) {
+      pendingFrame.confirmedThrough =
+        Math.max(pendingFrame.confirmedThrough ?? 0, event.candle.time) || null;
+    }
+
+    if (cryptoCandleFlushFrameRef.current !== undefined) return;
+    cryptoCandleFlushFrameRef.current = window.requestAnimationFrame(
+      flushPendingCryptoCandleFrames,
+    );
+  };
+
+  useEffect(() => {
+    const coordinator = createCryptoWebSocketCoordinator({
+      onVenueState: (venue, state) => {
+        cryptoVenueStatesRef.current.set(venue, state);
+        if (state === 'open') return;
+
+        const pendingOfflineBatches =
+          state === 'offline'
+            ? takePendingCryptoCandleFrames((_, frame) => frame.subscription.venue === venue)
+            : new Map<string, CryptoCandleFrameBatch>();
+        if (state === 'offline') {
+          for (const [seriesKey, batch] of pendingOfflineBatches) {
+            const repair = cryptoRepairsRef.current.get(seriesKey);
+            if (!repair) continue;
+            mergeCryptoCandleFrameIntoRepair(repair, batch, false);
+            pendingOfflineBatches.delete(seriesKey);
+          }
+          for (const repair of [...cryptoRepairsRef.current.values()]) {
+            if (repair.subscription.venue !== venue) continue;
+            repair.controller.abort();
+            failCryptoRepair(repair);
+          }
+        }
+        setChartPanes((current) =>
+          current.map((pane) => {
+            if (getSymbolVenue(pane.symbol) !== venue) return pane;
+            if (state === 'connecting') {
+              return pane.feedStatus === 'connecting'
+                ? pane
+                : { ...pane, feedStatus: 'connecting' };
+            }
+            const pendingBatch = pendingOfflineBatches.get(
+              paneCandleSeriesKey(pane.symbol, pane.timeframe),
+            );
+            const merged = pendingBatch
+              ? mergeOrderedCandleSeries(pane.candles, pendingBatch.candles, {
+                  expectedIntervalMs: getCryptoExpectedIntervalMs(pane.timeframe),
+                  maximumLength: MAX_CANDLE_SERIES_LENGTH,
+                })
+              : null;
+            const candles = merged?.candles ?? pane.candles;
+            return {
+              ...pane,
+              candles,
+              candlesConfirmed: false,
+              confirmedThrough: null,
+              loading: false,
+              error: null,
+              feedStatus: 'offline',
+              viewRange: merged
+                ? getCryptoNextViewRange(
+                    pane,
+                    candles.length,
+                    merged.metadata.droppedFromStart,
+                    merged.metadata.insertions,
+                    false,
+                  )
+                : pane.viewRange,
+            };
+          }),
+        );
+      },
+      onVenueOpen: reconcileCryptoVenue,
+      onCandle: handleCryptoCandle,
+    });
+    cryptoCoordinatorRef.current = coordinator;
+
+    const handleOnline = () => reconcileAllCryptoSeries();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') reconcileAllCryptoSeries();
+    };
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
-      isActive = false;
-      activeStreamsRef.current = new Set();
-      ws.close();
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      coordinator.dispose();
+      if (cryptoCoordinatorRef.current === coordinator) cryptoCoordinatorRef.current = null;
+      if (cryptoCandleFlushFrameRef.current !== undefined) {
+        window.cancelAnimationFrame(cryptoCandleFlushFrameRef.current);
+        cryptoCandleFlushFrameRef.current = undefined;
+      }
+      pendingCryptoCandleFramesRef.current.clear();
+      for (const repair of cryptoRepairsRef.current.values()) repair.controller.abort();
+      cryptoRepairsRef.current.clear();
+      cryptoVenueStatesRef.current.clear();
     };
   }, []);
 
   useEffect(() => {
-    const ws = socketRef.current;
-    const nextStreams = new Set(
-      paneStatesRef.current
-        .filter((pane) => getSymbolVenue(pane.symbol) === 'binance-spot')
-        .map((pane) => getStreamKey(pane.symbol, pane.timeframe))
-    );
-
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-      setChartPanes((current) =>
-        current.map((pane) =>
-          getSymbolVenue(pane.symbol) !== 'binance-spot' || pane.feedStatus === 'offline'
-            ? pane
-            : { ...pane, feedStatus: 'connecting' }
-        )
-      );
-      return;
+    const subscriptions = getCurrentCryptoSubscriptions();
+    for (const [seriesKey, repair] of cryptoRepairsRef.current) {
+      if (subscriptions.has(seriesKey)) continue;
+      repair.controller.abort();
+      cryptoRepairsRef.current.delete(seriesKey);
     }
 
-    const currentStreams = activeStreamsRef.current;
-    const streamsToUnsubscribe = Array.from(currentStreams).filter((stream) => !nextStreams.has(stream));
-    const streamsToSubscribe = Array.from(nextStreams).filter((stream) => !currentStreams.has(stream));
-
-    if (streamsToUnsubscribe.length > 0) {
-      ws.send(
-        JSON.stringify({
-          method: 'UNSUBSCRIBE',
-          params: streamsToUnsubscribe,
-          id: Date.now(),
-        })
-      );
-    }
-
-    if (streamsToSubscribe.length > 0) {
-      ws.send(
-        JSON.stringify({
-          method: 'SUBSCRIBE',
-          params: streamsToSubscribe,
-          id: Date.now(),
-        })
-      );
-    }
-
-    activeStreamsRef.current = nextStreams;
-    setChartPanes((current) =>
-      current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-spot' ? { ...pane, feedStatus: 'live' } : pane))
-    );
-  }, [paneMarketRequestKey]);
-
-  useEffect(() => {
-    let isActive = true;
-    const ws = new WebSocket('wss://stream.bybit.com/v5/public/spot');
-    bybitSocketRef.current = ws;
-
-    const sendTopicRequest = (op: 'subscribe' | 'unsubscribe', topics: string[]) => {
-      if (ws.readyState !== WebSocket.OPEN) return;
-      if (topics.length === 0) return;
-
-      ws.send(JSON.stringify({ op, args: topics, req_id: String(Date.now()) }));
-    };
-
-    ws.onopen = () => {
-      if (!isActive) return;
-
-      const topics = Array.from(
-        new Set(
-          paneStatesRef.current
-            .filter((pane) => isBybitSymbol(pane.symbol))
-            .map((pane) => getBybitStreamTopic(pane.symbol, pane.timeframe))
-        )
-      );
-      bybitActiveStreamsRef.current = new Set(topics);
-      sendTopicRequest('subscribe', topics);
-      setChartPanes((current) =>
-        current.map((pane) => (isBybitSymbol(pane.symbol) ? { ...pane, feedStatus: 'live' } : pane))
-      );
-    };
-    ws.onerror = () => {
-      if (isActive) {
-        setChartPanes((current) =>
-          current.map((pane) => (isBybitSymbol(pane.symbol) ? { ...pane, feedStatus: 'offline' } : pane))
-        );
+    cryptoCoordinatorRef.current?.updateSubscriptions(Array.from(subscriptions.values()));
+    for (const [seriesKey, subscription] of subscriptions) {
+      if (
+        cryptoVenueStatesRef.current.get(subscription.venue) !== 'open' ||
+        cryptoRepairsRef.current.has(seriesKey)
+      ) {
+        continue;
       }
-    };
-    ws.onclose = () => {
-      if (isActive) {
-        setChartPanes((current) =>
-          current.map((pane) => (isBybitSymbol(pane.symbol) ? { ...pane, feedStatus: 'offline' } : pane))
-        );
-      }
-    };
-
-    ws.onmessage = (event) => {
-      if (!isActive) return;
-
-      const data = JSON.parse(event.data);
-      const topic = typeof data.topic === 'string' ? data.topic : '';
-      if (!topic.startsWith('kline.') || !Array.isArray(data.data) || data.data.length === 0) return;
-
-      const tick = data.data[0];
-      const topicSymbol = topic.split('.')[2];
-      const eventTimeframe = BYBIT_TO_OUR_INTERVAL[String(tick.interval)];
-      if (!topicSymbol || !eventTimeframe) return;
-
-      const eventSymbol = `${BYBIT_SYMBOL_PREFIX}${topicSymbol}`;
-
-      const newCandle: Candle = {
-        time: Number(tick.start),
-        open: Number(tick.open),
-        high: Number(tick.high),
-        low: Number(tick.low),
-        close: Number(tick.close),
-        volume: Number(tick.volume),
-      };
-
-      if (Object.values(newCandle).some((value) => !Number.isFinite(value))) return;
-
-      setChartPanes((previous) =>
-        previous.map((pane) => {
-          if (pane.symbol !== eventSymbol || pane.timeframe !== eventTimeframe) return pane;
-
-          const updated = [...pane.candles];
-          const lastCandle = updated[updated.length - 1];
-          const currentRange = pane.viewRange;
-          const wasPinnedToLatest = shouldFollowLatestCandle(currentRange, pane.candles.length);
-          const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
-          let nextViewRange = currentRange;
-
-          if (lastCandle && lastCandle.time === newCandle.time) {
-            updated[updated.length - 1] = newCandle;
-          } else if (!lastCandle || newCandle.time > lastCandle.time) {
-            updated.push(newCandle);
-
-            if (wasPinnedToLatest) {
-              const nextStartIndex = updated.length + futureBars - currentRange.candlesPerView;
-
-              nextViewRange = {
-                ...currentRange,
-                startIndex: nextStartIndex,
-                endIndex: nextStartIndex + currentRange.candlesPerView,
-              };
-            }
-          }
-
-          return {
-            ...pane,
-            candles: updated,
-            viewRange: nextViewRange,
-          };
-        })
+      const needsConfirmation = livePaneStatesRef.current.some(
+        (pane) =>
+          paneCandleSeriesKey(pane.symbol, pane.timeframe) === seriesKey &&
+          !pane.candlesConfirmed,
       );
-    };
-
-    const pingInterval = setInterval(() => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ op: 'ping' }));
-      }
-    }, 20000);
-
-    return () => {
-      isActive = false;
-      clearInterval(pingInterval);
-      bybitActiveStreamsRef.current = new Set();
-      ws.close();
-    };
-  }, []);
-
-  useEffect(() => {
-    const ws = bybitSocketRef.current;
-    const nextTopics = new Set(
-      paneStatesRef.current
-        .filter((pane) => isBybitSymbol(pane.symbol))
-        .map((pane) => getBybitStreamTopic(pane.symbol, pane.timeframe))
-    );
-
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-      setChartPanes((current) =>
-        current.map((pane) =>
-          !isBybitSymbol(pane.symbol) || pane.feedStatus === 'offline' ? pane : { ...pane, feedStatus: 'connecting' }
-        )
-      );
-      return;
+      if (needsConfirmation) startCryptoSeriesRepair(subscription);
     }
-
-    const currentTopics = bybitActiveStreamsRef.current;
-    const topicsToUnsubscribe = Array.from(currentTopics).filter((topic) => !nextTopics.has(topic));
-    const topicsToSubscribe = Array.from(nextTopics).filter((topic) => !currentTopics.has(topic));
-
-    if (topicsToUnsubscribe.length > 0) {
-      ws.send(JSON.stringify({ op: 'unsubscribe', args: topicsToUnsubscribe, req_id: String(Date.now()) }));
-    }
-
-    if (topicsToSubscribe.length > 0) {
-      ws.send(JSON.stringify({ op: 'subscribe', args: topicsToSubscribe, req_id: String(Date.now()) }));
-    }
-
-    bybitActiveStreamsRef.current = nextTopics;
-    setChartPanes((current) =>
-      current.map((pane) => (isBybitSymbol(pane.symbol) ? { ...pane, feedStatus: 'live' } : pane))
-    );
-  }, [paneMarketRequestKey]);
-
-  useEffect(() => {
-    let isActive = true;
-    const ws = new WebSocket('wss://fstream.binance.com/ws');
-    binanceFuturesSocketRef.current = ws;
-
-    const sendStreamRequest = (method: 'SUBSCRIBE' | 'UNSUBSCRIBE', streams: string[]) => {
-      if (ws.readyState !== WebSocket.OPEN) return;
-      if (streams.length === 0) return;
-
-      ws.send(
-        JSON.stringify({
-          method,
-          params: streams,
-          id: Date.now(),
-        })
-      );
-    };
-
-    ws.onopen = () => {
-      if (!isActive) return;
-
-      const streams = Array.from(
-        new Set(
-          paneStatesRef.current
-            .filter((pane) => getSymbolVenue(pane.symbol) === 'binance-futures')
-            .map((pane) => getStreamKey(pane.symbol, pane.timeframe))
-        )
-      );
-      binanceFuturesActiveStreamsRef.current = new Set(streams);
-      sendStreamRequest('SUBSCRIBE', streams);
-      setChartPanes((current) =>
-        current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-futures' ? { ...pane, feedStatus: 'live' } : pane))
-      );
-    };
-    ws.onerror = () => {
-      if (isActive) {
-        setChartPanes((current) =>
-          current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-futures' ? { ...pane, feedStatus: 'offline' } : pane))
-        );
-      }
-    };
-    ws.onclose = () => {
-      if (isActive) {
-        setChartPanes((current) =>
-          current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-futures' ? { ...pane, feedStatus: 'offline' } : pane))
-        );
-      }
-    };
-
-    ws.onmessage = (event) => {
-      if (!isActive) return;
-
-      const data = JSON.parse(event.data);
-      if (data.result !== undefined || !data.k) return;
-
-      const eventSymbol = `${BINANCE_FUTURES_SYMBOL_PREFIX}${String(data.s)}`;
-      const eventTimeframe = String(data.k.i);
-
-      const newCandle: Candle = {
-        time: Number(data.k.t),
-        open: Number(data.k.o),
-        high: Number(data.k.h),
-        low: Number(data.k.l),
-        close: Number(data.k.c),
-        volume: Number(data.k.v),
-      };
-
-      if (Object.values(newCandle).some((value) => !Number.isFinite(value))) return;
-
-      // Field V = taker buy base asset volume (real aggressor buys).
-      const wsTakerBuyVolume = Number(data.k.V);
-      if (Number.isFinite(wsTakerBuyVolume) && wsTakerBuyVolume >= 0) {
-        newCandle.takerBuyVolume = wsTakerBuyVolume;
-      }
-
-      setChartPanes((previous) =>
-        previous.map((pane) => {
-          if (pane.symbol !== eventSymbol || pane.timeframe !== eventTimeframe) return pane;
-
-          const updated = [...pane.candles];
-          const lastCandle = updated[updated.length - 1];
-          const currentRange = pane.viewRange;
-          const wasPinnedToLatest = shouldFollowLatestCandle(currentRange, pane.candles.length);
-          const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
-          let nextViewRange = currentRange;
-
-          if (lastCandle && lastCandle.time === newCandle.time) {
-            updated[updated.length - 1] = newCandle;
-          } else if (!lastCandle || newCandle.time > lastCandle.time) {
-            updated.push(newCandle);
-
-            if (wasPinnedToLatest) {
-              const nextStartIndex = updated.length + futureBars - currentRange.candlesPerView;
-
-              nextViewRange = {
-                ...currentRange,
-                startIndex: nextStartIndex,
-                endIndex: nextStartIndex + currentRange.candlesPerView,
-              };
-            }
-          }
-
-          return {
-            ...pane,
-            candles: updated,
-            viewRange: nextViewRange,
-          };
-        })
-      );
-    };
-
-    return () => {
-      isActive = false;
-      binanceFuturesActiveStreamsRef.current = new Set();
-      ws.close();
-    };
-  }, []);
-
-  useEffect(() => {
-    const ws = binanceFuturesSocketRef.current;
-    const nextStreams = new Set(
-      paneStatesRef.current
-        .filter((pane) => getSymbolVenue(pane.symbol) === 'binance-futures')
-        .map((pane) => getStreamKey(pane.symbol, pane.timeframe))
-    );
-
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-      setChartPanes((current) =>
-        current.map((pane) =>
-          getSymbolVenue(pane.symbol) !== 'binance-futures' || pane.feedStatus === 'offline'
-            ? pane
-            : { ...pane, feedStatus: 'connecting' }
-        )
-      );
-      return;
-    }
-
-    const currentStreams = binanceFuturesActiveStreamsRef.current;
-    const streamsToUnsubscribe = Array.from(currentStreams).filter((stream) => !nextStreams.has(stream));
-    const streamsToSubscribe = Array.from(nextStreams).filter((stream) => !currentStreams.has(stream));
-
-    if (streamsToUnsubscribe.length > 0) {
-      ws.send(
-        JSON.stringify({
-          method: 'UNSUBSCRIBE',
-          params: streamsToUnsubscribe,
-          id: Date.now(),
-        })
-      );
-    }
-
-    if (streamsToSubscribe.length > 0) {
-      ws.send(
-        JSON.stringify({
-          method: 'SUBSCRIBE',
-          params: streamsToSubscribe,
-          id: Date.now(),
-        })
-      );
-    }
-
-    binanceFuturesActiveStreamsRef.current = nextStreams;
-    setChartPanes((current) =>
-      current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-futures' ? { ...pane, feedStatus: 'live' } : pane))
-    );
-  }, [paneMarketRequestKey]);
-
-  useEffect(() => {
-    let isActive = true;
-    const ws = new WebSocket('wss://dstream.binance.com/ws');
-    binanceCoinMSocketRef.current = ws;
-
-    const sendStreamRequest = (method: 'SUBSCRIBE' | 'UNSUBSCRIBE', streams: string[]) => {
-      if (ws.readyState !== WebSocket.OPEN) return;
-      if (streams.length === 0) return;
-
-      ws.send(
-        JSON.stringify({
-          method,
-          params: streams,
-          id: Date.now(),
-        })
-      );
-    };
-
-    ws.onopen = () => {
-      if (!isActive) return;
-
-      const streams = Array.from(
-        new Set(
-          paneStatesRef.current
-            .filter((pane) => getSymbolVenue(pane.symbol) === 'binance-coinm')
-            .map((pane) => getStreamKey(pane.symbol, pane.timeframe))
-        )
-      );
-      binanceCoinMActiveStreamsRef.current = new Set(streams);
-      sendStreamRequest('SUBSCRIBE', streams);
-      setChartPanes((current) =>
-        current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-coinm' ? { ...pane, feedStatus: 'live' } : pane))
-      );
-    };
-    ws.onerror = () => {
-      if (isActive) {
-        setChartPanes((current) =>
-          current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-coinm' ? { ...pane, feedStatus: 'offline' } : pane))
-        );
-      }
-    };
-    ws.onclose = () => {
-      if (isActive) {
-        setChartPanes((current) =>
-          current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-coinm' ? { ...pane, feedStatus: 'offline' } : pane))
-        );
-      }
-    };
-
-    ws.onmessage = (event) => {
-      if (!isActive) return;
-
-      const data = JSON.parse(event.data);
-      if (data.result !== undefined || !data.k) return;
-
-      const eventSymbol = `${BINANCE_COINM_SYMBOL_PREFIX}${String(data.s)}`;
-      const eventTimeframe = String(data.k.i);
-
-      const newCandle: Candle = {
-        time: Number(data.k.t),
-        open: Number(data.k.o),
-        high: Number(data.k.h),
-        low: Number(data.k.l),
-        close: Number(data.k.c),
-        volume: Number(data.k.v),
-      };
-
-      if (Object.values(newCandle).some((value) => !Number.isFinite(value))) return;
-
-      // Field V = taker buy base asset volume (real aggressor buys).
-      const wsTakerBuyVolume = Number(data.k.V);
-      if (Number.isFinite(wsTakerBuyVolume) && wsTakerBuyVolume >= 0) {
-        newCandle.takerBuyVolume = wsTakerBuyVolume;
-      }
-
-      setChartPanes((previous) =>
-        previous.map((pane) => {
-          if (pane.symbol !== eventSymbol || pane.timeframe !== eventTimeframe) return pane;
-
-          const updated = [...pane.candles];
-          const lastCandle = updated[updated.length - 1];
-          const currentRange = pane.viewRange;
-          const wasPinnedToLatest = shouldFollowLatestCandle(currentRange, pane.candles.length);
-          const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
-          let nextViewRange = currentRange;
-
-          if (lastCandle && lastCandle.time === newCandle.time) {
-            updated[updated.length - 1] = newCandle;
-          } else if (!lastCandle || newCandle.time > lastCandle.time) {
-            updated.push(newCandle);
-
-            if (wasPinnedToLatest) {
-              const nextStartIndex = updated.length + futureBars - currentRange.candlesPerView;
-
-              nextViewRange = {
-                ...currentRange,
-                startIndex: nextStartIndex,
-                endIndex: nextStartIndex + currentRange.candlesPerView,
-              };
-            }
-          }
-
-          return {
-            ...pane,
-            candles: updated,
-            viewRange: nextViewRange,
-          };
-        })
-      );
-    };
-
-    return () => {
-      isActive = false;
-      binanceCoinMActiveStreamsRef.current = new Set();
-      ws.close();
-    };
-  }, []);
-
-  useEffect(() => {
-    const ws = binanceCoinMSocketRef.current;
-    const nextStreams = new Set(
-      paneStatesRef.current
-        .filter((pane) => getSymbolVenue(pane.symbol) === 'binance-coinm')
-        .map((pane) => getStreamKey(pane.symbol, pane.timeframe))
-    );
-
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-      setChartPanes((current) =>
-        current.map((pane) =>
-          getSymbolVenue(pane.symbol) !== 'binance-coinm' || pane.feedStatus === 'offline'
-            ? pane
-            : { ...pane, feedStatus: 'connecting' }
-        )
-      );
-      return;
-    }
-
-    const currentStreams = binanceCoinMActiveStreamsRef.current;
-    const streamsToUnsubscribe = Array.from(currentStreams).filter((stream) => !nextStreams.has(stream));
-    const streamsToSubscribe = Array.from(nextStreams).filter((stream) => !currentStreams.has(stream));
-
-    if (streamsToUnsubscribe.length > 0) {
-      ws.send(
-        JSON.stringify({
-          method: 'UNSUBSCRIBE',
-          params: streamsToUnsubscribe,
-          id: Date.now(),
-        })
-      );
-    }
-
-    if (streamsToSubscribe.length > 0) {
-      ws.send(
-        JSON.stringify({
-          method: 'SUBSCRIBE',
-          params: streamsToSubscribe,
-          id: Date.now(),
-        })
-      );
-    }
-
-    binanceCoinMActiveStreamsRef.current = nextStreams;
-    setChartPanes((current) =>
-      current.map((pane) => (getSymbolVenue(pane.symbol) === 'binance-coinm' ? { ...pane, feedStatus: 'live' } : pane))
-    );
-  }, [paneMarketRequestKey]);
-
-  useEffect(() => {
-    let isActive = true;
-    const ws = new WebSocket('wss://stream.bybit.com/v5/public/linear');
-    bybitFuturesSocketRef.current = ws;
-
-    const sendTopicRequest = (op: 'subscribe' | 'unsubscribe', topics: string[]) => {
-      if (ws.readyState !== WebSocket.OPEN) return;
-      if (topics.length === 0) return;
-
-      ws.send(JSON.stringify({ op, args: topics, req_id: String(Date.now()) }));
-    };
-
-    ws.onopen = () => {
-      if (!isActive) return;
-
-      const topics = Array.from(
-        new Set(
-          paneStatesRef.current
-            .filter((pane) => getSymbolVenue(pane.symbol) === 'bybit-futures')
-            .map((pane) => getBybitStreamTopic(pane.symbol, pane.timeframe))
-        )
-      );
-      bybitFuturesActiveStreamsRef.current = new Set(topics);
-      sendTopicRequest('subscribe', topics);
-      setChartPanes((current) =>
-        current.map((pane) => (getSymbolVenue(pane.symbol) === 'bybit-futures' ? { ...pane, feedStatus: 'live' } : pane))
-      );
-    };
-    ws.onerror = () => {
-      if (isActive) {
-        setChartPanes((current) =>
-          current.map((pane) => (getSymbolVenue(pane.symbol) === 'bybit-futures' ? { ...pane, feedStatus: 'offline' } : pane))
-        );
-      }
-    };
-    ws.onclose = () => {
-      if (isActive) {
-        setChartPanes((current) =>
-          current.map((pane) => (getSymbolVenue(pane.symbol) === 'bybit-futures' ? { ...pane, feedStatus: 'offline' } : pane))
-        );
-      }
-    };
-
-    ws.onmessage = (event) => {
-      if (!isActive) return;
-
-      const data = JSON.parse(event.data);
-      const topic = typeof data.topic === 'string' ? data.topic : '';
-      if (!topic.startsWith('kline.') || !Array.isArray(data.data) || data.data.length === 0) return;
-
-      const tick = data.data[0];
-      const topicSymbol = topic.split('.')[2];
-      const eventTimeframe = BYBIT_TO_OUR_INTERVAL[String(tick.interval)];
-      if (!topicSymbol || !eventTimeframe) return;
-
-      const eventSymbol = `${BYBIT_FUTURES_SYMBOL_PREFIX}${topicSymbol}`;
-
-      const newCandle: Candle = {
-        time: Number(tick.start),
-        open: Number(tick.open),
-        high: Number(tick.high),
-        low: Number(tick.low),
-        close: Number(tick.close),
-        volume: Number(tick.volume),
-      };
-
-      if (Object.values(newCandle).some((value) => !Number.isFinite(value))) return;
-
-      setChartPanes((previous) =>
-        previous.map((pane) => {
-          if (pane.symbol !== eventSymbol || pane.timeframe !== eventTimeframe) return pane;
-
-          const updated = [...pane.candles];
-          const lastCandle = updated[updated.length - 1];
-          const currentRange = pane.viewRange;
-          const wasPinnedToLatest = shouldFollowLatestCandle(currentRange, pane.candles.length);
-          const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
-          let nextViewRange = currentRange;
-
-          if (lastCandle && lastCandle.time === newCandle.time) {
-            updated[updated.length - 1] = newCandle;
-          } else if (!lastCandle || newCandle.time > lastCandle.time) {
-            updated.push(newCandle);
-
-            if (wasPinnedToLatest) {
-              const nextStartIndex = updated.length + futureBars - currentRange.candlesPerView;
-
-              nextViewRange = {
-                ...currentRange,
-                startIndex: nextStartIndex,
-                endIndex: nextStartIndex + currentRange.candlesPerView,
-              };
-            }
-          }
-
-          return {
-            ...pane,
-            candles: updated,
-            viewRange: nextViewRange,
-          };
-        })
-      );
-    };
-
-    const pingInterval = setInterval(() => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ op: 'ping' }));
-      }
-    }, 20000);
-
-    return () => {
-      isActive = false;
-      clearInterval(pingInterval);
-      bybitFuturesActiveStreamsRef.current = new Set();
-      ws.close();
-    };
-  }, []);
-
-  useEffect(() => {
-    const ws = bybitFuturesSocketRef.current;
-    const nextTopics = new Set(
-      paneStatesRef.current
-        .filter((pane) => getSymbolVenue(pane.symbol) === 'bybit-futures')
-        .map((pane) => getBybitStreamTopic(pane.symbol, pane.timeframe))
-    );
-
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-      setChartPanes((current) =>
-        current.map((pane) =>
-          getSymbolVenue(pane.symbol) !== 'bybit-futures' || pane.feedStatus === 'offline'
-            ? pane
-            : { ...pane, feedStatus: 'connecting' }
-        )
-      );
-      return;
-    }
-
-    const currentTopics = bybitFuturesActiveStreamsRef.current;
-    const topicsToUnsubscribe = Array.from(currentTopics).filter((topic) => !nextTopics.has(topic));
-    const topicsToSubscribe = Array.from(nextTopics).filter((topic) => !currentTopics.has(topic));
-
-    if (topicsToUnsubscribe.length > 0) {
-      ws.send(JSON.stringify({ op: 'unsubscribe', args: topicsToUnsubscribe, req_id: String(Date.now()) }));
-    }
-
-    if (topicsToSubscribe.length > 0) {
-      ws.send(JSON.stringify({ op: 'subscribe', args: topicsToSubscribe, req_id: String(Date.now()) }));
-    }
-
-    bybitFuturesActiveStreamsRef.current = nextTopics;
-    setChartPanes((current) =>
-      current.map((pane) => (getSymbolVenue(pane.symbol) === 'bybit-futures' ? { ...pane, feedStatus: 'live' } : pane))
-    );
-  }, [paneMarketRequestKey]);
-
-  useEffect(() => {
-    let isActive = true;
-    const ws = new WebSocket('wss://stream.bybit.com/v5/public/inverse');
-    bybitInverseSocketRef.current = ws;
-
-    const sendTopicRequest = (op: 'subscribe' | 'unsubscribe', topics: string[]) => {
-      if (ws.readyState !== WebSocket.OPEN) return;
-      if (topics.length === 0) return;
-
-      ws.send(JSON.stringify({ op, args: topics, req_id: String(Date.now()) }));
-    };
-
-    ws.onopen = () => {
-      if (!isActive) return;
-
-      const topics = Array.from(
-        new Set(
-          paneStatesRef.current
-            .filter((pane) => getSymbolVenue(pane.symbol) === 'bybit-inverse')
-            .map((pane) => getBybitStreamTopic(pane.symbol, pane.timeframe))
-        )
-      );
-      bybitInverseActiveStreamsRef.current = new Set(topics);
-      sendTopicRequest('subscribe', topics);
-      setChartPanes((current) =>
-        current.map((pane) => (getSymbolVenue(pane.symbol) === 'bybit-inverse' ? { ...pane, feedStatus: 'live' } : pane))
-      );
-    };
-    ws.onerror = () => {
-      if (isActive) {
-        setChartPanes((current) =>
-          current.map((pane) => (getSymbolVenue(pane.symbol) === 'bybit-inverse' ? { ...pane, feedStatus: 'offline' } : pane))
-        );
-      }
-    };
-    ws.onclose = () => {
-      if (isActive) {
-        setChartPanes((current) =>
-          current.map((pane) => (getSymbolVenue(pane.symbol) === 'bybit-inverse' ? { ...pane, feedStatus: 'offline' } : pane))
-        );
-      }
-    };
-
-    ws.onmessage = (event) => {
-      if (!isActive) return;
-
-      const data = JSON.parse(event.data);
-      const topic = typeof data.topic === 'string' ? data.topic : '';
-      if (!topic.startsWith('kline.') || !Array.isArray(data.data) || data.data.length === 0) return;
-
-      const tick = data.data[0];
-      const topicSymbol = topic.split('.')[2];
-      const eventTimeframe = BYBIT_TO_OUR_INTERVAL[String(tick.interval)];
-      if (!topicSymbol || !eventTimeframe) return;
-
-      const eventSymbol = `${BYBIT_INVERSE_SYMBOL_PREFIX}${topicSymbol}`;
-
-      const newCandle: Candle = {
-        time: Number(tick.start),
-        open: Number(tick.open),
-        high: Number(tick.high),
-        low: Number(tick.low),
-        close: Number(tick.close),
-        volume: Number(tick.volume),
-      };
-
-      if (Object.values(newCandle).some((value) => !Number.isFinite(value))) return;
-
-      setChartPanes((previous) =>
-        previous.map((pane) => {
-          if (pane.symbol !== eventSymbol || pane.timeframe !== eventTimeframe) return pane;
-
-          const updated = [...pane.candles];
-          const lastCandle = updated[updated.length - 1];
-          const currentRange = pane.viewRange;
-          const wasPinnedToLatest = shouldFollowLatestCandle(currentRange, pane.candles.length);
-          const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
-          let nextViewRange = currentRange;
-
-          if (lastCandle && lastCandle.time === newCandle.time) {
-            updated[updated.length - 1] = newCandle;
-          } else if (!lastCandle || newCandle.time > lastCandle.time) {
-            updated.push(newCandle);
-
-            if (wasPinnedToLatest) {
-              const nextStartIndex = updated.length + futureBars - currentRange.candlesPerView;
-
-              nextViewRange = {
-                ...currentRange,
-                startIndex: nextStartIndex,
-                endIndex: nextStartIndex + currentRange.candlesPerView,
-              };
-            }
-          }
-
-          return {
-            ...pane,
-            candles: updated,
-            viewRange: nextViewRange,
-          };
-        })
-      );
-    };
-
-    const pingInterval = setInterval(() => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ op: 'ping' }));
-      }
-    }, 20000);
-
-    return () => {
-      isActive = false;
-      clearInterval(pingInterval);
-      bybitInverseActiveStreamsRef.current = new Set();
-      ws.close();
-    };
-  }, []);
-
-  useEffect(() => {
-    const ws = bybitInverseSocketRef.current;
-    const nextTopics = new Set(
-      paneStatesRef.current
-        .filter((pane) => getSymbolVenue(pane.symbol) === 'bybit-inverse')
-        .map((pane) => getBybitStreamTopic(pane.symbol, pane.timeframe))
-    );
-
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-      setChartPanes((current) =>
-        current.map((pane) =>
-          getSymbolVenue(pane.symbol) !== 'bybit-inverse' || pane.feedStatus === 'offline'
-            ? pane
-            : { ...pane, feedStatus: 'connecting' }
-        )
-      );
-      return;
-    }
-
-    const currentTopics = bybitInverseActiveStreamsRef.current;
-    const topicsToUnsubscribe = Array.from(currentTopics).filter((topic) => !nextTopics.has(topic));
-    const topicsToSubscribe = Array.from(nextTopics).filter((topic) => !currentTopics.has(topic));
-
-    if (topicsToUnsubscribe.length > 0) {
-      ws.send(JSON.stringify({ op: 'unsubscribe', args: topicsToUnsubscribe, req_id: String(Date.now()) }));
-    }
-
-    if (topicsToSubscribe.length > 0) {
-      ws.send(JSON.stringify({ op: 'subscribe', args: topicsToSubscribe, req_id: String(Date.now()) }));
-    }
-
-    bybitInverseActiveStreamsRef.current = nextTopics;
-    setChartPanes((current) =>
-      current.map((pane) => (getSymbolVenue(pane.symbol) === 'bybit-inverse' ? { ...pane, feedStatus: 'live' } : pane))
-    );
-  }, [paneMarketRequestKey]);
+  }, [cryptoPaneRequestKey]);
 
   // Stock panes subscribe to canonical symbol/timeframe rows. The server refreshes
   // and persists each tail before emitting it, so this client applies only
   // authoritative whole-candle replacements, missing rows, or appends.
   useEffect(() => {
-    const nextSeriesByKey = new Map(
-      paneStatesRef.current
-        .filter((pane) => isYahooFinanceVenue(getSymbolVenue(pane.symbol)))
-        .map((pane) => {
-          const subscription = {
-            symbol: stripExchangePrefix(pane.symbol),
-            timeframe: pane.timeframe,
-          };
-          return [stockSeriesKey(subscription), subscription] as const;
-        })
-    );
+    const nextSeriesByKey = new Map<
+      string,
+      { symbol: string; timeframe: string }
+    >();
+    const paneSymbolBySeriesKey = new Map<string, string>();
+    for (const pane of livePaneStatesRef.current) {
+      if (!isYahooFinanceVenue(getSymbolVenue(pane.symbol))) continue;
+      const subscription = {
+        symbol: stripExchangePrefix(pane.symbol),
+        timeframe: pane.timeframe,
+      };
+      const seriesKey = stockSeriesKey(subscription);
+      nextSeriesByKey.set(seriesKey, subscription);
+      paneSymbolBySeriesKey.set(seriesKey, pane.symbol);
+    }
     const nextSeriesKeys = Array.from(nextSeriesByKey.keys()).sort();
     stockEventSourceRef.current?.close();
     stockEventSourceRef.current = null;
@@ -10278,8 +10340,297 @@ function ChartWorkspaceContent() {
     }
 
     setChartPanes((current) =>
-      current.map((pane) => (isYahooFinanceVenue(getSymbolVenue(pane.symbol)) ? { ...pane, feedStatus: 'connecting' } : pane))
+      current.map((pane) =>
+        isYahooFinanceVenue(getSymbolVenue(pane.symbol))
+          ? {
+              ...pane,
+              candlesConfirmed: false,
+              confirmedThrough: null,
+              feedStatus: 'connecting',
+            }
+          : pane,
+      ),
     );
+
+    interface StockSeriesRepair {
+      bufferedCandles: Candle[];
+      bufferedReplaceFrom: number | null;
+      controller: AbortController;
+      generation: number;
+      paneSymbol: string;
+      seriesKey: string;
+      subscription: { symbol: string; timeframe: string };
+    }
+
+    let disposed = false;
+    let repairGeneration = 0;
+    const repairs = new Map<string, StockSeriesRepair>();
+
+    const paneStockSeriesKey = (pane: ChartPaneState) =>
+      stockSeriesKey({
+        symbol: stripExchangePrefix(pane.symbol),
+        timeframe: pane.timeframe,
+      });
+    const paneMatchesSeries = (pane: ChartPaneState, seriesKey: string) =>
+      isYahooFinanceVenue(getSymbolVenue(pane.symbol)) &&
+      paneStockSeriesKey(pane) === seriesKey;
+    const hasTimestampOverlap = (
+      existing: readonly Candle[],
+      latest: readonly Candle[],
+    ) => {
+      let existingIndex = 0;
+      let latestIndex = 0;
+      while (existingIndex < existing.length && latestIndex < latest.length) {
+        const existingTime = existing[existingIndex]!.time;
+        const latestTime = latest[latestIndex]!.time;
+        if (existingTime === latestTime) return true;
+        if (existingTime < latestTime) existingIndex += 1;
+        else latestIndex += 1;
+      }
+      return false;
+    };
+    const getStockNextViewRange = (
+      pane: ChartPaneState,
+      nextCandles: readonly Candle[],
+      reset: boolean,
+    ) => {
+      if (reset || nextCandles.length === 0) {
+        return createResetViewRange(nextCandles.length);
+      }
+
+      return preserveCandleViewRangeOnReplacement(
+        pane.candles,
+        nextCandles,
+        pane.viewRange,
+        shouldFollowLatestCandle(pane.viewRange, pane.candles.length),
+      );
+    };
+
+    const failStockRepair = (repair: StockSeriesRepair) => {
+      const currentRepair = repairs.get(repair.seriesKey);
+      if (
+        disposed ||
+        currentRepair !== repair ||
+        currentRepair.generation !== repair.generation
+      ) {
+        return;
+      }
+      repairs.delete(repair.seriesKey);
+      setChartPanes((current) =>
+        current.map((pane) => {
+          if (!paneMatchesSeries(pane, repair.seriesKey)) return pane;
+          const bufferedReplaceFrom = repair.bufferedReplaceFrom;
+          const retainedCandles =
+            bufferedReplaceFrom === null
+              ? pane.candles
+              : pane.candles.filter(
+                  (candle) => candle.time < bufferedReplaceFrom,
+                );
+          const merged = mergeOrderedCandleSeries(
+            retainedCandles,
+            repair.bufferedCandles,
+            { maximumLength: MAX_CANDLE_SERIES_LENGTH },
+          );
+          return {
+            ...pane,
+            candles: merged.candles,
+            candlesConfirmed: false,
+            confirmedThrough: null,
+            error: null,
+            feedStatus: 'degraded',
+            loading: false,
+            viewRange: getStockNextViewRange(pane, merged.candles, false),
+          };
+        }),
+      );
+    };
+
+    const runStockRepair = async (repair: StockSeriesRepair) => {
+      const isCurrentRepair = () => {
+        const currentRepair = repairs.get(repair.seriesKey);
+        return (
+          !disposed &&
+          !repair.controller.signal.aborted &&
+          currentRepair === repair &&
+          currentRepair.generation === repair.generation
+        );
+      };
+
+      try {
+        const batch = await candleRequestPoolRef.current.acquire(
+          `${paneCandleSeriesKey(repair.paneSymbol, repair.subscription.timeframe)}\u0000confirmed\u0000latest\u00001000`,
+          repair.controller.signal,
+          (signal) =>
+            fetchMarketCandleBatch(
+              repair.paneSymbol,
+              repair.subscription.timeframe,
+              {
+                limit: 1000,
+                requireConfirmation: true,
+                signal,
+              },
+            ),
+        );
+        if (!isCurrentRepair()) return;
+
+        const latestCandles = mergeOrderedCandleSeries([], batch.candles, {
+          maximumLength: MAX_CANDLE_SERIES_LENGTH,
+        }).candles;
+        if (!batch.confirmed) {
+          failStockRepair(repair);
+          return;
+        }
+        const bufferedReplaceFrom = repair.bufferedReplaceFrom;
+        const latestBeforeBufferedReplacement =
+          bufferedReplaceFrom === null
+            ? latestCandles
+            : latestCandles.filter(
+                (candle) => candle.time < bufferedReplaceFrom,
+              );
+        const reconciledCandles = mergeOrderedCandleSeries(
+          latestBeforeBufferedReplacement,
+          repair.bufferedCandles,
+          { maximumLength: MAX_CANDLE_SERIES_LENGTH },
+        ).candles;
+        if (reconciledCandles.length === 0) {
+          candleSeriesAuthorityTracker.advance(
+            paneCandleSeriesKey(repair.paneSymbol, repair.subscription.timeframe),
+          );
+          repairs.delete(repair.seriesKey);
+          for (const pane of livePaneStatesRef.current) {
+            if (paneMatchesSeries(pane, repair.seriesKey)) {
+              historyBackfillRef.current.delete(`${pane.symbol}|${pane.timeframe}`);
+            }
+          }
+          setChartPanes((current) =>
+            current.map((pane) =>
+              paneMatchesSeries(pane, repair.seriesKey)
+                ? {
+                    ...pane,
+                    candles: [],
+                    candlesConfirmed: true,
+                    confirmedThrough: null,
+                    error: null,
+                    feedStatus: 'live',
+                    loading: false,
+                    lockedPriceToBarRatio: null,
+                    manualPriceRange: null,
+                    viewRange: createResetViewRange(0),
+                  }
+                : pane,
+            ),
+          );
+          void candleSnapshotCache.delete(
+            createPaneCandleSnapshotIdentity(
+              repair.paneSymbol,
+              repair.subscription.timeframe,
+            ),
+          );
+          return;
+        }
+        const confirmedThrough = getLastClosedCandleTime(
+          reconciledCandles,
+          repair.subscription.timeframe,
+        );
+        if (confirmedThrough === null) {
+          failStockRepair(repair);
+          return;
+        }
+
+        candleSeriesAuthorityTracker.advance(
+          paneCandleSeriesKey(repair.paneSymbol, repair.subscription.timeframe),
+        );
+        repairs.delete(repair.seriesKey);
+        for (const pane of livePaneStatesRef.current) {
+          if (
+            paneMatchesSeries(pane, repair.seriesKey) &&
+            !hasTimestampOverlap(pane.candles, latestCandles)
+          ) {
+            historyBackfillRef.current.delete(`${pane.symbol}|${pane.timeframe}`);
+          }
+        }
+        setChartPanes((current) =>
+          current.map((pane) => {
+            if (!paneMatchesSeries(pane, repair.seriesKey)) return pane;
+            const replaceLatestWindow = !hasTimestampOverlap(
+              pane.candles,
+              latestCandles,
+            );
+            const authoritativeStart = Math.min(
+              latestCandles[0]!.time,
+              repair.bufferedReplaceFrom ?? Number.POSITIVE_INFINITY,
+            );
+            const retainedHistory = replaceLatestWindow
+              ? []
+              : pane.candles.filter(
+                  (candle) => candle.time < authoritativeStart,
+                );
+            const merged = mergeOrderedCandleSeries(
+              retainedHistory,
+              reconciledCandles,
+              { maximumLength: MAX_CANDLE_SERIES_LENGTH },
+            );
+            return {
+              ...pane,
+              candles: merged.candles,
+              candlesConfirmed: true,
+              confirmedThrough,
+              error: null,
+              feedStatus: 'live',
+              loading: false,
+              viewRange: getStockNextViewRange(
+                pane,
+                merged.candles,
+                replaceLatestWindow,
+              ),
+            };
+          }),
+        );
+        persistCanonicalPaneSnapshot(
+          repair.paneSymbol,
+          repair.subscription.timeframe,
+          reconciledCandles,
+          confirmedThrough,
+        );
+      } catch (repairError) {
+        if (isAbortError(repairError) && !isCurrentRepair()) return;
+        failStockRepair(repair);
+      }
+    };
+
+    const startStockRepair = (seriesKey: string) => {
+      if (disposed || repairs.has(seriesKey)) return;
+      const subscription = nextSeriesByKey.get(seriesKey);
+      const paneSymbol = paneSymbolBySeriesKey.get(seriesKey);
+      if (!subscription || !paneSymbol) return;
+      const repair: StockSeriesRepair = {
+        bufferedCandles: [],
+        bufferedReplaceFrom: null,
+        controller: new AbortController(),
+        generation: ++repairGeneration,
+        paneSymbol,
+        seriesKey,
+        subscription,
+      };
+      repairs.set(seriesKey, repair);
+      setChartPanes((current) =>
+        current.map((pane) =>
+          paneMatchesSeries(pane, seriesKey)
+            ? {
+                ...pane,
+                candlesConfirmed: false,
+                confirmedThrough: null,
+                feedStatus: 'connecting',
+              }
+            : pane,
+        ),
+      );
+      void runStockRepair(repair);
+    };
+
+    const reconcileAllStockSeries = () => {
+      for (const seriesKey of nextSeriesKeys) startStockRepair(seriesKey);
+    };
 
     // `series` selects canonical per-timeframe rows on the new relay. `symbols`
     // lets this same client survive a rolling deployment against the old relay.
@@ -10287,15 +10638,38 @@ function ChartWorkspaceContent() {
     const es = new EventSource(`${STOCK_STREAM_ENDPOINT}?${streamParams}`);
     stockEventSourceRef.current = es;
 
+    const handleOnline = () => reconcileAllStockSeries();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') reconcileAllStockSeries();
+    };
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     es.onerror = () => {
+      for (const repair of [...repairs.values()]) {
+        repair.controller.abort();
+        failStockRepair(repair);
+      }
       setChartPanes((current) => {
         let changed = false;
         const next = current.map((pane) => {
-          if (!isYahooFinanceVenue(getSymbolVenue(pane.symbol)) || pane.feedStatus === 'offline') {
+          if (!isYahooFinanceVenue(getSymbolVenue(pane.symbol))) {
+            return pane;
+          }
+          if (
+            pane.feedStatus === 'offline' &&
+            !pane.candlesConfirmed &&
+            pane.confirmedThrough === null
+          ) {
             return pane;
           }
           changed = true;
-          return { ...pane, feedStatus: 'offline' as const };
+          return {
+            ...pane,
+            candlesConfirmed: false,
+            confirmedThrough: null,
+            feedStatus: 'offline' as const,
+          };
         });
         return changed ? next : current;
       });
@@ -10311,6 +10685,7 @@ function ChartWorkspaceContent() {
         timeframe?: string;
         revision?: string;
         candles?: unknown;
+        replaceFrom?: number | null;
         time?: number;
         open?: number;
         high?: number;
@@ -10333,6 +10708,7 @@ function ChartWorkspaceContent() {
       if (payload.type === 'subscribed') {
         // The connection is open, but each series stays "connecting" until its
         // first successful canonical lake refresh.
+        reconcileAllStockSeries();
         return;
       }
 
@@ -10342,20 +10718,47 @@ function ChartWorkspaceContent() {
         payload.symbol !== undefined &&
         payload.timeframe !== undefined
       ) {
-        const feedStatus = payload.state;
+        const statusSymbol = payload.symbol;
+        const statusTimeframe = payload.timeframe;
+        const seriesKey = stockSeriesKey({
+          symbol: statusSymbol,
+          timeframe: statusTimeframe,
+        });
+        const repairInProgress = repairs.has(seriesKey);
+        if (repairInProgress && payload.state === 'live') return;
+
         setChartPanes((current) => {
           let changed = false;
           const next = current.map((pane) => {
             if (
               !isYahooFinanceVenue(getSymbolVenue(pane.symbol)) ||
-              stripExchangePrefix(pane.symbol) !== payload.symbol ||
-              pane.timeframe !== payload.timeframe ||
-              pane.feedStatus === feedStatus
+              stripExchangePrefix(pane.symbol) !== statusSymbol ||
+              pane.timeframe !== statusTimeframe
+            ) {
+              return pane;
+            }
+            const confirmedThrough =
+              !repairInProgress && payload.state === 'live'
+                ? getLastClosedCandleTime(pane.candles, pane.timeframe)
+                : null;
+            const candlesConfirmed =
+              payload.state === 'live' &&
+              (pane.candles.length === 0 || confirmedThrough !== null);
+            const feedStatus = candlesConfirmed ? ('live' as const) : ('degraded' as const);
+            if (
+              pane.feedStatus === feedStatus &&
+              pane.candlesConfirmed === candlesConfirmed &&
+              pane.confirmedThrough === confirmedThrough
             ) {
               return pane;
             }
             changed = true;
-            return { ...pane, feedStatus };
+            return {
+              ...pane,
+              candlesConfirmed,
+              confirmedThrough,
+              feedStatus,
+            };
           });
           return changed ? next : current;
         });
@@ -10363,6 +10766,19 @@ function ChartWorkspaceContent() {
       }
 
       if (payload.type === 'error') {
+        for (const repair of [...repairs.values()]) {
+          if (payload.symbol !== undefined && repair.subscription.symbol !== payload.symbol) {
+            continue;
+          }
+          if (
+            payload.timeframe !== undefined &&
+            repair.subscription.timeframe !== payload.timeframe
+          ) {
+            continue;
+          }
+          repair.controller.abort();
+          failStockRepair(repair);
+        }
         setChartPanes((current) => {
           let changed = false;
           const next = current.map((pane) => {
@@ -10370,12 +10786,19 @@ function ChartWorkspaceContent() {
               !isYahooFinanceVenue(getSymbolVenue(pane.symbol)) ||
               (payload.symbol !== undefined && stripExchangePrefix(pane.symbol) !== payload.symbol) ||
               (payload.timeframe !== undefined && pane.timeframe !== payload.timeframe) ||
-              pane.feedStatus === 'offline'
+              (pane.feedStatus === 'offline' &&
+                !pane.candlesConfirmed &&
+                pane.confirmedThrough === null)
             ) {
               return pane;
             }
             changed = true;
-            return { ...pane, feedStatus: 'offline' as const };
+            return {
+              ...pane,
+              candlesConfirmed: false,
+              confirmedThrough: null,
+              feedStatus: 'offline' as const,
+            };
           });
           return changed ? next : current;
         });
@@ -10417,10 +10840,60 @@ function ChartWorkspaceContent() {
       // A legacy `bar` is known to be one minute even though the old relay did
       // not include a timeframe. It is rolled into every matching stock pane.
       // New relays batch every revised canonical tail row by exact timeframe.
-      const bars = parseCanonicalStockCandles(
+      const parsedBars = parseCanonicalStockCandles(
         payload.type === 'bars' ? payload.candles : [payload],
-      ) as Candle[];
-      if (bars.length === 0) return;
+      );
+      if (!parsedBars) return;
+      const bars = parsedBars as Candle[];
+      const authoritativeReplaceFrom =
+        payload.type === 'bars' &&
+        Number.isSafeInteger(payload.replaceFrom) &&
+        (payload.replaceFrom as number) > 0
+          ? (payload.replaceFrom as number)
+          : null;
+      if (!isLegacyBar && authoritativeReplaceFrom !== null) {
+        const seriesKey = stockSeriesKey({
+          symbol: payload.symbol,
+          timeframe: payload.timeframe!,
+        });
+        const paneSymbol = paneSymbolBySeriesKey.get(seriesKey);
+        if (paneSymbol) {
+          candleSeriesAuthorityTracker.advance(
+            paneCandleSeriesKey(paneSymbol, payload.timeframe!),
+          );
+          if (authoritativeReplaceFrom === 1 && bars.length === 0) {
+            void candleSnapshotCache.delete(
+              createPaneCandleSnapshotIdentity(paneSymbol, payload.timeframe!),
+            );
+          }
+        }
+      }
+      if (!isLegacyBar) {
+        const repair = repairs.get(
+          stockSeriesKey({
+            symbol: payload.symbol,
+            timeframe: payload.timeframe!,
+          }),
+        );
+        if (repair) {
+          if (authoritativeReplaceFrom !== null) {
+            repair.bufferedReplaceFrom = Math.min(
+              repair.bufferedReplaceFrom ?? Number.POSITIVE_INFINITY,
+              authoritativeReplaceFrom,
+            );
+            repair.bufferedCandles = repair.bufferedCandles.filter(
+              (candle) => candle.time < authoritativeReplaceFrom,
+            );
+          }
+          repair.bufferedCandles = mergeOrderedCandleSeries(
+            repair.bufferedCandles,
+            bars,
+            { maximumLength: MAX_CANDLE_SERIES_LENGTH },
+          ).candles;
+          return;
+        }
+      }
+      if (bars.length === 0 && authoritativeReplaceFrom === null) return;
       const legacyBar = isLegacyBar ? bars[0]! : null;
       const previousLegacyBar =
         legacyBar === null ? undefined : legacyStockBarBySymbolRef.current.get(payload.symbol);
@@ -10447,16 +10920,32 @@ function ChartWorkspaceContent() {
           // alone decides whether the canonical refresh was fresh. Old relays
           // have no such status, so their compatible legacy bars stay degraded.
           const nextFeedStatus = isLegacyBar ? ('degraded' as const) : pane.feedStatus;
+          const nextCandlesConfirmed = isLegacyBar ? false : pane.candlesConfirmed;
+          const nextConfirmedThrough = isLegacyBar ? null : pane.confirmedThrough;
 
           if (!shouldApplyLegacyBar) {
-            if (pane.feedStatus === nextFeedStatus) return pane;
+            if (
+              pane.feedStatus === nextFeedStatus &&
+              pane.candlesConfirmed === nextCandlesConfirmed &&
+              pane.confirmedThrough === nextConfirmedThrough
+            ) {
+              return pane;
+            }
             panesChanged = true;
-            return { ...pane, feedStatus: nextFeedStatus };
+            return {
+              ...pane,
+              candlesConfirmed: nextCandlesConfirmed,
+              confirmedThrough: nextConfirmedThrough,
+              feedStatus: nextFeedStatus,
+            };
           }
 
-          let nextCandles = pane.candles;
-          let nextViewRange = pane.viewRange;
-          let appended = false;
+          let nextCandles =
+            authoritativeReplaceFrom === null
+              ? pane.candles
+              : pane.candles.filter(
+                  (candle) => candle.time < authoritativeReplaceFrom,
+                );
           for (const bar of bars) {
             const update = isLegacyBar
               ? applyLegacyStockMinuteCandle(
@@ -10468,32 +10957,30 @@ function ChartWorkspaceContent() {
               : applyCanonicalStockCandle(nextCandles, bar);
             if (update.candles === nextCandles) continue;
             nextCandles = update.candles;
-            appended ||= update.appended;
-            if (!update.appended && update.insertedAt !== null) {
-              nextViewRange = preserveCandleWindowAfterInsertion(
-                nextViewRange,
-                update.insertedAt,
-              );
-            }
+          }
+
+          const droppedFromStart = Math.max(
+            0,
+            nextCandles.length - MAX_CANDLE_SERIES_LENGTH,
+          );
+          if (droppedFromStart > 0) {
+            nextCandles = nextCandles.slice(droppedFromStart);
           }
 
           if (nextCandles === pane.candles) {
-            if (pane.feedStatus === nextFeedStatus) return pane;
+            if (
+              pane.feedStatus === nextFeedStatus &&
+              pane.candlesConfirmed === nextCandlesConfirmed &&
+              pane.confirmedThrough === nextConfirmedThrough
+            ) {
+              return pane;
+            }
             panesChanged = true;
-            return { ...pane, feedStatus: nextFeedStatus };
-          }
-
-          const currentRange = pane.viewRange;
-          const wasPinnedToLatest = shouldFollowLatestCandle(currentRange, pane.candles.length);
-          const futureBars = Math.max(0, currentRange.endIndex - pane.candles.length);
-
-          if (appended && wasPinnedToLatest) {
-            const nextStartIndex =
-              nextCandles.length + futureBars - currentRange.candlesPerView;
-            nextViewRange = {
-              ...currentRange,
-              startIndex: nextStartIndex,
-              endIndex: nextStartIndex + currentRange.candlesPerView,
+            return {
+              ...pane,
+              candlesConfirmed: nextCandlesConfirmed,
+              confirmedThrough: nextConfirmedThrough,
+              feedStatus: nextFeedStatus,
             };
           }
 
@@ -10501,14 +10988,21 @@ function ChartWorkspaceContent() {
           return {
             ...pane,
             candles: nextCandles,
+            candlesConfirmed: nextCandlesConfirmed,
+            confirmedThrough: nextConfirmedThrough,
             feedStatus: nextFeedStatus,
-            viewRange: nextViewRange,
+            viewRange: getStockNextViewRange(pane, nextCandles, false),
           };
         });
         return panesChanged ? next : previous;
       });
     };
     return () => {
+      disposed = true;
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      for (const repair of repairs.values()) repair.controller.abort();
+      repairs.clear();
       es.close();
       if (stockEventSourceRef.current === es) {
         stockEventSourceRef.current = null;
@@ -15869,6 +16363,8 @@ function ChartWorkspaceContent() {
                 ...pane,
                 symbol: resolvedSymbol,
                 candles: [],
+                candlesConfirmed: false,
+                confirmedThrough: null,
                 loading: true,
                 error: null,
                 mousePos: null,
@@ -15929,6 +16425,9 @@ function ChartWorkspaceContent() {
           ? {
               ...pane,
               timeframe: nextTimeframe,
+              candles: [],
+              candlesConfirmed: false,
+              confirmedThrough: null,
               loading: true,
               error: null,
               mousePos: null,
@@ -16730,7 +17229,12 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     />
   );
   const retryPane = (paneIndex: number) => {
-    updatePaneState(paneIndex, (pane) => ({ ...pane, refreshNonce: pane.refreshNonce + 1 }));
+    updatePaneState(paneIndex, (pane) => ({
+      ...pane,
+      candlesConfirmed: false,
+      confirmedThrough: null,
+      refreshNonce: pane.refreshNonce + 1,
+    }));
   };
   const isDrawingOnPaneSymbol = (drawing: ChartDrawing, paneIndex: number) => {
     const pane = paneStatesRef.current[paneIndex];

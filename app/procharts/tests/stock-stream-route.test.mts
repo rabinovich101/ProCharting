@@ -10,6 +10,7 @@ const uiPreviousTime = uiTime - 24 * 60 * 60 * 1000;
 const uiPreviousMinuteTime = uiTime - 60_000;
 let lakeCalls = 0;
 let lakeRefresh: 'fresh' | 'degraded' = 'fresh';
+let lakePayloadOverride: unknown[] | null = null;
 globalThis.fetch = (async (input) => {
   const url = new URL(String(input));
   if (url.hostname === 'lake.example.test') {
@@ -21,15 +22,16 @@ globalThis.fetch = (async (input) => {
     assert.equal(url.searchParams.get('refreshTail'), 'true');
     return new Response(
       JSON.stringify(
-        interval === '1m'
-          ? [
-              [uiPreviousMinuteTime, 555, 560, 550, 558, 2_000],
-              [uiTime, 558, 562, 557, 559, 3_000],
-            ]
-          : [
-              [uiPreviousTime, 550, 570, 545, 565, 200_000],
-              [uiTime, 597, 597, 515, 559, 448_400],
-            ],
+        lakePayloadOverride ??
+          (interval === '1m'
+            ? [
+                [uiPreviousMinuteTime, 555, 560, 550, 558, 2_000],
+                [uiTime, 558, 562, 557, 559, 3_000],
+              ]
+            : [
+                [uiPreviousTime, 550, 570, 545, 565, 200_000],
+                [uiTime, 597, 597, 515, 559, 448_400],
+              ]),
       ),
       { headers: { 'x-market-data-refresh': lakeRefresh }, status: 200 },
     );
@@ -69,6 +71,9 @@ after(() => {
 });
 
 const { GET } = await import('../app/api/stocks/stream/route.ts');
+const { createStockCandleSnapshotIdentity, stockCandleSnapshotStore } = await import(
+  '../lib/stock-candle-snapshot-cache.ts'
+);
 
 const readUntilBar = async (response: Response) => {
   assert.equal(response.status, 200);
@@ -76,7 +81,11 @@ const readUntilBar = async (response: Response) => {
   const decoder = new TextDecoder();
   let body = '';
   try {
-    for (let index = 0; index < 10 && !body.includes('"type":"status"'); index += 1) {
+    for (
+      let index = 0;
+      index < 10 && !body.includes('"type":"status"') && !body.includes('"type":"error"');
+      index += 1
+    ) {
       const chunk = await reader.read();
       if (chunk.done) break;
       body += decoder.decode(chunk.value, { stream: true });
@@ -157,6 +166,21 @@ test('symbols-only subscriptions also emit the previous relay bar shape', async 
 });
 
 test('SSE serves persisted rows but does not claim live freshness after a degraded refresh', async () => {
+  const snapshotIdentity = createStockCandleSnapshotIdentity({
+    venue: 'stocks',
+    symbol: 'UI',
+    interval: '1d',
+  });
+  const seededSnapshot = await stockCandleSnapshotStore.storeSnapshot(
+    snapshotIdentity,
+    [
+      [uiPreviousTime - 24 * 60 * 60 * 1_000, 540, 555, 535, 550, 100_000],
+      [uiPreviousTime, 548, 568, 543, 563, 190_000],
+      [uiTime, 590, 595, 510, 557, 440_000],
+    ],
+    { confirmed: true, coverageLimit: 1_000 },
+  );
+  assert.ok(seededSnapshot);
   lakeRefresh = 'degraded';
   try {
     const body = await readUntilBar(
@@ -168,7 +192,81 @@ test('SSE serves persisted rows but does not claim live freshness after a degrad
     assert.match(body, /"type":"status"/);
     assert.match(body, /"state":"degraded"/);
     assert.doesNotMatch(body, /"state":"live"/);
+    await new Promise((resolve) => setImmediate(resolve));
+    const mergedSnapshot = await stockCandleSnapshotStore.get(snapshotIdentity);
+    assert.ok(mergedSnapshot);
+    assert.equal(
+      mergedSnapshot.confirmedAt,
+      seededSnapshot.confirmedAt,
+      'a degraded SSE response cannot advance cached confirmation',
+    );
+    assert.deepEqual(mergedSnapshot.candles, [
+      [uiPreviousTime - 24 * 60 * 60 * 1_000, 540, 555, 535, 550, 100_000],
+      [uiPreviousTime, 550, 570, 545, 565, 200_000],
+      [uiTime, 597, 597, 515, 559, 448_400],
+    ]);
   } finally {
     lakeRefresh = 'fresh';
+  }
+});
+
+test('a first fresh empty SSE tail clears the persisted and client fallback exactly once', async () => {
+  const snapshotIdentity = createStockCandleSnapshotIdentity({
+    venue: 'stocks',
+    symbol: 'UI',
+    interval: '1d',
+  });
+  const seededSnapshot = await stockCandleSnapshotStore.storeSnapshot(
+    snapshotIdentity,
+    [[uiPreviousTime, 550, 570, 545, 565, 200_000]],
+    { confirmed: true, coverageLimit: 1_000 },
+  );
+  assert.ok(seededSnapshot);
+  lakePayloadOverride = [];
+  try {
+    const body = await readUntilBar(
+      await GET(
+        new Request('https://app.example.test/api/stocks/stream?series=UI%7C1d&symbols=UI'),
+      ),
+    );
+    const messages = body
+      .split('\n\n')
+      .filter((event) => event.startsWith('data: '))
+      .map((event) => JSON.parse(event.slice('data: '.length)));
+    assert.deepEqual(
+      messages.filter((message) => message.type === 'bars'),
+      [
+        {
+          type: 'bars',
+          symbol: 'UI',
+          timeframe: '1d',
+          replaceFrom: 1,
+          candles: [],
+        },
+      ],
+    );
+    assert.ok(messages.some((message) => message.type === 'status' && message.state === 'live'));
+    assert.deepEqual((await stockCandleSnapshotStore.get(snapshotIdentity))?.candles, []);
+  } finally {
+    lakePayloadOverride = null;
+  }
+});
+
+test('SSE rejects a malformed fresh lake tail instead of claiming live authority', async () => {
+  lakePayloadOverride = [
+    [uiTime, 597, 597, 515, 559, 448_400],
+    [uiPreviousTime, 550, 570, 545, 565, 200_000],
+  ];
+  try {
+    const body = await readUntilBar(
+      await GET(
+        new Request('https://app.example.test/api/stocks/stream?series=UI%7C1d&symbols=UI'),
+      ),
+    );
+    assert.match(body, /"type":"error"/);
+    assert.doesNotMatch(body, /"type":"bars"/);
+    assert.doesNotMatch(body, /"state":"live"/);
+  } finally {
+    lakePayloadOverride = null;
   }
 });

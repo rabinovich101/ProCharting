@@ -933,3 +933,157 @@ toolbar from covering collapsed rows, and preserve pane/watchlist UI choices acr
   Caddy routing all passed. The confirmation page also reloaded successfully in Playwright with no
   browser console warnings or errors, and `git diff --check` passed. An independent final review
   found no shell, Docker, portability, or security issues in the fix.
+
+---
+
+# Candle-loading data-flow architecture review
+
+Requested 2026-08-28: review initial and long-idle candle loading for the fastest safe path while
+preserving the canonical stock-data boundary.
+
+## Evidence and decisions
+
+- Production is presently availability-bound rather than render-bound. The document TTFB was about
+  0.19 s, the default crypto chart painted in about 1.0 s, `/api/ready` returned 503 with the
+  market-data dependency unreachable, and AAPL `/api/stocks` waited about 14.35 s before returning
+  502. Browser verification reached the stock error state after about 6.2 s. The configured SSH host
+  is not a usable hostname, so the remote container/database could not be inspected from this
+  workspace without guessing deployment access.
+- Keep the existing concurrency: visible-pane requests start together, ratio legs fetch together,
+  stock stream series refresh together, and independent lake head/tail ranges fill together.
+- The critical long-idle correctness gap is crypto resume. Six mount-lifetime WebSockets have no
+  reconnect path; `onclose` only marks panes offline. If a later bar arrives after a suspended tab,
+  handlers append it without fetching the missing range.
+- The critical stock latency gap is freshness blocking. Initial `/api/stocks` waits for a lake tail
+  correction even when canonical rows are already cached, while the SSE concurrently requests its
+  own smaller refreshed tail. Cached history should paint first and the stream should revalidate it.
+- `paneMarketRequestKey` invalidates the entire bootstrap effect. One changed pane reloads every
+  pane, and identical series in multiple panes do not share their HTTP promise.
+- Live crypto handlers clone the full candle array per event and do not enforce the 50,000-bar cap.
+  All six venue sockets open even when the workspace has no subscription for most of them.
+- Do not add a direct Yahoo/Alpaca browser fallback. A stale snapshot fallback must contain data
+  previously returned by the canonical lake so charts, scans, alerts, exports, and backtests do not
+  diverge.
+- A fast cached paint is not proof of current authority. Track cached coverage and the last
+  provider-confirmed closed candle separately, and gate alerts/automation until reconciliation
+  advances that watermark. Cache identity also includes session/adjustment/schema generations so a
+  split, provider-policy change, or symbol reuse cannot silently validate old rows.
+
+## Review checklist
+
+- [x] Trace pane bootstrap, history pagination, HTTP routes, stream updates, lake gap fill, database
+      reads, and render-state ownership.
+- [x] Check request waterfalls, duplicate work, reconnect behavior, merge complexity, memory bounds,
+      persistence, and failure semantics against Vercel React performance guidance.
+- [x] Measure the public shell, crypto bootstrap, stock bootstrap, readiness endpoint, and browser
+      success/failure states with curl, Playwright, and browser console inspection.
+- [x] Record the current contract, observed incident, and reviewed target in `ARCHITECTURE.md`.
+- [ ] Restore and verify production market-data health; capture service/container logs and a database
+      `EXPLAIN (ANALYZE, BUFFERS)` for the latest-1,000 query once valid SSH access is configured.
+- [x] Implement a full-identity stale-while-revalidate candle coordinator with per-series request
+      sharing, generation tokens, active-venue transport lifecycle, backoff/jitter reconnect,
+      overlapped pre-live gap reconciliation, and ordered buffering of stream events during repair.
+- [x] Add a bounded canonical snapshot cache (memory + IndexedDB in the browser, Redis stale fallback
+      on the server) and make the stock HTTP bootstrap cache-first rather than provider-blocking.
+- [x] Cap live arrays, batch ordered merges, and add focused regressions for validation, stale cache
+      authority, duplicate consumers, late generations, reconnect/ACK/activity failure, ordered
+      revisions, alert gating, suffix deletion, rolling-window eviction, and viewport metadata.
+- [ ] Export dedicated cache-hit, discarded-generation, gap, revalidation, and reconnect-duration
+      telemetry. Authority is observable in state/headers, but no metrics sink is implemented yet.
+
+## Implementation plan and checklist
+
+Approved 2026-08-28: implement the reviewed architecture without changing provider ownership,
+chart-layout behavior, or unrelated workspace UI.
+
+### 1. Series primitives and browser snapshot boundary
+
+- [x] Add one tested ordered batch merge plus O(1) tail update path with strict timestamp dedupe,
+      maximum-length trimming, gap detection, and insertion/drop metadata for viewport preservation.
+- [x] Add a versioned, validated, bounded IndexedDB snapshot cache keyed by the complete chart data
+      contract currently available to the browser (`venue`, normalized symbol, interval, regular
+      session/split-adjusted schema generation).
+- [x] Mark cached panes unconfirmed and exclude them from alert evaluation until an HTTP/SSE or
+      reconciled crypto response confirms the current tail.
+
+### 2. Cache-first canonical stock bootstrap
+
+- [x] Add a bounded L1 plus Redis snapshot envelope containing only successful lake output, with
+      strict parsing, schema/version timestamps, a seven-day outage fallback, and last-N slicing.
+- [x] Serve current stock bootstrap requests immediately from that snapshot while refreshing the
+      lake in one shared background request; historical `endTime` pagination remains authoritative
+      and uncached.
+- [x] Merge successful canonical SSE tail batches into the snapshot without allowing a smaller tail
+      to discard stored history or a malformed/degraded response to claim freshness.
+
+### 3. Pane request and crypto transport lifecycle
+
+- [x] Replace whole-workspace bootstrap invalidation with per-pane generations and shared in-flight
+      series requests, so changing one pane neither aborts nor reloads unchanged panes.
+- [x] Open crypto sockets only for active venues; reconnect with bounded exponential backoff and
+      jitter, resubscribe from live refs, and reconcile on open, `online`, and visibility resume.
+- [x] Buffer arriving candles during an overlapped REST repair, atomically merge the repair and
+      buffer, reject late generations, replace the latest window after gaps beyond the provider cap,
+      and report `live` only after confirmation.
+
+### 4. Verification and delivery
+
+- [x] Add focused unit/route coverage for cache validation/fallback, ordered revision merges, array
+      bounds, duplicate consumers, stale generations, reconnect gaps, and alert gating.
+- [x] Treat a fresh empty post-refresh database read as an authoritative tombstone across
+      HTTP/SSE/browser caches, while degraded empty reads preserve the last canonical fallback.
+- [x] Require a bounded acknowledgement for subscriptions added to an already-live crypto socket,
+      and reject malformed stock SSE batches atomically before any replace operation.
+- [x] Preserve a user's time/price viewport when a canonical network response replaces an
+      IndexedDB-first paint for the same pane generation.
+- [x] Reject a late pane bootstrap after a newer authoritative SSE/repair commit so stock
+      replacements and fresh-empty tombstones cannot be resurrected in state or IndexedDB.
+- [x] Propagate confirmed empty/deleted ratio-leg results into every expression bootstrap and replace the
+      confirmed latest-N ratio suffix instead of unioning it with stale cached rows.
+- [x] Preserve manual price scaling and the timestamp anchor when live transport wins the race
+      against the initial HTTP bootstrap, and cover the transport-first viewport path.
+- [x] Run focused tests, TypeScript, lint, production build, Playwright long-idle/reload coverage,
+      and browser DevTools inspection; remove all generated traces/screenshots/temp files.
+- [x] Update this review and `ARCHITECTURE.md` with the implemented runtime contract and honest
+      deep-history/telemetry limitations.
+- [x] Inspect only task-owned diffs, commit, push, and leave unrelated pre-existing worktree changes
+      untouched.
+
+## Review
+
+- Implemented the fastest safe path: paint a previously canonical snapshot as display-only,
+  reconcile once through the canonical authority, and only then mark the pane live. Browser cache
+  reads and HTTP begin together, duplicate panes share requests, and per-pane generations prevent
+  unrelated reloads and late overwrites.
+- Added bounded browser memory/IndexedDB snapshots and server L1/Redis stock snapshots with full
+  policy identity. The stock route returns covered stale rows immediately, refreshes through the
+  lake in the background, supports explicit confirmation, keeps pagination uncached, and never
+  introduces a direct provider bypass. Optional Redis operations have a hard deadline.
+- Replaced six mount-lifetime crypto sockets with an active-venue coordinator that validates
+  acknowledgements, watches activity, reconnects with backoff/jitter, repairs gaps before live, and
+  buffers events during repair. Normal bursts merge once per animation frame instead of cloning a
+  complete candle array for every event.
+- Confirmed stock suffixes and SSE replacements can remove quarantined rows without confusing normal
+  latest-N window eviction for deletion. Stock and crypto repair commits retain pinned/manual
+  viewports, cap every series at 50,000, persist confirmed results, and clear authority on degraded
+  or offline paths. Alerts require confirmed data.
+- Closed the final authority races found in audit: a fresh empty post-refresh database read now
+  tombstones Redis, SSE, pane state, and IndexedDB while a degraded empty keeps the fallback;
+  malformed SSE batches fail atomically; and every later crypto subscription has its own bounded
+  positive-ACK deadline that unrelated venue activity cannot hide.
+- Added a per-series authority generation so a late HTTP bootstrap cannot undo or re-persist a newer
+  stock/crypto repair or SSE replacement. Confirmed expression refreshes now replace their proven
+  suffix, propagate empty tombstones, and retain the user's transport-first manual viewport.
+- Fixed overlapping IndexedDB miss cleanup so a Strict-Mode cold read cannot delete a concurrent
+  canonical write. Cache-first network replacement also keeps the user's time anchor, zoom, and
+  manual price scale for the unchanged pane generation.
+- Final verification passed 37 candle-loading tests, 12 stock-route tests, 8 stock-stream helper
+  tests, 5 stock SSE-route tests, TypeScript, scoped runtime/E2E ESLint, the optimized production
+  build, all 3 long-idle Playwright scenarios, and a real in-app browser reload to `Feed live` with
+  no console warning/error (1.8 seconds on the final reload). Standalone `.mts` unit files remain
+  outside the repository ESLint tsconfig, so their direct ESLint invocation reports only that
+  pre-existing parser configuration gap; the test runner and TypeScript validation pass.
+- The browser still demand-pages deep history and does not persist a sparse coverage-interval map;
+  dedicated performance/reconnect metrics are not exported. Production service/log/query-plan
+  verification also remains blocked by the invalid configured SSH host. These limitations do not
+  permit stale panes to claim authority.

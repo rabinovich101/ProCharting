@@ -8,6 +8,7 @@ import {
 import {
   applyCanonicalStockCandle,
   applyLegacyStockMinuteCandle,
+  createCanonicalStockBarsDelta,
   createStockStreamSearchParams,
   parseCanonicalStockCandles,
   preserveCandleWindowAfterInsertion,
@@ -76,19 +77,30 @@ test('stock stream rollout query works with both new and previous relays', () =>
   );
 });
 
-test('canonical tuple parsing sorts, deduplicates, and rejects malformed rows', () => {
+test('canonical tuple parsing sorts and deduplicates valid rows', () => {
   assert.deepEqual(
     parseCanonicalStockCandles([
       [uiFinal.time + 60_000, 560, 562, 558, 561, 1_000],
       [uiFinal.time, 597, 597, 515, 540, 300_000],
       { ...uiFinal, revision: stockCandleRevision(uiFinal) },
-      ['bad', 1, 1, 1, 1, 1],
     ]),
     [
       uiFinal,
       { time: uiFinal.time + 60_000, open: 560, high: 562, low: 558, close: 561, volume: 1_000 },
     ],
   );
+});
+
+test('canonical tuple parsing rejects a malformed batch atomically', () => {
+  assert.equal(
+    parseCanonicalStockCandles([
+      [uiFinal.time, 597, 597, 515, 540, 300_000],
+      ['bad', 1, 1, 1, 1, 1],
+    ]),
+    null,
+  );
+  assert.equal(parseCanonicalStockCandles({ candles: [] }), null);
+  assert.equal(parseCanonicalStockCandles([[0, 1, 1, 1, 1, 1]]), null);
 });
 
 test('OHLCV revision includes every field and is independent of object property order', () => {
@@ -139,6 +151,45 @@ test('canonical same-time rows replace exactly and never add cumulative volume',
     candlesPerView: 2,
   });
   assert.equal(preserveCandleWindowAfterInsertion(visibleRange, 2), visibleRange);
+});
+
+test('an authoritative stream tail replaces rows removed by the canonical lake', () => {
+  const previousDay = { ...uiFinal, time: uiFinal.time - 24 * 60 * 60 * 1_000 };
+  const removed = { ...uiFinal, time: uiFinal.time - 12 * 60 * 60 * 1_000 };
+  const revisions = new Map(
+    [previousDay, removed, uiFinal].map((candle) => [candle.time, stockCandleRevision(candle)]),
+  );
+
+  const delta = createCanonicalStockBarsDelta(revisions, [previousDay, uiFinal], true);
+  assert.deepEqual(delta, {
+    replaceFrom: previousDay.time,
+    candles: [previousDay, uiFinal].map((candle) => ({
+      ...candle,
+      revision: stockCandleRevision(candle),
+    })),
+  });
+  assert.equal(revisions.has(removed.time), false);
+
+  const degradedRevisions = new Map([[removed.time, stockCandleRevision(removed)]]);
+  assert.equal(createCanonicalStockBarsDelta(degradedRevisions, [], false), null);
+  assert.equal(
+    degradedRevisions.has(removed.time),
+    true,
+    'a degraded partial tail cannot remove a previously canonical row',
+  );
+
+  const shiftedOut = { ...previousDay, time: previousDay.time - 24 * 60 * 60 * 1_000 };
+  const appended = { ...uiFinal, time: uiFinal.time + 24 * 60 * 60 * 1_000 };
+  const rollingRevisions = new Map(
+    [shiftedOut, previousDay, uiFinal].map((candle) => [candle.time, stockCandleRevision(candle)]),
+  );
+  assert.deepEqual(
+    createCanonicalStockBarsDelta(rollingRevisions, [previousDay, uiFinal, appended], true),
+    {
+      candles: [{ ...appended, revision: stockCandleRevision(appended) }],
+    },
+    'normal eviction from a rolling latest-N tail must not delete client history',
+  );
 });
 
 test('legacy one-minute bars replace 1m rows and roll into larger panes', () => {
