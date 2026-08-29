@@ -5084,9 +5084,16 @@ The chart app supports:
 - TradingView-style mobile touch navigation: the chart canvas owns touch
   gestures with `touch-action: none`. One-finger touches on the plot or bottom
   time scale pan the existing logical `viewRange` horizontally, while
-  two-finger pinches update `candlesPerView` around the pinch midpoint so
-  candles get visually larger or smaller without handing the gesture to page
-  scroll or browser zoom. A stationary one-finger hold is arbitrated against pan
+  two-finger pinches update a fractional `candlesPerView` around the moving
+  pinch midpoint so candles scale continuously without handing the gesture to
+  page scroll or browser zoom. The closest semantic view is 10 bars; nearly
+  overlapping fingers must first reach 24 CSS px of separation so the initial
+  scale is stable. Each direct-manipulation frame rebases the ref-backed camera
+  snapshot to the current midpoint, distance, and committed logical range. This
+  preserves the candle under the moving midpoint, makes the first reverse motion
+  respond immediately after a min/max zoom overshoot, and gives a remaining
+  finger the exact current range when a pinch becomes a pan. A stationary
+  one-finger hold is arbitrated against pan
   in ref-backed gesture state: 333 ms activates crosshair/value tracking, while
   5 px of pre-activation Manhattan travel cancels the timer and stays on the pan
   path. Tracking uses relative finger deltas so the finger does not cover the
@@ -5592,9 +5599,11 @@ What the block changes:
 `app/procharts/tests/e2e/mobile-chart-shell.spec.ts` pins the default frame at 393×852 —
 no document scroll, a ≤40px bar that does not overflow, a 44px rail whose last
 tool is reachable, a hidden widget bar, a canvas equal to the remainder, both auth
-buttons on screen, a viewport-contained menu, a working touch pan, persistent
-long-press crosshair scrubbing, the preference-off pan path, and native
-selection/context-menu suppression. The spec is the regression net for the
+buttons on screen, a viewport-contained menu, a working touch pan, trusted
+off-center multi-step pinch input with midpoint anchoring and a 10-bar close-up,
+immediate reversal after zoom-limit overshoot, continuous pinch-to-pan handoff,
+persistent long-press crosshair scrubbing, the preference-off pan path, and
+native selection/context-menu suppression. The spec is the regression net for the
 things that are otherwise invisible: chrome that grows a row or a column
 silently steals the phone's only screen, and gesture arbitration can hide the
 finger cursor while coordinates continue changing underneath it.
