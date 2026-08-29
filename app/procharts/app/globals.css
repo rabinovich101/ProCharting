@@ -6744,11 +6744,21 @@ button.watchlist-advanced-row:hover {
 }
 
 .chart-layout-cell {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
   background: var(--surface-0);
   min-height: 0;
   min-width: 0;
   overflow: hidden;
   position: relative;
+  user-select: none;
+}
+
+.chart-layout-cell :is(input, textarea, [contenteditable='true']) {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .chart-layout-cell::after {

@@ -58,6 +58,7 @@ const IndicatorEditorDialog = dynamic(
 );
 
 const CHART_NAVIGATION_ZOOM_FACTOR = 0.8;
+const TOUCH_CONTEXT_MENU_GRACE_MS = 750;
 const PRICE_SCALE_LABEL_OPTIONS: ReadonlyArray<{
   key: PriceScaleAppearanceToggle | null;
   label: string;
@@ -1211,6 +1212,15 @@ export function ChartStage<TPane extends ChartStagePane>({
                   onMouseDown: (event) => handleMouseDown(paneIndex, event),
                   onContextMenu: (event) => {
                     event.preventDefault();
+                    const lastTouchAt = Number(event.currentTarget.dataset.lastTouchAt);
+                    if (
+                      event.currentTarget.dataset.touchActive === 'true' ||
+                      (Number.isFinite(lastTouchAt) &&
+                        performance.now() - lastTouchAt < TOUCH_CONTEXT_MENU_GRACE_MS)
+                    ) {
+                      setChartContextMenu(null);
+                      return;
+                    }
                     if (pane.candles.length === 0 || getCurrentPriceRange(paneIndex) === null) {
                       setChartContextMenu(null);
                       return;
