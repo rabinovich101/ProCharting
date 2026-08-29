@@ -1473,6 +1473,88 @@ including long-press crosshair movement and suppression of browser text selectio
 
 ---
 
+# Signed-out indicator entitlement (2026-08-29)
+
+Requested 2026-08-29: when no user is logged in, keep Volume available but do not expose any
+other indicator.
+
+## Investigation and decisions
+
+- The indicator picker and every add path are already account-gated in both pointer and keyboard
+  flows. Weakening or duplicating those guards would contradict the existing free-tier boundary.
+- The leak is the guest-normalization effect: after auth resolves signed out, it calls the same
+  `createDefaultActiveIndicators()` factory used by a new authenticated layout. That factory
+  intentionally returns both Volume and a 20-period SMA, so the account-only SMA remains visible
+  even though the picker is locked.
+- Keep the authenticated default layout unchanged. Add a separate immutable guest factory that
+  returns only the existing singleton Volume instance, and use it solely when the session resolves
+  signed out or transitions through sign-out. This avoids storage-schema, renderer, or persistence
+  changes and preserves signed-in layouts for restoration after login.
+- Deny by default during auth bootstrap: initialize the rendered indicator list to guest Volume,
+  defer layout hydration until auth resolves, and project saved layouts to the guest entitlement
+  without mutating their stored account snapshots. A same-page sign-in must explicitly rehydrate
+  the complete account layout.
+- Volume must be read-only for guests. Hide its legend controls and protect the live-session
+  persistence seam so stale legend/object-tree actions, chart context-menu removal, price-pane
+  double-click state, and asynchronous publication cannot overwrite the preserved layout.
+- Protect the actual browser boundary: assert that a fresh visitor and a visitor whose local layout
+  contains account indicators both settle on read-only Volume only, keep the locked trigger, cannot
+  open the picker or remove Volume, preserve storage after pane interactions, and restore the full
+  indicator list after a same-page login.
+
+## Plan and checklist
+
+### 1. Correct the guest default
+
+- [x] Trace the picker guard, add-handler guard, auth-resolution effect, and default indicator
+      factories to the shared root cause.
+- [x] Add a dedicated Volume-only guest indicator factory without changing the authenticated
+      `Volume + SMA` default layout.
+- [x] Route signed-out normalization through the guest factory and keep account layout persistence
+      untouched.
+- [x] Start from the guest entitlement before session resolution and restore the account layout
+      only after a live signed-in session is confirmed.
+- [x] Make the guest Volume legend read-only and guard indicator persistence and destructive
+      mutation handlers against signed-out or stale-session callbacks.
+
+### 2. Cover and document the entitlement
+
+- [x] Add focused Playwright coverage for a fresh signed-out chart, stale account indicators in
+      browser storage, context-menu and pane-double-click attempts, and same-page login restoration.
+- [x] Update `ARCHITECTURE.md` so the free-tier contract names Volume as the sole signed-out study.
+
+### 3. Verify and deliver
+
+- [x] Run the focused Playwright spec, TypeScript, scoped lint, production build, and
+      `git diff --check`.
+- [x] Inspect the signed-out desktop chart with Playwright plus DevTools, including legend contents,
+      picker gating, console errors, and failed same-origin requests.
+- [x] Remove temporary browser/test artifacts, review the task-only diff, complete the review below,
+      commit, push, and confirm a clean worktree.
+
+## Review
+
+- Signed-out rendering now starts and stays at Volume-only until a live account session is
+  confirmed. Saved account layouts remain unchanged, and the full list is explicitly restored on
+  same-page login.
+- Guest Volume renders its title and value without hide, settings, remove, or more actions. The
+  context-menu removal path, stale callbacks, async publication, and pane-state persistence all
+  verify the current session before they can mutate or save indicator state. Sign-out also closes
+  any open picker, settings target, or custom-indicator editor in the same auth transition.
+- Three focused Chromium scenarios pass: guest symbol/chart-type access, read-only Volume with a
+  locked picker, and a stored `Volume + SMA + RSI` layout surviving guest pane/context interactions,
+  restoring on login, and returning safely to guest mode on logout. TypeScript, scoped ESLint, the
+  optimized Next.js build plus Pagefind, and `git diff --check` pass.
+- The live browser/DevTools pass showed exactly one `Vol · BTC` row, zero indicator action groups,
+  signup gating instead of the picker, no console warnings/errors in the isolated run, and successful
+  final chart/indicator API responses. Temporary Playwright results and local browser/server sessions
+  were removed.
+- Independent review found and closed the bootstrap, same-page auth restoration, stale UI, and guest
+  persistence paths. Account-to-account layout isolation remains a separate pre-existing follow-up;
+  it does not weaken the signed-out entitlement.
+
+---
+
 # TradingView-like mobile pinch zoom refinement (2026-08-29)
 
 Requested 2026-08-29: make phone-resolution chart zoom feel natural under real two-finger input,

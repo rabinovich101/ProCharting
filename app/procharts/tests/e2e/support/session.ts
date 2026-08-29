@@ -26,7 +26,7 @@ const TEST_USER_EMAIL = 'e2e-tester@example.com';
  * network call. Dating the token a year out also keeps the auto-refresh ticker
  * asleep for the life of the run.
  */
-const buildSession = () => {
+export const buildTestSession = () => {
   const expiresAt = Math.floor(Date.now() / 1000) + 365 * 24 * 60 * 60;
 
   return {
@@ -68,7 +68,7 @@ export const signInAsTestUser = async (page: Page) => {
     ([storageKey, session]) => {
       window.localStorage.setItem(storageKey as string, JSON.stringify(session));
     },
-    [AUTH_STORAGE_KEY, buildSession()] as const,
+    [AUTH_STORAGE_KEY, buildTestSession()] as const,
   );
 
   // Nothing should need the network with an unexpired session, but a stray call
@@ -80,7 +80,7 @@ export const signInAsTestUser = async (page: Page) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify(buildSession()),
+        body: JSON.stringify(buildTestSession()),
       });
       return;
     }
@@ -89,7 +89,7 @@ export const signInAsTestUser = async (page: Page) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify(buildSession().user),
+        body: JSON.stringify(buildTestSession().user),
       });
       return;
     }

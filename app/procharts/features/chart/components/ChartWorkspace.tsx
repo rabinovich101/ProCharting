@@ -4672,18 +4672,21 @@ const createActiveIndicator = (
   };
 };
 
+const DEFAULT_VOLUME_INDICATOR = createActiveIndicator('volume', 'default');
 const DEFAULT_ACTIVE_INDICATORS: ActiveIndicator[] = [
-  createActiveIndicator('volume', 'default'),
+  DEFAULT_VOLUME_INDICATOR,
   {
     ...createActiveIndicator('sma', 'default'),
     settings: { period: 20, source: 'close', color: '#f5c84b' },
   },
 ];
-const createDefaultActiveIndicators = () =>
-  DEFAULT_ACTIVE_INDICATORS.map((indicator) => ({
+const cloneActiveIndicators = (indicators: readonly ActiveIndicator[]) =>
+  indicators.map((indicator) => ({
     ...indicator,
     settings: { ...indicator.settings },
   }));
+const createDefaultActiveIndicators = () => cloneActiveIndicators(DEFAULT_ACTIVE_INDICATORS);
+const createGuestActiveIndicators = () => cloneActiveIndicators([DEFAULT_VOLUME_INDICATOR]);
 const isIndicatorAssignedToPane = (indicator: ActiveIndicator, paneIndex: number) =>
   typeof indicator.paneIndex === 'number'
     ? indicator.paneIndex === paneIndex
@@ -4794,7 +4797,11 @@ const createDefaultSavedChartLayout = (timestamp = Date.now()): SavedChartLayout
     panes: [createSavedPaneSnapshot(pane)],
   };
 };
-
+const projectSavedChartLayoutForGuest = (layout: SavedChartLayout): SavedChartLayout => ({
+  ...layout,
+  indicators: createGuestActiveIndicators(),
+  panes: layout.panes.map((pane) => ({ ...pane, timeframe: GUEST_TIMEFRAME })),
+});
 
 const getIndicatorLegendName = (indicator: ActiveIndicator, symbol: string) => {
   if (indicator.proScript) return indicator.proScript.title;
@@ -5730,7 +5737,10 @@ function ChartWorkspaceContent() {
   useEffect(() => {
     if (activeDrawingTool) setRailZoomActive(false);
   }, [activeDrawingTool]);
-  const [activeIndicators, setActiveIndicators] = useState<ActiveIndicator[]>(createDefaultActiveIndicators);
+  // Deny by default while the asynchronous session lookup is unresolved. A confirmed
+  // account restores its full saved layout; every other render starts with guest Volume.
+  const [activeIndicators, setActiveIndicators] =
+    useState<ActiveIndicator[]>(createGuestActiveIndicators);
   const [savedProScriptIndicators, setSavedProScriptIndicators] = useState<SharedProScriptIndicator[]>([]);
   const [sharedIndicatorCatalogStatus, setSharedIndicatorCatalogStatus] = useState<
     'loading' | 'ready' | 'error'
@@ -5798,6 +5808,7 @@ function ChartWorkspaceContent() {
   const activeSavedLayoutIdRef = useRef<string | null>(DEFAULT_ACCOUNT_LAYOUT_ID);
   const chartLayoutSyncAppliedRef = useRef(false);
   const seededDefaultChartLayoutRef = useRef(false);
+  const chartLayoutHydratedRef = useRef(false);
   const chartLayoutPushedUpdatedAtRef = useRef(new Map<string, number>());
   const pushedActiveLayoutIdRef = useRef<string | null>(null);
   const [layoutSaveTargetId, setLayoutSaveTargetId] = useState<string | null>(null);
@@ -5883,6 +5894,8 @@ function ChartWorkspaceContent() {
 
   const supabase = supabaseRef.current;
   const isAuthenticated = authUser !== null;
+  const hasAuthenticatedSession = () =>
+    authUser !== null && authSessionRef.current?.user.id === authUser.id;
   const authUserLabel = authUser?.email ?? 'Account';
   const trackAuthSessionEvent = (session: Session | null, eventType: UserTrackingEventType) => {
     if (!session?.access_token) return;
@@ -6515,6 +6528,8 @@ function ChartWorkspaceContent() {
     afterRowId: string,
     event: ReactPointerEvent<HTMLButtonElement>
   ) => {
+    if (!hasAuthenticatedSession()) return;
+
     const stack = indicatorPaneStackRefs.current[paneIndex];
     if (!stack) return;
 
@@ -7665,6 +7680,18 @@ function ChartWorkspaceContent() {
     };
   }, []);
 
+  const resetIndicatorAccessForGuest = () => {
+    const guestIndicators = createGuestActiveIndicators();
+    activeIndicatorsRef.current = guestIndicators;
+    setActiveIndicators(guestIndicators);
+    indicatorSettingsSnapshotRef.current = null;
+    setAutomaticTrendLineInputDrafts({});
+    setSettingsTarget(null);
+    setMoreTarget(null);
+    setOpenMenu(null);
+    setIndicatorEditorOpen(false);
+  };
+
   useEffect(() => {
     const updateAuthUser = (user: User | null) => {
       const nextIdentity = user?.id ?? null;
@@ -7672,6 +7699,9 @@ function ChartWorkspaceContent() {
       authHistoryIdentityRef.current = nextIdentity;
       if (previousIdentity !== undefined && previousIdentity !== nextIdentity) {
         clearChartHistoryRef.current();
+      }
+      if (user === null) {
+        resetIndicatorAccessForGuest();
       }
       setAuthUser(user);
     };
@@ -7758,7 +7788,7 @@ function ChartWorkspaceContent() {
           )
         : current
     );
-    const guestIndicators = createDefaultActiveIndicators();
+    const guestIndicators = createGuestActiveIndicators();
     clearChartHistoryRef.current();
     activeIndicatorsRef.current = guestIndicators;
     setActiveIndicators(guestIndicators);
@@ -7895,6 +7925,8 @@ function ChartWorkspaceContent() {
   }, []);
 
   const toggleIndicatorFavorite = (definitionId: string) => {
+    if (!hasAuthenticatedSession()) return;
+
     setFavoriteIndicatorIds((current) => {
       const next = current.includes(definitionId)
         ? current.filter((id) => id !== definitionId)
@@ -7986,6 +8018,14 @@ function ChartWorkspaceContent() {
   }, []);
 
   useEffect(() => {
+    if (!authResolved) return;
+
+    const restoreForCurrentSession = (layout: SavedChartLayout) => {
+      restoreSavedChartLayout(
+        isAuthenticated ? layout : projectSavedChartLayoutForGuest(layout),
+        false,
+      );
+    };
     const seedDefaultSavedChartLayout = () => {
       const defaultLayout = createDefaultSavedChartLayout();
       const defaultLayouts = [defaultLayout];
@@ -7998,6 +8038,7 @@ function ChartWorkspaceContent() {
       // layout already on the account and a signed-in machine with empty browser storage
       // would overwrite the user's real layouts with an empty default.
       seededDefaultChartLayoutRef.current = true;
+      restoreForCurrentSession(defaultLayout);
     };
 
     try {
@@ -8056,15 +8097,18 @@ function ChartWorkspaceContent() {
         validLayouts[0]!;
 
       setSavedChartLayouts(validLayouts);
-      restoreSavedChartLayout(layoutToRestore, false);
+      restoreForCurrentSession(layoutToRestore);
     } catch {
       seedDefaultSavedChartLayout();
     } finally {
       // `finally`, so the early returns above still honour the deep link. Each of them
       // seeds the BTCUSDT default, which is what a `?symbol=` visitor used to land on.
-      applyRequestedChartSymbol();
+      if (!chartLayoutHydratedRef.current) {
+        chartLayoutHydratedRef.current = true;
+        applyRequestedChartSymbol();
+      }
     }
-  }, []);
+  }, [authResolved, isAuthenticated]);
 
   // Keep the URL honest about what is on screen. Every symbol change — search, watchlist,
   // layout restore, undo — lands in a pane, so mirroring the charted symbol here covers all
@@ -8717,6 +8761,8 @@ function ChartWorkspaceContent() {
     `${action} ${indicator.proScript?.title ?? getIndicatorDefinition(indicator.definitionId).name}`;
 
   const addSavedProScriptIndicator = (script: SharedProScriptIndicator) => {
+    if (!hasAuthenticatedSession()) return;
+
     const indicator = createActiveProScriptIndicator(script);
     recordChartHistory(getIndicatorHistoryLabel('add', indicator));
     setAndPersistActiveIndicators((current) => [...current, indicator]);
@@ -8731,7 +8777,7 @@ function ChartWorkspaceContent() {
 
   const openIndicatorEditor = () => {
     setOpenMenu(null);
-    if (!isAuthenticated) {
+    if (!hasAuthenticatedSession()) {
       openAuthPanel('signup', 'publish community indicators');
       return;
     }
@@ -8746,6 +8792,8 @@ function ChartWorkspaceContent() {
     }
 
     const script = await publishSharedProScriptIndicator(program, currentSession.access_token);
+    if (!hasAuthenticatedSession()) return;
+
     setSavedProScriptIndicators((current) => [
       script,
       ...current.filter((candidate) => candidate.id !== script.id),
@@ -8759,7 +8807,7 @@ function ChartWorkspaceContent() {
   const addIndicator = (definitionId: string) => {
     // Indicators are account-only; this also covers the keyboard and quick-action
     // paths that bypass the dropdown's own gate.
-    if (!isAuthenticated) {
+    if (!hasAuthenticatedSession()) {
       openAuthPanel('signup', 'indicators');
       return;
     }
@@ -8829,6 +8877,8 @@ function ChartWorkspaceContent() {
   };
 
   const removeIndicator = (indicatorId: string) => {
+    if (!hasAuthenticatedSession()) return;
+
     const removedIndicator = activeIndicators.find((indicator) => indicator.id === indicatorId);
     if (!removedIndicator) return;
     recordChartHistory(getIndicatorHistoryLabel('remove', removedIndicator));
@@ -8900,6 +8950,8 @@ function ChartWorkspaceContent() {
   };
 
   const toggleIndicatorVisibility = (indicatorId: string) => {
+    if (!hasAuthenticatedSession()) return;
+
     const target = activeIndicatorsRef.current.find((indicator) => indicator.id === indicatorId);
     if (!target) return;
     recordChartHistory(getIndicatorHistoryLabel(target.visible ? 'hide' : 'show', target));
@@ -8911,6 +8963,8 @@ function ChartWorkspaceContent() {
   };
 
   const updateIndicatorSettings = (indicatorId: string, settings: IndicatorSettings) => {
+    if (!hasAuthenticatedSession()) return;
+
     setAndPersistActiveIndicators(
       activeIndicators.map((indicator) =>
         indicator.id === indicatorId
@@ -8921,6 +8975,8 @@ function ChartWorkspaceContent() {
   };
 
   const resetIndicatorSettings = (indicatorId: string) => {
+    if (!hasAuthenticatedSession()) return;
+
     setAutomaticTrendLineInputDrafts({});
     setAndPersistActiveIndicators(
       activeIndicators.map((indicator) =>
@@ -8930,6 +8986,8 @@ function ChartWorkspaceContent() {
   };
 
   const duplicateIndicator = (indicatorId: string) => {
+    if (!hasAuthenticatedSession()) return;
+
     const sourceIndicator = activeIndicators.find((indicator) => indicator.id === indicatorId);
     if (!sourceIndicator) return;
 
@@ -8945,6 +9003,8 @@ function ChartWorkspaceContent() {
   };
 
   const moveIndicator = (indicatorId: string, direction: -1 | 1, visualGroupIds?: string[]) => {
+    if (!hasAuthenticatedSession()) return;
+
     const orderedGroupIds = (
       visualGroupIds && visualGroupIds.length > 0 ? visualGroupIds : activeIndicators.map((indicator) => indicator.id)
     ).filter((id) => activeIndicators.some((indicator) => indicator.id === id));
@@ -16591,7 +16651,7 @@ function ChartWorkspaceContent() {
     setAuthActionLabel(actionLabel);
   };
   const requireAuthenticatedAction = (actionId: HeaderPanelKey | QuickActionId) => {
-    if (isAuthenticated) return true;
+    if (hasAuthenticatedSession()) return true;
 
     openAuthPanel('signup', AUTH_ACTION_LABELS[actionId] ?? 'account tools');
     return false;
@@ -16667,6 +16727,8 @@ function ChartWorkspaceContent() {
     clearChartHistory();
 
     if (!supabase) {
+      authSessionRef.current = null;
+      resetIndicatorAccessForGuest();
       setAuthUser(null);
       return;
     }
@@ -16675,6 +16737,7 @@ function ChartWorkspaceContent() {
     await sendUserTrackingEvent(currentSession, 'sign_out');
     await supabase.auth.signOut();
     authSessionRef.current = null;
+    resetIndicatorAccessForGuest();
     setAuthUser(null);
   };
   const openSymbolSearch = () => {
@@ -16873,7 +16936,7 @@ function ChartWorkspaceContent() {
     };
   };
   const persistActiveSavedChartLayout = (indicatorsSnapshot = activeIndicators) => {
-    if (!activeSavedLayoutId) return;
+    if (!hasAuthenticatedSession() || !activeSavedLayoutId) return;
 
     setSavedChartLayouts((current) => {
       const existingLayout = current.find((layout) => layout.id === activeSavedLayoutId);
@@ -16889,10 +16952,9 @@ function ChartWorkspaceContent() {
     });
   };
   persistActiveSavedChartLayoutRef.current = persistActiveSavedChartLayout;
-  // Save pane-stack geometry/chrome after its React state commits. Deliberately not
-  // auth-gated, matching `setAndPersistActiveIndicators` — resizing panes is free. A
-  // signed-out reload still shows defaults only because the guest-tier reset drops the
-  // oscillator indicators themselves; the snapshot is written either way.
+  // Save pane-stack geometry/chrome after its React state commits. Guests may still use
+  // free chart interactions, but the persistence boundary above preserves the account
+  // layout while its Volume-only projection is on screen.
   useEffect(() => {
     if (paneStackCommitToken === 0) return;
 
@@ -16909,6 +16971,10 @@ function ChartWorkspaceContent() {
   const setAndPersistActiveIndicators = (
     nextIndicators: ActiveIndicator[] | ((current: ActiveIndicator[]) => ActiveIndicator[])
   ) => {
+    // Guest Volume is a read-only projection. Never let a stale or indirect UI path
+    // replace the saved account indicator list while no session is present.
+    if (!hasAuthenticatedSession()) return;
+
     // Resolved against the ref rather than inside the setState updater: persisting writes
     // to localStorage, and React may invoke an updater twice. The ref is advanced here, so
     // a second call in the same tick still builds on the first one's result.
@@ -16924,7 +16990,7 @@ function ChartWorkspaceContent() {
     const snapshot = indicatorSettingsSnapshotRef.current;
     const triggerIndicatorId = snapshot?.indicatorId ?? settingsTarget?.indicatorId;
 
-    if (commit && snapshot) {
+    if (hasAuthenticatedSession() && commit && snapshot) {
       const indicator = activeIndicatorsRef.current.find(
         (candidate) => candidate.id === snapshot.indicatorId,
       );
@@ -16939,7 +17005,7 @@ function ChartWorkspaceContent() {
       }
     }
 
-    if (!commit && snapshot) {
+    if (hasAuthenticatedSession() && !commit && snapshot) {
       setAndPersistActiveIndicators(
         activeIndicatorsRef.current.map((indicator) =>
           indicator.id === snapshot.indicatorId
@@ -16958,6 +17024,8 @@ function ChartWorkspaceContent() {
   };
   closeIndicatorSettingsRef.current = closeIndicatorSettings;
   const openIndicatorSettings = (indicator: ActiveIndicator, paneIndex: number) => {
+    if (!hasAuthenticatedSession()) return;
+
     indicatorSettingsSnapshotRef.current = {
       indicatorId: indicator.id,
       settings: { ...indicator.settings },
@@ -17605,6 +17673,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   const renderIndicatorLegend = (paneIndex: number, attachRef: boolean) => (
     <IndicatorLegend
       paneIndex={paneIndex}
+      interactive={hasAuthenticatedSession()}
       attachRef={attachRef}
       chartSettings={chartSettings}
       palette={palette}
@@ -17665,6 +17734,11 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     );
   };
   const removePaneIndicators = (paneIndex: number) => {
+    if (!hasAuthenticatedSession()) {
+      openAuthPanel('signup', 'indicators');
+      return;
+    }
+
     const paneIndicators = activeIndicatorsRef.current.filter((indicator) =>
       isIndicatorAssignedToPane(indicator, paneIndex),
     );
