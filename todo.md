@@ -1470,3 +1470,87 @@ including long-press crosshair movement and suppression of browser text selectio
 - Build output still reports the repository's existing Next.js `experimental.turbo` deprecation and
   ESLint-plugin configuration warnings; neither is introduced by this task. Temporary browser,
   Playwright, and recovery artifacts were removed, and no environment file was changed.
+
+---
+
+# TradingView-like mobile pinch zoom refinement (2026-08-29)
+
+Requested 2026-08-29: make phone-resolution chart zoom feel natural under real two-finger input,
+with TradingView-like zoom-in/zoom-out range, anchoring, continuity, and responsiveness.
+
+## Investigation and decisions
+
+- The existing phone layout, one-finger pan, two-finger pinch, and long-press crosshair state
+  machine are already in place. The current pinch regression test covers only one centered,
+  synthetic spread event, so it cannot detect sticky limit reversal, off-center midpoint drift, or
+  one/two-finger transition jumps.
+- The pinch transform already solves scale and translation together around the moving midpoint;
+  preserve that correct foundation. The two quality gaps are the gesture-local `0.18...5` scale
+  clamp and the semantic zoom clamp being measured forever from the original finger geometry.
+  Once either limit is exceeded, reversing direction can therefore require a large amount of
+  finger travel before the chart responds again.
+- Remove the gesture-local scale cap and let the chart's semantic visible-bar limits be the single
+  authority. When a semantic limit is reached, rebase the ref-backed gesture snapshot to the
+  current finger geometry and committed view so the first reverse movement responds immediately.
+- Use a 24 CSS-pixel minimum starting separation to prevent nearly overlapping fingers from
+  causing an explosive first scale, while preserving normal close-finger zoom-out after the
+  gesture is established.
+- Reduce the closest chart window from 18 to 10 visible bars. Ten bars matches the practical
+  8...12-bar close-up used by mobile financial charts and gives a phone user a meaningfully closer
+  view without allowing single-bar or mathematically unstable ranges.
+- Keep high-frequency finger bookkeeping in refs and retain the existing chart state as the render
+  boundary, following the React transient-state guidance. No data, persistence schema, drawing,
+  authentication, or `.env` change is required.
+
+## Plan and checklist
+
+### 1. Refine the pinch transform
+
+- [x] Add the minimum initial finger separation and remove the artificial per-gesture scale cap.
+- [x] Preserve moving-midpoint anchoring while allowing a 10-bar close-up on narrow screens.
+- [x] Rebase at min/max semantic zoom limits so reversal is immediate and remains continuous.
+- [x] Preserve pinch-to-one-finger pan handoff, long-press cancellation, locked-price behavior, and
+      existing desktop wheel/mouse navigation.
+
+### 2. Protect real finger behavior
+
+- [x] Replace the idealized pinch-only assertion with trusted two-finger Chromium input and a
+      multi-step, off-center zoom sequence.
+- [x] Cover zoom-limit overshoot/reversal and prove the first reverse movement changes scale.
+- [x] Cover two-finger-to-one-finger handoff without a view jump, accidental long press, or stuck
+      gesture state.
+
+### 3. Verify, document, and deliver
+
+- [x] Update `ARCHITECTURE.md` with the refined pinch limits, rebasing, and finger-transition
+      contract.
+- [x] Run focused mobile Playwright coverage, TypeScript, scoped lint, production build, and
+      `git diff --check`.
+- [x] Exercise repeated pinch-in/pinch-out gestures at 393x852 and 320x568 with Playwright plus
+      browser DevTools; inspect midpoint continuity, chart range diagnostics, screenshots, console
+      errors, and failed same-origin requests.
+- [x] Remove temporary browser/test artifacts, review only the task diff, complete the review below,
+      commit, push, and confirm a clean worktree without disturbing the pre-existing indicator task.
+
+## Review
+
+- Reworked direct two-finger manipulation around one camera transform: fractional visible-bar
+  spans keep slow pinches smooth, the moving midpoint remains anchored, and each frame becomes the
+  next gesture baseline so neither zoom-limit overshoot nor a 2-to-1 finger transition creates a
+  sticky dead zone or stale-view jump.
+- The close-up limit is now 10 bars, with a 24 CSS-pixel minimum initial separation that absorbs
+  nearly overlapping fingers without moving the camera. The established gesture can still close
+  below that separation to zoom out naturally.
+- Trusted Chromium multi-touch coverage now exercises diagonal/off-center multi-step pinch,
+  midpoint anchoring, sub-threshold and threshold-crossing input, the 10-bar view, immediate
+  reversal at both semantic limits, and pinch-to-pan handoff. The complete 393x852 mobile shell
+  suite passes all 18 tests, and the existing desktop navigation/locked-price-scale test also
+  passes.
+- TypeScript, scoped ESLint, `next build`, and `git diff --check` pass. The repository's chained
+  `pnpm build` reaches a successful Next production compile but its unrelated Pagefind postbuild
+  still exits because `.next/server/app` contains no HTML files to index; the direct production
+  build establishes the application result without changing that existing documentation pipeline.
+- Browser/DevTools inspection at 393x852 and 320x568 confirmed an exact no-scroll viewport, a
+  `touch-action: none` chart surface, a readable 10-bar close-up, and no console warnings or errors.
+  Temporary browser tabs, viewport overrides, screenshots, traces, and Playwright result artifacts
+  were removed; no environment file was changed.

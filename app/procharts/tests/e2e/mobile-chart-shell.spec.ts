@@ -231,19 +231,26 @@ test('a touch drag still pans the chart', async ({ page }) => {
     .not.toBe(before);
 });
 
-test('a two-finger pinch still zooms around its midpoint', async ({ page }) => {
+test('a trusted off-center two-finger pinch zooms smoothly to a close view', async ({ page }) => {
   await openChart(page);
 
+  const browserSession = await page.context().newCDPSession(page);
   const canvas = page.locator('.chart-canvas').first();
   const box = (await canvas.boundingBox())!;
   const y = box.y + box.height * 0.55;
   const startTouches = [
-    { clientX: box.x + box.width * 0.35, clientY: y, identifier: 0 },
-    { clientX: box.x + box.width * 0.65, clientY: y, identifier: 1 },
+    { clientX: box.x + box.width * 0.26, clientY: y - 8, identifier: 0 },
+    { clientX: box.x + box.width * 0.54, clientY: y + 8, identifier: 1 },
   ];
   const movedTouches = [
-    { clientX: box.x + box.width * 0.2, clientY: y, identifier: 0 },
-    { clientX: box.x + box.width * 0.8, clientY: y, identifier: 1 },
+    [
+      { clientX: box.x + box.width * 0.2, clientY: y - 14, identifier: 0 },
+      { clientX: box.x + box.width * 0.64, clientY: y + 12, identifier: 1 },
+    ],
+    [
+      { clientX: box.x + box.width * 0.12, clientY: y - 20, identifier: 0 },
+      { clientX: box.x + box.width * 0.76, clientY: y + 16, identifier: 1 },
+    ],
   ];
   const visibleBars = async () => {
     const start = Number(await canvas.getAttribute('data-view-start'));
@@ -251,12 +258,220 @@ test('a two-finger pinch still zooms around its midpoint', async ({ page }) => {
     return end - start;
   };
   const before = await visibleBars();
+  const beforeStart = Number(await canvas.getAttribute('data-view-start'));
 
-  await dispatchTouch(canvas, 'touchstart', startTouches);
+  await dispatchTrustedTouch(browserSession, 'touchStart', startTouches);
   await expect(canvas).toHaveAttribute('data-touch-gesture', 'pinch');
-  await dispatchTouch(canvas, 'touchmove', movedTouches);
-  await expect.poll(visibleBars).toBeLessThan(before);
-  await dispatchTouch(canvas, 'touchend', [], movedTouches);
+  let previousVisibleBars = before;
+  for (const touches of movedTouches) {
+    await dispatchTrustedTouch(browserSession, 'touchMove', touches);
+    await expect.poll(visibleBars).toBeLessThan(previousVisibleBars - 0.1);
+    previousVisibleBars = await visibleBars();
+  }
+  expect(previousVisibleBars).toBeLessThan(before * 0.5);
+  const afterStart = Number(await canvas.getAttribute('data-view-start'));
+  const priceScaleWidth = Number(await canvas.getAttribute('data-price-scale-width'));
+  const chartLeft = 12;
+  const chartWidth = box.width - chartLeft - priceScaleWidth;
+  const startMidX = box.width * 0.4;
+  const currentMidX = box.width * 0.44;
+  const anchorIndex = beforeStart + ((startMidX - chartLeft) / chartWidth) * before;
+  const expectedStart = anchorIndex - ((currentMidX - chartLeft) / chartWidth) * previousVisibleBars;
+  expect(Math.abs(afterStart - expectedStart)).toBeLessThan(0.15);
+  await dispatchTrustedTouch(browserSession, 'touchEnd', []);
+
+  // A second natural spread reaches a useful close-up instead of stopping at
+  // the previous 18-bar floor.
+  const closeStart = [
+    { clientX: box.x + box.width * 0.38, clientY: y, identifier: 2 },
+    { clientX: box.x + box.width * 0.52, clientY: y, identifier: 3 },
+  ];
+  const closeEnd = [
+    { clientX: box.x + box.width * 0.08, clientY: y, identifier: 2 },
+    { clientX: box.x + box.width * 0.92, clientY: y, identifier: 3 },
+  ];
+  await dispatchTrustedTouch(browserSession, 'touchStart', closeStart);
+  await dispatchTrustedTouch(browserSession, 'touchMove', closeEnd);
+  await dispatchTrustedTouch(browserSession, 'touchEnd', []);
+
+  if ((await visibleBars()) > 10.01) {
+    await dispatchTrustedTouch(browserSession, 'touchStart', closeStart);
+    await dispatchTrustedTouch(browserSession, 'touchMove', closeEnd);
+    await dispatchTrustedTouch(browserSession, 'touchEnd', []);
+  }
+
+  await expect.poll(visibleBars).toBeCloseTo(10, 1);
+  await expect(canvas).toHaveAttribute('data-touch-gesture', 'none');
+  await browserSession.detach();
+});
+
+test('a close two-finger start activates only after stable separation without a jump', async ({ page }) => {
+  await openChart(page);
+
+  const browserSession = await page.context().newCDPSession(page);
+  const canvas = page.locator('.chart-canvas').first();
+  const box = (await canvas.boundingBox())!;
+  const y = box.y + box.height * 0.5;
+  const readRange = async () => {
+    const start = Number(await canvas.getAttribute('data-view-start'));
+    const end = Number(await canvas.getAttribute('data-view-end'));
+    return { start, visibleBars: end - start };
+  };
+  const before = await readRange();
+  const overlapping = [
+    { clientX: box.x + box.width * 0.49, clientY: y, identifier: 0 },
+    { clientX: box.x + box.width * 0.51, clientY: y, identifier: 1 },
+  ];
+  const belowThreshold = [
+    { clientX: box.x + box.width * 0.47, clientY: y, identifier: 0 },
+    { clientX: box.x + box.width * 0.53, clientY: y, identifier: 1 },
+  ];
+  const thresholdCrossing = [
+    { clientX: box.x + box.width * 0.46, clientY: y, identifier: 0 },
+    { clientX: box.x + box.width * 0.54, clientY: y, identifier: 1 },
+  ];
+  const activeSpread = [
+    { clientX: box.x + box.width * 0.42, clientY: y, identifier: 0 },
+    { clientX: box.x + box.width * 0.58, clientY: y, identifier: 1 },
+  ];
+
+  await dispatchTrustedTouch(browserSession, 'touchStart', overlapping);
+  await dispatchTrustedTouch(browserSession, 'touchMove', belowThreshold);
+  await expect.poll(readRange).toEqual(before);
+  await dispatchTrustedTouch(browserSession, 'touchMove', thresholdCrossing);
+  await expect.poll(readRange).toEqual(before);
+
+  await dispatchTrustedTouch(browserSession, 'touchMove', activeSpread);
+  await expect.poll(async () => (await readRange()).visibleBars).toBeLessThan(before.visibleBars);
+  await dispatchTrustedTouch(browserSession, 'touchEnd', []);
+  await browserSession.detach();
+});
+
+test('pinch reversal responds immediately after overshooting the zoom-out limit', async ({ page }) => {
+  await openChart(page);
+
+  const browserSession = await page.context().newCDPSession(page);
+  const canvas = page.locator('.chart-canvas').first();
+  const box = (await canvas.boundingBox())!;
+  const y = box.y + box.height * 0.52;
+  const visibleBars = async () => {
+    const start = Number(await canvas.getAttribute('data-view-start'));
+    const end = Number(await canvas.getAttribute('data-view-end'));
+    return end - start;
+  };
+  const startTouches = [
+    { clientX: box.x + box.width * 0.25, clientY: y, identifier: 0 },
+    { clientX: box.x + box.width * 0.75, clientY: y, identifier: 1 },
+  ];
+  const overshootTouches = [
+    { clientX: box.x + box.width * 0.47, clientY: y, identifier: 0 },
+    { clientX: box.x + box.width * 0.53, clientY: y, identifier: 1 },
+  ];
+  const firstReverseTouches = [
+    { clientX: box.x + box.width * 0.44, clientY: y, identifier: 0 },
+    { clientX: box.x + box.width * 0.56, clientY: y, identifier: 1 },
+  ];
+  const before = await visibleBars();
+
+  await dispatchTrustedTouch(browserSession, 'touchStart', startTouches);
+  await dispatchTrustedTouch(browserSession, 'touchMove', overshootTouches);
+  await expect.poll(visibleBars).toBeGreaterThan(before);
+  const atLimit = await visibleBars();
+
+  await dispatchTrustedTouch(browserSession, 'touchMove', firstReverseTouches);
+  await expect.poll(visibleBars).toBeLessThan(atLimit - 1);
+  await dispatchTrustedTouch(browserSession, 'touchEnd', []);
+  await browserSession.detach();
+});
+
+test('pinch reversal responds immediately after overshooting the 10-bar minimum', async ({ page }) => {
+  await openChart(page);
+
+  const browserSession = await page.context().newCDPSession(page);
+  const canvas = page.locator('.chart-canvas').first();
+  const box = (await canvas.boundingBox())!;
+  const y = box.y + box.height * 0.52;
+  const visibleBars = async () => {
+    const start = Number(await canvas.getAttribute('data-view-start'));
+    const end = Number(await canvas.getAttribute('data-view-end'));
+    return end - start;
+  };
+  const startTouches = [
+    { clientX: box.x + box.width * 0.38, clientY: y, identifier: 0 },
+    { clientX: box.x + box.width * 0.52, clientY: y, identifier: 1 },
+  ];
+  const closeViewTouches = [
+    { clientX: box.x + box.width * 0.08, clientY: y, identifier: 0 },
+    { clientX: box.x + box.width * 0.92, clientY: y, identifier: 1 },
+  ];
+  const overshootTouches = [
+    { clientX: box.x + box.width * 0.02, clientY: y, identifier: 0 },
+    { clientX: box.x + box.width * 0.98, clientY: y, identifier: 1 },
+  ];
+  const firstReverseTouches = [
+    { clientX: box.x + box.width * 0.05, clientY: y, identifier: 0 },
+    { clientX: box.x + box.width * 0.95, clientY: y, identifier: 1 },
+  ];
+
+  await dispatchTrustedTouch(browserSession, 'touchStart', startTouches);
+  await dispatchTrustedTouch(browserSession, 'touchMove', closeViewTouches);
+  await dispatchTrustedTouch(browserSession, 'touchEnd', []);
+
+  await dispatchTrustedTouch(browserSession, 'touchStart', startTouches);
+  await dispatchTrustedTouch(browserSession, 'touchMove', closeViewTouches);
+  await expect.poll(visibleBars).toBeCloseTo(10, 1);
+  await dispatchTrustedTouch(browserSession, 'touchMove', overshootTouches);
+  await expect.poll(visibleBars).toBeCloseTo(10, 1);
+
+  await dispatchTrustedTouch(browserSession, 'touchMove', firstReverseTouches);
+  await expect.poll(visibleBars).toBeGreaterThan(10.1);
+  await dispatchTrustedTouch(browserSession, 'touchEnd', []);
+  await browserSession.detach();
+});
+
+test('lifting one pinch finger hands off to pan without a jump or long press', async ({ page }) => {
+  await openChart(page);
+
+  const browserSession = await page.context().newCDPSession(page);
+  const canvas = page.locator('.chart-canvas').first();
+  const box = (await canvas.boundingBox())!;
+  const y = box.y + box.height * 0.48;
+  const startTouches = [
+    { clientX: box.x + box.width * 0.3, clientY: y, identifier: 0 },
+    { clientX: box.x + box.width * 0.7, clientY: y, identifier: 1 },
+  ];
+  const pinchTouches = [
+    { clientX: box.x + box.width * 0.2, clientY: y, identifier: 0 },
+    { clientX: box.x + box.width * 0.8, clientY: y, identifier: 1 },
+  ];
+  const remainingTouch = pinchTouches[0]!;
+  const readRange = async () => {
+    const start = Number(await canvas.getAttribute('data-view-start'));
+    const end = Number(await canvas.getAttribute('data-view-end'));
+    return { start, visibleBars: end - start };
+  };
+  const beforePinch = await readRange();
+
+  await dispatchTrustedTouch(browserSession, 'touchStart', startTouches);
+  await dispatchTrustedTouch(browserSession, 'touchMove', pinchTouches);
+  await expect.poll(async () => (await readRange()).visibleBars).toBeLessThan(beforePinch.visibleBars);
+  const afterPinch = await readRange();
+  await dispatchTrustedTouch(browserSession, 'touchEnd', [remainingTouch]);
+  await expect(canvas).toHaveAttribute('data-touch-gesture', 'pan');
+  await expect.poll(readRange).toEqual(afterPinch);
+
+  await page.waitForTimeout(400);
+  await expect(canvas).toHaveAttribute('data-touch-gesture', 'pan');
+  const continuedTouch = { ...remainingTouch, clientX: remainingTouch.clientX + 36 };
+  // CDP exposes the trusted partial-end event above, but it cannot keep that one
+  // contact active afterward; continue the already-established React touch set.
+  await dispatchTouch(canvas, 'touchmove', [continuedTouch]);
+  await expect.poll(async () => (await readRange()).start).not.toBe(afterPinch.start);
+  expect((await readRange()).visibleBars).toBeCloseTo(afterPinch.visibleBars, 1);
+
+  await dispatchTouch(canvas, 'touchend', [], [continuedTouch]);
+  await expect(canvas).toHaveAttribute('data-touch-gesture', 'none');
+  await browserSession.detach();
 });
 
 test('a long press pins and scrubs the crosshair without panning', async ({ page }) => {

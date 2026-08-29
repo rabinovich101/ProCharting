@@ -948,6 +948,7 @@ const INDICATOR_FAVORITES_STORAGE_KEY = 'procharting.indicatorFavorites';
 const VALUES_TOOLTIP_LONG_PRESS_STORAGE_KEY = 'procharting.valuesTooltipOnLongPress';
 const CHART_TOUCH_LONG_PRESS_MS = 333;
 const CHART_TOUCH_MOVE_TOLERANCE_PX = 5;
+const CHART_TOUCH_MIN_PINCH_DISTANCE_PX = 24;
 const CHART_TOUCH_COMPAT_MOUSE_GRACE_MS = 750;
 const DRAWING_MAGNET_MODE_STORAGE_KEY = 'procharting.drawingMagnetMode';
 const DRAWING_MAGNET_WEAK_TOLERANCE_PX = 18;
@@ -1447,7 +1448,7 @@ const PALETTES: Record<ThemeName, Palette> = {
   },
 };
 
-const MIN_VISIBLE_BARS = 18;
+const MIN_VISIBLE_BARS = 10;
 const MAX_VISIBLE_BARS = 50000;
 const DEFAULT_LATEST_CANDLE_POSITION_RATIO = 0.8;
 const MIN_NAVIGATION_FUTURE_BARS = 120;
@@ -4425,10 +4426,12 @@ const normalizeViewRange = (
   startIndex: number,
   candlesPerView: number,
   candleCount: number,
-  futureBars = getFutureBarCapacity(candleCount)
+  futureBars = getFutureBarCapacity(candleCount),
+  roundVisibleBars = true
 ): ViewRange => {
   const maxVisibleBars = Math.max(MIN_VISIBLE_BARS, Math.min(MAX_VISIBLE_BARS, candleCount + futureBars));
-  const visibleBars = Math.round(clamp(candlesPerView, MIN_VISIBLE_BARS, maxVisibleBars));
+  const clampedVisibleBars = clamp(candlesPerView, MIN_VISIBLE_BARS, maxVisibleBars);
+  const visibleBars = roundVisibleBars ? Math.round(clampedVisibleBars) : clampedVisibleBars;
   const nextStartIndex = Number.isFinite(startIndex) ? startIndex : 0;
 
   return {
@@ -13734,13 +13737,18 @@ function ChartWorkspaceContent() {
     resetPaneHoverState(tracking.paneIndex);
   };
 
-  const beginTouchPan = (paneIndex: number, point: ChartTouchPoint, pane: ChartPaneState) => {
+  const beginTouchPan = (
+    paneIndex: number,
+    point: ChartTouchPoint,
+    pane: ChartPaneState,
+    startViewRange = pane.viewRange
+  ) => {
     touchGestureRef.current = {
       mode: 'pan',
       paneIndex,
       startX: point.x,
       startY: point.y,
-      startViewRange: pane.viewRange,
+      startViewRange,
       startDistance: 0,
       startMidX: point.x,
       startCrosshairX: 0,
@@ -13755,17 +13763,21 @@ function ChartWorkspaceContent() {
     paneIndex: number,
     firstPoint: ChartTouchPoint,
     secondPoint: ChartTouchPoint,
-    pane: ChartPaneState
+    pane: ChartPaneState,
+    startViewRange = pane.viewRange
   ) => {
     const midpoint = getTouchMidpoint(firstPoint, secondPoint);
+    const distance = getTouchDistance(firstPoint, secondPoint);
 
     touchGestureRef.current = {
       mode: 'pinch',
       paneIndex,
       startX: midpoint.x,
       startY: midpoint.y,
-      startViewRange: pane.viewRange,
-      startDistance: Math.max(1, getTouchDistance(firstPoint, secondPoint)),
+      startViewRange,
+      // A zero distance keeps two nearly overlapping fingers pending until they
+      // separate enough to establish a stable scale without moving the camera.
+      startDistance: distance >= CHART_TOUCH_MIN_PINCH_DISTANCE_PX ? distance : 0,
       startMidX: midpoint.x,
       startCrosshairX: 0,
       startCrosshairY: 0,
@@ -13854,8 +13866,13 @@ function ChartWorkspaceContent() {
       const midpoint = getTouchMidpoint(firstPoint, points[1]);
       if (!isChartNavigationArea(getPointerArea(paneIndex, midpoint.x, midpoint.y))) return;
 
+      const currentGesture = touchGestureRef.current;
+      const startViewRange =
+        currentGesture.mode === 'pan' && currentGesture.paneIndex === paneIndex
+          ? currentGesture.startViewRange
+          : pane.viewRange;
       clearTrackedTouchCrosshair();
-      beginTouchPinch(paneIndex, firstPoint, points[1], pane);
+      beginTouchPinch(paneIndex, firstPoint, points[1], pane, startViewRange);
       updatePaneHoverAtPoint(paneIndex, midpoint.x, midpoint.y, 'plot', event.currentTarget);
       setCanvasTouchState(event.currentTarget, 'pinch', true);
       return;
@@ -13900,39 +13917,72 @@ function ChartWorkspaceContent() {
       if (!isChartNavigationArea(area) && gesture.mode !== 'pinch') return;
 
       if (gesture.mode !== 'pinch' || gesture.paneIndex !== paneIndex) {
+        const startViewRange =
+          gesture.mode === 'pan' && gesture.paneIndex === paneIndex
+            ? gesture.startViewRange
+            : pane.viewRange;
         clearTrackedTouchCrosshair();
-        beginTouchPinch(paneIndex, firstPoint, points[1], pane);
+        beginTouchPinch(paneIndex, firstPoint, points[1], pane, startViewRange);
         setCanvasTouchState(event.currentTarget, 'pinch', true);
         return;
       }
 
       const chartWidth = chartArea.width || getEstimatedChartWidth(paneIndex);
       const distance = Math.max(1, getTouchDistance(firstPoint, points[1]));
-      const distanceScale = clamp(gesture.startDistance / distance, 0.18, 5);
-      const newCandlesPerView = Math.round(
-        clamp(
-          gesture.startViewRange.candlesPerView * distanceScale,
-          MIN_VISIBLE_BARS,
-          Math.min(
-            getMaxVisibleBarsForWidth(chartWidth),
-            pane.candles.length + getFutureBarCapacity(pane.candles.length)
-          )
-        )
+      if (gesture.startDistance === 0) {
+        if (distance < CHART_TOUCH_MIN_PINCH_DISTANCE_PX) {
+          updatePaneHoverAtPoint(paneIndex, midpoint.x, midpoint.y, area, event.currentTarget);
+          setCanvasTouchState(event.currentTarget, 'pinch', true);
+          return;
+        }
+
+        beginTouchPinch(paneIndex, firstPoint, points[1], pane, gesture.startViewRange);
+        setCanvasTouchState(event.currentTarget, 'pinch', true);
+        return;
+      }
+
+      const maxCandlesPerView = Math.min(
+        getMaxVisibleBarsForWidth(chartWidth),
+        pane.candles.length + getFutureBarCapacity(pane.candles.length)
+      );
+      const requestedCandlesPerView =
+        gesture.startViewRange.candlesPerView * (gesture.startDistance / distance);
+      const newCandlesPerView = clamp(
+        requestedCandlesPerView,
+        MIN_VISIBLE_BARS,
+        maxCandlesPerView
       );
       const startRatio = clamp((gesture.startMidX - chartArea.left) / Math.max(1, chartWidth), 0, 1);
       const currentRatio = clamp((midpoint.x - chartArea.left) / Math.max(1, chartWidth), 0, 1);
       const anchorIndex = gesture.startViewRange.startIndex + startRatio * gesture.startViewRange.candlesPerView;
       const newStartIndex = anchorIndex - newCandlesPerView * currentRatio;
+      const viewRange = normalizeViewRange(
+        newStartIndex,
+        newCandlesPerView,
+        pane.candles.length,
+        getFutureBarCapacity(pane.candles.length),
+        false
+      );
 
       updatePaneState(paneIndex, (currentPane) => {
-        const viewRange = normalizeViewRange(newStartIndex, newCandlesPerView, currentPane.candles.length);
-
         return {
           ...currentPane,
           manualPriceRange: getLockedPriceRangeForView(currentPane, viewRange),
           viewRange,
         };
       });
+      // Rebase every direct-manipulation frame. This keeps the latest committed
+      // view available for 2 -> 1 finger handoff and, critically, makes the first
+      // reverse movement respond after either semantic zoom limit was overshot.
+      touchGestureRef.current = {
+        ...gesture,
+        startX: midpoint.x,
+        startY: midpoint.y,
+        startViewRange: viewRange,
+        startDistance: distance,
+        startMidX: midpoint.x,
+        hasMoved: true,
+      };
       updatePaneHoverAtPoint(paneIndex, midpoint.x, midpoint.y, area === 'outside' ? 'plot' : area, event.currentTarget);
       setCanvasTouchState(event.currentTarget, 'pinch', true);
       return;
@@ -13962,7 +14012,7 @@ function ChartWorkspaceContent() {
     }
 
     if (gesture.mode === 'pinch' && gesture.paneIndex === paneIndex) {
-      beginTouchPan(paneIndex, firstPoint, pane);
+      beginTouchPan(paneIndex, firstPoint, pane, gesture.startViewRange);
       setCanvasTouchState(event.currentTarget, 'pan', true);
       return;
     }
@@ -13990,15 +14040,23 @@ function ChartWorkspaceContent() {
     const candleWidth = chartArea.width / Math.max(1, gesture.startViewRange.candlesPerView);
     const candlesDelta = (firstPoint.x - gesture.startX) / Math.max(1, candleWidth);
     const newStartIndex = gesture.startViewRange.startIndex - candlesDelta;
+    const viewRange = {
+      ...gesture.startViewRange,
+      startIndex: newStartIndex,
+      endIndex: newStartIndex + gesture.startViewRange.candlesPerView,
+    };
 
     updatePaneState(paneIndex, (currentPane) => ({
       ...currentPane,
-      viewRange: {
-        ...gesture.startViewRange,
-        startIndex: newStartIndex,
-        endIndex: newStartIndex + gesture.startViewRange.candlesPerView,
-      },
+      viewRange,
     }));
+    touchGestureRef.current = {
+      ...gesture,
+      startX: firstPoint.x,
+      startY: firstPoint.y,
+      startViewRange: viewRange,
+      hasMoved: true,
+    };
     updatePaneHoverAtPoint(paneIndex, firstPoint.x, firstPoint.y, area, event.currentTarget);
     setCanvasTouchState(event.currentTarget, 'pan', true);
   };
@@ -14010,7 +14068,12 @@ function ChartWorkspaceContent() {
     const firstPoint = points[0];
 
     if (pane?.candles.length && firstPoint) {
-      beginTouchPan(paneIndex, firstPoint, pane);
+      const gesture = touchGestureRef.current;
+      const startViewRange =
+        (gesture.mode === 'pinch' || gesture.mode === 'pan') && gesture.paneIndex === paneIndex
+          ? gesture.startViewRange
+          : pane.viewRange;
+      beginTouchPan(paneIndex, firstPoint, pane, startViewRange);
       setCanvasTouchState(event.currentTarget, 'pan', true);
       return;
     }
