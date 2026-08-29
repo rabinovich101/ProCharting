@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { E2E_BASE_URL, signInAsTestUser } from './support/session';
+import { buildTestSession, E2E_BASE_URL, signInAsTestUser } from './support/session';
 
 const createMockKlines = (count = 180) => {
   const start = Date.UTC(2026, 0, 1, 0, 0, 0);
@@ -1559,8 +1559,8 @@ test.describe('signed-out chart access', () => {
     await expect(header.getByRole('button', { name: 'Sign up' })).toBeVisible();
   });
 
-test('allows signed-out users to change symbols, chart type, and indicators', async ({ page }) => {
-  await openApp(page);
+  test('allows signed-out users to change symbols and chart type', async ({ page }) => {
+    await openApp(page);
 
     await page.getByRole('button', { name: 'Symbol search' }).click();
     await page.getByLabel('Search symbols').fill('ETHBTC');
@@ -1573,21 +1573,45 @@ test('allows signed-out users to change symbols, chart type, and indicators', as
     await page.getByRole('button', { name: 'Chart type' }).click();
     await page.getByRole('menuitemradio', { name: 'Line Close price line' }).click();
     await page.getByRole('button', { name: 'Chart type' }).click();
-    await expect(page.getByRole('menuitemradio', { name: 'Line Close price line' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('menuitemradio', { name: 'Line Close price line' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     await page.keyboard.press('Escape');
+  });
 
-    await page.getByRole('button', { name: 'Indicators, 2 active' }).click();
-    const indicatorsMenu = page.locator('#indicators-menu');
-    await expect(indicatorsMenu).toBeVisible();
-    await expect(
-      indicatorsMenu.getByRole('menuitemcheckbox', { name: 'Moving Average Simple Simple moving average SMA' })
-    ).toBeVisible();
-    await expect(
-      indicatorsMenu.getByRole('menuitemcheckbox', { name: 'Relative Strength Index Momentum oscillator RSI' })
-    ).toBeVisible();
-  await indicatorsMenu.getByRole('menuitemcheckbox', { name: 'Relative Strength Index Momentum oscillator RSI' }).click();
-  await expect(page.getByRole('button', { name: 'Indicators, 3 active' })).toBeVisible();
-});
+  test('exposes only read-only Volume to a signed-out visitor', async ({ page }) => {
+    await openApp(page);
+
+    const indicatorTrigger = page.getByRole('button', { name: 'Indicators, account required' });
+    const indicatorLegendRows = page.locator('.indicator-legend-row');
+    const volumeLegend = indicatorLegendRows.first();
+    await expect(indicatorTrigger).toBeVisible();
+    await expect(indicatorLegendRows).toHaveCount(1);
+    await expect(volumeLegend.locator('.indicator-legend-title')).toContainText('Vol');
+    await expect(volumeLegend.locator('.indicator-legend-actions')).toHaveCount(0);
+    await expect(volumeLegend.getByRole('button')).toHaveCount(0);
+
+    // Guest normalization is view-only: the signed-in default layout remains intact in
+    // storage so logging in can restore it, but none of its account indicators may leak
+    // onto the signed-out chart.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
+          return layouts[0]?.indicators?.map(
+            (indicator: { definitionId?: string }) => indicator.definitionId,
+          );
+        })
+      )
+      .toEqual(['volume', 'sma']);
+
+    await indicatorTrigger.click();
+    await expect(page.getByRole('dialog', { name: 'Sign up' })).toContainText(
+      /Account access required\s*indicators/,
+    );
+    await expect(page.getByRole('dialog', { name: 'Indicators, metrics, and strategies' })).toHaveCount(0);
+  });
 
 test('adds and configures the automatic trend-line overlay', async ({ page }) => {
   const pageErrors: string[] = [];
@@ -1778,46 +1802,129 @@ test('migrates legacy automatic trend-line templates before applying them', asyn
   await expect(settingControlByLabel(settingsDialog, 'Lookback bars')).toHaveValue('750');
 });
 
-test('persists added indicators in the active saved layout after refresh', async ({ page }) => {
-  await openApp(page);
+  test('keeps saved account indicators intact but hides them from a signed-out reload', async ({ page }) => {
+    await openApp(page);
 
-  await page.getByRole('button', { name: 'Indicators, 2 active' }).click();
-  const indicatorsMenu = page.locator('#indicators-menu');
-  await indicatorsMenu.getByRole('menuitemcheckbox', { name: 'Relative Strength Index Momentum oscillator RSI' }).click();
-  await expect(page.getByRole('button', { name: 'Indicators, 3 active' })).toBeVisible();
+    await page.evaluate(() => {
+      const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
+      const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
+      const layout = layouts.find((item: { id?: string }) => item.id === activeLayoutId);
+      if (!layout) throw new Error('Expected an active saved layout.');
 
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const rawLayouts = window.localStorage.getItem('procharting.chartLayouts');
-        const layouts = rawLayouts ? JSON.parse(rawLayouts) : [];
-        const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
-        const layout = Array.isArray(layouts)
-          ? layouts.find((item: { id?: string }) => item.id === activeLayoutId)
-          : null;
-        const rsi = layout?.indicators?.find(
-          (indicator: { definitionId?: string }) => indicator.definitionId === 'rsi'
-        );
-
-        return {
-          activeLayoutId,
-          indicatorIds: layout?.indicators?.map((indicator: { definitionId?: string }) => indicator.definitionId) ?? [],
-          rsiPaneIndex: rsi?.paneIndex ?? null,
-        };
-      })
-    )
-    .toEqual({
-      activeLayoutId: 'layout-default',
-      indicatorIds: ['volume', 'sma', 'rsi'],
-      rsiPaneIndex: 0,
+      layout.indicators = [
+        ...layout.indicators.filter(
+          (indicator: { definitionId?: string }) => indicator.definitionId !== 'rsi',
+        ),
+        {
+          definitionId: 'rsi',
+          id: 'rsi-saved-account',
+          paneIndex: 0,
+          settings: { color: '#7e57c2', period: 14, source: 'close' },
+          visible: true,
+        },
+      ];
+      layout.updatedAt = Date.now();
+      window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
     });
 
-  await page.reload();
+    await page.reload();
 
-  await expect(page.getByRole('button', { name: 'Indicators, 3 active' })).toBeVisible();
-  await page.getByRole('button', { name: 'Indicators, 3 active' }).click();
-  await expect(page.locator('.indicator-results').getByText('Relative Strength Index')).toBeVisible();
-});
+    const indicatorLegendRows = page.locator('.indicator-legend-row');
+    const volumeLegend = indicatorLegendRows.first();
+    await expect(page.getByRole('button', { name: 'Indicators, account required' })).toBeVisible();
+    await expect(indicatorLegendRows).toHaveCount(1);
+    await expect(volumeLegend.locator('.indicator-legend-title')).toContainText('Vol');
+    await expect(volumeLegend.locator('.indicator-legend-actions')).toHaveCount(0);
+
+    const priceCanvas = page
+      .locator('canvas[aria-label*="chart pane 1"]:not(.chart-indicator-canvas)')
+      .first();
+    await expect(priceCanvas).toHaveAttribute('data-candle-count', /[1-9]\d*/);
+    const canvasBox = await priceCanvas.boundingBox();
+    expect(canvasBox).not.toBeNull();
+    const canvasPosition = {
+      x: Math.min(canvasBox!.width * 0.62, canvasBox!.width - 80),
+      y: Math.min(canvasBox!.height * 0.34, canvasBox!.height - 80),
+    };
+    await priceCanvas.dblclick({ position: canvasPosition });
+    await priceCanvas.click({
+      button: 'right',
+      position: canvasPosition,
+    });
+    const chartMenu = page.getByRole('menu', { name: /Chart actions for/ });
+    await chartMenu.getByRole('menuitem', { name: 'Remove 1 indicator' }).click();
+    await expect(page.getByRole('dialog', { name: 'Sign up' })).toContainText(
+      /Account access required\s*indicators/,
+    );
+    await expect(indicatorLegendRows).toHaveCount(1);
+
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
+          const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
+          const layout = layouts.find((item: { id?: string }) => item.id === activeLayoutId);
+          return layout?.indicators?.map(
+            (indicator: { definitionId?: string }) => indicator.definitionId,
+          );
+        })
+      )
+      .toEqual(['volume', 'sma', 'rsi']);
+
+    await page.route((url) => url.pathname.startsWith('/rest/v1/'), async (route) => {
+      await route.fulfill({
+        body: route.request().method() === 'GET' ? '[]' : '{}',
+        contentType: 'application/json',
+        status: route.request().method() === 'GET' ? 200 : 201,
+      });
+    });
+    await page.route((url) => url.pathname.startsWith('/auth/v1/'), async (route) => {
+      if (new URL(route.request().url()).pathname.endsWith('/token')) {
+        await route.fulfill({
+          body: JSON.stringify(buildTestSession()),
+          contentType: 'application/json',
+          status: 200,
+        });
+        return;
+      }
+
+      await route.fulfill({ body: '', status: 204 });
+    });
+
+    const signupDialog = page.getByRole('dialog', { name: 'Sign up' });
+    await signupDialog.getByRole('button', { name: 'Log in instead' }).click();
+    const loginDialog = page.getByRole('dialog', { name: 'Log in' });
+    await loginDialog.getByLabel('Email').fill('e2e-tester@example.com');
+    await loginDialog.locator('#auth-password-input').fill('valid-e2e-password');
+    await loginDialog.getByRole('button', { name: 'Log in', exact: true }).click();
+
+    await expect(page.getByRole('button', { name: 'Indicators, 3 active' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Settings for Moving Average Simple' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Settings for Relative Strength Index' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Indicators, 3 active' }).click();
+    await expect(page.locator('#indicators-menu')).toBeVisible();
+    await page
+      .getByRole('button', { name: 'Signed in as e2e-tester@example.com. Sign out' })
+      .click();
+
+    await expect(page.getByRole('button', { name: 'Indicators, account required' })).toBeVisible();
+    await expect(page.locator('#indicators-menu')).toHaveCount(0);
+    await expect(indicatorLegendRows).toHaveCount(1);
+    await expect(indicatorLegendRows.first().locator('.indicator-legend-actions')).toHaveCount(0);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
+          const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
+          const layout = layouts.find((item: { id?: string }) => item.id === activeLayoutId);
+          return layout?.indicators?.map(
+            (indicator: { definitionId?: string }) => indicator.definitionId,
+          );
+        })
+      )
+      .toEqual(['volume', 'sma', 'rsi']);
+  });
 
 test('keeps TradingView-style drawing tools disabled for signed-out users', async ({ page }) => {
   await openApp(page);

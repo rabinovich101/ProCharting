@@ -2088,7 +2088,7 @@ registration remains outside the chart's current static alerts surface.
 
 ## Custom ProScript Indicators
 
-The standalone chart's Indicators picker owns the shared custom-indicator workflow. Its `Publish indicator` action requires a signed-in user and opens `app/procharts/features/indicators/components/IndicatorEditorDialog.tsx`, a focused ProScript v1 editor that validates source before `Publish and add to chart`. Published entries appear in the picker's Community category for authenticated chart users, and the catalog refreshes on initial load and whenever Indicators opens. The catalog GET boundary remains public, but the chart's built-in and community indicator UI is account-gated; publication additionally requires a valid account session.
+The standalone chart's Indicators picker owns the shared custom-indicator workflow. Its `Publish indicator` action requires a signed-in user and opens `app/procharts/features/indicators/components/IndicatorEditorDialog.tsx`, a focused ProScript v1 editor that validates source before `Publish and add to chart`. Published entries appear in the picker's Community category for authenticated chart users, and the catalog refreshes on initial load and whenever Indicators opens. The catalog GET boundary remains public, but the picker and its built-in/community indicator UI are account-gated; publication additionally requires a valid account session. The chart's baseline Volume study is outside that picker entitlement and remains visible but read-only to signed-out visitors.
 
 `app/procharts/lib/strategy.ts` remains the single safe ProScript runtime. In addition to strategy programs, ProScript v1 now accepts a dedicated indicator program: one `indicator "Name"` declaration, optional `overlay = true|false`, bounded named-series assignments over the same expression grammar strategies use, and one to five ordered `plot <series>` statements. Indicator and strategy programs share source, line, series, lookback, bar, candle-validation, warm-up, and numeric-series behavior, while their compilers reject each other's statements. Indicator programs produce numeric plots only and retain the same no-`eval` security boundary: scripts cannot access JavaScript, DOM, network, storage, wall clock, randomness, or mutable application state.
 
@@ -4537,8 +4537,16 @@ HTTP-only-cookie form and is not part of the public Supabase account flow.
 
 Signed-out users are allowed to use the public chart exploration surface:
 loading charts, changing/searching pairs, using the `1d` timeframe, switching
-chart type, using and persisting drawings, panning/zooming, fullscreen, and
-resetting view. Other timeframes and all indicator UI require an account.
+chart type, using and persisting drawings, viewing the read-only baseline Volume study,
+panning/zooming, fullscreen, and resetting view. Other timeframes, the indicator
+picker, and every non-Volume study require an account. Guest normalization is
+deny-by-default and view-only: the first render starts with a fresh Volume instance,
+saved layouts are projected to Volume-only after a signed-out session resolves, and
+the legend omits hide, settings, remove, favorite, duplicate, and move actions. The
+account layout remains intact in storage, and its complete indicator list is restored
+when a session signs in on the same page. Indicator mutation and active-layout
+persistence also verify the live session so stale dialogs, context menus, pane chrome,
+or asynchronous callbacks cannot overwrite that saved account state after sign-out.
 Account-dependent productivity and sharing actions remain gated behind a
 Supabase session: indicator templates, layout setup and saved layouts, chart
 settings, snapshots, alerts, bar replay, save, broker trading, and publishing.

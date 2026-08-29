@@ -28,6 +28,8 @@ import { useIndicatorLegendCollapse } from './indicator-legend-collapse-context'
 
 interface IndicatorLegendProps {
   paneIndex: number;
+  /** Guests can inspect the baseline Volume study, but cannot mutate indicator state. */
+  interactive: boolean;
   /** Only the pane that owns the shared legend measurement attaches `indicatorLegendRef`. */
   attachRef: boolean;
   chartSettings: ChartSettingsState;
@@ -157,6 +159,7 @@ function PriceLegendStack({
  */
 export function IndicatorLegend({
   paneIndex,
+  interactive,
   attachRef,
   chartSettings,
   palette,
@@ -289,97 +292,105 @@ export function IndicatorLegend({
                 {formatIndicatorNumber(item.value)}
               </span>
             ))}
-          <span className="indicator-legend-actions">
-            <button
-              type="button"
-              className="legend-action-button"
-              aria-label={`${indicator.visible ? 'Hide' : 'Show'} ${indicatorDisplayName}`}
-              title={indicator.visible ? 'Hide' : 'Show'}
-              onClick={() => toggleIndicatorVisibility(indicator.id)}
-            >
-              {indicator.visible ? (
-                <Eye aria-hidden="true" />
-              ) : (
-                <EyeOff aria-hidden="true" />
-              )}
-            </button>
-            <button
-              type="button"
-              className="legend-action-button"
-              ref={(node) => {
-                indicatorSettingsTriggerRefs.current[indicator.id] = node;
-              }}
-              aria-label={`Settings for ${indicatorDisplayName}`}
-              title="Settings"
-              onClick={() => openIndicatorSettings(indicator, paneIndex)}
-            >
-              <Settings aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="legend-action-button"
-              aria-label={`Remove ${indicatorDisplayName}`}
-              title="Remove"
-              onClick={() => removeIndicator(indicator.id)}
-            >
-              <Trash2 aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="legend-action-button"
-              aria-label={`More actions for ${indicatorDisplayName}`}
-              title="More"
-              onClick={() => {
-                setMoreTarget((current) =>
-                  current?.indicatorId === indicator.id && current.paneIndex === paneIndex
-                    ? null
-                    : { indicatorId: indicator.id, paneIndex }
-                );
-                setSettingsTarget(null);
-              }}
-            >
-              <MoreHorizontal aria-hidden="true" />
-            </button>
-          </span>
+          {interactive && (
+            <span className="indicator-legend-actions">
+              <button
+                type="button"
+                className="legend-action-button"
+                aria-label={`${indicator.visible ? 'Hide' : 'Show'} ${indicatorDisplayName}`}
+                title={indicator.visible ? 'Hide' : 'Show'}
+                onClick={() => toggleIndicatorVisibility(indicator.id)}
+              >
+                {indicator.visible ? (
+                  <Eye aria-hidden="true" />
+                ) : (
+                  <EyeOff aria-hidden="true" />
+                )}
+              </button>
+              <button
+                type="button"
+                className="legend-action-button"
+                ref={(node) => {
+                  indicatorSettingsTriggerRefs.current[indicator.id] = node;
+                }}
+                aria-label={`Settings for ${indicatorDisplayName}`}
+                title="Settings"
+                onClick={() => openIndicatorSettings(indicator, paneIndex)}
+              >
+                <Settings aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="legend-action-button"
+                aria-label={`Remove ${indicatorDisplayName}`}
+                title="Remove"
+                onClick={() => removeIndicator(indicator.id)}
+              >
+                <Trash2 aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="legend-action-button"
+                aria-label={`More actions for ${indicatorDisplayName}`}
+                title="More"
+                onClick={() => {
+                  setMoreTarget((current) =>
+                    current?.indicatorId === indicator.id && current.paneIndex === paneIndex
+                      ? null
+                      : { indicatorId: indicator.id, paneIndex }
+                  );
+                  setSettingsTarget(null);
+                }}
+              >
+                <MoreHorizontal aria-hidden="true" />
+              </button>
+            </span>
+          )}
         </div>
 
-        {moreTarget?.indicatorId === indicator.id && moreTarget.paneIndex === paneIndex && (
-          <div className="indicator-more-panel" role="menu" aria-label={`${indicatorDisplayName} actions`}>
-            {!indicator.proScript && (
+        {interactive &&
+          moreTarget?.indicatorId === indicator.id &&
+          moreTarget.paneIndex === paneIndex && (
+            <div
+              className="indicator-more-panel"
+              role="menu"
+              aria-label={`${indicatorDisplayName} actions`}
+            >
+              {!indicator.proScript && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    toggleIndicatorFavorite(indicator.definitionId);
+                    setMoreTarget(null);
+                  }}
+                >
+                  {favoriteIndicatorIds.includes(indicator.definitionId)
+                    ? 'Remove from favorites'
+                    : 'Add to favorites'}
+                </button>
+              )}
+              <button type="button" role="menuitem" onClick={() => duplicateIndicator(indicator.id)}>
+                Duplicate
+              </button>
               <button
                 type="button"
                 role="menuitem"
-                onClick={() => {
-                  toggleIndicatorFavorite(indicator.definitionId);
-                  setMoreTarget(null);
-                }}
+                disabled={!canMoveUp}
+                onClick={() => moveIndicator(indicator.id, -1, visualGroupIds)}
               >
-                {favoriteIndicatorIds.includes(indicator.definitionId)
-                  ? 'Remove from favorites'
-                  : 'Add to favorites'}
+                Move up
               </button>
-            )}
-            <button type="button" role="menuitem" onClick={() => duplicateIndicator(indicator.id)}>
-              Duplicate
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              disabled={!canMoveUp}
-              onClick={() => moveIndicator(indicator.id, -1, visualGroupIds)}
-            >
-              Move up
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              disabled={!canMoveDown}
-              onClick={() => moveIndicator(indicator.id, 1, visualGroupIds)}
-            >
-              Move down
-            </button>
-          </div>
-        )}
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!canMoveDown}
+                onClick={() => moveIndicator(indicator.id, 1, visualGroupIds)}
+              >
+                Move down
+              </button>
+            </div>
+          )}
       </div>
     );
   };
