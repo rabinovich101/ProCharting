@@ -38,7 +38,7 @@ jobs:
         id: filter
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BEFORE_SHA: ${{ github.event.before }}
         run: |
           set -euo pipefail
@@ -54,8 +54,15 @@ jobs:
           }
 
           if [[ "$EVENT_NAME" == "pull_request" ]]; then
-            git fetch --no-tags origin "$BASE_REF" >/dev/null 2>&1 || run_everything "base fetch failed"
-            base="$(git merge-base FETCH_HEAD HEAD)" || run_everything "no merge base"
+            # Use the event's pinned base SHA, never a fresh fetch of the base branch.
+            # PRs here are auto-merged within ~10s, so re-fetching can return a main that
+            # already contains this PR -- the diff comes back empty and every job silently
+            # skips. The payload SHA is fixed at event time and cannot race.
+            [[ -n "$BASE_SHA" ]] || run_everything "missing PR base sha"
+            git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null ||
+              git fetch --no-tags origin "$BASE_SHA" >/dev/null 2>&1 ||
+              run_everything "PR base sha unavailable"
+            base="$(git merge-base "$BASE_SHA" HEAD)" || run_everything "no merge base"
           else
             base="$BEFORE_SHA"
             [[ -n "$base" && ! "$base" =~ ^0+$ ]] || run_everything "new branch push"
