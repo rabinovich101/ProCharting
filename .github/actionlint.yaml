@@ -1,0 +1,6 @@
+# `procharts-vm` is the label of the self-hosted runner on the production VM.
+# Without this, actionlint reports it as an unknown runner label in
+# deploy-vm.yml and market-data-daily-tail.yml.
+self-hosted-runner:
+  labels:
+    - procharts-vm
