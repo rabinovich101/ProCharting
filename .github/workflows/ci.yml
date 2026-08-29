@@ -2,63 +2,149 @@ name: CI
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [ main ]
   pull_request:
     branches: [ main ]
 
 permissions:
   contents: read
 
+# Supersede in-flight PR runs; every push to main stays individually verified.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  build:
+  changes:
+    name: Detect changed areas
     runs-on: ubuntu-latest
-    
-    strategy:
-      matrix:
-        node-version: [18.x, 20.x]
-    
+    timeout-minutes: 5
+    outputs:
+      packages: ${{ steps.filter.outputs.packages }}
+      market_data: ${{ steps.filter.outputs.market_data }}
+      scanner: ${{ steps.filter.outputs.scanner }}
+      app: ${{ steps.filter.outputs.app }}
+      python_runner: ${{ steps.filter.outputs.python_runner }}
+      kubernetes: ${{ steps.filter.outputs.kubernetes }}
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      # Resolved with plain git rather than a third-party action so CI adds no new
+      # supply-chain dependency. Every failure mode falls open to running everything.
+      - name: Resolve changed areas
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          keys=(packages market_data scanner app python_runner kubernetes)
+
+          run_everything() {
+            echo "Running all areas: $1"
+            for key in "${keys[@]}"; do
+              printf '%s=true\n' "$key" >> "$GITHUB_OUTPUT"
+            done
+            exit 0
+          }
+
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            git fetch --no-tags origin "$BASE_REF" >/dev/null 2>&1 || run_everything "base fetch failed"
+            base="$(git merge-base FETCH_HEAD HEAD)" || run_everything "no merge base"
+          else
+            base="$BEFORE_SHA"
+            [[ -n "$base" && ! "$base" =~ ^0+$ ]] || run_everything "new branch push"
+            git cat-file -e "${base}^{commit}" 2>/dev/null || run_everything "rewritten history"
+          fi
+
+          changed="$(git diff --name-only "$base" HEAD)"
+          echo "Changed files:"
+          printf '%s\n' "$changed" | sed 's/^/  /'
+
+          # Any workflow change re-validates every area; they are rare and cheap to over-test.
+          grep -qE '^\.github/workflows/' <<<"$changed" &&
+            run_everything "workflow changed"
+
+          # Parallel indexed arrays (not `declare -A`) so the logic is identical on the
+          # bash 3.2 shipped with macOS, matching the idiom in publish-kubernetes-images.yml.
+          patterns=(
+            '^(packages/|benchmarks/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|tsconfig.*\.json$|vite\.facade\.config\.ts$|scripts/write-root-facade-types\.cjs$|\.eslintrc\.json$|\.prettierrc$)'
+            '^(services/market-data/|services/python-runner/|scripts/|infra/supabase/|infra/proxy/|services/[^/]+\.ts$|docker-compose\.yml$|\.dockerignore$)'
+            '^(services/scanner/|services/[^/]+\.ts$|\.dockerignore$)'
+            '^(app/procharts/|Dockerfile$|\.dockerignore$)'
+            '^services/python-runner/'
+            '^(infra/kubernetes/|scripts/validate-kubernetes\.py$|scripts/tests/kubernetes-manifests\.test\.sh$)'
+          )
+
+          echo "Resolved areas:"
+          for index in "${!keys[@]}"; do
+            key="${keys[$index]}"
+            if grep -qE "${patterns[$index]}" <<<"$changed"; then value=true; else value=false; fi
+            printf '%s=%s\n' "$key" "$value" >> "$GITHUB_OUTPUT"
+            printf '  %s=%s\n' "$key" "$value"
+          done
+
+  build:
+    name: Build packages
+    needs: changes
+    if: needs.changes.outputs.packages == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-    
+
     - name: Install pnpm
       uses: pnpm/action-setup@eae0cfeb286e66ffb5155f1a79b90583a127a68b # v2
       with:
         version: 10.17.0
-    
-    - name: Use Node.js ${{ matrix.node-version }}
+
+    # Every image ships node:22 and services/* declare >=22.7, so 22 is the only
+    # runtime under test. If packages/* are ever published to npm, restore consumer
+    # coverage on release tags only -- not on every commit:
+    #   strategy:
+    #     matrix:
+    #       node-version: [18.x, 20.x, 22.x]
+    - name: Use Node.js 22
       uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
       with:
-        node-version: ${{ matrix.node-version }}
+        node-version: 22
         cache: 'pnpm'
-    
+
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
-    
+
     - name: Build packages
       run: pnpm build
-    
+
     - name: Run tests
       run: pnpm test
-    
-    - name: Type check audit
-      run: |
-        pnpm typecheck || {
-          echo "::warning::Typecheck reports known legacy source issues; see todo.md for the cleanup plan."
-        }
-    
+
+    # Only the packages half is checked here. `pnpm typecheck` also ran
+    # `tsc -p app/procharts/tsconfig.json`, but app/procharts is a separate npm
+    # project outside pnpm-workspace.yaml, so its dependencies are absent in this
+    # job -- that produced ~8.6k phantom TS7026/TS2307 errors that `|| true`
+    # swallowed. The app is typechecked for real in the admin-security job, which
+    # runs `npm ci` first.
+    - name: Type check packages
+      run: pnpm typecheck:packages
+
     - name: Lint audit
       run: |
         pnpm lint || {
           echo "::warning::Lint reports known legacy source issues; see todo.md for the cleanup plan."
         }
-    
-    - name: Check bundle size
-      run: |
-        echo "Checking bundle sizes..."
-        find packages/*/dist -name "*.js" -exec ls -lh {} \;
 
   market-data:
+    needs: changes
+    if: needs.changes.outputs.market_data == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -99,6 +185,8 @@ jobs:
         bash scripts/tests/market-data-python-socket.test.sh
 
   scanner:
+    needs: changes
+    if: needs.changes.outputs.scanner == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -124,6 +212,8 @@ jobs:
       run: docker build -f services/scanner/Dockerfile .
 
   admin-security:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -151,18 +241,30 @@ jobs:
         npx tsc -p tsconfig.json --noEmit --pretty false
 
   app-image:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
+    # The `npm ci` layer keys only off package-lock.json and precedes both build
+    # ARGs, so it survives across runs. Distinct scope from deploy-vm.yml: that
+    # workflow bakes a different PROCHARTS_SUPABASE_PROXY_TARGET, which would
+    # otherwise thrash the shared `npm run build` layer.
+    - name: Set up Buildx
+      uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
     - name: Build production app image and validate immutable contract
       run: |
         set -euo pipefail
         expected_sha=1111111111111111111111111111111111111111
         image=procharting-app:ci
-        docker build \
+        docker buildx build \
+          --load \
+          --cache-from type=gha,scope=ci-app \
+          --cache-to type=gha,mode=max,scope=ci-app \
           --build-arg GIT_SHA="$expected_sha" \
           --build-arg PROCHARTS_SUPABASE_PROXY_TARGET=https://supabase.test.example \
           --tag "$image" \
@@ -179,6 +281,8 @@ jobs:
           "$expected_sha"
 
   python-runner:
+    needs: changes
+    if: needs.changes.outputs.python_runner == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -287,6 +391,8 @@ jobs:
         PY
 
   kubernetes:
+    needs: changes
+    if: needs.changes.outputs.kubernetes == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -305,3 +411,36 @@ jobs:
 
     - name: Validate Kubernetes source and release manifests
       run: bash scripts/tests/kubernetes-manifests.test.sh
+
+  # Single required status check. Path-filtered jobs report `skipped`, which never
+  # satisfies a required check on its own -- this job always runs and collapses the
+  # matrix into one result, so branch protection can depend on exactly one context.
+  ci-required:
+    name: CI required
+    if: always()
+    needs:
+      - changes
+      - build
+      - market-data
+      - scanner
+      - admin-security
+      - app-image
+      - python-runner
+      - kubernetes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Verify no needed job failed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -euo pipefail
+          echo "Upstream results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "::error::A required CI job reported '$result'." ; exit 1 ;;
+            esac
+          done
+          echo "All required CI jobs passed or were correctly skipped."

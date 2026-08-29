@@ -3990,6 +3990,41 @@ snapshot. Layout indicators may carry optional `paneIndex`; missing
 added indicators attach to active chart pane and are saved back into the
 active layout immediately.
 
+### 1.0 Continuous Integration
+
+`ci.yml` runs on pull requests to `main` and on pushes to `main`. It is **change-gated**:
+a leading `changes` job diffs the push range (or the PR merge base) with plain `git` and
+emits one boolean per area — `packages`, `market_data`, `scanner`, `app`, `python_runner`,
+`kubernetes` — and every downstream job is `if`-gated on its area. Filters are resolved
+with parallel indexed arrays rather than `declare -A`, so the logic behaves identically
+under the bash 3.2 shipped with macOS.
+
+Filters map to consumers, not just to directories: `market_data` includes
+`infra/supabase/**` and `infra/proxy/**` because its tests validate those fixtures, and
+`services/*.ts` maps to both service jobs because both Dockerfiles `COPY` it. Every
+failure mode falls **open** — a new branch, a force-push, an unfetchable base, or any
+`.github/workflows/**` edit runs the full matrix.
+
+Because a skipped job never satisfies a required status check, **`ci-required` is the
+single required context**: it always runs, `needs` every other job, and treats `skipped`
+as a pass. Branch protection should depend on that job alone, never on the gated ones.
+
+Two invariants worth preserving:
+
+- The **packages** typecheck (`pnpm typecheck:packages`) is enforcing. The app half is
+  deliberately *not* run here — `app/procharts` is a separate npm project outside
+  `pnpm-workspace.yaml`, so its dependencies are absent in that job. Running it there
+  produced ~8.6k phantom `TS7026`/`TS2307` errors that a `|| true` swallowed, gating
+  nothing. The app is typechecked for real in `admin-security`, after `npm ci`.
+- `pnpm lint` remains non-gating pending ~109 genuine violations
+  (`explicit-function-return-type`, `no-unsafe-return`); see `todo.md`.
+
+The `app-image` job builds through Buildx with a GitHub Actions layer cache under a
+`ci-app` scope, kept distinct from `deploy-vm.yml`'s `app` scope because the two bake
+different `PROCHARTS_SUPABASE_PROXY_TARGET` values and would otherwise thrash the shared
+`npm run build` layer. The `npm ci` layer keys only off `package-lock.json` and precedes
+both build ARGs, so it survives across runs.
+
 ### 1.1 VM Deployment
 
 The public app deployment for `procharts.thefiscalwire.com` serves the
