@@ -7,7 +7,7 @@ import type {
 } from '@/features/chart/types/rendering';
 
 export const PRICE_AXIS_TEXT_INSET = 8;
-const PRICE_AXIS_MIN_WIDTH = 52;
+export const PRICE_AXIS_MIN_WIDTH = 52;
 const COMPACT_PRICE_AXIS_MIN_WIDTH = 52;
 const PRICE_AXIS_MAX_WIDTH = 136;
 const COMPACT_PRICE_AXIS_MAX_WIDTH = 112;

@@ -1,3 +1,99 @@
+# Width-derived candle load + TradingView bar-density parity
+
+Requested 2026-08-29: derive from `research/` a ratio that decides how many bars to
+load for each chart screen size, and apply it.
+
+## What the research says
+
+Measured against `tradingview.com/chart` across 225 viewport widths, 8 timeframes and
+3 asset classes. Two laws fit the raw CSV (re-verified here, not taken on trust):
+
+```
+slots   = ceil(pane_px / 6)     225/225 rows exact
+visible = slots - 10            225/225 rows exact
+loaded  = max(300, slots - 4)   215/225 rows exact, max error 2 bars
+```
+
+TradingView's ratio is **one bar per 6 px of pane, holding what fits plus ~6 bars,
+floored at 300**. The floor dominates until the pane passes ~1,828 px, which is why the
+fetch looks width-independent from the outside.
+
+## What ProCharting was doing
+
+- Hardcoded `1000`-bar fetch at every width, with `1000` baked into the request-pool key.
+- `createResetViewRange` set `candlesPerView = count + 25%`, so every loaded bar was on
+  screen at once — ~1.14 px per bar on a 1,428 px pane against TradingView's 6.0.
+- That fit-all left `startIndex` at `-0.5`, so the history-paging effect fired immediately
+  on load, prepended, re-fitted, and re-armed itself — cascading toward the 50,000-bar cap
+  at ~50 sequential pool-bypassing requests per pane load.
+
+## Checklist
+
+- [x] Verify both laws against the raw 225-row CSV rather than the report prose
+- [x] `features/chart/lib/bar-density.ts` — the law as pure, unit-testable functions
+- [x] `features/chart/lib/indicator-warmup.ts` — bars a study needs before its first value
+- [x] `tests/bar-density.test.mts` — 17 tests, incl. all 225 rows at zero tolerance
+- [x] Width-aware `createResetViewRange`; thread `paneIndex` through all 10 call sites
+- [x] Settle pass that re-derives the default once a pane is actually measured
+- [x] Width-derived, quantized fetch limit; limit carried in the request-pool key
+- [x] Retune history paging: on-demand trigger, 120-bar pages, never re-fit on prepend
+- [x] Canvas dataset QA surface + `tests/e2e/bar-density.spec.ts` (8 specs)
+- [x] Verify in the browser at 6 widths; measure the right margin off canvas pixels
+- [x] Update `ARCHITECTURE.md`
+
+## Review
+
+**Result.** The chart now loads and draws at TradingView's density. Verified in Chromium at
+390 / 700 / 1024 / 1440 / 1920 / 2400 px: bar spacing lands within `(5.94, 6.0]` at every
+width and `candlesPerView` equals `ceil(plotWidth / 6)` exactly. At 1440 px the pane holds
+300 bars and shows 210 slots at 6.0 px, against ~1,250 slots at ~1.14 px before. A canvas
+pixel scan for candle colours puts the empty right margin at 62 px = 10.33 bars, matching
+TradingView's flat 10-bar margin.
+
+**Payload.** One request at rest instead of a cascade. The e2e suite asserts **zero**
+history pages on load at all six widths — that assertion is the regression guard for the
+50,000-bar cascade.
+
+**Three things the browser found that reading the code did not:**
+
+1. *Request-limit churn.* The pre-measure width estimate and the measured width produce
+   limits a few bars apart, and the limit is part of the request-pool key — so an exact
+   limit turned a pool hit into a second network round-trip. Fixed by rounding requests up
+   to `CANDLE_REQUEST_STEP_BARS` (100).
+2. *The settle pass fired at the worst possible moment.* Interaction bounds are written
+   from the rAF paint, which runs after every effect for that render, so the pass never saw
+   a fresh measurement on load and instead fired on the next state change — the first frame
+   of a drag. Fixed with `chartBoundsVersion`, bumped only when a pane's measured width
+   actually changes.
+3. *A ±1 bar tolerance was too loose to tell a drag from a live bar.* The first mouse step
+   of a drag moves the newest bar about one slot, which slipped inside the tolerance and let
+   the settle pass overwrite a gesture in progress. The margin test is now exact: appending
+   a live bar preserves the 10-bar margin precisely, a drag never does.
+
+**Deliberate deviations from TradingView, all documented in `ARCHITECTURE.md`:**
+
+- One correctly-sized initial request instead of TradingView's 300-then-top-up, reaching the
+  same steady state in one round-trip rather than two.
+- Indicator warmup is added to the fetch. TradingView would leave a 200-period MA blank
+  across most of the visible window at 300 bars; warmup takes the max declared period across
+  a pane's studies, capped at 600 bars, and a study added later tops up through the existing
+  prepend path rather than re-issuing the initial request.
+- A short series stays fitted instead of showing a screen of dead space.
+
+**Not attempted, and why.** True TradingView resize semantics need viewport state stored as
+`(rightOffset, barSpacing)` rather than `(startIndex, candlesPerView)`, which touches
+`ChartPaneState`, the layout snapshot schema, every zoom clamp and both draw paths. The
+settle pass covers the common case — an untouched default re-pins to 6 px after a resize —
+without that blast radius. Recorded in `ARCHITECTURE.md` as the follow-up phase; it is also
+what would let a saved layout restore its own spacing.
+
+**Testing.** 17 new unit tests and 8 new e2e specs, all passing. `chart-history`,
+`candle-loading`, `chart-workspace-store`, `chart-layout-sync` and `replay` unit suites pass.
+Of the neighbouring e2e specs, 39 pass and 2 fail — `chart-context-menu.spec.ts:212` and
+`:247` — and both fail identically on a stashed clean tree, so they are pre-existing.
+
+---
+
 # Admin Supabase data transport repair
 
 Requested 2026-08-27: restore data on both Admin > Users and Admin > Database,

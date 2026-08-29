@@ -170,6 +170,22 @@ import {
 } from '@/features/chart/lib/timeframes';
 import { CandleRequestPool } from '@/features/chart/lib/candle-request-pool';
 import {
+  DEFAULT_CHART_PANE_WIDTH_PX,
+  MAX_CRYPTO_REQUEST_BARS,
+  MAX_STOCK_REQUEST_BARS,
+  MAX_VISIBLE_BARS,
+  MIN_VISIBLE_BARS,
+  TV_HISTORY_PAGE_BARS,
+  TV_RIGHT_MARGIN_BARS,
+  TV_MIN_LOAD_BARS,
+  defaultViewRangeNeedsRefit,
+  getInitialCandleLoadBars,
+  getMaxVisibleBarsForWidth,
+  getRequiredLoadedBars,
+  planDefaultViewRange,
+} from '@/features/chart/lib/bar-density';
+import { getIndicatorsWarmupBars } from '@/features/chart/lib/indicator-warmup';
+import {
   MAX_CANDLE_SERIES_LENGTH,
   canEvaluateCandleAlerts,
   createCandleSeriesAuthorityTracker,
@@ -267,6 +283,7 @@ import {
   getPriceAxisRenderMetrics,
   getRenderedPriceAxisWidth,
   LAST_PRICE_TEXT_COLOR,
+  PRICE_AXIS_MIN_WIDTH,
   PRICE_AXIS_TEXT_INSET,
   PRICE_SCALE_FONT_WEIGHT,
   PRICE_SCALE_TEXT_COLORS,
@@ -1448,20 +1465,12 @@ const PALETTES: Record<ThemeName, Palette> = {
   },
 };
 
-const MIN_VISIBLE_BARS = 10;
-const MAX_VISIBLE_BARS = 50000;
 const DEFAULT_LATEST_CANDLE_POSITION_RATIO = 0.8;
 const MIN_NAVIGATION_FUTURE_BARS = 120;
 const MAX_DEFAULT_FUTURE_BARS = Math.round(
   MAX_VISIBLE_BARS * (1 - DEFAULT_LATEST_CANDLE_POSITION_RATIO)
 );
 const CHART_NAVIGATION_SCROLL_FRACTION = 0.1;
-// TradingView zoom-out parity: bars can shrink to half a CSS pixel before zoom-out stops.
-const MIN_PLOT_BAR_SPACING_PX = 0.5;
-const getMaxVisibleBarsForWidth = (chartWidth: number) =>
-  Math.round(clamp(chartWidth / MIN_PLOT_BAR_SPACING_PX, MIN_VISIBLE_BARS, MAX_VISIBLE_BARS));
-// Fetch another page of older candles once the view scrolls within this many bars of the start.
-const HISTORY_BACKFILL_TRIGGER_BARS = 300;
 const Y_AXIS_SCALE_SPEED = 1.7;
 const CHART_LEFT_PLOT_GUTTER = 18;
 const COMPACT_CHART_LEFT_PLOT_GUTTER = 12;
@@ -4407,6 +4416,10 @@ const SYMBOL_SEARCH_OPTION_BY_SYMBOL = indexSymbolOptions(SYMBOL_SEARCH_OPTIONS)
 const getRightOffsetBars = (chartWidth: number) =>
   Math.round(clamp(chartWidth / 140, 5, 12));
 
+/** Binance and Bybit reject a klines limit above 1000; `/api/stocks` clamps at 5000. */
+const getVenueRequestBarCeiling = (venue: Venue) =>
+  isYahooFinanceVenue(venue) ? MAX_STOCK_REQUEST_BARS : MAX_CRYPTO_REQUEST_BARS;
+
 const getDefaultRightOffsetBars = (candleCount: number) =>
   Math.round(
     clamp(
@@ -4418,9 +4431,6 @@ const getDefaultRightOffsetBars = (candleCount: number) =>
 
 const getFutureBarCapacity = (candleCount: number) =>
   Math.max(MIN_NAVIGATION_FUTURE_BARS, getDefaultRightOffsetBars(candleCount));
-
-const getDefaultCandlesPerView = (candleCount: number, futureBars: number) =>
-  Math.min(MAX_VISIBLE_BARS, candleCount + futureBars);
 
 const normalizeViewRange = (
   startIndex: number,
@@ -5062,6 +5072,11 @@ function ChartWorkspaceContent() {
   const [candleSeriesAuthorityTracker] = useState(() => createCandleSeriesAuthorityTracker());
   const candleRequestPoolRef = useRef(new CandleRequestPool<MarketCandleBatch>());
   const chartBoundsRefs = useRef<ChartInteractionBounds[]>([createDefaultChartBounds()]);
+  /**
+   * The last default view this component applied per pane, with the width it was computed
+   * from. Lets the settle pass tell an untouched default from a view the trader has moved.
+   */
+  const defaultViewRangeRefs = useRef<Array<{ viewRange: ViewRange; chartWidth: number } | null>>([]);
   const priceAxisWidthRefs = useRef<number[]>([]);
   const renderedPriceAxisWidthRefs = useRef<number[]>([]);
   const dragStateRef = useRef<ChartDragState>(createDragState());
@@ -5153,6 +5168,13 @@ function ChartWorkspaceContent() {
   }, [chartPanes, replay, replaySubBars]);
 
   const [legendRenderVersion, setLegendRenderVersion] = useState(0);
+  /**
+   * Bumped when a pane's measured plot width changes. Interaction bounds are written from
+   * the rAF paint, which runs after every effect for that render, so without this the
+   * settle pass would never see a freshly measured pane and would instead fire on the
+   * next unrelated state change — in the middle of whatever the trader was doing.
+   */
+  const [chartBoundsVersion, setChartBoundsVersion] = useState(0);
   const activePaneIndex = useChartWorkspaceStore((state) => state.activePaneIndex);
   const setActivePaneIndex = useChartWorkspaceStore((state) => state.setActivePaneIndex);
   const chartStyle = useChartWorkspaceStore((state) => state.chartStyle);
@@ -6993,6 +7015,11 @@ function ChartWorkspaceContent() {
   const paneMarketRequestKey = chartPanes
     .map((pane, index) => `${index}:${pane.symbol}:${pane.timeframe}:${pane.refreshNonce}`)
     .join('|');
+  // Changes only when a pane's history requirement changes, so adding a long-period study
+  // triggers a top-up while a colour tweak does not.
+  const paneWarmupKey = chartPanes
+    .map((_pane, index) => getIndicatorsWarmupBars(getIndicatorsForPane(index)))
+    .join('|');
   const cryptoPaneRequestKey = chartPanes
     .flatMap((pane, index) => {
       const venue = getSymbolVenue(pane.symbol);
@@ -8139,16 +8166,35 @@ function ChartWorkspaceContent() {
     const measuredWidth = chartBoundsRefs.current[paneIndex]?.chartArea.width ?? 0;
 
     if (measuredWidth > 0) return measuredWidth;
-    if (canvasWidth > 0) return Math.max(160, canvasWidth - (canvasWidth < 520 ? 74 : 100));
-    return 980;
+    if (canvasWidth > 0) {
+      // chartArea.width is the canvas minus the price axis and the left gutter. Before the
+      // first paint the axis labels are unknown, so assume the axis at its floor.
+      const compactChart = canvasWidth < 520;
+      return Math.max(160, canvasWidth - getChartLeftPlotGutter(compactChart) - PRICE_AXIS_MIN_WIDTH);
+    }
+    return DEFAULT_CHART_PANE_WIDTH_PX;
   };
 
-  const createResetViewRange = (candleCount: number) => {
-    const futureBars = getDefaultRightOffsetBars(candleCount);
-    const candlesPerView = getDefaultCandlesPerView(candleCount, futureBars);
-    const viewRange = normalizeViewRange(0, candlesPerView, candleCount, futureBars);
+  /** The widest default view the pan/zoom clamps can reproduce, so the first drag never snaps. */
+  const getDefaultViewClampBars = (chartWidth: number, candleCount: number) =>
+    Math.min(getMaxVisibleBarsForWidth(chartWidth), candleCount + getFutureBarCapacity(candleCount));
 
-    return positionLatestCandleInView(viewRange, candleCount);
+  /**
+   * TradingView parity: bar spacing is pinned and the candle count floats with the pane,
+   * rather than the count being fixed and the spacing refitted. Measured in
+   * `research/tv-candle-load-report.md`.
+   */
+  const createResetViewRange = (candleCount: number, paneIndex = activePaneIndex): ViewRange => {
+    const chartWidth = getEstimatedChartWidth(paneIndex);
+    const viewRange = planDefaultViewRange(
+      chartWidth,
+      candleCount,
+      getDefaultViewClampBars(chartWidth, candleCount),
+    );
+
+    defaultViewRangeRefs.current[paneIndex] = { viewRange, chartWidth };
+
+    return viewRange;
   };
 
   const updatePaneState = (paneIndex: number, updater: (pane: ChartPaneState) => ChartPaneState) => {
@@ -8280,7 +8326,7 @@ function ChartWorkspaceContent() {
       ...pane,
       lockedPriceToBarRatio: null,
       manualPriceRange: null,
-      viewRange: createResetViewRange(pane.candles.length),
+      viewRange: createResetViewRange(pane.candles.length, paneIndex),
     }));
   };
 
@@ -8311,14 +8357,14 @@ function ChartWorkspaceContent() {
    */
   const focusReplayCursor = (cursorTime: number) => {
     setChartPanes((current) =>
-      current.map((pane) => {
+      current.map((pane, paneIndex) => {
         if (pane.candles.length === 0) return pane;
 
         const cursor = findReplayCursorIndex(pane.candles, cursorTime);
         if (cursor < 0) return pane;
 
         const replayCandleCount = cursor + 1;
-        const defaultReplayRange = createResetViewRange(replayCandleCount);
+        const defaultReplayRange = createResetViewRange(replayCandleCount, paneIndex);
         // Keep the trader's zoom, but never wider than the cursor's own default fit —
         // the full live-series range would otherwise leave a screen of dead space to its left.
         const candlesPerView = Math.min(
@@ -8579,11 +8625,11 @@ function ChartWorkspaceContent() {
     replayPendingSubBarsRef.current = new Set();
     // Back to the live edge, the way "Jump to real-time chart" reads.
     setChartPanes((current) =>
-      current.map((pane) => ({
+      current.map((pane, paneIndex) => ({
         ...pane,
         lockedPriceToBarRatio: null,
         manualPriceRange: null,
-        viewRange: createResetViewRange(pane.candles.length),
+        viewRange: createResetViewRange(pane.candles.length, paneIndex),
       }))
     );
   };
@@ -9401,10 +9447,24 @@ function ChartWorkspaceContent() {
   }, [paneCount, selectedLayoutId]);
 
   useEffect(() => {
+    // One limit per series, not per pane: panes sharing a symbol and timeframe must agree
+    // or the request-pool key splits and each pays its own round-trip. The widest pane's
+    // requirement is a superset of the others'.
+    const seriesRequestLimits = new Map<string, number>();
+    chartPanes.forEach((pane, index) => {
+      const key = paneCandleSeriesKey(pane.symbol, pane.timeframe);
+      const limit = getInitialCandleLoadBars(getEstimatedChartWidth(index), {
+        warmupBars: getIndicatorsWarmupBars(getIndicatorsForPane(index)),
+        maxRequestBars: getVenueRequestBarCeiling(getSymbolVenue(pane.symbol)),
+      });
+      seriesRequestLimits.set(key, Math.max(seriesRequestLimits.get(key) ?? 0, limit));
+    });
+
     const retainedPaneIndexes = new Set<number>();
     chartPanes.forEach((requestPane, index) => {
       retainedPaneIndexes.add(index);
       const seriesKey = paneCandleSeriesKey(requestPane.symbol, requestPane.timeframe);
+      const requestLimit = seriesRequestLimits.get(seriesKey) ?? TV_MIN_LOAD_BARS;
       const signature = `${seriesKey}\u0000${requestPane.refreshNonce}`;
       const previousLoad = paneCandleLoadsRef.current.get(index);
       if (previousLoad?.signature === signature) return;
@@ -9471,7 +9531,7 @@ function ChartWorkspaceContent() {
               feedStatus: 'connecting',
               lockedPriceToBarRatio: null,
               manualPriceRange: null,
-              viewRange: createResetViewRange(snapshot.candles.length),
+              viewRange: createResetViewRange(snapshot.candles.length, paneIndex),
             };
           }),
         );
@@ -9480,11 +9540,11 @@ function ChartWorkspaceContent() {
       const fetchData = async () => {
         try {
           const batch = await candleRequestPoolRef.current.acquire(
-            `${seriesKey}\u0000latest\u00001000`,
+            `${seriesKey}\u0000latest\u0000${requestLimit}`,
             controller.signal,
             (signal) =>
               fetchMarketCandleBatch(requestPane.symbol, requestPane.timeframe, {
-                limit: 1000,
+                limit: requestLimit,
                 signal,
               }),
           );
@@ -9558,7 +9618,7 @@ function ChartWorkspaceContent() {
                       pane.viewRange,
                       shouldFollowLatestCandle(pane.viewRange, pane.candles.length),
                     )
-                  : createResetViewRange(candles.length),
+                  : createResetViewRange(candles.length, paneIndex),
               };
             }),
           );
@@ -9589,11 +9649,11 @@ function ChartWorkspaceContent() {
           if (!batch.confirmed && getSymbolVenue(requestPane.symbol) === 'expression') {
             try {
               const confirmationBatch = await candleRequestPoolRef.current.acquire(
-                `${seriesKey}\u0000confirmed\u00001000`,
+                `${seriesKey}\u0000confirmed\u0000${requestLimit}`,
                 controller.signal,
                 (signal) =>
                   fetchMarketCandleBatch(requestPane.symbol, requestPane.timeframe, {
-                    limit: 1000,
+                    limit: requestLimit,
                     requireConfirmation: true,
                     signal,
                   }),
@@ -9642,7 +9702,7 @@ function ChartWorkspaceContent() {
                           feedStatus: 'live',
                           lockedPriceToBarRatio: null,
                           manualPriceRange: null,
-                          viewRange: createResetViewRange(0),
+                          viewRange: createResetViewRange(0, paneIndex),
                         }
                       : pane,
                   ),
@@ -9759,17 +9819,67 @@ function ChartWorkspaceContent() {
     [],
   );
 
-  // TradingView-style history backfill: when the visible range nears the oldest loaded
-  // candle, fetch another page of older candles. Fit-all ranges expand with each page;
-  // narrower manual ranges shift forward so the chart doesn't jump. Keyed per
-  // symbol/timeframe so exhausted feeds stop retrying.
+  // The first default view for a pane is computed before anything has painted, so it uses
+  // the pre-measure width estimate. Once real bounds exist, re-derive the default once —
+  // and only while the view is still byte-identical to the one this component applied, so
+  // a zoom or pan the trader made is never overridden. Keying on legendRenderVersion (the
+  // ResizeObserver bumps it) also re-pins spacing at 6px after the window resizes.
+  useEffect(() => {
+    chartPanes.forEach((pane, paneIndex) => {
+      const applied = defaultViewRangeRefs.current[paneIndex];
+      if (!applied || pane.candles.length === 0) return;
+
+      const measuredWidth = chartBoundsRefs.current[paneIndex]?.chartArea.width ?? 0;
+      if (measuredWidth <= 0 || measuredWidth === applied.chartWidth) return;
+      // Still the default framing? A zoom changes the slot count, and a pan moves the
+      // newest bar off the right margin — either hands the view to the trader and takes
+      // this pane out of the settle pass. The margin test is exact on purpose: appending a
+      // live bar shifts the whole window and leaves it at exactly the margin, while the
+      // first fractional bar of a drag does not, so a drag is never mistaken for one.
+      if (pane.viewRange.candlesPerView !== applied.viewRange.candlesPerView) return;
+      if (pane.viewRange.endIndex - pane.candles.length !== TV_RIGHT_MARGIN_BARS) return;
+
+      const next = planDefaultViewRange(
+        measuredWidth,
+        pane.candles.length,
+        getDefaultViewClampBars(measuredWidth, pane.candles.length),
+      );
+
+      if (!defaultViewRangeNeedsRefit(applied.viewRange, next)) {
+        defaultViewRangeRefs.current[paneIndex] = {
+          viewRange: applied.viewRange,
+          chartWidth: measuredWidth,
+        };
+        return;
+      }
+
+      defaultViewRangeRefs.current[paneIndex] = { viewRange: next, chartWidth: measuredWidth };
+      updatePaneState(paneIndex, (current) => ({ ...current, viewRange: next }));
+    });
+  }, [chartPanes, chartBoundsVersion]);
+
+  // TradingView-style history paging: pull another page of older candles once the view
+  // reaches the oldest loaded bar, or once a pane holds less history than its width and
+  // its studies require. Every page shifts the window rather than re-fitting it, so the
+  // chart never jumps and the effect cannot re-arm itself. Keyed per symbol/timeframe so
+  // exhausted feeds stop retrying.
   useEffect(() => {
     chartPanes.forEach((pane, paneIndex) => {
       if (pane.loading || pane.error || pane.candles.length === 0) return;
       if (getSymbolVenue(pane.symbol) === 'expression') return;
-      if (pane.viewRange.startIndex > HISTORY_BACKFILL_TRIGGER_BARS) return;
 
       const chartWidth = getEstimatedChartWidth(paneIndex);
+      const requiredBars = getRequiredLoadedBars(
+        chartWidth,
+        getIndicatorsWarmupBars(getIndicatorsForPane(paneIndex)),
+      );
+      // TradingView pages history on demand, not on load. Two reasons to pull: the view has
+      // reached the oldest loaded bar, or the pane holds fewer bars than its width and its
+      // studies need — a window that just widened, or a long-period study just added.
+      const reachedHistoryEdge = pane.viewRange.startIndex <= 0;
+      const belowRequiredDepth = pane.candles.length < requiredBars;
+      if (!reachedHistoryEdge && !belowRequiredDepth) return;
+
       const futureBars = getRightOffsetBars(chartWidth);
       const maxHistoryCandles = MAX_VISIBLE_BARS - futureBars;
       const remainingHistoryCapacity = maxHistoryCandles - pane.candles.length;
@@ -9786,7 +9896,14 @@ function ChartWorkspaceContent() {
         try {
           const marketDataEndpoint = VENUE_KLINES_ENDPOINT[getSymbolVenue(pane.symbol)];
           const separator = marketDataEndpoint.includes('?') ? '&' : '?';
-          const requestLimit = Math.min(1000, remainingHistoryCapacity);
+          // TradingView's request_more_data cadence, widened only by the deficit a
+          // resized pane or a newly added study just created.
+          const deficit = Math.max(0, requiredBars - pane.candles.length);
+          const requestLimit = Math.min(
+            getVenueRequestBarCeiling(getSymbolVenue(pane.symbol)),
+            remainingHistoryCapacity,
+            Math.max(TV_HISTORY_PAGE_BARS, deficit),
+          );
           const response = await fetch(
             `${marketDataEndpoint}${separator}symbol=${stripExchangePrefix(pane.symbol)}&interval=${pane.timeframe}&limit=${requestLimit}&endTime=${firstCandleTime - 1}`
           );
@@ -9810,21 +9927,21 @@ function ChartWorkspaceContent() {
               if (availableCapacity === 0) return candidate;
 
               const acceptedOlderCandles = olderCandles.slice(-availableCapacity);
-
-              const keepCompleteHistoryVisible =
-                candidate.viewRange.startIndex <= 0 && candidate.viewRange.endIndex >= candidate.candles.length;
               const nextCandles = [...acceptedOlderCandles, ...candidate.candles];
+
+              // Prepending older bars must never re-fit the view. Re-fitting reset
+              // startIndex to the head, which re-armed this effect and cascaded pages
+              // until the series hit its cap. The window stays on the same bars.
+              defaultViewRangeRefs.current[paneIndex] = null;
 
               return {
                 ...candidate,
                 candles: nextCandles,
-                viewRange: keepCompleteHistoryVisible
-                  ? createResetViewRange(nextCandles.length)
-                  : {
-                      startIndex: candidate.viewRange.startIndex + acceptedOlderCandles.length,
-                      endIndex: candidate.viewRange.endIndex + acceptedOlderCandles.length,
-                      candlesPerView: candidate.viewRange.candlesPerView,
-                    },
+                viewRange: {
+                  startIndex: candidate.viewRange.startIndex + acceptedOlderCandles.length,
+                  endIndex: candidate.viewRange.endIndex + acceptedOlderCandles.length,
+                  candlesPerView: candidate.viewRange.candlesPerView,
+                },
               };
             })
           );
@@ -9836,7 +9953,7 @@ function ChartWorkspaceContent() {
 
       void loadOlderCandles();
     });
-  }, [chartPanes]);
+  }, [chartPanes, paneWarmupKey]);
 
   const getCurrentCryptoSubscriptions = () => {
     const subscriptions = new Map<string, CryptoCandleSubscription>();
@@ -9876,12 +9993,13 @@ function ChartWorkspaceContent() {
 
   const getCryptoNextViewRange = (
     pane: ChartPaneState,
+    paneIndex: number,
     nextCandleCount: number,
     droppedFromStart: number,
     insertions: readonly { index: number; count: number }[],
     reset: boolean,
   ) => {
-    if (reset || nextCandleCount === 0) return createResetViewRange(nextCandleCount);
+    if (reset || nextCandleCount === 0) return createResetViewRange(nextCandleCount, paneIndex);
 
     const currentRange = pane.viewRange;
     if (shouldFollowLatestCandle(currentRange, pane.candles.length)) {
@@ -9984,6 +10102,7 @@ function ChartWorkspaceContent() {
 
   const mergeCryptoRepairForPane = (
     pane: ChartPaneState,
+    paneIndex: number,
     repair: CryptoSeriesRepair,
     repairCandles: readonly Candle[],
   ) => {
@@ -10020,6 +10139,7 @@ function ChartWorkspaceContent() {
       replaceLatestWindow,
       viewRange: getCryptoNextViewRange(
         pane,
+        paneIndex,
         merged.candles.length,
         merged.metadata.droppedFromStart,
         merged.metadata.insertions,
@@ -10035,7 +10155,7 @@ function ChartWorkspaceContent() {
     const expectedIntervalMs = getCryptoExpectedIntervalMs(repair.subscription.timeframe);
 
     setChartPanes((current) =>
-      current.map((pane) => {
+      current.map((pane, paneIndex) => {
         if (paneCandleSeriesKey(pane.symbol, pane.timeframe) !== repair.seriesKey) return pane;
         const merged =
           repair.bufferedCandles.length === 0
@@ -10056,6 +10176,7 @@ function ChartWorkspaceContent() {
           viewRange: merged
             ? getCryptoNextViewRange(
                 pane,
+                paneIndex,
                 candles.length,
                 merged.metadata.droppedFromStart,
                 merged.metadata.insertions,
@@ -10121,9 +10242,9 @@ function ChartWorkspaceContent() {
       cryptoRepairsRef.current.delete(repair.seriesKey);
       let resetHistory = false;
       let snapshotResult: ReturnType<typeof mergeCryptoRepairForPane> | null = null;
-      for (const pane of livePaneStatesRef.current) {
+      for (const [paneIndex, pane] of livePaneStatesRef.current.entries()) {
         if (paneCandleSeriesKey(pane.symbol, pane.timeframe) !== repair.seriesKey) continue;
-        const result = mergeCryptoRepairForPane(pane, repair, repairCandles);
+        const result = mergeCryptoRepairForPane(pane, paneIndex, repair, repairCandles);
         resetHistory ||= result.replaceLatestWindow;
         if (!snapshotResult || result.candles.length > snapshotResult.candles.length) {
           snapshotResult = result;
@@ -10145,9 +10266,9 @@ function ChartWorkspaceContent() {
       }
 
       setChartPanes((current) =>
-        current.map((pane) => {
+        current.map((pane, paneIndex) => {
           if (paneCandleSeriesKey(pane.symbol, pane.timeframe) !== repair.seriesKey) return pane;
-          const result = mergeCryptoRepairForPane(pane, repair, repairCandles);
+          const result = mergeCryptoRepairForPane(pane, paneIndex, repair, repairCandles);
           return {
             ...pane,
             candles: result.candles,
@@ -10273,7 +10394,7 @@ function ChartWorkspaceContent() {
 
     if (applicableBatches.size === 0) return;
     setChartPanes((current) =>
-      current.map((pane) => {
+      current.map((pane, paneIndex) => {
         const seriesKey = paneCandleSeriesKey(pane.symbol, pane.timeframe);
         const application = applicableBatches.get(seriesKey);
         if (!application) return pane;
@@ -10305,6 +10426,7 @@ function ChartWorkspaceContent() {
                 : 'connecting',
           viewRange: getCryptoNextViewRange(
             pane,
+            paneIndex,
             candles.length,
             merged.metadata.droppedFromStart,
             merged.metadata.insertions,
@@ -10383,7 +10505,7 @@ function ChartWorkspaceContent() {
           }
         }
         setChartPanes((current) =>
-          current.map((pane) => {
+          current.map((pane, paneIndex) => {
             if (getSymbolVenue(pane.symbol) !== venue) return pane;
             if (state === 'connecting') {
               return pane.feedStatus === 'connecting'
@@ -10411,6 +10533,7 @@ function ChartWorkspaceContent() {
               viewRange: merged
                 ? getCryptoNextViewRange(
                     pane,
+                    paneIndex,
                     candles.length,
                     merged.metadata.droppedFromStart,
                     merged.metadata.insertions,
@@ -10554,11 +10677,12 @@ function ChartWorkspaceContent() {
     };
     const getStockNextViewRange = (
       pane: ChartPaneState,
+      paneIndex: number,
       nextCandles: readonly Candle[],
       reset: boolean,
     ) => {
       if (reset || nextCandles.length === 0) {
-        return createResetViewRange(nextCandles.length);
+        return createResetViewRange(nextCandles.length, paneIndex);
       }
 
       return preserveCandleViewRangeOnReplacement(
@@ -10580,7 +10704,7 @@ function ChartWorkspaceContent() {
       }
       repairs.delete(repair.seriesKey);
       setChartPanes((current) =>
-        current.map((pane) => {
+        current.map((pane, paneIndex) => {
           if (!paneMatchesSeries(pane, repair.seriesKey)) return pane;
           const bufferedReplaceFrom = repair.bufferedReplaceFrom;
           const retainedCandles =
@@ -10602,7 +10726,7 @@ function ChartWorkspaceContent() {
             error: null,
             feedStatus: 'degraded',
             loading: false,
-            viewRange: getStockNextViewRange(pane, merged.candles, false),
+            viewRange: getStockNextViewRange(pane, paneIndex, merged.candles, false),
           };
         }),
       );
@@ -10666,7 +10790,7 @@ function ChartWorkspaceContent() {
             }
           }
           setChartPanes((current) =>
-            current.map((pane) =>
+            current.map((pane, paneIndex) =>
               paneMatchesSeries(pane, repair.seriesKey)
                 ? {
                     ...pane,
@@ -10678,7 +10802,7 @@ function ChartWorkspaceContent() {
                     loading: false,
                     lockedPriceToBarRatio: null,
                     manualPriceRange: null,
-                    viewRange: createResetViewRange(0),
+                    viewRange: createResetViewRange(0, paneIndex),
                   }
                 : pane,
             ),
@@ -10713,7 +10837,7 @@ function ChartWorkspaceContent() {
           }
         }
         setChartPanes((current) =>
-          current.map((pane) => {
+          current.map((pane, paneIndex) => {
             if (!paneMatchesSeries(pane, repair.seriesKey)) return pane;
             const replaceLatestWindow = !hasTimestampOverlap(
               pane.candles,
@@ -10743,6 +10867,7 @@ function ChartWorkspaceContent() {
               loading: false,
               viewRange: getStockNextViewRange(
                 pane,
+                paneIndex,
                 merged.candles,
                 replaceLatestWindow,
               ),
@@ -11071,7 +11196,7 @@ function ChartWorkspaceContent() {
 
       setChartPanes((previous) => {
         let panesChanged = false;
-        const next = previous.map((pane) => {
+        const next = previous.map((pane, paneIndex) => {
           if (
             !isYahooFinanceVenue(getSymbolVenue(pane.symbol)) ||
             stripExchangePrefix(pane.symbol) !== payload.symbol ||
@@ -11154,7 +11279,7 @@ function ChartWorkspaceContent() {
             candlesConfirmed: nextCandlesConfirmed,
             confirmedThrough: nextConfirmedThrough,
             feedStatus: nextFeedStatus,
-            viewRange: getStockNextViewRange(pane, nextCandles, false),
+            viewRange: getStockNextViewRange(pane, paneIndex, nextCandles, false),
           };
         });
         return panesChanged ? next : previous;
@@ -16077,6 +16202,7 @@ function ChartWorkspaceContent() {
     const paddedPriceRange = maxPaddedPrice - minPaddedPrice || 1;
 
     if (updateInteractionBounds) {
+      const previousWidth = chartBoundsRefs.current[paneIndex]?.chartArea.width;
       const nextBounds: ChartInteractionBounds = {
         minPrice: minPaddedPrice,
         maxPrice: maxPaddedPrice,
@@ -16086,6 +16212,9 @@ function ChartWorkspaceContent() {
         timeScaleArea,
       };
       chartBoundsRefs.current[paneIndex] = nextBounds;
+      if (previousWidth !== chartArea.width) {
+        setChartBoundsVersion((current) => current + 1);
+      }
     }
     const paneCell = canvas.closest<HTMLElement>('.chart-layout-cell');
     const plotLeftCssValue = `${Math.round(chartArea.left)}px`;
@@ -16111,6 +16240,13 @@ function ChartWorkspaceContent() {
     canvas.dataset.priceScaleMin = minPaddedPrice.toString();
     canvas.dataset.priceScaleMax = maxPaddedPrice.toString();
     canvas.dataset.priceScaleMode = priceScaleMode;
+    // Bar-density QA surface: lets a test assert 6px spacing and the loaded bar count
+    // without reaching into React state. See tests/e2e/bar-density.spec.ts.
+    canvas.dataset.barSpacing = (chartArea.width / Math.max(1, viewRange.candlesPerView)).toFixed(4);
+    canvas.dataset.plotWidth = chartArea.width.toFixed(2);
+    canvas.dataset.viewCandlesPerView = String(viewRange.candlesPerView);
+    canvas.dataset.viewStartIndex = viewRange.startIndex.toFixed(2);
+    canvas.dataset.loadedCandles = String(candles.length);
     canvas.dataset.priceScaleBase = priceScaleBase.toString();
     canvas.dataset.priceScaleInverted = invertPriceScale ? 'true' : 'false';
     canvas.dataset.priceChartOnly = scalePriceChartOnly ? 'true' : 'false';
