@@ -5086,7 +5086,17 @@ The chart app supports:
   time scale pan the existing logical `viewRange` horizontally, while
   two-finger pinches update `candlesPerView` around the pinch midpoint so
   candles get visually larger or smaller without handing the gesture to page
-  scroll or browser zoom.
+  scroll or browser zoom. A stationary one-finger hold is arbitrated against pan
+  in ref-backed gesture state: 333 ms activates crosshair/value tracking, while
+  5 px of pre-activation Manhattan travel cancels the timer and stays on the pan
+  path. Tracking uses relative finger deltas so the finger does not cover the
+  inspected candle, remains pinned after release, resumes immediately on the
+  next drag, and exits on a stationary tap. Two-finger input cancels any pending
+  hold and retains the existing pinch path. Mouse movement emitted by the browser
+  immediately after touchend is ignored for 750 ms so a compatibility hover
+  cannot recreate a crosshair that the tap just dismissed. The persisted
+  **Values tooltip on long press** preference gates this tracking mode and
+  defaults on.
 - Autoscale min/max never uses spread arguments: the arrays `drawChart` reduces
   for price, volume, and oscillator autoscale grow with the visible bar count
   (two entries per candle plus one per visible indicator line per candle), so
@@ -5109,11 +5119,15 @@ The chart app supports:
   legend, and volume-pane label use the same candle under the crosshair without
   mutating `chartPanes` on every pointer event. Pan, wheel zoom, and price-scale
   drag continue to use continuous pointer deltas because those gestures change
-  chart view/range state.
+  chart view/range state. Cleanup of the coalesced legend animation frame must
+  both cancel the frame and clear its ref; otherwise React development strict
+  mode can leave a cancelled frame id blocking every later finger/mouse legend
+  refresh.
 - The canvas exposes non-visible `data-*` diagnostics for browser QA/devtools
-  inspection of pointer area, drag mode, logical view range, and manual price
-  bounds. These attributes are not part of the end-user visual surface, and
-  logical range counters are not painted into the chart canvas.
+  inspection of pointer area, drag/touch gesture mode, crosshair logical index,
+  logical view range, and manual price bounds. These attributes are not part of
+  the end-user visual surface, and logical range counters are not painted into
+  the chart canvas.
 
 As of June 4, 2026, the chart test app uses a TradingView-style single top
 command bar rather than separate instrument and control blocks. That command
@@ -5568,13 +5582,22 @@ What the block changes:
   exports `viewport.viewportFit: "cover"`. That same export sets
   `userScalable: false`: the canvas implements its own pan/pinch over
   `touch-action: none`, so browser zoom would fight it rather than add to it.
+- `.chart-layout-cell` owns the finger-only browser boundary for the chart:
+  selection, tap highlight, and the iOS touch callout are disabled across the
+  pane while inputs, textareas, and editable drawing content explicitly restore
+  text selection and the normal callout. Touch-active/recent canvas metadata
+  suppresses the desktop chart context menu and compatibility hover tail during
+  a phone gesture without changing normal desktop mouse or finger drawing taps.
 
 `app/procharts/tests/e2e/mobile-chart-shell.spec.ts` pins the default frame at 393×852 —
 no document scroll, a ≤40px bar that does not overflow, a 44px rail whose last
 tool is reachable, a hidden widget bar, a canvas equal to the remainder, both auth
-buttons on screen, a viewport-contained menu, and a working touch pan. The spec
-is the regression net for the thing that is otherwise invisible: chrome that
-grows a row or a column silently steals the phone's only screen.
+buttons on screen, a viewport-contained menu, a working touch pan, persistent
+long-press crosshair scrubbing, the preference-off pan path, and native
+selection/context-menu suppression. The spec is the regression net for the
+things that are otherwise invisible: chrome that grows a row or a column
+silently steals the phone's only screen, and gesture arbitration can hide the
+finger cursor while coordinates continue changing underneath it.
 `app/procharts/tests/e2e/production-main-page-repairs.spec.ts` separately opens the
 responsive command palette and asserts that an explicitly selected widget drawer remains
 inside the phone viewport.

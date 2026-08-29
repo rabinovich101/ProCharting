@@ -1366,3 +1366,107 @@ Requested 2026-08-28: repair the product gaps recorded in
   errors; pointer menus, indicator toggles, unavailable states, Help navigation, layout scrolling,
   and desktop/mobile viewport bounds were inspected directly. Temporary browser, server, and test
   artifacts were removed.
+
+---
+
+# TradingView-style mobile crosshair gestures (2026-08-29)
+
+Requested 2026-08-29: make chart cursor interaction usable with fingers at phone resolution,
+including long-press crosshair movement and suppression of browser text selection/context menus.
+
+## Investigation and decisions
+
+- TradingView at a 390×844 viewport keeps a one-finger drag as chart pan, uses a 333 ms stationary
+  long press to enter crosshair/value inspection, and cancels that hold once pre-activation travel
+  reaches 5 px. Its chart canvases sit inside an unselectable chart container.
+- Once TradingView enters tracking, the crosshair follows relative finger movement, stays pinned on
+  release, resumes scrubbing immediately on the next drag, and exits on a stationary blank-chart
+  tap. Preserve that complete phone interaction rather than making the cursor visible only while
+  the original hold remains down.
+- ProCharting already models one-finger pan and two-finger pinch, and already persists a default-on
+  **Values tooltip on long press** preference. That preference is currently presentation-only:
+  no chart gesture reads it.
+- The current touch start enters `chart-pan` immediately. `getCurrentHoverMousePosition` explicitly
+  returns `null` during `chart-pan`, so touch moves update hidden hover coordinates while the user
+  cannot see or move the crosshair. This is the behavioral root cause.
+- Keep the existing touch navigation intact. A hold will convert the transient pan gesture into a
+  persistent crosshair tracker only when the finger stays within TradingView's 5 px movement
+  tolerance; early movement cancels the hold and continues panning, while a second finger cancels
+  it and continues pinching.
+- Gesture bookkeeping remains in refs because touch coordinates and timers are transient,
+  high-frequency values that should not cause React renders. Existing pane/legend updates remain
+  the only render boundary.
+- Mark touch activity on the canvas so a synthetic mobile `contextmenu` cannot open the desktop
+  chart menu during or immediately after a hold. Apply unselectable/touch-callout styling only to
+  the chart cell, leaving normal document controls and editable fields outside that interaction
+  region unchanged.
+- Final diff review identified two additional browser boundaries: Chromium can emit compatibility
+  mouse events after `touchend`, and editable controls can inherit the chart cell's selection rule.
+  Ignore only the short post-touch hover tail and explicitly restore selection/callout behavior for
+  inputs, textareas, and editable content inside the chart cell. Preserve compatibility mousedown,
+  which the existing finger-based drawing flow uses for selection and anchor placement.
+- No drawing schema, saved layout, market-data path, auth boundary, or `.env` value needs to change.
+
+## Plan and checklist
+
+### 1. Implement the finger gesture contract
+
+- [x] Add a cancellable long-press timer and movement tolerance to the existing ref-backed touch
+      gesture state.
+- [x] Convert an eligible stationary one-finger hold into persistent crosshair mode, move
+      hover/value coordinates relative to the finger without changing the visible bar range, keep
+      the cursor pinned on release, resume scrubbing on the next drag, and exit on a blank tap.
+- [x] Preserve immediate one-finger pan, two-finger pinch, touch-end, and touch-cancel behavior while
+      cancelling stale hold timers on every competing gesture path.
+- [x] Wire the existing **Values tooltip on long press** preference to the gesture gate.
+
+### 2. Suppress browser-native hold behavior
+
+- [x] Prevent touch-originated chart context menus without changing desktop right-click behavior.
+- [x] Make the chart interaction cell non-selectable and disable the iOS touch callout so a hold is
+      owned by the chart rather than by browser text selection, while restoring normal selection
+      and callout behavior for editable descendants.
+- [x] Ignore compatibility mouse movement during and immediately after a touch so tap-to-dismiss
+      cannot recreate the crosshair through the desktop hover path, without suppressing the
+      compatibility mousedown used by finger drawing taps.
+
+### 3. Add regression coverage and architecture notes
+
+- [x] Extend the mobile Playwright spec to prove a quick touch drag still pans, a stationary hold
+      enters crosshair inspection, the held crosshair follows the finger without panning, and a
+      touch hold does not open the chart context menu or select chart text.
+- [x] Use trusted Chromium touch input for the long-press lifecycle and cover post-touch mouse
+      suppression plus restored text selection on editable chart controls.
+- [x] Cover trusted finger taps with an active trend-line tool so touch drawing anchor placement
+      remains intact while compatibility hover is suppressed.
+- [x] Cover the saved preference gate so disabling long-press values retains normal pan behavior.
+- [x] Update `ARCHITECTURE.md` with the mobile pan/pinch/long-press ownership and selection boundary.
+
+### 4. Verify, review, and deliver
+
+- [x] Run the focused mobile Playwright spec, TypeScript, lint, production build, and
+      `git diff --check`.
+- [x] Exercise the gesture at phone resolution with Playwright plus browser DevTools; inspect
+      crosshair/legend movement, unchanged view range, context-menu suppression, computed styles,
+      and console health, then remove temporary screenshots/traces and server artifacts.
+- [x] Review only the task diff, complete the review below, commit, push, and leave a clean
+      worktree.
+
+## Review
+
+- Implemented TradingView-style phone arbitration: a 333 ms hold within a 5 px Manhattan tolerance
+  enters persistent crosshair tracking; an early drag pans; two fingers pinch; release pins; the
+  next drag scrubs; and a stationary tap exits.
+- The final focused review found and resolved both actionable edge cases: compatibility mouse input
+  could recreate a dismissed crosshair, and chart-wide selection suppression could affect drawing
+  form controls. A follow-up review also caught an over-broad mousedown guard before delivery; the
+  fix now suppresses only compatibility hover and a trusted-touch trend-line test protects finger
+  drawing. Trusted touch and computed-style coverage protect all three boundaries.
+- Verification passed: TypeScript, scoped ESLint, the complete mobile shell suite together with the
+  existing desktop chart-context-menu suite, production `next build`/Pagefind, and
+  `git diff --check`. Phone browser/DevTools inspection at 393×852 confirmed crosshair and OHLC
+  legend movement with an unchanged logical view range, suppressed touch context menus,
+  unselectable chart chrome, selectable editable controls, and no console warnings or errors.
+- Build output still reports the repository's existing Next.js `experimental.turbo` deprecation and
+  ESLint-plugin configuration warnings; neither is introduced by this task. Temporary browser,
+  Playwright, and recovery artifacts were removed, and no environment file was changed.

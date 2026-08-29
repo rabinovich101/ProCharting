@@ -490,7 +490,7 @@ const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
 ]);
 type FeedStatus = 'connecting' | 'live' | 'degraded' | 'offline';
 type ChartDragMode = 'none' | 'chart-pan' | 'price-scale';
-type ChartTouchGestureMode = 'none' | 'pan' | 'pinch';
+type ChartTouchGestureMode = 'none' | 'pan' | 'pinch' | 'crosshair';
 interface ChartDragState {
   mode: ChartDragMode;
   paneIndex: number;
@@ -510,9 +510,20 @@ interface ChartTouchGestureState {
   mode: ChartTouchGestureMode;
   paneIndex: number;
   startX: number;
+  startY: number;
   startViewRange: ViewRange;
   startDistance: number;
   startMidX: number;
+  startCrosshairX: number;
+  startCrosshairY: number;
+  hasMoved: boolean;
+  exitTrackingOnTap: boolean;
+}
+
+interface ChartTouchCrosshairState {
+  paneIndex: number;
+  x: number;
+  y: number;
 }
 
 interface DrawingRenderedSegment {
@@ -935,6 +946,9 @@ const CURSOR_TOOLS_WITHOUT_CROSSHAIR: ReadonlySet<CursorToolId> = new Set(['arro
 const CURSOR_FAVORITES_STORAGE_KEY = 'procharting.cursorToolFavorites';
 const INDICATOR_FAVORITES_STORAGE_KEY = 'procharting.indicatorFavorites';
 const VALUES_TOOLTIP_LONG_PRESS_STORAGE_KEY = 'procharting.valuesTooltipOnLongPress';
+const CHART_TOUCH_LONG_PRESS_MS = 333;
+const CHART_TOUCH_MOVE_TOLERANCE_PX = 5;
+const CHART_TOUCH_COMPAT_MOUSE_GRACE_MS = 750;
 const DRAWING_MAGNET_MODE_STORAGE_KEY = 'procharting.drawingMagnetMode';
 const DRAWING_MAGNET_WEAK_TOLERANCE_PX = 18;
 const FIB_DEFAULT_TREND_COLOR = '#787b86';
@@ -1631,9 +1645,14 @@ const createTouchGestureState = (paneIndex = 0): ChartTouchGestureState => ({
   mode: 'none',
   paneIndex,
   startX: 0,
+  startY: 0,
   startViewRange: createDefaultViewRange(),
   startDistance: 0,
   startMidX: 0,
+  startCrosshairX: 0,
+  startCrosshairY: 0,
+  hasMoved: false,
+  exitTrackingOnTap: false,
 });
 const createDrawingDragState = (paneIndex = 0): DrawingDragState => ({
   mode: 'none',
@@ -5037,6 +5056,8 @@ function ChartWorkspaceContent() {
   const renderedPriceAxisWidthRefs = useRef<number[]>([]);
   const dragStateRef = useRef<ChartDragState>(createDragState());
   const touchGestureRef = useRef<ChartTouchGestureState>(createTouchGestureState());
+  const touchCrosshairTrackingRef = useRef<ChartTouchCrosshairState | null>(null);
+  const touchLongPressTimerRef = useRef<number | null>(null);
   const drawingDragRef = useRef<DrawingDragState>(createDrawingDragState());
   const freehandDrawingRef = useRef<FreehandDrawingState | null>(null);
   const measureDrawingDragRef = useRef<MeasureDrawingDragState | null>(null);
@@ -5063,6 +5084,16 @@ function ChartWorkspaceContent() {
   const pendingAuthTrackingEventRef = useRef<UserTrackingEventType | null>(null);
   const trackedAuthEventsRef = useRef<Set<string>>(new Set());
   const drawingsStorageLoadedRef = useRef(false);
+
+  useEffect(
+    () => () => {
+      if (touchLongPressTimerRef.current !== null) {
+        window.clearTimeout(touchLongPressTimerRef.current);
+        touchLongPressTimerRef.current = null;
+      }
+    },
+    [],
+  );
 
   const [chartPanes, setChartPanes] = useState<ChartPaneState[]>(() => [
     createChartPaneState(DEFAULT_ACCOUNT_LAYOUT_SYMBOL, DEFAULT_ACCOUNT_LAYOUT_TIMEFRAME),
@@ -7626,6 +7657,7 @@ function ChartWorkspaceContent() {
     return () => {
       if (legendRenderFrameRef.current !== undefined) {
         window.cancelAnimationFrame(legendRenderFrameRef.current);
+        legendRenderFrameRef.current = undefined;
       }
     };
   }, []);
@@ -8105,6 +8137,8 @@ function ChartWorkspaceContent() {
   const resetPaneHoverState = (paneIndex: number) => {
     const current = getPaneHoverState(paneIndex);
     paneHoverStatesRef.current[paneIndex] = createPaneHoverState();
+    const canvas = canvasRefs.current[paneIndex];
+    if (canvas) delete canvas.dataset.crosshairIndex;
 
     if (current.mousePos || current.pointerArea !== 'outside') {
       // Clearing the crosshair is a repaint even when no React state moves.
@@ -11939,6 +11973,7 @@ function ChartWorkspaceContent() {
     markChartDirty();
 
     if (canvas) {
+      canvas.dataset.crosshairIndex = String(nextMousePos.logicalIndex);
       canvas.dataset.pointerArea = area;
       canvas.dataset.drawingHoverTarget = drawingHoverTarget ?? 'none';
       canvas.style.cursor =
@@ -13386,6 +13421,11 @@ function ChartWorkspaceContent() {
     event: React.MouseEvent<HTMLCanvasElement>,
     surface: IndicatorSurfaceTarget | null = null
   ) => {
+    // Mobile browsers may emit compatibility mouse events after touchend. Ignore
+    // that short synthetic tail so a tap that dismissed the pinned crosshair
+    // cannot immediately recreate it through the desktop hover path.
+    if (isRecentCanvasTouch(event.currentTarget)) return;
+
     const pane = paneStatesRef.current[paneIndex];
     if (!pane) return;
 
@@ -13659,14 +13699,54 @@ function ChartWorkspaceContent() {
     handleMouseUp();
   };
 
+  const cancelTouchLongPress = () => {
+    if (touchLongPressTimerRef.current === null) return;
+    window.clearTimeout(touchLongPressTimerRef.current);
+    touchLongPressTimerRef.current = null;
+  };
+
+  const isRecentCanvasTouch = (canvas: HTMLCanvasElement) => {
+    const lastTouchAt = Number(canvas.dataset.lastTouchAt);
+    return (
+      canvas.dataset.touchActive === 'true' ||
+      (Number.isFinite(lastTouchAt) &&
+        performance.now() - lastTouchAt < CHART_TOUCH_COMPAT_MOUSE_GRACE_MS)
+    );
+  };
+
+  const setCanvasTouchState = (
+    canvas: HTMLCanvasElement,
+    mode: ChartTouchGestureMode,
+    active: boolean
+  ) => {
+    // React delegates touchstart/touchmove passively. The canvas `touch-action` and
+    // chart-cell selection rules own native gesture suppression; this state only
+    // arbitrates the app's pan, pinch, and crosshair behavior.
+    canvas.dataset.touchGesture = mode;
+    canvas.dataset.touchActive = active ? 'true' : 'false';
+    canvas.dataset.lastTouchAt = String(performance.now());
+  };
+
+  const clearTrackedTouchCrosshair = () => {
+    const tracking = touchCrosshairTrackingRef.current;
+    if (!tracking) return;
+    touchCrosshairTrackingRef.current = null;
+    resetPaneHoverState(tracking.paneIndex);
+  };
+
   const beginTouchPan = (paneIndex: number, point: ChartTouchPoint, pane: ChartPaneState) => {
     touchGestureRef.current = {
       mode: 'pan',
       paneIndex,
       startX: point.x,
+      startY: point.y,
       startViewRange: pane.viewRange,
       startDistance: 0,
       startMidX: point.x,
+      startCrosshairX: 0,
+      startCrosshairY: 0,
+      hasMoved: false,
+      exitTrackingOnTap: false,
     };
     updatePaneState(paneIndex, (currentPane) => ({ ...currentPane, dragMode: 'chart-pan' }));
   };
@@ -13683,11 +13763,76 @@ function ChartWorkspaceContent() {
       mode: 'pinch',
       paneIndex,
       startX: midpoint.x,
+      startY: midpoint.y,
       startViewRange: pane.viewRange,
       startDistance: Math.max(1, getTouchDistance(firstPoint, secondPoint)),
       startMidX: midpoint.x,
+      startCrosshairX: 0,
+      startCrosshairY: 0,
+      hasMoved: false,
+      exitTrackingOnTap: false,
     };
     updatePaneState(paneIndex, (currentPane) => ({ ...currentPane, dragMode: 'chart-pan' }));
+  };
+
+  const beginTouchCrosshair = (
+    paneIndex: number,
+    touchPoint: ChartTouchPoint,
+    crosshairPoint: ChartTouchPoint,
+    pane: ChartPaneState,
+    exitTrackingOnTap: boolean
+  ) => {
+    touchGestureRef.current = {
+      mode: 'crosshair',
+      paneIndex,
+      startX: touchPoint.x,
+      startY: touchPoint.y,
+      startViewRange: pane.viewRange,
+      startDistance: 0,
+      startMidX: touchPoint.x,
+      startCrosshairX: crosshairPoint.x,
+      startCrosshairY: crosshairPoint.y,
+      hasMoved: false,
+      exitTrackingOnTap,
+    };
+    touchCrosshairTrackingRef.current = {
+      paneIndex,
+      x: crosshairPoint.x,
+      y: crosshairPoint.y,
+    };
+    updatePaneState(paneIndex, (currentPane) => ({ ...currentPane, dragMode: 'none' }));
+  };
+
+  const scheduleTouchLongPress = (
+    paneIndex: number,
+    point: ChartTouchPoint,
+    canvas: HTMLCanvasElement
+  ) => {
+    if (!valuesTooltipOnLongPress) return;
+
+    touchLongPressTimerRef.current = window.setTimeout(() => {
+      touchLongPressTimerRef.current = null;
+      const gesture = touchGestureRef.current;
+      const pane = paneStatesRef.current[paneIndex];
+      if (
+        gesture.mode !== 'pan' ||
+        gesture.paneIndex !== paneIndex ||
+        canvas.dataset.touchActive !== 'true' ||
+        !pane?.candles.length
+      ) {
+        return;
+      }
+
+      beginTouchCrosshair(paneIndex, point, point, pane, false);
+      updatePaneHoverAtPoint(
+        paneIndex,
+        point.x,
+        point.y,
+        getPointerArea(paneIndex, point.x, point.y),
+        canvas
+      );
+      setCanvasTouchState(canvas, 'crosshair', true);
+    }, CHART_TOUCH_LONG_PRESS_MS);
   };
 
   const endTouchGesture = (paneIndex: number) => {
@@ -13696,6 +13841,7 @@ function ChartWorkspaceContent() {
   };
 
   const handleTouchStart = (paneIndex: number, event: React.TouchEvent<HTMLCanvasElement>) => {
+    cancelTouchLongPress();
     const pane = paneStatesRef.current[paneIndex];
     setActivePaneIndex(paneIndex);
     if (!pane?.candles.length) return;
@@ -13708,16 +13854,32 @@ function ChartWorkspaceContent() {
       const midpoint = getTouchMidpoint(firstPoint, points[1]);
       if (!isChartNavigationArea(getPointerArea(paneIndex, midpoint.x, midpoint.y))) return;
 
+      clearTrackedTouchCrosshair();
       beginTouchPinch(paneIndex, firstPoint, points[1], pane);
       updatePaneHoverAtPoint(paneIndex, midpoint.x, midpoint.y, 'plot', event.currentTarget);
+      setCanvasTouchState(event.currentTarget, 'pinch', true);
       return;
     }
 
     const area = getPointerArea(paneIndex, firstPoint.x, firstPoint.y);
     if (!isChartNavigationArea(area)) return;
 
+    const tracking = touchCrosshairTrackingRef.current;
+    if (tracking && (!valuesTooltipOnLongPress || tracking.paneIndex !== paneIndex)) {
+      clearTrackedTouchCrosshair();
+    }
+
+    const activeTracking = touchCrosshairTrackingRef.current;
+    if (activeTracking?.paneIndex === paneIndex) {
+      beginTouchCrosshair(paneIndex, firstPoint, activeTracking, pane, true);
+      setCanvasTouchState(event.currentTarget, 'crosshair', true);
+      return;
+    }
+
     beginTouchPan(paneIndex, firstPoint, pane);
     updatePaneHoverAtPoint(paneIndex, firstPoint.x, firstPoint.y, area, event.currentTarget);
+    setCanvasTouchState(event.currentTarget, 'pan', true);
+    scheduleTouchLongPress(paneIndex, firstPoint, event.currentTarget);
   };
 
   const handleTouchMove = (paneIndex: number, event: React.TouchEvent<HTMLCanvasElement>) => {
@@ -13732,12 +13894,15 @@ function ChartWorkspaceContent() {
     const { chartArea } = chartBoundsRefs.current[paneIndex] ?? createDefaultChartBounds();
 
     if (points.length >= 2 && points[1]) {
+      cancelTouchLongPress();
       const midpoint = getTouchMidpoint(firstPoint, points[1]);
       const area = getPointerArea(paneIndex, midpoint.x, midpoint.y);
       if (!isChartNavigationArea(area) && gesture.mode !== 'pinch') return;
 
       if (gesture.mode !== 'pinch' || gesture.paneIndex !== paneIndex) {
+        clearTrackedTouchCrosshair();
         beginTouchPinch(paneIndex, firstPoint, points[1], pane);
+        setCanvasTouchState(event.currentTarget, 'pinch', true);
         return;
       }
 
@@ -13769,11 +13934,36 @@ function ChartWorkspaceContent() {
         };
       });
       updatePaneHoverAtPoint(paneIndex, midpoint.x, midpoint.y, area === 'outside' ? 'plot' : area, event.currentTarget);
+      setCanvasTouchState(event.currentTarget, 'pinch', true);
+      return;
+    }
+
+    if (gesture.mode === 'crosshair' && gesture.paneIndex === paneIndex) {
+      const touchTravel =
+        Math.abs(firstPoint.x - gesture.startX) + Math.abs(firstPoint.y - gesture.startY);
+      const crosshairPoint = {
+        x: gesture.startCrosshairX + firstPoint.x - gesture.startX,
+        y: gesture.startCrosshairY + firstPoint.y - gesture.startY,
+      };
+      touchGestureRef.current = {
+        ...gesture,
+        hasMoved: gesture.hasMoved || touchTravel >= CHART_TOUCH_MOVE_TOLERANCE_PX,
+      };
+      touchCrosshairTrackingRef.current = { paneIndex, ...crosshairPoint };
+      updatePaneHoverAtPoint(
+        paneIndex,
+        crosshairPoint.x,
+        crosshairPoint.y,
+        getPointerArea(paneIndex, crosshairPoint.x, crosshairPoint.y),
+        event.currentTarget
+      );
+      setCanvasTouchState(event.currentTarget, 'crosshair', true);
       return;
     }
 
     if (gesture.mode === 'pinch' && gesture.paneIndex === paneIndex) {
       beginTouchPan(paneIndex, firstPoint, pane);
+      setCanvasTouchState(event.currentTarget, 'pan', true);
       return;
     }
 
@@ -13782,8 +13972,20 @@ function ChartWorkspaceContent() {
 
     if (gesture.mode !== 'pan' || gesture.paneIndex !== paneIndex) {
       beginTouchPan(paneIndex, firstPoint, pane);
+      setCanvasTouchState(event.currentTarget, 'pan', true);
       return;
     }
+
+    const touchTravel =
+      Math.abs(firstPoint.x - gesture.startX) + Math.abs(firstPoint.y - gesture.startY);
+    if (
+      touchLongPressTimerRef.current !== null &&
+      touchTravel < CHART_TOUCH_MOVE_TOLERANCE_PX
+    ) {
+      updatePaneHoverAtPoint(paneIndex, firstPoint.x, firstPoint.y, area, event.currentTarget);
+      return;
+    }
+    if (touchTravel >= CHART_TOUCH_MOVE_TOLERANCE_PX) cancelTouchLongPress();
 
     const candleWidth = chartArea.width / Math.max(1, gesture.startViewRange.candlesPerView);
     const candlesDelta = (firstPoint.x - gesture.startX) / Math.max(1, candleWidth);
@@ -13798,27 +14000,46 @@ function ChartWorkspaceContent() {
       },
     }));
     updatePaneHoverAtPoint(paneIndex, firstPoint.x, firstPoint.y, area, event.currentTarget);
+    setCanvasTouchState(event.currentTarget, 'pan', true);
   };
 
   const handleTouchEnd = (paneIndex: number, event: React.TouchEvent<HTMLCanvasElement>) => {
+    cancelTouchLongPress();
     const pane = paneStatesRef.current[paneIndex];
     const points = getCanvasTouchPoints(event);
     const firstPoint = points[0];
 
     if (pane?.candles.length && firstPoint) {
       beginTouchPan(paneIndex, firstPoint, pane);
+      setCanvasTouchState(event.currentTarget, 'pan', true);
       return;
     }
 
+    const gesture = touchGestureRef.current;
+    const crosshairStaysPinned =
+      gesture.mode === 'crosshair' &&
+      (!gesture.exitTrackingOnTap || gesture.hasMoved);
+
+    if (gesture.mode === 'crosshair') {
+      if (!crosshairStaysPinned) clearTrackedTouchCrosshair();
+    } else {
+      touchCrosshairTrackingRef.current = null;
+      resetPaneHoverState(paneIndex);
+    }
+
     endTouchGesture(paneIndex);
+    setCanvasTouchState(event.currentTarget, crosshairStaysPinned ? 'crosshair' : 'none', false);
     event.currentTarget.dataset.pointerArea = 'outside';
     event.currentTarget.dataset.drawingHoverTarget = 'none';
     event.currentTarget.style.cursor = getCanvasCursorForState('none', 'outside');
   };
 
   const handleTouchCancel = (paneIndex: number, event: React.TouchEvent<HTMLCanvasElement>) => {
+    cancelTouchLongPress();
+    touchCrosshairTrackingRef.current = null;
     endTouchGesture(paneIndex);
     resetPaneHoverState(paneIndex);
+    setCanvasTouchState(event.currentTarget, 'none', false);
     event.currentTarget.dataset.pointerArea = 'outside';
     event.currentTarget.dataset.drawingHoverTarget = 'none';
     event.currentTarget.style.cursor = getCanvasCursorForState('none', 'outside');
