@@ -965,10 +965,69 @@ the lake serves what it has from Postgres, fetches only the missing head/tail
 ranges from the external APIs, persists them, and thereby grows into a full
 historical archive over time.
 
+### Bar density: how many candles load, and how wide they are
+
+`features/chart/lib/bar-density.ts` is the single source of truth for candle density. Its constants
+were measured against `tradingview.com/chart` across 225 viewport widths, 8 timeframes and 3 asset
+classes (`research/tv-candle-load-report.md`, raw rows in `research/tv-candles-by-width.csv`). Two
+laws fit that data:
+
+```
+slots   = ceil(pane_px / 6)     225/225 rows exact
+visible = slots - 10            225/225 rows exact
+loaded  = max(300, slots - 4)   215/225 rows exact, max error 2 bars
+```
+
+TradingView pins bar spacing at 6 px and lets the candle count float with the window; it never
+refits spacing so a fixed count fills the pane. Its first request is a flat 300 at every width,
+topped up by the exact deficit once a pane grows past ~1,828 px. ProCharting issues one
+correctly-sized request instead, reaching the same steady state in one round-trip, and rounds it up
+to `CANDLE_REQUEST_STEP_BARS` (100). That bucketing matters because the limit is part of the
+request-pool key: the pane width feeding the first request is an estimate — the price axis sizes
+itself to the labels it ends up drawing — so an exact limit would change by a few bars between the
+pre-measure and measured passes and turn a pool hit into a second network round-trip.
+
+`getInitialCandleLoadBars` also adds indicator warmup, from `features/chart/lib/indicator-warmup.ts`.
+Indicators emit nulls at the head of a series until enough bars accumulate, so a pane loading only
+what fits would draw an SMA(200) blank across most of the visible window. Warmup sums the bar-valued
+inputs a definition actually declares in `INDICATOR_DEFINITIONS[].defaults` and takes the **max**
+across a pane's studies, capped at 600 bars.
+
+`createResetViewRange(candleCount, paneIndex)` derives the default view from the pane's own measured
+width via `planDefaultViewRange`, clamped by the same expression the wheel and pinch handlers use so
+the default is always a range the zoom clamps can reproduce. A short series stays fitted rather than
+showing a screen of dead space — a deliberate deviation from pinned spacing in the degenerate case.
+
+Interaction bounds are written from the rAF paint, which runs after every effect for that render, so
+a **settle pass** re-derives the default once a pane has actually been measured. It is gated on
+`chartBoundsVersion`, bumped only when a pane's measured plot width changes, and it re-applies only
+while the view is still the one this component wrote: the slot count must match and the newest bar
+must sit at *exactly* the 10-bar right margin. Appending a live bar shifts the whole window and
+preserves that margin; the first fractional bar of a drag does not, so a trader's own pan or zoom
+takes the pane out of the settle pass rather than being overridden mid-gesture.
+
+History pages on demand, TradingView-style: `TV_HISTORY_PAGE_BARS` (120) per pull, triggered when
+the view reaches the oldest loaded bar or when a pane holds less than `getRequiredLoadedBars` for its
+width and studies (which is what tops up after a long-period indicator is added — the backfill effect
+depends on `paneWarmupKey` for exactly that). **Prepending never re-fits the view.** It shifts the
+window instead. The previous fit-all default left `startIndex` at the head of the series, so every
+prepend re-fitted, re-armed the paging effect, and walked the pane toward the 50,000-bar cap — about
+50 sequential pool-bypassing requests per load. `tests/e2e/bar-density.spec.ts` asserts zero history
+pages at rest as the regression guard, and `tests/bar-density.test.mts` replays all 225 measured
+TradingView rows against the law.
+
+**Deferred:** true TradingView resize semantics. TV's viewport state is `(rightOffset, barSpacing)`;
+ours is `(startIndex, candlesPerView)`, and the two agree only at a fixed width. Full parity means
+deriving `candlesPerView` from stored spacing on every paint, which touches `ChartPaneState`, the
+layout snapshot schema, every zoom clamp and both draw paths. The settle pass covers the common case
+— an untouched default re-pins to 6 px after a resize — without that blast radius. It is also what
+would let a saved layout restore its own spacing, the way a signed-in TradingView account does.
+
 ### Interactive candle load and long-idle recovery
 
-The interactive path is now a stale-while-revalidate series state machine. Every pane still starts a
-latest-1,000 request concurrently, and ratio legs still load concurrently, but a pane load owns an
+The interactive path is now a stale-while-revalidate series state machine. Every pane starts a
+latest-N request concurrently (see **Bar density** below for how N is derived), and ratio legs still
+load concurrently, but a pane load owns an
 independent signature, generation, and abort controller. Unchanged panes are skipped when another
 pane changes. `CandleRequestPool` shares one abortable HTTP promise for duplicate series consumers;
 cancelling one pane releases only its lease and aborts the underlying request only after the final
