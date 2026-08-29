@@ -1,3 +1,84 @@
+# Reduce GitHub Actions spend
+
+Requested 2026-08-29: review the workflows and cut unnecessary Actions usage.
+
+## Measurement (before)
+
+Private repo, so every GitHub-hosted minute is billable. Over 100 runs (2026-08-26 -> 08-29):
+
+| Workflow | GH-hosted (billable) | Self-hosted |
+|---|---:|---:|
+| CI | **689 min** | 0 |
+| Deploy VM | 98 min | 260 min |
+| Maintain Daily Market Data | 0 min | 499 min |
+
+~262 billable min/day -> **~7,870 min/month** against a 3,000-min quota. **CI is 88% of spend.**
+
+Across the last 21 commits to `main`, jobs ran that nothing had changed: `scanner` **0/21**,
+`python-runner` **0/21**, `build` 1/21, `kubernetes` 2/21, `market-data` 7/21, app jobs 12/21.
+
+## Checklist
+
+- [x] Change-gate every job behind a `changes` job (plain `git`, no third-party action)
+- [x] Add `ci-required` aggregator so path-filtered jobs cannot hang a required check
+- [x] Audit every tracked file for filter blind spots; close all of them
+- [x] Drop the Node 18/20 matrix to a single Node 22 (nothing ships on 18/20)
+- [x] Make `typecheck:packages` enforcing; drop the broken app typecheck from `build`
+- [x] Remove the no-op "Check bundle size" step
+- [x] Remove the dead `develop` push trigger
+- [x] Add PR-only concurrency cancellation
+- [x] Add Buildx + GHA layer cache to `app-image`
+- [x] Update ARCHITECTURE.md (new section 1.0 Continuous Integration)
+- [ ] Enable branch protection on `main` with `ci-required` as the only required check
+- [ ] Fix the ~109 real lint violations, then make `pnpm lint` enforcing
+
+## Review
+
+**Root cause, not a trim.** The number of workflow files was never the cost. Two of the five
+(`publish-kubernetes-images.yml`, `deploy-kubernetes.yml`) are `workflow_dispatch`-only and have
+never run — they cost nothing and back a real capability (`infra/kubernetes/`), so they were kept
+untouched. All spend was CI running all 8 jobs on every commit.
+
+**Two checks were costing money while gating nothing.**
+
+1. `pnpm typecheck || warning` emitted **8,659 TypeScript errors** in the latest run — all 8,659
+   in `app/procharts`, zero in `packages/*`. Cause: `app/procharts` is a separate npm project
+   outside `pnpm-workspace.yaml`, so `tsc -p app/procharts/tsconfig.json` ran with no dependencies
+   installed; TS7026 x6,653 and TS2307 x240 are the missing-`node_modules` signature. The
+   `admin-security` job already typechecks that app correctly and enforcing, after `npm ci`. The
+   `build` job now runs only `typecheck:packages`, verified locally at exit 0 / 0 errors, and is
+   enforcing.
+2. "Check bundle size" was `find … -exec ls -lh` — it printed sizes and asserted nothing. Removed.
+
+**Blind-spot audit was the real work.** Path filtering is only safe if no input is unmapped, so
+every tracked file was routed through the shipped patterns. Six gaps were found and closed:
+`vite.facade.config.ts` (drives `build:facade`), `.eslintrc.json`/`.prettierrc`, `.dockerignore`
+(affects all three image builds), `docker-compose.yml`, `infra/supabase/**` and `infra/proxy/**`
+(fixtures the market-data tests consume), and `services/graceful-shutdown.ts` (`COPY`'d by both
+service Dockerfiles). Final audit: zero unmapped non-documentation files.
+
+**Verification.** `actionlint` clean (harness proven by injecting a deliberate bad output ref and
+confirming it was caught). The `changes` step was extracted and executed against live commit
+ranges: docs-only -> 0 areas, workflow edit -> all 6, and all four fail-open paths (new branch,
+empty SHA, force-push, unfetchable base) correctly run everything. `declare -A` was replaced with
+parallel indexed arrays after local bash 3.2 could not run it — matching the idiom already used in
+`publish-kubernetes-images.yml`.
+
+**Result.** Replayed over 13 real merges to `main`: **13 -> 5.5 billable min/run (57%)**, or ~4.8
+(**63%**) once the `app-image` layer cache warms. Projects ~7,870 -> ~2,900 min/month, back inside
+quota. No check was lost; two broken ones became real.
+
+**Two governance issues surfaced (not fixed here, they need your call):**
+
+- `main` has **no branch protection at all** (`/branches/main/protection` -> 404). CI cannot
+  currently block a bad merge. `ci-required` exists specifically so this is now a one-setting fix.
+- `market-data-daily-tail.yml` shares the `procharts-vm-deploy` concurrency group with `Deploy VM`
+  at `timeout-minutes: 360` and `cancel-in-progress: false`, so a production deploy can queue
+  behind a backfill for up to six hours. The shared lock is deliberate; the six-hour worst case
+  may not be.
+
+---
+
 # Width-derived candle load + TradingView bar-density parity
 
 Requested 2026-08-29: derive from `research/` a ratio that decides how many bars to
