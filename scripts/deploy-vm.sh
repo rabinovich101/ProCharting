@@ -51,6 +51,8 @@ SCANNER_COMPOSE="$ROOT_DIR/services/scanner/docker-compose.yml"
 SCANNER_PORT="${PROCHARTS_SCANNER_PORT:-8090}"
 SCANNER_BUILD_ATTEMPTS="${PROCHARTS_SCANNER_BUILD_ATTEMPTS:-3}"
 SCANNER_BUILD_RETRY_DELAY_SECONDS="${PROCHARTS_SCANNER_BUILD_RETRY_DELAY_SECONDS:-5}"
+APP_PULL_ATTEMPTS="${PROCHARTS_APP_PULL_ATTEMPTS:-3}"
+APP_PULL_RETRY_DELAY_SECONDS="${PROCHARTS_APP_PULL_RETRY_DELAY_SECONDS:-5}"
 SCANNER_HEALTH_ATTEMPTS="${PROCHARTS_SCANNER_HEALTH_ATTEMPTS:-15}"
 
 configure_caddy_public_host() {
@@ -354,12 +356,40 @@ current_app_tag() {
     "$(app_container_name "$slot")" 2>/dev/null || true
 }
 
+validate_app_pull_retry_config() {
+  if [[ ! "$APP_PULL_ATTEMPTS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "ERROR: PROCHARTS_APP_PULL_ATTEMPTS must be a positive integer." >&2
+    return 1
+  fi
+  if [[ ! "$APP_PULL_RETRY_DELAY_SECONDS" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: PROCHARTS_APP_PULL_RETRY_DELAY_SECONDS must be a nonnegative integer." >&2
+    return 1
+  fi
+}
+
 pull_app_image() {
-  local image="$1"
-  echo "Pulling $image..."
+  local image="$1" attempt
   # Deliberately before any app slot or traffic changes: a registry outage or a
   # bad tag must fail while the current release is still serving.
-  docker pull "$image"
+  #
+  # Retried like the market-data and scanner pulls. docker also queries the OCI
+  # referrers API after the layers land, so a transient DNS or registry blip can
+  # fail a pull whose layers all completed -- which is exactly how a deploy of
+  # sha-6a41a2d3 failed with an i/o timeout resolving ghcr.io.
+  validate_app_pull_retry_config || return 1
+
+  for ((attempt = 1; attempt <= APP_PULL_ATTEMPTS; attempt += 1)); do
+    echo "Pulling $image (attempt ${attempt}/${APP_PULL_ATTEMPTS})..."
+    if docker pull "$image"; then
+      return 0
+    fi
+    if ((attempt < APP_PULL_ATTEMPTS)); then
+      echo "App image pull failed; retrying in ${APP_PULL_RETRY_DELAY_SECONDS}s..." >&2
+      sleep "$APP_PULL_RETRY_DELAY_SECONDS"
+    fi
+  done
+
+  return 1
 }
 
 # pm2 inherited the whole sourced environment; a container only receives what it
