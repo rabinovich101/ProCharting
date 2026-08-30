@@ -1,6 +1,6 @@
 import 'server-only';
 
-import type { ScannerFilterState, ScannerRow } from '@/lib/scanner';
+import type { ScannerFilterState, ScannerLocalSeriesCoverage, ScannerRow } from '@/lib/scanner';
 
 /**
  * Client for the local scanner engine (`services/scanner`).
@@ -34,6 +34,8 @@ export interface ScannerServiceResult {
   warnings: string[];
   asOf: number | null;
   universe: number;
+  /** Null when this scan rebuilt no per-scan condition, so there is nothing to be partial about. */
+  localSeries: ScannerLocalSeriesCoverage | null;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -104,6 +106,9 @@ export const fetchScannerServiceRows = async (
       throw new ScannerServiceError('The scanner service returned a malformed row.', 502);
     }
     const coverage = isRecord(payload.coverage) ? payload.coverage : {};
+    // A missing or malformed coverage block must not read as "complete" -- that is the one direction
+    // in which being wrong misleads the user about how much of the market was searched.
+    const localSeries = isRecord(coverage.localSeries) ? coverage.localSeries : null;
     return {
       rows,
       total: payload.total,
@@ -112,6 +117,17 @@ export const fetchScannerServiceRows = async (
         : [],
       asOf: typeof coverage.asOf === 'number' ? coverage.asOf : null,
       universe: typeof coverage.universe === 'number' ? coverage.universe : rows.length,
+      localSeries:
+        localSeries &&
+        typeof localSeries.candidates === 'number' &&
+        typeof localSeries.evaluated === 'number' &&
+        typeof localSeries.complete === 'boolean'
+          ? {
+              candidates: localSeries.candidates,
+              evaluated: localSeries.evaluated,
+              complete: localSeries.complete,
+            }
+          : null,
     };
   } finally {
     clearTimeout(timeout);

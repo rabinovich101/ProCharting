@@ -314,3 +314,111 @@ test('coverage describes the universe the answer came from', async () => {
   assert.equal(result.coverage.fundamentals.symbols, 2);
   assert.equal(result.coverage.fundamentals.lastRunStatus, 'succeeded');
 });
+
+/**
+ * The volume-scored S/R levels moved out of the per-scan refine pass and into the snapshot, because
+ * they expose no filter-facing parameter. These tests pin the two things that move can silently
+ * regress: that the values are read as ordinary snapshot columns, and that the traded-value cap no
+ * longer stands between the filter and the market.
+ */
+
+/** A technicals read that answers whatever bare keys the scan projected, per symbol. */
+const withTechnicals = (
+  base: FakeState,
+  bySymbol: Record<string, Record<string, number>>,
+) =>
+  ({
+    query: async (text: string, params: unknown[] = []) => {
+      if (text.includes('from public.scanner_metrics') && text.includes(' as "c0"')) {
+        base.technicalReads.push([text, params]);
+        // Params are [venue, interval, algoVersion, ...projected keys], mirroring `loadScannerTechnicals`.
+        const keys = params.slice(3) as string[];
+        return {
+          rows: Object.entries(bySymbol).map(([symbol, values]) => {
+            const row: Record<string, unknown> = { symbol };
+            keys.forEach((key, index) => {
+              row[`c${index}`] = values[key] ?? null;
+            });
+            return row;
+          }),
+        };
+      }
+      return (await fakeDb(base).query(text, params)) as { rows: unknown[] };
+    },
+  }) as never;
+
+/** Production maintains `1d,1w,1M,1h,4h`; the shared OPTIONS deliberately maintains less. */
+const WEEKLY_OPTIONS = { ...OPTIONS, maintainedIntervals: ['1d', '1w', '1h'] };
+
+const volumeSupportQuery = (from: string, to: string) =>
+  query({
+    limit: 0,
+    fieldFilters: [
+      {
+        field: 'srVolumeSupportDistance',
+        operator: 'between',
+        value: from,
+        valueTo: to,
+        timeframe: '1W',
+      },
+    ] as never,
+  });
+
+test('a volume-scored S/R filter is served from the snapshot, not from candle history', async () => {
+  const db = withTechnicals(state, {
+    AAPL: { SRVS: 99.5 },
+    MSFT: { SRVS: 99.5 },
+  });
+  const result = await runScan(db, volumeSupportQuery('-1', '1'), WEEKLY_OPTIONS);
+
+  const projected = state.technicalReads.flatMap(([, params]) => params.slice(3) as string[]);
+  assert.ok(projected.includes('SRVS'), 'the support level is projected as a snapshot column');
+  assert.deepEqual(
+    state.technicalReads.map(([, params]) => params[1]),
+    ['1w'],
+    'and is read from the weekly snapshot row the filter named, not the daily one',
+  );
+  assert.equal(
+    result.coverage.localSeries.complete,
+    true,
+    'nothing was rebuilt per scan, so nothing could be truncated',
+  );
+  assert.equal(
+    result.warnings.filter((warning) => warning.includes('most-traded')).length,
+    0,
+    'and the truncation warning must not fire',
+  );
+});
+
+test('a thinly traded name is not hidden by the traded-value ordering', async () => {
+  // The defect this pins: the cap ranked candidates by turnover, and distance to a support level is
+  // uncorrelated with turnover, so the least liquid matches were dropped first. Same shape as the
+  // "MACD Divergence buy returns nothing" bug that moved Supertrend into the snapshot.
+  state.baseRows = [
+    baseRow('MEGA', { quote_volume: 500_000_000 }),
+    baseRow('TINY', { quote_volume: 12_000 }),
+  ];
+  state.metricsCount = 2;
+  const db = withTechnicals(state, {
+    // Only the illiquid name sits within 1% of its support level.
+    MEGA: { SRVS: 80 },
+    TINY: { SRVS: 99.5 },
+  });
+
+  const result = await runScan(db, volumeSupportQuery('-1', '1'), WEEKLY_OPTIONS);
+  assert.deepEqual(
+    result.rows.map((row) => row.symbol),
+    ['TINY'],
+    'the match survives regardless of how little it trades',
+  );
+});
+
+test('coverage reports a complete search when no condition is rebuilt per scan', async () => {
+  const db = fakeDb(state);
+  const result = await runScan(db, query({ limit: 0 }), OPTIONS);
+  assert.deepEqual(result.coverage.localSeries, {
+    candidates: 0,
+    evaluated: 0,
+    complete: true,
+  });
+});

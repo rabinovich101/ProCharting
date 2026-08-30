@@ -1402,6 +1402,16 @@ export interface ScannerQuery extends ScannerFilterState {
   limit: number;
 }
 
+/**
+ * How much of the market the per-scan rebuilt conditions actually saw. Carried as numbers rather
+ * than only as a prose warning so the UI can never present a knowingly partial result as complete.
+ */
+export interface ScannerLocalSeriesCoverage {
+  candidates: number;
+  evaluated: number;
+  complete: boolean;
+}
+
 export interface ScannerResponse {
   rows: ScannerRow[];
   total: number;
@@ -1409,6 +1419,8 @@ export interface ScannerResponse {
   limit: number;
   updatedAt: number;
   warnings: string[];
+  /** Absent when no scan in this response rebuilt any condition. */
+  localSeries?: ScannerLocalSeriesCoverage;
 }
 
 export const DEFAULT_SCANNER_FILTERS: ScannerFilterState = {
@@ -1740,18 +1752,22 @@ const matchesScannerTrendlineCross = (row: ScannerRow, filter: ScannerFieldFilte
 };
 
 /**
- * The same filters without the halves that need locally rebuilt values, for the pass that
- * picks which rows are worth fetching bars for. Slopes lose their extra condition; level and
- * Supertrend filters have nothing left once their locally rebuilt values are gone, so they drop.
+ * The same filters without the halves that still need locally rebuilt values, for the pass that
+ * picks which rows are worth fetching bars for. Slopes lose their extra condition; pivot S/R and
+ * trend-line filters have nothing left once their rebuilt values are gone, so they drop.
+ *
+ * Everything else stays, and that matters: Supertrend, the MACD pivot divergence and the
+ * volume-scored S/R levels are precomputed into the snapshot and are already on the row before this
+ * pass runs. Stripping them anyway -- as this did while they were still rebuilt per scan -- inflates
+ * the candidate count and lets the traded-value cap fill its budget with rows chosen without those
+ * conditions applied, so a scan could drop rows that would have survived.
  */
 export const stripScannerLocalFilters = (
   fieldFilters: readonly ScannerFieldFilter[] = [],
 ): ScannerFieldFilter[] =>
   stripScannerSlopes(fieldFilters).filter(
     (filter) =>
-      !isScannerLevelField(filter.field) &&
-      !isScannerSupertrendField(filter.field) &&
-      !isScannerMacdDivergenceField(filter.field),
+      !isScannerBreakLevelField(filter.field) && !isScannerTrendlineLevelField(filter.field),
   );
 
 const matchesScannerSupertrendFilter = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {

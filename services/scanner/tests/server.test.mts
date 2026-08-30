@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { AddressInfo } from 'node:net';
 
-import { DEFAULT_SCANNER_FILTERS } from '../../../packages/scanner-core/src/index.ts';
+import {
+  DEFAULT_SCANNER_FILTERS,
+  SCANNER_ALGO_VERSION,
+} from '../../../packages/scanner-core/src/index.ts';
 import { clearScannerRowCache } from '../src/scan.ts';
 import { createServer } from '../src/server.ts';
 
@@ -142,7 +145,7 @@ test('health reports the version and the intervals it maintains', async () => {
   assert.equal(body.status, 'ok');
   assert.equal(body.database, 'up');
   assert.equal(body.leadership, 'not-required');
-  assert.equal(body.algoVersion, 'scanner-v2');
+  assert.equal(body.algoVersion, SCANNER_ALGO_VERSION);
   assert.deepEqual(body.maintainedIntervals, ['1d', '1h']);
 });
 
@@ -223,7 +226,7 @@ test('a valid scan returns rows in the shape the app already reads', async () =>
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'private, no-store');
   const body = (await response.json()) as Record<string, any>;
-  assert.equal(body.algoVersion, 'scanner-v2');
+  assert.equal(body.algoVersion, SCANNER_ALGO_VERSION);
   assert.equal(body.total, 1);
   assert.equal(body.rows[0].symbol, 'AAPL');
   assert.equal(body.rows[0].id, 'STOCK:AAPL');
