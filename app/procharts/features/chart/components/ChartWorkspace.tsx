@@ -212,11 +212,7 @@ import {
   createCandleSnapshotIdentity,
   type CandleSnapshotIdentity,
 } from '@/features/chart/lib/candle-snapshot-cache';
-import {
-  fitCanvasText,
-  getCanvasFont,
-  getUiFontStack,
-} from '@/features/chart/lib/canvas-text';
+import { getCanvasFont, getUiFontStack } from '@/features/chart/lib/canvas-text';
 import { colorToInputValue, hexToRgba } from '@/features/chart/lib/color';
 import { formatChartDocumentTitle } from '@/features/chart/lib/document-title';
 import { clamp, maxOf, minOf } from '@/features/chart/lib/math';
@@ -245,6 +241,13 @@ import {
   drawVolumeScaledCandles,
   type ChartCandlePaintEnv,
 } from '@/features/chart/lib/painters/candles';
+import {
+  AXIS_BADGE_HEIGHT,
+  AXIS_BADGE_TALL_HEIGHT,
+  AXIS_FONT_SIZE,
+  AXIS_FONT_SIZE_COMPACT,
+  drawAxisBadge,
+} from '@/features/chart/lib/painters/axis-badge';
 import {
   drawAxisFrameAndTicks,
   drawChartGrid,
@@ -7130,7 +7133,7 @@ function ChartWorkspaceContent() {
     const compactChart = width < 520;
     const rightAxisWidth = priceAxisWidth;
     const bottomAxisHeight = isLastIndicatorPane ? (compactChart ? 31 : 38) : 0;
-    const axisFontSize = compactChart ? 13 : 14;
+    const axisFontSize = compactChart ? AXIS_FONT_SIZE_COMPACT : AXIS_FONT_SIZE;
     const indicatorPaneFontSize = compactChart ? 12 : 13;
     const leftPlotGutter = getChartLeftPlotGutter(compactChart);
     const rightPlotInset = getChartRightPlotInset(compactChart);
@@ -7493,21 +7496,18 @@ function ChartWorkspaceContent() {
       if (hoveringThisIndicator && crosshairYInside) {
         const indicatorValue = maxValue - ((crosshairPosition.y - chartArea.top) / chartArea.height) * valueRange;
         const valueLabel = formatIndicatorNumber(indicatorValue);
-        ctx.fillStyle = palette.axisBg;
-        ctx.fillRect(
-          priceAxisMetrics.labelX(rightAxisWidth),
-          crosshairPosition.y - 11,
-          rightAxisWidth,
-          22
-        );
-        ctx.fillStyle = palette.textBright;
-        ctx.font = getCanvasFont(axisFontSize);
-        ctx.textAlign = priceAxisMetrics.labelTextAlign;
-        ctx.fillText(
-          fitCanvasText(ctx, valueLabel, rightAxisWidth - PRICE_AXIS_TEXT_INSET * 2),
-          priceAxisMetrics.labelTextX,
-          crosshairPosition.y + 5
-        );
+        drawAxisBadge(ctx, {
+          x: priceAxisMetrics.labelX(rightAxisWidth),
+          top: crosshairPosition.y - AXIS_BADGE_HEIGHT / 2,
+          width: rightAxisWidth,
+          fill: palette.axisBg,
+          text: valueLabel,
+          textColor: palette.textBright,
+          textAlign: priceAxisMetrics.labelTextAlign,
+          textX: priceAxisMetrics.labelTextX,
+          fontSize: axisFontSize,
+          maxTextWidth: rightAxisWidth - PRICE_AXIS_TEXT_INSET * 2,
+        });
       }
     }
 
@@ -7534,15 +7534,21 @@ function ChartWorkspaceContent() {
 
         const labelText = formatTime(label.time, true);
         const labelWidth = ctx.measureText(labelText).width + 18;
-        const labelHeight = 22;
         const labelX = clamp(label.x - labelWidth / 2, chartArea.left, chartArea.left + chartArea.width - labelWidth);
         const labelY = timeScaleTop + 4;
 
-        ctx.fillStyle = label.color;
-        ctx.fillRect(labelX, labelY, labelWidth, labelHeight);
-        ctx.fillStyle = '#ffffff';
-        ctx.textAlign = 'center';
-        ctx.fillText(labelText, labelX + labelWidth / 2, labelY + 15);
+        drawAxisBadge(ctx, {
+          x: labelX,
+          top: labelY,
+          width: labelWidth,
+          fill: label.color,
+          text: labelText,
+          textColor: '#ffffff',
+          textAlign: 'center',
+          textX: labelX + labelWidth / 2,
+          fontSize: axisFontSize,
+          maxTextWidth: labelWidth,
+        });
       });
 
       if (crosshairInside && crosshairPosition) {
@@ -7556,11 +7562,18 @@ function ChartWorkspaceContent() {
           chartArea.left,
           chartArea.left + chartArea.width - timeLabelWidth
         );
-        ctx.fillStyle = palette.axisBg;
-        ctx.fillRect(labelX, timeScaleTop + 4, timeLabelWidth, 22);
-        ctx.fillStyle = palette.textBright;
-        ctx.textAlign = 'center';
-        ctx.fillText(timeLabel, labelX + timeLabelWidth / 2, timeScaleTop + 19);
+        drawAxisBadge(ctx, {
+          x: labelX,
+          top: timeScaleTop + 4,
+          width: timeLabelWidth,
+          fill: palette.axisBg,
+          text: timeLabel,
+          textColor: palette.textBright,
+          textAlign: 'center',
+          textX: labelX + timeLabelWidth / 2,
+          fontSize: axisFontSize,
+          maxTextWidth: timeLabelWidth,
+        });
       }
     }
   };
@@ -16155,7 +16168,7 @@ function ChartWorkspaceContent() {
       canvasWidth,
       pane.priceScaleAppearance.position
     );
-    const axisFontSize = compactChart ? 13 : 14;
+    const axisFontSize = compactChart ? AXIS_FONT_SIZE_COMPACT : AXIS_FONT_SIZE;
     const indicatorPaneFontSize = compactChart ? 12 : 13;
 
     const visibleIndexedCandles: Array<{ candle: Candle; index: number }> = [];
@@ -16341,6 +16354,12 @@ function ChartWorkspaceContent() {
     canvas.dataset.priceScaleTickFontWeight = PRICE_SCALE_FONT_WEIGHT;
     canvas.dataset.priceScaleLastPriceTextColor = LAST_PRICE_TEXT_COLOR;
     canvas.dataset.priceScaleLastPriceFontWeight = PRICE_SCALE_FONT_WEIGHT;
+    // Badge geometry, so parity can be asserted from the DOM instead of pixel-diffed.
+    canvas.dataset.priceScaleBadgeHeight = AXIS_BADGE_HEIGHT.toString();
+    canvas.dataset.priceScaleLastPriceHeight = (
+      priceScaleAppearance.showCountdown ? AXIS_BADGE_TALL_HEIGHT : AXIS_BADGE_HEIGHT
+    ).toString();
+    canvas.dataset.priceScaleAxisFontSize = axisFontSize.toString();
     canvas.dataset.priceScaleLastLabel = priceScaleAppearance.showLastPriceLabel ? 'true' : 'false';
     canvas.dataset.priceScaleLastLine = priceScaleAppearance.showLastPriceLine ? 'true' : 'false';
     const candleSpacing = chartArea.width / Math.max(1, viewRange.candlesPerView);
@@ -16623,7 +16642,7 @@ function ChartWorkspaceContent() {
     });
     ctx.restore();
 
-    drawPriceAxisLabels(chromeEnv);
+    const paintedBadgeBands = drawPriceAxisLabels(chromeEnv);
 
     // Everything `features/chart/lib/painters/indicators` needs out of this scope.
     // One env for both blocks: unlike the chrome they run at the same point in the
@@ -16654,7 +16673,7 @@ function ChartWorkspaceContent() {
 
     drawOscillatorPanes(indicatorEnv);
 
-    drawAxisFrameAndTicks(chromeEnv);
+    drawAxisFrameAndTicks(chromeEnv, paintedBadgeBands);
     drawCrosshair(chromeEnv);
 
     const activeReplay = replayRef.current;

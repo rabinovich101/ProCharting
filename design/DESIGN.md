@@ -33,6 +33,11 @@ colors:
   negative-dense: "#fa7faa"
   warn-dense: "#fae07a"
   scrim: "rgba(0, 0, 0, 0.5)"
+  chart-bull: "#089981"
+  chart-bear: "#f23645"
+  chart-badge-ink: "#ffffff"
+  chart-axis-ink: "#b8b8b8"
+  chart-axis-bg: "#1b132d"
 
 colors-light:
   surface-0: "#f8f5fb"
@@ -55,6 +60,11 @@ colors-light:
   negative-dense: "#ad285b"
   warn-dense: "#7a5a00"
   scrim: "rgba(0, 0, 0, 0.5)"
+  chart-bull: "#089981"
+  chart-bear: "#f23645"
+  chart-badge-ink: "#ffffff"
+  chart-axis-ink: "#0f0f0f"
+  chart-axis-bg: "#f0eef6"
 
 typography:
   display-hero:
@@ -416,6 +426,39 @@ components:
     changeColor: "{colors.positive} / {colors.negative}"
     gap: 6px
     marginTop: 6px
+  axis-badge:
+    height: 22px
+    width: "full price-scale width, flush to the outer edge"
+    rounded: none
+    paddingInline: 8px
+    valueTypography: "14px/400 desktop, 13px/400 compact"
+    textAlign: "outer edge (right on a right scale, left on a left scale)"
+    verticalAlign: "optically centred — canvas textBaseline: middle"
+  axis-badge-last-price:
+    backgroundColor: "{colors.chart-bull} / {colors.chart-bear}"
+    textColor: "{colors.chart-badge-ink}"
+    priority: 100
+  axis-badge-last-price-countdown:
+    height: 36px
+    valueRowHeight: 22px
+    subtextTypography: "11px/400"
+    subtextOpacity: 0.84
+    anchor: "value row centred on the price line (not the block)"
+  axis-badge-neutral:
+    backgroundColor: "{colors.chart-axis-bg}"
+    textColor: "{colors.text-strong}"
+    usedBy: "crosshair price, crosshair time, symbol name, previous close"
+  axis-badge-drawing:
+    backgroundColor: "the drawing's own colour"
+    textColor: "{colors.chart-badge-ink}"
+    opacity: 1
+  axis-badge-drawing-rest:
+    opacity: 0.86
+  axis-tick:
+    textColor: "{colors.chart-axis-ink}"
+    typography: "14px/400 desktop, 13px/400 compact"
+    paddingInline: 8px
+    omittedWhen: "its y falls inside a painted badge band"
   price-flash:
     padding: 2px 4px
     margin: -2px -4px
@@ -1609,6 +1652,62 @@ chrome cannot drift:
 
 Drawings stay visible past the replay cutoff. A trendline projected into the future is
 the whole point of replaying up to it.
+
+### Price-axis badges (`axis-badge`, `axis-tick`)
+
+> Drawn in `gallery/components/price-axis.html`.
+
+Every boxed value on the price scale — the live price, the crosshair readout, drawing
+labels, the symbol tag, previous close, visible high/low — is the same band in a
+different skin. **22px tall, square, spanning the full scale width, flush to the outer
+edge, with its value inset 8px from that edge.** The value is 14px/400 (13px below 520px
+of canvas); the band never changes size with the type, which is what keeps the live-price
+badge aligned with the crosshair badge sitting next to it.
+
+**Full width is structural, not decorative.** The badge *replaces* the scale reading at
+its height — that is why it may not shrink to hug its text. A text-hugging tag would leave
+the grey tick digits exposed beside it, and ticks and badges are right-aligned to the same
+8px inset, so they would collide digit-on-digit.
+
+**The value is optically centred on the price line, not merely boxed around it.** The band
+is centred on the line already; the *text* must be too. On canvas that means
+`textBaseline: 'middle'` drawn at the band's centre — never a hand-tuned baseline offset.
+A value 2px above its own centre makes the dashed line appear to pass under the digits it
+labels, which reads as a misprint rather than as a label.
+
+**A tick a badge covers is omitted, never painted through it.** Badges paint before tick
+text, so every tick whose y falls inside a painted band is dropped before the tick pass
+runs. Without this the grey `{colors.chart-axis-ink}` digits land on top of the white ones
+on a saturated fill, intermittently, as price drifts against the tick grid.
+
+**Countdown anchors its value row, not its block.** With the bar-close timer on, the band
+grows to 36px — a 22px value row plus a 14px timer row at 11px/84%. The *value row* stays
+centred on the price line and the timer hangs below it. Centring the whole block instead
+would push the price off the line, which is the one thing this element must not do.
+
+Skins, and the priority they are laid out by (highest first, 2px gap, lowest dropped when
+the stack cannot fit):
+
+| Badge | Fill | Ink | Priority |
+|---|---|---|---|
+| crosshair price / time | `{colors.chart-axis-bg}` | `{colors.text-strong}` | 100 (reserves its slot) |
+| live price | `{colors.chart-bull}` / `{colors.chart-bear}` | `{colors.chart-badge-ink}` | 100 |
+| drawing label, selected | the drawing's colour | `{colors.chart-badge-ink}` | 95 |
+| symbol name | `{colors.chart-axis-bg}` | `{colors.text-strong}` | 70 |
+| drawing label, at rest | the drawing's colour @ 86% | `{colors.chart-badge-ink}` | 65 |
+| previous close (`P …`) | `{colors.chart-axis-bg}` | `{colors.text-strong}` | 55 |
+| visible high / low (`H …` / `L …`) | `{colors.chart-bull}` / `{colors.chart-bear}` | `{colors.chart-badge-ink}` | 45 |
+
+The live-price fill follows the **candle's own direction** (close vs open of the last bar),
+not the direction of the last tick. `{colors.chart-bull}` and `{colors.chart-bear}` are the
+canvas pair and are identical in both themes — they are never `{colors.positive}` /
+`{colors.negative}`, which own every *non-canvas* up/down. And per § Price flash, the
+price-scale label is excluded from the flash tint: it reticks many times a second and would
+strobe.
+
+Corners stay square. The band butts against the axis boundary, so a radius on the outer
+pair notches against it, and rounding only the inner pair would single one badge out from
+the six it must stay flush with.
 
 ## Workbench — full-page surfaces
 
