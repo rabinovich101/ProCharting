@@ -1939,3 +1939,69 @@ with TradingView-like zoom-in/zoom-out range, anchoring, continuity, and respons
   `touch-action: none` chart surface, a readable 10-bar close-up, and no console warnings or errors.
   Temporary browser tabs, viewport overrides, screenshots, traces, and Playwright result artifacts
   were removed; no environment file was changed.
+
+---
+
+# Persist production scanner service URL (2026-08-30)
+
+Requested 2026-08-30: resolve the recurring production deploy warning by
+persisting `SCANNER_URL=http://scanner:8090` in `/etc/procharts/app.env`, which
+is intentionally not writable by the deploy user.
+
+## Investigation and decisions
+
+- The VM deploy sources `/etc/procharts/app.env`, computes the scanner's Docker
+  network URL, and passes that value to the newly started app container.
+- When the server-local file lacks `SCANNER_URL`, the deploy user can repair the
+  current container environment but cannot persist the value for a later deploy.
+- Preserve the documented `root:ooo` ownership and `0640` mode. Use a
+  privileged, atomic replacement that updates an existing assignment or appends
+  one exact assignment without duplicating the key.
+- Do not modify the repository `.env`, application code, or unrelated server
+  configuration.
+
+## Plan and checklist
+
+### 1. Inspect production safely
+
+- [x] Connect through the repository-provided SSH settings without printing
+      credentials.
+- [x] Confirm the target file, ownership/mode, current key state, running app
+      slot, and scanner health before changing anything.
+
+### 2. Persist the configuration
+
+- [x] Back up `/etc/procharts/app.env` with root-only permissions.
+- [x] Atomically set exactly one `SCANNER_URL=http://scanner:8090` assignment
+      while preserving the file's ownership and mode.
+- [x] Confirm the deploy user can still source the file and read the persisted
+      value.
+
+### 3. Prove next-release behavior
+
+- [x] Prove the next release will source the persisted value as the deploy user,
+      without an unnecessary production cutover.
+- [x] Verify the active app container has the same value and the public
+      readiness/UI path remains healthy with clean browser console/network state.
+- [x] Update `ARCHITECTURE.md`, run repository checks, remove temporary test
+      artifacts, review the task-only diff, commit, push, and confirm a clean
+      worktree.
+
+## Review
+
+- Added exactly one persistent `SCANNER_URL=http://scanner:8090` assignment by
+  atomically replacing the server-local environment file. The file remains
+  `root:ooo` mode `0640`; the deploy user sources the expected value, and all
+  non-scanner content matches the pre-change file.
+- Preserved a root-only recovery copy at
+  `/etc/procharts/app.env.bak.scanner-20260830T163343Z` (`root:root`, mode
+  `0600`). The repository `.env` and application code were not changed.
+- The running app container already has exactly one matching assignment.
+  Scanner health and production readiness both return HTTP 200. A first cold
+  UI request met transient scanner database-pool pressure, then its retry and a
+  separate clean browser session loaded 100 of 12,475 rows with no console
+  warnings or errors.
+- The focused VM deploy regression suite, deploy-script syntax check, and
+  `git diff --check` pass. Temporary browser tabs and local SSH helper scripts
+  were removed; no production cutover was needed to prove the next deploy will
+  source the persisted value.
