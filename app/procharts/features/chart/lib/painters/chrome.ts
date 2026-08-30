@@ -1,10 +1,14 @@
-import {
-  fitCanvasText,
-  getCanvasFont,
-  getFittedCanvasFontSize,
-  getUiFontStack,
-} from '@/features/chart/lib/canvas-text';
+import { getCanvasFont, getUiFontStack } from '@/features/chart/lib/canvas-text';
 import { clamp } from '@/features/chart/lib/math';
+import {
+  AXIS_BADGE_GAP,
+  AXIS_BADGE_HEIGHT,
+  AXIS_BADGE_SLOT,
+  AXIS_BADGE_TALL_HEIGHT,
+  type AxisBadgeBand,
+  drawAxisBadge,
+  isCoveredByAxisBadge,
+} from '@/features/chart/lib/painters/axis-badge';
 import { isVerticalPlotStrokeVisible } from '@/features/chart/lib/plot-geometry';
 import {
   LAST_PRICE_TEXT_COLOR,
@@ -243,6 +247,7 @@ export const drawPriceAxisLabels = ({
     id: string;
     targetY: number;
     height: number;
+    anchorOffset?: number;
     text: string;
     subtext?: string;
     color: string;
@@ -255,7 +260,7 @@ export const drawPriceAxisLabels = ({
     .map((label, index) => ({
       id: `drawing-${index}`,
       targetY: label.y,
-      height: 22,
+      height: AXIS_BADGE_HEIGHT,
       text: formatPriceForScale(label.price, priceScaleMode, priceScaleBase, priceDecimals),
       color: label.color,
       textColor: '#ffffff',
@@ -274,7 +279,10 @@ export const drawPriceAxisLabels = ({
     axisLabels.push({
       id: 'last-price',
       targetY: currentPriceY,
-      height: countdown ? 38 : 30,
+      height: countdown ? AXIS_BADGE_TALL_HEIGHT : AXIS_BADGE_HEIGHT,
+      // With the timer on, anchor the value row — not the whole two-row block — so
+      // the price stays on the line it labels and the countdown hangs below it.
+      ...(countdown ? { anchorOffset: AXIS_BADGE_HEIGHT / 2 } : {}),
       text: currentPriceScaleLabel,
       ...(countdown ? { subtext: countdown } : {}),
       color: currentPriceColor,
@@ -288,7 +296,7 @@ export const drawPriceAxisLabels = ({
     axisLabels.push({
       id: 'symbol-name',
       targetY: currentPriceY,
-      height: 22,
+      height: AXIS_BADGE_HEIGHT,
       text: formatSymbolName(),
       color: palette.axisBg,
       textColor: palette.textBright,
@@ -306,7 +314,7 @@ export const drawPriceAxisLabels = ({
     axisLabels.push({
       id: 'previous-close',
       targetY: previousSessionCloseY,
-      height: 22,
+      height: AXIS_BADGE_HEIGHT,
       text: `P ${formatPriceForScale(previousSessionClose, priceScaleMode, priceScaleBase, priceDecimals)}`,
       color: palette.axisBg,
       textColor: palette.textBright,
@@ -319,7 +327,7 @@ export const drawPriceAxisLabels = ({
       axisLabels.push({
         id: 'visible-high',
         targetY: visibleHighY,
-        height: 22,
+        height: AXIS_BADGE_HEIGHT,
         text: `H ${formatPriceForScale(visibleHigh, priceScaleMode, priceScaleBase, priceDecimals)}`,
         color: palette.green,
         textColor: '#ffffff',
@@ -330,7 +338,7 @@ export const drawPriceAxisLabels = ({
       axisLabels.push({
         id: 'visible-low',
         targetY: visibleLowY,
-        height: 22,
+        height: AXIS_BADGE_HEIGHT,
         text: `L ${formatPriceForScale(visibleLow, priceScaleMode, priceScaleBase, priceDecimals)}`,
         color: palette.red,
         textColor: '#ffffff',
@@ -349,55 +357,51 @@ export const drawPriceAxisLabels = ({
     priceScaleAppearance.avoidLabelOverlap && crosshairPriceLabelTop !== null
       ? laidOutAxisLabels.filter(
           (label) =>
-            label.top + label.height + 2 <= crosshairPriceLabelTop ||
-            label.top >= crosshairPriceLabelTop + 24
+            label.top + label.height + AXIS_BADGE_GAP <= crosshairPriceLabelTop ||
+            label.top >= crosshairPriceLabelTop + AXIS_BADGE_SLOT
         )
       : laidOutAxisLabels;
   canvas.dataset.priceScaleLabelCount = positionedAxisLabels.length.toString();
+  const lastPriceBadge = positionedAxisLabels.find((label) => label.id === 'last-price');
+  if (lastPriceBadge) {
+    canvas.dataset.priceScaleLastPriceTop = lastPriceBadge.top.toString();
+  } else {
+    delete canvas.dataset.priceScaleLastPriceTop;
+  }
   positionedAxisLabels.forEach((label) => {
-    ctx.save();
-    ctx.globalAlpha = label.opacity ?? 1;
-    ctx.fillStyle = label.color;
-    ctx.fillRect(priceAxisMetrics.labelX(axisLabelWidth), label.top, axisLabelWidth, label.height);
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = label.textColor;
-    ctx.font = getCanvasFont(
-      axisFontSize,
-      getUiFontStack(),
-      label.fontWeight ?? PRICE_SCALE_FONT_WEIGHT
-    );
-    ctx.textAlign = priceAxisMetrics.labelTextAlign;
-    ctx.fillText(
-      fitCanvasText(ctx, label.text, axisLabelWidth - PRICE_AXIS_TEXT_INSET * 2),
-      priceAxisMetrics.labelTextX,
-      label.top + (label.subtext ? 18 : Math.min(18, label.height - 7))
-    );
-    if (label.subtext) {
-      ctx.globalAlpha = 0.84;
-      const subtextMaxWidth = axisLabelWidth - PRICE_AXIS_TEXT_INSET * 2;
-      const subtextFontSize = getFittedCanvasFontSize(
-        ctx,
-        label.subtext,
-        subtextMaxWidth,
-        Math.max(12, axisFontSize - 1),
-        9,
-      );
-      ctx.font = getCanvasFont(subtextFontSize);
-      ctx.fillText(
-        fitCanvasText(ctx, label.subtext, subtextMaxWidth),
-        priceAxisMetrics.labelTextX,
-        label.top + 33
-      );
-    }
-    ctx.restore();
+    drawAxisBadge(ctx, {
+      x: priceAxisMetrics.labelX(axisLabelWidth),
+      top: label.top,
+      width: axisLabelWidth,
+      height: label.height,
+      fill: label.color,
+      text: label.text,
+      textColor: label.textColor,
+      textAlign: priceAxisMetrics.labelTextAlign,
+      textX: priceAxisMetrics.labelTextX,
+      fontSize: axisFontSize,
+      fontWeight: label.fontWeight ?? PRICE_SCALE_FONT_WEIGHT,
+      maxTextWidth: axisLabelWidth - PRICE_AXIS_TEXT_INSET * 2,
+      ...(label.opacity !== undefined ? { opacity: label.opacity } : {}),
+      ...(label.subtext ? { subtext: label.subtext } : {}),
+    });
   });
+
+  // Handed to `drawAxisFrameAndTicks`, which paints after this: a tick whose y lands
+  // inside a band would otherwise print its grey digits straight onto the badge's
+  // white ones, both being aligned to the same outer inset.
+  return positionedAxisLabels.map((label) => ({
+    top: label.top,
+    bottom: label.top + label.height,
+  }));
 };
 
 /**
  * The two axis rules, the price tick text, and — when the price pane owns the shared
  * time axis — the time tick text and any drawing time badges.
  */
-export const drawAxisFrameAndTicks = ({
+export const drawAxisFrameAndTicks = (
+  {
   ctx,
   palette,
   theme,
@@ -415,7 +419,10 @@ export const drawAxisFrameAndTicks = ({
   scaleValueToY,
   drawingTimeLabels,
   formatTime,
-}: ChartChromePaintEnv) => {
+  }: ChartChromePaintEnv,
+  /** Bands already painted by `drawPriceAxisLabels`; their ticks are omitted. */
+  paintedBadgeBands: readonly AxisBadgeBand[] = []
+) => {
   ctx.strokeStyle = palette.axisBorder;
   ctx.beginPath();
   ctx.moveTo(priceAxisMetrics.boundaryX, chartArea.top);
@@ -430,6 +437,7 @@ export const drawAxisFrameAndTicks = ({
   for (const scaleValue of priceTickInfo.ticks) {
     const y = scaleValueToY(scaleValue);
     if (y < chartArea.top + 8 || y > chartArea.top + chartArea.height - 8) continue;
+    if (isCoveredByAxisBadge(y, paintedBadgeBands)) continue;
     ctx.fillText(
       formatPriceScaleValue(scaleValue, priceScaleMode, priceScaleBase, priceDecimals),
       priceAxisMetrics.tickTextX,
@@ -457,15 +465,21 @@ export const drawAxisFrameAndTicks = ({
 
       const labelText = formatTime(label.time, true);
       const labelWidth = ctx.measureText(labelText).width + 18;
-      const labelHeight = 22;
       const labelX = clamp(label.x - labelWidth / 2, chartArea.left, chartArea.left + chartArea.width - labelWidth);
       const labelY = timeScaleArea.top + 4;
 
-      ctx.fillStyle = label.color;
-      ctx.fillRect(labelX, labelY, labelWidth, labelHeight);
-      ctx.fillStyle = '#ffffff';
-      ctx.textAlign = 'center';
-      ctx.fillText(labelText, labelX + labelWidth / 2, labelY + 15);
+      drawAxisBadge(ctx, {
+        x: labelX,
+        top: labelY,
+        width: labelWidth,
+        fill: label.color,
+        text: labelText,
+        textColor: '#ffffff',
+        textAlign: 'center',
+        textX: labelX + labelWidth / 2,
+        fontSize: axisFontSize,
+        maxTextWidth: labelWidth,
+      });
     });
   }
 };
@@ -553,37 +567,42 @@ export const drawCrosshair = ({
 
     if (crosshairInsidePricePane) {
       const priceLabel = formatPriceForScale(crosshairPosition.dataY, priceScaleMode, priceScaleBase, priceDecimals);
-      const priceLabelTop = crosshairPriceLabelTop ?? crosshairPosition.y - 11;
-      ctx.fillStyle = palette.axisBg;
-      ctx.fillRect(
-        priceAxisMetrics.labelX(rightAxisWidth),
-        priceLabelTop,
-        rightAxisWidth,
-        22
-      );
-      ctx.fillStyle = palette.textBright;
-      ctx.font = getCanvasFont(axisFontSize);
-      ctx.textAlign = priceAxisMetrics.labelTextAlign;
-      ctx.fillText(
-        fitCanvasText(ctx, priceLabel, rightAxisWidth - PRICE_AXIS_TEXT_INSET * 2),
-        priceAxisMetrics.labelTextX,
-        priceLabelTop + 16
-      );
+      const priceLabelTop = crosshairPriceLabelTop ?? crosshairPosition.y - AXIS_BADGE_HEIGHT / 2;
+      drawAxisBadge(ctx, {
+        x: priceAxisMetrics.labelX(rightAxisWidth),
+        top: priceLabelTop,
+        width: rightAxisWidth,
+        fill: palette.axisBg,
+        text: priceLabel,
+        textColor: palette.textBright,
+        textAlign: priceAxisMetrics.labelTextAlign,
+        textX: priceAxisMetrics.labelTextX,
+        fontSize: axisFontSize,
+        maxTextWidth: rightAxisWidth - PRICE_AXIS_TEXT_INSET * 2,
+      });
     }
 
     if (priceOwnsTimeScale) {
       const timeLabel = formatTime(timeForIndex(crosshairLogicalIndex), true);
+      ctx.font = getCanvasFont(axisFontSize);
       const timeLabelWidth = ctx.measureText(timeLabel).width + 18;
       const labelX = clamp(
         crosshairPosition.x - timeLabelWidth / 2,
         chartArea.left,
         chartArea.left + chartArea.width - timeLabelWidth
       );
-      ctx.fillStyle = palette.axisBg;
-      ctx.fillRect(labelX, timeScaleArea.top + 4, timeLabelWidth, 22);
-      ctx.fillStyle = palette.textBright;
-      ctx.textAlign = 'center';
-      ctx.fillText(timeLabel, labelX + timeLabelWidth / 2, timeScaleArea.top + 19);
+      drawAxisBadge(ctx, {
+        x: labelX,
+        top: timeScaleArea.top + 4,
+        width: timeLabelWidth,
+        fill: palette.axisBg,
+        text: timeLabel,
+        textColor: palette.textBright,
+        textAlign: 'center',
+        textX: labelX + timeLabelWidth / 2,
+        fontSize: axisFontSize,
+        maxTextWidth: timeLabelWidth,
+      });
     }
   }
 };
@@ -640,11 +659,18 @@ export const drawReplayMarks = (
         chartArea.left,
         chartArea.left + chartArea.width - badgeWidth
       );
-      ctx.fillStyle = replayAccent;
-      ctx.fillRect(badgeX, timeScaleArea.top + 4, badgeWidth, 22);
-      ctx.fillStyle = palette.canvasBottom;
-      ctx.textAlign = 'center';
-      ctx.fillText(badgeText, badgeX + badgeWidth / 2, timeScaleArea.top + 19);
+      drawAxisBadge(ctx, {
+        x: badgeX,
+        top: timeScaleArea.top + 4,
+        width: badgeWidth,
+        fill: replayAccent,
+        text: badgeText,
+        textColor: palette.canvasBottom,
+        textAlign: 'center',
+        textX: badgeX + badgeWidth / 2,
+        fontSize: axisFontSize,
+        maxTextWidth: badgeWidth,
+      });
     }
   }
 

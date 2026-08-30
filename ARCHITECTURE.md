@@ -2750,9 +2750,48 @@ Right-axis price typography also follows the inspected TradingView canvas contra
 
 The Labels and Lines flyouts expose only non-indicator values the current chart can derive: last price, the latest loaded candle close from an earlier UTC calendar day, visible-window high/low, countdown, and collision avoidance. Extended-hours and bid/ask rows remain focusable but `aria-disabled` with an unavailable-feed description because the candle providers do not supply those quotes. Axis labels are priority-laid out within the pane and truncated to the bounded measured axis width; lower-priority labels are omitted when every requested badge cannot fit without overlap. The moving crosshair badge owns the highest visual priority, so static badges intersecting its reserved axis slot are omitted while overlap avoidance is enabled.
 
+Every boxed value on the price and time scales is one band — `drawAxisBadge` in
+`features/chart/lib/painters/axis-badge.ts`, which replaced six near-duplicate
+`fillRect` + `fillText` pairs across `painters/chrome.ts` and `ChartWorkspace.tsx`.
+The band is `AXIS_BADGE_HEIGHT` 22px in every role, spanning the full measured scale
+width flush to the outer edge with the existing 8px inset. The live-price badge used
+to be the one outlier at 30px (38px with the countdown); it is now 22px like the
+crosshair, drawing, symbol, previous-close and high/low badges it sits beside, and the
+countdown variant is `AXIS_BADGE_TALL_HEIGHT` 36px — a 22px value row plus a 14px timer
+row at 11px/84%.
+
+The value is centred on its own ink rather than on a per-call baseline offset. The old
+`label.top + Math.min(18, label.height - 7)` landed the digits ~2px above the band's
+centre, and the band's centre is exactly where the dashed last-price line enters it, so
+the line appeared to pass under the digits it labels. `textBaseline: 'middle'` alone
+still reads ~0.8px high because it centres the em box, which carries descender room a
+line of digits never uses; the painter therefore offsets by half the measured digit
+height. That measurement comes from a constant reference glyph and not from the value,
+because `78,790.95` has a comma below the baseline and `78790` does not — measuring the
+real string would bounce the price up and down as it ticks. It is cached per resolved
+font string, but only once `document.fonts.status` is `loaded`, since the cache key does
+not change when the webfont swaps in over the fallback face.
+
+Ticks are omitted under badges rather than overprinted. `drawPriceAxisLabels` paints
+before `drawAxisFrameAndTicks` and both align to the same outer inset, so a tick whose y
+fell inside a badge printed its `PRICE_SCALE_TEXT_COLORS` digits directly onto the
+badge's white ones — intermittently, as price drifted against the tick grid (measured at
+746 overprinted pixels in one frame). `drawPriceAxisLabels` now returns the bands it
+painted and `drawAxisFrameAndTicks` takes them as a second argument, the same shape as
+`drawReplayMarks(chromeEnv, activeReplay)`, skipping any tick they cover. The crosshair
+badge needs no entry: it paints after the ticks and covers them itself.
+
+`layoutPriceAxisLabels` gained an optional `anchorOffset` — the distance from a badge's
+top to the point that lands on `targetY`. It defaults to half the height, and the
+countdown badge passes half the *value row* instead, so the price stays on the line and
+the timer hangs below rather than the block centring and pushing the price off it. The
+badge geometry is published as `data-price-scale-badge-height`,
+`data-price-scale-last-price-height`, `data-price-scale-last-price-top` and
+`data-price-scale-axis-font-size` so parity is assertable from the DOM.
+
 Price-overlay indicators never create price-scale badges. Their latest values remain in the chart legend, while their strokes, fills, visibility, settings, and automatic-range contribution remain unchanged. This invariant is enforced once in the main price-axis renderer for every built-in and custom indicator, rather than through per-indicator or per-line exceptions.
 
-`Countdown to bar close` defaults **off**, matching TradingView. The timer is drawn as a subtext line under the last-price badge, growing it from 30px to 38px; leaving it on by default put an unexplained `H:MM:SS` on the price line. Because `createSavedPaneSnapshot` persists the whole `priceScaleAppearance`, every layout saved under the old default carries `showCountdown: true` and would keep drawing the timer regardless — so `stripLegacySavedCountdownPreference()` deletes that key from stored layouts once, guarded by `procharting.migrations.countdownDefaultOff`, letting those panes fall back to the current default. The migration never runs twice, so a deliberate re-enable saved afterwards persists normally. The migration runs against `localStorage`, which every layout passes through — a signed-in account copy is merged into that same store on load, so it is still complete coverage.
+`Countdown to bar close` defaults **off**, matching TradingView. The timer is drawn as a subtext line under the last-price badge, growing it from 22px to 36px; leaving it on by default put an unexplained `H:MM:SS` on the price line. Because `createSavedPaneSnapshot` persists the whole `priceScaleAppearance`, every layout saved under the old default carries `showCountdown: true` and would keep drawing the timer regardless — so `stripLegacySavedCountdownPreference()` deletes that key from stored layouts once, guarded by `procharting.migrations.countdownDefaultOff`, letting those panes fall back to the current default. The migration never runs twice, so a deliberate re-enable saved afterwards persists normally. The migration runs against `localStorage`, which every layout passes through — a signed-in account copy is merged into that same store on load, so it is still complete coverage.
 
 The legacy saved `ChartSettingsState.showCurrentPriceLine` value remains the all-pane master gate for the current-price label and line. Pane-level last-price label/line switches refine that gate and are synchronized into the existing Settings dialog's `Scales and lines` tab. When the master is off, the dependent label, line, and countdown controls stay checked according to their saved pane intent but become disabled with an accessible explanation. `More settings…` deliberately opens this presentation-only tab for signed-out users even though the top account-level Settings entry remains gated; the route changes only chart appearance and does not expose account data or account tools. This preserves older user intent instead of reviving a globally disabled current-price display during migration.
 

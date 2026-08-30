@@ -3020,3 +3020,116 @@ html, body {
 
 .pc-mshell-axis.is-price { right: var(--space-3); text-align: right; top: 44px; }
 .pc-mshell-axis.is-time { bottom: var(--space-2); left: var(--space-3); right: 52px; display: flex; justify-content: space-between; }
+
+/* ==========================================================================
+ * Price-axis badges (DESIGN.md § Price-axis badges)
+ * --------------------------------------------------------------------------
+ * The canvas paints these with fillRect + fillText, so this recipe is a CSS
+ * restatement of the same geometry, not the shipping code. Parity rule: the
+ * band height, the 8px inset and the type sizes here must equal the constants
+ * in app/procharts/features/chart/lib/painters/axis-badge.ts.
+ * ========================================================================== */
+
+.pc-axis-stage {
+  background: var(--surface-0);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  font-family: var(--font-ui);
+  height: 190px;
+  position: relative;
+  width: 340px;
+}
+
+.pc-axis-plot {
+  background:
+    repeating-linear-gradient(0deg, color-mix(in srgb, var(--border-subtle) 55%, transparent) 0 1px, transparent 1px 38px);
+  flex: 1;
+  position: relative;
+}
+
+/* The dashed live-price rule. Its centre is the alignment contract: the badge's
+ * value row must be optically centred on THIS line, not merely boxed around it. */
+.pc-axis-line {
+  border-top: 1px dashed var(--chart-bull);
+  left: 0;
+  position: absolute;
+  right: 0;
+  top: 50%;
+}
+
+.pc-axis-line.is-bear { border-top-color: var(--chart-bear); }
+.pc-axis-line.is-neutral { border-top-color: var(--text-muted); }
+
+.pc-axis-scale {
+  border-left: 1px solid var(--border-subtle);
+  flex: 0 0 85px;
+  position: relative;
+}
+
+/* Ordinary tick text — regular weight, right-aligned to the outer inset. */
+.pc-axis-tick {
+  color: var(--chart-axis-ink);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1;
+  position: absolute;
+  right: var(--chart-axis-badge-inset);
+  transform: translateY(-50%);
+}
+
+/* The band. Full scale width, flush to the outer edge, square corners. */
+.pc-axis-badge {
+  align-items: center;
+  color: var(--chart-badge-ink);
+  display: flex;
+  font-size: 14px;
+  font-weight: 400;
+  height: var(--chart-axis-badge-height);
+  justify-content: flex-end;
+  left: 0;
+  line-height: 1;
+  padding-right: var(--chart-axis-badge-inset);
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+}
+
+.pc-axis-badge.is-bull { background: var(--chart-bull); }
+.pc-axis-badge.is-bear { background: var(--chart-bear); }
+.pc-axis-badge.is-neutral { background: var(--chart-axis-bg); color: var(--text-strong); }
+.pc-axis-badge.is-drawing { background: var(--focus-ring); color: var(--chart-badge-ink); }
+.pc-axis-badge.is-unselected { opacity: 0.86; }
+.pc-axis-badge.is-compact { font-size: 13px; }
+
+/* Countdown variant: the value row keeps the full band height and stays on the
+ * line; the timer row hangs below it. Anchored by the value row, so the block is
+ * NOT centred on the line — that is the point. */
+.pc-axis-badge.is-tall {
+  align-items: stretch;
+  flex-direction: column;
+  height: calc(var(--chart-axis-badge-height) + 14px);
+  justify-content: flex-start;
+  padding-right: 0;
+  transform: translateY(calc(var(--chart-axis-badge-height) / -2));
+}
+
+.pc-axis-badge.is-tall > span {
+  align-items: center;
+  display: flex;
+  justify-content: flex-end;
+  padding-right: var(--chart-axis-badge-inset);
+}
+
+.pc-axis-badge.is-tall > .pc-axis-value { height: var(--chart-axis-badge-height); }
+
+.pc-axis-badge.is-tall > .pc-axis-countdown {
+  font-size: 11px;
+  height: 14px;
+  opacity: 0.84;
+}
+
+/* Occlusion: a tick the badge covers is omitted, never painted through it. */
+.pc-axis-tick.is-omitted {
+  opacity: 0.28;
+  text-decoration: line-through;
+}

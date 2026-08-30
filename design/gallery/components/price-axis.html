@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Price-axis badges — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Price-axis badges</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>axis-badge — the band (22px, square, full scale width, flush to the outer edge)</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-axis-stage">
+          <div class="pc-axis-plot"><span class="pc-axis-line"></span></div>
+          <div class="pc-axis-scale">
+            <span class="pc-axis-tick" style="top: 22%">80,000.00</span>
+            <span class="pc-axis-tick" style="top: 78%">76,000.00</span>
+            <span class="pc-axis-badge is-bull" style="top: 50%">78,745.33</span>
+          </div>
+        </div>
+        <span class="spec-tag">live price · up — fill <code>--chart-bull</code>, ink <code>--chart-badge-ink</code></span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-axis-stage">
+          <div class="pc-axis-plot"><span class="pc-axis-line is-bear"></span></div>
+          <div class="pc-axis-scale">
+            <span class="pc-axis-tick" style="top: 22%">80,000.00</span>
+            <span class="pc-axis-tick" style="top: 78%">76,000.00</span>
+            <span class="pc-axis-badge is-bear" style="top: 50%">78,102.10</span>
+          </div>
+        </div>
+        <span class="spec-tag">live price · down — the fill follows the candle's own direction (close vs open), not the last tick</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-axis-stage">
+          <div class="pc-axis-plot"><span class="pc-axis-line"></span></div>
+          <div class="pc-axis-scale">
+            <span class="pc-axis-tick" style="top: 22%">80,000.00</span>
+            <span class="pc-axis-tick" style="top: 78%">76,000.00</span>
+            <span class="pc-axis-badge is-bull is-tall" style="top: 50%">
+              <span class="pc-axis-value">78,745.33</span>
+              <span class="pc-axis-countdown">04:12:57</span>
+            </span>
+          </div>
+        </div>
+        <span class="spec-tag">countdown on (36px) — the <strong>value row</strong> stays on the line, the timer hangs below</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      The band is 22px in every role and at both type sizes. It spans the full scale width
+      and sits flush to the outer edge — the badge <em>replaces</em> the scale reading at
+      its height, so a text-hugging tag would leave the tick digits exposed beside it.
+      Corners stay square: the band butts against the axis boundary, where a radius notches.
+    </p>
+  </section>
+
+  <section class="spec-section">
+    <h2>Occlusion — a tick a badge covers is omitted, never painted through it</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-axis-stage">
+          <div class="pc-axis-plot"><span class="pc-axis-line"></span></div>
+          <div class="pc-axis-scale">
+            <span class="pc-axis-tick" style="top: 22%">80,000.00</span>
+            <span class="pc-axis-tick is-omitted" style="top: 50%">78,000.00</span>
+            <span class="pc-axis-tick" style="top: 78%">76,000.00</span>
+          </div>
+        </div>
+        <span class="spec-tag">the struck-through tick is the one the badge's band claims</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-axis-stage">
+          <div class="pc-axis-plot"><span class="pc-axis-line"></span></div>
+          <div class="pc-axis-scale">
+            <span class="pc-axis-tick" style="top: 22%">80,000.00</span>
+            <span class="pc-axis-tick" style="top: 78%">76,000.00</span>
+            <span class="pc-axis-badge is-bull" style="top: 50%">78,745.33</span>
+          </div>
+        </div>
+        <span class="spec-tag">shipped result — the covered tick is gone, so no grey ink lands on the fill</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      Ticks and badges are right-aligned to the same 8px inset, so an uncovered tick under a
+      badge collides digit-on-digit. Any tick whose y falls inside a painted band is dropped
+      before the tick text is drawn.
+    </p>
+  </section>
+
+  <section class="spec-section">
+    <h2>Roles — same band, different skin</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-axis-stage">
+          <div class="pc-axis-plot"><span class="pc-axis-line is-neutral"></span></div>
+          <div class="pc-axis-scale">
+            <span class="pc-axis-tick" style="top: 22%">80,000.00</span>
+            <span class="pc-axis-badge is-neutral" style="top: 50%">77,420.55</span>
+          </div>
+        </div>
+        <span class="spec-tag">crosshair price — <code>--chart-axis-bg</code> + <code>--text-strong</code>, highest priority in the stack</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-axis-stage">
+          <div class="pc-axis-plot"><span class="pc-axis-line is-neutral"></span></div>
+          <div class="pc-axis-scale">
+            <span class="pc-axis-badge is-drawing" style="top: 32%">79,110.00</span>
+            <span class="pc-axis-badge is-drawing is-unselected" style="top: 68%">75,980.00</span>
+          </div>
+        </div>
+        <span class="spec-tag">drawing labels — selected (100%) above, at rest (86%) below</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-axis-stage">
+          <div class="pc-axis-plot"><span class="pc-axis-line is-neutral"></span></div>
+          <div class="pc-axis-scale">
+            <span class="pc-axis-badge is-bull" style="top: 18%">H 82,140.00</span>
+            <span class="pc-axis-badge is-neutral" style="top: 50%">BTCUSDT</span>
+            <span class="pc-axis-badge is-bear" style="top: 82%">L 74,320.00</span>
+          </div>
+        </div>
+        <span class="spec-tag">visible high / symbol name / visible low — prefixed <code>H</code>, none, <code>L</code></span>
+      </div>
+    </div>
+    <p class="spec-note">
+      Badges never overlap: they are laid out by priority (crosshair 100 → live price 100 →
+      selected drawing 95 → symbol 70 → drawing 65 → previous close 55 → high/low 45) with a
+      2px gap, and the lowest-priority ones are dropped when the stack cannot fit.
+    </p>
+  </section>
+
+  <section class="spec-section">
+    <h2>Compact — 13px value below 520px of canvas; the band does not shrink</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-axis-stage" style="width: 220px">
+          <div class="pc-axis-plot"><span class="pc-axis-line"></span></div>
+          <div class="pc-axis-scale">
+            <span class="pc-axis-tick is-compact" style="top: 22%; font-size: 13px">80,000</span>
+            <span class="pc-axis-badge is-bull is-compact" style="top: 50%">78,745.33</span>
+          </div>
+        </div>
+        <span class="spec-tag">compact · 13px value, band still 22px</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      Only the type steps down. Holding the band at 22px is what keeps the badge aligned with
+      the crosshair badge and the drawing labels, which never change size.
+    </p>
+  </section>
+
+  <script src="../preview.js"></script>
+</body>
+</html>

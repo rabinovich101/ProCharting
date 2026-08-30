@@ -49,6 +49,18 @@
   --negative-dense: var(--negative);
   --warn-dense: var(--warn);
 
+  /* Chart canvas marks (design/DESIGN.md § Price-axis badges). A separate palette
+   * from the interface tones above: the canvas paints TradingView's bull/bear pair
+   * identically in BOTH themes, so only the axis skin and tick ink re-declare in
+   * light. Mirrors PRICE_SCALE_TEXT_COLORS / LAST_PRICE_TEXT_COLOR in
+   * app/procharts/features/chart/lib/price-axis.ts and PALETTES in app/page.tsx.
+   * Never substitute --positive/--negative here; see the note above. */
+  --chart-bull: #089981;      /* up candle, live-price badge up, visible high  */
+  --chart-bear: #f23645;      /* down candle, live-price badge down, low       */
+  --chart-badge-ink: #ffffff; /* ink on both saturated fills, both themes      */
+  --chart-axis-ink: #b8b8b8;  /* ordinary price/time tick text                 */
+  --chart-axis-bg: #1b132d;   /* neutral badge skin: crosshair, symbol, prev   */
+
   /* Modal scrim — the same 50% black in both polarities (DESIGN.md § Modal).
    * Tinting it with a surface token washes light dialogs out instead of
    * separating them. */
@@ -243,6 +255,8 @@
    * the frame from one place instead of repeating the number. */
   --chart-topbar-height: 38px; /* top command bar — same on mobile           */
   --chart-rail-width: 52px;    /* left drawing rail; 44px at <= 767px        */
+  --chart-axis-badge-height: 22px; /* every price/time axis badge band          */
+  --chart-axis-badge-inset: 8px;   /* text inset each side (PRICE_AXIS_TEXT_INSET) */
 
   /* Elevation */
   --shadow-menu:
@@ -289,6 +303,11 @@
   --positive-dense: #0f6f5d;
   --negative-dense: #ad285b;
   --warn-dense: #7a5a00;
+
+  /* Chart canvas marks — only the two neutrals re-declare; the bull/bear pair and
+   * the badge ink are theme-independent by rule. */
+  --chart-axis-ink: #0f0f0f;
+  --chart-axis-bg: #f0eef6;
 
   --shadow-menu:
     0 18px 52px rgba(31, 22, 51, 0.18),

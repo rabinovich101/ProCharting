@@ -1,5 +1,6 @@
 import { getCanvasFont } from '@/features/chart/lib/canvas-text';
 import { clamp } from '@/features/chart/lib/math';
+import { AXIS_BADGE_GAP, getAxisFontSize } from '@/features/chart/lib/painters/axis-badge';
 import type {
   ChartCanvasArea,
   PriceScalePosition,
@@ -60,7 +61,7 @@ export const getDynamicPriceAxisWidth = (
   labels: readonly string[]
 ) => {
   const compactChart = canvasWidth < 520;
-  const axisFontSize = compactChart ? 13 : 14;
+  const axisFontSize = getAxisFontSize(canvasWidth);
 
   ctx.save();
   ctx.font = getCanvasFont(axisFontSize);
@@ -83,14 +84,22 @@ export const getRenderedPriceAxisWidth = (canvas: HTMLCanvasElement, canvasWidth
   Number(canvas.dataset.priceScaleWidth) ||
   (canvasWidth < 520 ? COMPACT_PRICE_AXIS_MIN_WIDTH : PRICE_AXIS_MIN_WIDTH);
 
-export function layoutPriceAxisLabels<T extends { height: number; targetY: number; priority?: number }>(
+/**
+ * `anchorOffset` is the distance from a badge's top to the point that must land on
+ * `targetY` — half its height for an ordinary badge, but only half the *value row*
+ * for the two-row countdown badge, so the price stays on the line it labels and the
+ * timer hangs below it rather than shoving the price off.
+ */
+export function layoutPriceAxisLabels<
+  T extends { height: number; targetY: number; priority?: number; anchorOffset?: number },
+>(
   labels: T[],
   minY: number,
   maxY: number,
   avoidOverlap: boolean
 ): Array<T & { top: number }> {
   const availableHeight = Math.max(0, maxY - minY);
-  const gap = 2;
+  const gap = AXIS_BADGE_GAP;
   let visibleLabels = labels;
 
   if (avoidOverlap && labels.length > 1) {
@@ -116,7 +125,11 @@ export function layoutPriceAxisLabels<T extends { height: number; targetY: numbe
   const positioned = visibleLabels
     .map((label) => ({
       ...label,
-      top: clamp(label.targetY - label.height / 2, minY, Math.max(minY, maxY - label.height)),
+      top: clamp(
+        label.targetY - (label.anchorOffset ?? label.height / 2),
+        minY,
+        Math.max(minY, maxY - label.height)
+      ),
     }))
     .sort((left, right) => left.targetY - right.targetY);
 

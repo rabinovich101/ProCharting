@@ -146,3 +146,62 @@ where the user put it; the creating timeframe is not recorded, so there is nothi
 migrate from. And the 4h/8h/12h stock series, aggregated from Yahoo 60m bars, undershoot
 the daily extremes by ~1 point, so a line drawn onto a 1d high still sits marginally off
 that candle on those intervals — upstream data, not anchoring.
+
+## Price-axis badge redesign (2026-08-30)
+
+The live-price badge on the price scale looked wrong. Reading the paint code turned up
+three defects, only two of which were cosmetic.
+
+- [x] **Tick text overprinted the badge.** `drawPriceAxisLabels` paints before
+      `drawAxisFrameAndTicks`, both align to the same outer inset, and the tick loop had
+      no occlusion test — measured **746 pixels of `rgb(15,15,15)` tick ink inside the
+      green badge** in one live frame. It came and went as price drifted against the tick
+      grid, which is why it read as flicker rather than as a fixed bug.
+- [x] **The badge was a 30px slab** (38px with the countdown) where all six of its
+      siblings — crosshair price, drawing labels, symbol name, previous close, visible
+      high/low — are 22px.
+- [x] **Its value sat ~2px above its own centre** (`top + Math.min(18, height - 7)`), and
+      the band's centre is exactly where the dashed price line enters, so the line
+      visibly passed *below* the digits it labels.
+
+### Changes
+
+- [x] New `features/chart/lib/painters/axis-badge.ts` — `AXIS_BADGE_HEIGHT` (22),
+      `AXIS_BADGE_GAP` (2), `AXIS_BADGE_SLOT`, `AXIS_BADGE_TALL_HEIGHT` (36),
+      `AXIS_FONT_SIZE`/`AXIS_FONT_SIZE_COMPACT`, and one `drawAxisBadge` painter that
+      replaced six near-duplicate `fillRect` + `fillText` pairs.
+- [x] Values centre on their own ink, not a per-call baseline. `textBaseline: 'middle'`
+      alone still reads ~0.8px high (it centres the em box, which carries descender room
+      digits never use), so the painter offsets by half the measured digit height, taken
+      from a constant reference glyph — measuring the real value would bounce the price
+      as `78,790.95` gains and loses its comma.
+- [x] Ticks under a badge are omitted: `drawPriceAxisLabels` returns its painted bands,
+      `drawAxisFrameAndTicks` takes them as a second argument and skips covered ticks.
+- [x] `layoutPriceAxisLabels` gained `anchorOffset`, so the countdown badge anchors its
+      **value row** on the price line and hangs the timer below instead of centring the
+      block and pushing the price off the line.
+- [x] Removed the magic baselines `+15 / +16 / +18 / +19 / +33` and
+      `Math.min(18, height - 7)`, and the bare `24` (really `22 + gap`).
+- [x] Design flow: new `design/gallery/components/price-axis.html`, `.pc-axis-*` recipe,
+      gallery card, six new `--chart-*` tokens in `tokens.css` (both themes), and a
+      promoted `### Price-axis badges` spec in `DESIGN.md`. `ARCHITECTURE.md` synced.
+- [x] New diagnostics: `data-price-scale-badge-height`, `-last-price-height`,
+      `-last-price-top`, `-axis-font-size`.
+
+### Verification
+
+Measured live against a running chart, before and after, at the same viewport:
+
+| | before | after |
+|---|---|---|
+| tick ink on the badge (356px wide) | **746 px** | **0 px** |
+| badge height | 30px | 22px |
+| value off-centre vs the price line | −2.0px | −0.34 → +0.42px (sub-pixel) |
+| countdown value row vs the line | n/a | −0.08px |
+| left-side scale | — | 22px, 0 ink, 0.02px off-centre |
+| dark theme (`#B8B8B8` ticks) | — | 22px, 0 tick-coloured px on badge |
+
+- [x] `pnpm test` — all node suites pass.
+- [x] `pnpm test:e2e signed-out-auth mobile-chart-shell` — 33 passed / 12 failed, and a
+      stashed baseline run gives the **identical 12 failures by name**. No new failures.
+- [x] `tsc --noEmit` and `next lint` clean on every touched file.
