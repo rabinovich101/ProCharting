@@ -1,13 +1,15 @@
 import type { CSSProperties } from 'react';
-import { Building2, ChartNoAxesCombined, Coins, Divide } from 'lucide-react';
+import { Banknote, Building2, ChartNoAxesCombined, Coins, Divide, Landmark, Package } from 'lucide-react';
 
 import { getAssetIconFallback, getAssetIconUrl, getTradingViewAssetIconUrl } from '@/lib/assetIcons';
-import { getSymbolVenue } from '@/features/chart/lib/symbol-venue';
+import { getSymbolVenue, isYahooFinanceVenue } from '@/features/chart/lib/symbol-venue';
 import type { SymbolSearchOption } from '@/features/chart/types/market';
 
 export const SymbolLogo = ({ option, className }: { option: SymbolSearchOption; className: string }) => {
   const venue = getSymbolVenue(option.symbol);
-  const supportsCryptoLogo = !['stocks', 'indices', 'expression'].includes(venue);
+  // Crypto icon CDNs are keyed by asset ticker, so asking them for a Yahoo instrument just
+  // 404s (assets.coincap.io/assets/icons/eurusd=x@2x.png). Only crypto venues have logos there.
+  const supportsCryptoLogo = !isYahooFinanceVenue(venue) && venue !== 'expression';
   const iconSources = Array.from(
     new Set(
       [
@@ -33,11 +35,22 @@ export const SymbolLogo = ({ option, className }: { option: SymbolSearchOption; 
           <ChartNoAxesCombined />
         ) : venue === 'expression' ? (
           <Divide />
+        ) : venue === 'forex' ? (
+          <Banknote />
+        ) : venue === 'commodities' ? (
+          <Package />
+        ) : venue === 'bonds' ? (
+          <Landmark />
         ) : (
           <Coins />
         )}
         <span className="symbol-logo-fallback-label">
-          {getAssetIconFallback(venue === 'stocks' ? option.name : option.base, option.symbol)}
+          {/* A crypto base is the asset ("BTC"); a Yahoo base is the whole ticker ("EURUSD=X"),
+              which makes a poor monogram, so those read from the display name like stocks do. */}
+          {getAssetIconFallback(
+            isYahooFinanceVenue(venue) ? option.name : option.base,
+            option.symbol,
+          )}
         </span>
       </span>
       {iconUrl && (

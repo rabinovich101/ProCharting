@@ -1,0 +1,22 @@
+# Forex pairs and the dollar index (Yahoo symbols), 17 total
+# Generated from app/procharts/lib/marketCatalog.ts (YAHOO_INSTRUMENT_SEEDS) --
+# that catalog is the single source of truth for the lake venue and display tick,
+# so add instruments there first and regenerate rather than editing this file.
+# Backfill with: --venue=forex --symbols-file=/symbols/forex.txt
+EURUSD=X
+GBPUSD=X
+USDJPY=X
+USDCHF=X
+AUDUSD=X
+USDCAD=X
+NZDUSD=X
+EURGBP=X
+EURJPY=X
+GBPJPY=X
+USDMXN=X
+USDTRY=X
+USDSEK=X
+USDZAR=X
+USDCNY=X
+USDINR=X
+DX-Y.NYB

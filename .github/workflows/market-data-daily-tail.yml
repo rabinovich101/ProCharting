@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   daily-tail:
-    name: Refresh US 1D candles
+    name: Refresh 1D candles
     runs-on: [self-hosted, procharts-vm]
     timeout-minutes: 360
 
@@ -36,4 +36,28 @@ jobs:
           REFRESH: '1'
           TAIL_ONLY: '1'
           USE_ALPACA: '0'
-        run: bash services/market-data/scripts/backfill-us-market.sh
+        # Venues run sequentially inside one job on purpose: the concurrency group above admits a
+        # single run, so a matrix would leave the extra legs queued and then cancelled. Each venue
+        # is attempted even if an earlier one fails, so one upstream hiccup cannot starve the rest;
+        # the step still fails if any venue did.
+        #
+        # Monday is in the 1-5 cron, which is what covers forex: its week opens Sunday 17:00 ET,
+        # and Yahoo folds that session into Monday's daily bar.
+        run: |
+          set -uo pipefail
+          failed=()
+          for venue in stocks forex commodities bonds; do
+            echo "::group::daily tail — $venue"
+            if VENUE="$venue" bash services/market-data/scripts/backfill-us-market.sh; then
+              echo "[daily-tail] $venue ok"
+            else
+              status=$?
+              echo "[daily-tail] $venue failed with status $status" >&2
+              failed+=("$venue($status)")
+            fi
+            echo "::endgroup::"
+          done
+          if (( ${#failed[@]} > 0 )); then
+            echo "[daily-tail] failed venues: ${failed[*]}" >&2
+            exit 1
+          fi

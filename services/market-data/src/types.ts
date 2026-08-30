@@ -1,8 +1,20 @@
-export const VENUES = ['stocks', 'indices'] as const;
+export const VENUES = ['stocks', 'indices', 'forex', 'commodities', 'bonds'] as const;
 export type Venue = (typeof VENUES)[number];
 
 export const isVenue = (value: string): value is Venue =>
   (VENUES as readonly string[]).includes(value);
+
+/**
+ * Venues whose instruments can legitimately print at or below zero, so the
+ * positivity rule below has to stand down for them. This is not hypothetical:
+ * WTI crude settled at -$37.63 on 2020-04-20, and a rate series can carry a
+ * negative yield. Equities and FX cannot, so they keep the stricter rule --
+ * a non-positive price there is a provider defect worth quarantining.
+ */
+const NON_POSITIVE_PRICE_VENUES: ReadonlySet<Venue> = new Set<Venue>(['commodities', 'bonds']);
+
+export const venueAllowsNonPositivePrices = (venue: Venue): boolean =>
+  NON_POSITIVE_PRICE_VENUES.has(venue);
 
 export interface Candle {
   time: number;
@@ -21,12 +33,23 @@ export interface SourcedCandle extends Candle {
   sourceProvider: CandleSourceProvider;
 }
 
-export const validateCandle = (candle: Candle): string | null => {
+export interface ValidateCandleOptions {
+  /** Set for venues where a non-positive print is real data, not a defect. */
+  allowNonPositivePrices?: boolean;
+}
+
+export const validateCandle = (
+  candle: Candle,
+  options: ValidateCandleOptions = {},
+): string | null => {
   if (!Number.isSafeInteger(candle.time) || candle.time <= 0) {
     return 'time must be a safe integer greater than 0';
   }
   for (const field of ['open', 'high', 'low', 'close'] as const) {
-    if (!Number.isFinite(candle[field]) || candle[field] <= 0) {
+    if (!Number.isFinite(candle[field])) {
+      return `${field} must be finite`;
+    }
+    if (!options.allowNonPositivePrices && candle[field] <= 0) {
       return `${field} must be finite and greater than 0`;
     }
   }
@@ -54,7 +77,9 @@ export const filterValidProviderCandles = <T extends Candle>(
   context: ProviderCandleContext,
 ): T[] =>
   candles.filter((candle) => {
-    const reason = validateCandle(candle);
+    const reason = validateCandle(candle, {
+      allowNonPositivePrices: venueAllowsNonPositivePrices(context.venue),
+    });
     if (reason === null) return true;
     console.warn(
       `[market-data] invalid provider candle omitted venue=${context.venue} symbol=${context.symbol} interval=${context.interval} time=${String(candle.time)} provider=${context.provider} reason=${reason}`,

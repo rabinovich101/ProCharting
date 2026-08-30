@@ -17,6 +17,7 @@ import {
   parseAlpacaPage,
   parseYahooCandles,
   supportsAlpacaIntradayHistory,
+  YAHOO_SYMBOL_PATTERN,
   YAHOO_MAX_LOOKBACK_MS,
   YAHOO_MAX_REQUEST_SPAN_MS,
 } from '../src/upstream/stocks.ts';
@@ -1898,5 +1899,43 @@ test('a calendar-period fetch keeps Yahoo live rows newer than its frozen reques
   } finally {
     globalThis.fetch = originalFetch;
     Date.now = originalNow;
+  }
+});
+
+test('forex, commodity and bond symbols pass the Yahoo pattern', () => {
+  for (const symbol of ['EURUSD=X', 'GC=F', 'ZN=F', 'CL=F', '6E=F', 'DX-Y.NYB', '^TNX']) {
+    assert.equal(YAHOO_SYMBOL_PATTERN.test(symbol), true, `${symbol} must reach the Yahoo upstream`);
+  }
+  // The class stays deliberately narrow -- it goes straight into a URL path.
+  for (const rejected of ['EUR USD=X', 'GC=F;rm', '../etc/passwd', 'a=b']) {
+    assert.equal(YAHOO_SYMBOL_PATTERN.test(rejected), false, `${rejected} must be rejected`);
+  }
+});
+
+test('Alpaca is never asked for a non-equity symbol', () => {
+  // Alpaca has no forex OHLC, no futures endpoint and no historical fixed income, so every
+  // symbol in the new asset classes must resolve to Yahoo. STOCK_SYMBOL_PATTERN is what
+  // enforces this; this test exists so widening it later cannot silently break the routing.
+  const previousKey = process.env.ALPACA_API_KEY;
+  const previousSecret = process.env.ALPACA_SECRET_KEY;
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  try {
+    for (const symbol of ['EURUSD=X', 'GC=F', 'ZN=F', '^TNX', 'DX-Y.NYB']) {
+      assert.equal(
+        supportsAlpacaIntradayHistory(symbol, '1d'),
+        false,
+        `${symbol} must not be routed to Alpaca`,
+      );
+      assert.equal(getStockProviderMode(symbol, '1d'), 'yahoo', `${symbol} must resolve to Yahoo`);
+      assert.equal(getStockProviderMode(symbol, '1h'), 'yahoo', `${symbol} must resolve to Yahoo`);
+    }
+    // Equities are unaffected: they still prefer Alpaca when credentials are present.
+    assert.equal(supportsAlpacaIntradayHistory('AAPL', '1d'), true);
+  } finally {
+    if (previousKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = previousKey;
+    if (previousSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = previousSecret;
   }
 });

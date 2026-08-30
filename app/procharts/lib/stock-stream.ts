@@ -114,16 +114,12 @@ export const parseCanonicalStockCandles = (payload: unknown): CanonicalStockCand
       (time as number) <= 0 ||
       typeof open !== 'number' ||
       !Number.isFinite(open) ||
-      open <= 0 ||
       typeof high !== 'number' ||
       !Number.isFinite(high) ||
-      high <= 0 ||
       typeof low !== 'number' ||
       !Number.isFinite(low) ||
-      low <= 0 ||
       typeof close !== 'number' ||
       !Number.isFinite(close) ||
-      close <= 0 ||
       typeof volume !== 'number' ||
       !Number.isFinite(volume) ||
       volume < 0 ||

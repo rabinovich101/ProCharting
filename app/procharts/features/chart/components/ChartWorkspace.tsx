@@ -68,7 +68,7 @@ import {
   stockCompanyNamesMatch,
   stockSymbolsMatch,
 } from '@/lib/stockIdentity';
-import { INDEX_SEEDS, STOCK_SEEDS } from '@/lib/marketCatalog';
+import { INDEX_SEEDS, STOCK_SEEDS, YAHOO_INSTRUMENT_SEEDS } from '@/lib/marketCatalog';
 import {
   applyCanonicalStockCandle,
   applyLegacyStockMinuteCandle,
@@ -119,6 +119,9 @@ import {
   BYBIT_TICKERS_ENDPOINT,
   FINNHUB_PROFILE_ENDPOINT,
   INDEX_SYMBOL_PREFIX,
+  FOREX_SYMBOL_PREFIX,
+  COMMODITY_SYMBOL_PREFIX,
+  BOND_SYMBOL_PREFIX,
   STOCK_SEARCH_ENDPOINT,
   STOCK_SNAPSHOTS_ENDPOINT,
   STOCK_STREAM_ENDPOINT,
@@ -1365,6 +1368,45 @@ const INDEX_SEED_SYMBOL_OPTIONS: SymbolSearchOption[] = INDEX_SEEDS.map(([symbol
   color: INDEX_SYMBOL_COLORS[index % INDEX_SYMBOL_COLORS.length]!,
 }));
 
+/**
+ * Forex, commodities and bond instruments. `commodities` maps to the `futures` search tab
+ * because SymbolSearchCategory has no `commodities` member -- TradingView files them the same
+ * way. This is what lights up the Forex, Bonds and Futures tabs, which shipped with no data
+ * behind them.
+ */
+const YAHOO_INSTRUMENT_CATEGORY: Record<string, SymbolSearchCategory> = {
+  forex: 'forex',
+  commodities: 'futures',
+  bonds: 'bonds',
+};
+
+const YAHOO_INSTRUMENT_PREFIX: Record<string, string> = {
+  forex: FOREX_SYMBOL_PREFIX,
+  commodities: COMMODITY_SYMBOL_PREFIX,
+  bonds: BOND_SYMBOL_PREFIX,
+};
+
+/** Search synonyms per class. Kept distinct from the class name so a row never tags itself twice. */
+const YAHOO_INSTRUMENT_TAGS: Record<string, string[]> = {
+  forex: ['forex', 'currency', 'fx'],
+  commodities: ['commodities', 'futures'],
+  bonds: ['bonds', 'rates', 'treasury'],
+};
+
+const YAHOO_INSTRUMENT_SEED_OPTIONS: SymbolSearchOption[] = YAHOO_INSTRUMENT_SEEDS.map(
+  (seed, index) => ({
+    symbol: `${YAHOO_INSTRUMENT_PREFIX[seed.assetClass]}${seed.symbol}`,
+    base: seed.symbol,
+    quote: '',
+    name: seed.name,
+    exchange: seed.exchange,
+    tags: YAHOO_INSTRUMENT_TAGS[seed.assetClass] ?? [seed.assetClass],
+    categories: [YAHOO_INSTRUMENT_CATEGORY[seed.assetClass]!],
+    color: seed.color,
+    popularity: seedPopularity(index),
+  }),
+);
+
 const BINANCE_QUOTE_SUFFIXES = [
   'FDUSD',
   'USDT',
@@ -1405,6 +1447,11 @@ const VENUE_QUOTE_SUFFIXES: Record<Venue, readonly string[]> = {
   'bybit-inverse': COIN_MARGINED_QUOTE_SUFFIXES,
   stocks: [],
   indices: [],
+  // Yahoo instruments carry no quote-asset suffix to strip: 'EURUSD=X' and 'GC=F' are whole
+  // tickers, not base+quote pairs the way 'BTCUSDT' is.
+  forex: [],
+  commodities: [],
+  bonds: [],
   expression: [],
 };
 // TradingView fills a channel with a lightened tint of the line colour, not the raw colour
@@ -3143,7 +3190,7 @@ const createPaneHoverState = (): PaneHoverState => ({
   indicatorId: null,
 });
 const KNOWN_VENUE_PREFIXES = new Set(Object.values(VENUE_PREFIXES));
-const DEEP_LINKABLE_SYMBOL_PATTERN = /^(?:([A-Z_]+):)?[\^A-Z0-9._-]{1,40}$/;
+const DEEP_LINKABLE_SYMBOL_PATTERN = /^(?:([A-Z_]+):)?[\^A-Z0-9._=-]{1,40}$/;
 /**
  * The `?symbol=` values the chart can round-trip: exactly the shape a pane stores, carrying
  * a venue prefix this build knows. An unknown prefix is not harmless — `getSymbolVenue`
@@ -4230,6 +4277,22 @@ const createFallbackSymbolSearchOption = (symbol: string): SymbolSearchOption =>
     };
   }
 
+  // Yahoo tickers are whole symbols, so they must not reach the crypto tail below: it would
+  // split 'EURUSD=X' into a base/quote pair and hang a crypto icon on it.
+  const yahooCategory = YAHOO_INSTRUMENT_CATEGORY[venue];
+  if (yahooCategory) {
+    return {
+      symbol,
+      base: ticker,
+      quote: '',
+      name: ticker,
+      exchange: VENUE_EXCHANGE_LABEL[venue],
+      tags: YAHOO_INSTRUMENT_TAGS[venue] ?? [venue],
+      categories: [yahooCategory],
+      color: getGeneratedSymbolColor(symbol),
+    };
+  }
+
   return {
     symbol,
     base,
@@ -4386,10 +4449,16 @@ const formatSymbol = (symbol: string, options: readonly SymbolSearchOption[] = S
 const getSymbolAssetType = (symbol: string): AssetType =>
   getSymbolVenue(symbol) === 'expression' ? 'crypto' : getAssetTypeForVenue(getSymbolVenue(symbol));
 
+const VENUE_MARKET_DESCRIPTION: Partial<Record<Venue, string>> = {
+  indices: 'Indices · Market',
+  forex: 'Forex · Spot',
+  commodities: 'Commodities · Futures',
+  bonds: 'Bonds · Rates',
+};
+
 const getSymbolMarketDescription = (symbol: string) =>
-  getSymbolVenue(symbol) === 'indices'
-    ? 'Indices · Market'
-    : ASSET_DETAIL_STANDARDS[getSymbolAssetType(symbol)].marketDescription;
+  VENUE_MARKET_DESCRIPTION[getSymbolVenue(symbol)] ??
+  ASSET_DETAIL_STANDARDS[getSymbolAssetType(symbol)].marketDescription;
 
 const getSymbolSearchOption = (
   symbol: string,
@@ -5843,6 +5912,7 @@ function ChartWorkspaceContent() {
     ...SYMBOL_SEARCH_OPTIONS,
     ...STOCK_SEED_OPTIONS,
     ...INDEX_SEED_SYMBOL_OPTIONS,
+    ...YAHOO_INSTRUMENT_SEED_OPTIONS,
   ]);
   // Read by the search effect, which must not re-run when the catalog it merges into changes.
   const symbolSearchOptionsRef = useRef(symbolSearchOptions);
@@ -7546,7 +7616,7 @@ function ChartWorkspaceContent() {
         const yahooOptions = current.filter((option) => isYahooFinanceVenue(getSymbolVenue(option.symbol)));
         const catalog = yahooOptions.length > 0
           ? yahooOptions
-          : [...STOCK_SEED_OPTIONS, ...INDEX_SEED_SYMBOL_OPTIONS];
+          : [...STOCK_SEED_OPTIONS, ...INDEX_SEED_SYMBOL_OPTIONS, ...YAHOO_INSTRUMENT_SEED_OPTIONS];
         return [...(nextOptions.length > 0 ? nextOptions : SYMBOL_SEARCH_OPTIONS), ...catalog];
       });
     };

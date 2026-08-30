@@ -1,4 +1,4 @@
-import type { LakeCandleTuple, LakeVenue } from './market-data';
+import { isLakeVenue, type LakeCandleTuple, type LakeVenue } from './market-data';
 import { redisJsonCache, setBoundedCacheEntry } from './redis-cache';
 
 export const STOCK_CANDLE_SNAPSHOT_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -110,16 +110,12 @@ const parseCandleTuple = (value: unknown): LakeCandleTuple | null => {
     (time as number) <= 0 ||
     typeof open !== 'number' ||
     !Number.isFinite(open) ||
-    open <= 0 ||
     typeof high !== 'number' ||
     !Number.isFinite(high) ||
-    high <= 0 ||
     typeof low !== 'number' ||
     !Number.isFinite(low) ||
-    low <= 0 ||
     typeof close !== 'number' ||
     !Number.isFinite(close) ||
-    close <= 0 ||
     typeof volume !== 'number' ||
     !Number.isFinite(volume) ||
     volume < 0 ||
@@ -153,7 +149,8 @@ const parseIdentity = (value: unknown): StockCandleSnapshotIdentity | null => {
   if (!isRecord(value)) return null;
   const { venue, symbol, interval, session, adjustment, schemaGeneration } = value;
   if (
-    (venue !== 'stocks' && venue !== 'indices') ||
+    typeof venue !== 'string' ||
+    !isLakeVenue(venue) ||
     typeof symbol !== 'string' ||
     symbol.length === 0 ||
     symbol !== symbol.trim().toUpperCase() ||

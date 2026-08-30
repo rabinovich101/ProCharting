@@ -9,9 +9,10 @@ const TRADINGVIEW_LOGO_CDN_URL = 'https://s3-symbol-logo.tradingview.com';
 
 export const STOCK_SYMBOL_PATTERN = /^[A-Z]{1,5}(?:\.[A-Z])?$/;
 // Yahoo index symbols use caret prefixes (for example, ^GSPC) and some
-// international markets use numeric or multi-part tickers (000001.SS).
+// international markets use numeric or multi-part tickers (000001.SS). The '='
+// admits the forex and futures suffixes (EURUSD=X, GC=F, ZN=F).
 // Keep this intentionally character-restricted before putting it in a URL.
-export const YAHOO_SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.^-]{0,29}$/;
+export const YAHOO_SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.^=-]{0,29}$/;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const INTRADAY_LOOKBACK_MS = 60 * DAY_MS;

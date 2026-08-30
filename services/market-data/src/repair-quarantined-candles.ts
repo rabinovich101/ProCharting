@@ -8,7 +8,13 @@ import {
   type StockCandleFetchResult,
   type StockProviderMode,
 } from './upstream/stocks.ts';
-import { isVenue, validateCandle, type SourcedCandle, type Venue } from './types.ts';
+import {
+  isVenue,
+  validateCandle,
+  venueAllowsNonPositivePrices,
+  type SourcedCandle,
+  type Venue,
+} from './types.ts';
 
 const DEFAULT_LIMIT = 1_000;
 const DEFAULT_SLEEP_MS = 250;
@@ -131,7 +137,9 @@ export const repairQuarantinedCandles = async (
         );
         summary.unresolved += 1;
       } else {
-        const invalidReason = validateCandle(exactCandle);
+        const invalidReason = validateCandle(exactCandle, {
+          allowNonPositivePrices: venueAllowsNonPositivePrices(key.venue),
+        });
         if (invalidReason !== null) {
           await dependencies.markUnresolved(
             key,
@@ -244,7 +252,9 @@ export const restoreQuarantinedCandle = async (
       `Refusing to restore non-exact candle time ${String(candle.time)} for quarantined key ${String(key.time)}.`,
     );
   }
-  const invalidReason = validateCandle(candle);
+  const invalidReason = validateCandle(candle, {
+    allowNonPositivePrices: venueAllowsNonPositivePrices(key.venue),
+  });
   if (invalidReason !== null) {
     throw new Error(`Refusing to restore invalid candle: ${invalidReason}.`);
   }

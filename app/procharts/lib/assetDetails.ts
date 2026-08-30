@@ -123,8 +123,10 @@ const FUTURES_VENUES = new Set([
   'bybit-inverse',
 ]);
 
+const YAHOO_NON_CRYPTO_VENUES = new Set(['stocks', 'forex', 'commodities', 'bonds']);
+
 export const getAssetTypeForVenue = (venue: string): AssetType => {
-  if (venue === 'stocks') return 'stock';
+  if (YAHOO_NON_CRYPTO_VENUES.has(venue)) return 'stock';
   if (FUTURES_VENUES.has(venue)) return 'futures';
   return 'crypto';
 };
