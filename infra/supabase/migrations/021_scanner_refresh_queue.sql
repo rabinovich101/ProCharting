@@ -35,6 +35,10 @@ create table if not exists public.scanner_refresh_queue (
 create index if not exists scanner_refresh_queue_claimable_idx
   on public.scanner_refresh_queue (locked_until nulls first, enqueued_at);
 
+-- The venue filter matches scanner_refresh_queue_venue above. It belongs here and not only in
+-- migration 026 (which re-states these bodies): every deploy re-applies this file, so between 021
+-- and 026 the broad version was live, and any forex/commodities/bonds candle written in that
+-- window failed the queue's CHECK and took the candle insert down with it.
 create or replace function public.enqueue_scanner_refresh_from_new_rows()
 returns trigger
 language plpgsql
@@ -43,6 +47,7 @@ begin
   insert into public.scanner_refresh_queue (venue, symbol, interval, enqueued_at)
   select venue, symbol, interval, clock_timestamp()
     from new_rows
+   where venue in ('stocks', 'indices')
    group by venue, symbol, interval
   on conflict (venue, symbol, interval) do update set
     enqueued_at = excluded.enqueued_at,
@@ -61,6 +66,7 @@ begin
   insert into public.scanner_refresh_queue (venue, symbol, interval, enqueued_at)
   select venue, symbol, interval, clock_timestamp()
     from old_rows
+   where venue in ('stocks', 'indices')
    group by venue, symbol, interval
   on conflict (venue, symbol, interval) do update set
     enqueued_at = excluded.enqueued_at,
@@ -92,9 +98,17 @@ referencing old table as old_rows
 for each statement execute function public.enqueue_scanner_refresh_from_old_rows();
 
 -- Seed: everything already in the lake needs a first snapshot.
+--
+-- Filtered to the venues the scanner serves, for the same reason migration 026 narrows the
+-- enqueue triggers rather than widening scanner_refresh_queue_venue: the scanner is a US-equity
+-- screener and cannot snapshot a currency pair or a futures contract. The filter also has to be
+-- here because there is no migration ledger -- every deploy re-applies this file, so once the lake
+-- holds a forex/commodities/bonds candle an unfiltered seed reads it back and fails the queue's
+-- CHECK, aborting the run at 021 and never reaching 026's fix.
 insert into public.scanner_refresh_queue (venue, symbol, interval)
 select venue, symbol, interval
   from public.market_candles
+ where venue in ('stocks', 'indices')
  group by venue, symbol, interval
 on conflict (venue, symbol, interval) do nothing;
 

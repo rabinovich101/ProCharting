@@ -72,3 +72,68 @@ test('every seeded instrument declares a usable identity', () => {
     assert.ok(['forex', 'commodities', 'bonds'].includes(seed.assetClass));
   }
 });
+
+// Every migration is re-applied on every deploy -- there is no ledger, which is why they are
+// written idempotently. That makes any statement reading `market_candles` back into a
+// venue-constrained table a deferred landmine: it passes until the lake holds a row from a venue
+// the target table forbids, then aborts the deploy. It has fired twice on
+// scanner_refresh_queue -- migration 026 filtered the enqueue triggers, and 021's seed (plus its
+// own copy of those triggers) had to be filtered afterwards. This asserts the invariant instead of
+// waiting for the third time.
+test('every write into scanner_refresh_queue is filtered to the venues its CHECK allows', async () => {
+  const { readdir, readFile } = await import('node:fs/promises');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+
+  const migrationsDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '../../../infra/supabase/migrations'
+  );
+  const files = (await readdir(migrationsDir)).filter((name) => name.endsWith('.sql')).sort();
+  assert.ok(files.length > 0, `no migrations found at ${migrationsDir}`);
+
+  const sources = await Promise.all(
+    files.map(async (name) => [name, await readFile(path.join(migrationsDir, name), 'utf8')] as const)
+  );
+
+  // The queue's own CHECK is the authority on what may be inserted.
+  const checkVenues = new Set<string>();
+  for (const [, sql] of sources) {
+    const check = sql.match(/constraint\s+scanner_refresh_queue_venue\s+check\s*\(\s*venue\s+in\s*\(([^)]*)\)/i);
+    if (!check) continue;
+    for (const token of check[1]!.split(',')) {
+      const venue = token.trim().replace(/^'|'$/g, '');
+      if (venue) checkVenues.add(venue);
+    }
+  }
+  assert.deepEqual([...checkVenues].sort(), ['indices', 'stocks']);
+
+  let writes = 0;
+  for (const [name, sql] of sources) {
+    const statements = sql.split(/;\s*$/m);
+    for (const statement of statements) {
+      if (!/insert\s+into\s+public\.scanner_refresh_queue/i.test(statement)) continue;
+      writes += 1;
+      const filter = statement.match(/where\s+venue\s+in\s*\(([^)]*)\)/i);
+      assert.ok(
+        filter,
+        `${name}: a write into scanner_refresh_queue has no "where venue in (...)" filter. ` +
+          `Every deploy re-applies this file, so an unfiltered write fails the queue's CHECK ` +
+          `once the lake holds a non-scanner venue.`
+      );
+      const filtered = filter[1]!
+        .split(',')
+        .map((token) => token.trim().replace(/^'|'$/g, ''))
+        .filter(Boolean);
+      for (const venue of filtered) {
+        assert.ok(
+          checkVenues.has(venue),
+          `${name}: filter admits "${venue}", which scanner_refresh_queue_venue rejects`
+        );
+      }
+    }
+  }
+
+  // 021 seeds and defines two trigger bodies; 026 replaces both bodies. Guards the guard.
+  assert.ok(writes >= 5, `expected to inspect the known writes, saw ${writes}`);
+});
