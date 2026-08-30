@@ -2937,3 +2937,80 @@ test('uses the light theme and supports filter discovery, editing, and removal',
   await expect(page.getByText('Apple Inc.')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
 });
+
+/**
+ * A knowingly partial result must never be presented as the whole answer. The engine truncates the
+ * conditions it rebuilds per scan when they are expensive, and before this the footer went on saying
+ * "All results loaded" underneath a banner saying the opposite -- the footer being the line users
+ * actually read.
+ */
+const fulfillPartialScanner = async (
+  route: Route,
+  localSeries: { candidates: number; evaluated: number; complete: boolean },
+  warnings: string[] = [],
+) => {
+  await route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      rows: [
+        {
+          id: 'stocks:AAPL',
+          symbol: 'AAPL',
+          name: 'Apple Inc.',
+          assetGroup: 'stocks',
+          venue: 'NASDAQ',
+          price: 100,
+          changePercent: 1,
+          volume: 1000,
+          quoteVolume: 100000,
+        },
+      ],
+      total: 1,
+      offset: 0,
+      limit: 100,
+      updatedAt: Date.now(),
+      warnings,
+      localSeries,
+    }),
+  });
+};
+
+test('reports a partial search instead of claiming every result is loaded', async ({ page }) => {
+  await installMocks(page);
+  await page.route('**/api/scanner?**', (route) =>
+    fulfillPartialScanner(
+      route,
+      { candidates: 4812, evaluated: 600, complete: false },
+      ['Fundamental data is 3 minutes old.'],
+    ),
+  );
+
+  await page.goto('/scanner');
+  await expect(page.locator('tbody tr[role="link"]')).toHaveCount(1);
+
+  // The shortfall is stated with both numbers, so "600" means something.
+  const partial = page.getByText(/most-traded of 4,812 candidates/);
+  await expect(partial).toBeVisible();
+  await expect(page.getByText('Partial search', { exact: true })).toBeVisible();
+  await expect(page.getByText(/4,212 are not shown/)).toBeVisible();
+
+  // The footer must not contradict it.
+  await expect(page.getByText('All results loaded')).toHaveCount(0);
+  await expect(page.getByText('From a partial search')).toBeVisible();
+
+  // Data age is a different kind of statement and no longer shares the warning's bar.
+  await expect(page.getByText('Fundamental data is 3 minutes old.')).toBeVisible();
+});
+
+test('keeps the complete footer when the search covered the whole universe', async ({ page }) => {
+  await installMocks(page);
+  await page.route('**/api/scanner?**', (route) =>
+    fulfillPartialScanner(route, { candidates: 4812, evaluated: 4812, complete: true }),
+  );
+
+  await page.goto('/scanner');
+  await expect(page.locator('tbody tr[role="link"]')).toHaveCount(1);
+  await expect(page.getByText('All results loaded')).toBeVisible();
+  await expect(page.getByText('Partial search', { exact: true })).toHaveCount(0);
+});

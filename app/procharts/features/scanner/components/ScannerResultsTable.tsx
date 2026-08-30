@@ -2,7 +2,12 @@ import { memo } from 'react';
 import type { CSSProperties, RefObject } from 'react';
 
 import { getAssetIconFallback } from '@/lib/assetIcons';
-import type { ScannerFilterState, ScannerRow, ScannerSort } from '@/lib/scanner';
+import type {
+  ScannerFilterState,
+  ScannerLocalSeriesCoverage,
+  ScannerRow,
+  ScannerSort,
+} from '@/lib/scanner';
 import { formatScannerTableValue, type ScannerTableColumn } from '@/lib/scannerTable';
 
 import { getScannerTableValueTone } from '../lib/scanner-client';
@@ -13,6 +18,8 @@ interface ScannerResultsTableProps {
   error: string;
   filters: ScannerFilterState;
   hasMore: boolean;
+  /** Absent when nothing in this scan was rebuilt per request, so the row count is the whole answer. */
+  localSeries?: ScannerLocalSeriesCoverage;
   loadMoreError: string;
   loadMoreRef: RefObject<HTMLDivElement | null>;
   loading: boolean;
@@ -37,6 +44,7 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
   error,
   filters,
   hasMore,
+  localSeries,
   loadMoreError,
   loadMoreRef,
   loading,
@@ -188,7 +196,16 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
           ) : hasMore ? (
             <span>Scroll to load more</span>
           ) : total > 0 ? (
-            <span>All results loaded</span>
+            // "All results loaded" is only true when every matching row was loaded *and* every
+            // condition saw the whole universe. While the rebuilt conditions were truncated this
+            // said the opposite of the notice above the table, and the footer is the one users read.
+            localSeries && !localSeries.complete ? (
+              // The count on the left of the footer is already exact; what this side has to correct
+              // is the impression that the count is the whole answer.
+              <span>From a partial search</span>
+            ) : (
+              <span>All results loaded</span>
+            )
           ) : null}
         </div>
       </footer>

@@ -1509,9 +1509,19 @@ silently re-interpreted.
 A version bump therefore invalidates the entire snapshot at once — and since only candle writes feed
 the refresh queue, a symbol whose candles are quiet would never be recomputed. `enqueueStaleSeries`
 runs at startup and queues every series in the lake with no row at the running version, which is what
-makes a bump self-healing instead of an outage; rows from a superseded version are then deleted,
-because reads filter on the running version and they can never satisfy a scan again. Rows also carry the `market_candle_revisions` watermark they were computed
-from, so a restatement of old history is distinguishable from a current snapshot.
+makes a bump recover on its own; rows from a superseded version are then deleted, because reads filter
+on the running version and they can never satisfy a scan again. Rows also carry the
+`market_candle_revisions` watermark they were computed from, so a restatement of old history is
+distinguishable from a current snapshot.
+
+**A bump is not a rolling change, and recovering on its own is not the same as being seamless.**
+`scanner_metrics` is keyed `(venue, symbol, interval)` with `algo_version` as a stamp on the row, so
+two versions cannot coexist — an upsert overwrites, and `deleteStaleVersionRows` removes the rest on
+the new leader's first loop. The sequence at cutover is: old rows deleted → `loadScannerBaseRows`
+returns nothing → `runScan` raises `ScanUnavailableError` → **`/scanner` answers 503** until the
+queue drains, after which coverage ramps back symbol by symbol rather than returning at once. There
+is no staged or blue-green path for this; deploy a bump in a market-closed window, and size it from
+`snapshotBatchSize` × `snapshotConcurrency` against the universe times the maintained intervals.
 
 Two values deliberately have no stored key. `atrPercent` shares the `ATR` column upstream and is
 derived as `ATR / price * 100` on both sides. Ichimoku's `spanA`/`spanB` run past the last candle
@@ -1578,22 +1588,53 @@ a delisted symbol must stop answering scans, not keep answering with numbers not
 
 ### Conditions rebuilt per scan
 
-Slopes, pivot and volume-scored S/R, and automatic trend lines are parameterized by the filter
-itself — a lookback, a pivot width — so there is no finite set of values to precompute.
+Slopes and pivot S/R are parameterized by the filter itself — a lookback, a pivot width — so there is
+no finite set of values to precompute. Automatic trend lines are here for a different reason, below.
 `src/refine.ts` rebuilds them from lake candles, after narrowing by every other condition first so
 the history read is proportional to the answer rather than to the universe. Computed values are
 cached against the exact series they came from — symbol, timeframe, bar count and last bar time — so
-a repeated scan or the next page recomputes nothing. An interactive scan resolves at most the 600
-most-traded candidates and says so; a `strict` scan refuses above 2,000 rather than under-report.
+a repeated scan or the next page recomputes nothing.
 
-Supertrend (`STD`/`STA`) and the MACD pivot divergence (`MPD`) deliberately do **not** live here.
-Their periods are fixed constants with no filter-facing parameter, so they are precomputed into the
-snapshot under the exact keys the matchers read and reach the whole universe. This was not a
-performance tidy-up: evaluated per scan they were subject to that 600-candidate cap, which is ordered
-by traded value, and a bullish divergence lives in beaten-down, thinly traded names — so "MACD
-Divergence buy" returned nothing across the whole market while "sell" returned matches. The rule for
-anything added later: if the filter exposes a parameter, it belongs in `refine.ts`; if it does not,
-it belongs in the snapshot.
+Supertrend (`STD`/`STA`), the MACD pivot divergence (`MPD`) and the volume-scored S/R levels
+(`SRVS`/`SRVR`) deliberately do **not** live here. Their periods are fixed constants with no
+filter-facing parameter, so they are precomputed into the snapshot under the exact keys the matchers
+read and reach the whole universe. This was not a performance tidy-up. Evaluated per scan they were
+subject to the candidate cap, which is ordered by traded value — and that cap does not sample the
+market, it biases it. A bullish divergence lives in beaten-down, thinly traded names, so "MACD
+Divergence buy" returned nothing across the whole market while "sell" returned matches. Volume-scored
+S/R had the identical defect for the identical reason: distance to a support level is uncorrelated
+with turnover, so a "within 1% of S/R Vol support" screen returned a handful of mega-caps and hid
+every mid- and small-cap it existed to find. The rule: if the filter exposes a parameter, it belongs
+in `refine.ts`; if it does not, it belongs in the snapshot — unless it is too expensive to compute
+for every symbol on every refresh, which is the one exception, and it has exactly one member.
+
+Automatic trend lines are that exception. They expose no parameter either, but measured against
+`computeSeriesMetrics` on 1,000 daily bars they cost ~3.9 ms per symbol against ~2.6 ms for
+everything else combined — precomputing them would make every snapshot refresh roughly 2.5× more
+expensive for every symbol on every maintained interval, whether or not any scan asks for them, and
+daily bars move for the whole universe at every close. In `refine.ts` that cost is paid only by the
+scans that want it. Volume-scored S/R moved because it costs ~0.18 ms, which is noise.
+
+#### The candidate budget
+
+Because those per-symbol costs differ by ~70×, the budget is a **latency budget, not a symbol
+count**. `refine.ts` sums the measured cost of the conditions a query actually names and divides a
+1.5 s interactive budget by it, clamped between a 200-symbol floor and the
+`SCANNER_REFINE_MAX_CANDIDATES` ceiling (2,000) that bounds the candle read itself. A slope or pivot
+scan is therefore effectively uncapped; a trend-line scan resolves a few hundred.
+
+The previous design was a single flat 600 for all of them, inherited from `SCANNER_MAX_SLOPE_SYMBOLS`
+— a budget for *per-symbol Alpaca HTTP requests*, from before the path read local Postgres in batched
+lateral joins. It was wrong in both directions at once: it hid ~85% of the market from a slope scan
+to save three hundredths of a second, while still letting a trend-line scan block the event loop for
+two. `SCANNER_REFINE_MAX_CANDIDATES` was also dead config — defined, threaded through four files, and
+never read — so the documented knob did nothing.
+
+Truncation is reported as typed coverage (`coverage.localSeries`: `candidates`, `evaluated`,
+`complete`), not only as a prose warning, and it is logged. The UI renders the shortfall with both
+numbers and the results footer stops claiming "All results loaded" — it previously said exactly that
+underneath a banner saying the opposite, and the footer is the line users read. A `strict` scan
+(export, MCP) still refuses above the ceiling rather than under-report.
 
 ### Intervals and failure behaviour
 

@@ -91,6 +91,7 @@ import {
   type ScannerFilterTarget,
   type ScannerIndicatorTimeframe,
   type ScannerLevelField,
+  type ScannerLocalSeriesCoverage,
   type ScannerMovingAverageField,
   type ScannerPreset,
   type ScannerRow,
@@ -182,6 +183,11 @@ function ScannerWorkspace() {
   const [error, setError] = useState('');
   const [loadMoreError, setLoadMoreError] = useState('');
   const [warnings, setWarnings] = useState<string[]>([]);
+  // Undefined means "this scan rebuilt nothing per request", which is not the same as
+  // "complete": it is the case where completeness does not apply at all.
+  const [localSeries, setLocalSeries] = useState<ScannerLocalSeriesCoverage | undefined>(
+    undefined,
+  );
   const [updatedAt, setUpdatedAt] = useState(0);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [exportFormat, setExportFormat] = useState<ScannerExportFormat | null>(null);
@@ -355,6 +361,7 @@ function ScannerWorkspace() {
       setLoading(true);
       setError('');
       setWarnings([]);
+      setLocalSeries(undefined);
       setLoadMoreError('');
       markPresetDirty();
     },
@@ -458,6 +465,7 @@ function ScannerWorkspace() {
             : scannerData.total,
         );
         setWarnings(scannerData.warnings);
+        setLocalSeries(scannerData.localSeries);
         setUpdatedAt(scannerData.updatedAt);
       } catch (fetchError) {
         if (controller.signal.aborted) return;
@@ -467,6 +475,7 @@ function ScannerWorkspace() {
           setRows([]);
           setTotal(0);
           setWarnings([]);
+          setLocalSeries(undefined);
           setError(message);
         } else {
           setLoadMoreError(message);
@@ -505,6 +514,7 @@ function ScannerWorkspace() {
     setLoading(true);
     setError('');
     setWarnings([]);
+    setLocalSeries(undefined);
     setLoadMoreError('');
     setRefreshNonce((value) => value + 1);
   }, []);
@@ -620,6 +630,7 @@ function ScannerWorkspace() {
     setLoading(true);
     setError('');
     setWarnings([]);
+    setLocalSeries(undefined);
     setLoadMoreError('');
     setPresetStatus(`Loaded ${preset.name}.`);
   };
@@ -647,6 +658,7 @@ function ScannerWorkspace() {
     setLoading(true);
     setError('');
     setWarnings([]);
+    setLocalSeries(undefined);
     setLoadMoreError('');
     markPresetDirty();
     closeFilterMenu(false);
@@ -2424,7 +2436,11 @@ function ScannerWorkspace() {
           </div>
         </div>
 
-        <ScannerNotices exportError={exportError} warnings={warnings} />
+        <ScannerNotices
+          exportError={exportError}
+          localSeries={localSeries}
+          warnings={warnings}
+        />
 
         <ScannerViewBar
           canExport={rows.length > 0 && !error}
@@ -2442,6 +2458,7 @@ function ScannerWorkspace() {
           error={error}
           filters={filters}
           hasMore={hasMore}
+          localSeries={localSeries}
           loadMoreError={loadMoreError}
           loadMoreRef={loadMoreRef}
           loading={loading}

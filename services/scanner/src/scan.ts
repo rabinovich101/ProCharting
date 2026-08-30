@@ -4,17 +4,19 @@ import {
   collectScannerIndicatorColumns,
   collectScannerMacdDivergenceRequests,
   collectScannerSupertrendRequests,
+  collectScannerVolumeLevelRequests,
   scannerMacdDivergenceColumn,
   scannerSupertrendAgeColumn,
   scannerSupertrendDirectionColumn,
   scannerSupertrendTimeframes,
+  scannerVolumeLevelColumn,
   type ScannerQuery,
   type ScannerRow,
 } from '../../../packages/scanner-core/src/index.ts';
 
 import { selectFundamentalsFreshness, type Db, type DbQueryExecutor } from './db.ts';
 import { SCANNER_TIMEFRAME_TO_INTERVAL, type Venue } from './intervals.ts';
-import { refineScannerRows, RefineLimitError } from './refine.ts';
+import { refineScannerRows, RefineLimitError, type RefineCoverage } from './refine.ts';
 import { loadScannerBaseRows, loadScannerTechnicals } from './rows.ts';
 
 export class ScanValidationError extends Error {}
@@ -43,6 +45,11 @@ export interface ScanCoverage {
     ageMs: number | null;
     lastRunStatus: string | null;
   };
+  /**
+   * How much of the market the per-scan rebuilt conditions saw. `complete: false` means the result
+   * set is knowingly partial, so a caller must not present it as the whole answer.
+   */
+  localSeries: RefineCoverage;
 }
 
 export interface ScanResult {
@@ -159,6 +166,21 @@ const collectPrecomputedSupertrendColumns = (
 };
 
 /**
+ * The volume-scored S/R columns one query needs. Both sides ride on every request because the
+ * snapshot computes them in one pass, and asking for the one the filter names costs the same read.
+ */
+const collectPrecomputedVolumeLevelColumns = (
+  fieldFilters: ScannerQuery['fieldFilters'],
+): string[] => {
+  const columns = new Set<string>();
+  for (const request of collectScannerVolumeLevelRequests(fieldFilters)) {
+    columns.add(scannerVolumeLevelColumn('srVolumeSupportDistance', request.timeframe));
+    columns.add(scannerVolumeLevelColumn('srVolumeResistanceDistance', request.timeframe));
+  }
+  return [...columns];
+};
+
+/**
  * Runs one scan entirely against local data.
  *
  * Filtering, sorting and pagination are `applyScannerQuery` -- the same function the app has always
@@ -190,15 +212,17 @@ export const runScan = async (
     );
   }
 
-  // Supertrend and the MACD pivot divergence live in the snapshot, so they are fetched as ordinary
-  // technical columns rather than rebuilt per scan. `collectScannerIndicatorColumns` does not know
-  // about them -- they are not indicator fields -- so their columns are added here.
+  // Supertrend, the MACD pivot divergence and the volume-scored S/R levels live in the snapshot, so
+  // they are fetched as ordinary technical columns rather than rebuilt per scan.
+  // `collectScannerIndicatorColumns` does not know about them -- they are not indicator fields -- so
+  // their columns are added here.
   const columns = [
     ...collectScannerIndicatorColumns(query.fieldFilters),
     ...collectScannerMacdDivergenceRequests(query.fieldFilters).map((request) =>
       scannerMacdDivergenceColumn('macdDivergence', request.timeframe),
     ),
     ...collectPrecomputedSupertrendColumns(query.fieldFilters),
+    ...collectPrecomputedVolumeLevelColumns(query.fieldFilters),
   ];
   const technicals = await loadScannerTechnicals(
     db,
@@ -240,6 +264,7 @@ export const runScan = async (
     maintainedIntervals: options.maintainedIntervals,
     concurrency: options.refineConcurrency,
     complete: options.strict,
+    maxCandidates: options.refineMaxCandidates,
   });
   warnings.push(...refined.warnings);
 
@@ -269,6 +294,7 @@ export const runScan = async (
         ageMs: freshness.ageMs,
         lastRunStatus: freshness.lastRunStatus,
       },
+      localSeries: refined.coverage,
     },
   };
 };

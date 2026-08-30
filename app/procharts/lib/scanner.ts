@@ -138,6 +138,7 @@ export type {
   ScannerLegacyIndicatorField,
   ScannerLevelField,
   ScannerLevelRequest,
+  ScannerLocalSeriesCoverage,
   ScannerMacdDivergenceField,
   ScannerMacdDivergenceRequest,
   ScannerMacdDivergenceSignal,

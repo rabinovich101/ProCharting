@@ -2,16 +2,13 @@ import {
   collectScannerLevelRequests,
   collectScannerSlopeRequests,
   collectScannerTrendlineRequests,
-  collectScannerVolumeLevelRequests,
   filterScannerRows,
   requiredDailyBars,
   requiredLevelBars,
   requiredTrendlineBars,
-  requiredVolumeLevelBars,
   scannerLevelValues,
   scannerSlopeValues,
   scannerTrendlineValues,
-  scannerVolumeLevelValues,
   stripScannerLocalFilters,
   type Candle,
   type ScannerIndicatorTimeframe,
@@ -23,17 +20,20 @@ import { selectCandleTails, type DbQueryExecutor } from './db.ts';
 import { SCANNER_TIMEFRAME_TO_INTERVAL, type Interval, type Venue } from './intervals.ts';
 
 /**
- * The conditions that cannot be precomputed into the snapshot, because their geometry is
- * parameterized by the filter itself: an average against its own past N bars, pivot and
- * volume-scored support/resistance, and automatic trend lines. Each of those has a parameter the
- * filter exposes -- a lookback, a pivot width -- so there is no finite set of values to store and
- * they are rebuilt per scan from candle history.
+ * The conditions that cannot be precomputed into the snapshot: an average against its own past N
+ * bars, and pivot support/resistance. Each has a parameter the filter exposes -- a lookback, a pivot
+ * width -- so there is no finite set of values to store and they are rebuilt per scan from candle
+ * history. Automatic trend lines are here for a different reason: they expose no parameter, but they
+ * are far and away the most expensive geometry in the package, so paying for them only when a scan
+ * asks beats paying for them on every symbol of every snapshot refresh (see `metrics.ts`).
  *
- * Supertrend and the MACD pivot divergence deliberately do NOT belong here. Their periods are fixed
- * constants with no filter-facing parameter, so they are precomputed into the snapshot and reach the
- * whole universe. Evaluated here they were subject to the candidate cap below, which is ordered by
- * traded value -- and since a bullish divergence lives in beaten-down, thinly traded names, that cap
- * silently made "MACD Divergence buy" look like it had no matches at all.
+ * Supertrend, the MACD pivot divergence and the volume-scored S/R levels deliberately do NOT belong
+ * here. They have no filter-facing parameter and are cheap, so they are precomputed into the snapshot
+ * and reach the whole universe. Evaluated here they were subject to the candidate cap below, which is
+ * ordered by traded value -- and that cap does not sample the market, it biases it. A bullish
+ * divergence lives in beaten-down, thinly traded names, which silently made "MACD Divergence buy"
+ * look like it had no matches at all; distance to a volume-scored support level is likewise
+ * uncorrelated with turnover, so the cap hid exactly the mid- and small-caps such a screen is for.
  *
  * They used to be rebuilt in the Next app from a direct Alpaca request per scan. Reading the lake
  * instead removes the last third-party call from the scan path and means these conditions see the
@@ -42,10 +42,35 @@ import { SCANNER_TIMEFRAME_TO_INTERVAL, type Interval, type Venue } from './inte
 
 export class RefineLimitError extends Error {}
 
-/** Symbols one interactive scan waits for. Beyond this the scan is served without the condition. */
-const MAX_INTERACTIVE_SYMBOLS = 600;
-/** A complete export must stay bounded before it starts any history work. */
-const MAX_COMPLETE_SYMBOLS = 2_000;
+/**
+ * Roughly what one symbol of each rebuilt condition costs, in milliseconds, measured on 1,000 daily
+ * bars (Node 22). These are not all in the same league, which is the whole reason the budget is
+ * expressed in time rather than in a symbol count: trend lines cost about seventy times what a slope
+ * does, so a single flat cap either starves the cheap conditions or over-serves the expensive one.
+ * The previous flat 600 did both at once -- it hid ~85% of the market from a slope scan to save
+ * three hundredths of a second, while still letting a trend-line scan block the event loop for two.
+ *
+ * Re-measure with `scannerSlopeValues` / `scannerLevelValues` / `scannerTrendlineValues` if any of
+ * those geometries changes materially.
+ */
+const COST_PER_SYMBOL_MS = {
+  slope: 0.03,
+  level: 0.05,
+  trendline: 3.3,
+} as const;
+
+/**
+ * How long one interactive scan may spend rebuilding conditions. This is single-threaded work on the
+ * request path, so it is a latency budget the user feels directly, not a throughput figure.
+ */
+const DEFAULT_INTERACTIVE_BUDGET_MS = 1_500;
+
+/**
+ * Never resolve fewer than this, however expensive the geometry. A scan that answers on a handful of
+ * symbols is worse than useless -- it looks like a complete answer with almost nothing in it.
+ */
+const MIN_INTERACTIVE_SYMBOLS = 200;
+
 const SYMBOL_PATTERN = /^[A-Z][A-Z0-9.]{0,9}$/;
 const VALUE_CACHE_MAX_ENTRIES = 20_000;
 
@@ -88,12 +113,45 @@ export interface RefineOptions {
   maintainedIntervals: readonly string[];
   concurrency: number;
   complete?: boolean;
+  /**
+   * Hard ceiling on how many symbols may have their history read, whichever conditions are asked
+   * for. The cost model below can lower it but never raise it: it bounds the candle read itself,
+   * which the per-symbol CPU figures say nothing about.
+   */
+  maxCandidates: number;
+}
+
+/**
+ * How much of the market the rebuilt conditions actually saw. Reported as numbers rather than only
+ * as prose so callers can render the shortfall honestly -- and so a result set that is knowingly
+ * partial can never be presented as complete.
+ */
+export interface RefineCoverage {
+  /** Rows that passed every other condition and were therefore eligible for history work. */
+  candidates: number;
+  /** How many of those actually had their history read. */
+  evaluated: number;
+  /** False only when the budget cut the candidate set short. */
+  complete: boolean;
 }
 
 export interface RefineResult {
   rows: ScannerRow[];
   warnings: string[];
+  coverage: RefineCoverage;
 }
+
+/** Candidates one interactive scan can afford, given the conditions it actually asks for. */
+const interactiveBudget = (
+  costPerSymbolMs: number,
+  ceiling: number,
+): number => {
+  if (costPerSymbolMs <= 0) return ceiling;
+  const affordable = Math.floor(DEFAULT_INTERACTIVE_BUDGET_MS / costPerSymbolMs);
+  return Math.max(MIN_INTERACTIVE_SYMBOLS, Math.min(ceiling, affordable));
+};
+
+const COMPLETE_COVERAGE: RefineCoverage = { candidates: 0, evaluated: 0, complete: true };
 
 /**
  * Attaches every locally rebuilt value a query needs to the rows that can carry it.
@@ -111,15 +169,9 @@ export const refineScannerRows = async (
 ): Promise<RefineResult> => {
   const slopeRequests = collectScannerSlopeRequests(query.fieldFilters);
   const levelRequests = collectScannerLevelRequests(query.fieldFilters);
-  const volumeLevelRequests = collectScannerVolumeLevelRequests(query.fieldFilters);
   const trendlineRequests = collectScannerTrendlineRequests(query.fieldFilters);
-  if (
-    slopeRequests.length === 0 &&
-    levelRequests.length === 0 &&
-    volumeLevelRequests.length === 0 &&
-    trendlineRequests.length === 0
-  ) {
-    return { rows: [...rows], warnings: [] };
+  if (slopeRequests.length === 0 && levelRequests.length === 0 && trendlineRequests.length === 0) {
+    return { rows: [...rows], warnings: [], coverage: COMPLETE_COVERAGE };
   }
 
   // Narrowing by everything except these conditions first is what keeps the history read
@@ -130,7 +182,7 @@ export const refineScannerRows = async (
   })
     .filter((row) => row.assetGroup === 'stocks' && SYMBOL_PATTERN.test(row.symbol))
     .sort((left, right) => right.quoteVolume - left.quoteVolume);
-  if (candidates.length === 0) return { rows: [], warnings: [] };
+  if (candidates.length === 0) return { rows: [], warnings: [], coverage: COMPLETE_COVERAGE };
 
   const bars = new Map<ScannerIndicatorTimeframe, number>();
   const need = (timeframe: ScannerIndicatorTimeframe, count: number) => {
@@ -139,7 +191,6 @@ export const refineScannerRows = async (
   // Slopes are defined on daily closes alone, which is why they carry no timeframe of their own.
   if (slopeRequests.length > 0) need('1D', requiredDailyBars(slopeRequests));
   for (const request of levelRequests) need(request.timeframe, requiredLevelBars([request]));
-  for (const request of volumeLevelRequests) need(request.timeframe, requiredVolumeLevelBars([request]));
   for (const request of trendlineRequests) need(request.timeframe, requiredTrendlineBars([request]));
 
   const warnings: string[] = [];
@@ -157,21 +208,45 @@ export const refineScannerRows = async (
     const message = `The candle lake does not cover the ${unmaintained.join(', ')} timeframe, so those conditions cannot be evaluated.`;
     if (options.complete) throw new RefineLimitError(message);
     warnings.push(message);
-    return { rows: [], warnings };
+    return { rows: [], warnings, coverage: COMPLETE_COVERAGE };
   }
 
-  if (options.complete && candidates.length > MAX_COMPLETE_SYMBOLS) {
+  if (options.complete && candidates.length > options.maxCandidates) {
     throw new RefineLimitError(
-      `This technical scan has ${candidates.length.toLocaleString('en-US')} historical-series candidates. Narrow the other filters to ${MAX_COMPLETE_SYMBOLS.toLocaleString('en-US')} stocks or fewer before exporting.`,
+      `This technical scan has ${candidates.length.toLocaleString('en-US')} historical-series candidates. Narrow the other filters to ${options.maxCandidates.toLocaleString('en-US')} stocks or fewer before exporting.`,
     );
   }
 
-  const resolved = options.complete
-    ? candidates
-    : candidates.slice(0, MAX_INTERACTIVE_SYMBOLS);
-  if (!options.complete && candidates.length > resolved.length) {
+  // What this query costs per symbol, from the conditions it actually named. A slope scan and a
+  // trend-line scan are not the same request wearing different filters, and budgeting them the same
+  // way is what made the old flat cap wrong in both directions at once.
+  const costPerSymbolMs =
+    (slopeRequests.length > 0 ? COST_PER_SYMBOL_MS.slope : 0) +
+    levelRequests.length * COST_PER_SYMBOL_MS.level +
+    trendlineRequests.length * COST_PER_SYMBOL_MS.trendline;
+
+  const limit = interactiveBudget(costPerSymbolMs, options.maxCandidates);
+  const resolved = options.complete ? candidates : candidates.slice(0, limit);
+  const coverage: RefineCoverage = {
+    candidates: candidates.length,
+    evaluated: resolved.length,
+    complete: resolved.length >= candidates.length,
+  };
+  if (!coverage.complete) {
     warnings.push(
-      `These conditions were evaluated on the ${resolved.length.toLocaleString('en-US')} most-traded candidates. Narrow the other filters to cover the rest.`,
+      `These conditions were evaluated on the ${resolved.length.toLocaleString('en-US')} most-traded of ${candidates.length.toLocaleString('en-US')} candidates. Narrow the other filters to cover the rest.`,
+    );
+    // Truncation is ordered by traded value, so it does not sample the market evenly -- it hides the
+    // least liquid names first. That is invisible in the response, so it is logged: without this the
+    // only evidence a scan under-reported is a user noticing.
+    console.warn(
+      `[scanner] refine truncated: ${resolved.length}/${candidates.length} candidates, ` +
+        `cost=${costPerSymbolMs.toFixed(2)}ms/symbol, limit=${limit}, ` +
+        `fields=${[
+          ...(slopeRequests.length > 0 ? ['slope'] : []),
+          ...(levelRequests.length > 0 ? ['pivotLevel'] : []),
+          ...(trendlineRequests.length > 0 ? ['trendline'] : []),
+        ].join(',')}`,
     );
   }
   const symbols = resolved.map((row) => row.symbol);
@@ -231,10 +306,6 @@ export const refineScannerRows = async (
           ),
         );
       }
-      for (const request of volumeLevelRequests) {
-        if (request.timeframe !== timeframe) continue;
-        compute('volumeLevel', () => scannerVolumeLevelValues(candles, request));
-      }
       for (const request of trendlineRequests) {
         if (request.timeframe !== timeframe) continue;
         compute('trendline', () => scannerTrendlineValues(candles, request));
@@ -243,5 +314,5 @@ export const refineScannerRows = async (
     return [{ ...row, technicals: { ...row.technicals, ...values } }];
   });
 
-  return { rows: output, warnings };
+  return { rows: output, warnings, coverage };
 };

@@ -11,6 +11,7 @@
   --blue-ring: rgba(41, 98, 255, 0.16);
   --green: #089981;
   --red: #f23645;
+  --amber: #b45309;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-ui);
@@ -791,11 +792,41 @@
   white-space: nowrap;
 }
 
+/*
+ * Incomplete coverage: the result set is knowingly partial. Styled like `.exportError` rather than
+ * as a flat amber strip because it carries the same weight -- it changes what the rows below mean --
+ * and the left rule is what separates it at a glance from the merely informational `.notice`.
+ */
 .warning {
-  background: #fff8e1;
-  border: 1px solid #f2d38b;
-  color: #8b6512;
+  background: color-mix(in srgb, var(--amber) 7%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--amber) 34%, var(--line));
+  border-left: 3px solid var(--amber);
+  color: var(--text);
+  display: flex;
   font-size: var(--type-control-size);
+  gap: 8px;
+  margin: 8px 0;
+  padding: 8px 11px;
+}
+
+.warning strong {
+  color: var(--amber);
+  white-space: nowrap;
+}
+
+/*
+ * Everything the engine reports that does not change what the results mean -- data age, an
+ * unmaintained timeframe. Deliberately quieter than `.warning`: these used to share one bar, and
+ * giving stale-by-three-minutes the same emphasis as a partial search taught users to skim both.
+ */
+.notice {
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--type-control-size);
+  gap: 3px;
   margin: 8px 0;
   padding: 8px 11px;
 }

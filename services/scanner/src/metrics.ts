@@ -16,6 +16,7 @@ import {
   scannerIndicatorColumn,
   scannerMacdPivotDivergenceValues,
   scannerSupertrendValues,
+  scannerVolumeLevelValues,
   simpleMovingAverageValues,
   volumeWeightedMovingAverageValues,
   type Candle,
@@ -315,15 +316,24 @@ export const computeSeriesMetrics = (candles: Candle[]): SeriesMetrics | null =>
   putSeries(values, previousValues, 'MACD.signal', macd.signal);
   putSeries(values, previousValues, 'MACD.hist', macd.histogram);
 
-  // Supertrend (`STD`/`STA`) and the MACD pivot divergence (`MPD`) are computed here rather than per
-  // scan. Both are fully determined by the series and the timeframe -- their periods are fixed
-  // constants, and the filters expose no parameter to tune -- so there is a finite set of values to
-  // store, unlike the S/R, trend-line and slope conditions whose geometry the filter parameterizes.
+  // Supertrend (`STD`/`STA`), the MACD pivot divergence (`MPD`) and the volume-scored S/R levels
+  // (`SRVS`/`SRVR`) are computed here rather than per scan. Each is fully determined by the series
+  // and the timeframe -- their periods are fixed constants, and the filters expose no parameter to
+  // tune -- so there is a finite set of values to store, unlike the pivot S/R, trend-line and slope
+  // conditions whose geometry the filter itself parameterizes.
   //
-  // Precomputing them is what lets those two filters see the whole universe. Evaluated per scan they
+  // Precomputing them is what lets these filters see the whole universe. Evaluated per scan they
   // were subject to the candidate cap, which is ordered by traded value, and a bullish divergence
   // lives in beaten-down low-liquidity names -- so "MACD Divergence buy" reliably returned nothing
-  // while "sell" returned matches.
+  // while "sell" returned matches. Volume-scored S/R had the same defect for the same reason:
+  // distance to a support level is uncorrelated with how heavily a name trades, so the cap was not
+  // sampling the market, it was hiding every mid- and small-cap the screen exists to find.
+  //
+  // Auto trend lines deliberately stay in `refine.ts` even though they are equally parameterless.
+  // They are the one geometry here whose cost does not fit a snapshot that runs for every symbol on
+  // every maintained interval: measured against this function they add ~3.9ms per symbol to ~2.6ms
+  // of existing work, so precomputing them would make every refresh roughly 2.5x more expensive
+  // whether or not any scan asks for them. Volume-scored S/R costs ~0.18ms, which is why it moved.
   //
   // The shared helpers own the key names and the direction convention (Pine reports -1 while the
   // uptrend line is active, which they invert). Passing the default timeframe yields the bare keys
@@ -333,6 +343,7 @@ export const computeSeriesMetrics = (candles: Candle[]): SeriesMetrics | null =>
     values,
     scannerMacdPivotDivergenceValues(candles, { field: 'macdDivergence', timeframe: '1D' }),
   );
+  Object.assign(values, scannerVolumeLevelValues(candles, { timeframe: '1D' }));
 
   return {
     asOf: last.time,

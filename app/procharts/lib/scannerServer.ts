@@ -1,6 +1,7 @@
 import {
   applyScannerQuery,
   type ScannerAssetGroup,
+  type ScannerLocalSeriesCoverage,
   type ScannerQuery,
   type ScannerResponse,
   type ScannerRow,
@@ -93,6 +94,7 @@ export const executeScannerQuery = async (
         strict: options.strictProviders,
       }),
       warnings: [] as string[],
+      localSeries: null as ScannerLocalSeriesCoverage | null,
     })),
   ]);
   options.signal?.throwIfAborted();
@@ -134,6 +136,21 @@ export const executeScannerQuery = async (
     );
   }
 
+  // Coverage is summed across the groups that have a local-series stage. A scan spanning several
+  // venues is only as complete as its least complete leg, so `complete` is an AND: one truncated
+  // group makes the whole answer partial, and saying otherwise would be the same lie in aggregate.
+  const localSeriesParts = results.flatMap((result) =>
+    result.status === 'fulfilled' && result.value.localSeries ? [result.value.localSeries] : [],
+  );
+  const localSeries: ScannerLocalSeriesCoverage | undefined =
+    localSeriesParts.length === 0
+      ? undefined
+      : {
+          candidates: localSeriesParts.reduce((sum, part) => sum + part.candidates, 0),
+          evaluated: localSeriesParts.reduce((sum, part) => sum + part.evaluated, 0),
+          complete: localSeriesParts.every((part) => part.complete),
+        };
+
   // The engine already filtered and sorted its own rows, but a query may span both it and the
   // direct crypto providers, and only one global pass can decide the order and the page.
   const result = applyScannerQuery(rows, query);
@@ -144,5 +161,6 @@ export const executeScannerQuery = async (
     limit: query.limit,
     updatedAt: Date.now(),
     warnings,
+    ...(localSeries ? { localSeries } : {}),
   };
 };

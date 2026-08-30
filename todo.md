@@ -2005,3 +2005,86 @@ is intentionally not writable by the deploy user.
   `git diff --check` pass. Temporary browser tabs and local SSH helper scripts
   were removed; no production cutover was needed to prove the next deploy will
   source the persisted value.
+
+---
+
+# Scanner: "600 most-traded candidates" truncation (2026-08-30)
+
+Reported 2026-08-30: a `Vol % to S 1W` scan returned four large-cap rows under the banner "These
+conditions were evaluated on the 600 most-traded candidates." Asked what it means, whether users
+should see it, and to fix it properly.
+
+## What it meant
+
+The results were incomplete. `services/scanner/src/refine.ts` evaluated the condition against only
+the 600 highest-`quoteVolume` stocks; the rest of the universe was never looked at. Because the cap
+is ordered by traded value and proximity to a support level is uncorrelated with turnover, it did not
+sample the market — it biased it toward mega-caps and hid exactly the mid- and small-caps such a
+screen exists to find.
+
+## Root cause
+
+`Vol % to S` exposes no filter-facing parameter (`ScannerVolumeLevelRequest` is `{ timeframe }`, with
+fixed `VOLUME_SUPPORT_RESISTANCE_DEFAULTS`). By the rule already recorded in `ARCHITECTURE.md` — "if
+the filter exposes a parameter it belongs in `refine.ts`; if it does not, it belongs in the snapshot"
+— it should never have been in the capped tier. This is the same defect that made "MACD Divergence
+buy" return nothing market-wide, and it was fixed the same way.
+
+Three further defects found while tracing it:
+
+- `SCANNER_REFINE_MAX_CANDIDATES` was dead config: defined, threaded through `index.ts` → `server.ts`
+  → `ScanOptions`, and never read. Both caps were hardcoded.
+- `stripScannerLocalFilters` still stripped Supertrend and MACD-divergence filters that had already
+  moved into the snapshot, inflating the candidate count so the cap bit more often than it needed to.
+- The results footer said "All results loaded" underneath the truncation banner. Both could not be
+  true, and the footer is the line users read.
+
+## Checklist
+
+- [x] Benchmark the snapshot cost before deciding what to move (this decided the design)
+- [x] Move volume-scored S/R (`SRVS`/`SRVR`) into the snapshot; keep auto trend lines out of it
+- [x] Replace the flat 600 with a cost-weighted latency budget; wire `refineMaxCandidates` through
+- [x] Narrow `stripScannerLocalFilters` to the conditions still rebuilt per scan
+- [x] Bump `SCANNER_ALGO_VERSION` to `scanner-v3`
+- [x] Typed `coverage.localSeries` from the engine through to the client
+- [x] Split the notice into incomplete-coverage vs informational; show magnitude
+- [x] Stop the footer claiming "All results loaded" on a partial search
+- [x] Log truncation, which had no telemetry at all
+- [x] Tests: service (83 pass) and two e2e cases in a real browser
+- [x] `ARCHITECTURE.md`: new tiering, the budget, and the version-bump outage window
+- [ ] Deploy: needs a market-closed window (see review, below)
+
+## Review
+
+**The measurement drove the design.** On 1,000 daily bars: `computeSeriesMetrics` costs 2.615 ms per
+symbol, volume-scored S/R adds 0.178 ms (+6.8%), auto trend lines add 3.865 ms (+148%). So volume S/R
+moved into the snapshot and trend lines deliberately did not — precomputing them would make every
+refresh ~2.5× more expensive for every symbol on every interval whether or not a scan asks. Measuring
+the residual refine path then showed slopes at 0.029 ms and pivot S/R at 0.047 ms against trend lines
+at 3.298 ms — a ~70× spread.
+
+That spread is why the fix is not "raise 600 to something bigger". A single flat symbol cap was wrong
+in both directions at once: it hid ~85% of the market from a slope scan to save three hundredths of a
+second, while still letting a trend-line scan block the event loop for two. The cap is now a latency
+budget — the summed measured cost of the conditions a query names, divided into 1.5 s, clamped
+between a 200 floor and the (now live) `SCANNER_REFINE_MAX_CANDIDATES` ceiling. Slope and pivot scans
+are effectively uncapped; trend-line scans resolve a few hundred. A test pins that a 1,500-candidate
+pivot scan is no longer truncated at all.
+
+**On whether users should see the message:** yes, and that part was never the bug. A screener that
+silently under-reports is worse than one that admits it. What was wrong was that the message carried
+no magnitude, shared a bar with "fundamental data is 3 minutes old", had no telemetry, and was
+contradicted by the footer directly beneath it. Truncation is now typed data rather than prose, so
+the UI can be honest structurally instead of by string-matching.
+
+**Not done, and deliberately.** Auto trend lines stay in `refine.ts` — the measurement says the
+snapshot cannot afford them, and moving them blind was explicitly rejected. The live-scanner baseline
+(`coverage.universe`, real candidate counts) still needs to be taken against prod before cutover; it
+sizes the window rather than changing any code.
+
+**Deployment is the one thing left, and it is not routine.** The `scanner-v3` bump invalidates the
+whole snapshot, and because `scanner_metrics` is keyed `(venue, symbol, interval)` with the version as
+a stamp, two versions cannot coexist — so there is no staged cutover. `/scanner` will answer 503 from
+the moment `deleteStaleVersionRows` runs until the refresh queue drains, then ramp back symbol by
+symbol. This must go out in a market-closed window. `ARCHITECTURE.md` previously described a bump as
+"self-healing instead of an outage", which was optimistic; that has been corrected.
