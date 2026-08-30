@@ -4265,6 +4265,16 @@ key the file defines into a mode-`0600` temporary `--env-file` using the value
 bash already parsed — quoting therefore behaves exactly as it did under pm2,
 nothing added to the file later is silently dropped, and no other runner
 environment variable (the Actions token included) reaches the container. The
+deploy user deliberately cannot modify this source-of-truth file. Computed
+service defaults that must survive a later release therefore require a
+privileged, atomic edit which retains `root:ooo` ownership and mode `0640`;
+loosening the file permissions is not part of the recovery path. Production
+now persists exactly one `SCANNER_URL=http://scanner:8090` assignment under
+that contract, so subsequent releases source the scanner network address
+before `ensure_scanner_url_env` runs instead of relying on per-container
+injection.
+
+The
 sole filtered key is `PROCHARTS_SUPABASE_PROXY_TARGET`: production still had a
 pm2-era loopback copy in `app.env`, which overrode the image environment and made
 `/api/ready` probe itself even though the frozen rewrites pointed at Kong. The
