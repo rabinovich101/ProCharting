@@ -1,3 +1,129 @@
+# Add forex, commodities and government bonds
+
+## Goal
+
+Chart forex pairs, commodity futures and government bonds alongside the existing crypto,
+stocks and indices — persisted in `market_candles` exactly like stocks (same lake, same
+backfill, same daily tail cron), and lighting up the Forex / Bonds / Futures search tabs that
+shipped with no data behind them.
+
+## Where the data comes from
+
+**Yahoo Finance, through the existing market-data lake — no new provider or credential.**
+`fetchYahooCandles` builds `${YAHOO_CHART_BASE}/${encodeURIComponent(symbol)}` and is fully
+symbol-generic. 46 symbols probed live, all 46 returned valid OHLC plus session metadata.
+
+**Alpaca was evaluated and rejected** (probed with the repo's live keys): forex returns
+`403 insufficient grants` and its schema is `bp`/`mp`/`ap` — bid/mid/ask, no OHLC; fixed income
+is latest-quote-only with no history endpoint; futures/commodities return `404`. It stays
+US-equities-only, which `STOCK_SYMBOL_PATTERN` already enforces.
+
+## Checklist
+
+### Phase 1 — Lake accepts the symbols and the venues
+- [x] Widen `YAHOO_SYMBOL_PATTERN` to admit `=` in both copies (`upstream/stocks.ts:9`,
+      `app/api/stocks/_lib.ts:14`) — `EURUSD=X`/`GC=F`/`ZN=F` were rejected at 6 call sites
+- [x] Widen `DEEP_LINKABLE_SYMBOL_PATTERN` (`ChartWorkspace.tsx`) so `?symbol=` round-trips
+- [x] `VENUES` → 5 members (`services/market-data/src/types.ts`)
+- [x] Venue-scope the OHLC>0 rule — see "Correction" below, it was 5 layers not 1
+- [x] Migration `026_multi_asset_venues.sql` — venue CHECKs, venue-scoped positivity,
+      scanner enqueue narrowing
+- [x] Regression test pinning the Alpaca exclusion
+
+### Phase 2 — Route the venue end to end
+- [x] `LakeVenue` → 5 members; `isLakeVenue`; `lakeVenueForSymbol` seed-derived
+- [x] `symbol-venue.ts`: 3 venues, prefixes `FOREX:`/`COMMODITY:`/`BOND:`, labels,
+      `isYahooFinanceVenue` as a set, new `isEquityVenue`
+- [x] Sync sites: `VENUE_QUOTE_SUFFIXES`, `CANDLE_SNAPSHOT_VENUES`, `parseIdentity`,
+      `getAssetTypeForVenue`, `getSymbolMarketDescription`, `createFallbackSymbolSearchOption`,
+      `candle-response-authority`
+- [x] Confirmed no change needed: `ALLOWED_VENUES`, `MCP_MARKETS`
+
+### Phase 3 — Precision
+- [x] Split `isEquityVenue` out of `isYahooFinanceVenue` so the equity tick cap stops applying
+- [x] Seed-declared decimals returned directly (pin, not just cap — a cap cannot pad `1.35340`)
+
+### Phase 4 — Seed catalog and search
+- [x] `YAHOO_INSTRUMENT_SEEDS` (46) in `lib/marketCatalog.ts` with declared class, exchange,
+      currency, tick — generated from live Yahoo metadata, names curated
+- [x] Seed options wired into the search catalog; commodities → `futures` tab (as TradingView does)
+- [x] Distinct per-class search tags (a naive `[class, category]` produced "forex forex")
+- [x] `symbol-logo.tsx`: stop requesting crypto CDN icons for Yahoo instruments; class icons
+
+### Phase 5 — Persistence and backfill
+- [x] `symbols/{forex,commodities,bonds}.txt`, generated from the seed catalog
+- [x] `VENUE` knob in `backfill-us-market.sh` (the CLI already supported `--venue`)
+- [x] Daily tail workflow loops the venues sequentially
+
+### Phase 6 — Sessions
+- [x] No code needed — Yahoo returns real `currentTradingPeriod` windows for all three classes
+
+## Correction found during implementation
+
+**The OHLC>0 rule is enforced in five layers, not one.** The plan found only `validateCandle`.
+Also enforced by the DB CHECK `market_candles_ohlc_positive`, `stock-stream.ts:114-126`,
+`stock-candle-snapshot-cache.ts:110-122` and `candle-validation.ts:34-42` — and layers 3-5 are
+*batch-atomic*, so one legitimate negative bar fails the whole request rather than leaving a gap.
+Resolution: the three client-side validators check *shape* (finite, nonnegative volume, high/low
+envelope) and no longer judge sign; the business rule stays at the two persistence boundaries,
+where the venue is known.
+
+**A sixth venue constraint only surfaced against a real database**: `scanner_refresh_queue_venue`,
+reached through the `market_candles_scanner_enqueue_*` triggers. Every new-venue insert failed on
+it. The scanner is a US-equity screener with no fundamentals for a currency pair, so the fix
+narrows the enqueue triggers to `('stocks','indices')` rather than widening a constraint that
+honestly documents the scanner's scope.
+
+## Review — what changed
+
+22 files. The shape of the work is a venue-registry widening plus one migration; there is no new
+provider code because the Yahoo upstream was already symbol-generic.
+
+- **Service** (`services/market-data`): 5 venues, `venueAllowsNonPositivePrices`, an options arg on
+  `validateCandle` threaded through `db.ts` / `server.ts` / `repair-quarantined-candles.ts`,
+  `=` admitted by the symbol pattern.
+- **App**: 3 client venues and their prefixes; seed-derived `lakeVenueForSymbol`; the 7 sync sites;
+  seed-declared precision; the 46-instrument catalog; search and logo wiring.
+- **Infra**: migration 026; three universe files; a `VENUE` knob in the backfill script; the daily
+  tail workflow loops all four venues.
+- **Tests**: `tests/multi-asset-venues.test.mts` (new, registered in the chain), plus venue-scoped
+  validation cases and the Alpaca-exclusion invariant in the service suite.
+
+### Verified
+- 256 app tests + 248 market-data tests pass; both projects typecheck clean; lint unchanged
+  (the 109 pre-existing errors are all in `packages/scanner-core/*` and `middleware.ts`).
+- Migration applied to the local Supabase DB: 162,448 existing rows intact, and all six
+  constraint cases behave (negative WTI accepted under `commodities`, the identical row rejected
+  under `stocks`, unknown venue rejected, envelope still enforced, scanner queue untouched,
+  equity enqueue still working).
+- Lake served all three classes end to end and **persisted** them — a second request is
+  `x-market-data-source: db`. Intraday shape is correct: `EURUSD=X` 1h has 830 bars over the same
+  span where `^TNX` has 245 (24/5 vs US-session).
+- In the browser: EURUSD renders 5 decimals padded (`O 1.16577 H 1.16591 L 1.15821 C 1.15870`),
+  GC=F at COMEX with volume, ^TNX at 3 decimals; the SSE relay opens on `/api/stocks/stream`;
+  **no `/api/binance` request fires for a Yahoo symbol** (the `binance-spot` fallback is the
+  hazard that guard protects against); Forex/Bonds tabs populate; searching "gold" finds `GC=F`.
+
+### Known limitations (deliberate, not oversights)
+- The **Futures tab lists crypto perpetuals first**, so commodities are far down when browsing
+  with an empty query. This is pre-existing catalog array order, not a regression; search by name
+  works. Fixing it means sorting the empty-query list by `popularity`, which would also reorder
+  the All tab — out of scope here.
+- **32nds display** for Treasury futures (`ZN=F 107.875` = `107'28`) is not implemented; they
+  render as 5-decimal prices.
+- **`USX` (US cents)** is carried in the seed for 8 grains/softs/livestock contracts but not
+  surfaced in the UI. Values are stored exactly as Yahoo sends them, matching other platforms.
+- **No venue-level session schedule.** CME products read "open" during the Sunday and
+  17:00-18:00 ET breaks. This is the legend glyph only; candles are unaffected.
+- **Long-tail search** still only covers the 46 seeded instruments. The TradingView scanner
+  serves `forex` (6,333), `futures` (53,641) and `bonds` (1,161) through the same POST the
+  directory worker already uses, but its namespaces (`FX_IDC:EURUSD`, `TVC:DE10Y`) need a Yahoo
+  mapping layer and it returns quotes, not OHLC.
+- **Yahoo intraday retention is a rolling window** (1m 30d, 5m-30m 60d, 1h+ 730d), so deep
+  intraday history accrues only as the lake keeps ingesting — the same position stocks are in.
+
+---
+
 # Reduce GitHub Actions spend
 
 Requested 2026-08-29: review the workflows and cut unnecessary Actions usage.

@@ -17,6 +17,13 @@ const finiteNumber = (value: unknown): number | null => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
+// A price of zero or below is not a shape error. WTI crude settled at -$37.63 on 2020-04-20 and
+// short-dated Treasury yields printed through zero in March 2020, so these are real bars that a
+// chart must render. The business rule still exists, but it belongs at the persistence boundary
+// where the venue is known (services/market-data validateCandle + the market_candles CHECK), not
+// here: these validators are batch-atomic, so rejecting one legitimate bar fails the entire
+// request rather than leaving a gap. Finiteness, nonnegative volume and the high/low envelope
+// below are unchanged and still apply to every venue.
 /** One strict client boundary shared by HTTP, WebSocket, merge, and cache paths. */
 export const parseCanonicalCandleFields = (fields: RawCandleFields): Candle | null => {
   const time = finiteNumber(fields.time);
@@ -33,13 +40,9 @@ export const parseCanonicalCandleFields = (fields: RawCandleFields): Candle | nu
     !Number.isSafeInteger(time) ||
     time <= 0 ||
     open === null ||
-    open <= 0 ||
     high === null ||
-    high <= 0 ||
     low === null ||
-    low <= 0 ||
     close === null ||
-    close <= 0 ||
     volume === null ||
     volume < 0 ||
     high < Math.max(open, close) ||

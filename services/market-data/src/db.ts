@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { validateCandle, type Candle, type SourcedCandle, type Venue } from './types.ts';
+import {
+  validateCandle,
+  venueAllowsNonPositivePrices,
+  type Candle,
+  type SourcedCandle,
+  type Venue,
+} from './types.ts';
 import type { Interval } from './intervals.ts';
 
 const { Pool } = pg;
@@ -268,7 +274,9 @@ const upsertCandlesWithExecutor = async (
   const volumes: number[] = [];
   const sourceProviders: string[] = [];
   for (const candle of candles) {
-    const reason = validateCandle(candle);
+    const reason = validateCandle(candle, {
+      allowNonPositivePrices: venueAllowsNonPositivePrices(venue),
+    });
     if (reason !== null) {
       throw new Error(`Invalid candle at time ${String(candle.time)}: ${reason}.`);
     }

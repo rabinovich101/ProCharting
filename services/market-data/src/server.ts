@@ -34,6 +34,7 @@ import {
   isVenue,
   toTuple,
   validateCandle,
+  venueAllowsNonPositivePrices,
   type Candle,
   type Venue,
 } from './types.ts';
@@ -444,7 +445,7 @@ const handleProScriptScreen = async (
   }
 };
 
-const parseCandleRows = (value: unknown): Candle[] => {
+const parseCandleRows = (value: unknown, venue: Venue): Candle[] => {
   if (!Array.isArray(value))
     throw new Error('candles must be an array of [time, open, high, low, close, volume] rows.');
   if (value.length > MAX_INGEST_ROWS)
@@ -456,7 +457,9 @@ const parseCandleRows = (value: unknown): Candle[] => {
     }
     const [time, open, high, low, close, volume] = row;
     const candle = { time, open, high, low, close, volume } as Candle;
-    const reason = validateCandle(candle);
+    const reason = validateCandle(candle, {
+      allowNonPositivePrices: venueAllowsNonPositivePrices(venue),
+    });
     if (reason !== null) {
       throw new Error(`candles[${index}] is invalid: ${reason}.`);
     }
@@ -538,7 +541,7 @@ const handleIngest = async (db: Db, request: http.IncomingMessage, res: http.Ser
 
   let candles: Candle[];
   try {
-    candles = dedupeAndSort(parseCandleRows(body.candles));
+    candles = dedupeAndSort(parseCandleRows(body.candles, venue));
   } catch (error) {
     return sendJson(res, 400, {
       error: error instanceof Error ? error.message : 'Invalid candles.',

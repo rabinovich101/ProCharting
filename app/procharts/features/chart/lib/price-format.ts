@@ -1,5 +1,11 @@
 import { priceToScaleValue, scaleValueToPrice } from '@/features/chart/lib/price-scale';
-import { getSymbolVenue, isYahooFinanceVenue } from '@/features/chart/lib/symbol-venue';
+import {
+  getSymbolVenue,
+  isEquityVenue,
+  isYahooFinanceVenue,
+  stripExchangePrefix,
+} from '@/features/chart/lib/symbol-venue';
+import { YAHOO_SEED_DECIMALS } from '@/lib/marketCatalog';
 import type { PriceScaleMode } from '@/features/chart/types/rendering';
 
 export const MAX_PRICE_DECIMALS = 8;
@@ -35,13 +41,28 @@ const priceDecimalsBySymbol = new Map<string, number>();
 // TradingView renders those at the instrument's tick via its per-symbol pricescale,
 // so the learned value is capped the same way instead of trailing a half-cent print.
 const getPriceDecimalsCap = (symbol: string, value: number) => {
-  if (!isYahooFinanceVenue(getSymbolVenue(symbol))) return MAX_PRICE_DECIMALS;
+  const venue = getSymbolVenue(symbol);
+  if (!isYahooFinanceVenue(venue)) return MAX_PRICE_DECIMALS;
+  if (!isEquityVenue(venue)) return MAX_PRICE_DECIMALS;
   return Math.abs(value) >= 1 ? 2 : 4;
+};
+
+// Forex, commodities and bonds do not trade on the equity tick, and unlike equities their tick
+// is known up front, so the catalog states it instead of the feed teaching it. Pinning matters
+// in both directions: Yahoo serialises float32, so EURUSD arrives as 1.1654876470565796 and
+// would learn six decimals, while GBPUSD at 1.3534 would learn only four -- TradingView shows
+// 1.16549 and 1.35340. A learned value cannot pad, because it never sees the trailing zero.
+const getDeclaredPriceDecimals = (symbol: string): number | undefined => {
+  const venue = getSymbolVenue(symbol);
+  if (!isYahooFinanceVenue(venue) || isEquityVenue(venue)) return undefined;
+  return YAHOO_SEED_DECIMALS.get(stripExchangePrefix(symbol));
 };
 
 export const getPriceDecimals = (symbol: string | null | undefined, value: number) => {
   const observed = countPriceDecimals(value);
   if (!symbol) return Math.max(observed, 2);
+  const declared = getDeclaredPriceDecimals(symbol);
+  if (declared !== undefined) return declared;
   const cap = getPriceDecimalsCap(symbol, value);
   const remembered = priceDecimalsBySymbol.get(symbol) ?? 0;
   const decimals = Math.min(Math.max(remembered, observed, 2), cap);

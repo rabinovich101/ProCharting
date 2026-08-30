@@ -14,8 +14,9 @@
 #   INTERVALS   space-separated, default all 11, deepest first
 #   SLEEP_MS    pause between upstream windows (default 300)
 #   MAX_WINDOWS per tail/history phase (default 1000000 = effectively unbounded)
-#   SYMBOLS     symbols file path (default /tmp/procharting-market-data/us-stocks.txt)
-#   REFRESH     0 = reuse an existing symbols file, 1 = refetch (default 1)
+#   VENUE       stocks (default) | indices | forex | commodities | bonds
+#   SYMBOLS     symbols file path (default: the checked-in universe for VENUE)
+#   REFRESH     0 = reuse an existing symbols file, 1 = refetch (default 1; stocks only)
 #   BUILD_IMAGE 0 = reuse the deployed image, 1 = build before running (default 1)
 #   TAIL_ONLY   1 = refresh recent tails without walking older history (default 0)
 #   USE_ALPACA  1 = load optional credentials from PROCHARTS_ENV_FILE (default 0)
@@ -32,7 +33,13 @@ RUNTIME_DIR="${PROCHARTING_SUPABASE_RUNTIME_DIR:-/home/ooo/procharts-supabase/ru
 APP_ENV_FILE="${PROCHARTS_ENV_FILE:-/etc/procharts/app.env}"
 COMPOSE_FILE="$SERVICE_DIR/docker-compose.yml"
 WORK_DIR="${PROCHARTING_MARKET_DATA_WORK_DIR:-/tmp/procharting-market-data}"
-SYMBOLS_FILE="${SYMBOLS:-$WORK_DIR/us-stocks.txt}"
+VENUE="${VENUE:-stocks}"
+case "$VENUE" in
+  stocks) DEFAULT_SYMBOLS_FILE="$WORK_DIR/us-stocks.txt" ;;
+  indices|forex|commodities|bonds) DEFAULT_SYMBOLS_FILE="$SERVICE_DIR/symbols/$VENUE.txt" ;;
+  *) echo "[us-backfill] unsupported VENUE \"$VENUE\"." >&2; exit 1 ;;
+esac
+SYMBOLS_FILE="${SYMBOLS:-$DEFAULT_SYMBOLS_FILE}"
 INTERVALS="${INTERVALS:-1d 1w 1M 1h 4h 8h 12h 30m 15m 5m 1m}"
 SLEEP_MS="${SLEEP_MS:-300}"
 MAX_WINDOWS="${MAX_WINDOWS:-1000000}"
@@ -99,7 +106,7 @@ for interval in $INTERVALS; do
     break
   fi
 done
-if [[ "$HAS_INTRADAY" == "1" && "${ALLOW_LARGE_BACKFILL:-0}" != "1" ]]; then
+if [[ "$HAS_INTRADAY" == "1" && "$VENUE" == "stocks" && "${ALLOW_LARGE_BACKFILL:-0}" != "1" ]]; then
   echo "[us-backfill] intraday full-universe ingestion can consume hundreds of millions of rows." >&2
   echo "[us-backfill] Set ALLOW_LARGE_BACKFILL=1 after confirming database capacity." >&2
   exit 1
@@ -122,7 +129,9 @@ else
 fi
 
 if [[ -z "${MIN_FREE_GB+x}" ]]; then
-  if [[ "$USE_ALPACA" == "1" ]]; then MIN_FREE_GB=1000; else MIN_FREE_GB=200; fi
+  if [[ "$VENUE" != "stocks" ]]; then MIN_FREE_GB=5
+  elif [[ "$USE_ALPACA" == "1" ]]; then MIN_FREE_GB=1000
+  else MIN_FREE_GB=200; fi
 fi
 if [[ "$USE_ALPACA" != "0" && "$USE_ALPACA" != "1" ]]; then
   echo "[us-backfill] USE_ALPACA must be 0 or 1." >&2
@@ -149,14 +158,19 @@ if [[ "$MIN_FREE_GB" != "0" && "$AVAILABLE_KB" -lt $((MIN_FREE_GB * 1024 * 1024)
 fi
 echo "[us-backfill] host disk free: $((AVAILABLE_KB / 1024 / 1024)) GiB"
 
-if [[ "$REFRESH" == "1" || ! -s "$SYMBOLS_FILE" ]]; then
-  echo "[us-backfill] refreshing symbol universe -> $SYMBOLS_FILE"
-  node "$SERVICE_DIR/scripts/fetch-us-symbols.mjs" --output="$SYMBOLS_FILE"
+if [[ "$VENUE" == "stocks" ]]; then
+  if [[ "$REFRESH" == "1" || ! -s "$SYMBOLS_FILE" ]]; then
+    echo "[us-backfill] refreshing symbol universe -> $SYMBOLS_FILE"
+    node "$SERVICE_DIR/scripts/fetch-us-symbols.mjs" --output="$SYMBOLS_FILE"
+  fi
+elif [[ ! -s "$SYMBOLS_FILE" ]]; then
+  echo "[us-backfill] missing universe file $SYMBOLS_FILE." >&2
+  exit 1
 fi
 SYMBOLS_FILE="$(cd "$(dirname "$SYMBOLS_FILE")" && pwd)/$(basename "$SYMBOLS_FILE")"
 SYMBOL_COUNT="$(awk 'NF && $1 !~ /^#/ { count += 1 } END { print count + 0 }' "$SYMBOLS_FILE")"
 INTERVAL_COUNT="$(wc -w <<< "$INTERVALS" | tr -d ' ')"
-echo "[us-backfill] $SYMBOL_COUNT symbols x $INTERVAL_COUNT intervals; order: $INTERVALS"
+echo "[us-backfill] venue $VENUE: $SYMBOL_COUNT symbols x $INTERVAL_COUNT intervals; order: $INTERVALS"
 
 if [[ "$BUILD_IMAGE" == "1" ]]; then
   echo "[us-backfill] building current market-data image"
@@ -184,10 +198,11 @@ for interval in $INTERVALS; do
     --env-file "$RUNTIME_DIR/.env" \
     -f "$COMPOSE_FILE" \
     run --rm --no-deps \
-    -v "$SYMBOLS_FILE:/symbols/us-stocks.txt:ro" \
+    -v "$SYMBOLS_FILE:/symbols/universe.txt:ro" \
     market-data \
     node dist/services/market-data/src/backfill.js \
-      --symbols-file=/symbols/us-stocks.txt \
+      --venue="$VENUE" \
+      --symbols-file=/symbols/universe.txt \
       --intervals="$interval" \
       --sleep-ms="$SLEEP_MS" \
       --max-windows="$MAX_WINDOWS" \

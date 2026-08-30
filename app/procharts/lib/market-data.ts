@@ -1,3 +1,5 @@
+import { YAHOO_SEED_ASSET_CLASS } from '@/lib/marketCatalog';
+
 // Client for the self-hosted market-data lake (services/market-data).
 // `null` means the lake was not able to answer. Stock OHLCV callers fail closed;
 // they never bypass persistence by serving a direct provider response.
@@ -5,12 +7,29 @@
 const MARKET_DATA_URL = process.env.MARKET_DATA_URL?.replace(/\/+$/, '');
 const LAKE_TIMEOUT_MS = Number(process.env.MARKET_DATA_TIMEOUT_MS ?? 14_000) || 14_000;
 
-export type LakeVenue = 'stocks' | 'indices';
+export type LakeVenue = 'stocks' | 'indices' | 'forex' | 'commodities' | 'bonds';
 
-// Indices reach the same Yahoo/Alpaca upstreams as stocks; the caret prefix
-// (^GSPC) is the only reliable index signal available at the API boundary.
+const LAKE_VENUES: ReadonlySet<string> = new Set<LakeVenue>([
+  'stocks',
+  'indices',
+  'forex',
+  'commodities',
+  'bonds',
+]);
+
+export const isLakeVenue = (value: string): value is LakeVenue => LAKE_VENUES.has(value);
+
+// Every venue here reaches the same Yahoo upstream; the venue is a storage partition, not a
+// provider choice. It has to be derivable from the symbol alone because four separate callers
+// resolve it independently -- this route, the SSE stream, the MCP candle bridge and the Redis
+// snapshot cache. Passing it as a request parameter from only one of them would split a series
+// across two partitions: history under `forex`, live tail under `stocks`.
+//
+// The seed catalog is consulted first because the symbol shape cannot carry the answer: `=F` is
+// shared by GC=F (a commodity) and ZN=F (a bond future), and DX-Y.NYB has no suffix at all.
+// Anything unseeded keeps the original rule, so all ~12,690 equities and indices are unaffected.
 export const lakeVenueForSymbol = (symbol: string): LakeVenue =>
-  symbol.startsWith('^') ? 'indices' : 'stocks';
+  YAHOO_SEED_ASSET_CLASS.get(symbol.toUpperCase()) ?? (symbol.startsWith('^') ? 'indices' : 'stocks');
 
 export interface LakeCandlesRequest {
   venue: LakeVenue;
@@ -102,7 +121,7 @@ export const parseLakeCandleBatchPayload = (payload: unknown): LakeCandleBatchRe
   const asOf = payload.asOf;
   const coverage = payload.coverage;
   const requested = payload.requested;
-  if ((venue !== 'stocks' && venue !== 'indices') || typeof interval !== 'string' || !interval) {
+  if (typeof venue !== 'string' || !isLakeVenue(venue) || typeof interval !== 'string' || !interval) {
     return null;
   }
   if (asOf !== null && !isPositiveSafeInteger(asOf)) return null;

@@ -1,12 +1,16 @@
-// Upstream candle sources for stocks and indices. Ported from the app's proven
-// provider code (app/procharts/app/api/stocks/_lib.ts) — the lake is
-// an independent service, so this duplication is deliberate and bounded here.
+// Upstream candle sources for every Yahoo-served venue: stocks, indices, forex,
+// commodities and bonds. Ported from the app's proven provider code
+// (app/procharts/app/api/stocks/_lib.ts) — the lake is an independent service,
+// so this duplication is deliberate and bounded here.
 
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Candle, SourcedCandle } from '../types.ts';
 import { canonicalPeriodOpen, INTERVAL_MS, utcDayStart, type Interval } from '../intervals.ts';
 
-export const YAHOO_SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.^-]{0,29}$/;
+// Caret prefixes are Yahoo indices and rate series (^GSPC, ^TNX); '=' carries the
+// forex and futures suffixes (EURUSD=X, GC=F, ZN=F). Kept deliberately
+// character-restricted because the value goes straight into a URL path.
+export const YAHOO_SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.^=-]{0,29}$/;
 const STOCK_SYMBOL_PATTERN = /^[A-Z]{1,5}(?:\.[A-Z])?$/;
 
 const YAHOO_CHART_BASE = 'https://query2.finance.yahoo.com/v8/finance/chart';

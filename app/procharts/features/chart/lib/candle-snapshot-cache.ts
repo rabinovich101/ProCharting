@@ -24,6 +24,9 @@ const CANDLE_SNAPSHOT_VENUES = new Set<Venue>([
   'bybit-inverse',
   'stocks',
   'indices',
+  'forex',
+  'commodities',
+  'bonds',
   'expression',
 ]);
 

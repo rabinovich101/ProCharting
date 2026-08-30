@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { validateCandle, type Candle } from '../src/types.ts';
+import { validateCandle, venueAllowsNonPositivePrices, type Candle } from '../src/types.ts';
 
 const validCandle: Candle = {
   time: 1_700_000_000_000,
@@ -35,4 +35,65 @@ test('candle validation accepts zero volume and enforces every storage invariant
   for (const { candle, reason } of invalidCases) {
     assert.match(validateCandle(candle) ?? '', reason);
   }
+});
+
+test('non-positive prices are venue-scoped: real for commodities and bonds, a defect elsewhere', () => {
+  // WTI crude settled at -$37.63 on 2020-04-20. That bar has to persist, not quarantine.
+  const negativeCrude: Candle = {
+    time: 1_587_340_800_000,
+    open: 11.66,
+    high: 11.74,
+    low: -40.32,
+    close: -37.63,
+    volume: 274_753,
+  };
+
+  assert.equal(validateCandle(negativeCrude, { allowNonPositivePrices: true }), null);
+  assert.match(
+    validateCandle(negativeCrude) ?? '',
+    /must be finite and greater than 0/,
+    'the strict rule must still hold when the option is not set',
+  );
+
+  // A zero-rate print, as short-dated Treasury yields produced in March 2020.
+  const zeroYield: Candle = {
+    time: 1_583_452_800_000,
+    open: 0.1,
+    high: 0.1,
+    low: 0,
+    close: 0,
+    volume: 0,
+  };
+  assert.equal(validateCandle(zeroYield, { allowNonPositivePrices: true }), null);
+
+  // Relaxing the sign rule must not relax anything else.
+  assert.match(
+    validateCandle(
+      { ...negativeCrude, high: -50 },
+      { allowNonPositivePrices: true },
+    ) ?? '',
+    /high must be greater than or equal to open and close/,
+  );
+  assert.match(
+    validateCandle(
+      { ...negativeCrude, volume: -1 },
+      { allowNonPositivePrices: true },
+    ) ?? '',
+    /volume must be finite and greater than or equal to 0/,
+  );
+  assert.match(
+    validateCandle(
+      { ...negativeCrude, close: Number.NaN },
+      { allowNonPositivePrices: true },
+    ) ?? '',
+    /close must be finite/,
+  );
+});
+
+test('venueAllowsNonPositivePrices only opens up the classes that need it', () => {
+  assert.equal(venueAllowsNonPositivePrices('commodities'), true);
+  assert.equal(venueAllowsNonPositivePrices('bonds'), true);
+  assert.equal(venueAllowsNonPositivePrices('stocks'), false);
+  assert.equal(venueAllowsNonPositivePrices('indices'), false);
+  assert.equal(venueAllowsNonPositivePrices('forex'), false);
 });

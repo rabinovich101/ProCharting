@@ -958,9 +958,17 @@ workspace setters; Zustand does not persist or hydrate a competing copy.
 
 ## Market Data Lake (services/market-data)
 
-A standalone Dockerized service owns historical OHLCV storage for **stocks and
-indices only** — crypto (Binance/Bybit) is deliberately untouched and still flows
-through the app's existing direct-upstream routes. The app asks the lake first;
+A standalone Dockerized service owns historical OHLCV storage for the five
+Yahoo-served venues — **stocks, indices, forex, commodities and bonds** — while
+crypto (Binance/Bybit) is deliberately untouched and still flows through the app's
+existing direct-upstream routes. Forex, commodities and bonds were added on the
+existing Yahoo upstream without a new provider or credential: `fetchYahooCandles`
+builds `${YAHOO_CHART_BASE}/${encodeURIComponent(symbol)}` and is fully
+symbol-generic, so `EURUSD=X`, `GC=F` and `^TNX` reach it unchanged. Alpaca stays
+US-equities-only, and `STOCK_SYMBOL_PATTERN` is what enforces that: it rejects every
+non-equity symbol shape, so `getStockProviderMode` returns `'yahoo'` for them
+regardless of credentials (Alpaca has no futures endpoint, no historical fixed
+income, and its forex API returns bid/mid/ask rather than OHLC). The app asks the lake first;
 the lake serves what it has from Postgres, fetches only the missing head/tail
 ranges from the external APIs, persists them, and thereby grows into a full
 historical archive over time.
@@ -1318,7 +1326,13 @@ reason to bypass the canonical lake.
   on any error/timeout — default 14s via `MARKET_DATA_TIMEOUT_MS`;
   `fetchLakeCandlesResult` additionally exposes the lake refresh state and
   treats a missing header during a mixed-version rollout as degraded;
-  `lakeVenueForSymbol`: `^`-prefixed → `indices`, else `stocks`; enabled only
+  `lakeVenueForSymbol`: the seed catalog (`lib/marketCatalog.ts`) first, then
+  `^`-prefixed → `indices`, else `stocks`. It is seed-driven because the symbol
+  shape cannot decide: `=F` is shared by `GC=F` (commodities) and `ZN=F` (bonds),
+  and `DX-Y.NYB` carries no suffix. Deriving it from the symbol rather than
+  passing a request parameter keeps the four independent callers — this route,
+  the SSE stream, the MCP candle bridge and the Redis snapshot cache — from
+  splitting one series across two storage partitions; enabled only
   when `MARKET_DATA_URL` is set). `app/api/stocks/route.ts` and
   `lib/mcp/candles.ts` use the returned persisted tuples; a missing URL, outage,
   or invalid lake response returns an application error and never serves an
@@ -2812,7 +2826,14 @@ symbol so a tick that lands round cannot flicker the display narrower. This repl
 magnitude bucket (`>= 1` meant 2 decimals) that rendered XRP's `1.0802` as `1.08`,
 LINK's `8.276` as `8.28` and DOGE's `0.07011` as `0.0701`: those rows changed only when
 a move crossed a whole cent, so live prices looked frozen. Deriving from the data rather
-than a tick-size endpoint keeps one rule across all seven venues. The same value feeds
+than a tick-size endpoint keeps one rule across the crypto and equity venues. The three
+non-equity Yahoo venues are the deliberate exception: forex, commodities and bonds declare
+their tick in the seed catalog and `getPriceDecimals` returns it directly, because their
+precision is known up front and learning gets it wrong in both directions — Yahoo serialises
+float32, so `EURUSD=X` arrives as `1.1654876470565796` and would learn six decimals, while
+`1.3534` would learn four. A learned value also cannot pad, and TradingView shows `1.35340`.
+`isEquityVenue` exists to keep the regulated-equity cap ($0.01 tick) off those venues while
+`isYahooFinanceVenue` continues to select the lake/SSE transport for all five. The same value feeds
 the price axis, the last-price badge, the crosshair, drawing labels, the OHLC legend,
 the buy/sell buttons and every watchlist cell, so no two surfaces can disagree — and the
 axis width is measured with it, so wider labels are not clipped.
