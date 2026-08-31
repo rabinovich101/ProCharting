@@ -40,8 +40,8 @@ its *empty* state while loading.
 - [x] `AuthGate` renders the workbench shell instead of `null`
 
 ### Phase 2 — chart pane
-- [ ] `pane-overlays.tsx` loading branch becomes a content-shaped chart skeleton, no scrim
-- [ ] Retire `.loading-panel` / `.loading-line`
+- [x] `pane-overlays.tsx` loading branch becomes a content-shaped chart skeleton, no scrim
+- [x] Retire `.loading-panel` / `.loading-line`
 
 ### Phase 3 — widget bar
 - [ ] `watchlistStockQuotesSettled` / `watchlistCryptoQuotesSettled` + `isQuotePending`

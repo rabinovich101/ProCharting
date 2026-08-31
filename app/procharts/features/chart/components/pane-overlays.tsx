@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 
+import { ChartFieldSkeleton } from '@/components/app-shell-skeleton';
+
 import type { RailZoomMarquee } from '@/features/chart/types/rendering';
 import { IndicatorLegendCollapseProvider } from './indicator-legend-collapse-context';
 
@@ -65,13 +67,16 @@ export function PaneOverlays({
           />
         )}
 
+      {/* Loading gets no scrim and no card. Error and empty below keep both, because
+          those are messages the reader has to stop and read; this one is the pane
+          arriving, so it is drawn as the pane's own chrome in place
+          (design/DESIGN.md § States). */}
       {pane.loading && (
-        <div className="chart-overlay">
-          <div className="loading-panel">
-            <span className="loading-line" />
-            <span className="loading-line short" />
-            <span className="state-copy">Loading market data</span>
-          </div>
+        <div className="chart-pane-loading" aria-busy="true">
+          <ChartFieldSkeleton />
+          <span className="sr-only" role="status">
+            Loading market data
+          </span>
         </div>
       )}
 

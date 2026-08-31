@@ -7496,6 +7496,17 @@ button.watchlist-advanced-row:hover {
    frame from the terminal, so it gets its own composition rather than a resized
    chart shell. */
 
+/* A pane still fetching candles. Sits over the canvas with no scrim and no card:
+   the reader is not being told something, they are watching the pane arrive. */
+.chart-pane-loading {
+  inset: 0;
+  position: absolute;
+}
+
+.chart-pane-loading > .shell-skeleton-plot {
+  height: 100%;
+}
+
 /* AuthGate is not inside a .chart-terminal of its own until the wall renders, so
    its loading frame supplies the same column box the terminal would have. */
 .auth-gate-loading {
@@ -7538,7 +7549,6 @@ button.watchlist-advanced-row:hover {
   min-height: 34px;
 }
 
-.loading-panel,
 .state-panel {
   align-items: center;
   background: color-mix(in srgb, var(--surface-1) 88%, transparent);
@@ -7552,19 +7562,6 @@ button.watchlist-advanced-row:hover {
   padding: 18px;
 }
 
-.loading-line {
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
-  border-radius: 999px;
-  height: 9px;
-  overflow: hidden;
-  width: 180px;
-}
-
-.loading-line.short {
-  width: 126px;
-}
-
-.state-copy,
 .state-panel span {
   color: var(--text-muted);
   font-size: var(--type-body-dense-size);

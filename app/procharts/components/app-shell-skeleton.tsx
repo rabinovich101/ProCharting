@@ -16,6 +16,34 @@ const WIDGETBAR_ROWS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 const PRICE_TICKS = [0, 1, 2, 3, 4, 5, 6, 7];
 const TIME_TICKS = [0, 1, 2, 3, 4, 5];
 
+/**
+ * One chart pane's worth of chrome — used both by the shell above and by a pane
+ * that is still fetching candles (`pane-overlays.tsx`), so the two never drift.
+ *
+ * The plot itself is deliberately NOT a skeleton. A canvas's shape is not a
+ * rectangle of fill, and a slab that size reads as a broken image. What the reader
+ * can expect to see arrive is the chart's chrome, so that is what is drawn: the
+ * legend line where `.instrument-legend-overlay` sits, the price-axis badge column
+ * down the right edge, and the time axis along the bottom.
+ */
+export function ChartFieldSkeleton() {
+  return (
+    <div className="shell-skeleton-plot">
+      <Skeleton variant="text" width={190} height={11} />
+      <div className="shell-skeleton-axis">
+        {PRICE_TICKS.map((tick) => (
+          <Skeleton key={tick} variant="text" width={52} height={11} />
+        ))}
+      </div>
+      <div className="shell-skeleton-timeaxis">
+        {TIME_TICKS.map((tick) => (
+          <Skeleton key={tick} variant="text" width={44} height={11} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** The chart terminal at `/` — topbar, drawing rail, plot, widget bar. */
 export function ChartShellSkeleton() {
   return (
@@ -35,23 +63,7 @@ export function ChartShellSkeleton() {
             <Skeleton key={tool} width={26} height={26} />
           ))}
         </div>
-        {/* The plot is a canvas, and a canvas's shape is not a rectangle of fill — a
-            slab that size reads as a broken image. What the reader can actually
-            expect to see arrive is the chart's chrome, so that is what is drawn:
-            the legend line, the price-axis badge column, and the time axis. */}
-        <div className="shell-skeleton-plot">
-          <Skeleton variant="text" width={190} height={11} />
-          <div className="shell-skeleton-axis">
-            {PRICE_TICKS.map((tick) => (
-              <Skeleton key={tick} width={52} height={11} variant="text" />
-            ))}
-          </div>
-          <div className="shell-skeleton-timeaxis">
-            {TIME_TICKS.map((tick) => (
-              <Skeleton key={tick} width={44} height={11} variant="text" />
-            ))}
-          </div>
-        </div>
+        <ChartFieldSkeleton />
         <div className="shell-skeleton-widgetbar">
           <Skeleton variant="text" width={84} height={11} />
           {WIDGETBAR_ROWS.map((row) => (
