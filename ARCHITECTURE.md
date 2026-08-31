@@ -54,6 +54,36 @@ Chart rails, canvas overlays, scanner tables, backtester ledgers, and native
 dialog workflows remain domain components because their behavior and markup are
 part of the product contract rather than generic design-system controls.
 
+`components/ui/skeleton.tsx` is the one primitive there that is hand-authored
+against design tokens rather than copied from shadcn, because every layer
+consumes it: the auth gates, the chart pane, the widget bar, the scanner table
+and the backtester ledgers. It is content-shaped by contract — the caller passes
+the width and height of whatever it stands in for, so the component owns a
+radius and a fill but never a dimension, and a row cannot reflow when its value
+arrives. Its 140ms anti-strobe delay lives in the CSS (`--motion-skeleton-in`),
+so callers must not debounce around it. `components/app-shell-skeleton.tsx`
+composes it into the two whole-page loading frames (`ChartShellSkeleton`,
+`WorkbenchShellSkeleton`) plus the `ChartFieldSkeleton` that the chart pane and
+the chart shell share; it sits at the top level rather than in `features/chart`
+so `features/auth` can consume it without crossing into another feature.
+
+Loading is a first-class state across the app rather than a per-surface
+improvisation. `EmailConfirmationGuard` and `AuthGate` render their
+destination's own frame while `getSession()` is in flight — the guard reads the
+pathname so `/scanner` and `/backtester` get the workbench frame and its light
+polarity instead of the chart's. Surfaces that could not distinguish "not
+fetched yet" from "fetched, no value" were given the missing flag rather than
+being styled around it: `watchlistStockQuotesSettled` /
+`watchlistCryptoQuotesSettled` and `assetDetailsLoading` in `ChartWorkspace`,
+consumed through `isQuotePending()` and rendered by
+`features/chart/components/widgetbar-value.tsx`, whose `WbValue` makes the fork
+at the call site because the `widgetbar-format.ts` formatters only ever see a
+non-finite number. `WB_NO_VALUE` is the shared em-dash sentinel those two sides
+agree on. Panels that previously rendered their *empty* state mid-fetch — the
+alerts panel, the community indicator catalog, the backtester trades and
+symbols ledgers — now separate the two, because claiming there is nothing here
+is a claim the code has not earned while a read is still out.
+
 `ChartWorkspace` intentionally remains the largest application module, but it no
 longer owns unrelated browser/infrastructure concerns. Chart layout definitions,
 venue/endpoint routing, timeframe constants, candle transport/normalization,
@@ -5759,6 +5789,36 @@ The process (Propose → Draw → Review → Promote → Implement → Verify �
 per-stage rules, the AI-session rules, and the definition of done lives in
 `design/WORKFLOW.md`. Verification is Playwright screenshot parity (app ↔ gallery ↔
 reference, both themes) plus a no-hardcoded-colors grep gate on changed CSS.
+
+### Loading subsystem (`skeleton`)
+
+`DESIGN.md § States` specifies four members, not three: `skeleton` sits beside
+`empty-state`, `error-banner` and `notice-warn`, drawn in
+`gallery/components/loading-states.html`. Two colour tokens carry it —
+`--skeleton-base` and `--skeleton-sheen` — and both are **aliases** of the
+surface ladder (the hover fill, and the rung above it) rather than new values.
+They exist as named roles so a surface with its own palette can re-point them
+locally instead of forking the recipe; `features/scanner/scanner.module.css`
+does exactly that on `.shell`, since that page still carries its
+pre-migration light palette. Because a custom property substitutes in the scope
+where it is *declared*, both must be declared in every block that declares the
+ladder — `:root`/`[data-theme="light"]` in `tokens.css`, and `.chart-terminal`
+plus `.chart-terminal[data-theme="light"]` in `globals.css`.
+
+Two motion tokens complete it: `--motion-skeleton` (1400ms linear sweep, the
+system's slowest motion — a flash is an event, a skeleton is a condition) and
+`--motion-skeleton-in` (160ms ease after a 140ms delay). The delay with
+`animation-fill-mode: both` is the anti-strobe rule: a fetch that resolves
+faster than 140ms never paints a placeholder. Colour never animates — the sheen
+is a fixed gradient on a pseudo-element that *translates*, because `color-mix()`
+inside `@keyframes` does not survive the CSS build (the same constraint that
+shapes `.price-flash`). `prefers-reduced-motion: reduce` hides the sheen and
+drops the fade-in, leaving a static block that appears immediately.
+
+`tests/e2e/loading-states.spec.ts` is the regression gate. Loading states are
+invisible at full speed, so it holds `/auth/v1/*` or `/api/*` open with route
+interception — an expired session token is what forces `getSession()` through a
+network refresh and holds the auth gates open from outside the app.
 
 ### Typography subsystem (Sentry scale)
 
