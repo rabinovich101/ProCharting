@@ -1,3 +1,33 @@
+# Dedicated GitHub Actions self-hosted CI runner
+
+## Goal
+
+Move trusted, repeatable CI and release-image builds from billable GitHub-hosted runners to a dedicated Proxmox VM without letting build workloads contend with the production `procharts` VM. Keep jobs that intentionally depend on GitHub-hosted attestation trust or carry Kubernetes production credentials on GitHub-hosted runners.
+
+## Plan
+
+- Reuse the repository-scoped GitHub runner model, but give CI its own VM and unique `procharts-ci` label. The existing `procharts-vm` runner remains deployment-only because it shares VM 102 with the live application and has only 2.5 GB free on its root filesystem.
+- Create an Ubuntu 24.04 cloud-image VM on Proxmox with four vCPUs, 4 GB guaranteed / 8 GB maximum ballooned RAM, a 40 GB thin-provisioned disk, DHCP networking, QEMU guest agent, Docker, and a non-login `gha` service account. The runner service executes one job at a time; GitHub queues excess work.
+- Route same-repository PRs and protected-branch pushes to `procharts-ci`, while fork PRs retain `ubuntu-latest` isolation. Route the VM image-build job to `procharts-ci`; keep the production deployment job on `procharts-vm`.
+- Keep Kubernetes image publication GitHub-hosted because its provenance verification explicitly rejects self-hosted runners. Keep Kubernetes deployment GitHub-hosted so its kubeconfig is never written to the persistent CI VM.
+- Pin every action used by a self-hosted workflow to a full commit SHA, retain read-only default token permissions, and add bounded Docker/workspace cleanup so the persistent guest cannot fill its disk.
+
+## Checklist
+
+- [x] Inspect repository workflows, GitHub permissions, existing runner registration, and recent workflow behavior.
+- [x] Inspect the Proxmox host and production runner VM capacity without changing `.env`.
+- [x] Provision and patch the isolated `procharts-ci` VM.
+- [x] Install Docker and the GitHub Actions runner as a systemd service under the non-login `gha` account.
+- [x] Register the runner at repository scope with the unique `procharts-ci` label and verify it is online.
+- [x] Migrate safe CI and VM image-build jobs with fork isolation and pinned actions.
+- [x] Add runner cleanup and operational documentation; update `ARCHITECTURE.md`.
+- [ ] Validate workflow syntax, run the relevant local checks, dispatch a real self-hosted workflow, and inspect it in GitHub/DevTools.
+- [ ] Commit, push, and confirm the working tree and temporary test artifacts are clean.
+
+## Review
+
+Pending implementation and end-to-end verification.
+
 # Add forex, commodities and government bonds
 
 ## Goal
