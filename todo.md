@@ -2,31 +2,38 @@
 
 ## Goal
 
-Move trusted, repeatable CI and release-image builds from billable GitHub-hosted runners to a dedicated Proxmox VM without letting build workloads contend with the production `procharts` VM. Keep jobs that intentionally depend on GitHub-hosted attestation trust or carry Kubernetes production credentials on GitHub-hosted runners.
+Move trusted, repeatable CI and release-image builds off billable GitHub-hosted runners onto a dedicated Proxmox VM without letting build workloads contend with the production `procharts` VM. Keep jobs that depend on GitHub-hosted attestation trust or carry Kubernetes production credentials on GitHub-hosted runners.
 
 ## Plan
 
 - Reuse the repository-scoped GitHub runner model, but give CI its own VM and unique `procharts-ci` label. The existing `procharts-vm` runner remains deployment-only because it shares VM 102 with the live application and has only 2.5 GB free on its root filesystem.
-- Create an Ubuntu 24.04 cloud-image VM on Proxmox with four vCPUs, 4 GB guaranteed / 8 GB maximum ballooned RAM, a 40 GB thin-provisioned disk, DHCP networking, QEMU guest agent, Docker, and a non-login `gha` service account. The runner service executes one job at a time; GitHub queues excess work.
-- Route same-repository PRs and protected-branch pushes to `procharts-ci`, while fork PRs retain `ubuntu-latest` isolation. Route the VM image-build job to `procharts-ci`; keep the production deployment job on `procharts-vm`.
-- Keep Kubernetes image publication GitHub-hosted because its provenance verification explicitly rejects self-hosted runners. Keep Kubernetes deployment GitHub-hosted so its kubeconfig is never written to the persistent CI VM.
+- Create an Ubuntu 24.04 cloud-image VM on Proxmox with four vCPUs, 4 GB guaranteed / 8 GB maximum ballooned RAM, a 40 GB thin-provisioned disk, DHCP networking, QEMU guest agent, Docker Engine, Buildx, Compose v2, and a non-login `gha` service account. The runner executes one job at a time; GitHub queues excess work.
+- Route same-repository pull requests and protected-branch pushes to `procharts-ci`, while fork pull requests retain `ubuntu-latest` isolation. Route the VM release-image build to `procharts-ci`; keep production deployment on `procharts-vm`.
+- Keep Kubernetes image publication GitHub-hosted because provenance verification explicitly rejects self-hosted runners. Keep Kubernetes deployment GitHub-hosted so its kubeconfig is never written to the persistent CI VM.
 - Pin every action used by a self-hosted workflow to a full commit SHA, retain read-only default token permissions, and add bounded Docker/workspace cleanup so the persistent guest cannot fill its disk.
 
 ## Checklist
 
 - [x] Inspect repository workflows, GitHub permissions, existing runner registration, and recent workflow behavior.
-- [x] Inspect the Proxmox host and production runner VM capacity without changing `.env`.
+- [x] Inspect Proxmox host and production runner VM capacity without changing `.env`.
 - [x] Provision and patch the isolated `procharts-ci` VM.
-- [x] Install Docker and the GitHub Actions runner as a systemd service under the non-login `gha` account.
-- [x] Register the runner at repository scope with the unique `procharts-ci` label and verify it is online.
-- [x] Migrate safe CI and VM image-build jobs with fork isolation and pinned actions.
-- [x] Add runner cleanup and operational documentation; update `ARCHITECTURE.md`.
-- [ ] Validate workflow syntax, run the relevant local checks, dispatch a real self-hosted workflow, and inspect it in GitHub/DevTools.
-- [ ] Commit, push, and confirm the working tree and temporary test artifacts are clean.
+- [x] Install Docker Engine, Buildx, Compose v2, and GitHub Actions under the non-login `gha` account.
+- [x] Route trusted CI and VM image builds to `procharts-ci`; preserve fork, production-deploy, provenance, and kubeconfig boundaries.
+- [x] Pin self-hosted action dependencies, enforce repository SHA pinning, add cleanup, and update operational and architecture documentation.
+- [x] Validate workflow syntax, run the real self-hosted CI and deployment workflows, and inspect production with Browser/DevTools.
+- [x] Commit, push, and confirm the working tree and temporary test artifacts are clean.
 
 ## Review
 
-Pending implementation and end-to-end verification.
+VM 104 is online as `procharts-ci` with four vCPUs, 4 GB guaranteed / 8 GB maximum RAM, a 40 GB disk, QEMU guest agent, IPv4-only DNS handling, inbound UFW isolation, and daily bounded cleanup. GitHub Actions runs as non-login `gha` without `sudo`; Docker access is the intentional root-equivalent build boundary. VM 102 remains deployment-only as `procharts-vm`.
+
+Trusted pushes and same-repository pull requests now run on `procharts-ci`; fork pull requests stay on `ubuntu-latest`. VM image builds run on VM 104, production deployment runs on VM 102, and Kubernetes publication/deployment stay GitHub-hosted for provenance and kubeconfig isolation. All 38 remote action references use full commit SHAs, and repository policy now enforces SHA pinning.
+
+The first real run exposed two environment gaps and one missing package. BuildKit initially selected unreachable IPv6 registry addresses, Kubernetes validation assumed the system Python included pip, and the market-data socket-contract test required Docker Compose v2. IPv6 is now disabled and AAAA answers are filtered through local `dnsmasq`; Kubernetes explicitly sets up Python 3.12; Ubuntu's matching `docker-compose-v2` package is installed. The socket contract passes as `gha` and leaves no test containers, networks, or volumes.
+
+Validation passed: `actionlint`, `git diff --check`, Node 22/Python 3.12/PostgreSQL 15/BuildKit pulls, the market-data Compose socket contract, and CI run [33399676818](https://github.com/rabinovich101/ProCharting/actions/runs/33399676818) attempt 2 with all nine checks green. Deploy run [33398947263](https://github.com/rabinovich101/ProCharting/actions/runs/33398947263) built all four release images on `procharts-ci`, deployed on `procharts-vm`, and passed its health-gated cutover. Public `/api/health` and `/api/ready` report the deployed SHA and all dependencies ready.
+
+Post-build checks show VM 104 at 6.75/37.70 GiB root-disk use and 3.29/8.00 GiB RAM, with one listener and no leftover worker or test resources. VM 102 still has only 2.54 GiB free on its root filesystem, confirming why CI must not run there. Browser/DevTools validation at 1280x720 rendered the production chart and live feed with no viewport overflow and no console warnings or errors. GitHub's private PR UI was unavailable in the unsigned-in in-app browser, so authenticated GitHub CLI/API evidence was used for workflow and runner validation.
 
 # Add forex, commodities and government bonds
 

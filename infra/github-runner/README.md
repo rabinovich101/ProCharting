@@ -15,6 +15,8 @@ The runner VLAN has IPv4 routing but no routed IPv6. The guest disables IPv6 thr
 
 The `runner` account is the SSH administration account. The Actions service runs as the non-login `gha` account from `/opt/actions-runner`; `gha` has Docker access because the repository builds container images, but it has no `sudo` grant. Treat Docker access as root-equivalent and do not schedule untrusted code on this guest.
 
+The CI image requires Docker Engine, Buildx, and Docker Compose v2. On the Ubuntu 24.04 guest these come from matching Ubuntu packages; Compose is `docker-compose-v2`. Verify both `docker buildx version` and `docker compose version` as `gha` after provisioning or upgrading the guest. The market-data socket-contract test exercises Compose and fails before starting containers if the plugin is absent.
+
 The repository runner is registered with the single custom label `procharts-ci`. GitHub executes one job at a time on a runner, so parallel CI jobs queue on this VM. Add another isolated runner VM with the same label if build latency later matters more than capacity.
 
 ## Workflow routing
@@ -23,7 +25,7 @@ The repository runner is registered with the single custom label `procharts-ci`.
 
 Kubernetes publication and deployment remain GitHub-hosted. Publication verifies provenance with `--deny-self-hosted-runners`, while deployment handles the production kubeconfig. Moving either job would weaken its current trust boundary.
 
-All actions scheduled on the self-hosted runners are pinned to full commit SHAs. The repository defaults `GITHUB_TOKEN` to read-only; individual jobs add only the package permissions they require. Registration tokens are short-lived and must never be stored in the repository, Proxmox VM configuration, or cloud-init metadata.
+All actions scheduled on the self-hosted runners are pinned to full commit SHAs, and the repository setting `sha_pinning_required` enforces that rule. The repository defaults `GITHUB_TOKEN` to read-only; individual jobs add only the package permissions they require. Registration tokens are short-lived and must never be stored in the repository, Proxmox VM configuration, or cloud-init metadata.
 
 ## Operations
 
