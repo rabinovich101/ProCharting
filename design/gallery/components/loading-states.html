@@ -178,34 +178,51 @@
 
   <section class="spec-section">
     <h2>app shell — the terminal while the session resolves</h2>
-    <div class="pc-skeleton-shell" style="height: 300px;" aria-busy="true">
-      <div class="pc-skeleton-shell-topbar">
-        <span class="pc-skeleton" style="height: 22px; width: 104px;"></span>
-        <span class="pc-skeleton" style="height: 22px; width: 44px;"></span>
-        <span class="pc-skeleton" style="height: 22px; width: 30px;"></span>
-        <span class="pc-skeleton" style="height: 22px; width: 30px;"></span>
-        <span class="pc-skeleton" style="height: 22px; width: 68px;"></span>
-        <span style="flex: 1 1 auto;"></span>
-        <span class="pc-skeleton" style="height: 22px; width: 76px;"></span>
-      </div>
-      <div class="pc-skeleton-shell-stage">
-        <div class="pc-skeleton-shell-rail">
-          <span class="pc-skeleton" style="height: 26px; width: 26px;"></span>
-          <span class="pc-skeleton" style="height: 26px; width: 26px;"></span>
-          <span class="pc-skeleton" style="height: 26px; width: 26px;"></span>
-          <span class="pc-skeleton" style="height: 26px; width: 26px;"></span>
-          <span class="pc-skeleton" style="height: 26px; width: 26px;"></span>
+    <div class="pc-artboard-shell">
+      <div class="pc-shell-skeleton" aria-busy="true">
+        <div class="pc-shell-skeleton-topbar">
+          <span class="pc-skeleton" style="height: 22px; width: 104px;"></span>
+          <span class="pc-skeleton" style="height: 22px; width: 44px;"></span>
+          <span class="pc-skeleton" style="height: 22px; width: 30px;"></span>
+          <span class="pc-skeleton" style="height: 22px; width: 30px;"></span>
+          <span class="pc-skeleton" style="height: 22px; width: 68px;"></span>
+          <span class="pc-shell-skeleton-spacer"></span>
+          <span class="pc-skeleton" style="height: 22px; width: 76px;"></span>
         </div>
-        <div class="pc-skeleton-shell-plot">
-          <span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 190px;"></span>
-          <span class="pc-skeleton" style="height: 100%; min-height: 120px; width: 100%;"></span>
-        </div>
-        <div class="pc-skeleton-shell-widgetbar">
-          <span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 84px;"></span>
-          <span class="pc-skeleton" style="height: 24px; width: 100%;"></span>
-          <span class="pc-skeleton" style="height: 24px; width: 100%;"></span>
-          <span class="pc-skeleton" style="height: 24px; width: 100%;"></span>
-          <span class="pc-skeleton" style="height: 24px; width: 100%;"></span>
+        <div class="pc-shell-skeleton-stage">
+          <div class="pc-shell-skeleton-rail">
+            <span class="pc-skeleton" style="height: 26px; width: 26px;"></span>
+            <span class="pc-skeleton" style="height: 26px; width: 26px;"></span>
+            <span class="pc-skeleton" style="height: 26px; width: 26px;"></span>
+            <span class="pc-skeleton" style="height: 26px; width: 26px;"></span>
+            <span class="pc-skeleton" style="height: 26px; width: 26px;"></span>
+            <span class="pc-skeleton" style="height: 26px; width: 26px;"></span>
+          </div>
+          <div class="pc-shell-skeleton-plot">
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 190px;"></span>
+            <div class="pc-shell-skeleton-axis">
+              <span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 52px;"></span>
+              <span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 52px;"></span>
+              <span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 52px;"></span>
+              <span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 52px;"></span>
+              <span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 52px;"></span>
+            </div>
+            <div class="pc-shell-skeleton-timeaxis">
+              <span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 44px;"></span>
+              <span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 44px;"></span>
+              <span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 44px;"></span>
+              <span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 44px;"></span>
+              <span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 44px;"></span>
+            </div>
+          </div>
+          <div class="pc-shell-skeleton-widgetbar">
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 84px;"></span>
+            <span class="pc-skeleton" style="height: 24px;"></span>
+            <span class="pc-skeleton" style="height: 24px;"></span>
+            <span class="pc-skeleton" style="height: 24px;"></span>
+            <span class="pc-skeleton" style="height: 24px;"></span>
+            <span class="pc-skeleton" style="height: 24px;"></span>
+          </div>
         </div>
       </div>
     </div>
@@ -215,6 +232,77 @@
       the slots. The screen it replaces was a 28px spinner centred on an otherwise empty canvas, which told the
       reader the app was busy but not that it was <em>arriving</em>. A shell that already has the right shape
       also means nothing reflows when the real chrome mounts.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>app shell — the workbench while the session resolves</h2>
+    <div class="pc-artboard-shell">
+      <div class="pc-shell-skeleton pc-shell-skeleton-workbench" aria-busy="true">
+        <div class="pc-shell-skeleton-topbar">
+          <span class="pc-skeleton" style="height: 24px; width: 132px;"></span>
+          <span class="pc-shell-skeleton-spacer"></span>
+          <span class="pc-skeleton" style="height: 24px; width: 96px;"></span>
+        </div>
+        <div class="pc-shell-skeleton-stage">
+          <div class="pc-shell-skeleton-filters">
+            <span class="pc-skeleton" style="height: 28px; width: 112px;"></span>
+            <span class="pc-skeleton" style="height: 28px; width: 112px;"></span>
+            <span class="pc-skeleton" style="height: 28px; width: 112px;"></span>
+            <span class="pc-skeleton" style="height: 28px; width: 112px;"></span>
+            <span class="pc-skeleton" style="height: 28px; width: 112px;"></span>
+          </div>
+          <div class="pc-shell-skeleton-rows">
+          <div class="pc-shell-skeleton-row">
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+          </div>
+          <div class="pc-shell-skeleton-row">
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+          </div>
+          <div class="pc-shell-skeleton-row">
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+          </div>
+          <div class="pc-shell-skeleton-row">
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+          </div>
+          <div class="pc-shell-skeleton-row">
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+          </div>
+          <div class="pc-shell-skeleton-row">
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+            <span class="pc-skeleton pc-skeleton-text" style="height: 11px;"></span>
+          </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note"><code>/scanner</code> and <code>/backtester</code> are not shaped like the chart — a
+      taller bar, a filter rail, a results table — and they render in the light polarity. The guard therefore
+      reads the pathname and picks the frame that matches the destination: painting the terminal's frame in
+      front of the screener would swap one shape for a different one a second later, which is a worse lie than
+      the blank it replaced.</p>
   </section>
 
 <script src="../preview.js"></script>

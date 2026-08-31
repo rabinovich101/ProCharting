@@ -59,7 +59,7 @@ its *empty* state while loading.
 - [x] `tests/e2e/loading-states.spec.ts` (route interception to hold the state open)
 - [x] App ↔ gallery parity in both themes
 - [x] Grep gates: no hardcoded colors, no numeric font-size/weight in changed CSS
-- [ ] Regression suites re-run; `ARCHITECTURE.md` synced
+- [x] Regression suites re-run; `ARCHITECTURE.md` synced
 
 ## Review
 
@@ -118,6 +118,11 @@ Three decisions worth keeping:
 - Production `next build` clean. Unit suites: watchlist-columns, watchlist-symbols,
   chart-alerts, document-title, scanner ×3, backtester ×2, strategy — all pass.
 - Design gates clean on every changed CSS file; 2 hardcoded `#dfe4f2` removed.
+- App ↔ gallery parity checked **mechanically**, not by eye: a declaration-level diff of
+  all 19 shipped `.skeleton*` / `.shell-skeleton*` rules against their `.pc-*` reference
+  reports no drift and no shipped rule without a drawn reference. Stage 7 back-ports
+  (`flex: none`, the chart-chrome plot, the workbench frame) landed in the gallery first.
+- Regression: `signed-out-auth.spec.ts` 15/15 pass.
 
 ### Gotchas found
 

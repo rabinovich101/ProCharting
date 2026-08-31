@@ -1471,6 +1471,9 @@ html, body {
   background: var(--skeleton-base);
   border-radius: var(--radius-xs);
   display: block;
+  /* The caller's width is the point — a skeleton in a flex row must not be shrunk
+     below the size of the thing it stands in for. */
+  flex: none;
   overflow: hidden;
   position: relative;
 }
@@ -1505,19 +1508,20 @@ html, body {
   .pc-skeleton::after { opacity: 0; }
 }
 
-/* The app shell while the session resolves. Not a component in its own right — it is
-   the terminal's real frame (--chart-topbar-height, --chart-rail-width) with skeletons
-   in the slots, so the loading screen is the app arriving rather than a spinner in a
-   void. Rows and table cells need no recipe of their own: a skeleton drops straight
-   into .pc-panel-row and .pc-table td, which is the whole point of content-shaping. */
-.pc-skeleton-shell {
+/* Copied verbatim from app/globals.css — the app mounts this inside a
+   .chart-terminal, which is already a 100dvh flex column, so it fills its parent
+   rather than declaring a viewport height of its own. The spec page supplies that
+   box with .pc-artboard-shell below. */
+.pc-shell-skeleton {
   background: var(--surface-0);
-  border: 1px solid var(--border-subtle);
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
+  min-height: 0;
   overflow: hidden;
 }
-.pc-skeleton-shell-topbar {
+
+.pc-shell-skeleton-topbar {
   align-items: center;
   background: color-mix(in srgb, var(--surface-1) 96%, #000000);
   border-bottom: 1px solid var(--border-subtle);
@@ -1526,14 +1530,20 @@ html, body {
   min-height: var(--chart-topbar-height);
   padding: 0 var(--space-4);
 }
-.pc-skeleton-shell-stage {
+
+.pc-shell-skeleton-spacer {
+  flex: 1 1 auto;
+}
+
+.pc-shell-skeleton-stage {
   display: grid;
   flex: 1 1 auto;
-  grid-template-columns: var(--chart-rail-width) minmax(0, 1fr) 240px;
+  grid-template-columns: var(--chart-rail-width) minmax(0, 1fr) auto;
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
-.pc-skeleton-shell-rail {
+
+.pc-shell-skeleton-rail {
   align-items: center;
   background: color-mix(in srgb, var(--surface-1) 94%, var(--surface-0));
   border-right: 1px solid var(--border-subtle);
@@ -1542,17 +1552,172 @@ html, body {
   gap: var(--space-3);
   padding: var(--space-4) 0;
 }
-.pc-skeleton-shell-plot {
+
+/* The legend sits top-left where .instrument-legend-overlay does; the price axis
+   runs down the right edge and the time axis along the bottom, both on the same
+   bands the real axes occupy. The middle is left empty on purpose — see the note
+   in app-shell-skeleton.tsx. */
+.pc-shell-skeleton-plot {
   display: grid;
   gap: var(--space-4);
-  padding: var(--space-6);
+  grid-template-areas:
+    'legend axis'
+    'field  axis'
+    'time   axis';
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0;
+  padding: var(--space-5) var(--space-4) var(--space-4) var(--space-6);
 }
-.pc-skeleton-shell-widgetbar {
+
+.pc-shell-skeleton-plot > .skeleton {
+  grid-area: legend;
+}
+
+.pc-shell-skeleton-axis {
+  align-content: space-between;
+  display: grid;
+  grid-area: axis;
+  justify-items: end;
+  padding: var(--space-2) 0;
+}
+
+.pc-shell-skeleton-timeaxis {
+  display: flex;
+  grid-area: time;
+  justify-content: space-between;
+  padding-top: var(--space-3);
+}
+
+.pc-shell-skeleton-widgetbar {
+  align-content: start;
   background: var(--surface-1);
   border-left: 1px solid var(--border-subtle);
   display: grid;
   gap: var(--space-4);
   padding: var(--space-5);
+  width: 300px;
+}
+
+/* The workbench pages have a taller bar, a filter rail and a table — a different
+   frame from the terminal, so it gets its own composition rather than a resized
+   chart shell. */
+
+/* A pane still fetching candles. Sits over the canvas with no scrim and no card:
+   the reader is not being told something, they are watching the pane arrive. */
+.chart-pane-loading {
+  inset: 0;
+  position: absolute;
+}
+
+.chart-pane-loading > .pc-shell-skeleton-plot {
+  height: 100%;
+}
+
+/* A docked overlay whose chunk is still downloading. Sized by its host, so the
+   dock does not resize when the real surface mounts. */
+.chart-dock-skeleton {
+  display: grid;
+  gap: var(--space-5);
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  min-height: 160px;
+  padding: var(--space-6);
+}
+
+/* Community indicator rows still being fetched, on the list's own row rhythm. */
+.indicator-rows-skeleton {
+  display: grid;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-5);
+}
+
+/* Alert rows waiting on the account's saved list. Two lines per row — the title
+   over the condition — on the same 12px grid the real rows use. */
+.wb-alerts-skeleton {
+  display: grid;
+  gap: var(--space-6);
+  padding: var(--space-6);
+}
+
+.wb-alerts-skeleton-row {
+  display: grid;
+  gap: var(--space-4);
+}
+
+
+/* The workbench pages have a taller bar, a filter rail and a table — a different
+   frame from the terminal, so it gets its own composition rather than a resized
+   chart shell. */
+
+/* A pane still fetching candles. Sits over the canvas with no scrim and no card:
+   the reader is not being told something, they are watching the pane arrive. */
+.chart-pane-loading {
+  inset: 0;
+  position: absolute;
+}
+
+.chart-pane-loading > .pc-shell-skeleton-plot {
+  height: 100%;
+}
+
+/* A docked overlay whose chunk is still downloading. Sized by its host, so the
+   dock does not resize when the real surface mounts. */
+.chart-dock-skeleton {
+  display: grid;
+  gap: var(--space-5);
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  min-height: 160px;
+  padding: var(--space-6);
+}
+
+/* The workbench pages have a taller bar, a filter rail and a table — a different
+   frame from the terminal, so it gets its own composition rather than a resized
+   chart shell. Copied verbatim from app/globals.css. */
+
+.pc-shell-skeleton-workbench .pc-shell-skeleton-topbar {
+  min-height: 64px;
+  padding: 0 var(--space-8);
+}
+
+.pc-shell-skeleton-workbench .pc-shell-skeleton-stage {
+  align-content: start;
+  display: grid;
+  gap: var(--space-6);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  padding: var(--space-7) var(--space-8);
+}
+
+.pc-shell-skeleton-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.pc-shell-skeleton-rows {
+  display: grid;
+  gap: 1px;
+}
+
+.pc-shell-skeleton-row {
+  align-items: center;
+  border-bottom: 1px solid var(--border-subtle);
+  display: grid;
+  gap: var(--space-7);
+  grid-template-columns: minmax(0, 2fr) repeat(4, minmax(0, 1fr));
+  min-height: 34px;
+}
+
+/* Spec-page host only: the app's shell fills the viewport, so the artboard has to
+   supply the box it would otherwise inherit. Not part of the component. */
+.pc-artboard-shell {
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  height: 320px;
+  overflow: hidden;
 }
 
 .pc-empty {
