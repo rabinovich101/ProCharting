@@ -255,8 +255,9 @@ assert.equal(isScannerFieldFilterActive(pivotFilter()), true);
 assert.equal(isScannerFieldFilterActive(pivotFilter({ value: 'sell' })), true);
 assert.equal(hasActiveScannerIndicatorFilters([pivotFilter()]), true);
 
-// A pivot chip is resolved after the provider scan, so it is stripped from the provider query.
-assert.deepEqual(stripScannerLocalFilters([pivotFilter()]), []);
+// The divergence is precomputed into the snapshot, so `MPD` is on the row before the candidate
+// pass runs and the chip survives the strip rather than dropping out of it.
+assert.deepEqual(stripScannerLocalFilters([pivotFilter()]), [pivotFilter()]);
 
 // Identity separates the timeframes, so one chip per timeframe can sit on the rail.
 assert.notEqual(

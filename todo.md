@@ -1,3 +1,54 @@
+# Scanner unit suites: realign `stripScannerLocalFilters` tests with the snapshot tiering
+
+## Goal
+
+`pnpm run test` never finished. `test:scanner` failed at `tests/scanner.test.mts:1950`, and because
+the aggregate script is one `&&` chain, the 20 suites after it never ran at all — including the two
+that fail for the same reason (`test:scanner-supertrend`, `test:scanner-macd-pivot-divergence`).
+
+## Plan
+
+- Decide which side is wrong by reading `stripScannerLocalFilters` and its one production call site,
+  not by patching the assertion to match whatever the code now returns.
+- Fix the wrong side, and re-word the comments that assert the stale contract in prose.
+- Confirm the whole `test` chain runs end to end, since the failure was masking 20 suites.
+
+## Checklist
+
+- [x] Trace the three failures to one cause: `stripScannerLocalFilters` changed contract in `cc453e6`.
+- [x] Confirm the production side is the correct one (`services/scanner/src/metrics.ts` precomputes
+      `STD`/`STA`, `MPD`, `SRVR`/`SRVS`; `refine.ts` rebuilds only slopes, pivot S/R, trend lines).
+- [x] Update the three stale assertions and the comments that stated the old contract.
+- [x] `pnpm run test` green end to end (42/42 chained scripts).
+
+## Review
+
+**One root cause, three suites.** All three failures are the same assertion helper. `cc453e6`
+("stop the traded-value cap hiding most of the market") moved Supertrend, the MACD pivot divergence
+and the volume-scored S/R levels into the snapshot, and narrowed `stripScannerLocalFilters` from
+"drop every level, Supertrend and MACD-divergence filter" to "drop only the pivot S/R and trend-line
+filters". It updated the `services/scanner` tests but not the three app-level suites, which still
+pinned the pre-`cc453e6` contract.
+
+**The tests were the wrong side, and the fix is not cosmetic.** `stripScannerLocalFilters` has
+exactly one production caller: `refine.ts:181`, which narrows rows before reading history. It must
+strip precisely the families `refine.ts` is about to rebuild — `collectScannerSlopeRequests`,
+`collectScannerLevelRequests` (break levels only) and `collectScannerTrendlineRequests`. Everything
+else is already on the row from the snapshot, so stripping it would pick candidates without that
+condition applied and let the traded-value ordering hide rows that should have survived — the exact
+defect `cc453e6` was fixing. Restoring the old assertions would have re-broken it.
+
+**What changed.** Three assertions flipped from "dropped" to "kept", plus their comments, which
+described a "provider pass" / "sent upstream" model that no longer exists now that the scan is local.
+Two of them gained a companion case so they cannot pass vacuously: the volume-level one pairs
+`srVolumeResistanceDistance` with `srResistanceDistance` and the Supertrend one adds a pivot-S/R chip,
+so each asserts the boundary (snapshot filter survives, rebuilt filter drops) rather than just its own
+half. No production code changed.
+
+**Verification.** `pnpm run test` exits 0 with all 42 chained scripts running — 20 of which had never
+executed while `test:scanner` was failing, and all of which pass. No browser check: the change is three
+unit assertions with no rendered surface, so a Playwright run would prove nothing about it.
+
 # Watchlist panel layout persistence + TradingView row-gutter parity
 
 ## Goal
