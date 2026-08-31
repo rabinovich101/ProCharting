@@ -45,18 +45,21 @@ const independentStore = createChartWorkspaceStore();
 
 assert.deepEqual(readState(independentStore), INITIAL_CHART_WORKSPACE_STATE);
 
-assert.deepEqual(parseWorkspaceUiState({ widgetbarPage: null }), { widgetbarPage: null });
-assert.deepEqual(parseWorkspaceUiState({ widgetbarPage: 'watchlist', ignored: true }), {
-  widgetbarPage: 'watchlist',
-});
-assert.deepEqual(parseWorkspaceUiState({ widgetbarPage: 'alerts' }), {
-  widgetbarPage: 'alerts',
-});
-assert.deepEqual(parseWorkspaceUiState({ widgetbarPage: 'objectTree' }), {
-  widgetbarPage: 'objectTree',
-});
-for (const widgetbarPage of ['calendars', 'community', 'notifications', 'products'] as const) {
-  assert.deepEqual(parseWorkspaceUiState({ widgetbarPage }), { widgetbarPage });
+// The stored page vocabulary has to stay in step with `WidgetbarPageId`, which is why it
+// is asserted here rather than only in the storage module's own suite. The geometry the
+// same blob carries is covered by `tests/workspace-ui-state.test.mts`.
+assert.equal(parseWorkspaceUiState({ widgetbarPage: null })?.widgetbarPage, null);
+assert.equal(parseWorkspaceUiState({ widgetbarPage: 'watchlist', ignored: true })?.widgetbarPage, 'watchlist');
+for (const widgetbarPage of [
+  'watchlist',
+  'alerts',
+  'objectTree',
+  'calendars',
+  'community',
+  'notifications',
+  'products',
+] as const) {
+  assert.equal(parseWorkspaceUiState({ widgetbarPage })?.widgetbarPage, widgetbarPage);
 }
 assert.equal(parseWorkspaceUiState({ widgetbarPage: 'news' }), null);
 assert.equal(parseWorkspaceUiState({ widgetbarPage: 'help' }), null);

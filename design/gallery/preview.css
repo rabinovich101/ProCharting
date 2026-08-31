@@ -1133,6 +1133,15 @@ html, body {
 /* ---------- data-table ---------- */
 
 .pc-table-wrap { overflow: auto; overscroll-behavior: contain; }
+/* Detached header: the header is a sibling of the scroller, not a row inside it, so a
+   scrollbar that takes layout width would narrow the rows and leave every value a
+   scrollbar-width left of its own label. Hide it and the two keep one right edge. */
+.pc-table-scroller {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.pc-table-scroller::-webkit-scrollbar { display: none; }
 .pc-table {
   border-collapse: separate;
   border-spacing: 0;

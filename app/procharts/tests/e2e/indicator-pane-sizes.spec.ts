@@ -878,11 +878,14 @@ test.describe('indicator pane sizes', () => {
         }),
       )
       .toEqual([0, 1]);
+    // The blob also carries the bar's geometry (see `workspace-ui-state.ts`); what this
+    // test is about is that closing the bar persisted the page as `null`, and that the
+    // untouched sizes are still their defaults rather than something a page write invented.
     expect(
       await page.evaluate(() =>
         JSON.parse(window.localStorage.getItem('procharting:workspace-ui:v1') ?? 'null'),
       ),
-    ).toEqual({ widgetbarPage: null });
+    ).toEqual({ widgetbarPage: null, watchlistSplit: 0.5, widgetbarWidth: 302 });
 
     await page.reload();
     await waitForOscillatorPanes(page);

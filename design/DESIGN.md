@@ -581,6 +581,11 @@ components:
     guide: "2px color-mix(in srgb, {colors.accent} 12%, transparent), header top → body bottom"
     model: "resizes the column to its left; the last column is elastic and absorbs the delta"
     lastColumn: no resizer
+  data-table-detached-header:
+    scrollbar: hidden (scrollbar-width none + ::-webkit-scrollbar display none)
+    reason: "a scrollbar that takes layout width narrows the rows but not the header"
+    edgeGutter: "16px both sides — first cell content and last cell digits"
+    lastColumnInset: "8px table edge + 8px cell padding"
   data-table-sticky-col:
     backgroundColor: "{colors.surface-1}"
     shadow: "1px 0 0 {colors.border-subtle}"
@@ -1878,6 +1883,25 @@ right-hand neighbour instead makes every drag a two-column edit, and the reader 
 settle a layout — widening one column silently re-narrows the one they fixed a moment ago.
 The last column therefore has no resizer: it has no boundary of its own, only the table's
 edge.
+
+#### Detached header (`data-table-detached-header`)
+
+Some tables cannot scroll their header with their body — the watchlist's does not,
+because the resize guide is measured against a box the header and the list share.
+The moment the header sits *outside* the scroller, **the scroller must not take
+layout width from the rows**: on any platform with classic space-taking scrollbars
+every value slides a scrollbar-width left of the label above it, and a column of
+numbers that no longer lines up with its own header reads as broken alignment
+rather than as a scrollbar. Hide it — `scrollbar-width: none` plus the WebKit
+pseudo-element — so the header and the rows keep one right edge everywhere.
+Reserving the space instead (`scrollbar-gutter: stable`) also aligns them, but it
+buys the alignment with a permanent empty strip the reader never asked for.
+
+The **edge gutters are 16px on both sides** and are built from two halves, not one:
+the last numeric column stops `{spacing.s4}` short of the table's edge and carries
+another `{spacing.s4}` of its own padding, and the first cell's content clears the
+row's marker track by the same total. Both measured off TradingView's watchlist at
+its 300px default, which this table tracks.
 
 ### Metrics (`metric-tile`, `metric-band`)
 

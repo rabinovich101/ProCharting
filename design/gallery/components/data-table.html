@@ -247,6 +247,67 @@
   </section>
 
   <section class="spec-section">
+    <h2>data-table-detached-header — one right edge, scrollbar or not</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item">
+        <div class="pc-density-wb" style="border: 1px solid var(--border-subtle); border-radius: var(--radius-md); width: 300px; overflow: hidden;">
+          <table class="pc-table" style="width: 100%; table-layout: fixed;">
+            <colgroup><col /><col style="width: 84px;" /><col style="width: 70px;" /></colgroup>
+            <thead><tr><th scope="col">Symbol</th><th scope="col">Last</th><th scope="col">Chg%</th></tr></thead>
+          </table>
+          <div class="pc-table-scroller" style="height: 88px;">
+            <table class="pc-table" style="width: 100%; table-layout: fixed;">
+              <colgroup><col /><col style="width: 84px;" /><col style="width: 70px;" /></colgroup>
+              <tbody>
+                <tr><th scope="row">SPX</th><td>7,674.37</td><td data-tone="positive">0.43%</td></tr>
+                <tr><th scope="row">DJI</th><td>53,282.32</td><td data-tone="positive">0.98%</td></tr>
+                <tr><th scope="row">VIX</th><td>15.13</td><td data-tone="negative">−5.50%</td></tr>
+                <tr><th scope="row">NVDA</th><td>214.72</td><td data-tone="negative">−0.98%</td></tr>
+                <tr><th scope="row">AAPL</th><td>314.91</td><td data-tone="negative">−1.50%</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <span class="spec-tag">scroll the body — every value stays under its own label</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-density-wb" style="border: 1px solid var(--border-subtle); border-radius: var(--radius-md); width: 300px; overflow: hidden;">
+          <table class="pc-table" style="width: 100%; table-layout: fixed;">
+            <colgroup><col /><col style="width: 84px;" /><col style="width: 70px;" /></colgroup>
+            <thead><tr><th scope="col">Symbol</th><th scope="col">Last</th><th scope="col">Chg%</th></tr></thead>
+          </table>
+          <div style="height: 88px; overflow-y: scroll;">
+            <table class="pc-table" style="width: 100%; table-layout: fixed;">
+              <colgroup><col /><col style="width: 84px;" /><col style="width: 70px;" /></colgroup>
+              <tbody>
+                <tr><th scope="row">SPX</th><td>7,674.37</td><td data-tone="positive">0.43%</td></tr>
+                <tr><th scope="row">DJI</th><td>53,282.32</td><td data-tone="positive">0.98%</td></tr>
+                <tr><th scope="row">VIX</th><td>15.13</td><td data-tone="negative">−5.50%</td></tr>
+                <tr><th scope="row">NVDA</th><td>214.72</td><td data-tone="negative">−0.98%</td></tr>
+                <tr><th scope="row">AAPL</th><td>314.91</td><td data-tone="negative">−1.50%</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <span class="spec-tag">rejected · a scrollbar that takes width shifts every value</span>
+      </div>
+    </div>
+    <p class="spec-note">A header that scrolls with its body cannot drift, so this rule only applies to a
+      <strong>detached</strong> header — one that is a sibling of the scroller rather than a row inside it.
+      The watchlist's is detached because the resize guide is measured against a box the header and the list
+      share. There, a scrollbar that takes layout width narrows the rows without narrowing the header, and
+      every number lands a scrollbar-width left of the label above it; the reader does not read that as a
+      scrollbar, they read it as a column that no longer lines up. Hide it —
+      <code>scrollbar-width: none</code> plus the WebKit pseudo-element — and the two keep one right edge on
+      every platform. <code>scrollbar-gutter: stable</code> aligns them too, but pays for it with a permanent
+      empty strip.</p>
+    <p class="spec-note">The <strong>edge gutters are 16px on both sides</strong>, built from two halves: the
+      last numeric column stops <code>8px</code> short of the table's edge and carries another
+      <code>8px</code> of its own padding, and the first cell's content clears the row's marker track by the
+      same total. Measured off TradingView's watchlist at its 300px default, which this table tracks.</p>
+  </section>
+
+  <section class="spec-section">
     <h2>data-table-sticky-col — separation, not smear</h2>
     <div class="spec-row" style="align-items: flex-start;">
       <div class="spec-item" style="flex: 1 1 300px; min-width: 0;">

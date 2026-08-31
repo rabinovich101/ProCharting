@@ -9463,10 +9463,20 @@ button.watchlist-advanced-row:hover {
   padding-right: 8px;
 }
 
+/* The header row is a sibling of this scroller, not a child of it, so a scrollbar that
+   takes layout width narrows the rows without narrowing the header — every value then
+   sits a scrollbar-width left of its own column label. TradingView's list hides its
+   scrollbar for exactly this reason (measured: `scrollbar-width: none` on its scroller),
+   which keeps one right edge for the header and the rows on every platform. */
 .wb-watchlist-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.wb-watchlist-body::-webkit-scrollbar {
+  display: none;
 }
 
 /* --- column resizers ---
@@ -9915,6 +9925,8 @@ button.watchlist-advanced-row:hover {
   color: var(--wb-down);
 }
 
+/* `padding-right` is TradingView's, measured off its own symbol cell: without it a name
+   long enough to ellipsis runs straight into the Last value. */
 .wb-row-symbol {
   align-items: center;
   display: flex;
@@ -9922,6 +9934,7 @@ button.watchlist-advanced-row:hover {
   min-width: 0;
   overflow: hidden;
   padding-left: 4px;
+  padding-right: 8px;
 }
 
 .wb-row-logo,
