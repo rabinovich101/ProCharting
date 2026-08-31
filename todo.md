@@ -44,11 +44,11 @@ its *empty* state while loading.
 - [x] Retire `.loading-panel` / `.loading-line`
 
 ### Phase 3 — widget bar
-- [ ] `watchlistStockQuotesSettled` / `watchlistCryptoQuotesSettled` + `isQuotePending`
-- [ ] Watchlist rows, detail view and dialogs use it instead of a bare `—`
-- [ ] `assetDetailsStatus` for the details panel + data window
-- [ ] Alerts panel: skeleton rows while `!hydrated` instead of the empty state
-- [ ] Indicators dropdown: skeleton rows for the shared-catalog load
+- [x] `watchlistStockQuotesSettled` / `watchlistCryptoQuotesSettled` + `isQuotePending`
+- [x] Watchlist rows, detail view and dialogs use it instead of a bare `—`
+- [x] `assetDetailsStatus` for the details panel + data window
+- [x] Alerts panel: skeleton rows while `!hydrated` instead of the empty state
+- [x] Indicators dropdown: skeleton rows for the shared-catalog load
 
 ### Phase 4 — workbench pages
 - [ ] Scanner: skeleton rows inside the real table; delete the off-token `#dfe4f2` spinner

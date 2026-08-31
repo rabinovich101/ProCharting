@@ -7,6 +7,8 @@ import {
 } from 'react';
 import { Pause, Pencil, Play, Trash2, X } from 'lucide-react';
 
+import { Skeleton } from '@/components/ui/skeleton';
+
 import {
   formatChartAlertConditions,
   formatChartAlertName,
@@ -113,6 +115,8 @@ interface AlertRowView {
 interface WidgetbarAlertsPageProps {
   alerts: readonly ChartAlert[];
   logs: readonly ChartAlertLogEntry[];
+  /** False until the saved alerts have been read back for the signed-in account. */
+  hydrated: boolean;
   monitoredAlertIds: ReadonlySet<string>;
   persistenceError: string | null;
   onCreateAlert: () => void;
@@ -124,6 +128,23 @@ interface WidgetbarAlertsPageProps {
   setWidgetbarAlertsTab: Dispatch<SetStateAction<WidgetbarAlertsTab>>;
 }
 
+const ALERT_SKELETON_ROWS = [0, 1, 2, 3, 4];
+
+/** Alert rows in their own geometry — a title line over a condition line. */
+const WidgetbarAlertsSkeleton = () => (
+  <div className="wb-alerts-skeleton" aria-busy="true">
+    {ALERT_SKELETON_ROWS.map((row) => (
+      <div className="wb-alerts-skeleton-row" key={row}>
+        <Skeleton variant="text" width={row % 2 === 0 ? 132 : 108} height={11} />
+        <Skeleton variant="text" width={row % 2 === 0 ? 176 : 148} height={11} />
+      </div>
+    ))}
+    <span className="sr-only" role="status">
+      Loading alerts
+    </span>
+  </div>
+);
+
 /**
  * The widget bar's alerts page: TradingView's Alerts/Log segmented control, the toolbar
  * for whichever half is showing, local list search/sort controls, and saved alert/log rows.
@@ -132,6 +153,7 @@ interface WidgetbarAlertsPageProps {
 export function WidgetbarAlertsPage({
   alerts,
   logs,
+  hydrated,
   monitoredAlertIds,
   persistenceError,
   onCreateAlert,
@@ -368,7 +390,13 @@ export function WidgetbarAlertsPage({
         role="tabpanel"
         aria-labelledby={`wb-alerts-tab-${widgetbarAlertsTab}`}
       >
-        {widgetbarAlertsTab === 'alerts' ? (
+        {!hydrated ? (
+          // Saved alerts are read back per account, so this waits on the session as
+          // well as on storage. Showing the empty state meanwhile would tell the
+          // reader they have no alerts — a claim the code has not earned yet
+          // (design/DESIGN.md § States).
+          <WidgetbarAlertsSkeleton />
+        ) : widgetbarAlertsTab === 'alerts' ? (
           alerts.length === 0 ? (
             <div className="wb-empty-state">
               <span className="wb-empty-icon">

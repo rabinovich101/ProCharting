@@ -14,6 +14,7 @@ import {
   stripExchangePrefix,
 } from '@/features/chart/lib/symbol-venue';
 import {
+  WB_NO_VALUE,
   formatAssetDetailValue,
   formatWbChange,
   formatWbCompact,
@@ -35,6 +36,7 @@ import type {
   WatchlistQuote,
 } from '@/features/chart/types/watchlist';
 import { MARKET_SESSION_LABEL, MarketSessionGlyph, PriceFlash, type MarketSession } from './market-session';
+import { WbValue } from './widgetbar-value';
 import { SymbolLogo } from './symbol-logo';
 import { WbIcon } from './widgetbar-icon';
 
@@ -84,6 +86,8 @@ interface WatchlistPageProps {
   activeSymbol: string;
   activeWatchlistList: WatchlistList;
   assetDetailsBySymbol: Record<string, AssetDetails>;
+  /** True while /api/asset-details has not answered for the charted symbol yet. */
+  assetDetailsLoading: boolean;
   closeWatchlistMenu: () => void;
   closeWatchlistSettingsMenu: () => void;
   commitWatchlistSectionRename: (sectionId: string, rawName: string) => void;
@@ -114,6 +118,8 @@ interface WatchlistPageProps {
   /** Never `undefined`: falls back to a venue-derived row so a saved symbol cannot vanish. */
   resolveWatchlistSymbolOption: (symbol: string) => SymbolSearchOption;
   resolveWatchlistQuote: (symbol: string) => WatchlistQuote | null;
+  /** True while the poll that owns this symbol's venue has not answered yet. */
+  isQuotePending: (symbol: string) => boolean;
   selectSymbolSearchOption: (nextSymbol: string) => void;
   selectedSymbolOption: SymbolSearchOption;
   setWatchlistSectionRenamingId: (sectionId: string | null) => void;
@@ -151,6 +157,7 @@ export function WatchlistPage({
   activeSymbol,
   activeWatchlistList,
   assetDetailsBySymbol,
+  assetDetailsLoading,
   closeWatchlistMenu,
   closeWatchlistSettingsMenu,
   commitWatchlistSectionRename,
@@ -170,6 +177,7 @@ export function WatchlistPage({
   removeSymbolFromActiveWatchlist,
   resolveWatchlistSymbolOption,
   resolveWatchlistQuote,
+  isQuotePending,
   selectSymbolSearchOption,
   selectedSymbolOption,
   setWatchlistSectionRenamingId,
@@ -195,6 +203,7 @@ export function WatchlistPage({
   watchlistUploadInputRef,
 }: WatchlistPageProps) {
   const selectedQuote = resolveWatchlistQuote(activeSymbol);
+  const selectedQuotePending = isQuotePending(activeSymbol);
   // The relay quote is fresher than the snapshot poll, so it wins when both exist.
   const selectedSessionQuote = isYahooFinanceVenue(getSymbolVenue(activeSymbol))
     ? stockSessions[stripExchangePrefix(activeSymbol)]
@@ -203,6 +212,9 @@ export function WatchlistPage({
     selectedSessionQuote?.session ??
     (isYahooFinanceVenue(getSymbolVenue(activeSymbol)) ? selectedQuote?.session : undefined);
   const selectedAssetDetails = assetDetailsBySymbol[activeSymbol] ?? null;
+  // A provider row is pending until the details fetch settles, but a quote-backed
+  // fallback (24h volume) is only pending while the quote poll is still out.
+  const assetDetailsPending = assetDetailsLoading && !selectedAssetDetails;
   const isSelectedIndex = getSymbolVenue(activeSymbol) === 'indices';
   const selectedAssetType = getSymbolAssetType(activeSymbol);
   const selectedAssetStandard = ASSET_DETAIL_STANDARDS[selectedAssetType];
@@ -722,6 +734,7 @@ export function WatchlistPage({
                     section.symbols.map((symbol, symbolIndex) => {
                       const option = resolveWatchlistOption(symbol);
                       const quote = resolveWatchlistQuote(symbol);
+                      const quotePending = isQuotePending(symbol);
                       const positive = (quote?.changePercent ?? 0) >= 0;
                       const toneClass = positive ? 'wb-up' : 'wb-down';
                       // Rows only carry the glyph when the exchange is *not* in its
@@ -777,13 +790,17 @@ export function WatchlistPage({
                               <span className="wb-row-compact-pricestack">
                                 <span className="wb-row-compact-last">
                                   <PriceFlash value={quote?.last ?? null}>
-                                    {quote ? formatWbPrice(quote.last, symbol) : '—'}
+                                    <WbValue pending={quotePending} width={62}>
+                                      {quote ? formatWbPrice(quote.last, symbol) : WB_NO_VALUE}
+                                    </WbValue>
                                   </PriceFlash>
                                 </span>
                                 <span className={`wb-row-compact-chgline ${toneClass}`}>
-                                  {quote
-                                    ? `${formatWbChange(quote.change, quote.last, false, symbol)} ${formatWbPercent(quote.changePercent)}`
-                                    : '—'}
+                                  <WbValue pending={quotePending} width={84}>
+                                    {quote
+                                      ? `${formatWbChange(quote.change, quote.last, false, symbol)} ${formatWbPercent(quote.changePercent)}`
+                                      : WB_NO_VALUE}
+                                  </WbValue>
                                 </span>
                               </span>
                             </button>
@@ -824,22 +841,32 @@ export function WatchlistPage({
                             {watchlistColumns.last && (
                               <span className="wb-col-num wb-col-last">
                                 <PriceFlash value={quote?.last ?? null}>
-                                  {quote ? formatWbPrice(quote.last, symbol) : '—'}
+                                  <WbValue pending={quotePending} width={54}>
+                                    {quote ? formatWbPrice(quote.last, symbol) : WB_NO_VALUE}
+                                  </WbValue>
                                 </PriceFlash>
                               </span>
                             )}
                             {watchlistColumns.change && (
                               <span className={`wb-col-num wb-col-chg ${toneClass}`}>
-                                {quote ? formatWbChange(quote.change, quote.last, false, symbol) : '—'}
+                                <WbValue pending={quotePending} width={40}>
+                                  {quote ? formatWbChange(quote.change, quote.last, false, symbol) : WB_NO_VALUE}
+                                </WbValue>
                               </span>
                             )}
                             {watchlistColumns.changePercent && (
                               <span className={`wb-col-num wb-col-chgpct ${toneClass}`}>
-                                {quote ? formatWbPercent(quote.changePercent) : '—'}
+                                <WbValue pending={quotePending} width={44}>
+                                  {quote ? formatWbPercent(quote.changePercent) : WB_NO_VALUE}
+                                </WbValue>
                               </span>
                             )}
                             {watchlistColumns.volume && (
-                              <span className="wb-col-num wb-col-vol">{quote ? formatWbCompact(quote.volume) : '—'}</span>
+                              <span className="wb-col-num wb-col-vol">
+                                <WbValue pending={quotePending} width={48}>
+                                  {quote ? formatWbCompact(quote.volume) : WB_NO_VALUE}
+                                </WbValue>
+                              </span>
                             )}
                           </button>
                           <button
@@ -923,7 +950,9 @@ export function WatchlistPage({
           <div className="wb-details-price-row">
             <span className="wb-details-price">
               <PriceFlash value={selectedQuote?.last ?? null}>
-                {selectedQuote ? formatWbPrice(selectedQuote.last, activeSymbol) : '—'}
+                <WbValue pending={selectedQuotePending} width={116}>
+                  {selectedQuote ? formatWbPrice(selectedQuote.last, activeSymbol) : WB_NO_VALUE}
+                </WbValue>
               </PriceFlash>
             </span>
             {(selectedSymbolOption.quote || selectedAssetDetails?.currency) && (
@@ -982,16 +1011,28 @@ export function WatchlistPage({
           <div className="wb-details-stats-title">Market data</div>
           <div className="wb-details-stat-row">
             <span>{selectedAssetType === 'stock' || isSelectedIndex ? 'Day high' : '24h high'}</span>
-            <span>{selectedQuote ? formatWbPrice(selectedQuote.high, activeSymbol) : '—'}</span>
+            <span>
+              <WbValue pending={selectedQuotePending} width={64}>
+                {selectedQuote ? formatWbPrice(selectedQuote.high, activeSymbol) : WB_NO_VALUE}
+              </WbValue>
+            </span>
           </div>
           <div className="wb-details-stat-row">
             <span>{selectedAssetType === 'stock' || isSelectedIndex ? 'Day low' : '24h low'}</span>
-            <span>{selectedQuote ? formatWbPrice(selectedQuote.low, activeSymbol) : '—'}</span>
+            <span>
+              <WbValue pending={selectedQuotePending} width={64}>
+                {selectedQuote ? formatWbPrice(selectedQuote.low, activeSymbol) : WB_NO_VALUE}
+              </WbValue>
+            </span>
           </div>
           {(selectedAssetType === 'stock' || isSelectedIndex) && (
             <div className="wb-details-stat-row">
               <span>{getBaseVolumeLabel(activeSymbol, selectedSymbolOption)}</span>
-              <span>{formatWbCompact(selectedQuote?.volume)}</span>
+              <span>
+                <WbValue pending={selectedQuotePending} width={70}>
+                  {formatWbCompact(selectedQuote?.volume)}
+                </WbValue>
+              </span>
             </div>
           )}
           {!isSelectedIndex && <div className="wb-details-stats-title">{selectedAssetStandard.label}</div>}
@@ -1001,7 +1042,11 @@ export function WatchlistPage({
             return (
               <div className="wb-details-stat-row" key={field.key}>
                 <span>{field.label}</span>
-                <span>{formatAssetDetailValue(field, providerValue ?? fallbackValue, selectedAssetDetails)}</span>
+                <span>
+                  <WbValue pending={assetDetailsPending} width={78}>
+                    {formatAssetDetailValue(field, providerValue ?? fallbackValue, selectedAssetDetails)}
+                  </WbValue>
+                </span>
               </div>
             );
           })}

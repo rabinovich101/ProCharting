@@ -7507,6 +7507,26 @@ button.watchlist-advanced-row:hover {
   height: 100%;
 }
 
+/* Community indicator rows still being fetched, on the list's own row rhythm. */
+.indicator-rows-skeleton {
+  display: grid;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-5);
+}
+
+/* Alert rows waiting on the account's saved list. Two lines per row — the title
+   over the condition — on the same 12px grid the real rows use. */
+.wb-alerts-skeleton {
+  display: grid;
+  gap: var(--space-6);
+  padding: var(--space-6);
+}
+
+.wb-alerts-skeleton-row {
+  display: grid;
+  gap: var(--space-4);
+}
+
 /* AuthGate is not inside a .chart-terminal of its own until the wall renders, so
    its loading frame supplies the same column box the terminal would have. */
 .auth-gate-loading {

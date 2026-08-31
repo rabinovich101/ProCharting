@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 
 import {
+  WB_NO_VALUE,
   formatWbChange,
   formatWbCompact,
   formatWbPercent,
@@ -16,6 +17,7 @@ import type {
 } from '@/features/chart/types/watchlist';
 
 import { SymbolLogo } from './symbol-logo';
+import { WbValue } from './widgetbar-value';
 import { WbIcon } from './widgetbar-icon';
 
 interface WatchlistNameDialogProps {
@@ -41,6 +43,8 @@ interface WatchlistAdvancedViewProps {
   /** Never `undefined`: falls back to a venue-derived row so a saved symbol cannot vanish. */
   resolveWatchlistSymbolOption: (symbol: string) => SymbolSearchOption;
   resolveWatchlistQuote: (symbol: string) => WatchlistQuote | null;
+  /** True while the poll that owns this symbol's venue has not answered yet. */
+  isQuotePending: (symbol: string) => boolean;
   selectSymbolSearchOption: (nextSymbol: string) => void;
   closeWatchlistAdvancedView: () => void;
 }
@@ -199,6 +203,7 @@ export function WatchlistAdvancedView({
   toggleWatchlistShare,
   resolveWatchlistSymbolOption,
   resolveWatchlistQuote,
+  isQuotePending,
   selectSymbolSearchOption,
   closeWatchlistAdvancedView,
 }: WatchlistAdvancedViewProps) {
@@ -219,12 +224,19 @@ export function WatchlistAdvancedView({
             symbol: string;
             option: SymbolSearchOption;
             quote: WatchlistQuote | null;
+            pending: boolean;
           };
           const rows: AdvancedRow[] = [];
           for (const section of activeWatchlistList.sections) {
             for (const symbol of section.symbols) {
               const option = resolveOption(symbol);
-              rows.push({ section: section.name, symbol, option, quote: resolveWatchlistQuote(symbol) });
+              rows.push({
+                section: section.name,
+                symbol,
+                option,
+                quote: resolveWatchlistQuote(symbol),
+                pending: isQuotePending(symbol),
+              });
             }
           }
 
@@ -337,14 +349,26 @@ export function WatchlistAdvancedView({
                           <span className="wb-row-name">{row.option.base}</span>
                           <span className="watchlist-advanced-name">{row.option.name}</span>
                         </span>
-                        <span className="wb-col-num">{row.quote ? formatWbPrice(row.quote.last, row.symbol) : '—'}</span>
-                        <span className={`wb-col-num ${toneClass}`}>
-                          {row.quote ? formatWbChange(row.quote.change, row.quote.last, false, row.symbol) : '—'}
+                        <span className="wb-col-num">
+                          <WbValue pending={row.pending} width={62}>
+                            {row.quote ? formatWbPrice(row.quote.last, row.symbol) : WB_NO_VALUE}
+                          </WbValue>
                         </span>
                         <span className={`wb-col-num ${toneClass}`}>
-                          {row.quote ? formatWbPercent(row.quote.changePercent) : '—'}
+                          <WbValue pending={row.pending} width={48}>
+                            {row.quote ? formatWbChange(row.quote.change, row.quote.last, false, row.symbol) : WB_NO_VALUE}
+                          </WbValue>
                         </span>
-                        <span className="wb-col-num">{row.quote ? formatWbCompact(row.quote.volume) : '—'}</span>
+                        <span className={`wb-col-num ${toneClass}`}>
+                          <WbValue pending={row.pending} width={48}>
+                            {row.quote ? formatWbPercent(row.quote.changePercent) : WB_NO_VALUE}
+                          </WbValue>
+                        </span>
+                        <span className="wb-col-num">
+                          <WbValue pending={row.pending} width={54}>
+                            {row.quote ? formatWbCompact(row.quote.volume) : WB_NO_VALUE}
+                          </WbValue>
+                        </span>
                       </button>
                     );
                   })}
