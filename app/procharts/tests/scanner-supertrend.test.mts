@@ -375,12 +375,20 @@ assert.equal(
   'alignment requires a known value on every timeframe',
 );
 
-// Supertrend is calculated after the provider pass, so it must never be sent upstream. The
-// input array stays untouched because the same filter state is reused for the local pass.
+// Supertrend rides in the snapshot, so `STD`/`STA` are on the row before the candidate pass runs
+// and the chip has to survive the strip. Only the conditions still rebuilt per scan -- slopes,
+// pivot S/R and trend lines -- drop out of it. The input array stays untouched either way, because
+// the same filter state is reused for the local pass.
 const providerFilter: ScannerFieldFilter = { field: 'price', operator: 'gt', value: '10' };
-const localFilter = supertrendFilter({ timeframe: '60', trendAge: '2' });
-const localFilters = [providerFilter, localFilter];
-assert.deepEqual(stripScannerLocalFilters(localFilters), [providerFilter]);
-assert.deepEqual(localFilters, [providerFilter, localFilter]);
+const supertrendChip = supertrendFilter({ timeframe: '60', trendAge: '2' });
+const rebuiltChip: ScannerFieldFilter = {
+  field: 'srResistanceDistance',
+  operator: 'between',
+  value: '0',
+  valueTo: '3',
+};
+const snapshotFilters = [providerFilter, supertrendChip];
+assert.deepEqual(stripScannerLocalFilters([...snapshotFilters, rebuiltChip]), snapshotFilters);
+assert.deepEqual(snapshotFilters, [providerFilter, supertrendChip]);
 
 console.log('Scanner Supertrend parity and filter semantics passed');

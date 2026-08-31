@@ -1947,7 +1947,13 @@ assert.deepEqual(
   ]),
   [{ timeframe: '1D' }, { timeframe: '1W' }],
 );
-assert.deepEqual(stripScannerLocalFilters([nearVolumeResistance]), []);
+// Unlike the pivot S/R levels, `SRVR`/`SRVS` are precomputed into the snapshot, so the row
+// already carries them when the candidate pass runs and the filter has to survive the strip --
+// dropping it would let that pass pick candidates without this condition applied.
+assert.deepEqual(stripScannerLocalFilters([nearVolumeResistance]), [nearVolumeResistance]);
+assert.deepEqual(stripScannerLocalFilters([nearVolumeResistance, nearResistance]), [
+  nearVolumeResistance,
+]);
 assert.notEqual(
   scannerFilterIdentity(nearVolumeResistance),
   scannerFilterIdentity({ ...nearVolumeResistance, timeframe: '1W' }),
