@@ -579,7 +579,7 @@ components:
     lineReveal: "hover anywhere on the header row reveals every boundary at once"
     lineActive: "2px {colors.accent}"
     guide: "2px color-mix(in srgb, {colors.accent} 12%, transparent), header top → body bottom"
-    model: "resizes the column to its left; the last column is elastic and absorbs the delta"
+    model: "numeric dividers resize their left column and pay the last column; the Symbol divider pays the first visible numeric column and stops at its widest rendered value"
     lastColumn: no resizer
   data-table-detached-header:
     scrollbar: hidden (scrollbar-width none + ::-webkit-scrollbar display none)
@@ -1877,12 +1877,14 @@ In the watchlist the line reads `--wb-divider`, the widget bar's alias for
 `{colors.border-subtle}` — that pane carries TradingView's measured light palette, as the
 rest of its chrome already does.
 
-**A divider resizes the column to its left; the last column is elastic and absorbs the
-delta.** Columns in between keep their width and simply shift. Handing the delta to the
-right-hand neighbour instead makes every drag a two-column edit, and the reader can never
-settle a layout — widening one column silently re-narrows the one they fixed a moment ago.
-The last column therefore has no resizer: it has no boundary of its own, only the table's
-edge.
+**A numeric divider resizes the column to its left; the last column absorbs the delta.**
+Columns in between keep their width and simply shift. Handing that delta to the immediate
+right-hand neighbour would make every numeric drag a two-column edit: widening one column
+would silently re-narrow one the reader had already fixed. The Symbol divider is the boundary
+case because Symbol has no stored width; it pays the first visible numeric column so the line
+can close the leading gap while that column's right edge and every later column stay anchored.
+The widest rendered value supplies a live minimum width, preventing the price from spilling into
+its neighbour. The last column still has no resizer of its own, only the table's edge.
 
 #### Detached header (`data-table-detached-header`)
 

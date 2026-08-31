@@ -43,6 +43,31 @@ const widths = { ...DEFAULT_WATCHLIST_COLUMN_WIDTHS };
 const total = (w: typeof widths) => w.last + w.change + w.changePercent;
 
 {
+  // Symbol|Last trades with the adjacent Last column. Last's right edge and every
+  // following column stay fixed, so the divider closes the gap without moving Chg%.
+  const next = resizeWatchlistColumns(widths, 'symbol', 'last', 20);
+  assert.deepEqual(next, { last: 53, change: 68, changePercent: 60, volume: 58 });
+}
+
+{
+  // Once Last reaches its readable floor the Symbol divider must stop with it.
+  const next = resizeWatchlistColumns(widths, 'symbol', 'last', 500);
+  assert.deepEqual(next, {
+    last: MIN_WATCHLIST_COLUMN_WIDTH,
+    change: 68,
+    changePercent: 60,
+    volume: 58,
+  });
+}
+
+{
+  // A rendered value may require more than the generic floor. Symbol stops at that
+  // live content width so the price cannot overflow into the columns on its right.
+  const next = resizeWatchlistColumns(widths, 'symbol', 'last', 500, 55);
+  assert.deepEqual(next, { last: 55, change: 68, changePercent: 60, volume: 58 });
+}
+
+{
   // Dragging the Last|Chg divider left narrows Last only; Chg% takes the slack.
   const next = resizeWatchlistColumns(widths, 'last', 'changePercent', -20);
   assert.deepEqual(next, { last: 53, change: 68, changePercent: 80, volume: 58 });

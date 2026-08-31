@@ -402,11 +402,11 @@ export function WatchlistPage({
       );
     }
   };
-  // One draggable divider per column boundary. The last column is the elastic one — it
-  // absorbs every drag and owns no boundary of its own, only the table's edge, so it
-  // gets no handle (DESIGN.md § Column resizer). Each handle hangs off the right edge of
-  // the cell it belongs to, so it tracks the grid even when the columns outgrow a narrow
-  // panel and the track widths stop adding up to it.
+  // One draggable divider per column boundary. The last visible column has no boundary
+  // of its own, only the table's edge, so it gets no handle (DESIGN.md § Column resizer).
+  // It counterweights numeric dividers; Symbol instead counterweights the first numeric
+  // column. Each handle hangs off its cell's right edge, tracking the grid even when the
+  // columns outgrow a narrow panel and the track widths stop adding up to it.
   const elasticColumn = visibleColumns[visibleColumns.length - 1];
   const renderColumnResizer = (column: WatchlistResizableColumn) => {
     if (!elasticColumn || column === elasticColumn) return null;

@@ -5534,11 +5534,47 @@ function ChartWorkspaceContent() {
     column: WatchlistResizableColumn
   ) => {
     const visible = visibleWatchlistColumns(watchlistDisplaySettings.columns);
-    const elasticColumn = visible[visible.length - 1];
-    if (!elasticColumn) return;
+    const firstVisibleColumn = visible[0];
+    const lastVisibleColumn = visible[visible.length - 1];
+    if (!firstVisibleColumn || !lastVisibleColumn) return;
+    // Symbol has no stored width. Trading space with the adjacent numeric column
+    // closes the gap before its value while every later column stays anchored.
+    const counterweightColumn =
+      column === 'symbol' ? firstVisibleColumn : lastVisibleColumn;
+    const symbolCell =
+      column === 'symbol'
+        ? event.currentTarget.closest<HTMLElement>('.wb-col-symbol')
+        : null;
+    const firstNumericCell = symbolCell?.nextElementSibling as HTMLElement | null;
+    const firstNumericClass = Array.from(firstNumericCell?.classList ?? []).find(
+      (className) => className.startsWith('wb-col-') && className !== 'wb-col-num'
+    );
+    const table = symbolCell?.closest<HTMLElement>('.wb-watchlist-table');
+    const counterweightMinWidth =
+      table && firstNumericClass
+        ? Math.max(
+            ...Array.from(table.getElementsByClassName(firstNumericClass), (cell) => {
+              const element = cell as HTMLElement;
+              const textRoot = element.querySelector('.price-flash') ?? element;
+              const textNode = Array.from(textRoot.childNodes).find(
+                (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()
+              );
+              if (!textNode) return 0;
+              const range = document.createRange();
+              range.selectNodeContents(textNode);
+              const style = window.getComputedStyle(element);
+              return Math.ceil(
+                range.getBoundingClientRect().width +
+                  Number.parseFloat(style.paddingLeft) +
+                  Number.parseFloat(style.paddingRight)
+              );
+            })
+          )
+        : undefined;
     beginWatchlistColumnResize(event, {
       column,
-      elasticColumn,
+      counterweightColumn,
+      counterweightMinWidth,
       widths: watchlistDisplaySettings.columnWidths,
       onResize: (columnWidths, phase) => {
         if (phase === 'move') {

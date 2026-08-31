@@ -28,28 +28,46 @@ export const clampWatchlistColumnWidth = (width: number) =>
   Math.round(Math.min(MAX_WATCHLIST_COLUMN_WIDTH, Math.max(MIN_WATCHLIST_COLUMN_WIDTH, width)));
 
 /**
- * Apply a divider drag. TV's model, measured off the reference recording: the divider
- * sets the width of the column to its *left*, and the last visible column absorbs the
- * delta — so the columns in between never move relative to each other and the table's
- * right edge never shifts. `'symbol'` is the elastic Symbol track: it has no stored
- * width, so its divider only pays the elastic column and the grid hands Symbol whatever
- * that frees up.
+ * Apply a divider drag. Numeric dividers set the width of their left column and
+ * the last visible column absorbs the delta, keeping every intervening column and
+ * the table's right edge fixed. The Symbol divider instead uses the first visible
+ * numeric column as its counterweight, so it can close the gap before that value
+ * without moving later columns.
  */
 export const resizeWatchlistColumns = (
   widths: WatchlistColumnWidths,
   column: WatchlistColumnKey | 'symbol',
-  elasticColumn: WatchlistColumnKey,
-  delta: number
+  counterweightColumn: WatchlistColumnKey,
+  delta: number,
+  counterweightMinWidth = MIN_WATCHLIST_COLUMN_WIDTH
 ): WatchlistColumnWidths => {
-  if (column === elasticColumn) return widths;
-  const elastic = clampWatchlistColumnWidth(widths[elasticColumn] - delta);
-  // Re-derive the delta from the clamped elastic width so the grabbed column stops
-  // moving the moment the elastic one hits its floor — otherwise the pointer runs away
-  // from the divider and the table's right edge drifts.
-  const applied = widths[elasticColumn] - elastic;
-  if (column === 'symbol') return { ...widths, [elasticColumn]: elastic };
+  if (column === counterweightColumn) return widths;
+  // A live content floor may be wider than the persisted width (for example after
+  // a quote gains a digit). Never jump the column wider at pointer-down; just stop
+  // this drag from shrinking it further.
+  const counterweightFloor = Math.min(
+    widths[counterweightColumn],
+    clampWatchlistColumnWidth(counterweightMinWidth)
+  );
+  const counterweight = Math.round(
+    Math.min(
+      MAX_WATCHLIST_COLUMN_WIDTH,
+      Math.max(counterweightFloor, widths[counterweightColumn] - delta)
+    )
+  );
+
+  // Re-derive the delta from the clamped counterweight so the grabbed column stops
+  // moving the moment it hits its floor — otherwise the pointer runs away from
+  // the divider and the table's right edge drifts.
+  const applied = widths[counterweightColumn] - counterweight;
+  if (column === 'symbol') return { ...widths, [counterweightColumn]: counterweight };
+
   const grabbed = clampWatchlistColumnWidth(widths[column] + applied);
-  return { ...widths, [column]: grabbed, [elasticColumn]: widths[elasticColumn] - (grabbed - widths[column]) };
+  return {
+    ...widths,
+    [column]: grabbed,
+    [counterweightColumn]: widths[counterweightColumn] - (grabbed - widths[column]),
+  };
 };
 
 /** The enabled columns, left to right — the header, the rows and the resizer all walk this. */

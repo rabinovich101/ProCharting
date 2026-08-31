@@ -512,16 +512,16 @@ the left-to-right `WATCHLIST_COLUMN_ORDER`, the defaults, the 34–200px clamp,
 `resizeWatchlistColumns` the drag calls per pointer move
 (`tests/watchlist-columns.test.mts` covers it).
 
-The redistribution rule is TradingView's, measured frame-by-frame off a
-reference recording: **a divider sets the width of the column to its left, and
-the last visible column absorbs the delta.** Columns between them keep their
-width and simply shift, so the table's right edge never moves. Symbol stays
-`minmax(36px, 1fr)` — it has no stored width, so its divider only pays the
-elastic column and the grid hands Symbol whatever that frees up; that also keeps
-the panel's own `.wb-resizer` feeding the symbol name. If the elastic column
-would cross the clamp the delta is re-derived from the clamped value, so the
-grabbed column stops with it instead of letting the pointer run away from the
-divider.
+The redistribution rule matches TradingView's measured behavior: **a numeric divider sets the
+width of the column to its left, and the last visible column absorbs the delta.** Columns between
+keep their width and the table's right edge never moves. The `Symbol | first numeric` divider is
+the deliberate boundary case: Symbol stays `minmax(36px, 1fr)` with no stored width, so the first
+visible numeric column absorbs that drag. Its right edge and every later column remain anchored
+while the divider closes the gap before the first value; in the default layout this resizes `Last`
+without moving `Chg%`. At pointer-down, the widest rendered cell in that first numeric column
+supplies a live minimum width, so a long price cannot overflow into `Chg`. If the counterweight
+would cross that content floor or the 34–200px clamp, the delta is re-derived from the clamped
+value so the divider stops with the column instead of letting the pointer run away.
 
 Unlike every option in the ⋯ menu, a divider drag is **not** account-gated: a
 column width is viewport layout, the same class as the panel width, and takes

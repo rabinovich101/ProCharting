@@ -21,8 +21,10 @@ export type WatchlistResizableColumn = 'symbol' | WatchlistColumnKey;
 interface WatchlistColumnResizeOptions {
   /** The column left of the grabbed divider — the one whose width the drag sets. */
   column: WatchlistResizableColumn;
-  /** The last visible column: it has no divider of its own and absorbs the delta. */
-  elasticColumn: WatchlistColumnKey;
+  /** Numeric column that absorbs the delta while every following right edge stays fixed. */
+  counterweightColumn: WatchlistColumnKey;
+  /** Optional live-content floor; Symbol uses it to avoid crossing the first value. */
+  counterweightMinWidth?: number;
   widths: WatchlistColumnWidths;
   onResize: (widths: WatchlistColumnWidths, phase: 'move' | 'end') => void;
 }
@@ -90,25 +92,36 @@ export const useWidgetbarResizeController = () => {
   };
 
   /**
-   * Drag a divider in the watchlist's column header (DESIGN.md § Column resizer).
-   * TV's model, measured off the reference recording: the divider sets the width of
-   * the column to its *left*, and the last visible column absorbs the delta, so the
-   * columns in between never move relative to each other and the table's right edge
-   * never shifts. The Symbol track is elastic, so its divider only pays the elastic
-   * column — the grid gives Symbol whatever that frees up.
+   * Drag a divider in the watchlist column header (DESIGN.md § Column resizer).
+   * Numeric dividers resize their left column while the last visible column
+   * absorbs the delta. The Symbol divider uses the first visible numeric column
+   * and its live content width as a floor, closing the usable gap without moving
+   * or overlapping the columns to its right.
    */
   const beginWatchlistColumnResize = (
     event: ReactPointerEvent<HTMLElement>,
-    { column, elasticColumn, widths, onResize }: WatchlistColumnResizeOptions
+    {
+      column,
+      counterweightColumn,
+      counterweightMinWidth,
+      widths,
+      onResize,
+    }: WatchlistColumnResizeOptions
   ) => {
-    if (column === elasticColumn) return;
+    if (column === counterweightColumn) return;
     event.preventDefault();
     const startX = event.clientX;
     const start = { ...widths };
     setWatchlistResizingColumn(column);
 
     const nextWidths = (moveEvent: PointerEvent) =>
-      resizeWatchlistColumns(start, column, elasticColumn, moveEvent.clientX - startX);
+      resizeWatchlistColumns(
+        start,
+        column,
+        counterweightColumn,
+        moveEvent.clientX - startX,
+        counterweightMinWidth
+      );
 
     const onMove = (moveEvent: PointerEvent) => onResize(nextWidths(moveEvent), 'move');
     const onUp = (upEvent: PointerEvent) => {

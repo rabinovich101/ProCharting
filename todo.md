@@ -2207,3 +2207,31 @@ a stamp, two versions cannot coexist — so there is no staged cutover. `/scanne
 the moment `deleteStaleVersionRows` runs until the refresh queue drains, then ramp back symbol by
 symbol. This must go out in a market-closed window. `ARCHITECTURE.md` previously described a bump as
 "self-healing instead of an outage", which was optimistic; that has been corrected.
+
+---
+
+# Watchlist Symbol/Last divider gap (2026-08-31)
+
+Reported behavior: dragging the divider between `Symbol` and `Last` to the right leaves the same empty gap before the price and starts consuming the far-right `Chg%` column. The divider should be able to close the space before `Last` while `Chg%` stays anchored.
+
+## Root cause
+
+The shared resize helper treats the last visible numeric column as the counterweight for every divider. That is correct for dividers between numeric columns because it keeps the table's right edge fixed. It is incorrect for the `Symbol | Last` boundary: shrinking `Chg%` expands the elastic Symbol track, so `Last` and its value move right together with the divider and their gap never changes. The first visible numeric column must be the counterweight for the Symbol boundary; then its right edge and every following column stay fixed while the divider approaches its content. The widest rendered value supplies a live floor so closing the gap cannot make a price overflow into `Chg`.
+
+## Plan checklist
+
+- [x] Trace the watchlist grid, resize controller, persistence path, CSS anchors, and existing geometry tests.
+- [x] Make the Symbol divider trade width with the first visible numeric column while retaining the existing last-visible counterweight for numeric dividers.
+- [x] Add focused geometry coverage for closing the Symbol/Last gap, clamping at the minimum width, and leaving later columns unchanged.
+- [x] Update `ARCHITECTURE.md` with the corrected divider ownership rule.
+- [x] Run the focused unit test, TypeScript/build checks needed by the app, and `git diff --check`.
+- [x] Verify the real watchlist in a browser with Playwright and DevTools at desktop and narrow widths; confirm the divider reaches `Last`, does not move `Chg%`, persists, and produces no console errors.
+- [x] Remove browser artifacts, review the final diff, commit, push, and confirm a clean working tree.
+
+## Review
+
+- `Symbol | first numeric` now trades width with the adjacent numeric column; numeric dividers retain the existing last-visible counterweight. Later column boundaries therefore remain fixed during a Symbol drag.
+- Pointer-down measures the rendered header and row text in that adjacent column. The global 34px floor still applies, but a wider live value stops the divider first so prices cannot spill into `Chg`.
+- Focused geometry coverage includes Symbol redistribution, the generic clamp, the live-content floor, and unchanged later widths. The browser spec drives the real divider, proves the leading gap closes, checks price bounds, preserves the numeric-divider model, and verifies persistence/affordances.
+- Browser measurement at 301px and 243px widget widths showed the divider stop 0.16px before the widest price while `Last`'s right edge and `Chg%` remained unchanged. Reload preserved the width and DevTools reported no warnings or errors.
+- Verification passed: `test:watchlist-columns`, targeted Playwright `watchlist-columns.spec.ts` (4/4), `tsc --noEmit`, production `next build`, and `git diff --check`. Temporary screenshots and Playwright test artifacts were removed.

@@ -3,14 +3,10 @@ import { expect, test, type Page } from '@playwright/test';
 import { signInAsTestUser } from './support/session';
 
 /**
- * The watchlist header's drag-to-resize (DESIGN.md § Data table → Column resizer).
- *
- * Two things are worth a spec rather than an eyeball. The first is the redistribution
- * rule, which is TradingView's and counter-intuitive: a divider sets the width of the
- * column to its *left* and the **last** column absorbs the delta, so the columns between
- * them never move and the table's right edge never shifts. The second is that the
- * boundaries stay invisible until the reader looks at the header — a table that draws a
- * rule between every column reads as a spreadsheet.
+ * The watchlist header's drag-to-resize contract (DESIGN.md § Data table → Column resizer).
+ * Numeric dividers pay the last visible column, keeping the table's right edge fixed.
+ * The Symbol divider pays the first visible numeric column, so it closes the leading
+ * gap without moving later columns. Boundaries stay invisible until the header is hovered.
  */
 
 const HEADER = '.wb-table-header';
@@ -54,25 +50,58 @@ const dragDivider = async (page: Page, column: keyof typeof CELL, dx: number) =>
   await page.mouse.up();
 };
 
-test('a divider resizes the column to its left and the last column absorbs it', async ({ page }) => {
+test('numeric dividers pay the last column while Symbol pays the first value', async ({ page }) => {
   await signInAsTestUser(page);
   await page.goto('/');
 
   const before = await columnWidths(page);
   expect(tracks(before.template)).toEqual([73, 68, 60]);
 
+  // Leave a set of shorter prices so the Symbol divider has visible room to close.
+  for (const symbol of ['BTCUSDT', 'ETHUSDT', 'DOGEUSDT']) {
+    const row = page.locator(`[data-watchlist-symbol="${symbol}"]`);
+    await row.hover();
+    await row.locator('.wb-row-remove').click();
+  }
+  await expect(page.locator('[data-watchlist-symbol="SOLUSDT"] .wb-col-last')).not.toHaveText('—');
+  await dragDivider(page, 'symbol', 100);
+  const afterSymbol = await columnWidths(page);
+  const afterSymbolTracks = tracks(afterSymbol.template);
+
+  // Symbol closes the available gap, but it stops at the widest rendered Last value.
+  expect(afterSymbolTracks[0]).toBeLessThan(73);
+  expect(afterSymbolTracks.slice(1)).toEqual([68, 60]);
+  expect(afterSymbol.cells[1]).toBe(before.cells[1] + (73 - afterSymbolTracks[0]));
+  expect(afterSymbol.cells.slice(2)).toEqual(before.cells.slice(2));
+  const priceBounds = await page.locator('.wb-row .wb-col-last').evaluateAll((cells) =>
+    cells.map((cell) => {
+      const text = cell.querySelector('.price-flash')?.firstChild;
+      if (!text) return null;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const textRect = range.getBoundingClientRect();
+      const cellRect = cell.getBoundingClientRect();
+      return {
+        leadingGap: textRect.left - cellRect.left,
+        rightOverflow: textRect.right - cellRect.right,
+      };
+    })
+  );
+  const leadingGaps = priceBounds.flatMap((bounds) => (bounds ? [bounds.leadingGap] : []));
+  const rightOverflows = priceBounds.flatMap((bounds) => (bounds ? [bounds.rightOverflow] : []));
+  expect(Math.min(...leadingGaps)).toBeLessThanOrEqual(1);
+  expect(Math.max(...rightOverflows)).toBeLessThanOrEqual(0);
+
+  // Restore Last before checking the numeric-divider redistribution model.
+  await dragDivider(page, 'symbol', afterSymbolTracks[0] - 73);
+  expect(tracks((await columnWidths(page)).template)).toEqual([73, 68, 60]);
+
   await dragDivider(page, 'last', -20);
-
-  const after = await columnWidths(page);
-  // Last narrows by the drag, Chg is untouched, Chg% takes exactly what Last gave up.
-  expect(tracks(after.template)).toEqual([53, 68, 80]);
-  // …so the table's own right edge, and every boundary after the elastic one, hold still.
-  expect(after.right).toBe(before.right);
-  expect(after.cells.at(-1)).toBe(before.cells.at(-1));
-
-  // The Symbol track is elastic and stores no width, so its divider only pays Chg%.
-  await dragDivider(page, 'symbol', 15);
-  expect(tracks((await columnWidths(page)).template)).toEqual([53, 68, 65]);
+  const afterLast = await columnWidths(page);
+  // Last narrows by the drag, Chg is untouched, and Chg% takes exactly what Last gave up.
+  expect(tracks(afterLast.template)).toEqual([53, 68, 80]);
+  expect(afterLast.right).toBe(before.right);
+  expect(afterLast.cells.at(-1)).toBe(before.cells.at(-1));
 });
 
 test('the elastic last column has no divider of its own', async ({ page }) => {
