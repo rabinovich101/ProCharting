@@ -1,3 +1,34 @@
+# Watchlist panel layout persistence + TradingView row-gutter parity
+
+## Goal
+
+Two reader-visible defects in the right widget bar's Watchlist. First, the panel forgets how it was configured: a folded section reopens and a shrunk details window returns to half the page on the next load. Second, the numbers do not line up with the column labels above them, which reads as "Last is floating with a gap on each side" rather than as what it is.
+
+## Plan
+
+- Persist section collapse with the list it belongs to, and the two widget-bar sizes beside the open page in `procharting:workspace-ui:v1`.
+- Measure the real TradingView watchlist before touching any geometry, rather than inventing numbers from the reported symptom.
+- Fix the alignment at its cause, and promote the rule into the design system before the app code, per `design/WORKFLOW.md`.
+
+## Checklist
+
+- [x] `toggleWatchlistSectionCollapsed` was the only watchlist mutator calling the bare `setWatchlistLists`; route it through `persistWatchlistLists`, ungated and without an `updatedAt` bump.
+- [x] Extend `WorkspaceUiState` with `watchlistSplit` and `widgetbarWidth`, move the clamps/defaults there, and make `persistWorkspaceUiState` merge a partial so the page and the geometry cannot erase each other.
+- [x] Hydrate both sizes in `useWidgetbarResizeController` after mount and commit them on `pointerup`, without widening the hook's five-binding contract.
+- [x] Measure tradingview.com/chart's watchlist with Playwright: gutters, per-column rects, alignment, scroller.
+- [x] Promote `data-table-detached-header` into `DESIGN.md` + `gallery/preview.css` + a `data-table.html` card.
+- [x] Hide `.wb-watchlist-body`'s scrollbar and give the symbol cell TradingView's `padding-right: 8px`.
+- [x] `tests/workspace-ui-state.test.mts` (wired into the `test` chain) + `tests/e2e/watchlist-layout-persistence.spec.ts`.
+- [x] Update `ARCHITECTURE.md`; commit, push, clean up.
+
+## Review
+
+**The alignment bug was the scrollbar, not the gutters.** Measured against live TradingView at its 300px default, our left gutter (16px to the logo) and right gutter (16px to the Chg% digits) were already TradingView's exactly. What was wrong: the header row is a *sibling* of `.wb-watchlist-body`, not a row inside it — the wrapper exists so the column-resize guide can be measured against one box — so the scroller's 15px scrollbar narrowed the rows and not the header. Measured before the fix, the `Last` cell sat at 92px in the header and 77px in the rows, and `Chg%` ended 9px from the panel edge in the header and 24px in the rows. Every value was a scrollbar-width left of its own label, with the leftover space showing up as the reported gap. TradingView hides its list scrollbar (`scrollbar-width: none`) for exactly this reason; doing the same puts every column boundary within 1px of TradingView's. The Symbol cell also gained TradingView's `padding-right: 8px`, which keeps a truncated name off the Last value.
+
+**Persistence.** `toggleWatchlistSectionCollapsed` was the single watchlist mutator that never wrote to storage — `collapsed` was already in the serialized shape and already restored on load, so it only survived as a side effect of the *next* unrelated edit, which is why the bug looked intermittent. The two widget-bar sizes were plain `useState` that storage never saw; they now live beside the open page in `procharting:workspace-ui:v1`. Because the page and the geometry have independent writers, `persistWorkspaceUiState` merges a partial instead of writing the whole object — otherwise switching to Alerts would erase the split. The page stays strictly parsed (an unreadable value leaves the store's `watchlist` default open); the two sizes are advisory and clamp or fall back, so a corrupt number can never cost the reader their open page.
+
+**Verification.** `tests/workspace-ui-state.test.mts` covers the parse/clamp/merge contract, `tests/e2e/watchlist-layout-persistence.spec.ts` adds five specs (collapse round-trip both ways, split round-trip, width round-trip, page switch preserving geometry, and the scroller costing the rows no width). All 17 watchlist e2e specs pass. The full e2e run flagged one real regression — `indicator-pane-sizes.spec.ts:885` pinned the blob's exact two-field shape — now asserting the page *and* that the untouched sizes are still their defaults, which is the stronger check. Re-running the 10 spec files that failed against a stashed `HEAD` diffed to 23 shared failures, 0 fixed, 1 regression (that one); the 23 are 503s, timeouts and strict-mode violations unrelated to the watchlist. Three scanner unit suites also fail identically on `HEAD` (`srVolumeResistanceDistance`).
+
 # Dedicated GitHub Actions self-hosted CI runner
 
 ## Goal

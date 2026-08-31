@@ -5680,9 +5680,12 @@ function ChartWorkspaceContent() {
     setWatchlistSectionRenamingId(null);
   };
 
+  // Collapse is stored with the list so it survives a reload. Deliberately ungated and
+  // without an `updatedAt` bump: like the column-width drag (see `startWatchlistColumnResize`)
+  // this is viewport layout, not an edit to the list's contents.
   const toggleWatchlistSectionCollapsed = (sectionId: string) => {
-    setWatchlistLists((current) =>
-      current.map((list) =>
+    persistWatchlistLists(
+      watchlistLists.map((list) =>
         list.id === activeWatchlistId
           ? {
               ...list,

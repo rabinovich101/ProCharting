@@ -269,11 +269,17 @@ child gained state ownership.
 Phase 6.5b subsequently moved the widget-bar geometry controller into
 `lib/use-widgetbar-resize-controller.ts`. That hook owns exactly the existing
 `watchlistSplit` and `widgetbarWidth` states, shared `widgetbarPagesRef`, and the
-two pointer-drag handlers. It accepts no input, registers no dismiss layer or
-effect, and returns exactly those five public bindings while keeping both
-setters private. The 302/0.5 initial values, rounded 204–520 width clamp,
-0.15–0.85 split clamp, pointer-down geometry capture, `preventDefault()` and
-`window` pointermove/pointerup lifecycle are unchanged. The hook is invoked
+two pointer-drag handlers. It accepts no input and returns exactly those five
+public bindings while keeping both setters private. The 302/0.5 initial values,
+rounded 204–520 width clamp, 0.15–0.85 split clamp, pointer-down geometry
+capture, `preventDefault()` and `window` pointermove/pointerup lifecycle are
+unchanged — the clamps and defaults now live in `lib/workspace-ui-state.ts` so the
+drag and the stored-value parser cannot disagree. Both sizes are persisted, which
+cost the hook one mount effect that hydrates from storage (after mount, so the
+server and first client render match) and one `persistWorkspaceUiState` call in
+each handler's `pointerup`. Writing on release only, and re-deriving the committed
+value from the up event, mirrors the column-resize drag's `phase === 'end'`; a
+write per `pointermove` would hit storage dozens of times per gesture. The hook is invoked
 directly by `ChartWorkspaceContent`; `Widgetbar`, `WatchlistPage`, `ChartStage`
 and their prop wiring remain unchanged. The workspace is now **16,181 lines**
 with **102 `useState`, 75 `useRef`, and 53 `useEffect` calls**.
@@ -363,11 +369,22 @@ accessible unavailable page instead of leaving the previously selected content o
 screen. Help is deliberately a native `/docs` anchor: chart symbol URL synchronization
 uses `history.replaceState`, so a client-side link can otherwise be overwritten during
 the route transition.
-The selected page (including `null` for a closed bar) is browser-local workspace
-chrome, persisted as the sole field in `procharting:workspace-ui:v1` through
-`features/chart/lib/workspace-ui-state.ts`. Reads and writes fail soft when
-storage is unavailable or corrupt. Panel width, watchlist split, transient menus,
-and sub-tabs remain session-only; chart saved layouts do not own them.
+The selected page (including `null` for a closed bar), the panel width and the
+watchlist/details split are browser-local workspace chrome, persisted together in
+`procharting:workspace-ui:v1` through `features/chart/lib/workspace-ui-state.ts`.
+Reads and writes fail soft when storage is unavailable or corrupt. The three
+fields have independent writers — the rail writes the page, the two drag handles
+write the geometry — so `persistWorkspaceUiState` takes a partial and **merges**
+it over what is stored; a whole-object write would let whichever ran last erase
+the others. The page stays strictly parsed (an unreadable value discards the whole
+blob, leaving the store's own `watchlist` default open), while the two sizes are
+advisory: out of range clamps, unusable falls back, and neither can cost the
+reader their open page. Transient menus and sub-tabs remain session-only; chart
+saved layouts do not own any of it. Watchlist section collapse is persisted too,
+but with the list rather than here — it is a property of the section, and rides
+along in `procharting:watchlist-lists:v1`. Like the column-width drag it is
+deliberately ungated and does not bump the list's `updatedAt`: folding a section
+is viewport layout, not an edit to the list's contents.
 The phone drawer adds one deliberately transient flag in `ChartWorkspace`: a persisted
 desktop page does not cover a phone chart on load. Selecting a widget destination from
 the responsive command palette sets both the page and the flag; closing the page clears
@@ -516,6 +533,18 @@ being placed by a computed offset, so it stays on the boundary even when the
 tracks outgrow a narrow panel. Its guide runs past the header and is stopped by
 `overflow: hidden` on the `.wb-watchlist-table` wrapper — the wrapper exists for
 exactly that, and is why the header and the list are now siblings inside it.
+
+Being siblings has one consequence the wrapper does not solve: the header is
+outside `.wb-watchlist-body`, so a scrollbar that takes layout width narrows the
+rows without narrowing the header, and every value lands a scrollbar-width left
+of its own column label. `.wb-watchlist-body` therefore hides its scrollbar
+(`scrollbar-width: none` plus the WebKit pseudo-element), which is what
+TradingView's own list does — measured against it, our header and rows agree on
+every column boundary to within 1px, and the edge gutters are TradingView's 16px
+on both sides (`8px` table inset plus `8px` cell padding on the right; the 12px
+marker track plus `4px` on the left). `DESIGN.md` § Data table → Detached header
+carries the rule; `tests/e2e/watchlist-layout-persistence.spec.ts` asserts the
+scroller costs the rows no width.
 
 **None of the five owns React state, and that is load-bearing rather than stylistic.**
 The chart's render loop is dirty-gated and one of its three markers is "any
