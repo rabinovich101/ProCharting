@@ -195,6 +195,8 @@ html[data-backtester-theme='light'] {
   --motion-fast: 120ms ease;
   --motion-ui: 160ms ease;
   --motion-flash: 520ms ease-out;
+  --motion-skeleton: 1400ms linear;
+  --motion-skeleton-in: 160ms ease 140ms;
   --font-sans: var(--font-rubik, "Rubik");
   --font-mono: Monaco, Menlo, "Ubuntu Mono", var(--font-geist-mono, "Geist Mono"), ui-monospace, monospace;
 }
@@ -238,6 +240,11 @@ summary {
   --surface-2: #271d3e;
   --surface-3: #362d59;
   --surface-light: #ffffff;
+  /* Skeleton tones — aliases, not new colours (design/DESIGN.md § States). Declared
+     here rather than on :root because a custom property substitutes in the scope where
+     it is declared, and the surface ladder lives on .chart-terminal. */
+  --skeleton-base: var(--surface-2);
+  --skeleton-sheen: var(--surface-3);
   --border-subtle: rgba(207, 207, 219, 0.16);
   --border-strong: rgba(121, 98, 140, 0.48);
   --text-strong: #fffaff;
@@ -297,6 +304,11 @@ summary {
   --surface-2: #f0eef6;
   --surface-3: #e8e1f0;
   --surface-light: #ffffff;
+  /* Skeleton tones — aliases, not new colours (design/DESIGN.md § States). Declared
+     here rather than on :root because a custom property substitutes in the scope where
+     it is declared, and the surface ladder lives on .chart-terminal. */
+  --skeleton-base: var(--surface-2);
+  --skeleton-sheen: var(--surface-3);
   --border-subtle: rgba(31, 22, 51, 0.13);
   --border-strong: rgba(66, 32, 130, 0.26);
   --text-strong: #1f1633;
@@ -7320,6 +7332,212 @@ button.watchlist-advanced-row:hover {
   position: absolute;
 }
 
+/* ---------------------------------------------------------------------------
+   Skeleton — design/DESIGN.md § States, drawn in
+   design/gallery/components/loading-states.html. Mirrors the .pc-skeleton recipe
+   in design/gallery/preview.css; the two must never drift.
+
+   Colour never animates: color-mix() inside @keyframes does not survive the CSS
+   build (see the note on .price-flash above), and translating a pseudo-element is
+   the compositor path anyway. The 140ms delay in --motion-skeleton-in is the
+   component's anti-strobe rule — with fill-mode `both` the block is held invisible
+   through it, so a fetch that resolves faster never paints a placeholder at all.
+   --------------------------------------------------------------------------- */
+
+.skeleton {
+  animation: skeleton-appear var(--motion-skeleton-in) both;
+  background: var(--skeleton-base);
+  border-radius: var(--radius-xs);
+  display: block;
+  flex: none;
+  overflow: hidden;
+  position: relative;
+}
+
+.skeleton::after {
+  animation: skeleton-sweep var(--motion-skeleton) infinite;
+  background: linear-gradient(90deg, transparent, var(--skeleton-sheen), transparent);
+  content: '';
+  inset: 0;
+  position: absolute;
+}
+
+.skeleton-text {
+  border-radius: var(--radius-pill);
+}
+
+.skeleton-circle {
+  border-radius: var(--radius-circle);
+}
+
+@keyframes skeleton-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes skeleton-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .skeleton::after {
+    animation: none;
+  }
+
+  .skeleton::after {
+    opacity: 0;
+  }
+}
+
+/* The two auth gates' loading screens. Not new surfaces — each is its page's own
+   frame with skeletons in the slots, so nothing reflows when the real chrome
+   mounts. See design/DESIGN.md § States, "The app shell". */
+
+/* Always mounted inside a .chart-terminal, which is already a 100dvh flex column —
+   so this fills its parent rather than declaring a viewport height of its own. */
+.shell-skeleton {
+  background: var(--surface-0);
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.shell-skeleton-topbar {
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-1) 96%, #000000);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  gap: var(--space-3);
+  min-height: var(--chart-topbar-height);
+  padding: 0 var(--space-4);
+}
+
+.shell-skeleton-spacer {
+  flex: 1 1 auto;
+}
+
+.shell-skeleton-stage {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: var(--chart-rail-width) minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.shell-skeleton-rail {
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-1) 94%, var(--surface-0));
+  border-right: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) 0;
+}
+
+/* The legend sits top-left where .instrument-legend-overlay does; the price axis
+   runs down the right edge and the time axis along the bottom, both on the same
+   bands the real axes occupy. The middle is left empty on purpose — see the note
+   in app-shell-skeleton.tsx. */
+.shell-skeleton-plot {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-areas:
+    'legend axis'
+    'field  axis'
+    'time   axis';
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0;
+  padding: var(--space-5) var(--space-4) var(--space-4) var(--space-6);
+}
+
+.shell-skeleton-plot > .skeleton {
+  grid-area: legend;
+}
+
+.shell-skeleton-axis {
+  align-content: space-between;
+  display: grid;
+  grid-area: axis;
+  justify-items: end;
+  padding: var(--space-2) 0;
+}
+
+.shell-skeleton-timeaxis {
+  display: flex;
+  grid-area: time;
+  justify-content: space-between;
+  padding-top: var(--space-3);
+}
+
+.shell-skeleton-widgetbar {
+  align-content: start;
+  background: var(--surface-1);
+  border-left: 1px solid var(--border-subtle);
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  width: 300px;
+}
+
+/* The workbench pages have a taller bar, a filter rail and a table — a different
+   frame from the terminal, so it gets its own composition rather than a resized
+   chart shell. */
+
+/* AuthGate is not inside a .chart-terminal of its own until the wall renders, so
+   its loading frame supplies the same column box the terminal would have. */
+.auth-gate-loading {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+.shell-skeleton-workbench .shell-skeleton-topbar {
+  min-height: 64px;
+  padding: 0 var(--space-8);
+}
+
+.shell-skeleton-workbench .shell-skeleton-stage {
+  align-content: start;
+  display: grid;
+  gap: var(--space-6);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  padding: var(--space-7) var(--space-8);
+}
+
+.shell-skeleton-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.shell-skeleton-rows {
+  display: grid;
+  gap: 1px;
+}
+
+.shell-skeleton-row {
+  align-items: center;
+  border-bottom: 1px solid var(--border-subtle);
+  display: grid;
+  gap: var(--space-7);
+  grid-template-columns: minmax(0, 2fr) repeat(4, minmax(0, 1fr));
+  min-height: 34px;
+}
+
 .loading-panel,
 .state-panel {
   align-items: center;
@@ -12071,5 +12289,12 @@ button.watchlist-advanced-row:hover {
     font-size: var(--type-label-dense-size);
     min-height: 30px;
     padding: 0 8px;
+  }
+
+  /* The widget bar is a drawer on mobile, so the shell must not reserve a column
+     for it — otherwise the loading frame is the wrong shape and the plot jumps
+     wider the moment the real chrome mounts. */
+  .shell-skeleton-widgetbar {
+    display: none;
   }
 }

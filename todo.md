@@ -33,11 +33,11 @@ its *empty* state while loading.
 - [x] Proposal file deleted
 
 ### Phase 1 — primitive + the blank screen
-- [ ] `components/ui/skeleton.tsx`
-- [ ] `components/app-shell-skeleton.tsx` (`ChartShellSkeleton`, `WorkbenchShellSkeleton`)
-- [ ] Recipe mirrored into `app/globals.css` (+ tokens on `.chart-terminal`, both themes)
-- [ ] `EmailConfirmationGuard` renders the chart shell instead of a spinner in a void
-- [ ] `AuthGate` renders the workbench shell instead of `null`
+- [x] `components/ui/skeleton.tsx`
+- [x] `components/app-shell-skeleton.tsx` (`ChartShellSkeleton`, `WorkbenchShellSkeleton`)
+- [x] Recipe mirrored into `app/globals.css` (+ tokens on `.chart-terminal`, both themes)
+- [x] `EmailConfirmationGuard` renders the chart shell instead of a spinner in a void
+- [x] `AuthGate` renders the workbench shell instead of `null`
 
 ### Phase 2 — chart pane
 - [ ] `pane-overlays.tsx` loading branch becomes a content-shaped chart skeleton, no scrim

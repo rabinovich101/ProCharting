@@ -2,6 +2,8 @@
 
 import { useState, type ReactNode } from 'react';
 
+import { WorkbenchShellSkeleton } from '@/components/app-shell-skeleton';
+
 import { useSupabaseAuthUser } from '../lib/useSupabaseAuthUser';
 import type { AuthMode } from '../lib/authProviders';
 import { AuthDialog } from './AuthDialog';
@@ -23,8 +25,19 @@ export function AuthGate({ feature, children }: AuthGateProps) {
   const { user, resolved } = useSupabaseAuthUser();
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
 
-  // Never flash the wall at a signed-in visitor while getSession() is settling.
-  if (!resolved) return null;
+  // Never flash the wall at a signed-in visitor while getSession() is settling —
+  // but returning null left the page blank for as long as the session took, so the
+  // wait shows the workbench's own frame instead (design/DESIGN.md § States).
+  if (!resolved) {
+    return (
+      <div className="auth-gate-loading chart-terminal" data-theme="light" aria-busy="true">
+        <WorkbenchShellSkeleton />
+        <span className="sr-only" role="status">
+          Checking your account
+        </span>
+      </div>
+    );
+  }
   if (user) return <>{children}</>;
 
   return (
