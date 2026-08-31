@@ -51,9 +51,9 @@ its *empty* state while loading.
 - [x] Indicators dropdown: skeleton rows for the shared-catalog load
 
 ### Phase 4 — workbench pages
-- [ ] Scanner: skeleton rows inside the real table; delete the off-token `#dfe4f2` spinner
-- [ ] Backtester: skeletons for `universeLoading` / `resultsLoading` / `tradesLoading`
-- [ ] `loading:` fallbacks for the two docked `next/dynamic` imports
+- [x] Scanner: skeleton rows inside the real table; delete the off-token `#dfe4f2` spinner
+- [x] Backtester: skeletons for `universeLoading` / `resultsLoading` / `tradesLoading`
+- [x] `loading:` fallbacks for the two docked `next/dynamic` imports
 
 ### Verification
 - [ ] `tests/e2e/loading-states.spec.ts` (route interception to hold the state open)

@@ -7507,6 +7507,17 @@ button.watchlist-advanced-row:hover {
   height: 100%;
 }
 
+/* A docked overlay whose chunk is still downloading. Sized by its host, so the
+   dock does not resize when the real surface mounts. */
+.chart-dock-skeleton {
+  display: grid;
+  gap: var(--space-5);
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  min-height: 160px;
+  padding: var(--space-6);
+}
+
 /* Community indicator rows still being fetched, on the list's own row rhythm. */
 .indicator-rows-skeleton {
   display: grid;

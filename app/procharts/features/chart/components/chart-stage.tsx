@@ -41,20 +41,34 @@ import type {
 } from '@/features/chart/types/rendering';
 import { ChartPane } from './chart-pane';
 import { ChartContextMenu, type ChartContextMenuState } from './chart-context-menu';
+import { Skeleton } from '@/components/ui/skeleton';
 import { PaneControls } from './pane-controls';
 
 // Both overlays are interaction-only and remain gated at their render sites, so
 // their chunks are fetched only when a visitor opens the corresponding surface.
+// Which is also why they need a `loading` fallback: the click that opens them is
+// the same click that starts the download, and without one the surface renders
+// nothing until the chunk lands — the open reads as a dropped click.
+const DockSkeleton = () => (
+  <div className="chart-dock-skeleton" aria-busy="true">
+    <Skeleton variant="text" width={132} height={11} />
+    <Skeleton height="100%" />
+    <span className="sr-only" role="status">
+      Loading
+    </span>
+  </div>
+);
+
 const StrategyLab = dynamic(
   () => import('@/features/strategy/components/StrategyLab').then((module) => module.StrategyLab),
-  { ssr: false },
+  { ssr: false, loading: DockSkeleton },
 );
 const IndicatorEditorDialog = dynamic(
   () =>
     import('@/features/indicators/components/IndicatorEditorDialog').then(
       (module) => module.IndicatorEditorDialog,
     ),
-  { ssr: false },
+  { ssr: false, loading: DockSkeleton },
 );
 
 const CHART_NAVIGATION_ZOOM_FACTOR = 0.8;
