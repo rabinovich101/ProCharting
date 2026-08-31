@@ -17,7 +17,7 @@ concurrency:
 jobs:
   changes:
     name: Detect changed areas
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 5
     outputs:
       packages: ${{ steps.filter.outputs.packages }}
@@ -100,7 +100,7 @@ jobs:
     name: Build packages
     needs: changes
     if: needs.changes.outputs.packages == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 20
 
     steps:
@@ -150,7 +150,7 @@ jobs:
   market-data:
     needs: changes
     if: needs.changes.outputs.market_data == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 20
 
     steps:
@@ -194,7 +194,7 @@ jobs:
   scanner:
     needs: changes
     if: needs.changes.outputs.scanner == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 15
 
     steps:
@@ -221,7 +221,7 @@ jobs:
   admin-security:
     needs: changes
     if: needs.changes.outputs.app == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 15
 
     steps:
@@ -250,7 +250,7 @@ jobs:
   app-image:
     needs: changes
     if: needs.changes.outputs.app == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 25
 
     steps:
@@ -290,7 +290,7 @@ jobs:
   python-runner:
     needs: changes
     if: needs.changes.outputs.python_runner == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 10
 
     steps:
@@ -400,7 +400,7 @@ jobs:
   kubernetes:
     needs: changes
     if: needs.changes.outputs.kubernetes == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -434,7 +434,7 @@ jobs:
       - app-image
       - python-runner
       - kubernetes
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 5
 
     steps:

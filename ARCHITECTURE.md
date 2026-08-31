@@ -4093,7 +4093,7 @@ active layout immediately.
 
 ### 1.0 Continuous Integration
 
-`ci.yml` runs on pull requests to `main` and on pushes to `main`. It is **change-gated**:
+`ci.yml` runs on pull requests to `main` and pushes to `main`. Trusted pushes and same-repository pull requests run on the repository-scoped `procharts-ci` runner; fork pull requests resolve to `ubuntu-latest` before any job starts, so fork-controlled workflow code cannot execute on the persistent guest. It is **change-gated**:
 a leading `changes` job diffs the push range (or the PR merge base) with plain `git` and
 emits one boolean per area — `packages`, `market_data`, `scanner`, `app`, `python_runner`,
 `kubernetes` — and every downstream job is `if`-gated on its area. Filters are resolved
@@ -4149,7 +4149,7 @@ pulls. Separating build from release is what removes the outage — the previous
 release keeps serving for the entire duration of the new one's preparation.
 
 CI/CD is one workflow, `.github/workflows/deploy-vm.yml`. Its `build` job runs
-on GitHub-hosted runners; its `deploy` job runs on the self-hosted
+on the isolated self-hosted `procharts-ci` runner; its `deploy` job runs on the self-hosted
 `procharts-vm` runner and `needs: build`, so **an image that failed to build
 never reaches the VM**. `scripts/deploy-vm.sh` then, in order:
 
@@ -4433,6 +4433,12 @@ The public README now documents Docker as the only setup path for repository
 evaluation and self-hosting. Iframe embedding targets either the hosted
 `https://procharts.thefiscalwire.com` app or an HTTPS URL in front of the
 Docker-served app, and remains governed by the proprietary license.
+
+### GitHub Actions runner isolation
+
+Proxmox VM 104 (`procharts-ci`) is the build boundary: Ubuntu 24.04, four vCPUs, 4 GB guaranteed / 8 GB maximum ballooned RAM, a 40 GB thin-provisioned root disk, DHCP on `vmbr0`, QEMU guest agent, and no application data. The GitHub service runs from `/opt/actions-runner` as non-login user `gha`. That account has Docker access because CI builds images, but it has no `sudo` grant. Guest UFW denies inbound connections except SSH from the Proxmox bridge gateway; Actions communication is outbound HTTPS. A daily systemd cleanup timer defers while `Runner.Worker` is active and prunes old Docker and temporary state before it can exhaust the guest disk.
+
+VM 102 keeps the separate `procharts-vm` label and remains the production deployment boundary. It runs the live service containers, so ordinary CI never schedules there. Kubernetes image publication and cluster deployment remain GitHub-hosted: publication deliberately verifies provenance with `--deny-self-hosted-runners`, and deployment writes the production kubeconfig into its transient job environment. The operational inventory and recovery procedure live in `infra/github-runner/README.md`.
 
 ### 1.2 Supabase Microservice Boundary
 
