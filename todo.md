@@ -1,3 +1,70 @@
+# Loading states everywhere — a `skeleton` component wired to every waiting surface
+
+## Goal
+
+A refresh shows nothing for a few seconds. The cause is not slow data: there was no loading
+vocabulary in the system at all. `DESIGN.md` § States specified empty/error/warn but not
+**loading**, so `EmailConfirmationGuard` blanked the whole app to a bare spinner while
+`getSession()` was in flight, `AuthGate` returned `null` on `/scanner` and `/backtester`, the
+watchlist printed `—` for both "still fetching" and "no such value", and the backtester rendered
+its *empty* state while loading.
+
+## Plan
+
+- Take the design flow from stage 1: propose → draw → promote a `skeleton` component before any
+  app code.
+- Ship it as one primitive plus an app-shell composition, then wire it surface by surface in
+  four independently shippable phases, highest-visibility first.
+- Where a surface cannot distinguish "not fetched" from "fetched, no value", fix the data
+  (add the settled flag) rather than styling around it.
+
+## Checklist
+
+### Phase 0 — design system
+- [x] `design/proposals/skeleton.md` written from the template
+- [x] Tokens: `--skeleton-base` / `--skeleton-sheen` aliases + `--motion-skeleton` /
+      `--motion-skeleton-in`, in every block that declares the surface ladder
+- [x] `.pc-skeleton` recipe in `design/gallery/preview.css` (+ shell composition)
+- [x] `design/gallery/components/loading-states.html` drawn, all states, both themes
+- [x] Card added to `design/gallery/index.html`
+- [x] Reviewed with Playwright screenshots in both themes
+- [x] Promoted into `DESIGN.md`: frontmatter (colors, motion, `components.skeleton`) + the
+      four rules in § States
+- [x] Proposal file deleted
+
+### Phase 1 — primitive + the blank screen
+- [ ] `components/ui/skeleton.tsx`
+- [ ] `components/app-shell-skeleton.tsx` (`ChartShellSkeleton`, `WorkbenchShellSkeleton`)
+- [ ] Recipe mirrored into `app/globals.css` (+ tokens on `.chart-terminal`, both themes)
+- [ ] `EmailConfirmationGuard` renders the chart shell instead of a spinner in a void
+- [ ] `AuthGate` renders the workbench shell instead of `null`
+
+### Phase 2 — chart pane
+- [ ] `pane-overlays.tsx` loading branch becomes a content-shaped chart skeleton, no scrim
+- [ ] Retire `.loading-panel` / `.loading-line`
+
+### Phase 3 — widget bar
+- [ ] `watchlistStockQuotesSettled` / `watchlistCryptoQuotesSettled` + `isQuotePending`
+- [ ] Watchlist rows, detail view and dialogs use it instead of a bare `—`
+- [ ] `assetDetailsStatus` for the details panel + data window
+- [ ] Alerts panel: skeleton rows while `!hydrated` instead of the empty state
+- [ ] Indicators dropdown: skeleton rows for the shared-catalog load
+
+### Phase 4 — workbench pages
+- [ ] Scanner: skeleton rows inside the real table; delete the off-token `#dfe4f2` spinner
+- [ ] Backtester: skeletons for `universeLoading` / `resultsLoading` / `tradesLoading`
+- [ ] `loading:` fallbacks for the two docked `next/dynamic` imports
+
+### Verification
+- [ ] `tests/e2e/loading-states.spec.ts` (route interception to hold the state open)
+- [ ] App ↔ gallery parity in both themes
+- [ ] Grep gates: no hardcoded colors, no numeric font-size/weight in changed CSS
+- [ ] Regression suites re-run; `ARCHITECTURE.md` synced
+
+## Review
+
+_(filled in at the end)_
+
 # Scanner unit suites: realign `stripScannerLocalFilters` tests with the snapshot tiering
 
 ## Goal

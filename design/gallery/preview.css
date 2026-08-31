@@ -1455,6 +1455,106 @@ html, body {
   font-size: var(--type-mono-dense-size);
 }
 
+/* ---------- skeleton -------------------------------------------------------
+   The loading state. Three rules make it work:
+   1. It is content-SHAPED — the caller sizes it to the thing it replaces, so the
+      component owns a radius and a fill but never a width or a height.
+   2. Colour never animates. color-mix() inside @keyframes is dropped by the app's
+      CSS build (see the note on .price-flash in app/globals.css), and translating a
+      pseudo-element is the compositor path anyway.
+   3. The 140ms delay in --motion-skeleton-in is part of the component: with
+      fill-mode `both` the block is held invisible through it, so a fetch that
+      resolves faster than that never paints a placeholder at all.               */
+
+.pc-skeleton {
+  animation: pc-skeleton-appear var(--motion-skeleton-in) both;
+  background: var(--skeleton-base);
+  border-radius: var(--radius-xs);
+  display: block;
+  overflow: hidden;
+  position: relative;
+}
+.pc-skeleton::after {
+  animation: pc-skeleton-sweep var(--motion-skeleton) infinite;
+  background: linear-gradient(90deg, transparent, var(--skeleton-sheen), transparent);
+  content: '';
+  inset: 0;
+  position: absolute;
+}
+.pc-skeleton-text { border-radius: var(--radius-pill); }
+.pc-skeleton-circle { border-radius: var(--radius-circle); }
+
+@keyframes pc-skeleton-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes pc-skeleton-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+
+/* Forced state for the spec page — the media query below cannot be demonstrated
+   next to the animated version otherwise. */
+.pc-skeleton.is-reduced,
+.pc-skeleton.is-reduced::after { animation: none; }
+.pc-skeleton.is-reduced::after { opacity: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pc-skeleton,
+  .pc-skeleton::after { animation: none; }
+  .pc-skeleton::after { opacity: 0; }
+}
+
+/* The app shell while the session resolves. Not a component in its own right — it is
+   the terminal's real frame (--chart-topbar-height, --chart-rail-width) with skeletons
+   in the slots, so the loading screen is the app arriving rather than a spinner in a
+   void. Rows and table cells need no recipe of their own: a skeleton drops straight
+   into .pc-panel-row and .pc-table td, which is the whole point of content-shaping. */
+.pc-skeleton-shell {
+  background: var(--surface-0);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.pc-skeleton-shell-topbar {
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-1) 96%, #000000);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  gap: var(--space-3);
+  min-height: var(--chart-topbar-height);
+  padding: 0 var(--space-4);
+}
+.pc-skeleton-shell-stage {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: var(--chart-rail-width) minmax(0, 1fr) 240px;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+.pc-skeleton-shell-rail {
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-1) 94%, var(--surface-0));
+  border-right: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) 0;
+}
+.pc-skeleton-shell-plot {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-6);
+}
+.pc-skeleton-shell-widgetbar {
+  background: var(--surface-1);
+  border-left: 1px solid var(--border-subtle);
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+}
+
 .pc-empty {
   align-items: center;
   display: flex;
