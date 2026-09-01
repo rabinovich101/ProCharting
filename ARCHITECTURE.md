@@ -1165,6 +1165,21 @@ inside one serialized read/write transaction before deleting, so it cannot remov
 canonical snapshot. When the network replaces a cache-first paint for the same generation, the
 time anchor, zoom, and manual price range are preserved instead of resetting under the user.
 
+The crypto and stock series controllers stay separate on purpose, but share their repair
+bookkeeping. They reconcile genuinely differently — index-shifted versus time-anchored viewports,
+interval gaps versus calendar gaps, a WebSocket batch buffer versus an SSE `replaceFrom` truncation,
+a restart-and-inherit policy versus a refuse-while-one-is-running policy, refs versus an effect
+closure — so unifying them would mean one controller behind six or seven strategy hooks, harder to
+read than two honest implementations. What they cannot afford in duplicate is the guard deciding
+which repair is currently live for a series: a divergence there is not a style problem but a pane
+silently rolling backwards when a superseded in-flight repair commits over newer state.
+`features/chart/lib/series-repair-registry.ts` owns that one fact — the registry map, the generation
+counter, `isRegistered` (object identity, since a superseding repair is always a new object),
+`isCurrent` (also not aborted and not disposed), and `retire`, which deregisters only a repair that
+is still registered so a stale completion cannot evict its own successor. The stock controller passes
+its effect-closure `disposed` flag as the `isDisposed` predicate; the crypto controller takes the
+default and relies on `abortAll` at teardown.
+
 Background behavior is consistent across the two scheduling primitives the chart uses. The paint
 loop and the crypto candle flush ride `requestAnimationFrame`, which browsers suspend outright for a
 hidden tab -- correct in both cases, since painting a canvas nobody can see is waste, and applying

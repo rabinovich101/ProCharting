@@ -2677,8 +2677,7 @@ the **forming bar**, concluded the series was caught up, and under-filled the ga
   (A first build failed on `/admin/users` -- `.next` corruption from building
   while the dev server held the same directory, not a code fault; it passed after
   `rm -rf .next`.)
-- Still open: unifying the crypto and stock series controllers.
-  `selectFormingCandle` has no production caller yet -- it is the tested
+- `selectFormingCandle` has no production caller yet -- it is the tested
   complement of `selectSettledCandlePrefix`, and the natural first consumer is a
   renderer that wants to draw the bar in progress differently.
 
@@ -2737,3 +2736,76 @@ throttle to about a second rather than stopping.
   its hold-while-hidden was confirmed directly, while its resume leans on the
   same scheduler path verified end to end on the pollers -- synthetic canvas
   clicks could not select a replay start point far enough back to observe it.
+
+
+---
+
+# Series repair registry, and why the controllers stay separate (2026-09-01)
+
+The last item from the OHLC review was "unify the crypto and stock series
+controllers, ~1000 duplicated lines each". Reading them side by side does not
+support that.
+
+## Measured
+
+| | lines |
+| --- | --- |
+| Crypto controller | 699 |
+| Stock controller | 662 |
+| Genuinely identical logic | ~45 |
+
+They share a *shape*, not an implementation. What actually differs, and why:
+
+- **Viewport**: crypto shifts indices by `droppedFromStart` + insertion ranges;
+  stock re-anchors by timestamp. Crypto's merges are append/insert-shaped so the
+  cheap arithmetic is valid; stock's are replacements.
+- **Gaps**: crypto passes `expectedIntervalMs`; stock must not, because calendar
+  gaps are expected.
+- **Truncation**: stock honors `bufferedReplaceFrom`, an SSE-only concept.
+- **Restart policy**: crypto aborts an in-flight repair and inherits its buffer;
+  stock refuses to start while one is running. Opposite, both deliberate.
+- **Lifetime**: crypto on refs, stock inside an effect closure with `disposed`.
+
+Unifying would mean one controller behind six or seven strategy hooks -- harder
+to read than two honest implementations, in the most delicate code in the app.
+
+## What was worth extracting
+
+The guard deciding which repair is currently live for a series. A divergence
+there is not a style problem: it is a pane silently rolling backwards when a
+superseded in-flight repair commits over newer state. It was duplicated, and it
+had no tests, because it lived twice inside a 19,000-line component.
+
+## Plan checklist
+
+- [x] Compare the two controllers line by line before committing to a refactor.
+- [x] Extract `series-repair-registry.ts`: the map, the generation counter,
+      `isRegistered`/`isCurrent`/`retire`/`abortAll`, with `isDisposed` injected
+      so both lifetime models fit unchanged.
+- [x] Cover it with unit tests (7), including supersession, abort-then-retire,
+      idempotent retire, and "a stale repair must not evict its successor".
+- [x] Adopt in both controllers; prove each `retire` site sits under an
+      `isCurrentRepair()` guard with no intervening `await`, so behavior is
+      provably identical rather than merely equivalent in practice.
+- [x] Verify the repair path end to end, including overlapping repairs.
+- [x] Record why the controllers stay separate, so the next reader does not
+      re-open it.
+
+## Review
+
+- 48 lines removed from `ChartWorkspace.tsx`, 27 added; the correctness-critical
+  guard now has tests it never had.
+- **A latent bug is closed on the way.** The old code deleted by key
+  unconditionally at four sites. Every one happens to sit under a guard today, so
+  behavior is unchanged -- but `retire` makes it structural: a stale repair can no
+  longer evict the repair that superseded it, whatever future edits do to those
+  paths.
+- Stress-verified in the browser: eight overlapping repairs, each superseding the
+  last inside a 1.5 s latency window. The series converged to 300 strictly
+  ascending bars, `confirmed: true`, `feedStatus: live`, horizon on the last
+  closed bar and the forming bar beyond it.
+- Verification: 296/296 unit tests, `tsc --noEmit`, lint, clean production build,
+  no new console errors.
+- Nothing further is planned on the OHLC path. The remaining note is
+  `selectFormingCandle`, which awaits a renderer that draws the bar in progress
+  differently.

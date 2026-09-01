@@ -188,6 +188,10 @@ import {
   planDefaultViewRange,
 } from '@/features/chart/lib/bar-density';
 import { getIndicatorsWarmupBars } from '@/features/chart/lib/indicator-warmup';
+import {
+  createSeriesRepairRegistry,
+  type SeriesRepairRegistry,
+} from '@/features/chart/lib/series-repair-registry';
 import { startVisibilityAwareInterval } from '@/features/chart/lib/visibility-aware-interval';
 import {
   MAX_CANDLE_SERIES_LENGTH,
@@ -5188,8 +5192,9 @@ function ChartWorkspaceContent() {
   const countdownFrameAtRef = useRef(0);
   const cryptoCoordinatorRef = useRef<CryptoWebSocketCoordinator | null>(null);
   const cryptoVenueStatesRef = useRef<Map<CryptoWebSocketVenue, CryptoVenueState>>(new Map());
-  const cryptoRepairsRef = useRef<Map<string, CryptoSeriesRepair>>(new Map());
-  const cryptoRepairGenerationRef = useRef(0);
+  const cryptoRepairsRef = useRef<SeriesRepairRegistry<CryptoSeriesRepair>>(
+    createSeriesRepairRegistry<CryptoSeriesRepair>(),
+  );
   const pendingCryptoCandleFramesRef = useRef<Map<string, PendingCryptoCandleFrame>>(new Map());
   const cryptoCandleFlushFrameRef = useRef<number | undefined>(undefined);
   // Yahoo Finance has no supported public stock WebSocket for this app, so the
@@ -10441,9 +10446,7 @@ function ChartWorkspaceContent() {
   };
 
   const failCryptoRepair = (repair: CryptoSeriesRepair) => {
-    const currentRepair = cryptoRepairsRef.current.get(repair.seriesKey);
-    if (currentRepair !== repair || currentRepair.generation !== repair.generation) return;
-    cryptoRepairsRef.current.delete(repair.seriesKey);
+    if (!cryptoRepairsRef.current.retire(repair)) return;
     const expectedIntervalMs = getCryptoExpectedIntervalMs(repair.subscription.timeframe);
 
     setChartPanes((current) =>
@@ -10481,14 +10484,7 @@ function ChartWorkspaceContent() {
   };
 
   const runCryptoRepair = async (repair: CryptoSeriesRepair, requestLimit: number) => {
-    const isCurrentRepair = () => {
-      const current = cryptoRepairsRef.current.get(repair.seriesKey);
-      return (
-        !repair.controller.signal.aborted &&
-        current === repair &&
-        current.generation === repair.generation
-      );
-    };
+    const isCurrentRepair = () => cryptoRepairsRef.current.isCurrent(repair);
 
     try {
       const batch = await candleRequestPoolRef.current.acquire(
@@ -10511,7 +10507,7 @@ function ChartWorkspaceContent() {
         )
       ) {
         repair.controller.abort();
-        cryptoRepairsRef.current.delete(repair.seriesKey);
+        cryptoRepairsRef.current.retire(repair);
         return;
       }
 
@@ -10531,7 +10527,7 @@ function ChartWorkspaceContent() {
       if (cryptoVenueStatesRef.current.get(repair.subscription.venue) !== 'open') return;
 
       candleSeriesAuthorityTracker.advance(repair.seriesKey);
-      cryptoRepairsRef.current.delete(repair.seriesKey);
+      cryptoRepairsRef.current.retire(repair);
       let resetHistory = false;
       let snapshotResult: ReturnType<typeof mergeCryptoRepairForPane> | null = null;
       for (const [paneIndex, pane] of livePaneStatesRef.current.entries()) {
@@ -10599,7 +10595,7 @@ function ChartWorkspaceContent() {
     const repair: CryptoSeriesRepair = {
       seriesKey,
       subscription,
-      generation: ++cryptoRepairGenerationRef.current,
+      generation: cryptoRepairsRef.current.nextGeneration(),
       startedAt,
       controller: new AbortController(),
       bufferedCandles: existingRepair?.bufferedCandles ?? [],
@@ -10609,7 +10605,7 @@ function ChartWorkspaceContent() {
     // existing repair buffer, so preserve event-order precedence on collisions.
     if (pendingBatch) mergeCryptoCandleFrameIntoRepair(repair, pendingBatch, false);
     if (initialBatch) mergeCryptoCandleFrameIntoRepair(repair, initialBatch, true);
-    cryptoRepairsRef.current.set(seriesKey, repair);
+    cryptoRepairsRef.current.register(repair);
 
     setChartPanes((current) =>
       current.map((pane) =>
@@ -10864,18 +10860,17 @@ function ChartWorkspaceContent() {
         cryptoCandleFlushFrameRef.current = undefined;
       }
       pendingCryptoCandleFramesRef.current.clear();
-      for (const repair of cryptoRepairsRef.current.values()) repair.controller.abort();
-      cryptoRepairsRef.current.clear();
+      cryptoRepairsRef.current.abortAll();
       cryptoVenueStatesRef.current.clear();
     };
   }, []);
 
   useEffect(() => {
     const subscriptions = getCurrentCryptoSubscriptions();
-    for (const [seriesKey, repair] of cryptoRepairsRef.current) {
-      if (subscriptions.has(seriesKey)) continue;
+    for (const repair of [...cryptoRepairsRef.current.values()]) {
+      if (subscriptions.has(repair.seriesKey)) continue;
       repair.controller.abort();
-      cryptoRepairsRef.current.delete(seriesKey);
+      cryptoRepairsRef.current.retire(repair);
     }
 
     cryptoCoordinatorRef.current?.updateSubscriptions(Array.from(subscriptions.values()));
@@ -10947,8 +10942,9 @@ function ChartWorkspaceContent() {
     }
 
     let disposed = false;
-    let repairGeneration = 0;
-    const repairs = new Map<string, StockSeriesRepair>();
+    const repairs = createSeriesRepairRegistry<StockSeriesRepair>({
+      isDisposed: () => disposed,
+    });
 
     const paneStockSeriesKey = (pane: ChartPaneState) =>
       stockSeriesKey({
@@ -10992,15 +10988,7 @@ function ChartWorkspaceContent() {
     };
 
     const failStockRepair = (repair: StockSeriesRepair) => {
-      const currentRepair = repairs.get(repair.seriesKey);
-      if (
-        disposed ||
-        currentRepair !== repair ||
-        currentRepair.generation !== repair.generation
-      ) {
-        return;
-      }
-      repairs.delete(repair.seriesKey);
+      if (!repairs.retire(repair)) return;
       setChartPanes((current) =>
         current.map((pane, paneIndex) => {
           if (!paneMatchesSeries(pane, repair.seriesKey)) return pane;
@@ -11031,15 +11019,7 @@ function ChartWorkspaceContent() {
     };
 
     const runStockRepair = async (repair: StockSeriesRepair) => {
-      const isCurrentRepair = () => {
-        const currentRepair = repairs.get(repair.seriesKey);
-        return (
-          !disposed &&
-          !repair.controller.signal.aborted &&
-          currentRepair === repair &&
-          currentRepair.generation === repair.generation
-        );
-      };
+      const isCurrentRepair = () => repairs.isCurrent(repair);
 
       try {
         const batch = await candleRequestPoolRef.current.acquire(
@@ -11081,7 +11061,7 @@ function ChartWorkspaceContent() {
           candleSeriesAuthorityTracker.advance(
             paneCandleSeriesKey(repair.paneSymbol, repair.subscription.timeframe),
           );
-          repairs.delete(repair.seriesKey);
+          repairs.retire(repair);
           for (const pane of livePaneStatesRef.current) {
             if (paneMatchesSeries(pane, repair.seriesKey)) {
               historyBackfillRef.current.delete(`${pane.symbol}|${pane.timeframe}`);
@@ -11125,7 +11105,7 @@ function ChartWorkspaceContent() {
         candleSeriesAuthorityTracker.advance(
           paneCandleSeriesKey(repair.paneSymbol, repair.subscription.timeframe),
         );
-        repairs.delete(repair.seriesKey);
+        repairs.retire(repair);
         for (const pane of livePaneStatesRef.current) {
           if (
             paneMatchesSeries(pane, repair.seriesKey) &&
@@ -11193,12 +11173,12 @@ function ChartWorkspaceContent() {
         bufferedCandles: [],
         bufferedReplaceFrom: null,
         controller: new AbortController(),
-        generation: ++repairGeneration,
+        generation: repairs.nextGeneration(),
         paneSymbol,
         seriesKey,
         subscription,
       };
-      repairs.set(seriesKey, repair);
+      repairs.register(repair);
       setChartPanes((current) =>
         current.map((pane) =>
           paneMatchesSeries(pane, seriesKey)
@@ -11587,8 +11567,7 @@ function ChartWorkspaceContent() {
       disposed = true;
       window.removeEventListener('online', handleOnline);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      for (const repair of repairs.values()) repair.controller.abort();
-      repairs.clear();
+      repairs.abortAll();
       es.close();
       if (stockEventSourceRef.current === es) {
         stockEventSourceRef.current = null;
