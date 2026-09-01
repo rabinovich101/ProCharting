@@ -1165,6 +1165,24 @@ inside one serialized read/write transaction before deleting, so it cannot remov
 canonical snapshot. When the network replaces a cache-first paint for the same generation, the
 time anchor, zoom, and manual price range are preserved instead of resetting under the user.
 
+Background behavior is consistent across the two scheduling primitives the chart uses. The paint
+loop and the crypto candle flush ride `requestAnimationFrame`, which browsers suspend outright for a
+hidden tab -- correct in both cases, since painting a canvas nobody can see is waste, and applying
+rows that will not be drawn would burn React renders for a tail that `reconcileAllCryptoSeries`
+supersedes on resume anyway. The quote and asset-detail pollers rode `setInterval`, which browsers
+only throttle to about a second rather than stopping, so a backgrounded tab kept fetching data
+nothing would render: measured at 23 requests in 60 seconds against 0 paints.
+`features/chart/lib/visibility-aware-interval.ts` closes that gap. It preserves cadence across a
+hide/show rather than restarting -- the next run is scheduled for whatever remains of the interval,
+so a tab away longer than one period refreshes immediately on return while flicking between tabs
+cannot burst the callback -- and it leaves the leading call to the caller, so adopting it at a site
+that already loads once before starting a timer can neither add nor drop a first request. The replay
+clock uses it too, for a different reason: the background throttle clamps a 50 ms step to about a
+second, which advances the timeline up to twenty times slow and then snaps back to rate, silently
+changing what the trader is watching rather than merely delaying it. Holding keeps `playing` true, so
+returning resumes at the chosen speed. The Bybit socket heartbeat and the SSE keepalive deliberately
+keep running, because their whole purpose is to hold a connection open while nobody is looking.
+
 A pane carries the settled/forming boundary as one intrinsic fact rather than re-deriving it.
 `confirmedThrough` answers whether a feed has authority *now*, so it is cleared the moment a socket
 drops or a status event degrades -- and twenty-one sites do exactly that, each one also destroying
