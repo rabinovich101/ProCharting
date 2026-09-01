@@ -1107,7 +1107,14 @@ The browser starts IndexedDB and HTTP reads in parallel, so storage can win firs
 delay a completed network response. The browser snapshot cache is bounded to 24 identities and
 50,000 rows per identity in both its LRU memory layer and IndexedDB, expires after seven days, and is
 keyed by venue, normalized symbol, interval, session, adjustment policy, cache version, and schema
-generation. Persisted rows were canonical when written, but every read is forcibly reclassified as
+generation. Only the settled prefix of a series is written: `selectSettledCandlePrefix` trims every row after
+`confirmedThrough`, so the forming bar — a reading of an interval still in progress — never reaches
+persistence. Storing it would repaint a frozen partial bar as the newest bar on the next cache-first
+load, with a close stale by up to the seven-day retention and a price scale autoscaled to that wrong
+value until the network response replaced it. All four persist call sites (initial bootstrap,
+expression confirmation, crypto repair, stock repair) pass `confirmedThrough` as the last closed bar,
+so the trim applies uniformly; a fully settled series is returned by reference and copies nothing.
+Persisted rows were canonical when written, but every read is forcibly reclassified as
 `display-only`: it clears `candlesConfirmed`/`confirmedThrough`, reports `connecting`, and cannot
 drive alerts. Alert evaluation requires an explicitly confirmed pane and at least two candles.
 Overlapping cold IndexedDB reads may finish after a parallel network write (including React

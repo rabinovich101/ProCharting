@@ -210,6 +210,7 @@ import {
 import {
   candleSnapshotCache,
   createCandleSnapshotIdentity,
+  selectSettledCandlePrefix,
   type CandleSnapshotIdentity,
 } from '@/features/chart/lib/candle-snapshot-cache';
 import { getCanvasFont, getUiFontStack } from '@/features/chart/lib/canvas-text';
@@ -8406,15 +8407,17 @@ function ChartWorkspaceContent() {
     setChartPanes((current) => current.map((pane, index) => (index === paneIndex ? updater(pane) : pane)));
   };
 
+  /** Only the settled prefix is history; the forming bar stays live-only. */
   const persistCanonicalPaneSnapshot = (
     symbol: string,
     timeframe: string,
     candles: readonly Candle[],
     confirmedThrough: number | null,
   ) => {
-    if (candles.length === 0 || confirmedThrough === null) return;
+    const settled = selectSettledCandlePrefix(candles, confirmedThrough);
+    if (settled.length === 0 || confirmedThrough === null) return;
     void candleSnapshotCache.put(createPaneCandleSnapshotIdentity(symbol, timeframe), {
-      candles,
+      candles: settled,
       confirmedAt: Date.now(),
       confirmedThrough,
     });

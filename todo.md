@@ -2402,3 +2402,95 @@ Reported behavior: the chart shows `SKHY` at `164.58 KRW`, although the Nasdaq s
 - TradingView's terminal `.P` syntax is normalized only for crypto futures, so same-ticker spot rows cannot satisfy a perpetual query, while literal non-crypto tickers ending in `.P` remain searchable. Binance and Bybit rows continue to come from their live exchange catalogs; no static per-asset addition is required.
 - Regression coverage includes provider normalization, the real asset-details route, search parsing/ranking, exact-result handling, live-catalog fixtures, and focused Playwright flows.
 - Verification passed: full `pnpm test`, lint, `tsc --noEmit`, production build, focused Playwright (2/2), live SKHY API (`USD`, no cross-listing fields), live SKHYNIX Binance futures chart, empty devtools warning/error log, and `git diff --check`. Generated Playwright artifacts were removed.
+
+---
+
+# OHLC pipeline review: first-paint latency and mid-load price jumps (2026-09-01)
+
+Reported behavior: candles sometimes take a noticeable moment to appear, and the
+price sometimes visibly jumps mid-load. Both are the system reconciling itself,
+and neither should be visible to a trader.
+
+## Measured baseline (localhost, dev, BTCUSDT 1d cold load)
+
+| Milestone | t |
+| --- | --- |
+| HTML byte-complete | 45 ms |
+| DOM interactive | 57 ms |
+| All JS delivered (34 files, ~1.3 MB dev) | 157 ms |
+| **First candle request issued** | **238 ms** |
+| Candle response | 787 ms |
+
+Nothing requests OHLC until React has hydrated, so ~240 ms is dead time before
+the request leaves the browser — and that is localhost with a warm dev cache.
+
+## Root causes
+
+1. **The persisted snapshot contained the forming bar.** `persistCanonicalPaneSnapshot`
+   wrote the whole response while `confirmedThrough` recorded only the last
+   *closed* bar, so the cache-first paint rendered a frozen in-progress bar as
+   the newest bar. Its close was stale by up to `CANDLE_SNAPSHOT_MAX_AGE_MS`
+   (7 days), and the price scale autoscaled to that wrong value — the visible
+   "spike" is the whole y-axis re-fitting when the real bar lands. Verified
+   against the live IndexedDB store: the BTCUSDT/1d record held 300 bars with
+   `lastBarIsUnclosed: true`; `^TNX` and `GC=F` records were 53 h old and still
+   eligible to paint.
+2. **The bootstrap is hydration-gated.** No preconnect, no pre-hydration fetch,
+   and no SSR of candles. The initial symbol lives in
+   `localStorage['procharting.chartLayouts']`, so the server cannot know it —
+   but an inline `<head>` script can read it synchronously.
+3. **`/api/binance` has none of the hardening `/api/stocks` has.** It is a bare
+   `fetch(binance, { cache: 'no-store' })`: no response caching, no in-flight
+   coalescing, no upstream timeout, and `request.signal` is not forwarded, so an
+   aborted client request still costs a full upstream round-trip. `/api/stocks`
+   by contrast has a Redis snapshot store, `currentRefreshes` dedupe, `after()`
+   background revalidation, and confirmation headers.
+4. **The render loop and the crypto flush are `requestAnimationFrame`-driven.**
+   Measured `rafTicksIn1s: 0` in a hidden tab while sockets kept delivering, so
+   a backgrounded chart freezes and applies everything in one frame on return.
+
+## Plan checklist
+
+- [x] Trace the full path: `/api/{binance,stocks}` → `services/market-data` lake →
+      `market-data.ts` transport → `candle-series.ts` merge → `candle-snapshot-cache`
+      → `ChartWorkspace` pane state → painters.
+- [x] Measure the cold-load critical path and confirm the hydration gate.
+- [x] Verify the stale-forming-bar defect against the live IndexedDB store.
+- [x] Add `selectSettledCandlePrefix` to `candle-snapshot-cache.ts` and persist only
+      the settled prefix, so the forming bar is never repainted as history.
+- [x] Cover it with a unit test; run `test:candle-loading` (38/38) and `tsc --noEmit`.
+- [x] Verify in the browser that the cached paint shows settled history and hands
+      off cleanly to the live forming bar.
+- [ ] **Pre-hydration candle preflight.** Inline `<head>` script reads the stored
+      layout, issues the candle `fetch`, and parks the promise on
+      `window.__candleBoot`; the bootstrap effect adopts it when the key matches
+      and falls through to a normal fetch otherwise. Pure prefetch — no change to
+      the existing state machine.
+- [ ] **Bring `/api/binance` up to the `/api/stocks` standard**: in-flight
+      coalescing, a short `s-maxage` + `stale-while-revalidate` on closed-bar
+      windows only, an upstream timeout, and `request.signal` forwarding.
+- [ ] **Split `forming` out of `settled[]` in pane state.** One slot for the live
+      bar, appended at paint time, never persisted, only ever written by an
+      authority. This removes the whole "last bar was wrong then corrected" class
+      rather than the one instance fixed above.
+- [ ] **Unify the crypto and stock series controllers.** Both reimplement
+      buffer → flush → repair → merge → viewRange (~1000 lines each) inside
+      `ChartWorkspace`. They already share `candle-series.ts`; they should share
+      the orchestration so every fix lands once.
+- [ ] **Drive the flush off a visibility-aware scheduler** rather than raw `rAF`,
+      so a hidden tab coalesces instead of freezing and snapping.
+
+## Review
+
+- `selectSettledCandlePrefix` is a pure, testable boundary in
+  `candle-snapshot-cache.ts`. All four `persistCanonicalPaneSnapshot` call sites
+  (initial bootstrap, expression confirmation, crypto repair, stock repair) pass
+  `confirmedThrough` as the last closed bar, so the single helper covers every
+  path. The common fully-settled case returns the input by reference.
+- Verified live: the BTCUSDT/1d record went from 300 bars ending on an unclosed
+  2026-09-01 bar to 299 bars ending on the settled 2026-08-31 bar
+  (`formingBarPersisted: false`), and the warm reload paints settled history then
+  hands off to the live forming bar.
+- Remaining items are staged deliberately: the preflight and the route hardening
+  are additive and independently shippable; the `forming`-slot split and the
+  controller unification are structural and want their own change.

@@ -49,6 +49,32 @@ export interface CandleSnapshotIdentity {
   schemaGeneration: number;
 }
 
+/**
+ * The prefix of an ascending series that an authority has proved closed.
+ *
+ * The last row of any live response is the forming bar: a reading of an
+ * interval still in progress. It is display state, not history, so it must
+ * never reach persistence — a stored forming bar is repainted on the next
+ * cache-first load as though it were settled, with a close that is stale by
+ * however long the snapshot sat in IndexedDB, and the price scale autoscales
+ * to that wrong value until the network response replaces it.
+ *
+ * `confirmedThrough` is the newest bar an authority proved closed. Returns the
+ * input unchanged when nothing follows it, so the common case allocates nothing.
+ */
+export const selectSettledCandlePrefix = <T extends Candle>(
+  candles: readonly T[],
+  confirmedThrough: number | null,
+): readonly T[] => {
+  if (confirmedThrough === null) return [];
+
+  let settledLength = candles.length;
+  while (settledLength > 0 && candles[settledLength - 1]!.time > confirmedThrough) {
+    settledLength -= 1;
+  }
+  return settledLength === candles.length ? candles : candles.slice(0, settledLength);
+};
+
 export interface CanonicalCandleSnapshotWrite {
   candles: readonly Candle[];
   /** Wall-clock time at which an authority confirmed the snapshot. */
