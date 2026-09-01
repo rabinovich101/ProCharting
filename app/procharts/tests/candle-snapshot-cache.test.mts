@@ -10,6 +10,7 @@ import {
   createCandleSnapshotCache,
   createCandleSnapshotIdentity,
   parseCachedCandleSnapshot,
+  selectSettledCandlePrefix,
 } from '../features/chart/lib/candle-snapshot-cache.ts';
 import { MAX_CANDLE_SERIES_LENGTH } from '../features/chart/lib/candle-series.ts';
 import type { Candle } from '../features/chart/types/market.ts';
@@ -27,6 +28,32 @@ const identity = createCandleSnapshotIdentity({
   venue: 'stocks',
   symbol: ' stock:aapl ',
   interval: '1m',
+});
+
+test('settled prefix drops the forming tail so a cached paint never shows an in-progress bar', () => {
+  const settled = [candle(1_000), candle(2_000), candle(3_000)];
+  const forming = candle(4_000, 9_999);
+
+  // The newest row of a live response is the forming bar. It is display state,
+  // so it must not be persisted and repainted later as settled history.
+  assert.deepEqual(selectSettledCandlePrefix([...settled, forming], 3_000), settled);
+
+  // More than one unsettled row (a stock relay revising two open buckets) is
+  // trimmed the same way.
+  assert.deepEqual(
+    selectSettledCandlePrefix([...settled, forming, candle(5_000)], 3_000),
+    settled,
+  );
+
+  // A fully settled series is returned by reference: the common case allocates nothing.
+  const closed = [candle(1_000), candle(2_000)];
+  assert.equal(selectSettledCandlePrefix(closed, 2_000), closed);
+
+  // Nothing is settled without an authority, and a horizon older than every row
+  // yields an empty prefix rather than a partial paint.
+  assert.deepEqual(selectSettledCandlePrefix(settled, null), []);
+  assert.deepEqual(selectSettledCandlePrefix(settled, 500), []);
+  assert.deepEqual(selectSettledCandlePrefix([], 3_000), []);
 });
 
 test('snapshot identity normalizes the public symbol and keys every data-contract generation', () => {

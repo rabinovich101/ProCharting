@@ -1,5 +1,11 @@
 import { NextResponse } from 'next/server';
 
+import {
+  fetchUpstreamKlines,
+  resolveKlinesCacheMs,
+  upstreamErrorMessage,
+} from '@/lib/crypto-klines-upstream';
+
 const ALLOWED_INTERVALS = new Set(['1m', '5m', '15m', '30m', '1h', '4h', '8h', '12h', '1d', '1w', '1M']);
 
 export async function GET(request: Request) {
@@ -30,13 +36,19 @@ export async function GET(request: Request) {
       url.searchParams.set('endTime', endTime);
     }
 
-    const response = await fetch(url, { cache: 'no-store' });
-    const data = await response.json();
+    const upstream = await fetchUpstreamKlines(url.toString(), {
+      signal: request.signal,
+      cacheMs: resolveKlinesCacheMs(endTime),
+    });
+    const data = upstream.payload;
 
-    if (!response.ok) {
+    if (!upstream.ok) {
       return NextResponse.json(
-        { error: data?.msg || 'Binance COIN-M returned an error response.' },
-        { status: response.status }
+        {
+          error:
+            upstreamErrorMessage(data) ?? 'Binance COIN-M returned an error response.',
+        },
+        { status: upstream.status }
       );
     }
 

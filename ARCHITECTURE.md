@@ -1116,11 +1116,47 @@ repair or canonical SSE replacement advances that generation before its React co
 HTTP result can neither overwrite the pane nor re-persist deleted rows. Same-identity cache-first and
 transport-first races preserve the user's time range and manual price scale.
 
+The chart's opening request no longer waits for hydration. Nothing could ask for OHLC until the
+bundle downloaded, hydrated, and ran the bootstrap effect -- measured at ~240 ms on localhost with a
+warm cache -- and the pane's symbol lives in `localStorage`, not the URL, so the server cannot render
+the request either. `features/chart/lib/candle-preflight.ts` closes that gap from the other side: the
+transport records the exact URL of each opening latest-N read, and an inline tag rendered as the
+first child of `<body>` replays it while the bundle is still downloading, parking the parsed result
+on `window.__procharting_candlePreflight`. The transport claims it on a byte-exact URL match, so a
+stale or mismatched preflight costs one unused request and falls through to a normal fetch rather
+than feeding a pane the wrong series; the claim is single-use, so a Strict-Mode replay or a second
+pane also takes the network path. Replaying a recorded URL rather than re-deriving one keeps venue
+routing, bar density and indicator warmup out of a dependency-free inline string. Only the request a
+cold pane opens with qualifies, declared by `openingLoad` on `MarketCandleRequest`: a repair asks for
+a handful of bars around the tail and is otherwise indistinguishable, so recording it would leave the
+next load replaying a useless window. The replayed URL is read from storage at runtime and refused
+unless it is a same-origin absolute path.
+
+The crypto kline proxies share `lib/crypto-klines-upstream.ts`, which brings them to the hardening
+`/api/stocks` already had. All four routes were bare `fetch(upstream, { cache: 'no-store' })` calls,
+so every chart load from every visitor cost its own exchange round-trip with no coalescing, no
+timeout and no cancellation. They now share a bounded TTL cache keyed by the exact upstream URL --
+minutes for a window whose `endTime` is far enough in the settled past that the exchange cannot
+revise it, and `LIVE_TAIL_CACHE_MS` for anything still covering the forming bar -- plus request
+coalescing through the same `CandleRequestPool` the browser uses, so one client disconnecting cannot
+abort a call another is waiting on, and a bounded upstream timeout. Caching stays in this process
+rather than becoming an HTTP `s-maxage`: an intermediary would serve one visitor's tail to another
+under a TTL we do not control, and responses remain `no-store` to the browser. Failures are never
+cached, and because Bybit reports application errors inside an HTTP 200 the cache takes an
+`isCacheable` predicate rather than trusting status alone.
+
 The browser starts IndexedDB and HTTP reads in parallel, so storage can win first paint but can never
 delay a completed network response. The browser snapshot cache is bounded to 24 identities and
 50,000 rows per identity in both its LRU memory layer and IndexedDB, expires after seven days, and is
 keyed by venue, normalized symbol, interval, session, adjustment policy, cache version, and schema
-generation. Persisted rows were canonical when written, but every read is forcibly reclassified as
+generation. Only the settled prefix of a series is written: `selectSettledCandlePrefix` trims every row after
+`confirmedThrough`, so the forming bar — a reading of an interval still in progress — never reaches
+persistence. Storing it would repaint a frozen partial bar as the newest bar on the next cache-first
+load, with a close stale by up to the seven-day retention and a price scale autoscaled to that wrong
+value until the network response replaced it. All four persist call sites (initial bootstrap,
+expression confirmation, crypto repair, stock repair) pass `confirmedThrough` as the last closed bar,
+so the trim applies uniformly; a fully settled series is returned by reference and copies nothing.
+Persisted rows were canonical when written, but every read is forcibly reclassified as
 `display-only`: it clears `candlesConfirmed`/`confirmedThrough`, reports `connecting`, and cannot
 drive alerts. Alert evaluation requires an explicitly confirmed pane and at least two candles.
 Overlapping cold IndexedDB reads may finish after a parallel network write (including React

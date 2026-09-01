@@ -16,6 +16,13 @@ export interface MarketCandleRequest {
   endTime?: number;
   /** Ask cache-first stock routes to await an authoritative tail refresh. */
   requireConfirmation?: boolean;
+  /**
+   * The request a cold pane opens with, as opposed to a repair, a history page
+   * or a replay sub-bar read. Only this one is worth replaying from the inline
+   * preflight tag: a repair asks for a handful of bars around the tail, so
+   * recording it would leave the next load replaying a useless window.
+   */
+  openingLoad?: boolean;
   signal?: AbortSignal;
 }
 

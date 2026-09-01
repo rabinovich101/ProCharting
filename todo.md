@@ -2494,3 +2494,121 @@ Reported behavior: the chart shows `SKHY` at `164.58 KRW`, although the Nasdaq s
 - TradingView's terminal `.P` syntax is normalized only for crypto futures, so same-ticker spot rows cannot satisfy a perpetual query, while literal non-crypto tickers ending in `.P` remain searchable. Binance and Bybit rows continue to come from their live exchange catalogs; no static per-asset addition is required.
 - Regression coverage includes provider normalization, the real asset-details route, search parsing/ranking, exact-result handling, live-catalog fixtures, and focused Playwright flows.
 - Verification passed: full `pnpm test`, lint, `tsc --noEmit`, production build, focused Playwright (2/2), live SKHY API (`USD`, no cross-listing fields), live SKHYNIX Binance futures chart, empty devtools warning/error log, and `git diff --check`. Generated Playwright artifacts were removed.
+
+---
+
+# OHLC pipeline review: first-paint latency and mid-load price jumps (2026-09-01)
+
+Reported behavior: candles sometimes take a noticeable moment to appear, and the
+price sometimes visibly jumps mid-load. Both are the system reconciling itself,
+and neither should be visible to a trader.
+
+## Measured baseline (localhost, dev, BTCUSDT 1d cold load)
+
+| Milestone | t |
+| --- | --- |
+| HTML byte-complete | 45 ms |
+| DOM interactive | 57 ms |
+| All JS delivered (34 files, ~1.3 MB dev) | 157 ms |
+| **First candle request issued** | **238 ms** |
+| Candle response | 787 ms |
+
+Nothing requests OHLC until React has hydrated, so ~240 ms is dead time before
+the request leaves the browser — and that is localhost with a warm dev cache.
+
+## Root causes
+
+1. **The persisted snapshot contained the forming bar.** `persistCanonicalPaneSnapshot`
+   wrote the whole response while `confirmedThrough` recorded only the last
+   *closed* bar, so the cache-first paint rendered a frozen in-progress bar as
+   the newest bar. Its close was stale by up to `CANDLE_SNAPSHOT_MAX_AGE_MS`
+   (7 days), and the price scale autoscaled to that wrong value — the visible
+   "spike" is the whole y-axis re-fitting when the real bar lands. Verified
+   against the live IndexedDB store: the BTCUSDT/1d record held 300 bars with
+   `lastBarIsUnclosed: true`; `^TNX` and `GC=F` records were 53 h old and still
+   eligible to paint.
+2. **The bootstrap is hydration-gated.** No preconnect, no pre-hydration fetch,
+   and no SSR of candles. The initial symbol lives in
+   `localStorage['procharting.chartLayouts']`, so the server cannot know it —
+   but an inline `<head>` script can read it synchronously.
+3. **`/api/binance` has none of the hardening `/api/stocks` has.** It is a bare
+   `fetch(binance, { cache: 'no-store' })`: no response caching, no in-flight
+   coalescing, no upstream timeout, and `request.signal` is not forwarded, so an
+   aborted client request still costs a full upstream round-trip. `/api/stocks`
+   by contrast has a Redis snapshot store, `currentRefreshes` dedupe, `after()`
+   background revalidation, and confirmation headers.
+4. **The render loop and the crypto flush are `requestAnimationFrame`-driven.**
+   Measured `rafTicksIn1s: 0` in a hidden tab while sockets kept delivering, so
+   a backgrounded chart freezes and applies everything in one frame on return.
+
+## Plan checklist
+
+- [x] Trace the full path: `/api/{binance,stocks}` → `services/market-data` lake →
+      `market-data.ts` transport → `candle-series.ts` merge → `candle-snapshot-cache`
+      → `ChartWorkspace` pane state → painters.
+- [x] Measure the cold-load critical path and confirm the hydration gate.
+- [x] Verify the stale-forming-bar defect against the live IndexedDB store.
+- [x] Add `selectSettledCandlePrefix` to `candle-snapshot-cache.ts` and persist only
+      the settled prefix, so the forming bar is never repainted as history.
+- [x] Cover it with a unit test; run `test:candle-loading` (38/38) and `tsc --noEmit`.
+- [x] Verify in the browser that the cached paint shows settled history and hands
+      off cleanly to the live forming bar.
+- [x] **Pre-hydration candle preflight.** The transport records the exact URL of
+      each opening latest-N read; an inline tag replays it before hydration and
+      parks the result on `window.__procharting_candlePreflight`, which the
+      transport claims on a byte-exact URL match. Replaying the recorded URL
+      avoids reimplementing venue routing and bar density in the tag, and the
+      exact match means a miss costs one unused request and nothing more.
+      Measured: the opening request now leaves the browser at **84 ms instead of
+      238 ms**.
+- [x] **Bring the crypto kline routes up to the `/api/stocks` standard.** All
+      four (`binance`, `binance/futures`, `binance/coinm`, `bybit`) now share
+      `lib/crypto-klines-upstream.ts`: a bounded TTL cache, request coalescing
+      via the existing `CandleRequestPool`, and a 10 s upstream timeout with the
+      caller's signal forwarded. Caching stayed in-process rather than becoming
+      `s-maxage`/`stale-while-revalidate` as first sketched — an intermediary
+      cache would serve one visitor's tail to another with a TTL we do not
+      control, and the browser→server hop was never the expensive one. Measured:
+      repeat/concurrent reads went from **318 ms to 27–82 ms**, and the tail is
+      never more than 2 s stale.
+- [ ] **Split `forming` out of `settled[]` in pane state.** One slot for the live
+      bar, appended at paint time, never persisted, only ever written by an
+      authority. This removes the whole "last bar was wrong then corrected" class
+      rather than the one instance fixed above.
+- [ ] **Unify the crypto and stock series controllers.** Both reimplement
+      buffer → flush → repair → merge → viewRange (~1000 lines each) inside
+      `ChartWorkspace`. They already share `candle-series.ts`; they should share
+      the orchestration so every fix lands once.
+- [ ] **Drive the flush off a visibility-aware scheduler** rather than raw `rAF`,
+      so a hidden tab coalesces instead of freezing and snapping.
+
+## Review
+
+- `selectSettledCandlePrefix` is a pure, testable boundary in
+  `candle-snapshot-cache.ts`. All four `persistCanonicalPaneSnapshot` call sites
+  (initial bootstrap, expression confirmation, crypto repair, stock repair) pass
+  `confirmedThrough` as the last closed bar, so the single helper covers every
+  path. The common fully-settled case returns the input by reference.
+- Verified live: the BTCUSDT/1d record went from 300 bars ending on an unclosed
+  2026-09-01 bar to 299 bars ending on the settled 2026-08-31 bar
+  (`formingBarPersisted: false`), and the warm reload paints settled history then
+  hands off to the live forming bar.
+- The preflight gate had to become an explicit `openingLoad` flag on
+  `MarketCandleRequest` rather than an inferred "latest-N with no endTime".
+  Browser verification caught the crypto **repair** request — which asks for a
+  handful of bars around the tail and is latest-N-shaped — overwriting the
+  recorded URL with `limit=5`, which would have left every next load replaying a
+  useless five-bar window. The caller now declares the opening load; a repair,
+  a history page and a replay sub-bar read never do.
+- Bybit reports application failures inside an HTTP 200, so the upstream cache
+  takes an `isCacheable` predicate; caching on status alone would have pinned a
+  failed body for the full TTL.
+- Verification: full unit suite 275/275, `tsc --noEmit`, lint, production build,
+  and live checks of all four crypto routes including the Bybit error path, the
+  historical long-TTL path, and TTL expiry (the tail refetches after 2 s rather
+  than being pinned). No new console errors — the 401s are signed-out
+  user-tracking and the DNS failure is a blocked analytics host, both present
+  before these changes.
+- The remaining items are structural and want their own change: splitting
+  `forming` out of `settled[]`, unifying the crypto and stock series
+  controllers, and replacing raw `rAF` with a visibility-aware scheduler.
