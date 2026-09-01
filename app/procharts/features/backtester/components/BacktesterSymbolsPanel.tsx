@@ -16,6 +16,8 @@ import {
   rowStatusLabel,
   type ResultStatusFilter,
 } from '../resultPresentation';
+import { Skeleton } from '@/components/ui/skeleton';
+
 import { EmptyState } from './BacktesterEmptyState';
 
 interface SymbolsPanelProps {
@@ -34,6 +36,47 @@ interface SymbolsPanelProps {
   runTimeframe: string;
   tabId: string;
 }
+
+const SYMBOL_SKELETON_ROWS = [0, 1, 2, 3, 4, 5, 6, 7];
+const SYMBOL_SKELETON_COLUMNS = [
+  'Symbol', 'Status', 'Bars used', 'Actual history (UTC)', 'Strategy return',
+  'Buy & hold return', 'Excess vs buy & hold', 'Max drawdown', 'Trades', 'Win rate',
+  'P&L profit factor', 'Detail',
+];
+const SYMBOL_SKELETON_WIDTHS = [64, 52, 44, 96, 58, 58, 62, 50, 34, 46, 54, 40];
+
+const SymbolsLedgerSkeleton = () => (
+  <div className={styles.resultTableWrap} aria-busy="true">
+    <table className={styles.resultTable}>
+      <caption className={labStyles.srOnly}>Loading per-symbol results</caption>
+      <thead>
+        <tr>
+          {SYMBOL_SKELETON_COLUMNS.map((label) => (
+            <th key={label} scope="col">
+              {label}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {SYMBOL_SKELETON_ROWS.map((row) => (
+          <tr key={row}>
+            {SYMBOL_SKELETON_COLUMNS.map((label, columnIndex) => (
+              <td key={label}>
+                <Skeleton
+                  variant="text"
+                  height={11}
+                  width={SYMBOL_SKELETON_WIDTHS[(row + columnIndex) % SYMBOL_SKELETON_WIDTHS.length]}
+                  style={columnIndex > 0 ? { marginLeft: 'auto' } : undefined}
+                />
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+);
 
 export function SymbolsPanel({
   filter,
@@ -94,6 +137,10 @@ export function SymbolsPanel({
           body="Completed and failed symbols will appear here as the run advances."
           title="No run yet"
         />
+      ) : results.items.length === 0 && loading ? (
+        // Without this the panel rendered its column headers over an empty body,
+        // which reads as a run that returned nothing (design/DESIGN.md § States).
+        <SymbolsLedgerSkeleton />
       ) : results.items.length === 0 && !loading ? (
         <EmptyState
           body={

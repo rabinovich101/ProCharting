@@ -38,6 +38,8 @@ colors:
   chart-badge-ink: "#ffffff"
   chart-axis-ink: "#b8b8b8"
   chart-axis-bg: "#1b132d"
+  skeleton-base: "{colors.surface-2}"
+  skeleton-sheen: "{colors.surface-3}"
 
 colors-light:
   surface-0: "#f8f5fb"
@@ -240,6 +242,8 @@ motion:
   fast: 120ms ease
   ui: 160ms ease
   flash: 520ms ease-out
+  skeleton: 1400ms linear
+  skeleton-in: 160ms ease 140ms
 
 components:
   button-toolbar:
@@ -613,6 +617,14 @@ components:
     typography: "{typography.eyebrow-cap}"
     borderBottom: "1px solid {colors.border-subtle}"
     padding: "{spacing.s3} {spacing.s6}"
+  skeleton:
+    backgroundColor: "{colors.skeleton-base}"
+    sheen: "linear-gradient(90deg, transparent, {colors.skeleton-sheen}, transparent)"
+    rounded: "{rounded.xs}"
+    textRounded: "{rounded.pill}"
+    circleRounded: "{rounded.circle}"
+    sweep: "{motion.skeleton}"
+    appear: "{motion.skeleton-in}"
   empty-state:
     border: "1px dashed {colors.border-subtle}"
     rounded: "{rounded.md}"
@@ -1964,8 +1976,14 @@ and the gutter in both polarities — and the caret goes; the ink stays
 `{colors.text-strong}`.
 45% opacity is for controls you might click, not for text you must read.
 
-### States (`empty-state`, `error-banner`, `notice-warn`, `pager`)
+### States (`skeleton`, `empty-state`, `error-banner`, `notice-warn`, `pager`)
 
+> Drawn in `gallery/components/loading-states.html`.
+
+- `skeleton`: a `{colors.skeleton-base}` block with a `{colors.skeleton-sheen}` gradient
+  sweeping across it at `{motion.skeleton}`. Three variants that differ in **radius only** —
+  `{rounded.pill}` for a line of text or one numeric cell, `{rounded.xs}` for a block,
+  `{rounded.circle}` for a logo slot. See the four rules below.
 - `empty-state`: a **dashed** `{colors.border-subtle}` frame at `{rounded.md}`,
   capped at 420px and centred. Dashed says "this fills in"; solid would say "this
   is finished." An empty state that owns most of the viewport earns an action
@@ -1974,6 +1992,54 @@ and the gutter in both polarities — and the caret goes; the ink stays
   negative hairline. Loud enough to stop a scan, quiet enough to sit above data
   without becoming the subject. `notice-warn` is the same construction one step down.
 - `pager`: 40px footer, count in `{typography.mono-dense}`, prev/next at 28px.
+
+#### The four rules of `skeleton`
+
+**1 · A skeleton is content-shaped.** It takes the width and height of the thing it stands in
+for, so it owns a radius and a fill but never a dimension — size is not a variant axis. A
+price cell becomes a price-width bar *inside that cell*; screener rows become skeleton `<td>`s
+inside the real table. The centred spinner over an empty body is the thing this replaces: it
+hides the shape of the answer and then jolts the layout when the answer lands. Vary the bar
+widths down a column — a column of identical bars reads as a rendered UI element rather than
+as absent text.
+
+**2 · Loading is not empty, and loading is not re-loading.** `empty-state` is **dashed**
+because "this fills in"; a skeleton is **solid** because it is already filling in. Rendering
+the empty state during a fetch tells the reader there is nothing here, which is a claim the
+code has not earned yet. At the other end, a value that is re-polling keeps its number and
+flashes (§ Price flash) — a skeleton means *never had this yet*, and nothing else. The
+corollary is that a surface which cannot tell "not fetched" from "fetched, no value" has a
+data bug, not a styling gap: give it the settled flag first, then the placeholder. `—` is
+then free to mean only the second thing.
+
+**3 · The 140ms delay belongs to the component.** `{motion.skeleton-in}` is a 160ms fade with
+a 140ms delay and `animation-fill-mode: both`, so the block is held at zero opacity through
+the delay and a fetch that resolves faster than that never paints at all. Callers must not
+implement their own debounce around it; a skeleton that flashes for 60ms is worse than the
+blank it replaced.
+
+**4 · Colour never animates.** The sheen is a fixed gradient on a pseudo-element that
+*translates* across the block. `color-mix()` inside `@keyframes` does not survive the CSS
+build — the `from` frame is dropped (§ Price flash makes the same point) — and transform is
+the compositor path regardless. Under `prefers-reduced-motion: reduce` the sheen is hidden and
+the block goes static; the fade-in is dropped with it, so the placeholder appears immediately.
+That is deliberate: the delay exists to hide *motion*, and there is none left to hide.
+
+A skeleton is the system's one component with **no pointer states** — no hover, no active, no
+focus, no disabled. Its state axis is motion. It is `aria-hidden`; the *region* carries
+`aria-busy` and an `sr-only` `role="status"`.
+
+**The app shell.** `EmailConfirmationGuard` and `AuthGate` block their whole page while
+`getSession()` is in flight, so the loading screen there is the terminal's own frame — built
+from `{frame.topbar-height}` and `{frame.rail-width}` — with skeletons in the slots, not a
+spinner on an empty canvas. A shell that already has the right shape also means nothing
+reflows when the real chrome mounts.
+
+**Surfaces with their own palette** re-point `{colors.skeleton-base}` and
+`{colors.skeleton-sheen}` locally rather than forking the recipe — that is why the two are
+named roles and not direct `{colors.surface-2}` / `{colors.surface-3}` references. The sheen
+is always **one rung up the ladder** from the base: lighter on dark, darker on light. The rule
+is the rung, not the direction.
 
 ## Admin console — the operations surface
 

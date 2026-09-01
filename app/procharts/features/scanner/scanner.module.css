@@ -12,6 +12,12 @@
   --green: #089981;
   --red: #f23645;
   --amber: #b45309;
+  /* This page still carries its own light palette (DESIGN.md: "/backtester today,
+     /scanner next"), so the two skeleton roles are re-pointed here instead of the
+     shared recipe being forked. Same rule as the terminal: the sheen is one rung
+     along from the base. */
+  --skeleton-base: var(--line-soft);
+  --skeleton-sheen: var(--line);
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-ui);
@@ -1198,20 +1204,6 @@
   font-size: var(--type-control-size);
   padding: 7px 11px;
 }
-.spinner {
-  animation: spin 900ms linear infinite;
-  border: 2px solid #dfe4f2;
-  border-radius: 50%;
-  border-top-color: var(--blue);
-  height: 22px;
-  width: 22px;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .resultsFooter {
   align-items: center;
   border-top: 1px solid var(--line);
@@ -1234,15 +1226,6 @@
 .loadMoreStatus {
   min-height: 29px;
 }
-.spinnerSmall {
-  animation: spin 900ms linear infinite;
-  border: 2px solid #dfe4f2;
-  border-radius: 50%;
-  border-top-color: var(--blue);
-  height: 14px;
-  width: 14px;
-}
-
 @media (max-width: 1100px) {
   .presetRow input,
   .presetStatus,
@@ -1374,12 +1357,6 @@
   }
   .resultsFooter {
     padding: 0 10px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation-duration: 1800ms;
   }
 }
 

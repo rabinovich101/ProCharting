@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import type { CSSProperties, RefObject } from 'react';
 
+import { Skeleton } from '@/components/ui/skeleton';
 import { getAssetIconFallback } from '@/lib/assetIcons';
 import type {
   ScannerFilterState,
@@ -12,6 +13,12 @@ import { formatScannerTableValue, type ScannerTableColumn } from '@/lib/scannerT
 
 import { getScannerTableValueTone } from '../lib/scanner-client';
 import styles from '../scanner.module.css';
+
+const SCANNER_SKELETON_ROWS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const SCANNER_APPEND_SKELETON_ROWS = [0, 1, 2];
+// Varied per cell on purpose: a column of identical bars reads as a rendered UI
+// element rather than as text that has not arrived (design/DESIGN.md § States).
+const SCANNER_SKELETON_WIDTHS = [64, 48, 56, 40, 72, 44, 60, 52];
 
 interface ScannerResultsTableProps {
   columns: ScannerTableColumn[];
@@ -56,6 +63,29 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
   rows,
   total,
 }: ScannerResultsTableProps) {
+  const renderSkeletonRow = (skeletonRow: number) => (
+    <tr key={`skeleton:${skeletonRow}`}>
+      {columns.map((column, columnIndex) => (
+        <td
+          className={column.numeric ? styles.numeric : undefined}
+          key={`skeleton:${column.key}:${column.sublabel ?? ''}`}
+        >
+          <Skeleton
+            variant="text"
+            height={11}
+            width={
+              SCANNER_SKELETON_WIDTHS[(skeletonRow + columnIndex) % SCANNER_SKELETON_WIDTHS.length]
+            }
+            // Numeric columns are right-aligned, and text-align does not move a
+            // block, so the placeholder has to be pushed to the edge the digits
+            // will land on.
+            style={column.numeric ? { marginLeft: 'auto' } : undefined}
+          />
+        </td>
+      ))}
+    </tr>
+  );
+
   return (
     <section className={styles.tablePanel} aria-label="Scanner results">
       <div className={styles.tableViewport} aria-busy={loading}>
@@ -86,6 +116,13 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
             </tr>
           </thead>
           <tbody>
+            {/* The first page fills the whole body; a later page appends a few rows
+                under the ones already read. Either way the placeholders live in real
+                cells, so the column tracks never move (design/DESIGN.md § States). */}
+            {!error &&
+              loading &&
+              rows.length === 0 &&
+              SCANNER_SKELETON_ROWS.map((skeletonRow) => renderSkeletonRow(skeletonRow))}
             {!error &&
               rows.map((row) => (
                 <tr
@@ -147,15 +184,13 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
                   })}
                 </tr>
               ))}
+            {!error &&
+              loading &&
+              rows.length > 0 &&
+              SCANNER_APPEND_SKELETON_ROWS.map((skeletonRow) => renderSkeletonRow(skeletonRow))}
           </tbody>
         </table>
 
-        {loading && rows.length === 0 && (
-          <div className={styles.tableState}>
-            <span className={styles.spinner} />
-            Scanning selected markets…
-          </div>
-        )}
         {!loading && error && rows.length === 0 && (
           <div className={styles.tableState} role="alert">
             <strong>Scanner unavailable</strong>
@@ -182,10 +217,7 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
         </span>
         <div className={styles.loadMoreStatus} ref={loadMoreRef} aria-live="polite">
           {loading && rows.length > 0 ? (
-            <>
-              <span className={styles.spinnerSmall} />
-              Loading more results…
-            </>
+            'Loading more results…'
           ) : loadMoreError ? (
             <>
               <span role="alert">More results could not be loaded.</span>

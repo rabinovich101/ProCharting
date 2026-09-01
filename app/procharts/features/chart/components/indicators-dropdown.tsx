@@ -1,10 +1,14 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { ChartNoAxesCombined, Plus } from 'lucide-react';
 
+import { Skeleton } from '@/components/ui/skeleton';
+
 import { INDICATOR_DEFINITIONS, type ActiveIndicator } from '@/lib/indicators';
 import type { SharedProScriptIndicator } from '@/lib/sharedIndicators';
 import { HeaderIcon } from './header-icon';
 import { LockGlyph, focusMenuItem, type MenuKey } from './toolbar-dropdown';
+
+const INDICATOR_SKELETON_ROWS = [0, 1, 2, 3, 4, 5];
 
 // Built once. `localeCompare` constructs a collator per call, and this sorts ~92 names.
 const NAME_COLLATOR = new Intl.Collator('en');
@@ -317,32 +321,45 @@ export function IndicatorsDropdown({
               <span className="indicator-results-label">
                 {category === 'Community' ? 'Community script name' : 'Script name'}
               </span>
-              {category === 'Community' && proScriptOptions.length === 0 && (
+              {/* Fetching is not the same as empty. The catalog used to borrow the
+                  empty state's card and swap its wording, which put "No community
+                  indicators yet" one render away from a list that was about to
+                  arrive; rows in the list's own geometry say it plainly
+                  (design/DESIGN.md § States). */}
+              {category === 'Community' &&
+                proScriptOptions.length === 0 &&
+                sharedCatalogStatus === 'loading' && (
+                  <div className="indicator-rows-skeleton" aria-busy="true">
+                    {INDICATOR_SKELETON_ROWS.map((row) => (
+                      <Skeleton key={row} variant="text" width={row % 2 === 0 ? 168 : 132} height={11} />
+                    ))}
+                    <span className="sr-only" role="status">
+                      Loading community indicators
+                    </span>
+                  </div>
+                )}
+              {category === 'Community' &&
+                proScriptOptions.length === 0 &&
+                sharedCatalogStatus !== 'loading' && (
                 <div className="indicator-favorites-empty indicator-scripts-empty">
                   <ChartNoAxesCombined aria-hidden="true" />
                   <strong>
-                    {sharedCatalogStatus === 'loading'
-                      ? 'Loading community indicators'
-                      : sharedCatalogStatus === 'error'
-                        ? 'Community library unavailable'
-                        : normalizedQuery.length === 0
-                          ? 'No community indicators yet'
-                          : 'No community indicators match your search'}
+                    {sharedCatalogStatus === 'error'
+                      ? 'Community library unavailable'
+                      : normalizedQuery.length === 0
+                        ? 'No community indicators yet'
+                        : 'No community indicators match your search'}
                   </strong>
                   <small>
-                    {sharedCatalogStatus === 'loading'
-                      ? 'Checking the shared ProScript catalog.'
-                      : sharedCatalogStatus === 'error'
-                        ? 'Open Indicators again to retry the shared catalog.'
-                        : normalizedQuery.length === 0
-                          ? 'Publish a ProScript v1 indicator for everyone to use.'
-                          : 'Try another search or publish a new indicator.'}
+                    {sharedCatalogStatus === 'error'
+                      ? 'Open Indicators again to retry the shared catalog.'
+                      : normalizedQuery.length === 0
+                        ? 'Publish a ProScript v1 indicator for everyone to use.'
+                        : 'Try another search or publish a new indicator.'}
                   </small>
-                  {sharedCatalogStatus !== 'loading' && (
-                    <button type="button" onClick={onCreateIndicator}>
-                      Publish an indicator
-                    </button>
-                  )}
+                  <button type="button" onClick={onCreateIndicator}>
+                    Publish an indicator
+                  </button>
                 </div>
               )}
               {category === 'Favorites' && options.length === 0 && (

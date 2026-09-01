@@ -3,6 +3,8 @@
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 
+import { ChartShellSkeleton, WorkbenchShellSkeleton } from '@/components/app-shell-skeleton';
+
 import {
   EMAIL_CONFIRMATION_PATH,
   PENDING_EMAIL_CONFIRMATION_STORAGE_KEY,
@@ -25,14 +27,41 @@ const EXEMPT_PATH_PREFIXES = ['/admin', '/docs', '/auth/reset-password'];
 const isExemptPath = (pathname: string) =>
   EXEMPT_PATH_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 
-const ConfirmationGuardLoading = () => (
-  <main className="chart-terminal email-confirmation-loading" data-theme="dark">
-    <span className="auth-recovery-spinner" aria-hidden="true" />
-    <span className="sr-only" role="status">
-      Checking account confirmation
-    </span>
-  </main>
-);
+/** The workbench pages have their own frame — and their own polarity. */
+const WORKBENCH_PATH_PREFIXES = ['/scanner', '/backtester'];
+
+const isWorkbenchPath = (pathname: string) =>
+  WORKBENCH_PATH_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+
+/**
+ * Every page but /admin, /docs and /auth/reset-password waits behind this while
+ * getSession() is in flight, so the screen it shows is the first thing a refresh
+ * paints. It is the destination's own frame rather than a spinner on an empty
+ * canvas (design/DESIGN.md § States, "The app shell"): the reader sees the app
+ * arriving, and nothing reflows when the real chrome mounts on the same geometry.
+ *
+ * Which is also why it reads the pathname. Painting the chart's frame in front of
+ * /scanner would swap one shape for a different one a second later — a worse lie
+ * than the blank it replaced.
+ */
+const ConfirmationGuardLoading = ({ pathname }: { pathname: string }) => {
+  const workbench = isWorkbenchPath(pathname);
+
+  return (
+    <main
+      className="chart-terminal"
+      data-theme={workbench ? 'light' : 'dark'}
+      aria-busy="true"
+    >
+      {workbench ? <WorkbenchShellSkeleton /> : <ChartShellSkeleton />}
+      <span className="sr-only" role="status">
+        Checking account confirmation
+      </span>
+    </main>
+  );
+};
 
 function WorkspaceEmailConfirmationGuard({ children }: EmailConfirmationGuardProps) {
   const pathname = usePathname();
@@ -81,14 +110,14 @@ function WorkspaceEmailConfirmationGuard({ children }: EmailConfirmationGuardPro
     }
   }, [confirmedUserUnlocks, pathname, pending, resolved, router, user?.email, userIsWaiting]);
 
-  if (pending === undefined || !resolved) return <ConfirmationGuardLoading />;
+  if (pending === undefined || !resolved) return <ConfirmationGuardLoading pathname={pathname} />;
 
   const isLocked = !confirmedUserUnlocks && Boolean(pending || userIsWaiting);
   if (
     (isLocked && pathname !== EMAIL_CONFIRMATION_PATH) ||
     (confirmedUserUnlocks && pathname === EMAIL_CONFIRMATION_PATH)
   ) {
-    return <ConfirmationGuardLoading />;
+    return <ConfirmationGuardLoading pathname={pathname} />;
   }
 
   return <>{children}</>;

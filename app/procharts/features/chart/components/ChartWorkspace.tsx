@@ -5309,10 +5309,21 @@ function ChartWorkspaceContent() {
   const [widgetbarObjectTreeTab, setWidgetbarObjectTreeTab] = useState<WidgetbarObjectTreeTab>('tree');
   const [strategyLabOpen, setStrategyLabOpen] = useState(false);
   const [watchlistQuotes, setWatchlistQuotes] = useState<Record<string, WatchlistQuote>>({});
+  // `watchlistQuotes` starts empty and a missing key means two different things —
+  // "the poll has not answered yet" and "this venue returned nothing". The panel has
+  // to tell them apart to know whether to draw a skeleton or an em dash, so each
+  // poll reports when its first round trip has settled. One flag per poll, not per
+  // symbol: the two venues answer independently, and that is the only distinction
+  // a row actually needs (design/DESIGN.md § States).
+  const [watchlistStockQuotesSettled, setWatchlistStockQuotesSettled] = useState(false);
+  const [watchlistCryptoQuotesSettled, setWatchlistCryptoQuotesSettled] = useState(false);
   // Session + extended-hours quote per Yahoo ticker (no exchange prefix), pushed by
   // the stock relay every poll so the legend can show the pre/post-market price.
   const [stockSessions, setStockSessions] = useState<Record<string, StockSessionQuote>>({});
   const [assetDetailsBySymbol, setAssetDetailsBySymbol] = useState<Record<string, AssetDetails>>({});
+  // Same problem as the quote polls: an absent entry means "not fetched yet" on the
+  // first paint and "this provider has nothing" afterwards.
+  const [assetDetailsLoading, setAssetDetailsLoading] = useState(true);
   // Multiple named/sectioned watchlists behind the "Watchlist ⌄" dropdown menu.
   const [watchlistLists, setWatchlistLists] = useState<WatchlistList[]>(() => [createDefaultWatchlistList()]);
   const [activeWatchlistId, setActiveWatchlistId] = useState<string>(DEFAULT_WATCHLIST_ID);
@@ -5363,7 +5374,11 @@ function ChartWorkspaceContent() {
           .filter((symbol) => isYahooFinanceVenue(getSymbolVenue(symbol)))
       )
     );
-    if (yahooSymbols.length === 0) return;
+    if (yahooSymbols.length === 0) {
+      // Nothing to wait for, so no row may sit on a skeleton.
+      setWatchlistStockQuotesSettled(true);
+      return;
+    }
 
     let cancelled = false;
     const loadStockQuotes = async () => {
@@ -5395,6 +5410,10 @@ function ChartWorkspaceContent() {
         });
       } catch {
         // Keep the previous quotes on transient network errors.
+      } finally {
+        // Settled means answered, not answered well: a failed poll must still retire
+        // the skeletons, or a dead venue shimmers forever.
+        if (!cancelled) setWatchlistStockQuotesSettled(true);
       }
     };
 
@@ -6106,6 +6125,16 @@ function ChartWorkspaceContent() {
     };
   };
 
+  /**
+   * Whether the poll that owns this symbol's venue is still out. The watchlist
+   * shows a skeleton while this is true and a value is missing; once it is false a
+   * missing value really is missing, and the em dash means it.
+   */
+  const isQuotePending = (symbol: string): boolean =>
+    isYahooFinanceVenue(getSymbolVenue(symbol))
+      ? !watchlistStockQuotesSettled
+      : !watchlistCryptoQuotesSettled;
+
   const activeTitleQuote = watchlistQuotes[activeSymbol]
     ? resolveWatchlistQuote(activeSymbol)
     : null;
@@ -6155,7 +6184,10 @@ function ChartWorkspaceContent() {
   useEffect(() => {
     if (widgetbarPage !== 'watchlist') return;
     const groups = JSON.parse(watchlistCryptoSymbols) as [Venue, string[]][];
-    if (groups.length === 0) return;
+    if (groups.length === 0) {
+      setWatchlistCryptoQuotesSettled(true);
+      return;
+    }
 
     let cancelled = false;
     const loadWatchlistQuotes = async () => {
@@ -6200,6 +6232,7 @@ function ChartWorkspaceContent() {
         }
         return changed ? next : current;
       });
+      setWatchlistCryptoQuotesSettled(true);
     };
 
     loadWatchlistQuotes();
@@ -6422,8 +6455,14 @@ function ChartWorkspaceContent() {
   }, [activeSymbol]);
   useEffect(() => {
     if (widgetbarPage !== 'watchlist') return;
-    if (getSymbolVenue(activeSymbol) === 'expression' || getSymbolVenue(activeSymbol) === 'indices') return;
+    if (getSymbolVenue(activeSymbol) === 'expression' || getSymbolVenue(activeSymbol) === 'indices') {
+      // These two venues have no provider metadata at all, so their rows are not
+      // waiting on anything and must not shimmer.
+      setAssetDetailsLoading(false);
+      return;
+    }
 
+    setAssetDetailsLoading(true);
     const controller = new AbortController();
     const venue = getSymbolVenue(activeSymbol);
     const params = new URLSearchParams({
@@ -6450,6 +6489,8 @@ function ChartWorkspaceContent() {
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') return;
         // Metadata is supplementary; quote/chart data remains usable when it is unavailable.
+      } finally {
+        if (!controller.signal.aborted) setAssetDetailsLoading(false);
       }
     };
 
@@ -6823,6 +6864,7 @@ function ChartWorkspaceContent() {
   const {
     alerts: chartAlerts,
     logs: chartAlertLogs,
+    hydrated: chartAlertsHydrated,
     monitoredAlertIds,
     persistenceError: chartAlertPersistenceError,
     toast: chartAlertToast,
@@ -18490,6 +18532,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       removeSymbolFromActiveWatchlist={removeSymbolFromActiveWatchlist}
       resolveWatchlistSymbolOption={resolveWatchlistSymbolOption}
       resolveWatchlistQuote={resolveWatchlistQuote}
+      isQuotePending={isQuotePending}
+      assetDetailsLoading={assetDetailsLoading}
       selectSymbolSearchOption={selectSymbolSearchOption}
       selectedSymbolOption={selectedSymbolOption}
       setWatchlistSectionRenamingId={setWatchlistSectionRenamingId}
@@ -18520,6 +18564,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     <WidgetbarAlertsPage
       alerts={chartAlerts}
       logs={chartAlertLogs}
+      hydrated={chartAlertsHydrated}
       monitoredAlertIds={monitoredAlertIds}
       persistenceError={chartAlertPersistenceError}
       onCreateAlert={openCreateAlert}
@@ -18867,6 +18912,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               toggleWatchlistShare={toggleWatchlistShare}
               resolveWatchlistSymbolOption={resolveWatchlistSymbolOption}
               resolveWatchlistQuote={resolveWatchlistQuote}
+              isQuotePending={isQuotePending}
               selectSymbolSearchOption={selectSymbolSearchOption}
               closeWatchlistAdvancedView={closeWatchlistAdvancedView}
             />

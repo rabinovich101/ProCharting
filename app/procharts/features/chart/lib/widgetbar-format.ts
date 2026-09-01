@@ -15,11 +15,20 @@ import type { AssetDetailFieldDefinition, AssetDetails } from '@/lib/assetDetail
 const WB_NARROW_SPACE = ' ';
 const WB_MINUS = '−';
 
+/**
+ * What a cell prints when it has no value. Exported because the widget bar has to
+ * tell "no value" apart from "not fetched yet" — these functions only ever see a
+ * non-finite number and cannot make that distinction themselves, so the caller
+ * compares against this and swaps in a skeleton when a fetch is still in flight
+ * (design/DESIGN.md § States).
+ */
+export const WB_NO_VALUE = '—';
+
 // `symbol` is what lets a row show the instrument's real precision (XRP 1.0802,
 // LINK 8.276) instead of a magnitude guess that flattened them to two decimals and
 // made live prices look static. See getPriceDecimals().
 export const formatWbPrice = (value: number, symbol?: string) => {
-  if (!Number.isFinite(value)) return '—';
+  if (!Number.isFinite(value)) return WB_NO_VALUE;
   const decimals = getPriceDecimals(symbol, value);
   return value.toLocaleString('en-US', {
     minimumFractionDigits: decimals,
@@ -31,7 +40,7 @@ const wbPriceDecimals = (value: number, symbol?: string) => getPriceDecimals(sym
 
 // Change cells use the precision of the symbol's last price (TV keeps them aligned).
 export const formatWbChange = (change: number, referencePrice: number, plus = false, symbol?: string) => {
-  if (!Number.isFinite(change)) return '—';
+  if (!Number.isFinite(change)) return WB_NO_VALUE;
   const decimals = wbPriceDecimals(referencePrice, symbol);
   const text = Math.abs(change).toLocaleString('en-US', {
     minimumFractionDigits: decimals,
@@ -42,14 +51,14 @@ export const formatWbChange = (change: number, referencePrice: number, plus = fa
 
 // Percent cells are always two decimals on TV.
 export const formatWbPercent = (value: number, plus = false) => {
-  if (!Number.isFinite(value)) return '—';
+  if (!Number.isFinite(value)) return WB_NO_VALUE;
   const text = `${Math.abs(value).toFixed(2)}%`;
   return value < 0 ? `${WB_MINUS}${text}` : `${plus ? '+' : ''}${text}`;
 };
 
 // Compact volume like TV's data window: "88.33 M" with a narrow no-break space.
 export const formatWbCompact = (value: number | null | undefined) => {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  if (value === null || value === undefined || !Number.isFinite(value)) return WB_NO_VALUE;
   const abs = Math.abs(value);
   const sign = value < 0 ? WB_MINUS : '';
   if (abs >= 1e12) return `${sign}${(abs / 1e12).toFixed(2)}${WB_NARROW_SPACE}T`;
@@ -64,11 +73,11 @@ export const formatAssetDetailValue = (
   value: number | string | null | undefined,
   details: AssetDetails | null,
 ) => {
-  if (value === null || value === undefined || value === '') return '—';
+  if (value === null || value === undefined || value === '') return WB_NO_VALUE;
   if (field.format === 'text') return String(value);
 
   const numericValue = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(numericValue)) return '—';
+  if (!Number.isFinite(numericValue)) return WB_NO_VALUE;
 
   if (field.format === 'compact') {
     const suffix = field.suffix === 'base' && details?.base ? ` ${details.base}` : '';

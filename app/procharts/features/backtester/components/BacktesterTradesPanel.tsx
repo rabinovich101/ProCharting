@@ -18,6 +18,8 @@ import {
   isActiveRun,
   type TradeSortState,
 } from '../resultPresentation';
+import { Skeleton } from '@/components/ui/skeleton';
+
 import { EmptyState } from './BacktesterEmptyState';
 
 interface TradesPanelProps {
@@ -71,6 +73,44 @@ function SortableHeader({
   );
 }
 
+const TRADE_SKELETON_ROWS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+// Varied per cell so the block reads as absent text, not as a rendered element.
+const TRADE_SKELETON_WIDTHS = [58, 30, 42, 84, 84, 46, 56, 56, 50, 54, 62];
+
+/** The ledger's own table, with placeholders in the cells the trades will fill. */
+const TradesLedgerSkeleton = () => (
+  <div className={styles.resultTableWrap} aria-busy="true">
+    <table className={`${labStyles.tradesTable} ${styles.tradesTable}`}>
+      <caption className={labStyles.srOnly}>Loading simulated trades</caption>
+      <thead>
+        <tr>
+          {TRADE_COLUMNS.map((column) => (
+            <th key={column.sort}>{column.label}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {TRADE_SKELETON_ROWS.map((row) => (
+          <tr key={row}>
+            {TRADE_COLUMNS.map((column, columnIndex) => (
+              <td key={column.sort}>
+                <Skeleton
+                  variant="text"
+                  height={11}
+                  width={TRADE_SKELETON_WIDTHS[(row + columnIndex) % TRADE_SKELETON_WIDTHS.length]}
+                  // .tradesTable left-aligns its first three columns and right-aligns
+                  // the rest; the placeholders follow the digits.
+                  style={columnIndex >= 3 ? { marginLeft: 'auto' } : undefined}
+                />
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+);
+
 export function TradesPanel({
   loading,
   offset,
@@ -100,24 +140,24 @@ export function TradesPanel({
   const hasNext = trades.nextOffset !== null || offset + trades.limit < trades.total;
   const hasUnavailableTradeDetails =
     !trades.query && !isActiveRun(run) && (run?.summary?.totalTrades ?? 0) > 0;
-  const emptyTitle = loading
-    ? 'Loading trades'
-    : isActiveRun(run)
-      ? 'Waiting for closed trades'
-      : trades.query
-        ? 'No matching trades'
-        : hasUnavailableTradeDetails
-          ? 'Trade details unavailable'
-          : 'No closed trades';
-  const emptyBody = loading
-    ? 'Loading the durable trade ledger.'
-    : isActiveRun(run)
-      ? 'Closed trades will appear here as symbols finish.'
-      : trades.query
-        ? 'Change the symbol search to inspect another part of the ledger.'
-        : hasUnavailableTradeDetails
-          ? 'This run reports closed trades, but its detailed trade ledger was not stored.'
-          : 'This run did not complete a round trip.';
+  // The empty state used to carry the loading case by swapping its own wording,
+  // which put "No closed trades" one render away from a ledger that was about to
+  // arrive. Loading is drawn as rows now, so these read only the settled cases
+  // (design/DESIGN.md § States).
+  const emptyTitle = isActiveRun(run)
+    ? 'Waiting for closed trades'
+    : trades.query
+      ? 'No matching trades'
+      : hasUnavailableTradeDetails
+        ? 'Trade details unavailable'
+        : 'No closed trades';
+  const emptyBody = isActiveRun(run)
+    ? 'Closed trades will appear here as symbols finish.'
+    : trades.query
+      ? 'Change the symbol search to inspect another part of the ledger.'
+      : hasUnavailableTradeDetails
+        ? 'This run reports closed trades, but its detailed trade ledger was not stored.'
+        : 'This run did not complete a round trip.';
 
   return (
     <div aria-labelledby={tabId} className={styles.symbolsPanel} id={panelId} role="tabpanel">
@@ -146,6 +186,8 @@ export function TradesPanel({
           body="Closed trades will appear here after a backtest starts."
           title="No run yet"
         />
+      ) : loading && (hideStaleTrades || trades.items.length === 0) ? (
+        <TradesLedgerSkeleton />
       ) : hideStaleTrades || trades.items.length === 0 ? (
         <EmptyState body={emptyBody} title={emptyTitle} />
       ) : (
