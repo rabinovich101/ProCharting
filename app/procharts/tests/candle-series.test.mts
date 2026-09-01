@@ -6,9 +6,16 @@ import {
   canEvaluateCandleAlerts,
   createCandleSeriesAuthorityTracker,
   mergeOrderedCandleSeries,
+  advanceSettledThrough,
+  clampSettledThroughToSeries,
   planCandleTailUpdate,
   preserveCandleViewRangeOnReplacement,
+  reconcileSettledHorizon,
   replaceCanonicalCandleSeriesSuffix,
+  resolveSettledThrough,
+  selectFormingCandle,
+  selectSettledCandlePrefix,
+  settledHorizonThrough,
   updateOrderedCandleTail,
 } from '../features/chart/lib/candle-series.ts';
 import type { Candle } from '../features/chart/types/market.ts';
@@ -20,6 +27,107 @@ const candle = (time: number, close = time): Candle => ({
   low: close - 1,
   close,
   volume: time,
+});
+
+test('the settled horizon only advances, so losing authority cannot un-close a bar', () => {
+  assert.equal(advanceSettledThrough(null, null), null);
+  assert.equal(advanceSettledThrough(null, 3_000), 3_000);
+  assert.equal(advanceSettledThrough(3_000, null), 3_000);
+  assert.equal(advanceSettledThrough(3_000, 5_000), 5_000);
+
+  // A socket drop clears `confirmedThrough`, but bars that closed stay closed:
+  // an older observation must never drag the horizon backwards.
+  assert.equal(advanceSettledThrough(5_000, 3_000), 5_000);
+});
+
+test('the horizon is clamped to rows that still exist after a truncation', () => {
+  const series = [candle(1_000), candle(2_000), candle(3_000)];
+
+  assert.equal(clampSettledThroughToSeries(2_000, series), 2_000);
+  // An authoritative replacement that drops the tail must pull the horizon back
+  // with it, or the boundary would point past the end of the series.
+  assert.equal(clampSettledThroughToSeries(9_000, series), 3_000);
+  assert.equal(clampSettledThroughToSeries(2_000, []), null);
+  assert.equal(clampSettledThroughToSeries(null, series), null);
+
+  // A truncating replacement passes `previous: null` so a stale higher mark
+  // cannot survive rows that no longer exist.
+  assert.equal(resolveSettledThrough(9_000, 2_000, series), 3_000);
+  assert.equal(resolveSettledThrough(null, 2_000, series), 2_000);
+});
+
+test('settled prefix and forming bar are exact complements', () => {
+  const settled = [candle(1_000), candle(2_000), candle(3_000)];
+  const forming = candle(4_000, 9_999);
+  const series = [...settled, forming];
+
+  assert.deepEqual(selectSettledCandlePrefix(series, 3_000), settled);
+  assert.equal(selectFormingCandle(series, 3_000), forming);
+
+  // A fully settled series has history and no bar in progress, and the prefix
+  // comes back by reference so the settled case allocates nothing.
+  assert.equal(selectSettledCandlePrefix(settled, 3_000), settled);
+  assert.equal(selectFormingCandle(settled, 3_000), null);
+
+  // No authority yet: nothing is proven history, and the tail is in progress.
+  assert.deepEqual(selectSettledCandlePrefix(series, null), []);
+  assert.equal(selectFormingCandle(series, null), forming);
+
+  // Rows between the horizon and the tail are unconfirmed history, not the
+  // forming bar -- only the newest row is ever forming.
+  assert.deepEqual(selectSettledCandlePrefix(series, 1_000), [candle(1_000)]);
+  assert.equal(selectFormingCandle(series, 1_000), forming);
+
+  assert.deepEqual(selectSettledCandlePrefix([], 3_000), []);
+  assert.equal(selectFormingCandle([], 3_000), null);
+});
+
+test('a reconnect anchors on the settled horizon, not on the forming bar', () => {
+  // The regression this model exists for. A pane that went degraded has
+  // `confirmedThrough === null`, so the old anchor fell back to the newest row
+  // -- the forming bar -- and concluded it was caught up.
+  const series = [candle(1_000), candle(2_000), candle(3_000), candle(4_000)];
+  const settledThrough = resolveSettledThrough(2_000, null, series);
+
+  assert.equal(settledThrough, 2_000, 'the horizon survives the degradation');
+  assert.equal(selectFormingCandle(series, settledThrough)!.time, 4_000);
+  // Repair must cover everything after the horizon, not just the newest bar.
+  assert.equal(
+    series.length - selectSettledCandlePrefix(series, settledThrough).length,
+    2,
+  );
+});
+
+test('a tagged horizon cannot validate another series rows', () => {
+  const btc = 'binance-spot\u0000BTCUSDT\u00001d\u00000';
+  const eth = 'binance-spot\u0000ETHUSDT\u00001d\u00000';
+  const series = [candle(1_000), candle(2_000), candle(3_000)];
+
+  const settled = reconcileSettledHorizon(null, btc, 2_000, series);
+  assert.deepEqual(settled, { seriesKey: btc, through: 2_000 });
+  assert.equal(settledHorizonThrough(settled, btc), 2_000);
+
+  // A pane keeps its old candles while a new symbol loads. Without the tag,
+  // BTC's horizon would mark ETH's rows as proven history.
+  assert.equal(settledHorizonThrough(settled, eth), null);
+  assert.equal(reconcileSettledHorizon(settled, eth, null, series), null);
+
+  // Same series, authority lost: the horizon survives.
+  assert.equal(reconcileSettledHorizon(settled, btc, null, series), settled);
+});
+
+test('normalizing an unchanged transition returns the same reference', () => {
+  const key = 'k';
+  const series = [candle(1_000), candle(2_000)];
+  const settled = reconcileSettledHorizon(null, key, 2_000, series);
+
+  // Normalizing every state transition must not churn React by itself.
+  assert.equal(reconcileSettledHorizon(settled, key, 2_000, series), settled);
+  assert.equal(reconcileSettledHorizon(settled, key, 1_000, series), settled);
+  assert.equal(reconcileSettledHorizon(null, key, null, series), null);
+
+  // A tombstone drops the horizon with the rows it described.
+  assert.equal(reconcileSettledHorizon(settled, key, null, []), null);
 });
 
 test('ordered batch merge is immutable, sorted, deduplicated, and incoming revisions win', () => {

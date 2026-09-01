@@ -193,6 +193,9 @@ import {
   canEvaluateCandleAlerts,
   createCandleSeriesAuthorityTracker,
   mergeOrderedCandleSeries,
+  reconcileSettledHorizon,
+  settledHorizonThrough,
+  type SettledHorizon,
   planCandleTailUpdate,
   preserveCandleViewRangeOnReplacement,
   replaceCanonicalCandleSeriesSuffix,
@@ -741,6 +744,16 @@ interface ChartPaneState {
   candlesConfirmed: boolean;
   /** Latest candle timestamp covered by an authoritative reconciliation. */
   confirmedThrough: number | null;
+  /**
+   * Where history ends and the bar in progress begins.
+   *
+   * `confirmedThrough` answers whether the feed has authority *now*, so it is
+   * cleared the moment a socket drops -- which also destroys the only record of
+   * which bars had already closed. This survives that, so persistence and
+   * repair anchoring keep a boundary to work from. Maintained centrally by
+   * `setChartPanes`; no writer sets it directly.
+   */
+  settledHorizon: SettledHorizon | null;
   loading: boolean;
   error: string | null;
   feedStatus: FeedStatus;
@@ -3227,6 +3240,7 @@ const createChartPaneState = (
   candles: [],
   candlesConfirmed: false,
   confirmedThrough: null,
+  settledHorizon: null,
   loading: true,
   error: null,
   feedStatus: 'connecting',
@@ -3343,6 +3357,23 @@ const createPaneCandleSnapshotIdentity = (
 
 const paneCandleSeriesKey = (symbol: string, timeframe: string) =>
   `${getSymbolVenue(symbol)}\u0000${stripExchangePrefix(symbol).toUpperCase()}\u0000${timeframe}`;
+
+/**
+ * Identity of the series a settled horizon describes.
+ *
+ * `refreshNonce` is part of it because an explicit refresh re-bootstraps the
+ * pane: until that lands, nothing about the new read is proven, so the old
+ * horizon must not vouch for it.
+ */
+const paneSettledSeriesKey = (pane: {
+  symbol: string;
+  timeframe: string;
+  refreshNonce: number;
+}) => `${paneCandleSeriesKey(pane.symbol, pane.timeframe)}\u0000${pane.refreshNonce}`;
+
+/** The newest bar of this pane proven closed, or `null` if none is. */
+const getPaneSettledThrough = (pane: ChartPaneState): number | null =>
+  settledHorizonThrough(pane.settledHorizon, paneSettledSeriesKey(pane));
 
 const getLastClosedCandleTime = (
   candles: readonly Candle[],
@@ -5234,9 +5265,40 @@ function ChartWorkspaceContent() {
     [],
   );
 
-  const [chartPanes, setChartPanes] = useState<ChartPaneState[]>(() => [
+  const [chartPanes, setChartPanesState] = useState<ChartPaneState[]>(() => [
     createChartPaneState(DEFAULT_ACCOUNT_LAYOUT_SYMBOL, DEFAULT_ACCOUNT_LAYOUT_TIMEFRAME),
   ]);
+
+  /**
+   * Every pane transition, from all of the transports, passes through here so
+   * the settled horizon is maintained in exactly one place.
+   *
+   * Writers keep producing `{ ...pane, candles, confirmedThrough }` as before
+   * and never mention the horizon: the spread carries it, and this fold advances
+   * it, clamps it to rows that survived, and drops it when the series identity
+   * changes. Doing it per call site instead would mean getting it right at
+   * twenty of them, including the twenty-one that clear `confirmedThrough`.
+   */
+  const setChartPanes: typeof setChartPanesState = (update) => {
+    setChartPanesState((current) => {
+      const next = typeof update === 'function' ? update(current) : update;
+      if (next === current) return current;
+
+      let changed = false;
+      const reconciled = next.map((pane) => {
+        const settledHorizon = reconcileSettledHorizon(
+          pane.settledHorizon,
+          paneSettledSeriesKey(pane),
+          pane.confirmedThrough,
+          pane.candles,
+        );
+        if (settledHorizon === pane.settledHorizon) return pane;
+        changed = true;
+        return { ...pane, settledHorizon };
+      });
+      return changed ? reconciled : next;
+    });
+  };
   // The `?symbol=` a deep link arrived with, read once and kept for the whole page session.
   // It has to be a snapshot: the chart writes the symbol back into the URL as the user moves
   // around, so re-reading the param later would just return whatever is on screen — and the
@@ -10182,7 +10244,12 @@ function ChartWorkspaceContent() {
     intervalMs: number,
     now: number,
   ) => {
-    const anchorTime = pane.confirmedThrough ?? pane.candles[pane.candles.length - 1]?.time ?? null;
+    // The settled horizon, not `confirmedThrough`: a dropped socket clears the
+    // latter, and falling back to the newest row then anchors the repair on the
+    // forming bar and under-fills the gap. Panes that never proved anything keep
+    // the original fallback.
+    const anchorTime =
+      getPaneSettledThrough(pane) ?? pane.candles[pane.candles.length - 1]?.time ?? null;
     if (anchorTime === null) return Number.POSITIVE_INFINITY;
     const barsSinceAnchor = Math.floor(Math.max(0, now - anchorTime) / intervalMs) + 1;
     return barsSinceAnchor + CRYPTO_REPAIR_OVERLAP_BARS;
@@ -10319,7 +10386,12 @@ function ChartWorkspaceContent() {
   ) => {
     const intervalMs = timeframeToMilliseconds(repair.subscription.timeframe);
     const expectedIntervalMs = getCryptoExpectedIntervalMs(repair.subscription.timeframe);
-    const anchorTime = pane.confirmedThrough ?? pane.candles[pane.candles.length - 1]?.time ?? null;
+    // The settled horizon, not `confirmedThrough`: a dropped socket clears the
+    // latter, and falling back to the newest row then anchors the repair on the
+    // forming bar and under-fills the gap. Panes that never proved anything keep
+    // the original fallback.
+    const anchorTime =
+      getPaneSettledThrough(pane) ?? pane.candles[pane.candles.length - 1]?.time ?? null;
     const firstRepairTime = repairCandles[0]?.time ?? null;
     const exceedsProviderWindow =
       getCryptoRepairRequiredBars(pane, intervalMs, repair.startedAt) >

@@ -1152,6 +1152,27 @@ inside one serialized read/write transaction before deleting, so it cannot remov
 canonical snapshot. When the network replaces a cache-first paint for the same generation, the
 time anchor, zoom, and manual price range are preserved instead of resetting under the user.
 
+A pane carries the settled/forming boundary as one intrinsic fact rather than re-deriving it.
+`confirmedThrough` answers whether a feed has authority *now*, so it is cleared the moment a socket
+drops or a status event degrades -- and twenty-one sites do exactly that, each one also destroying
+the only record of which bars had already closed. Losing authority does not un-close a bar, so
+`ChartPaneState.settledHorizon` keeps that record separately: a monotonic high-water mark tagged with
+the series it describes. The tag is what makes it safe to carry on a spread, because a pane can hold
+one instrument's rows while another loads; a symbol, timeframe or `refreshNonce` change invalidates
+it intrinsically, so no call site needs a reset. `setChartPanes` wraps the raw state setter and folds
+`reconcileSettledHorizon` over every transition from every transport, which is why writers keep
+producing `{ ...pane, candles, confirmedThrough }` and never mention the horizon; the fold advances
+it, clamps it to rows that survived a truncation, drops it with a tombstone, and returns the previous
+object by reference when nothing moved so normalizing cannot by itself churn React. Crypto repair
+anchoring reads the horizon instead of `confirmedThrough ?? newestRow`: the old fallback anchored a
+reconnect on the forming bar and concluded the series was caught up, under-filling the gap. Panes
+that never proved anything keep the original fallback. `candle-series.ts` owns the vocabulary --
+`advanceSettledThrough`, `clampSettledThroughToSeries`, `resolveSettledThrough`,
+`selectSettledCandlePrefix`, `selectFormingCandle`, `reconcileSettledHorizon` and
+`settledHorizonThrough`. Alert evaluation deliberately still reads the newest row, including the
+forming bar, because a price alert is meant to fire when the live price crosses rather than only on
+a close; it stays gated on `candlesConfirmed`, so cached display data cannot fire one.
+
 Stock/index current-tail HTTP uses a separate server snapshot envelope with the same policy identity.
 Only successfully parsed lake output can enter its bounded L1/Redis cache, retained for seven days.
 The route starts Redis lookup and the shared lake refresh together. A sufficiently covered snapshot

@@ -60,6 +60,140 @@ export const createCandleSeriesAuthorityTracker = (): CandleSeriesAuthorityTrack
   };
 };
 
+/*
+ * The settled / forming boundary.
+ *
+ * A chart series is two different kinds of data in one array. Everything up to
+ * the settled horizon is history: an authority proved those intervals closed,
+ * and they only ever change through an explicit authoritative replacement.
+ * Anything after it is display state — most often a single forming bar, a
+ * reading of an interval still in progress, whose OHLC moves on every tick.
+ *
+ * Painters, indicators and drawings want both, which is why the pane keeps one
+ * materialized array. Persistence, alert evaluation and repair anchoring must
+ * see only the first kind, and every place that had to re-derive the boundary
+ * from a nullable sibling field was a place it could be got wrong.
+ *
+ * `settledThrough` is that boundary as one intrinsic, monotonic fact. It is
+ * deliberately not `confirmedThrough`, which answers a different question --
+ * "does this feed have authority right now" -- and is therefore cleared the
+ * moment a socket drops. Losing authority does not un-close a bar that already
+ * closed, so the boundary has to survive a degradation that the authority flag
+ * does not; anchoring a reconnect repair on `confirmedThrough ?? lastCandle`
+ * otherwise anchors it on the forming bar and under-repairs the gap.
+ */
+
+/**
+ * Monotonic high-water mark of proven-closed bars.
+ *
+ * Pass `previous: null` for an authoritative replacement that truncates the
+ * series: the incoming authority then defines the horizon outright, rather than
+ * an older, higher mark surviving past rows that no longer exist.
+ */
+export const advanceSettledThrough = (
+  previous: number | null,
+  observed: number | null,
+): number | null => {
+  const resolved = Math.max(previous ?? 0, observed ?? 0);
+  return resolved > 0 ? resolved : null;
+};
+
+/** A horizon can never outrun the rows still present after a truncation. */
+export const clampSettledThroughToSeries = (
+  settledThrough: number | null,
+  candles: readonly Candle[],
+): number | null => {
+  if (settledThrough === null || candles.length === 0) return null;
+  const latest = candles[candles.length - 1]!.time;
+  return Math.min(settledThrough, latest);
+};
+
+/** `advanceSettledThrough` then `clampSettledThroughToSeries`, as one step. */
+export const resolveSettledThrough = (
+  previous: number | null,
+  observed: number | null,
+  candles: readonly Candle[],
+): number | null =>
+  clampSettledThroughToSeries(advanceSettledThrough(previous, observed), candles);
+
+/**
+ * The prefix an authority has proved closed.
+ *
+ * Returns the input by reference when nothing follows the horizon, so the
+ * settled case allocates nothing. A `null` horizon means nothing is proven, so
+ * nothing is settled -- callers must not treat "no authority yet" as "all of
+ * this is history".
+ */
+export const selectSettledCandlePrefix = <T extends Candle>(
+  candles: readonly T[],
+  settledThrough: number | null,
+): readonly T[] => {
+  if (settledThrough === null) return [];
+
+  let settledLength = candles.length;
+  while (settledLength > 0 && candles[settledLength - 1]!.time > settledThrough) {
+    settledLength -= 1;
+  }
+  return settledLength === candles.length ? candles : candles.slice(0, settledLength);
+};
+
+/**
+ * The interval still in progress, if the series has one.
+ *
+ * This is the newest row only when it sits beyond the settled horizon. It is
+ * the complement of `selectSettledCandlePrefix`: rows between the horizon and
+ * the tail are unconfirmed history, not the forming bar.
+ */
+export const selectFormingCandle = <T extends Candle>(
+  candles: readonly T[],
+  settledThrough: number | null,
+): T | null => {
+  const latest = candles[candles.length - 1];
+  if (!latest) return null;
+  return settledThrough === null || latest.time > settledThrough ? latest : null;
+};
+
+/**
+ * A settled horizon tagged with the series it describes.
+ *
+ * The tag is what makes the horizon safe to carry on a spread. A pane keeps its
+ * previous candles while a new symbol loads, so an untagged number would let one
+ * instrument's horizon validate another instrument's rows; binding the two
+ * together means a symbol, timeframe or refresh change invalidates it
+ * intrinsically, with no reset needed at any call site.
+ */
+export interface SettledHorizon {
+  seriesKey: string;
+  through: number;
+}
+
+/**
+ * Folds one state transition into the horizon: carry it only within the same
+ * series, advance it monotonically, and clamp it to rows that still exist.
+ *
+ * Returns `previous` by reference when nothing moved, so normalizing every
+ * transition cannot by itself churn React.
+ */
+export const reconcileSettledHorizon = (
+  previous: SettledHorizon | null,
+  seriesKey: string,
+  observed: number | null,
+  candles: readonly Candle[],
+): SettledHorizon | null => {
+  const carried = previous?.seriesKey === seriesKey ? previous.through : null;
+  const through = resolveSettledThrough(carried, observed, candles);
+  if (through === null) return previous === null ? previous : null;
+  return previous !== null && previous.seriesKey === seriesKey && previous.through === through
+    ? previous
+    : { seriesKey, through };
+};
+
+/** The horizon's value, or `null` when it describes a different series. */
+export const settledHorizonThrough = (
+  horizon: SettledHorizon | null,
+  seriesKey: string,
+): number | null => (horizon !== null && horizon.seriesKey === seriesKey ? horizon.through : null);
+
 export type CandleTailUpdateKind =
   | 'initialize'
   | 'append'

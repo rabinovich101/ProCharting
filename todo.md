@@ -2517,6 +2517,76 @@ the request leaves the browser — and that is localhost with a warm dev cache.
   than being pinned). No new console errors — the 401s are signed-out
   user-tracking and the DNS failure is a blocked analytics host, both present
   before these changes.
-- The remaining items are structural and want their own change: splitting
-  `forming` out of `settled[]`, unifying the crypto and stock series
-  controllers, and replacing raw `rAF` with a visibility-aware scheduler.
+- The remaining items are structural and want their own change: unifying the
+  crypto and stock series controllers, and replacing raw `rAF` with a
+  visibility-aware scheduler.
+
+---
+
+# Settled / forming split (2026-09-01)
+
+The structural follow-up to the stale-forming-bar fix. That bug was one instance
+of a class: the forming bar lives in the same array as history, so every
+transport, cache and merge has to remember the newest row means something
+different -- and each place that re-derived the boundary was a place to get it
+wrong.
+
+## Root cause of the class
+
+`confirmedThrough` was doing two jobs. As a *feed* fact it answers "does this
+series have authority right now", so twenty-one sites clear it on a socket drop,
+a degraded status, or an offline event. As a *data* fact it was also the only
+record of which bars had already closed -- and clearing it destroyed that record.
+Losing authority does not un-close a bar.
+
+The visible consequence: crypto repair anchored on
+`confirmedThrough ?? newestRow`, so a reconnect after a degradation anchored on
+the **forming bar**, concluded the series was caught up, and under-filled the gap.
+
+## Plan checklist
+
+- [x] Model the boundary as pure functions in `candle-series.ts`
+      (`advanceSettledThrough`, `clampSettledThroughToSeries`,
+      `resolveSettledThrough`, `selectSettledCandlePrefix`,
+      `selectFormingCandle`), and move `selectSettledCandlePrefix` there from
+      `candle-snapshot-cache.ts` so one module owns the vocabulary.
+- [x] Tag the horizon with the series it describes (`SettledHorizon`,
+      `reconcileSettledHorizon`, `settledHorizonThrough`) so a symbol, timeframe
+      or refresh change invalidates it intrinsically.
+- [x] Carry it on `ChartPaneState` and fold it in one place by wrapping
+      `setChartPanes`, rather than editing ~20 writers and 21 clearing sites.
+- [x] Anchor crypto repair on the horizon, keeping the original fallback for
+      panes that never proved anything.
+- [x] Cover the model with unit tests; verify the wiring in a live browser.
+
+## Review
+
+- **Representation.** Stored as a boundary marker, not as two arrays. A literal
+  `settled[] + forming` split would add a second full-array copy to the crypto
+  flush, which already allocates one merged array per animation frame on series
+  up to 50,000 rows. The marker carries the same information at no hot-path cost
+  and leaves all 120 `pane.candles` read sites -- painters, indicators, drawings
+  -- untouched.
+- **One funnel, not twenty call sites.** `setChartPanes` now wraps the raw setter
+  and folds `reconcileSettledHorizon` over every transition. Writers still
+  produce `{ ...pane, candles, confirmedThrough }` and never mention the horizon:
+  the spread carries it, the fold maintains it. It returns the previous object by
+  reference when nothing moved, so normalizing every transition cannot itself
+  churn React. Verified `setChartPanes` appears in no dependency array and is
+  never passed as a value, so losing `useState`'s setter identity is safe.
+- **Alerts were left alone deliberately.** They read the newest row including the
+  forming bar, which is correct for a price alert -- it should fire when the live
+  price crosses, not only on a close -- and they stay gated on `candlesConfirmed`.
+- Live verification via React fiber inspection: the horizon tracks the last closed
+  bar and correctly identifies the forming bar; the tag always matches the pane's
+  own symbol; and during a slow symbol switch the horizon is `null` rather than
+  vouching for the previous instrument's rows.
+- Verification: 281/281 unit tests, `tsc --noEmit`, lint, clean production build.
+  (A first build failed on `/admin/users` -- `.next` corruption from building
+  while the dev server held the same directory, not a code fault; it passed after
+  `rm -rf .next`.)
+- Still open: unifying the crypto and stock series controllers, and replacing raw
+  `rAF` with a visibility-aware scheduler. `selectFormingCandle` has no production
+  caller yet -- it is the tested complement of `selectSettledCandlePrefix`, and
+  the natural first consumer is a renderer that wants to draw the bar in progress
+  differently.
