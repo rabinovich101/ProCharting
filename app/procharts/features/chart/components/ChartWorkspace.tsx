@@ -4,6 +4,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -171,6 +172,7 @@ import {
   timeframeToMilliseconds,
   type TimeStep,
 } from '@/features/chart/lib/timeframes';
+import { CHART_STYLE_OPTIONS } from '@/features/chart/data/chart-style-options';
 import { CandleRequestPool } from '@/features/chart/lib/candle-request-pool';
 import {
   DEFAULT_CHART_PANE_WIDTH_PX,
@@ -199,6 +201,7 @@ import {
   createCandleSeriesAuthorityTracker,
   mergeOrderedCandleSeries,
   reconcileSettledHorizon,
+  selectOpenBarClose,
   settledHorizonThrough,
   type SettledHorizon,
   planCandleTailUpdate,
@@ -3232,9 +3235,85 @@ const asDeepLinkableSymbol = (value: string) => {
   const prefix = match[1];
   return !prefix || KNOWN_VENUE_PREFIXES.has(`${prefix}:`) ? symbol : null;
 };
+/**
+ * `useLayoutEffect`, minus the server warning.
+ *
+ * Next renders client components on the server too, where no effect of either
+ * kind runs; picking once at module scope keeps hook order stable inside each
+ * environment.
+ */
+const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
 const getRequestedChartSymbol = () => {
   if (typeof window === 'undefined') return null;
   return asDeepLinkableSymbol(new URLSearchParams(window.location.search).get('symbol') ?? '');
+};
+
+interface StoredChartPresentation {
+  /** `null` where storage held nothing usable, so the current default stands. */
+  theme: ThemeName | null;
+  chartStyle: ChartStyle | null;
+  panes: Array<{ symbol: string; timeframe: string }>;
+}
+
+const isStoredChartStyle = (value: unknown): value is ChartStyle =>
+  CHART_STYLE_OPTIONS.some((option) => option.value === value);
+
+/**
+ * The parts of the stored active layout that do not depend on who is signed in.
+ *
+ * The full restore cannot run until Supabase resolves the session, because
+ * `projectSavedChartLayoutForGuest` has to know whether to strip account
+ * indicators and force the free interval. Nothing here is an entitlement,
+ * though: symbol, interval, theme and chart style read the same either way, and
+ * they are what makes a first paint recognisably the reader's own workspace
+ * instead of the BTCUSDT light-theme factory default the recording caught.
+ *
+ * Layout selection mirrors the full restore exactly, so the two never disagree.
+ * Read-only and defensive throughout: absent, malformed or partial storage
+ * returns `null` and leaves every default untouched.
+ */
+const readStoredChartPresentation = (): StoredChartPresentation | null => {
+  if (typeof window === 'undefined') return null;
+
+  try {
+    const raw = window.localStorage.getItem(CHART_LAYOUT_STORAGE_KEY);
+    if (!raw) return null;
+
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+
+    const layouts = (parsed as SavedChartLayout[]).filter(
+      (layout) =>
+        typeof layout?.id === 'string' &&
+        typeof layout.name === 'string' &&
+        typeof layout.selectedLayoutId === 'string' &&
+        Array.isArray(layout.panes) &&
+        Array.isArray(layout.indicators),
+    );
+    if (layouts.length === 0) return null;
+
+    const activeId = window.localStorage.getItem(ACTIVE_CHART_LAYOUT_STORAGE_KEY);
+    const layout =
+      layouts.find((candidate) => candidate.id === activeId) ??
+      layouts.find((candidate) => candidate.id === DEFAULT_ACCOUNT_LAYOUT_ID) ??
+      layouts[0]!;
+
+    const panes = layout.panes.flatMap((pane) =>
+      typeof pane?.symbol === 'string' && typeof pane.timeframe === 'string'
+        ? [{ symbol: pane.symbol, timeframe: pane.timeframe }]
+        : [],
+    );
+    if (panes.length === 0) return null;
+
+    return {
+      theme: layout.theme === 'dark' || layout.theme === 'light' ? layout.theme : null,
+      chartStyle: isStoredChartStyle(layout.chartStyle) ? layout.chartStyle : null,
+      panes,
+    };
+  } catch {
+    return null;
+  }
 };
 const createChartPaneState = (
   symbol = DEFAULT_ACCOUNT_LAYOUT_SYMBOL,
@@ -3360,8 +3439,36 @@ const createPaneCandleSnapshotIdentity = (
     interval: timeframe,
   });
 
+/**
+ * The cached series a pane can paint with immediately, or `[]` when memory has none.
+ *
+ * Read synchronously so a symbol or timeframe switch can commit *with bars in it*.
+ * The asynchronous `candleSnapshotCache.get` in the load effect cannot do that job:
+ * React has committed and painted the emptied pane long before even an L1 hit
+ * resolves, which is the 283 ms and 517 ms of blank plot in the 2026-09-01
+ * recording.
+ *
+ * These rows are the settled prefix and carry no authority. The load effect still
+ * fetches and still confirms, and `selectOpenBarClose` keeps this tail out of
+ * the live price.
+ */
+const peekCachedPaneCandles = (symbol: string, timeframe: string): Candle[] => {
+  try {
+    return (
+      candleSnapshotCache.peek(createPaneCandleSnapshotIdentity(symbol, timeframe))?.candles ?? []
+    );
+  } catch {
+    // A venue with no snapshot identity simply starts the pane empty.
+    return [];
+  }
+};
+
 const paneCandleSeriesKey = (symbol: string, timeframe: string) =>
   `${getSymbolVenue(symbol)}\u0000${stripExchangePrefix(symbol).toUpperCase()}\u0000${timeframe}`;
+
+/** The read one pane is currently making: its series, plus the refresh that asked for it. */
+const paneCandleLoadSignature = (symbol: string, timeframe: string, refreshNonce: number) =>
+  `${paneCandleSeriesKey(symbol, timeframe)}\u0000${refreshNonce}`;
 
 /**
  * Identity of the series a settled horizon describes.
@@ -5220,6 +5327,15 @@ function ChartWorkspaceContent() {
   const historyBackfillRef = useRef<Map<string, { loading: boolean; exhausted: boolean }>>(new Map());
   const paneCandleLoadsRef = useRef<Map<number, PaneCandleLoad>>(new Map());
   const paneCandleLoadGenerationRef = useRef(0);
+  /**
+   * Per pane, the load signature `openPaneSeries` seeded from the snapshot tier.
+   *
+   * The load effect reads it to start that load as already-displaying, exactly as
+   * if its own asynchronous cache read had won the race — so the network response
+   * carries the viewport over instead of resetting it. Keyed by signature rather
+   * than a bare flag so a later refresh of the same series is not mistaken for it.
+   */
+  const seededPaneSeriesRef = useRef<Map<number, string>>(new Map());
   const [candleSeriesAuthorityTracker] = useState(() => createCandleSeriesAuthorityTracker());
   const candleRequestPoolRef = useRef(new CandleRequestPool<MarketCandleBatch>());
   const chartBoundsRefs = useRef<ChartInteractionBounds[]>([createDefaultChartBounds()]);
@@ -6194,11 +6310,18 @@ function ChartWorkspaceContent() {
   // watchlist quotes come from a 5s REST poll behind a 4s server cache — so the
   // same symbol could show two different prices in one viewport. Map every charted
   // symbol to the exact close the price line uses and overlay it onto its quote.
+  //
+  // Only the *forming* bar qualifies. A pane repeatedly holds a settled-only tail —
+  // on a cache-seeded switch, and whenever the server answers `x-candle-cache:
+  // stale` — and publishing that bar's close here would overwrite a fresher quote
+  // with a previous session's price. That is exactly the jump in the 2026-09-01
+  // recording: `470.07` was 2026-08-31's daily close and `470.52` was the last
+  // settled weekly close, each shown for a moment as if it were the price now.
   const liveLastBySymbol = useMemo(() => {
     const live: Record<string, number> = {};
     for (const pane of chartPanes) {
-      const close = pane.candles[pane.candles.length - 1]?.close;
-      if (Number.isFinite(close)) live[pane.symbol] = close;
+      const close = selectOpenBarClose(pane.candles, pane.timeframe);
+      if (close !== null) live[pane.symbol] = close;
     }
     return live;
   }, [chartPanes]);
@@ -6211,7 +6334,9 @@ function ChartWorkspaceContent() {
     if (!quote) {
       // No quote yet (first tick, or a venue whose endpoint is failing). If the symbol
       // is on a chart its price is already streaming, so show that rather than an em
-      // dash — the 24h stats stay blank until a quote lands.
+      // dash — the 24h stats stay blank until a quote lands. `liveLastBySymbol` holds
+      // forming bars only, so `change: 0` here says "no change is known yet" about a
+      // live price, never "unchanged" about a bar that closed hours ago.
       const streamed = liveLastBySymbol[symbol];
       if (!Number.isFinite(streamed)) return null;
       return {
@@ -7135,23 +7260,11 @@ function ChartWorkspaceContent() {
 
         if (!appearance && !symbolChanged) return pane;
 
-        return {
-          ...pane,
-          ...(symbolChanged
-            ? {
-                symbol,
-                candles: [],
-                candlesConfirmed: false,
-                confirmedThrough: null,
-                loading: true,
-                error: null,
-                mousePos: null,
-                lockedPriceToBarRatio: null,
-                manualPriceRange: null,
-              }
-            : null),
-          ...(appearance ? { priceScaleAppearance: { ...appearance } } : null),
-        };
+        const restored = symbolChanged ? openPaneSeries(pane, paneIndex, { symbol }) : pane;
+
+        return appearance
+          ? { ...restored, priceScaleAppearance: { ...appearance } }
+          : restored;
       });
     livePaneStatesRef.current = restorePaneHistoryState(livePaneStatesRef.current);
     paneStatesRef.current = restorePaneHistoryState(paneStatesRef.current);
@@ -8321,6 +8434,43 @@ function ChartWorkspaceContent() {
     }
   }, []);
 
+  /**
+   * Put the reader's own symbol, interval, theme and chart style on screen before
+   * the browser paints for the first time.
+   *
+   * The restore below waits on `authResolved`, which is a Supabase `getSession()`
+   * round trip, and until it lands the workspace renders its factory defaults.
+   * The 2026-09-01 recording caught the whole of that state at 12.55 s: the URL
+   * said `STOCK:STRL` while the header said BTCUSDT / Binance, the plot was
+   * white, and the indicator count read 1 instead of 8.
+   *
+   * A layout effect is what makes this invisible rather than merely fast: it runs
+   * after hydration commits and before the first paint, so the default markup is
+   * never rasterised. Hydration itself still matches the server exactly.
+   *
+   * This is presentation only. Indicators and every other entitlement still wait
+   * for the session, and if auth then resolves to a signed-out visitor the guest
+   * projection above corrects the interval.
+   */
+  useBrowserLayoutEffect(() => {
+    const presentation = readStoredChartPresentation();
+    if (!presentation) return;
+
+    if (presentation.theme) setTheme(presentation.theme);
+    if (presentation.chartStyle) setChartStyle(presentation.chartStyle);
+    setChartPanes((current) =>
+      current.map((pane, index) => {
+        // A deep link outranks storage, and applying it here means a `?symbol=`
+        // visitor gets their first paint on the right symbol too.
+        const stored = presentation.panes[index] ?? presentation.panes[0]!;
+        const symbol = index === 0 ? requestedChartSymbol ?? stored.symbol : stored.symbol;
+        if (symbol === pane.symbol && stored.timeframe === pane.timeframe) return pane;
+        return { ...pane, symbol, timeframe: stored.timeframe };
+      }),
+    );
+    // Mount only: later layout changes belong to the restore and the layout menu.
+  }, []);
+
   useEffect(() => {
     if (!authResolved) return;
 
@@ -8472,6 +8622,60 @@ function ChartWorkspaceContent() {
     defaultViewRangeRefs.current[paneIndex] = { viewRange, chartWidth };
 
     return viewRange;
+  };
+
+  /**
+   * The state a pane commits when its symbol or timeframe changes.
+   *
+   * The pane used to commit `candles: []` and stay blank until the network
+   * answered — a third to half a second of nothing on the switches in the
+   * 2026-09-01 recording. Seeding from the synchronous snapshot tier removes the
+   * empty frame entirely for any series already read this session, which is what
+   * flipping through a watchlist is. A series never seen still commits empty, and
+   * lands on the pane's loading skeleton.
+   *
+   * The seed is display-only: `candlesConfirmed` stays false, so the load effect's
+   * response replaces these rows wholesale rather than merging with them.
+   */
+  const openPaneSeries = (
+    pane: ChartPaneState,
+    paneIndex: number,
+    next: { symbol?: string; timeframe?: string },
+  ): ChartPaneState => {
+    const symbol = next.symbol ?? pane.symbol;
+    const timeframe = next.timeframe ?? pane.timeframe;
+    const candles = peekCachedPaneCandles(symbol, timeframe);
+    const seeded = candles.length > 0;
+    if (seeded) {
+      seededPaneSeriesRef.current.set(
+        paneIndex,
+        paneCandleLoadSignature(symbol, timeframe, pane.refreshNonce),
+      );
+    } else {
+      seededPaneSeriesRef.current.delete(paneIndex);
+    }
+
+    return {
+      ...pane,
+      symbol,
+      timeframe,
+      candles,
+      candlesConfirmed: false,
+      confirmedThrough: null,
+      loading: !seeded,
+      error: null,
+      mousePos: null,
+      lockedPriceToBarRatio: null,
+      manualPriceRange: null,
+      // A seeded pane draws immediately, so its view has to be the new series'
+      // own default; the outgoing symbol's range indexes a different array.
+      ...(seeded
+        ? {
+            feedStatus: 'connecting' as const,
+            viewRange: createResetViewRange(candles.length, paneIndex),
+          }
+        : null),
+    };
   };
 
   const updatePaneState = (paneIndex: number, updater: (pane: ChartPaneState) => ChartPaneState) => {
@@ -9749,18 +9953,27 @@ function ChartWorkspaceContent() {
       retainedPaneIndexes.add(index);
       const seriesKey = paneCandleSeriesKey(requestPane.symbol, requestPane.timeframe);
       const requestLimit = seriesRequestLimits.get(seriesKey) ?? TV_MIN_LOAD_BARS;
-      const signature = `${seriesKey}\u0000${requestPane.refreshNonce}`;
+      const signature = paneCandleLoadSignature(
+        requestPane.symbol,
+        requestPane.timeframe,
+        requestPane.refreshNonce,
+      );
       const previousLoad = paneCandleLoadsRef.current.get(index);
       if (previousLoad?.signature === signature) return;
       previousLoad?.controller.abort();
 
       const controller = new AbortController();
+      // A pane seeded by `openPaneSeries` is already showing a cached series, so
+      // this load starts where the asynchronous cache read below would have left
+      // it — and the response preserves the viewport rather than resetting it.
+      const seededFromCache = seededPaneSeriesRef.current.get(index) === signature;
+      seededPaneSeriesRef.current.delete(index);
       const load: PaneCandleLoad = {
         signature,
         generation: ++paneCandleLoadGenerationRef.current,
         authorityGeneration: candleSeriesAuthorityTracker.capture(seriesKey),
         controller,
-        cachedApplied: false,
+        cachedApplied: seededFromCache,
         networkApplied: false,
       };
       paneCandleLoadsRef.current.set(index, load);
@@ -17203,18 +17416,7 @@ function ChartWorkspaceContent() {
       setChartPanes((current) =>
         current.map((pane, index) =>
           shouldChangeSymbol(pane, index)
-            ? {
-                ...pane,
-                symbol: resolvedSymbol,
-                candles: [],
-                candlesConfirmed: false,
-                confirmedThrough: null,
-                loading: true,
-                error: null,
-                mousePos: null,
-                lockedPriceToBarRatio: null,
-                manualPriceRange: null,
-              }
+            ? openPaneSeries(pane, index, { symbol: resolvedSymbol })
             : pane,
         ),
       );
@@ -17266,18 +17468,7 @@ function ChartWorkspaceContent() {
     setChartPanes((current) =>
       current.map((pane, index) =>
         layoutSync.interval || index === activePaneIndex
-          ? {
-              ...pane,
-              timeframe: nextTimeframe,
-              candles: [],
-              candlesConfirmed: false,
-              confirmedThrough: null,
-              loading: true,
-              error: null,
-              mousePos: null,
-              lockedPriceToBarRatio: null,
-              manualPriceRange: null,
-            }
+          ? openPaneSeries(pane, index, { timeframe: nextTimeframe })
           : pane
       )
     );

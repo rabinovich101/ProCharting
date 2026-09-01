@@ -1165,6 +1165,33 @@ inside one serialized read/write transaction before deleting, so it cannot remov
 canonical snapshot. When the network replaces a cache-first paint for the same generation, the
 time anchor, zoom, and manual price range are preserved instead of resetting under the user.
 
+That parallel read still could not carry a *switch*. `candleSnapshotCache.get` is asynchronous even
+when the answer is already in the memory tier, and React has committed and painted the emptied pane
+long before a microtask resolves -- the pane therefore went completely blank on every symbol and
+interval change, measured at 283 ms and 517 ms in the 2026-09-01 recording, with no axes, no frame
+and no series. `peek` answers the bounded L1 alone, synchronously, so `openPaneSeries` can commit the
+new symbol *with bars already in it*: one updater sets the symbol, the cached settled prefix, and
+that series' own default view range, and no frame is ever painted empty. `put` and `get` both
+populate L1 through `remember`, so anything read once this session seeds instantly, which is what
+flipping through a watchlist is. A series never seen still commits empty and lands on the pane's
+loading skeleton, and `seededPaneSeriesRef` hands the load effect the same `cachedApplied` state its
+own asynchronous read would have produced, so the network response preserves the viewport rather
+than resetting it. The seed is display-only: `candlesConfirmed` stays false, so the response replaces
+those rows wholesale instead of merging with them.
+
+**A series tail is not a live price.** Everything outside the plot -- the watchlist row, the symbol
+header, the document title -- overlays `liveLastBySymbol` onto its polled quote, because the price
+line draws off the socket while quotes come from a REST poll and the two would otherwise disagree
+inside one viewport. But a pane holds a settled-only tail far more often than it looks: every
+cache-seeded switch does, and so does every server answer under `x-candle-cache: stale`. Publishing
+that bar's close as the price is what the 2026-09-01 recording caught twice -- `470.07` was STRL's
+2026-08-31 daily close shown as the price during the 2026-09-01 session, and `470.52`, which appeared
+on the 1D -> 1W switch, was the close of the last *settled* week. `selectOpenBarClose` gates the
+overlay on the tail bar's interval still being open. It asks the calendar (`getCandleCloseTime`)
+rather than the settled horizon, which is the distinction from `selectFormingCandle`: a cache-seeded
+pane has no horizon at all, so horizon-based logic reads its last closed bar as the forming one,
+while a closed interval is closed whichever authority -- or none -- delivered the row.
+
 The crypto and stock series controllers stay separate on purpose, but share their repair
 bookkeeping. They reconcile genuinely differently — index-shifted versus time-anchored viewports,
 interval gaps versus calendar gaps, a WebSocket batch buffer versus an SSE `replaceFrom` truncation,
@@ -4945,6 +4972,23 @@ or asynchronous callbacks cannot overwrite that saved account state after sign-o
 Account-dependent productivity and sharing actions remain gated behind a
 Supabase session: indicator templates, layout setup and saved layouts, chart
 settings, snapshots, alerts, bar replay, save, broker trading, and publishing.
+
+**Waiting for that session must not cost the first paint.** The saved-layout
+restore is gated on `authResolved` because `projectSavedChartLayoutForGuest`
+has to know whether to strip account indicators and force the free interval --
+but `getSession()` is a round trip, and until it landed the workspace rendered
+its factory defaults: `DEFAULT_ACCOUNT_LAYOUT_SYMBOL` (BTCUSDT), the light
+theme, and the single default indicator. The 2026-09-01 recording caught that
+whole state on screen while the URL already said `STOCK:STRL`. Nothing in it is
+an entitlement, though: the guest projection rewrites only `indicators` and
+`timeframe`. `readStoredChartPresentation` therefore reads the active layout's
+symbol, interval, theme and chart style straight out of `localStorage` and
+applies them in a mount-time layout effect, which runs after hydration commits
+and before the browser paints -- so the default markup is never rasterised and
+hydration still matches the server exactly. A `?symbol=` deep link outranks
+storage here as it does everywhere else, so a deep-linked visitor also gets
+their first paint on the right symbol. Entitlements still wait for the session,
+and a visitor who resolves to signed out is corrected by the guest projection.
 
 ### 1.3 Repository Licensing
 

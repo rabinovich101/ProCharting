@@ -14,6 +14,7 @@ import {
   replaceCanonicalCandleSeriesSuffix,
   resolveSettledThrough,
   selectFormingCandle,
+  selectOpenBarClose,
   selectSettledCandlePrefix,
   settledHorizonThrough,
   updateOrderedCandleTail,
@@ -336,4 +337,53 @@ test('replacement viewport mapping preserves a manual time anchor and latest-fol
     preserveCandleViewRangeOnReplacement(existing, [], manualRange, false),
     manualRange,
   );
+});
+
+test('a bar whose interval has closed is not a live price, whatever delivered it', () => {
+  // The 2026-09-01 recording, replayed. STRL daily bars off /api/stocks, and a
+  // wall clock inside the 2026-09-01 session.
+  const daily = [
+    { ...candle(Date.UTC(2026, 7, 28, 13, 30)), close: 470.52 },
+    { ...candle(Date.UTC(2026, 7, 31, 13, 30)), close: 470.07 },
+    { ...candle(Date.UTC(2026, 8, 1, 13, 30)), close: 455.48 },
+  ];
+  const now = Date.UTC(2026, 8, 1, 19, 47);
+
+  // Today's bar is open, so its close is the price.
+  assert.equal(selectOpenBarClose(daily, '1d', now), 455.48);
+
+  // The two shapes a stale tail arrives in -- a settled-only snapshot repaint,
+  // and a series one session behind. Both used to be republished as the live
+  // price, which is the 470.07 and 470.52 the recording caught.
+  assert.equal(selectOpenBarClose(daily.slice(0, 2), '1d', now), null);
+  assert.equal(selectOpenBarClose(daily.slice(0, 1), '1d', now), null);
+
+  // Weekly: the 1D -> 1W switch painted the last *settled* week, whose close is
+  // 2026-08-28's 470.52. The open week is a price; the closed one is not.
+  const weekly = [
+    { ...candle(Date.UTC(2026, 7, 24, 4, 0)), close: 470.52 },
+    { ...candle(Date.UTC(2026, 7, 31, 4, 0)), close: 455.48 },
+  ];
+  assert.equal(selectOpenBarClose(weekly, '1w', now), 455.48);
+  assert.equal(selectOpenBarClose(weekly.slice(0, 1), '1w', now), null);
+
+  // Calendar months, not 30-day blocks: an August bar is closed on 1 September
+  // even though fewer than 30 days have passed since it opened on the 3rd.
+  assert.equal(selectOpenBarClose([candle(Date.UTC(2026, 7, 3))], '1M', now), null);
+  assert.equal(
+    selectOpenBarClose([{ ...candle(Date.UTC(2026, 8, 1)), close: 12 }], '1M', now),
+    12,
+  );
+
+  // Nothing to read from, and a row whose close never parsed.
+  assert.equal(selectOpenBarClose([], '1d', now), null);
+  assert.equal(
+    selectOpenBarClose([{ ...candle(now), close: Number.NaN }], '1d', now),
+    null,
+  );
+
+  // Exactly at the boundary the bar has closed: `>` not `>=`.
+  const open = Date.UTC(2026, 8, 1);
+  assert.equal(selectOpenBarClose([candle(open)], '1d', open + 86_400_000), null);
+  assert.equal(selectOpenBarClose([candle(open)], '1d', open + 86_399_999), open);
 });

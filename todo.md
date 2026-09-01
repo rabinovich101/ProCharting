@@ -2809,3 +2809,164 @@ had no tests, because it lived twice inside a 19,000-line component.
 - Nothing further is planned on the OHLC path. The remaining note is
   `selectFormingCandle`, which awaits a renderer that draws the bar in progress
   differently.
+---
+
+# OHLC presentation smoothness — three defects from the 2026-09-01 screen recording
+
+Measured from `Screen Recording 2026-09-01 at 22.47.25.mov` (prod,
+`procharts.thefiscalwire.com`) by sampling frames at 60 fps around every
+transition. Three real defects; one reported symptom turned out to be correct
+data.
+
+## What the recording actually shows
+
+| t (s) | Observation | Verdict |
+| --- | --- | --- |
+| 12.55 | URL `?symbol=STOCK:STRL`, header reads **BTCUSDT / Binance**, plot pane **white**, indicators **1** not 8, every watchlist quote a dash | Defect C |
+| 12.60 | Price panel reads **470.07 +0.00 +0.00 %**, then 455.73 | Defect A |
+| 16.60 | 1D→1W switch: price flips to **470.52** for ~100 ms, then 455.61 | Defect A |
+| 20.92-21.20 | Watchlist click → MRNA: plot pane **completely empty for 283 ms** | Defect B |
+| 27.75-28.27 | Watchlist click → META: **empty for 517 ms** | Defect B |
+| 21-28 | MRNA 1W: one weekly bar spanning ~62 → ~150 | **Not a defect** |
+
+The MRNA bar is real: `/api/stocks?symbol=MRNA&interval=1w` returns
+`O 64.775 H 176.66 L 62.129 C 145.13 V 394,352,900` for the week of 2026-08-17
+against a ~27 M-share norm. The chart draws what the feed says. No change.
+
+## Defect A — a settled bar is published as the live price
+
+The two spike values are exact daily closes from `/api/stocks`:
+
+- `470.07` = close of **2026-08-31** (previous session)
+- `470.52` = close of **2026-08-28** (= the close of the last *settled weekly*
+  bar, which is why it appears on the 1D→1W switch)
+- `455.x` = the forming 2026-09-01 bar
+
+`liveLastBySymbol` (`ChartWorkspace.tsx`) maps every pane to
+`candles.at(-1).close` and `resolveWatchlistQuote` uses it two ways: it
+overrides the polled quote, and — when no quote has landed — it fabricates one
+with `change: 0, changePercent: 0`.
+
+But a pane's tail is *not* always live. It is settled-only whenever it came from
+`candleSnapshotCache` (`persistCanonicalPaneSnapshot` stores
+`selectSettledCandlePrefix`, deliberately dropping the forming bar) or from a
+`x-candle-cache: stale` server snapshot. Every such application republishes a
+past session's close as "the price now".
+
+**Fix.** A pane's last close is a live price only while that bar is still open.
+`getCandleCloseTime(candle.time, timeframe) > now` already answers this and is
+calendar-correct for `1M`. Gate `liveLastBySymbol` on it; a settled tail then
+contributes nothing and the polled quote stands.
+
+## Defect B — the plot is empty for a third to half a second on every switch
+
+Three causes stacked:
+
+1. `selectSymbolSearchOption` and `updateActiveTimeframe` set `candles: []`
+   synchronously in the click handler.
+2. `drawChart` paints the background gradient and returns at
+   `if (candles.length === 0) return;` — no axes, no frame, nothing.
+3. `candleSnapshotCache.get()` is `async` even on an L1 hit, so React has already
+   committed and painted the empty pane before the cached series can arrive.
+
+`PaneOverlays` does render `ChartFieldSkeleton` on `pane.loading`, and a 20x
+level stretch of the blank frames shows it was absent — prod is running a build
+older than `3e0d784`. So the skeleton is the floor, not the fix.
+
+**Fix.** Make the common case have no empty frame at all: add a synchronous
+`peek()` to `candleSnapshotCache` that reads only the bounded in-memory L1 (which
+`put`/`get` already populate through `remember`), and seed the pane's candles
+from it inside the same `setChartPanes` updater that changes the symbol. Flipping
+between watchlist symbols then never blanks. A symbol never seen this session
+still misses, and lands on the existing skeleton.
+
+## Defect C — first paint renders the factory defaults, not the user's workspace
+
+The saved-layout restore is gated on `authResolved` — a Supabase `getSession()`
+round trip. Until it resolves the workspace renders
+`DEFAULT_ACCOUNT_LAYOUT_SYMBOL = 'BTCUSDT'`, `DEFAULT_ACCOUNT_LAYOUT_THEME =
+'light'` and the default single indicator. That is the whole 12.55 s frame.
+
+The gate is real but narrow: `projectSavedChartLayoutForGuest` only rewrites
+`indicators` and `timeframe`. Symbol, theme and chart style are the same
+whoever is signed in.
+
+**Fix.** Restore the auth-independent presentation from `localStorage` in a
+pre-paint layout effect at mount, leaving the full restore exactly where it is.
+Read-only and best-effort: a malformed or absent store changes nothing.
+
+## Checklist
+
+- [x] A1 `selectOpenBarClose` in `candle-series.ts`, beside the settled/forming boundary it belongs to
+- [x] A2 gate `liveLastBySymbol` on the tail bar still being open
+- [x] A3 unit test: settled tail must not override a fresher quote
+- [x] B1 `peek()` on `CandleSnapshotCache` (L1 only, synchronous)
+- [x] B2 seed candles from `peek()` on symbol switch
+- [x] B3 seed candles from `peek()` on timeframe switch
+- [x] B4 unit tests for `peek()`
+- [x] B5 undo/redo of a symbol change seeds the same way
+- [x] C1 pre-paint presentation restore at mount
+- [x] C2 confirm the deep link still outranks the stored symbol
+- [x] V1 `tsc --noEmit`, lint, unit suite
+- [x] V2 browser verification of all three against the recording's own flows
+- [x] V3 update ARCHITECTURE.md
+
+## Review
+
+Three defects, three small changes; one reported symptom needed no change at all.
+
+**A — the price spike.** `selectOpenBarClose` joins `selectSettledCandlePrefix` and
+`selectFormingCandle` in `candle-series.ts`, and `liveLastBySymbol` is gated on it.
+The distinction it draws is the whole fix: `selectFormingCandle` asks the *settled
+horizon*, which a cache-seeded pane does not have, so it reads that pane's last
+closed bar as the forming one. `selectOpenBarClose` asks the *calendar*, and a
+closed interval is closed whichever authority delivered the row.
+
+**B — the blank plot.** `peek()` reads the snapshot cache's bounded L1 without
+yielding, and `openPaneSeries` now owns all three series-change sites (symbol
+search, timeframe, undo/redo), committing the cached prefix and its view range in
+the same updater that changes the symbol. The asynchronous `get` could not do this:
+React paints the emptied pane before a microtask resolves.
+
+**C — the boot flash.** `readStoredChartPresentation` + a mount layout effect. The
+insight is that the auth gate is narrower than it looks -- the guest projection
+rewrites only `indicators` and `timeframe`, so symbol, interval, theme and chart
+style never needed to wait for a session at all.
+
+**The MRNA weekly bar is real data.** `/api/stocks?symbol=MRNA&interval=1w` returns
+`O 64.775 H 176.66 L 62.129 C 145.13 V 394,352,900` for the week of 2026-08-17,
+against a ~27 M-share norm. The chart drew the feed correctly. No change made, and
+none wanted.
+
+### Verified
+
+Browser, against the recording's own flows, with a `MutationObserver` on the
+canvas' `data-candle-count` and a per-frame sampler:
+
+| Flow | Before | After |
+| --- | --- | --- |
+| Warm symbol switch (ETH -> BTC) | blank | `1000 -> 299 -> 300 -> 420`, never 0 |
+| Warm 1W -> 1D | blank | `473 -> 299 -> 419 -> 420`, never 0 |
+| Warm 1D -> 1W | blank | `420 -> 472 -> 473`, never below the outgoing series |
+| Cold switch (first visit) | blank | still empty by design -> loading skeleton |
+| Price during a seeded switch | settled close | live quote throughout |
+| Reload with a stored stock layout | BTCUSDT + light + 1 indicator, then swap | STRL + dark from the first paint; only one candle request, for STRL |
+
+The 299 in two of those rows is the settled prefix -- 300 bars minus the forming
+one -- which is also the moment defect A used to fire: the pane held a tail one
+session old and the header kept showing the live quote anyway.
+
+Also: 266/266 unit tests, `tsc --noEmit`, lint clean, production build, and a
+fresh-tab console with no hydration warning and no new errors.
+
+### Not changed, deliberately
+
+- The price-axis label still draws the series' own last bar, stale tail included.
+  It labels the candle it points at; making it disagree with the plot would be a
+  worse lie than the one it tells.
+- `/api/stocks/snapshots` keys its process cache on the whole joined symbol list,
+  so the bulk watchlist poll and the single-symbol poll evict each other and
+  refetch. Real waste, but not this bug -- both endpoints returned 456.10 for STRL
+  when checked side by side. Worth its own change.
+- Nothing was done about `feedStatus` flipping to `connecting` on every switch. It
+  is honest, and the amber dot in the recording was correct.
