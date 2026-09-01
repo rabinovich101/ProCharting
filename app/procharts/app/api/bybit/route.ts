@@ -1,5 +1,11 @@
 import { NextResponse } from 'next/server';
 
+import {
+  fetchUpstreamKlines,
+  resolveKlinesCacheMs,
+  upstreamErrorMessage,
+} from '@/lib/crypto-klines-upstream';
+
 const OUR_TO_BYBIT_INTERVAL: Record<string, string> = {
   '1m': '1',
   '5m': '5',
@@ -15,6 +21,12 @@ const OUR_TO_BYBIT_INTERVAL: Record<string, string> = {
 };
 
 const ALLOWED_CATEGORIES = new Set(['spot', 'linear', 'inverse']);
+
+/** Bybit signals application failures with retCode inside an HTTP 200. */
+const isBybitSuccess = (payload: unknown): boolean =>
+  typeof payload === 'object' &&
+  payload !== null &&
+  (payload as { retCode?: unknown }).retCode === 0;
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -52,17 +64,23 @@ export async function GET(request: Request) {
       url.searchParams.set('end', endTime);
     }
 
-    const response = await fetch(url, { cache: 'no-store' });
-    const data = await response.json();
+    const upstream = await fetchUpstreamKlines(url.toString(), {
+      signal: request.signal,
+      cacheMs: resolveKlinesCacheMs(endTime),
+      // Bybit reports application errors inside a 200, so HTTP status alone
+      // would pin a failed body for the whole TTL.
+      isCacheable: (result) => result.ok && isBybitSuccess(result.payload),
+    });
+    const data = upstream.payload;
 
-    if (!response.ok || data?.retCode !== 0) {
+    if (!upstream.ok || !isBybitSuccess(data)) {
       return NextResponse.json(
-        { error: data?.retMsg || 'Bybit returned an error response.' },
-        { status: response.ok ? 502 : response.status }
+        { error: upstreamErrorMessage(data) ?? 'Bybit returned an error response.' },
+        { status: upstream.ok ? 502 : upstream.status }
       );
     }
 
-    const list = data?.result?.list;
+    const list = (data as { result?: { list?: unknown } }).result?.list;
 
     if (!Array.isArray(list)) {
       return NextResponse.json({ error: 'Bybit returned an unexpected payload.' }, { status: 502 });

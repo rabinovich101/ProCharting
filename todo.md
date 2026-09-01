@@ -2461,14 +2461,24 @@ the request leaves the browser — and that is localhost with a warm dev cache.
 - [x] Cover it with a unit test; run `test:candle-loading` (38/38) and `tsc --noEmit`.
 - [x] Verify in the browser that the cached paint shows settled history and hands
       off cleanly to the live forming bar.
-- [ ] **Pre-hydration candle preflight.** Inline `<head>` script reads the stored
-      layout, issues the candle `fetch`, and parks the promise on
-      `window.__candleBoot`; the bootstrap effect adopts it when the key matches
-      and falls through to a normal fetch otherwise. Pure prefetch — no change to
-      the existing state machine.
-- [ ] **Bring `/api/binance` up to the `/api/stocks` standard**: in-flight
-      coalescing, a short `s-maxage` + `stale-while-revalidate` on closed-bar
-      windows only, an upstream timeout, and `request.signal` forwarding.
+- [x] **Pre-hydration candle preflight.** The transport records the exact URL of
+      each opening latest-N read; an inline tag replays it before hydration and
+      parks the result on `window.__procharting_candlePreflight`, which the
+      transport claims on a byte-exact URL match. Replaying the recorded URL
+      avoids reimplementing venue routing and bar density in the tag, and the
+      exact match means a miss costs one unused request and nothing more.
+      Measured: the opening request now leaves the browser at **84 ms instead of
+      238 ms**.
+- [x] **Bring the crypto kline routes up to the `/api/stocks` standard.** All
+      four (`binance`, `binance/futures`, `binance/coinm`, `bybit`) now share
+      `lib/crypto-klines-upstream.ts`: a bounded TTL cache, request coalescing
+      via the existing `CandleRequestPool`, and a 10 s upstream timeout with the
+      caller's signal forwarded. Caching stayed in-process rather than becoming
+      `s-maxage`/`stale-while-revalidate` as first sketched — an intermediary
+      cache would serve one visitor's tail to another with a TTL we do not
+      control, and the browser→server hop was never the expensive one. Measured:
+      repeat/concurrent reads went from **318 ms to 27–82 ms**, and the tail is
+      never more than 2 s stale.
 - [ ] **Split `forming` out of `settled[]` in pane state.** One slot for the live
       bar, appended at paint time, never persisted, only ever written by an
       authority. This removes the whole "last bar was wrong then corrected" class
@@ -2491,6 +2501,22 @@ the request leaves the browser — and that is localhost with a warm dev cache.
   2026-09-01 bar to 299 bars ending on the settled 2026-08-31 bar
   (`formingBarPersisted: false`), and the warm reload paints settled history then
   hands off to the live forming bar.
-- Remaining items are staged deliberately: the preflight and the route hardening
-  are additive and independently shippable; the `forming`-slot split and the
-  controller unification are structural and want their own change.
+- The preflight gate had to become an explicit `openingLoad` flag on
+  `MarketCandleRequest` rather than an inferred "latest-N with no endTime".
+  Browser verification caught the crypto **repair** request — which asks for a
+  handful of bars around the tail and is latest-N-shaped — overwriting the
+  recorded URL with `limit=5`, which would have left every next load replaying a
+  useless five-bar window. The caller now declares the opening load; a repair,
+  a history page and a replay sub-bar read never do.
+- Bybit reports application failures inside an HTTP 200, so the upstream cache
+  takes an `isCacheable` predicate; caching on status alone would have pinned a
+  failed body for the full TTL.
+- Verification: full unit suite 275/275, `tsc --noEmit`, lint, production build,
+  and live checks of all four crypto routes including the Bybit error path, the
+  historical long-TTL path, and TTL expiry (the tail refetches after 2 s rather
+  than being pinned). No new console errors — the 401s are signed-out
+  user-tracking and the DNS failure is a blocked analytics host, both present
+  before these changes.
+- The remaining items are structural and want their own change: splitting
+  `forming` out of `settled[]`, unifying the crypto and stock series
+  controllers, and replacing raw `rAF` with a visibility-aware scheduler.
