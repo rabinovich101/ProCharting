@@ -10,6 +10,10 @@ import {
 import { timeframeToMilliseconds } from '@/features/chart/lib/timeframes';
 import { isCandleResponseConfirmed } from '@/features/chart/lib/candle-response-authority';
 import { parseCanonicalCandleFields } from '@/features/chart/lib/candle-validation';
+import {
+  recordCandlePreflightUrl,
+  takeCandlePreflightResponse,
+} from '@/features/chart/lib/candle-preflight';
 import type { BinanceKline, Candle, MarketCandleRequest } from '@/features/chart/types/market';
 
 export interface MarketCandleBatch {
@@ -72,19 +76,48 @@ const fetchSingleSymbolCandles = async (
   }
 
   const separator = marketDataEndpoint.includes('?') ? '&' : '?';
-  const response = await fetch(`${marketDataEndpoint}${separator}${params.toString()}`, {
-    signal: request.signal,
-  });
-  const payload: unknown = await response.json();
+  const requestUrl = `${marketDataEndpoint}${separator}${params.toString()}`;
 
-  if (!response.ok) {
+  // Recording lets the inline preflight tag replay this URL before the next
+  // load hydrates, so only the request a cold pane actually opens with
+  // qualifies. The caller declares that: a repair, a history page and a replay
+  // sub-bar read are all latest-N-shaped but none of them is what a cold chart
+  // asks for first.
+  const isOpeningRequest =
+    request.openingLoad === true &&
+    request.endTime === undefined &&
+    request.requireConfirmation !== true;
+  if (isOpeningRequest) recordCandlePreflightUrl(requestUrl);
+
+  // Adoption is byte-exact on the URL, so a stale or mismatched preflight costs
+  // one unused request and falls through here rather than feeding a pane the
+  // wrong series.
+  const preflight = isOpeningRequest ? takeCandlePreflightResponse(requestUrl) : null;
+  const adopted = preflight ? await preflight : null;
+  request.signal?.throwIfAborted();
+
+  const settled =
+    adopted !== null && !('error' in adopted)
+      ? adopted
+      : await (async () => {
+          const response = await fetch(requestUrl, { signal: request.signal });
+          return {
+            ok: response.ok,
+            status: response.status,
+            confirmed: response.headers.get('x-candle-confirmed'),
+            payload: (await response.json()) as unknown,
+          };
+        })();
+
+  const payload = settled.payload;
+  if (!settled.ok) {
     const error =
       typeof payload === 'object' &&
       payload !== null &&
       'error' in payload &&
       typeof payload.error === 'string'
         ? payload.error
-        : `Market data request failed with ${response.status}.`;
+        : `Market data request failed with ${settled.status}.`;
     throw new Error(error);
   }
 
@@ -93,10 +126,7 @@ const fetchSingleSymbolCandles = async (
     // Crypto routes and historical stock pagination are authoritative by default.
     // The current stock bootstrap explicitly opts out when it serves its canonical
     // stale snapshot while the lake is being revalidated in the background.
-    confirmed: isCandleResponseConfirmed(
-      getSymbolVenue(symbol),
-      response.headers.get('x-candle-confirmed'),
-    ),
+    confirmed: isCandleResponseConfirmed(getSymbolVenue(symbol), settled.confirmed),
   };
 };
 

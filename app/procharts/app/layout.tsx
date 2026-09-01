@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Rubik } from "next/font/google";
 import { GoogleAnalytics } from "@/components/GoogleAnalytics";
+import { CandlePreflightScript } from "@/features/chart/components/candle-preflight-script";
 import { EmailConfirmationGuard } from "@/features/auth/components/EmailConfirmationGuard";
 import { RecoveryCallbackBootstrap } from "@/features/auth/components/RecoveryCallbackBootstrap";
 import { SupabasePublicConfigScript } from "@/features/auth/components/SupabasePublicConfigScript";
@@ -60,6 +61,10 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <body className="antialiased">
+        {/* First tag in the document: the chart's opening request leaves the
+            browser while the bundle is still downloading, instead of waiting
+            behind hydration. */}
+        <CandlePreflightScript />
         <RecoveryCallbackBootstrap />
         {/* Ahead of hydrated clients, so the browser Supabase client finds the
             deployment's public config on its first call. */}

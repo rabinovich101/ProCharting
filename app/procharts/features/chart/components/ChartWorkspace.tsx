@@ -9753,6 +9753,9 @@ function ChartWorkspaceContent() {
             (signal) =>
               fetchMarketCandleBatch(requestPane.symbol, requestPane.timeframe, {
                 limit: requestLimit,
+                // This is the request a cold pane opens with, so it is the one
+                // the inline preflight tag replays on the next load.
+                openingLoad: true,
                 signal,
               }),
           );
