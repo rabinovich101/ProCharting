@@ -1006,13 +1006,18 @@ const formatFibLevelValue = (value: number) => {
   return text === '' || text === '-' ? '0' : text;
 };
 const getFibLevelColor = (value: number) => FIB_LEVEL_VALUE_COLORS[formatFibLevelValue(value)] ?? '#787b86';
-const createFibLevels = (values: number[]): DrawingFibLevel[] =>
-  values.map((value) => ({ value, enabled: true, color: getFibLevelColor(value) }));
+const createFibLevels = (
+  values: number[],
+  isEnabled: (value: number) => boolean = () => true
+): DrawingFibLevel[] => values.map((value) => ({ value, enabled: isEnabled(value), color: getFibLevelColor(value) }));
+const FIB_RATIO_LEVEL_VALUES = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618, 2.618, 3.618, 4.236];
 const createDefaultFibLevels = (kind: DrawingToolId): DrawingFibLevel[] => {
   switch (kind) {
     case 'fib-retracement':
+      return createFibLevels(FIB_RATIO_LEVEL_VALUES);
+    // TradingView ships the trend-based extension with the levels past 1 listed but unchecked.
     case 'fib-extension':
-      return createFibLevels([0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618, 2.618, 3.618, 4.236]);
+      return createFibLevels(FIB_RATIO_LEVEL_VALUES, (value) => value <= 1);
     case 'fib-channel':
       return createFibLevels([0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]);
     case 'fib-time-zone':
@@ -3435,8 +3440,13 @@ const createEmptyFibModel = (): FibRenderModel => ({
 const buildFibLevelLabelText = (drawing: ChartDrawing, value: number, price: number | null) => {
   if (!drawing.fibShowLevelLabels) return null;
 
-  const valueText = formatFibLevelValue(value);
-  return price !== null && drawing.fibShowPriceLabels ? `${valueText}(${formatPrice(price)})` : valueText;
+  // TradingView labels the trend-based extension in percents ("61.80% (53.52)") and every
+  // other fib in bare coefficients.
+  const asPercent = drawing.kind === 'fib-extension';
+  const valueText = asPercent ? `${(value * 100).toFixed(2)}%` : formatFibLevelValue(value);
+  if (price === null || !drawing.fibShowPriceLabels) return valueText;
+
+  return asPercent ? `${valueText} (${formatPrice(price)})` : `${valueText}(${formatPrice(price)})`;
 };
 const getSortedEnabledFibLevels = (drawing: ChartDrawing) =>
   drawing.fibLevels.filter((level) => level.enabled).slice().sort((first, second) => first.value - second.value);
@@ -3460,8 +3470,25 @@ const getFibRenderModel = (
   const secondPrice = anchors[1]?.price ?? 0;
   const extendLeft = drawing.extend === 'left' || drawing.extend === 'both';
   const extendRight = drawing.extend === 'right' || drawing.extend === 'both';
-  const pushHorizontalLevelLabel = (text: string | null, xLeft: number, y: number, color: string) => {
+  const pushHorizontalLevelLabel = (
+    text: string | null,
+    xLeft: number,
+    xRight: number,
+    y: number,
+    color: string,
+    side: 'left' | 'right'
+  ) => {
     if (!text) return;
+
+    if (side === 'right') {
+      // `extend: 'right'` pins xRight to the chart edge, so fold the label back inside there.
+      if (chartRight - xRight < 84) {
+        model.labels.push({ text, x: xRight - 6, y, align: 'right', baseline: 'middle', color });
+      } else {
+        model.labels.push({ text, x: xRight + 6, y, align: 'left', baseline: 'middle', color });
+      }
+      return;
+    }
 
     if (xLeft - chartLeft < 84) {
       model.labels.push({ text, x: xLeft + 6, y: y - 4, align: 'left', baseline: 'bottom', color });
@@ -3475,7 +3502,8 @@ const getFibRenderModel = (
     deltaY: number,
     deltaPrice: number,
     xLeftRaw: number,
-    xRightRaw: number
+    xRightRaw: number,
+    labelSide: 'left' | 'right' = 'left'
   ) => {
     const xLeft = extendLeft ? chartLeft : Math.min(xLeftRaw, xRightRaw);
     const xRight = extendRight ? chartRight : Math.max(xLeftRaw, xRightRaw);
@@ -3491,7 +3519,14 @@ const getFibRenderModel = (
         end: { x: xRight, y: line.y },
         color: line.level.color,
       });
-      pushHorizontalLevelLabel(buildFibLevelLabelText(drawing, line.level.value, line.price), xLeft, line.y, line.level.color);
+      pushHorizontalLevelLabel(
+        buildFibLevelLabelText(drawing, line.level.value, line.price),
+        xLeft,
+        xRight,
+        line.y,
+        line.level.color,
+        labelSide
+      );
     });
 
     if (drawing.fibBackground) {
@@ -3554,6 +3589,10 @@ const getFibRenderModel = (
   }
 
   if (drawing.kind === 'fib-extension') {
+    // The 1 -> 2 leg previews on its own between the first and second click, the way it does
+    // on TradingView, so this connector is pushed before the third anchor exists.
+    model.connectors.push({ start: first, end: second, color: drawing.color, dashed: true, muted: true });
+
     const third = points[2];
     const thirdPrice = anchors[2]?.price ?? 0;
     if (!third) return model;
@@ -3563,15 +3602,17 @@ const getFibRenderModel = (
     const moveStartPrice = drawing.fibReverse ? secondPrice : firstPrice;
     const moveEndPrice = drawing.fibReverse ? firstPrice : secondPrice;
 
-    model.connectors.push({ start: first, end: second, color: drawing.color, dashed: true, muted: true });
     model.connectors.push({ start: second, end: third, color: drawing.color, dashed: true, muted: true });
+    // TradingView spans the levels from the second anchor to the third, leaving the first
+    // outside the box, and prints the labels past the box's right edge.
     pushHorizontalLevels(
       third,
       thirdPrice,
       moveEnd.y - moveStart.y,
       moveEndPrice - moveStartPrice,
+      second.x,
       third.x,
-      third.x + (second.x - first.x)
+      'right'
     );
     return model;
   }
@@ -15983,11 +16024,12 @@ function ChartWorkspaceContent() {
         return;
       }
 
-      // Channels preview their base line from the second click, the same staged way the
-      // shape and forecast tools above do.
-      const minimumDrawingPoints = isChannelDrawingTool(drawing.kind)
-        ? Math.min(2, getRequiredDrawingAnchorCount(drawing.kind))
-        : getRequiredDrawingAnchorCount(drawing.kind);
+      // Channels preview their base line, and the trend-based fib extension its 1 -> 2 leg,
+      // from the second click - the same staged way the shape and forecast tools above do.
+      const minimumDrawingPoints =
+        isChannelDrawingTool(drawing.kind) || drawing.kind === 'fib-extension'
+          ? Math.min(2, getRequiredDrawingAnchorCount(drawing.kind))
+          : getRequiredDrawingAnchorCount(drawing.kind);
       if (points.length < minimumDrawingPoints) return;
 
       if (isMeasureDrawingTool(drawing.kind)) {
