@@ -23,7 +23,7 @@
     "test:chart-layout-sync": "node --experimental-strip-types tests/chart-layout-sync.test.mts",
     "test:chart-history": "node --experimental-strip-types tests/chart-history.test.mts",
     "test:bar-density": "npx -y tsx --test tests/bar-density.test.mts",
-    "test:candle-loading": "npx -y tsx --test tests/candle-series.test.mts tests/candle-snapshot-cache.test.mts tests/candle-request-pool.test.mts tests/candle-response-authority.test.mts tests/candle-validation.test.mts tests/candle-preflight.test.mts tests/crypto-klines-upstream.test.mts tests/crypto-websocket-coordinator.test.mts tests/timeframes.test.mts",
+    "test:candle-loading": "npx -y tsx --test tests/candle-series.test.mts tests/candle-snapshot-cache.test.mts tests/candle-request-pool.test.mts tests/candle-response-authority.test.mts tests/candle-validation.test.mts tests/candle-preflight.test.mts tests/crypto-klines-upstream.test.mts tests/visibility-aware-interval.test.mts tests/crypto-websocket-coordinator.test.mts tests/timeframes.test.mts",
     "test:chart-alerts": "node --experimental-strip-types tests/chart-alerts.test.mts",
     "test:chart-workspace-store": "node --experimental-strip-types tests/chart-workspace-store.test.mts",
     "test:workspace-ui-state": "node --experimental-strip-types tests/workspace-ui-state.test.mts",

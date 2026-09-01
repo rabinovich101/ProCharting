@@ -188,6 +188,7 @@ import {
   planDefaultViewRange,
 } from '@/features/chart/lib/bar-density';
 import { getIndicatorsWarmupBars } from '@/features/chart/lib/indicator-warmup';
+import { startVisibilityAwareInterval } from '@/features/chart/lib/visibility-aware-interval';
 import {
   MAX_CANDLE_SERIES_LENGTH,
   canEvaluateCandleAlerts,
@@ -5522,10 +5523,10 @@ function ChartWorkspaceContent() {
     };
 
     loadStockQuotes();
-    const intervalId = window.setInterval(loadStockQuotes, WIDGETBAR_QUOTE_POLL_MS);
+    const stopPolling = startVisibilityAwareInterval(loadStockQuotes, WIDGETBAR_QUOTE_POLL_MS);
     return () => {
       cancelled = true;
-      window.clearInterval(intervalId);
+      stopPolling();
     };
   }, [widgetbarPage, activeWatchlistList]);
 
@@ -6340,10 +6341,10 @@ function ChartWorkspaceContent() {
     };
 
     loadWatchlistQuotes();
-    const intervalId = window.setInterval(loadWatchlistQuotes, WIDGETBAR_QUOTE_POLL_MS);
+    const stopPolling = startVisibilityAwareInterval(loadWatchlistQuotes, WIDGETBAR_QUOTE_POLL_MS);
     return () => {
       cancelled = true;
-      window.clearInterval(intervalId);
+      stopPolling();
     };
   }, [widgetbarPage, watchlistCryptoSymbols]);
 
@@ -6600,10 +6601,10 @@ function ChartWorkspaceContent() {
 
     void loadAssetDetails();
     const pollMs = getSymbolAssetType(activeSymbol) === 'futures' ? 15_000 : 60_000;
-    const intervalId = window.setInterval(loadAssetDetails, pollMs);
+    const stopPolling = startVisibilityAwareInterval(() => void loadAssetDetails(), pollMs);
     return () => {
       controller.abort();
-      window.clearInterval(intervalId);
+      stopPolling();
     };
   }, [activeSymbol, selectedSymbolOption.base, widgetbarPage]);
   useEffect(() => {
@@ -6642,10 +6643,13 @@ function ChartWorkspaceContent() {
     };
 
     void loadSelectedQuote();
-    const intervalId = window.setInterval(loadSelectedQuote, WIDGETBAR_QUOTE_POLL_MS);
+    const stopPolling = startVisibilityAwareInterval(
+      () => void loadSelectedQuote(),
+      WIDGETBAR_QUOTE_POLL_MS,
+    );
     return () => {
       cancelled = true;
-      window.clearInterval(intervalId);
+      stopPolling();
     };
   }, [activeSymbol]);
   const indicatorCount = getIndicatorsForPane(activePaneIndex).length;
@@ -8916,14 +8920,19 @@ function ChartWorkspaceContent() {
 
   // Playback clock. Each tick is one step, so the speed menu's "N upd per 1 sec" is
   // literally the interval — no frame-rate coupling, and pausing is just clearing it.
+  //
+  // It holds while the tab is hidden rather than running throttled. Browsers clamp
+  // a background interval to about a second, so the fastest speeds would advance
+  // the timeline up to twenty times slow and then snap back to rate — silently
+  // changing what the trader is watching rather than merely delaying it. Holding
+  // keeps `playing` true, so returning to the tab resumes at the chosen speed.
   useEffect(() => {
     if (!replay?.playing || replay.cursorTime === null) return;
 
-    const timer = window.setInterval(() => {
-      stepReplayForward();
-    }, Math.max(50, replay.speedMs));
-
-    return () => window.clearInterval(timer);
+    return startVisibilityAwareInterval(
+      () => stepReplayForward(),
+      Math.max(50, replay.speedMs),
+    );
   }, [replay?.playing, replay?.speedMs, replay?.cursorTime, replay?.subStep, replay?.updateInterval]);
 
   /**
@@ -10759,6 +10768,12 @@ function ChartWorkspaceContent() {
     }
 
     if (cryptoCandleFlushFrameRef.current !== undefined) return;
+    // Deliberately still a paint frame rather than the visibility-aware timer the
+    // pollers use. Applying rows a hidden tab will not draw would burn React
+    // renders for nothing, and it is not how the tab catches up anyway: becoming
+    // visible runs `reconcileAllCryptoSeries`, whose authoritative repair
+    // supersedes this buffer. Suspending with paint is the correct behavior here,
+    // where suspending a poll's network request was not.
     cryptoCandleFlushFrameRef.current = window.requestAnimationFrame(
       flushPendingCryptoCandleFrames,
     );

@@ -2677,8 +2677,63 @@ the **forming bar**, concluded the series was caught up, and under-filled the ga
   (A first build failed on `/admin/users` -- `.next` corruption from building
   while the dev server held the same directory, not a code fault; it passed after
   `rm -rf .next`.)
-- Still open: unifying the crypto and stock series controllers, and replacing raw
-  `rAF` with a visibility-aware scheduler. `selectFormingCandle` has no production
-  caller yet -- it is the tested complement of `selectSettledCandlePrefix`, and
-  the natural first consumer is a renderer that wants to draw the bar in progress
-  differently.
+- Still open: unifying the crypto and stock series controllers.
+  `selectFormingCandle` has no production caller yet -- it is the tested
+  complement of `selectSettledCandlePrefix`, and the natural first consumer is a
+  renderer that wants to draw the bar in progress differently.
+
+---
+
+# Visibility-aware scheduling (2026-09-01)
+
+## What the measurement changed about the plan
+
+The premise was "a hidden tab freezes the chart and snaps forward on return, so
+replace raw `rAF` with a visibility-aware scheduler". Measuring it first showed
+the premise was half wrong, and pointed at a different defect.
+
+Over 60 seconds on a tab hidden the whole time: **23 HTTP requests, 0 paints.**
+
+`rAF` suspending is correct -- painting a canvas nobody can see is waste -- and
+the resume path was already handled: both feeds have a `visibilitychange`
+listener that runs an authoritative repair. There was no data bug to fix and no
+freeze worth "fixing". The real defect was the *inconsistency*: the chart stopped
+drawing but kept fetching, because the pollers rode `setInterval`, which browsers
+throttle to about a second rather than stopping.
+
+## Plan checklist
+
+- [x] Measure what actually runs while hidden instead of assuming.
+- [x] Build `visibility-aware-interval.ts`: stops while hidden, preserves the
+      remaining interval across a hide/show, leaves the leading call to the
+      caller.
+- [x] Cover it with a deterministic clock/timer harness (8 tests).
+- [x] Adopt at the three quote pollers and asset-details.
+- [x] Adopt for the replay clock, where the background throttle was silently
+      distorting the timeline rather than merely delaying it.
+- [x] Document why the paint loop and candle flush deliberately stay on `rAF`, so
+      the next reader does not "fix" them.
+- [x] Verify end to end in a browser and re-run the original measurement.
+
+## Review
+
+- **Result: 0 requests in 70 seconds hidden, down from 23 in 60.** Resume was
+  verified by driving `visibilityState` directly rather than relying on a preview
+  pane that only flickers visible during a screenshot: 0 while hidden, 4 within
+  300 ms of resume, normal cadence after, 0 again when hidden.
+- **Cadence is preserved, not restarted.** Returning after longer than one period
+  refreshes immediately; ten hide/show cycles inside one period fire nothing.
+  That is what makes this safe to put on a 5 s poller without turning tab
+  switching into a request amplifier.
+- **The replay clock was the surprise.** A 50 ms step clamped to ~1000 ms runs the
+  timeline twenty times slow while hidden and then snaps back to speed. Holding
+  keeps `playing` true, so the user's intent survives and the resume is at the
+  chosen rate.
+- **Deliberately unchanged**: the paint loop and the crypto candle flush stay on
+  `rAF`; the Bybit heartbeat and the SSE keepalive stay on plain intervals,
+  because holding a connection open while nobody looks is their entire job.
+- Verification: 289/289 unit tests, `tsc --noEmit`, lint, clean production build,
+  no new console errors. Replay playback was confirmed to advance in the browser;
+  its hold-while-hidden was confirmed directly, while its resume leans on the
+  same scheduler path verified end to end on the pollers -- synthetic canvas
+  clicks could not select a replay start point far enough back to observe it.
