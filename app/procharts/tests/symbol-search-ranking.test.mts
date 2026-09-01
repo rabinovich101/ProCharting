@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 
 import {
   SYMBOL_MATCH_TIER,
+  hasExactNonEquityMatch,
   parseSymbolSearchQuery,
   rankSymbolOptions,
   scoreSymbolOption,
 } from '../features/chart/lib/symbol-search-ranking.ts';
 import type { SymbolSearchCategory, SymbolSearchOption } from '../features/chart/types/market.ts';
 
-/** Mirrors `stripExchangePrefix` for the two prefixes these fixtures use. */
-const getPublicTicker = (symbol: string) => symbol.replace(/^(STOCK|INDEX|BYBIT):/, '');
+/** Mirrors `stripExchangePrefix` for the prefixes these fixtures use. */
+const getPublicTicker = (symbol: string) =>
+  symbol.replace(/^(STOCK|INDEX|BYBIT|BINANCE_FUTURES):/, '');
 
 const stock = (
   ticker: string,
@@ -38,6 +40,17 @@ const crypto = (pair: string, base: string, name: string, popularity = 0): Symbo
   categories: ['crypto'],
   color: '#fff',
   popularity,
+});
+
+const perpetual = (pair: string, base: string): SymbolSearchOption => ({
+  symbol: `BINANCE_FUTURES:${pair}`,
+  base,
+  quote: 'USDT',
+  name: `${base} / USDT Perpetual`,
+  exchange: 'Binance Futures',
+  tags: ['futures', 'crypto', 'usdt'],
+  categories: ['futures', 'crypto'],
+  color: '#fff',
 });
 
 const rank = (
@@ -133,12 +146,48 @@ const symbolsOf = (options: readonly SymbolSearchOption[], query: string, limit?
     stock('AAPL2', 'Apple Inc.', 3_500_000_000_000, 'NASDAQ'),
   ];
 
-  assert.deepEqual(parseSymbolSearchQuery('NASDAQ:AAPL'), { text: 'aapl', exchange: 'nasdaq' });
-  assert.deepEqual(parseSymbolSearchQuery('AAPL'), { text: 'aapl', exchange: '' });
+  assert.deepEqual(parseSymbolSearchQuery('NASDAQ:AAPL'), {
+    text: 'aapl',
+    exchange: 'nasdaq',
+    perpetualOnly: false,
+  });
+  assert.deepEqual(parseSymbolSearchQuery('AAPL'), {
+    text: 'aapl',
+    exchange: '',
+    perpetualOnly: false,
+  });
   // The exchange half is a preference: the exact ticker still wins its tier, but among equals the
   // requested exchange sorts first.
   assert.deepEqual(symbolsOf(catalog, 'nasdaq:aapl'), ['AAPL', 'AAPL2']);
   assert.deepEqual(symbolsOf(catalog, 'bmv:aapl'), ['AAPL', 'AAPL2']);
+}
+
+// --- TradingView perpetual aliases -------------------------------------------------------------
+{
+  const catalog = [
+    crypto('SKHYNIXUSDT', 'SKHYNIX', 'SKHYNIX / TetherUS'),
+    perpetual('SKHYNIXUSDT', 'SKHYNIX'),
+  ];
+
+  assert.deepEqual(parseSymbolSearchQuery('BINANCE:SKHYNIXUSDT.P'), {
+    text: 'skhynixusdt',
+    exchange: 'binance',
+    perpetualOnly: true,
+  });
+  assert.deepEqual(
+    rank(catalog, 'SKHYNIXUSDT.P').options.map((option) => option.symbol),
+    ['BINANCE_FUTURES:SKHYNIXUSDT'],
+    'the .P spelling excludes a same-ticker spot market',
+  );
+  assert.equal(hasExactNonEquityMatch(catalog, 'SKHYNIXUSDT.P', getPublicTicker), true);
+  assert.equal(hasExactNonEquityMatch(catalog, 'BINANCE:SKHYNIXUSDT.P', getPublicTicker), true);
+
+  const preferredStock = stock('FOO.P', 'Foo Preferred', 1_000_000_000, 'NYSE');
+  assert.deepEqual(
+    rank([...catalog, preferredStock], 'FOO.P').options.map((option) => option.symbol),
+    ['STOCK:FOO.P'],
+    'a literal stock ticker ending in .P remains searchable',
+  );
 }
 
 // --- Diacritics --------------------------------------------------------------------------------

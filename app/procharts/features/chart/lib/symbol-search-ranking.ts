@@ -58,6 +58,8 @@ export interface ParsedSymbolQuery {
   text: string;
   /** The exchange typed before the colon (`nasdaq:aapl`), used only as a tiebreak. */
   exchange: string;
+  /** Terminal `.P`: a crypto perpetual alias, or a literal suffix for non-crypto symbols. */
+  perpetualOnly: boolean;
 }
 
 /**
@@ -67,11 +69,15 @@ export interface ParsedSymbolQuery {
 export const parseSymbolSearchQuery = (query: string): ParsedSymbolQuery => {
   const normalized = normalizeText(query);
   const colon = normalized.indexOf(':');
-  if (colon <= 0 || colon === normalized.length - 1) return { text: normalized, exchange: '' };
+  const hasExchange = colon > 0 && colon < normalized.length - 1;
+  const exchange = hasExchange ? normalized.slice(0, colon).trim() : '';
+  const tickerText = hasExchange ? normalized.slice(colon + 1).trim() : normalized;
+  const perpetualOnly = tickerText.length > 2 && tickerText.endsWith('.p');
 
   return {
-    text: normalized.slice(colon + 1).trim(),
-    exchange: normalized.slice(0, colon).trim(),
+    text: perpetualOnly ? tickerText.slice(0, -2) : tickerText,
+    exchange,
+    perpetualOnly,
   };
 };
 
@@ -115,6 +121,21 @@ const normalizeOption = (
   return normalized;
 };
 
+const isCryptoOption = (option: SymbolSearchOption) => option.tags.includes('crypto');
+
+const isCryptoPerpetualOption = (option: SymbolSearchOption) =>
+  isCryptoOption(option) && option.tags.includes('futures');
+
+const queryTextForOption = (
+  query: ParsedSymbolQuery,
+  option: SymbolSearchOption,
+): string | null => {
+  if (!query.perpetualOnly) return query.text;
+  if (isCryptoPerpetualOption(option)) return query.text;
+  if (isCryptoOption(option)) return null;
+  return `${query.text}.p`;
+};
+
 /**
  * The tier for one option, or `null` when it does not match at all.
  * `query` must already be parsed — it is constant across the catalog sweep.
@@ -126,9 +147,10 @@ export const scoreSymbolOption = (
   getPublicTicker: (symbol: string) => string,
 ): number | null => {
   if (category !== 'all' && !option.categories.includes(category)) return null;
-  if (query.text.length === 0) return 0;
+  const text = queryTextForOption(query, option);
+  if (text === null) return null;
+  if (text.length === 0) return 0;
 
-  const { text } = query;
   const fields = normalizeOption(option, getPublicTicker);
 
   if (fields.ticker === text || fields.base === text) return SYMBOL_MATCH_TIER.exactTicker;
@@ -165,14 +187,14 @@ export const hasExactNonEquityMatch = (
   query: string,
   getPublicTicker: (symbol: string) => string,
 ) => {
-  const text = normalizeText(query);
-  if (text.length === 0) return false;
+  const parsed = parseSymbolSearchQuery(query);
+  if (parsed.text.length === 0) return false;
 
   return options.some(
     (option) =>
       !option.categories.includes('stocks') &&
       !option.categories.includes('indices') &&
-      normalizeText(getPublicTicker(option.symbol)) === text,
+      normalizeText(getPublicTicker(option.symbol)) === queryTextForOption(parsed, option),
   );
 };
 

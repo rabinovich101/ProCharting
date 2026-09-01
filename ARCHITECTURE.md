@@ -2950,9 +2950,23 @@ testable normalizers live in `app/procharts/lib/assetDetailsProviders.ts`;
 they convert Finnhub stock profile/basic
 metrics (including Finnhub's million-unit market cap and share counts),
 CoinGecko market/tokenomics data, and Binance/Bybit derivative ticker and
-contract payloads into the shared `AssetDetails` shape. Stock data is cached
+contract payloads into the shared `AssetDetails` shape. Yahoo chart metadata is fetched in the
+same parallel batch and is authoritative for the listing currency because Yahoo also supplies the
+rendered price. Finnhub fundamentals are retained only when the profile ticker and any populated
+metric response symbol both match the requested Yahoo symbol through the shared class-share-aware
+matcher, and the listing currencies match exactly. This rejects both cross-market collisions such
+as `SKHY`/`000660.KS` and same-currency share-class collisions such as `BRK-B`/`BRK.A`; dot/dash
+aliases for the same class remain equivalent. If Yahoo rejects the lookup or omits the listing
+currency, the route fails closed: it serves an already cached canonical result when available and
+otherwise returns `502` instead of trusting Finnhub alone. Currency identifiers remain
+case-sensitive so quote subunits such as Yahoo's `GBp` are never treated as equivalent to `GBP`.
+The identity-only Yahoo request accepts valid listing metadata even when the requested window
+contains no candles. Stock data is cached
 for 15 minutes, crypto tokenomics for 60 seconds, and futures metadata for 15
 seconds; a stale cached value is returned on a transient upstream failure.
+The server-side in-memory and Redis asset-details keys carry an explicit version so a deployment
+does not reuse entries normalized under older provider-identity rules; shared HTTP caching remains
+bounded by the advertised TTL.
 Missing provider fields remain absent and render as an em dash rather than an
 estimate. The browser treats these details as supplementary, so metadata
 failure does not interrupt candles, streaming, watchlist quotes, or chart
@@ -3630,7 +3644,11 @@ comparable across crypto venues and Yahoo assets without inferred FX conversion.
 
 `lib/marketCatalog.ts` owns the stock and index seeds shared by chart symbol
 search and the scanner. This removes duplicate catalog definitions without
-changing dynamic Yahoo search or exchange catalog behavior. The scanner covers
+changing dynamic Yahoo search or exchange catalog behavior. Crypto search is not a stored
+allowlist: the browser hydrates Binance and Bybit spot/perpetual rows from same-origin `/tickers`
+routes backed by live exchange instrument catalogs. Binance USD-M discovery accepts active
+`PERPETUAL` and `TRADIFI_PERPETUAL` contracts, so a newly listed market enters search after the
+catalog cache refresh without a code release. The scanner covers
 every venue the chart currently routes, but it does not claim feeds for forex,
 bonds, options, traditional futures, or a licensed whole-market US equity
 universe. Those require new provider boundaries rather than inferred rows.
@@ -3700,7 +3718,11 @@ name prefix -- the previous inline scorer had these inverted, so `aa` ranked eve
 `EXCHANGE:TICKER` query, then `popularity`, then the shorter ticker, then catalog order.
 `popularity` is log-scaled so one comparator orders every asset class -- `log10(marketCap)` for
 directory rows, a positional weight for the curated crypto and stock seeds. Queries are
-diacritic- and punctuation-normalized. The visible list is capped at `SYMBOL_SEARCH_RESULT_LIMIT`
+diacritic- and punctuation-normalized. For crypto rows, TradingView's terminal `.P` syntax is
+normalized to the underlying ticker and restricts matches to futures, so `SKHYNIXUSDT.P` resolves a
+live-catalog perpetual without allowing a same-ticker spot row to win. Non-crypto tickers ending in
+`.P` keep their literal suffix and remain searchable. The visible list is capped at
+`SYMBOL_SEARCH_RESULT_LIMIT`
 (50) while the status row reports the full match count, so a one-character query no longer paints
 thousands of DOM nodes. While a lookup is in flight the result area reads "Searching..." rather than
 "No symbols found", which previously contradicted the status row directly above it for the whole

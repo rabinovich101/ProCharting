@@ -2372,3 +2372,33 @@ The shared resize helper treats the last visible numeric column as the counterwe
 - Focused geometry coverage includes Symbol redistribution, the generic clamp, the live-content floor, and unchanged later widths. The browser spec drives the real divider, proves the leading gap closes, checks price bounds, preserves the numeric-divider model, and verifies persistence/affordances.
 - Browser measurement at 301px and 243px widget widths showed the divider stop 0.16px before the widest price while `Last`'s right edge and `Chg%` remained unchanged. Reload preserved the width and DevTools reported no warnings or errors.
 - Verification passed: `test:watchlist-columns`, targeted Playwright `watchlist-columns.spec.ts` (4/4), `tsc --noEmit`, production `next build`, and `git diff --check`. Temporary screenshots and Playwright test artifacts were removed.
+
+---
+
+# SKHY currency and perpetual-symbol discovery (2026-09-01)
+
+Reported behavior: the chart shows `SKHY` at `164.58 KRW`, although the Nasdaq security trades in USD, and searching the TradingView-style perpetual ticker `SKHYNIXUSDT.P` returns no result. Newly listed exchange assets must enter search automatically.
+
+## Root cause
+
+- The stock chart/quote path is Yahoo-backed and Yahoo identifies `SKHY` as a Nasdaq equity denominated in USD. The asset-details path independently asks Finnhub for the same bare ticker; Finnhub resolves it to the Korean ordinary listing and returns KRW plus Korean-market fundamentals. The UI then combines Yahoo's USD price with Finnhub's mismatched currency and metrics.
+- Binance discovery is already dynamic: `/api/binance/futures/tickers` reads live USD-M `exchangeInfo`, accepts both `PERPETUAL` and `TRADIFI_PERPETUAL`, and production already contains `SKHYNIXUSDT`. The missing result is query normalization: search compares the literal input `SKHYNIXUSDT.P` against catalog ticker `SKHYNIXUSDT`, so TradingView's `.P` suffix never matches.
+
+## Plan checklist
+
+- [x] Reproduce both production behaviors and compare the app responses with authoritative Yahoo, Nasdaq, SEC, and Binance metadata.
+- [x] Make the Yahoo chart feed's currency authoritative for Yahoo-priced stocks; reject Finnhub fundamentals when its listing currency conflicts instead of displaying a cross-listing mixture.
+- [x] Require Finnhub profile and populated metric response symbols to match the requested Yahoo ticker, including a same-currency wrong-share-class regression.
+- [x] Recognize TradingView `.P` queries as perpetual-only aliases for crypto while preserving literal non-crypto `.P` symbols and keeping the exchange-fed Binance/Bybit catalogs automatic.
+- [x] Add focused unit and route coverage for the SKHY provider mismatch, case-sensitive currency units, Yahoo failure/missing currency, valid metadata without candles, `.P` parsing/ranking, stock-suffix preservation, spot exclusion, exchange prefixes, and exact non-equity resolution.
+- [x] Update `ARCHITECTURE.md` with the provider-consistency rule and perpetual alias behavior.
+- [x] Run focused tests, the full unit suite, TypeScript, lint/build checks, and `git diff --check`.
+- [x] Verify locally in the real UI with Playwright and devtools: `SKHY` resolves to USD without mismatched fundamentals, `SKHYNIXUSDT.P` resolves to Binance Futures, and the browser console has no new warnings/errors.
+- [x] Remove browser/test artifacts, review the final diff, commit, push, and confirm a clean working tree.
+
+## Review
+
+- Yahoo chart metadata now supplies the authoritative stock price currency in the same parallel provider batch. A different or unverifiable Finnhub currency or response ticker removes Finnhub fundamentals instead of mixing listings; both the live `SKHY`/`000660.KS` cross-market collision and same-currency `BRK-B`/`BRK.A` share-class collision are covered. A Yahoo failure or missing currency fails closed to the existing stale-cache/`502` behavior. Valid identity metadata remains usable when the lookback contains no candles.
+- TradingView's terminal `.P` syntax is normalized only for crypto futures, so same-ticker spot rows cannot satisfy a perpetual query, while literal non-crypto tickers ending in `.P` remain searchable. Binance and Bybit rows continue to come from their live exchange catalogs; no static per-asset addition is required.
+- Regression coverage includes provider normalization, the real asset-details route, search parsing/ranking, exact-result handling, live-catalog fixtures, and focused Playwright flows.
+- Verification passed: full `pnpm test`, lint, `tsc --noEmit`, production build, focused Playwright (2/2), live SKHY API (`USD`, no cross-listing fields), live SKHYNIX Binance futures chart, empty devtools warning/error log, and `git diff --check`. Generated Playwright artifacts were removed.
