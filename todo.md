@@ -1,3 +1,95 @@
+# MACD pane: crosshair dies in the lower band (2026-09-01)
+
+## Goal
+
+Reported: "on my chart on MACD i don't have a cursor below the 0 level" — the crosshair
+(vertical + horizontal line, value badge, legend readout) stops tracking in the lower part
+of the MACD pane.
+
+## Root cause
+
+`.chart-navigation-controls-trigger` (app/procharts/features/chart/components/chart-stage.tsx:589,
+styled in app/procharts/app/globals.css:6963) is an invisible `position:absolute` band —
+`left:0; right:0; bottom:<timeScaleBottomOffset>; height:72px; z-index:17` — layered ON TOP of the
+pane canvases. It exists purely as a CSS `:hover` target for
+`.chart-navigation-controls-trigger:hover + .chart-navigation-controls`.
+
+Because it is hit-testable, it swallows every mouse event in that band. Measured on a default
+1440x900 layout with MACD as the only oscillator (canvas 185px tall, 147px plot + 38px time scale):
+
+- `document.elementsFromPoint` returns the canvas for pane-local y 0..112 and the trigger for
+  y 113..184.
+- So the bottom 34px of the MACD **plot** never receives `mousemove`: no crosshair, no value
+  badge, and the legend freezes on the last bar that did reach the canvas.
+- The whole time-scale strip of the bottom pane is covered too, so time-axis drag-zoom is dead
+  there as well.
+
+How far up the dead band starts depends on the pane height, which is why it reads as "below the
+0 level": on a pane where the MACD zero line sits in the lower third, the band begins at the
+zero line.
+
+## Plan
+
+Keep the reveal UX exactly as it is (same 72px proximity band, same fade), but stop the band from
+consuming pointer events:
+
+- Make the trigger `pointer-events: none` so it can never intercept the canvas again.
+- Hit-test the trigger's own rect from a `mousemove` on `.chart-pane-stack` (events bubble up from
+  the canvas, so nothing is blocked) and toggle `data-nav-controls="visible"` on the stack.
+- Drive the controls' visibility from that attribute instead of `:hover` on the trigger.
+
+## Checklist
+
+- [x] `pointer-events: none` on `.chart-navigation-controls-trigger`.
+- [x] Reveal `.chart-navigation-controls` from `.chart-pane-stack[data-nav-controls='visible']`.
+- [x] Proximity hit-test + `onMouseLeave` reset in `chart-pane.tsx`.
+- [x] Verify in the browser: crosshair line + axis badge track the pointer through the full MACD
+      plot, including the previously dead bottom band.
+- [x] Verify the nav controls still fade in near the bottom and stay clickable.
+- [x] Verify time-scale drag-zoom works on the bottom pane.
+- [x] Regression spec + ARCHITECTURE.md note.
+- [x] Typecheck / lint / tests.
+
+## Review
+
+**One invisible div, three broken interactions.** `.chart-navigation-controls-trigger` was a
+hit-testable 72px band stacked over the pane canvases at `z-index: 17`, existing only so
+`.chart-navigation-controls-trigger:hover + .chart-navigation-controls` could reveal the
+zoom/scroll cluster. Because the canvas is the only element that sees the pointer, everything
+derived from `mousemove` died inside that band: the crosshair, its axis value badge, the legend
+readout, and the bottom pane's time-scale drag. This had already regressed once in a narrower
+form — `indicator-pane-sizes.spec.ts:850` pins the band above collapsed pane rows because it was
+eating their hover controls — but the plot area itself was never covered by that fix.
+
+**The fix keeps the reveal UX byte-for-byte.** Same band, same 72px, same fade, same
+`timeScaleBottomOffset`. The band is now `pointer-events: none`, and `ChartPane` hit-tests its
+rect from a `mousemove` that bubbles up out of the canvas, toggling `data-nav-controls="visible"`
+on `.chart-pane-stack`. The toggle is an imperative `dataset` write guarded by an equality check,
+so a pointer sweep costs one `getBoundingClientRect` and no React render.
+
+**Measured before/after** on a 1440x900 layout with MACD as the only oscillator (185px canvas =
+147px plot + 38px time scale):
+
+| pane-local y | before | after |
+| --- | --- | --- |
+| 0–112 | canvas topmost, crosshair tracks | unchanged |
+| 113–146 (bottom 23% of the plot) | trigger topmost, `data-pointer-area="outside"`, no crosshair | canvas topmost, crosshair at the pointer, badge `-4.61K` |
+| 147–184 (time scale) | trigger topmost, drag-zoom dead | `data-pointer-area="time-scale"`, drag compresses the axis |
+
+Where that dead strip started was a function of pane height, not of the data — which is why it
+reads as "no cursor below the 0 level": on a pane whose MACD zero line sits in the lower third,
+the strip begins at the zero line.
+
+**Tests.** `signed-out-auth.spec.ts` gained the regression: with the pointer inside the band the
+controls must be at `opacity: 1` **and** the canvas must still report `data-pointer-area="plot"`
+with a `data-crosshair-index` that moves. It fails on the pre-fix tree with
+`Expected "plot" / Received "outside"`. `indicator-pane-sizes.spec.ts` 17/17 green;
+`chart-context-menu`, `bar-replay`, `undo-redo`, `dismiss-layer`, `fib-extension`,
+`drawing-timeframe-anchors`, `mobile-chart-shell`, `macd-divergence` run to the same failure set
+by name as the unmodified tree (12 pre-existing signed-out failures + the pre-existing
+`chart-context-menu:247`, all verified by stashing). `tsc --noEmit` clean; the one lint error in
+`signed-out-auth.spec.ts` is pre-existing and unrelated.
+
 # Loading states everywhere — a `skeleton` component wired to every waiting surface
 
 ## Goal
