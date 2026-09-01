@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { after, test } from 'node:test';
+
+const NEXT_SERVER_STUB = `data:text/javascript,${encodeURIComponent(
+  'export const NextResponse = { json: (body, init) => Response.json(body, init) };',
+)}`;
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === 'server-only') {
+      return { shortCircuit: true, url: 'data:text/javascript,' };
+    }
+    if (specifier === 'next/server') {
+      return { shortCircuit: true, url: NEXT_SERVER_STUB };
+    }
+    if (specifier.startsWith('@/')) {
+      return {
+        shortCircuit: true,
+        url: new URL(`../${specifier.slice(2)}.ts`, import.meta.url).href,
+      };
+    }
+    if (
+      /^\.{1,2}\//.test(specifier) &&
+      !/\.[a-z]+$/i.test(specifier) &&
+      /\.tsx?$/.test(context.parentURL ?? '')
+    ) {
+      return nextResolve(`${specifier}.ts`, context);
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const originalFetch = globalThis.fetch;
+const originalFinnhubApiKey = process.env.FINNHUB_API_KEY;
+const originalRedisUrl = process.env.REDIS_URL;
+
+process.env.FINNHUB_API_KEY = 'test-token';
+delete process.env.REDIS_URL;
+
+const marketCurrencyBySymbol = new Map<string, string | null>([
+  ['SKHY', 'USD'],
+  ['YHCCY', 'GBp'],
+  ['YHEMPTY', 'USD'],
+  ['YHNOCUR', null],
+]);
+
+const profileCurrencyBySymbol = new Map<string, string>([
+  ['SKHY', 'KRW'],
+  ['YHCCY', 'GBp'],
+  ['YHEMPTY', 'USD'],
+  ['YHFAIL', 'KRW'],
+  ['YHNOCUR', 'KRW'],
+]);
+
+const yahooChartPayload = (currency: string | null) => ({
+  chart: {
+    error: null,
+    result: [
+      {
+        indicators: {
+          quote: [
+            {
+              close: [164.58],
+              high: [166],
+              low: [162],
+              open: [163],
+              volume: [123_456],
+            },
+          ],
+        },
+        meta: {
+          ...(currency === null ? {} : { currency }),
+          regularMarketPrice: 164.58,
+        },
+        timestamp: [1_725_000_000],
+      },
+    ],
+  },
+});
+
+globalThis.fetch = (async (input: RequestInfo | URL) => {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+
+  if (url.hostname === 'finnhub.io' && url.pathname.endsWith('/stock/profile2')) {
+    const symbol = url.searchParams.get('symbol') ?? '';
+    return Response.json({
+      currency: profileCurrencyBySymbol.get(symbol) ?? 'USD',
+      marketCapitalization: 120_000,
+      name: 'Finnhub listing',
+      shareOutstanding: 700,
+      ticker: symbol,
+    });
+  }
+
+  if (url.hostname === 'finnhub.io' && url.pathname.endsWith('/stock/metric')) {
+    const symbol = url.searchParams.get('symbol') ?? '';
+    return Response.json({
+      symbol,
+      metric: {
+        beta: 1.2,
+        dividendYieldIndicatedAnnual: 1.5,
+        epsTTM: 8.4,
+        peTTM: 19.6,
+      },
+    });
+  }
+
+  if (url.pathname.includes('/v8/finance/chart/')) {
+    const symbol = decodeURIComponent(url.pathname.split('/').at(-1) ?? '');
+    if (symbol === 'YHFAIL') {
+      return Response.json({ error: 'provider unavailable' }, { status: 503 });
+    }
+    const currency = marketCurrencyBySymbol.has(symbol)
+      ? (marketCurrencyBySymbol.get(symbol) ?? null)
+      : 'USD';
+    if (symbol === 'YHEMPTY') {
+      return Response.json({
+        chart: {
+          error: null,
+          result: [{ meta: { currency, regularMarketPrice: 164.58 } }],
+        },
+      });
+    }
+    return Response.json(yahooChartPayload(currency));
+  }
+
+  throw new Error(`Unexpected request: ${url}`);
+}) as typeof globalThis.fetch;
+
+after(() => {
+  globalThis.fetch = originalFetch;
+  if (originalFinnhubApiKey === undefined) delete process.env.FINNHUB_API_KEY;
+  else process.env.FINNHUB_API_KEY = originalFinnhubApiKey;
+  if (originalRedisUrl === undefined) delete process.env.REDIS_URL;
+  else process.env.REDIS_URL = originalRedisUrl;
+});
+
+const { GET } = await import('../app/api/asset-details/route.ts');
+
+const loadStockDetails = (symbol: string) =>
+  GET(
+    new Request(
+      `https://app.example.test/api/asset-details?venue=stocks&symbol=${symbol}&base=${symbol}`,
+    ),
+  );
+
+test('Yahoo USD identity overrides mismatched Finnhub KRW metadata', async () => {
+  const response = await loadStockDetails('SKHY');
+  const body = (await response.json()) as {
+    details: { currency: string; fields: Record<string, unknown> };
+  };
+
+  assert.equal(response.status, 200);
+  assert.equal(body.details.currency, 'USD');
+  assert.deepEqual(body.details.fields, {});
+});
+
+test('Yahoo market currency reaches the asset-details response unchanged', async () => {
+  const response = await loadStockDetails('YHCCY');
+  const body = (await response.json()) as {
+    details: { currency: string; fields: Record<string, unknown> };
+  };
+
+  assert.equal(response.status, 200);
+  assert.equal(body.details.currency, 'GBp');
+  assert.equal(body.details.fields.peRatioTtm, 19.6);
+});
+
+test('valid Yahoo identity metadata does not require a recent candle', async () => {
+  const response = await loadStockDetails('YHEMPTY');
+  const body = (await response.json()) as {
+    details: { currency: string; fields: Record<string, unknown> };
+  };
+
+  assert.equal(response.status, 200);
+  assert.equal(body.details.currency, 'USD');
+  assert.equal(body.details.fields.peRatioTtm, 19.6);
+});
+
+test('a Yahoo outage fails closed instead of returning Finnhub listing metadata', async () => {
+  const response = await loadStockDetails('YHFAIL');
+
+  assert.equal(response.status, 502);
+  assert.deepEqual(await response.json(), { error: 'Failed to load asset details.' });
+});
+
+test('missing Yahoo currency fails closed instead of trusting Finnhub currency', async () => {
+  const response = await loadStockDetails('YHNOCUR');
+
+  assert.equal(response.status, 502);
+  assert.deepEqual(await response.json(), { error: 'Failed to load asset details.' });
+});

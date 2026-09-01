@@ -6,11 +6,13 @@ import {
   normalizeStockDetails,
 } from '@/lib/assetDetailsProviders';
 import { redisJsonCache, setBoundedCacheEntry } from '@/lib/redis-cache';
+import { fetchYahooChartData } from '../stocks/_lib';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const STOCK_CACHE_MS = 15 * 60 * 1000;
+const STOCK_IDENTITY_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 const CRYPTO_CACHE_MS = 60 * 1000;
 const FUTURES_CACHE_MS = 15 * 1000;
 const SYMBOL_PATTERN = /^[A-Z0-9.]{1,30}$/;
@@ -25,8 +27,9 @@ const ALLOWED_VENUES = new Set([
 ]);
 
 const cache = new Map<string, { details: AssetDetails; expiresAt: number }>();
-// Keyed by symbol+venue, so the key space follows whatever callers ask for.
+// Keyed by version+venue+symbol+base, so rule changes cannot reuse older normalized entries.
 const CACHE_MAX_ENTRIES = 500;
+const CACHE_VERSION = 'v3';
 
 const fetchJson = async (url: string | URL): Promise<unknown> => {
   const response = await fetch(url, { cache: 'no-store' });
@@ -49,11 +52,20 @@ const loadStockDetails = async (symbol: string, base: string): Promise<AssetDeta
   metricUrl.searchParams.set('metric', 'all');
   metricUrl.searchParams.set('token', apiKey);
 
-  const [profilePayload, metricResult] = await Promise.all([
+  const marketEndTime = Date.now();
+  const [profilePayload, metricResult, marketResult] = await Promise.all([
     fetchJson(profileUrl),
     fetchJson(metricUrl).catch(() => ({})),
+    fetchYahooChartData(symbol, '1d', marketEndTime, marketEndTime - STOCK_IDENTITY_LOOKBACK_MS, {
+      allowEmptyCandles: true,
+    }),
   ]);
-  return normalizeStockDetails(symbol, base, profilePayload, metricResult);
+  const marketCurrency = marketResult.meta.currency?.trim();
+  if (!marketCurrency) {
+    throw new Error(`Yahoo chart metadata did not include a currency for ${symbol}.`);
+  }
+
+  return normalizeStockDetails(symbol, base, profilePayload, metricResult, marketCurrency);
 };
 
 const loadCryptoDetails = async (symbol: string, base: string): Promise<AssetDetails> => {
@@ -133,7 +145,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Invalid asset details request.' }, { status: 400 });
   }
 
-  const key = `${venue}:${symbol}:${base}`;
+  const key = `${CACHE_VERSION}:${venue}:${symbol}:${base}`;
+  const redisKey = `asset-details:${key}`;
   const now = Date.now();
   const assetType = getAssetType(venue);
   const ttl =
@@ -147,7 +160,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ details: cached.details });
   }
 
-  const redisCached = await redisJsonCache.get<AssetDetails>(`asset-details:${key}`);
+  const redisCached = await redisJsonCache.get<AssetDetails>(redisKey);
   if (redisCached) {
     setBoundedCacheEntry(cache, key, { details: redisCached, expiresAt: now + ttl }, CACHE_MAX_ENTRIES);
     return NextResponse.json({ details: redisCached });
@@ -161,7 +174,7 @@ export async function GET(request: Request) {
           ? await loadFuturesDetails(venue, symbol, base)
           : await loadCryptoDetails(symbol, base);
     setBoundedCacheEntry(cache, key, { details, expiresAt: now + ttl }, CACHE_MAX_ENTRIES);
-    await redisJsonCache.set(`asset-details:${key}`, details, ttl);
+    await redisJsonCache.set(redisKey, details, ttl);
 
     return NextResponse.json(
       { details },

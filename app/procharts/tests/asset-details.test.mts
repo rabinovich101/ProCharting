@@ -17,8 +17,14 @@ assert.equal(ASSET_DETAIL_STANDARDS.futures.label, 'Contract highlights');
 const stock = normalizeStockDetails(
   'AAPL',
   'AAPL',
-  { currency: 'USD', marketCapitalization: 4_640_000, shareOutstanding: 14_670 },
   {
+    currency: 'USD',
+    marketCapitalization: 4_640_000,
+    shareOutstanding: 14_670,
+    ticker: 'AAPL',
+  },
+  {
+    symbol: 'AAPL',
     metric: {
       '52WeekHigh': 315.47,
       '52WeekLow': 169.21,
@@ -28,11 +34,127 @@ const stock = normalizeStockDetails(
       peTTM: 38.25,
     },
   },
+  'USD',
 );
 assert.equal(stock.assetType, 'stock');
+assert.equal(stock.currency, 'USD');
 assert.equal(stock.fields.marketCap, 4_640_000_000_000);
 assert.equal(stock.fields.sharesOutstanding, 14_670_000_000);
 assert.equal(stock.fields.peRatioTtm, 38.25);
+
+const crossListedStock = normalizeStockDetails(
+  'SKHY',
+  'SKHY',
+  {
+    currency: 'KRW',
+    marketCapitalization: 1_204_814_635,
+    shareOutstanding: 730.49,
+    ticker: '000660.KS',
+  },
+  {
+    symbol: '000660.KS',
+    metric: {
+      '52WeekHigh': 2_987_000,
+      epsTTM: 105_907.8527,
+      peTTM: 14.5885,
+    },
+  },
+  'USD',
+);
+assert.equal(crossListedStock.currency, 'USD');
+assert.deepEqual(
+  crossListedStock.fields,
+  {},
+  'fundamentals from a different listing must not be combined with the chart price',
+);
+
+const subunitMismatchStock = normalizeStockDetails(
+  'TEST.L',
+  'TEST',
+  { currency: 'GBP', marketCapitalization: 10, ticker: 'TEST.L' },
+  { symbol: 'TEST.L', metric: { peTTM: 12 } },
+  'GBp',
+);
+assert.equal(subunitMismatchStock.currency, 'GBp');
+assert.deepEqual(
+  subunitMismatchStock.fields,
+  {},
+  'case-sensitive market units such as GBp and GBP must remain distinct',
+);
+
+const unverifiedProfileStock = normalizeStockDetails(
+  'TEST',
+  'TEST',
+  { marketCapitalization: 10 },
+  { metric: { peTTM: 12 } },
+  'USD',
+);
+assert.deepEqual(
+  unverifiedProfileStock.fields,
+  {},
+  'fundamentals without a provider currency must not be combined with a verified chart listing',
+);
+
+const missingMarketCurrencyStock = normalizeStockDetails(
+  'TEST',
+  'TEST',
+  { currency: 'USD', marketCapitalization: 10, ticker: 'TEST' },
+  { symbol: 'TEST', metric: { peTTM: 12 } },
+  undefined,
+);
+assert.deepEqual(
+  missingMarketCurrencyStock.fields,
+  {},
+  'fundamentals must remain hidden when the authoritative chart currency is unavailable',
+);
+
+const wrongClassStock = normalizeStockDetails(
+  'BRK-B',
+  'BRK-B',
+  { currency: 'USD', marketCapitalization: 1_000_000, ticker: 'BRK.A' },
+  {
+    symbol: 'BRK.A',
+    metric: { '52WeekHigh': 806_102.8, epsTTM: 59_668.8094, peTTM: 11.3883 },
+  },
+  'USD',
+);
+assert.equal(wrongClassStock.currency, 'USD');
+assert.deepEqual(
+  wrongClassStock.fields,
+  {},
+  'same-currency fundamentals from a different share class must be rejected',
+);
+
+const matchingClassAliasStock = normalizeStockDetails(
+  'BRK-A',
+  'BRK-A',
+  { currency: 'USD', marketCapitalization: 1_000_000, ticker: 'BRK.A' },
+  { symbol: 'BRK.A', metric: { peTTM: 11.4 } },
+  'USD',
+);
+assert.equal(matchingClassAliasStock.fields.peRatioTtm, 11.4);
+
+const mismatchedMetricStock = normalizeStockDetails(
+  'AAPL',
+  'AAPL',
+  { currency: 'USD', marketCapitalization: 4_640_000, ticker: 'AAPL' },
+  { symbol: 'MSFT', metric: { peTTM: 32 } },
+  'USD',
+);
+assert.deepEqual(
+  mismatchedMetricStock.fields,
+  {},
+  'a mismatched metric response must not be blessed by a matching profile response',
+);
+
+const profileOnlyStock = normalizeStockDetails(
+  'AAPL',
+  'AAPL',
+  { currency: 'USD', marketCapitalization: 4_640_000, ticker: 'AAPL' },
+  {},
+  'USD',
+);
+assert.equal(profileOnlyStock.fields.marketCap, 4_640_000_000_000);
 
 const crypto = normalizeCryptoDetails('BTCUSDT', 'BTC', [
   {

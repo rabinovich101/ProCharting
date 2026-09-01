@@ -864,7 +864,11 @@ export const deriveMarketSessionQuote = (
   };
 };
 
-const parseYahooChartData = (payload: unknown, symbol: string): YahooChartData => {
+const parseYahooChartData = (
+  payload: unknown,
+  symbol: string,
+  allowEmptyCandles = false,
+): YahooChartData => {
   if (!payload || typeof payload !== 'object') {
     throw new Error(`Stock data service returned no chart data for ${symbol}.`);
   }
@@ -886,18 +890,23 @@ const parseYahooChartData = (payload: unknown, symbol: string): YahooChartData =
   const timestamps = (firstResult as { timestamp?: unknown }).timestamp;
   const quote = (firstResult as { indicators?: { quote?: unknown } }).indicators?.quote;
   const values = Array.isArray(quote) ? quote[0] : undefined;
-  if (!Array.isArray(timestamps) || !values || typeof values !== 'object') {
+  if (
+    (!Array.isArray(timestamps) || !values || typeof values !== 'object') &&
+    !allowEmptyCandles
+  ) {
     throw new Error(`Stock data service returned an incomplete chart for ${symbol}.`);
   }
 
-  const open = (values as { open?: unknown }).open;
-  const high = (values as { high?: unknown }).high;
-  const low = (values as { low?: unknown }).low;
-  const close = (values as { close?: unknown }).close;
-  const volume = (values as { volume?: unknown }).volume;
+  const candleValues = values && typeof values === 'object' ? values : {};
+  const candleTimestamps = Array.isArray(timestamps) ? timestamps : [];
+  const open = (candleValues as { open?: unknown }).open;
+  const high = (candleValues as { high?: unknown }).high;
+  const low = (candleValues as { low?: unknown }).low;
+  const close = (candleValues as { close?: unknown }).close;
+  const volume = (candleValues as { volume?: unknown }).volume;
   const candles: StockCandle[] = [];
 
-  timestamps.forEach((rawTimestamp, index) => {
+  candleTimestamps.forEach((rawTimestamp, index) => {
     const time = toFiniteNumber(rawTimestamp);
     const candleOpen = Array.isArray(open) ? toFiniteNumber(open[index]) : undefined;
     const candleHigh = Array.isArray(high) ? toFiniteNumber(high[index]) : undefined;
@@ -976,7 +985,7 @@ const parseYahooChartData = (payload: unknown, symbol: string): YahooChartData =
   };
 
   candles.sort((left, right) => left.time - right.time);
-  if (candles.length === 0) {
+  if (candles.length === 0 && !allowEmptyCandles) {
     throw new Error(`Stock data service returned no usable candles for ${symbol}.`);
   }
 
@@ -1016,7 +1025,7 @@ export async function fetchYahooChartData(
   interval: string,
   endTime = Date.now(),
   startTime = endTime - getLookbackMs(interval),
-  options: { includePrePost?: boolean; signal?: AbortSignal } = {},
+  options: { allowEmptyCandles?: boolean; includePrePost?: boolean; signal?: AbortSignal } = {},
 ): Promise<YahooChartData> {
   const normalizedSymbol = normalizeStockSymbol(symbol);
   const url = createChartUrl(
@@ -1029,6 +1038,7 @@ export async function fetchYahooChartData(
   const chartData = parseYahooChartData(
     await fetchYahooJson(url, options.signal),
     normalizedSymbol,
+    options.allowEmptyCandles,
   );
   const aggregationIntervalMs = AGGREGATED_INTERVAL_MS[interval];
   const candles = aggregationIntervalMs

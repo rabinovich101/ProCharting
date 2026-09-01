@@ -1,4 +1,5 @@
 import type { AssetDetails, AssetDetailFieldKey } from './assetDetails';
+import { stockSymbolsMatch } from './stockIdentity';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -33,27 +34,49 @@ export const normalizeStockDetails = (
   base: string,
   profilePayload: unknown,
   metricPayload: unknown,
+  marketCurrency: unknown,
 ): AssetDetails => {
   const profile = isRecord(profilePayload) ? profilePayload : {};
   const metricRoot = isRecord(metricPayload) ? metricPayload : {};
   const metric = isRecord(metricRoot.metric) ? metricRoot.metric : {};
+  const profileCurrency =
+    typeof profile.currency === 'string' && profile.currency.trim()
+      ? profile.currency.trim()
+      : null;
+  const profileTicker =
+    typeof profile.ticker === 'string' && profile.ticker.trim() ? profile.ticker.trim() : null;
+  const metricSymbol =
+    typeof metricRoot.symbol === 'string' && metricRoot.symbol.trim()
+      ? metricRoot.symbol.trim()
+      : null;
+  const priceCurrency =
+    typeof marketCurrency === 'string' && marketCurrency.trim() ? marketCurrency.trim() : null;
+  const hasMetricFields = Object.keys(metric).length > 0;
+  const listingMismatch =
+    priceCurrency === null ||
+    profileCurrency !== priceCurrency ||
+    profileTicker === null ||
+    !stockSymbolsMatch(profileTicker, symbol) ||
+    (hasMetricFields && (metricSymbol === null || !stockSymbolsMatch(metricSymbol, symbol)));
   const marketCapMillions = toFiniteNumber(profile.marketCapitalization);
   const sharesMillions = toFiniteNumber(profile.shareOutstanding);
 
   return {
     assetType: 'stock',
     base,
-    currency: typeof profile.currency === 'string' && profile.currency ? profile.currency : 'USD',
-    fields: withoutNullFields({
-      marketCap: marketCapMillions === null ? null : marketCapMillions * 1_000_000,
-      peRatioTtm: toFiniteNumber(metric.peTTM),
-      epsTtm: toFiniteNumber(metric.epsTTM),
-      dividendYield: toFiniteNumber(metric.dividendYieldIndicatedAnnual),
-      beta: toFiniteNumber(metric.beta),
-      fiftyTwoWeekHigh: toFiniteNumber(metric['52WeekHigh']),
-      fiftyTwoWeekLow: toFiniteNumber(metric['52WeekLow']),
-      sharesOutstanding: sharesMillions === null ? null : sharesMillions * 1_000_000,
-    }),
+    currency: priceCurrency ?? profileCurrency ?? 'USD',
+    fields: listingMismatch
+      ? {}
+      : withoutNullFields({
+          marketCap: marketCapMillions === null ? null : marketCapMillions * 1_000_000,
+          peRatioTtm: toFiniteNumber(metric.peTTM),
+          epsTtm: toFiniteNumber(metric.epsTTM),
+          dividendYield: toFiniteNumber(metric.dividendYieldIndicatedAnnual),
+          beta: toFiniteNumber(metric.beta),
+          fiftyTwoWeekHigh: toFiniteNumber(metric['52WeekHigh']),
+          fiftyTwoWeekLow: toFiniteNumber(metric['52WeekLow']),
+          sharesOutstanding: sharesMillions === null ? null : sharesMillions * 1_000_000,
+        }),
     symbol,
     updatedAt: Date.now(),
   };

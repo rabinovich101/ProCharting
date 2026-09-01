@@ -141,10 +141,18 @@ const installMarketMocks = async (
       const requestUrl = new URL(route.request().url());
       const tickers =
         requestUrl.pathname === '/api/binance/futures/tickers'
-          ? [{ symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT' }]
-          : requestUrl.pathname === '/api/bybit/tickers'
-            ? [{ symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT' }]
-          : [];
+          ? [
+              { symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT' },
+              { symbol: 'SKHYNIXUSDT', base: 'SKHYNIX', quote: 'USDT' },
+            ]
+          : requestUrl.pathname === '/api/binance/tickers'
+            ? [
+                { symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT' },
+                { symbol: 'SKHYNIXUSDT', base: 'SKHYNIX', quote: 'USDT' },
+              ]
+            : requestUrl.pathname === '/api/bybit/tickers'
+              ? [{ symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT' }]
+              : [];
       await route.fulfill({
         body: JSON.stringify({ tickers }),
         contentType: 'application/json',
@@ -204,23 +212,27 @@ const installMarketMocks = async (
     async (route) => {
       const requestUrl = new URL(route.request().url());
       const venue = requestUrl.searchParams.get('venue');
+      const symbol = requestUrl.searchParams.get('symbol') ?? 'AAPL';
       const details =
         venue === 'stocks'
           ? {
               assetType: 'stock',
-              base: 'AAPL',
+              base: symbol,
               currency: 'USD',
-              fields: {
-                marketCap: 4_640_000_000_000,
-                peRatioTtm: 38.25,
-                epsTtm: 8.3,
-                dividendYield: 0.34,
-                beta: 1.25,
-                fiftyTwoWeekHigh: 315.47,
-                fiftyTwoWeekLow: 169.21,
-                sharesOutstanding: 14_670_000_000,
-              },
-              symbol: 'AAPL',
+              fields:
+                symbol === 'SKHY'
+                  ? {}
+                  : {
+                      marketCap: 4_640_000_000_000,
+                      peRatioTtm: 38.25,
+                      epsTtm: 8.3,
+                      dividendYield: 0.34,
+                      beta: 1.25,
+                      fiftyTwoWeekHigh: 315.47,
+                      fiftyTwoWeekLow: 169.21,
+                      sharesOutstanding: 14_670_000_000,
+                    },
+              symbol,
               updatedAt: Date.now(),
             }
           : venue === 'binance-futures'
@@ -291,6 +303,10 @@ const installMarketMocks = async (
   // directory the dialog asks first; `/api/stocks/search` is the Yahoo fallback it asks second when
   // the directory came back thin, and the identity resolver still calls directly.
   const searchResultsFor = (query: string | undefined) => {
+    if (query === 'skhy') {
+      return [{ symbol: 'SKHY', name: 'SK hynix Inc.', exchange: 'NASDAQ' }];
+    }
+
     const results =
       query === 'apple'
         ? [
@@ -323,27 +339,27 @@ const installMarketMocks = async (
                 iconUrl: 'https://s3-symbol-logo.tradingview.com/pure-storage--big.svg',
               },
             ]
-        : query === 'apc.de'
-          ? [
-              {
-                symbol: 'APC.DE',
-                name: 'Apple Inc.',
-                exchange: 'XETRA',
-                iconUrl: APPLE_STOCK_LOGO_URL,
-              },
-            ]
-        : query === 'brk.b'
-          ? [
-              {
-                symbol: 'BRK-B',
-                name: 'Berkshire Hathaway Inc.',
-                exchange: 'NYSE',
-                iconUrl: BERKSHIRE_STOCK_LOGO_URL,
-              },
-            ]
-        : query === 's&p'
-          ? [{ symbol: '^GSPC', name: 'S&P 500', exchange: 'SNP', kind: 'index' }]
-        : [];
+          : query === 'apc.de'
+            ? [
+                {
+                  symbol: 'APC.DE',
+                  name: 'Apple Inc.',
+                  exchange: 'XETRA',
+                  iconUrl: APPLE_STOCK_LOGO_URL,
+                },
+              ]
+            : query === 'brk.b'
+              ? [
+                  {
+                    symbol: 'BRK-B',
+                    name: 'Berkshire Hathaway Inc.',
+                    exchange: 'NYSE',
+                    iconUrl: BERKSHIRE_STOCK_LOGO_URL,
+                  },
+                ]
+              : query === 's&p'
+                ? [{ symbol: '^GSPC', name: 'S&P 500', exchange: 'SNP', kind: 'index' }]
+                : [];
 
     return results;
   };
@@ -519,6 +535,40 @@ test('stock symbol selection uses stock-specific display labels', async ({ page 
   await expect(page.getByText('Sign up to use watchlists.')).toBeVisible();
 });
 
+test('TradingView .P search selects a live-catalog perpetual instead of spot', async ({ page }) => {
+  await installMarketMocks(page);
+  await page.goto('/');
+
+  await page.getByRole('button', { name: 'Symbol search' }).click();
+  await page.getByLabel('Search symbols').fill('SKHYNIXUSDT.P');
+
+  await expect(page.getByRole('status').filter({ hasText: '1 matching symbol' })).toBeVisible();
+  const result = page.getByRole('option', { name: /SKHYNIXUSDT.*Perpetual.*Binance Futures/i });
+  await expect(result).toHaveCount(1);
+  await expect(result).not.toContainText('spot');
+
+  await result.click();
+  await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('SKHYNIXUSDT');
+  await expect(page.getByLabel('SKHYNIX/USDT 1D OHLC legend pane 1')).toBeVisible();
+});
+
+test('SKHY details show the chart listing currency without cross-listing fundamentals', async ({
+  page,
+}) => {
+  await signInAsTestUser(page);
+  await installMarketMocks(page);
+  await page.goto('/');
+
+  await page.getByRole('button', { name: 'Symbol search' }).click();
+  await page.getByRole('tab', { name: 'Stocks' }).click();
+  await page.getByLabel('Search symbols').fill('SKHY');
+  await page.getByRole('option', { name: /SKHY.*SK hynix Inc/i }).click();
+
+  await expect(page.locator('.wb-details-currency')).toHaveText('USD');
+  await expect(page.getByText('KRW', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Market capitalization')).toBeVisible();
+  await expect(page.getByText('2.99 M', { exact: true })).toHaveCount(0);
+});
 
 test('authenticated stock details use stock-specific key stats', async ({ page }) => {
   await signInAsTestUser(page);
