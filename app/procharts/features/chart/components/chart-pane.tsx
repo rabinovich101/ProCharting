@@ -1,6 +1,7 @@
 import type {
   CanvasHTMLAttributes,
   CSSProperties,
+  MouseEvent,
   MouseEventHandler,
   ReactNode,
   Ref,
@@ -32,6 +33,40 @@ export interface ChartPaneProps {
   style?: CSSProperties;
   stackStyle?: CSSProperties;
 }
+
+const setNavigationControlsVisible = (stack: HTMLDivElement, visible: boolean) => {
+  const next = visible ? 'visible' : undefined;
+  if (stack.dataset.navControls === next) return;
+
+  if (next) {
+    stack.dataset.navControls = next;
+  } else {
+    delete stack.dataset.navControls;
+  }
+};
+
+/**
+ * Reveal the navigation controls while the pointer is inside their trigger band.
+ *
+ * The band is `.chart-navigation-controls-trigger`, which is `pointer-events: none` so it can
+ * never intercept the canvas underneath it: the crosshair and the bottom pane's time-scale drag
+ * both live in that same strip. Hit-testing its rect from a mousemove that bubbled up out of the
+ * canvas keeps the reveal proximity identical to the old `:hover` rule without blocking anything.
+ */
+const updateNavigationControlsProximity = (event: MouseEvent<HTMLDivElement>) => {
+  const stack = event.currentTarget;
+  const trigger = stack.querySelector<HTMLElement>(':scope > .chart-navigation-controls-trigger');
+  if (!trigger) return;
+
+  const bounds = trigger.getBoundingClientRect();
+  const inside =
+    event.clientX >= bounds.left &&
+    event.clientX <= bounds.right &&
+    event.clientY >= bounds.top &&
+    event.clientY <= bounds.bottom;
+
+  setNavigationControlsVisible(stack, inside);
+};
 
 export function ChartPane({
   cell,
@@ -75,6 +110,8 @@ export function ChartPane({
         ref={stackRef}
         style={stackStyle}
         data-has-maximized={hasMaximizedRow ? 'true' : undefined}
+        onMouseMove={updateNavigationControlsProximity}
+        onMouseLeave={(event) => setNavigationControlsVisible(event.currentTarget, false)}
       >
         <div
           className="chart-pane-row chart-price-pane-row"

@@ -6976,6 +6976,10 @@ button.watchlist-advanced-row:hover {
   bottom: 0;
   height: 72px;
   left: 0;
+  /* Geometry only: this band sits above the pane canvases, so anything hit-testable here
+     would swallow the crosshair and the time-scale drag of the bottom pane. ChartPane
+     hit-tests this rect from a bubbled mousemove instead of relying on `:hover`. */
+  pointer-events: none;
   position: absolute;
   right: 0;
   z-index: 17;
@@ -7000,7 +7004,7 @@ button.watchlist-advanced-row:hover {
   z-index: 18;
 }
 
-.chart-navigation-controls-trigger:hover + .chart-navigation-controls,
+.chart-pane-stack[data-nav-controls='visible'] .chart-navigation-controls,
 .chart-navigation-controls:hover,
 .chart-navigation-controls:focus-within {
   opacity: 1;

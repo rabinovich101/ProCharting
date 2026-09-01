@@ -264,6 +264,19 @@ specs that assert those (`stock-symbols.spec.ts:424` on the OHLC legend,
 state panels and the zoom marquee have no spec — the two that mention "Loading
 market data" assert its absence — so changes there need a probe.
 
+Nothing layered over a pane canvas may be hit-testable. The canvas is the only
+element that sees the pointer, and every crosshair, legend readout, drawing hit
+test, price-scale drag and time-scale drag is derived from its own `mousemove`;
+an invisible overlay above it silently deletes all of them inside its own box.
+`.chart-navigation-controls-trigger` — the 72px band at the bottom of the pane
+stack that reveals the zoom/scroll cluster — is therefore `pointer-events: none`
+and exists for geometry only. `ChartPane` hit-tests that band's rect from a
+`mousemove` that bubbles up out of the canvas and toggles
+`data-nav-controls="visible"` on `.chart-pane-stack`, which is what the CSS
+reveal keys off. The same rule is why the band is offset by
+`getPaneTimeScaleBottomOffset`: before it was made pointer-transparent it also
+covered collapsed pane rows and blocked their hover controls.
+
 `components/chart-stage.tsx` now owns the complete chart-stage composition: the
 layout grid and pane-stack rows, `ChartPane`/`PaneControls`, the price-scale menu
 portals, the drawing rail, widget bar, replay toolbar and the replay/editor/

@@ -557,6 +557,20 @@ test.describe('signed-out chart access', () => {
     await expect(controls).toHaveCSS('opacity', '1');
     await expect.poll(readControlsBottomOffset).toBe(34);
 
+    // The trigger band is layered over the pane canvas. While it was hit-testable it swallowed
+    // every mousemove inside it, so the crosshair and the time-scale drag both died in the bottom
+    // strip of the pane -- a quarter of the plot on a short oscillator pane like MACD. Revealing
+    // the controls must never cost the canvas underneath its pointer.
+    const readCrosshairIndex = () => canvas.getAttribute('data-crosshair-index');
+    const bandY = box.y + box.height - 50;
+    await page.mouse.move(box.x + box.width * 0.4, bandY);
+    await expect(controls).toHaveCSS('opacity', '1');
+    await expect(canvas).toHaveAttribute('data-pointer-area', 'plot');
+    const bandCrosshairIndex = await readCrosshairIndex();
+    expect(bandCrosshairIndex).not.toBeNull();
+    await page.mouse.move(box.x + box.width * 0.7, bandY);
+    await expect.poll(readCrosshairIndex).not.toBe(bandCrosshairIndex);
+
     const initialRange = await readViewRange();
     const initialVisibleBars = initialRange.endIndex - initialRange.startIndex;
 
