@@ -1,3 +1,146 @@
+# Daily charts: no current-day candle, and yesterday's bar wears today's price (2026-09-02)
+
+## Report
+
+Screen recording of VST on 1D at 16:33 IDT (13:33Z), ~3 minutes after the US open: no Sep 2
+candle. The pane legend reads `O 136.50 H 139.28 L 134.90 C 137.65` — Sep 1's real O/H/L with
+the *live* Sep 2 price as the close, ticking 137.65 -> 137.56 across the clip. The right panel
+meanwhile reports today's real session (day high 138.15, day low 137.00, volume 141 K).
+User: "i think it's issue needs to be solved in some way not only for VST".
+
+## Root causes (three, all verified against production while the market was open)
+
+1. **The client forges a live quote into an already-closed bar.**
+   `features/chart/components/ChartWorkspace.tsx:6488-6521` is a crypto fallback: when a pane's
+   newest candle has not moved across two 5s quote polls and the polled price disagrees with the
+   drawn close, it rewrites that candle's close/high/low from the quote. Its own comment says it
+   exists because `fstream.binance.com` can hold a TLS handshake open and then deliver nothing.
+   It never asks whether that candle's interval is still open, and it is not scoped to venues that
+   actually have a WebSocket. On a daily stock pane at the open the newest candle is yesterday's,
+   settled and quiet, so after ~10s the fallback repaints it with today's price every 5s forever.
+   The recording's numbers are exactly `{...sep1Bar, close: quote.last, high: max(139.28, 137.65),
+   low: min(134.90, 137.65)}`. Every indicator, drawing and alert then reads a falsified close.
+
+2. **Daily series accumulate duplicate bars keyed at Yahoo's `regularMarketTime`.**
+   Yahoo's `interval=1d` response sometimes stamps the forming day's row with the live-quote clock
+   instead of the 09:30 ET session open. `1w`/`1M` have a full defence (`canonicalizePeriodCandles`
+   at ingest + read + a repair module, plus a moved-key delete under an advisory lock in
+   `upsertCandles`); intraday has `omitYahooIntradayLiveQuote` plus the SQL
+   `canonicalCandlePredicate` (see "Yahoo intraday live-quote candle pollution" below). **`1d` has
+   neither** — `isYahooIntradayInterval('1d')` is false and `LEGACY_YAHOO_INTRADAY_INTERVAL_MS['1d']`
+   is undefined, so the predicate degrades to `true`.
+
+   Measured via `/api/stocks?interval=1d&limit=1200&confirm=true`, misaligned = timestamp off the
+   13:30Z/14:30Z session-open phase:
+
+   | symbol | misaligned | examples |
+   |---|---|---|
+   | VST | 5 | `2026-08-12T14:16:41Z`, `2026-08-12T18:44:04Z`, `2026-08-24T20:00:03Z` |
+   | MRNA / AAOI / META / APP | 2-3 | `2026-08-24T20:00:01Z`, `2026-08-31T20:00:01Z` |
+   | SPY / NVDA / AAPL / TSLA / QQQ / CRM / SMCI / STRL / SKHY | 1 | `2026-08-24T20:00:00Z` |
+
+   Not inert: the live SSE tail ships them. A 10-bar `VST|1d` subscription returned
+   `... 2026-08-24T13:30 c=135.66 | 2026-08-24T20:00 c=135.660003662109 | 2026-08-25T13:30 ...`
+   — two candles painted for Aug 24. VST's mid-session keys prove the forming-day row can also be
+   written under a moving key *during* a session, which is exactly the state where today's
+   canonical bar never gets created.
+
+3. **`/api/stocks` can serve a first paint from a snapshot of unbounded age.**
+   `app/api/stocks/route.ts:197-202` returns any cached Redis snapshot covering the limit
+   immediately and refreshes only in `after()`. The only bound is the 7-day retention in
+   `stock-candle-snapshot-cache.ts`. Measured at 14:16Z (46 min after the bell): MRNA served
+   `x-candle-age-ms: 5760784` (96 minutes) with a last bar of Sep 1; AAOI 39 minutes stale. That
+   is the "no current-day candle" state on first paint, and it is what hands cause 1 its trigger.
+   A healthy symbol serves ~600ms-old snapshots, so a tight age bound costs nothing at p50.
+
+## Checklist
+
+- [x] 1. `ChartWorkspace.tsx` — the quote-poll fallback is now decided by
+      `reviseFormingCandleFromQuote` (`features/chart/lib/candle-series.ts`): WebSocket venues
+      only, the newest candle's interval must still be open, and the quiet-poll counter is
+      keyed by symbol+timeframe.
+- [x] 2. `services/market-data/src/upstream/stocks.ts` — `realignYahooDailyLiveQuote`, applied
+      through the interval fork at the end of `parseYahooCandles`.
+- [x] 3. `services/market-data/src/repair-daily-candles.ts` + `npm run repair-daily`.
+- [x] 4. `app/api/stocks/route.ts` — 30s bound on serving a snapshot outright, then a 1.5s
+      grace on the in-flight refresh. `refreshedResponse`/`refreshWithinGrace` factored out so
+      both exits build the same response.
+- [x] 5. Unit tests: lake 265 (264 pass, 1 pre-existing skip), app 309 (308 pass, 1 skip), 0 fail.
+- [x] 6. Integration probe against production: 15 symbols, 26 foreign rows found, 0 duplicate
+      days and only the two DST phases left after the plan.
+- [x] 7. Browser verification incl. the A/B on the closed-bar rewrite.
+- [x] 8. `ARCHITECTURE.md` updated; review below.
+
+## Review
+
+### What changed
+
+**1. `reviseFormingCandleFromQuote` (`features/chart/lib/candle-series.ts`), called from
+`ChartWorkspace.tsx`.** The stream-idle fallback was extracted out of the effect so its rule is
+testable, and bounded twice. It now runs only for venues that hold their own exchange socket
+(`isYahooFinanceVenue` is the existing transport fork), and only when the newest candle's interval
+is still open by `selectOpenBarClose`. The effect keeps just the quiet-poll counter, now keyed by
+symbol+timeframe instead of symbol.
+
+**2. `realignYahooDailyLiveQuote` (`services/market-data/src/upstream/stocks.ts`).** Re-keys a
+daily row stamped at `regularMarketTime` onto the phase of the newest settled row in the same
+response; merges into a collision with `max` volume rather than a sum. The phase is read from the
+response, never assumed, because the path also serves indices, forex, commodities and bonds. It
+fires only on an exact `regularMarketTime` match, which is what leaves a legitimate DST phase shift
+alone. `parseYahooCandles` now forks on interval: `1d` here, intraday to `omitYahooIntradayLiveQuote`.
+
+**3. `services/market-data/src/repair-daily-candles.ts`.** Clears the rows persisted before that
+existed. It has no metadata clock to consult, so it judges by position: a row is foreign when its
+phase differs from its predecessor's and either its timestamp carries seconds or its successor's
+phase differs too. A foreign row whose day already has a canonical bar is deleted; one that is its
+day's only record is re-keyed first, in the same transaction.
+
+**4. `app/api/stocks/route.ts`.** A cached snapshot answers outright only under 30 seconds old;
+older, it waits up to 1.5s on the refresh already in flight and prefers it, still falling back to
+the stale rows. `refreshedResponse` and `refreshWithinGrace` were factored out so both exits build
+the same response instead of duplicating it.
+
+### Corrections found while verifying
+
+- The repair planner first used a count threshold ("a phase seen 3+ times is real"). Running it
+  against production showed that is wrong: `regularMarketTime` at a market close lands on the same
+  wall clock every time, so APP had three separate rows at exactly `20:00:01` and the threshold
+  blessed them — it planned 0 deletions and left 3 duplicate days. Replaced with the neighbour rule,
+  after which APP plans 3 deletions and no series keeps a duplicate day.
+- A first draft of the forex unit test expected the live row to re-key onto the *next* day. It does
+  not, and should not: an FX daily bar opens at 21:00Z the previous evening, so a 14:18Z quote
+  belongs to the bar already there. The implementation was right and the expectation was wrong.
+
+### Verification
+
+- Lake suite 265 tests / 0 fail; app suite 309 tests / 0 fail. Both typechecks clean. `pnpm lint`
+  reports 108 pre-existing errors on a clean tree too (generated `version.ts`/`index.ts` outside
+  every tsconfig) and none in the changed files.
+- **Production probe.** `planDailyCandleRepair` run against the real `1d` series of 15 symbols:
+  26 foreign rows found (VST 5, AMZN/APP 3, MRNA/AAOI/META 2, the rest 1), one of them the sole
+  record of its day and therefore re-keyed. Afterwards every series holds only the two legitimate
+  DST phases (13:30Z and 14:30Z, or 13:30Z alone for SKHY's 40-row history) and **zero duplicate
+  days** — so the DST boundary rows were correctly left untouched.
+- **Browser A/B**, local dev server against a stub lake proxying production, with the current-day
+  bar withheld at the data layer to reproduce the opening-bell state, on a live session:
+  - *fixed*: across 10 quote polls over 55s, the Sep 1 bar held its real `C 138.08` while the quote
+    moved 139.88 / 139.71 / 139.85 / 139.60 / 139.69.
+  - *reverted*: the bug reproduced within three polls — `C 138.08 -> 139.67 -> 139.62 -> 139.70`,
+    and the **high was corrupted too**, `H 139.28 -> 139.67 -> 139.70`, which the original report
+    did not mention.
+  - *crypto regression check*: BTCUSDT with `window.WebSocket` stubbed dead (1 socket created, no
+    messages). The genuinely forming daily bar was still driven by the quote poll after two quiet
+    polls (77,151.84 -> 77,162.31 -> 77,176.00 -> 77,152.50) with high/low untouched — the case the
+    fallback exists for, preserved.
+  - venue mapping checked directly: crypto venues `streamed=true`; stocks, indices, forex,
+    commodities and bonds all `streamed=false`.
+
+### Not done here
+
+`npm --prefix services/market-data run repair-daily` still has to be run against production to
+clear the 26 stored rows — the ingest fix stops new ones but does not remove history. `--dry-run`
+prints exactly what it would drop.
+
 # MACD pane: crosshair dies in the lower band (2026-09-01)
 
 ## Goal

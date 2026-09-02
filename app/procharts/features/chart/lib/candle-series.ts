@@ -178,6 +178,63 @@ export const selectOpenBarClose = (
   if (!latest || !Number.isFinite(latest.close)) return null;
   return getCandleCloseTime(latest.time, timeframe) > now ? latest.close : null;
 };
+/** Consecutive quiet quote polls before a stream is treated as idle. */
+export const QUOTE_FALLBACK_QUIET_POLLS = 2;
+
+export interface QuotePollRevisionOptions {
+  /** The pane's venue holds its own exchange socket, so a silent one is possible. */
+  streamed: boolean;
+  timeframe: string;
+  /** The venue quote's last price, if the poll has one. */
+  quote: number | undefined;
+  /** Consecutive polls in which the newest candle's close did not move. */
+  quietPolls: number;
+  now?: number;
+}
+
+/**
+ * The series a silent stream should be repaired to from the venue quote poll, or `null`
+ * when the poll has no standing to touch it.
+ *
+ * A venue's stream host can be unreachable for a whole network or region --
+ * `fstream.binance.com` will complete a TLS handshake and then deliver nothing, so the
+ * socket looks healthy while the price line silently stops. The quote poll does not share
+ * that failure mode, so a newest candle that has not moved for `QUOTE_FALLBACK_QUIET_POLLS`
+ * polls while the poll disagrees is taken as an idle stream, and the poll drives the bar. A
+ * live stream always wins: its ticks keep changing the close, so this never engages.
+ *
+ * Two conditions bound it, because a quote is a price *now* while a pane's newest candle
+ * is only sometimes the interval that price belongs to:
+ *
+ *   - `streamed` -- only venues holding their own socket qualify. The Yahoo-served venues
+ *     reach the same lake over the SSE relay that already feeds this quote, so a fallback
+ *     buys them nothing and can only invent a disagreement with themselves.
+ *   - the newest candle's interval must still be open, asked of the clock rather than of a
+ *     settled horizon, because a pane painted from a cached snapshot has no horizon at all.
+ *     Without it, a daily stock pane at the opening bell -- whose newest bar is yesterday's,
+ *     settled and therefore permanently quiet -- had today's live price written into
+ *     yesterday's close, high and low every five seconds. That is how a missing current-day
+ *     candle came to look like a present one to the legend, indicators, drawings and alerts.
+ */
+export const reviseFormingCandleFromQuote = <T extends Candle>(
+  candles: readonly T[],
+  options: QuotePollRevisionOptions,
+): T[] | null => {
+  const latest = candles[candles.length - 1];
+  const { quote } = options;
+  if (!options.streamed || !latest || quote === undefined || !Number.isFinite(quote)) return null;
+  if (options.quietPolls < QUOTE_FALLBACK_QUIET_POLLS || quote === latest.close) return null;
+  if (selectOpenBarClose(candles, options.timeframe, options.now) === null) return null;
+
+  const revised = candles.slice();
+  revised[revised.length - 1] = {
+    ...latest,
+    close: quote,
+    high: Math.max(latest.high, quote),
+    low: Math.min(latest.low, quote),
+  };
+  return revised;
+};
 
 /**
  * A settled horizon tagged with the series it describes.

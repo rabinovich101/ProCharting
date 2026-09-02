@@ -14,6 +14,7 @@ import {
   replaceCanonicalCandleSeriesSuffix,
   resolveSettledThrough,
   selectFormingCandle,
+  reviseFormingCandleFromQuote,
   selectOpenBarClose,
   selectSettledCandlePrefix,
   settledHorizonThrough,
@@ -386,4 +387,78 @@ test('a bar whose interval has closed is not a live price, whatever delivered it
   const open = Date.UTC(2026, 8, 1);
   assert.equal(selectOpenBarClose([candle(open)], '1d', open + 86_400_000), null);
   assert.equal(selectOpenBarClose([candle(open)], '1d', open + 86_399_999), open);
+});
+
+test('the quote poll may only drive a bar that a silent stream could still be forming', () => {
+  // The 2026-09-02 recording, replayed. VST daily bars ending on 2026-09-01 because the
+  // current-day bar had not arrived, and a wall clock three minutes into 2026-09-02's
+  // session -- the state in which the poll rewrote yesterday's bar with today's price.
+  const daily = [
+    { time: Date.UTC(2026, 7, 31, 13, 30), open: 136.79, high: 137.94, low: 135.62, close: 137.37, volume: 4_146_600 },
+    { time: Date.UTC(2026, 8, 1, 13, 30), open: 136.5, high: 139.28, low: 134.9, close: 138.08, volume: 4_288_600 },
+  ];
+  const now = Date.UTC(2026, 8, 2, 13, 33);
+  const options = { streamed: true, timeframe: '1d', quote: 137.65, quietPolls: 2, now };
+
+  assert.equal(
+    reviseFormingCandleFromQuote(daily, options),
+    null,
+    'yesterday closed at 138.08 and stays there: a closed bar is not a live price',
+  );
+  assert.equal(
+    reviseFormingCandleFromQuote(daily, { ...options, streamed: false }),
+    null,
+    'a Yahoo venue has no exchange socket to fall silent in the first place',
+  );
+
+  // Once today's bar exists it is genuinely forming, so a silent stream may be repaired.
+  const withToday = [
+    ...daily,
+    { time: Date.UTC(2026, 8, 2, 13, 30), open: 137.82, high: 138.15, low: 136.99, close: 137.9, volume: 141_260 },
+  ];
+  assert.deepEqual(reviseFormingCandleFromQuote(withToday, options)?.at(-1), {
+    time: Date.UTC(2026, 8, 2, 13, 30),
+    open: 137.82,
+    high: 138.15,
+    low: 136.99,
+    close: 137.65,
+    volume: 141_260,
+  });
+});
+
+test('the quote poll waits for a genuinely quiet stream and widens only where it must', () => {
+  const now = Date.UTC(2026, 8, 2, 13, 33);
+  const forming = [
+    candle(Date.UTC(2026, 8, 2, 13, 0), 100),
+    { time: Date.UTC(2026, 8, 2, 13, 30), open: 100, high: 102, low: 99, close: 101, volume: 5 },
+  ];
+  const options = { streamed: true, timeframe: '30m', quote: 104, quietPolls: 2, now };
+
+  assert.equal(
+    reviseFormingCandleFromQuote(forming, { ...options, quietPolls: 1 }),
+    null,
+    'one quiet poll is a slow tick, not a dead socket',
+  );
+  assert.equal(
+    reviseFormingCandleFromQuote(forming, { ...options, quote: 101 }),
+    null,
+    'a poll agreeing with the drawn close proves nothing needs repairing',
+  );
+  assert.equal(reviseFormingCandleFromQuote(forming, { ...options, quote: undefined }), null);
+  assert.equal(reviseFormingCandleFromQuote(forming, { ...options, quote: Number.NaN }), null);
+  assert.equal(reviseFormingCandleFromQuote([], options), null);
+
+  assert.deepEqual(reviseFormingCandleFromQuote(forming, options)?.at(-1), {
+    time: Date.UTC(2026, 8, 2, 13, 30),
+    open: 100,
+    high: 104,
+    low: 99,
+    close: 104,
+    volume: 5,
+  });
+  assert.deepEqual(
+    reviseFormingCandleFromQuote(forming, { ...options, quote: 97 })?.at(-1),
+    { time: Date.UTC(2026, 8, 2, 13, 30), open: 100, high: 102, low: 97, close: 97, volume: 5 },
+    'a quote below the bar extends the low, never the high',
+  );
 });
