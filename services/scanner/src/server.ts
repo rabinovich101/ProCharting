@@ -10,6 +10,7 @@ import {
   healthCheck,
   searchSymbolDirectory,
   selectSnapshotCoverage,
+  selectSymbolClassification,
   selectSymbolDirectoryFreshness,
   type Db,
 } from './db.ts';
@@ -27,6 +28,7 @@ export interface ServerOptions {
   refineConcurrency: number;
   refineMaxCandidates: number;
   symbolDirectoryMaxLimit: number;
+  symbolClassificationMaxSymbols: number;
   /** Worker pods stay unready until their PostgreSQL advisory leadership is active. */
   isReady?: () => boolean;
 }
@@ -34,6 +36,8 @@ export interface ServerOptions {
 /** A query longer than this is not a ticker or a company name, it is a paste accident. */
 const SYMBOL_QUERY_MAX_LENGTH = 64;
 const SYMBOL_DEFAULT_LIMIT = 30;
+/** The same shape the directory writer accepts, so a request can never ask about an unstorable key. */
+const SYMBOL_TOKEN = /^[A-Z0-9][A-Z0-9.^-]{0,29}$/;
 
 const json = (
   res: http.ServerResponse,
@@ -209,6 +213,35 @@ export const createServer = (db: Db, options: ServerOptions) => {
             asOf: freshness.fetchedAt,
             symbols: freshness.symbols,
           });
+        }
+
+        // Classification lookup for the chart's details pane. A batch of exact symbols rather than
+        // a search, and an indexed primary-key probe rather than a scan, so it shares `/symbols`'
+        // reasoning for staying outside `/scan`'s in-flight admission control.
+        if (url.pathname === '/symbols/classification' && request.method === 'GET') {
+          const raw = (url.searchParams.get('symbols') ?? '').trim();
+          if (raw.length === 0) {
+            return json(res, 200, { results: [], total: 0 });
+          }
+          const requested = Array.from(
+            new Set(
+              raw
+                .split(',')
+                .map((entry) => entry.trim().toUpperCase())
+                .filter(Boolean),
+            ),
+          );
+          if (requested.length > options.symbolClassificationMaxSymbols) {
+            return json(res, 400, {
+              error: `symbols must contain at most ${options.symbolClassificationMaxSymbols} entries.`,
+            });
+          }
+          if (requested.some((symbol) => !SYMBOL_TOKEN.test(symbol))) {
+            return json(res, 400, { error: 'symbols contains an invalid ticker.' });
+          }
+
+          const results = await selectSymbolClassification(db, requested);
+          return json(res, 200, { results, total: results.length });
         }
 
         if (url.pathname === '/scan' && request.method === 'POST') {

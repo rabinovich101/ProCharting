@@ -515,15 +515,31 @@ export interface SymbolDirectoryMatch extends SymbolDirectoryRow {
   tier: number;
 }
 
+/**
+ * A started run, carrying the database clock reading that began it.
+ *
+ * `startedAt` is the cutoff the prune compares against, and it has to be sourced here rather than
+ * from `new Date()` in the caller. `upsertSymbolDirectory` stamps `fetched_at` with the database's
+ * `now()`, so an app-clock cutoff would put two different clocks on either side of the predicate: a
+ * Node process whose clock led Postgres by more than one refresh takes would see every row it had
+ * just written as stale and prune the whole directory, leaving symbol search empty until the next
+ * successful run. `started_at` defaults to `now()`, so returning it costs nothing.
+ */
+export interface SymbolDirectoryRun {
+  id: number;
+  startedAt: Date;
+}
+
 export const startSymbolDirectoryRun = async (
   db: DbQueryExecutor,
   sourceVersion: string,
-): Promise<number> => {
+): Promise<SymbolDirectoryRun> => {
   const result = await db.query(
-    `insert into public.symbol_directory_runs (source_version) values ($1) returning id`,
+    `insert into public.symbol_directory_runs (source_version) values ($1) returning id, started_at`,
     [sourceVersion],
   );
-  return Number((result.rows[0] as { id: number }).id);
+  const row = result.rows[0] as { id: number; started_at: Date | string };
+  return { id: Number(row.id), startedAt: new Date(row.started_at) };
 };
 
 export const finishSymbolDirectoryRun = async (
@@ -539,6 +555,15 @@ export const finishSymbolDirectoryRun = async (
   );
 };
 
+/**
+ * The 6h identity refresh.
+ *
+ * `sector`, `industry` and `classification_fetched_at` are deliberately absent from both the insert
+ * column list and the `do update set` list: they are owned by the 48h classification pass, and an
+ * `INSERT ... ON CONFLICT DO UPDATE SET <explicit list>` never touches a column named in neither.
+ * Adding them here to "keep the statement complete" would blank every classification in the table
+ * every six hours.
+ */
 export const upsertSymbolDirectory = async (
   db: DbQueryExecutor,
   rows: readonly SymbolDirectoryRow[],
@@ -583,6 +608,10 @@ export const upsertSymbolDirectory = async (
  * A delisted symbol has to leave the directory or search keeps offering a chart that cannot load.
  * The refresh is a full snapshot, so anything the newest successful run did not write is gone
  * upstream. Scoped by `source_version` so a shape change cannot strand old rows either.
+ *
+ * `fetchedBefore` must be a database clock reading -- take it from `startSymbolDirectoryRun`, never
+ * from `new Date()`. `fetched_at` is written as `now()`, so an app-clock cutoff compares two
+ * unsynchronised clocks and a fast app clock empties the table.
  */
 export const deleteStaleSymbolDirectoryRows = async (
   db: DbQueryExecutor,
@@ -688,4 +717,119 @@ export const selectSymbolDirectoryFreshness = async (
     fetchedAt: row?.fetched_at ?? null,
     ageMs: row?.age_ms === null || row?.age_ms === undefined ? null : Number(row.age_ms),
   };
+};
+
+//
+// Classification: sector and industry for the directory's instruments.
+//
+// Written by a worker on its own 48h cadence and read one symbol at a time by the chart's details
+// pane. The rows live on `symbol_directory` rather than in a table of their own because they
+// describe exactly the instruments that table already lists; a parallel table would need the same
+// key, the same prune and the same instrument-class rules, and would drift from all three.
+
+export interface SymbolClassificationRow {
+  symbol: string;
+  sector: string | null;
+  industry: string | null;
+}
+
+export interface SymbolClassificationMatch extends SymbolClassificationRow {
+  classificationFetchedAt: string | null;
+}
+
+/**
+ * Returns only the id, unlike `startSymbolDirectoryRun`, which also returns the database clock.
+ * That timestamp exists so the directory's prune can compare against `fetched_at` on the same
+ * clock; this pass has no prune and compares nothing, so carrying it here would be dead weight.
+ */
+export const startSymbolClassificationRun = async (
+  db: DbQueryExecutor,
+  sourceVersion: string,
+): Promise<number> => {
+  const result = await db.query(
+    `insert into public.symbol_classification_runs (source_version) values ($1) returning id`,
+    [sourceVersion],
+  );
+  return Number((result.rows[0] as { id: number }).id);
+};
+
+export const finishSymbolClassificationRun = async (
+  db: DbQueryExecutor,
+  id: number,
+  outcome: { status: 'succeeded' | 'failed'; rowsWritten?: number; error?: string },
+) => {
+  await db.query(
+    `update public.symbol_classification_runs
+        set status = $2, rows_written = $3, error = $4, finished_at = now()
+      where id = $1`,
+    [id, outcome.status, outcome.rowsWritten ?? 0, outcome.error?.slice(0, 1_000) ?? null],
+  );
+};
+
+/**
+ * One statement, columnar arrays, joined on the primary key.
+ *
+ * Deliberately an `update ... from` and not an upsert: the directory owns which symbols exist, and
+ * a classification row for a symbol the directory has not listed is not a symbol this stack can
+ * chart. Such a row is silently skipped rather than inserted, so classification can never resurrect
+ * a delisted ticker the prune just removed.
+ *
+ * `coalesce(nullif(...))` keeps the previous value when the provider sends a blank: an empty field
+ * is far more often a gap in one response than a company genuinely losing its sector, and the prune
+ * already handles real disappearance by deleting the row outright. `classification_fetched_at`
+ * advances unconditionally, because it answers "when did we last check", not "when did this change"
+ * -- gating it on a difference would freeze the freshness signal for the ~99% of rows that never
+ * move.
+ */
+export const updateSymbolClassification = async (
+  db: DbQueryExecutor,
+  rows: readonly SymbolClassificationRow[],
+): Promise<number> => {
+  if (rows.length === 0) return 0;
+  const result = await db.query(
+    `update public.symbol_directory as directory
+        set sector = coalesce(nullif(incoming.sector, ''), directory.sector),
+            industry = coalesce(nullif(incoming.industry, ''), directory.industry),
+            classification_fetched_at = now()
+       from unnest($1::text[], $2::text[], $3::text[]) as incoming(symbol, sector, industry)
+      where directory.symbol = incoming.symbol`,
+    [rows.map((r) => r.symbol), rows.map((r) => r.sector), rows.map((r) => r.industry)],
+  );
+  return result.rowCount ?? 0;
+};
+
+/**
+ * Per-symbol lookup for the details pane.
+ *
+ * Rows with no classification are omitted rather than returned with two nulls: "not in the
+ * directory" and "in the directory but never classified" are the same answer to the caller, which
+ * falls back to its per-asset-class constant either way. Collapsing them here keeps the client from
+ * needing a sentinel to tell them apart.
+ */
+export const selectSymbolClassification = async (
+  db: DbQueryExecutor,
+  symbols: readonly string[],
+): Promise<SymbolClassificationMatch[]> => {
+  if (symbols.length === 0) return [];
+  const result = await db.query(
+    `select symbol, sector, industry, classification_fetched_at::text as classification_fetched_at
+       from public.symbol_directory
+      where symbol = any($1::text[])
+        and (sector is not null or industry is not null)`,
+    [symbols],
+  );
+  return result.rows.map((row) => {
+    const record = row as {
+      symbol: string;
+      sector: string | null;
+      industry: string | null;
+      classification_fetched_at: string | null;
+    };
+    return {
+      symbol: record.symbol,
+      sector: record.sector,
+      industry: record.industry,
+      classificationFetchedAt: record.classification_fetched_at,
+    };
+  });
 };

@@ -51,6 +51,16 @@ export interface AssetDetailStandard {
 export interface AssetDetails {
   assetType: AssetType;
   base: string;
+  /**
+   * Sector and industry, when the symbol directory carries them.
+   *
+   * Deliberately its own field rather than two more entries in `fields`: everything in that map is
+   * rendered as a row of the key-stats table, and classification belongs on the identity line under
+   * the company name. Absent means "no classification" -- the details pane then keeps the
+   * per-asset-class description it has always shown, which is why this is optional rather than a
+   * pair of nulls.
+   */
+  classification?: { sector: string | null; industry: string | null };
   currency: string;
   fields: Partial<Record<AssetDetailFieldKey, number | string | null>>;
   quote?: {

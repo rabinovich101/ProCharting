@@ -3708,6 +3708,35 @@ the `/scan` in-flight admission counter rather than queueing behind full-univers
 `lib/symbol-directory-service.ts` is the Next boundary, with its own two-second timeout because a
 slow directory must fall through to Yahoo rather than stall the search box.
 
+Sector and industry ride the same table on a **separate two-day cadence**. A
+`SymbolClassificationWorker` refreshes `symbol_directory.sector` / `.industry` every
+`SCANNER_SYMBOL_CLASSIFICATION_REFRESH_MS` (48h), fetching only `name`, `type`, `sector` and
+`industry` from the same America scan. The split is the point: a listing's name, venue and market
+cap turn over in hours, but a company's sector effectively never changes, so re-asking six times a
+day would be provider traffic buying nothing -- and keeping the passes apart means a slow
+classification scan can never delay a listing correction reaching search. The two cadences share a
+table without fighting because `upsertSymbolDirectory` names its columns explicitly: an
+`INSERT ... ON CONFLICT DO UPDATE SET <explicit list>` never touches a column absent from both
+lists, so the 6h identity pass leaves classification alone, and `classification_fetched_at` records
+the second cadence's freshness independently of `fetched_at`. The write is an `update ... from
+unnest(...)` joined on the primary key -- never an upsert -- so classification cannot resurrect a
+symbol the directory's prune has removed, and a blank upstream field coalesces to the stored value
+rather than erasing it. Runs are recorded in `symbol_classification_runs`; a failure is swallowed
+and the previous rows keep serving.
+
+`GET /symbols/classification?symbols=A,B,C` serves a bounded batch of exact symbols (indexed
+primary-key probes, so it sits outside `/scan`'s admission control like `/symbols`). A symbol that
+is unknown or unclassified is simply absent from the results, because both mean the same thing to
+the caller. `/api/asset-details` fetches it through `fetchSymbolClassification` **beside** the
+Finnhub/Yahoo fan-out rather than inside `loadStockDetails`: that loader throws when Finnhub is
+unconfigured or failing, and a provider outage must not hide a sector already sitting in our own
+database. It merges onto `AssetDetails.classification` -- deliberately not into `fields`, which
+renders as the key-stats table -- and the cache version moved to `v4` so no `v3` entry can serve the
+pane a fallback for its whole 15-minute TTL. The details pane renders `sector · industry` under the
+company name, falling back to the per-asset-class description (`Stocks · Equity`, `Crypto · Spot`)
+for crypto, forex, futures and anything the directory does not carry. See
+`design/DESIGN.md` § Symbol classification.
+
 The light scanner UI owns a searchable TradingView-style filter catalog and
 operator/value editor. Common market, currency, price, change, high/low, volume,
 and traded-value fields remain usable across normalized asset groups. The stock

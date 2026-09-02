@@ -19,10 +19,13 @@ const OPTIONS = {
   refineConcurrency: 4,
   refineMaxCandidates: 2_000,
   symbolDirectoryMaxLimit: 5,
+  // Deliberately tiny so the batch bound is reachable in a test.
+  symbolClassificationMaxSymbols: 3,
 };
 
 let baseLoadGate: Promise<void> | null = null;
 const symbolDirectoryQueries: string[] = [];
+const classificationQueries: string[] = [];
 
 const db = {
   query: async (text: string) => {
@@ -98,6 +101,19 @@ const db = {
             icon_url: null,
             market_cap: 3_500_000_000_000,
             tier: 10,
+          },
+        ],
+      };
+    }
+    if (text.includes('classification_fetched_at')) {
+      classificationQueries.push(text);
+      return {
+        rows: [
+          {
+            symbol: 'AAOI',
+            sector: 'Electronic Technology',
+            industry: 'Semiconductors',
+            classification_fetched_at: '2026-01-01T00:00:00.000Z',
           },
         ],
       };
@@ -302,4 +318,52 @@ test('the requested limit is capped by configuration', async () => {
   assert.equal(response.status, 200);
   // The cap lives in the parameter, so assert it through the call the handler made.
   assert.equal(symbolDirectoryQueries.length, 1);
+});
+
+test('GET /symbols/classification returns the sector and industry for a batch', async () => {
+  const response = await fetch(`${base}/symbols/classification?symbols=AAOI,nvda`);
+  assert.equal(response.status, 200);
+  const payload = (await response.json()) as {
+    results: Array<{ symbol: string; sector: string; industry: string }>;
+    total: number;
+  };
+  assert.equal(payload.total, 1);
+  assert.deepEqual(payload.results[0], {
+    symbol: 'AAOI',
+    sector: 'Electronic Technology',
+    industry: 'Semiconductors',
+    classificationFetchedAt: '2026-01-01T00:00:00.000Z',
+  });
+  // Lower case in, upper case out: the directory stores upper-case tickers, so a request that did
+  // not normalise would silently match nothing.
+  assert.ok(classificationQueries.length > 0);
+});
+
+test('an empty symbols list is an answer, not an error', async () => {
+  const response = await fetch(`${base}/symbols/classification?symbols=`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { results: [], total: 0 });
+});
+
+test('the batch is bounded', async () => {
+  const response = await fetch(`${base}/symbols/classification?symbols=A,B,C,D`);
+  assert.equal(response.status, 400);
+  const payload = (await response.json()) as { error: string };
+  assert.match(payload.error, /at most 3 entries/);
+});
+
+test('duplicates collapse before the bound is applied', async () => {
+  // Four entries, three distinct: a repeated symbol in the query string is a caller artefact, not a
+  // reason to reject a request the service can answer.
+  const response = await fetch(`${base}/symbols/classification?symbols=AAOI,AAOI,NVDA,SPY`);
+  assert.equal(response.status, 200);
+});
+
+test('a malformed ticker is rejected rather than queried', async () => {
+  const response = await fetch(
+    `${base}/symbols/classification?symbols=${encodeURIComponent("AAOI';drop table--")}`,
+  );
+  assert.equal(response.status, 400);
+  const payload = (await response.json()) as { error: string };
+  assert.match(payload.error, /invalid ticker/);
 });

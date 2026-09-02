@@ -6,6 +6,7 @@ import {
   normalizeStockDetails,
 } from '@/lib/assetDetailsProviders';
 import { redisJsonCache, setBoundedCacheEntry } from '@/lib/redis-cache';
+import { fetchSymbolClassification } from '@/lib/symbol-directory-service';
 import { fetchYahooChartData } from '../stocks/_lib';
 
 export const runtime = 'nodejs';
@@ -29,7 +30,9 @@ const ALLOWED_VENUES = new Set([
 const cache = new Map<string, { details: AssetDetails; expiresAt: number }>();
 // Keyed by version+venue+symbol+base, so rule changes cannot reuse older normalized entries.
 const CACHE_MAX_ENTRIES = 500;
-const CACHE_VERSION = 'v3';
+// v4 adds `classification`; a v3 entry has none, and serving one would render the fallback line
+// for the whole 15 minutes of its TTL.
+const CACHE_VERSION = 'v4';
 
 const fetchJson = async (url: string | URL): Promise<unknown> => {
   const response = await fetch(url, { cache: 'no-store' });
@@ -128,6 +131,26 @@ const loadFuturesDetails = async (
   });
 };
 
+/**
+ * Classification is fetched beside the provider call, never inside it.
+ *
+ * `loadStockDetails` throws when Finnhub is unconfigured or failing, and the route answers 502. If
+ * this lookup lived in there, a Finnhub outage would also hide a sector already sitting in our own
+ * database. Failures degrade to `null`, which the details pane renders as its per-asset-class
+ * fallback -- exactly the behaviour that shipped before classification existed.
+ */
+const loadClassification = async (
+  symbol: string,
+): Promise<AssetDetails['classification'] | null> => {
+  try {
+    const [match] = await fetchSymbolClassification([symbol]);
+    if (!match || (match.sector === null && match.industry === null)) return null;
+    return { sector: match.sector, industry: match.industry };
+  } catch {
+    return null;
+  }
+};
+
 const getAssetType = (venue: string): AssetType => {
   if (venue === 'stocks') return 'stock';
   if (venue.includes('futures') || venue.includes('coinm') || venue.includes('inverse'))
@@ -167,12 +190,17 @@ export async function GET(request: Request) {
   }
 
   try {
-    const details =
+    // In parallel, so the classification read costs no latency on top of the provider fan-out.
+    const [loaded, classification] = await Promise.all([
       assetType === 'stock'
-        ? await loadStockDetails(symbol, base)
+        ? loadStockDetails(symbol, base)
         : assetType === 'futures'
-          ? await loadFuturesDetails(venue, symbol, base)
-          : await loadCryptoDetails(symbol, base);
+          ? loadFuturesDetails(venue, symbol, base)
+          : loadCryptoDetails(symbol, base),
+      // Only equities are classified; crypto and futures reach this route too and have no sector.
+      assetType === 'stock' ? loadClassification(symbol) : Promise.resolve(null),
+    ]);
+    const details: AssetDetails = classification ? { ...loaded, classification } : loaded;
     setBoundedCacheEntry(cache, key, { details, expiresAt: now + ttl }, CACHE_MAX_ENTRIES);
     await redisJsonCache.set(redisKey, details, ttl);
 

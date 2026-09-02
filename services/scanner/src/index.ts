@@ -16,6 +16,7 @@ import { isInterval } from './intervals.ts';
 import { ScannerWorkerLeader, type AdvisoryLockClient } from './leader-lock.ts';
 import { createServer } from './server.ts';
 import { SnapshotWorker } from './snapshot-worker.ts';
+import { SymbolClassificationWorker } from './symbol-classification-worker.ts';
 import { SymbolDirectoryWorker } from './symbol-directory-worker.ts';
 
 if (!config.databaseUrl) {
@@ -50,10 +51,16 @@ const symbolDirectoryWorker = new SymbolDirectoryWorker(db, {
   minPruneRows: config.symbolDirectoryMinPruneRows,
 });
 
+const symbolClassificationWorker = new SymbolClassificationWorker(db, {
+  refreshMs: config.symbolClassificationRefreshMs,
+  timeoutMs: config.symbolClassificationTimeoutMs,
+});
+
 const workersEnabled =
   config.snapshotWorkerEnabled ||
   config.fundamentalsWorkerEnabled ||
-  config.symbolDirectoryWorkerEnabled;
+  config.symbolDirectoryWorkerEnabled ||
+  config.symbolClassificationWorkerEnabled;
 let workerLeadershipReady = !workersEnabled;
 
 const server = createServer(db, {
@@ -66,6 +73,7 @@ const server = createServer(db, {
   refineConcurrency: config.refineConcurrency,
   refineMaxCandidates: config.refineMaxCandidates,
   symbolDirectoryMaxLimit: config.symbolDirectoryMaxLimit,
+  symbolClassificationMaxSymbols: config.symbolClassificationMaxSymbols,
   isReady: workersEnabled ? () => workerLeadershipReady : undefined,
 });
 
@@ -74,6 +82,7 @@ const stopWorkers = async (): Promise<void> => {
     snapshotWorker.stop(),
     fundamentalsWorker.stop(),
     symbolDirectoryWorker.stop(),
+    symbolClassificationWorker.stop(),
   ]);
 };
 
@@ -112,6 +121,7 @@ const workerLeader = workersEnabled
         if (config.snapshotWorkerEnabled) snapshotWorker.start();
         if (config.fundamentalsWorkerEnabled) fundamentalsWorker.start();
         if (config.symbolDirectoryWorkerEnabled) symbolDirectoryWorker.start();
+        if (config.symbolClassificationWorkerEnabled) symbolClassificationWorker.start();
         workerLeadershipReady = true;
         console.log('[scanner] acquired worker leadership');
       },
@@ -148,7 +158,7 @@ process.on('SIGINT', () => shutdown());
 
 server.listen(config.port, () => {
   console.log(
-    `[scanner] listening on :${config.port}; algo=${SCANNER_ALGO_VERSION}, intervals=${config.snapshotIntervals.join(',')}, snapshot worker=${config.snapshotWorkerEnabled ? 'on' : 'off'}, fundamentals worker=${config.fundamentalsWorkerEnabled ? 'on' : 'off'}, symbol directory worker=${config.symbolDirectoryWorkerEnabled ? 'on' : 'off'}`,
+    `[scanner] listening on :${config.port}; algo=${SCANNER_ALGO_VERSION}, intervals=${config.snapshotIntervals.join(',')}, snapshot worker=${config.snapshotWorkerEnabled ? 'on' : 'off'}, fundamentals worker=${config.fundamentalsWorkerEnabled ? 'on' : 'off'}, symbol directory worker=${config.symbolDirectoryWorkerEnabled ? 'on' : 'off'}, symbol classification worker=${config.symbolClassificationWorkerEnabled ? 'on' : 'off'}`,
   );
 });
 

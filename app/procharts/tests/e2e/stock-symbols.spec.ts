@@ -219,6 +219,16 @@ const installMarketMocks = async (
               assetType: 'stock',
               base: symbol,
               currency: 'USD',
+              // SKHY stays unclassified on purpose: it is the fixture that proves the details pane
+              // still falls back to its per-asset-class description.
+              ...(symbol === 'SKHY'
+                ? {}
+                : {
+                    classification: {
+                      sector: 'Electronic Technology',
+                      industry: 'Telecommunications Equipment',
+                    },
+                  }),
               fields:
                 symbol === 'SKHY'
                   ? {}
@@ -568,6 +578,9 @@ test('SKHY details show the chart listing currency without cross-listing fundame
   await expect(page.getByText('KRW', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Market capitalization')).toBeVisible();
   await expect(page.getByText('2.99 M', { exact: true })).toHaveCount(0);
+  // Unclassified is not empty: an instrument the directory does not carry keeps the
+  // per-asset-class description rather than blanking the line or printing a dash.
+  await expect(page.locator('.wb-details-sector')).toHaveText('Stocks · Equity');
 });
 
 test('authenticated stock details use stock-specific key stats', async ({ page }) => {
@@ -580,7 +593,12 @@ test('authenticated stock details use stock-specific key stats', async ({ page }
   await page.getByLabel('Search symbols').fill('AAPL');
   await page.getByRole('option', { name: /AAPL.*Apple Inc/i }).click();
 
-  await expect(page.getByText('Stocks · Equity')).toBeVisible();
+  // The classification line renders the provider's own vocabulary and title case, so it reads
+  // exactly as it does on tradingview.com rather than as a per-asset-class constant.
+  await expect(
+    page.getByText('Electronic Technology · Telecommunications Equipment'),
+  ).toBeVisible();
+  await expect(page.getByText('Stocks · Equity')).toHaveCount(0);
   await expect(page.getByText('Stock key stats')).toBeVisible();
   await expect(page.getByText('Market capitalization')).toBeVisible();
   await expect(page.getByText('4.64 T USD')).toBeVisible();

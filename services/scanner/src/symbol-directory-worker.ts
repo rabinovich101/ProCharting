@@ -38,20 +38,22 @@ export const refreshSymbolDirectory = async (
   db: Db,
   options: SymbolDirectoryWorkerOptions,
 ): Promise<SymbolDirectoryRefreshSummary> => {
-  const runId = await startSymbolDirectoryRun(db, SYMBOL_DIRECTORY_SOURCE_VERSION);
-  const startedAt = new Date();
+  // `startedAt` is the database's clock, not this process's: the prune compares it against
+  // `fetched_at`, which the upsert writes as `now()`. Both sides of that predicate have to come
+  // from the same clock or a fast app clock deletes the rows the run has just written.
+  const run = await startSymbolDirectoryRun(db, SYMBOL_DIRECTORY_SOURCE_VERSION);
   try {
     const rows = await fetchSymbolDirectory(options.timeoutMs);
     const rowsWritten = await upsertSymbolDirectory(db, rows, SYMBOL_DIRECTORY_SOURCE_VERSION);
     const rowsRemoved =
       rowsWritten >= options.minPruneRows
-        ? await deleteStaleSymbolDirectoryRows(db, SYMBOL_DIRECTORY_SOURCE_VERSION, startedAt)
+        ? await deleteStaleSymbolDirectoryRows(db, SYMBOL_DIRECTORY_SOURCE_VERSION, run.startedAt)
         : 0;
-    await finishSymbolDirectoryRun(db, runId, { status: 'succeeded', rowsWritten });
+    await finishSymbolDirectoryRun(db, run.id, { status: 'succeeded', rowsWritten });
     return { status: 'succeeded', rowsWritten, rowsRemoved };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'symbol directory refresh failed';
-    await finishSymbolDirectoryRun(db, runId, { status: 'failed', error: message });
+    await finishSymbolDirectoryRun(db, run.id, { status: 'failed', error: message });
     return { status: 'failed', rowsWritten: 0, rowsRemoved: 0, error: message };
   }
 };
