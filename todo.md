@@ -71,29 +71,50 @@ User: "i think it's issue needs to be solved in some way not only for VST".
 - [x] 7. Browser verification incl. the A/B on the closed-bar rewrite.
 - [x] 8. `ARCHITECTURE.md` updated; review below.
 
+### Deployment and repair safety follow-up
+
+- [x] Make short ambiguous non-seasonal Yahoo-only phase models fail closed and let SIP
+  phases remain the sole authoritative anchors when present.
+- [x] Confirm PR #328 merged and identify the immutable production release SHA.
+- [x] Stop the queued release after pre-deploy review found a DST-transition corruption case.
+- [x] Make daily live-row realignment use Yahoo's authoritative current-session start.
+- [x] Make the historical repair fail closed for repeated unpaired non-hour phase regimes while still deleting proven quote-row twins.
+- [x] Make the repair inspect the whole lake by default and surface every repairable or fail-closed series in the dry run.
+- [x] Add fall/spring DST-transition and full-scan regression coverage.
+- [x] Run the focused and full market-data/app verification suites.
+- [ ] Commit, push, merge, and complete the health-gated VM deployment.
+- [ ] Run the repair dry-run in the deployed lake container; review every proposed timestamp.
+- [ ] Apply once only if the dry run matches the known live-quote pattern, then prove a zero-work rerun.
+- [ ] Verify production daily charts in a browser with network and console inspection.
+- [ ] Record release, repair counts, verification, and final clean-tree state in the review.
+
 ## Review
 
 ### What changed
 
 **1. `reviseFormingCandleFromQuote` (`features/chart/lib/candle-series.ts`), called from
 `ChartWorkspace.tsx`.** The stream-idle fallback was extracted out of the effect so its rule is
-testable, and bounded twice. It now runs only for venues that hold their own exchange socket
-(`isYahooFinanceVenue` is the existing transport fork), and only when the newest candle's interval
-is still open by `selectOpenBarClose`. The effect keeps just the quiet-poll counter, now keyed by
-symbol+timeframe instead of symbol.
+testable, and bounded twice. The fallback now labels only true crypto WebSocket venues as streamed;
+polling-based expression panes no longer take the stream-idle path. Its quiet-poll counter is keyed
+by pane index, symbol, and timeframe so duplicate panes cannot age one another's state.
 
 **2. `realignYahooDailyLiveQuote` (`services/market-data/src/upstream/stocks.ts`).** Re-keys a
-daily row stamped at `regularMarketTime` onto the phase of the newest settled row in the same
-response; merges into a collision with `max` volume rather than a sum. The phase is read from the
-response, never assumed, because the path also serves indices, forex, commodities and bonds. It
-fires only on an exact `regularMarketTime` match, which is what leaves a legitimate DST phase shift
-alone. `parseYahooCandles` now forks on interval: `1d` here, intraday to `omitYahooIntradayLiveQuote`.
+daily row stamped at `regularMarketTime` onto Yahoo's explicit
+`currentTradingPeriod.regular.start`. Missing or inconsistent session metadata fails closed, so
+the first bar after either DST transition cannot inherit yesterday's phase. Exact-open and
+close-time duplicates merge into one cumulative-session candle, preserving the original open,
+the high/low envelope, latest close, and maximum volume.
 
-**3. `services/market-data/src/repair-daily-candles.ts`.** Clears the rows persisted before that
-existed. It has no metadata clock to consult, so it judges by position: a row is foreign when its
-phase differs from its predecessor's and either its timestamp carries seconds or its successor's
-phase differs too. A foreign row whose day already has a canonical bar is deleted; one that is its
-day's only record is re-keyed first, in the same transaction.
+**3. `services/market-data/src/repair-daily-candles.ts`.** Clears rows persisted before the ingest
+fix. Yahoo/legacy phases vote on a dominant phase, SIP timestamps anchor it, and external rows
+remain protected. Short ambiguous non-seasonal Yahoo-only models—including ties and weak unpaired
+pluralities—fail closed; repeated unpaired non-hour phases also stop the whole series rather than
+being rewritten as orphans. When SIP evidence exists, only SIP phases are authoritative anchors.
+Supported one-hour seasonal regimes survive while lone same-day twins are deleted; unoccupied
+one-hour singletons are never moved speculatively.
+Orphan snapshots merge onto one canonical key using the latest close and cumulative envelope. The
+default scan is uncapped and reports exact totals plus each fail-closed series as `skipped`. Apply mode locks the table, reloads and replans
+inside the transaction, deletes proven originals, then inserts replacements before commit.
 
 **4. `app/api/stocks/route.ts`.** A cached snapshot answers outright only under 30 seconds old;
 older, it waits up to 1.5s on the refresh already in flight and prefers it, still falling back to

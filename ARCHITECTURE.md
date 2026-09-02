@@ -1203,11 +1203,11 @@ close, high and low with today's price every five seconds. That is what the 2026
 caught: VST showing `O 136.50 H 139.28 L 134.90` (Sep 1's real values) with `C 137.65` ticking, and
 no Sep 2 candle anywhere. A missing current-day candle looked like a present one to the legend,
 indicators, drawings and alerts, which is why it went unreported for so long. `reviseFormingCandleFromQuote`
-now owns the decision and bounds it twice: the venue must hold its own exchange socket
-(`isYahooFinanceVenue` is that transport fork — the Yahoo-served venues reach the same lake over the
-SSE relay that already feeds this quote, so a fallback there can only invent a disagreement with
-itself), and the newest candle's interval must still be open by `selectOpenBarClose`. The quiet-poll
-counter is keyed by symbol *and* timeframe, since two panes on one symbol at different timeframes are
+now owns the decision and bounds it twice: only `isCryptoWebSocketVenue` transports are treated as
+streamed, and the newest candle's interval must still be open by `selectOpenBarClose`. Yahoo-backed
+and expression panes poll rather than owning an exchange socket, so they never enter the stream-idle
+fallback. The quiet-poll counter is keyed by pane index, symbol, and timeframe, since duplicate panes
+on one symbol and timeframe still have independent histories and polling state; different timeframes are
 different intervals. Verified live on 2026-09-02 with today's bar withheld at the data layer: across
 ten quote polls the Sep 1 bar held its real `138.08` close while the quote moved between `139.60` and
 `139.88`; reverting the guard reproduced the corruption within three polls, `C 138.08 -> 139.67` with
@@ -1501,28 +1501,28 @@ reason to bypass the canonical lake.
   beside a real `2026-08-24T13:30:00Z` on SPY, NVDA, AAPL and nine others, and
   VST additionally at `2026-08-12T14:16:41Z` and `18:44:04Z`, mid-session — which
   the SSE tail then shipped to charts as two candles for one day.
-  `realignYahooDailyLiveQuote` (`upstream/stocks.ts`) re-keys that row onto the
-  phase of the newest settled row in the same response, merging into a collision
-  with `max` volume rather than a sum, since one cumulative session observed
-  twice must not be added. The phase is read from the response instead of assumed
-  because the same path serves indices, forex, commodities and bonds, whose daily
-  bars do not sit on New York's 13:30Z; taking it from the newest settled row
-  makes a DST change carry itself. The row is touched only when its key is
-  exactly `regularMarketTime`, which is what leaves the first bar of a new DST
-  regime — legitimately an hour off the previous phase — alone.
+  `realignYahooDailyLiveQuote` (`upstream/stocks.ts`) re-keys that row onto Yahoo's
+  explicit `currentTradingPeriod.regular.start`. It fails closed when session
+  metadata is absent or inconsistent, so the first bar after either DST transition
+  cannot inherit yesterday's phase. When the canonical key already exists, all
+  cumulative observations collapse into one candle: original open, high/low
+  envelope, latest close, and maximum volume.
   `src/repair-daily-candles.ts` (`npm run repair-daily`) clears rows persisted
-  before this existed. It cannot use the metadata clock, so it judges by position:
-  a row is foreign when its phase differs from its predecessor's and either its
-  timestamp carries seconds (exchanges open on whole minutes; a trade clock does
-  not) or its successor's phase differs too. Counting how often a phase appears
-  is not enough — `regularMarketTime` at a market close lands on the same wall
-  clock every time, and APP accrued three separate rows at exactly `20:00:01`. A
-  row missing either neighbour is always left alone, because the newest row in a
-  series can legitimately be the first bar of a new DST regime. A foreign row
-  whose day already has a canonical bar is deleted, since that bar is the later
-  settled observation of the same session and increasingly an `alpaca_sip` row;
-  a foreign row that is its day's only record is re-keyed first, inside one
-  transaction with the delete.
+  before this existed. Minute-aligned Yahoo/legacy phases vote on the dominant
+  phase, `alpaca_sip` phases are the sole authoritative anchors when present, and other
+  external rows neither vote nor become mutation targets. Short ambiguous non-seasonal
+Yahoo-only models—including ties and weak unpaired pluralities—fail closed. Repeated
+off-canonical non-hour phases are mutable only when every occurrence has a canonical twin;
+otherwise the whole series fails closed as a possible real schedule regime. A one-hour
+  sibling is canonical only with repeated observations,
+  a newest-tail observation, or SIP evidence; a lone same-day twin can be deleted
+  when its canonical key exists, but an unoccupied seasonal singleton is never
+  re-keyed speculatively. Multiple orphan snapshots merge onto one canonical key
+  with their original open, high/low envelope, latest close, and maximum volume.
+  The default scan is uncapped and lists every fail-closed series with a `skipped` total,
+  so zero planned mutations cannot be mistaken for a fully clean lake. Apply mode takes a table lock, reloads and replans
+  each series inside its transaction, deletes proven originals, inserts any
+  replacements, and reports the locked plan rather than the earlier preview.
 - **Weekly and monthly candles are Yahoo-only and calendar-canonicalized.**
   Alpaca exposes no `1Week`/`1Month` timeframe, and neither interval is derived
   from daily bars, so `1w`/`1M` come straight from Yahoo `1wk`/`1mo`. Yahoo does

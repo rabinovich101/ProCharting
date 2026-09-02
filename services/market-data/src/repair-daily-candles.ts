@@ -22,8 +22,8 @@
  *
  * The canonical phase is read from the series rather than assumed, because this table also
  * holds indices, forex, commodities and bonds, whose daily bars do not sit on New York's
- * 13:30Z. See `isForeignPhase` for how a live-quote key is told apart from the one real
- * reason a daily phase moves, a DST switch.
+ * 13:30Z. `inferCanonicalPhases` preserves a supported one-hour seasonal phase while the
+ * per-row planner removes or re-keys quote-clock observations around those anchors.
  *
  * Usage: npm --prefix services/market-data run repair-daily -- [--limit=N] [--sleep-ms=N] [--dry-run]
  */
@@ -31,13 +31,17 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { config } from './config.ts';
-import { createDb, upsertCandlesInTransactionDetailed, type Db } from './db.ts';
+import {
+  createDb,
+  upsertCandlesInTransactionDetailed,
+  type Db,
+  type DbQueryExecutor,
+} from './db.ts';
 import { INTERVAL_MS } from './intervals.ts';
 import { isVenue, type SourcedCandle, type Venue } from './types.ts';
 
 const DAY_MS = INTERVAL_MS['1d'];
 const MINUTE_MS = INTERVAL_MS['1m'];
-const DEFAULT_LIMIT = 5_000;
 const DEFAULT_SLEEP_MS = 25;
 
 export interface DailySeriesKey {
@@ -52,9 +56,19 @@ export interface DailyRepairPlan {
   rekeyed: SourcedCandle[];
 }
 
+export interface DailyRepairRekeyMapping {
+  sourceTime: number;
+  targetTime: number;
+}
+
+export interface DailyRepairPreview {
+  plan: DailyRepairPlan;
+  rekeyMappings: DailyRepairRekeyMapping[];
+}
+
 export interface DailyRepairDependencies {
   load(key: DailySeriesKey): Promise<SourcedCandle[]>;
-  apply(key: DailySeriesKey, plan: DailyRepairPlan): Promise<void>;
+  apply(key: DailySeriesKey, plan: DailyRepairPlan): Promise<DailyRepairPlan | void>;
   sleep(ms: number): Promise<void>;
 }
 
@@ -63,11 +77,61 @@ export interface DailyRepairSummary {
   repaired: number;
   deleted: number;
   rekeyed: number;
+  skipped: number;
   failed: number;
 }
 
+const isoTime = (time: number): string => new Date(time).toISOString();
+
+/**
+ * Describe every row a dry run would remove and the exact source-to-target moves selected
+ * by the planner. Validate the provenance before printing so the preview cannot invent,
+ * omit or mislabel a write target if the planner's shape changes later.
+ */
+export const formatDailyRepairDryRun = (
+  key: DailySeriesKey,
+  plan: DailyRepairPlan,
+  rekeyMappings: readonly DailyRepairRekeyMapping[],
+): string => {
+  const deleteTimes = new Set(plan.deleteTimes);
+  const targetTimes = new Set(plan.rekeyed.map((row) => row.time));
+  const sourceTimes = new Set<number>();
+  const mappedTargets = new Set<number>();
+  for (const mapping of rekeyMappings) {
+    if (
+      sourceTimes.has(mapping.sourceTime) ||
+      !deleteTimes.has(mapping.sourceTime) ||
+      !targetTimes.has(mapping.targetTime)
+    ) {
+      throw new Error(`Invalid re-key preview for ${key.venue}:${key.symbol}.`);
+    }
+    sourceTimes.add(mapping.sourceTime);
+    mappedTargets.add(mapping.targetTime);
+  }
+  if ([...targetTimes].some((targetTime) => !mappedTargets.has(targetTime))) {
+    throw new Error(`Cannot describe every re-key target for ${key.venue}:${key.symbol}.`);
+  }
+
+  const sortedMappings = [...rekeyMappings].sort(
+    (left, right) => left.sourceTime - right.sourceTime || left.targetTime - right.targetTime,
+  );
+
+  return (
+    `[repair-daily] would drop ${plan.deleteTimes.length} and re-key ` +
+    `${plan.rekeyed.length} row(s) for ${key.venue}:${key.symbol}: ` +
+    `delete-times=${plan.deleteTimes.map(isoTime).join(', ')}; ` +
+    `re-key-mappings=${
+      sortedMappings.length > 0
+        ? sortedMappings
+            .map(({ sourceTime, targetTime }) => `${isoTime(sourceTime)} -> ${isoTime(targetTime)}`)
+            .join(', ')
+        : 'none'
+    }`
+  );
+};
+
 interface DailyRepairCliOptions {
-  limit: number;
+  limit: number | null;
   sleepMs: number;
   dryRun: boolean;
 }
@@ -105,40 +169,103 @@ export const parseDailyRepairArgs = (argv: string[]): DailyRepairCliOptions => {
   }
 
   return {
-    limit: parsePositiveInteger(options.get('limit'), '--limit', DEFAULT_LIMIT, 1),
+    limit:
+      options.get('limit') === undefined
+        ? null
+        : parsePositiveInteger(options.get('limit'), '--limit', 1, 1),
     sleepMs: parsePositiveInteger(options.get('sleep-ms'), '--sleep-ms', DEFAULT_SLEEP_MS, 0),
     dryRun,
   };
 };
 
 /**
- * Whether a row's timestamp phase is foreign to the rows around it.
+ * Model safety constraints used before any row can be classified as foreign.
  *
- * Counting how often a phase appears is not enough: `regularMarketTime` at a market close
- * lands on the same wall clock every time, so APP accrued three separate rows at exactly
- * `20:00:01` and any count threshold would have blessed that as a real phase. Position is
- * what separates them. A genuine phase change is a DST switch, and every row after it keeps
- * the new phase, so the row that starts one always has a successor sharing it. A live-quote
- * key never does -- real bars sit on both sides.
- *
- * The sub-minute clause is a second, independent catch: exchanges open on whole minutes and
- * a trade clock does not, so a row carrying seconds is a quote key even when a neighbouring
- * row happens to share its phase.
- *
- * A row missing either neighbour is always left alone. The newest row in a series can
- * legitimately be the first bar of a new DST regime, and there is nothing after it yet to
- * prove otherwise.
+ * Minute-aligned Yahoo and legacy rows vote on the dominant phase; SIP rows are explicit
+ * anchors, while other external rows never vote. A weak non-seasonal plurality fails closed.
+ * A repeated off-canonical phase is repairable only when every occurrence has a canonical
+ * twin; otherwise it may be a real non-hour schedule regime. An unproven one-hour sibling
+ * may be deleted when its canonical twin exists, but is never re-keyed speculatively.
  */
-const isForeignPhase = (
-  row: SourcedCandle,
-  previous: SourcedCandle | undefined,
-  next: SourcedCandle | undefined,
-): boolean => {
-  if (!previous) return false;
-  const phase = row.time % DAY_MS;
-  const previousDiffers = previous.time % DAY_MS !== phase;
-  if (row.time % MINUTE_MS !== 0 && previousDiffers) return true;
-  return previousDiffers && next !== undefined && next.time % DAY_MS !== phase;
+const HOUR_MS = 60 * MINUTE_MS;
+const MIN_NON_SEASONAL_PHASE_DOMINANCE = 3;
+
+const isRepairableYahooSource = (row: SourcedCandle): boolean =>
+  row.sourceProvider === 'yahoo' || row.sourceProvider === 'legacy';
+
+const isPhaseModelSource = (row: SourcedCandle): boolean =>
+  isRepairableYahooSource(row) || row.sourceProvider === 'alpaca_sip';
+
+const phaseDistance = (left: number, right: number): number => {
+  const distance = Math.abs(left - right);
+  return Math.min(distance, DAY_MS - distance);
+};
+
+const projectToPhase = (time: number, phase: number): number =>
+  Math.floor((time - phase) / DAY_MS) * DAY_MS + phase;
+
+/**
+ * Infer only phases strong enough to protect as canonical.
+ *
+ * Alpaca SIP rows are authoritative anchors. Other external rows remain protected from
+ * repair, but never vote on what Yahoo's canonical phase is. Yahoo-only series use the
+ * dominant minute-aligned phase. A one-hour sibling is protected only when it has enough
+ * evidence to be a seasonal regime: two observations, the newest minute-aligned tail, or
+ * an explicit SIP anchor. A weak non-seasonal plurality makes the series ambiguous, so the
+ * repair does nothing.
+ */
+const inferCanonicalPhases = (rows: readonly SourcedCandle[]): Set<number> | null => {
+  const counts = new Map<number, number>();
+  const authoritative = new Set<number>();
+  let finalMinuteAlignedPhase: number | undefined;
+
+  for (const row of rows) {
+    const phase = row.time % DAY_MS;
+    if (row.sourceProvider === 'alpaca_sip') authoritative.add(phase);
+    if (isPhaseModelSource(row) && row.time % MINUTE_MS === 0) {
+      counts.set(phase, (counts.get(phase) ?? 0) + 1);
+      finalMinuteAlignedPhase = phase;
+    }
+  }
+
+  const ranked = [...counts.entries()].sort(
+    ([leftPhase, leftCount], [rightPhase, rightCount]) =>
+      rightCount - leftCount || leftPhase - rightPhase,
+  );
+  const primary = ranked[0];
+  if (authoritative.size === 0 && primary !== undefined) {
+    const [primaryPhase, primaryCount] = primary;
+    const competing = ranked
+      .slice(1)
+      .some(
+        ([phase, count]) => phaseDistance(primaryPhase, phase) !== HOUR_MS && count >= primaryCount,
+      );
+    if (competing) return null;
+
+    const weakPlurality = ranked
+      .slice(1)
+      .some(
+        ([phase, count]) =>
+          phaseDistance(primaryPhase, phase) !== HOUR_MS &&
+          primaryCount < count * MIN_NON_SEASONAL_PHASE_DOMINANCE,
+      );
+    if (weakPlurality) return null;
+  }
+
+  const anchors = new Set(authoritative);
+  if (authoritative.size === 0 && primary !== undefined) anchors.add(primary[0]);
+  const canonical = new Set(anchors);
+  for (const [phase, count] of counts) {
+    const isSeasonalSibling = [...anchors].some(
+      (anchor) => phaseDistance(anchor, phase) === HOUR_MS,
+    );
+    const hasRegimeEvidence =
+      count >= 2 || phase === finalMinuteAlignedPhase || authoritative.has(phase);
+    if (isSeasonalSibling && hasRegimeEvidence) {
+      canonical.add(phase);
+    }
+  }
+  return canonical;
 };
 
 /**
@@ -147,33 +274,110 @@ const isForeignPhase = (
  * Returns an empty plan when nothing is foreign, so a clean or too-short series is left
  * exactly as it is.
  */
-export const planDailyCandleRepair = (rows: readonly SourcedCandle[]): DailyRepairPlan => {
+export const planDailyCandleRepairPreview = (
+  rows: readonly SourcedCandle[],
+): DailyRepairPreview => {
   const plan: DailyRepairPlan = { deleteTimes: [], rekeyed: [] };
-  const foreign = rows.map((row, index) => isForeignPhase(row, rows[index - 1], rows[index + 1]));
-  if (!foreign.some(Boolean)) return plan;
-
-  const canonicalRows = rows.filter((_row, index) => !foreign[index]);
-  const occupied = new Set(canonicalRows.map((row) => row.time));
-
-  for (const [index, row] of rows.entries()) {
-    if (!foreign[index]) continue;
-
-    // The neighbouring canonical row carries the phase in force around this timestamp, so
-    // a DST change moves the target with the series instead of against it.
-    const neighbour =
-      canonicalRows.filter((candidate) => candidate.time <= row.time).at(-1) ?? canonicalRows[0];
-    if (!neighbour) continue;
-    const phase = neighbour.time % DAY_MS;
-    const target = Math.floor((row.time - phase) / DAY_MS) * DAY_MS + phase;
-
-    plan.deleteTimes.push(row.time);
-    if (occupied.has(target)) continue;
-    occupied.add(target);
-    plan.rekeyed.push({ ...row, time: target });
+  const rekeyMappings: DailyRepairRekeyMapping[] = [];
+  const canonicalPhases = inferCanonicalPhases(rows);
+  if (canonicalPhases === null || canonicalPhases.size === 0) {
+    return { plan, rekeyMappings };
   }
 
-  return plan;
+  const canonical = rows.map((row) => canonicalPhases.has(row.time % DAY_MS));
+  const canonicalRows = rows.filter((_row, index) => canonical[index]);
+  const occupied = new Set(canonicalRows.map((row) => row.time));
+  const previousCanonical: Array<SourcedCandle | undefined> = [];
+  const nextCanonical: Array<SourcedCandle | undefined> = [];
+  const rekeyedByTime = new Map<number, SourcedCandle>();
+
+  let anchor: SourcedCandle | undefined;
+  for (const [index, row] of rows.entries()) {
+    previousCanonical[index] = anchor;
+    if (canonical[index]) anchor = row;
+  }
+  anchor = undefined;
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    nextCanonical[index] = anchor;
+    if (canonical[index]) anchor = rows[index];
+  }
+
+  const occupiedTargetsFor = (row: SourcedCandle): Set<number> => {
+    const targets = new Set<number>();
+    for (const phase of canonicalPhases) {
+      const target = projectToPhase(row.time, phase);
+      if (occupied.has(target)) targets.add(target);
+    }
+    return targets;
+  };
+
+  const offCanonicalByPhase = new Map<number, SourcedCandle[]>();
+  for (const [index, row] of rows.entries()) {
+    if (!isRepairableYahooSource(row) || canonical[index]) continue;
+    const phase = row.time % DAY_MS;
+    const phaseRows = offCanonicalByPhase.get(phase) ?? [];
+    phaseRows.push(row);
+    offCanonicalByPhase.set(phase, phaseRows);
+  }
+  const hasSupportedUnpairedPhase = [...offCanonicalByPhase.values()].some(
+    (phaseRows) =>
+      phaseRows.length >= 2 && phaseRows.some((row) => occupiedTargetsFor(row).size === 0),
+  );
+  if (hasSupportedUnpairedPhase) return { plan, rekeyMappings };
+
+  const queueRekey = (row: SourcedCandle, target: number) => {
+    rekeyMappings.push({ sourceTime: row.time, targetTime: target });
+    const existing = rekeyedByTime.get(target);
+    rekeyedByTime.set(
+      target,
+      existing === undefined
+        ? { ...row, time: target }
+        : {
+            ...row,
+            time: target,
+            open: existing.open,
+            high: Math.max(existing.high, row.high),
+            low: Math.min(existing.low, row.low),
+            volume: Math.max(existing.volume, row.volume),
+          },
+    );
+  };
+
+  for (const [index, row] of rows.entries()) {
+    if (!isRepairableYahooSource(row) || canonical[index]) continue;
+
+    const occupiedTargets = occupiedTargetsFor(row);
+
+    if (occupiedTargets.size === 1) {
+      plan.deleteTimes.push(row.time);
+      continue;
+    }
+    if (occupiedTargets.size > 1) continue;
+
+    const isUnprovenSeasonalPhase = [...canonicalPhases].some(
+      (phase) => phaseDistance(row.time % DAY_MS, phase) === HOUR_MS,
+    );
+    if (isUnprovenSeasonalPhase) continue;
+
+    const before = previousCanonical[index];
+    const after = nextCanonical[index];
+    if (!before || !after) continue;
+    const neighbour = row.time - before.time <= after.time - row.time ? before : after;
+    const target = projectToPhase(row.time, neighbour.time % DAY_MS);
+    if (target <= before.time || target >= after.time) continue;
+
+    plan.deleteTimes.push(row.time);
+    queueRekey(row, target);
+  }
+
+  plan.rekeyed = [...rekeyedByTime.values()];
+  const rekeyTargets = new Set(plan.rekeyed.map((row) => row.time));
+  plan.deleteTimes = plan.deleteTimes.filter((time) => !rekeyTargets.has(time));
+  return { plan, rekeyMappings };
 };
+
+export const planDailyCandleRepair = (rows: readonly SourcedCandle[]): DailyRepairPlan =>
+  planDailyCandleRepairPreview(rows).plan;
 
 export const repairDailyCandles = async (
   keys: readonly DailySeriesKey[],
@@ -185,6 +389,7 @@ export const repairDailyCandles = async (
     repaired: 0,
     deleted: 0,
     rekeyed: 0,
+    skipped: 0,
     failed: 0,
   };
 
@@ -192,11 +397,21 @@ export const repairDailyCandles = async (
     summary.series += 1;
     try {
       const plan = planDailyCandleRepair(await dependencies.load(key));
-      if (plan.deleteTimes.length > 0) {
-        await dependencies.apply(key, plan);
-        summary.repaired += 1;
-        summary.deleted += plan.deleteTimes.length;
-        summary.rekeyed += plan.rekeyed.length;
+      if (plan.deleteTimes.length === 0) {
+        summary.skipped += 1;
+        console.warn(
+          `[repair-daily] ${key.venue}:${key.symbol} skipped; phase anomaly has no safe repair plan.`,
+        );
+      } else {
+        const appliedPlan = (await dependencies.apply(key, plan)) ?? plan;
+        if (appliedPlan.deleteTimes.length === 0) {
+          summary.skipped += 1;
+          console.warn(`[repair-daily] ${key.venue}:${key.symbol} skipped after locked re-plan.`);
+        } else {
+          summary.repaired += 1;
+          summary.deleted += appliedPlan.deleteTimes.length;
+          summary.rekeyed += appliedPlan.rekeyed.length;
+        }
       }
     } catch (error) {
       summary.failed += 1;
@@ -212,13 +427,16 @@ export const repairDailyCandles = async (
 };
 
 /**
- * Series holding at least one row whose phase is foreign to its neighbours. The predicate
- * mirrors `isForeignPhase` exactly, so the queue never offers a series with no work.
+ * Broadly queue series with a repairable local phase break. The in-memory planner remains
+ * the final authority and intentionally returns no work when the evidence is ambiguous.
  */
-export const selectDailyRepairKeys = async (db: Db, limit: number): Promise<DailySeriesKey[]> => {
+export const selectDailyRepairKeys = async (
+  db: Db,
+  limit: number | null,
+): Promise<DailySeriesKey[]> => {
   const result = await db.query(
     `with marked as (
-       select venue, symbol, time,
+        select venue, symbol, time, source_provider,
               mod(time, $2::bigint) as phase,
               lag(mod(time, $2::bigint)) over series as previous_phase,
               lead(mod(time, $2::bigint)) over series as next_phase
@@ -226,11 +444,13 @@ export const selectDailyRepairKeys = async (db: Db, limit: number): Promise<Dail
         where interval = '1d'
        window series as (partition by venue, symbol order by time)
      )
-     select venue, symbol
-       from marked
+      select venue, symbol
+      from marked
       group by venue, symbol
-     having bool_or(
-              previous_phase is not null
+      having bool_or(
+        source_provider in ('yahoo', 'legacy')
+        and
+        previous_phase is not null
               and previous_phase <> phase
               and (mod(time, $3::bigint) <> 0 or (next_phase is not null and next_phase <> phase))
             )
@@ -245,7 +465,10 @@ export const selectDailyRepairKeys = async (db: Db, limit: number): Promise<Dail
   });
 };
 
-const loadDailySeries = async (db: Db, key: DailySeriesKey): Promise<SourcedCandle[]> => {
+const loadDailySeries = async (
+  db: DbQueryExecutor,
+  key: DailySeriesKey,
+): Promise<SourcedCandle[]> => {
   const result = await db.query(
     `select time, open, high, low, close, volume, source_provider
        from public.market_candles
@@ -269,24 +492,36 @@ const loadDailySeries = async (db: Db, key: DailySeriesKey): Promise<SourcedCand
  * Write the moved rows and drop the originals together. Split across two statements, a
  * failure between them would delete the only record of a session.
  */
-const applyDailyRepair = async (
-  db: Db,
-  key: DailySeriesKey,
-  plan: DailyRepairPlan,
-): Promise<void> => {
+const applyDailyRepair = async (db: Db, key: DailySeriesKey): Promise<DailyRepairPlan> => {
   const client = await db.connect();
   let discardClient = false;
   try {
     await client.query('begin');
-    if (plan.rekeyed.length > 0) {
-      await upsertCandlesInTransactionDetailed(client, key.venue, key.symbol, '1d', plan.rekeyed);
+    await client.query('lock table public.market_candles in share row exclusive mode');
+    const plan = planDailyCandleRepair(await loadDailySeries(client, key));
+    if (plan.deleteTimes.length > 0) {
+      await client.query(
+        `delete from public.market_candles
+         where venue = $1 and symbol = $2 and interval = '1d' and time = any($3::bigint[])`,
+        [key.venue, key.symbol, plan.deleteTimes],
+      );
+      if (plan.rekeyed.length > 0) {
+        const result = await upsertCandlesInTransactionDetailed(
+          client,
+          key.venue,
+          key.symbol,
+          '1d',
+          plan.rekeyed,
+        );
+        if (result.rejected > 0 || result.changed !== plan.rekeyed.length) {
+          throw new Error(
+            `refused partial re-key (${result.changed} changed, ${result.rejected} rejected)`,
+          );
+        }
+      }
     }
-    await client.query(
-      `delete from public.market_candles
-        where venue = $1 and symbol = $2 and interval = '1d' and time = any($3::bigint[])`,
-      [key.venue, key.symbol, plan.deleteTimes],
-    );
     await client.query('commit');
+    return plan;
   } catch (error) {
     try {
       await client.query('rollback');
@@ -309,15 +544,30 @@ const main = async () => {
     console.log(`[repair-daily] ${keys.length} series queued.`);
 
     if (options.dryRun) {
+      let repaired = 0;
+      let deleted = 0;
+      let rekeyed = 0;
+      let skipped = 0;
       for (const key of keys) {
-        const plan = planDailyCandleRepair(await loadDailySeries(db, key));
-        if (plan.deleteTimes.length === 0) continue;
-        console.log(
-          `[repair-daily] would drop ${plan.deleteTimes.length} and re-key ` +
-            `${plan.rekeyed.length} row(s) for ${key.venue}:${key.symbol}: ` +
-            plan.deleteTimes.map((time) => new Date(time).toISOString()).join(', '),
+        const { plan, rekeyMappings } = planDailyCandleRepairPreview(
+          await loadDailySeries(db, key),
         );
+        if (plan.deleteTimes.length === 0) {
+          skipped += 1;
+          console.warn(
+            `[repair-daily] ${key.venue}:${key.symbol} skipped; phase anomaly has no safe repair plan.`,
+          );
+          continue;
+        }
+        repaired += 1;
+        deleted += plan.deleteTimes.length;
+        rekeyed += plan.rekeyed.length;
+        console.log(formatDailyRepairDryRun(key, plan, rekeyMappings));
       }
+      console.log(
+        `[repair-daily] dry-run series=${keys.length} repaired=${repaired} ` +
+          `deleted=${deleted} rekeyed=${rekeyed} skipped=${skipped}`,
+      );
       return;
     }
 
@@ -325,7 +575,7 @@ const main = async () => {
       keys,
       {
         load: (key) => loadDailySeries(db, key),
-        apply: (key, plan) => applyDailyRepair(db, key, plan),
+        apply: (key) => applyDailyRepair(db, key),
         sleep: (ms) => delay(ms),
       },
       options.sleepMs,
@@ -333,7 +583,8 @@ const main = async () => {
 
     console.log(
       `[repair-daily] series=${summary.series} repaired=${summary.repaired} ` +
-        `deleted=${summary.deleted} rekeyed=${summary.rekeyed} failed=${summary.failed}`,
+        `deleted=${summary.deleted} rekeyed=${summary.rekeyed} ` +
+        `skipped=${summary.skipped} failed=${summary.failed}`,
     );
     if (summary.failed > 0) process.exitCode = 1;
   } finally {

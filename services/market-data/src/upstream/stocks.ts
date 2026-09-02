@@ -181,30 +181,37 @@ const isFlatZeroVolumeCandle = (candle: Candle): boolean =>
  * `18:44:04Z`, mid-session. Charts painted two candles for one day, and on a day the
  * moving key won outright the open session never got a canonical bar at all.
  *
- * The target phase is read out of the response instead of assumed, because this path also
- * serves indices, forex, commodities and bonds, whose daily bars do not sit on New York's
- * 13:30Z. Taking it from the newest settled row makes a DST change carry itself.
+ * The target is Yahoo's current regular-session start instead of a phase inferred from an
+ * older row. This path also serves indices, forex, commodities and bonds, and the explicit
+ * session timestamp remains correct on the first bar after either side's DST transition.
  *
- * The row is only touched when its key is exactly `regularMarketTime`, the same test
- * `omitYahooIntradayLiveQuote` already calls strong enough. That is what leaves the first
- * bar of a new DST regime -- legitimately an hour off the previous phase -- alone.
+ * The row is only touched when its key exactly matches `regularMarketTime`, the same test
+ * `omitYahooIntradayLiveQuote` already makes strong enough. Missing or inconsistent session
+ * metadata fails closed instead of guessing a key that could corrupt a DST boundary.
  */
 export const realignYahooDailyLiveQuote = (
   candles: readonly Candle[],
   regularMarketTime: unknown,
+  regularSessionStart?: unknown,
 ): Candle[] => {
   const liveQuoteTime = toEpochMs(regularMarketTime);
-  // The phase has to come from a settled neighbour, so a lone row proves nothing.
-  if (liveQuoteTime === undefined || candles.length < 2) return [...candles];
+  const canonicalTime = toEpochMs(regularSessionStart);
+  if (liveQuoteTime === undefined || canonicalTime === undefined || candles.length === 0) {
+    return [...candles];
+  }
 
   const live = candles[candles.length - 1]!;
   const settled = candles.slice(0, -1);
-  const phase = settled[settled.length - 1]!.time % DAY_MS;
-  if (live.time !== liveQuoteTime || live.time % DAY_MS === phase) return [...candles];
+  const newestSettled = settled[settled.length - 1];
+  if (
+    live.time !== liveQuoteTime ||
+    canonicalTime > live.time ||
+    live.time - canonicalTime >= DAY_MS ||
+    (newestSettled !== undefined && canonicalTime < newestSettled.time)
+  ) {
+    return [...candles];
+  }
 
-  // The newest phase point at or before the live clock. `settled` is ascending and its
-  // last row is itself on phase, so this can never land before that row.
-  const canonicalTime = Math.floor((live.time - phase) / DAY_MS) * DAY_MS + phase;
   const collision = settled.findIndex((candle) => candle.time === canonicalTime);
   if (collision === -1) {
     return [...settled, { ...live, time: canonicalTime }];
@@ -965,13 +972,20 @@ export const parseYahooCandles = (
 
   candles.sort((left, right) => left.time - right.time);
   const meta = (firstResult as { meta?: unknown }).meta;
-  const regularMarketTime =
-    meta && typeof meta === 'object'
-      ? (meta as { regularMarketTime?: unknown }).regularMarketTime
+  const metaRecord = meta && typeof meta === 'object' ? (meta as Record<string, unknown>) : null;
+  const regularMarketTime = metaRecord?.regularMarketTime;
+  const currentTradingPeriod = metaRecord?.currentTradingPeriod;
+  const regularPeriod =
+    currentTradingPeriod && typeof currentTradingPeriod === 'object'
+      ? (currentTradingPeriod as { regular?: unknown }).regular
+      : null;
+  const regularSessionStart =
+    regularPeriod && typeof regularPeriod === 'object'
+      ? (regularPeriod as { start?: unknown }).start
       : undefined;
   if (sourceInterval === undefined) return candles;
   return sourceInterval === '1d'
-    ? realignYahooDailyLiveQuote(candles, regularMarketTime)
+    ? realignYahooDailyLiveQuote(candles, regularMarketTime, regularSessionStart)
     : omitYahooIntradayLiveQuote(candles, sourceInterval, regularMarketTime);
 };
 
