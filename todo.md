@@ -3069,3 +3069,49 @@ keys and `aria-sort` for Enterprise value, weekly Change %, S/R resistance
 distance, and Supertrend age. `git diff --check` is clean, the final independent
 review found no remaining correctness issues, and the successful Playwright rerun
 left no test artifacts.
+
+## Graphify the entire repository (2026-09-02)
+
+Goal: build a complete, queryable repository knowledge graph from all supported
+code, documentation, and image files, then validate and render its standard
+Graphify outputs.
+
+### Plan
+
+- [x] Resolve the installed Graphify workflow and detect the complete corpus.
+- [x] Review the large-corpus warning with the user and confirm whole-repository scope.
+- [x] Extract deterministic AST symbols and relationships from all code files.
+- [x] Extract semantic nodes and relationships from all documents and images in bounded chunks.
+- [x] Merge, cluster, and run the read-only graph integrity diagnostic.
+- [x] Label communities and generate the report, JSON graph, and aggregated HTML visualization.
+- [x] Run the large-corpus token-reduction benchmark and verify every generated artifact.
+- [x] Review whether the resulting map reveals architecture facts that belong in `ARCHITECTURE.md`.
+- [x] Review the final diff, document results below, commit, push, and remove temporary extraction files.
+
+### Review
+
+**What shipped.** `graphify-out/` now contains the complete repository graph:
+8,174 unique nodes, 17,497 undirected edges, 357 human-named communities, a
+91 KiB audit report, and a 287 KiB community-aggregated HTML explorer. The
+manifest stamps all 756 supported files (604 code, 104 documents, 48 images),
+and the semantic cache retains all 152 non-code extractions for incremental
+updates. `ARCHITECTURE.md` records the generated map and its non-runtime role.
+
+**Integrity.** Every document and image is represented. All 69 size-aware
+semantic fragments parsed, used the allowed schema after normalization, and
+resolved every edge/hyperedge endpoint; the semantic layer has no duplicate or
+dangling edges. Raw AST extraction reported 781 unresolved external/import
+endpoints, 388 exact duplicate edges, and 658 same-endpoint collapses. The
+final Graphify build excludes/collapses those inputs and validates at 8,174
+nodes and 17,497 edges. Provider token cost is recorded as zero because
+semantic extraction used in-session workers rather than a metered Graphify API
+backend.
+
+**Verification.** The token benchmark reports a 53.4x average context reduction
+(~544,933 naive corpus tokens versus ~10,203 tokens per graph query). Playwright
+loaded the aggregated explorer, selected `Interactive Chart Workspace` through
+search, verified its 50-neighbor detail panel, toggled and restored its
+community filter, and found no devtools warnings or errors. Temporary chunk,
+analysis, build-script, and local-server artifacts were removed. The independent
+artifact review found no integrity defects or credentials; machine-local
+Graphify root/interpreter guards remain ignored rather than entering Git.

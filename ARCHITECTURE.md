@@ -6274,6 +6274,22 @@ alternate email remain visible as unavailable: reliable off-tab/global evaluatio
 recipient verification, abuse protection, retries, and email delivery require a durable
 server-side worker, none of which this client subsystem pretends to provide.
 
+## Repository Knowledge Graph
+
+`graphify-out/` is a generated, non-runtime architecture map for the complete
+repository corpus. The 2026-09-02 baseline covers 604 code files, 104 documents,
+and 48 images. `graph.json` contains 8,174 unique nodes and 17,497 undirected
+relationships organized into 357 named communities; `GRAPH_REPORT.md` records
+the hubs, inferred bridges, community cohesion, and suggested investigations.
+
+Because the full graph exceeds 5,000 nodes, `graph.html` intentionally renders
+the community-aggregated view (357 community nodes and 578 cross-community
+edges). `manifest.json` plus the semantic cache support later incremental
+updates. These artifacts do not participate in application builds or runtime
+data flow. The semantic layer validates with no dangling endpoints; raw AST
+extraction may identify unresolved external/import endpoints, which the final
+Graphify build excludes while collapsing duplicate same-endpoint edges.
+
 ## Production Kubernetes boundary
 
 `infra/kubernetes` is the production, provider-neutral delivery boundary for a managed or
