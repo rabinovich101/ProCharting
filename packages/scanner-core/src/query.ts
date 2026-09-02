@@ -11,20 +11,102 @@ export type ScannerAssetGroup = (typeof SCANNER_ASSET_GROUPS)[number];
 export const isUsdEquivalentQuote = (quote: string) =>
   USD_EQUIVALENT_QUOTES.has(quote.toUpperCase());
 
+export type ScannerRowNumericKey = {
+  [Key in keyof ScannerRow]-?: Exclude<ScannerRow[Key], undefined> extends number ? Key : never;
+}[keyof ScannerRow];
+
 export const SCANNER_SORT_KEYS = [
   'symbol',
   'price',
+  'change',
   'changePercent',
+  'high',
+  'low',
   'volume',
   'quoteVolume',
+  'open',
+  'averageVolume10d',
+  'averageVolume30d',
+  'relativeVolume10d',
+  'volatility',
+  'gapPercent',
+  'changeFromOpenPercent',
+  'premarketChangePercent',
+  'postmarketChangePercent',
+  'premarketVolume',
+  'postmarketVolume',
   'marketCap',
+  'enterpriseValue',
+  'floatShares',
+  'sharesOutstanding',
+  'employees',
   'peRatio',
-] as const;
+  'priceToBook',
+  'priceToSales',
+  'priceToFreeCashFlow',
+  'evToEbitda',
+  'evToRevenue',
+  'epsDiluted',
+  'epsGrowth',
+  'totalRevenue',
+  'revenueGrowth',
+  'grossProfit',
+  'grossProfitGrowth',
+  'netIncome',
+  'netIncomeGrowth',
+  'grossMargin',
+  'operatingMargin',
+  'netMargin',
+  'roe',
+  'roa',
+  'roic',
+  'debtToEquity',
+  'currentRatio',
+  'quickRatio',
+  'dividendYield',
+  'dividendPerShare',
+  'payoutRatio',
+  'beta1y',
+  'performance1w',
+  'performance1m',
+  'performance3m',
+  'performance6m',
+  'performance1y',
+  'performanceYtd',
+  'sma20',
+  'sma50',
+  'sma200',
+  'ema20',
+  'ema50',
+  'ema200',
+  'rsi',
+  'macd',
+  'atr',
+  'analystRating',
+  'earningsNextDate',
+  'earningsDate',
+] as const satisfies ReadonlyArray<'symbol' | ScannerRowNumericKey>;
 export type ScannerSortKey = (typeof SCANNER_SORT_KEYS)[number];
 /** Dynamic sort/export column of a Change % filter on a non-default timeframe (`change|1W`). */
 export type ScannerChangePercentColumn = `change|${string}`;
-export type ScannerSort = ScannerSortKey | ScannerChangePercentColumn;
+/** Parameterized level sorts reconnect to the exact active filter that resolves the cell value. */
+export type ScannerLevelSort = `level:${string}`;
+export type ScannerSort =
+  | ScannerSortKey
+  | ScannerChangePercentColumn
+  | ScannerSupertrendAgeColumn
+  | ScannerLevelSort;
 export type ScannerSortDirection = 'asc' | 'desc';
+
+const SCANNER_SORT_KEYS_COVER_ALL_NUMERIC_FIELDS: Exclude<
+  ScannerRowNumericKey,
+  ScannerSortKey
+> extends never
+  ? true
+  : never = true;
+const SCANNER_SORT_KEY_SET: ReadonlySet<string> = new Set(SCANNER_SORT_KEYS);
+export const isScannerSortKey = (value: string): value is ScannerSortKey =>
+  SCANNER_SORT_KEYS_COVER_ALL_NUMERIC_FIELDS && SCANNER_SORT_KEY_SET.has(value);
 
 export const SCANNER_TABLE_VIEWS = [
   'custom',
@@ -1071,6 +1153,24 @@ export const scannerSupertrendDirectionColumn = (
 export const scannerSupertrendAgeColumn = (timeframe?: string): ScannerSupertrendAgeColumn =>
   `STA${indicatorTimeframeSuffix(timeframe)}`;
 
+const SCANNER_SUPERTREND_AGE_SORT_TIMEFRAMES: ReadonlyMap<
+  ScannerSupertrendAgeColumn,
+  ScannerIndicatorTimeframe
+> = new Map(
+  SCANNER_INDICATOR_TIMEFRAMES.map(
+    (timeframe): [ScannerSupertrendAgeColumn, ScannerIndicatorTimeframe] => [
+      scannerSupertrendAgeColumn(timeframe),
+      timeframe,
+    ],
+  ),
+);
+
+/** The timeframe encoded by a supported Supertrend-age table sort, if any. */
+export const scannerSortSupertrendAgeTimeframe = (
+  sort: string,
+): ScannerIndicatorTimeframe | undefined =>
+  SCANNER_SUPERTREND_AGE_SORT_TIMEFRAMES.get(sort as ScannerSupertrendAgeColumn);
+
 /** The lookback is typed, so it is whole bars inside the cap or nothing. */
 export const parseScannerSlopeLookback = (value: string | undefined): number | null => {
   const normalized = (value ?? '').trim();
@@ -1849,6 +1949,63 @@ export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
   ].join(':');
 }
 
+const SCANNER_LEVEL_SORT_PREFIX = 'level:';
+
+/** Stable sort key for one parameterized S/R table column. */
+export const scannerLevelSort = (filter: ScannerFieldFilter): ScannerLevelSort =>
+  `${SCANNER_LEVEL_SORT_PREFIX}${scannerFilterIdentity(filter)}`;
+
+/** Reconnects a level sort key to the active filter that calculates its displayed distance. */
+export const scannerSortLevelFilter = (
+  sort: string,
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+): ScannerFieldFilter | undefined => {
+  if (!sort.startsWith(SCANNER_LEVEL_SORT_PREFIX)) return undefined;
+  const identity = sort.slice(SCANNER_LEVEL_SORT_PREFIX.length);
+  return fieldFilters.find(
+    (filter) => isScannerLevelFilterActive(filter) && scannerFilterIdentity(filter) === identity,
+  );
+};
+
+/** Runtime boundary shared by URL parsing, saved presets, and the scanner service. */
+export const isScannerSort = (
+  value: unknown,
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+): value is ScannerSort => {
+  if (typeof value !== 'string') return false;
+  if (isScannerSortKey(value)) return true;
+  const changePercentColumn = scannerSortChangePercentColumn(value);
+  if (
+    changePercentColumn &&
+    fieldFilters.some(
+      (filter) =>
+        filter.field === 'changePercent' &&
+        isScannerFieldFilterActive(filter) &&
+        scannerChangePercentColumn(filter.timeframe) === changePercentColumn,
+    )
+  ) {
+    return true;
+  }
+  const supertrendTimeframe = scannerSortSupertrendAgeTimeframe(value);
+  if (
+    supertrendTimeframe &&
+    fieldFilters.some(
+      (filter) =>
+        isScannerSupertrendFilterActive(filter) &&
+        scannerSupertrendTimeframes(filter).includes(supertrendTimeframe),
+    )
+  ) {
+    return true;
+  }
+  return scannerSortLevelFilter(value, fieldFilters) !== undefined;
+};
+
+/** Drops a computed sort when its column-producing filter was removed or edited. */
+export const normalizeScannerSort = (filters: ScannerFilterState): ScannerFilterState =>
+  isScannerSort(filters.sort, filters.fieldFilters)
+    ? filters
+    : { ...filters, sort: 'quoteVolume', direction: 'desc' };
+
 export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilter => {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as Partial<ScannerFieldFilter>;
@@ -2151,6 +2308,7 @@ export const parseScannerSearchParams = (searchParams: URLSearchParams): Scanner
   const requestedIndexIds = (searchParams.get('indexes') ?? '')
     .split(',')
     .filter(isScannerIndexId);
+  const fieldFilters = parseFieldFilters(searchParams.get('filters'));
 
   return {
     assetGroups: requestedGroups.length > 0 ? Array.from(new Set(requestedGroups)) : ['stocks'],
@@ -2162,10 +2320,8 @@ export const parseScannerSearchParams = (searchParams: URLSearchParams): Scanner
     maxChange: searchParams.get('maxChange') ?? '',
     minVolume: searchParams.get('minVolume') ?? '',
     maxVolume: searchParams.get('maxVolume') ?? '',
-    fieldFilters: parseFieldFilters(searchParams.get('filters')),
-    sort: SCANNER_SORT_KEYS.includes(requestedSort as ScannerSortKey)
-      ? (requestedSort as ScannerSortKey)
-      : ((requestedSort && scannerSortChangePercentColumn(requestedSort)) || 'quoteVolume'),
+    fieldFilters,
+    sort: isScannerSort(requestedSort, fieldFilters) ? requestedSort : 'quoteVolume',
     direction: requestedDirection === 'asc' ? 'asc' : 'desc',
     offset: Math.max(0, Math.floor(Number(searchParams.get('offset')) || 0)),
     limit: Math.min(100, Math.max(20, Math.floor(Number(searchParams.get('limit')) || 50))),
@@ -2364,6 +2520,24 @@ export const filterScannerRows = (
   });
 };
 
+/** Builds the one row-value resolver shared by ordering and result serialization. */
+export const createScannerSortValueResolver = (
+  sort: ScannerSort,
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+): ((row: ScannerRow) => string | number | undefined) => {
+  const sortChangeColumn = scannerSortChangePercentColumn(sort);
+  const sortSupertrendTimeframe = scannerSortSupertrendAgeTimeframe(sort);
+  const sortLevelFilter = scannerSortLevelFilter(sort, fieldFilters);
+  return (row: ScannerRow) =>
+    sortLevelFilter
+      ? resolveScannerLevelValue(row, sortLevelFilter)
+      : sortSupertrendTimeframe
+        ? resolveScannerSupertrendAge(row, sortSupertrendTimeframe)
+        : sortChangeColumn
+          ? row.technicals?.[sortChangeColumn]
+          : row[sort as ScannerSortKey];
+};
+
 export const applyScannerQuery = (
   rows: readonly ScannerRow[],
   query: ScannerQuery,
@@ -2371,10 +2545,8 @@ export const applyScannerQuery = (
   const filtered = filterScannerRows(rows, query);
 
   const direction = query.direction === 'asc' ? 1 : -1;
-  // A dynamic Change % column sorts by its technicals value; the fixed keys read row props.
-  const sortChangeColumn = scannerSortChangePercentColumn(query.sort);
-  const sortValue = (row: ScannerRow) =>
-    sortChangeColumn ? row.technicals?.[sortChangeColumn] : row[query.sort as ScannerSortKey];
+  // Computed columns use the same resolver as their table cell; fixed numeric keys read row props.
+  const sortValue = createScannerSortValueResolver(query.sort, query.fieldFilters);
   filtered.sort((left, right) => {
     if (query.sort === 'symbol') {
       return left.symbol.localeCompare(right.symbol) * direction;
@@ -2418,9 +2590,7 @@ export const isScannerFilterState = (value: unknown): value is ScannerFilterStat
     (candidate.fieldFilters === undefined ||
       (Array.isArray(candidate.fieldFilters) &&
         candidate.fieldFilters.every(isScannerFieldFilter))) &&
-    (SCANNER_SORT_KEYS.includes(candidate.sort as ScannerSortKey) ||
-      (typeof candidate.sort === 'string' &&
-        scannerSortChangePercentColumn(candidate.sort) !== undefined)) &&
+    isScannerSort(candidate.sort, candidate.fieldFilters ?? []) &&
     (candidate.direction === 'asc' || candidate.direction === 'desc')
   );
 };

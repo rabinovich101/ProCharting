@@ -1,10 +1,14 @@
 import {
   collectScannerSupertrendRequests,
+  createScannerSortValueResolver,
   isScannerFieldFilter,
   isScannerLevelFilterActive,
+  isScannerSort,
   normalizeScannerFieldFilters,
   resolveScannerLevelValue,
+  scannerChangePercentColumn,
   scannerFilterIdentity,
+  scannerSupertrendAgeColumn,
   SCANNER_ASSET_GROUPS,
   SCANNER_FILTER_FIELDS,
   SCANNER_FILTER_OPERATORS,
@@ -103,6 +107,18 @@ const BASE_ROW_FIELDS = [
   'sector',
   'rsi',
 ] as const;
+
+const MCP_SCANNER_CANONICAL_SORT_KEYS = Array.from(
+  new Set([
+    ...SCANNER_SORT_KEYS,
+    ...SCANNER_INDICATOR_TIMEFRAMES.flatMap((timeframe) => {
+      const column = scannerChangePercentColumn(timeframe);
+      return column ? [column] : [];
+    }),
+    ...SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => scannerSupertrendAgeColumn(timeframe)),
+  ]),
+);
+const MCP_SCANNER_LEVEL_SORT_PATTERN = '^level:[A-Za-z][A-Za-z0-9]*(?::[A-Za-z0-9]+){1,3}$';
 
 const trimScannerRow = (
   row: ScannerRow,
@@ -216,6 +232,15 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
         .slice(0, 20)
     : [];
   const fieldFilters = normalizeScannerFieldFilters(fieldFilterCandidates, 20);
+  let sort: ScannerQuery['sort'] = 'quoteVolume';
+  if (args.sort !== undefined) {
+    if (!isScannerSort(args.sort, fieldFilters)) {
+      throw new Error(
+        `Invalid scanner sort "${String(args.sort)}". Computed sorts require their matching active filter.`,
+      );
+    }
+    sort = args.sort;
+  }
 
   const query: ScannerQuery = {
     assetGroups,
@@ -227,9 +252,7 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
     minVolume: '',
     maxVolume: '',
     fieldFilters,
-    sort: (SCANNER_SORT_KEYS as readonly string[]).includes(args.sort as string)
-      ? (args.sort as ScannerQuery['sort'])
-      : 'quoteVolume',
+    sort,
     direction: args.direction === 'asc' ? 'asc' : 'desc',
     offset: Math.max(0, Math.floor(Number(args.offset)) || 0),
     limit: Math.max(1, Math.min(100, Math.floor(Number(args.limit)) || 25)),
@@ -242,17 +265,28 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
     completeLocalSeries: true,
   });
   const extraFields = new Set<string>([query.sort, ...fieldFilters.map((filter) => filter.field)]);
+  const resolveSortValue = createScannerSortValueResolver(query.sort, fieldFilters);
   return {
     total,
     offset: query.offset,
     limit: query.limit,
     updatedAt,
     warnings,
-    rows: matched.map((row) => ({
-      ...trimScannerRow(row, extraFields),
-      ...scannerLevelSummary(row, fieldFilters),
-      ...scannerSupertrendSummary(row, fieldFilters),
-    })),
+    rows: matched.map((row) => {
+      const trimmed = trimScannerRow(row, extraFields);
+      const sortValue = resolveSortValue(row);
+      if (
+        (typeof sortValue === 'string' || Number.isFinite(sortValue)) &&
+        trimmed[query.sort] === undefined
+      ) {
+        trimmed[query.sort] = sortValue;
+      }
+      return {
+        ...trimmed,
+        ...scannerLevelSummary(row, fieldFilters),
+        ...scannerSupertrendSummary(row, fieldFilters),
+      };
+    }),
   };
 };
 
@@ -1164,8 +1198,14 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
         },
         sort: {
           type: 'string',
-          enum: [...SCANNER_SORT_KEYS],
-          description: 'Defaults to quoteVolume.',
+          anyOf: [
+            { type: 'string', enum: [...MCP_SCANNER_CANONICAL_SORT_KEYS] },
+            { type: 'string', pattern: MCP_SCANNER_LEVEL_SORT_PATTERN },
+          ],
+          description:
+            'Defaults to quoteVolume. Accepts a direct row field or a computed column identity: ' +
+            'change|<timeframe>, STA or STA|<timeframe>, or level:<filter identity>. ' +
+            'Computed sorts require their matching filter.',
         },
         direction: { type: 'string', enum: ['asc', 'desc'], description: 'Defaults to desc.' },
         limit: { type: 'number', description: 'Rows to return, 1-100. Defaults to 25.' },

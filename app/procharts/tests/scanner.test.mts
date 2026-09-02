@@ -11,6 +11,7 @@ import {
   collectScannerSlopeRequests,
   collectScannerTrendlineRequests,
   collectScannerVolumeLevelRequests,
+  createScannerSortValueResolver,
   hasActiveScannerIndicatorFilters,
   isScannerFieldFilter,
   isScannerFieldFilterActive,
@@ -19,6 +20,7 @@ import {
   isScannerSlopeFilterActive,
   isUsdEquivalentQuote,
   normalizeScannerFieldFilters,
+  normalizeScannerSort,
   parseScannerNumber,
   parseScannerPresetDefinition,
   parseScannerSearchParams,
@@ -29,7 +31,12 @@ import {
   scannerFilterTargetsFor,
   scannerIndicatorColumn,
   scannerLevelColumn,
+  scannerLevelSort,
   scannerSortChangePercentColumn,
+  scannerSortLevelFilter,
+  scannerSortSupertrendAgeTimeframe,
+  scannerSupertrendAgeColumn,
+  scannerSupertrendDirectionColumn,
   scannerTrendlineColumn,
   scannerTrendlinePreviousColumn,
   scannerVolumeLevelColumn,
@@ -476,9 +483,39 @@ const combined = parseScannerSearchParams(
 );
 assert.deepEqual(combined.assetGroups, ['stocks', 'spot']);
 
-for (const sort of ['marketCap', 'peRatio'] as const) {
+for (const sort of [
+  'marketCap',
+  'peRatio',
+  'performance1w',
+  'grossMargin',
+  'premarketVolume',
+] as const) {
   assert.equal(parseScannerSearchParams(new URLSearchParams({ sort })).sort, sort);
 }
+
+const numericSortRows: ScannerRow[] = [
+  { ...rows[0]!, performance1w: 8 },
+  { ...rows[1]!, performance1w: -3 },
+  { ...rows[2]!, performance1w: undefined },
+];
+assert.deepEqual(
+  applyScannerQuery(numericSortRows, {
+    ...defaults,
+    assetGroups: ['stocks', 'spot'],
+    sort: 'performance1w',
+  }).rows.map((row) => row.symbol),
+  ['AAPL', 'BTCUSDT', 'NVDA'],
+);
+assert.deepEqual(
+  applyScannerQuery(numericSortRows, {
+    ...defaults,
+    assetGroups: ['stocks', 'spot'],
+    sort: 'performance1w',
+    direction: 'asc',
+  }).rows.map((row) => row.symbol),
+  ['BTCUSDT', 'AAPL', 'NVDA'],
+  'missing numeric values stay last in either direction',
+);
 
 const indicatorParameterFilters = parseScannerSearchParams(
   new URLSearchParams({
@@ -610,6 +647,13 @@ const changeTimeframeRows: ScannerRow[] = [
   { ...rows[0]!, technicals: { 'change|1W': 4.2 } },
   { ...rows[1]!, technicals: { 'change|1W': -6.5 } },
 ];
+assert.equal(
+  createScannerSortValueResolver('change|1W', changeTimeframeFilters.fieldFilters)(
+    changeTimeframeRows[0]!,
+  ),
+  4.2,
+  'the shared resolver exposes the computed value used for ordering',
+);
 assert.deepEqual(
   applyScannerQuery(changeTimeframeRows, {
     ...defaults,
@@ -636,6 +680,15 @@ assert.equal(scannerSortChangePercentColumn('changePercent'), undefined);
 assert.equal(scannerSortChangePercentColumn('change|1W|extra'), undefined);
 assert.equal(
   parseScannerSearchParams(new URLSearchParams({ sort: 'change|1W' })).sort,
+  'quoteVolume',
+);
+assert.equal(
+  parseScannerSearchParams(
+    new URLSearchParams({
+      filters: JSON.stringify(changeTimeframeFilters.fieldFilters),
+      sort: 'change|1W',
+    }),
+  ).sort,
   'change|1W',
 );
 assert.equal(
@@ -670,12 +723,139 @@ assert.deepEqual(
 );
 // A preset may persist a dynamic sort key.
 assert.equal(
-  isScannerFilterState({ ...defaults, sort: 'change|1W' }),
+  isScannerFilterState({
+    ...defaults,
+    fieldFilters: changeTimeframeFilters.fieldFilters,
+    sort: 'change|1W',
+  }),
   true,
 );
+assert.equal(isScannerFilterState({ ...defaults, sort: 'change|1W' }), false);
 assert.equal(
   isScannerFilterState({ ...defaults, sort: 'change|4H' }),
   false,
+);
+const activeChangeSort = {
+  ...defaults,
+  fieldFilters: changeTimeframeFilters.fieldFilters,
+  sort: 'change|1W',
+  direction: 'asc',
+} as const;
+assert.equal(normalizeScannerSort(activeChangeSort), activeChangeSort);
+assert.deepEqual(
+  normalizeScannerSort({ ...defaults, sort: 'change|1W', direction: 'asc' }),
+  { ...defaults, sort: 'quoteVolume', direction: 'desc' },
+);
+assert.deepEqual(
+  normalizeScannerSort({
+    ...defaults,
+    fieldFilters: [
+      { field: 'changePercent', operator: 'gte', value: '2', timeframe: '60' },
+    ],
+    sort: 'change|1W',
+    direction: 'asc',
+  }),
+  {
+    ...defaults,
+    fieldFilters: [
+      { field: 'changePercent', operator: 'gte', value: '2', timeframe: '60' },
+    ],
+    sort: 'quoteVolume',
+    direction: 'desc',
+  },
+);
+
+const weeklySupertrendFilter = {
+  field: 'supertrend',
+  operator: 'is',
+  value: 'up',
+  timeframe: '1W',
+} as const;
+const weeklySupertrendAgeSort = scannerSupertrendAgeColumn('1W');
+assert.equal(scannerSortSupertrendAgeTimeframe(weeklySupertrendAgeSort), '1W');
+assert.equal(scannerSortSupertrendAgeTimeframe('STA|4H'), undefined);
+assert.equal(
+  parseScannerSearchParams(
+    new URLSearchParams({
+      filters: JSON.stringify([weeklySupertrendFilter]),
+      sort: weeklySupertrendAgeSort,
+    }),
+  ).sort,
+  weeklySupertrendAgeSort,
+);
+assert.equal(
+  parseScannerSearchParams(new URLSearchParams({ sort: weeklySupertrendAgeSort })).sort,
+  'quoteVolume',
+  'a computed sort without its column-producing filter is stale',
+);
+assert.equal(
+  isScannerFilterState({
+    ...defaults,
+    fieldFilters: [weeklySupertrendFilter],
+    sort: weeklySupertrendAgeSort,
+  }),
+  true,
+);
+assert.equal(isScannerFilterState({ ...defaults, sort: weeklySupertrendAgeSort }), false);
+assert.deepEqual(
+  normalizeScannerSort({ ...defaults, sort: weeklySupertrendAgeSort, direction: 'asc' }),
+  { ...defaults, sort: 'quoteVolume', direction: 'desc' },
+  'removing a computed column also removes its stale sort',
+);
+assert.deepEqual(
+  normalizeScannerSort({
+    ...defaults,
+    fieldFilters: [{ ...weeklySupertrendFilter, timeframe: '1D' }],
+    sort: weeklySupertrendAgeSort,
+  }),
+  {
+    ...defaults,
+    fieldFilters: [{ ...weeklySupertrendFilter, timeframe: '1D' }],
+    sort: 'quoteVolume',
+    direction: 'desc',
+  },
+  'editing a computed column identity resets its sort',
+);
+
+const supertrendAgeRows: ScannerRow[] = [
+  {
+    ...rows[0]!,
+    technicals: {
+      [scannerSupertrendDirectionColumn('1W')]: 1,
+      [weeklySupertrendAgeSort]: 3,
+    },
+  },
+  {
+    ...rows[2]!,
+    technicals: {
+      [scannerSupertrendDirectionColumn('1W')]: 1,
+      [weeklySupertrendAgeSort]: 9,
+    },
+  },
+  {
+    ...rows[1]!,
+    technicals: { [scannerSupertrendDirectionColumn('1W')]: 1 },
+  },
+];
+assert.deepEqual(
+  applyScannerQuery(supertrendAgeRows, {
+    ...defaults,
+    assetGroups: ['stocks', 'spot'],
+    fieldFilters: [weeklySupertrendFilter],
+    sort: weeklySupertrendAgeSort,
+  }).rows.map((row) => row.symbol),
+  ['NVDA', 'AAPL', 'BTCUSDT'],
+);
+assert.deepEqual(
+  applyScannerQuery(supertrendAgeRows, {
+    ...defaults,
+    assetGroups: ['stocks', 'spot'],
+    fieldFilters: [weeklySupertrendFilter],
+    sort: weeklySupertrendAgeSort,
+    direction: 'asc',
+  }).rows.map((row) => row.symbol),
+  ['AAPL', 'NVDA', 'BTCUSDT'],
+  'missing Supertrend ages stay last in either direction',
 );
 
 const filtered = applyScannerQuery(rows, combined);
@@ -1777,6 +1957,57 @@ assert.equal(
   undefined,
 );
 assert.equal(resolveScannerLevelValue(rows[0]!, nearResistance), undefined);
+
+const sortableResistance = { ...nearResistance, value: '-10', valueTo: '10' } as const;
+const resistanceSort = scannerLevelSort(sortableResistance);
+assert.equal(resistanceSort, 'level:srResistanceDistance:15:15:1D');
+assert.equal(scannerSortLevelFilter(resistanceSort, [sortableResistance]), sortableResistance);
+assert.equal(
+  scannerSortLevelFilter(resistanceSort, [
+    { ...sortableResistance, length: '5', length2: '5' },
+  ]),
+  undefined,
+  'a level sort only reconnects to the exact geometry and timeframe',
+);
+assert.equal(
+  parseScannerSearchParams(
+    new URLSearchParams({
+      filters: JSON.stringify([sortableResistance]),
+      sort: resistanceSort,
+    }),
+  ).sort,
+  resistanceSort,
+);
+assert.equal(
+  parseScannerSearchParams(new URLSearchParams({ sort: resistanceSort })).sort,
+  'quoteVolume',
+);
+assert.equal(
+  isScannerFilterState({
+    ...defaults,
+    fieldFilters: [sortableResistance],
+    sort: resistanceSort,
+  }),
+  true,
+);
+assert.equal(isScannerFilterState({ ...defaults, sort: resistanceSort }), false);
+assert.deepEqual(
+  applyScannerQuery(levelRows, {
+    ...defaults,
+    fieldFilters: [sortableResistance],
+    sort: resistanceSort,
+  }).rows.map((row) => row.symbol),
+  ['AAPL', 'NVDA'],
+);
+assert.deepEqual(
+  applyScannerQuery(levelRows, {
+    ...defaults,
+    fieldFilters: [sortableResistance],
+    sort: resistanceSort,
+    direction: 'asc',
+  }).rows.map((row) => row.symbol),
+  ['NVDA', 'AAPL'],
+);
 
 // "Within 2% of breaking out" catches the tight geometry, not the wide one.
 assert.deepEqual(

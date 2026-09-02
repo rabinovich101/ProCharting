@@ -62,6 +62,7 @@ import {
   isScannerSupertrendField,
   isScannerTrendlineLevelField,
   isScannerVolumeLevelField,
+  normalizeScannerSort,
   parseScannerNumber,
   parseScannerPivotBars,
   parseScannerPresetDefinition,
@@ -75,6 +76,7 @@ import {
   scannerFilterOperatorsFor,
   scannerFilterTargetsFor,
   scannerIndicatorDefaultLine,
+  scannerLevelSort,
   scannerLevelTimeframe,
   scannerSupertrendAgeColumn,
   scannerSupertrendDirectionColumn,
@@ -354,7 +356,7 @@ function ScannerWorkspace() {
 
   const updateFilters = useCallback(
     (patch: Partial<ScannerFilterState>) => {
-      setFilters((current) => ({ ...current, ...patch }));
+      setFilters((current) => normalizeScannerSort({ ...current, ...patch }));
       setRows([]);
       setTotal(0);
       setOffset(0);
@@ -1149,6 +1151,7 @@ function ScannerWorkspace() {
           .join(' '),
         format: 'percent' as const,
         numeric: true,
+        sort: scannerLevelSort(filter),
         levelFilterIdentity: scannerFilterIdentity(filter),
         resolve: (row: ScannerRow) => resolveScannerLevelValue(row, filter),
       }));
@@ -1176,6 +1179,7 @@ function ScannerWorkspace() {
         sublabel: `${INDICATOR_TIMEFRAME_SUMMARIES[timeframe]} Candles`,
         format: 'trendAge' as const,
         numeric: true,
+        sort: scannerSupertrendAgeColumn(timeframe),
         resolve: (row: ScannerRow) => resolveScannerSupertrendAge(row, timeframe),
       },
     ]);
