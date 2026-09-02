@@ -88,6 +88,17 @@ interface CandleSnapshotRecord {
 }
 
 export interface CandleSnapshotCache {
+  /**
+   * The bounded in-memory tier only, answered without yielding.
+   *
+   * `get` cannot serve a pane switch without a blank frame: it is `async`, so
+   * React has already committed and painted the empty pane by the time even an
+   * L1 hit resolves. A caller that has to decide *now* — inside the same state
+   * update that changes the symbol — reads this instead, and falls back to
+   * `get` for the IndexedDB tier. Never touches IndexedDB, so a miss here is
+   * "not in memory", not "not cached".
+   */
+  peek(identity: CandleSnapshotIdentity): CachedCandleSnapshot | null;
   get(identity: CandleSnapshotIdentity): Promise<CachedCandleSnapshot | null>;
   put(identity: CandleSnapshotIdentity, snapshot: CanonicalCandleSnapshotWrite): Promise<boolean>;
   delete(identity: CandleSnapshotIdentity): Promise<void>;
@@ -483,17 +494,29 @@ class BrowserCandleSnapshotCache implements CandleSnapshotCache {
     }
   }
 
+  peek(identity: CandleSnapshotIdentity): CachedCandleSnapshot | null {
+    return this.readMemory(candleSnapshotIdentityKey(identity), identity);
+  }
+
+  /** L1 hit as a recency touch, expired or malformed entry evicted. */
+  private readMemory(
+    key: string,
+    identity: CandleSnapshotIdentity,
+  ): CachedCandleSnapshot | null {
+    const record = this.memory.get(key);
+    if (!record) return null;
+    if (!parseCachedCandleSnapshot(record, identity, this.now(), this.maxAgeMs)) {
+      this.memory.delete(key);
+      return null;
+    }
+    this.remember(record);
+    return toCachedSnapshot(record);
+  }
+
   async get(identity: CandleSnapshotIdentity): Promise<CachedCandleSnapshot | null> {
     const key = candleSnapshotIdentityKey(identity);
-    const memoryRecord = this.memory.get(key);
-    if (memoryRecord) {
-      const cached = parseCachedCandleSnapshot(memoryRecord, identity, this.now(), this.maxAgeMs);
-      if (cached) {
-        this.remember(memoryRecord);
-        return toCachedSnapshot(memoryRecord);
-      }
-      this.memory.delete(key);
-    }
+    const memoryHit = this.readMemory(key, identity);
+    if (memoryHit) return memoryHit;
 
     let stored: unknown;
     try {
@@ -507,20 +530,8 @@ class BrowserCandleSnapshotCache implements CandleSnapshotCache {
       // IndexedDB miss was waiting. Prefer it and never let read-side cleanup
       // delete the newer persistent write (React Strict Mode can create two
       // overlapping cold reads during development).
-      const concurrentMemoryRecord = this.memory.get(key);
-      if (concurrentMemoryRecord) {
-        const concurrentCached = parseCachedCandleSnapshot(
-          concurrentMemoryRecord,
-          identity,
-          this.now(),
-          this.maxAgeMs,
-        );
-        if (concurrentCached) {
-          this.remember(concurrentMemoryRecord);
-          return toCachedSnapshot(concurrentMemoryRecord);
-        }
-        this.memory.delete(key);
-      }
+      const concurrentMemoryHit = this.readMemory(key, identity);
+      if (concurrentMemoryHit) return concurrentMemoryHit;
       try {
         await this.store.deleteInvalid(
           key,
@@ -530,18 +541,7 @@ class BrowserCandleSnapshotCache implements CandleSnapshotCache {
       } catch {
         // IndexedDB can become unavailable after opening (private mode/quota eviction).
       }
-      const latestMemoryRecord = this.memory.get(key);
-      if (latestMemoryRecord) {
-        const latestCached = parseCachedCandleSnapshot(
-          latestMemoryRecord,
-          identity,
-          this.now(),
-          this.maxAgeMs,
-        );
-        if (latestCached) return toCachedSnapshot(latestMemoryRecord);
-        this.memory.delete(key);
-      }
-      return null;
+      return this.readMemory(key, identity);
     }
 
     const record = stored as CandleSnapshotRecord;

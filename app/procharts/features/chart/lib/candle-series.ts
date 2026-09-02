@@ -1,5 +1,6 @@
 import type { Candle } from '../types/market.ts';
 import type { ViewRange } from '../types/rendering.ts';
+import { getCandleCloseTime } from './timeframes.ts';
 
 /** Hard ceiling for every in-memory and persisted chart series. */
 export const MAX_CANDLE_SERIES_LENGTH = 50_000;
@@ -151,6 +152,31 @@ export const selectFormingCandle = <T extends Candle>(
   const latest = candles[candles.length - 1];
   if (!latest) return null;
   return settledThrough === null || latest.time > settledThrough ? latest : null;
+};
+
+/**
+ * The newest bar's close, but only while that bar's interval is still open.
+ *
+ * Answers "is this a price now" for anything outside the chart -- the watchlist
+ * row, the symbol header, the document title -- which needs to know whether a
+ * series' tail can stand in for a live quote.
+ *
+ * Deliberately clock-based rather than horizon-based, which is what separates it
+ * from `selectFormingCandle`. A pane painted from `candleSnapshotCache`, or from
+ * a server answering `x-candle-cache: stale`, has no settled horizon at all: to
+ * `selectFormingCandle` its last row therefore looks like the forming bar, when
+ * in fact it is a bar that closed hours or days ago. Asking the calendar instead
+ * cannot be fooled that way -- a closed interval is closed no matter which
+ * authority, or none, delivered the row.
+ */
+export const selectOpenBarClose = (
+  candles: readonly Candle[],
+  timeframe: string,
+  now = Date.now(),
+): number | null => {
+  const latest = candles[candles.length - 1];
+  if (!latest || !Number.isFinite(latest.close)) return null;
+  return getCandleCloseTime(latest.time, timeframe) > now ? latest.close : null;
 };
 
 /**

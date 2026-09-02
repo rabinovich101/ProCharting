@@ -247,3 +247,50 @@ test('synchronous IndexedDB failures degrade to the bounded memory cache', async
   await assert.doesNotReject(() => cache.delete(identity));
   assert.equal(await cache.get(identity), null);
 });
+
+test('peek answers the memory tier synchronously so a pane switch never commits empty', async () => {
+  let now = 100_000;
+  const cache = createCandleSnapshotCache({ indexedDB: null, maxAgeMs: 1_000, now: () => now });
+
+  // Nothing cached yet: a switch to a symbol this session has not read still
+  // commits empty and falls through to the loading skeleton.
+  assert.equal(cache.peek(identity), null);
+
+  await cache.put(identity, {
+    candles: [candle(1_000), candle(2_000)],
+    confirmedAt: 90_000,
+    confirmedThrough: 2_000,
+  });
+
+  // `put` populates L1, so the very next switch back paints in the same frame --
+  // no await, which is the whole point: `get` resolves a microtask too late,
+  // after React has already painted the emptied pane.
+  const peeked = cache.peek(identity);
+  assert.ok(peeked);
+  assert.equal(peeked.authority, 'display-only');
+  assert.equal(peeked.confirmed, false);
+  assert.deepEqual(
+    peeked.candles.map((row) => row.time),
+    [1_000, 2_000],
+  );
+
+  // Defensive copy, exactly like `get`: a pane holding these rows cannot edit the cache.
+  peeked.candles[0]!.close = 999;
+  assert.equal(cache.peek(identity)?.candles[0]?.close, 1_000);
+
+  // An identity never written is a miss rather than a wrong-series paint.
+  assert.equal(
+    cache.peek(createCandleSnapshotIdentity({ venue: 'stocks', symbol: 'MSFT', interval: '1m' })),
+    null,
+  );
+  assert.equal(
+    cache.peek(createCandleSnapshotIdentity({ venue: 'stocks', symbol: 'AAPL', interval: '1d' })),
+    null,
+  );
+
+  // Expiry is enforced here too, and the dead entry is evicted on the way out.
+  now += 1_001;
+  assert.equal(cache.peek(identity), null);
+  now += 1;
+  assert.equal(await cache.get(identity), null);
+});
