@@ -51,3 +51,7 @@ benchmark-results/
 
 # Serena MCP tool metadata
 .serena/
+
+# Graphify machine-local runtime guards
+graphify-out/.graphify_python
+graphify-out/.graphify_root
