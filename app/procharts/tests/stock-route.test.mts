@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, test } from 'node:test';
+import { after, mock, test } from 'node:test';
 
 const originalFetch = globalThis.fetch;
 const originalMarketDataUrl = process.env.MARKET_DATA_URL;
@@ -485,4 +485,82 @@ test('an unavailable cache never becomes a stock response latency gate', async (
 
   assert.ok(snapshot);
   assert.ok(Date.now() - startedAt < 500, 'optional L2 timeouts remain tightly bounded');
+});
+
+test('a snapshot older than the immediate bound waits briefly and prefers the refresh', async () => {
+  // A chart opened just after an opening bell was answered from a window stored before it:
+  // production served MRNA a 96-minute-old snapshot ending on the previous session, which
+  // is how a daily pane came to have no current-day candle at all.
+  requestedUrls.length = 0;
+  lakeStatus = 200;
+  const baseUrl = 'https://app.example.test/api/stocks?symbol=AGED&interval=1d&limit=100';
+  await GET(new Request(baseUrl));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const storedAt = Date.now();
+  mock.timers.enable({ apis: ['Date'], now: storedAt });
+  try {
+    mock.timers.setTime(storedAt + 60_000);
+    requestedUrls.length = 0;
+    let releaseRefresh!: (response: Response) => void;
+    pendingLakeResponse = new Promise<Response>((resolve) => {
+      releaseRefresh = resolve;
+    });
+
+    let settled = false;
+    const request = GET(new Request(baseUrl)).then((response) => {
+      settled = true;
+      return response;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(settled, false, 'a window this old must not answer for the forming interval');
+
+    const refreshed = [[1_787_405_400_000, 601, 604, 598, 603, 512_000]];
+    releaseRefresh(
+      new Response(JSON.stringify(refreshed), {
+        headers: { 'x-market-data-refresh': 'fresh' },
+        status: 200,
+      }),
+    );
+    const response = await request;
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), refreshed);
+    assert.equal(response.headers.get('x-candle-cache'), 'fresh');
+    assert.equal(response.headers.get('x-candle-confirmed'), 'true');
+  } finally {
+    mock.timers.reset();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+});
+
+test('an aged snapshot still paints when the refresh misses its grace window', async () => {
+  requestedUrls.length = 0;
+  lakeStatus = 200;
+  const baseUrl = 'https://app.example.test/api/stocks?symbol=SLOW&interval=1d&limit=100';
+  await GET(new Request(baseUrl));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const storedAt = Date.now();
+  mock.timers.enable({ apis: ['Date'], now: storedAt });
+  try {
+    mock.timers.setTime(storedAt + 4 * 60 * 60 * 1000);
+    requestedUrls.length = 0;
+    let releaseRefresh!: (response: Response) => void;
+    pendingLakeResponse = new Promise<Response>((resolve) => {
+      releaseRefresh = resolve;
+    });
+
+    // Waiting on the refresh is a courtesy, never a latency gate: an opening-bell herd can
+    // hold the lake past the grace window and the chart must still paint.
+    const response = await GET(new Request(baseUrl));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('x-candle-cache'), 'stale');
+    assert.equal(response.headers.get('x-candle-confirmed'), 'false');
+    assert.equal(requestedUrls.length, 1, 'the background refresh is still kept alive');
+
+    releaseRefresh(new Response(JSON.stringify({ error: 'unavailable' }), { status: 503 }));
+  } finally {
+    mock.timers.reset();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
 });

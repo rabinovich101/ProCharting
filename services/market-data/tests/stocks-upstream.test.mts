@@ -14,6 +14,7 @@ import {
   mergeStockCandleSources,
   normalizeAlpacaCandle,
   omitYahooIntradayLiveQuote,
+  realignYahooDailyLiveQuote,
   parseAlpacaPage,
   parseYahooCandles,
   supportsAlpacaIntradayHistory,
@@ -1938,4 +1939,205 @@ test('Alpaca is never asked for a non-equity symbol', () => {
     if (previousSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
     else process.env.ALPACA_SECRET_KEY = previousSecret;
   }
+});
+
+// A production-shaped US daily prefix: Yahoo keys these at the 09:30 New York open,
+// which is 13:30Z while EDT is in force.
+const usDailyRows = [
+  {
+    time: Date.parse('2026-08-31T13:30:00Z'),
+    open: 136.79,
+    high: 137.94,
+    low: 135.62,
+    close: 137.37,
+    volume: 4_146_600,
+  },
+  {
+    time: Date.parse('2026-09-01T13:30:00Z'),
+    open: 136.5,
+    high: 139.28,
+    low: 134.9,
+    close: 138.08,
+    volume: 4_288_600,
+  },
+];
+
+test('a daily live-quote row is re-keyed onto the session phase, not dropped', () => {
+  // VST, 3 minutes into the 2026-09-02 session: the forming day arrives keyed by the live
+  // trade clock. Dropping it would leave the chart with no current-day candle at all.
+  const liveQuoteTime = Date.parse('2026-09-02T13:33:12Z');
+  const forming = {
+    time: liveQuoteTime,
+    open: 137.82,
+    high: 138.15,
+    low: 136.99,
+    close: 137.65,
+    volume: 141_260,
+  };
+
+  assert.deepEqual(realignYahooDailyLiveQuote([...usDailyRows, forming], liveQuoteTime / 1000), [
+    ...usDailyRows,
+    { ...forming, time: Date.parse('2026-09-02T13:30:00Z') },
+  ]);
+});
+
+test('a daily live-quote row keyed at the close merges into the settled bar for its day', () => {
+  // The `2026-08-24T20:00:00Z` twin observed on SPY, NVDA, AAPL and nine other symbols.
+  const liveQuoteTime = Date.parse('2026-09-01T20:00:01Z');
+  const closingSnapshot = {
+    time: liveQuoteTime,
+    open: 136.5,
+    high: 139.4,
+    low: 134.9,
+    close: 138.11,
+    volume: 4_301_587,
+  };
+
+  assert.deepEqual(
+    realignYahooDailyLiveQuote([...usDailyRows, closingSnapshot], liveQuoteTime / 1000),
+    [
+      usDailyRows[0]!,
+      {
+        time: Date.parse('2026-09-01T13:30:00Z'),
+        open: 136.5,
+        high: 139.4,
+        low: 134.9,
+        close: 138.11,
+        volume: 4_301_587,
+      },
+    ],
+    'one cumulative session observed twice: volume is the later reading, never the sum',
+  );
+});
+
+test('daily realignment leaves legitimate rows alone', () => {
+  const onPhaseTime = Date.parse('2026-09-02T13:30:00Z');
+  const onPhase = {
+    time: onPhaseTime,
+    open: 137.82,
+    high: 141.96,
+    low: 136.99,
+    close: 141.31,
+    volume: 961_198,
+  };
+  const rows = [...usDailyRows, onPhase];
+  assert.deepEqual(
+    realignYahooDailyLiveQuote(rows, onPhaseTime / 1000),
+    rows,
+    'a forming row already on phase is untouched even though it is the live quote',
+  );
+  assert.deepEqual(
+    realignYahooDailyLiveQuote([...usDailyRows, { ...onPhase, time: onPhaseTime + 4_242 }], undefined),
+    [...usDailyRows, { ...onPhase, time: onPhaseTime + 4_242 }],
+    'without the metadata clock nothing is proven, so nothing moves',
+  );
+  assert.deepEqual(
+    realignYahooDailyLiveQuote([usDailyRows[0]!], usDailyRows[0]!.time / 1000),
+    [usDailyRows[0]!],
+    'a single row has no settled neighbour to read a phase from',
+  );
+});
+
+test('daily realignment does not assume a New York session', () => {
+  // EURUSD=X reaches the same Yahoo upstream through the same lake, and its daily bars sit
+  // at 21:00Z. Re-keying those onto 13:30Z would rewrite every forex series.
+  const fxRows = [
+    {
+      time: Date.parse('2026-08-31T21:00:00Z'),
+      open: 1.16,
+      high: 1.165,
+      low: 1.158,
+      close: 1.162,
+      volume: 0,
+    },
+    {
+      time: Date.parse('2026-09-01T21:00:00Z'),
+      open: 1.162,
+      high: 1.168,
+      low: 1.16,
+      close: 1.166,
+      volume: 0,
+    },
+  ];
+  const liveQuoteTime = Date.parse('2026-09-02T14:18:32Z');
+  const forming = {
+    time: liveQuoteTime,
+    open: 1.166,
+    high: 1.171,
+    low: 1.164,
+    close: 1.17,
+    volume: 0,
+  };
+
+  // 14:18Z is inside the bar that opened at 21:00Z the previous evening, so the phase read
+  // out of the data lands the live row on 2026-09-01 -- exactly where a 13:30Z assumption
+  // would have wrongly minted a separate 2026-09-02 bar.
+  assert.deepEqual(realignYahooDailyLiveQuote([...fxRows, forming], liveQuoteTime / 1000), [
+    fxRows[0]!,
+    {
+      time: Date.parse('2026-09-01T21:00:00Z'),
+      open: 1.162,
+      high: 1.171,
+      low: 1.16,
+      close: 1.17,
+      volume: 0,
+    },
+  ]);
+});
+
+test('daily realignment leaves the first bar of a new DST regime alone', () => {
+  // 2026-11-01 ends EDT, so the 2026-11-02 session opens at 14:30Z rather than 13:30Z.
+  // That is a real hour-wide phase change, and it is only safe to ignore because the row
+  // is not keyed at the live quote clock.
+  const beforeSwitch = [
+    {
+      time: Date.parse('2026-10-29T13:30:00Z'),
+      open: 100,
+      high: 102,
+      low: 99,
+      close: 101,
+      volume: 10,
+    },
+    {
+      time: Date.parse('2026-10-30T13:30:00Z'),
+      open: 101,
+      high: 103,
+      low: 100,
+      close: 102,
+      volume: 20,
+    },
+  ];
+  const firstEstBar = {
+    time: Date.parse('2026-11-02T14:30:00Z'),
+    open: 102,
+    high: 104,
+    low: 101,
+    close: 103,
+    volume: 30,
+  };
+  const rows = [...beforeSwitch, firstEstBar];
+
+  assert.deepEqual(
+    realignYahooDailyLiveQuote(rows, Date.parse('2026-11-02T18:12:03Z') / 1000),
+    rows,
+    'the standard-time open is an hour off the previous phase but is not the quote clock',
+  );
+});
+
+test('parseYahooCandles realigns a daily live-quote row through the interval fork', () => {
+  const sessionOpen = Date.parse('2026-09-01T13:30:00Z') / 1000;
+  const liveQuote = Date.parse('2026-09-02T13:33:12Z') / 1000;
+  const base = yahooPayload([sessionOpen, liveQuote], [136.5, 137.65]);
+  const payload = {
+    chart: {
+      ...base.chart,
+      result: [{ ...base.chart.result[0]!, meta: { regularMarketTime: liveQuote } }],
+    },
+  };
+
+  const candles = parseYahooCandles(payload, 'VST', '1d');
+  assert.deepEqual(
+    candles.map((candle) => candle.time),
+    [Date.parse('2026-09-01T13:30:00Z'), Date.parse('2026-09-02T13:30:00Z')],
+  );
 });

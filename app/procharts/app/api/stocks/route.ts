@@ -21,6 +21,20 @@ export const dynamic = 'force-dynamic';
 
 const SHARED_REFRESH_MAX_ENTRIES = 200;
 
+// How stale a cached window may be and still answer a chart outright.
+//
+// Serving the snapshot immediately and refreshing in `after()` is what keeps a cold chart's
+// first paint fast, and in normal operation the snapshot is under a second old. Its only
+// other bound was the seven-day retention, though, so a chart opened just after an opening
+// bell could be answered from a window stored before that bell -- measured in production at
+// 96 minutes for MRNA and 39 for AAOI, both ending on the previous session. A window that
+// old cannot be trusted to contain the interval currently forming, so it waits briefly for
+// the refresh it already started rather than answering from memory alone.
+const SNAPSHOT_IMMEDIATE_MAX_AGE_MS = 30_000;
+// Long enough for a warm lake round trip, short enough that a slow one still paints. The
+// stale window remains the answer when the refresh misses it.
+const STALE_SNAPSHOT_REFRESH_GRACE_MS = 1_500;
+
 interface CurrentStockRefreshResult {
   candles: unknown[];
   refresh: LakeRefreshState;
@@ -94,6 +108,46 @@ const staleSnapshotResponse = (snapshot: StockCandleSnapshotEnvelope, limit: num
       refresh: 'degraded',
     }),
   });
+
+/**
+ * A completed refresh, as the response. `confirmed` picks the lake's own rows; otherwise
+ * the persisted envelope answers, sliced to the request. The envelope may retain older
+ * history outside this suffix, but it must never reintroduce a row the lake omitted.
+ */
+const refreshedResponse = (refreshed: CurrentStockRefreshResult, limit: number) => {
+  const confirmed = refreshed.refresh === 'fresh';
+  const candles = confirmed
+    ? refreshed.candles
+    : refreshed.snapshot
+      ? sliceStockCandleSnapshot(refreshed.snapshot, limit)
+      : refreshed.candles;
+  return NextResponse.json(candles, {
+    headers: candleHeaders({
+      ageMs: 0,
+      cache: confirmed ? 'fresh' : 'miss',
+      confirmed,
+      refresh: refreshed.refresh,
+    }),
+  });
+};
+
+/** The refresh already in flight, but only if it lands inside `graceMs`. */
+const refreshWithinGrace = async (
+  refresh: Promise<CurrentStockRefreshResult | null>,
+  graceMs: number,
+): Promise<CurrentStockRefreshResult | null> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      refresh.catch(() => null),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), graceMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+};
 
 const continueAfterResponse = (task: Promise<unknown>) => {
   try {
@@ -197,6 +251,16 @@ export async function GET(request: Request) {
   if (!confirmationRequested && cachedSnapshot && cachedSnapshot.coverageLimit >= limit) {
     // A cached canonical window is displayable immediately, but only the
     // concurrently refreshed lake/SSE tail can confirm it as live.
+    if (Date.now() - cachedSnapshot.storedAt <= SNAPSHOT_IMMEDIATE_MAX_AGE_MS) {
+      continueAfterResponse(refreshPromise);
+      return staleSnapshotResponse(cachedSnapshot, limit);
+    }
+
+    // Too old to stand in for the interval currently forming. Wait briefly on the refresh
+    // that is already running; the stale window is still the answer if it does not land.
+    const graced = await refreshWithinGrace(refreshPromise, STALE_SNAPSHOT_REFRESH_GRACE_MS);
+    request.signal.throwIfAborted();
+    if (graced) return refreshedResponse(graced, limit);
     continueAfterResponse(refreshPromise);
     return staleSnapshotResponse(cachedSnapshot, limit);
   }
@@ -206,24 +270,10 @@ export async function GET(request: Request) {
   if (refreshed) {
     const confirmed = refreshed.refresh === 'fresh';
     if (!confirmationRequested || confirmed || !cachedSnapshot) {
-      // A successful refresh is the response authority. The persisted
-      // envelope may retain older history outside this requested suffix, but
-      // it must never reintroduce a row the lake omitted from this response.
-      const candles = confirmed
-        ? refreshed.candles
-        : refreshed.snapshot
-          ? sliceStockCandleSnapshot(refreshed.snapshot, limit)
-          : refreshed.candles;
-      return NextResponse.json(candles, {
-        headers: candleHeaders({
-          ageMs: 0,
-          cache: confirmed ? 'fresh' : 'miss',
-          confirmed,
-          refresh: refreshed.refresh,
-        }),
-      });
+      return refreshedResponse(refreshed, limit);
     }
   }
+
   if (cachedSnapshot) return staleSnapshotResponse(cachedSnapshot, limit);
 
   return NextResponse.json(

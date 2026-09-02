@@ -201,6 +201,7 @@ import {
   createCandleSeriesAuthorityTracker,
   mergeOrderedCandleSeries,
   reconcileSettledHorizon,
+  reviseFormingCandleFromQuote,
   selectOpenBarClose,
   settledHorizonThrough,
   type SettledHorizon,
@@ -6478,13 +6479,10 @@ function ChartWorkspaceContent() {
     };
   }, [widgetbarPage, watchlistCryptoSymbols]);
 
-  // A chart is only as live as its stream, and a venue's stream host can be
-  // unreachable for a whole network or region — `fstream.binance.com` will complete a
-  // TLS handshake and then deliver nothing, so the socket looks healthy while the price
-  // line silently stops. The venue quote poll does not share that failure mode, so when
-  // a pane's newest candle has not moved across two consecutive polls (~10s) the stream
-  // is treated as idle and the polled price drives the candle instead. A live stream
-  // always wins: its ticks keep changing the close, so this never engages.
+  // Which pane the venue quote poll may drive when a stream goes silent, and to what, is
+  // decided by `reviseFormingCandleFromQuote`. This effect only owns the quiet-poll count
+  // that feeds it — per series, not per symbol, because two panes on one symbol at
+  // different timeframes are different intervals.
   const paneStreamWatchRef = useRef<Map<string, { close: number; stale: number }>>(new Map());
 
   useEffect(() => {
@@ -6494,26 +6492,24 @@ function ChartWorkspaceContent() {
     setChartPanes((current) => {
       let changed = false;
       const next = current.map((pane) => {
-        const quote = quoteBySymbol[pane.symbol];
         const latest = pane.candles[pane.candles.length - 1];
-        if (!latest || !quote || !Number.isFinite(quote.last)) return pane;
+        if (!latest) return pane;
 
-        const seen = watch.get(pane.symbol);
-        const stale = seen && seen.close === latest.close ? seen.stale + 1 : 0;
-        watch.set(pane.symbol, { close: latest.close, stale });
+        const watchKey = `${pane.symbol} ${pane.timeframe}`;
+        const seen = watch.get(watchKey);
+        const quietPolls = seen && seen.close === latest.close ? seen.stale + 1 : 0;
+        watch.set(watchKey, { close: latest.close, stale: quietPolls });
 
-        // Two quiet polls in a row, and the poll disagrees with the drawn close.
-        if (stale < 2 || quote.last === latest.close) return pane;
+        const candles = reviseFormingCandleFromQuote(pane.candles, {
+          streamed: !isYahooFinanceVenue(getSymbolVenue(pane.symbol)),
+          timeframe: pane.timeframe,
+          quote: quoteBySymbol[pane.symbol]?.last,
+          quietPolls,
+        });
+        if (!candles) return pane;
 
         changed = true;
-        const candles = pane.candles.slice();
-        candles[candles.length - 1] = {
-          ...latest,
-          close: quote.last,
-          high: Math.max(latest.high, quote.last),
-          low: Math.min(latest.low, quote.last),
-        };
-        watch.set(pane.symbol, { close: quote.last, stale: 0 });
+        watch.set(watchKey, { close: candles[candles.length - 1]!.close, stale: 0 });
         return { ...pane, candles };
       });
       return changed ? next : current;

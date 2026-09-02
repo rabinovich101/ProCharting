@@ -1192,6 +1192,28 @@ rather than the settled horizon, which is the distinction from `selectFormingCan
 pane has no horizon at all, so horizon-based logic reads its last closed bar as the forming one,
 while a closed interval is closed whichever authority -- or none -- delivered the row.
 
+**And the inverse: a live price is not a licence to rewrite a settled bar.** The quote poll may
+drive a pane's newest candle when a stream falls silent, because a venue's stream host can be
+unreachable for a whole network or region — `fstream.binance.com` will complete a TLS handshake and
+then deliver nothing, so the socket looks healthy while the price line stops. Two consecutive quiet
+polls plus a disagreeing quote were taken as proof of that. They are not, because the newest candle
+is only sometimes the interval the quote belongs to. On a daily stock pane at the opening bell the
+newest bar is *yesterday's* — settled, and therefore permanently quiet — so the poll rewrote its
+close, high and low with today's price every five seconds. That is what the 2026-09-02 recording
+caught: VST showing `O 136.50 H 139.28 L 134.90` (Sep 1's real values) with `C 137.65` ticking, and
+no Sep 2 candle anywhere. A missing current-day candle looked like a present one to the legend,
+indicators, drawings and alerts, which is why it went unreported for so long. `reviseFormingCandleFromQuote`
+now owns the decision and bounds it twice: the venue must hold its own exchange socket
+(`isYahooFinanceVenue` is that transport fork — the Yahoo-served venues reach the same lake over the
+SSE relay that already feeds this quote, so a fallback there can only invent a disagreement with
+itself), and the newest candle's interval must still be open by `selectOpenBarClose`. The quiet-poll
+counter is keyed by symbol *and* timeframe, since two panes on one symbol at different timeframes are
+different intervals. Verified live on 2026-09-02 with today's bar withheld at the data layer: across
+ten quote polls the Sep 1 bar held its real `138.08` close while the quote moved between `139.60` and
+`139.88`; reverting the guard reproduced the corruption within three polls, `C 138.08 -> 139.67` with
+the high widening `139.28 -> 139.70`. A crypto pane with a deliberately dead socket still had its
+genuinely forming bar driven by the poll, which is the case the fallback exists for.
+
 The crypto and stock series controllers stay separate on purpose, but share their repair
 bookkeeping. They reconcile genuinely differently — index-shifted versus time-anchored viewports,
 interval gaps versus calendar gaps, a WebSocket batch buffer versus an SSE `replaceFrom` truncation,
@@ -1249,8 +1271,14 @@ a close; it stays gated on `candlesConfirmed`, so cached display data cannot fir
 Stock/index current-tail HTTP uses a separate server snapshot envelope with the same policy identity.
 Only successfully parsed lake output can enter its bounded L1/Redis cache, retained for seven days.
 The route starts Redis lookup and the shared lake refresh together. A sufficiently covered snapshot
-returns immediately with `X-Candle-Cache: stale` and `X-Candle-Confirmed: false`, while Next `after()`
-keeps the already-started canonical refresh alive. `confirm=true` waits for that refresh. Redis get
+under 30 seconds old returns immediately with `X-Candle-Cache: stale` and `X-Candle-Confirmed: false`,
+while Next `after()` keeps the already-started canonical refresh alive. Past that age the seven-day
+retention was the only bound, so a chart opened just after an opening bell could be answered from a
+window stored before it — measured in production on 2026-09-02 at 96 minutes for MRNA and 39 for
+AAOI, both ending on the previous session, which is a daily pane with no current-day candle at all.
+An older snapshot therefore waits up to 1.5 s on the refresh it already started and prefers it. That
+wait is a courtesy, never a latency gate: an opening-bell herd can hold the lake past the window and
+the stale rows still paint, honestly labelled. `confirm=true` waits for that refresh. Redis get
 and serialized set operations have a 250 ms abortable ceiling and therefore cannot become response
 authority or an unbounded latency gate. Historical `endTime` pagination stays an uncached lake read,
 and every stock path continues to fail closed rather than calling Yahoo/Alpaca around the lake.
@@ -1460,6 +1488,41 @@ reason to bypass the canonical lake.
   deployment cannot leave the repair backend alive indefinitely. The VM applies
   this named post-market-data phase only after the canonicalizing service passes
   readiness, so an old poller cannot recreate removed keys.
+- **Daily candles are realigned onto the session phase, not left where the live
+  quote clock puts them.** The `1d` response carries the same defect the weekly
+  one does: while a session is open, Yahoo can stamp the forming day's row with
+  `regularMarketTime` instead of the session open. Unlike the intraday artifact
+  it is not flat and zero-volume — it holds the day's real OHLCV — so it must be
+  moved rather than dropped, or the current day loses its candle outright. Daily
+  had no defence at all: `isYahooIntradayInterval('1d')` is false, the calendar
+  collapse runs only for `1w`/`1M`, and the selector predicate degrades to `true`
+  because no `LEGACY_YAHOO_INTRADAY_INTERVAL_MS['1d']` exists. Every US symbol
+  sampled in production carried the residue — a `2026-08-24T20:00:00Z` twin
+  beside a real `2026-08-24T13:30:00Z` on SPY, NVDA, AAPL and nine others, and
+  VST additionally at `2026-08-12T14:16:41Z` and `18:44:04Z`, mid-session — which
+  the SSE tail then shipped to charts as two candles for one day.
+  `realignYahooDailyLiveQuote` (`upstream/stocks.ts`) re-keys that row onto the
+  phase of the newest settled row in the same response, merging into a collision
+  with `max` volume rather than a sum, since one cumulative session observed
+  twice must not be added. The phase is read from the response instead of assumed
+  because the same path serves indices, forex, commodities and bonds, whose daily
+  bars do not sit on New York's 13:30Z; taking it from the newest settled row
+  makes a DST change carry itself. The row is touched only when its key is
+  exactly `regularMarketTime`, which is what leaves the first bar of a new DST
+  regime — legitimately an hour off the previous phase — alone.
+  `src/repair-daily-candles.ts` (`npm run repair-daily`) clears rows persisted
+  before this existed. It cannot use the metadata clock, so it judges by position:
+  a row is foreign when its phase differs from its predecessor's and either its
+  timestamp carries seconds (exchanges open on whole minutes; a trade clock does
+  not) or its successor's phase differs too. Counting how often a phase appears
+  is not enough — `regularMarketTime` at a market close lands on the same wall
+  clock every time, and APP accrued three separate rows at exactly `20:00:01`. A
+  row missing either neighbour is always left alone, because the newest row in a
+  series can legitimately be the first bar of a new DST regime. A foreign row
+  whose day already has a canonical bar is deleted, since that bar is the later
+  settled observation of the same session and increasingly an `alpaca_sip` row;
+  a foreign row that is its day's only record is re-keyed first, inside one
+  transaction with the delete.
 - **Weekly and monthly candles are Yahoo-only and calendar-canonicalized.**
   Alpaca exposes no `1Week`/`1Month` timeframe, and neither interval is derived
   from daily bars, so `1w`/`1M` come straight from Yahoo `1wk`/`1mo`. Yahoo does

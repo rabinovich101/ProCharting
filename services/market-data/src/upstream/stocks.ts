@@ -165,6 +165,66 @@ const isFlatZeroVolumeCandle = (candle: Candle): boolean =>
   candle.open === candle.low &&
   candle.open === candle.close;
 
+/**
+ * Move Yahoo's daily live-quote row back onto the session's candle phase.
+ *
+ * The daily response carries the same defect the weekly one does (see
+ * `canonicalizePeriodCandles`): while a session is open Yahoo can stamp the forming day's
+ * row with `regularMarketTime` -- the live trade clock -- instead of the session open. It
+ * is not the flat zero-volume observation `omitYahooIntradayLiveQuote` drops; it holds the
+ * day's real OHLCV, so it has to be moved, never discarded, or the current day loses its
+ * candle outright.
+ *
+ * Evidence from production before this existed: every US symbol sampled held off-phase
+ * daily rows -- `2026-08-24T20:00:00Z` sitting beside a real `2026-08-24T13:30:00Z` on
+ * SPY, NVDA, AAPL and nine others, and VST additionally at `2026-08-12T14:16:41Z` and
+ * `18:44:04Z`, mid-session. Charts painted two candles for one day, and on a day the
+ * moving key won outright the open session never got a canonical bar at all.
+ *
+ * The target phase is read out of the response instead of assumed, because this path also
+ * serves indices, forex, commodities and bonds, whose daily bars do not sit on New York's
+ * 13:30Z. Taking it from the newest settled row makes a DST change carry itself.
+ *
+ * The row is only touched when its key is exactly `regularMarketTime`, the same test
+ * `omitYahooIntradayLiveQuote` already calls strong enough. That is what leaves the first
+ * bar of a new DST regime -- legitimately an hour off the previous phase -- alone.
+ */
+export const realignYahooDailyLiveQuote = (
+  candles: readonly Candle[],
+  regularMarketTime: unknown,
+): Candle[] => {
+  const liveQuoteTime = toEpochMs(regularMarketTime);
+  // The phase has to come from a settled neighbour, so a lone row proves nothing.
+  if (liveQuoteTime === undefined || candles.length < 2) return [...candles];
+
+  const live = candles[candles.length - 1]!;
+  const settled = candles.slice(0, -1);
+  const phase = settled[settled.length - 1]!.time % DAY_MS;
+  if (live.time !== liveQuoteTime || live.time % DAY_MS === phase) return [...candles];
+
+  // The newest phase point at or before the live clock. `settled` is ascending and its
+  // last row is itself on phase, so this can never land before that row.
+  const canonicalTime = Math.floor((live.time - phase) / DAY_MS) * DAY_MS + phase;
+  const collision = settled.findIndex((candle) => candle.time === canonicalTime);
+  if (collision === -1) {
+    return [...settled, { ...live, time: canonicalTime }];
+  }
+
+  // Same day observed twice. The live row is the later snapshot of one cumulative
+  // session, so its volume replaces rather than adds -- summing is what inflated a
+  // weekly bar 200x before `canonicalizePeriodCandles` existed.
+  const existing = settled[collision]!;
+  const merged: Candle = {
+    time: canonicalTime,
+    open: existing.open,
+    high: Math.max(existing.high, live.high),
+    low: Math.min(existing.low, live.low),
+    close: live.close,
+    volume: Math.max(existing.volume, live.volume),
+  };
+  return settled.map((candle, index) => (index === collision ? merged : candle));
+};
+
 interface NewYorkDateTimeParts {
   year: number;
   month: number;
@@ -909,8 +969,9 @@ export const parseYahooCandles = (
     meta && typeof meta === 'object'
       ? (meta as { regularMarketTime?: unknown }).regularMarketTime
       : undefined;
-  return sourceInterval === undefined
-    ? candles
+  if (sourceInterval === undefined) return candles;
+  return sourceInterval === '1d'
+    ? realignYahooDailyLiveQuote(candles, regularMarketTime)
     : omitYahooIntradayLiveQuote(candles, sourceInterval, regularMarketTime);
 };
 
