@@ -1905,7 +1905,11 @@ test('a calendar-period fetch keeps Yahoo live rows newer than its frozen reques
 
 test('forex, commodity and bond symbols pass the Yahoo pattern', () => {
   for (const symbol of ['EURUSD=X', 'GC=F', 'ZN=F', 'CL=F', '6E=F', 'DX-Y.NYB', '^TNX']) {
-    assert.equal(YAHOO_SYMBOL_PATTERN.test(symbol), true, `${symbol} must reach the Yahoo upstream`);
+    assert.equal(
+      YAHOO_SYMBOL_PATTERN.test(symbol),
+      true,
+      `${symbol} must reach the Yahoo upstream`,
+    );
   }
   // The class stays deliberately narrow -- it goes straight into a URL path.
   for (const rejected of ['EUR USD=X', 'GC=F;rm', '../etc/passwd', 'a=b']) {
@@ -1975,10 +1979,15 @@ test('a daily live-quote row is re-keyed onto the session phase, not dropped', (
     volume: 141_260,
   };
 
-  assert.deepEqual(realignYahooDailyLiveQuote([...usDailyRows, forming], liveQuoteTime / 1000), [
-    ...usDailyRows,
-    { ...forming, time: Date.parse('2026-09-02T13:30:00Z') },
-  ]);
+  const sessionStart = Date.parse('2026-09-02T13:30:00Z');
+  assert.deepEqual(
+    realignYahooDailyLiveQuote(
+      [...usDailyRows, forming],
+      liveQuoteTime / 1000,
+      sessionStart / 1000,
+    ),
+    [...usDailyRows, { ...forming, time: sessionStart }],
+  );
 });
 
 test('a daily live-quote row keyed at the close merges into the settled bar for its day', () => {
@@ -1994,7 +2003,11 @@ test('a daily live-quote row keyed at the close merges into the settled bar for 
   };
 
   assert.deepEqual(
-    realignYahooDailyLiveQuote([...usDailyRows, closingSnapshot], liveQuoteTime / 1000),
+    realignYahooDailyLiveQuote(
+      [...usDailyRows, closingSnapshot],
+      liveQuoteTime / 1000,
+      Date.parse('2026-09-01T13:30:00Z') / 1000,
+    ),
     [
       usDailyRows[0]!,
       {
@@ -2010,6 +2023,45 @@ test('a daily live-quote row keyed at the close merges into the settled bar for 
   );
 });
 
+test('an exact-open daily live snapshot merges instead of leaving a duplicate key', () => {
+  const sessionStart = Date.parse('2026-09-02T13:30:00Z');
+  const settled = {
+    time: sessionStart,
+    open: 137.82,
+    high: 138.15,
+    low: 136.99,
+    close: 137.65,
+    volume: 141_260,
+  };
+  const live = {
+    time: sessionStart,
+    open: 137.9,
+    high: 141.96,
+    low: 136.8,
+    close: 141.31,
+    volume: 4_301_587,
+  };
+
+  assert.deepEqual(
+    realignYahooDailyLiveQuote(
+      [...usDailyRows, settled, live],
+      sessionStart / 1000,
+      sessionStart / 1000,
+    ),
+    [
+      ...usDailyRows,
+      {
+        time: sessionStart,
+        open: settled.open,
+        high: live.high,
+        low: live.low,
+        close: live.close,
+        volume: live.volume,
+      },
+    ],
+  );
+});
+
 test('daily realignment leaves legitimate rows alone', () => {
   const onPhaseTime = Date.parse('2026-09-02T13:30:00Z');
   const onPhase = {
@@ -2022,12 +2074,16 @@ test('daily realignment leaves legitimate rows alone', () => {
   };
   const rows = [...usDailyRows, onPhase];
   assert.deepEqual(
-    realignYahooDailyLiveQuote(rows, onPhaseTime / 1000),
+    realignYahooDailyLiveQuote(rows, onPhaseTime / 1000, onPhaseTime / 1000),
     rows,
     'a forming row already on phase is untouched even though it is the live quote',
   );
   assert.deepEqual(
-    realignYahooDailyLiveQuote([...usDailyRows, { ...onPhase, time: onPhaseTime + 4_242 }], undefined),
+    realignYahooDailyLiveQuote(
+      [...usDailyRows, { ...onPhase, time: onPhaseTime + 4_242 }],
+      undefined,
+      onPhaseTime / 1000,
+    ),
     [...usDailyRows, { ...onPhase, time: onPhaseTime + 4_242 }],
     'without the metadata clock nothing is proven, so nothing moves',
   );
@@ -2072,17 +2128,83 @@ test('daily realignment does not assume a New York session', () => {
   // 14:18Z is inside the bar that opened at 21:00Z the previous evening, so the phase read
   // out of the data lands the live row on 2026-09-01 -- exactly where a 13:30Z assumption
   // would have wrongly minted a separate 2026-09-02 bar.
-  assert.deepEqual(realignYahooDailyLiveQuote([...fxRows, forming], liveQuoteTime / 1000), [
-    fxRows[0]!,
+  const sessionStart = Date.parse('2026-09-01T21:00:00Z');
+  assert.deepEqual(
+    realignYahooDailyLiveQuote([...fxRows, forming], liveQuoteTime / 1000, sessionStart / 1000),
+    [
+      fxRows[0]!,
+      {
+        time: sessionStart,
+        open: 1.162,
+        high: 1.171,
+        low: 1.16,
+        close: 1.17,
+        volume: 0,
+      },
+    ],
+  );
+});
+
+test('daily realignment follows explicit session start through both DST transitions', () => {
+  const cases = [
     {
-      time: Date.parse('2026-09-01T21:00:00Z'),
-      open: 1.162,
-      high: 1.171,
-      low: 1.16,
-      close: 1.17,
-      volume: 0,
+      prior: '2026-03-06T14:30:00Z',
+      session: '2026-03-09T13:30:00Z',
+      quote: '2026-03-09T17:12:03Z',
     },
-  ]);
+    {
+      prior: '2026-10-30T13:30:00Z',
+      session: '2026-11-02T14:30:00Z',
+      quote: '2026-11-02T18:12:03Z',
+    },
+  ];
+
+  for (const value of cases) {
+    const prior = {
+      time: Date.parse(value.prior),
+      open: 100,
+      high: 102,
+      low: 99,
+      close: 101,
+      volume: 10,
+    };
+    const sessionStart = Date.parse(value.session);
+    const liveQuoteTime = Date.parse(value.quote);
+    const forming = { ...prior, time: liveQuoteTime, close: 103, volume: 30 };
+
+    assert.deepEqual(
+      realignYahooDailyLiveQuote([prior, forming], liveQuoteTime / 1000, sessionStart / 1000),
+      [prior, { ...forming, time: sessionStart }],
+    );
+  }
+});
+
+test('daily realignment canonicalizes a lone row only with safe session metadata', () => {
+  const liveQuoteTime = Date.parse('2026-11-02T18:12:03Z');
+  const sessionStart = Date.parse('2026-11-02T14:30:00Z');
+  const forming = {
+    time: liveQuoteTime,
+    open: 102,
+    high: 104,
+    low: 101,
+    close: 103,
+    volume: 30,
+  };
+
+  assert.deepEqual(
+    realignYahooDailyLiveQuote([forming], liveQuoteTime / 1000, sessionStart / 1000),
+    [{ ...forming, time: sessionStart }],
+  );
+  assert.deepEqual(
+    realignYahooDailyLiveQuote([forming], liveQuoteTime / 1000),
+    [forming],
+    'missing session metadata must fail closed',
+  );
+  assert.deepEqual(
+    realignYahooDailyLiveQuote([forming], liveQuoteTime / 1000, (liveQuoteTime + DAY) / 1000),
+    [forming],
+    'a future session start is inconsistent and must fail closed',
+  );
 });
 
 test('daily realignment leaves the first bar of a new DST regime alone', () => {
@@ -2118,7 +2240,11 @@ test('daily realignment leaves the first bar of a new DST regime alone', () => {
   const rows = [...beforeSwitch, firstEstBar];
 
   assert.deepEqual(
-    realignYahooDailyLiveQuote(rows, Date.parse('2026-11-02T18:12:03Z') / 1000),
+    realignYahooDailyLiveQuote(
+      rows,
+      Date.parse('2026-11-02T18:12:03Z') / 1000,
+      firstEstBar.time / 1000,
+    ),
     rows,
     'the standard-time open is an hour off the previous phase but is not the quote clock',
   );
@@ -2126,12 +2252,21 @@ test('daily realignment leaves the first bar of a new DST regime alone', () => {
 
 test('parseYahooCandles realigns a daily live-quote row through the interval fork', () => {
   const sessionOpen = Date.parse('2026-09-01T13:30:00Z') / 1000;
+  const currentSessionOpen = Date.parse('2026-09-02T13:30:00Z') / 1000;
   const liveQuote = Date.parse('2026-09-02T13:33:12Z') / 1000;
   const base = yahooPayload([sessionOpen, liveQuote], [136.5, 137.65]);
   const payload = {
     chart: {
       ...base.chart,
-      result: [{ ...base.chart.result[0]!, meta: { regularMarketTime: liveQuote } }],
+      result: [
+        {
+          ...base.chart.result[0]!,
+          meta: {
+            regularMarketTime: liveQuote,
+            currentTradingPeriod: { regular: { start: currentSessionOpen } },
+          },
+        },
+      ],
     },
   };
 

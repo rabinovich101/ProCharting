@@ -6482,7 +6482,7 @@ function ChartWorkspaceContent() {
   // Which pane the venue quote poll may drive when a stream goes silent, and to what, is
   // decided by `reviseFormingCandleFromQuote`. This effect only owns the quiet-poll count
   // that feeds it — per series, not per symbol, because two panes on one symbol at
-  // different timeframes are different intervals.
+  // different timeframes are different intervals. Duplicate panes also need independent counters.
   const paneStreamWatchRef = useRef<Map<string, { close: number; stale: number }>>(new Map());
 
   useEffect(() => {
@@ -6491,17 +6491,17 @@ function ChartWorkspaceContent() {
 
     setChartPanes((current) => {
       let changed = false;
-      const next = current.map((pane) => {
+      const next = current.map((pane, paneIndex) => {
         const latest = pane.candles[pane.candles.length - 1];
         if (!latest) return pane;
 
-        const watchKey = `${pane.symbol} ${pane.timeframe}`;
+        const watchKey = `${paneIndex}\u0000${pane.symbol}\u0000${pane.timeframe}`;
         const seen = watch.get(watchKey);
         const quietPolls = seen && seen.close === latest.close ? seen.stale + 1 : 0;
         watch.set(watchKey, { close: latest.close, stale: quietPolls });
 
         const candles = reviseFormingCandleFromQuote(pane.candles, {
-          streamed: !isYahooFinanceVenue(getSymbolVenue(pane.symbol)),
+          streamed: isCryptoWebSocketVenue(getSymbolVenue(pane.symbol)),
           timeframe: pane.timeframe,
           quote: quoteBySymbol[pane.symbol]?.last,
           quietPolls,
