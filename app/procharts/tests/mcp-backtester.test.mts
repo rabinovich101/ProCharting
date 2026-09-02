@@ -184,6 +184,44 @@ test('every tool definition is a well-formed, uniquely named JSON Schema', () =>
     /50-5000[^]*up to 1500[^]*1000 on Binance spot and Bybit/,
   );
   assert.match(singleBacktestProperties?.endDate?.description ?? '', /history already persisted/);
+
+  const marketScan = MCP_TOOL_DEFINITIONS.find((tool) => tool.name === 'scan_market');
+  const marketScanProperties = marketScan?.inputSchema.properties as
+    | Record<
+        string,
+        {
+          description?: string;
+          anyOf?: Array<{ type?: string; enum?: unknown[]; pattern?: string }>;
+        }
+      >
+    | undefined;
+  const marketScanSort = marketScanProperties?.sort;
+  assert.ok(marketScanSort?.anyOf?.[0]?.enum?.includes('enterpriseValue'));
+  assert.ok(marketScanSort?.anyOf?.[0]?.enum?.includes('change|1W'));
+  assert.ok(marketScanSort?.anyOf?.[0]?.enum?.includes('STA'));
+  assert.ok(marketScanSort?.anyOf?.[0]?.enum?.includes('STA|60'));
+  assert.ok(!marketScanSort?.anyOf?.[0]?.enum?.includes('change|1D'));
+  assert.ok(!marketScanSort?.anyOf?.[0]?.enum?.includes('STA|1D'));
+  assert.ok(!marketScanSort?.anyOf?.[0]?.enum?.includes('STA|4H'));
+  assert.equal(
+    marketScanSort?.anyOf?.[1]?.pattern,
+    '^level:[A-Za-z][A-Za-z0-9]*(?::[A-Za-z0-9]+){1,3}$',
+  );
+  assert.equal(marketScanSort?.anyOf?.[1]?.type, 'string');
+  assert.match(marketScanSort?.description ?? '', /Computed sorts require their matching filter/);
+});
+
+test('scan_market rejects invalid or stale computed sorts instead of changing the order', async () => {
+  for (const sort of [
+    'notAField',
+    'change|1D',
+    'STA|1D',
+    'STA|4H',
+    'change|1W',
+    'level:srResistanceDistance:15:15:1D',
+  ]) {
+    await assert.rejects(callMcpTool('scan_market', { sort }), /Invalid scanner sort/);
+  }
 });
 
 test('durable tools are advertised only where they can run', async () => {

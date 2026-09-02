@@ -3026,3 +3026,46 @@ an exchange→Yahoo-suffix mapping first.
   concurrent session landed that fix in this same tree.
 - `design/gallery/preview.css`'s `.pc-details .meta` is drawn at 13px while the app ships
   `.wb-details-name` at 14px. Pre-existing drift, recorded in the proposal, left alone.
+
+## Sort every numeric scanner column (2026-09-02)
+
+Goal: every scanner result column whose cells contain numeric values exposes the existing
+ascending/descending header control and sorts the complete filtered result set, including optional
+fundamental/technical fields and filter-derived level or Supertrend-age columns.
+
+### Plan
+
+- [x] Inventory the static and filter-derived numeric columns and preserve server-wide sorting before pagination.
+- [x] Expand the shared scanner sort contract with validated direct-row, Supertrend-age, and level-filter sorts.
+- [x] Reuse each column's displayed value resolver so sorting and rendered values cannot disagree.
+- [x] Make numeric headers automatically sortable while retaining explicit dynamic sort identities.
+- [x] Add regression coverage for optional numeric values, missing-value placement, dynamic trend age, and parameterized levels.
+- [x] Update `ARCHITECTURE.md` with the shared numeric-sort contract.
+- [x] Run scanner/service tests, type checking, lint, production build, and a Playwright scanner interaction check.
+- [x] Review the final diff, commit, push, and remove only artifacts created by this task.
+
+### Review
+
+**What shipped.** Every scanner column whose visible cell is numeric now gets the
+existing ascending/descending header control. The fixed-key contract is
+compile-time exhaustive across numeric `ScannerRow` properties, while computed
+Change %, Supertrend-age, and parameterized support/resistance columns carry exact
+sort identities back to the complete server-side result set before pagination.
+Missing and non-finite values stay last in either direction. Analyst rating remains
+a text column (`Strong buy`, `Sell`, and so on), so it deliberately does not gain a
+numeric header control.
+
+Computed sorting reuses the displayed-value resolvers. Removing or retiming its
+producing filter resets a stale UI sort to `quoteVolume desc`; API and preset
+boundaries reject or normalize stale identities, and MCP advertises only canonical
+Change/Supertrend keys plus parameterized level identities. MCP scans also return
+the computed value under the exact key used to rank the rows, rather than exposing
+an unexplained order.
+
+**Verification.** The complete app test chain, 99 scanner-service tests, scanner,
+Supertrend, level, and MCP focused suites, TypeScript, lint, production build, and
+four Playwright scanner flows all pass. The browser coverage asserts request sort
+keys and `aria-sort` for Enterprise value, weekly Change %, S/R resistance
+distance, and Supertrend age. `git diff --check` is clean, the final independent
+review found no remaining correctness issues, and the successful Playwright rerun
+left no test artifacts.

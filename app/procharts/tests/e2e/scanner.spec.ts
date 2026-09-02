@@ -889,6 +889,23 @@ test('filters, saves a preset, and opens the selected chart', async ({ page }) =
 
   await page.getByPlaceholder('Search symbols').fill('nvda');
   await page.getByRole('tab', { name: 'Valuation', exact: true }).click();
+  const enterpriseValueSortRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    return (
+      requestUrl.pathname === '/api/scanner' &&
+      requestUrl.searchParams.get('sort') === 'enterpriseValue' &&
+      requestUrl.searchParams.get('direction') === 'desc'
+    );
+  });
+  const enterpriseValueHeader = page.getByRole('columnheader', {
+    name: 'Enterprise value',
+    exact: true,
+  });
+  await enterpriseValueHeader
+    .getByRole('button', { name: 'Enterprise value', exact: true })
+    .click();
+  await enterpriseValueSortRequest;
+  await expect(enterpriseValueHeader).toHaveAttribute('aria-sort', 'descending');
   await page
     .getByRole('columnheader', { name: 'Price', exact: true })
     .getByRole('button', { name: 'Price', exact: true })
@@ -1327,12 +1344,10 @@ test('screens Change % on a non-default timeframe', async ({ page }) => {
   await expect(restoredEditor.getByRole('textbox', { name: 'Value' })).toHaveValue('2');
   await restoredEditor.getByRole('button', { name: 'Close filters' }).click();
 
-  // The active chip adds its own sortable column to the custom view (the static weekly
-  // performance column is not a button, so this only matches the dynamic one).
+  // The active chip adds its own sortable column to the custom view. The static weekly
+  // performance column is sortable too, so select the filter-derived column by its identity.
   const resultsPanel = page.getByRole('region', { name: 'Scanner results' });
-  const weeklyHeader = resultsPanel
-    .locator('thead')
-    .getByRole('button', { name: /^Chg %\s*1W/ });
+  const weeklyHeader = resultsPanel.locator('thead button[data-sort="change|1W"]');
   await expect(weeklyHeader).toBeVisible();
 
   const sortedRequest = page.waitForRequest((request) => {
@@ -1789,8 +1804,20 @@ test('screens how close price is to its S/R Breaks levels, in percent', async ({
   await expect(page.getByText('Apple Inc.')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
   // And the hit shows how close it actually is, next to the symbol.
-  await expect(page.getByRole('columnheader', { name: '% to R 15/15 1D' })).toBeVisible();
+  const resistanceHeader = page.getByRole('columnheader', { name: '% to R 15/15 1D' });
+  await expect(resistanceHeader).toBeVisible();
   await expect(page.getByRole('cell', { name: '+1.00%' })).toBeVisible();
+  const resistanceSortRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    return (
+      requestUrl.pathname === '/api/scanner' &&
+      requestUrl.searchParams.get('sort') === 'level:srResistanceDistance:15:15:1D' &&
+      requestUrl.searchParams.get('direction') === 'desc'
+    );
+  });
+  await resistanceHeader.getByRole('button', { name: '% to R 15/15 1D' }).click();
+  await resistanceSortRequest;
+  await expect(resistanceHeader).toHaveAttribute('aria-sort', 'descending');
 
   // Negative bounds are how "already broke out" is asked for, and they swap the two.
   await page.getByRole('button', { name: '% to R 15/15 1D 0–2' }).click();
@@ -2243,11 +2270,24 @@ test('screens the first Supertrend candle and an all-timeframe alignment', async
   });
   await expect(firstCandleChip).toBeVisible();
   await expect(page.getByRole('columnheader', { name: /Supertrend.*1h Direction/ })).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: /Trend age.*1h Candles/ })).toBeVisible();
+  const trendAgeHeader = page.getByRole('columnheader', { name: /Trend age.*1h Candles/ });
+  await expect(trendAgeHeader).toBeVisible();
   const appleRow = page.locator('tbody tr[role="link"]').filter({ hasText: 'Apple Inc.' });
   await expect(appleRow.getByRole('cell', { name: 'Up', exact: true })).toBeVisible();
   await expect(appleRow.getByRole('cell', { name: '1', exact: true })).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  const trendAgeSortRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    return (
+      requestUrl.pathname === '/api/scanner' &&
+      requestUrl.searchParams.get('sort') === 'STA|60' &&
+      requestUrl.searchParams.get('direction') === 'desc'
+    );
+  });
+  await trendAgeHeader.getByRole('button', { name: /Trend age.*1h Candles/ }).click();
+  await trendAgeSortRequest;
+  await expect(trendAgeHeader).toHaveAttribute('aria-sort', 'descending');
 
   await firstCandleChip.click();
   const reopened = page.getByRole('dialog', { name: 'Supertrend filter' });

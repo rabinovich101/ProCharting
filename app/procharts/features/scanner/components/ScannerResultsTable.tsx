@@ -3,11 +3,12 @@ import type { CSSProperties, RefObject } from 'react';
 
 import { Skeleton } from '@/components/ui/skeleton';
 import { getAssetIconFallback } from '@/lib/assetIcons';
-import type {
-  ScannerFilterState,
-  ScannerLocalSeriesCoverage,
-  ScannerRow,
-  ScannerSort,
+import {
+  isScannerSortKey,
+  type ScannerFilterState,
+  type ScannerLocalSeriesCoverage,
+  type ScannerRow,
+  type ScannerSort,
 } from '@/lib/scanner';
 import { formatScannerTableValue, type ScannerTableColumn } from '@/lib/scannerTable';
 
@@ -92,13 +93,16 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
         <table className={styles.table}>
           <thead>
             <tr>
-              {columns.map((column) =>
-                column.sort ? (
+              {columns.map((column) => {
+                const sort =
+                  column.sort ??
+                  (column.numeric && isScannerSortKey(column.key) ? column.key : undefined);
+                return sort ? (
                   <SortHeader
-                    key={column.key}
+                    key={`${column.key}:${column.sublabel ?? ''}`}
                     label={column.label}
                     sublabel={column.key === 'symbol' ? total.toLocaleString() : column.sublabel}
-                    sort={column.sort}
+                    sort={sort}
                     filters={filters}
                     onSort={onSort}
                     numeric={column.numeric}
@@ -111,8 +115,8 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
                     <span>{column.label}</span>
                     {column.sublabel && <small>{column.sublabel}</small>}
                   </th>
-                ),
-              )}
+                );
+              })}
             </tr>
           </thead>
           <tbody>
@@ -261,7 +265,7 @@ function SortHeader({ filters, label, numeric = false, onSort, sort, sublabel }:
       className={numeric ? styles.numeric : undefined}
       aria-sort={active ? (filters.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
     >
-      <button type="button" onClick={() => onSort(sort)}>
+      <button type="button" data-sort={sort} onClick={() => onSort(sort)}>
         <span className={styles.headerLabel}>
           {label}
           {sublabel && <small>{sublabel}</small>}
