@@ -772,6 +772,11 @@ export const selectBounds = async (
   return { count: row.count, minTime: row.min_time, maxTime: row.max_time };
 };
 
+/**
+ * The cooldown cutoff is computed in SQL rather than as `Date.now() - cooldownMs` here, because
+ * `fetched_at` is written by `completeFetchWindowClaim` as `now()`. Subtracting on the app clock
+ * would compare two unsynchronised clocks and make the cooldown as wrong as the skew between them.
+ */
 export const wasWindowFetchedRecently = async (
   db: Db,
   venue: Venue,
@@ -788,9 +793,9 @@ export const wasWindowFetchedRecently = async (
       where venue = $1 and symbol = $2 and interval = $3
         and provider = $4
         and window_start <= $5 and window_end >= $6
-        and fetched_at > $7
+        and fetched_at > now() - $7::double precision * interval '1 millisecond'
       limit 1`,
-    [venue, symbol, interval, provider, start, end, new Date(Date.now() - cooldownMs)],
+    [venue, symbol, interval, provider, start, end, cooldownMs],
   );
   return result.rowCount !== null && result.rowCount > 0;
 };
@@ -911,10 +916,10 @@ export const findRecentEmptyWindowCoveringEnd = async (
         and provider = $4
         and window_start <= $5 and window_end >= $5
         and bars = 0
-        and fetched_at > $6
+        and fetched_at > now() - $6::double precision * interval '1 millisecond'
       order by window_start asc, fetched_at desc
       limit 1`,
-    [venue, symbol, interval, provider, end, new Date(Date.now() - cooldownMs)],
+    [venue, symbol, interval, provider, end, cooldownMs],
   );
   const row = result.rows[0] as { window_start: number; window_end: number } | undefined;
   return row === undefined ? null : { start: row.window_start, end: row.window_end };

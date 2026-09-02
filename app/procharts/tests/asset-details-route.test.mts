@@ -34,15 +34,28 @@ registerHooks({
 const originalFetch = globalThis.fetch;
 const originalFinnhubApiKey = process.env.FINNHUB_API_KEY;
 const originalRedisUrl = process.env.REDIS_URL;
+const originalScannerUrl = process.env.SCANNER_URL;
 
 process.env.FINNHUB_API_KEY = 'test-token';
+// Read at module scope by lib/symbol-directory-service, so it must be set before the route imports.
+process.env.SCANNER_URL = 'http://scanner.test';
 delete process.env.REDIS_URL;
+
+/** What the scanner's `/symbols/classification` returns, keyed by symbol. */
+const classificationBySymbol = new Map<string, { sector: string | null; industry: string | null }>([
+  ['YHCCY', { sector: 'Electronic Technology', industry: 'Semiconductors' }],
+  ['YHPART', { sector: 'Finance', industry: null }],
+  ['YHBLANK', { sector: null, industry: null }],
+]);
 
 const marketCurrencyBySymbol = new Map<string, string | null>([
   ['SKHY', 'USD'],
   ['YHCCY', 'GBp'],
   ['YHEMPTY', 'USD'],
   ['YHNOCUR', null],
+  ['YHPART', 'USD'],
+  ['YHBLANK', 'USD'],
+  ['YHDOWN', 'USD'],
 ]);
 
 const profileCurrencyBySymbol = new Map<string, string>([
@@ -106,6 +119,18 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
     });
   }
 
+  if (url.hostname === 'scanner.test' && url.pathname === '/symbols/classification') {
+    const requested = (url.searchParams.get('symbols') ?? '').split(',').filter(Boolean);
+    if (requested.includes('YHDOWN')) {
+      return Response.json({ error: 'The scanner is temporarily unavailable.' }, { status: 503 });
+    }
+    return Response.json({
+      results: requested
+        .filter((symbol) => classificationBySymbol.has(symbol))
+        .map((symbol) => ({ symbol, ...classificationBySymbol.get(symbol) })),
+    });
+  }
+
   if (url.pathname.includes('/v8/finance/chart/')) {
     const symbol = decodeURIComponent(url.pathname.split('/').at(-1) ?? '');
     if (symbol === 'YHFAIL') {
@@ -134,6 +159,8 @@ after(() => {
   else process.env.FINNHUB_API_KEY = originalFinnhubApiKey;
   if (originalRedisUrl === undefined) delete process.env.REDIS_URL;
   else process.env.REDIS_URL = originalRedisUrl;
+  if (originalScannerUrl === undefined) delete process.env.SCANNER_URL;
+  else process.env.SCANNER_URL = originalScannerUrl;
 });
 
 const { GET } = await import('../app/api/asset-details/route.ts');
@@ -190,4 +217,89 @@ test('missing Yahoo currency fails closed instead of trusting Finnhub currency',
 
   assert.equal(response.status, 502);
   assert.deepEqual(await response.json(), { error: 'Failed to load asset details.' });
+});
+
+test('sector and industry ride the details response, outside the key-stats map', async () => {
+  const response = await loadStockDetails('YHCCY');
+  const body = (await response.json()) as {
+    details: {
+      classification?: { sector: string | null; industry: string | null };
+      fields: Record<string, unknown>;
+    };
+  };
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.details.classification, {
+    sector: 'Electronic Technology',
+    industry: 'Semiconductors',
+  });
+  // `fields` renders as the key-stats table; classification belongs on the identity line, so it
+  // must not leak into that map.
+  assert.equal('sector' in body.details.fields, false);
+  assert.equal('industry' in body.details.fields, false);
+});
+
+test('a half-classified symbol keeps the half it has', async () => {
+  const response = await loadStockDetails('YHPART');
+  const body = (await response.json()) as {
+    details: { classification?: { sector: string | null; industry: string | null } };
+  };
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.details.classification, { sector: 'Finance', industry: null });
+});
+
+test('a row with neither field is absent rather than a pair of nulls', async () => {
+  // The panel treats "no classification" and "unknown symbol" identically, so an empty row must not
+  // arrive looking like a successful lookup.
+  const response = await loadStockDetails('YHBLANK');
+  const body = (await response.json()) as { details: { classification?: unknown } };
+
+  assert.equal(response.status, 200);
+  assert.equal('classification' in body.details, false);
+});
+
+test('a scanner outage still returns details, just without a classification', async () => {
+  // The whole point of fetching this beside the provider call rather than inside it: a failure here
+  // degrades one line to its fallback, it does not fail the request.
+  const response = await loadStockDetails('YHDOWN');
+  const body = (await response.json()) as {
+    details: { classification?: unknown; currency: string };
+  };
+
+  assert.equal(response.status, 200);
+  assert.equal(body.details.currency, 'USD');
+  assert.equal('classification' in body.details, false);
+});
+
+test('crypto never asks the scanner for a sector', async () => {
+  // A crypto pair has no classification to look up; asking would be a wasted round trip on a route
+  // that also serves the 60s crypto poll.
+  const seen: string[] = [];
+  const inner = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const href = input instanceof Request ? input.url : String(input);
+    seen.push(href);
+    if (href.includes('api.coingecko.com')) {
+      return Response.json([
+        { current_price: 64_000, market_cap: 1, symbol: 'btc', total_volume: 2 },
+      ]);
+    }
+    return inner(input as never, init as never);
+  }) as typeof globalThis.fetch;
+
+  try {
+    const response = await GET(
+      new Request(
+        'https://app.example.test/api/asset-details?venue=binance-spot&symbol=BTCUSDT&base=BTC',
+      ),
+    );
+    assert.equal(response.status, 200);
+    assert.equal(
+      seen.some((href) => href.includes('/symbols/classification')),
+      false,
+    );
+  } finally {
+    globalThis.fetch = inner;
+  }
 });

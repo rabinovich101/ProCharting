@@ -36,6 +36,7 @@ import type {
   WatchlistQuote,
 } from '@/features/chart/types/watchlist';
 import { MARKET_SESSION_LABEL, MarketSessionGlyph, PriceFlash, type MarketSession } from './market-session';
+import { Skeleton } from '@/components/ui/skeleton';
 import { WbValue } from './widgetbar-value';
 import { SymbolLogo } from './symbol-logo';
 import { WbIcon } from './widgetbar-icon';
@@ -215,6 +216,14 @@ export function WatchlistPage({
   // A provider row is pending until the details fetch settles, but a quote-backed
   // fallback (24h volume) is only pending while the quote poll is still out.
   const assetDetailsPending = assetDetailsLoading && !selectedAssetDetails;
+  // Sector and industry, joined only between two present values so a half-classified instrument
+  // never shows a dangling separator. Null when the directory carries no classification for this
+  // symbol -- crypto, forex, futures and anything it does not list -- and the line then keeps the
+  // per-asset-class description it has always shown (design/DESIGN.md § Symbol classification).
+  const selectedClassification =
+    [selectedAssetDetails?.classification?.sector, selectedAssetDetails?.classification?.industry]
+      .filter((part): part is string => Boolean(part))
+      .join(' · ') || null;
   const isSelectedIndex = getSymbolVenue(activeSymbol) === 'indices';
   const selectedAssetType = getSymbolAssetType(activeSymbol);
   const selectedAssetStandard = ASSET_DETAIL_STANDARDS[selectedAssetType];
@@ -946,7 +955,16 @@ export function WatchlistPage({
             {' · '}
             {selectedSymbolOption.exchange}
           </div>
-          <div className="wb-details-sector">{getSymbolMarketDescription(activeSymbol)}</div>
+          <div className="wb-details-sector">
+            {assetDetailsPending ? (
+              // Skeleton rather than the fallback text: printing the per-asset-class constant first
+              // and swapping it for the real sector a beat later reads as the panel correcting a
+              // mistake. The width is the caller's, so the block does not reflow when it lands.
+              <Skeleton variant="text" width={210} height={11} />
+            ) : (
+              selectedClassification ?? getSymbolMarketDescription(activeSymbol)
+            )}
+          </div>
           <div className="wb-details-price-row">
             <span className="wb-details-price">
               <PriceFlash value={selectedQuote?.last ?? null}>

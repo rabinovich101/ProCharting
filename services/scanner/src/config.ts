@@ -59,6 +59,26 @@ export const config = {
   // build a bigger one.
   symbolDirectoryMaxLimit: intFromEnv(process.env.SCANNER_SYMBOL_DIRECTORY_MAX_LIMIT, 50),
 
+  symbolClassificationWorkerEnabled:
+    process.env.SCANNER_SYMBOL_CLASSIFICATION_WORKER_ENABLED?.trim() !== '0',
+  // A company's sector does not change. This rides its own two-day cadence instead of the
+  // directory's six hours because re-asking for an unchanging field six times a day is provider
+  // traffic that buys nothing -- and because keeping the two apart means a slow classification scan
+  // can never delay a listing correction reaching search.
+  symbolClassificationRefreshMs: intFromEnv(
+    process.env.SCANNER_SYMBOL_CLASSIFICATION_REFRESH_MS,
+    48 * 3_600_000,
+  ),
+  symbolClassificationTimeoutMs: intFromEnv(
+    process.env.SCANNER_SYMBOL_CLASSIFICATION_TIMEOUT_MS,
+    30_000,
+  ),
+  // The details pane asks about the symbols on screen, never the universe.
+  symbolClassificationMaxSymbols: intFromEnv(
+    process.env.SCANNER_SYMBOL_CLASSIFICATION_MAX_SYMBOLS,
+    50,
+  ),
+
   scanMaxLimit: intFromEnv(process.env.SCANNER_SCAN_MAX_LIMIT, 500),
   scanMaxInFlight: intFromEnv(process.env.SCANNER_SCAN_MAX_IN_FLIGHT, 16),
   // Ceiling on an unpaginated response. Comfortably above the US universe, so it bounds a runaway

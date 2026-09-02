@@ -430,6 +430,12 @@ components:
     changeColor: "{colors.positive} / {colors.negative}"
     gap: 6px
     marginTop: 6px
+  symbol-details-classification:
+    typography: "{typography.input}"
+    textColor: "{colors.text-muted}"
+    marginTop: 4px
+    separator: " · "
+    fallback: "per-asset-class constant (Stocks · Equity, Crypto · Spot, Futures · Contract)"
   axis-badge:
     height: 22px
     width: "full price-scale width, flush to the outer edge"
@@ -1534,6 +1540,34 @@ Friday.
   The glyph sits in the row's leading 12px marker track — the row is a grid, so a
   glyph anywhere else costs the ticker its width — and appears only when the session
   is **not** regular: an open market is the assumption, not news.
+
+### Symbol classification (`symbol-details-classification`)
+
+The muted line under the company name in the right widget bar's details block carries the
+instrument's **sector and industry** — `Electronic Technology · Semiconductors` — in
+TradingView's own 21-sector vocabulary, stored and rendered **verbatim in the provider's
+title case** so it reads character for character like the reference. It is a readout: no
+hover, active, focus or disabled state. Its states are data states, drawn in
+`gallery/components/symbol-details.html`.
+
+`{typography.input}` in `{colors.text-muted}`, 4px above, joined by the block's existing
+` · `. The ink reaches it through the widget bar's `--wb-muted` alias, so it is
+`{colors.text-muted}` in dark (`#bdb8c0`, measured identical to the gallery) and TradingView's
+own measured `#707070` in light — the alias the whole right bar uses, not an exception for this
+line. The gallery draws the dark equivalence; a light-theme parity check compares against
+`--wb-muted`, not `{colors.text-muted}`. TradingView uses `•` here; ours does not, because the name line directly above
+already joins company and exchange with ` · ` — matching the reference on one of two
+adjacent lines and not the other reads as a bug, not as parity. Either half may be absent
+and the separator appears only *between* two present values, so a half-classified
+instrument never shows a dangling middot.
+
+**Unclassified is not empty.** Crypto, forex, futures, bonds and anything the symbol
+directory does not carry keep the per-asset-class constant (`Crypto · Spot`). The line
+never collapses, and it never renders the `—` sentinel: a dash means "this value is
+unavailable", but an unclassified instrument has a real and correct thing to say about
+itself. The dash stays reserved for the quote fields, where absence genuinely is the
+message. While the lookup is in flight the line takes a content-shaped `skeleton`, per
+§ States.
 
 ### Price flash (`price-flash`)
 

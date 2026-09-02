@@ -3,8 +3,10 @@ import { test } from 'node:test';
 
 import {
   FUNDAMENTAL_COLUMNS,
+  SYMBOL_CLASSIFICATION_COLUMNS,
   SYMBOL_DIRECTORY_COLUMNS,
   normalizeFundamentalsPayload,
+  normalizeSymbolClassificationPayload,
   normalizeSymbolDirectoryPayload,
 } from '../src/tradingview.ts';
 
@@ -197,4 +199,110 @@ test('a suspicious logo id is dropped rather than rendered', () => {
 test('an empty directory refresh throws so the previous snapshot keeps serving', () => {
   assert.throws(() => normalizeSymbolDirectoryPayload({}), /unexpected payload/);
   assert.throws(() => normalizeSymbolDirectoryPayload({ data: [] }), /no rows/);
+});
+
+//
+// Classification pass
+//
+
+const classificationAt = (column: string) =>
+  SYMBOL_CLASSIFICATION_COLUMNS.indexOf(column as never);
+
+const buildClassificationRow = (overrides: Record<string, unknown>) => {
+  const fields = new Array<unknown>(SYMBOL_CLASSIFICATION_COLUMNS.length).fill(null);
+  for (const [column, value] of Object.entries(overrides)) {
+    const index = classificationAt(column);
+    if (index >= 0) fields[index] = value;
+  }
+  return { s: `NASDAQ:${String(overrides.name ?? 'TEST')}`, d: fields };
+};
+
+test('the classification pass asks only for the join key and the two fields it writes', () => {
+  // Anything else here would be a second copy of the directory's identity columns on a different
+  // cadence -- two answers to "what is this instrument called", drifting by up to two days.
+  for (const column of ['description', 'exchange', 'currency', 'logoid', 'market_cap_basic']) {
+    assert.equal(classificationAt(column), -1, `${column} must not be fetched by this pass`);
+  }
+  assert.deepEqual([...SYMBOL_CLASSIFICATION_COLUMNS], ['name', 'type', 'sector', 'industry']);
+});
+
+test('classification keeps the provider title case verbatim', () => {
+  // The details pane is specified to read character for character like tradingview.com, so any
+  // normalisation here -- lowercasing, title-casing, trimming punctuation -- is a visible bug.
+  const rows = normalizeSymbolClassificationPayload({
+    data: [
+      buildClassificationRow({
+        name: 'aaoi',
+        type: 'stock',
+        sector: 'Electronic Technology',
+        industry: 'Semiconductors',
+      }),
+    ],
+  });
+  assert.deepEqual(rows, [
+    { symbol: 'AAOI', sector: 'Electronic Technology', industry: 'Semiconductors' },
+  ]);
+});
+
+test('classification covers funds, which the fundamentals snapshot excludes', () => {
+  // `scanner_fundamentals` filters `type = 'stock'`, so SPY and QQQ have no row there at all. The
+  // directory carries them, which is the whole reason classification lives on the directory.
+  const rows = normalizeSymbolClassificationPayload({
+    data: [
+      buildClassificationRow({
+        name: 'SPY',
+        type: 'fund',
+        sector: 'Miscellaneous',
+        industry: 'Investment Trusts/Mutual Funds',
+      }),
+      buildClassificationRow({ name: 'BABA', type: 'dr', sector: 'Retail Trade', industry: 'Internet Retail' }),
+    ],
+  });
+  assert.deepEqual(rows.map((row) => row.symbol), ['SPY', 'BABA']);
+});
+
+test('a row with neither field is dropped rather than written', () => {
+  // Writing it would move `classification_fetched_at` forward on a symbol that still has nothing to
+  // show, which is indistinguishable from a successful classification when reading freshness.
+  const rows = normalizeSymbolClassificationPayload({
+    data: [
+      buildClassificationRow({ name: 'AAOI', type: 'stock', sector: 'Electronic Technology' }),
+      buildClassificationRow({ name: 'EMPTY', type: 'stock', sector: '', industry: '' }),
+      buildClassificationRow({ name: 'NULLS', type: 'stock' }),
+    ],
+  });
+  assert.deepEqual(rows, [{ symbol: 'AAOI', sector: 'Electronic Technology', industry: null }]);
+});
+
+test('classification applies the same instrument-class and ticker guards as the directory', () => {
+  const rows = normalizeSymbolClassificationPayload({
+    data: [
+      buildClassificationRow({ name: 'AAOI', type: 'stock', sector: 'Electronic Technology' }),
+      // Not a directory instrument class: it can never join to a directory row.
+      buildClassificationRow({ name: 'ESH2026', type: 'futures', sector: 'Finance' }),
+      // Not a storable ticker shape.
+      buildClassificationRow({ name: 'BAD TICKER!', type: 'stock', sector: 'Finance' }),
+    ],
+  });
+  assert.deepEqual(rows.map((row) => row.symbol), ['AAOI']);
+});
+
+test('a duplicated ticker keeps its first row, matching the directory tiebreak', () => {
+  // The provider sorts by market cap, so first-row-wins keeps the most prominent listing -- the same
+  // one `normalizeSymbolDirectoryPayload` kept, so the two always agree on which row a ticker means.
+  const rows = normalizeSymbolClassificationPayload({
+    data: [
+      buildClassificationRow({ name: 'SAP', type: 'dr', sector: 'Technology Services', industry: 'Packaged Software' }),
+      buildClassificationRow({ name: 'SAP', type: 'stock', sector: 'Consumer Non-Durables', industry: 'Food: Meat/Fish/Dairy' }),
+    ],
+  });
+  assert.deepEqual(rows, [
+    { symbol: 'SAP', sector: 'Technology Services', industry: 'Packaged Software' },
+  ]);
+});
+
+test('an empty classification payload is an error, not an empty write', () => {
+  // Treating it as success would advance every freshness timestamp while writing nothing.
+  assert.throws(() => normalizeSymbolClassificationPayload({ data: [] }), /returned no rows/);
+  assert.throws(() => normalizeSymbolClassificationPayload({}), /unexpected payload/);
 });

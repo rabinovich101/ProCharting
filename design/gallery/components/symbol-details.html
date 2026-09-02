@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Symbol details — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+<style>
+  .state-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  .state-cell > .tone {
+    color: var(--text-muted);
+    display: block;
+    font-size: var(--type-label-dense-size);
+    margin-bottom: 6px;
+  }
+  /* Freeze the sweep so two screenshots of the skeleton state are comparable. */
+  .is-frozen .pc-skeleton::after { animation-play-state: paused; animation-delay: -350ms; }
+</style>
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Symbol details</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>classification line — sector · industry, under the name, above the quote</h2>
+    <div class="state-grid is-frozen">
+
+      <div class="state-cell">
+        <span class="tone">classified — both halves</span>
+        <div class="pc-panel">
+          <div class="pc-details">
+            <div class="sym">AAOI</div>
+            <div class="meta">Applied Optoelectronics, Inc. · NASDAQ</div>
+            <div class="class">Electronic Technology · Semiconductors</div>
+            <div class="quote"><span class="price">103.39</span><span class="ccy">USD</span><span class="chg down">−4.30 −3.99%</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell">
+        <span class="tone">classified — fund</span>
+        <div class="pc-panel">
+          <div class="pc-details">
+            <div class="sym">SPY</div>
+            <div class="meta">SPDR S&amp;P 500 ETF TRUST · AMEX</div>
+            <div class="class">Miscellaneous · Investment Trusts/Mutual Funds</div>
+            <div class="quote"><span class="price">761.78</span><span class="ccy">USD</span><span class="chg down">−5.27 −0.69%</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell">
+        <span class="tone">partial — one half missing, no dangling separator</span>
+        <div class="pc-panel">
+          <div class="pc-details">
+            <div class="sym">BRK.A</div>
+            <div class="meta">Berkshire Hathaway Inc. · NYSE</div>
+            <div class="class">Finance</div>
+            <div class="quote"><span class="price">742 100.00</span><span class="ccy">USD</span><span class="chg up">+1 240.00 +0.17%</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell">
+        <span class="tone">unclassified — the per-asset-class constant, unchanged</span>
+        <div class="pc-panel">
+          <div class="pc-details">
+            <div class="sym">BTCUSDT</div>
+            <div class="meta">Bitcoin / TetherUS · BINANCE</div>
+            <div class="class">Crypto · Spot</div>
+            <div class="quote"><span class="price">64 210.55</span><span class="ccy">USDT</span><span class="chg up">+812.40 +1.28%</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell">
+        <span class="tone">loading — content-shaped skeleton</span>
+        <div class="pc-panel">
+          <div class="pc-details">
+            <div class="sym">AAOI</div>
+            <div class="meta">Applied Optoelectronics, Inc. · NASDAQ</div>
+            <div class="class"><span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 210px;"></span></div>
+            <div class="quote"><span class="price">103.39</span><span class="ccy">USD</span><span class="chg down">−4.30 −3.99%</span></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <p class="spec-note">The line under the company name carries the instrument's
+      <strong>sector and industry</strong>, in TradingView's own 21-sector vocabulary and in the
+      provider's title case (<code>Electronic Technology</code>, not <code>Electronic
+      technology</code>) so it reads character for character like tradingview.com. It is a readout:
+      no hover, active, focus or disabled state. Its states are data states.</p>
+
+    <p class="spec-note">It uses the block's existing <code>·</code> separator rather than
+      TradingView's <code>•</code>, because the name line directly above it already joins company and
+      exchange with <code>·</code> — matching the reference on one of two adjacent lines and not the
+      other would read as a bug, not as parity. Either half may be absent, and the separator appears
+      only <em>between</em> two present values, so a half-classified instrument never shows a
+      dangling middot.</p>
+
+    <p class="spec-note"><strong>Unclassified is not empty.</strong> Crypto, forex, futures, bonds and
+      anything the symbol directory does not carry keep the per-asset-class constant they render
+      today (<code>Crypto · Spot</code>). The line never collapses and never renders the
+      <code>—</code> sentinel: a dash means "this value is unavailable", but an unclassified
+      instrument has a real and correct thing to say about itself. The dash is reserved for the quote
+      fields, where absence genuinely is the message.</p>
+
+    <p class="spec-note">No new tokens and no new colours: the ink is <code>--text-muted</code>
+      (the widget bar consumes it through its <code>--wb-muted</code> alias), the size is
+      <code>--type-input-size</code>, and the gap above is 4px. The app rule
+      <code>.wb-details-sector</code> is unchanged by this spec — only what fills it changed.</p>
+
+    <p class="spec-note"><strong>Light-theme parity note.</strong> The app reads this ink through the
+      widget bar's <code>--wb-muted</code> alias, which is <code>--text-muted</code> in dark
+      (<code>#bdb8c0</code> — measured identical to this page) but TradingView's own
+      <code>#707070</code> in light. That alias covers the entire right bar, not just this line, so a
+      light-theme comparison against this page is expected to differ on ink and match on size,
+      spacing and family.</p>
+  </section>
+
+<script src="../preview.js"></script>
+</body>
+</html>

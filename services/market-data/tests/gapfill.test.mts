@@ -946,11 +946,16 @@ test('empty live bootstraps coalesce identical ranges without suppressing wider 
           .slice(0, limit);
         return { rowCount: rows.length, rows };
       }
-      if (text.includes('from public.market_fetch_windows') && text.includes('fetched_at > $7')) {
+      if (
+        text.includes('from public.market_fetch_windows') &&
+        text.includes('fetched_at > now() - $7')
+      ) {
         const provider = String(values[3]);
         const start = Number(values[4]);
         const end = Number(values[5]);
-        const cutoff = (values[6] as Date).getTime();
+        // The statement passes the cooldown as a duration and subtracts it from the database clock,
+        // which this fake models with the same stubbed `Date.now` it stamps `fetchedAt` with.
+        const cutoff = Date.now() - Number(values[6]);
         const found = [...fetchWindows.values()].some(
           (window) =>
             window.provider === provider &&

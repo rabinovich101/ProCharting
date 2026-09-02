@@ -2970,3 +2970,59 @@ fresh-tab console with no hydration warning and no new errors.
   when checked side by side. Worth its own change.
 - Nothing was done about `feedStatus` flipping to `connecting` on every switch. It
   is honest, and the amber dot in the recording was correct.
+
+## Sector & sub-sector on the symbol details panel (2026-09-02)
+
+Goal: show an instrument's sector and industry under the company name in the right widget bar's
+details pane, exactly as tradingview.com does, backed by our own database and refreshed on a
+two-day cadence.
+
+### Review
+
+**What shipped**
+
+- `infra/supabase/migrations/027_symbol_directory_classification.sql` — `sector`, `industry`,
+  `classification_fetched_at` on `public.symbol_directory`, partial indexes, and a
+  `symbol_classification_runs` ledger with the same RLS/service-role grants as 022. Verified
+  idempotent by applying it twice against the local database.
+- `services/scanner` — `fetchSymbolClassification` + normalizer, `updateSymbolClassification`
+  (`update ... from unnest`, never inserts), `selectSymbolClassification`, a
+  `SymbolClassificationWorker` under the existing advisory-lock leader election, a
+  `GET /symbols/classification?symbols=` endpoint, and the `SCANNER_SYMBOL_CLASSIFICATION_*` knobs
+  (refresh default 48h).
+- App — `fetchSymbolClassification` in `lib/symbol-directory-service.ts`,
+  `AssetDetails.classification`, the enrichment in `/api/asset-details` (cache `v3` → `v4`), and the
+  render at `watchlist-page.tsx`.
+- Design — proposal drawn, `design/gallery/components/symbol-details.html` added with all four data
+  states in both themes, `.pc-details .class` recipe, and the spec promoted into `DESIGN.md`.
+
+**Decisions worth remembering**
+
+- The data already existed in `scanner_fundamentals` but was unreachable: that table filters
+  `type = 'stock'`, so every ETF is absent, and it is read only by the bulk `/scan` path. The
+  directory already carries exactly the instruments the pane can open.
+- Split cadence works without a guard because `upsertSymbolDirectory` names its columns explicitly.
+  Proved against the real schema: an identity upsert that renamed AAOI and rewrote its market cap
+  left `sector`/`industry` untouched.
+- Classification is fetched *beside* `loadStockDetails`, not inside it, so a Finnhub outage cannot
+  hide a sector already on disk. Covered by a test.
+- Unclassified is not empty — the line keeps the per-asset-class constant and never renders the
+  `—` sentinel, because an unclassified instrument has a real thing to say about itself.
+
+**Scope changed mid-flight, deliberately**
+
+The plan originally switched the directory to TradingView's global scan. Measurement killed it:
+`/america/scan` already classifies 19,937 of 19,955 rows (99.91%) including every ADR, while global
+with `is_primary` drops `NYSE:SAP`, `NYSE:AZN`, `NYSE:SHEL` and `NYSE:TSM` entirely and would let a
+search for `SAP` resolve to Saputo Inc. Worse, `app/api/symbols/search/route.ts` short-circuits
+Yahoo whenever the directory returns ≥5 rows, so global would have *replaced* today's working
+`7203.T` with an unchartable bare `7203`. Global international search is now separate work and needs
+an exchange→Yahoo-suffix mapping first.
+
+**Not done / follow-ups**
+
+- International (global) directory coverage — see above.
+- A latent app-clock vs DB-clock race in the directory prune was found and flagged separately; a
+  concurrent session landed that fix in this same tree.
+- `design/gallery/preview.css`'s `.pc-details .meta` is drawn at 13px while the app ships
+  `.wb-details-name` at 14px. Pre-existing drift, recorded in the proposal, left alone.

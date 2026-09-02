@@ -3,6 +3,10 @@ import { test } from 'node:test';
 
 import { FundamentalsWorker } from '../src/fundamentals-worker.ts';
 import { SnapshotWorker } from '../src/snapshot-worker.ts';
+import {
+  SymbolClassificationWorker,
+  refreshSymbolClassification,
+} from '../src/symbol-classification-worker.ts';
 import { SymbolDirectoryWorker } from '../src/symbol-directory-worker.ts';
 
 const LONG_SLEEP_MS = 60_000;
@@ -141,6 +145,65 @@ test('symbol-directory worker stop interrupts its refresh interval', async () =>
     await waitFor(() => finished);
     await new Promise<void>((resolve) => setImmediate(resolve));
     await assertStopsPromptly(worker.stop());
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('symbol-classification worker stop interrupts its refresh interval', async () => {
+  const originalFetch = globalThis.fetch;
+  let finished = false;
+  globalThis.fetch = async () => new Response(null, { status: 503 });
+  const db = {
+    query: async (text: string) => {
+      if (text.includes('insert into public.symbol_classification_runs')) {
+        return { rows: [{ id: 1 }], rowCount: 1 };
+      }
+      assert.match(text, /update public\.symbol_classification_runs/);
+      finished = true;
+      return { rows: [], rowCount: 1 };
+    },
+  };
+  const worker = new SymbolClassificationWorker(db as never, {
+    refreshMs: LONG_SLEEP_MS,
+    timeoutMs: 1_000,
+  });
+
+  try {
+    worker.start();
+    await waitFor(() => finished);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await assertStopsPromptly(worker.stop());
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('a failed classification refresh is recorded and swallowed, never thrown', async () => {
+  // The details pane already falls back to its per-asset-class constant, so a provider outage must
+  // degrade the line to what shipped before this feature -- not take the worker down with it.
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(null, { status: 503 });
+  let recordedStatus: string | null = null;
+  const db = {
+    query: async (text: string, values?: unknown[]) => {
+      if (text.includes('insert into public.symbol_classification_runs')) {
+        return { rows: [{ id: 7 }], rowCount: 1 };
+      }
+      recordedStatus = String((values as unknown[])[1]);
+      return { rows: [], rowCount: 1 };
+    },
+  };
+
+  try {
+    const summary = await refreshSymbolClassification(db as never, {
+      refreshMs: LONG_SLEEP_MS,
+      timeoutMs: 1_000,
+    });
+    assert.equal(summary.status, 'failed');
+    assert.equal(summary.rowsWritten, 0);
+    assert.match(summary.error ?? '', /HTTP 503/);
+    assert.equal(recordedStatus, 'failed');
   } finally {
     globalThis.fetch = originalFetch;
   }

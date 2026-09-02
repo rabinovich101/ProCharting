@@ -763,6 +763,8 @@ html, body {
 .pc-details { padding: 12px; }
 .pc-details .sym { font-size: var(--type-body-strong-size); font-weight: var(--type-body-strong-weight); }
 .pc-details .meta { color: var(--text-muted); font-size: var(--type-body-dense-size); margin-top: 2px; }
+/* Classification readout: sector · industry. Mirrors the app's .wb-details-sector exactly. */
+.pc-details .class { color: var(--text-muted); font-size: var(--type-input-size); margin-top: 4px; }
 .pc-details .quote { align-items: baseline; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .pc-details .quote .price {
   font-size: var(--type-heading-md-size);

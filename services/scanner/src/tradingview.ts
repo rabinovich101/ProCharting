@@ -1,6 +1,10 @@
 import { isScannerIndexId } from '../../../packages/scanner-core/src/index.ts';
 
-import type { FundamentalsRow, SymbolDirectoryRow } from './db.ts';
+import type {
+  FundamentalsRow,
+  SymbolClassificationRow,
+  SymbolDirectoryRow,
+} from './db.ts';
 
 /**
  * The one place in the codebase that talks to TradingView.
@@ -305,6 +309,87 @@ export const fetchSymbolDirectory = async (timeoutMs: number): Promise<SymbolDir
       throw new Error(`The symbol directory provider returned HTTP ${response.status}.`);
     }
     return normalizeSymbolDirectoryPayload((await response.json()) as unknown);
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
+/**
+ * Classification-only columns.
+ *
+ * Narrower than either list above on purpose. Sector and industry ride their own 48h pass rather
+ * than the 6h directory refresh: a listing's name, venue and market cap turn over in hours, but a
+ * company's sector effectively never changes, so asking for it six times a day would be provider
+ * traffic buying nothing. `name` is the join key and `type` is the same instrument-class guard the
+ * directory applies, so a row that cannot map to a directory symbol is dropped before the write.
+ */
+export const SYMBOL_CLASSIFICATION_COLUMNS = ['name', 'type', 'sector', 'industry'] as const;
+
+type SymbolClassificationColumn = (typeof SYMBOL_CLASSIFICATION_COLUMNS)[number];
+
+const CLASSIFICATION_COLUMN_INDEX = new Map<SymbolClassificationColumn, number>(
+  SYMBOL_CLASSIFICATION_COLUMNS.map((column, index) => [column, index]),
+);
+
+export const normalizeSymbolClassificationPayload = (
+  payload: unknown,
+): SymbolClassificationRow[] => {
+  if (!isRecord(payload) || !Array.isArray(payload.data)) {
+    throw new Error('The symbol classification provider returned an unexpected payload.');
+  }
+
+  const allowedTypes = new Set<string>(DIRECTORY_TYPES);
+  const rows = new Map<string, SymbolClassificationRow>();
+  for (const entry of payload.data) {
+    if (!isRecord(entry) || !Array.isArray(entry.d)) continue;
+    const fields = entry.d;
+    const field = (column: SymbolClassificationColumn) =>
+      fields[CLASSIFICATION_COLUMN_INDEX.get(column) ?? -1];
+    const symbol = textValue(field('name')).toUpperCase();
+    // Same guards the directory writer uses, so a classification row always maps onto a directory
+    // row. First row wins for the same reason: the provider sorts by market cap, so a duplicated
+    // ticker keeps its most prominent listing -- the one the directory kept too.
+    if (!/^[A-Z0-9][A-Z0-9.^-]{0,29}$/.test(symbol)) continue;
+    if (!allowedTypes.has(textValue(field('type')))) continue;
+    if (rows.has(symbol)) continue;
+
+    const sector = textValue(field('sector')) || null;
+    const industry = textValue(field('industry')) || null;
+    // A row with neither field is not a classification; writing it would only cost an UPDATE and
+    // move `classification_fetched_at` forward on a symbol that still has nothing to show.
+    if (sector === null && industry === null) continue;
+
+    rows.set(symbol, { symbol, sector, industry });
+  }
+
+  if (rows.size === 0) throw new Error('The symbol classification provider returned no rows.');
+  return Array.from(rows.values());
+};
+
+export const fetchSymbolClassification = async (
+  timeoutMs: number,
+): Promise<SymbolClassificationRow[]> => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(SCAN_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        filter: [{ left: 'type', operation: 'in_range', right: DIRECTORY_TYPES }],
+        options: { lang: 'en' },
+        markets: ['america'],
+        symbols: { query: { types: [] }, tickers: [] },
+        columns: SYMBOL_CLASSIFICATION_COLUMNS,
+        sort: { sortBy: 'market_cap_basic', sortOrder: 'desc' },
+        range: [0, 25_000],
+      }),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new Error(`The symbol classification provider returned HTTP ${response.status}.`);
+    }
+    return normalizeSymbolClassificationPayload((await response.json()) as unknown);
   } finally {
     clearTimeout(timeout);
   }
