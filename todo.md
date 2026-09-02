@@ -58,14 +58,15 @@ User: "i think it's issue needs to be solved in some way not only for VST".
 - [x] 1. `ChartWorkspace.tsx` — the quote-poll fallback is now decided by
       `reviseFormingCandleFromQuote` (`features/chart/lib/candle-series.ts`): WebSocket venues
       only, the newest candle's interval must still be open, and the quiet-poll counter is
-      keyed by symbol+timeframe.
+      keyed by pane index + symbol + timeframe.
 - [x] 2. `services/market-data/src/upstream/stocks.ts` — `realignYahooDailyLiveQuote`, applied
       through the interval fork at the end of `parseYahooCandles`.
 - [x] 3. `services/market-data/src/repair-daily-candles.ts` + `npm run repair-daily`.
 - [x] 4. `app/api/stocks/route.ts` — 30s bound on serving a snapshot outright, then a 1.5s
       grace on the in-flight refresh. `refreshedResponse`/`refreshWithinGrace` factored out so
       both exits build the same response.
-- [x] 5. Unit tests: lake 265 (264 pass, 1 pre-existing skip), app 309 (308 pass, 1 skip), 0 fail.
+- [x] 5. Unit tests: release-CI lake 287 (284 pass, 3 environment skips), app 309
+      (308 pass, 1 skip), 0 fail; focused repair/upstream 80/80 and candle-loading 74/74.
 - [x] 6. Integration probe against production: 15 symbols, 26 foreign rows found, 0 duplicate
       days and only the two DST phases left after the plan.
 - [x] 7. Browser verification incl. the A/B on the closed-bar rewrite.
@@ -82,11 +83,11 @@ User: "i think it's issue needs to be solved in some way not only for VST".
 - [x] Make the repair inspect the whole lake by default and surface every repairable or fail-closed series in the dry run.
 - [x] Add fall/spring DST-transition and full-scan regression coverage.
 - [x] Run the focused and full market-data/app verification suites.
-- [ ] Commit, push, merge, and complete the health-gated VM deployment.
-- [ ] Run the repair dry-run in the deployed lake container; review every proposed timestamp.
-- [ ] Apply once only if the dry run matches the known live-quote pattern, then prove a zero-work rerun.
-- [ ] Verify production daily charts in a browser with network and console inspection.
-- [ ] Record release, repair counts, verification, and final clean-tree state in the review.
+- [x] Commit, push, merge, and complete the health-gated VM deployment.
+- [x] Run the repair dry-run in the deployed lake container; review every proposed timestamp.
+- [x] Apply once only if the dry run matches the known live-quote pattern, then prove a zero-work rerun.
+- [x] Verify production daily charts in a browser with network and console inspection.
+- [x] Record release, repair counts, verification, and final clean-tree state in the review.
 
 ## Review
 
@@ -134,9 +135,11 @@ the same response instead of duplicating it.
 
 ### Verification
 
-- Lake suite 265 tests / 0 fail; app suite 309 tests / 0 fail. Both typechecks clean. `pnpm lint`
-  reports 108 pre-existing errors on a clean tree too (generated `version.ts`/`index.ts` outside
-  every tsconfig) and none in the changed files.
+- Release-CI lake suite: 287 total (284 pass, 3 environment skips, 0 fail); app suite:
+  309 total (308 pass, 1 skip, 0 fail). Focused repair/upstream is 80/80 and candle-loading
+  is 74/74. Both market-data and app typechecks passed, as did targeted `ChartWorkspace.tsx`
+  lint. Repository lint retains 108 pre-existing errors / 0 warnings in unrelated
+  middleware/scanner-core files, with none in the changed client file.
 - **Production probe.** `planDailyCandleRepair` run against the real `1d` series of 15 symbols:
   26 foreign rows found (VST 5, AMZN/APP 3, MRNA/AAOI/META 2, the rest 1), one of them the sole
   record of its day and therefore re-keyed. Afterwards every series holds only the two legitimate
@@ -156,11 +159,32 @@ the same response instead of duplicating it.
   - venue mapping checked directly: crypto venues `streamed=true`; stocks, indices, forex,
     commodities and bonds all `streamed=false`.
 
-### Not done here
+### Production release and repair
 
-`npm --prefix services/market-data run repair-daily` still has to be run against production to
-clear the 26 stored rows — the ingest fix stops new ones but does not remove history. `--dry-run`
-prints exactly what it would drop.
+- PR #329 merged as immutable release `2ce12aa2fedde2c934c54d608ab71d40ea2d9c3b`.
+  Release CI and the health-gated VM deployment passed; the running market-data image was
+  `ghcr.io/rabinovich101/procharting-market-data:sha-2ce12aa2fedde2c934c54d608ab71d40ea2d9c3b`.
+- The deployed full-lake dry run reported `series=9920 repaired=9850 deleted=9874` and
+  `rekeyed=8 skipped=70`. All 9,874 proposed deletions and nine source mappings into eight re-keyed rows
+  matched Yahoo quote-clock artifacts such as `2026-08-24T20:00:00Z`; all 70 ambiguous series
+  failed closed. Dry-run SHA-256: `f20e2c279ec2d75225fe821e013005efc434f62560b2906627c86583a21d8374`.
+- The one-time apply ran under the exclusive server lock and exited 0 with the exact dry-run
+  totals plus `failed=0`. There were no lock-time re-plan skips, disconnects, or malformed lines.
+- Two immediate verification dry runs were byte-identical and reported
+  `series=71 repaired=0 deleted=0 rekeyed=0 skipped=71`. The additional skip is TVGNW: its safe
+  Aug 21 quote-clock row
+  was re-keyed to `2026-08-21T13:30:00Z`, after which its remaining sole-day rows became an
+  intentionally non-actionable, fail-closed phase anomaly. Zero planner-repairable duplicates
+  remained in either snapshot. Verification SHA-256:
+  `01ae1a70dfe1f5a5de470def387013bafbe4cef306de8ae44b10ba276de6700f`.
+- Public `/api/health` and `/api/ready` both returned 200 with the exact release SHA; market-data,
+  scanner, and Supabase were healthy. Fresh confirmed daily responses for VST, MRNA, AAOI, META,
+  APP, SPY, NVDA, AAPL, TSLA, QQQ, CRM, SMCI, STRL, SKHY, and AMZN had zero duplicate trading
+  dates and exactly one Aug 24 candle at `2026-08-24T13:30:00Z`. Production 1D chart switching
+  passed for the same sample with no browser warnings or errors.
+- Temporary server repair logs were removed only after hashed audit copies were retained. The
+  release-record branch was verified clean after this documentation-only commit; `ARCHITECTURE.md`
+  already matches the deployed client guard, Yahoo live-row realignment, and repair safety model.
 
 # MACD pane: crosshair dies in the lower band (2026-09-01)
 
