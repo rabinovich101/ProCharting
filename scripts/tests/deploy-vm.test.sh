@@ -11,6 +11,14 @@ touch "$TEST_ROOT/runtime/docker-compose.yml" "$TEST_ROOT/runtime/.env"
 cat > "$TEST_ROOT/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$DEPLOY_TEST_LOG"
+if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "migration_apply_fail" &&
+  "$*" == *"compose exec -T db psql"* && "$*" != *" -q"* ]]; then
+  exit 1
+fi
+if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "migration_reload_fail" &&
+  "$*" == *"notify pgrst"* ]]; then
+  exit 1
+fi
 
 # --- blue-green surface -------------------------------------------------
 # The stub can expose one slot (`DEPLOY_TEST_ACTIVE_SLOT=blue`) or both
@@ -27,11 +35,35 @@ case "$1" in
     exit 0
     ;;
   inspect)
+    # Compose containers the reuse surface below invented, answered before the
+    # app-slot cases so an app tag lookup keeps its existing meaning.
+    if [[ "$*" == *-reuse-container ]]; then
+      reuse_args="$*"
+      reuse_service="${reuse_args##* }"
+      reuse_service="${reuse_service%-reuse-container}"
+      case "$*" in
+        *com.docker.compose.config-hash*) printf 'config-hash-%s\n' "$reuse_service" ;;
+        *'{{.Config.Image}}'*) printf 'ghcr.io/rabinovich101/procharting-%s:running\n' "$reuse_service" ;;
+        *'{{.Image}}'*) printf 'sha256:running-%s\n' "$reuse_service" ;;
+      esac
+      exit 0
+    fi
     case "$*" in
       *procharts-app-blue*) printf '%s\n' "${DEPLOY_TEST_BLUE_TAG:-${DEPLOY_TEST_ACTIVE_TAG:-}}" ;;
       *procharts-app-green*) printf '%s\n' "${DEPLOY_TEST_GREEN_TAG:-${DEPLOY_TEST_ACTIVE_TAG:-}}" ;;
       *) printf '%s\n' "${DEPLOY_TEST_ACTIVE_TAG:-}" ;;
     esac
+    exit 0
+    ;;
+  image)
+    # `docker image inspect` feeds the content signature deploy-vm.sh compares.
+    # In `match` every running container and its release target hash the same;
+    # in `image_changed` only the running side carries the stale layer.
+    if [[ "${DEPLOY_TEST_REUSE_MODE:-off}" == "image_changed" && "$*" == *sha256:running-* ]]; then
+      printf '[{"Architecture":"amd64","Os":"linux","RootFS":{"Layers":["sha256:stale"]},"Config":{}}]\n'
+    else
+      printf '[{"Architecture":"amd64","Os":"linux","RootFS":{"Layers":["sha256:shared"]},"Config":{}}]\n'
+    fi
     exit 0
     ;;
   images)
@@ -53,6 +85,25 @@ case "$1" in
     exit 0
     ;;
 esac
+
+# --- release-reuse surface ----------------------------------------------
+# Only reachable with DEPLOY_TEST_REUSE_MODE set: without it no Compose service
+# reports a running container, which is what keeps the cases above on the full
+# deploy path.
+if [[ "${DEPLOY_TEST_REUSE_MODE:-off}" != "off" ]]; then
+  reuse_args="$*"
+  reuse_service="${reuse_args##* }"
+  case "$*" in
+    *" ps --status running -q "*)
+      printf '%s-reuse-container\n' "$reuse_service"
+      exit 0
+      ;;
+    *" config --hash "*)
+      printf '%s\tconfig-hash-%s\n' "$reuse_service" "$reuse_service"
+      exit 0
+      ;;
+  esac
+fi
 
 pull_attempts="$(awk '/ pull$/ { count += 1 } END { print count + 0 }' "$DEPLOY_TEST_LOG")"
 if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "pull_flaky" && "$*" == *" pull" && "$pull_attempts" -lt 3 ]]; then
@@ -267,6 +318,77 @@ fi
 if PROCHARTING_SUPABASE_RUNTIME_DIR="$TEST_ROOT/runtime" \
   sh "$REPO_ROOT/infra/supabase/scripts/supabase.sh" migrate unknown-phase >/dev/null 2>&1; then
   echo "Expected an unknown migration phase to fail closed." >&2
+  exit 1
+fi
+
+# Load the migration helper functions without running a command so the ledger
+# decisions can be exercised against the same Docker stub as the deployer.
+# shellcheck disable=SC1090
+source "$REPO_ROOT/infra/supabase/scripts/supabase.sh" help >/dev/null
+SCRIPT_DIR="$REPO_ROOT/infra/supabase/scripts"
+SUPABASE_DIR="$REPO_ROOT/infra/supabase"
+MIGRATIONS_DIR="$SUPABASE_DIR/migrations"
+RUNTIME_DIR="$TEST_ROOT/runtime"
+
+pre_fingerprint="$(migration_phase_fingerprint pre-market-data)"
+post_fingerprint="$(migration_phase_fingerprint post-market-data)"
+if [[ ! "$pre_fingerprint" =~ ^[0-9a-f]{64}$ ||
+  ! "$post_fingerprint" =~ ^[0-9a-f]{64}$ ||
+  "$pre_fingerprint" == "$post_fingerprint" ]]; then
+  echo "Expected deterministic, phase-specific migration fingerprints." >&2
+  exit 1
+fi
+
+migration_skip_output="$(
+  migration_phase_fingerprint_applied() { return 0; }
+  apply_migrations pre-market-data
+)"
+if [[ "$migration_skip_output" != *"migrations unchanged; already applied."* ||
+  "$migration_skip_output" == *"Applying 001_chart_layouts.sql..."* ]]; then
+  echo "Expected an unchanged migration phase to skip historical SQL." >&2
+  exit 1
+fi
+
+migration_force_output="$(
+  migration_phase_fingerprint_applied() { return 0; }
+  PROCHARTS_MIGRATION_FORCE=1 apply_migrations pre-market-data
+)"
+if [[ "$migration_force_output" != *"Applying 001_chart_layouts.sql..."* ]]; then
+  echo "Expected the migration force control to replay the selected phase." >&2
+  exit 1
+fi
+
+: > "$DEPLOY_TEST_LOG"
+if (
+  record_migration_phase_fingerprint() {
+    printf 'recorded-migration-fingerprint\n' >> "$DEPLOY_TEST_LOG"
+  }
+  export DEPLOY_TEST_DOCKER_MODE=migration_apply_fail
+  apply_migrations pre-market-data
+); then
+  echo "Expected a failed migration file to fail the phase." >&2
+  exit 1
+fi
+if grep -Fq "recorded-migration-fingerprint" "$DEPLOY_TEST_LOG"; then
+  echo "A failed migration phase still recorded its fingerprint." >&2
+  exit 1
+fi
+
+# The fingerprint is recorded after the schema reload, so that step guards the
+# ledger too: a stale PostgREST cache must be retried, not skipped forever.
+: > "$DEPLOY_TEST_LOG"
+if (
+  record_migration_phase_fingerprint() {
+    printf 'recorded-migration-fingerprint\n' >> "$DEPLOY_TEST_LOG"
+  }
+  export DEPLOY_TEST_DOCKER_MODE=migration_reload_fail
+  apply_migrations pre-market-data
+); then
+  echo "Expected a failed PostgREST schema reload to fail the phase." >&2
+  exit 1
+fi
+if grep -Fq "recorded-migration-fingerprint" "$DEPLOY_TEST_LOG"; then
+  echo "A failed schema reload still recorded its migration fingerprint." >&2
   exit 1
 fi
 
@@ -575,6 +697,78 @@ if DEPLOY_TEST_CURL_MODE=app_universe_down probe_deployed_app; then
   exit 1
 fi
 PROCHARTS_MARKET_DATA_DEPLOY=off DEPLOY_TEST_CURL_MODE=app_universe_down probe_deployed_app
+
+# --- unchanged-component reuse ------------------------------------------------
+# The property every one of these protects: a recreate is skipped only when the
+# release target is provably the code already running AND that code still passes
+# its real behavior probe. Anything less takes the full deploy path.
+
+head_tag="sha-$(git -C "$REPO_ROOT" rev-parse HEAD)"
+
+: > "$DEPLOY_TEST_LOG"
+market_data_reuse_output="$(
+  IMAGE_TAG="$head_tag" DEPLOY_TEST_REUSE_MODE=match deploy_market_data_service
+)"
+if [[ "$market_data_reuse_output" != *"unchanged; reusing healthy services"* ]]; then
+  echo "Expected an unchanged market-data stack to be reused." >&2
+  exit 1
+fi
+if grep -Fq "up -d --no-build" "$DEPLOY_TEST_LOG"; then
+  echo "An unchanged market-data stack was recreated anyway." >&2
+  exit 1
+fi
+assert_log_contains "exec -T market-data node --input-type=module -e"
+
+: > "$DEPLOY_TEST_LOG"
+IMAGE_TAG="$head_tag" DEPLOY_TEST_REUSE_MODE=image_changed deploy_market_data_service
+assert_log_count 1 "up -d --no-build --pull never --wait"
+
+# Unchanged inputs are not enough on their own: a service that no longer answers
+# its probe must still be recreated rather than silently reused.
+: > "$DEPLOY_TEST_LOG"
+market_data_unhealthy_output="$(
+  IMAGE_TAG="$head_tag" DEPLOY_TEST_REUSE_MODE=match DEPLOY_TEST_DOCKER_MODE=python_down \
+    deploy_market_data_service 2>&1 || true
+)"
+if [[ "$market_data_unhealthy_output" != *"behavior probe failed; recreating"* ]]; then
+  echo "Expected a failing probe to override unchanged market-data inputs." >&2
+  exit 1
+fi
+assert_log_contains "up -d --no-build --pull never --wait"
+
+: > "$DEPLOY_TEST_LOG"
+IMAGE_TAG="$head_tag" PROCHARTS_FORCE_DEPLOY=1 DEPLOY_TEST_REUSE_MODE=match deploy_market_data_service
+assert_log_count 1 "up -d --no-build --pull never --wait"
+
+# Rollback shape: rollback-vm.sh re-enters this script with an older tag while
+# the checkout stays on HEAD. That mismatch must refuse reuse, which is what
+# makes a rollback recreate the components it is rolling back.
+: > "$DEPLOY_TEST_LOG"
+IMAGE_TAG="sha-0000000000000000000000000000000000000000" DEPLOY_TEST_REUSE_MODE=match \
+  deploy_market_data_service
+assert_log_count 1 "up -d --no-build --pull never --wait"
+
+: > "$DEPLOY_TEST_LOG"
+scanner_reuse_output="$(
+  IMAGE_TAG="$head_tag" DEPLOY_TEST_REUSE_MODE=match deploy_scanner_service
+)"
+if [[ "$scanner_reuse_output" != *"unchanged; reusing healthy service"* ]]; then
+  echo "Expected an unchanged scanner to be reused." >&2
+  exit 1
+fi
+if grep -Fq "up -d --no-build" "$DEPLOY_TEST_LOG"; then
+  echo "An unchanged scanner was recreated anyway." >&2
+  exit 1
+fi
+
+: > "$DEPLOY_TEST_LOG"
+IMAGE_TAG="$head_tag" DEPLOY_TEST_REUSE_MODE=image_changed deploy_scanner_service
+assert_log_count 1 "up -d --no-build --pull never --wait"
+
+: > "$DEPLOY_TEST_LOG"
+IMAGE_TAG="sha-0000000000000000000000000000000000000000" DEPLOY_TEST_REUSE_MODE=match \
+  deploy_scanner_service
+assert_log_count 1 "up -d --no-build --pull never --wait"
 
 # --- blue-green release -------------------------------------------------------
 # The property every one of these protects: traffic only ever moves after the

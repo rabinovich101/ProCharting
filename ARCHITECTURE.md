@@ -1693,7 +1693,31 @@ supabase-db:5432`). The root `docker-compose.yml` `include:`s it and sets
   canonicalizing image, quiesce candle writers for 023, start and verify that
   image, quiesce again for the unique-index build, then apply 024. After that
   staged release, ordinary migration replays are safe and the standard deploy
-  path resumes. The Docker build
+  path resumes. **Release reuse.** Two costs used to be paid on every release
+  regardless of what changed: the full migration set was replayed, and
+  market-data/scanner were recreated even for an app-only commit. Both are now
+  skipped when — and only when — the release target is provably what is already
+  running. `infra/supabase/scripts/supabase.sh` keeps a per-phase fingerprint in
+  `procharting_internal.migration_phase_fingerprints`, hashed over the SQL
+  selected for that phase *plus the runner script itself*, so editing any
+  historical migration or the runner replays the whole phase; the row is written
+  only after every selected file **and** the PostgREST schema reload succeed, and
+  each of those steps is checked explicitly rather than left to `set -e`, because
+  under a skip-ledger a missed failure would change "replayed next deploy" into
+  "never applied again". `scripts/deploy-vm.sh` reuses a running service only
+  when its Compose config-hash still matches the rendered config *and* a content
+  signature of its image (root-fs layers plus config, ignoring the revision
+  label) equals the release target's, *and* the service still passes its real
+  behavior probe — the ProScript compile through the python-runner for the lake,
+  `/health` + `/coverage` for the engine. A failing probe on otherwise unchanged
+  inputs recreates the service rather than reusing it. Reuse is refused outright
+  when `PROCHARTS_IMAGE_TAG` does not match the checked-out `HEAD`, which is the
+  rollback shape (`rollback-vm.sh` re-enters this script with an older tag), so a
+  rollback always takes the full deploy path; because reuse reads the live
+  container rather than stored state, there is no cached decision for a rollback
+  to invalidate. `PROCHARTS_FORCE_DEPLOY=1` disables every fast path, and the
+  existing `PROCHARTS_MARKET_DATA_DEPLOY` / `PROCHARTS_SCANNER_DEPLOY` controls
+  are unchanged. Measured effect on an app-only release: **6m10s → ~3m35s**. The Docker build
   copies the repository `package.json` so NodeNext compiles shared ProScript as
   ESM, then imports the emitted module during the image build to verify its
   `compileProScript` export. CI has a dedicated Node 22 market-data job that runs
