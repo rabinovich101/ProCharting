@@ -714,6 +714,56 @@ html, body {
 }
 .pc-panel-row.pc-session-row .num { justify-self: end; }
 
+/* Watchlist table view: the 12px marker track, the elastic Symbol track, then one
+   fixed track per enabled numeric column. The Ext/Ext% pair sits between Chg% and
+   Volume — beside the regular pair it mirrors, so a reader compares down a column
+   instead of across the row. Both are off by default; this recipe draws them on. */
+.pc-wl-table {
+  display: flex;
+  flex-direction: column;
+}
+/* Mirrors the app's `.wb-table-header` / `.wb-row` geometry exactly: 28px header,
+   29px rows, 8px right padding on the row itself, 4px left padding on the Symbol
+   cell, tabular figures so the columns stay in register as digits change. */
+.pc-wl-row {
+  align-items: center;
+  display: grid;
+  font-size: var(--type-input-size);
+  font-variant-numeric: tabular-nums;
+  grid-template-columns: 12px minmax(36px, 1fr) 73px 60px 73px 60px;
+  height: 29px;
+  padding-right: 8px;
+  position: relative;
+}
+.pc-wl-head {
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  height: 28px;
+}
+.pc-wl-row .sym {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  padding-left: 4px;
+  padding-right: 8px;
+}
+.pc-wl-row .num {
+  color: var(--text-strong);
+  padding-right: 8px;
+  text-align: right;
+}
+.pc-wl-head .num,
+.pc-wl-head .sym { color: var(--text-muted); }
+/* A session with no extended print and an instrument with no extended market are the
+   same statement to the reader: there is no value here. Muted, never tinted. */
+.pc-wl-row .num.none { color: var(--text-muted); }
+.pc-wl-row .num.up { color: var(--positive); }
+.pc-wl-row .num.down { color: var(--negative); }
+.pc-wl-row:not(.pc-wl-head):hover,
+.pc-wl-row.is-hover { background: var(--surface-2); }
+
 /* ---------- price tick flash ---------- */
 
 /* The tint is a layer behind the digits and only its opacity animates — the colour

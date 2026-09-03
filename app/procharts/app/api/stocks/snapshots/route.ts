@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { redisJsonCache } from '@/lib/redis-cache';
 import {
+  deriveMarketSessionQuote,
   fetchYahooChartData,
   getMarketSession,
   getPreviousClose,
@@ -8,6 +9,7 @@ import {
   normalizeStockSymbol,
   type MarketSession,
 } from '../_lib';
+import { loadSessionChartShared } from '../session-chart';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -15,6 +17,9 @@ export const dynamic = 'force-dynamic';
 const MAX_SYMBOLS = 50;
 const CACHE_MS = 15_000;
 const SNAPSHOT_LOOKBACK_MS = 5 * 24 * 60 * 60 * 1000;
+// One extended lookup is a whole intraday payload, so they run in bounded waves rather
+// than fifty at once. Only symbols actually in `pre`/`post` ever reach this path.
+const EXTENDED_CONCURRENCY = 8;
 
 interface Ticker24Entry {
   symbol: string;
@@ -26,9 +31,14 @@ interface Ticker24Entry {
   volume: number;
   quoteVolume: number;
   // Which session the exchange is in, so watchlist rows can say why a price is not
-  // moving. The extended-hours *price* is not carried here: it needs an intraday
-  // request per symbol, and the chart legend already gets it off the SSE relay.
+  // moving.
   session: MarketSession;
+  // The pre/post print, present only when `extended=1` was asked for *and* this symbol
+  // is actually in `pre`/`post`. It costs an extra intraday request per symbol, which
+  // is why it is opt-in and why a regular or closed session never pays for it.
+  extendedPrice?: number;
+  extendedChange?: number;
+  extendedChangePercent?: number;
 }
 
 let cache: { key: string; expiresAt: number; entries: Ticker24Entry[] } | null = null;
@@ -59,10 +69,37 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
   };
 };
 
+/**
+ * Fills in the extended-hours print for the entries that have one. Everything here is
+ * best-effort: a symbol whose intraday request fails keeps its regular snapshot and
+ * simply carries no extended fields, which the watchlist renders as the `—` sentinel.
+ */
+const attachExtendedQuotes = async (entries: Ticker24Entry[], now: number) => {
+  const pending = entries.filter((entry) => entry.session === 'pre' || entry.session === 'post');
+  for (let index = 0; index < pending.length; index += EXTENDED_CONCURRENCY) {
+    await Promise.all(
+      pending.slice(index, index + EXTENDED_CONCURRENCY).map(async (entry) => {
+        try {
+          const chart = await loadSessionChartShared(entry.symbol, now);
+          const quote = deriveMarketSessionQuote(chart, now);
+          if (quote.extendedPrice === undefined) return;
+          entry.extendedPrice = quote.extendedPrice;
+          entry.extendedChange = quote.extendedChange;
+          entry.extendedChangePercent = quote.extendedChangePercent;
+        } catch {
+          // Extended prints are optional and must never fail a snapshot response.
+        }
+      }),
+    );
+  }
+};
+
 export async function GET(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const extended = params.get('extended') === '1';
   const symbols = Array.from(
     new Set(
-      (new URL(request.url).searchParams.get('symbols') ?? '')
+      (params.get('symbols') ?? '')
         .split(',')
         .map(normalizeStockSymbol)
         .filter(isValidStockSymbol),
@@ -76,7 +113,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const key = symbols.join(',');
+  const key = `${extended ? 'x' : 'r'}:${symbols.join(',')}`;
   const now = Date.now();
   if (cache && cache.key === key && cache.expiresAt > now) {
     return NextResponse.json({ tickers: cache.entries });
@@ -94,6 +131,8 @@ export async function GET(request: Request) {
       (result): result is PromiseFulfilledResult<Ticker24Entry> => result.status === 'fulfilled',
     )
     .map((result) => result.value);
+
+  if (extended) await attachExtendedQuotes(entries, now);
 
   if (entries.length === 0) {
     if (cache?.key === key) {

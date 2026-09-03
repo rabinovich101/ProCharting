@@ -1,4 +1,5 @@
-import { deriveMarketSessionQuote, fetchYahooChartData } from '../_lib';
+import { deriveMarketSessionQuote } from '../_lib';
+import { loadSessionChartShared } from '../session-chart';
 import { getStockStreamTailBarLimit, parseStockStreamSubscriptions } from './_lib';
 import {
   fetchLakeCandlesResult,
@@ -24,7 +25,6 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const HEARTBEAT_MS = 20_000;
-const SESSION_CACHE_TTL_MS = 9_000;
 const SHARED_CACHE_MAX_ENTRIES = 200;
 
 interface CanonicalTailResult {
@@ -33,11 +33,6 @@ interface CanonicalTailResult {
 }
 
 const tailCache = new Map<string, Promise<CanonicalTailResult>>();
-
-const sessionCache = new Map<
-  string,
-  { expiresAt: number; inFlight: boolean; request: ReturnType<typeof fetchYahooChartData> }
->();
 
 const loadCanonicalTail = async (
   subscription: StockStreamSubscription,
@@ -101,26 +96,6 @@ const loadCanonicalTailShared = (
     },
     () => {
       if (tailCache.get(key) === request) tailCache.delete(key);
-    },
-  );
-  return request;
-};
-
-const loadSessionChartShared = (symbol: string, now: number) => {
-  const cached = sessionCache.get(symbol);
-  if (cached && (cached.inFlight || cached.expiresAt > now)) return cached.request;
-
-  const request = fetchYahooChartData(symbol, '1m', now, now - 24 * 60 * 60 * 1000, {
-    includePrePost: true,
-  });
-  const entry = { expiresAt: now + SESSION_CACHE_TTL_MS, inFlight: true, request };
-  setBoundedCacheEntry(sessionCache, symbol, entry, SHARED_CACHE_MAX_ENTRIES);
-  void request.then(
-    () => {
-      if (sessionCache.get(symbol) === entry) entry.inFlight = false;
-    },
-    () => {
-      if (sessionCache.get(symbol) === entry) sessionCache.delete(symbol);
     },
   );
   return request;
