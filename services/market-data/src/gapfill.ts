@@ -307,6 +307,8 @@ export const getLakeCandles = async (
         const tailBucketStart =
           Math.floor(Date.now() / config.tailRefreshBucketMs) * config.tailRefreshBucketMs;
         if (range.refreshTail && initial.length === 0) {
+          // A zero-candle live response is only short-lived evidence, so a
+          // following relay cycle can recover from a temporarily empty upstream.
           const recentlyCompleted = await Promise.all(
             (['yahoo', 'alpaca'] as const).map((provider) =>
               wasWindowFetchedRecently(
@@ -317,7 +319,7 @@ export const getLakeCandles = async (
                 provider,
                 claimStart,
                 claimEnd,
-                config.fetchWindowCooldownMs,
+                config.tailRefreshBucketMs,
               ),
             ),
           );

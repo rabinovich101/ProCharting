@@ -240,8 +240,10 @@ them, and re-reads. Interior gaps (weekends, holidays) never trigger refetches.
 effective coverage. A requested range already covered by a recent row for the
 configured provider is not refetched inside `FETCH_WINDOW_COOLDOWN_MS`, so
 closed sessions and known-empty ranges cannot cause request loops or suppress a
-different provider. Successful on-demand writes merge their candle bounds into
-`market_ingestion_state` only when the provider-certified coverage connects to
+different provider. An empty live bootstrap uses `TAIL_REFRESH_BUCKET_MS`
+instead, allowing a following live cycle to recover when a temporary zero-candle
+provider response clears. Successful on-demand writes merge their candle bounds
+into `market_ingestion_state` only when the provider-certified coverage connects to
 the existing certified contiguous anchor (or initializes an empty anchor).
 Disjoint candle clusters remain cached without widening resumable progress;
 restated/forming tail bars self-repair via `ON CONFLICT DO UPDATE`.

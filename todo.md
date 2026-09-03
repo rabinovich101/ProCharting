@@ -3358,7 +3358,7 @@ requested opening window. The lake waited for the upstream provider to fill the
 missing range before returning those existing rows. At the same time the pane
 started differently sized 300-row opening, 10-row SSE, and 1,000-row confirmation
 requests, so request deduplication could not combine the expensive work. The raw
-HTML error in the recording was a gateway/runtime 502 parsed unconditionally as
+HTML error in the recording was a non-JSON proxy/runtime response parsed unconditionally as
 JSON, and the resulting error could remain over a chart after candles arrived.
 
 Stock opening requests now opt into `partial=true`. Canonical Redis or Postgres
@@ -3382,3 +3382,47 @@ history page, with console and page-error inspection in the cold-load coverage.
 The July stock test's eager 4,200-bar expectation was updated to the current
 August 29 on-demand history contract; the dedicated scroll test proves pagination
 still works. Final diff review found no remaining correctness or scope issue.
+
+---
+
+# Empty live-bootstrap recovery follow-up (2026-09-03)
+
+## Goal
+
+Prevent a successful zero-candle provider response from freezing the same cold
+stock opening request behind the general one-hour fetch-window cooldown. Keep
+cross-replica request coalescing and separate 10-row SSE / wider pane claim
+identities intact.
+
+## Plan and checklist
+
+- [x] Bound empty live-bootstrap evidence to the existing ten-second relay/claim
+      cadence while retaining the one-hour cooldown for historical ranges and
+      existing per-bucket populated-tail refresh.
+- [x] Add regression coverage proving an identical zero-candle bootstrap retries
+      after the next eligible live bucket, but not concurrently or within the
+      same bucket.
+- [x] Preserve distinct narrow SSE and wide pane bootstrap ownership.
+- [x] Correct incident documentation so the recording establishes a non-JSON
+      response without attributing its exact status or the emitting proxy layer.
+- [x] Update `ARCHITECTURE.md` with the short-lived negative-evidence contract.
+- [x] Run focused and full market-data tests, TypeScript, build, and browser cold
+      opening recovery checks.
+- [x] Review the final diff, remove test artifacts, commit, push, and leave both
+      worktrees clean.
+
+## Review
+
+Successful zero-candle live bootstrap evidence now uses the ten-second tail
+refresh cooldown instead of the general one-hour fetch-window cooldown. Duplicate
+waiters still observe the completed claim, historical empty windows retain the
+one-hour rule, and 10-row SSE and wider pane requests keep distinct stable claim
+identities.
+
+The regression starts with successful empty Yahoo responses, proves concurrent
+duplicate and wider requests make only two upstream calls, proves an immediate
+retry stays suppressed, then advances well under one hour and verifies the same
+request recovers when the provider returns a candle. Verification passed the
+24-test focused gap-fill suite, the full market-data suite (287 passed, 1 skipped),
+the market-data production build, root TypeScript, formatting, and all six
+Playwright deep-link cases with console and page-error inspection.
