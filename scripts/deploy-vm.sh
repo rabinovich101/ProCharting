@@ -20,6 +20,9 @@ ENV_FILE="${PROCHARTS_ENV_FILE:-/etc/procharts/app.env}"
 IMAGE_NAMESPACE="${PROCHARTS_IMAGE_NAMESPACE:-ghcr.io/rabinovich101}"
 IMAGE_TAG="${PROCHARTS_IMAGE_TAG:-}"
 APP_IMAGE_REPO="${PROCHARTS_APP_IMAGE_REPO:-${IMAGE_NAMESPACE}/procharting-app}"
+MARKET_DATA_IMAGE_REPO="${PROCHARTS_MARKET_DATA_IMAGE_REPO:-${IMAGE_NAMESPACE}/procharting-market-data}"
+SCANNER_IMAGE_REPO="${PROCHARTS_SCANNER_IMAGE_REPO:-${IMAGE_NAMESPACE}/procharting-scanner}"
+PYTHON_RUNNER_IMAGE_REPO="${PROCHARTS_PYTHON_RUNNER_IMAGE_REPO:-${IMAGE_NAMESPACE}/procharting-python-runner}"
 BLUE_PORT="${PROCHARTS_BLUE_PORT:-3001}"
 GREEN_PORT="${PROCHARTS_GREEN_PORT:-3002}"
 CADDYFILE_TEMPLATE="${PROCHARTS_CADDYFILE_TEMPLATE:-$ROOT_DIR/infra/proxy/Caddyfile.tmpl}"
@@ -354,6 +357,19 @@ current_app_tag() {
   [[ -n "$slot" ]] || return 0
   docker inspect --format '{{index .Config.Labels "procharts.release.tag"}}' \
     "$(app_container_name "$slot")" 2>/dev/null || true
+}
+
+release_tag_matches_checkout() {
+  local source_sha
+  source_sha="$(git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null)" || return 1
+  [[ "$IMAGE_TAG" == "sha-${source_sha}" ]]
+}
+
+force_deploy_enabled() {
+  case "${PROCHARTS_FORCE_DEPLOY:-0}" in
+    1|true|yes|on) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 validate_app_pull_retry_config() {
@@ -742,10 +758,10 @@ drain_and_stop() {
 # Housekeeping only. Every step is tolerated failing: the release already
 # succeeded by the time this runs, and `set -o pipefail` would otherwise let an
 # empty `docker images` listing report a successful deploy as a failure.
-prune_old_app_images() {
-  local keep="$IMAGE_RETENTION" stale_tags
+prune_old_image_tags() {
+  local repository="$1" keep="$IMAGE_RETENTION" stale_tags
   stale_tags="$(
-    docker images "$APP_IMAGE_REPO" --format '{{.Tag}}\t{{.CreatedAt}}' 2>/dev/null |
+    docker images "$repository" --format '{{.Tag}}\t{{.CreatedAt}}' 2>/dev/null |
       grep -v '^latest' |
       sort -k2 -r |
       tail -n "+$((keep + 1))" |
@@ -755,10 +771,21 @@ prune_old_app_images() {
   local stale_tag
   while read -r stale_tag; do
     [[ -n "$stale_tag" ]] || continue
-    docker rmi "${APP_IMAGE_REPO}:${stale_tag}" >/dev/null 2>&1 || true
+    docker rmi "${repository}:${stale_tag}" >/dev/null 2>&1 || true
   done <<< "$stale_tags"
 
   return 0
+}
+
+prune_old_release_images() {
+  local repository
+  for repository in \
+    "$APP_IMAGE_REPO" \
+    "$MARKET_DATA_IMAGE_REPO" \
+    "$SCANNER_IMAGE_REPO" \
+    "$PYTHON_RUNNER_IMAGE_REPO"; do
+    prune_old_image_tags "$repository"
+  done
 }
 
 # The whole release, in the only order that keeps the site up: pull, start the
@@ -861,17 +888,19 @@ deploy_app_blue_green() {
     drain_and_stop "$previous"
   fi
 
-  prune_old_app_images
+  prune_old_release_images
   echo "Released ${IMAGE_TAG} on the $target slot."
 }
 
 # Keep the Compose invocation identical for start and failure diagnostics.
-market_data_compose() {
+market_data_compose_with_images() {
+  local market_data_image="$1" python_runner_image="$2"
+  shift 2
   local runtime_dir="${PROCHARTING_SUPABASE_RUNTIME_DIR:-/home/ooo/procharts-supabase/runtime}"
 
   MARKET_DATA_PORT="$MARKET_DATA_PORT" \
-    MARKET_DATA_IMAGE="${IMAGE_NAMESPACE}/procharting-market-data:${IMAGE_TAG}" \
-    PYTHON_RUNNER_IMAGE="${IMAGE_NAMESPACE}/procharting-python-runner:${IMAGE_TAG}" \
+    MARKET_DATA_IMAGE="$market_data_image" \
+    PYTHON_RUNNER_IMAGE="$python_runner_image" \
     docker compose \
     --env-file "$runtime_dir/.env" \
     -f "$MARKET_DATA_COMPOSE" \
@@ -879,15 +908,146 @@ market_data_compose() {
 }
 
 # Keep the Compose invocation identical for start and failure diagnostics.
-scanner_compose() {
+market_data_compose() {
+  market_data_compose_with_images \
+    "${MARKET_DATA_IMAGE_REPO}:${IMAGE_TAG}" \
+    "${PYTHON_RUNNER_IMAGE_REPO}:${IMAGE_TAG}" \
+    "$@"
+}
+
+scanner_compose_with_image() {
+  local scanner_image="$1"
+  shift
   local runtime_dir="${PROCHARTING_SUPABASE_RUNTIME_DIR:-/home/ooo/procharts-supabase/runtime}"
 
   SCANNER_PORT="$SCANNER_PORT" \
-    SCANNER_IMAGE="${IMAGE_NAMESPACE}/procharting-scanner:${IMAGE_TAG}" \
+    SCANNER_IMAGE="$scanner_image" \
     docker compose \
     --env-file "$runtime_dir/.env" \
     -f "$SCANNER_COMPOSE" \
     "$@"
+}
+
+scanner_compose() {
+  scanner_compose_with_image "${SCANNER_IMAGE_REPO}:${IMAGE_TAG}" "$@"
+}
+
+compose_service_hash() {
+  local service="$1"
+  shift
+  "$@" config --hash "$service" 2>/dev/null | awk -v service="$service" '
+    $1 == service { print $2; found = 1 }
+    END { if (!found) exit 1 }
+  '
+}
+
+running_compose_container() {
+  local service="$1"
+  shift
+  "$@" ps --status running -q "$service" 2>/dev/null | head -n 1
+}
+
+container_image_reference() {
+  docker inspect --format '{{.Config.Image}}' "$1" 2>/dev/null
+}
+
+container_compose_hash() {
+  docker inspect --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$1" 2>/dev/null
+}
+
+image_release_signature() {
+  docker image inspect "$1" 2>/dev/null | node -e '
+    const { createHash } = require("node:crypto");
+    let input = "";
+    process.stdin.on("data", (chunk) => { input += chunk; });
+    process.stdin.on("end", () => {
+      const image = JSON.parse(input)[0];
+      const config = image.Config ?? {};
+      const labels = { ...(config.Labels ?? {}) };
+      delete labels["org.opencontainers.image.revision"];
+      const signature = {
+        architecture: image.Architecture,
+        os: image.Os,
+        rootfs: image.RootFS?.Layers ?? [],
+        config: {
+          env: config.Env ?? [],
+          entrypoint: config.Entrypoint ?? [],
+          cmd: config.Cmd ?? [],
+          user: config.User ?? "",
+          workingDir: config.WorkingDir ?? "",
+          exposedPorts: config.ExposedPorts ?? {},
+          healthcheck: config.Healthcheck ?? null,
+          volumes: config.Volumes ?? {},
+          stopSignal: config.StopSignal ?? "",
+          shell: config.Shell ?? [],
+          labels,
+        },
+      };
+      process.stdout.write(createHash("sha256").update(JSON.stringify(signature)).digest("hex"));
+    });
+  '
+}
+
+container_image_matches_image() {
+  local container="$1" target_image="$2" running_image_id
+  local running_signature target_signature
+  running_image_id="$(docker inspect --format '{{.Image}}' "$container" 2>/dev/null)" || return 1
+  [[ -n "$running_image_id" ]] || return 1
+  running_signature="$(image_release_signature "$running_image_id")" || return 1
+  target_signature="$(image_release_signature "$target_image")" || return 1
+  [[ -n "$running_signature" && "$running_signature" == "$target_signature" ]]
+}
+
+market_data_stack_matches_release() {
+  release_tag_matches_checkout || return 1
+
+  local market_container python_container market_current_image python_current_image
+  local market_current_hash python_current_hash market_expected_hash python_expected_hash
+  local market_target_image="${MARKET_DATA_IMAGE_REPO}:${IMAGE_TAG}"
+  local python_target_image="${PYTHON_RUNNER_IMAGE_REPO}:${IMAGE_TAG}"
+
+  market_container="$(running_compose_container market-data market_data_compose)"
+  python_container="$(running_compose_container python-runner market_data_compose)"
+  [[ -n "$market_container" && -n "$python_container" ]] || return 1
+
+  market_current_image="$(container_image_reference "$market_container")"
+  python_current_image="$(container_image_reference "$python_container")"
+  [[ -n "$market_current_image" && -n "$python_current_image" ]] || return 1
+
+  market_current_hash="$(container_compose_hash "$market_container")"
+  python_current_hash="$(container_compose_hash "$python_container")"
+  market_expected_hash="$(
+    compose_service_hash market-data market_data_compose_with_images \
+      "$market_current_image" "$python_current_image"
+  )"
+  python_expected_hash="$(
+    compose_service_hash python-runner market_data_compose_with_images \
+      "$market_current_image" "$python_current_image"
+  )"
+
+  [[ -n "$market_current_hash" && "$market_current_hash" == "$market_expected_hash" ]] || return 1
+  [[ -n "$python_current_hash" && "$python_current_hash" == "$python_expected_hash" ]] || return 1
+  container_image_matches_image "$market_container" "$market_target_image" || return 1
+  container_image_matches_image "$python_container" "$python_target_image"
+}
+
+scanner_stack_matches_release() {
+  release_tag_matches_checkout || return 1
+
+  local scanner_container scanner_current_image scanner_current_hash scanner_expected_hash
+  local scanner_target_image="${SCANNER_IMAGE_REPO}:${IMAGE_TAG}"
+
+  scanner_container="$(running_compose_container scanner scanner_compose)"
+  [[ -n "$scanner_container" ]] || return 1
+  scanner_current_image="$(container_image_reference "$scanner_container")"
+  [[ -n "$scanner_current_image" ]] || return 1
+
+  scanner_current_hash="$(container_compose_hash "$scanner_container")"
+  scanner_expected_hash="$(
+    compose_service_hash scanner scanner_compose_with_image "$scanner_current_image"
+  )"
+  [[ -n "$scanner_current_hash" && "$scanner_current_hash" == "$scanner_expected_hash" ]] || return 1
+  container_image_matches_image "$scanner_container" "$scanner_target_image"
 }
 
 dump_scanner_diagnostics() {
@@ -936,6 +1096,15 @@ deploy_scanner_service() {
     echo "ERROR: scanner image pull failed after ${SCANNER_BUILD_ATTEMPTS} attempts." >&2
     dump_scanner_diagnostics
     return 1
+  fi
+  if ! force_deploy_enabled &&
+    [[ "${PROCHARTS_SCANNER_DEPLOY:-auto}" == "auto" ]] &&
+    scanner_stack_matches_release; then
+    if probe_scanner_service; then
+      echo "Scanner image and runtime configuration unchanged; reusing healthy service at http://127.0.0.1:${SCANNER_PORT}/"
+      return 0
+    fi
+    echo "Scanner inputs are unchanged, but its health probe failed; recreating it." >&2
   fi
   # --wait blocks on the healthcheck the compose file already defines.
   if ! scanner_compose up -d --no-build --pull never --wait; then
@@ -1105,6 +1274,15 @@ deploy_market_data_service() {
   if ! validate_market_data_image_cleanup_capability; then
     return 1
   fi
+  if ! force_deploy_enabled &&
+    [[ "${PROCHARTS_MARKET_DATA_DEPLOY:-auto}" == "auto" ]] &&
+    market_data_stack_matches_release; then
+    if probe_market_data_service; then
+      echo "Market-data images and runtime configuration unchanged; reusing healthy services at http://127.0.0.1:${MARKET_DATA_PORT}/"
+      return 0
+    fi
+    echo "Market-data inputs are unchanged, but its behavior probe failed; recreating the stack." >&2
+  fi
   # --wait blocks on the healthchecks the compose file already defines.
   if ! market_data_compose up -d --no-build --pull never --wait; then
     echo "ERROR: market-data Compose start failed." >&2
@@ -1157,7 +1335,12 @@ run_supabase_migrations() {
   fi
 
   echo "Applying Supabase $migration_phase migrations with runtime $runtime_dir..."
+  local migration_force=0
+  if force_deploy_enabled || [[ "$migrations_mode" == "force" ]]; then
+    migration_force=1
+  fi
   PROCHARTING_SUPABASE_RUNTIME_DIR="$runtime_dir" \
+    PROCHARTS_MIGRATION_FORCE="$migration_force" \
     sh "$ROOT_DIR/infra/supabase/scripts/supabase.sh" migrate "$migration_phase"
 }
 

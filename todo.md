@@ -3476,3 +3476,115 @@ behavior and request-shape isolation, so it remains a separate capacity change.
 Verification passed the focused 24-test gap-fill suite, the full market-data
 suite (287 passed, 1 skipped), the market-data build, root TypeScript, and all six
 Playwright deep-link cases with console and page-error inspection.
+
+---
+
+# Reduce VM deployment latency (2026-09-03)
+
+Goal: shorten ordinary production VM deployments without weakening the existing
+database ordering, service health gates, immutable image release, blue-green
+cutover, rollback, or SSE drain guarantees.
+
+## Investigation
+
+- [x] Inspect the VM and Kubernetes workflows, Docker build boundaries, release
+      script, migration runner, and existing deployment tests.
+- [x] Measure recent successful Actions runs and isolate build time from the VM
+      release stages.
+- [x] Verify whether clearing the build or VM image cache would address the
+      observed delay.
+
+**Clearing caches would make this worse, not better.** The build job is fast
+*because* the Actions caches are working (run 33749850188): app 1m50s,
+market-data 28s, scanner 9s, python-runner 10s — about 3 minutes total. Recent
+end-to-end deploys run 15–22 minutes, split into a 3–9.5 minute build and a
+6.5–12 minute VM release. The VM release is the addressable half.
+
+Measured breakdown of an app-only release (run 33731511003, PR #331, which
+touched only `app/procharts/**` and `design/**`):
+
+| Stage | Duration |
+| --- | --- |
+| pre-market-data migrations, all 27 files replayed | 56s |
+| market-data pull (15s) + recreate + health gate | 57s |
+| post-market-data migration | 13s |
+| scanner pull (18s) + recreate + health gate | 62s |
+| app pull + start slot + readiness gate | 60s |
+| blue/green drain (90s) + stop | 97s |
+| prune + final probe | 25s |
+| **Total** | **6m10s** |
+
+That release replayed 27 unchanged migrations and recreated market-data and
+scanner although no file under `services/market-data`, `services/scanner`,
+`packages/proscript`, or `packages/scanner-core` had changed. The service
+Dockerfiles are already correctly scoped — they `COPY` per-service paths rather
+than the whole repo — which is why those pulls took only 15s and 18s: the layers
+were byte-identical and already local. Only the recreate and health-gate work was
+wasted.
+
+## Plan and checklist
+
+- [x] Add deterministic fingerprints for the migration set and each service's
+      complete build/runtime inputs.
+- [x] On a normal release of the checked-out commit, skip an unchanged migration
+      set and reuse unchanged market-data/scanner containers only after their
+      full health probes pass.
+- [x] Preserve explicit force/disable controls and make a source/tag mismatch
+      take the conservative full-deploy path.
+- [x] Add focused regression coverage for the fast path, unhealthy-service
+      fallback, forced path, and the rollback-shaped tag mismatch.
+- [x] Update `ARCHITECTURE.md` with the release fingerprint and cache policy.
+- [x] Run the deployment tests and static checks; remove temporary artifacts.
+- [x] Review the final diff, record measured/expected behavior below, commit and
+      push.
+
+## Review
+
+`infra/supabase/scripts/supabase.sh` records a per-phase migration fingerprint in
+`procharting_internal.migration_phase_fingerprints`, hashed over the SQL selected
+for the phase plus the runner script itself, and skips a phase whose fingerprint
+already matches. `scripts/deploy-vm.sh` reuses a running market-data or scanner
+container only when its Compose config-hash matches the rendered config, a
+content signature of its image equals the release target's, and the service still
+passes its real behavior probe.
+
+Two defects in the in-flight work were found and fixed while finishing it:
+
+1. **A failed migration could have poisoned the ledger permanently.** The
+   migration loop relied on ambient `set -e`, which is suppressed whenever the
+   function runs inside a condition context. Under the old always-replay
+   behavior that was harmless — a missed failure self-healed on the next deploy.
+   With a skip-ledger it was not: the loop would fall through, the fingerprint
+   would be recorded, and that migration would never run again. Each migration
+   and the PostgREST schema reload are now checked explicitly and the phase
+   returns non-zero without recording. The suite's own "Expected a failed
+   migration file to fail the phase" case was failing on this before the fix.
+2. Three lines in `main()` had been re-indented for no reason; reverted.
+
+An earlier draft of this entry claimed roughly five minutes of repeated
+migrations and more than ten minutes of unrelated service pulls. The run logs do
+not support either figure; the measured table above replaces them.
+
+Rollback needs no fingerprint invalidation, contrary to the original plan item.
+`rollback-vm.sh` re-enters the deploy script with an older tag while the checkout
+stays on `HEAD`, and `release_tag_matches_checkout` refuses reuse on that
+mismatch, so a rollback takes the full path. Service reuse reads the live
+container rather than stored state, so there is no cached decision to invalidate;
+a regression test now pins that property instead of adding machinery for it.
+
+Verification: `deploy-vm`, `supabase-migrations`, `setup-vm-caddy`, and
+`caddy-routing` suites all pass (the deploy-vm suite failed before the migration
+fix). The new coverage was mutation-tested — disabling the reuse path, removing
+the tag/checkout guard, and removing the schema-reload guard each turn the suite
+red, so the tests exercise the behavior rather than passing vacuously.
+
+Expected effect, app-only release: 6m10s → ~3m35s (69s of migrations, ~42s of
+market-data recreate, ~44s of scanner recreate). Service-touching releases still
+save the migration replay, which today is ~60s and grows with every migration
+added. The first release after this lands deliberately replays every migration
+once, because the fingerprint hashes the runner script this change edits; the
+release after that should print
+`Supabase pre-market-data migrations unchanged; already applied.`
+
+Not pursued, by decision: prefetching the app image concurrently with the earlier
+stages, and revisiting the 90-second SSE drain.
