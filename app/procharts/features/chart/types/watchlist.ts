@@ -9,11 +9,10 @@ export interface WatchlistQuote {
   volume: number;
   quoteVolume: number;
   session?: MarketSession;
-  // The pre/post print and its change against the last *regular* close, present only
-  // while the "Extended hours" columns are on and the exchange is actually in `pre` or
-  // `post` — see `StockSessionQuote`, whose field names these mirror.
-  extendedPrice?: number;
-  extendedChange?: number;
+  // The pre/post move against the last *regular* close, present only while the
+  // "Extended hours change %" column is on and the exchange is actually in `pre` or
+  // `post`. The extended *price* is not carried here: the watchlist shows the move
+  // only, and the legend and details block get the price off the SSE relay.
   extendedChangePercent?: number;
 }
 
@@ -50,9 +49,6 @@ export interface WatchlistColumnSettings {
   last: boolean;
   change: boolean;
   changePercent: boolean;
-  // The "Extended hours" switch writes both of these at once and nothing else touches
-  // them, so they can never desync; `extended` alone is read back as the switch state.
-  extended: boolean;
   extendedChangePercent: boolean;
   volume: boolean;
 }
@@ -64,7 +60,6 @@ export interface WatchlistColumnWidths {
   last: number;
   change: number;
   changePercent: number;
-  extended: number;
   extendedChangePercent: number;
   volume: number;
 }
@@ -86,7 +81,6 @@ export type WatchlistSortColumn =
   | 'last'
   | 'change'
   | 'changePercent'
-  | 'extended'
   | 'extendedChangePercent'
   | 'volume';
 

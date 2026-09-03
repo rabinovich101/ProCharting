@@ -715,9 +715,9 @@ html, body {
 .pc-panel-row.pc-session-row .num { justify-self: end; }
 
 /* Watchlist table view: the 12px marker track, the elastic Symbol track, then one
-   fixed track per enabled numeric column. The Ext/Ext% pair sits between Chg% and
-   Volume — beside the regular pair it mirrors, so a reader compares down a column
-   instead of across the row. Both are off by default; this recipe draws them on. */
+   fixed track per enabled numeric column. Ext% sits between Chg% and Volume, next to
+   the regular Chg% it mirrors, so a reader compares the two moves down adjacent
+   columns. It is off by default; this recipe draws it on. */
 .pc-wl-table {
   display: flex;
   flex-direction: column;
@@ -730,7 +730,7 @@ html, body {
   display: grid;
   font-size: var(--type-input-size);
   font-variant-numeric: tabular-nums;
-  grid-template-columns: 12px minmax(36px, 1fr) 73px 60px 73px 60px;
+  grid-template-columns: 12px minmax(36px, 1fr) 73px 60px 60px;
   height: 29px;
   padding-right: 8px;
   position: relative;
