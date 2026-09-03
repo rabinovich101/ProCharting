@@ -5224,12 +5224,27 @@ const sanitizeWatchlistColumnWidths = (raw: unknown): WatchlistColumnWidths => {
         ? (candidate[key] as number)
         : DEFAULT_WATCHLIST_COLUMN_WIDTHS[key]
     );
-  return { last: read('last'), change: read('change'), changePercent: read('changePercent'), volume: read('volume') };
+  return {
+    last: read('last'),
+    change: read('change'),
+    changePercent: read('changePercent'),
+    extended: read('extended'),
+    extendedChangePercent: read('extendedChangePercent'),
+    volume: read('volume'),
+  };
 };
 
 const DEFAULT_WATCHLIST_DISPLAY_SETTINGS: WatchlistDisplaySettings = {
   tableView: true,
-  columns: { last: true, change: true, changePercent: true, volume: false },
+  columns: {
+    last: true,
+    change: true,
+    changePercent: true,
+    // Extended hours is opt-in — it costs an intraday request per pre/post symbol.
+    extended: false,
+    extendedChangePercent: false,
+    volume: false,
+  },
   columnWidths: { ...DEFAULT_WATCHLIST_COLUMN_WIDTHS },
   showLogo: true,
   symbolDisplay: 'symbol',
@@ -5252,6 +5267,14 @@ const sanitizeWatchlistDisplaySettings = (raw: unknown): WatchlistDisplaySetting
         typeof rawColumns.changePercent === 'boolean'
           ? rawColumns.changePercent
           : DEFAULT_WATCHLIST_DISPLAY_SETTINGS.columns.changePercent,
+      extended:
+        typeof rawColumns.extended === 'boolean'
+          ? rawColumns.extended
+          : DEFAULT_WATCHLIST_DISPLAY_SETTINGS.columns.extended,
+      extendedChangePercent:
+        typeof rawColumns.extendedChangePercent === 'boolean'
+          ? rawColumns.extendedChangePercent
+          : DEFAULT_WATCHLIST_DISPLAY_SETTINGS.columns.extendedChangePercent,
       volume:
         typeof rawColumns.volume === 'boolean' ? rawColumns.volume : DEFAULT_WATCHLIST_DISPLAY_SETTINGS.columns.volume,
     },
@@ -5591,6 +5614,11 @@ function ChartWorkspaceContent() {
   // Stock rows: unlike the crypto poll above (which only ever refreshes a hardcoded
   // default symbol list), there's no fixed default list for stocks, so this recomputes
   // which stock symbols are actually present in the active watchlist on every change.
+
+  // The extended print is opt-in on the wire too: with the columns off the poll never
+  // asks for it, so nobody pays for an intraday request they are not going to see.
+  const watchlistExtendedHours = watchlistDisplaySettings.columns.extended;
+
   useEffect(() => {
     if (widgetbarPage !== 'watchlist') return;
 
@@ -5612,7 +5640,9 @@ function ChartWorkspaceContent() {
       try {
         const symbolByTicker = new Map(yahooSymbols.map((symbol) => [stripExchangePrefix(symbol), symbol]));
         const tickers = Array.from(symbolByTicker.keys()).join(',');
-        const response = await fetch(`${STOCK_SNAPSHOTS_ENDPOINT}?symbols=${tickers}`);
+        const response = await fetch(
+          `${STOCK_SNAPSHOTS_ENDPOINT}?symbols=${tickers}${watchlistExtendedHours ? '&extended=1' : ''}`
+        );
         if (!response.ok) return;
         const data = await response.json();
         if (cancelled || !Array.isArray(data?.tickers)) return;
@@ -5631,6 +5661,9 @@ function ChartWorkspaceContent() {
               volume: ticker.volume,
               quoteVolume: ticker.quoteVolume,
               session: ticker.session,
+              extendedPrice: ticker.extendedPrice,
+              extendedChange: ticker.extendedChange,
+              extendedChangePercent: ticker.extendedChangePercent,
             };
           }
           return next;
@@ -5650,7 +5683,8 @@ function ChartWorkspaceContent() {
       cancelled = true;
       stopPolling();
     };
-  }, [widgetbarPage, activeWatchlistList]);
+    // Turning the switch on refetches immediately rather than waiting out a poll tick.
+  }, [widgetbarPage, activeWatchlistList, watchlistExtendedHours]);
 
   const persistWatchlistLists = (lists: WatchlistList[]) => {
     const nextLists = lists.slice(0, MAX_WATCHLIST_LISTS);
@@ -5849,6 +5883,15 @@ function ChartWorkspaceContent() {
     updateWatchlistDisplaySettings({
       columns: { ...watchlistDisplaySettings.columns, [column]: !watchlistDisplaySettings.columns[column] },
     });
+
+  // One switch, two columns: the Ext price and its percent are only useful together, so
+  // they are written as a pair and `extended` alone is read back as the switch state.
+  const toggleWatchlistExtendedHours = () => {
+    const extended = !watchlistDisplaySettings.columns.extended;
+    updateWatchlistDisplaySettings({
+      columns: { ...watchlistDisplaySettings.columns, extended, extendedChangePercent: extended },
+    });
+  };
 
   const toggleWatchlistShowLogo = () => updateWatchlistDisplaySettings({ showLogo: !watchlistDisplaySettings.showLogo });
 
@@ -18842,6 +18885,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       startWatchlistColumnResize={startWatchlistColumnResize}
       stockSessions={stockSessions}
       toggleWatchlistColumn={toggleWatchlistColumn}
+      toggleWatchlistExtendedHours={toggleWatchlistExtendedHours}
       toggleWatchlistMenu={toggleWatchlistMenu}
       toggleWatchlistSectionCollapsed={toggleWatchlistSectionCollapsed}
       toggleWatchlistSettingsMenu={toggleWatchlistSettingsMenu}

@@ -391,6 +391,18 @@ component props can name these shapes instead of duplicating a narrowed
 structural stand-in per module; `ChartWorkspace` imports them back and remains
 the only writer.
 
+`WatchlistQuote` carries an optional `extendedPrice`/`extendedChange`/
+`extendedChangePercent` alongside the regular read-out, which is what the ⋯ menu's
+**Extended hours** switch surfaces as the **Ext** / **Ext%** column pair (DESIGN.md
+§ Market session → `watchlist-extended-columns`). The pair is two entries in
+`WATCHLIST_COLUMN_ORDER` — between `changePercent` and `volume` — so the header, the
+grid template, the drag-resize redistribution and the persisted widths all extend with
+no new machinery; the switch writes both `columns.extended` and
+`columns.extendedChangePercent` together and nothing else touches them, so
+`columns.extended` alone is read back as the switch state. It is off by default and
+inert outside Table view, where the compact row has no column grid, and the switch
+renders disabled there.
+
 `features/chart/lib/widgetbar-format.ts` owns the widget bar's cell conventions,
 which are TradingView's and not the chart's: `formatWbPrice` carries the
 _symbol's_ precision rather than a magnitude guess (so XRP reads 1.0802 and not
@@ -457,7 +469,10 @@ headers and symbol rows. Rows render in two shapes off
 `tableView` — a two-line compact button, or a grid whose first 12px track is the
 session-badge cell so the badge costs the symbol name no room. In the grid shape
 the header's column boundaries are draggable — see "Watchlist column widths"
-below. The details half
+below — and the optional Ext / Ext% cells sit there too, each taking its *own*
+direction tone (an extended print can move against the regular session) and a muted
+`wb-none` em dash where there is no extended market at all. The Advanced view carries
+the same pair unconditionally, sortable and exported to CSV, as it already does Volume. The details half
 reads `ASSET_DETAIL_STANDARDS` for the active symbol's asset type and prints its
 fields through `formatAssetDetailValue`, with the extended-hours block appearing
 only when the relay reports a `pre`/`post` session. `WbCaretIcon`,
@@ -4010,22 +4025,36 @@ its change measured against the **last regular close** (`meta.regularMarketPrice
 falling back to the newest non-extended candle) — the same base TradingView quotes
 pre/post moves against.
 
-`fetchYahooChartData` takes an `includePrePost` option; only the SSE relay
-(`app/api/stocks/stream`) sets it for its separately cached session readout. Every
-ten-second poll emits one `session` event per symbol alongside one batched set of
-revised canonical lake rows per symbol/timeframe. Extended prints are used only by
-`deriveMarketSessionQuote()` and never enter the persisted regular-session candle
-series. `/api/stocks/snapshots` carries the session field only (no extended price),
-because that would need an intraday request per watchlist symbol.
+`fetchYahooChartData` takes an `includePrePost` option. Both of its consumers reach it
+through `app/api/stocks/session-chart.ts`, whose `loadSessionChartShared` is the one
+place an extended chart is fetched: a 9-second module-level cache that also serves the
+in-flight promise, so a burst of concurrent callers collapses onto one upstream request
+and a symbol that is both charted and watchlisted costs one, not two. The SSE relay
+(`app/api/stocks/stream`) emits one `session` event per symbol every ten-second poll
+alongside one batched set of revised canonical lake rows per symbol/timeframe.
+Extended prints are used only by `deriveMarketSessionQuote()` and never enter the
+persisted regular-session candle series.
+
+`/api/stocks/snapshots` carries the session field always, and the extended print only
+under `extended=1`, which the watchlist sends only while its Extended hours columns are
+on. Even then the extra intraday request is issued only for the symbols whose *daily*
+snapshot already resolved to `pre`/`post` — during regular hours and when closed the
+endpoint costs exactly what it did before — and runs in bounded waves rather than fifty
+at once. A failed extended lookup degrades to a snapshot with no extended fields, never
+to a failed response. The `extended` flag is part of both the in-process and Redis cache
+keys, so the two response shapes can never serve each other.
 
 In the browser, `stockSessions` (keyed by bare ticker) holds the relay's readout.
 The instrument legend renders the session glyph in place of its old always-green
 dot plus a `Pre-market 312.15 +2.77 (+0.90%)` chip, the right-bar details block
 repeats the extended quote under the regular one and reports the real session in its
 status line, and watchlist rows show the glyph in their leading 12px marker column
-for non-regular sessions. Continuously-traded venues are untouched: with no session
+for non-regular sessions — plus, with the ⋯ menu's Extended hours switch on, the print
+itself in the opt-in Ext / Ext% column pair fed by `extended=1` snapshots rather than
+by the relay, since the relay only covers charted symbols. Continuously-traded venues are untouched: with no session
 entry they read as `'regular'`, which is the same green dot as before. The visual
-spec is `design/DESIGN.md` → "Market session" (`session-glyph`, `session-quote`),
+spec is `design/DESIGN.md` → "Market session" (`session-glyph`, `session-quote`,
+`watchlist-extended-columns`),
 drawn in `design/gallery/components/market-session.html`. Plotting extended-hours
 candles (TradingView's ETH session toggle) is deliberately not part of this: the
 readout is live, the history is not.

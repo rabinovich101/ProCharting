@@ -52,6 +52,8 @@ const WATCHLIST_COLUMN_LABELS: Record<WatchlistResizableColumn, string> = {
   last: 'Last',
   change: 'Chg',
   changePercent: 'Chg%',
+  extended: 'Ext',
+  extendedChangePercent: 'Ext%',
   volume: 'Vol',
 };
 
@@ -128,6 +130,7 @@ interface WatchlistPageProps {
   setWatchlistSymbolDisplay: (symbolDisplay: 'symbol' | 'name') => void;
   stockSessions: Record<string, StockSessionQuote>;
   toggleWatchlistColumn: (column: keyof WatchlistColumnSettings) => void;
+  toggleWatchlistExtendedHours: () => void;
   toggleWatchlistMenu: () => void;
   toggleWatchlistSectionCollapsed: (sectionId: string) => void;
   toggleWatchlistSettingsMenu: () => void;
@@ -186,6 +189,7 @@ export function WatchlistPage({
   startWatchlistColumnResize,
   stockSessions,
   toggleWatchlistColumn,
+  toggleWatchlistExtendedHours,
   toggleWatchlistMenu,
   toggleWatchlistSectionCollapsed,
   toggleWatchlistSettingsMenu,
@@ -580,6 +584,32 @@ export function WatchlistPage({
                       <span className="layout-sync-switch" aria-hidden="true" />
                     </label>
                   </div>
+                  {/* Extended hours adds the Ext / Ext% column pair, so it is only
+                      actionable in Table view — the compact row has no column grid. */}
+                  <div
+                    className="wb-wlmenu-row wb-wlmenu-switch-row"
+                    role="menuitemcheckbox"
+                    aria-checked={watchlistDisplaySettings.columns.extended}
+                    aria-disabled={!watchlistDisplaySettings.tableView}
+                    data-disabled={watchlistDisplaySettings.tableView ? 'false' : 'true'}
+                    title={
+                      watchlistDisplaySettings.tableView
+                        ? undefined
+                        : 'Available in Table view'
+                    }
+                  >
+                    <span className="wb-wlmenu-title">Extended hours</span>
+                    <label className="wb-wlmenu-switch-wrap">
+                      <input
+                        type="checkbox"
+                        className="layout-sync-input"
+                        checked={watchlistDisplaySettings.columns.extended}
+                        disabled={!watchlistDisplaySettings.tableView}
+                        onChange={toggleWatchlistExtendedHours}
+                      />
+                      <span className="layout-sync-switch" aria-hidden="true" />
+                    </label>
+                  </div>
                   <div className="wb-wlmenu-divider" role="separator" />
                   <span className="wb-wlmenu-section-label">Customize columns</span>
                   <label className="wb-wlmenu-row wb-wlmenu-checkbox-row">
@@ -672,6 +702,18 @@ export function WatchlistPage({
                 {renderColumnResizer('changePercent')}
               </span>
             )}
+            {watchlistColumns.extended && (
+              <span className="wb-col-num wb-col-ext">
+                Ext
+                {renderColumnResizer('extended')}
+              </span>
+            )}
+            {watchlistColumns.extendedChangePercent && (
+              <span className="wb-col-num wb-col-extpct">
+                Ext%
+                {renderColumnResizer('extendedChangePercent')}
+              </span>
+            )}
             {watchlistColumns.volume && <span className="wb-col-num wb-col-vol">Vol</span>}
           </div>
           )}
@@ -746,6 +788,20 @@ export function WatchlistPage({
                       const quotePending = isQuotePending(symbol);
                       const positive = (quote?.changePercent ?? 0) >= 0;
                       const toneClass = positive ? 'wb-up' : 'wb-down';
+                      // The extended print can move against the regular session, so it
+                      // takes its own sign — never the row's. With no extended value it
+                      // takes neither tone and stays on the muted em-dash.
+                      const extendedToneClass =
+                        quote?.extendedChangePercent === undefined
+                          ? 'wb-none'
+                          : quote.extendedChangePercent >= 0
+                            ? 'wb-up'
+                            : 'wb-down';
+                      // Unlike Last, whose dash is transient, these two are empty for
+                      // every crypto row and every regular session — most of the list,
+                      // most of the day. Full-strength ink there reads as an alarm.
+                      const extendedPriceClass =
+                        quote?.extendedPrice === undefined ? ' wb-none' : '';
                       // Rows only carry the glyph when the exchange is *not* in its
                       // regular session — it explains a price that is standing still.
                       const rowSession = quote?.session;
@@ -867,6 +923,26 @@ export function WatchlistPage({
                               <span className={`wb-col-num wb-col-chgpct ${toneClass}`}>
                                 <WbValue pending={quotePending} width={44}>
                                   {quote ? formatWbPercent(quote.changePercent) : WB_NO_VALUE}
+                                </WbValue>
+                              </span>
+                            )}
+                            {watchlistColumns.extended && (
+                              <span className={`wb-col-num wb-col-ext${extendedPriceClass}`}>
+                                <PriceFlash value={quote?.extendedPrice ?? null}>
+                                  <WbValue pending={quotePending} width={54}>
+                                    {quote?.extendedPrice !== undefined
+                                      ? formatWbPrice(quote.extendedPrice, symbol)
+                                      : WB_NO_VALUE}
+                                  </WbValue>
+                                </PriceFlash>
+                              </span>
+                            )}
+                            {watchlistColumns.extendedChangePercent && (
+                              <span className={`wb-col-num wb-col-extpct ${extendedToneClass}`}>
+                                <WbValue pending={quotePending} width={44}>
+                                  {quote?.extendedChangePercent !== undefined
+                                    ? formatWbPercent(quote.extendedChangePercent)
+                                    : WB_NO_VALUE}
                                 </WbValue>
                               </span>
                             )}

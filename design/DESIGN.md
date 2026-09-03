@@ -430,6 +430,15 @@ components:
     changeColor: "{colors.positive} / {colors.negative}"
     gap: 6px
     marginTop: 6px
+  watchlist-extended-columns:
+    columns: "Ext / Ext%"
+    defaultOn: false
+    order: after changePercent, before volume
+    width: 73px / 60px
+    typography: "{typography.input}, tabular-nums (the watchlist row's own type)"
+    priceColor: "{colors.text-strong}"
+    percentColor: "{colors.positive} / {colors.negative}"
+    emptyColor: "{colors.text-muted}"
   symbol-details-classification:
     typography: "{typography.input}"
     textColor: "{colors.text-muted}"
@@ -1536,10 +1545,33 @@ Friday.
   above keeps its neutral price. The extended price steps down one size
   (`{typography.body-lg}` against the regular `{typography.heading-md}`) so today's
   close stays the headline and the extended print reads as the update.
-- **Watchlist rows** take the glyph only; the price column keeps the regular quote.
-  The glyph sits in the row's leading 12px marker track — the row is a grid, so a
-  glyph anywhere else costs the ticker its width — and appears only when the session
-  is **not** regular: an open market is the assumption, not news.
+- **Watchlist rows** always take the glyph. It sits in the row's leading 12px marker
+  track — the row is a grid, so a glyph anywhere else costs the ticker its width — and
+  appears only when the session is **not** regular: an open market is the assumption,
+  not news.
+- **`watchlist-extended-columns`** — the extended *print* reaches the list through an
+  opt-in **Ext** / **Ext%** column pair, off by default, added by one switch in the
+  watchlist ⋯ settings menu. It sits between Chg% and Volume, beside the regular pair
+  it mirrors, so a reader compares down a column rather than across the row, and it
+  reuses the Last / Chg% cell recipe unchanged: the row's own `{typography.input}` with
+  tabular figures, right aligned, 8px right padding, drag-resizable, 73px / 60px at rest
+  — the same widths as the columns they mirror, because the values have the same shape.
+  Percentages carry no leading `+`; the sign lives in the colour, as it does in Chg%. **Ext% takes its own
+  sign, not the row's**: an extended print can move against the regular session, and
+  tinting it to match the row would be a lie. A regular or closed session has no
+  extended print, and crypto and indices have no extended market; both say so with the
+  `{colors.text-muted}` `—` sentinel, never a zero. That dash is **muted where the Last
+  column's is not**, and deliberately: Last's dash is a loading state that resolves in a
+  second, while these two are empty for most of the list for most of the day, and
+  full-strength ink on that many rows reads as an alarm. The columns say what the instrument
+  is trading at; the glyph still says why the regular price is standing still. The
+  switch is **disabled** (per § States) while Table view is off — the compact two-line
+  row has no column grid to add a column to. Scope is the watchlist only: the list, and
+  the Advanced view, which shows the pair unconditionally as it already does Volume.
+  Ink reaches every cell through the widget bar's own `--wb-*` aliases, exactly as the
+  Last / Chg% cells beside them do, so a light-theme parity check compares against those
+  and not the raw tokens — see `symbol-details-classification` for why the bar works
+  that way.
 
 ### Symbol classification (`symbol-details-classification`)
 

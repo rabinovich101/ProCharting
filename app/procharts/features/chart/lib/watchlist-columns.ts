@@ -9,7 +9,17 @@ import type { WatchlistColumnSettings, WatchlistColumnWidths } from '@/features/
 
 // Order matters: it is the left-to-right order of the header, which is what decides
 // which column a divider belongs to and which one is the elastic last.
-export const WATCHLIST_COLUMN_ORDER = ['last', 'change', 'changePercent', 'volume'] as const;
+export const WATCHLIST_COLUMN_ORDER = [
+  'last',
+  'change',
+  'changePercent',
+  // The extended-hours pair sits beside the regular pair it mirrors, so a reader
+  // compares down a column rather than across the row (DESIGN.md § Market session →
+  // `watchlist-extended-columns`). Volume stays last.
+  'extended',
+  'extendedChangePercent',
+  'volume',
+] as const;
 
 export type WatchlistColumnKey = (typeof WATCHLIST_COLUMN_ORDER)[number];
 
@@ -17,7 +27,11 @@ export const DEFAULT_WATCHLIST_COLUMN_WIDTHS: WatchlistColumnWidths = {
   last: 73,
   change: 68,
   changePercent: 60,
-  // Volume is the opt-in 4th column, kept narrower so enabling it doesn't crowd the rest.
+  // The extended pair carries the same value shapes as the columns it mirrors, so it
+  // takes the same widths.
+  extended: 73,
+  extendedChangePercent: 60,
+  // Volume is the opt-in trailing column, kept narrower so enabling it doesn't crowd the rest.
   volume: 58,
 };
 

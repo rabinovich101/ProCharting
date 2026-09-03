@@ -1,0 +1,44 @@
+import { fetchYahooChartData } from './_lib';
+import { setBoundedCacheEntry } from '@/lib/redis-cache';
+
+/**
+ * The one place an extended-hours chart is fetched.
+ *
+ * A pre/post print is not in the daily payload — it needs an intraday request with
+ * `includePrePost`, per symbol. Both consumers of that print (the SSE relay's `session`
+ * event and the watchlist's `extended=1` snapshots) share this module-level cache, so a
+ * symbol that is charted *and* watchlisted costs one upstream request, not two.
+ *
+ * The entry is served while it is either fresh or still in flight, which is what
+ * collapses a burst of concurrent subscribers onto a single fetch.
+ */
+
+const SESSION_CACHE_TTL_MS = 9_000;
+const SESSION_CACHE_MAX_ENTRIES = 200;
+const SESSION_LOOKBACK_MS = 24 * 60 * 60 * 1000;
+
+const sessionCache = new Map<
+  string,
+  { expiresAt: number; inFlight: boolean; request: ReturnType<typeof fetchYahooChartData> }
+>();
+
+export const loadSessionChartShared = (symbol: string, now: number) => {
+  const cached = sessionCache.get(symbol);
+  if (cached && (cached.inFlight || cached.expiresAt > now)) return cached.request;
+
+  const request = fetchYahooChartData(symbol, '1m', now, now - SESSION_LOOKBACK_MS, {
+    includePrePost: true,
+  });
+  const entry = { expiresAt: now + SESSION_CACHE_TTL_MS, inFlight: true, request };
+  setBoundedCacheEntry(sessionCache, symbol, entry, SESSION_CACHE_MAX_ENTRIES);
+  void request.then(
+    () => {
+      if (sessionCache.get(symbol) === entry) entry.inFlight = false;
+    },
+    () => {
+      // A failed fetch must not be cached: the next caller has to be able to retry.
+      if (sessionCache.get(symbol) === entry) sessionCache.delete(symbol);
+    },
+  );
+  return request;
+};

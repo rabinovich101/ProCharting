@@ -166,6 +166,87 @@
   </section>
 
   <section class="spec-section">
+    <h2>watchlist table view — the opt-in Ext / Ext% column pair</h2>
+    <div class="pc-panel" style="width: 420px;">
+      <div class="pc-panel-header"><h3>Watchlist</h3></div>
+      <div class="pc-wl-table">
+        <div class="pc-wl-row pc-wl-head">
+          <span aria-hidden="true"></span>
+          <span class="sym">Symbol</span>
+          <span class="num">Last</span>
+          <span class="num">Chg%</span>
+          <span class="num">Ext</span>
+          <span class="num">Ext%</span>
+        </div>
+        <div class="pc-wl-row">
+          <span class="pc-session pre" title="Pre-market">
+            <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true">
+              <path d="M1.2 9.6h9.6" /><path d="M3.5 9.6a2.5 2.5 0 0 1 5 0" /><path d="M6 1.3v1.4M2.4 2.9l1 1M9.6 2.9l-1 1" />
+            </svg>
+          </span>
+          <span class="sym">AAPL</span>
+          <span class="num">309.38</span>
+          <span class="num up">1.96%</span>
+          <span class="num">312.15</span>
+          <span class="num up">0.90%</span>
+        </div>
+        <div class="pc-wl-row">
+          <span class="pc-session post" title="Post-market">
+            <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9.6 7.3A4.1 4.1 0 0 1 4.5 2.2 4.1 4.1 0 1 0 9.6 7.3Z" />
+            </svg>
+          </span>
+          <span class="sym">TSLA</span>
+          <span class="num">402.11</span>
+          <span class="num down">&minus;0.99%</span>
+          <span class="num">399.80</span>
+          <span class="num down">&minus;0.57%</span>
+        </div>
+        <div class="pc-wl-row is-hover">
+          <span class="pc-session post" title="Post-market">
+            <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9.6 7.3A4.1 4.1 0 0 1 4.5 2.2 4.1 4.1 0 1 0 9.6 7.3Z" />
+            </svg>
+          </span>
+          <span class="sym">NVDA</span>
+          <span class="num">188.20</span>
+          <span class="num down">&minus;1.14%</span>
+          <span class="num">189.55</span>
+          <span class="num up">0.72%</span>
+        </div>
+        <div class="pc-wl-row">
+          <span class="pc-session"></span>
+          <span class="sym">MSFT</span>
+          <span class="num">521.04</span>
+          <span class="num up">0.23%</span>
+          <span class="num none">&mdash;</span>
+          <span class="num none">&mdash;</span>
+        </div>
+        <div class="pc-wl-row">
+          <span class="pc-session"></span>
+          <span class="sym">BTCUSDT</span>
+          <span class="num">64,772.1</span>
+          <span class="num up">0.87%</span>
+          <span class="num none">&mdash;</span>
+          <span class="num none">&mdash;</span>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">Off by default. The pair sits between Chg% and Volume &mdash; beside the
+      regular pair it mirrors, so a reader compares down a column rather than across the row &mdash;
+      and reuses the Last / Chg% cell recipe exactly: price-mono, right-aligned, 8px right padding,
+      drag-resizable like every other numeric column (73px / 60px at rest, the same widths as the
+      columns they mirror). <strong>Ext% takes its own sign, not the row's</strong>: NVDA above is
+      down on the day and up after the bell, and tinting the extended print red to match the row
+      would be a lie. A regular or closed session has no extended print and a crypto pair has no
+      extended market; both say so with the muted <code>&mdash;</code> sentinel, never a zero. Percentages here carry no leading <code>+</code>, matching the Chg%
+      column beside them &mdash; the sign lives in the colour, and the legend's own
+      <code>+5.96 (+1.96%)</code> convention belongs to a line that has room for it. Rows
+      keep the session glyph in the marker track either way &mdash; the columns say what it is
+      trading at, the glyph still says why the regular price is standing still.</p>
+  </section>
+
+  <section class="spec-section">
     <h2>details block — extended quote stacked under the regular one, no repeated label</h2>
     <div class="pc-panel" style="width: 300px;">
       <div class="pc-details">

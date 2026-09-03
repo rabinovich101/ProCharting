@@ -9,6 +9,12 @@ export interface WatchlistQuote {
   volume: number;
   quoteVolume: number;
   session?: MarketSession;
+  // The pre/post print and its change against the last *regular* close, present only
+  // while the "Extended hours" columns are on and the exchange is actually in `pre` or
+  // `post` — see `StockSessionQuote`, whose field names these mirror.
+  extendedPrice?: number;
+  extendedChange?: number;
+  extendedChangePercent?: number;
 }
 
 // Live extended-hours readout for one ticker, pushed by the Yahoo relay.
@@ -44,6 +50,10 @@ export interface WatchlistColumnSettings {
   last: boolean;
   change: boolean;
   changePercent: boolean;
+  // The "Extended hours" switch writes both of these at once and nothing else touches
+  // them, so they can never desync; `extended` alone is read back as the switch state.
+  extended: boolean;
+  extendedChangePercent: boolean;
   volume: boolean;
 }
 
@@ -54,6 +64,8 @@ export interface WatchlistColumnWidths {
   last: number;
   change: number;
   changePercent: number;
+  extended: number;
+  extendedChangePercent: number;
   volume: number;
 }
 
@@ -69,7 +81,14 @@ export interface WatchlistDisplaySettings {
 // and the "Advanced view" table's sort state. Split out of `ChartWorkspace.tsx` in 6.4a-2
 // so `components/watchlist-dialogs.tsx` can name them; the state itself stays in
 // `ChartWorkspace` and the setters arrive as props.
-export type WatchlistSortColumn = 'symbol' | 'last' | 'change' | 'changePercent' | 'volume';
+export type WatchlistSortColumn =
+  | 'symbol'
+  | 'last'
+  | 'change'
+  | 'changePercent'
+  | 'extended'
+  | 'extendedChangePercent'
+  | 'volume';
 
 export interface WatchlistAdvancedSort {
   column: WatchlistSortColumn;
