@@ -136,6 +136,8 @@ export interface LakeCandlesRequest {
   end: number;
   start?: number;
   refreshTail?: boolean;
+  /** Return existing canonical rows before a missing head or tail is filled. */
+  allowPartial?: boolean;
   signal?: AbortSignal;
 }
 
@@ -281,6 +283,9 @@ export const getLakeCandles = async (
   const initial = await readCached(db, request);
   request.signal?.throwIfAborted();
   const fetches = planGapFill(boundsOf(initial), request, config.tailStaleCapMs);
+  if (request.allowPartial && initial.length > 0 && fetches.length > 0) {
+    return { candles: initial, source: 'db', refresh: 'degraded' };
+  }
   const providerMode = getStockProviderMode(request.symbol, request.interval, request.end);
 
   let upserted = 0;

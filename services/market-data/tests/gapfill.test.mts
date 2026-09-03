@@ -856,6 +856,55 @@ test('a populated live series keeps one stable claim after its cached maximum ad
   }
 });
 
+test('allowPartial returns undersized canonical rows without upstream work', async () => {
+  const originalFetch = globalThis.fetch;
+  const now = Date.parse('2026-08-21T20:01:00Z');
+  const candle = {
+    time: Date.parse('2026-08-21T13:30:00Z'),
+    open: 597,
+    high: 597,
+    low: 515,
+    close: 559,
+    volume: 448_400,
+  };
+  let upstreamRequests = 0;
+  let databaseReads = 0;
+  globalThis.fetch = (async () => {
+    upstreamRequests += 1;
+    throw new Error('Partial lake read must not reach an upstream provider.');
+  }) as typeof fetch;
+
+  const db = {
+    query: async (text: string) => {
+      databaseReads += 1;
+      assert.match(text, /from public\.market_candles/);
+      return { rowCount: 1, rows: [candle] };
+    },
+  } as unknown as Db;
+
+  try {
+    const result = await getLakeCandles(db, {
+      venue: 'stocks',
+      symbol: 'UI',
+      interval: '1d',
+      limit: 1_000,
+      end: now,
+      refreshTail: true,
+      allowPartial: true,
+    });
+
+    assert.deepEqual(result, {
+      candles: [candle],
+      source: 'db',
+      refresh: 'degraded',
+    });
+    assert.equal(databaseReads, 1);
+    assert.equal(upstreamRequests, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('empty live bootstraps coalesce identical ranges without suppressing wider ranges', async () => {
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;

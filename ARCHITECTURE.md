@@ -1285,7 +1285,19 @@ Stock/index current-tail HTTP uses a separate server snapshot envelope with the 
 Only successfully parsed lake output can enter its bounded L1/Redis cache, retained for seven days.
 The route starts Redis lookup and the shared lake refresh together. A sufficiently covered snapshot
 under 30 seconds old returns immediately with `X-Candle-Cache: stale` and `X-Candle-Confirmed: false`,
-while Next `after()` keeps the already-started canonical refresh alive. Past that age the seven-day
+while Next `after()` keeps the already-started canonical refresh alive. A pane's `openingLoad` adds an
+explicit `partial=true` contract through `/api/stocks` to the lake. If Redis has any canonical rows,
+the route may paint that undersized window immediately; if only Postgres has rows, the lake returns
+its initial read before filling a missing head or tail. Both paths remain degraded and unconfirmed
+and start one full refresh in the background. Partial lake rows are not written into the shared
+server snapshot: a delayed partial read therefore cannot overwrite a newer confirmed tail. Partial
+and full refreshes use different in-process keys so a quick read cannot impersonate full coverage;
+the full key still coalesces with the pane's `confirm=true` repair. Confirmation and historical
+pagination ignore partial mode. An empty lake never returns early, so its first bootstrap completes
+before it answers. The SSE 10-row bootstrap remains a separate range claim from the wider pane
+request, preventing the live tail from suppressing history coverage. Stock confirmation asks for
+the pane's opening requirement or already loaded depth, capped at 1,000, instead of always starting
+an unrelated 1,000-row fetch. Past that age the seven-day
 retention was the only bound, so a chart opened just after an opening bell could be answered from a
 window stored before it — measured in production on 2026-09-02 at 96 minutes for MRNA and 39 for
 AAOI, both ending on the previous session, which is a daily pane with no current-day candle at all.

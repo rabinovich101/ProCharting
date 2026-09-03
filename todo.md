@@ -3303,3 +3303,82 @@ community filter, and found no devtools warnings or errors. Temporary chunk,
 analysis, build-script, and local-server artifacts were removed. The independent
 artifact review found no integrity defects or credentials; machine-local
 Graphify root/interpreter guards remain ignored rather than entering Git.
+
+---
+
+# Cold intraday chart loading and non-JSON failure recovery (2026-09-03)
+
+The production recording shows MU daily loading quickly while 5m/15m/30m waits
+5–23 seconds, sometimes returns an empty pane, and sometimes displays an HTML
+doctype JSON parse error. A small live tail can arrive before the wider opening
+window, after which history fills page by page. The deployment had restarted the
+app and market-data containers 21 minutes earlier, exposing this cold-series path.
+
+## Plan and checklist
+
+- [x] Trace the opening HTTP request, pre-hydration replay, stock SSE tail,
+      confirmation repair, market-data gap fill, provider deadlines, and pane
+      error ownership.
+- [x] Verify the production release, restart timing, health state, current API
+      timings, and browser behavior; establish that the incident is
+      intraday/cold-path specific rather than a browser freeze.
+- [x] Add an explicit partial-bootstrap contract from the opening chart request
+      through the stock route to the lake. When canonical database or snapshot
+      rows exist, paint them immediately as unconfirmed instead of waiting for
+      missing history.
+- [x] Keep correctness and eventual completeness: start one full background
+      refresh for a partial response, keep confirmation authoritative, and do
+      not let the stream's 10-row tail suppress a wider cold bootstrap.
+- [x] Size the cold stock confirmation repair to the pane's actual opening/history
+      need so it can share the opening refresh instead of always launching an
+      unrelated 1,000-row bootstrap.
+- [x] Parse market-data responses by status and content type so an HTML
+      proxy/runtime response becomes a stable, actionable error rather than an
+      exposed JSON syntax exception.
+- [x] Prevent stale blocking overlays after candles arrive: successful canonical
+      or history data must clear an older error, and an error must not cover a
+      non-empty chart.
+- [x] Add focused unit and route coverage for partial snapshot/database paint,
+      background full refresh, confirmation isolation/coalescing, non-JSON
+      responses, and stale-error presentation.
+- [x] Update `ARCHITECTURE.md` with the two-stage stock bootstrap contract and
+      request ownership.
+- [x] Run focused suites, full app and market-data tests, TypeScript, lint,
+      production build, Playwright cold-load and timeframe-switch checks, and
+      browser developer-log inspection.
+- [x] Review only task-owned changes, remove temporary browser/test artifacts,
+      commit, push, and leave both worktrees clean.
+
+## Review
+
+The delay was a cold intraday data-path problem, not an image upload, browser
+memory, or server RAM problem. After the deployment restart, an intraday series
+could already have canonical rows in Postgres while still missing part of its
+requested opening window. The lake waited for the upstream provider to fill the
+missing range before returning those existing rows. At the same time the pane
+started differently sized 300-row opening, 10-row SSE, and 1,000-row confirmation
+requests, so request deduplication could not combine the expensive work. The raw
+HTML error in the recording was a gateway/runtime 502 parsed unconditionally as
+JSON, and the resulting error could remain over a chart after candles arrived.
+
+Stock opening requests now opt into `partial=true`. Canonical Redis or Postgres
+rows paint immediately as degraded and unconfirmed while one matching full refresh
+continues in the background. Confirmation and historical pagination stay
+authoritative, the SSE 10-row bootstrap cannot claim wider coverage, and partial
+results do not overwrite the shared snapshot cache. Confirmation reuses the
+pane's opening or loaded depth, capped at 1,000, so the common 300-row opening and
+repair share the same full refresh. The client converts non-JSON failures into a
+stable status error, successful data clears older errors, and an error cannot hide
+a non-empty chart.
+
+Verification passed: 76 focused candle tests, 17 stock-route tests, 24 gap-fill
+tests, the full app test chain, and the full market-data suite (287 passed, 1
+skipped). Root TypeScript, both production builds, and targeted lint for every
+changed production app file passed. Repository-wide lint still reports the same
+108 pre-existing errors in unrelated middleware and scanner-core files. Browser
+verification passed the complete six-test deep-link suite, the two focused cold
+load/error cases, the 30-minute stock timeframe switch, and the scroll-triggered
+history page, with console and page-error inspection in the cold-load coverage.
+The July stock test's eager 4,200-bar expectation was updated to the current
+August 29 on-demand history contract; the dedicated scroll test proves pagination
+still works. Final diff review found no remaining correctness or scope issue.

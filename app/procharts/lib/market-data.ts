@@ -39,6 +39,7 @@ export interface LakeCandlesRequest {
   endTime?: number;
   startTime?: number;
   refreshTail?: boolean;
+  allowPartial?: boolean;
   timeoutMs?: number;
   signal?: AbortSignal;
 }
@@ -222,6 +223,7 @@ export const fetchLakeCandlesResult = async (
   if (request.endTime !== undefined) url.searchParams.set('endTime', String(request.endTime));
   if (request.startTime !== undefined) url.searchParams.set('startTime', String(request.startTime));
   if (request.refreshTail) url.searchParams.set('refreshTail', 'true');
+  if (request.allowPartial) url.searchParams.set('partial', 'true');
 
   try {
     const timeoutSignal = AbortSignal.timeout(request.timeoutMs ?? LAKE_TIMEOUT_MS);
