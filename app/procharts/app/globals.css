@@ -1414,7 +1414,7 @@ summary {
   border-bottom: 1px solid var(--border-subtle);
   display: grid;
   gap: 8px;
-  grid-template-columns: minmax(0, 1fr) repeat(6, 96px);
+  grid-template-columns: minmax(0, 1fr) repeat(5, 96px);
   height: 44px;
   padding: 0 8px;
   text-align: left;
@@ -9978,17 +9978,6 @@ button.watchlist-advanced-row:hover {
   flex: none;
 }
 
-/* A row whose effect has nowhere to land: "Extended hours" adds columns, and the
-   compact row has no column grid. Disabled per DESIGN.md § States — 45% opacity, and
-   the hover fill withheld so the row does not read as actionable. */
-.wb-wlmenu-row[data-disabled='true'] {
-  opacity: 0.45;
-}
-
-.wb-wlmenu-row[data-disabled='true']:hover {
-  background: transparent;
-}
-
 .wb-wlmenu-divider {
   background: var(--wb-divider);
   flex: none;
@@ -10127,7 +10116,7 @@ button.watchlist-advanced-row:hover {
 
 /* An extended-hours cell with nothing in it. The `—` here is not a loading state that
    will resolve in a second like the Last column's — crypto has no extended market at
-   all, and a regular session has no extended print — so it stays quiet instead of
+   all, and a regular session has no extended move — so it stays quiet instead of
    putting a full-ink dash on most of the list for most of the day. */
 .wb-row .wb-col-num.wb-none {
   color: var(--wb-muted);

@@ -13,10 +13,8 @@ export const WATCHLIST_COLUMN_ORDER = [
   'last',
   'change',
   'changePercent',
-  // The extended-hours pair sits beside the regular pair it mirrors, so a reader
-  // compares down a column rather than across the row (DESIGN.md § Market session →
-  // `watchlist-extended-columns`). Volume stays last.
-  'extended',
+  // Extended hours is one more opt-in column in the same list, sitting next to the
+  // regular Chg% it mirrors (DESIGN.md § Market session → `watchlist-extended-column`).
   'extendedChangePercent',
   'volume',
 ] as const;
@@ -27,9 +25,7 @@ export const DEFAULT_WATCHLIST_COLUMN_WIDTHS: WatchlistColumnWidths = {
   last: 73,
   change: 68,
   changePercent: 60,
-  // The extended pair carries the same value shapes as the columns it mirrors, so it
-  // takes the same widths.
-  extended: 73,
+  // Same value shape as the Chg% it mirrors, so the same width.
   extendedChangePercent: 60,
   // Volume is the opt-in trailing column, kept narrower so enabling it doesn't crowd the rest.
   volume: 58,

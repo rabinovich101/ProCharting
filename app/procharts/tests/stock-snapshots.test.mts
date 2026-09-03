@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 
 /**
- * `/api/stocks/snapshots?extended=1` — the watchlist's "Extended hours" columns.
+ * `/api/stocks/snapshots?extended=1` — the watchlist's "Extended hours change %" column.
  *
  * The contract that matters here is cost: the daily snapshot already knows which
  * session an exchange is in, so the extra intraday `includePrePost` request is issued
@@ -92,16 +92,16 @@ const snapshots = async (query: string) => {
 const intradayRequests = () =>
   requestedUrls.filter((url) => url.includes('includePrePost=true')).length;
 
-test('extended=1 attaches the pre-market print and its change off the regular close', async () => {
+test('extended=1 attaches the pre-market move measured off the regular close', async () => {
   preMarketSymbols.add('AAPL');
   const [ticker] = await snapshots('symbols=AAPL&extended=1');
 
   assert.equal(ticker!.lastPrice, 309.38);
   assert.equal(ticker!.session, 'pre');
-  assert.equal(ticker!.extendedPrice, 312.15);
-  // TradingView's base: the extended move is measured against the last regular close.
-  assert.equal((ticker!.extendedChange as number).toFixed(2), '2.77');
+  // TradingView's base: the extended move is measured against the last regular close
+  // (312.15 - 309.38 = +2.77, +0.90%). Only the percent reaches the watchlist column.
   assert.equal((ticker!.extendedChangePercent as number).toFixed(2), '0.90');
+  assert.equal(ticker!.extendedPrice, undefined);
   assert.equal(intradayRequests(), 1);
 });
 
@@ -110,7 +110,7 @@ test('a symbol outside pre/post costs no intraday request even with extended=1',
   const [ticker] = await snapshots('symbols=MSFT&extended=1');
 
   assert.equal(ticker!.session, 'closed');
-  assert.equal(ticker!.extendedPrice, undefined);
+  assert.equal(ticker!.extendedChangePercent, undefined);
   assert.equal(intradayRequests(), 0);
 });
 
@@ -119,20 +119,20 @@ test('without the flag a pre-market symbol carries the session but no extended p
   const [ticker] = await snapshots('symbols=TSLA');
 
   assert.equal(ticker!.session, 'pre');
-  assert.equal(ticker!.extendedPrice, undefined);
+  assert.equal(ticker!.extendedChangePercent, undefined);
   assert.equal(intradayRequests(), 0);
 });
 
 test('the cache key separates the two response shapes', async () => {
   preMarketSymbols.add('NVDA');
   const extended = await snapshots('symbols=NVDA&extended=1');
-  assert.equal(extended[0]!.extendedPrice, 312.15);
+  assert.equal((extended[0]!.extendedChangePercent as number).toFixed(2), '0.90');
 
   // Same symbols, same 15s window: a plain request must not be served the extended
   // entry, and an extended request must not be served a plain one.
   const plain = await snapshots('symbols=NVDA');
-  assert.equal(plain[0]!.extendedPrice, undefined);
+  assert.equal(plain[0]!.extendedChangePercent, undefined);
 
   const extendedAgain = await snapshots('symbols=NVDA&extended=1');
-  assert.equal(extendedAgain[0]!.extendedPrice, 312.15);
+  assert.equal((extendedAgain[0]!.extendedChangePercent as number).toFixed(2), '0.90');
 });

@@ -3,13 +3,13 @@ import { expect, test, type Page } from '@playwright/test';
 import { signInAsTestUser } from './support/session';
 
 /**
- * The watchlist's "Extended hours" switch (DESIGN.md § Market session →
- * `watchlist-extended-columns`).
+ * The watchlist's "Extended hours change %" column (DESIGN.md § Market session →
+ * `watchlist-extended-column`).
  *
- * Three things are worth holding still here. The switch adds a *pair* of columns, so
- * the grid template has to grow by exactly two tracks. Ext% takes its own sign rather
- * than the row's, which is the whole reason the pair is not just cosmetic. And a
- * symbol with no extended market says so with the em dash, never a zero.
+ * It is an ordinary entry in the ⋯ menu's Customize columns list, like Volume, so the
+ * two things worth holding still are the ones specific to it: Ext% takes its own sign
+ * rather than the row's, and a symbol with no extended market says so with the muted em
+ * dash rather than a zero.
  *
  * The snapshot endpoint is stubbed so the run never depends on a market data provider,
  * and so both a pre-market and a regular-session symbol can be on screen at once.
@@ -18,13 +18,10 @@ import { signInAsTestUser } from './support/session';
 const HEADER = '.wb-table-header';
 // Scoped: the chart's own toolbar carries a "Settings" button too.
 const SETTINGS = '.wb-watchlist-settings-anchor button[aria-label="Settings"]';
-const SWITCH_ROW = '.wb-wlmenu--settings [role="menuitemcheckbox"]:has(.wb-wlmenu-title:text-is("Extended hours"))';
-const EXTENDED_SWITCH = `${SWITCH_ROW} input`;
-// The 38×20 pill is drawn by a sibling span that sits over the input, so a real click
-// lands on the label — exactly as a user's does.
-const EXTENDED_PILL = `${SWITCH_ROW} .wb-wlmenu-switch-wrap`;
-const TABLE_VIEW_PILL =
-  '.wb-wlmenu--settings [role="menuitemcheckbox"]:has(.wb-wlmenu-title:text-is("Table view")) .wb-wlmenu-switch-wrap';
+const EXTENDED_ROW =
+  '.wb-wlmenu--settings .wb-wlmenu-checkbox-row:has(.wb-wlmenu-title:text-is("Ext. hours change %"))';
+const EXTENDED_CHECKBOX = `${EXTENDED_ROW} input`;
+const COLUMN_ROWS = '.wb-wlmenu--settings .wb-wlmenu-checkbox-row .wb-wlmenu-title';
 
 const LIST = [
   { id: 'sec-1', name: 'Stocks', collapsed: false, symbols: ['STOCK:AAPL', 'STOCK:MSFT', 'BTCUSDT'] },
@@ -75,9 +72,7 @@ const stubSnapshots = async (page: Page) => {
               volume: 987_660,
               quoteVolume: 309_548_554,
               session: 'pre',
-              ...(extended
-                ? { extendedPrice: 312.15, extendedChange: 2.77, extendedChangePercent: 0.9 }
-                : {}),
+              ...(extended ? { extendedChangePercent: 0.9 } : {}),
             },
             {
               symbol: 'MSFT',
@@ -117,22 +112,42 @@ const headerTemplate = (page: Page) =>
     HEADER,
   );
 
+// The menu is dismissed by its scrim, not by Escape — leaving it open blocks every
+// later click on the header behind it.
+const closeSettings = (page: Page) => page.locator('.wb-menu-scrim').click();
+
 const toggleExtendedHours = async (page: Page) => {
   await page.click(SETTINGS);
-  await page.locator(EXTENDED_PILL).click();
-  await page.keyboard.press('Escape');
+  await page.locator(EXTENDED_CHECKBOX).click();
+  await closeSettings(page);
 };
 
-test('the switch adds the Ext / Ext% pair between Chg% and Volume', async ({ page }) => {
+test('it is a Customize columns checkbox that adds one track between Chg% and Volume', async ({
+  page,
+}) => {
   await openWatchlist(page);
 
   expect(tracks(await headerTemplate(page))).toEqual([73, 68, 60]);
-  await expect(page.locator(`${HEADER} .wb-col-ext`)).toHaveCount(0);
+  await expect(page.locator(`${HEADER} .wb-col-extpct`)).toHaveCount(0);
 
-  await toggleExtendedHours(page);
+  await page.click(SETTINGS);
+  // It lives in the column list beside the other four, not in a section of its own.
+  await expect(page.locator(COLUMN_ROWS)).toHaveText([
+    'Last',
+    'Change',
+    'Change %',
+    'Ext. hours change %',
+    'Volume',
+    'Logo',
+    'Symbol',
+    'Name',
+  ]);
+  await expect(page.locator(EXTENDED_CHECKBOX)).not.toBeChecked();
+  await page.locator(EXTENDED_CHECKBOX).click();
+  await expect(page.locator(EXTENDED_CHECKBOX)).toBeChecked();
+  await closeSettings(page);
 
-  expect(tracks(await headerTemplate(page))).toEqual([73, 68, 60, 73, 60]);
-  await expect(page.locator(`${HEADER} .wb-col-ext`)).toHaveText(/^Ext/);
+  expect(tracks(await headerTemplate(page))).toEqual([73, 68, 60, 60]);
   await expect(page.locator(`${HEADER} .wb-col-extpct`)).toHaveText(/^Ext%/);
 });
 
@@ -143,7 +158,6 @@ test('Ext% takes its own sign, and an instrument without one takes the em dash',
   await toggleExtendedHours(page);
 
   const aapl = page.locator('[data-watchlist-symbol="STOCK:AAPL"]');
-  await expect(aapl.locator('.wb-col-ext')).toHaveText('312.15');
   // No leading '+': the same `formatWbPercent` convention as the Chg% column beside it.
   await expect(aapl.locator('.wb-col-extpct')).toHaveText('0.90%');
   // The row is down on the day; the extended print is up. Two different tones, one row.
@@ -154,8 +168,8 @@ test('Ext% takes its own sign, and an instrument without one takes the em dash',
   // say so with the sentinel rather than a zero, and neither takes a direction tone.
   for (const symbol of ['STOCK:MSFT', 'BTCUSDT']) {
     const row = page.locator(`[data-watchlist-symbol="${symbol}"]`);
-    await expect(row.locator('.wb-col-ext')).toHaveText('—');
     await expect(row.locator('.wb-col-extpct')).toHaveText('—');
+    await expect(row.locator('.wb-col-extpct')).toHaveClass(/wb-none/);
     await expect(row.locator('.wb-col-extpct')).not.toHaveClass(/wb-up|wb-down/);
   }
 });
@@ -177,24 +191,10 @@ test('the poll only asks for extended data once the switch is on', async ({ page
 test('the preference survives a reload', async ({ page }) => {
   await openWatchlist(page);
   await toggleExtendedHours(page);
-  expect(tracks(await headerTemplate(page))).toHaveLength(5);
+  expect(tracks(await headerTemplate(page))).toHaveLength(4);
 
   await page.reload();
   await expect(page.locator(HEADER)).toBeVisible();
-  expect(tracks(await headerTemplate(page))).toEqual([73, 68, 60, 73, 60]);
-  await expect(page.locator(`${HEADER} .wb-col-ext`)).toBeVisible();
-});
-
-test('the switch is disabled while Table view is off — there are no columns to add', async ({
-  page,
-}) => {
-  await openWatchlist(page);
-  await page.click(SETTINGS);
-
-  await expect(page.locator(SWITCH_ROW)).toHaveAttribute('aria-disabled', 'false');
-  await page.locator(TABLE_VIEW_PILL).click();
-
-  await expect(page.locator(SWITCH_ROW)).toHaveAttribute('aria-disabled', 'true');
-  await expect(page.locator(EXTENDED_SWITCH)).toBeDisabled();
-  await expect(page.locator(SWITCH_ROW)).toHaveAttribute('title', 'Available in Table view');
+  expect(tracks(await headerTemplate(page))).toEqual([73, 68, 60, 60]);
+  await expect(page.locator(`${HEADER} .wb-col-extpct`)).toBeVisible();
 });

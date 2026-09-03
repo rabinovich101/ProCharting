@@ -33,11 +33,11 @@ interface Ticker24Entry {
   // Which session the exchange is in, so watchlist rows can say why a price is not
   // moving.
   session: MarketSession;
-  // The pre/post print, present only when `extended=1` was asked for *and* this symbol
-  // is actually in `pre`/`post`. It costs an extra intraday request per symbol, which
-  // is why it is opt-in and why a regular or closed session never pays for it.
-  extendedPrice?: number;
-  extendedChange?: number;
+  // The pre/post move against the last regular close, present only when `extended=1`
+  // was asked for *and* this symbol is actually in `pre`/`post`. It costs an extra
+  // intraday request per symbol, which is why it is opt-in and why a regular or closed
+  // session never pays for it. The extended *price* stays out: the watchlist column
+  // shows the move, and the legend and details block read the price off the SSE relay.
   extendedChangePercent?: number;
 }
 
@@ -70,7 +70,7 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
 };
 
 /**
- * Fills in the extended-hours print for the entries that have one. Everything here is
+ * Fills in the extended-hours move for the entries that have one. Everything here is
  * best-effort: a symbol whose intraday request fails keeps its regular snapshot and
  * simply carries no extended fields, which the watchlist renders as the `—` sentinel.
  */
@@ -82,9 +82,7 @@ const attachExtendedQuotes = async (entries: Ticker24Entry[], now: number) => {
         try {
           const chart = await loadSessionChartShared(entry.symbol, now);
           const quote = deriveMarketSessionQuote(chart, now);
-          if (quote.extendedPrice === undefined) return;
-          entry.extendedPrice = quote.extendedPrice;
-          entry.extendedChange = quote.extendedChange;
+          if (quote.extendedChangePercent === undefined) return;
           entry.extendedChangePercent = quote.extendedChangePercent;
         } catch {
           // Extended prints are optional and must never fail a snapshot response.

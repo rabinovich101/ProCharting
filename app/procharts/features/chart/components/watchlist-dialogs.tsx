@@ -252,11 +252,9 @@ export function WatchlistAdvancedView({
                     ? row.quote?.change
                     : column === 'changePercent'
                       ? row.quote?.changePercent
-                      : column === 'extended'
-                        ? row.quote?.extendedPrice
-                        : column === 'extendedChangePercent'
-                          ? row.quote?.extendedChangePercent
-                          : row.quote?.volume;
+                      : column === 'extendedChangePercent'
+                        ? row.quote?.extendedChangePercent
+                        : row.quote?.volume;
               const aValue = pick(a) ?? -Infinity;
               const bValue = pick(b) ?? -Infinity;
               return sign * (aValue - bValue);
@@ -271,8 +269,7 @@ export function WatchlistAdvancedView({
               'Last',
               'Change',
               'Change %',
-              'Ext',
-              'Ext %',
+              'Extended hours change %',
               'Volume',
             ];
             const lines = [header.join(',')];
@@ -284,7 +281,6 @@ export function WatchlistAdvancedView({
                 row.quote ? row.quote.last : '',
                 row.quote ? row.quote.change : '',
                 row.quote ? row.quote.changePercent : '',
-                row.quote?.extendedPrice ?? '',
                 row.quote?.extendedChangePercent ?? '',
                 row.quote ? row.quote.volume : '',
               ];
@@ -343,9 +339,6 @@ export function WatchlistAdvancedView({
                     <button type="button" onClick={() => toggleWatchlistAdvancedSort('changePercent')}>
                       Chg% {sortIndicator('changePercent')}
                     </button>
-                    <button type="button" onClick={() => toggleWatchlistAdvancedSort('extended')}>
-                      Ext {sortIndicator('extended')}
-                    </button>
                     <button
                       type="button"
                       onClick={() => toggleWatchlistAdvancedSort('extendedChangePercent')}
@@ -366,8 +359,6 @@ export function WatchlistAdvancedView({
                         : row.quote.extendedChangePercent >= 0
                           ? 'wb-up'
                           : 'wb-down';
-                    const extendedPriceClass =
-                      row.quote?.extendedPrice === undefined ? ' wb-none' : '';
                     return (
                       <button
                         type="button"
@@ -396,13 +387,6 @@ export function WatchlistAdvancedView({
                         <span className={`wb-col-num ${toneClass}`}>
                           <WbValue pending={row.pending} width={48}>
                             {row.quote ? formatWbPercent(row.quote.changePercent) : WB_NO_VALUE}
-                          </WbValue>
-                        </span>
-                        <span className={`wb-col-num${extendedPriceClass}`}>
-                          <WbValue pending={row.pending} width={54}>
-                            {row.quote?.extendedPrice !== undefined
-                              ? formatWbPrice(row.quote.extendedPrice, row.symbol)
-                              : WB_NO_VALUE}
                           </WbValue>
                         </span>
                         <span className={`wb-col-num ${extendedToneClass}`}>
