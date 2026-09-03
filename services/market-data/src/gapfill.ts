@@ -243,7 +243,7 @@ const waitForClaimedBootstrap = async (
           provider,
           claim.start,
           claim.end,
-          config.fetchWindowCooldownMs,
+          config.tailRefreshBucketMs,
         ),
       ),
     );
