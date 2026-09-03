@@ -12,22 +12,28 @@ infer an implementation queue from historical notes.
 
 Use the documents in this order:
 
-1. `NEXT_SESSION.md` — the current closeout state and approval boundary. It has
-   no automatic implementation prompt while the remaining work needs an owner
-   decision.
-2. This roadmap — the complete remaining queue, ordering, estimates and deferred
-   decisions.
-3. `ARCHITECTURE.md` — the behavior and ownership contracts that every extraction
+1. This roadmap — the closeout state, the approval boundary, and the complete
+   remaining queue, ordering, estimates and deferred decisions. **There is no
+   automatic implementation prompt**: every remaining item needs an owner
+   decision first.
+2. `ARCHITECTURE.md` — the behavior and ownership contracts that every extraction
    must preserve.
-4. `HANDOFF-perf-pass.md` — historical evidence, traps and reusable extraction
-   scripts. Its older state stamps and estimates are history, not the current
-   launch instructions.
-5. `todo.md` — the execution log. Add the session's detailed checkbox plan and a
+3. `todo.md` — the execution log. Add the session's detailed checkbox plan and a
    Review section there before application edits.
 
-When two documents disagree about what starts next, `NEXT_SESSION.md` wins. Do
-not implement a provisional product/security follow-up directly from this
-roadmap; the owner must approve its behavior or data model first.
+Two files this roadmap used to defer to no longer exist, and a session should
+not go looking for them:
+
+- `NEXT_SESSION.md` held the closeout state and approval boundary. It was
+  deleted once it had nothing left to prompt; its content is folded into this
+  file.
+- `HANDOFF-perf-pass.md` held historical evidence, traps and reusable extraction
+  scripts. It was deleted in commit `e17c2c4`; read it from git history
+  (`git show e17c2c4^:HANDOFF-perf-pass.md`) if an old recipe is needed.
+
+When two documents disagree about what starts next, this roadmap wins. Do not
+implement a provisional product/security follow-up directly from it; the owner
+must approve its behavior or data model first.
 
 ## Verified baseline
 
@@ -312,13 +318,13 @@ Every implementation session must leave the next one a deterministic start:
 2. record static, unit, focused, full Playwright and headed DevTools evidence;
 3. update this roadmap's status/estimate if the measured dependency surface
    changed;
-4. update `NEXT_SESSION.md` with either one owner-approved exact next scope or a
+4. update this roadmap with either one owner-approved exact next scope or a
    clear no-implementation approval boundary;
-5. leave historical extraction recipes in `HANDOFF-perf-pass.md` rather than
-   rebuilding them;
+5. recover historical extraction recipes from git history
+   (`git show e17c2c4^:HANDOFF-perf-pass.md`) rather than rebuilding them;
 6. remove temporary artifacts; and
 7. inspect/stage the full diff, commit, push, and prove the branch clean and
    synchronized.
 
-There is currently no prompt to paste. `NEXT_SESSION.md` records which separate
+There is currently no prompt to paste. The queue above records which separate
 decisions need owner approval before another implementation session begins.
