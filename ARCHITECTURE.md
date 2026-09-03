@@ -1295,7 +1295,9 @@ and full refreshes use different in-process keys so a quick read cannot imperson
 the full key still coalesces with the pane's `confirm=true` repair. Confirmation and historical
 pagination ignore partial mode. An empty lake never returns early, so its first bootstrap completes
 before it answers. The SSE 10-row bootstrap remains a separate range claim from the wider pane
-request, preventing the live tail from suppressing history coverage. Stock confirmation asks for
+request, preventing the live tail from suppressing history coverage. Stock stream windows can legitimately be empty on a cold database before
+the regular session (five hours for 5m and fifteen hours for 15m); the
+independent wider pane bootstrap supplies prior-session history in that case. Stock confirmation asks for
 the pane's opening requirement or already loaded depth, capped at 1,000, instead of always starting
 an unrelated 1,000-row fetch. Past that age the seven-day
 retention was the only bound, so a chart opened just after an opening bell could be answered from a
@@ -1424,7 +1426,9 @@ reason to bypass the canonical lake.
   a lease, so a stale worker cannot mutate a newer owner's lease. Successful
   zero-bar live evidence suppresses identical requests only for the ten-second
   live refresh bucket, then permits recovery from a temporarily empty provider
-  response. Historical fetch-window evidence retains the general one-hour
+  response. Duplicate bootstrap waiters use that same evidence horizon, so an
+  earlier empty completion cannot release them while the current owner is still
+  fetching. Historical fetch-window evidence retains the general one-hour
   cooldown; populated live corrections keep their existing one-claim-per-bucket
   cadence. Completion and
   release are owner-conditional updates and never delete durable fetch evidence;

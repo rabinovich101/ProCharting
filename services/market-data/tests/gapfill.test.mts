@@ -1142,16 +1142,27 @@ test('empty live bootstraps coalesce identical ranges without suppressing wider 
 
     clockNow += config.tailRefreshBucketMs * 2;
     returnEmpty = false;
-    const laterBucket = await getLakeCandles(db, {
-      venue: 'stocks',
-      symbol: 'UI',
-      interval: '1d',
-      limit: 10,
-      end: clockNow + 911,
-      refreshTail: true,
-    });
+    const [laterBucket, duplicateLaterBucket] = await Promise.all([
+      getLakeCandles(db, {
+        venue: 'stocks',
+        symbol: 'UI',
+        interval: '1d',
+        limit: 10,
+        end: clockNow + 911,
+        refreshTail: true,
+      }),
+      getLakeCandles(db, {
+        venue: 'stocks',
+        symbol: 'UI',
+        interval: '1d',
+        limit: 10,
+        end: clockNow + 503,
+        refreshTail: true,
+      }),
+    ]);
 
     assert.equal(laterBucket.candles.length, 1);
+    assert.equal(duplicateLaterBucket.candles.length, 1);
     assert.equal(upstreamRequests, 3, 'empty evidence expires on the live refresh cadence');
     assert.deepEqual(claimAttempts.at(-1), { start: -10, end: -10 });
     assert.equal(

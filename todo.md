@@ -3426,3 +3426,53 @@ request recovers when the provider returns a candle. Verification passed the
 24-test focused gap-fill suite, the full market-data suite (287 passed, 1 skipped),
 the market-data production build, root TypeScript, formatting, and all six
 Playwright deep-link cases with console and page-error inspection.
+
+
+---
+
+# Empty live-bootstrap post-review hardening (2026-09-03)
+
+## Goal
+
+Close the stale-evidence waiter race found in review, validate that MU 5m/15m
+are supported by the current provider path, and decide whether permanent empty
+series need a shared retry ceiling before release.
+
+## Plan and checklist
+
+- [x] Trace the new-bucket owner/duplicate waiter race against persisted claim
+      timestamps.
+- [x] Align duplicate bootstrap waiters with the short live evidence horizon.
+- [x] Extend the regression so concurrent recovery requests both receive the
+      owner's newly persisted candle.
+- [x] Query MU 5m/15m through the real service adapter.
+- [x] Evaluate a bounded cross-request backoff for permanently empty live series.
+- [x] Update `ARCHITECTURE.md` with the waiter evidence contract.
+- [x] Run focused/full tests, TypeScript, build, and Playwright browser checks.
+- [x] Review, commit with rationale, push, and leave both worktrees clean.
+
+## Review
+
+The duplicate waiter now uses the same ten-second evidence horizon as the outer
+empty-bootstrap gate. A completion rejected as stale by the outer gate can no
+longer release a duplicate while the new bucket owner is still fetching. The
+regression launches two identical recovery requests and proves both receive the
+owner's candle while only one new upstream call runs.
+
+MU 5m and 15m are supported: the real Yahoo service path returned 313 and 339
+bars respectively. A separate exact 10-row stream replay returned zero before
+the regular session because its padded windows cover only five and fifteen hours;
+that narrow empty is expected, while the independent 300-row pane request should
+still return prior-session history. The production SSH target timed out, so the
+incident's `-10` versus `-300` evidence rows could not be inspected directly.
+
+A permanently empty SSE identity can still make six logical lake fetches per
+minute. Claims coalesce identical viewers and replicas, but the risk scales with
+distinct symbols and intervals. Before a busy public rollout, add shared adaptive
+backoff on the provider-keyed fetch-window row (10s, 30s, 2m, then 10m; reset on
+success). This needs a small schema change to preserve atomic cross-replica
+behavior and request-shape isolation, so it remains a separate capacity change.
+
+Verification passed the focused 24-test gap-fill suite, the full market-data
+suite (287 passed, 1 skipped), the market-data build, root TypeScript, and all six
+Playwright deep-link cases with console and page-error inspection.
