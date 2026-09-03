@@ -1421,7 +1421,12 @@ reason to bypass the canonical lake.
   clocks coalesce identical work without allowing a narrow request to suppress
   a wider one or growing the evidence table every ten seconds. A unique claim
   token is required to complete or release
-  a lease, so a stale worker cannot mutate a newer owner's lease. Completion and
+  a lease, so a stale worker cannot mutate a newer owner's lease. Successful
+  zero-bar live evidence suppresses identical requests only for the ten-second
+  live refresh bucket, then permits recovery from a temporarily empty provider
+  response. Historical fetch-window evidence retains the general one-hour
+  cooldown; populated live corrections keep their existing one-claim-per-bucket
+  cadence. Completion and
   release are owner-conditional updates and never delete durable fetch evidence;
   a release clears the bucket for immediate same-bucket retry, while the
   twenty-second stale-lease bound lets a later owner recover from a dead worker.
