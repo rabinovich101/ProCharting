@@ -74,6 +74,14 @@ const fetchSingleSymbolCandles = async (
   if (request.requireConfirmation) {
     params.set('confirm', 'true');
   }
+  if (
+    request.openingLoad &&
+    request.endTime === undefined &&
+    request.requireConfirmation !== true &&
+    isYahooFinanceVenue(getSymbolVenue(symbol))
+  ) {
+    params.set('partial', 'true');
+  }
 
   const separator = marketDataEndpoint.includes('?') ? '&' : '?';
   const requestUrl = `${marketDataEndpoint}${separator}${params.toString()}`;
@@ -101,11 +109,22 @@ const fetchSingleSymbolCandles = async (
       ? adopted
       : await (async () => {
           const response = await fetch(requestUrl, { signal: request.signal });
+          const responseText = await response.text();
+          let payload: unknown = null;
+          try {
+            payload = responseText.length > 0 ? JSON.parse(responseText) : null;
+          } catch {
+            if (response.ok) {
+              throw new Error(
+                `Market data request returned a non-JSON response (${response.status}).`,
+              );
+            }
+          }
           return {
             ok: response.ok,
             status: response.status,
             confirmed: response.headers.get('x-candle-confirmed'),
-            payload: (await response.json()) as unknown,
+            payload,
           };
         })();
 

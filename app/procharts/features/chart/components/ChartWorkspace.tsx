@@ -129,7 +129,6 @@ import {
   STOCK_SYMBOL_PREFIX,
   SYMBOL_SEARCH_ENDPOINT,
   VENUE_EXCHANGE_LABEL,
-  VENUE_KLINES_ENDPOINT,
   VENUE_PREFIXES,
   getSymbolVenue,
   isYahooFinanceVenue,
@@ -328,7 +327,6 @@ import {
 import {
   fetchMarketCandleBatch,
   fetchMarketCandles,
-  parseCandles,
   type MarketCandleBatch,
 } from '@/features/chart/services/market-data';
 import {
@@ -781,6 +779,7 @@ interface ChartPaneState {
 
 interface PaneCandleLoad {
   signature: string;
+  requestLimit: number;
   generation: number;
   authorityGeneration: number;
   controller: AbortController;
@@ -3505,6 +3504,7 @@ const isAbortError = (error: unknown) =>
 
 const CRYPTO_REPAIR_PROVIDER_LIMIT = 1_000;
 const CRYPTO_REPAIR_OVERLAP_BARS = 3;
+const STOCK_REPAIR_MAX_BARS = 1_000;
 // Calendar months are 28-31 days; a fixed 30-day successor check invents gaps.
 const getCryptoExpectedIntervalMs = (timeframe: string) =>
   timeframe === '1M' ? undefined : timeframeToMilliseconds(timeframe);
@@ -9992,6 +9992,7 @@ function ChartWorkspaceContent() {
       seededPaneSeriesRef.current.delete(index);
       const load: PaneCandleLoad = {
         signature,
+        requestLimit,
         generation: ++paneCandleLoadGenerationRef.current,
         authorityGeneration: candleSeriesAuthorityTracker.capture(seriesKey),
         controller,
@@ -10416,8 +10417,6 @@ function ChartWorkspaceContent() {
 
       const loadOlderCandles = async () => {
         try {
-          const marketDataEndpoint = VENUE_KLINES_ENDPOINT[getSymbolVenue(pane.symbol)];
-          const separator = marketDataEndpoint.includes('?') ? '&' : '?';
           // TradingView's request_more_data cadence, widened only by the deficit a
           // resized pane or a newly added study just created.
           const deficit = Math.max(0, requiredBars - pane.candles.length);
@@ -10426,16 +10425,13 @@ function ChartWorkspaceContent() {
             remainingHistoryCapacity,
             Math.max(TV_HISTORY_PAGE_BARS, deficit),
           );
-          const response = await fetch(
-            `${marketDataEndpoint}${separator}symbol=${stripExchangePrefix(pane.symbol)}&interval=${pane.timeframe}&limit=${requestLimit}&endTime=${firstCandleTime - 1}`
+          const batch = await fetchMarketCandleBatch(pane.symbol, pane.timeframe, {
+            limit: requestLimit,
+            endTime: firstCandleTime - 1,
+          });
+          const olderCandles = batch.candles.filter(
+            (candle) => candle.time < firstCandleTime,
           );
-          const payload = await response.json();
-
-          if (!response.ok) {
-            throw new Error(payload?.error || `Market data request failed with ${response.status}.`);
-          }
-
-          const olderCandles = parseCandles(payload).filter((candle) => candle.time < firstCandleTime);
           historyBackfillRef.current.set(backfillKey, { loading: false, exhausted: olderCandles.length === 0 });
           if (olderCandles.length === 0) return;
 
@@ -10456,10 +10452,11 @@ function ChartWorkspaceContent() {
               // until the series hit its cap. The window stays on the same bars.
               defaultViewRangeRefs.current[paneIndex] = null;
 
-              return {
-                ...candidate,
-                candles: nextCandles,
-                viewRange: {
+            return {
+              ...candidate,
+              candles: nextCandles,
+              error: null,
+              viewRange: {
                   startIndex: candidate.viewRange.startIndex + acceptedOlderCandles.length,
                   endIndex: candidate.viewRange.endIndex + acceptedOlderCandles.length,
                   candlesPerView: candidate.viewRange.candlesPerView,
@@ -11172,6 +11169,7 @@ function ChartWorkspaceContent() {
       controller: AbortController;
       generation: number;
       paneSymbol: string;
+      requestLimit: number;
       seriesKey: string;
       subscription: { symbol: string; timeframe: string };
     }
@@ -11189,6 +11187,22 @@ function ChartWorkspaceContent() {
     const paneMatchesSeries = (pane: ChartPaneState, seriesKey: string) =>
       isYahooFinanceVenue(getSymbolVenue(pane.symbol)) &&
       paneStockSeriesKey(pane) === seriesKey;
+    const getStockRepairRequestLimit = (seriesKey: string) => {
+      let requestLimit = TV_MIN_LOAD_BARS;
+      livePaneStatesRef.current.forEach((pane, paneIndex) => {
+        if (!paneMatchesSeries(pane, seriesKey)) return;
+        const load = paneCandleLoadsRef.current.get(paneIndex);
+        const openingLimit =
+          load?.signature === paneCandleLoadSignature(pane.symbol, pane.timeframe, pane.refreshNonce)
+            ? load.requestLimit
+            : getInitialCandleLoadBars(getEstimatedChartWidth(paneIndex), {
+                warmupBars: getIndicatorsWarmupBars(getIndicatorsForPane(paneIndex)),
+                maxRequestBars: getVenueRequestBarCeiling(getSymbolVenue(pane.symbol)),
+              });
+        requestLimit = Math.max(requestLimit, openingLimit, pane.candles.length);
+      });
+      return Math.min(STOCK_REPAIR_MAX_BARS, requestLimit);
+    };
     const hasTimestampOverlap = (
       existing: readonly Candle[],
       latest: readonly Candle[],
@@ -11258,14 +11272,14 @@ function ChartWorkspaceContent() {
 
       try {
         const batch = await candleRequestPoolRef.current.acquire(
-          `${paneCandleSeriesKey(repair.paneSymbol, repair.subscription.timeframe)}\u0000confirmed\u0000latest\u00001000`,
+          `${paneCandleSeriesKey(repair.paneSymbol, repair.subscription.timeframe)}\u0000confirmed\u0000latest\u0000${repair.requestLimit}`,
           repair.controller.signal,
           (signal) =>
             fetchMarketCandleBatch(
               repair.paneSymbol,
               repair.subscription.timeframe,
               {
-                limit: 1000,
+                limit: repair.requestLimit,
                 requireConfirmation: true,
                 signal,
               },
@@ -11410,6 +11424,7 @@ function ChartWorkspaceContent() {
         controller: new AbortController(),
         generation: repairs.nextGeneration(),
         paneSymbol,
+        requestLimit: getStockRepairRequestLimit(seriesKey),
         seriesKey,
         subscription,
       };

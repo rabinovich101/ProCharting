@@ -221,6 +221,131 @@ test('an undersized snapshot awaits full coverage and is only an outage fallback
   lakeStatus = 200;
 });
 
+test('partial=true paints an undersized snapshot while its lake refresh continues', async () => {
+  requestedUrls.length = 0;
+  lakeStatus = 200;
+  const baseUrl = 'https://app.example.test/api/stocks?symbol=PARTIAL&interval=1d';
+  const seeded = await GET(new Request(`${baseUrl}&limit=1`));
+  assert.equal(seeded.status, 200);
+  requestedUrls.length = 0;
+
+  let releaseRefresh!: (response: Response) => void;
+  const refreshResponse = new Promise<Response>((resolve) => {
+    releaseRefresh = resolve;
+  });
+  pendingLakeResponse = refreshResponse;
+
+  const partialRequest = GET(new Request(`${baseUrl}&limit=1000&partial=true`));
+  let response: Response | null = null;
+  try {
+    response = await Promise.race([
+      partialRequest,
+      new Promise<null>((resolve) => {
+        setTimeout(() => resolve(null), 100);
+      }),
+    ]);
+
+    assert.ok(response, 'partial stock bootstrap returns before the lake refresh');
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), [[1_787_319_000_000, 597, 597, 515, 559, 448_400]]);
+    assert.equal(response.headers.get('x-candle-cache'), 'stale');
+    assert.equal(response.headers.get('x-candle-confirmed'), 'false');
+    assert.equal(requestedUrls.length, 1, 'partial paint still starts the shared lake refresh');
+    assert.equal(new URL(requestedUrls[0]!).searchParams.get('partial'), 'true');
+  } finally {
+    releaseRefresh(
+      new Response(JSON.stringify(lakeCandles), {
+        headers: { 'x-market-data-refresh': 'fresh' },
+        status: 200,
+      }),
+    );
+    await refreshResponse;
+    await partialRequest;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+});
+
+test('confirm=true ignores partial mode and waits for authoritative coverage', async () => {
+  requestedUrls.length = 0;
+  lakeStatus = 200;
+  const baseUrl = 'https://app.example.test/api/stocks?symbol=PARTIALCONF&interval=1d';
+  const seeded = await GET(new Request(`${baseUrl}&limit=1`));
+  assert.equal(seeded.status, 200);
+  requestedUrls.length = 0;
+
+  let releaseRefresh!: (response: Response) => void;
+  const refreshResponse = new Promise<Response>((resolve) => {
+    releaseRefresh = resolve;
+  });
+  pendingLakeResponse = refreshResponse;
+
+  let settled = false;
+  const confirmationRequest = GET(
+    new Request(`${baseUrl}&limit=1000&partial=true&confirm=true`),
+  ).then((response) => {
+    settled = true;
+    return response;
+  });
+
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false, 'confirmation cannot return an undersized partial snapshot');
+  assert.equal(requestedUrls.length, 1);
+  assert.equal(new URL(requestedUrls[0]!).searchParams.has('partial'), false);
+
+  releaseRefresh(
+    new Response(JSON.stringify(lakeCandles), {
+      headers: { 'x-market-data-refresh': 'fresh' },
+      status: 200,
+    }),
+  );
+  const response = await confirmationRequest;
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('x-candle-confirmed'), 'true');
+  await refreshResponse;
+});
+
+test('a delayed partial read cannot overwrite a newer confirmed snapshot', async () => {
+  requestedUrls.length = 0;
+  lakeStatus = 200;
+  const baseUrl = 'https://app.example.test/api/stocks?symbol=PARTIALRACE&interval=1d';
+  const older = [1_787_319_000_000, 597, 597, 515, 559, 448_400];
+  const newer = [1_787_319_000_000, 597, 610, 515, 608, 512_000];
+  try {
+    lakeCandles = [older];
+    await GET(new Request(`${baseUrl}&limit=1`));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    let releasePartial!: (response: Response) => void;
+    const partialLakeResponse = new Promise<Response>((resolve) => {
+      releasePartial = resolve;
+    });
+    pendingLakeResponse = partialLakeResponse;
+    const partialPaint = await GET(new Request(`${baseUrl}&limit=1000&partial=true`));
+    assert.deepEqual(await partialPaint.json(), [older]);
+
+    lakeCandles = [newer];
+    const confirmed = await GET(new Request(`${baseUrl}&limit=1000&confirm=true`));
+    assert.deepEqual(await confirmed.json(), [newer]);
+    assert.equal(confirmed.headers.get('x-candle-confirmed'), 'true');
+
+    lakeStatus = 503;
+    releasePartial(
+      new Response(JSON.stringify([older]), {
+        headers: { 'x-market-data-refresh': 'degraded' },
+        status: 200,
+      }),
+    );
+    await partialLakeResponse;
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const afterFailedRefresh = await GET(new Request(`${baseUrl}&limit=1000`));
+    assert.deepEqual(await afterFailedRefresh.json(), [newer]);
+  } finally {
+    lakeStatus = 200;
+    lakeCandles = [[1_787_319_000_000, 597, 597, 515, 559, 448_400]];
+  }
+});
+
 test('an empty fresh response tombstones an older fallback without changing the array contract', async () => {
   requestedUrls.length = 0;
   lakeStatus = 200;

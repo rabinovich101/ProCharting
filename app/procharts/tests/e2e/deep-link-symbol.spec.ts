@@ -167,6 +167,114 @@ test('a deep-linked symbol outranks the account layout, and the URL keeps saying
   expect(new URL(page.url()).searchParams.get('symbol')).toBe('STOCK:AMTC');
 });
 
+test('a cold stock pane paints partial candles before same-depth confirmation', async ({ page }) => {
+  await signInAsTestUser(page);
+  await installMocks(page);
+  const candles = createMockCandles();
+  const stockRequests: URL[] = [];
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  let releaseConfirmation!: () => void;
+  const confirmationGate = new Promise<void>((resolve) => {
+    releaseConfirmation = resolve;
+  });
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await page.route(
+    (url) => url.pathname === '/api/stocks',
+    async (route) => {
+      const url = new URL(route.request().url());
+      stockRequests.push(url);
+      if (url.searchParams.has('endTime')) {
+        await route.fulfill({ body: '[]', contentType: 'application/json', status: 200 });
+        return;
+      }
+      if (url.searchParams.get('confirm') === 'true') await confirmationGate;
+      const confirmed = url.searchParams.get('confirm') === 'true';
+      await route.fulfill({
+        body: JSON.stringify(confirmed ? candles : candles.slice(-40)),
+        contentType: 'application/json',
+        headers: { 'x-candle-confirmed': String(confirmed) },
+        status: 200,
+      });
+    },
+  );
+
+  await page.goto('/?symbol=STOCK:AMTC');
+  await expect(page.locator('[aria-label*="OHLC legend pane 1"]')).toBeVisible();
+  await expect(page.locator('.chart-overlay')).toBeHidden();
+  const openingRequest = stockRequests.find(
+    (url) => !url.searchParams.has('endTime') && url.searchParams.get('confirm') !== 'true',
+  );
+  expect(openingRequest?.searchParams.get('partial')).toBe('true');
+
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect
+    .poll(() => stockRequests.some((url) => url.searchParams.get('confirm') === 'true'))
+    .toBe(true);
+  const confirmationRequest = stockRequests.find(
+    (url) => url.searchParams.get('confirm') === 'true',
+  );
+  expect(confirmationRequest?.searchParams.has('partial')).toBe(false);
+  expect(confirmationRequest?.searchParams.get('limit')).toBe(
+    openingRequest?.searchParams.get('limit'),
+  );
+  expect(confirmationRequest?.searchParams.get('limit')).not.toBe('1000');
+
+  releaseConfirmation();
+  await expect(page.getByRole('status', { name: 'Feed live' })).toBeVisible();
+  expect(
+    consoleErrors.filter((message) => !message.startsWith('Failed to load resource:')),
+  ).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+test('a successful stock repair clears an earlier HTML gateway error overlay', async ({ page }) => {
+  await signInAsTestUser(page);
+  await installMocks(page);
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await page.route(
+    (url) => url.pathname === '/api/stocks',
+    (route) => {
+      const url = new URL(route.request().url());
+      if (url.searchParams.get('confirm') !== 'true') {
+        return route.fulfill({
+          body: '<!DOCTYPE html><html><body>Bad gateway</body></html>',
+          contentType: 'text/html',
+          status: 502,
+        });
+      }
+      return route.fulfill({
+        body: JSON.stringify(createMockCandles()),
+        contentType: 'application/json',
+        headers: { 'x-candle-confirmed': 'true' },
+        status: 200,
+      });
+    },
+  );
+
+  await page.goto('/?symbol=STOCK:AMTC');
+  await expect(page.locator('.state-panel strong')).toHaveText('Market data unavailable');
+  await expect(page.locator('.state-panel')).toContainText('Market data request failed with 502.');
+
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.getByRole('status', { name: 'Feed live' })).toBeVisible();
+  await expect(page.locator('.chart-overlay')).toBeHidden();
+  await expect(page.locator('[aria-label*="OHLC legend pane 1"]')).toBeVisible();
+  expect(consoleErrors.some((message) => message.includes('502'))).toBe(true);
+  expect(
+    consoleErrors.filter((message) => !message.startsWith('Failed to load resource:')),
+  ).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
 test('the URL follows the symbol the user picks', async ({ page }) => {
   await signInAsTestUser(page);
   await installMocks(page, []);
