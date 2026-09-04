@@ -176,7 +176,9 @@ test('a query no source can answer is a failure', async () => {
 
   const response = await search('OUTAGE');
   assert.equal(response.status, 502);
-  assert.deepEqual(await response.json(), { error: 'Failed to search symbols.' });
+  assert.deepEqual(await response.json(), {
+    error: { code: 'UNAVAILABLE', message: 'Failed to search symbols.' },
+  });
 
   directoryStatus = 200;
   yahooStatus = 200;

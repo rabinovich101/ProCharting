@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { redisJsonCache, setBoundedCacheEntry } from '@/lib/redis-cache';
+import { apiErrorResponse } from '@/lib/api-error';
 
 // One quote endpoint for every crypto venue the app charts. Before this, only
 // Binance spot had a quote source (`/api/binance/ticker24`), so a watchlist row on
@@ -132,10 +133,10 @@ export async function GET(request: Request) {
     .slice(0, MAX_SYMBOLS);
 
   if (!isCryptoVenue(venue)) {
-    return NextResponse.json({ error: 'Unknown venue.' }, { status: 400 });
+    return apiErrorResponse('Unknown venue.', 400);
   }
   if (symbols.length === 0) {
-    return NextResponse.json({ error: 'Provide symbols as a comma separated list.' }, { status: 400 });
+    return apiErrorResponse('Provide symbols as a comma separated list.', 400);
   }
 
   const key = `${venue}:${symbols.join(',')}`;
@@ -160,6 +161,6 @@ export async function GET(request: Request) {
   } catch {
     // Serving the last good values beats blanking the watchlist on a blip.
     if (cached) return NextResponse.json({ tickers: cached.entries });
-    return NextResponse.json({ error: 'Failed to fetch venue quotes.' }, { status: 502 });
+    return apiErrorResponse('Failed to fetch venue quotes.', 502);
   }
 }

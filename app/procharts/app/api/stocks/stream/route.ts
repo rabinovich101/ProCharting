@@ -18,6 +18,7 @@ import {
   type CanonicalStockCandle,
   type StockStreamSubscription,
 } from '@/lib/stock-stream';
+import { apiErrorResponse } from '@/lib/api-error';
 import { loadSessionChartShared } from '../session-chart';
 import { deriveMarketSessionQuote } from '../_lib';
 import { getStockStreamTailBarLimit, parseStockStreamSubscriptions } from './_lib';
@@ -118,7 +119,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const subscriptions = parseStockStreamSubscriptions(url);
   if (subscriptions.length === 0) {
-    return Response.json({ error: 'Provide at least one valid stock series.' }, { status: 400 });
+    return apiErrorResponse('Provide at least one valid stock series.', 400);
   }
 
   // Unauthenticated and long-lived: MAX_SERIES bounds one connection, but nothing bounded how

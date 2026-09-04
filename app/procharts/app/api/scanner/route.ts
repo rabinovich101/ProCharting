@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { parseScannerSearchParams } from '@/lib/scanner';
 import { executeScannerQuery, ScannerDataError } from '@/lib/scannerServer';
+import { apiErrorResponse } from '@/lib/api-error';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -20,9 +21,8 @@ export async function GET(request: Request) {
       error instanceof ScannerDataError
         ? error
         : new ScannerDataError('Scanner data is temporarily unavailable.', []);
-    return NextResponse.json(
-      { error: scannerError.message, warnings: scannerError.warnings },
-      { status: 502 },
-    );
+    return apiErrorResponse(scannerError.message, 502, {
+      extra: { warnings: scannerError.warnings },
+    });
   }
 }

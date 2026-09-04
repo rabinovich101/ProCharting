@@ -14,6 +14,7 @@ import {
   type StockCandleSnapshotEnvelope,
   type StockCandleSnapshotIdentity,
 } from '@/lib/stock-candle-snapshot-cache';
+import { apiErrorResponse } from '@/lib/api-error';
 import { isSupportedStockInterval, isValidStockSymbol, normalizeStockSymbol } from './_lib';
 
 export const runtime = 'nodejs';
@@ -192,20 +193,17 @@ export async function GET(request: Request) {
   const interval = searchParams.get('interval') ?? '1d';
 
   if (!isValidStockSymbol(symbol)) {
-    return NextResponse.json({ error: 'Invalid stock symbol.' }, { status: 400 });
+    return apiErrorResponse('Invalid stock symbol.', 400);
   }
   if (!isSupportedStockInterval(interval)) {
-    return NextResponse.json({ error: 'Invalid stock interval.' }, { status: 400 });
+    return apiErrorResponse('Invalid stock interval.', 400);
   }
 
   let endTime: number;
   try {
     endTime = parseEndTime(searchParams.get('endTime'));
   } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Invalid endTime.' },
-      { status: 400 },
-    );
+    return apiErrorResponse(error instanceof Error ? error.message : 'Invalid endTime.', 400);
   }
 
   const requestedLimit = Number(searchParams.get('limit') ?? '1000');
@@ -239,10 +237,7 @@ export async function GET(request: Request) {
       });
     }
     request.signal.throwIfAborted();
-    return NextResponse.json(
-      { error: 'Stock market data is temporarily unavailable.' },
-      { status: 502 },
-    );
+    return apiErrorResponse('Stock market data is temporarily unavailable.', 502);
   }
 
   const confirmationRequested = searchParams.get('confirm') === 'true';
@@ -296,16 +291,12 @@ export async function GET(request: Request) {
 
   if (cachedSnapshot) return staleSnapshotResponse(cachedSnapshot, limit);
 
-  return NextResponse.json(
-    { error: 'Stock market data is temporarily unavailable.' },
-    {
-      headers: candleHeaders({
-        ageMs: 0,
-        cache: 'miss',
-        confirmed: false,
-        refresh: 'degraded',
-      }),
-      status: 502,
-    },
-  );
+  return apiErrorResponse('Stock market data is temporarily unavailable.', 502, {
+    headers: candleHeaders({
+      ageMs: 0,
+      cache: 'miss',
+      confirmed: false,
+      refresh: 'degraded',
+    }),
+  });
 }

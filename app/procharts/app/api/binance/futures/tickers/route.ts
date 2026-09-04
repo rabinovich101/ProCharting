@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { redisJsonCache } from '@/lib/redis-cache';
+import { apiErrorResponse } from '@/lib/api-error';
 
 const BINANCE_FUTURES_EXCHANGE_INFO_URL = 'https://fapi.binance.com/fapi/v1/exchangeInfo';
 const CACHE_SECONDS = 60 * 60;
@@ -33,10 +34,7 @@ export async function GET() {
     const data = await response.json();
 
     if (!response.ok) {
-      return NextResponse.json(
-        { error: data?.msg || 'Binance futures returned an error response.' },
-        { status: response.status }
-      );
+      return apiErrorResponse(data?.msg || 'Binance futures returned an error response.', response.status);
     }
 
     const tickers = normalizeBinanceFuturesTickers(data);
@@ -52,7 +50,7 @@ export async function GET() {
       return createTickerResponse(tickerCache.tickers);
     }
 
-    return NextResponse.json({ error: 'Failed to fetch Binance futures tickers.' }, { status: 500 });
+    return apiErrorResponse('Failed to fetch Binance futures tickers.', 500);
   }
 }
 

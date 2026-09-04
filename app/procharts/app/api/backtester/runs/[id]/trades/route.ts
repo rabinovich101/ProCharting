@@ -1,5 +1,6 @@
 import { authenticateBacktesterRequest } from '@/lib/backtester-auth';
 import { isBacktesterRunId, proxyBacktesterService } from '@/lib/backtester-service';
+import { apiErrorResponse } from '@/lib/api-error';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,7 +12,7 @@ interface RouteContext {
 export async function GET(request: Request, context: RouteContext) {
   const { id } = await context.params;
   if (!isBacktesterRunId(id)) {
-    return Response.json({ error: 'Invalid backtest run id.' }, { status: 400 });
+    return apiErrorResponse('Invalid backtest run id.', 400);
   }
   const auth = await authenticateBacktesterRequest(request, 'procharting-backtester-trades');
   if (auth.response) return auth.response;

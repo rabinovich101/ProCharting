@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { redisJsonCache } from '@/lib/redis-cache';
+import { apiErrorResponse } from '@/lib/api-error';
 
 const BINANCE_EXCHANGE_INFO_URL = 'https://api.binance.com/api/v3/exchangeInfo';
 const BINANCE_ASSET_METADATA_URL = 'https://www.binance.com/bapi/asset/v2/public/asset/asset/get-all-asset';
@@ -37,10 +38,7 @@ export async function GET() {
     const data = await response.json();
 
     if (!response.ok) {
-      return NextResponse.json(
-        { error: data?.msg || 'Binance returned an error response.' },
-        { status: response.status }
-      );
+      return apiErrorResponse(data?.msg || 'Binance returned an error response.', response.status);
     }
 
     const tickers = normalizeBinanceTickers(data, assetIcons);
@@ -56,7 +54,7 @@ export async function GET() {
       return createTickerResponse(tickerCache.tickers);
     }
 
-    return NextResponse.json({ error: 'Failed to fetch Binance tickers.' }, { status: 500 });
+    return apiErrorResponse('Failed to fetch Binance tickers.', 500);
   }
 }
 

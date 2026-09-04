@@ -3,6 +3,7 @@ import { NextResponse, after, type NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 import { trustedClientAddress } from "@/lib/trusted-client-address";
+import { apiErrorResponse } from '@/lib/api-error';
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -208,6 +209,9 @@ const createFingerprintHash = ({
     .update(JSON.stringify([FINGERPRINT_VERSION, userId, deviceId, userAgent ?? ""]))
     .digest("hex");
 
+const noStoreError = (message: string, status: number) =>
+  apiErrorResponse(message, status, { headers: { 'Cache-Control': 'no-store' } });
+
 const noStoreJson = (body: Record<string, unknown>, status: number) =>
   NextResponse.json(body, {
     headers: {
@@ -229,26 +233,26 @@ export async function POST(request: NextRequest) {
 
   const token = getBearerToken(request);
   if (!token) {
-    return noStoreJson({ error: "Missing bearer token." }, 401);
+    return noStoreError("Missing bearer token.", 401);
   }
 
   let payload: TrackingPayload;
   try {
     payload = (await request.json()) as TrackingPayload;
   } catch {
-    return noStoreJson({ error: "Invalid tracking payload." }, 400);
+    return noStoreError("Invalid tracking payload.", 400);
   }
 
   const eventType = normalizeTrackingEventType(payload.eventType);
   const deviceId = normalizeDeviceId(payload.deviceId);
   if (!eventType || !deviceId) {
-    return noStoreJson({ error: "Invalid tracking payload." }, 400);
+    return noStoreError("Invalid tracking payload.", 400);
   }
 
   const supabase = createAdminClient(config);
   const { data: userResult, error: userError } = await supabase.auth.getUser(token);
   if (userError || !userResult.user) {
-    return noStoreJson({ error: "Invalid bearer token." }, 401);
+    return noStoreError("Invalid bearer token.", 401);
   }
 
   const now = new Date().toISOString();

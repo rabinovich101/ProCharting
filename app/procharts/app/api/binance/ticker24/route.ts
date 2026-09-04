@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { redisJsonCache } from '@/lib/redis-cache';
+import { apiErrorResponse } from '@/lib/api-error';
 
 const BINANCE_TICKER_24H_URL = 'https://api.binance.com/api/v3/ticker/24hr';
 const MAX_SYMBOLS = 40;
@@ -27,7 +28,7 @@ export async function GET(request: Request) {
     .slice(0, MAX_SYMBOLS);
 
   if (symbols.length === 0) {
-    return NextResponse.json({ error: 'Provide symbols as a comma separated list.' }, { status: 400 });
+    return apiErrorResponse('Provide symbols as a comma separated list.', 400);
   }
 
   const key = symbols.join(',');
@@ -49,10 +50,7 @@ export async function GET(request: Request) {
     const data = await response.json();
 
     if (!response.ok) {
-      return NextResponse.json(
-        { error: data?.msg || 'Binance returned an error response.' },
-        { status: response.status }
-      );
+      return apiErrorResponse(data?.msg || 'Binance returned an error response.', response.status);
     }
 
     const entries: Ticker24Entry[] = (Array.isArray(data) ? data : []).map((entry) => ({
@@ -75,6 +73,6 @@ export async function GET(request: Request) {
       return NextResponse.json({ tickers: cache.entries });
     }
 
-    return NextResponse.json({ error: 'Failed to fetch Binance 24h tickers.' }, { status: 502 });
+    return apiErrorResponse('Failed to fetch Binance 24h tickers.', 502);
   }
 }

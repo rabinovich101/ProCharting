@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { redisJsonCache } from '@/lib/redis-cache';
+import { apiErrorResponse } from '@/lib/api-error';
 import {
   SEARCH_LOGO_TIMEOUT_MS,
   fetchTradingViewSearchLogoUrls,
@@ -115,9 +116,6 @@ export async function GET(request: Request) {
     // A stale answer beats an error the caller cannot act on.
     if (cached) return NextResponse.json({ results: cached.results });
 
-    return NextResponse.json(
-      { error: 'Failed to search stock symbols.' },
-      { status: 502 },
-    );
+    return apiErrorResponse('Failed to search stock symbols.', 502);
   }
 }

@@ -351,7 +351,9 @@ test('backtest creation requires a verified bearer session and rejects declared 
       } as RequestInit & { duplex: 'half' }),
     );
     assert.equal(anonymous.status, 401);
-    assert.deepEqual(await anonymous.json(), { error: 'Log in to create a backtest run.' });
+    assert.deepEqual(await anonymous.json(), {
+      error: { code: 'UNAUTHENTICATED', message: 'Log in to create a backtest run.' },
+    });
     assert.equal(anonymousBodyCancelled, true);
 
     const oversized = await POST(
@@ -803,7 +805,9 @@ test('trades route rejects an invalid run id before proxying', async () => {
 
     assert.equal(response.status, 400);
     assert.match(response.headers.get('content-type') ?? '', /^application\/json/);
-    assert.deepEqual(await response.json(), { error: 'Invalid backtest run id.' });
+    assert.deepEqual(await response.json(), {
+      error: { code: 'INVALID_INPUT', message: 'Invalid backtest run id.' },
+    });
     assert.equal(proxyCalls, 0);
   } finally {
     globalThis.fetch = originalFetch;
@@ -987,7 +991,9 @@ test('run-scoped routes refuse an anonymous caller before proxying', async () =>
     for (const [name, call] of cases) {
       const response = await call();
       assert.equal(response.status, 401, `${name} must refuse an anonymous caller`);
-      assert.deepEqual(await response.json(), { error: 'Log in to use the backtester.' });
+      assert.deepEqual(await response.json(), {
+        error: { code: 'UNAUTHENTICATED', message: 'Log in to use the backtester.' },
+      });
     }
     assert.equal(proxyCalls, 0);
   } finally {
@@ -1015,7 +1021,9 @@ test('export route rejects invalid ids and formats before proxying', async () =>
       { params: Promise.resolve({ format: 'csv', id: 'not-a-run' }) },
     );
     assert.equal(invalidId.status, 400);
-    assert.deepEqual(await invalidId.json(), { error: 'Invalid backtest run id.' });
+    assert.deepEqual(await invalidId.json(), {
+      error: { code: 'INVALID_INPUT', message: 'Invalid backtest run id.' },
+    });
 
     const invalidFormat = await GET(
       new Request(`http://app.test/api/backtester/runs/${runId}/export/xlsx`),

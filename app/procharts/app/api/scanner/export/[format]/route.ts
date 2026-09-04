@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { NextResponse, type NextRequest } from 'next/server';
+import { type NextRequest } from 'next/server';
 
 import {
   isScannerFilterState,
@@ -26,6 +26,7 @@ import {
   SCANNER_PDF_MAX_COLUMNS,
 } from '@/lib/scannerTable';
 import { trustedClientAddress } from '@/lib/trusted-client-address';
+import { apiErrorResponse } from '@/lib/api-error';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -86,10 +87,10 @@ const filterSearchParams = (filters: ScannerFilterState) => {
 };
 
 const errorResponse = (message: string, status: number, warnings: string[] = []) =>
-  NextResponse.json(
-    { error: message, ...(warnings.length > 0 ? { warnings } : {}) },
-    { headers: { 'Cache-Control': 'private, no-store' }, status },
-  );
+  apiErrorResponse(message, status, {
+    headers: { 'Cache-Control': 'private, no-store' },
+    ...(warnings.length > 0 ? { extra: { warnings } } : {}),
+  });
 
 const getFirstEnv = (...names: string[]): string | null => {
   for (const name of names) {
@@ -101,7 +102,7 @@ const getFirstEnv = (...names: string[]): string | null => {
 
 const authenticateExport = async (
   request: NextRequest,
-): Promise<{ error?: NextResponse; userId?: string }> => {
+): Promise<{ error?: Response; userId?: string }> => {
   const authorization = request.headers.get('authorization')?.trim();
   const token = authorization?.toLowerCase().startsWith('bearer ')
     ? authorization.slice('bearer '.length).trim()

@@ -1,5 +1,6 @@
 import { authenticateBacktesterRequest } from '@/lib/backtester-auth';
 import { isBacktesterRunId, proxyBacktesterService } from '@/lib/backtester-service';
+import { apiErrorResponse } from '@/lib/api-error';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,10 +12,10 @@ interface RouteContext {
 export async function GET(request: Request, context: RouteContext) {
   const { format, id } = await context.params;
   if (!isBacktesterRunId(id)) {
-    return Response.json({ error: 'Invalid backtest run id.' }, { status: 400 });
+    return apiErrorResponse('Invalid backtest run id.', 400);
   }
   if (format !== 'csv' && format !== 'pdf') {
-    return Response.json({ error: 'Report format must be csv or pdf.' }, { status: 400 });
+    return apiErrorResponse('Report format must be csv or pdf.', 400);
   }
   const preflight = new URL(request.url).searchParams.get('preflight') === '1';
   // The preflight is a `fetch` and can carry a bearer header; the download that

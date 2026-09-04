@@ -20,7 +20,9 @@ assert.equal(apiErrorCodeForStatus(503), 'UNAVAILABLE');
 // An unnamed 4xx is still the caller's mistake; anything else is ours.
 assert.equal(apiErrorCodeForStatus(422), 'INVALID_INPUT');
 assert.equal(apiErrorCodeForStatus(418), 'INVALID_INPUT');
-assert.equal(apiErrorCodeForStatus(502), 'INTERNAL');
+// An upstream that answered badly and one that did not answer are both retryable.
+assert.equal(apiErrorCodeForStatus(502), 'UNAVAILABLE');
+assert.equal(apiErrorCodeForStatus(504), 'INTERNAL');
 
 // ---- the reader tolerates both shapes ---------------------------------------------
 // This is the property the whole cutover rests on: consumers moved to this reader BEFORE

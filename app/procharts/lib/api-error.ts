@@ -34,6 +34,9 @@ const CODE_BY_STATUS: Record<number, ApiErrorCode> = {
   409: 'CONFLICT',
   429: 'RATE_LIMITED',
   500: 'INTERNAL',
+  // 502 is an upstream that answered badly and 503 one that did not answer. Both are
+  // "try again later" to a client, and neither is our own bug, so they share a code.
+  502: 'UNAVAILABLE',
   503: 'UNAVAILABLE',
 };
 

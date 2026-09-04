@@ -5,6 +5,7 @@ import {
   resolveKlinesCacheMs,
   upstreamErrorMessage,
 } from '@/lib/crypto-klines-upstream';
+import { apiErrorResponse } from '@/lib/api-error';
 
 const OUR_TO_BYBIT_INTERVAL: Record<string, string> = {
   '1m': '1',
@@ -37,21 +38,21 @@ export async function GET(request: Request) {
   const endTime = searchParams.get('endTime');
 
   if (!/^[A-Z0-9]{3,24}$/.test(symbol)) {
-    return NextResponse.json({ error: 'Invalid Bybit symbol.' }, { status: 400 });
+    return apiErrorResponse('Invalid Bybit symbol.', 400);
   }
 
   if (endTime && !/^\d{10,16}$/.test(endTime)) {
-    return NextResponse.json({ error: 'Invalid Bybit endTime.' }, { status: 400 });
+    return apiErrorResponse('Invalid Bybit endTime.', 400);
   }
 
   if (!ALLOWED_CATEGORIES.has(category)) {
-    return NextResponse.json({ error: 'Unsupported Bybit category.' }, { status: 400 });
+    return apiErrorResponse('Unsupported Bybit category.', 400);
   }
 
   const bybitInterval = OUR_TO_BYBIT_INTERVAL[interval];
 
   if (!bybitInterval) {
-    return NextResponse.json({ error: 'Unsupported Bybit interval.' }, { status: 400 });
+    return apiErrorResponse('Unsupported Bybit interval.', 400);
   }
 
   try {
@@ -74,20 +75,20 @@ export async function GET(request: Request) {
     const data = upstream.payload;
 
     if (!upstream.ok || !isBybitSuccess(data)) {
-      return NextResponse.json(
-        { error: upstreamErrorMessage(data) ?? 'Bybit returned an error response.' },
-        { status: upstream.ok ? 502 : upstream.status }
+      return apiErrorResponse(
+        upstreamErrorMessage(data) ?? 'Bybit returned an error response.',
+        upstream.ok ? 502 : upstream.status
       );
     }
 
     const list = (data as { result?: { list?: unknown } }).result?.list;
 
     if (!Array.isArray(list)) {
-      return NextResponse.json({ error: 'Bybit returned an unexpected payload.' }, { status: 502 });
+      return apiErrorResponse('Bybit returned an unexpected payload.', 502);
     }
 
     return NextResponse.json([...list].reverse());
   } catch (error) {
-    return NextResponse.json({ error: 'Failed to fetch data' }, { status: 500 });
+    return apiErrorResponse('Failed to fetch data', 500);
   }
 }

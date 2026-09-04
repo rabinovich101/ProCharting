@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { redisJsonCache } from '@/lib/redis-cache';
+import { apiErrorResponse } from '@/lib/api-error';
 import {
   deriveMarketSessionQuote,
   fetchYahooChartData,
@@ -105,10 +106,7 @@ export async function GET(request: Request) {
   ).slice(0, MAX_SYMBOLS);
 
   if (symbols.length === 0) {
-    return NextResponse.json(
-      { error: 'Provide symbols as a comma separated list.' },
-      { status: 400 },
-    );
+    return apiErrorResponse('Provide symbols as a comma separated list.', 400);
   }
 
   const key = `${extended ? 'x' : 'r'}:${symbols.join(',')}`;
@@ -137,10 +135,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ tickers: cache.entries });
     }
 
-    return NextResponse.json(
-      { error: 'Failed to fetch stock snapshots.' },
-      { status: 502 },
-    );
+    return apiErrorResponse('Failed to fetch stock snapshots.', 502);
   }
 
   cache = { key, expiresAt: now + CACHE_MS, entries };

@@ -6,6 +6,7 @@ import {
   parseMarketCapFilter,
   type MarketCapFilter,
 } from '@/lib/universeFilters';
+import { apiErrorResponse } from '@/lib/api-error';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,21 +22,18 @@ export async function GET(request: Request) {
   const query = (params.get('q') ?? '').trim().slice(0, QUERY_MAX_LENGTH).toUpperCase();
 
   if (rawIndex && !isUniverseIndexId(rawIndex)) {
-    return NextResponse.json({ error: `Unknown index filter: ${rawIndex}.` }, { status: 400 });
+    return apiErrorResponse(`Unknown index filter: ${rawIndex}.`, 400);
   }
 
   let cap: MarketCapFilter | null = null;
   if (rawCapOp || rawCapValue) {
     const parsed = parseMarketCapFilter(rawCapOp, rawCapValue, rawCapValueTo);
-    if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
+    if ('error' in parsed) return apiErrorResponse(parsed.error, 400);
     cap = parsed.filter;
   }
 
   if (!rawIndex && !cap) {
-    return NextResponse.json(
-      { error: 'Provide an index or a market cap condition to screen the universe.' },
-      { status: 400 },
-    );
+    return apiErrorResponse('Provide an index or a market cap condition to screen the universe.', 400);
   }
 
   let rows;
@@ -45,10 +43,7 @@ export async function GET(request: Request) {
       request.signal,
     );
   } catch {
-    return NextResponse.json(
-      { error: 'The symbol screening service is unavailable.' },
-      { status: 503 },
-    );
+    return apiErrorResponse('The symbol screening service is unavailable.', 503);
   }
 
   const items = query

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { redisJsonCache } from '@/lib/redis-cache';
+import { apiErrorResponse } from '@/lib/api-error';
 
 const BINANCE_COINM_EXCHANGE_INFO_URL = 'https://dapi.binance.com/dapi/v1/exchangeInfo';
 const CACHE_SECONDS = 60 * 60;
@@ -32,10 +33,7 @@ export async function GET() {
     const data = await response.json();
 
     if (!response.ok) {
-      return NextResponse.json(
-        { error: data?.msg || 'Binance COIN-M returned an error response.' },
-        { status: response.status }
-      );
+      return apiErrorResponse(data?.msg || 'Binance COIN-M returned an error response.', response.status);
     }
 
     const tickers = normalizeBinanceCoinMTickers(data);
@@ -51,7 +49,7 @@ export async function GET() {
       return createTickerResponse(tickerCache.tickers);
     }
 
-    return NextResponse.json({ error: 'Failed to fetch Binance COIN-M tickers.' }, { status: 500 });
+    return apiErrorResponse('Failed to fetch Binance COIN-M tickers.', 500);
   }
 }
 
