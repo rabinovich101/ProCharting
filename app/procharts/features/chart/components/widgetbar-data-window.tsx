@@ -34,7 +34,7 @@ interface WidgetbarDataWindowProps {
   paneIndicatorSeries: Array<Record<string, IndicatorComputedSeries>>;
   /**
    * Structural on purpose: the data window only reads `candles` off the pane, so it does
-   * not need `ChartPaneState`, which still lives in `ChartWorkspace.tsx`.
+   * not need `ChartPaneState`, which still lives in `chart-workspace.tsx`.
    */
   getPaneLegendSnapshot: (paneIndex: number) => {
     pane: { candles: Candle[] } | undefined;

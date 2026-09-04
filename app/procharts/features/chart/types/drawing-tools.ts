@@ -2,7 +2,7 @@
  * The drawing-tool identifiers and menu-entry shapes shared by `ChartWorkspace` and the
  * tool catalog in `features/chart/data/drawing-tool-catalog`.
  *
- * These lived at module scope inside `ChartWorkspace.tsx`; the catalog cannot name them
+ * These lived at module scope inside `chart-workspace.tsx`; the catalog cannot name them
  * from there without an import cycle back into the component.
  */
 import type { CursorToolId } from '@/features/chart/state/chart-workspace-store';

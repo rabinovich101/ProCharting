@@ -74,10 +74,11 @@ interface DrawingToolRailProps {
   lastTextTool: DrawingToolId;
   lastIconTool: IconDrawingToolId;
   /**
-   * The seven tool-family predicates stay in `ChartWorkspace.tsx` — each keeps between two
-   * and ten callers there — so they come down as props rather than moving. `isIconDrawingTool`
-   * has to keep its guard signature: `visibleIconTool` indexes `ICON_TOOL_ICONS`, which is
-   * keyed by `IconDrawingToolId`, so a plain `=> boolean` would not narrow it.
+   * The seven tool-family predicates now live in `lib/drawing-tools.ts`, but they still come
+   * down as props: the rail takes its whole vocabulary from its caller, and importing half of
+   * it directly would split that. `isIconDrawingTool` has to keep its guard signature:
+   * `visibleIconTool` indexes `ICON_TOOL_ICONS`, which is keyed by `IconDrawingToolId`, so a
+   * plain `=> boolean` would not narrow it.
    */
   isClassicLineDrawingTool: (kind: DrawingToolId) => boolean;
   isFibDrawingTool: (kind: DrawingToolId) => boolean;

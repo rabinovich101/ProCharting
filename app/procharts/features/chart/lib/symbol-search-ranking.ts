@@ -3,7 +3,7 @@ import type { SymbolSearchCategory, SymbolSearchOption } from '../types/market.t
 /**
  * Relevance ranking for the symbol search dialog.
  *
- * Split out of `ChartWorkspace.tsx` so it can be unit tested: ordering is the whole product here,
+ * Split out of `chart-workspace.tsx` so it can be unit tested: ordering is the whole product here,
  * and the previous inline scorer ranked a company-name prefix *above* a ticker prefix, which put
  * every firm merely named "Aa…" ahead of `AA` and `AAPL` for the query `aa`.
  *

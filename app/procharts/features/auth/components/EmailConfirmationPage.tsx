@@ -54,7 +54,7 @@ export function EmailConfirmationPage() {
     setStatusTone(tone);
   };
 
-  const handleResend = async () => {
+  const handleConfirmationResend = async () => {
     if (requestInFlightRef.current || pending === undefined) return;
     if (!email) {
       setStatus('Open Log in and enter the email address you registered.', 'error');
@@ -249,7 +249,7 @@ export function EmailConfirmationPage() {
             <button
               type="button"
               aria-disabled={resending || signingOut || pending === undefined || undefined}
-              onClick={() => void handleResend()}
+              onClick={() => void handleConfirmationResend()}
             >
               {resending ? 'Sending…' : 'Resend confirmation'}
             </button>

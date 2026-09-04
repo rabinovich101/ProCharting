@@ -3,7 +3,7 @@
  * tabs and the shortcut table derived from them.
  *
  * Pure data plus inline SVG glyphs — no component state is read here. It was module scope
- * inside `ChartWorkspace.tsx`; it moved out so the tool-menu components can render an entry
+ * inside `chart-workspace.tsx`; it moved out so the tool-menu components can render an entry
  * without reaching back into the component module.
  */
 import type { ReactNode } from 'react';

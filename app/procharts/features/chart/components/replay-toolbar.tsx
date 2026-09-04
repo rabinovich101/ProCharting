@@ -23,12 +23,12 @@ interface ReplayToolbarProps {
   /**
    * `(displayPanes[activePaneIndex] ?? activePane).timeframe`, resolved by the caller. The
    * toolbar reads exactly this one field off the pane, so it never names `ChartPaneState`,
-   * which still lives in `ChartWorkspace.tsx`.
+   * which still lives in `chart-workspace.tsx`.
    */
   paneTimeframe: string;
   replayMenu: ReplayMenuKey | null;
   setReplayMenu: Dispatch<SetStateAction<ReplayMenuKey | null>>;
-  /** `TIMEFRAME_OPTIONS`, which stays in `ChartWorkspace.tsx` — it has six callers there. */
+  /** `TIMEFRAME_OPTIONS`, which stays in `chart-workspace.tsx` — it has six callers there. */
   timeframeOptions: Array<MenuOption<string>>;
   getReplayIntervalOptions: (timeframe: string) => string[];
   getReplayUpdateIntervalLabel: (timeframe: string) => string;

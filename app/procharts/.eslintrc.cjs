@@ -4,7 +4,7 @@
 // held to the same standard the root enforces.
 //
 // no-non-null-assertion is `warn`, not `error`, on purpose: there are ~240 existing `!` uses,
-// 134 of them in ChartWorkspace.tsx. Landing it as an error would make the app unlintable in
+// 134 of them in chart-workspace.tsx. Landing it as an error would make the app unlintable in
 // one step. It is a warning so new ones are visible while the backlog is worked down -- see
 // todo.md.
 module.exports = {

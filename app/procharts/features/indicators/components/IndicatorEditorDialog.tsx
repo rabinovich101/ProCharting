@@ -96,7 +96,7 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
     };
   }, [open]);
 
-  const handleSave = useCallback(async () => {
+  const handleIndicatorSave = useCallback(async () => {
     if (publishingRef.current) return;
 
     let program: CompiledProScriptIndicator;
@@ -135,7 +135,7 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
   const handleSourceKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
       event.preventDefault();
-      void handleSave();
+      void handleIndicatorSave();
     }
   };
 
@@ -278,7 +278,7 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
               className={styles.saveButton}
               disabled={isPublishing}
               onClick={() => {
-                void handleSave();
+                void handleIndicatorSave();
               }}
               type="button"
             >

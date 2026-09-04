@@ -82,7 +82,7 @@ export function PasswordField({
         ? `${report.metCount} of ${report.requirements.length} checks ready`
         : 'Not started';
 
-  const handleGenerate = () => {
+  const handlePasswordGenerate = () => {
     try {
       onChange(generateSecurePassword());
       setVisible(true);
@@ -92,7 +92,7 @@ export function PasswordField({
     }
   };
 
-  const handleCopy = async () => {
+  const handlePasswordCopy = async () => {
     if (!value) return;
 
     try {
@@ -152,7 +152,7 @@ export function PasswordField({
                   type="button"
                   className="auth-password-tool"
                   disabled={disabled}
-                  onClick={handleGenerate}
+                  onClick={handlePasswordGenerate}
                 >
                   Generate secure password
                 </button>
@@ -160,7 +160,7 @@ export function PasswordField({
                   type="button"
                   className="auth-password-tool auth-password-copy"
                   disabled={disabled || value.length === 0}
-                  onClick={() => void handleCopy()}
+                  onClick={() => void handlePasswordCopy()}
                 >
                   {copyState === 'copied' ? 'Copied' : 'Copy'}
                 </button>

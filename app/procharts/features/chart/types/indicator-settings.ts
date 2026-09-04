@@ -2,7 +2,7 @@
  * The vocabulary of the indicator settings dialog — the three tabs, the automatic
  * trend-line draft fields, and the two option records the Style and Visibility tabs edit.
  *
- * Split out of `ChartWorkspace.tsx` so `components/indicator-settings-fields.tsx` can name
+ * Split out of `chart-workspace.tsx` so `components/indicator-settings-fields.tsx` can name
  * them without importing the component module back (which would be a cycle). The state
  * itself still lives in `ChartWorkspace`; see that component's doc comment for why.
  */
