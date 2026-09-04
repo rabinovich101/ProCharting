@@ -3942,4 +3942,12 @@ the one the rule prevents.
 Proved the guard actually works rather than assuming: adding a 13th Expression kind produced
 `TS2322: Type '{ kind: "probe13"; ... }' is not assignable to type 'never'`, then reverted.
 Tests: packages 10, scanner 99, market-data 287, app unit suite unchanged at 1 pre-existing
-failure; `test:indicators` passes all 115,109 checks.
+failure; `test:indicators` passes all 115,109 checks. E2E over the same seven specs, diffed by
+name against the `655182c` baseline: **16 of 16 identical, 0 regressions, 0 fixes.**
+
+Note on what that e2e run does *not* prove: per the `e2e-blind-spot-chart-styles` memory, the
+suite never switches chart style, so it says nothing about the non-candle painters. The
+`chartStyle` change is safe for a different reason -- it is textually behaviour-preserving. The
+old `case 'candles': case 'heikin-ashi': default:` and the new split cases call
+`drawCandleBodies(..., 'filled')` for exactly the same inputs; only the compile-time guard is
+new.
