@@ -4074,6 +4074,57 @@ The handoff listed two further items. Both are wrong to do *now*, and the measur
   whole component, so no cluster moves without its readers. Decomposing those handlers comes first -
   the same prerequisite as above.
 
+### Steps 7-8 - plan (2026-09-04)
+
+Scoped by investigation, because the original audit plan did not survive into the repo. Two of the
+three headline items changed shape once measured; both corrections are recorded below.
+
+**Step 7a - design-system forks.** *The suspected fork is not one.* Both candidate families are
+already documented and currently correct:
+
+- The 18 `--wb-*` widgetbar tokens look like a fork - the dark theme aliases real tokens, the light
+  theme hardcodes 17 raw colours. But `design/DESIGN.md` documents exactly that, deliberately:
+  "`--wb-muted` ... is `{colors.text-muted}` in dark (`#bdb8c0`) and TradingView's own measured
+  `#707070` in light - the alias the whole right bar uses, not an exception for this line", and "a
+  light-theme parity check compares against `--wb-*`, not the raw tokens". Swapping them for app
+  tokens would break the verified TradingView parity the widgetbar was built to hold. Leave alone.
+- The 7 `--chart-*` canvas tokens live in `design/tokens.css` and not in the app because CSS custom
+  properties cannot reach a canvas - the app paints from TypeScript constants. That *is* two sources
+  of truth, and they agree today, but nothing says so.
+
+- [ ] Pin the canvas-chrome mirror with a test: `design/tokens.css`'s 7 `--chart-*` values against
+      `PALETTES`, `PRICE_SCALE_TEXT_COLORS`, `LAST_PRICE_TEXT_COLOR`, `AXIS_BADGE_HEIGHT` and
+      `PRICE_AXIS_TEXT_INSET`. Turns a silent fork into an enforced mirror.
+
+**Step 7b - error-response consolidation.** `error-handling.md` §3.1 is in force and mandates
+`{ error: { code, message } }`. Today 29 route files return `{ error: "string" }` across 95 sites,
+through two private `errorResponse` helpers plus inline `NextResponse.json`. Deferred once already
+as "a breaking API change for any client reading `body.error` as a string" - true, and the fix is to
+order the change so that window never exists:
+
+- [ ] Add a tolerant reader and move the ~20 consumers onto it. Accepts both shapes, so nothing on
+      the wire changes yet and the step is independently safe.
+- [ ] Add `lib/api-error.ts`, convert the 29 routes, update the unit tests that pin the wire shape.
+      Consumers already tolerate both, so this cannot reach the UI as breakage.
+
+Codes derive from the status (`INVALID_INPUT` 400, `UNAUTHENTICATED` 401, ... `UNAVAILABLE` 503)
+rather than inventing 95 bespoke ones; §3.2's own table is the mapping.
+
+**Step 8 - naming.** *Smaller than it looked.* `naming.md` is in force only for §1, §7, §8, §10 and
+"kebab-case for **new** files", and explicitly carves out "existing camelCase in
+`app/procharts/lib/` stays - do not mass-rename".
+
+- 26 PascalCase component files and 40 camelCase `lib/` files exist. Renaming them is the
+  mass-rename the guidelines forbid. Out of scope, and staying that way.
+- §1 abbreviation ban: **already clean** - zero `msg`/`btn`/`cfg`/`usr`/`img`/`txt`/`idx`/`tmp`
+  identifiers in 383 files.
+- §8 `handle<Noun><Verb>`: 16 distinct single-word `handleX` names. 10 are DOM-event listeners
+  (`handleWheel`, `handleEscape`, `handleStorage`, `handleOnline`, `handleAbort`, ...) where the
+  event *is* the noun and adding one would read worse, not better. 6 are genuinely ambiguous.
+
+- [ ] Rename `ChartWorkspace.tsx` to kebab-case - its directory is 44 kebab-case files and it is the one that is not.
+- [ ] Rename the 6 ambiguous handlers to `handle<Noun><Verb>`.
+
 ### Handoff: Steps 7-8 (and the rest of Step 6) start in a new session
 
 Steps 1-6 are done and committed on `chore/claude-md-compliance` (PR #341). Steps 7-8 are not
