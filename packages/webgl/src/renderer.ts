@@ -216,6 +216,20 @@ export class WebGL2Renderer implements Renderer {
         case 'bar':
           this.barRenderer.render(series, scene, this.projectionMatrix);
           break;
+        case 'area':
+        case 'volume':
+        case 'heikinashi':
+        case 'renko':
+          // No GL renderer for these yet -- only candlestick, line and bar have one. Listed
+          // explicitly so the gap is visible and a new SeriesType fails the build rather than
+          // silently rendering nothing (code.md 2.4). The canvas path in packages/core draws
+          // area and volume; these four fall back to it.
+          break;
+        default: {
+          const unhandled: never = series.type;
+          void unhandled;
+          break;
+        }
       }
     }
     

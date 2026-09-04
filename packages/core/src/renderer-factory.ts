@@ -263,6 +263,18 @@ function renderCanvasScene(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElem
       case 'volume':
         drawBarSeries(ctx, series, scene.viewport, plot);
         break;
+      case 'heikinashi':
+      case 'renko':
+        // Declared in SeriesType but unimplemented in this renderer -- there is no
+        // heikin-ashi or renko painter anywhere in packages/. Listed explicitly rather than
+        // left to fall through so the omission is visible here, and so a new SeriesType
+        // fails the build instead of silently drawing nothing (code.md 2.4).
+        break;
+      default: {
+        const unhandled: never = series.type;
+        void unhandled;
+        break;
+      }
     }
   }
 

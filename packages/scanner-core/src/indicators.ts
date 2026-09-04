@@ -280,8 +280,15 @@ export const getSourceValue = (candle: Candle, source: IndicatorSource = 'close'
     case 'ohlc4':
       return (candle.open + candle.high + candle.low + candle.close) / 4;
     case 'close':
-    default:
       return candle.close;
+    default: {
+      // Compile-time exhaustiveness without a runtime throw: `source` arrives from persisted
+      // indicator settings, so an unknown value must degrade to close rather than break the
+      // scan. Adding a source to IndicatorSource now fails the build (code.md 2.4).
+      const unhandled: never = source;
+      void unhandled;
+      return candle.close;
+    }
   }
 };
 

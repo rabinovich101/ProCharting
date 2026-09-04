@@ -56,8 +56,17 @@ export const priceToScaleValue = (price: number, mode: PriceScaleMode, basePrice
       return (price / base) * 100;
     case 'logarithmic':
       return price > 0 ? Math.log10(price) : Number.NaN;
-    default:
+    case 'regular':
       return price;
+    default: {
+      // `regular` was this switch's `default`, so a new PriceScaleMode would have been
+      // silently drawn on the linear scale. It is a real case now, and the guard below makes
+      // adding a mode a build error. Still no throw: `mode` is restored from persisted chart
+      // layouts, and a stale one must degrade to linear rather than break the chart.
+      const unhandled: never = mode;
+      void unhandled;
+      return price;
+    }
   }
 };
 
@@ -70,8 +79,13 @@ export const scaleValueToPrice = (value: number, mode: PriceScaleMode, basePrice
       return base * (value / 100);
     case 'logarithmic':
       return 10 ** value;
-    default:
+    case 'regular':
       return value;
+    default: {
+      const unhandled: never = mode;
+      void unhandled;
+      return value;
+    }
   }
 };
 

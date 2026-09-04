@@ -1536,7 +1536,7 @@ const materialize = (expression: Expression, context: ExpressionContext): number
       }
       break;
     }
-    default: {
+    case 'call': {
       if (expression.fn === 'atr') {
         context.trueRange ??= calculateTrueRange(context.candles);
         output = calculateRma(context.trueRange, constantArgument(expression.args[0]));
@@ -1552,6 +1552,14 @@ const materialize = (expression: Expression, context: ExpressionContext): number
       else if (expression.fn === 'lowest') output = calculateExtreme(source, length, false);
       else output = calculatePercentile(source, length, constantArgument(expression.args[2]));
       break;
+    }
+    default: {
+      // `call` was this switch's `default` until now, which meant a new Expression kind fell
+      // into the call handler and crashed on `expression.fn` instead of failing the build.
+      // The parser builds this AST in the same module, so an unknown kind is a programming
+      // error, not untrusted input -- throwing is correct here (code.md 2.4).
+      const unhandled: never = expression;
+      throw new ProScriptError(`Unsupported expression kind: ${JSON.stringify(unhandled)}`);
     }
   }
 

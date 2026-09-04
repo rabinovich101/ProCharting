@@ -3890,3 +3890,56 @@ empty-state one live). That is what tripped Playwright's strict mode, but it is 
 ambiguity too -- a screen-reader user hears the same name twice with no way to tell them apart.
 Not fixed here: the e2e suite targets both by name, so renaming needs its own change and its own
 verification.
+
+### Step 5 - code.md 2.4 exhaustive checks (2026-09-04)
+
+Nine switches made exhaustive, plus one root-cause type fix. The plan said "28 switch
+statements, mechanical"; it is neither 28 nor mechanical, and the difference matters.
+
+**Made exhaustive:**
+
+- [x] `packages/proscript/src/index.ts:1450` `expression.kind`. Its `default` was really
+      `case 'call'` -- TypeScript narrowed to it, so a 13th Expression kind would have fallen
+      into the call handler and crashed on `expression.fn` rather than failing the build. Now a
+      real case with a throwing guard: the parser builds this AST in the same module, so an
+      unknown kind is a programming error, not untrusted input.
+- [x] `packages/core/src/renderer-factory.ts:252` and `packages/webgl/src/renderer.ts:209`
+      `series.type`. **These found a real gap.** `SeriesType` has seven members; the canvas
+      renderer painted five and the GL renderer three, with no `default` at either -- so
+      `heikinashi` and `renko` silently drew nothing, and there is no painter for them anywhere
+      in `packages/`. The unpainted types are now listed explicitly with the reason.
+- [x] Root cause behind that: `RenderableSeries.type` in `packages/types/src/renderer.ts` was
+      `string`, not `SeriesType`, so no exhaustiveness was possible at all. Tightened. Blast
+      radius was zero -- all packages still typecheck.
+- [x] `packages/scanner-core/src/indicators.ts:269` `IndicatorSource`
+- [x] `app/procharts/features/backtester/resultPresentation.ts` x2 (`run.state`, row `status`)
+- [x] `app/procharts/features/chart/lib/price-scale.ts` x2 (`PriceScaleMode`) -- `regular` was
+      the `default`, so a new mode would have been silently drawn on the linear scale
+- [x] `app/procharts/features/chart/components/ChartWorkspace.tsx:16903` `chartStyle`. All 20
+      ChartStyle members were already handled, but `default` sat alongside `candles`, so a 21st
+      style would have silently painted candles. This is the "E2E never switches chart style"
+      blind spot recorded in memory -- now a build error instead.
+
+**Throw vs graceful.** Only the ProScript one throws. Everywhere else the discriminant is
+restored from persisted layouts, indicator settings or an API response, so the guard gives
+compile-time exhaustiveness (`const unhandled: never = x; void unhandled;`) while the runtime
+keeps its existing safe fallback. A `never` assignment is compile-time; a `throw` in the same
+default is runtime, and turning a stale persisted value into a crash would be a worse bug than
+the one the rule prevents.
+
+**Deliberately skipped, with reason.** Not every `switch` is a 2.4 candidate:
+
+- String/number switches -- `api.ts:459,568` (`value.toLowerCase()`), `header-misc-dialogs.tsx:98`
+  (`event.key`), `ready/route.ts:43`. The rule excludes these.
+- `packages/webgpu/src/shaders/decimation.ts:95` is WGSL inside a template string, not TypeScript.
+- **Large-id-space lookups with a legitimate catch-all**: `ChartWorkspace.tsx:1037`
+  (`DrawingToolId`, **80 members**, 9 fib cases + default) and `lib/indicators.ts:280,3249`
+  (`IndicatorFormula`, 94 cases + `default: return { lines: [] }`). Enumerating 80 or 95 cases to
+  satisfy a guard would be pure churn and would make the code worse. 2.4 targets discriminated
+  unions where every case must be handled, not id lookups where the default is the design.
+
+**Verified.** packages, app, services/scanner and services/market-data all typecheck at 0 errors.
+Proved the guard actually works rather than assuming: adding a 13th Expression kind produced
+`TS2322: Type '{ kind: "probe13"; ... }' is not assignable to type 'never'`, then reverted.
+Tests: packages 10, scanner 99, market-data 287, app unit suite unchanged at 1 pre-existing
+failure; `test:indicators` passes all 115,109 checks.

@@ -1,3 +1,4 @@
+import type { SeriesType } from './series';
 import type { ChartGridArea, ChartGridOptions } from './grid';
 
 export type RendererType = 'webgpu' | 'webgl2' | 'canvas2d' | 'auto';
@@ -59,7 +60,7 @@ export interface Viewport {
 }
 
 export interface RenderableSeries {
-  readonly type: string;
+  readonly type: SeriesType;
   readonly name?: string;
   readonly data: ArrayBuffer;
   readonly sourceData?: readonly unknown[];

@@ -16958,9 +16958,18 @@ function ChartWorkspaceContent() {
         break;
       case 'candles':
       case 'heikin-ashi':
-      default:
         drawCandleBodies(seriesPaintEnv, visibleIndexedCandles, 'filled');
         break;
+      default: {
+        // All 20 ChartStyle members are handled above; `default` used to sit alongside
+        // `candles`, so a 21st style would have silently painted candles instead of failing.
+        // No throw: chartStyle is restored from persisted layouts, and a stale value must
+        // still paint something rather than leave an empty canvas (code.md 2.4).
+        const unhandled: never = chartStyle;
+        void unhandled;
+        drawCandleBodies(seriesPaintEnv, visibleIndexedCandles, 'filled');
+        break;
+      }
     }
 
     (isNonStandardChartStyle ? [] : visiblePriceIndicators).forEach((indicator) => {
