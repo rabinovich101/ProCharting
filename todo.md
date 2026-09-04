@@ -3951,3 +3951,54 @@ suite never switches chart style, so it says nothing about the non-candle painte
 old `case 'candles': case 'heikin-ashi': default:` and the new split cases call
 `drawCandleBodies(..., 'filled')` for exactly the same inputs; only the compile-time guard is
 new.
+
+### Conflict resolution with main (2026-09-04)
+
+PR #341 was CONFLICTING. The conflict was confined to `CLAUDE.md` and `AGENTS.md`, and **none of
+the ten commits on this branch touch either file** — the conflicting hunks were inherited from
+`655182c`, the commit this branch was cut from, which never reached main. Resolved by taking
+main's version of both verbatim. PR is now MERGEABLE.
+
+Everything else merged silently: main's other two commits (#339, #340) were already contained in
+this branch, and `docs/guidelines.md` kept this branch's newer version because main never
+modified it after the merge base.
+
+**One line restored, with the owner's explicit permission** (these files carry "don't change this
+file without my permission"). `b2a9682` had replaced the `coding rules: docs/guidelines.md`
+pointer with the vercel-react-best-practices line, which left `docs/guidelines.md` and the
+`docs/ai-dev-os` submodule vendored in the repo with nothing referencing them — the 13 in-force
+rule files were invisible to anything reading CLAUDE.md. The pointer is back, one line per file,
+directly under the owner's vercel line; every other byte is theirs.
+
+**Left alone, worth a decision:** CLAUDE.md now says "write the code itself base om this skill:
+vercel-react-best-practices", while `docs/guidelines.md` places that skill at precedence #4 as
+governing *how fast* code runs, with the 13 files governing *how it is written and where it
+lives*. Those are mildly at odds. Not reinterpreted here — it is the owner's wording.
+
+**CI note:** the `Build packages` job fails at step 3, "Install pnpm"
+(`Cannot find module '../lib/cli.js'`), with every build/test/typecheck step skipped. It is the
+only job using `pnpm/action-setup`; all npm-based jobs pass. Reproduced across two consecutive
+runs, and not reproducible locally — `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm test`
+and `pnpm typecheck:packages` all exit 0. Self-hosted runner flakiness, not the branch. If it
+recurs, pinning pnpm through `packageManager` + corepack instead of the action's self-installer
+would remove the failure mode.
+
+### Handoff: Step 6 (ChartWorkspace decomposition) starts in a new session
+
+Not started. Scope and the traps that matter:
+
+- `ChartWorkspace.tsx` is 19,437 lines with a single 14,149-line component
+  (`ChartWorkspaceContent`, `:5289-19437`), 115 `useState` and 51 `useEffect`. It is the root of
+  the "22% of functions exceed 30 lines" and the re-render-cost findings.
+- Lowest-risk first cut: extract `paintDrawingsOnSurface` (1,691 lines, `:14844`) — pure canvas
+  painting, no React state. Then the Fib helpers at `:3596-3598`. Then move cohesive `useState`
+  clusters into the existing Zustand store, which `docs/guidelines.md` explicitly blesses.
+- **Verification cannot rely on a green e2e run.** Per the `e2e-blind-spot-chart-styles` memory
+  the suite never switches chart style, so it says nothing about the non-candle painters. Use
+  canvas pixel signatures with validity gates.
+- Baseline to diff against is commit `655182c`, by failure **name** not count: 16 failures across
+  the seven chart-related specs, 24 across the full suite. Do not measure a baseline with
+  `git stash` once work is committed — see the `e2e-baseline-15-failures` memory for why that
+  silently compares a branch against itself.
+- `app/procharts/features/chart/components/` is 44 kebab-case files and one PascalCase
+  (`ChartWorkspace.tsx`); renaming it is Step 8, not Step 6.
