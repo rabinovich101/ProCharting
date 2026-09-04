@@ -1,8 +1,9 @@
 Think (understand the project completely) and Plan: First, slow down and think through the entire problem choose best solution.
-plan, architecture, build and write a code base on this skill: vercel-react-best-practices or https://github.com/alan2207/bulletproof-react
+plan, architecture structure base on this repo: https://github.com/alan2207/bulletproof-react
 Read the codebase for relevant files and write a detailed plan to a todo.md file.
 Create a Checklist: The plan must contain a list of to-do items that can be checked off as they are completed.
 Before asking me any question, investigate the codebase and make the decision yourself as if you are the world’s leading expert in that specific field, using best practices, existing project patterns, and professional judgment unless the decision requires my personal business approval.
+write the code itself base om this skill: vercel-react-best-practices(for Next js)
 Execute Step-by-Step: Begin working on the to-do items, marking them as complete as you go.
 Explain Changes: At every step, provide a high-level explanation of the changes being made.
 Keep it Simple: Make every task and code change as simple as humanly possible. Avoid massive or complex changes; touch as little code as possible.
