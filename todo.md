@@ -3741,7 +3741,19 @@ where nothing does.
       chart's direct Binance/Bybit WebSockets and Google Tag Manager. `no-store` stays scoped to
       `/admin` so product and API caching is untouched. Verified by curl on 6 paths + a live
       chart render.
-- [ ] Rate-limit `/api/backtester/proscript-screen`, `/api/mcp`, `/api/stocks/stream`
+- [x] Rate-limited `/api/backtester/proscript-screen`, `/api/mcp` and `/api/stocks/stream` via a
+      new `lib/anonymous-rate-limit.ts` over the existing Redis-backed `distributedAdmission`.
+      Emits `X-RateLimit-Limit` / `X-RateLimit-Reset` / `Retry-After`; `X-RateLimit-Remaining` is
+      deliberately omitted because `AdmissionResult` reports only acquired/denied/unavailable and
+      a fabricated count is worse than an absent header.
+
+      The trap worth remembering: `trustedClientAddress` returns `unknown` unless
+      `BACKTESTER_TRUSTED_CLIENT_IP_HEADER` is set, and the compose/VM path leaves it unset, so a
+      "per-IP" cap silently becomes global. A 6-connection cap on `/api/stocks/stream` would then
+      have cut the chart off for the entire site. Every call site now declares
+      `whenAddressUnknown`: `'admit'` for the SSE stream (a shared bucket there is an outage, not
+      a protection), `'share-bucket'` for the two compute endpoints (bounding total load is the
+      point). Verified both ways against a dev server.
 - [ ] Close the `/api/backtester/runs/[id]/export/[format]` unauthenticated download path
 
 ### Step 2 - Make the rules enforceable (config only)
