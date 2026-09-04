@@ -316,6 +316,21 @@ import {
   hitTestShapeDrawingAt,
   isPointInPolygon,
 } from '@/features/chart/lib/drawing-geometry';
+import {
+  buildGhostFeedCandles,
+  buildProjectionSectorPolygon,
+  captureBarsPatternData,
+  computeAnchoredVwap,
+  computeVolumeProfile,
+  createPositionDrawingAnchors,
+  normalizePositionDrawingAnchors,
+  sampleForecastCurve,
+} from '@/features/chart/lib/drawing-analytics';
+import {
+  getDrawingAnchorLogicalIndex,
+  getDrawingAnchorTime,
+  getTimeAtVirtualIndex,
+} from '@/features/chart/lib/drawing-anchors';
 import { clamp, maxOf, minOf } from '@/features/chart/lib/math';
 import { formatCompact } from '@/features/chart/lib/number-format';
 import {
@@ -408,6 +423,7 @@ import {
 } from '@/features/chart/lib/price-format';
 import {
   chartYToPrice,
+  DEFAULT_PRICE_SCALE_MODE,
   getPriceScaleBase,
   getPriceToBarRatio,
   isLatestCandleVisible,
@@ -964,7 +980,6 @@ const normalizePersistedChartSettings = (
     showChartLogo: settings?.showChartLogo ?? showBuySellButtons ?? DEFAULT_CHART_SETTINGS.showChartLogo,
   };
 };
-const DEFAULT_PRICE_SCALE_MODE: PriceScaleMode = 'regular';
 const isPriceScaleMode = (value: unknown): value is PriceScaleMode =>
   PRICE_SCALE_MODE_OPTIONS.some((option) => option.value === value);
 const DEFAULT_PRICE_SCALE_APPEARANCE: PriceScaleAppearance = {
@@ -2020,281 +2035,6 @@ const extractLegacyLayoutDrawings = (layouts: unknown): ChartDrawing[] => {
 
   return Array.from(drawingsById.values()).sort((left, right) => left.createdAt - right.createdAt);
 };
-const mulberry32 = (seed: number) => {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-};
-interface GhostFeedCandle {
-  logicalIndex: number;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-}
-const buildGhostFeedCandles = (anchors: ChartDrawingAnchor[], seed: number): GhostFeedCandle[] => {
-  const random = mulberry32(Number.isFinite(seed) ? Math.floor(Math.abs(seed)) : 7);
-  const candles: GhostFeedCandle[] = [];
-  let previousClose: number | null = null;
-
-  for (let segment = 0; segment < anchors.length - 1; segment += 1) {
-    const start = anchors[segment]!;
-    const end = anchors[segment + 1]!;
-    const span = end.logicalIndex - start.logicalIndex;
-    if (span < 0.5) continue;
-
-    const count = Math.max(1, Math.round(span));
-    const step = (end.price - (previousClose ?? start.price)) / count;
-    const amplitude = Math.abs(step) * 0.9 + Math.abs(end.price - start.price) * 0.03;
-    let open = previousClose ?? start.price;
-
-    for (let index = 0; index < count; index += 1) {
-      const close = index === count - 1 ? end.price : open + step * (0.2 + 1.6 * random());
-      const high = Math.max(open, close) + amplitude * random();
-      const low = Math.min(open, close) - amplitude * random();
-      candles.push({
-        logicalIndex: start.logicalIndex + (index / count) * span,
-        open,
-        high,
-        low,
-        close,
-      });
-      open = close;
-    }
-    previousClose = end.price;
-  }
-
-  return candles;
-};
-const captureBarsPatternData = (candles: Candle[], anchors: ChartDrawingAnchor[]): DrawingPatternBar[] => {
-  const [first, second] = anchors;
-  if (!first || !second || candles.length === 0) return [];
-
-  const leftAnchor = first.logicalIndex <= second.logicalIndex ? first : second;
-  const rightAnchor = first.logicalIndex <= second.logicalIndex ? second : first;
-  const startIndex = clamp(Math.round(leftAnchor.logicalIndex), 0, candles.length - 1);
-  const endIndex = clamp(Math.round(rightAnchor.logicalIndex), 0, candles.length - 1);
-  if (endIndex < startIndex) return [];
-
-  const basePrice = leftAnchor.price;
-  return candles.slice(startIndex, Math.min(endIndex + 1, startIndex + 500)).map((candle) => ({
-    open: candle.open - basePrice,
-    high: candle.high - basePrice,
-    low: candle.low - basePrice,
-    close: candle.close - basePrice,
-  }));
-};
-const createPositionDrawingAnchors = (
-  kind: DrawingToolId,
-  anchor: ChartDrawingAnchor,
-  candlesPerView: number,
-  visiblePriceSpan: number,
-  priceScaleMode: PriceScaleMode = DEFAULT_PRICE_SCALE_MODE,
-  priceScaleBase = 1
-): ChartDrawingAnchor[] => {
-  const barSpan = Math.max(4, Math.round(candlesPerView * 0.16));
-  const anchorScaleValue = priceToScaleValue(anchor.price, priceScaleMode, priceScaleBase);
-  const priceDelta = Math.max(visiblePriceSpan * 0.16, Math.abs(anchorScaleValue) * 0.0001);
-  const direction = kind === 'long-position' ? 1 : -1;
-
-  return [
-    { logicalIndex: anchor.logicalIndex, price: anchor.price },
-    { logicalIndex: anchor.logicalIndex + barSpan, price: anchor.price },
-    {
-      logicalIndex: anchor.logicalIndex,
-      price: translatePriceByScaleDelta(anchor.price, priceDelta * direction, priceScaleMode, priceScaleBase),
-    },
-    {
-      logicalIndex: anchor.logicalIndex,
-      price: translatePriceByScaleDelta(anchor.price, -priceDelta * direction, priceScaleMode, priceScaleBase),
-    },
-  ];
-};
-const normalizePositionDrawingAnchors = (
-  kind: DrawingToolId,
-  anchors: ChartDrawingAnchor[],
-  draggedIndex: number
-) => {
-  const entry = anchors[0];
-  const entryEnd = anchors[1];
-  const target = anchors[2];
-  const stop = anchors[3];
-  if (!entry || !entryEnd || !target || !stop) return;
-
-  const direction = kind === 'long-position' ? 1 : -1;
-  entryEnd.price = entry.price;
-  entryEnd.logicalIndex = Math.max(entryEnd.logicalIndex, entry.logicalIndex + 1);
-  target.logicalIndex = entry.logicalIndex;
-  stop.logicalIndex = entry.logicalIndex;
-  if (draggedIndex === 2) {
-    target.price = direction === 1 ? Math.max(target.price, entry.price) : Math.min(target.price, entry.price);
-  } else if (draggedIndex === 3) {
-    stop.price = direction === 1 ? Math.min(stop.price, entry.price) : Math.max(stop.price, entry.price);
-  } else {
-    target.price = direction === 1 ? Math.max(target.price, entry.price) : Math.min(target.price, entry.price);
-    stop.price = direction === 1 ? Math.min(stop.price, entry.price) : Math.max(stop.price, entry.price);
-  }
-};
-const sampleForecastCurve = (
-  start: { x: number; y: number },
-  end: { x: number; y: number },
-  segments = 24
-): Array<{ x: number; y: number }> => {
-  const control = { x: start.x + (end.x - start.x) * 0.55, y: start.y };
-  const points: Array<{ x: number; y: number }> = [];
-  for (let index = 0; index <= segments; index += 1) {
-    const t = index / segments;
-    const inverse = 1 - t;
-    points.push({
-      x: inverse * inverse * start.x + 2 * inverse * t * control.x + t * t * end.x,
-      y: inverse * inverse * start.y + 2 * inverse * t * control.y + t * t * end.y,
-    });
-  }
-  return points;
-};
-const buildProjectionSectorPolygon = (
-  apex: { x: number; y: number },
-  first: { x: number; y: number },
-  second: { x: number; y: number },
-  segments = 32
-): Array<{ x: number; y: number }> => {
-  const firstRadius = Math.hypot(first.x - apex.x, first.y - apex.y);
-  const secondRadius = Math.hypot(second.x - apex.x, second.y - apex.y);
-  const firstAngle = Math.atan2(first.y - apex.y, first.x - apex.x);
-  const secondAngle = Math.atan2(second.y - apex.y, second.x - apex.x);
-  let sweep = secondAngle - firstAngle;
-  if (sweep > Math.PI) sweep -= Math.PI * 2;
-  if (sweep < -Math.PI) sweep += Math.PI * 2;
-
-  const polygon: Array<{ x: number; y: number }> = [{ x: apex.x, y: apex.y }];
-  for (let index = 0; index <= segments; index += 1) {
-    const t = index / segments;
-    const angle = firstAngle + sweep * t;
-    const radius = firstRadius + (secondRadius - firstRadius) * t;
-    polygon.push({ x: apex.x + Math.cos(angle) * radius, y: apex.y + Math.sin(angle) * radius });
-  }
-  return polygon;
-};
-const computeAnchoredVwap = (candles: Candle[], anchorIndex: number): Array<{ logicalIndex: number; value: number }> => {
-  const startIndex = clamp(Math.round(anchorIndex), 0, Math.max(0, candles.length - 1));
-  const series: Array<{ logicalIndex: number; value: number }> = [];
-  let cumulativeVolume = 0;
-  let cumulativeTypicalVolume = 0;
-
-  for (let index = startIndex; index < candles.length; index += 1) {
-    const candle = candles[index]!;
-    const typicalPrice = (candle.high + candle.low + candle.close) / 3;
-    const volume = Math.max(0, candle.volume);
-    cumulativeVolume += volume;
-    cumulativeTypicalVolume += typicalPrice * volume;
-    series.push({
-      logicalIndex: index,
-      value: cumulativeVolume > 0 ? cumulativeTypicalVolume / cumulativeVolume : typicalPrice,
-    });
-  }
-  return series;
-};
-interface VolumeProfileRow {
-  priceLow: number;
-  priceHigh: number;
-  upVolume: number;
-  downVolume: number;
-}
-interface VolumeProfileData {
-  rows: VolumeProfileRow[];
-  minPrice: number;
-  maxPrice: number;
-  maxRowVolume: number;
-  totalVolume: number;
-  pocIndex: number;
-  valueAreaLow: number;
-  valueAreaHigh: number;
-}
-const VOLUME_PROFILE_ROW_COUNT = 24;
-const computeVolumeProfile = (candles: Candle[], fromIndex: number, toIndex: number): VolumeProfileData | null => {
-  if (candles.length === 0) return null;
-
-  const startIndex = clamp(Math.round(Math.min(fromIndex, toIndex)), 0, candles.length - 1);
-  const endIndex = clamp(Math.round(Math.max(fromIndex, toIndex)), 0, candles.length - 1);
-  const slice = candles.slice(startIndex, endIndex + 1);
-  if (slice.length === 0) return null;
-
-  let minPrice = Number.POSITIVE_INFINITY;
-  let maxPrice = Number.NEGATIVE_INFINITY;
-  slice.forEach((candle) => {
-    minPrice = Math.min(minPrice, candle.low);
-    maxPrice = Math.max(maxPrice, candle.high);
-  });
-  if (!Number.isFinite(minPrice) || !Number.isFinite(maxPrice)) return null;
-  if (maxPrice - minPrice <= 0) {
-    maxPrice = minPrice + Math.max(Math.abs(minPrice) * 0.001, 0.0001);
-  }
-
-  const rowHeight = (maxPrice - minPrice) / VOLUME_PROFILE_ROW_COUNT;
-  const rows: VolumeProfileRow[] = Array.from({ length: VOLUME_PROFILE_ROW_COUNT }, (_, index) => ({
-    priceLow: minPrice + rowHeight * index,
-    priceHigh: minPrice + rowHeight * (index + 1),
-    upVolume: 0,
-    downVolume: 0,
-  }));
-
-  slice.forEach((candle) => {
-    const span = Math.max(candle.high - candle.low, rowHeight * 0.01);
-    const volume = Math.max(0, candle.volume);
-    const isUp = candle.close >= candle.open;
-    const firstRow = clamp(Math.floor((candle.low - minPrice) / rowHeight), 0, VOLUME_PROFILE_ROW_COUNT - 1);
-    const lastRow = clamp(Math.floor((candle.high - minPrice) / rowHeight), 0, VOLUME_PROFILE_ROW_COUNT - 1);
-    for (let rowIndex = firstRow; rowIndex <= lastRow; rowIndex += 1) {
-      const row = rows[rowIndex]!;
-      const overlap = Math.min(candle.high, row.priceHigh) - Math.max(candle.low, row.priceLow);
-      const portion = volume * clamp(overlap / span, 0, 1);
-      if (isUp) {
-        row.upVolume += portion;
-      } else {
-        row.downVolume += portion;
-      }
-    }
-  });
-
-  let maxRowVolume = 0;
-  let totalVolume = 0;
-  let pocIndex = 0;
-  rows.forEach((row, index) => {
-    const rowTotal = row.upVolume + row.downVolume;
-    totalVolume += rowTotal;
-    if (rowTotal > maxRowVolume) {
-      maxRowVolume = rowTotal;
-      pocIndex = index;
-    }
-  });
-  if (maxRowVolume <= 0) return null;
-
-  let valueAreaLow = pocIndex;
-  let valueAreaHigh = pocIndex;
-  let coveredVolume = rows[pocIndex]!.upVolume + rows[pocIndex]!.downVolume;
-  while (coveredVolume < totalVolume * 0.7 && (valueAreaLow > 0 || valueAreaHigh < rows.length - 1)) {
-    const lowerRow = valueAreaLow > 0 ? rows[valueAreaLow - 1]! : null;
-    const upperRow = valueAreaHigh < rows.length - 1 ? rows[valueAreaHigh + 1]! : null;
-    const lowerTotal = lowerRow ? lowerRow.upVolume + lowerRow.downVolume : -1;
-    const upperTotal = upperRow ? upperRow.upVolume + upperRow.downVolume : -1;
-    if (upperTotal >= lowerTotal && upperRow) {
-      valueAreaHigh += 1;
-      coveredVolume += upperTotal;
-    } else if (lowerRow) {
-      valueAreaLow -= 1;
-      coveredVolume += lowerTotal;
-    } else {
-      break;
-    }
-  }
-
-  return { rows, minPrice, maxPrice, maxRowVolume, totalVolume, pocIndex, valueAreaLow, valueAreaHigh };
-};
 const createPaneHoverState = (): PaneHoverState => ({
   mousePos: null,
   pointerArea: 'outside',
@@ -2960,90 +2700,6 @@ const positionLatestCandleInView = (viewRange: ViewRange, candleCount: number): 
   };
 };
 
-// Closed sessions never become slots on the logical-index axis, so a bar advances far more
-// wall clock than its nominal interval: a US equity 1D bar really steps ~34.8h and a 4H bar
-// ~17.2h, not 24h/4h. Extrapolating past either end of the loaded range at the nominal rate
-// stretches the projection by a different factor on every timeframe (x1.45 on 1D against
-// x4.29 on 4H), which drags a drawing's future anchor off the levels it was drawn on. Measure
-// the rate off the bars instead; a continuous market returns exactly intervalMs, so crypto is
-// unaffected. Sampled over a trailing window so an old halt or listing change cannot skew the
-// current rate. Inside the loaded range both helpers interpolate real bar times and need none
-// of this.
-const EFFECTIVE_BAR_SPACING_SAMPLE = 200;
-const getEffectiveBarSpacingMs = (candles: Candle[], intervalMs: number) => {
-  const sampleCount = Math.min(candles.length - 1, EFFECTIVE_BAR_SPACING_SAMPLE);
-  if (sampleCount <= 0) return intervalMs;
-
-  const span = candles[candles.length - 1]!.time - candles[candles.length - 1 - sampleCount]!.time;
-  return span > 0 ? span / sampleCount : intervalMs;
-};
-const getTimeAtVirtualIndex = (index: number, candles: Candle[], intervalMs: number) => {
-  if (candles.length === 0) return 0;
-
-  // Must match getLogicalIndexAtTime's spacing exactly: drags and duplicates round-trip
-  // index -> time -> index through attachAnchorTime, so the two have to stay inverses.
-  const spacingMs = getEffectiveBarSpacingMs(candles, intervalMs);
-
-  if (index < 0) {
-    return candles[0].time + index * spacingMs;
-  }
-
-  const wholeIndex = Math.floor(index);
-  const fraction = index - wholeIndex;
-
-  if (wholeIndex < candles.length) {
-    const currentTime = candles[wholeIndex].time;
-    // On the last bar there is no next one, so this is the boundary into the future region —
-    // it has to use the same spacing as the branch below or the two disagree across index+1.
-    const nextTime = candles[wholeIndex + 1]?.time ?? currentTime + spacingMs;
-
-    return currentTime + (nextTime - currentTime) * fraction;
-  }
-
-  return candles[candles.length - 1].time + (index - candles.length + 1) * spacingMs;
-};
-const getLogicalIndexAtTime = (timestamp: number, candles: Candle[], intervalMs: number) => {
-  if (candles.length === 0 || !Number.isFinite(timestamp)) return 0;
-
-  const firstCandle = candles[0]!;
-  const lastIndex = candles.length - 1;
-  const lastCandle = candles[lastIndex]!;
-  const spacingMs = getEffectiveBarSpacingMs(candles, intervalMs);
-
-  if (timestamp <= firstCandle.time) {
-    return (timestamp - firstCandle.time) / Math.max(1, spacingMs);
-  }
-
-  if (timestamp >= lastCandle.time) {
-    return lastIndex + (timestamp - lastCandle.time) / Math.max(1, spacingMs);
-  }
-
-  let low = 0;
-  let high = lastIndex;
-  while (low <= high) {
-    const mid = Math.floor((low + high) / 2);
-    const midTime = candles[mid]!.time;
-    if (midTime === timestamp) return mid;
-    if (midTime < timestamp) low = mid + 1;
-    else high = mid - 1;
-  }
-
-  const beforeIndex = Math.max(0, high);
-  const afterIndex = Math.min(lastIndex, low);
-  const before = candles[beforeIndex]!;
-  const after = candles[afterIndex]!;
-  const span = Math.max(1, after.time - before.time);
-
-  return beforeIndex + (timestamp - before.time) / span;
-};
-const getDrawingAnchorTime = (anchor: ChartDrawingAnchor, candles: Candle[], intervalMs: number) =>
-  Number.isFinite(anchor.time)
-    ? anchor.time!
-    : getTimeAtVirtualIndex(anchor.logicalIndex, candles, intervalMs);
-const getDrawingAnchorLogicalIndex = (anchor: ChartDrawingAnchor, candles: Candle[], intervalMs: number) =>
-  Number.isFinite(anchor.time)
-    ? getLogicalIndexAtTime(anchor.time!, candles, intervalMs)
-    : anchor.logicalIndex;
 
 const getTimelineBucket = (timestamp: number, step: TimeStep) => {
   const date = new Date(timestamp);

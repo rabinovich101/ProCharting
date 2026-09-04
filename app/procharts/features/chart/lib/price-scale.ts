@@ -7,6 +7,9 @@ import type {
   ViewRange,
 } from '@/features/chart/types/rendering';
 
+/** The scale every pane starts on, and the fallback wherever a pane's own mode is absent. */
+export const DEFAULT_PRICE_SCALE_MODE: PriceScaleMode = 'regular';
+
 export const scalePriceRange = (
   range: PriceRange,
   anchorPrice: number,
