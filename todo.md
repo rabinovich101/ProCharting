@@ -3983,22 +3983,120 @@ and `pnpm typecheck:packages` all exit 0. Self-hosted runner flakiness, not the 
 recurs, pinning pnpm through `packageManager` + corepack instead of the action's self-installer
 would remove the failure mode.
 
-### Handoff: Step 6 (ChartWorkspace decomposition) starts in a new session
+### Step 6 - ChartWorkspace decomposition (2026-09-04)
 
-Not started. Scope and the traps that matter:
+`ChartWorkspace.tsx` went from **19,446 to 15,553 lines** across six commits, each a single
+extraction with its own typecheck and lint gate. The largest function in the file dropped from
+**1,691 lines to 609**, and component-level functions over the 30-line MUST from **91 to 78**.
 
-- `ChartWorkspace.tsx` is 19,437 lines with a single 14,149-line component
-  (`ChartWorkspaceContent`, `:5289-19437`), 115 `useState` and 51 `useEffect`. It is the root of
-  the "22% of functions exceed 30 lines" and the re-render-cost findings.
-- Lowest-risk first cut: extract `paintDrawingsOnSurface` (1,691 lines, `:14844`) — pure canvas
-  painting, no React state. Then the Fib helpers at `:3596-3598`. Then move cohesive `useState`
-  clusters into the existing Zustand store, which `docs/guidelines.md` explicitly blesses.
-- **Verification cannot rely on a green e2e run.** Per the `e2e-blind-spot-chart-styles` memory
-  the suite never switches chart style, so it says nothing about the non-candle painters. Use
-  canvas pixel signatures with validity gates.
-- Baseline to diff against is commit `655182c`, by failure **name** not count: 16 failures across
-  the seven chart-related specs, 24 across the full suite. Do not measure a baseline with
-  `git stash` once work is committed — see the `e2e-baseline-15-failures` memory for why that
-  silently compares a branch against itself.
-- `app/procharts/features/chart/components/` is 44 kebab-case files and one PascalCase
-  (`ChartWorkspace.tsx`); renaming it is Step 8, not Step 6.
+Every move was mechanical and proven so: the extracted body was diffed against the original line
+range with only the `export` prefixes (and, for the painter, a uniform two-space dedent) reversed.
+Where that diff was not clean, the commit did not ship.
+
+**Eight new modules, 4,215 lines, all pure and none importing React:**
+
+| module | lines | what it owns |
+| --- | --- | --- |
+| `lib/painters/drawings.ts` | 1,823 | `paintDrawingsOnSurface` - every drawing tool, one painter |
+| `lib/painters/fib-model.ts` | 599 | the fib render model and its hit test |
+| `lib/painters/pattern-model.ts` | 303 | the harmonic-pattern and cycle model, same shape |
+| `lib/drawing-geometry.ts` | 584 | screen-space point math, curve sampling, shape hit tests |
+| `lib/drawing-tools.ts` | 499 | what each tool *is*: defaults, anchor counts, families, visibility |
+| `lib/drawing-analytics.ts` | 292 | the candle math behind VWAP, volume profile, ghost feed, forecasts |
+| `lib/drawing-anchors.ts` | 92 | anchor projection between logical index and wall-clock time |
+| `data/timeframe-options.ts` | 23 | the timeframe list, needed by both the header and new drawings |
+
+The painters land beside the existing `lib/painters/{candles,chrome,indicators,series,axis-badge}.ts`
+and follow their `*PaintEnv` convention, so the drawing painter is now the fifth member of a family
+rather than a special case buried in a component. The eight form a clean DAG - no import cycles.
+
+**The one non-mechanical edit**, called out because it is the only place behaviour could have
+changed: `paintDrawingsOnSurface` read `paneStatesRef.current[paneIndex]?.symbol ?? ''` out of
+component scope. It now takes `paneSymbol` in its env. Both call sites already resolve that exact
+pane and return early when it is missing, so `pane.symbol` is the same value - and the painter no
+longer holds a React ref.
+
+#### Verification
+
+**Canvas pixel signatures, because a green e2e run proves nothing about painters.** The suite never
+switches chart style and barely exercises the 80 drawing tools, so the painter was verified
+directly: seed one drawing of every tool kind on a 10-column grid (so no tool can hide under a
+neighbour's ink), hash every pixel of the chart canvas, compare across commits.
+
+```
+                  empty     defaults  decorated  distinct colours
+baseline ea125d1  1f6d9aaa  33704228  53ebd2d3   1720 / 12234 / 21234
+branch   50e7a78  1f6d9aaa  33704228  53ebd2d3   1720 / 12234 / 21234
+```
+
+Byte-identical on all three. Two validity gates ran first, because a hash that matches for the
+wrong reason is worse than no hash: the drawing-free canvas had to hash the same twice (otherwise
+the canvas is not deterministic and no comparison means anything), and the seeded canvas had to
+differ from it - it does, 1,720 distinct colours against 12,234. `data-drawings-count` gated every
+read at 80.
+
+The harness lived at `tests/e2e/zz-painter-signature.spec.ts` and was deleted after use. It is a
+verification instrument for this change, not a spec worth maintaining.
+
+**Full Playwright suite, diffed by name against `ea125d1`:**
+
+| | tests | passed | failed | skipped | wall |
+| --- | --- | --- | --- | --- | --- |
+| baseline `ea125d1` | 275 | 250 | 24 | 1 | 14.1m |
+| branch `50e7a78` | 275 | 250 | 24 | 1 | 13.9m |
+
+**24 of 24 failures identical by name. 0 regressions, 0 fixes.** Same 24 names as the Step 1-2
+baseline, so nothing has drifted across the whole compliance pass.
+
+Baseline measured by checking out `ea125d1` - never `git stash`, per the trap recorded in Step 1-2 -
+and the checkout was confirmed to have actually moved by grepping for symbols this work introduced:
+at the baseline `lib/painters/drawings.ts` does not exist and `paintDrawingsOnSurface` is still
+inside a 19,446-line `ChartWorkspace.tsx`.
+
+**Other suites.** App tsc clean apart from the pre-existing `mdx/types` error in
+`mdx-components.tsx`; `typecheck:packages` at 0. Lint: zero new errors in any touched file, and 32
+import specifiers that fell unused as their code left were removed with it. App unit suite 130 pass
+/ 1 fail, that one being `tests/candle-response-authority.test.mts` and its missing `client-only`
+module, which reproduces on a clean tree.
+
+#### Not done, deliberately
+
+The handoff listed two further items. Both are wrong to do *now*, and the measurements say why.
+
+- **`memo()` on the leaf components.** `ChartStage` takes 98 identifier props. 60 of them are
+  component-scope functions, and **all 60 get a fresh identity on every render** - the file has 335
+  component-scope functions and 7 `useCallback`s. `memo(ChartStage)` would compare 98 props, find 60
+  changed, and re-render anyway: pure added cost. The prerequisite is stable handlers, which means
+  ~60 `useCallback`s with correct dependency arrays inside an 11,000-line component. That is its own
+  change with its own verification, and it wants a profile to target rather than a blanket sweep.
+- **Moving `useState` clusters into the Zustand store.** Still 114 atoms. The ones that could move
+  cleanly went with the code that used them; what remains is read by handlers spread across the
+  whole component, so no cluster moves without its readers. Decomposing those handlers comes first -
+  the same prerequisite as above.
+
+### Handoff: Steps 7-8 (and the rest of Step 6) start in a new session
+
+Steps 1-6 are done and committed on `chore/claude-md-compliance` (PR #341). Steps 7-8 are not
+started.
+
+**If continuing the decomposition**, the next cut is the drawing **hit tests** - the natural
+counterpart to the painter now that the render models are shared: `getDrawingHitResult` (130 lines),
+`hitTestForecastDrawingAt` (151), `hitTestTextDrawingAt`, `getDrawingAnchorAtPoint`, roughly 450
+lines around `:10064-10455`. They complete the "one geometry, two readers" story. They are harder
+than the painter was, because they close over `paneStatesRef`, `drawingsRef`,
+`selectedDrawingIdRef`, `getSurfaceChartArea` and `getCurrentPriceRange`, so the env becomes
+function-heavy rather than value-heavy. After that, `drawChart` (609) and `drawIndicatorPaneCanvas`
+(437) are the two remaining giants, and both are now mostly orchestration over extracted painters.
+
+Reusable method, worth keeping: cut the block by line range, prefix `export` on top-level
+declarations, drop the block into the new module, let `tsc` enumerate the free variables, then diff
+the extracted body against the original range with the `export` prefixes stripped. A move that
+cannot be proven verbatim that way is a move that changed something.
+
+**Still open from the audit, not this branch's work:** `pnpm lint` reports 228 errors, 155 of them
+`explicit-function-return-type`. The CI escape at `.github/workflows/ci.yml` stays until that is
+addressed.
+
+**Step 8 note:** `app/procharts/features/chart/components/` is 44 kebab-case files and one
+PascalCase (`ChartWorkspace.tsx`). The eight modules added in Step 6 are all kebab-case, so the
+rename is still a single-file change.
