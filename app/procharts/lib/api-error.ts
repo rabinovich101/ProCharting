@@ -76,7 +76,7 @@ export const readApiErrorCode = (payload: unknown): ApiErrorCode | null => {
   const { error } = payload;
   if (!isRecord(error) || typeof error.code !== 'string') return null;
 
-  return (error.code as ApiErrorCode) satisfies ApiErrorCode;
+  return Object.values(CODE_BY_STATUS).find((code) => code === error.code) ?? null;
 };
 
 /**

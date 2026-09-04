@@ -131,21 +131,17 @@ export const proxyBacktesterService = async ({
   } catch (error) {
     request.signal.throwIfAborted();
     if (error instanceof BacktesterRequestBodyTooLargeError) {
-      return Response.json(
-        {
-          error: `${bodyLabel} requests are limited to ${maxBodyBytes.toLocaleString('en-US')} bytes.`,
-        },
-        { headers: { 'cache-control': 'private, no-store' }, status: 413 },
+      return apiErrorResponse(
+        `${bodyLabel} requests are limited to ${maxBodyBytes.toLocaleString('en-US')} bytes.`,
+        413,
+        { headers: { 'cache-control': 'private, no-store' } },
       );
     }
-    return Response.json(
-      {
-        error:
-          error instanceof DOMException && error.name === 'TimeoutError'
-            ? 'The advanced backtesting service timed out.'
-            : 'The advanced backtesting service is unavailable.',
-      },
-      { status: 503 },
+    return apiErrorResponse(
+      error instanceof DOMException && error.name === 'TimeoutError'
+        ? 'The advanced backtesting service timed out.'
+        : 'The advanced backtesting service is unavailable.',
+      503,
     );
   } finally {
     clearTimeout(timeout);

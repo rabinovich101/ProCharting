@@ -1,3 +1,4 @@
+import { apiErrorResponse } from '@/lib/api-error';
 import { distributedAdmission } from '@/lib/distributed-admission';
 import { trustedClientAddress } from '@/lib/trusted-client-address';
 
@@ -63,7 +64,7 @@ const rateLimitHeaders = (options: AnonymousRateLimitOptions): Record<string, st
     'Cache-Control': 'no-store',
     'Retry-After': String(resetSeconds),
     'X-RateLimit-Limit': String(options.limit),
-    'X-RateLimit-Reset': String(resetSeconds),
+    'X-RateLimit-Reset': String(Math.ceil(Date.now() / 1000) + resetSeconds),
   };
 };
 
@@ -98,16 +99,14 @@ export const admitAnonymousRequest = async (
   return admission.status === 'unavailable'
     ? {
         status: 'rejected',
-        response: Response.json(
-          { error: 'Request protection is temporarily unavailable.' },
-          { status: 503, headers },
-        ),
+        response: apiErrorResponse('Request protection is temporarily unavailable.', 503, {
+          headers,
+        }),
       }
     : {
         status: 'rejected',
-        response: Response.json(
-          { error: 'Rate limit reached. Wait a moment and try again.' },
-          { status: 429, headers },
-        ),
+        response: apiErrorResponse('Rate limit reached. Wait a moment and try again.', 429, {
+          headers,
+        }),
       };
 };

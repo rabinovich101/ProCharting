@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 
+import type { AdmissionRequest } from '../lib/distributed-admission.ts';
+
 const originalFetch = globalThis.fetch;
 const originalMarketDataUrl = process.env.MARKET_DATA_URL;
 process.env.MARKET_DATA_URL = 'https://lake.example.test';
@@ -71,6 +73,9 @@ after(() => {
 });
 
 const { GET } = await import('../app/api/stocks/stream/route.ts');
+const { createDistributedAdmission, distributedAdmission } = await import(
+  '../lib/distributed-admission.ts'
+);
 const { createStockCandleSnapshotIdentity, stockCandleSnapshotStore } = await import(
   '../lib/stock-candle-snapshot-cache.ts'
 );
@@ -268,5 +273,125 @@ test('SSE rejects a malformed fresh lake tail instead of claiming live authority
     assert.doesNotMatch(body, /"state":"live"/);
   } finally {
     lakePayloadOverride = null;
+  }
+});
+
+test('SSE closes before its concurrency lease expires and admits the reconnect', async (context) => {
+  const originalHeader = process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
+  process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER = 'x-real-ip';
+  context.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: uiTime });
+  const limiter = createDistributedAdmission({
+    getRedisUrl: () => '',
+    isKubernetesRuntime: () => false,
+    now: () => Date.now(),
+  });
+  let released = 0;
+  context.mock.method(distributedAdmission, 'acquire', async (options: AdmissionRequest) => {
+    const admission = await limiter.acquire(options);
+    if (admission.status !== 'acquired') return admission;
+    return {
+      ...admission,
+      release: async () => {
+        released += 1;
+        await admission.release();
+      },
+    };
+  });
+  const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
+  const makeRequest = () =>
+    new Request('https://app.example.test/api/stocks/stream?series=UI%7C1d', {
+      headers: { 'x-real-ip': '192.0.2.41' },
+    });
+  try {
+    let closed = 0;
+    const responses = await Promise.all(Array.from({ length: 6 }, () => GET(makeRequest())));
+    const finished = responses.map(async (response) => {
+      assert.equal(response.status, 200);
+      const reader = response.body!.getReader();
+      readers.push(reader);
+      while (true) {
+        if ((await reader.read()).done) break;
+      }
+      closed += 1;
+    });
+    const rejected = await GET(makeRequest());
+    assert.equal(rejected.status, 429);
+    assert.equal(rejected.headers.get('retry-after'), '60');
+    assert.equal(rejected.headers.get('x-ratelimit-reset'), String(uiTime / 1000 + 60));
+    assert.deepEqual(await rejected.json(), {
+      error: { code: 'RATE_LIMITED', message: 'Rate limit reached. Wait a moment and try again.' },
+    });
+
+    context.mock.timers.tick(14 * 60_000);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(closed, 6, 'all live connections must close before their 15-minute leases expire');
+    await Promise.all(finished);
+    assert.equal(released, 6);
+
+    const reconnect = await GET(makeRequest());
+    assert.equal(reconnect.status, 200);
+    await reconnect.body!.cancel();
+    assert.equal(released, 7, 'cancelling the reconnect releases its own admission exactly once');
+    context.mock.timers.tick(15 * 60_000);
+    assert.equal(released, 7, 'cancelled streams leave no lifetime callback behind');
+  } finally {
+    await Promise.all(readers.map((reader) => reader.cancel()));
+    if (originalHeader === undefined) delete process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
+    else process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER = originalHeader;
+  }
+});
+
+test('SSE releases admission when its request aborts before the stream starts', async (context) => {
+  const originalHeader = process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
+  process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER = 'x-real-ip';
+  let released = 0;
+  context.mock.method(distributedAdmission, 'acquire', async () => ({
+    status: 'acquired' as const,
+    release: async () => {
+      released += 1;
+    },
+  }));
+  const controller = new AbortController();
+  controller.abort();
+  const callsBefore = lakeCalls;
+  let response: Response | undefined;
+  try {
+    response = await GET(
+      new Request('https://app.example.test/api/stocks/stream?series=UI%7C1d', {
+        headers: { 'x-real-ip': '192.0.2.42' },
+        signal: controller.signal,
+      }),
+    );
+    assert.equal(released, 1);
+    assert.equal(lakeCalls, callsBefore, 'an aborted subscriber must not start polling');
+    assert.equal(await response.text(), '');
+  } finally {
+    if (!response?.body?.locked) await response?.body?.cancel();
+    if (originalHeader === undefined) delete process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
+    else process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER = originalHeader;
+  }
+});
+
+test('SSE exposes a structured retryable error when distributed admission is unavailable', async (context) => {
+  const originalHeader = process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
+  process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER = 'x-real-ip';
+  context.mock.method(distributedAdmission, 'acquire', async () => ({ status: 'unavailable' }));
+  const callsBefore = lakeCalls;
+  try {
+    const response = await GET(
+      new Request('https://app.example.test/api/stocks/stream?series=UI%7C1d', {
+        headers: { 'x-real-ip': '192.0.2.43' },
+      }),
+    );
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(response.headers.get('retry-after'), '60');
+    assert.deepEqual(await response.json(), {
+      error: { code: 'UNAVAILABLE', message: 'Request protection is temporarily unavailable.' },
+    });
+    assert.equal(lakeCalls, callsBefore);
+  } finally {
+    if (originalHeader === undefined) delete process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
+    else process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER = originalHeader;
   }
 });

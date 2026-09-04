@@ -83,7 +83,7 @@ jobs:
             '^(packages/|benchmarks/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|tsconfig.*\.json$|vite\.facade\.config\.ts$|scripts/write-root-facade-types\.cjs$|\.eslintrc\.json$|\.prettierrc$)'
             '^(services/market-data/|services/python-runner/|scripts/|infra/supabase/|infra/proxy/|services/[^/]+\.ts$|docker-compose\.yml$|\.dockerignore$)'
             '^(services/scanner/|services/[^/]+\.ts$|\.dockerignore$)'
-            '^(app/procharts/|Dockerfile$|\.dockerignore$)'
+            '^(app/procharts/|design/tokens\.css$|Dockerfile$|\.dockerignore$)'
             '^services/python-runner/'
             '^(infra/kubernetes/|scripts/validate-kubernetes\.py$|scripts/tests/kubernetes-manifests\.test\.sh$)'
           )
@@ -252,13 +252,17 @@ jobs:
       working-directory: app/procharts
       run: npm ci
 
-    - name: Test admin security and typecheck the app
+    - name: Test admin security, app contracts, and typecheck the app
       working-directory: app/procharts
       run: >-
         npm run test:admin-credentials &&
         npm run test:admin-login-rate-limit &&
         npm run test:ready &&
         npm run test:release-contract &&
+        npm run test:api-error &&
+        npm run test:backtester-service &&
+        npm run test:stock-stream-route &&
+        npm run test:design-token-parity &&
         npx tsc -p tsconfig.json --noEmit --pretty false
 
   app-image:

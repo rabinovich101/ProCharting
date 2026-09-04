@@ -29,8 +29,8 @@ export const dynamic = 'force-dynamic';
 const HEARTBEAT_MS = 20_000;
 const SHARED_CACHE_MAX_ENTRIES = 200;
 // One browser tab holds one stream; the cap allows a handful of tabs per address while
-// stopping a caller from pinning open an unbounded number of polling connections. The lease
-// outlives the poll interval so a wedged connection is reclaimed rather than leaked.
+// stopping a caller from pinning open an unbounded number of polling connections. End each
+// response before its lease expires; EventSource reconnects and acquires a fresh slot.
 //
 // `whenAddressUnknown: 'admit'` below is load-bearing. Without a configured
 // BACKTESTER_TRUSTED_CLIENT_IP_HEADER every caller resolves to the same `unknown` identity, so
@@ -40,6 +40,7 @@ const MAX_CONCURRENT_STREAMS_PER_IP = 6;
 const MAX_STREAM_OPENS_PER_WINDOW = 60;
 const STREAM_RATE_WINDOW_MS = 60_000;
 const STREAM_LEASE_TTL_MS = 15 * 60_000;
+const MAX_STREAM_DURATION_MS = 14 * 60_000;
 
 interface CanonicalTailResult {
   candles: CanonicalStockCandle[];
@@ -126,6 +127,7 @@ export async function GET(request: Request) {
   // many connections one caller could hold open. The lease is released from `stop()` below,
   // which both the stream's cancel() and the request abort listener already call
   // (rate-limiting.md 1).
+  const streamDeadline = Date.now() + MAX_STREAM_DURATION_MS;
   const admission = await admitAnonymousRequest(request, {
     concurrencyPerIp: MAX_CONCURRENT_STREAMS_PER_IP,
     group: 'stocks-stream',
@@ -143,6 +145,7 @@ export async function GET(request: Request) {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  let lifetimeTimer: ReturnType<typeof setTimeout> | null = null;
   let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
   const lastSentBySeries = new Map<string, Map<number, string>>();
   const lastLegacyBarTimeBySymbol = new Map<string, number>();
@@ -153,8 +156,16 @@ export async function GET(request: Request) {
     stopped = true;
     if (timer !== null) clearTimeout(timer);
     if (heartbeatTimer !== null) clearInterval(heartbeatTimer);
+    if (lifetimeTimer !== null) clearTimeout(lifetimeTimer);
     timer = null;
     heartbeatTimer = null;
+    lifetimeTimer = null;
+    request.signal.removeEventListener('abort', stop);
+    try {
+      controller?.close();
+    } catch {
+      // A cancelled stream is already closed by the consumer.
+    }
     if (!alreadyStopped) void admission.release();
   };
 
@@ -240,6 +251,12 @@ export async function GET(request: Request) {
   const body = new ReadableStream<Uint8Array>({
     start(streamController) {
       controller = streamController;
+      request.signal.addEventListener('abort', stop, { once: true });
+      if (request.signal.aborted || Date.now() >= streamDeadline) {
+        stop();
+        return;
+      }
+      lifetimeTimer = setTimeout(stop, streamDeadline - Date.now());
       send({
         type: 'subscribed',
         series: subscriptions,
@@ -262,7 +279,6 @@ export async function GET(request: Request) {
     },
   });
 
-  request.signal.addEventListener('abort', stop, { once: true });
   return new Response(body, {
     headers: {
       'Cache-Control': 'no-cache, no-transform',

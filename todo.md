@@ -4197,3 +4197,97 @@ mandates, and clearing it means annotating 155 functions.
 The two items step 6 deliberately left (`memo()` on the leaves, `useState` clusters into Zustand)
 are unchanged and still blocked behind the same prerequisite: ~60 `useCallback`s with correct
 dependency arrays inside an 11,000-line component, which wants a profile to target.
+
+
+## PRs #341-343 independent review (2026-09-04)
+
+Scope: review the merged compliance changes against CLAUDE.md, docs/guidelines.md,
+existing feature boundaries, and the React performance skill. Preserve the existing
+user edits in CLAUDE.md and annotate-tmp.mjs. Fix demonstrated defects with minimal
+changes; do not turn this review into a general cleanup of legacy lint or chart state.
+
+### Checklist
+
+- [x] Identify the PR commits and effective rules; start a review branch from merged main.
+- [x] Review #341 security, error boundaries, exhaustive dispatch, lint and CI coverage.
+- [x] Review #342 drawing extraction for behavior preservation, dependency direction,
+  state capture, and test coverage.
+- [x] Review #343 structured API errors, all affected consumers, design-token parity,
+  and naming changes.
+- [x] Reproduce concrete findings and apply focused fixes with regression coverage.
+- [x] Run relevant unit tests, type checking and lint; distinguish existing failures.
+- [x] Verify changed behavior with Playwright and browser DevTools diagnostics.
+- [x] Update ARCHITECTURE.md with newly established contracts or findings.
+- [x] Record review results and limits below; commit only review changes.
+- [ ] Push the review branch (blocked by github.com DNS resolution).
+- [x] Remove temporary review/browser artifacts and verify remaining working-tree edits.
+
+### Review
+
+Completed technical review on 2026-09-05. The architectural direction is sound,
+but the original compliance work was incomplete and its verification missed defects.
+
+**Fixed findings**
+
+1. **P1: live SSE connections outlasted their admission leases.** The lease expired
+   after 15 minutes while polling connections stayed alive indefinitely, allowing
+   further connections beyond the six-stream cap. Each response now ends at 14
+   minutes; native EventSource reconnects and reacquires admission. All stop paths
+   clear timers, close the response, remove the abort listener, and release once.
+2. **P2: aborted stream admission leaked work/capacity.** An already-aborted request
+   could finish asynchronous admission and start polling because its abort event had
+   already fired. It now closes and releases without polling.
+3. **P2: the API migration missed local error branches.** Anonymous throttling and
+   storage failure (429/503), and backtester oversized/timeout/connection failures
+   (413/503), still emitted strings. All now use the shared structured contract.
+   Limiter reset headers also now carry Unix seconds instead of the literal 60.
+4. **P2: regression tests were broken or absent from CI.** On fd49f5c (before #343),
+   all 17 backtester tests pass; on merged #343 only 9 pass. The new alias was absent
+   from the test resolver and old assertions still expected flat errors. Repaired
+   those checks, added a connection-failure case and retained six scanner browser
+   cases for structured, legacy, and HTML failures. CI now runs API-error,
+   backtester, stock-stream and design-token contracts; token-only changes trigger
+   app checks.
+5. **P3: API code parsing asserted an unvalidated union.** The reader now returns
+   null for unknown, empty, or non-string codes instead of inventing type safety.
+
+**Architecture assessment**
+
+- #341 improves authorization, admission, route fallbacks and explicit dispatch.
+  Its security admission lifecycle needed the fixes above. Legacy lint remains an
+  advisory CI step, so a green pipeline still does not mean full rule compliance.
+- #342 is a behavior-preserving extraction: 162 moved declarations and both canvas
+  call sites were compared against the original. Geometry/rendering helpers keep
+  React and store ownership outside their modules. No introduced drawing regression
+  was found. The workspace remains 15,509 lines and the painter 1,823 lines; this is
+  useful separation, not completion of the larger decomposition. Broad state/store
+  rewrites and speculative memoization are outside this review.
+- #343's shared leaf-level error module and tolerant consumers are appropriate.
+  Upstream proxy payloads intentionally remain passthrough; generated local errors
+  must follow the application contract. Naming and token-parity changes are scoped.
+
+**Verification**
+
+- Backtester service: 18/18 pass after repair (baseline comparison above).
+- Stock-stream/admission suites: 26 pass, one optional real-Redis test skipped;
+  new tests reproduce expired active leases and pre-start aborts before the fix.
+- API error and seven-token canvas parity checks pass. Asset details, symbol search,
+  shared indicators, MCP backtester, auth middleware and public-config checks pass.
+- Playwright: 47/48 pass across scanner, Fibonacci extension and drawing timeframe
+  anchoring. All six new error cases pass. The one scanner empty-state test expects
+  obsolete "Scanning selected markets..." text; reproduced the identical assertion
+  failure on fd49f5c. No unrelated product change was made for this pre-existing test.
+- Chromium DevTools Protocol: live 404 screen rendered, response carried DENY and
+  nosniff headers, and no Runtime exceptions were reported. Next.js 15 has no MCP
+  runtime endpoint, so CDP supplied the runtime diagnostics.
+- Package type checking passes. App tsc still reports the pre-existing missing
+  mdx/types declaration. Changed production/spec lint passes with existing warnings;
+  diff whitespace checks pass. Broad lint is still non-clean. A concurrent external
+  task edited service type annotations during the review, so its changing lint
+  counts are not attributed to these fixes.
+- No production deployment was performed. Existing CLAUDE.md edits and the separate
+  service/scanner-core annotation work are preserved and excluded from this commit.
+
+Delivery: review files are isolated in their own commit. The independent annotation
+commit f7354d6 and the user edit in CLAUDE.md are preserved. Push is blocked by this
+machine failing to resolve github.com; the review artifacts have been cleaned.

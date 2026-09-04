@@ -1,5 +1,28 @@
 # ProCharting Architecture
 
+## API failures and anonymous stock streams
+
+`app/procharts/lib/api-error.ts` defines locally generated API failures as
+`{ error: { code, message } }`. The backtester proxy and anonymous admission limiter
+use this contract for body-size limits, timeouts, connection failures, throttling,
+and unavailable admission storage. Raw upstream responses remain streamed through
+with their status and retry metadata; browser readers accept both structured and
+legacy string errors, with a plain fallback for non-JSON proxy responses.
+
+Anonymous stock SSE admission allows six concurrent streams and 60 opens per minute
+per trusted client address. Each admitted response closes after at most 14 minutes,
+before its 15-minute concurrency lease expires. Native EventSource reconnects and
+receives a fresh snapshot under a new admission. Abort, cancellation, and timed EOF
+share cleanup that closes the response, clears polling/heartbeat/lifetime timers,
+and releases the lease once. Requests aborted while awaiting admission never start
+polling. Without a configured trusted address header the stream retains the existing
+unknown-address admission policy so unrelated users do not share a six-stream cap.
+
+Limiter failures expose `Retry-After` as delay seconds and `X-RateLimit-Reset` as
+Unix epoch seconds. The app CI gate runs API-error, backtester-proxy, stock-stream,
+and canvas-token contract tests; changing only `design/tokens.css` also triggers it.
+The broader legacy lint audit remains advisory and is not a compliance guarantee.
+
 ## Repository and Next.js module boundaries
 
 ProCharting is a pnpm monorepo with three intentionally different ownership
