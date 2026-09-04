@@ -10,8 +10,8 @@ What is this element, where does it live in the app, and why does it exist?
 
 ## Reference
 
-Screenshot / link / written intent this must match (e.g. TradingView capture in
-`design-audit/`, a mockup, or a described behavior).
+Screenshot / link / written intent this must match (e.g. a TradingView capture
+recorded under `design/qa/<date>-<slug>/`, a mockup, or a described behavior).
 
 ## Anatomy
 

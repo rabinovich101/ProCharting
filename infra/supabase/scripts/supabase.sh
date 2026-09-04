@@ -492,6 +492,103 @@ run_runtime() {
   )
 }
 
+migration_matches_phase() {
+  selected_phase="$1"
+  selected_name="$2"
+
+  case "$selected_phase:$selected_name" in
+    pre-market-data:*.post-market-data.sql) return 1 ;;
+    post-market-data:*.post-market-data.sql) return 0 ;;
+    post-market-data:*) return 1 ;;
+    all:*) return 0 ;;
+  esac
+
+  return 0
+}
+
+sha256_stream() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 | awk '{print $1}'
+  else
+    require_cmd openssl
+    openssl dgst -sha256 | sed 's/^.*= //'
+  fi
+}
+
+# Hash the exact SQL selected for a phase plus this runner. Historical migration
+# files deliberately remain replayable: editing one changes the fingerprint and
+# causes the complete phase to run again. The database stores the result only
+# after every selected file succeeds.
+migration_phase_fingerprint() (
+  fingerprint_phase="$1"
+  {
+    printf 'phase=%s\n' "$fingerprint_phase"
+    printf 'runner=infra/supabase/scripts/supabase.sh\n'
+    cat "$SCRIPT_DIR/supabase.sh"
+
+    for fingerprint_migration in "$MIGRATIONS_DIR"/*.sql; do
+      [ -f "$fingerprint_migration" ] || continue
+      fingerprint_name="$(basename "$fingerprint_migration")"
+      migration_matches_phase "$fingerprint_phase" "$fingerprint_name" || continue
+      printf '\nfile=%s\n' "$fingerprint_name"
+      cat "$fingerprint_migration"
+    done
+  } | sha256_stream
+)
+
+migration_db_psql() {
+  (
+    cd "$RUNTIME_DIR"
+    docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1 "$@"
+  )
+}
+
+ensure_migration_fingerprint_table() {
+  migration_db_psql -q <<'SQL'
+create schema if not exists procharting_internal;
+revoke all on schema procharting_internal from public;
+
+create table if not exists procharting_internal.migration_phase_fingerprints (
+  phase text primary key,
+  fingerprint text not null check (fingerprint ~ '^[0-9a-f]{64}$'),
+  applied_at timestamptz not null default now()
+);
+
+revoke all on table procharting_internal.migration_phase_fingerprints from public;
+SQL
+}
+
+migration_phase_fingerprint_applied() {
+  applied_phase="$1"
+  expected_fingerprint="$2"
+  applied_fingerprint="$(
+    migration_db_psql -qAt \
+      -v migration_phase="$applied_phase" <<'SQL'
+select fingerprint
+from procharting_internal.migration_phase_fingerprints
+where phase = :'migration_phase';
+SQL
+  )"
+
+  [ "$applied_fingerprint" = "$expected_fingerprint" ]
+}
+
+record_migration_phase_fingerprint() {
+  recorded_phase="$1"
+  recorded_fingerprint="$2"
+  migration_db_psql -q \
+    -v migration_phase="$recorded_phase" \
+    -v migration_fingerprint="$recorded_fingerprint" <<'SQL'
+insert into procharting_internal.migration_phase_fingerprints (phase, fingerprint, applied_at)
+values (:'migration_phase', :'migration_fingerprint', now())
+on conflict (phase) do update
+set fingerprint = excluded.fingerprint,
+    applied_at = excluded.applied_at;
+SQL
+}
+
 apply_migrations() {
   phase="${1:-all}"
   [ "$#" -le 1 ] || die "migrate accepts at most one phase."
@@ -503,29 +600,72 @@ apply_migrations() {
   ensure_runtime
   require_cmd docker
 
+  ensure_migration_fingerprint_table
+
+  pre_fingerprint="$(migration_phase_fingerprint pre-market-data)"
+  post_fingerprint="$(migration_phase_fingerprint post-market-data)"
+  migrations_current=false
+
+  if [ "${PROCHARTS_MIGRATION_FORCE:-0}" != "1" ]; then
+    case "$phase" in
+      pre-market-data)
+        migration_phase_fingerprint_applied "$phase" "$pre_fingerprint" && migrations_current=true
+        ;;
+      post-market-data)
+        migration_phase_fingerprint_applied "$phase" "$post_fingerprint" && migrations_current=true
+        ;;
+      all)
+        if migration_phase_fingerprint_applied pre-market-data "$pre_fingerprint" &&
+          migration_phase_fingerprint_applied post-market-data "$post_fingerprint"; then
+          migrations_current=true
+        fi
+        ;;
+    esac
+  fi
+
+  if [ "$migrations_current" = true ]; then
+    echo "Supabase $phase migrations unchanged; already applied."
+    return 0
+  fi
+
   found=false
   for migration in "$MIGRATIONS_DIR"/*.sql; do
     [ -f "$migration" ] || continue
     migration_name="$(basename "$migration")"
-    case "$phase:$migration_name" in
-      pre-market-data:*.post-market-data.sql) continue ;;
-      post-market-data:*.post-market-data.sql) ;;
-      post-market-data:*) continue ;;
-    esac
+    migration_matches_phase "$phase" "$migration_name" || continue
     found=true
     echo "Applying $migration_name..."
-    (
+    # Checked explicitly rather than left to `set -e`: errexit is suppressed
+    # whenever a caller runs this function inside a condition, and the ledger
+    # below turns a missed failure from "replayed next deploy" into "never
+    # applied again".
+    if ! (
       cd "$RUNTIME_DIR"
       docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$migration"
-    )
+    ); then
+      echo "ERROR: $migration_name failed; not recording the $phase fingerprint." >&2
+      return 1
+    fi
   done
 
   if [ "$found" = true ]; then
     echo "Reloading PostgREST schema cache..."
-    (
+    if ! (
       cd "$RUNTIME_DIR"
       docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema';"
-    )
+    ); then
+      echo "ERROR: PostgREST schema reload failed; not recording the $phase fingerprint." >&2
+      return 1
+    fi
+
+    case "$phase" in
+      pre-market-data) record_migration_phase_fingerprint "$phase" "$pre_fingerprint" ;;
+      post-market-data) record_migration_phase_fingerprint "$phase" "$post_fingerprint" ;;
+      all)
+        record_migration_phase_fingerprint pre-market-data "$pre_fingerprint"
+        record_migration_phase_fingerprint post-market-data "$post_fingerprint"
+        ;;
+    esac
   else
     echo "No Supabase $phase migrations found."
   fi

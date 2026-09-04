@@ -46,8 +46,9 @@ const currentRefreshes = new Map<string, Promise<CurrentStockRefreshResult | nul
 const refreshCurrentStockSnapshot = (
   identity: StockCandleSnapshotIdentity,
   limit: number,
+  allowPartial = false,
 ): Promise<CurrentStockRefreshResult | null> => {
-  const key = `${stockCandleSnapshotKey(identity)}\u0000${limit}`;
+  const key = `${stockCandleSnapshotKey(identity)}\u0000${limit}\u0000${allowPartial ? 'partial' : 'full'}`;
   const cached = currentRefreshes.get(key);
   if (cached) return cached;
 
@@ -59,14 +60,19 @@ const refreshCurrentStockSnapshot = (
       limit,
       endTime: Date.now(),
       refreshTail: true,
+      allowPartial,
     });
     if (!lakeResult) return null;
 
-    const snapshot = await stockCandleSnapshotStore.storeSnapshot(identity, lakeResult.candles, {
-      confirmed: lakeResult.refresh === 'fresh',
-      coverageLimit: limit,
-    });
-    if (!snapshot && lakeResult.candles.length > 0) return null;
+    const persistResult = !allowPartial || lakeResult.refresh === 'fresh';
+    const snapshot = persistResult
+      ? await stockCandleSnapshotStore.storeSnapshot(identity, lakeResult.candles, {
+          confirmed: lakeResult.refresh === 'fresh',
+          coverageLimit:
+            lakeResult.refresh === 'fresh' ? limit : Math.min(limit, lakeResult.candles.length),
+        })
+      : null;
+    if (persistResult && !snapshot && lakeResult.candles.length > 0) return null;
     return { candles: lakeResult.candles, refresh: lakeResult.refresh, snapshot };
   })();
   setBoundedCacheEntry(currentRefreshes, key, request, SHARED_REFRESH_MAX_ENTRIES);
@@ -240,15 +246,29 @@ export async function GET(request: Request) {
   }
 
   const confirmationRequested = searchParams.get('confirm') === 'true';
+  const partialBootstrapRequested =
+    !confirmationRequested && searchParams.get('partial') === 'true';
   const identity = createStockCandleSnapshotIdentity({ venue, symbol, interval });
   // Redis/L1 lookup and the canonical lake refresh are independent. Starting
   // them together avoids a cold-cache Redis -> lake waterfall; a cache hit can
   // still return immediately while `after()` keeps this same refresh alive.
   const cachedSnapshotPromise = stockCandleSnapshotStore.get(identity);
-  const refreshPromise = refreshCurrentStockSnapshot(identity, limit);
+  const refreshPromise = refreshCurrentStockSnapshot(identity, limit, partialBootstrapRequested);
+  const refreshCompletion = partialBootstrapRequested
+    ? refreshPromise.then((refreshed) =>
+        refreshed?.refresh === 'fresh'
+          ? refreshed
+          : refreshCurrentStockSnapshot(identity, limit, false),
+      )
+    : refreshPromise;
+  if (partialBootstrapRequested) continueAfterResponse(refreshCompletion);
   const cachedSnapshot = await cachedSnapshotPromise;
   request.signal.throwIfAborted();
-  if (!confirmationRequested && cachedSnapshot && cachedSnapshot.coverageLimit >= limit) {
+  if (
+    !confirmationRequested &&
+    cachedSnapshot &&
+    (cachedSnapshot.coverageLimit >= limit || partialBootstrapRequested)
+  ) {
     // A cached canonical window is displayable immediately, but only the
     // concurrently refreshed lake/SSE tail can confirm it as live.
     if (Date.now() - cachedSnapshot.storedAt <= SNAPSHOT_IMMEDIATE_MAX_AGE_MS) {

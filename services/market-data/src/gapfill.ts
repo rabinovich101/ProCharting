@@ -136,6 +136,8 @@ export interface LakeCandlesRequest {
   end: number;
   start?: number;
   refreshTail?: boolean;
+  /** Return existing canonical rows before a missing head or tail is filled. */
+  allowPartial?: boolean;
   signal?: AbortSignal;
 }
 
@@ -241,7 +243,7 @@ const waitForClaimedBootstrap = async (
           provider,
           claim.start,
           claim.end,
-          config.fetchWindowCooldownMs,
+          config.tailRefreshBucketMs,
         ),
       ),
     );
@@ -281,6 +283,9 @@ export const getLakeCandles = async (
   const initial = await readCached(db, request);
   request.signal?.throwIfAborted();
   const fetches = planGapFill(boundsOf(initial), request, config.tailStaleCapMs);
+  if (request.allowPartial && initial.length > 0 && fetches.length > 0) {
+    return { candles: initial, source: 'db', refresh: 'degraded' };
+  }
   const providerMode = getStockProviderMode(request.symbol, request.interval, request.end);
 
   let upserted = 0;
@@ -302,6 +307,8 @@ export const getLakeCandles = async (
         const tailBucketStart =
           Math.floor(Date.now() / config.tailRefreshBucketMs) * config.tailRefreshBucketMs;
         if (range.refreshTail && initial.length === 0) {
+          // A zero-candle live response is only short-lived evidence, so a
+          // following relay cycle can recover from a temporarily empty upstream.
           const recentlyCompleted = await Promise.all(
             (['yahoo', 'alpaca'] as const).map((provider) =>
               wasWindowFetchedRecently(
@@ -312,7 +319,7 @@ export const getLakeCandles = async (
                 provider,
                 claimStart,
                 claimEnd,
-                config.fetchWindowCooldownMs,
+                config.tailRefreshBucketMs,
               ),
             ),
           );

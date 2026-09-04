@@ -3303,6 +3303,292 @@ community filter, and found no devtools warnings or errors. Temporary chunk,
 analysis, build-script, and local-server artifacts were removed. The independent
 artifact review found no integrity defects or credentials; machine-local
 Graphify root/interpreter guards remain ignored rather than entering Git.
+
+---
+
+# Cold intraday chart loading and non-JSON failure recovery (2026-09-03)
+
+The production recording shows MU daily loading quickly while 5m/15m/30m waits
+5–23 seconds, sometimes returns an empty pane, and sometimes displays an HTML
+doctype JSON parse error. A small live tail can arrive before the wider opening
+window, after which history fills page by page. The deployment had restarted the
+app and market-data containers 21 minutes earlier, exposing this cold-series path.
+
+## Plan and checklist
+
+- [x] Trace the opening HTTP request, pre-hydration replay, stock SSE tail,
+      confirmation repair, market-data gap fill, provider deadlines, and pane
+      error ownership.
+- [x] Verify the production release, restart timing, health state, current API
+      timings, and browser behavior; establish that the incident is
+      intraday/cold-path specific rather than a browser freeze.
+- [x] Add an explicit partial-bootstrap contract from the opening chart request
+      through the stock route to the lake. When canonical database or snapshot
+      rows exist, paint them immediately as unconfirmed instead of waiting for
+      missing history.
+- [x] Keep correctness and eventual completeness: start one full background
+      refresh for a partial response, keep confirmation authoritative, and do
+      not let the stream's 10-row tail suppress a wider cold bootstrap.
+- [x] Size the cold stock confirmation repair to the pane's actual opening/history
+      need so it can share the opening refresh instead of always launching an
+      unrelated 1,000-row bootstrap.
+- [x] Parse market-data responses by status and content type so an HTML
+      proxy/runtime response becomes a stable, actionable error rather than an
+      exposed JSON syntax exception.
+- [x] Prevent stale blocking overlays after candles arrive: successful canonical
+      or history data must clear an older error, and an error must not cover a
+      non-empty chart.
+- [x] Add focused unit and route coverage for partial snapshot/database paint,
+      background full refresh, confirmation isolation/coalescing, non-JSON
+      responses, and stale-error presentation.
+- [x] Update `ARCHITECTURE.md` with the two-stage stock bootstrap contract and
+      request ownership.
+- [x] Run focused suites, full app and market-data tests, TypeScript, lint,
+      production build, Playwright cold-load and timeframe-switch checks, and
+      browser developer-log inspection.
+- [x] Review only task-owned changes, remove temporary browser/test artifacts,
+      commit, push, and leave both worktrees clean.
+
+## Review
+
+The delay was a cold intraday data-path problem, not an image upload, browser
+memory, or server RAM problem. After the deployment restart, an intraday series
+could already have canonical rows in Postgres while still missing part of its
+requested opening window. The lake waited for the upstream provider to fill the
+missing range before returning those existing rows. At the same time the pane
+started differently sized 300-row opening, 10-row SSE, and 1,000-row confirmation
+requests, so request deduplication could not combine the expensive work. The raw
+HTML error in the recording was a non-JSON proxy/runtime response parsed unconditionally as
+JSON, and the resulting error could remain over a chart after candles arrived.
+
+Stock opening requests now opt into `partial=true`. Canonical Redis or Postgres
+rows paint immediately as degraded and unconfirmed while one matching full refresh
+continues in the background. Confirmation and historical pagination stay
+authoritative, the SSE 10-row bootstrap cannot claim wider coverage, and partial
+results do not overwrite the shared snapshot cache. Confirmation reuses the
+pane's opening or loaded depth, capped at 1,000, so the common 300-row opening and
+repair share the same full refresh. The client converts non-JSON failures into a
+stable status error, successful data clears older errors, and an error cannot hide
+a non-empty chart.
+
+Verification passed: 76 focused candle tests, 17 stock-route tests, 24 gap-fill
+tests, the full app test chain, and the full market-data suite (287 passed, 1
+skipped). Root TypeScript, both production builds, and targeted lint for every
+changed production app file passed. Repository-wide lint still reports the same
+108 pre-existing errors in unrelated middleware and scanner-core files. Browser
+verification passed the complete six-test deep-link suite, the two focused cold
+load/error cases, the 30-minute stock timeframe switch, and the scroll-triggered
+history page, with console and page-error inspection in the cold-load coverage.
+The July stock test's eager 4,200-bar expectation was updated to the current
+August 29 on-demand history contract; the dedicated scroll test proves pagination
+still works. Final diff review found no remaining correctness or scope issue.
+
+---
+
+# Empty live-bootstrap recovery follow-up (2026-09-03)
+
+## Goal
+
+Prevent a successful zero-candle provider response from freezing the same cold
+stock opening request behind the general one-hour fetch-window cooldown. Keep
+cross-replica request coalescing and separate 10-row SSE / wider pane claim
+identities intact.
+
+## Plan and checklist
+
+- [x] Bound empty live-bootstrap evidence to the existing ten-second relay/claim
+      cadence while retaining the one-hour cooldown for historical ranges and
+      existing per-bucket populated-tail refresh.
+- [x] Add regression coverage proving an identical zero-candle bootstrap retries
+      after the next eligible live bucket, but not concurrently or within the
+      same bucket.
+- [x] Preserve distinct narrow SSE and wide pane bootstrap ownership.
+- [x] Correct incident documentation so the recording establishes a non-JSON
+      response without attributing its exact status or the emitting proxy layer.
+- [x] Update `ARCHITECTURE.md` with the short-lived negative-evidence contract.
+- [x] Run focused and full market-data tests, TypeScript, build, and browser cold
+      opening recovery checks.
+- [x] Review the final diff, remove test artifacts, commit, push, and leave both
+      worktrees clean.
+
+## Review
+
+Successful zero-candle live bootstrap evidence now uses the ten-second tail
+refresh cooldown instead of the general one-hour fetch-window cooldown. Duplicate
+waiters still observe the completed claim, historical empty windows retain the
+one-hour rule, and 10-row SSE and wider pane requests keep distinct stable claim
+identities.
+
+The regression starts with successful empty Yahoo responses, proves concurrent
+duplicate and wider requests make only two upstream calls, proves an immediate
+retry stays suppressed, then advances well under one hour and verifies the same
+request recovers when the provider returns a candle. Verification passed the
+24-test focused gap-fill suite, the full market-data suite (287 passed, 1 skipped),
+the market-data production build, root TypeScript, formatting, and all six
+Playwright deep-link cases with console and page-error inspection.
+
+
+---
+
+# Empty live-bootstrap post-review hardening (2026-09-03)
+
+## Goal
+
+Close the stale-evidence waiter race found in review, validate that MU 5m/15m
+are supported by the current provider path, and decide whether permanent empty
+series need a shared retry ceiling before release.
+
+## Plan and checklist
+
+- [x] Trace the new-bucket owner/duplicate waiter race against persisted claim
+      timestamps.
+- [x] Align duplicate bootstrap waiters with the short live evidence horizon.
+- [x] Extend the regression so concurrent recovery requests both receive the
+      owner's newly persisted candle.
+- [x] Query MU 5m/15m through the real service adapter.
+- [x] Evaluate a bounded cross-request backoff for permanently empty live series.
+- [x] Update `ARCHITECTURE.md` with the waiter evidence contract.
+- [x] Run focused/full tests, TypeScript, build, and Playwright browser checks.
+- [x] Review, commit with rationale, push, and leave both worktrees clean.
+
+## Review
+
+The duplicate waiter now uses the same ten-second evidence horizon as the outer
+empty-bootstrap gate. A completion rejected as stale by the outer gate can no
+longer release a duplicate while the new bucket owner is still fetching. The
+regression launches two identical recovery requests and proves both receive the
+owner's candle while only one new upstream call runs.
+
+MU 5m and 15m are supported: the real Yahoo service path returned 313 and 339
+bars respectively. A separate exact 10-row stream replay returned zero before
+the regular session because its padded windows cover only five and fifteen hours;
+that narrow empty is expected, while the independent 300-row pane request should
+still return prior-session history. The production SSH target timed out, so the
+incident's `-10` versus `-300` evidence rows could not be inspected directly.
+
+A permanently empty SSE identity can still make six logical lake fetches per
+minute. Claims coalesce identical viewers and replicas, but the risk scales with
+distinct symbols and intervals. Before a busy public rollout, add shared adaptive
+backoff on the provider-keyed fetch-window row (10s, 30s, 2m, then 10m; reset on
+success). This needs a small schema change to preserve atomic cross-replica
+behavior and request-shape isolation, so it remains a separate capacity change.
+
+Verification passed the focused 24-test gap-fill suite, the full market-data
+suite (287 passed, 1 skipped), the market-data build, root TypeScript, and all six
+Playwright deep-link cases with console and page-error inspection.
+
+---
+
+# Reduce VM deployment latency (2026-09-03)
+
+Goal: shorten ordinary production VM deployments without weakening the existing
+database ordering, service health gates, immutable image release, blue-green
+cutover, rollback, or SSE drain guarantees.
+
+## Investigation
+
+- [x] Inspect the VM and Kubernetes workflows, Docker build boundaries, release
+      script, migration runner, and existing deployment tests.
+- [x] Measure recent successful Actions runs and isolate build time from the VM
+      release stages.
+- [x] Verify whether clearing the build or VM image cache would address the
+      observed delay.
+
+**Clearing caches would make this worse, not better.** The build job is fast
+*because* the Actions caches are working (run 33749850188): app 1m50s,
+market-data 28s, scanner 9s, python-runner 10s — about 3 minutes total. Recent
+end-to-end deploys run 15–22 minutes, split into a 3–9.5 minute build and a
+6.5–12 minute VM release. The VM release is the addressable half.
+
+Measured breakdown of an app-only release (run 33731511003, PR #331, which
+touched only `app/procharts/**` and `design/**`):
+
+| Stage | Duration |
+| --- | --- |
+| pre-market-data migrations, all 27 files replayed | 56s |
+| market-data pull (15s) + recreate + health gate | 57s |
+| post-market-data migration | 13s |
+| scanner pull (18s) + recreate + health gate | 62s |
+| app pull + start slot + readiness gate | 60s |
+| blue/green drain (90s) + stop | 97s |
+| prune + final probe | 25s |
+| **Total** | **6m10s** |
+
+That release replayed 27 unchanged migrations and recreated market-data and
+scanner although no file under `services/market-data`, `services/scanner`,
+`packages/proscript`, or `packages/scanner-core` had changed. The service
+Dockerfiles are already correctly scoped — they `COPY` per-service paths rather
+than the whole repo — which is why those pulls took only 15s and 18s: the layers
+were byte-identical and already local. Only the recreate and health-gate work was
+wasted.
+
+## Plan and checklist
+
+- [x] Add deterministic fingerprints for the migration set and each service's
+      complete build/runtime inputs.
+- [x] On a normal release of the checked-out commit, skip an unchanged migration
+      set and reuse unchanged market-data/scanner containers only after their
+      full health probes pass.
+- [x] Preserve explicit force/disable controls and make a source/tag mismatch
+      take the conservative full-deploy path.
+- [x] Add focused regression coverage for the fast path, unhealthy-service
+      fallback, forced path, and the rollback-shaped tag mismatch.
+- [x] Update `ARCHITECTURE.md` with the release fingerprint and cache policy.
+- [x] Run the deployment tests and static checks; remove temporary artifacts.
+- [x] Review the final diff, record measured/expected behavior below, commit and
+      push.
+
+## Review
+
+`infra/supabase/scripts/supabase.sh` records a per-phase migration fingerprint in
+`procharting_internal.migration_phase_fingerprints`, hashed over the SQL selected
+for the phase plus the runner script itself, and skips a phase whose fingerprint
+already matches. `scripts/deploy-vm.sh` reuses a running market-data or scanner
+container only when its Compose config-hash matches the rendered config, a
+content signature of its image equals the release target's, and the service still
+passes its real behavior probe.
+
+Two defects in the in-flight work were found and fixed while finishing it:
+
+1. **A failed migration could have poisoned the ledger permanently.** The
+   migration loop relied on ambient `set -e`, which is suppressed whenever the
+   function runs inside a condition context. Under the old always-replay
+   behavior that was harmless — a missed failure self-healed on the next deploy.
+   With a skip-ledger it was not: the loop would fall through, the fingerprint
+   would be recorded, and that migration would never run again. Each migration
+   and the PostgREST schema reload are now checked explicitly and the phase
+   returns non-zero without recording. The suite's own "Expected a failed
+   migration file to fail the phase" case was failing on this before the fix.
+2. Three lines in `main()` had been re-indented for no reason; reverted.
+
+An earlier draft of this entry claimed roughly five minutes of repeated
+migrations and more than ten minutes of unrelated service pulls. The run logs do
+not support either figure; the measured table above replaces them.
+
+Rollback needs no fingerprint invalidation, contrary to the original plan item.
+`rollback-vm.sh` re-enters the deploy script with an older tag while the checkout
+stays on `HEAD`, and `release_tag_matches_checkout` refuses reuse on that
+mismatch, so a rollback takes the full path. Service reuse reads the live
+container rather than stored state, so there is no cached decision to invalidate;
+a regression test now pins that property instead of adding machinery for it.
+
+Verification: `deploy-vm`, `supabase-migrations`, `setup-vm-caddy`, and
+`caddy-routing` suites all pass (the deploy-vm suite failed before the migration
+fix). The new coverage was mutation-tested — disabling the reuse path, removing
+the tag/checkout guard, and removing the schema-reload guard each turn the suite
+red, so the tests exercise the behavior rather than passing vacuously.
+
+Expected effect, app-only release: 6m10s → ~3m35s (69s of migrations, ~42s of
+market-data recreate, ~44s of scanner recreate). Service-touching releases still
+save the migration replay, which today is ~60s and grows with every migration
+added. The first release after this lands deliberately replays every migration
+once, because the fingerprint hashes the runner script this change edits; the
+release after that should print
+`Supabase pre-market-data migrations unchanged; already applied.`
+
+Not pursued, by decision: prefetching the app image concurrently with the earlier
+stages, and revisiting the 90-second SSE drain.
+
 # VM 102 fast container-storage migration (2026-09-04)
 
 ## Goal

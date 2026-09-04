@@ -80,7 +80,7 @@ export function PaneOverlays({
         </div>
       )}
 
-      {!pane.loading && pane.error && (
+      {!pane.loading && pane.error && pane.candles.length === 0 && (
         <div className="chart-overlay">
           <div className="state-panel">
             <strong>Market data unavailable</strong>

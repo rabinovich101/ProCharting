@@ -480,6 +480,7 @@ const handleCandles = async (db: Db, url: URL, res: http.ServerResponse, signal:
   let end = Date.now();
   let start: number | undefined;
   const refreshTail = url.searchParams.get('refreshTail') === 'true';
+  const allowPartial = refreshTail && url.searchParams.get('partial') === 'true';
   try {
     end = parseTimeParam(url.searchParams.get('endTime'), 'endTime') ?? Date.now();
     start = parseTimeParam(url.searchParams.get('startTime'), 'startTime');
@@ -504,6 +505,7 @@ const handleCandles = async (db: Db, url: URL, res: http.ServerResponse, signal:
       end,
       start,
       refreshTail,
+      allowPartial,
       signal,
     });
     return sendJson(res, 200, result.candles.map(toTuple), {

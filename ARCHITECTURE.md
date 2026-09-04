@@ -1285,7 +1285,21 @@ Stock/index current-tail HTTP uses a separate server snapshot envelope with the 
 Only successfully parsed lake output can enter its bounded L1/Redis cache, retained for seven days.
 The route starts Redis lookup and the shared lake refresh together. A sufficiently covered snapshot
 under 30 seconds old returns immediately with `X-Candle-Cache: stale` and `X-Candle-Confirmed: false`,
-while Next `after()` keeps the already-started canonical refresh alive. Past that age the seven-day
+while Next `after()` keeps the already-started canonical refresh alive. A pane's `openingLoad` adds an
+explicit `partial=true` contract through `/api/stocks` to the lake. If Redis has any canonical rows,
+the route may paint that undersized window immediately; if only Postgres has rows, the lake returns
+its initial read before filling a missing head or tail. Both paths remain degraded and unconfirmed
+and start one full refresh in the background. Partial lake rows are not written into the shared
+server snapshot: a delayed partial read therefore cannot overwrite a newer confirmed tail. Partial
+and full refreshes use different in-process keys so a quick read cannot impersonate full coverage;
+the full key still coalesces with the pane's `confirm=true` repair. Confirmation and historical
+pagination ignore partial mode. An empty lake never returns early, so its first bootstrap completes
+before it answers. The SSE 10-row bootstrap remains a separate range claim from the wider pane
+request, preventing the live tail from suppressing history coverage. Stock stream windows can legitimately be empty on a cold database before
+the regular session (five hours for 5m and fifteen hours for 15m); the
+independent wider pane bootstrap supplies prior-session history in that case. Stock confirmation asks for
+the pane's opening requirement or already loaded depth, capped at 1,000, instead of always starting
+an unrelated 1,000-row fetch. Past that age the seven-day
 retention was the only bound, so a chart opened just after an opening bell could be answered from a
 window stored before it — measured in production on 2026-09-02 at 96 minutes for MRNA and 39 for
 AAOI, both ending on the previous session, which is a daily pane with no current-day candle at all.
@@ -1409,7 +1423,14 @@ reason to bypass the canonical lake.
   clocks coalesce identical work without allowing a narrow request to suppress
   a wider one or growing the evidence table every ten seconds. A unique claim
   token is required to complete or release
-  a lease, so a stale worker cannot mutate a newer owner's lease. Completion and
+  a lease, so a stale worker cannot mutate a newer owner's lease. Successful
+  zero-bar live evidence suppresses identical requests only for the ten-second
+  live refresh bucket, then permits recovery from a temporarily empty provider
+  response. Duplicate bootstrap waiters use that same evidence horizon, so an
+  earlier empty completion cannot release them while the current owner is still
+  fetching. Historical fetch-window evidence retains the general one-hour
+  cooldown; populated live corrections keep their existing one-claim-per-bucket
+  cadence. Completion and
   release are owner-conditional updates and never delete durable fetch evidence;
   a release clears the bucket for immediate same-bucket retry, while the
   twenty-second stale-lease bound lets a later owner recover from a dead worker.
@@ -1672,7 +1693,31 @@ supabase-db:5432`). The root `docker-compose.yml` `include:`s it and sets
   canonicalizing image, quiesce candle writers for 023, start and verify that
   image, quiesce again for the unique-index build, then apply 024. After that
   staged release, ordinary migration replays are safe and the standard deploy
-  path resumes. The Docker build
+  path resumes. **Release reuse.** Two costs used to be paid on every release
+  regardless of what changed: the full migration set was replayed, and
+  market-data/scanner were recreated even for an app-only commit. Both are now
+  skipped when — and only when — the release target is provably what is already
+  running. `infra/supabase/scripts/supabase.sh` keeps a per-phase fingerprint in
+  `procharting_internal.migration_phase_fingerprints`, hashed over the SQL
+  selected for that phase *plus the runner script itself*, so editing any
+  historical migration or the runner replays the whole phase; the row is written
+  only after every selected file **and** the PostgREST schema reload succeed, and
+  each of those steps is checked explicitly rather than left to `set -e`, because
+  under a skip-ledger a missed failure would change "replayed next deploy" into
+  "never applied again". `scripts/deploy-vm.sh` reuses a running service only
+  when its Compose config-hash still matches the rendered config *and* a content
+  signature of its image (root-fs layers plus config, ignoring the revision
+  label) equals the release target's, *and* the service still passes its real
+  behavior probe — the ProScript compile through the python-runner for the lake,
+  `/health` + `/coverage` for the engine. A failing probe on otherwise unchanged
+  inputs recreates the service rather than reusing it. Reuse is refused outright
+  when `PROCHARTS_IMAGE_TAG` does not match the checked-out `HEAD`, which is the
+  rollback shape (`rollback-vm.sh` re-enters this script with an older tag), so a
+  rollback always takes the full deploy path; because reuse reads the live
+  container rather than stored state, there is no cached decision for a rollback
+  to invalidate. `PROCHARTS_FORCE_DEPLOY=1` disables every fast path, and the
+  existing `PROCHARTS_MARKET_DATA_DEPLOY` / `PROCHARTS_SCANNER_DEPLOY` controls
+  are unchanged. Measured effect on an app-only release: **6m10s → ~3m35s**. The Docker build
   copies the repository `package.json` so NodeNext compiles shared ProScript as
   ESM, then imports the emitted module during the image build to verify its
   `compileProScript` export. CI has a dedicated Node 22 market-data job that runs

@@ -609,7 +609,7 @@ test('authenticated stock details use stock-specific key stats', async ({ page }
   await expect(page.getByText('Dollar volume')).toHaveCount(0);
 });
 
-test('loads complete paginated 30-minute stock history beyond Yahoo intraday range', async ({
+test('switches to 30-minute stocks without an eager history cascade', async ({
   page,
 }) => {
   const start = Date.UTC(2025, 0, 1);
@@ -617,7 +617,12 @@ test('loads complete paginated 30-minute stock history beyond Yahoo intraday ran
     const open = 180 + index * 0.01;
     return [start + index * 30 * 60 * 1000, open, open + 1, open - 1, open + 0.5, 1000 + index];
   });
-  const historyRequests: Array<{ count: number; endTime: string | null }> = [];
+  const historyRequests: Array<{
+    count: number;
+    endTime: string | null;
+    limit: number;
+    partial: string | null;
+  }> = [];
 
   await signInAsTestUser(page);
   await installMarketMocks(page, (requestUrl) => {
@@ -629,7 +634,12 @@ test('loads complete paginated 30-minute stock history beyond Yahoo intraday ran
     const candles = completeHistory
       .filter((candle) => Number(candle[0]) <= endTimestamp)
       .slice(-limit);
-    historyRequests.push({ count: candles.length, endTime });
+    historyRequests.push({
+      count: candles.length,
+      endTime,
+      limit,
+      partial: requestUrl.searchParams.get('partial'),
+    });
     return candles;
   });
   await page.goto('/');
@@ -645,8 +655,18 @@ test('loads complete paginated 30-minute stock history beyond Yahoo intraday ran
     'aria-label',
     'AAPL 30m chart pane 1',
   );
-  await expect.poll(() => historyRequests.at(-1)?.count).toBe(0);
-  expect(historyRequests.map((request) => request.count)).toEqual([1000, 1000, 1000, 1000, 200, 0]);
+  // Let any load-triggered effects settle before proving the opening request did
+  // not cascade into eager historical pages.
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(2_000);
+  expect(historyRequests).toHaveLength(1);
+  expect(historyRequests[0]).toMatchObject({
+    count: historyRequests[0]!.limit,
+    endTime: null,
+    partial: 'true',
+  });
+  expect(historyRequests[0]!.limit).toBeGreaterThanOrEqual(300);
+  expect(historyRequests[0]!.limit).toBeLessThan(1000);
   expect(completeHistory.at(-1)![0] - completeHistory[0]![0]).toBeGreaterThan(60 * 86_400_000);
 });
 

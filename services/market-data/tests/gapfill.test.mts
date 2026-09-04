@@ -856,6 +856,55 @@ test('a populated live series keeps one stable claim after its cached maximum ad
   }
 });
 
+test('allowPartial returns undersized canonical rows without upstream work', async () => {
+  const originalFetch = globalThis.fetch;
+  const now = Date.parse('2026-08-21T20:01:00Z');
+  const candle = {
+    time: Date.parse('2026-08-21T13:30:00Z'),
+    open: 597,
+    high: 597,
+    low: 515,
+    close: 559,
+    volume: 448_400,
+  };
+  let upstreamRequests = 0;
+  let databaseReads = 0;
+  globalThis.fetch = (async () => {
+    upstreamRequests += 1;
+    throw new Error('Partial lake read must not reach an upstream provider.');
+  }) as typeof fetch;
+
+  const db = {
+    query: async (text: string) => {
+      databaseReads += 1;
+      assert.match(text, /from public\.market_candles/);
+      return { rowCount: 1, rows: [candle] };
+    },
+  } as unknown as Db;
+
+  try {
+    const result = await getLakeCandles(db, {
+      venue: 'stocks',
+      symbol: 'UI',
+      interval: '1d',
+      limit: 1_000,
+      end: now,
+      refreshTail: true,
+      allowPartial: true,
+    });
+
+    assert.deepEqual(result, {
+      candles: [candle],
+      source: 'db',
+      refresh: 'degraded',
+    });
+    assert.equal(databaseReads, 1);
+    assert.equal(upstreamRequests, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('empty live bootstraps coalesce identical ranges without suppressing wider ranges', async () => {
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;
@@ -889,6 +938,7 @@ test('empty live bootstraps coalesce identical ranges without suppressing wider 
   >();
   const claimAttempts: Array<{ start: number; end: number }> = [];
   let upstreamRequests = 0;
+  let returnEmpty = true;
   let initialReads = 0;
   let releaseInitialReads!: () => void;
   const initialReadsReady = new Promise<void>((resolve) => {
@@ -908,16 +958,18 @@ test('empty live bootstraps coalesce identical ranges without suppressing wider 
         chart: {
           result: [
             {
-              timestamp: [candleTime / 1000],
+              timestamp: returnEmpty ? null : [candleTime / 1000],
               indicators: {
                 quote: [
-                  {
-                    open: [597],
-                    high: [597],
-                    low: [515],
-                    close: [559],
-                    volume: [448_400],
-                  },
+                  returnEmpty
+                    ? {}
+                    : {
+                        open: [597],
+                        high: [597],
+                        low: [515],
+                        close: [559],
+                        volume: [448_400],
+                      },
                 ],
               },
             },
@@ -1064,9 +1116,9 @@ test('empty live bootstraps coalesce identical ranges without suppressing wider 
       }),
     ]);
 
-    assert.equal(small.candles.length, 1);
-    assert.equal(duplicateSmall.candles.length, 1);
-    assert.equal(wide.candles.length, 1);
+    assert.equal(small.candles.length, 0);
+    assert.equal(duplicateSmall.candles.length, 0);
+    assert.equal(wide.candles.length, 0);
     assert.equal(upstreamRequests, 2, 'one identical range and the wider range reach upstream');
     assert.equal(claimAttempts.length, 3);
     assert.equal(new Set(claimAttempts.map(({ start, end }) => `${start}:${end}`)).size, 2);
@@ -1077,19 +1129,41 @@ test('empty live bootstraps coalesce identical ranges without suppressing wider 
     );
     assert.equal(fetchWindows.size, 2, 'the two bootstrap shapes occupy two evidence rows');
 
-    cached.length = 0;
-    clockNow += config.fetchWindowCooldownMs + config.tailRefreshBucketMs;
-    const laterBucket = await getLakeCandles(db, {
+    const immediateRetry = await getLakeCandles(db, {
       venue: 'stocks',
       symbol: 'UI',
       interval: '1d',
       limit: 10,
-      end: clockNow + 911,
+      end: clockNow + 503,
       refreshTail: true,
     });
+    assert.equal(immediateRetry.candles.length, 0);
+    assert.equal(upstreamRequests, 2, 'empty evidence suppresses retry inside the live bucket');
+
+    clockNow += config.tailRefreshBucketMs * 2;
+    returnEmpty = false;
+    const [laterBucket, duplicateLaterBucket] = await Promise.all([
+      getLakeCandles(db, {
+        venue: 'stocks',
+        symbol: 'UI',
+        interval: '1d',
+        limit: 10,
+        end: clockNow + 911,
+        refreshTail: true,
+      }),
+      getLakeCandles(db, {
+        venue: 'stocks',
+        symbol: 'UI',
+        interval: '1d',
+        limit: 10,
+        end: clockNow + 503,
+        refreshTail: true,
+      }),
+    ]);
 
     assert.equal(laterBucket.candles.length, 1);
-    assert.equal(upstreamRequests, 3, 'the expired bootstrap evidence permits a later fetch');
+    assert.equal(duplicateLaterBucket.candles.length, 1);
+    assert.equal(upstreamRequests, 3, 'empty evidence expires on the live refresh cadence');
     assert.deepEqual(claimAttempts.at(-1), { start: -10, end: -10 });
     assert.equal(
       fetchWindows.size,
