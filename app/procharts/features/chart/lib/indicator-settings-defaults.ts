@@ -2,7 +2,7 @@
  * The two option records the indicator settings dialog's Style and Visibility tabs edit,
  * in their default state.
  *
- * Split out of `ChartWorkspace.tsx` in 6.4a-1 because both sides of that extraction need
+ * Split out of `chart-workspace.tsx` in 6.4a-1 because both sides of that extraction need
  * them: `components/indicator-settings-dialog.tsx` resets to them from the Defaults button,
  * and `ChartWorkspace` still seeds its `useState` with them. Neither can import from the
  * other without a cycle, so they live here. The types are in

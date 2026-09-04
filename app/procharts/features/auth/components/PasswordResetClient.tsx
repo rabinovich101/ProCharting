@@ -270,7 +270,7 @@ export function PasswordResetClient() {
     }
   };
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handlePasswordResetSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (state !== 'ready' || !supabase || operationInFlightRef.current) return;
 
@@ -387,7 +387,7 @@ export function PasswordResetClient() {
 
         <form
           className="header-modal auth-recovery-card"
-          onSubmit={(event) => void handleSubmit(event)}
+          onSubmit={(event) => void handlePasswordResetSubmit(event)}
         >
           <div className="header-modal-title auth-dialog-title">
             <div className="auth-dialog-title-copy">

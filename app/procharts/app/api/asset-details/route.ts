@@ -7,6 +7,7 @@ import {
 } from '@/lib/assetDetailsProviders';
 import { redisJsonCache, setBoundedCacheEntry } from '@/lib/redis-cache';
 import { fetchSymbolClassification } from '@/lib/symbol-directory-service';
+import { apiErrorResponse } from '@/lib/api-error';
 import { fetchYahooChartData } from '../stocks/_lib';
 
 export const runtime = 'nodejs';
@@ -165,7 +166,7 @@ export async function GET(request: Request) {
   const base = (searchParams.get('base') ?? '').toUpperCase();
 
   if (!ALLOWED_VENUES.has(venue) || !SYMBOL_PATTERN.test(symbol) || !SYMBOL_PATTERN.test(base)) {
-    return NextResponse.json({ error: 'Invalid asset details request.' }, { status: 400 });
+    return apiErrorResponse('Invalid asset details request.', 400);
   }
 
   const key = `${CACHE_VERSION}:${venue}:${symbol}:${base}`;
@@ -216,6 +217,6 @@ export async function GET(request: Request) {
     if (cached) {
       return NextResponse.json({ details: cached.details });
     }
-    return NextResponse.json({ error: 'Failed to load asset details.' }, { status: 502 });
+    return apiErrorResponse('Failed to load asset details.', 502);
   }
 }

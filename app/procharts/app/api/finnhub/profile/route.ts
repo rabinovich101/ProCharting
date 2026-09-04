@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { redisJsonCache, setBoundedCacheEntry } from '@/lib/redis-cache';
+import { apiErrorResponse } from '@/lib/api-error';
 
 const FINNHUB_PROFILE_URL = 'https://finnhub.io/api/v1/stock/profile2';
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // company profiles rarely change
@@ -19,14 +20,14 @@ const CACHE_MAX_ENTRIES = 1000;
 export async function GET(request: Request) {
   const apiKey = process.env.FINNHUB_API_KEY;
   if (!apiKey) {
-    return NextResponse.json({ error: 'Finnhub API key is not configured on the server.' }, { status: 500 });
+    return apiErrorResponse('Finnhub API key is not configured on the server.', 500);
   }
 
   const { searchParams } = new URL(request.url);
   const symbol = (searchParams.get('symbol') || '').toUpperCase();
 
   if (!SYMBOL_PATTERN.test(symbol)) {
-    return NextResponse.json({ error: 'Invalid stock symbol.' }, { status: 400 });
+    return apiErrorResponse('Invalid stock symbol.', 400);
   }
 
   const cached = cache.get(symbol);
@@ -49,10 +50,7 @@ export async function GET(request: Request) {
     const data = await response.json();
 
     if (!response.ok) {
-      return NextResponse.json(
-        { error: data?.error || 'Finnhub returned an error response.' },
-        { status: response.status }
-      );
+      return apiErrorResponse(data?.error || 'Finnhub returned an error response.', response.status);
     }
 
     // Finnhub returns 200 with an empty object for unrecognized symbols rather than a 404.
@@ -75,6 +73,6 @@ export async function GET(request: Request) {
       return NextResponse.json({ profile: cached.profile });
     }
 
-    return NextResponse.json({ error: 'Failed to fetch company profile.' }, { status: 502 });
+    return apiErrorResponse('Failed to fetch company profile.', 502);
   }
 }

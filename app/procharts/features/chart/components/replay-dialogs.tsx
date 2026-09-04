@@ -12,7 +12,7 @@ import { REPLAY_WEEKDAY_LABELS } from './replay-icons';
 /**
  * The panes as the feed last left them. Structural on purpose: the date picker reads only
  * `candles` off a pane, so it never names `ChartPaneState`, which still lives in
- * `ChartWorkspace.tsx`.
+ * `chart-workspace.tsx`.
  */
 type LivePaneCandlesRef = RefObject<Array<{ candles: Candle[] }>>;
 
@@ -37,7 +37,7 @@ interface ReplayDialogsProps {
   activePaneIndex: number;
   livePaneStatesRef: LivePaneCandlesRef;
   startReplayAtDate: (timestamp: number) => void;
-  /** `YYYY-MM-DD` in UTC; stays in `ChartWorkspace.tsx`, which still calls it when seeding. */
+  /** `YYYY-MM-DD` in UTC; stays in `chart-workspace.tsx`, which still calls it when seeding. */
   formatReplayDateInput: (timestamp: number) => string;
 }
 

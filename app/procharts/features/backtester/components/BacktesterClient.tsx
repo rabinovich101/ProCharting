@@ -18,6 +18,7 @@ import { readProScriptDiagnostic, type ProScriptDiagnostic } from '@/lib/proscri
 import { ProScriptEditor } from '@/features/strategy/components/ProScriptEditor';
 import labStyles from '@/features/strategy/components/StrategyLab.module.css';
 import { AuthGate } from '@/features/auth/components/AuthGate';
+import { readApiErrorMessage } from '@/lib/api-error';
 import {
   BacktesterApiError,
   BacktesterResponseError,
@@ -770,13 +771,10 @@ function BacktesterWorkspace() {
       });
       const payload = (await response.json().catch(() => null)) as {
         available?: unknown;
-        error?: unknown;
       } | null;
       if (!response.ok) {
         throw new Error(
-          typeof payload?.error === 'string'
-            ? payload.error
-            : `Report export failed with HTTP ${response.status}.`,
+          readApiErrorMessage(payload, `Report export failed with HTTP ${response.status}.`),
         );
       }
       if (payload?.available !== true) {

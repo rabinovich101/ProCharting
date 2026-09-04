@@ -862,7 +862,7 @@ export function ChartAlertDialog({
     requestAnimationFrame(() => messageTextareaRef.current?.focus());
   };
 
-  const handleSave = async (event: FormEvent<HTMLFormElement>) => {
+  const handleAlertSave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isSaving) return;
     if (screen === 'add-condition') {
@@ -927,7 +927,7 @@ export function ChartAlertDialog({
         ref={dialogRef}
         role="dialog"
       >
-        <form className="chart-alert-form" onSubmit={handleSave}>
+        <form className="chart-alert-form" onSubmit={handleAlertSave}>
           <header className="chart-alert-header">
             <div className="chart-alert-heading">
               {screen !== 'main' ? (

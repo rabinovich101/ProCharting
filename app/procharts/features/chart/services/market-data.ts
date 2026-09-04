@@ -15,6 +15,7 @@ import {
   takeCandlePreflightResponse,
 } from '@/features/chart/lib/candle-preflight';
 import type { BinanceKline, Candle, MarketCandleRequest } from '@/features/chart/types/market';
+import { readApiErrorMessage } from '@/lib/api-error';
 
 export interface MarketCandleBatch {
   candles: Candle[];
@@ -130,14 +131,9 @@ const fetchSingleSymbolCandles = async (
 
   const payload = settled.payload;
   if (!settled.ok) {
-    const error =
-      typeof payload === 'object' &&
-      payload !== null &&
-      'error' in payload &&
-      typeof payload.error === 'string'
-        ? payload.error
-        : `Market data request failed with ${settled.status}.`;
-    throw new Error(error);
+    throw new Error(
+      readApiErrorMessage(payload, `Market data request failed with ${settled.status}.`)
+    );
   }
 
   return {

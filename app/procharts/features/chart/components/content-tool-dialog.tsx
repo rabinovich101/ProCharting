@@ -19,7 +19,7 @@ interface ContentToolDialogProps {
  * placed at the spot the user clicked.
  *
  * It calls three setters but **owns no state of its own**, which is the invariant the
- * chart's dirty gate depends on: `ChartWorkspace.tsx` marks the chart dirty on every
+ * chart's dirty gate depends on: `chart-workspace.tsx` marks the chart dirty on every
  * render of *itself*, so a child that updated its own state would re-render alone and the
  * chart would silently not repaint. The draft value, the validation message and all three
  * handlers belong to the workspace and are passed down — the handlers especially, since

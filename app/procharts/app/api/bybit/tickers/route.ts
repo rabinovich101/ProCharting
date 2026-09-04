@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { redisJsonCache } from '@/lib/redis-cache';
+import { apiErrorResponse } from '@/lib/api-error';
 
 const BYBIT_INSTRUMENTS_INFO_URL = 'https://api.bybit.com/v5/market/instruments-info';
 const CACHE_SECONDS = 60 * 60;
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
   const category = searchParams.get('category') || 'spot';
 
   if (!ALLOWED_CATEGORIES.has(category)) {
-    return NextResponse.json({ error: 'Unsupported Bybit category.' }, { status: 400 });
+    return apiErrorResponse('Unsupported Bybit category.', 400);
   }
 
   const now = Date.now();
@@ -56,9 +57,9 @@ export async function GET(request: Request) {
       const data = await response.json();
 
       if (!response.ok || data?.retCode !== 0) {
-        return NextResponse.json(
-          { error: data?.retMsg || 'Bybit returned an error response.' },
-          { status: response.ok ? 502 : response.status }
+        return apiErrorResponse(
+          data?.retMsg || 'Bybit returned an error response.',
+          response.ok ? 502 : response.status
         );
       }
 
@@ -83,7 +84,7 @@ export async function GET(request: Request) {
       return createTickerResponse(cached.tickers);
     }
 
-    return NextResponse.json({ error: 'Failed to fetch Bybit tickers.' }, { status: 500 });
+    return apiErrorResponse('Failed to fetch Bybit tickers.', 500);
   }
 }
 

@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { AXIS_BADGE_HEIGHT } from '../features/chart/lib/painters/axis-badge.ts';
+import { PALETTES } from '../features/chart/lib/palettes.ts';
+import { LAST_PRICE_TEXT_COLOR, PRICE_AXIS_TEXT_INSET, PRICE_SCALE_TEXT_COLORS } from '../features/chart/lib/price-axis.ts';
+
+/**
+ * `design/tokens.css` carries seven `--chart-*` tokens the app never reads, because CSS
+ * custom properties cannot reach a canvas — the chart paints from the TypeScript constants
+ * below instead. The gallery needs them as CSS to draw the same chrome in HTML, so the two
+ * are a deliberate mirror rather than a fork.
+ *
+ * Nothing enforced that mirror until this file. Without it the gallery can drift from what
+ * the chart actually paints and every visual check still passes, because each side is
+ * internally consistent and no one compares them.
+ *
+ * A failure here is not "the test is stale": one of the two sides moved, and the fix is to
+ * decide which is right and move the other to match.
+ */
+
+const TOKENS_PATH = fileURLToPath(new URL('../../../design/tokens.css', import.meta.url));
+const tokensCss = readFileSync(TOKENS_PATH, 'utf8');
+
+/**
+ * Reads a token's value. `occurrence` picks between the theme blocks in source order —
+ * `design/tokens.css` declares the dark values first and overrides them in the light block,
+ * so 1 is dark and 2 is light for any token that is themed.
+ */
+const readToken = (name: string, occurrence = 1) => {
+  const matches = [...tokensCss.matchAll(new RegExp(`^\\s*--${name}\\s*:\\s*([^;]+);`, 'gm'))];
+  assert.ok(
+    matches.length >= occurrence,
+    `design/tokens.css declares --${name} ${matches.length} time(s), expected at least ${occurrence}`
+  );
+  return matches[occurrence - 1]![1]!.trim();
+};
+
+/** Hex casing is not meaningful — `#B8B8B8` and `#b8b8b8` are the same colour. */
+const sameColour = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
+
+const assertColour = (token: string, occurrence: number, actual: string, source: string) => {
+  const declared = readToken(token, occurrence);
+  assert.ok(
+    sameColour(declared, actual),
+    `--${token} is ${declared} in design/tokens.css but ${actual} in ${source}`
+  );
+};
+
+// ---- canvas bull/bear -------------------------------------------------------------
+// One pair for both themes, on purpose: traders read those two colours as up/down.
+assertColour('chart-bull', 1, PALETTES.dark.green, 'PALETTES.dark.green');
+assertColour('chart-bear', 1, PALETTES.dark.red, 'PALETTES.dark.red');
+assert.equal(PALETTES.light.green, PALETTES.dark.green, 'the bull colour must not be themed');
+assert.equal(PALETTES.light.red, PALETTES.dark.red, 'the bear colour must not be themed');
+
+// ---- price/time axis skin ---------------------------------------------------------
+assertColour('chart-axis-bg', 1, PALETTES.dark.axisBg, 'PALETTES.dark.axisBg');
+assertColour('chart-axis-bg', 2, PALETTES.light.axisBg, 'PALETTES.light.axisBg');
+assertColour('chart-axis-ink', 1, PRICE_SCALE_TEXT_COLORS.dark, 'PRICE_SCALE_TEXT_COLORS.dark');
+assertColour('chart-axis-ink', 2, PRICE_SCALE_TEXT_COLORS.light, 'PRICE_SCALE_TEXT_COLORS.light');
+
+// Ink on both saturated fills, in both themes — so it is declared once and never overridden.
+assertColour('chart-badge-ink', 1, LAST_PRICE_TEXT_COLOR, 'LAST_PRICE_TEXT_COLOR');
+
+// ---- badge geometry ---------------------------------------------------------------
+assert.equal(
+  readToken('chart-axis-badge-height'),
+  `${AXIS_BADGE_HEIGHT}px`,
+  'the gallery badge band and AXIS_BADGE_HEIGHT must be the same height'
+);
+assert.equal(
+  readToken('chart-axis-badge-inset'),
+  `${PRICE_AXIS_TEXT_INSET}px`,
+  'the gallery badge inset and PRICE_AXIS_TEXT_INSET must be the same inset'
+);
+
+// ---- the gate on the gate ---------------------------------------------------------
+// Every assertion above passes vacuously if the file failed to load, so prove it did.
+assert.ok(tokensCss.length > 1_000, 'design/tokens.css did not load');
+assert.ok(
+  readToken('chart-axis-bg', 2) !== readToken('chart-axis-bg', 1),
+  'the light block must actually override --chart-axis-bg, or occurrence 2 is not the light theme'
+);
+
+console.log('design token parity: 7 canvas-chrome tokens match the app constants');

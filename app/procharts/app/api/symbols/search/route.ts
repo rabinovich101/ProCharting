@@ -6,6 +6,7 @@ import {
   isSymbolDirectoryConfigured,
   searchSymbolDirectory,
 } from '@/lib/symbol-directory-service';
+import { apiErrorResponse } from '@/lib/api-error';
 import { fetchYahooSearch, parseYahooSearchResults } from '../../stocks/_lib';
 
 export const runtime = 'nodejs';
@@ -188,6 +189,6 @@ export async function GET(request: Request) {
   } catch {
     // A stale answer is a better search box than an error the user cannot act on.
     if (cached) return NextResponse.json({ results: cached.results, source: cached.source });
-    return NextResponse.json({ error: 'Failed to search symbols.' }, { status: 502 });
+    return apiErrorResponse('Failed to search symbols.', 502);
   }
 }

@@ -1,4 +1,5 @@
 import 'server-only';
+import { readApiErrorMessage } from './api-error.ts';
 
 /**
  * Client for the scanner service's symbol directory (`GET /symbols`).
@@ -74,11 +75,10 @@ export const searchSymbolDirectory = async (
     const response = await fetch(url, { signal: controller.signal });
     const payload: unknown = await response.json().catch(() => null);
     if (!response.ok) {
-      const message =
-        isRecord(payload) && typeof payload.error === 'string'
-          ? payload.error
-          : `The symbol directory returned HTTP ${response.status}.`;
-      throw new SymbolDirectoryError(message, response.status);
+      throw new SymbolDirectoryError(
+        readApiErrorMessage(payload, `The symbol directory returned HTTP ${response.status}.`),
+        response.status,
+      );
     }
     if (!isRecord(payload) || !Array.isArray(payload.results)) {
       throw new SymbolDirectoryError('The symbol directory returned an unexpected payload.', 502);
@@ -149,11 +149,10 @@ export const fetchSymbolClassification = async (
     const response = await fetch(url, { signal: controller.signal });
     const payload: unknown = await response.json().catch(() => null);
     if (!response.ok) {
-      const message =
-        isRecord(payload) && typeof payload.error === 'string'
-          ? payload.error
-          : `The symbol directory returned HTTP ${response.status}.`;
-      throw new SymbolDirectoryError(message, response.status);
+      throw new SymbolDirectoryError(
+        readApiErrorMessage(payload, `The symbol directory returned HTTP ${response.status}.`),
+        response.status,
+      );
     }
     if (!isRecord(payload) || !Array.isArray(payload.results)) {
       throw new SymbolDirectoryError('The symbol directory returned an unexpected payload.', 502);

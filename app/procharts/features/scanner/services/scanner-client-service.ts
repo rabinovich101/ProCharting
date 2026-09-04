@@ -3,6 +3,7 @@ import 'client-only';
 import type { ScannerFilterState, ScannerResponse, ScannerTableView } from '@/lib/scanner';
 import { serializeScannerExportColumns, type ScannerTableColumn } from '@/lib/scannerTable';
 
+import { readApiErrorMessage } from '@/lib/api-error';
 import { createScannerSearchParams } from '../lib/scanner-client';
 
 export type ScannerExportFormat = 'csv' | 'pdf';
@@ -17,11 +18,7 @@ export async function fetchScannerPage(
   });
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const message =
-      data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
-        ? data.error
-        : 'Scanner data could not be loaded.';
-    throw new Error(message);
+    throw new Error(readApiErrorMessage(data, 'Scanner data could not be loaded.'));
   }
   return data as ScannerResponse;
 }
@@ -67,11 +64,9 @@ export async function downloadScannerExport({
     signal,
   });
   if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
+    const payload: unknown = await response.json().catch(() => null);
     throw new Error(
-      typeof payload?.error === 'string'
-        ? payload.error
-        : `Scanner export failed with HTTP ${response.status}.`,
+      readApiErrorMessage(payload, `Scanner export failed with HTTP ${response.status}.`),
     );
   }
 

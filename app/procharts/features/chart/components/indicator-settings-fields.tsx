@@ -50,7 +50,7 @@ interface IndicatorSettingsFieldsProps {
  * — edits live-apply through `updateIndicatorSettings`.
  *
  * It calls four setters but **owns no state of its own**, which is the invariant the
- * chart's dirty gate depends on: `ChartWorkspace.tsx` marks the chart dirty on every
+ * chart's dirty gate depends on: `chart-workspace.tsx` marks the chart dirty on every
  * render of *itself*, so a child that updated its own state would re-render alone and the
  * chart would silently not repaint. Every setter here belongs to the workspace and is
  * passed down.

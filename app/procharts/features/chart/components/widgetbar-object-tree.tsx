@@ -34,7 +34,7 @@ interface WidgetbarObjectTreeRowsProps {
  *
  * It calls setters (`setDrawings`, `setSelectedDrawingId`, and the two indicator actions)
  * but **owns no state of its own**, which is the invariant the chart's dirty gate depends
- * on: `ChartWorkspace.tsx` marks the chart dirty on every render of *itself*, so a child
+ * on: `chart-workspace.tsx` marks the chart dirty on every render of *itself*, so a child
  * that updated its own state would re-render alone and the chart would silently not
  * repaint. Every setter here belongs to the workspace and is passed down.
  */

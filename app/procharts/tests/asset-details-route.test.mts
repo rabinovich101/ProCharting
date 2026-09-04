@@ -209,14 +209,18 @@ test('a Yahoo outage fails closed instead of returning Finnhub listing metadata'
   const response = await loadStockDetails('YHFAIL');
 
   assert.equal(response.status, 502);
-  assert.deepEqual(await response.json(), { error: 'Failed to load asset details.' });
+  assert.deepEqual(await response.json(), {
+    error: { code: 'UNAVAILABLE', message: 'Failed to load asset details.' },
+  });
 });
 
 test('missing Yahoo currency fails closed instead of trusting Finnhub currency', async () => {
   const response = await loadStockDetails('YHNOCUR');
 
   assert.equal(response.status, 502);
-  assert.deepEqual(await response.json(), { error: 'Failed to load asset details.' });
+  assert.deepEqual(await response.json(), {
+    error: { code: 'UNAVAILABLE', message: 'Failed to load asset details.' },
+  });
 });
 
 test('sector and industry ride the details response, outside the key-stats map', async () => {

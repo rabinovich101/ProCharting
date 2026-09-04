@@ -1,5 +1,6 @@
 import { getSupabaseBrowserClient } from '@/features/auth/lib/supabaseBrowserClient';
 import type { MarketCapFilter, UniverseIndexId } from '@/lib/universeFilters';
+import { readApiErrorMessage } from '@/lib/api-error';
 
 export type BacktesterScope = 'selected' | 'all';
 export type BacktesterStrategyLanguage = 'proscript' | 'python';
@@ -723,7 +724,10 @@ const normalizeTradeRow = (value: unknown): BacktesterTradeRow | null => {
 const errorMessageFromPayload = (payload: unknown, fallback: string) => {
   const record = asRecord(payload);
   if (!record) return fallback;
-  return readString(record, ['error', 'message', 'detail'], fallback);
+  // `readApiErrorMessage` covers our own routes; `message`/`detail` cover the Python
+  // backtester service, which this client also talks to and which shapes errors its own way.
+  const structured = readApiErrorMessage(record, '');
+  return structured || readString(record, ['message', 'detail'], fallback);
 };
 
 const requestJson = async (url: string, init?: RequestInit) => {

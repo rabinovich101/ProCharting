@@ -4074,29 +4074,126 @@ The handoff listed two further items. Both are wrong to do *now*, and the measur
   whole component, so no cluster moves without its readers. Decomposing those handlers comes first -
   the same prerequisite as above.
 
-### Handoff: Steps 7-8 (and the rest of Step 6) start in a new session
+### Steps 7-8 - plan (2026-09-04)
 
-Steps 1-6 are done and committed on `chore/claude-md-compliance` (PR #341). Steps 7-8 are not
-started.
+Scoped by investigation, because the original audit plan did not survive into the repo. Two of the
+three headline items changed shape once measured; both corrections are recorded below.
 
-**If continuing the decomposition**, the next cut is the drawing **hit tests** - the natural
-counterpart to the painter now that the render models are shared: `getDrawingHitResult` (130 lines),
-`hitTestForecastDrawingAt` (151), `hitTestTextDrawingAt`, `getDrawingAnchorAtPoint`, roughly 450
-lines around `:10064-10455`. They complete the "one geometry, two readers" story. They are harder
-than the painter was, because they close over `paneStatesRef`, `drawingsRef`,
-`selectedDrawingIdRef`, `getSurfaceChartArea` and `getCurrentPriceRange`, so the env becomes
-function-heavy rather than value-heavy. After that, `drawChart` (609) and `drawIndicatorPaneCanvas`
-(437) are the two remaining giants, and both are now mostly orchestration over extracted painters.
+**Step 7a - design-system forks.** *The suspected fork is not one.* Both candidate families are
+already documented and currently correct:
 
-Reusable method, worth keeping: cut the block by line range, prefix `export` on top-level
-declarations, drop the block into the new module, let `tsc` enumerate the free variables, then diff
-the extracted body against the original range with the `export` prefixes stripped. A move that
-cannot be proven verbatim that way is a move that changed something.
+- The 18 `--wb-*` widgetbar tokens look like a fork - the dark theme aliases real tokens, the light
+  theme hardcodes 17 raw colours. But `design/DESIGN.md` documents exactly that, deliberately:
+  "`--wb-muted` ... is `{colors.text-muted}` in dark (`#bdb8c0`) and TradingView's own measured
+  `#707070` in light - the alias the whole right bar uses, not an exception for this line", and "a
+  light-theme parity check compares against `--wb-*`, not the raw tokens". Swapping them for app
+  tokens would break the verified TradingView parity the widgetbar was built to hold. Leave alone.
+- The 7 `--chart-*` canvas tokens live in `design/tokens.css` and not in the app because CSS custom
+  properties cannot reach a canvas - the app paints from TypeScript constants. That *is* two sources
+  of truth, and they agree today, but nothing says so.
 
-**Still open from the audit, not this branch's work:** `pnpm lint` reports 228 errors, 155 of them
-`explicit-function-return-type`. The CI escape at `.github/workflows/ci.yml` stays until that is
-addressed.
+- [x] Pin the canvas-chrome mirror with a test: `design/tokens.css`'s 7 `--chart-*` values against
+      `PALETTES`, `PRICE_SCALE_TEXT_COLORS`, `LAST_PRICE_TEXT_COLOR`, `AXIS_BADGE_HEIGHT` and
+      `PRICE_AXIS_TEXT_INSET`. Turns a silent fork into an enforced mirror.
 
-**Step 8 note:** `app/procharts/features/chart/components/` is 44 kebab-case files and one
-PascalCase (`ChartWorkspace.tsx`). The eight modules added in Step 6 are all kebab-case, so the
-rename is still a single-file change.
+**Step 7b - error-response consolidation.** `error-handling.md` §3.1 is in force and mandates
+`{ error: { code, message } }`. Today 29 route files return `{ error: "string" }` across 95 sites,
+through two private `errorResponse` helpers plus inline `NextResponse.json`. Deferred once already
+as "a breaking API change for any client reading `body.error` as a string" - true, and the fix is to
+order the change so that window never exists:
+
+- [x] Add a tolerant reader and move the ~20 consumers onto it. Accepts both shapes, so nothing on
+      the wire changes yet and the step is independently safe.
+- [x] Add `lib/api-error.ts`, convert the 29 routes, update the unit tests that pin the wire shape.
+      Consumers already tolerate both, so this cannot reach the UI as breakage.
+
+Codes derive from the status (`INVALID_INPUT` 400, `UNAUTHENTICATED` 401, ... `UNAVAILABLE` 503)
+rather than inventing 95 bespoke ones; §3.2's own table is the mapping.
+
+**Step 8 - naming.** *Smaller than it looked.* `naming.md` is in force only for §1, §7, §8, §10 and
+"kebab-case for **new** files", and explicitly carves out "existing camelCase in
+`app/procharts/lib/` stays - do not mass-rename".
+
+- 26 PascalCase component files and 40 camelCase `lib/` files exist. Renaming them is the
+  mass-rename the guidelines forbid. Out of scope, and staying that way.
+- §1 abbreviation ban: **already clean** - zero `msg`/`btn`/`cfg`/`usr`/`img`/`txt`/`idx`/`tmp`
+  identifiers in 383 files.
+- §8 `handle<Noun><Verb>`: 16 distinct single-word `handleX` names. 10 are DOM-event listeners
+  (`handleWheel`, `handleEscape`, `handleStorage`, `handleOnline`, `handleAbort`, ...) where the
+  event *is* the noun and adding one would read worse, not better. 6 are genuinely ambiguous.
+
+- [x] Rename `ChartWorkspace.tsx` to kebab-case - its directory is 44 kebab-case files and it is the one that is not.
+- [x] Rename the 6 ambiguous handlers to `handle<Noun><Verb>`.
+
+### Steps 7-8 - outcome (2026-09-04)
+
+All five planned items shipped, in four commits. Scope was set by measurement, and two of the
+three headline items were smaller than the audit's phrasing implied - see the plan above for why.
+
+**Step 7a.** `tests/design-token-parity.test.mts` pins the seven `--chart-*` canvas tokens in
+`design/tokens.css` against `PALETTES`, `PRICE_SCALE_TEXT_COLORS`, `LAST_PRICE_TEXT_COLOR`,
+`AXIS_BADGE_HEIGHT` and `PRICE_AXIS_TEXT_INSET`. They agreed already; nothing said so, and each
+side is internally consistent, so they could have drifted with every visual check still passing.
+`PALETTES` moved to `lib/palettes.ts` to be importable outside a client component. Proven able to
+fail: mutating `--chart-bull` to `#089982` reports which side moved.
+
+**Step 7b.** The mandated `{ error: { code, message } }` shape now comes out of all 29 route files
+and 76 sites, through `apiErrorResponse`. The two private helpers that each reimplemented the old
+shape delegate to it. Codes derive from the status; 502 joins 503 as `UNAVAILABLE` because an
+upstream that answered badly and one that did not answer are both "retry later" to a client.
+
+The ordering is the whole trick, and it is why this was deferred twice before. Consumers moved
+onto a reader that accepts **both** shapes first, in its own commit, with nothing changing on the
+wire. Only then did the routes change. There was never a build in which a route emitted an object
+at a consumer expecting a string.
+
+**Step 8.** `ChartWorkspace.tsx` -> `chart-workspace.tsx`, recorded by git as a pure rename with
+no content change; 1 code import, 17 `ARCHITECTURE.md` references and 20 source comments follow
+it. One of those comments was stale for an unrelated reason and is corrected rather than
+renamed - it claimed the tool-family predicates "stay in ChartWorkspace.tsx", which stopped being
+true in step 6. Six ambiguous handlers gained their noun. The 26 other PascalCase files and 40
+camelCase `lib/` files stay: that is the mass-rename the guidelines forbid.
+
+#### Verification
+
+**The e2e suite is blind to this change, so it was verified separately.** Every existing spec
+stubs API failures with the OLD flat shape, which means a green run proves the tolerant reader
+works and says nothing about whether the new shape reaches a user. Two probes were added inside
+`scanner.spec.ts` (temporarily, using its own mock setup rather than a thinner copy - the first
+attempt at a standalone spec failed on missing auth, not on the app):
+
+- the structured shape renders its message, identically to the flat one;
+- an HTML proxy error page falls back without printing `[object Object]` or `undefined`.
+
+Proven non-vacuous: with `readApiErrorMessage`'s nested branch removed, the first probe fails with
+"Export unavailable**Scanner export failed with HTTP 503.**" instead of the stubbed message.
+
+**Full Playwright suite:** 275 tests, 250 passed / 24 failed / 1 skipped (14.1m) - the same
+counts as the `ea125d1` baseline. Diffed by name: **23 of 24 identical**, with one failure on each
+side of the ledger.
+
+Both were chased down rather than waved off as flake:
+
+- `macd-divergence.spec.ts:147` failed here and passed at baseline. Its cause is a console 503
+  from `/api/indicators`, which returns 503 **by design** when Supabase is unconfigured, as it is
+  in e2e - and the spec asserts zero console errors, so it turns on whether that request lands
+  before the assertion. Reproduced on `ea125d1` itself: running it alongside `custom-indicators`
+  fails there too, 3 runs out of 3, with the counts varying 3/1 then 2/2 then 2/2. Pre-existing
+  load-sensitive flake, not a regression.
+- `backtester.spec.ts:706` failed at baseline and passed here - the same flakiness landing the
+  other way. That spec already had a documented flake at `:834`.
+
+**Other suites.** App tsc clean apart from the pre-existing `mdx/types` error;
+`typecheck:packages` at 0. Unit suite 130 pass / 1 fail, that one the pre-existing `client-only`
+resolution failure. Zero new lint errors. No `Response.json({ error: ... })` remains under
+`app/api` or `lib`.
+
+#### Still open, unchanged by this pass
+
+`pnpm lint` reports 228 errors, 155 of them `explicit-function-return-type`. The CI escape at
+`.github/workflows/ci.yml` stays until that is addressed - it is a project rule, not one code.md
+mandates, and clearing it means annotating 155 functions.
+
+The two items step 6 deliberately left (`memo()` on the leaves, `useState` clusters into Zustand)
+are unchanged and still blocked behind the same prerequisite: ~60 `useCallback`s with correct
+dependency arrays inside an 11,000-line component, which wants a profile to target.

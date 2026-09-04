@@ -24,7 +24,7 @@ interface LegendMenuState {
 
 /**
  * Structural on purpose: the legend reads four fields off the pane, so it never has to
- * name `ChartPaneState`, which still lives in `ChartWorkspace.tsx`.
+ * name `ChartPaneState`, which still lives in `chart-workspace.tsx`.
  */
 interface PaneLegendSnapshot {
   pane: { symbol: string; timeframe: string; candles: Candle[] } | undefined;
@@ -64,7 +64,7 @@ interface InstrumentLegendProps {
  *
  * `formatSymbol` arrives **bound** to `symbolSearchOptions` rather than as the two-argument
  * module function: its real second parameter is `readonly SymbolSearchOption[]`, a type
- * still declared in `ChartWorkspace.tsx`, and under `strictFunctionTypes` a narrowed
+ * still declared in `chart-workspace.tsx`, and under `strictFunctionTypes` a narrowed
  * structural stand-in for it is not assignable. Same reasoning as `WidgetbarDataWindow`'s
  * pre-resolved `symbolLabel`, which cannot be used here because the symbol comes from the
  * snapshot this component fetches itself.

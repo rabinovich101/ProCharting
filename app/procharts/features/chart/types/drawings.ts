@@ -2,7 +2,7 @@
  * The drawing vocabulary: what a `ChartDrawing` is, the anchors it is pinned by, and the
  * small unions its style/alert/stats fields are keyed on.
  *
- * Lifted out of `ChartWorkspace.tsx` so the text-drawing model and the drawing components
+ * Lifted out of `chart-workspace.tsx` so the text-drawing model and the drawing components
  * can name a drawing without importing from the component module.
  */
 import type { DrawingToolId } from '@/features/chart/types/drawing-tools';

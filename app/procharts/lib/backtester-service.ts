@@ -1,3 +1,5 @@
+import { apiErrorResponse } from './api-error.ts';
+
 const MARKET_DATA_URL = process.env.MARKET_DATA_URL?.replace(/\/+$/, '');
 const BACKTESTER_TIMEOUT_MS = Number(process.env.MARKET_DATA_TIMEOUT_MS ?? 14_000) || 14_000;
 const BACKTESTER_EXPORT_HEADER_TIMEOUT_MS =
@@ -17,7 +19,7 @@ interface BacktesterServiceRequest {
 }
 
 const unavailableResponse = () =>
-  Response.json({ error: 'The advanced backtesting service is not configured.' }, { status: 503 });
+  apiErrorResponse('The advanced backtesting service is not configured.', 503);
 
 export const isBacktesterRunId = (value: string): boolean => BACKTESTER_RUN_ID_PATTERN.test(value);
 

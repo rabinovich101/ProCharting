@@ -1,4 +1,4 @@
-import { ChartWorkspace } from '@/features/chart/components/ChartWorkspace';
+import { ChartWorkspace } from '@/features/chart/components/chart-workspace';
 
 // The root layout publishes this deployment's public Supabase config by reading
 // process.env when this route renders. Prerendering would freeze the build-time

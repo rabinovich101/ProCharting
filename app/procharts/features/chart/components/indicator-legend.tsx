@@ -36,7 +36,7 @@ interface IndicatorLegendProps {
   palette: Palette;
   /**
    * Structural on purpose: the legend reads `symbol` off the pane, so it never has to name
-   * `ChartPaneState`, which still lives in `ChartWorkspace.tsx`.
+   * `ChartPaneState`, which still lives in `chart-workspace.tsx`.
    */
   getPaneLegendSnapshot: (paneIndex: number) => {
     pane: { symbol: string } | undefined;

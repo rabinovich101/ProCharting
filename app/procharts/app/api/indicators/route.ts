@@ -10,6 +10,7 @@ import {
   compileProScriptIndicator,
   type CompiledProScriptIndicator,
 } from '@/lib/strategy';
+import { apiErrorResponse } from '@/lib/api-error';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -57,6 +58,9 @@ const getBearerToken = (request: NextRequest): string | null => {
   return authorization.slice('bearer '.length).trim() || null;
 };
 
+const noStoreError = (message: string, status: number) =>
+  apiErrorResponse(message, status, { headers: { 'Cache-Control': 'no-store' } });
+
 const noStoreJson = (body: Record<string, unknown>, status: number) =>
   NextResponse.json(body, {
     headers: { 'Cache-Control': 'no-store' },
@@ -64,7 +68,7 @@ const noStoreJson = (body: Record<string, unknown>, status: number) =>
   });
 
 const unavailableResponse = () =>
-  noStoreJson({ error: 'The community indicator library is not available yet.' }, 503);
+  noStoreError('The community indicator library is not available yet.', 503);
 
 export async function GET() {
   const config = getIndicatorServiceConfig();
@@ -94,7 +98,7 @@ export async function POST(request: NextRequest) {
   if (!config) return unavailableResponse();
 
   const token = getBearerToken(request);
-  if (!token) return noStoreJson({ error: 'Log in to publish a community indicator.' }, 401);
+  if (!token) return noStoreError('Log in to publish a community indicator.', 401);
 
   // Verify the bearer before compiling. `compileProScriptIndicator` runs attacker-supplied
   // source, so it must sit behind a proven identity rather than behind the mere presence of
@@ -102,31 +106,25 @@ export async function POST(request: NextRequest) {
   const supabase = createAdminClient(config);
   const { data: userResult, error: userError } = await supabase.auth.getUser(token);
   if (userError || !userResult.user) {
-    return noStoreJson({ error: 'Your session expired. Log in again to publish.' }, 401);
+    return noStoreError('Your session expired. Log in again to publish.', 401);
   }
 
   let payload: PublishIndicatorPayload;
   try {
     payload = (await request.json()) as PublishIndicatorPayload;
   } catch {
-    return noStoreJson({ error: 'Invalid indicator payload.' }, 400);
+    return noStoreError('Invalid indicator payload.', 400);
   }
 
   if (typeof payload.source !== 'string') {
-    return noStoreJson({ error: 'ProScript source is required.' }, 400);
+    return noStoreError('ProScript source is required.', 400);
   }
 
   let program: CompiledProScriptIndicator;
   try {
     program = compileProScriptIndicator(payload.source);
   } catch (error) {
-    return noStoreJson(
-      {
-        error:
-          error instanceof ProScriptError ? error.message : 'The indicator could not be compiled.',
-      },
-      400,
-    );
+    return noStoreError(error instanceof ProScriptError ? error.message : 'The indicator could not be compiled.', 400);
   }
 
   const sourceHash = createHash('sha256').update(program.source).digest('hex');
@@ -150,10 +148,7 @@ export async function POST(request: NextRequest) {
     .eq('creator_user_id', userResult.user.id);
   if (publisherCountError) return unavailableResponse();
   if ((publisherCount ?? 0) >= MAX_PUBLISHED_INDICATORS_PER_USER) {
-    return noStoreJson(
-      { error: `Each account can publish up to ${MAX_PUBLISHED_INDICATORS_PER_USER} indicators.` },
-      429,
-    );
+    return noStoreError(`Each account can publish up to ${MAX_PUBLISHED_INDICATORS_PER_USER} indicators.`, 429);
   }
 
   const { data: inserted, error: insertError } = await supabase

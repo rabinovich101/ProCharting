@@ -1,4 +1,5 @@
 import { createClient, isAuthRetryableFetchError } from '@supabase/supabase-js';
+import { apiErrorResponse } from './api-error.ts';
 
 /**
  * Supabase bearer verification for the backtester routes.
@@ -34,17 +35,13 @@ export const backtesterErrorResponse = (
   status: number,
   headers: HeadersInit = {},
 ) =>
-  Response.json(
-    { error: message },
-    {
-      headers: {
-        'cache-control': 'private, no-store',
-        'x-content-type-options': 'nosniff',
-        ...headers,
-      },
-      status,
+  apiErrorResponse(message, status, {
+    headers: {
+      'cache-control': 'private, no-store',
+      'x-content-type-options': 'nosniff',
+      ...headers,
     },
-  );
+  });
 
 const getFirstEnv = (...names: string[]): string | null => {
   for (const name of names) {

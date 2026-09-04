@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { apiErrorResponse } from '@/lib/api-error';
 
 const BINANCE_ICON_HOST = 'bin.bnbstatic.com';
 const CACHE_SECONDS = 60 * 60 * 24 * 30;
@@ -7,7 +8,7 @@ export async function GET(request: Request) {
   const sourceUrl = getTrustedBinanceIconUrl(new URL(request.url).searchParams.get('url'));
 
   if (!sourceUrl) {
-    return NextResponse.json({ error: 'Invalid Binance logo URL.' }, { status: 400 });
+    return apiErrorResponse('Invalid Binance logo URL.', 400);
   }
 
   try {
@@ -16,13 +17,13 @@ export async function GET(request: Request) {
     });
 
     if (!response.ok || !response.body) {
-      return NextResponse.json({ error: 'Binance logo unavailable.' }, { status: 502 });
+      return apiErrorResponse('Binance logo unavailable.', 502);
     }
 
     const contentType = response.headers.get('content-type') ?? 'image/png';
 
     if (!contentType.startsWith('image/')) {
-      return NextResponse.json({ error: 'Binance logo response was not an image.' }, { status: 502 });
+      return apiErrorResponse('Binance logo response was not an image.', 502);
     }
 
     return new NextResponse(response.body, {
@@ -32,7 +33,7 @@ export async function GET(request: Request) {
       },
     });
   } catch {
-    return NextResponse.json({ error: 'Failed to fetch Binance logo.' }, { status: 502 });
+    return apiErrorResponse('Failed to fetch Binance logo.', 502);
   }
 }
 

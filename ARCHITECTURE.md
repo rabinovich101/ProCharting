@@ -3163,7 +3163,7 @@ Plain pane double-click toggles maximize and Command-double-click toggles indica
 ## Time-Axis Label Hierarchy
 
 The standalone chart app creates its timeline ticks in
-`app/procharts/features/chart/components/ChartWorkspace.tsx` and renders them onto the main price
+`app/procharts/features/chart/components/chart-workspace.tsx` and renders them onto the main price
 canvas or the final indicator pane's shared bottom axis. Each tick carries a
 calendar-aware emphasis level: year labels at annual/January boundaries and
 month labels at the first displayed day of a month. Both canvas paths render
@@ -3181,7 +3181,7 @@ Ratio expression parsing accepts user-friendly mixed legs such as `BTC/AAPL` by 
 
 ## Recent Ratio Expression Chart Note
 
-Standalone chart app supports TradingView-style two-leg ratio symbols typed into Symbol search, for example `BINANCE:ETHUSDT/BINANCE:SOLUSDT`. This is an app-local synthetic chart path in `app/procharts/features/chart/components/ChartWorkspace.tsx` backed by pure helpers in `app/procharts/lib/symbolExpressions.ts`. Expression legs normalize `BINANCE:` to the existing Binance spot route and preserve existing internal venue prefixes for Bybit, Binance futures, Binance COIN-M, and Bybit futures/inverse. Initial history loads fetch both legs through the existing same-origin candle routes, intersect candles by timestamp, and render derived OHLC ratio candles. Synthetic ratio volume is zero because no real traded volume exists for the expression. Expression panes use internal `expression` venue classification so single-instrument quote, asset-details, WebSocket stream, and older-history backfill paths do not treat the expression as a real exchange symbol. No server route, provider credential, `.env`, saved-layout schema, or lower-level renderer package changed.
+Standalone chart app supports TradingView-style two-leg ratio symbols typed into Symbol search, for example `BINANCE:ETHUSDT/BINANCE:SOLUSDT`. This is an app-local synthetic chart path in `app/procharts/features/chart/components/chart-workspace.tsx` backed by pure helpers in `app/procharts/lib/symbolExpressions.ts`. Expression legs normalize `BINANCE:` to the existing Binance spot route and preserve existing internal venue prefixes for Bybit, Binance futures, Binance COIN-M, and Bybit futures/inverse. Initial history loads fetch both legs through the existing same-origin candle routes, intersect candles by timestamp, and render derived OHLC ratio candles. Synthetic ratio volume is zero because no real traded volume exists for the expression. Expression panes use internal `expression` venue classification so single-instrument quote, asset-details, WebSocket stream, and older-history backfill paths do not treat the expression as a real exchange symbol. No server route, provider credential, `.env`, saved-layout schema, or lower-level renderer package changed.
 
 ## Asset Detail Standards
 
@@ -3960,7 +3960,7 @@ local copy or blocks market scanning.
 ## Recent Stock Symbol Note
 
 Standalone chart app stock symbols are app-local `SymbolSearchOption` entries prefixed with
-`STOCK:` in `app/procharts/features/chart/components/ChartWorkspace.tsx`. Symbol search,
+`STOCK:` in `app/procharts/features/chart/components/chart-workspace.tsx`. Symbol search,
 snapshots, and extended-session quotes remain Yahoo-backed server operations, while historical
 and regular-session candle reads are authoritative only after the market-data lake persists them in
 Postgres; HTTP, SSE, and MCP fail closed rather than serving a direct row when the lake is missing or
@@ -4105,7 +4105,7 @@ readout is live, the history is not.
 ## Price Tick Flash
 
 Polled quotes flash their direction when the number changes: `PriceFlash` in
-`features/chart/components/ChartWorkspace.tsx` wraps the value, remembers the previous one in a ref, and sets an
+`features/chart/components/chart-workspace.tsx` wraps the value, remembers the previous one in a ref, and sets an
 `is-up`/`is-down` class on change. A component rather than a hook, so it works inside
 the watchlist row map and a re-render that does not move the price costs nothing.
 Applied to watchlist row prices (table and compact) and the right-bar details quotes
@@ -4143,7 +4143,7 @@ layout, credentials, auth, Redis schema, or renderer-package boundary changes.
 
 ## Recent Volume Footprint Note
 
-The standalone chart app now includes a `volume-footprint` chart style in `app/procharts/features/chart/components/ChartWorkspace.tsx`. Rendering remains app-local on the main price canvas: `app/procharts/lib/volumeFootprint.ts` converts existing OHLCV klines into approximate per-candle price rows, buy/sell volume estimates, delta, POC, value area, and diagonal imbalance markers. This is intentionally not a native exchange bid/ask footprint feed; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.
+The standalone chart app now includes a `volume-footprint` chart style in `app/procharts/features/chart/components/chart-workspace.tsx`. Rendering remains app-local on the main price canvas: `app/procharts/lib/volumeFootprint.ts` converts existing OHLCV klines into approximate per-candle price rows, buy/sell volume estimates, delta, POC, value area, and diagonal imbalance markers. This is intentionally not a native exchange bid/ask footprint feed; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.
 
 ## Recent Chart Interaction Note
 
@@ -4268,7 +4268,7 @@ handle, so price and oscillator canvases stay separate rows with visible
 TradingView-style divider instead canvas-drawn whitespace.
 
 Initial chart loads, symbol/timeframe changes, and the Reset action share the
-same app-local view-range initializer in `app/procharts/features/chart/components/ChartWorkspace.tsx`.
+same app-local view-range initializer in `app/procharts/features/chart/components/chart-workspace.tsx`.
 That initializer derives its right-side future slots from the loaded candle
 count so the newest candle's center opens at approximately 80% of the logical
 plot width, leaving about 20% working space on the right in every pane and at
@@ -4287,7 +4287,7 @@ manual zoom/pan state otherwise remain independent of default/reset behavior.
 Bar replay rewinds the chart to a chosen bar and steps forward through history.
 Pure logic lives in `app/procharts/lib/replay.ts` (unit-tested by
 `app/procharts/tests/replay.test.mts`); state, chrome and canvas marks live in
-`app/procharts/features/chart/components/ChartWorkspace.tsx`.
+`app/procharts/features/chart/components/chart-workspace.tsx`.
 
 **Truncate on read, never on write.** `pane.candles` is read by roughly two hundred
 call sites and written by a bounded set — the initial fetch, the history backfill, and
@@ -4402,7 +4402,7 @@ without coupling analytics to chart rendering or market-data code.
 
 The standalone app also owns Symbol search metadata for Binance spot pairs.
 Curated pairs and dynamically fetched `/api/binance/tickers` pairs are
-normalized into `SymbolSearchOption` records in `features/chart/components/ChartWorkspace.tsx`. The
+normalized into `SymbolSearchOption` records in `features/chart/components/chart-workspace.tsx`. The
 `/api/binance/tickers` route joins Binance exchangeInfo symbols with Binance's
 public asset metadata so fetched pairs carry the base asset's official
 `logoUrl`/`fullLogoUrl` when Binance publishes one. Those Binance image URLs
@@ -4433,7 +4433,7 @@ future provider label receives a deterministic inline two-character SVG monogram
 palette. No exchange mark depends on a third-party favicon.
 
 Canvas drawings in the standalone app are browser-local chart annotations, not
-saved-layout state. `features/chart/components/ChartWorkspace.tsx` persists the `ChartDrawing[]` collection under
+saved-layout state. `features/chart/components/chart-workspace.tsx` persists the `ChartDrawing[]` collection under
 the standalone `procharting.drawings` localStorage key, hydrates it on page load,
 and flushes the latest state during normal edits and browser refresh/pagehide.
 
@@ -5456,7 +5456,7 @@ stale package contents even after `npm pack` produced a correct tarball.
 
 `app/procharts` is a standalone Next.js app used for visual browser
 verification of a live Binance market chart. Its main chart route lives in
-`app/procharts/features/chart/components/ChartWorkspace.tsx`, the Binance REST candle proxy lives in
+`app/procharts/features/chart/components/chart-workspace.tsx`, the Binance REST candle proxy lives in
 `app/procharts/app/api/binance/route.ts`, and the live spot ticker
 universe is exposed through `app/procharts/app/api/binance/tickers/route.ts`.
 
@@ -5468,7 +5468,7 @@ than a direct example of the packaged renderer architecture.
 The standalone app's TradingView-style desktop Layout setup control is also a
 local QA-harness feature. Grouped split definitions are pure chart configuration
 in `features/chart/lib/chart-layout-options.ts`; the right-side panel in
-`features/chart/components/ChartWorkspace.tsx` applies the selected grid definition to the
+`features/chart/components/chart-workspace.tsx` applies the selected grid definition to the
 chart stage. Every visible layout cell renders through the shared `ChartPane`
 component and owns an indexed chart session: symbol, timeframe, candles,
 loading/error state, live-feed status, crosshair, drag state, logical view
@@ -5501,7 +5501,7 @@ The chart app supports:
   Donchian Channels, WMA, Momentum, Rate of Change, Accumulation/Distribution,
   ATR, Bollinger %B, and Bollinger BandWidth.
 - Header command SVG icons are registered in the local `HeaderIcon` map in
-  `features/chart/components/ChartWorkspace.tsx`; shared toolbar, left-rail, and icon-picker styling in
+  `features/chart/components/chart-workspace.tsx`; shared toolbar, left-rail, and icon-picker styling in
   `app/globals.css` standardizes stroke weight, hover plates, and active states
   around that local map plus `lucide-react` controls. Chart-style selector
   glyphs remain CSS-drawn per option in `app/globals.css`.
@@ -6140,11 +6140,11 @@ Current performance vs TradingView lightweight-charts:
 
 ## Canvas Rasterization Note
 
-`app/procharts/features/chart/components/ChartWorkspace.tsx` sizes chart canvas backing stores with ceiling device-pixel dimensions and derives draw-space dimensions from that backing store. Plot clips are aligned to device pixels, vertical time-grid/crosshair strokes are filtered away from plot edges, and the crosshair is suppressed while chart-pan dragging is active so fractional horizontal panning cannot expose a one-pixel boundary flash.
+`app/procharts/features/chart/components/chart-workspace.tsx` sizes chart canvas backing stores with ceiling device-pixel dimensions and derives draw-space dimensions from that backing store. Plot clips are aligned to device pixels, vertical time-grid/crosshair strokes are filtered away from plot edges, and the crosshair is suppressed while chart-pan dragging is active so fractional horizontal panning cannot expose a one-pixel boundary flash.
 
 ## Recent Time Price Opportunity Note
 
-standalone chart app now includes `time-price-opportunity` chart style in `app/procharts/features/chart/components/ChartWorkspace.tsx`. Rendering remains app-local on main price canvas: `app/procharts/lib/timePriceOpportunity.ts` groups visible OHLCV candles into automatic TPO profile periods, marks time-at-price rows with TradingView-style A-Z/a-z block letters, and calculates POC, 70% value area, midpoint, initial balance, single prints, and poor high/low flags. This is a candle-based approximation of Market Profile because current app data is OHLCV klines rather than paid/native tick-level TPO feed data; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.
+standalone chart app now includes `time-price-opportunity` chart style in `app/procharts/features/chart/components/chart-workspace.tsx`. Rendering remains app-local on main price canvas: `app/procharts/lib/timePriceOpportunity.ts` groups visible OHLCV candles into automatic TPO profile periods, marks time-at-price rows with TradingView-style A-Z/a-z block letters, and calculates POC, 70% value area, midpoint, initial balance, single prints, and poor high/low flags. This is a candle-based approximation of Market Profile because current app data is OHLCV klines rather than paid/native tick-level TPO feed data; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.
 
 ## Design System Layer (design/)
 
@@ -6330,7 +6330,7 @@ forgot-password and recovery flow.
 
 Three mechanisms, all funnelling into one dialog:
 
-- `openAuthPanel(mode, actionLabel)` in `features/chart/components/ChartWorkspace.tsx` sets `authMode` and renders
+- `openAuthPanel(mode, actionLabel)` in `features/chart/components/chart-workspace.tsx` sets `authMode` and renders
   `features/auth/components/AuthDialog.tsx`, whose copy reads _"Sign up to use {actionLabel}."_
   `requireAuthenticatedAction` (toolbar panels/quick actions, keyed by
   `ACCOUNT_ONLY_HEADER_PANELS` / `AUTH_ACTION_LABELS`) and `requireWatchlistAuth`
@@ -6354,7 +6354,7 @@ Extracted so the three pages agree:
   Two GoTrue clients on one page make Supabase warn about duplicate storage listeners.
 - `lib/auth/authProviders.ts` — `AuthMode`, `AuthOAuthProvider`, `AUTH_OAUTH_PROVIDERS`.
 - `lib/auth/useSupabaseAuthUser.ts` — `{ user, resolved, supabase }` for pages outside the
-  chart terminal. `features/chart/components/ChartWorkspace.tsx` keeps its own richer session effect because it also emits
+  chart terminal. `features/chart/components/chart-workspace.tsx` keeps its own richer session effect because it also emits
   analytics events.
 - `features/auth/lib/pendingEmailConfirmation.ts` — the versioned browser marker,
   email-provider confirmation predicates, and canonical confirmation route.
@@ -6385,7 +6385,7 @@ because drawing is free.
 ## Chart Alerts
 
 Chart alerts are a client-resident, versioned subsystem mounted inside
-`features/chart/components/ChartWorkspace.tsx`. The header command, watchlist menu, and
+`features/chart/components/chart-workspace.tsx`. The header command, watchlist menu, and
 Alerts widget all open the same lazily loaded `ChartAlertDialog`; the dialog owns draft
 typing and sub-screen navigation so editing a condition or message does not repaint the
 chart workspace on every keystroke. `WidgetbarAlertsPage` renders the persisted Alerts
