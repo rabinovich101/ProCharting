@@ -110,6 +110,13 @@ jobs:
       uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
       with:
         version: 10.17.0
+        # The default installer shells out to npm, which on this self-hosted runner fails with
+        # `Cannot find module '../lib/cli.js'` -- this step runs before actions/setup-node, so
+        # it depends on whatever Node the runner happens to have. `standalone` fetches a
+        # self-contained pnpm binary instead and needs no npm at all. The job had been skipped
+        # on main for days (the path filter only runs it for packages/, lockfile or tsconfig
+        # changes), so nothing exercised this until a branch touched packages/.
+        standalone: true
 
     # Every image ships node:22 and services/* declare >=22.7, so 22 is the only
     # runtime under test. If packages/* are ever published to npm, restore consumer
