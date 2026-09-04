@@ -62,21 +62,21 @@ export class SymbolClassificationWorker {
     this.options = options;
   }
 
-  start() {
+  start(): void {
     if (this.running) return;
     this.running = true;
     this.idleSleep.reset();
     this.active = this.loop();
   }
 
-  async stop() {
+  async stop(): Promise<void> {
     this.running = false;
     this.idleSleep.cancel();
     await this.active?.catch(() => {});
     this.active = null;
   }
 
-  private async loop() {
+  private async loop(): Promise<void> {
     while (this.running) {
       const summary = await refreshSymbolClassification(this.db, this.options).catch(
         (error): SymbolClassificationRefreshSummary => ({

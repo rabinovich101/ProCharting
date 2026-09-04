@@ -80,7 +80,7 @@ export const claimRefreshBatch = async (
 };
 
 /** A series whose snapshot is current is off the queue entirely. */
-export const completeRefresh = async (db: DbQueryExecutor, keys: readonly SeriesKey[]) => {
+export const completeRefresh = async (db: DbQueryExecutor, keys: readonly SeriesKey[]): Promise<void> => {
   if (keys.length === 0) return;
   await db.query(
     `delete from public.scanner_refresh_queue as queue
@@ -100,7 +100,7 @@ export const releaseRefresh = async (
   db: DbQueryExecutor,
   keys: readonly SeriesKey[],
   error: string,
-) => {
+): Promise<void> => {
   if (keys.length === 0) return;
   await db.query(
     `update public.scanner_refresh_queue as queue
@@ -400,7 +400,7 @@ export const finishFundamentalsRun = async (
   db: DbQueryExecutor,
   id: number,
   outcome: { status: 'succeeded' | 'failed'; rowsWritten?: number; error?: string },
-) => {
+): Promise<void> => {
   await db.query(
     `update public.scanner_fundamentals_runs
         set status = $2, rows_written = $3, error = $4, finished_at = now()
@@ -546,7 +546,7 @@ export const finishSymbolDirectoryRun = async (
   db: DbQueryExecutor,
   id: number,
   outcome: { status: 'succeeded' | 'failed'; rowsWritten?: number; error?: string },
-) => {
+): Promise<void> => {
   await db.query(
     `update public.symbol_directory_runs
         set status = $2, rows_written = $3, error = $4, finished_at = now()
@@ -757,7 +757,7 @@ export const finishSymbolClassificationRun = async (
   db: DbQueryExecutor,
   id: number,
   outcome: { status: 'succeeded' | 'failed'; rowsWritten?: number; error?: string },
-) => {
+): Promise<void> => {
   await db.query(
     `update public.symbol_classification_runs
         set status = $2, rows_written = $3, error = $4, finished_at = now()

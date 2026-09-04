@@ -44,7 +44,7 @@ const json = (
   status: number,
   body: unknown,
   headers: Record<string, string> = {},
-) => {
+): void => {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
@@ -89,10 +89,10 @@ const readBody = (request: http.IncomingMessage, maxBytes: number): Promise<stri
     request.on('error', reject);
   });
 
-export const createServer = (db: Db, options: ServerOptions) => {
+export const createServer = (db: Db, options: ServerOptions): http.Server<typeof http.IncomingMessage, typeof http.ServerResponse> => {
   let inFlight = 0;
 
-  const handleScan = async (request: http.IncomingMessage, res: http.ServerResponse) => {
+  const handleScan = async (request: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
     // A full-universe scan is bounded work but not free work, so the boundary admits a fixed number
     // of callers and tells the rest to come back rather than queueing without limit.
     if (inFlight >= options.maxInFlight) {
@@ -148,7 +148,7 @@ export const createServer = (db: Db, options: ServerOptions) => {
   };
 
   return http.createServer((request, res) => {
-    void (async () => {
+    void (async (): Promise<void> => {
       try {
         const url = new URL(request.url ?? '/', 'http://localhost');
 

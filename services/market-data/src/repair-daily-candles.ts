@@ -325,7 +325,7 @@ export const planDailyCandleRepairPreview = (
   );
   if (hasSupportedUnpairedPhase) return { plan, rekeyMappings };
 
-  const queueRekey = (row: SourcedCandle, target: number) => {
+  const queueRekey = (row: SourcedCandle, target: number): void => {
     rekeyMappings.push({ sourceTime: row.time, targetTime: target });
     const existing = rekeyedByTime.get(target);
     rekeyedByTime.set(
@@ -534,7 +534,7 @@ const applyDailyRepair = async (db: Db, key: DailySeriesKey): Promise<DailyRepai
   }
 };
 
-const main = async () => {
+const main = async (): Promise<void> => {
   const options = parseDailyRepairArgs(process.argv.slice(2));
   if (!config.databaseUrl) throw new Error('DATABASE_URL is required.');
 

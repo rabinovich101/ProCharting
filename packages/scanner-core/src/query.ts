@@ -8,7 +8,7 @@ export const SCANNER_ASSET_GROUPS = ['stocks', 'indices', 'spot', 'futures'] as 
 const USD_EQUIVALENT_QUOTES = new Set(['USD', 'USDT', 'USDC', 'FDUSD', 'TUSD', 'DAI']);
 export type ScannerAssetGroup = (typeof SCANNER_ASSET_GROUPS)[number];
 
-export const isUsdEquivalentQuote = (quote: string) =>
+export const isUsdEquivalentQuote = (quote: string): boolean =>
   USD_EQUIVALENT_QUOTES.has(quote.toUpperCase());
 
 export type ScannerRowNumericKey = {
@@ -489,7 +489,7 @@ const SCANNER_LINE_INDICATOR_COLUMNS: Partial<
  */
 export const SCANNER_MAX_DYNAMIC_INDICATOR_COLUMNS = 16;
 
-const indicatorTimeframeSuffix = (timeframe?: string) =>
+const indicatorTimeframeSuffix = (timeframe?: string): string =>
   !timeframe || timeframe === SCANNER_DEFAULT_INDICATOR_TIMEFRAME ? '' : `|${timeframe}`;
 
 /** Its own series prefix, kept distinct from every other local-series family. */
@@ -763,7 +763,7 @@ const scannerIndicatorColumns = (filter: ScannerFieldFilter): string[] => {
   ];
 };
 
-const scannerDynamicIndicatorColumns = (filter: ScannerFieldFilter) =>
+const scannerDynamicIndicatorColumns = (filter: ScannerFieldFilter): string[] =>
   scannerIndicatorColumns(filter).filter((column) => !(column in BASE_INDICATOR_COLUMN_PROPS));
 
 const resolveScannerIndicatorColumnValue = (
@@ -897,7 +897,7 @@ export const collectScannerIndicatorColumns = (
 
 export const hasActiveScannerIndicatorFilters = (
   fieldFilters: readonly ScannerFieldFilter[] = [],
-) =>
+): boolean =>
   fieldFilters.some(
     (filter) =>
       (isScannerMacdDivergenceField(filter.field) && isScannerFieldFilterActive(filter)) ||
@@ -990,14 +990,14 @@ export const SCANNER_NUMERIC_OPERATORS: readonly ScannerFilterOperator[] = [
 /** The conditions a text field offers. */
 export const SCANNER_TEXT_OPERATORS: readonly ScannerFilterOperator[] = ['is', 'isNot', 'contains'];
 
-export const isScannerCrossOperator = (operator: ScannerFilterOperator) =>
+export const isScannerCrossOperator = (operator: ScannerFilterOperator): boolean =>
   operator === 'crosses' || operator === 'crossesUp' || operator === 'crossesDown';
 
-export const isScannerPercentOperator = (operator: ScannerFilterOperator) =>
+export const isScannerPercentOperator = (operator: ScannerFilterOperator): boolean =>
   operator === 'abovePercent' || operator === 'belowPercent';
 
 /** Operators that need a second bound typed in (`valueTo`). */
-export const isScannerRangeOperator = (operator: ScannerFilterOperator) =>
+export const isScannerRangeOperator = (operator: ScannerFilterOperator): boolean =>
   operator === 'between' || operator === 'outside';
 
 /**
@@ -1077,7 +1077,7 @@ export const isScannerTrendlineLevelField = (
 ): value is ScannerTrendlineLevelField =>
   SCANNER_TRENDLINE_LEVEL_FIELD_SET.has(value);
 
-export const isScannerResistanceLevelField = (value: ScannerLevelField) =>
+export const isScannerResistanceLevelField = (value: ScannerLevelField): boolean =>
   value === 'srResistanceDistance' ||
   value === 'srVolumeResistanceDistance' ||
   value === 'trendlineResistanceDistance';
@@ -2442,7 +2442,7 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
   }
 
   const dateField = SCANNER_DATE_FILTER_FIELD_SET.has(filter.field);
-  const parseValue = (value: string) => {
+  const parseValue = (value: string): number | null => {
     if (!dateField) return parseScannerNumber(value);
     const parsed = Date.parse(value);
     return Number.isFinite(parsed) ? parsed : null;
@@ -2451,7 +2451,7 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
   const valueTo = parseValue(filter.valueTo ?? '');
   if (value === null) return true;
   if (dateField) {
-    const dayAfter = (timestamp: number) => timestamp + 86_400_000;
+    const dayAfter = (timestamp: number): number => timestamp + 86_400_000;
     if (filter.operator === 'gt') return rowValue >= dayAfter(value);
     if (filter.operator === 'gte') return rowValue >= value;
     if (filter.operator === 'lt') return rowValue < value;

@@ -612,7 +612,7 @@ const resolveExistingBacktestRetry = async (
   return mapRun(existing);
 };
 
-const assertRunId = (id: string) => {
+const assertRunId = (id: string): void => {
   if (!UUID_PATTERN.test(id)) throw new BacktestNotFoundError('Backtest run not found.');
 };
 
@@ -1218,7 +1218,7 @@ export const createBacktestApi = (
   options: BacktestApiOptions = {},
 ): BacktestApi => ({
   universe: (query, offset, limit) => universe.search(query, offset, limit),
-  pythonReady: async () => {
+  pythonReady: async (): Promise<boolean | null> => {
     if (!options.pythonCompiler) return null;
     if (!options.pythonCompiler.health) return false;
     try {
@@ -1227,7 +1227,7 @@ export const createBacktestApi = (
       return false;
     }
   },
-  create: async (value) => {
+  create: async (value): Promise<BacktestRunResource> => {
     const existing = await resolveExistingBacktestRetry(db, value);
     if (existing) return existing;
     const { input, targets } = parseCreateBacktestInput(value, universe);
@@ -1244,7 +1244,7 @@ export const createBacktestApi = (
     getBacktestResults(db, id, offset, limit, query, status, sort, direction),
   trades: (id, offset, limit, query, sort, direction) =>
     getBacktestTrades(db, id, offset, limit, query, sort, direction),
-  exportReport: async (id, format, signal) => {
+  exportReport: async (id, format, signal): Promise<BacktestExportResource> => {
     const run = await getExportableBacktestRun(db, id, signal);
     return createBacktestExportFromSource(
       run,
@@ -1253,7 +1253,7 @@ export const createBacktestApi = (
       signal,
     );
   },
-  validateExport: async (id, signal) => {
+  validateExport: async (id, signal): Promise<void> => {
     await getExportableBacktestRun(db, id, signal);
   },
   cancel: (id) => cancelBacktestRun(db, id),

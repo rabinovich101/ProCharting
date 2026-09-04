@@ -89,7 +89,7 @@ const readValueCache = (key: string): Record<string, number> | undefined => {
   return cached;
 };
 
-const writeValueCache = (key: string, values: Record<string, number>) => {
+const writeValueCache = (key: string, values: Record<string, number>): void => {
   valueCache.set(key, values);
   while (valueCache.size > VALUE_CACHE_MAX_ENTRIES) {
     const oldest = valueCache.keys().next().value;
@@ -98,7 +98,7 @@ const writeValueCache = (key: string, values: Record<string, number>) => {
   }
 };
 
-export const clearScannerRefineCache = () => valueCache.clear();
+export const clearScannerRefineCache = (): void => valueCache.clear();
 
 const chunksOf = <T>(values: readonly T[], size: number): T[][] => {
   const chunks: T[][] = [];
@@ -185,7 +185,7 @@ export const refineScannerRows = async (
   if (candidates.length === 0) return { rows: [], warnings: [], coverage: COMPLETE_COVERAGE };
 
   const bars = new Map<ScannerIndicatorTimeframe, number>();
-  const need = (timeframe: ScannerIndicatorTimeframe, count: number) => {
+  const need = (timeframe: ScannerIndicatorTimeframe, count: number): void => {
     bars.set(timeframe, Math.max(bars.get(timeframe) ?? 0, count));
   };
   // Slopes are defined on daily closes alone, which is why they carry no timeframe of their own.
@@ -274,7 +274,7 @@ export const refineScannerRows = async (
       if (!candles || candles.length === 0) return [];
       const stamp = `${row.symbol}|${timeframe}|${candles.length}|${candles.at(-1)?.time ?? 0}`;
 
-      const compute = (signature: string, work: () => Record<string, number>) => {
+      const compute = (signature: string, work: () => Record<string, number>): void => {
         const key = `${stamp}|${signature}`;
         const cached = readValueCache(key);
         if (cached) {

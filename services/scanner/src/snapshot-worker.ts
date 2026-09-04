@@ -25,7 +25,7 @@ export interface SnapshotWorkerOptions {
   leaseMs: number;
 }
 
-const groupKey = (venue: string, interval: string) => `${venue}|${interval}`;
+const groupKey = (venue: string, interval: string): string => `${venue}|${interval}`;
 
 const chunksOf = <T>(values: readonly T[], size: number): T[][] => {
   const chunks: T[][] = [];
@@ -173,21 +173,21 @@ export class SnapshotWorker {
     this.options = options;
   }
 
-  start() {
+  start(): void {
     if (this.running) return;
     this.running = true;
     this.idleSleep.reset();
     this.active = this.loop();
   }
 
-  async stop() {
+  async stop(): Promise<void> {
     this.running = false;
     this.idleSleep.cancel();
     await this.active?.catch(() => {});
     this.active = null;
   }
 
-  private async loop() {
+  private async loop(): Promise<void> {
     while (this.running) {
       try {
         const summary = await drainSnapshotQueue(this.db, this.options);

@@ -310,7 +310,7 @@ export const restoreQuarantinedCandle = async (
   }
 };
 
-const main = async () => {
+const main = async (): Promise<void> => {
   if (!config.databaseUrl) throw new Error('DATABASE_URL is required.');
   const options = parseRepairArgs(process.argv.slice(2));
   const db = createDb(config.databaseUrl, 2);

@@ -255,13 +255,13 @@ export class ScannerWorkerLeader {
       );
     });
     const cancelled = new Promise<never>((_resolve, reject) => {
-      const onAbort = () => reject(new Error('Scanner leader heartbeat cancelled.'));
+      const onAbort = (): void => reject(new Error('Scanner leader heartbeat cancelled.'));
       if (signal.aborted) {
         onAbort();
         return;
       }
       signal.addEventListener('abort', onAbort, { once: true });
-      removeAbortListener = () => signal.removeEventListener('abort', onAbort);
+      removeAbortListener = (): void => signal.removeEventListener('abort', onAbort);
     });
 
     try {

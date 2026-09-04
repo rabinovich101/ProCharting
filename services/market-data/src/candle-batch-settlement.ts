@@ -32,7 +32,7 @@ const newYorkParts = (time: number): LocalDateTime => {
   const parts = new Map(
     NEW_YORK_FORMATTER.formatToParts(new Date(time)).map((part) => [part.type, part.value]),
   );
-  const number = (key: Intl.DateTimeFormatPartTypes) => Number(parts.get(key));
+  const number = (key: Intl.DateTimeFormatPartTypes): number => Number(parts.get(key));
   return {
     year: number('year'),
     month: number('month'),
@@ -68,7 +68,7 @@ const newYorkTime = (
   return estimate;
 };
 
-const localDate = (baseDate: number, daysBack: number) => {
+const localDate = (baseDate: number, daysBack: number): { year: number; month: number; day: number; weekday: number; } => {
   const value = new Date(baseDate - daysBack * DAY_MS);
   return {
     year: value.getUTCFullYear(),

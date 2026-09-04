@@ -80,7 +80,7 @@ const finite = (value: number | null | undefined): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
 
 /** Writes a key only when the value is a real number, so absence means "not computable here". */
-const put = (target: Record<string, number>, key: string, value: number | null | undefined) => {
+const put = (target: Record<string, number>, key: string, value: number | null | undefined): void => {
   const parsed = finite(value);
   if (parsed !== null) target[key] = parsed;
 };
@@ -96,13 +96,13 @@ const putSeries = (
   previous: Record<string, number>,
   key: string,
   series: Series,
-) => {
+): void => {
   const { last, previous: prior } = tail(series);
   put(values, key, last);
   put(previous, key, prior);
 };
 
-const column = (field: ScannerIndicatorField, length?: string, line?: string) =>
+const column = (field: ScannerIndicatorField, length?: string, line?: string): string =>
   scannerIndicatorColumn(field, length, undefined, 0, line);
 
 /**

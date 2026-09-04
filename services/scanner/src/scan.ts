@@ -103,7 +103,7 @@ const readWatermark = async (
     [venue, interval],
   );
   const row = (result.rows[0] ?? {}) as Record<string, unknown>;
-  const stamp = (value: unknown) => (value === null || value === undefined ? '-' : String(value));
+  const stamp = (value: unknown): string => (value === null || value === undefined ? '-' : String(value));
   return {
     watermark: `${stamp(row.metrics_watermark)}|${stamp(row.fundamentals_watermark)}`,
     // Counts are part of the identity because a delete moves the row set without moving either
@@ -132,7 +132,7 @@ const loadBaseRowsCached = async (db: Db, venue: Venue): Promise<BaseRowsCacheEn
 };
 
 /** Only for tests and for a deliberate operator reset; a scan never needs to clear its own cache. */
-export const clearScannerRowCache = () => baseRowsCache.clear();
+export const clearScannerRowCache = (): void => baseRowsCache.clear();
 
 const mergeTechnicals = (
   rows: readonly ScannerRow[],

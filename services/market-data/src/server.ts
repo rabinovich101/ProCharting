@@ -34,6 +34,7 @@ import {
   validateCandle,
   venueAllowsNonPositivePrices,
   type Candle,
+  type CandleTuple,
   type Venue,
 } from './types.ts';
 import { loadBacktestUniverse } from './universe.ts';
@@ -66,7 +67,7 @@ const sendJson = (
   status: number,
   body: unknown,
   headers: Record<string, string> = {},
-) => {
+): void => {
   res.writeHead(status, { 'content-type': 'application/json', ...headers });
   res.end(JSON.stringify(body));
 };
@@ -107,7 +108,7 @@ const createDisconnectSignal = (
   res: http.ServerResponse,
 ): AbortSignal => {
   const controller = new AbortController();
-  const abort = () => {
+  const abort = (): void => {
     if (!controller.signal.aborted) controller.abort();
   };
 
@@ -141,7 +142,7 @@ const parsePageInteger = (
   return parsed;
 };
 
-const sendBacktestError = (res: http.ServerResponse, error: unknown) => {
+const sendBacktestError = (res: http.ServerResponse, error: unknown): void => {
   if (error instanceof BacktestValidationError) return sendJson(res, 400, { error: error.message });
   if (error instanceof BacktestNotFoundError) return sendJson(res, 404, { error: error.message });
   if (error instanceof BacktestConflictError) return sendJson(res, 409, { error: error.message });
@@ -161,6 +162,16 @@ interface CandleBatchRequest {
   interval: Interval;
   limit: number;
   endTime: number;
+}
+
+/** What `readCandleBatchPayload` answers a `CandleBatchRequest` with. */
+interface CandleBatchPayload {
+  venue: Venue;
+  interval: Interval;
+  asOf: number | null;
+  coverage: number;
+  requested: number;
+  series: { symbol: string; latestTime: number | null; candles: CandleTuple[] }[];
 }
 
 const CANDLE_BATCH_FIELDS = new Set(['venue', 'symbols', 'interval', 'limit', 'endTime']);
@@ -234,7 +245,7 @@ const parseCandleBatchRequest = (value: unknown): CandleBatchRequest => {
   };
 };
 
-const sendCandleBatchJson = (res: http.ServerResponse, status: number, body: unknown) =>
+const sendCandleBatchJson = (res: http.ServerResponse, status: number, body: unknown): void =>
   sendJson(res, status, body, { 'cache-control': 'private, no-store' });
 
 const readCandleBatchPayload = async (
@@ -242,7 +253,7 @@ const readCandleBatchPayload = async (
   batch: CandleBatchRequest,
   settledEndTime: number,
   preserveLatestTails: boolean,
-) => {
+): Promise<CandleBatchPayload> => {
   if (!preserveLatestTails) {
     const bestCovered = await selectBestCoveredCandleTime(
       db,
@@ -338,7 +349,7 @@ const handleCandleBatch = async (
   res: http.ServerResponse,
   signal: AbortSignal,
   preserveLatestTails = false,
-) => {
+): Promise<void> => {
   let batch: CandleBatchRequest;
   try {
     const raw = await readBody(request, CANDLE_BATCH_MAX_BODY_BYTES);
@@ -401,7 +412,7 @@ const handleProScriptScreen = async (
   screens: ProScriptScreenApi,
   request: http.IncomingMessage,
   res: http.ServerResponse,
-) => {
+): Promise<void> => {
   let payload: ProScriptScreenInput;
   try {
     const raw = await readBody(request, PROSCRIPT_SCREEN_MAX_BODY_BYTES);
@@ -465,7 +476,7 @@ const parseCandleRows = (value: unknown, venue: Venue): Candle[] => {
   });
 };
 
-const handleCandles = async (db: Db, url: URL, res: http.ServerResponse, signal: AbortSignal) => {
+const handleCandles = async (db: Db, url: URL, res: http.ServerResponse, signal: AbortSignal): Promise<void> => {
   const venue = url.searchParams.get('venue') ?? '';
   const symbol = (url.searchParams.get('symbol') ?? '').trim().toUpperCase();
   const interval = url.searchParams.get('interval') ?? '';
@@ -519,7 +530,7 @@ const handleCandles = async (db: Db, url: URL, res: http.ServerResponse, signal:
   }
 };
 
-const handleIngest = async (db: Db, request: http.IncomingMessage, res: http.ServerResponse) => {
+const handleIngest = async (db: Db, request: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
   let payload: unknown;
   try {
     payload = JSON.parse(await readBody(request));
@@ -576,7 +587,7 @@ const handleIngest = async (db: Db, request: http.IncomingMessage, res: http.Ser
  * The worker is intentionally decoupled from request lifetime; cancelling an
  * HTTP request never cancels a persisted run.
  */
-const handleBacktestUniverse = (backtests: BacktestApi, url: URL, res: http.ServerResponse) => {
+const handleBacktestUniverse = (backtests: BacktestApi, url: URL, res: http.ServerResponse): void => {
   try {
     const query = (url.searchParams.get('q') ?? '').trim();
     if (query.length > BACKTEST_QUERY_MAX_LENGTH) {
@@ -610,7 +621,7 @@ const handleCreateBacktest = async (
   backtests: BacktestApi,
   request: http.IncomingMessage,
   res: http.ServerResponse,
-) => {
+): Promise<void> => {
   try {
     const payload = JSON.parse(await readBody(request, BACKTEST_CREATE_MAX_BODY_BYTES)) as unknown;
     return sendJson(res, 202, await backtests.create(payload), {
@@ -629,7 +640,7 @@ const handleCreateBacktest = async (
   }
 };
 
-const handleGetBacktest = async (backtests: BacktestApi, id: string, res: http.ServerResponse) => {
+const handleGetBacktest = async (backtests: BacktestApi, id: string, res: http.ServerResponse): Promise<void> => {
   try {
     return sendJson(res, 200, await backtests.get(id), {
       'cache-control': 'private, no-store',
@@ -644,7 +655,7 @@ const handleBacktestResults = async (
   id: string,
   url: URL,
   res: http.ServerResponse,
-) => {
+): Promise<void> => {
   try {
     const offset = parsePageInteger(
       url.searchParams.get('offset'),
@@ -700,7 +711,7 @@ const handleBacktestTrades = async (
   id: string,
   url: URL,
   res: http.ServerResponse,
-) => {
+): Promise<void> => {
   try {
     const offset = parsePageInteger(
       url.searchParams.get('offset'),
@@ -750,7 +761,7 @@ const handleBacktestExport = async (
   request: http.IncomingMessage,
   res: http.ServerResponse,
   preflight = false,
-) => {
+): Promise<void> => {
   const signal = createDisconnectSignal(request, res);
   try {
     if (preflight) {
@@ -777,7 +788,7 @@ const handleCancelBacktest = async (
   backtests: BacktestApi,
   id: string,
   res: http.ServerResponse,
-) => {
+): Promise<void> => {
   try {
     return sendJson(res, 202, await backtests.cancel(id), {
       'cache-control': 'private, no-store',

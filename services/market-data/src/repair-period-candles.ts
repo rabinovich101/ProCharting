@@ -200,7 +200,7 @@ export const repairPeriodCandles = async (
   return summary;
 };
 
-const main = async () => {
+const main = async (): Promise<void> => {
   const options = parsePeriodRepairArgs(process.argv.slice(2));
   if (!config.databaseUrl) throw new Error('DATABASE_URL is required.');
 

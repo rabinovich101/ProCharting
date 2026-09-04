@@ -68,7 +68,7 @@ export const parseBacktestUniverse = (contents: string): BacktestUniverseCatalog
     version,
     hash,
     symbols,
-    search(query, offset, limit) {
+    search(query, offset, limit): BacktestUniversePage {
       const normalizedQuery = query.trim().toUpperCase();
       const filtered = normalizedQuery
         ? symbols.filter((entry) => entry.symbol.includes(normalizedQuery))

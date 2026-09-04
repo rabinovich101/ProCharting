@@ -74,7 +74,7 @@ const server = createServer(db, {
   refineMaxCandidates: config.refineMaxCandidates,
   symbolDirectoryMaxLimit: config.symbolDirectoryMaxLimit,
   symbolClassificationMaxSymbols: config.symbolClassificationMaxSymbols,
-  isReady: workersEnabled ? () => workerLeadershipReady : undefined,
+  isReady: workersEnabled ? (): boolean => workerLeadershipReady : undefined,
 });
 
 const stopWorkers = async (): Promise<void> => {
@@ -88,10 +88,10 @@ const stopWorkers = async (): Promise<void> => {
 
 const workerLeader = workersEnabled
   ? new ScannerWorkerLeader({
-      connect: async () => (await db.connect()) as AdvisoryLockClient,
+      connect: async (): Promise<AdvisoryLockClient> => (await db.connect()) as AdvisoryLockClient,
       heartbeatIntervalMs: config.leaderHeartbeatIntervalMs,
       heartbeatTimeoutMs: config.leaderHeartbeatTimeoutMs,
-      onLeadershipStart: async (signal, lockClient) => {
+      onLeadershipStart: async (signal, lockClient): Promise<void> => {
         // A version bump invalidates stored rows. Keep this singleton sweep under the same session
         // lock as every loop so a duplicate worker pod has exactly one activation boundary.
         if (config.snapshotWorkerEnabled) {
@@ -125,7 +125,7 @@ const workerLeader = workersEnabled
         workerLeadershipReady = true;
         console.log('[scanner] acquired worker leadership');
       },
-      onLeadershipEnd: async () => {
+      onLeadershipEnd: async (): Promise<void> => {
         workerLeadershipReady = false;
         await stopWorkers();
       },
@@ -133,7 +133,7 @@ const workerLeader = workersEnabled
   : null;
 
 let shuttingDown = false;
-const shutdown = (cause?: unknown) => {
+const shutdown = (cause?: unknown): void => {
   if (shuttingDown) return;
   shuttingDown = true;
   const exitCode = cause === undefined ? 0 : 1;

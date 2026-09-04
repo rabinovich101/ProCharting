@@ -4,12 +4,12 @@ export class CancellableSleep {
   private timer: NodeJS.Timeout | null = null;
   private resolve: (() => void) | null = null;
 
-  reset() {
+  reset(): void {
     this.cancel();
     this.cancelled = false;
   }
 
-  cancel() {
+  cancel(): void {
     this.cancelled = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;

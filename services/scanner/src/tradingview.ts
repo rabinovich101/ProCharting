@@ -124,7 +124,7 @@ const NUMERIC_FIELDS: ReadonlyArray<readonly [FundamentalColumn, string]> = [
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const textValue = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+const textValue = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
 const numberValue = (value: unknown): number | undefined => {
   if (value === null || value === undefined || value === '') return undefined;
@@ -156,7 +156,7 @@ export const normalizeFundamentalsPayload = (payload: unknown): FundamentalsRow[
   for (const entry of payload.data) {
     if (!isRecord(entry) || !Array.isArray(entry.d)) continue;
     const fields = entry.d;
-    const field = (column: FundamentalColumn) => fields[COLUMN_INDEX.get(column) ?? -1];
+    const field = (column: FundamentalColumn): unknown => fields[COLUMN_INDEX.get(column) ?? -1];
     const symbol = textValue(field('name')).toUpperCase();
     // The snapshot keys stocks by their upstream display ticker, so the join is exact. A non-stock
     // instrument sharing a ticker must not overwrite the stock's fundamentals.
@@ -259,7 +259,7 @@ export const normalizeSymbolDirectoryPayload = (payload: unknown): SymbolDirecto
   for (const entry of payload.data) {
     if (!isRecord(entry) || !Array.isArray(entry.d)) continue;
     const fields = entry.d;
-    const field = (column: SymbolDirectoryColumn) => fields[DIRECTORY_COLUMN_INDEX.get(column) ?? -1];
+    const field = (column: SymbolDirectoryColumn): unknown => fields[DIRECTORY_COLUMN_INDEX.get(column) ?? -1];
     const symbol = textValue(field('name')).toUpperCase();
     const instrumentType = textValue(field('type'));
     // Same symbol guard the fundamentals snapshot uses, so a directory hit always maps to a symbol
@@ -343,7 +343,7 @@ export const normalizeSymbolClassificationPayload = (
   for (const entry of payload.data) {
     if (!isRecord(entry) || !Array.isArray(entry.d)) continue;
     const fields = entry.d;
-    const field = (column: SymbolClassificationColumn) =>
+    const field = (column: SymbolClassificationColumn): unknown =>
       fields[CLASSIFICATION_COLUMN_INDEX.get(column) ?? -1];
     const symbol = textValue(field('name')).toUpperCase();
     // Same guards the directory writer uses, so a classification row always maps onto a directory

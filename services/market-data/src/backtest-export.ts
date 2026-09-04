@@ -131,7 +131,7 @@ const asRecord = (value: unknown): JsonRecord | null => {
     : null;
 };
 
-const readString = (record: JsonRecord | null, keys: readonly string[], fallback = '') => {
+const readString = (record: JsonRecord | null, keys: readonly string[], fallback = ''): string => {
   if (!record) return fallback;
   for (const key of keys) {
     const value = record[key];
@@ -140,7 +140,7 @@ const readString = (record: JsonRecord | null, keys: readonly string[], fallback
   return fallback;
 };
 
-const readNumber = (record: JsonRecord | null, keys: readonly string[]) => {
+const readNumber = (record: JsonRecord | null, keys: readonly string[]): number | null => {
   if (!record) return null;
   for (const key of keys) {
     const value = record[key];
@@ -153,26 +153,26 @@ const readNumber = (record: JsonRecord | null, keys: readonly string[]) => {
   return null;
 };
 
-const profitFactor = (record: JsonRecord | null) => {
+const profitFactor = (record: JsonRecord | null): number | null => {
   const state = readString(record, ['profitFactorState', 'profit_factor_state']).toLowerCase();
   if (state === 'infinite') return Number.POSITIVE_INFINITY;
   if (state === 'undefined') return null;
   return readNumber(record, ['profitFactor', 'profit_factor']);
 };
 
-const sanitizeSpreadsheetText = (value: string) =>
+const sanitizeSpreadsheetText = (value: string): string =>
   /^(?:[\t\r\n]|[\u0000-\u0020]*[=+\-@])/u.test(value) ? `'${value}` : value;
 
-const escapeCsvCell = (value: CsvRow[CsvHeader]) => {
+const escapeCsvCell = (value: CsvRow[CsvHeader]): string => {
   if (value === null || value === undefined) return '';
   const text = typeof value === 'string' ? sanitizeSpreadsheetText(value) : String(value);
   return /[",\r\n]/u.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };
 
-const csvLine = (row: CsvRow) =>
+const csvLine = (row: CsvRow): string =>
   `${CSV_HEADERS.map((header) => escapeCsvCell(row[header])).join(',')}\r\n`;
 
-const toIsoTimestamp = (value: number | string | null) => {
+const toIsoTimestamp = (value: number | string | null): string => {
   if (value === null || value === '') return '';
   const numeric = typeof value === 'number' ? value : Number(value);
   const epoch = Number.isFinite(numeric)
@@ -187,7 +187,7 @@ const toIsoTimestamp = (value: number | string | null) => {
 const profitFactorValue = (
   value: number | null,
   state: 'finite' | 'infinite' | 'undefined' = 'finite',
-) => {
+): number | "Infinity" | null => {
   if (state === 'infinite') return 'Infinity';
   if (state === 'undefined' || value === null) return null;
   return Number.isFinite(value) ? value : 'Infinity';
@@ -356,7 +356,7 @@ const summaryMetrics = (summary: BacktestSummary | null): SummaryMetric[] => {
   ];
 };
 
-const tradeLedgerStatus = (run: BacktestRunResource, storedTrades: number) => {
+const tradeLedgerStatus = (run: BacktestRunResource, storedTrades: number): "unavailable_legacy" | "count_mismatch" | "complete" => {
   const reportedTrades = run.summary?.totalTrades ?? 0;
   if (reportedTrades > 0 && storedTrades === 0 && !run.summary?.tradeStatisticsComplete) {
     return 'unavailable_legacy';
@@ -369,7 +369,7 @@ const generatedFilename = (
   run: BacktestRunResource,
   format: BacktestExportFormat,
   generatedAt: Date,
-) => `procharting-backtest-${run.id}-${generatedAt.toISOString().slice(0, 10)}.${format}`;
+): string => `procharting-backtest-${run.id}-${generatedAt.toISOString().slice(0, 10)}.${format}`;
 
 const RESULT_EXPORT_SQL = `
   select target.ordinal, target.symbol, result.status, result.bars_used,
@@ -534,7 +534,7 @@ export const createPostgresBacktestExportSource = (
   db: Db,
   runId: string,
 ): BacktestExportSource => ({
-  countStoredTrades: async (signal) => {
+  countStoredTrades: async (signal): Promise<number> => {
     signal.throwIfAborted();
     const result = await db.query(
       `select count(*)::int as count
@@ -668,13 +668,13 @@ const PDF_MONEY_METRICS = new Set([
   'short_net_profit',
 ]);
 
-const formatNumber = (value: number | null, maximumFractionDigits = 2) => {
+const formatNumber = (value: number | null, maximumFractionDigits = 2): string => {
   if (value === null) return '-';
   if (!Number.isFinite(value)) return 'Infinity';
   return value.toLocaleString('en-US', { maximumFractionDigits });
 };
-const formatPercent = (value: number | null) => (value === null ? '-' : `${formatNumber(value)}%`);
-const formatMoney = (value: number | null) =>
+const formatPercent = (value: number | null): string => (value === null ? '-' : `${formatNumber(value)}%`);
+const formatMoney = (value: number | null): string =>
   value === null
     ? '-'
     : value.toLocaleString('en-US', {
@@ -683,18 +683,18 @@ const formatMoney = (value: number | null) =>
         minimumFractionDigits: 2,
         style: 'currency',
       });
-const formatDate = (value: number | string | null) => {
+const formatDate = (value: number | string | null): string => {
   const iso = toIsoTimestamp(value);
   return iso ? iso.replace('T', ' ').replace('.000Z', 'Z') : '-';
 };
-const formatThroughDate = (value: number | null) => {
+const formatThroughDate = (value: number | null): string => {
   if (value === null) return '-';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
   date.setUTCDate(date.getUTCDate() - 1);
   return date.toISOString().slice(0, 10);
 };
-const metricDisplayValue = (metric: SummaryMetric) => {
+const metricDisplayValue = (metric: SummaryMetric): string => {
   if (metric.value === null) return '-';
   if (typeof metric.value === 'boolean') return metric.value ? 'Yes' : 'No';
   if (typeof metric.value === 'string') return metric.value;
@@ -702,12 +702,12 @@ const metricDisplayValue = (metric: SummaryMetric) => {
   if (PDF_MONEY_METRICS.has(metric.key)) return formatMoney(metric.value);
   return formatNumber(metric.value);
 };
-const terminalResultStatus = (status: BacktestExportResultRow['status']) => {
+const terminalResultStatus = (status: BacktestExportResultRow['status']): "Complete" | "Failed" | "Not run" => {
   if (status === 'success') return 'Complete';
   if (status === 'error') return 'Failed';
   return 'Not run';
 };
-const truncate = (value: string, maximumLength = 480) =>
+const truncate = (value: string, maximumLength = 480): string =>
   value.length <= maximumLength ? value : `${value.slice(0, maximumLength - 1)}…`;
 
 const writeBacktestPdf = async (
@@ -716,7 +716,7 @@ const writeBacktestPdf = async (
   source: BacktestExportSource,
   signal: AbortSignal,
   generatedAt: Date,
-) => {
+): Promise<void> => {
   const margin = 36;
   const pageWidth = document.page.width;
   const pageHeight = document.page.height;
@@ -726,7 +726,7 @@ const writeBacktestPdf = async (
   let y = 0;
   let resultTableStarted = false;
 
-  const drawFooter = () => {
+  const drawFooter = (): void => {
     document
       .strokeColor(PDF_COLORS.border)
       .lineWidth(0.4)
@@ -745,7 +745,7 @@ const writeBacktestPdf = async (
     });
   };
 
-  const drawContinuationHeader = () => {
+  const drawContinuationHeader = (): void => {
     document.fillColor(PDF_COLORS.accent).rect(0, 0, pageWidth, 5).fill();
     document
       .font('ReportBold')
@@ -764,19 +764,19 @@ const writeBacktestPdf = async (
     y = 40;
   };
 
-  const addPage = () => {
+  const addPage = (): void => {
     drawFooter();
     document.addPage();
     pageNumber += 1;
     drawContinuationHeader();
   };
 
-  const ensureSpace = (height: number) => {
+  const ensureSpace = (height: number): void => {
     if (y + height <= pageBottom) return;
     addPage();
   };
 
-  const drawSectionHeading = (label: string) => {
+  const drawSectionHeading = (label: string): void => {
     ensureSpace(24);
     document.font('ReportBold').fontSize(10).fillColor(PDF_COLORS.ink).text(label, margin, y);
     document
@@ -991,7 +991,7 @@ const writeBacktestPdf = async (
     { label: 'Detail', width: contentWidth - 491 },
   ];
 
-  const drawResultTableHeader = () => {
+  const drawResultTableHeader = (): void => {
     let x = margin;
     for (const column of resultColumns) {
       document.fillColor(PDF_COLORS.accent).rect(x, y, column.width, 20).fill();
@@ -1010,7 +1010,7 @@ const writeBacktestPdf = async (
     resultTableStarted = true;
   };
 
-  const continueResultTable = () => {
+  const continueResultTable = (): void => {
     addPage();
     document
       .font('ReportBold')
