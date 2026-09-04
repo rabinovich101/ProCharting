@@ -227,6 +227,81 @@ import {
 import { getCanvasFont, getUiFontStack } from '@/features/chart/lib/canvas-text';
 import { colorToInputValue, hexToRgba } from '@/features/chart/lib/color';
 import { formatChartDocumentTitle } from '@/features/chart/lib/document-title';
+import {
+  CONTENT_IMAGE_MAX_DATA_URL_LENGTH,
+  CONTENT_IMAGE_MAX_DIMENSION,
+  CONTENT_IMAGE_MAX_PLACED_WIDTH,
+  createDefaultFibLevels,
+  createDefaultTableCells,
+  DEFAULT_DRAWING_STYLE_PRESET,
+  DRAWING_CHANNEL_FILL_TINT,
+  DRAWING_DEFAULT_BACKGROUND_TRANSPARENCY,
+  DRAWING_DEFAULT_COLOR,
+  DRAWING_DEFAULT_LINE_STYLE,
+  DRAWING_DEFAULT_TEXT_COLOR,
+  DRAWING_FLOATING_TOOLBAR_HEIGHT,
+  DRAWING_FLOATING_TOOLBAR_MARGIN,
+  DRAWING_HANDLE_RADIUS,
+  DRAWING_HIT_TOLERANCE,
+  FIB_DEFAULT_TREND_COLOR,
+  formatFibLevelValue,
+  FREEHAND_DRAWING_MAX_ANCHORS,
+  FREEHAND_DRAWING_MIN_SAMPLE_DISTANCE,
+  getDefaultDrawingColor,
+  getDefaultDrawingLeftEnd,
+  getDefaultDrawingLineWidth,
+  getDefaultDrawingOpacity,
+  getDefaultDrawingRightEnd,
+  getDrawingAnchorIndexForHitTarget,
+  getDrawingHitTargetForAnchorIndex,
+  getFibLevelColor,
+  getMaxDrawingAnchorCount,
+  getRequiredDrawingAnchorCount,
+  getTextDrawingImage,
+  hasInlineTextEditor,
+  isAutoControlCurveDrawingTool,
+  isAutoLabelTextDrawingTool,
+  isChannelDrawingTool,
+  isClassicLineDrawingTool,
+  isContentDrawingTool,
+  isDailyPlusTimeframe,
+  isDrawingAlertCondition,
+  isDrawingAlertFrequency,
+  isDrawingArrowEnd,
+  isDrawingExtendMode,
+  isDrawingLineStyle,
+  isDrawingMagnetMode,
+  isDrawingStatsPosition,
+  isDrawingTextAlignment,
+  isDrawingTextVerticalAlignment,
+  isDrawingToolId,
+  isDrawingVisibilityMode,
+  isFibDrawingTool,
+  isForecastDrawingTool,
+  isFreehandDrawingTool,
+  isHorizontalDrawingTool,
+  isIconDrawingTool,
+  isInlineEditTextDrawingTool,
+  isMeasureDrawingTool,
+  isMultiAnchorDrawingTool,
+  isOneAnchorDrawingTool,
+  isPatternDrawingTool,
+  isPositionDrawingTool,
+  isShapeDrawingTool,
+  isTextDrawingTool,
+  isTextMenuDrawingTool,
+  isTwoAnchorDrawingTool,
+  isVariableAnchorShapeDrawingTool,
+  isVerticalDrawingTool,
+  MEASURE_DOWN_COLOR,
+  MEASURE_UP_COLOR,
+  PATTERN_POINT_LABELS,
+  PRICE_PANE_ONLY_DRAWING_TOOLS,
+  resizeTableCells,
+  shouldRenderDrawingForSymbol,
+  shouldRenderDrawingForTimeframe,
+  type DrawingStylePreset,
+} from '@/features/chart/lib/drawing-tools';
 import { clamp, maxOf, minOf } from '@/features/chart/lib/math';
 import { formatCompact } from '@/features/chart/lib/number-format';
 import {
@@ -363,23 +438,15 @@ import type {
   ChartDrawing,
   ChartDrawingAnchor,
   ContentToolDialogState,
-  DrawingAlertCondition,
-  DrawingAlertFrequency,
   DrawingArrowEnd,
-  DrawingExtendMode,
   DrawingFibLevel,
-  DrawingLineStyle,
   DrawingMagnetMode,
   DrawingPatternBar,
   DrawingSettingsTab,
-  DrawingStatsPosition,
   DrawingStatsSelectValue,
   DrawingStatsState,
-  DrawingTextAlignment,
   DrawingTextEditorState,
-  DrawingTextVerticalAlignment,
   DrawingToolbarMenuId,
-  DrawingVisibilityMode,
 } from '@/features/chart/types/drawings';
 import type {
   Candle,
@@ -627,15 +694,6 @@ interface DrawingToolbarDragState extends DrawingToolbarPosition {
   toolbarHeight: number;
 }
 
-interface DrawingStylePreset {
-  color: string;
-  opacity: number;
-  lineWidth: number;
-  lineStyle: DrawingLineStyle;
-  extend: DrawingExtendMode;
-  leftEnd: DrawingArrowEnd;
-  rightEnd: DrawingArrowEnd;
-}
 
 interface PaneIndicatorSeriesCache {
   candles: Candle[];
@@ -951,34 +1009,6 @@ const createPriceScaleAppearance = (
       ? value.showHighLowLines
       : DEFAULT_PRICE_SCALE_APPEARANCE.showHighLowLines,
 });
-const DRAWING_DEFAULT_COLOR = '#2962ff';
-// TradingView's Measure tool tints the measured body by direction: blue up, red down.
-const MEASURE_UP_COLOR = '#2962ff';
-const MEASURE_DOWN_COLOR = '#f7525f';
-const DRAWING_DEFAULT_LINE_STYLE: DrawingLineStyle = 'solid';
-const DRAWING_DEFAULT_TEXT_COLOR = '#ffffff';
-// TradingView's `linetoolparallelchannel.transparency` default. Its fill is also a tint of
-// the line colour rather than the raw colour, so the channel painter mixes toward white by
-// DRAWING_CHANNEL_FILL_TINT before applying this.
-const DRAWING_DEFAULT_BACKGROUND_TRANSPARENCY = 50;
-const DRAWING_CHANNEL_FILL_TINT = 0.55;
-const DRAWING_DEFAULT_OPACITY = 1;
-const DRAWING_HANDLE_RADIUS = 4.5;
-const DRAWING_HIT_TOLERANCE = 8;
-const DRAWING_FLOATING_TOOLBAR_HEIGHT = 38;
-const DRAWING_FLOATING_TOOLBAR_MARGIN = 8;
-const FREEHAND_DRAWING_MAX_ANCHORS = 180;
-const VARIABLE_SHAPE_DRAWING_MAX_ANCHORS = 12;
-const FREEHAND_DRAWING_MIN_SAMPLE_DISTANCE = 4;
-const DEFAULT_DRAWING_STYLE_PRESET: DrawingStylePreset = {
-  color: DRAWING_DEFAULT_COLOR,
-  opacity: DRAWING_DEFAULT_OPACITY,
-  lineWidth: 2,
-  lineStyle: DRAWING_DEFAULT_LINE_STYLE,
-  extend: 'none',
-  leftEnd: 'none',
-  rightEnd: 'none',
-};
 const CURSOR_TOOL_CANVAS_CURSORS: Record<CursorToolId, string> = {
   cross: 'crosshair',
   dot: "url('/cursors/dot.cur'), default",
@@ -997,69 +1027,11 @@ const CHART_TOUCH_MIN_PINCH_DISTANCE_PX = 24;
 const CHART_TOUCH_COMPAT_MOUSE_GRACE_MS = 750;
 const DRAWING_MAGNET_MODE_STORAGE_KEY = 'procharting.drawingMagnetMode';
 const DRAWING_MAGNET_WEAK_TOLERANCE_PX = 18;
-const FIB_DEFAULT_TREND_COLOR = '#787b86';
 const POSITION_RISK_AMOUNT = 250;
 const POSITION_PRICE_TICK = 0.01;
 const formatPositionQty = (qty: number) => {
   if (!Number.isFinite(qty) || qty <= 0) return '0';
   return qty >= 10 ? Math.round(qty).toLocaleString() : Number(qty.toPrecision(4)).toString();
-};
-const FIB_LEVEL_VALUE_COLORS: Record<string, string> = {
-  '0': '#787b86',
-  '0.236': '#f23645',
-  '0.25': '#f23645',
-  '0.382': '#ff9800',
-  '0.5': '#4caf50',
-  '0.618': '#089981',
-  '0.75': '#00bcd4',
-  '0.786': '#00bcd4',
-  '1': '#787b86',
-  '1.382': '#2962ff',
-  '1.618': '#2962ff',
-  '2': '#089981',
-  '2.382': '#f23645',
-  '2.618': '#f23645',
-  '3': '#9c27b0',
-  '3.618': '#9c27b0',
-  '4.236': '#e91e63',
-};
-const formatFibLevelValue = (value: number) => {
-  const text = value.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
-  return text === '' || text === '-' ? '0' : text;
-};
-const getFibLevelColor = (value: number) => FIB_LEVEL_VALUE_COLORS[formatFibLevelValue(value)] ?? '#787b86';
-const createFibLevels = (
-  values: number[],
-  isEnabled: (value: number) => boolean = () => true
-): DrawingFibLevel[] => values.map((value) => ({ value, enabled: isEnabled(value), color: getFibLevelColor(value) }));
-const FIB_RATIO_LEVEL_VALUES = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618, 2.618, 3.618, 4.236];
-const createDefaultFibLevels = (kind: DrawingToolId): DrawingFibLevel[] => {
-  switch (kind) {
-    case 'fib-retracement':
-      return createFibLevels(FIB_RATIO_LEVEL_VALUES);
-    // TradingView ships the trend-based extension with the levels past 1 listed but unchecked.
-    case 'fib-extension':
-      return createFibLevels(FIB_RATIO_LEVEL_VALUES, (value) => value <= 1);
-    case 'fib-channel':
-      return createFibLevels([0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]);
-    case 'fib-time-zone':
-      return [0, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89].map((value) => ({
-        value,
-        enabled: true,
-        color: value === 0 ? '#787b86' : '#2962ff',
-      }));
-    case 'fib-trend-time':
-      return createFibLevels([0, 0.382, 0.5, 0.618, 1, 1.382, 1.618, 2, 2.382, 2.618]);
-    case 'fib-speed-fan':
-      return createFibLevels([0, 0.25, 0.382, 0.5, 0.618, 0.75, 1]);
-    case 'fib-circles':
-      return createFibLevels([0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618, 2.618, 3.618]);
-    case 'fib-arcs':
-    case 'fib-wedge':
-      return createFibLevels([0.236, 0.382, 0.5, 0.618, 0.786, 1]);
-    default:
-      return [];
-  }
 };
 const isEditableKeyboardTarget = (target: EventTarget | null) => {
   if (!(target instanceof HTMLElement)) return false;
@@ -1779,346 +1751,6 @@ const cloneChartHistorySnapshot = (snapshot: ChartHistorySnapshot): ChartHistory
 const getDrawingHistoryLabel = (action: string, drawing: ChartDrawing) =>
   `${action} ${(DRAWING_TOOL_LABELS[drawing.kind] ?? 'drawing').toLowerCase()}`;
 const CHART_HISTORY_COALESCE_MS = 450;
-const isDrawingToolId = (value: unknown): value is DrawingToolId =>
-  typeof value === 'string' && Object.prototype.hasOwnProperty.call(DRAWING_TOOL_LABELS, value);
-const isDrawingMagnetMode = (value: unknown): value is DrawingMagnetMode =>
-  value === 'off' || value === 'weak' || value === 'strong';
-const isFibDrawingTool = (kind: DrawingToolId) =>
-  kind === 'fib-retracement' ||
-  kind === 'fib-extension' ||
-  kind === 'fib-channel' ||
-  kind === 'fib-time-zone' ||
-  kind === 'fib-speed-fan' ||
-  kind === 'fib-trend-time' ||
-  kind === 'fib-circles' ||
-  kind === 'fib-spiral' ||
-  kind === 'fib-arcs' ||
-  kind === 'fib-wedge';
-const isThreeAnchorFibDrawingTool = (kind: DrawingToolId) =>
-  kind === 'fib-extension' || kind === 'fib-channel' || kind === 'fib-trend-time' || kind === 'fib-wedge';
-const PATTERN_DRAWING_ANCHOR_COUNTS: Partial<Record<DrawingToolId, number>> = {
-  'xabcd-pattern': 5,
-  'cypher-pattern': 5,
-  'head-and-shoulders': 7,
-  'abcd-pattern': 4,
-  'triangle-pattern': 4,
-  'three-drives-pattern': 7,
-  'elliott-impulse-wave': 6,
-  'elliott-correction-wave': 4,
-  'elliott-triangle-wave': 6,
-  'elliott-double-combo-wave': 4,
-  'elliott-triple-combo-wave': 6,
-  'cyclic-lines': 2,
-  'time-cycles': 2,
-  'sine-line': 2,
-};
-const isPatternDrawingTool = (kind: DrawingToolId) => PATTERN_DRAWING_ANCHOR_COUNTS[kind] !== undefined;
-const FORECAST_DRAWING_ANCHOR_COUNTS: Partial<Record<DrawingToolId, number>> = {
-  'long-position': 4,
-  'short-position': 4,
-  forecast: 2,
-  'bars-pattern': 2,
-  'ghost-feed': 2,
-  projection: 3,
-  'anchored-vwap': 1,
-  'fixed-volume-profile': 2,
-  'anchored-volume-profile': 1,
-  'price-range': 2,
-  'date-range': 2,
-  'date-price-range': 2,
-};
-const GHOST_FEED_MAX_ANCHORS = 16;
-const isForecastDrawingTool = (kind: DrawingToolId) => FORECAST_DRAWING_ANCHOR_COUNTS[kind] !== undefined;
-const isPositionDrawingTool = (kind: DrawingToolId) => kind === 'long-position' || kind === 'short-position';
-const SHAPE_DRAWING_TOOL_IDS: ReadonlySet<DrawingToolId> = new Set([
-  'brush',
-  'highlighter',
-  'arrow-marker',
-  'arrow',
-  'arrow-mark-up',
-  'arrow-mark-down',
-  'rectangle',
-  'rotated-rectangle',
-  'path',
-  'circle',
-  'ellipse',
-  'polyline',
-  'triangle',
-  'arc',
-  'curve',
-  'double-curve',
-]);
-const SHAPE_DRAWING_ANCHOR_COUNTS: Partial<Record<DrawingToolId, number>> = {
-  'arrow-mark-up': 1,
-  'arrow-mark-down': 1,
-  'arrow-marker': 2,
-  arrow: 2,
-  rectangle: 2,
-  circle: 2,
-  curve: 2,
-  'double-curve': 2,
-  ellipse: 3,
-  'rotated-rectangle': 3,
-  triangle: 3,
-  arc: 3,
-};
-const isShapeDrawingTool = (kind: DrawingToolId) => SHAPE_DRAWING_TOOL_IDS.has(kind);
-const TEXT_DRAWING_TOOL_IDS: ReadonlySet<DrawingToolId> = new Set([
-  'text',
-  'note',
-  'price-note',
-  'pin',
-  'table',
-  'callout',
-  'comment',
-  'price-label',
-  'signpost',
-  'flag-mark',
-  'image',
-  'post',
-  'idea',
-]);
-const ICON_DRAWING_TOOL_IDS: ReadonlySet<DrawingToolId> = new Set(['emoji']);
-const TEXT_DRAWING_ANCHOR_COUNTS: Partial<Record<DrawingToolId, number>> = {
-  text: 1,
-  note: 2,
-  'price-note': 2,
-  pin: 1,
-  table: 2,
-  callout: 2,
-  comment: 1,
-  'price-label': 2,
-  signpost: 1,
-  'flag-mark': 1,
-  image: 2,
-  post: 1,
-  idea: 1,
-  emoji: 1,
-};
-const isIconDrawingTool = (kind: DrawingToolId): kind is IconDrawingToolId => ICON_DRAWING_TOOL_IDS.has(kind);
-const isTextMenuDrawingTool = (kind: DrawingToolId) => TEXT_DRAWING_TOOL_IDS.has(kind);
-const isTextDrawingTool = (kind: DrawingToolId) => isTextMenuDrawingTool(kind) || isIconDrawingTool(kind);
-// Content tools collect their payload (file, link, title) in a dialog before the drawing is created.
-const isContentDrawingTool = (kind: DrawingToolId): kind is 'image' | 'post' | 'idea' =>
-  kind === 'image' || kind === 'post' || kind === 'idea';
-// Tools whose double-click opens the inline text editor.
-const hasInlineTextEditor = (kind: DrawingToolId) =>
-  kind === 'text' ||
-  kind === 'note' ||
-  kind === 'pin' ||
-  kind === 'table' ||
-  kind === 'callout' ||
-  kind === 'comment' ||
-  kind === 'signpost' ||
-  kind === 'idea';
-const CONTENT_IMAGE_MAX_DIMENSION = 1024;
-const CONTENT_IMAGE_MAX_PLACED_WIDTH = 240;
-const CONTENT_IMAGE_MAX_DATA_URL_LENGTH = 2_400_000;
-const textDrawingImageCache = new Map<string, HTMLImageElement>();
-const getTextDrawingImage = (src: string): HTMLImageElement | null => {
-  if (typeof document === 'undefined') return null;
-  let image = textDrawingImageCache.get(src);
-  if (!image) {
-    image = document.createElement('img');
-    image.src = src;
-    textDrawingImageCache.set(src, image);
-  }
-  return image.complete && image.naturalWidth > 0 ? image : null;
-};
-// These tools drop straight into inline text editing once placed (TradingView behavior).
-const isInlineEditTextDrawingTool = (kind: DrawingToolId) =>
-  kind === 'text' || kind === 'callout' || kind === 'comment' || kind === 'signpost' || kind === 'pin';
-// Single-click tools that store a second, independently draggable label anchor.
-const isAutoLabelTextDrawingTool = (kind: DrawingToolId) => kind === 'note' || kind === 'price-label';
-const createDefaultTableCells = (rows: number, cols: number): string[][] =>
-  Array.from({ length: rows }, () => Array.from({ length: cols }, () => ''));
-const resizeTableCells = (cells: string[][] | undefined, rows: number, cols: number): string[][] =>
-  Array.from({ length: rows }, (_, rowIndex) =>
-    Array.from({ length: cols }, (_, colIndex) => cells?.[rowIndex]?.[colIndex] ?? '')
-  );
-const isFreehandDrawingTool = (kind: DrawingToolId) => kind === 'brush' || kind === 'highlighter';
-const isVariableAnchorShapeDrawingTool = (kind: DrawingToolId) => kind === 'path' || kind === 'polyline';
-// Curve tools complete after two clicks; their bend handles are appended automatically and dragged afterwards.
-const isAutoControlCurveDrawingTool = (kind: DrawingToolId) => kind === 'curve' || kind === 'double-curve';
-const isMeasureDrawingTool = (kind: DrawingToolId) => kind === 'measure';
-// Tools that read candle OHLCV data and therefore only make sense on the price
-// pane — TradingView likewise restricts them to the main series pane.
-const PRICE_PANE_ONLY_DRAWING_TOOLS: ReadonlySet<DrawingToolId> = new Set([
-  'bars-pattern',
-  'ghost-feed',
-  'anchored-vwap',
-  'fixed-volume-profile',
-  'anchored-volume-profile',
-] as DrawingToolId[]);
-const isClassicLineDrawingTool = (kind: DrawingToolId) =>
-  !isFibDrawingTool(kind) &&
-  !isPatternDrawingTool(kind) &&
-  !isForecastDrawingTool(kind) &&
-  !isMeasureDrawingTool(kind) &&
-  !isShapeDrawingTool(kind) &&
-  !isTextDrawingTool(kind);
-const getMaxDrawingAnchorCount = (kind: DrawingToolId) =>
-  kind === 'ghost-feed'
-    ? GHOST_FEED_MAX_ANCHORS
-    : isFreehandDrawingTool(kind)
-      ? FREEHAND_DRAWING_MAX_ANCHORS
-      : isVariableAnchorShapeDrawingTool(kind)
-        ? VARIABLE_SHAPE_DRAWING_MAX_ANCHORS + 1
-        : kind === 'curve'
-          ? 3
-          : kind === 'double-curve'
-            ? 4
-            : getRequiredDrawingAnchorCount(kind);
-const PATTERN_POINT_LABELS: Partial<Record<DrawingToolId, Array<string | null>>> = {
-  'xabcd-pattern': ['X', 'A', 'B', 'C', 'D'],
-  'cypher-pattern': ['X', 'A', 'B', 'C', 'D'],
-  'head-and-shoulders': [null, 'Left Shoulder', null, 'Head', null, 'Right Shoulder', null],
-  'abcd-pattern': ['A', 'B', 'C', 'D'],
-  'triangle-pattern': ['A', 'B', 'C', 'D'],
-  'three-drives-pattern': [null, '1', 'A', '2', 'B', '3', 'C'],
-  'elliott-impulse-wave': ['(0)', '(1)', '(2)', '(3)', '(4)', '(5)'],
-  'elliott-correction-wave': ['(0)', '(A)', '(B)', '(C)'],
-  'elliott-triangle-wave': ['(0)', '(A)', '(B)', '(C)', '(D)', '(E)'],
-  'elliott-double-combo-wave': ['(0)', '(W)', '(X)', '(Y)'],
-  'elliott-triple-combo-wave': ['(0)', '(W)', '(X)', '(Y)', '(X)', '(Z)'],
-};
-const isOneAnchorDrawingTool = (kind: DrawingToolId) =>
-  SHAPE_DRAWING_ANCHOR_COUNTS[kind] === 1 ||
-  kind === 'horizontal-line' ||
-  kind === 'horizontal-ray' ||
-  kind === 'vertical-line' ||
-  kind === 'cross-line' ||
-  kind === 'anchored-vwap' ||
-  kind === 'anchored-volume-profile' ||
-  // Single-click text tools; note/price-label derive their label anchor automatically.
-  kind === 'text' ||
-  kind === 'pin' ||
-  kind === 'comment' ||
-  kind === 'signpost' ||
-  kind === 'flag-mark' ||
-  isIconDrawingTool(kind) ||
-  isAutoLabelTextDrawingTool(kind) ||
-  isContentDrawingTool(kind);
-const isTwoAnchorDrawingTool = (kind: DrawingToolId) =>
-  kind === 'trend-line' ||
-  kind === 'ray' ||
-  kind === 'info-line' ||
-  kind === 'extended-line' ||
-  kind === 'trend-angle' ||
-  kind === 'measure';
-const isChannelDrawingTool = (kind: DrawingToolId) =>
-  kind === 'parallel-channel' ||
-  kind === 'regression-trend' ||
-  kind === 'flat-top-bottom' ||
-  kind === 'disjoint-channel';
-const isMultiAnchorDrawingTool = (kind: DrawingToolId) => !isOneAnchorDrawingTool(kind);
-const isHorizontalDrawingTool = (kind: DrawingToolId) => kind === 'horizontal-line' || kind === 'horizontal-ray';
-const isVerticalDrawingTool = (kind: DrawingToolId) => kind === 'vertical-line';
-const getRequiredDrawingAnchorCount = (kind: DrawingToolId) =>
-  SHAPE_DRAWING_ANCHOR_COUNTS[kind] ??
-  TEXT_DRAWING_ANCHOR_COUNTS[kind] ??
-  (isFreehandDrawingTool(kind) || isVariableAnchorShapeDrawingTool(kind)
-    ? 2
-    : PATTERN_DRAWING_ANCHOR_COUNTS[kind] ??
-      FORECAST_DRAWING_ANCHOR_COUNTS[kind] ??
-      (kind === 'disjoint-channel'
-        ? 4
-        : isChannelDrawingTool(kind) || isThreeAnchorFibDrawingTool(kind)
-          ? 3
-          : isTwoAnchorDrawingTool(kind) || isFibDrawingTool(kind)
-            ? 2
-            : 1));
-const SHAPE_TOOL_DEFAULT_COLORS: Partial<Record<DrawingToolId, string>> = {
-  brush: '#2962ff',
-  highlighter: '#f23645',
-  'arrow-marker': '#2962ff',
-  arrow: '#2962ff',
-  'arrow-mark-up': '#089981',
-  'arrow-mark-down': '#f23645',
-  rectangle: '#9c27b0',
-  'rotated-rectangle': '#089981',
-  path: '#2962ff',
-  circle: '#ff9800',
-  ellipse: '#f23645',
-  polyline: '#00bcd4',
-  triangle: '#089981',
-  arc: '#e91e63',
-  curve: '#2962ff',
-  'double-curve': '#9c27b0',
-};
-const TEXT_TOOL_DEFAULT_COLORS: Partial<Record<DrawingToolId, string>> = {
-  text: '#2962ff',
-  note: '#2962ff',
-  'price-note': '#2962ff',
-  pin: '#2962ff',
-  table: '#2962ff',
-  callout: '#00bcd4',
-  comment: '#2962ff',
-  'price-label': '#2962ff',
-  signpost: '#787b86',
-  'flag-mark': '#2962ff',
-  image: '#2962ff',
-  post: '#2962ff',
-  idea: '#2962ff',
-  emoji: '#2962ff',
-};
-const getDefaultDrawingColor = (kind: DrawingToolId) =>
-  isMeasureDrawingTool(kind)
-    ? '#2962ff'
-    : isFibDrawingTool(kind)
-    ? kind === 'fib-spiral'
-      ? DRAWING_DEFAULT_COLOR
-      : FIB_DEFAULT_TREND_COLOR
-    : SHAPE_TOOL_DEFAULT_COLORS[kind] ?? TEXT_TOOL_DEFAULT_COLORS[kind] ?? DRAWING_DEFAULT_COLOR;
-const getDefaultDrawingOpacity = (kind: DrawingToolId) =>
-  kind === 'highlighter' ? 0.3 : kind === 'callout' ? 0.75 : DRAWING_DEFAULT_OPACITY;
-const getDefaultDrawingLineWidth = (kind: DrawingToolId) =>
-  kind === 'highlighter' ? 20 : kind === 'brush' ? 3 : 2;
-const getDefaultDrawingLeftEnd = (_kind: DrawingToolId): DrawingArrowEnd => 'none';
-const getDefaultDrawingRightEnd = (kind: DrawingToolId): DrawingArrowEnd => (kind === 'arrow' ? 'arrow' : 'none');
-const DRAWING_HIT_TARGETS_BY_ANCHOR_INDEX = ['start', 'end', 'third', 'fourth', 'fifth', 'sixth', 'seventh'] as const;
-const getDrawingHitTargetForAnchorIndex = (index: number): DrawingHitTarget | null =>
-  DRAWING_HIT_TARGETS_BY_ANCHOR_INDEX[index] ?? null;
-const getDrawingAnchorIndexForHitTarget = (target: DrawingDragMode) => {
-  const index = DRAWING_HIT_TARGETS_BY_ANCHOR_INDEX.indexOf(
-    target as (typeof DRAWING_HIT_TARGETS_BY_ANCHOR_INDEX)[number]
-  );
-  return index >= 0 ? index : null;
-};
-const isDrawingLineStyle = (value: unknown): value is DrawingLineStyle =>
-  value === 'solid' || value === 'dashed' || value === 'dotted';
-const isDrawingExtendMode = (value: unknown): value is DrawingExtendMode =>
-  value === 'none' || value === 'left' || value === 'right' || value === 'both';
-const isDrawingVisibilityMode = (value: unknown): value is DrawingVisibilityMode =>
-  value === 'all' || value === 'intraday' || value === 'daily-plus';
-const isDrawingArrowEnd = (value: unknown): value is DrawingArrowEnd => value === 'none' || value === 'arrow';
-const isDrawingTextAlignment = (value: unknown): value is DrawingTextAlignment =>
-  value === 'left' || value === 'center' || value === 'right';
-const isDrawingTextVerticalAlignment = (value: unknown): value is DrawingTextVerticalAlignment =>
-  value === 'top' || value === 'middle' || value === 'bottom';
-const isDrawingStatsPosition = (value: unknown): value is DrawingStatsPosition =>
-  value === 'above' || value === 'below' || value === 'right';
-const isDrawingAlertCondition = (value: unknown): value is DrawingAlertCondition =>
-  value === 'crossing' ||
-  value === 'crossing-up' ||
-  value === 'crossing-down' ||
-  value === 'greater-than' ||
-  value === 'less-than';
-const isDrawingAlertFrequency = (value: unknown): value is DrawingAlertFrequency =>
-  value === 'only-once' || value === 'once-per-bar' || value === 'once-per-bar-close';
-const isDailyPlusTimeframe = (timeframe: string) => timeframe === '1d' || timeframe === '1w' || timeframe === '1M';
-// Pre-scoping records carry an empty symbol until the one-shot migration stamps them; keep
-// them visible in the meantime so nothing silently disappears before it runs.
-const shouldRenderDrawingForSymbol = (drawing: ChartDrawing, symbol: string) =>
-  drawing.syncGlobally || drawing.symbol === '' || drawing.symbol === symbol;
-const shouldRenderDrawingForTimeframe = (drawing: ChartDrawing, timeframe: string) => {
-  if (!drawing.visible) return false;
-  if (drawing.timeframeVisibility[timeframe] === false) return false;
-  if (drawing.visibility === 'all') return true;
-
-  const dailyPlus = isDailyPlusTimeframe(timeframe);
-  return drawing.visibility === 'daily-plus' ? dailyPlus : !dailyPlus;
-};
 const sanitizeDrawingStats = (stats: unknown): DrawingStatsState => {
   const defaults = createDefaultDrawingStats();
   if (!stats || typeof stats !== 'object') return defaults;
