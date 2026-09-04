@@ -3707,3 +3707,52 @@ under our constraints, and record why the other 72 do not.
   `postcss.config.mjs`, and three `.claude/skills/` whose commands assume npm, `src/`, and Prisma.
 - No application code, config, or dependency was touched. `.gitmodules`, `docs/ai-dev-os`,
   `docs/guidelines.md`, and this entry are the entire change.
+
+## CLAUDE.md / docs/guidelines.md compliance audit and remediation (2026-09-04)
+
+Audit of the 383 non-test source files plus all 34 API routes, `middleware.ts`, the Supabase
+migrations, CI, and the design system against `docs/guidelines.md`'s 13 in-force rule files,
+`design/DESIGN.md`, and the `vercel-react-best-practices` skill. Full findings with file:line
+evidence live in the audit plan; this is the execution checklist.
+
+Headline: the codebase is clean where something enforces a rule (0 `as any` in 383 files,
+0 arbitrary Tailwind colors, 0 unnamed buttons, SSRF clean, admin authz airtight) and drifts
+where nothing does.
+
+### Step 1 - Security (externally reachable first)
+
+- [x] `/admin/logout` is POST-only. The `GET` export was a CSRF-over-GET hole; the only caller
+      is the admin shell's `<form method="post">`, so removing it changes no behaviour.
+- [x] `/api/ready` no longer echoes `error.message`. The raw message embeds the internal target
+      (`connect ECONNREFUSED 10.0.0.4:8000`) and the route is reachable from the public Ingress.
+      Replaced with `classifyProbeFailure`, a stable category map that keeps the blue-green
+      deploy gate's diagnostics useful without disclosing topology.
+- [x] `/api/indicators` verifies the bearer before compiling. `compileProScriptIndicator` runs
+      attacker-supplied source and previously sat above the `auth.getUser` call, so presence of
+      any `Authorization` header was enough to trigger a full compile.
+- [x] `/api/user-tracking` resolves the client IP through `lib/trusted-client-address.ts`
+      instead of walking `cf-connecting-ip` / `x-forwarded-for` / `x-real-ip`. The old chain let
+      a caller choose the value stored as their own `login_ip_address`, which is the field
+      suspicious-login review reads. An unconfigured trusted-header contract now records null
+      rather than an attacker-chosen address.
+- [ ] Widen security headers beyond `/auth/*` (`middleware.ts:278`, matcher at `:286`)
+- [ ] Rate-limit `/api/backtester/proscript-screen`, `/api/mcp`, `/api/stocks/stream`
+- [ ] Close the `/api/backtester/runs/[id]/export/[format]` unauthenticated download path
+
+### Step 2 - Make the rules enforceable (config only)
+
+- [ ] `packages/proscript` + `packages/scanner-core` (~7,900 lines) have no `package.json`, so
+      `pnpm typecheck` silently skips them; add configs + root tsconfig references
+- [ ] Install `eslint-plugin-import`; add `import/order` + `eqeqeq` per code.md 3.1/3.3
+- [ ] Stop `app/procharts/.eslintrc.cjs` shadowing the strict root config with `root: true`
+- [ ] Widen the `lint` script to cover `services/` and `app/procharts/components/`
+- [ ] `git rm --cached .playwright-mcp/*.yml` (8 stale files tracked since June 2026)
+
+### Deferred with reasons
+
+- Backtester IDOR: `strategy_backtest_runs` has no `user_id` column, so ownership cannot be
+  checked at all. Needs a migration + backfill - its own change, not a compliance pass.
+- The mandated `{ error: { code, message } }` response shape is a breaking API change for any
+  client reading `body.error` as a string. Needs a deliberate cutover.
+- 192 non-ASCII JSDoc lines, 169 of them just the em dash. Cheaper to amend the rule than to
+  churn 83 files.
