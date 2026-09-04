@@ -4773,6 +4773,26 @@ evaluation and self-hosting. Iframe embedding targets either the hosted
 `https://procharts.thefiscalwire.com` app or an HTTPS URL in front of the
 Docker-served app, and remains governed by the proprietary license.
 
+#### VM 102 storage topology
+
+VM 102 separates latency-sensitive container state from capacity-heavy durable data. Its 32 GiB
+root disk and 1.59 TiB `/dev/sdb1` capacity disk are backed by the same physical Seagate
+rotating/SSHD device; only the 50 GiB `scsi2` disk is NVMe-backed. The whole `scsi2` disk is the
+LVM physical volume for `vg_fast`. Its `container_runtime` logical volume is a 24 GiB ext4
+filesystem (UUID `d31401ab-42d8-428a-b528-db764ef1e8f1`) mounted at
+`/srv/container-runtime`. Bind mounts expose `/srv/container-runtime/containerd` at
+`/var/lib/containerd` and `/srv/container-runtime/docker` at `/var/lib/docker`, preserving the
+standard daemon paths. Systemd `RequiresMountsFor` guards stop containerd or Docker from starting
+against empty fallback directories on the root filesystem when the fast filesystem is absent.
+
+PostgreSQL data and Supabase uploads remain on `/dev/sdb1` under
+`/home/ooo/procharts-supabase/runtime`. About 26 GiB remains unallocated in `vg_fast` as a growth
+guardrail rather than being assigned speculatively. Proxmox presents `scsi2` with discard and SSD
+hints, and the guest's periodic trim returns unused blocks to the thin pool. The backing
+`local-lvm` pool remains a shared capacity boundary: host-side autoextension and utilization
+monitoring still depend on free extents in the Proxmox volume group, so operators must verify both
+thin-pool data and metadata headroom before extending the guest logical volume.
+
 ### GitHub Actions runner isolation
 
 Proxmox VM 104 (`procharts-ci`) is the build boundary: Ubuntu 24.04, four vCPUs, 4 GB guaranteed / 8 GB maximum ballooned RAM, a 40 GB thin-provisioned root disk, DHCP on `vmbr0`, QEMU guest agent, and no application data. The GitHub service runs from `/opt/actions-runner` as non-login user `gha`. That account has Docker Engine, Buildx, and Compose v2 access because CI builds and tests images, but it has no `sudo` grant. Guest UFW denies inbound connections except SSH from the Proxmox bridge gateway; Actions communication is outbound HTTPS. The VLAN has no routed IPv6, so the guest disables IPv6 and filters AAAA answers through loopback `dnsmasq`; this also covers BuildKit's independent resolver path. A daily systemd cleanup timer defers while `Runner.Worker` is active and prunes old Docker and temporary state before it can exhaust the guest disk. Repository Actions policy requires every `uses:` reference to be pinned to a full commit SHA.
@@ -6384,9 +6404,9 @@ Graphify build excludes while collapsing duplicate same-endpoint edges.
 
 `infra/kubernetes` is the production, provider-neutral delivery boundary for a managed or
 multi-node Kubernetes cluster. It supplements rather than replaces the existing Docker/VM path;
-the current VM is not mutated by this package. The live host has no cluster, three CPUs, and only
-about 2.8 GiB free on its 30 GiB root filesystem while its Docker and self-hosted Supabase stack
-are healthy. Installing a second container runtime there would add a single-node failure domain,
+the current VM is not mutated by this package. The live host has no cluster and three CPUs. Moving
+its Docker and containerd state to the dedicated fast filesystem relieved the previous root-disk
+pressure, but installing a Kubernetes runtime there would still add a single-node failure domain,
 duplicate image storage, and force loopback-only Supabase networking through a risky in-place
 migration. Cutover therefore follows the blue/green runbook in `infra/kubernetes/README.md`.
 
