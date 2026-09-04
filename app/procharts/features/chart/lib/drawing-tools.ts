@@ -1,4 +1,7 @@
 import { DRAWING_TOOL_LABELS } from '@/features/chart/data/drawing-tool-catalog';
+import { DRAWING_TIMEFRAME_VALUES } from '@/features/chart/data/timeframe-options';
+import { colorToInputValue } from '@/features/chart/lib/color';
+import { clamp } from '@/features/chart/lib/math';
 import type { DrawingToolId, IconDrawingToolId } from '@/features/chart/types/drawing-tools';
 import type {
   ChartDrawing,
@@ -10,6 +13,7 @@ import type {
   DrawingLineStyle,
   DrawingMagnetMode,
   DrawingStatsPosition,
+  DrawingStatsState,
   DrawingTextAlignment,
   DrawingTextVerticalAlignment,
   DrawingVisibilityMode,
@@ -457,4 +461,39 @@ export const shouldRenderDrawingForTimeframe = (drawing: ChartDrawing, timeframe
 
   const dailyPlus = isDailyPlusTimeframe(timeframe);
   return drawing.visibility === 'daily-plus' ? dailyPlus : !dailyPlus;
+};
+export const POSITION_RISK_AMOUNT = 250;
+export const POSITION_PRICE_TICK = 0.01;
+export const formatPositionQty = (qty: number) => {
+  if (!Number.isFinite(qty) || qty <= 0) return '0';
+  return qty >= 10 ? Math.round(qty).toLocaleString() : Number(qty.toPrecision(4)).toString();
+};
+export const createDefaultDrawingStats = (): DrawingStatsState => ({
+  priceRange: false,
+  percentChange: false,
+  change: false,
+  barsRange: false,
+  dateTimeRange: false,
+  distance: false,
+  angle: false,
+  alwaysShow: false,
+  position: 'right',
+});
+export const createDefaultDrawingTimeframeVisibility = () =>
+  DRAWING_TIMEFRAME_VALUES.reduce<Record<string, boolean>>((visibilityByTimeframe, timeframe) => {
+    visibilityByTimeframe[timeframe] = true;
+    return visibilityByTimeframe;
+  }, {});
+// TradingView fills a channel with a lightened tint of the line colour, not the raw colour
+// (its default line rgb(119,52,153) pairs with fill rgb(180,167,214)), then applies
+// `transparency`. Deriving the tint keeps that weight for any line colour the user picks.
+export const getChannelFillColor = (drawing: ChartDrawing) => {
+  const input = colorToInputValue(drawing.color);
+  const tint = (channel: number) => Math.round(channel + (255 - channel) * DRAWING_CHANNEL_FILL_TINT);
+  const red = tint(parseInt(input.slice(1, 3), 16));
+  const green = tint(parseInt(input.slice(3, 5), 16));
+  const blue = tint(parseInt(input.slice(5, 7), 16));
+  const alpha = clamp(1 - drawing.backgroundTransparency / 100, 0, 1) * drawing.opacity;
+
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 };

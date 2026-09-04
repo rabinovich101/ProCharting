@@ -110,6 +110,10 @@ import {
 } from '@/features/chart/lib/chart-layout-options';
 import { PRICE_SCALE_MODE_OPTIONS } from '@/features/chart/data/price-scale-options';
 import {
+  DRAWING_TIMEFRAME_VALUES,
+  TIMEFRAME_OPTIONS,
+} from '@/features/chart/data/timeframe-options';
+import {
   ASSET_DETAILS_ENDPOINT,
   BINANCE_COINM_TICKERS_ENDPOINT,
   BINANCE_FUTURES_TICKERS_ENDPOINT,
@@ -225,16 +229,17 @@ import {
   type CandleSnapshotIdentity,
 } from '@/features/chart/lib/candle-snapshot-cache';
 import { getCanvasFont, getUiFontStack } from '@/features/chart/lib/canvas-text';
-import { colorToInputValue, hexToRgba } from '@/features/chart/lib/color';
+import { hexToRgba } from '@/features/chart/lib/color';
 import { formatChartDocumentTitle } from '@/features/chart/lib/document-title';
 import {
   CONTENT_IMAGE_MAX_DATA_URL_LENGTH,
   CONTENT_IMAGE_MAX_DIMENSION,
   CONTENT_IMAGE_MAX_PLACED_WIDTH,
+  createDefaultDrawingStats,
+  createDefaultDrawingTimeframeVisibility,
   createDefaultFibLevels,
   createDefaultTableCells,
   DEFAULT_DRAWING_STYLE_PRESET,
-  DRAWING_CHANNEL_FILL_TINT,
   DRAWING_DEFAULT_BACKGROUND_TRANSPARENCY,
   DRAWING_DEFAULT_COLOR,
   DRAWING_DEFAULT_LINE_STYLE,
@@ -244,9 +249,11 @@ import {
   DRAWING_HANDLE_RADIUS,
   DRAWING_HIT_TOLERANCE,
   FIB_DEFAULT_TREND_COLOR,
+  formatPositionQty,
   formatFibLevelValue,
   FREEHAND_DRAWING_MAX_ANCHORS,
   FREEHAND_DRAWING_MIN_SAMPLE_DISTANCE,
+  getChannelFillColor,
   getDefaultDrawingColor,
   getDefaultDrawingLeftEnd,
   getDefaultDrawingLineWidth,
@@ -295,6 +302,8 @@ import {
   isVerticalDrawingTool,
   MEASURE_DOWN_COLOR,
   MEASURE_UP_COLOR,
+  POSITION_PRICE_TICK,
+  POSITION_RISK_AMOUNT,
   PRICE_PANE_ONLY_DRAWING_TOOLS,
   resizeTableCells,
   shouldRenderDrawingForSymbol,
@@ -611,11 +620,7 @@ import {
   WidgetbarObjectTreeRows,
   type WidgetbarObjectTreeTab,
 } from './widgetbar-object-tree';
-import {
-  focusMenuItem,
-  type MenuKey,
-  type MenuOption,
-} from './toolbar-dropdown';
+import { focusMenuItem, type MenuKey } from './toolbar-dropdown';
 
 const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
   'renko',
@@ -1056,12 +1061,6 @@ const CHART_TOUCH_MIN_PINCH_DISTANCE_PX = 24;
 const CHART_TOUCH_COMPAT_MOUSE_GRACE_MS = 750;
 const DRAWING_MAGNET_MODE_STORAGE_KEY = 'procharting.drawingMagnetMode';
 const DRAWING_MAGNET_WEAK_TOLERANCE_PX = 18;
-const POSITION_RISK_AMOUNT = 250;
-const POSITION_PRICE_TICK = 0.01;
-const formatPositionQty = (qty: number) => {
-  if (!Number.isFinite(qty) || qty <= 0) return '0';
-  return qty >= 10 ? Math.round(qty).toLocaleString() : Number(qty.toPrecision(4)).toString();
-};
 const isEditableKeyboardTarget = (target: EventTarget | null) => {
   if (!(target instanceof HTMLElement)) return false;
 
@@ -1194,19 +1193,6 @@ const PRICE_CLOSE_ALERT_SOURCE: ChartAlertSource = {
 const VOLUME_ALERT_SOURCE: ChartAlertSource = { id: 'volume', label: 'Volume', kind: 'volume' };
 const EMPTY_CHART_ALERT_SNAPSHOTS: readonly ChartAlertRuntimeSnapshot[] = [];
 
-const TIMEFRAME_OPTIONS: Array<MenuOption<string>> = [
-  { value: '1m', label: '1m', description: '1 minute' },
-  { value: '5m', label: '5m', description: '5 minutes' },
-  { value: '15m', label: '15m', description: '15 minutes' },
-  { value: '30m', label: '30m', description: '30 minutes' },
-  { value: '1h', label: '1H', description: '1 hour' },
-  { value: '4h', label: '4H', description: '4 hours' },
-  { value: '8h', label: '8H', description: '8 hours' },
-  { value: '12h', label: '12H', description: '12 hours' },
-  { value: '1d', label: '1D', description: '1 day' },
-  { value: '1w', label: '1W', description: '1 week' },
-  { value: '1M', label: '1M', description: '1 month' },
-];
 const formatTimeframeLabel = (timeframe: string) =>
   TIMEFRAME_OPTIONS.find((option) => option.value === timeframe)?.label ?? timeframe;
 /**
@@ -1214,23 +1200,6 @@ const formatTimeframeLabel = (timeframe: string) =>
  * string from local getters would shift the picked bar by the viewer's offset.
  */
 const formatReplayDateInput = (timestamp: number) => new Date(timestamp).toISOString().slice(0, 10);
-const DRAWING_TIMEFRAME_VALUES = TIMEFRAME_OPTIONS.map((option) => option.value);
-const createDefaultDrawingStats = (): DrawingStatsState => ({
-  priceRange: false,
-  percentChange: false,
-  change: false,
-  barsRange: false,
-  dateTimeRange: false,
-  distance: false,
-  angle: false,
-  alwaysShow: false,
-  position: 'right',
-});
-const createDefaultDrawingTimeframeVisibility = () =>
-  DRAWING_TIMEFRAME_VALUES.reduce<Record<string, boolean>>((visibilityByTimeframe, timeframe) => {
-    visibilityByTimeframe[timeframe] = true;
-    return visibilityByTimeframe;
-  }, {});
 /**
  * Curated seed lists are already ordered by prominence, so their index *is* the popularity signal
  * until the directory supplies a real market cap. The values sit in the same log band as
@@ -1484,19 +1453,6 @@ const VENUE_QUOTE_SUFFIXES: Record<Venue, readonly string[]> = {
   commodities: [],
   bonds: [],
   expression: [],
-};
-// TradingView fills a channel with a lightened tint of the line colour, not the raw colour
-// (its default line rgb(119,52,153) pairs with fill rgb(180,167,214)), then applies
-// `transparency`. Deriving the tint keeps that weight for any line colour the user picks.
-const getChannelFillColor = (drawing: ChartDrawing) => {
-  const input = colorToInputValue(drawing.color);
-  const tint = (channel: number) => Math.round(channel + (255 - channel) * DRAWING_CHANNEL_FILL_TINT);
-  const red = tint(parseInt(input.slice(1, 3), 16));
-  const green = tint(parseInt(input.slice(3, 5), 16));
-  const blue = tint(parseInt(input.slice(5, 7), 16));
-  const alpha = clamp(1 - drawing.backgroundTransparency / 100, 0, 1) * drawing.opacity;
-
-  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 };
 // The canvas bull/bear pair is TradingView's `#089981`/`#f23645` in BOTH themes, on
 // purpose: traders read those two colours as up/down without thinking. It deliberately
