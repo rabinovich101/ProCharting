@@ -39,9 +39,9 @@ import type {
   PriceScaleMode,
   ViewRange,
 } from '@/features/chart/types/rendering';
+import { Skeleton } from '@/components/ui/skeleton';
 import { ChartPane } from './chart-pane';
 import { ChartContextMenu, type ChartContextMenuState } from './chart-context-menu';
-import { Skeleton } from '@/components/ui/skeleton';
 import { PaneControls } from './pane-controls';
 
 // Both overlays are interaction-only and remain gated at their render sites, so

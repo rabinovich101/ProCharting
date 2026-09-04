@@ -164,8 +164,8 @@ export const parseDailyRepairArgs = (argv: string[]): DailyRepairCliOptions => {
         `Unknown or malformed option: ${arg}. Expected --limit=N, --sleep-ms=N or --dry-run.`,
       );
     }
-    if (options.has(match[1]!)) throw new Error(`Duplicate option: --${match[1]}.`);
-    options.set(match[1]!, match[2]!);
+    if (options.has(match[1])) throw new Error(`Duplicate option: --${match[1]}.`);
+    options.set(match[1], match[2]);
   }
 
   return {

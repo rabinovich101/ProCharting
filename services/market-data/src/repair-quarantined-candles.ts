@@ -80,8 +80,8 @@ export const parseRepairArgs = (argv: string[]): RepairCliOptions => {
     if (!match) {
       throw new Error(`Unknown or malformed option: ${arg}. Expected --limit=N or --sleep-ms=N.`);
     }
-    if (options.has(match[1]!)) throw new Error(`Duplicate option: --${match[1]}.`);
-    options.set(match[1]!, match[2]!);
+    if (options.has(match[1])) throw new Error(`Duplicate option: --${match[1]}.`);
+    options.set(match[1], match[2]);
   }
 
   return {

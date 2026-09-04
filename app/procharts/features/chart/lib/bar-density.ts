@@ -1,5 +1,5 @@
-import { clamp } from './math.ts';
 import type { ViewRange } from '../types/rendering.ts';
+import { clamp } from './math.ts';
 
 /**
  * Bar density: how wide a candle is, how many fit on screen, and how many to load.

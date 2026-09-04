@@ -17,7 +17,7 @@ export const SCANNER_MACD_PIVOT_FAST_PERIOD = 12;
 export const SCANNER_MACD_PIVOT_SLOW_PERIOD = 26;
 export const SCANNER_MACD_PIVOT_SIGNAL_PERIOD = 9;
 /** The indicator ships EMA for both the oscillator and its signal line. */
-export const SCANNER_MACD_PIVOT_MA_TYPE = 'EMA' as const;
+export const SCANNER_MACD_PIVOT_MA_TYPE = 'EMA';
 export const SCANNER_MACD_PIVOT_LEFT_BARS = 5;
 export const SCANNER_MACD_PIVOT_RIGHT_BARS = 5;
 export const SCANNER_MACD_PIVOT_MIN_LOOKBACK = 5;

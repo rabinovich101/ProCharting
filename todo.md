@@ -3758,12 +3758,45 @@ where nothing does.
 
 ### Step 2 - Make the rules enforceable (config only)
 
-- [ ] `packages/proscript` + `packages/scanner-core` (~7,900 lines) have no `package.json`, so
-      `pnpm typecheck` silently skips them; add configs + root tsconfig references
-- [ ] Install `eslint-plugin-import`; add `import/order` + `eqeqeq` per code.md 3.1/3.3
-- [ ] Stop `app/procharts/.eslintrc.cjs` shadowing the strict root config with `root: true`
-- [ ] Widen the `lint` script to cover `services/` and `app/procharts/components/`
-- [ ] `git rm --cached .playwright-mcp/*.yml` (8 stale files tracked since June 2026)
+- [x] **CORRECTION to the audit.** The audit claimed `packages/proscript` + `packages/scanner-core`
+      (~7,900 lines) were "never typechecked". That was wrong, and I proved it wrong by probe
+      rather than by reading config: inserting a deliberate type error shows `app/procharts`'s
+      program catches the files it imports directly (query.ts, indicators.ts, ...), and
+      `services/scanner`'s build -- which CI runs -- catches `index.ts` and `version.ts`. All of
+      it is typechecked; nothing was uncovered.
+
+      What was real is narrower: no tsconfig *included* those two files, so ESLint's type-aware
+      parser could not parse `scanner-core/src/{index,version}.ts` at all (2 fatal errors). Added
+      a tooling-only `tsconfig.json` to each package -- `noEmit`, no `package.json`, so the build
+      model is untouched -- mirroring `services/scanner/tsconfig.json`'s options, which is the
+      bar these files already meet, rather than the root's stricter set. Both fatals cleared.
+- [x] Installed `eslint-plugin-import`; added `import/order` and `eqeqeq` to the root config
+      per code.md 3.1/3.3.
+- [x] `app/procharts/.eslintrc.cjs` now mirrors the mandated rules (`no-explicit-any`, `eqeqeq`,
+      `import/order`, `no-console`, `no-unused-vars`) instead of silently omitting them. Kept as
+      its own root config rather than extending the root one: the root config is type-aware
+      across every package and pointing it at these ~440 files made a full run prohibitively
+      slow. `no-non-null-assertion` is `warn`, not `error` -- there are ~240 existing `!` uses,
+      134 in ChartWorkspace.tsx, so erroring would make the app unlintable in one step.
+- [x] Widened the `lint` script to cover `services/*/src` and `app/procharts/components`.
+      Coverage went 342 -> 383 files.
+- [x] `git rm --cached` on the 8 stale `.playwright-mcp/*.yml` files (CLAUDE.md rule 17). Kept
+      on disk; `.gitignore:47` keeps them out from here.
+- [x] Ran `eslint --fix` over the widened set: 39 files, mostly removing `!` assertions that
+      TypeScript's own narrowing already proves redundant. Cleared 6 unused imports, 2 import
+      order violations. One `prefer-const` is suppressed with a reason -- `timeout` in
+      python-runner.ts is assigned once but a closure references it before that point.
+
+### Still open after this pass
+
+`pnpm lint` reports **228 errors**, so the CI escape at `.github/workflows/ci.yml:145` stays for
+now. 155 of them are `explicit-function-return-type`, which is a *project* rule, not one
+code.md 3.1 mandates -- clearing it means annotating 155 functions and is its own task. Most of
+the rest are `no-unsafe-*` in `services/`, newly visible because services were never linted
+before. Two findings worth a real look rather than a mechanical fix:
+`services/scanner/src/leader-lock.ts:187` (`no-unsafe-finally` -- a throw in a finally block can
+swallow the original error) and `services/market-data/src/server.ts:801`
+(`no-misused-promises`).
 
 ### Deferred with reasons
 

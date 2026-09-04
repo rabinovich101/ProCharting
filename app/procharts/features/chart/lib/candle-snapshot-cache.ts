@@ -1,9 +1,9 @@
-import { stripExchangePrefix, type Venue } from './symbol-venue.ts';
+import type { Candle } from '../types/market.ts';
 import { MAX_CANDLE_SERIES_LENGTH, selectSettledCandlePrefix } from './candle-series.ts';
+import { stripExchangePrefix, type Venue } from './symbol-venue.ts';
 
 // Re-exported so persistence callers keep one import for the snapshot contract.
 export { selectSettledCandlePrefix };
-import type { Candle } from '../types/market.ts';
 
 export const CANDLE_SNAPSHOT_CACHE_VERSION = 1 as const;
 export const CANDLE_SNAPSHOT_SCHEMA_GENERATION = 1;

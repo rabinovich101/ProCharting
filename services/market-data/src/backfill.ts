@@ -117,11 +117,11 @@ export const parseArgs = (argv: string[]): BackfillArgs => {
   const options = new Map<string, string>();
   for (const arg of argv) {
     const match = /^--([a-z-]+)=(.*)$/.exec(arg);
-    if (!match || !BACKFILL_OPTION_NAMES.has(match[1]!)) {
+    if (!match || !BACKFILL_OPTION_NAMES.has(match[1])) {
       throw new Error(`Unknown or malformed option: ${arg}. Expected --name=value.`);
     }
-    if (options.has(match[1]!)) throw new Error(`Duplicate option: --${match[1]}.`);
-    options.set(match[1]!, match[2]!);
+    if (options.has(match[1])) throw new Error(`Duplicate option: --${match[1]}.`);
+    options.set(match[1], match[2]);
   }
 
   const venue = options.get('venue') ?? 'stocks';
@@ -288,8 +288,8 @@ export const backfillSeries = async (
           args.venue,
           symbol,
           interval,
-          initialCandles[0]!.time,
-          initialCandles[initialCandles.length - 1]!.time,
+          initialCandles[0].time,
+          initialCandles[initialCandles.length - 1].time,
           initialResult.coverageStart,
           initialResult.coverageEnd,
           INTERVAL_MS[interval],
@@ -344,8 +344,8 @@ export const backfillSeries = async (
           args.venue,
           symbol,
           interval,
-          tailCandles[0]!.time,
-          tailCandles[tailCandles.length - 1]!.time,
+          tailCandles[0].time,
+          tailCandles[tailCandles.length - 1].time,
           tailResult.coverageStart,
           tailResult.coverageEnd,
           INTERVAL_MS[interval],
@@ -452,18 +452,18 @@ export const backfillSeries = async (
       args.venue,
       symbol,
       interval,
-      candles[0]!.time,
-      candles[candles.length - 1]!.time,
+      candles[0].time,
+      candles[candles.length - 1].time,
       historyResult.coverageStart,
       historyResult.coverageEnd,
       INTERVAL_MS[interval],
     );
     total += upserted;
     console.log(
-      `[backfill] ${args.venue}:${symbol} ${interval}: +${candles.length} bars (${formatDay(candles[0]!.time)} → ${formatDay(candles[candles.length - 1]!.time)})`,
+      `[backfill] ${args.venue}:${symbol} ${interval}: +${candles.length} bars (${formatDay(candles[0].time)} → ${formatDay(candles[candles.length - 1].time)})`,
     );
 
-    const oldest = candles[0]!.time;
+    const oldest = candles[0].time;
     if (oldest <= args.from + INTERVAL_MS[interval] || oldest >= end) break;
     end = oldest - 1;
     await dependencies.sleep(args.sleepMs);

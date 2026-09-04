@@ -1,0 +1,26 @@
+{
+  // Tooling only. These sources are compiled by their consumers -- app/procharts imports the
+  // files directly and services/{scanner,market-data} import ./src/index.ts -- so this project
+  // emits nothing and exists so ESLint's type-aware rules have a program that includes them.
+  // Without it, parserOptions.project covers no tsconfig containing index.ts or version.ts and
+  // those two files fail to parse entirely.
+  //
+  // The options mirror services/scanner/tsconfig.json, which is the bar these files are already
+  // held to in CI, rather than the root tsconfig's stricter set. Tightening them is a separate
+  // decision from making the files lintable.
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "lib": ["ES2023"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "noEmit": true,
+    "noUncheckedIndexedAccess": false,
+    "skipLibCheck": true,
+    "strict": true,
+    "target": "ES2022",
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts"]
+}

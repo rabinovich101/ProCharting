@@ -6,7 +6,6 @@ import {
   completeFetchWindowClaim,
   logFetchWindow,
   releaseFetchWindowClaim,
-  selectBounds,
   selectLatestCandles,
   selectLatestCandlesInRange,
   updateIngestionState,
@@ -263,8 +262,8 @@ const waitForClaimedBootstrap = async (
 
 const boundsOf = (candles: readonly Candle[]): CandleBounds => ({
   count: candles.length,
-  minTime: candles.length === 0 ? null : candles[0]!.time,
-  maxTime: candles.length === 0 ? null : candles[candles.length - 1]!.time,
+  minTime: candles.length === 0 ? null : candles[0].time,
+  maxTime: candles.length === 0 ? null : candles[candles.length - 1].time,
 });
 
 /**
@@ -303,7 +302,7 @@ export const getLakeCandles = async (
         const bootstrapClaim = bootstrapClaimIdentity(request);
         const claimStart = populatedTailCorrection ? 0 : bootstrapClaim.start;
         const claimEnd = populatedTailCorrection ? 0 : bootstrapClaim.end;
-        const claimProvider = 'yahoo' as const;
+        const claimProvider = 'yahoo';
         const tailBucketStart =
           Math.floor(Date.now() / config.tailRefreshBucketMs) * config.tailRefreshBucketMs;
         if (range.refreshTail && initial.length === 0) {
@@ -407,8 +406,8 @@ export const getLakeCandles = async (
               request.venue,
               request.symbol,
               request.interval,
-              candles[0]!.time,
-              candles[candles.length - 1]!.time,
+              candles[0].time,
+              candles[candles.length - 1].time,
               result.coverageStart,
               result.coverageEnd,
               INTERVAL_MS[request.interval],

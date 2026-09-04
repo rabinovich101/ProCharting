@@ -1,5 +1,5 @@
-import { isSupportedStockInterval, isValidStockSymbol, normalizeStockSymbol } from '../_lib';
 import { stockSeriesKey, type StockStreamSubscription } from '@/lib/stock-stream';
+import { isSupportedStockInterval, isValidStockSymbol, normalizeStockSymbol } from '../_lib';
 
 const MAX_SERIES = 30;
 const DEFAULT_TAIL_BAR_LIMIT = 10;

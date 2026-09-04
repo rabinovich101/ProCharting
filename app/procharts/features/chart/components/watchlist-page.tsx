@@ -35,8 +35,8 @@ import type {
   WatchlistList,
   WatchlistQuote,
 } from '@/features/chart/types/watchlist';
-import { MARKET_SESSION_LABEL, MarketSessionGlyph, PriceFlash, type MarketSession } from './market-session';
 import { Skeleton } from '@/components/ui/skeleton';
+import { MARKET_SESSION_LABEL, MarketSessionGlyph, PriceFlash, type MarketSession } from './market-session';
 import { WbValue } from './widgetbar-value';
 import { SymbolLogo } from './symbol-logo';
 import { WbIcon } from './widgetbar-icon';

@@ -665,7 +665,7 @@ export const hullMovingAverageValues = (values: number[], period: number): Serie
   const half = weightedMovingAverageValues(values, Math.max(1, Math.round(period / 2)));
   const full = weightedMovingAverageValues(values, period);
   const diff: Series = values.map((_, index) =>
-    half[index] !== null && full[index] !== null ? 2 * half[index]! - full[index]! : null
+    half[index] !== null && full[index] !== null ? 2 * half[index] - full[index] : null
   );
   return weightedMovingAverageNullable(diff, Math.max(1, Math.floor(Math.sqrt(period))));
 };
@@ -739,10 +739,10 @@ export const calculateBollingerBands = (values: number[], period: number, stdDev
   const basis = simpleMovingAverageValues(values, period);
   const deviation = standardDeviationValues(values, period);
   const upper: Series = values.map((_, index) =>
-    basis[index] !== null && deviation[index] !== null ? basis[index]! + deviation[index]! * stdDev : null
+    basis[index] !== null && deviation[index] !== null ? basis[index] + deviation[index] * stdDev : null
   );
   const lower: Series = values.map((_, index) =>
-    basis[index] !== null && deviation[index] !== null ? basis[index]! - deviation[index]! * stdDev : null
+    basis[index] !== null && deviation[index] !== null ? basis[index] - deviation[index] * stdDev : null
   );
 
   return { basis, upper, lower };
@@ -872,11 +872,11 @@ export const calculateMacdSeries = (
   const fast = calculateMovingAverageValues(values, fastPeriod, oscillatorMaType);
   const slow = calculateMovingAverageValues(values, slowPeriod, oscillatorMaType);
   const macd: Series = values.map((_, index) =>
-    fast[index] !== null && slow[index] !== null ? fast[index]! - slow[index]! : null
+    fast[index] !== null && slow[index] !== null ? fast[index] - slow[index] : null
   );
   const signal = calculateMovingAverageNullable(macd, signalPeriod, signalMaType);
   const histogram: Series = macd.map((value, index) =>
-    value !== null && signal[index] !== null ? value - signal[index]! : null
+    value !== null && signal[index] !== null ? value - signal[index] : null
   );
 
   return { macd, signal, histogram };
@@ -1013,7 +1013,7 @@ export const calculateDonchianSeries = (candles: Candle[], period: number) => {
   const upper = highestValues(candles.map((candle) => candle.high), period);
   const lower = lowestValues(candles.map((candle) => candle.low), period);
   const middle: Series = candles.map((_, index) =>
-    upper[index] !== null && lower[index] !== null ? (upper[index]! + lower[index]!) / 2 : null
+    upper[index] !== null && lower[index] !== null ? (upper[index] + lower[index]) / 2 : null
   );
 
   return { upper, lower, middle };
@@ -1202,7 +1202,7 @@ export const calculateIchimokuSeries = (
     const hh = highestValues(highs, period);
     const ll = lowestValues(lows, period);
     return candles.map((_, index) =>
-      hh[index] !== null && ll[index] !== null ? (hh[index]! + ll[index]!) / 2 : null
+      hh[index] !== null && ll[index] !== null ? (hh[index] + ll[index]) / 2 : null
     );
   };
 
@@ -1217,7 +1217,7 @@ export const calculateIchimokuSeries = (
 
   candles.forEach((candle, index) => {
     if (conversion[index] !== null && base[index] !== null) {
-      spanA[index + shift] = (conversion[index]! + base[index]!) / 2;
+      spanA[index + shift] = (conversion[index] + base[index]) / 2;
     }
     if (spanBRaw[index] !== null) {
       spanB[index + shift] = spanBRaw[index];

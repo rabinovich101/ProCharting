@@ -6,10 +6,12 @@
     "sourceType": "module",
     "project": [
       "./packages/*/tsconfig.json",
-      "./app/procharts/tsconfig.json"
+      "./app/procharts/tsconfig.json",
+      "./services/market-data/tsconfig.json",
+      "./services/scanner/tsconfig.json"
     ]
   },
-  "plugins": ["@typescript-eslint"],
+  "plugins": ["@typescript-eslint", "import"],
   "extends": [
     "eslint:recommended",
     "plugin:@typescript-eslint/recommended",
@@ -22,7 +24,17 @@
     "@typescript-eslint/no-unused-vars": ["error", { "argsIgnorePattern": "^_" }],
     "@typescript-eslint/consistent-type-imports": "error",
     "@typescript-eslint/no-non-null-assertion": "error",
-    "no-console": ["warn", { "allow": ["warn", "error"] }]
+    "no-console": ["warn", { "allow": ["warn", "error"] }],
+    "eqeqeq": ["error", "always", { "null": "ignore" }],
+    "import/order": [
+      "error",
+      {
+        "groups": ["builtin", "external", "internal", "parent", "sibling", "index"],
+        "newlines-between": "ignore",
+        "pathGroups": [{ "pattern": "@/**", "group": "internal", "position": "before" }],
+        "pathGroupsExcludedImportTypes": ["builtin"]
+      }
+    ]
   },
   "ignorePatterns": [
     "dist",

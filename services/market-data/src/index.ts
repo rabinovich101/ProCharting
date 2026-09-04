@@ -1,9 +1,9 @@
-import { config } from './config.ts';
 import {
   closeHttpServer,
   runGracefulShutdown,
   shutdownTimeoutFromEnv,
 } from '../../graceful-shutdown.ts';
+import { config } from './config.ts';
 import { BacktestWorker, createBacktestApi } from './backtests.ts';
 import { createDb } from './db.ts';
 import { createServer } from './server.ts';

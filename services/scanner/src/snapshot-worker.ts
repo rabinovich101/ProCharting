@@ -45,7 +45,7 @@ const mapConcurrent = async <T>(
     while (cursor < values.length) {
       const index = cursor;
       cursor += 1;
-      await work(values[index]!);
+      await work(values[index]);
     }
   });
   await Promise.all(workers);

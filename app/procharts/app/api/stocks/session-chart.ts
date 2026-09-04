@@ -1,5 +1,5 @@
-import { fetchYahooChartData } from './_lib';
 import { setBoundedCacheEntry } from '@/lib/redis-cache';
+import { fetchYahooChartData } from './_lib';
 
 /**
  * The one place an extended-hours chart is fetched.

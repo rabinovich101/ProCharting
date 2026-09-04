@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { FormEvent } from 'react';
 
 import labStyles from '@/features/strategy/components/StrategyLab.module.css';
+import { Skeleton } from '@/components/ui/skeleton';
 import type { BacktesterResultsPage, BacktesterRun } from '../api';
 import styles from '../backtester.module.css';
 import {
@@ -16,7 +17,6 @@ import {
   rowStatusLabel,
   type ResultStatusFilter,
 } from '../resultPresentation';
-import { Skeleton } from '@/components/ui/skeleton';
 
 import { EmptyState } from './BacktesterEmptyState';
 

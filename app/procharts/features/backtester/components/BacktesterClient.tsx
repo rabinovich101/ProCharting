@@ -17,6 +17,7 @@ import { BACKTESTER_MAX_BARS } from '@/lib/mcp/backtesterVocabulary';
 import { readProScriptDiagnostic, type ProScriptDiagnostic } from '@/lib/proscriptDiagnostics';
 import { ProScriptEditor } from '@/features/strategy/components/ProScriptEditor';
 import labStyles from '@/features/strategy/components/StrategyLab.module.css';
+import { AuthGate } from '@/features/auth/components/AuthGate';
 import {
   BacktesterApiError,
   BacktesterResponseError,
@@ -36,10 +37,6 @@ import {
   type UniverseResponse,
   type UniverseSecurity,
 } from '../api';
-import { UniverseSelectorDialog } from './UniverseSelectorDialog';
-import { GuidePanel, Metric, OverviewPanel } from './BacktesterResults';
-import { SymbolsPanel } from './BacktesterSymbolsPanel';
-import { TradesPanel } from './BacktesterTradesPanel';
 import {
   INTEGER_FORMATTER,
   TRADE_COLUMNS,
@@ -51,9 +48,12 @@ import {
   type ResultStatusFilter,
   type TradeSortState,
 } from '../resultPresentation';
-import { AuthGate } from '@/features/auth/components/AuthGate';
 import styles from '../backtester.module.css';
 import { DEFAULT_PYTHON_STRATEGY_SOURCE } from '../pythonStrategy';
+import { UniverseSelectorDialog } from './UniverseSelectorDialog';
+import { GuidePanel, Metric, OverviewPanel } from './BacktesterResults';
+import { SymbolsPanel } from './BacktesterSymbolsPanel';
+import { TradesPanel } from './BacktesterTradesPanel';
 
 type MobileView = 'editor' | 'results';
 type ResultTab = 'overview' | 'symbols' | 'trades' | 'guide';

@@ -79,8 +79,8 @@ export const scannerTrendlineValues = (
   const lines = calculateAutomaticTrendLines(candles, AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS);
   if (lines.length === 0) return {};
 
-  const lastClose = candles[lastIndex]!.close;
-  const previousClose = candles[lastIndex - 1]!.close;
+  const lastClose = candles[lastIndex].close;
+  const previousClose = candles[lastIndex - 1].close;
   const values: Record<string, number> = {};
 
   for (const kind of ['resistance', 'support'] as const) {

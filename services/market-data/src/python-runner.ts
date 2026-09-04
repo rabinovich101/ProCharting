@@ -284,6 +284,9 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
     return new Promise<RunnerResponse>((resolve, reject) => {
       let settled = false;
       let timedOut = false;
+      // Assigned once at the setTimeout below, but `finish` closes over it before that
+      // point, so the declaration cannot move down to become a const.
+      // eslint-disable-next-line prefer-const
       let timeout: NodeJS.Timeout | undefined;
 
       const finish = (error: Error | null, response?: RunnerResponse): void => {
@@ -332,12 +335,12 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
           if (
             contentLengths.length > 1 ||
             (contentLengths.length === 1 &&
-              (!/^\d+$/.test(contentLengths[0]!) ||
-                BigInt(contentLengths[0]!) > MAX_RESPONSE_BYTES))
+              (!/^\d+$/.test(contentLengths[0]) ||
+                BigInt(contentLengths[0]) > MAX_RESPONSE_BYTES))
           ) {
             finish(
               new PythonRunnerUnavailableError(
-                contentLengths.length === 1 && /^\d+$/.test(contentLengths[0]!)
+                contentLengths.length === 1 && /^\d+$/.test(contentLengths[0])
                   ? 'Python strategy validation response was too large.'
                   : 'Python strategy validation returned invalid response headers.',
               ),
