@@ -3588,3 +3588,74 @@ release after that should print
 
 Not pursued, by decision: prefetching the app image concurrently with the earlier
 stages, and revisiting the 90-second SSE drain.
+
+# VM 102 fast container-storage migration (2026-09-04)
+
+## Goal
+
+Move Docker 29's persistent state from the nearly full 30 GiB root filesystem to VM 102's
+NVMe-backed 50 GiB `scsi2` disk. Preserve the standard `/var/lib/docker` and
+`/var/lib/containerd` paths, keep PostgreSQL and Supabase uploads on the 1.59 TiB capacity disk,
+and prevent either guest filesystem or Proxmox thin-pool exhaustion.
+
+## Plan and checklist
+
+- [x] Revalidate Proxmox `local-lvm`, VM 102 disk configuration, guest `/dev/sdc` identity,
+      current mounts, Docker/containerd state, and available capacity immediately before writes.
+- [x] Establish rollback protection: application-aware PostgreSQL backup, current configuration
+      inventory, and preserved original container stores; verify the available backup target.
+- [x] Install and activate `qemu-guest-agent`, then verify host-to-guest communication.
+- [x] Increase the Proxmox NVMe thin-pool safety margin and enable the correct `discard`/SSD hints
+      for VM 102 `scsi2`; verify pool data and metadata utilization before continuing.
+- [x] Create a whole-disk LVM PV/VG on the confirmed `scsi2` device, a 24 GiB ext4 container
+      runtime LV, and retain the remaining VG extents as an explicit growth guardrail.
+- [x] Mount the new filesystem at `/srv/container-runtime` and pre-seed Docker and containerd
+      state with ownership, ACLs, xattrs, hard links, and sparse allocation preserved.
+- [x] During the maintenance window, stop containers and both daemons, run the final synchronized
+      copy, activate fail-closed bind mounts at both standard paths, and restart the stack.
+- [x] Validate mount identity, service ordering, Docker inventory, all application health checks,
+      database/upload placement, root relief, guest capacity, and Proxmox thin-pool headroom.
+- [x] Perform one controlled VM reboot and repeat the mount, service, application, and storage
+      checks before removing the original root-resident container trees.
+- [x] Remove the two exact root-resident rollback trees at idle I/O priority after the reboot and
+      independent health gate; retain the verified off-VM backup.
+- [x] Update `ARCHITECTURE.md`, record the completed migration and rollback details below, then
+      commit, push, and leave the worktree clean.
+
+## Review
+
+- Completed the VM 102 cutover to the NVMe-backed 50 GiB `scsi2` disk. The stable device ID is
+  `/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi2`; `vg_fast/container_runtime` is a
+  24 GiB ext4 LV with UUID `d31401ab-42d8-428a-b528-db764ef1e8f1`, mounted at
+  `/srv/container-runtime`. Bind mounts keep `/var/lib/containerd` and `/var/lib/docker` at their
+  standard paths, and `RequiresMountsFor` guards prevent either daemon from starting without the
+  new filesystem.
+- Preserved database and Supabase upload storage on `/dev/sdb1`. The remaining 26 GiB in
+  `vg_fast` is intentionally unallocated for measured growth. VM `scsi2` exposes SSD and discard
+  hints; the enabled trim timer and a controlled post-cutover trim released 10.7 GiB.
+- Created and checksum-verified the independent backup at
+  `/Users/olegrabinovich/Backups/procharts-vm102-pre-fastdisk-20260904`. It contains the PostgreSQL
+  dump with 885 restore-list entries, `_supabase` dump, globals, protected runtime environment,
+  guest/Proxmox configuration, and Docker/containerd inventories. Backup files are mode `0600`
+  under a mode `0700` directory.
+- Completed the stopped-daemon final synchronization, verified two zero-difference dry runs,
+  restarted all services, and passed a controlled VM reboot. All 15 containers are running with
+  zero unhealthy; PostgreSQL accepts connections; `/api/health` is `ok` at SHA
+  `c7b452efe6d0e0071d2a4b350d09ed71eec6ccbe`; `/api/ready` is `ready` with market-data,
+  scanner, and Supabase healthy.
+- After the reboot and an independent pre-removal gate, deleted only
+  `/var/lib/containerd.pre-fastdisk-20260904` and `/var/lib/docker.pre-fastdisk-20260904` at idle
+  I/O priority. Root usage fell from 92% (2.4 GiB free) to 47% (16 GiB free), while the runtime
+  filesystem is 55% used with 11 GiB free and 27% inode use. The off-VM backup remains the
+  rollback source.
+- Proxmox `pve/data` is monitored at 80.30% data and 4.02% metadata after trim, below the 85%
+  autoextend threshold. The pool is 155.23 GiB, the host VG retains 2 GiB free, and autoextension
+  is configured at 1%; ongoing pool-capacity monitoring remains required.
+- Production Playwright/DevTools smoke passed against `https://procharts.thefiscalwire.com`:
+  health/readiness and the 12,690-symbol universe probe passed; BTCUSDT rendered 300 candles;
+  signed-out symbol change reached ETHBTC with 1,000 candles and a live 1339 x 851 chart; page
+  exceptions, console errors, same-origin request failures, and same-origin HTTP errors were all
+  zero.
+- Two command-wrapper anomalies did not affect the migration: the first dump-list sample ended
+  with SIGPIPE after `pg_restore --list`, and the cutover wrapper's final multi-target `findmnt`
+  report exited 1. Corrected validation commands and the complete independent post-check passed.
