@@ -3735,7 +3735,12 @@ where nothing does.
       a caller choose the value stored as their own `login_ip_address`, which is the field
       suspicious-login review reads. An unconfigured trusted-header contract now records null
       rather than an attacker-chosen address.
-- [ ] Widen security headers beyond `/auth/*` (`middleware.ts:278`, matcher at `:286`)
+- [x] Widened security headers beyond `/auth/*`. Split the header set: `applyBaselineSecurityHeaders`
+      (X-Frame-Options DENY, Referrer-Policy, nosniff, Permissions-Policy, HSTS) now applies
+      app-wide; the strict CSP stays on `/auth/*` because `default-src 'self'` would break the
+      chart's direct Binance/Bybit WebSockets and Google Tag Manager. `no-store` stays scoped to
+      `/admin` so product and API caching is untouched. Verified by curl on 6 paths + a live
+      chart render.
 - [ ] Rate-limit `/api/backtester/proscript-screen`, `/api/mcp`, `/api/stocks/stream`
 - [ ] Close the `/api/backtester/runs/[id]/export/[format]` unauthenticated download path
 

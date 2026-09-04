@@ -42,6 +42,38 @@ const AUTH_CONTENT_SECURITY_POLICY = [
   "style-src 'self' 'unsafe-inline'",
 ].join('; ');
 
+/**
+ * The headers that are safe on every route. Applied app-wide.
+ *
+ * Deliberately excludes three things from the /auth/* set:
+ *   - Content-Security-Policy. AUTH_CONTENT_SECURITY_POLICY is `default-src 'self'` with a
+ *     Supabase-only connect-src. The chart opens direct WebSockets to stream.binance.com,
+ *     fstream/dstream.binance.com and stream.bybit.com (features/chart/lib/crypto-websocket-
+ *     coordinator.ts) and loads googletagmanager.com, so that policy would break the live
+ *     chart and analytics on contact. A product-wide CSP needs its own allowlist -- see
+ *     todo.md.
+ *   - Cache-Control/Pragma/Expires. `no-store` on every product page and static response
+ *     would remove caching wholesale; it stays scoped to /admin/* and /auth/*.
+ *   - Cross-Origin-Opener-Policy/Cross-Origin-Resource-Policy. Both change cross-window and
+ *     cross-origin embedding behaviour and want their own verification pass.
+ *
+ * What remains closes the clickjacking hole (security.md 2), which previously left every
+ * product page and all 34 API routes with no X-Frame-Options at all.
+ */
+const applyBaselineSecurityHeaders = (response: NextResponse) => {
+  response.headers.set(
+    'Permissions-Policy',
+    'camera=(), geolocation=(), microphone=(), payment=(), usb=()',
+  );
+  response.headers.set('Referrer-Policy', 'no-referrer');
+  response.headers.set('X-Content-Type-Options', 'nosniff');
+  response.headers.set('X-Frame-Options', 'DENY');
+  if (process.env.NODE_ENV === 'production') {
+    response.headers.set('Strict-Transport-Security', 'max-age=31536000');
+  }
+  return response;
+};
+
 const applyAuthSecurityHeaders = (response: NextResponse) => {
   response.headers.set('Cache-Control', 'no-store');
   response.headers.set('Content-Security-Policy', AUTH_CONTENT_SECURITY_POLICY);
@@ -273,15 +305,22 @@ export async function middleware(request: NextRequest) {
   if (recoveryRedirectResponse) return recoveryRedirectResponse;
 
   const response = NextResponse.next();
-  response.headers.set('Cache-Control', 'no-store');
+  const pathname = request.nextUrl.pathname;
 
-  if (request.nextUrl.pathname.startsWith('/auth/')) {
+  if (pathname.startsWith('/auth/')) {
     return applyAuthSecurityHeaders(response);
   }
 
-  return response;
+  // Authenticated surfaces stay uncacheable; the rest of the app keeps normal caching.
+  if (pathname.startsWith('/admin')) {
+    response.headers.set('Cache-Control', 'no-store');
+  }
+
+  return applyBaselineSecurityHeaders(response);
 }
 
 export const config = {
-  matcher: ['/admin/:path*', '/auth/:path*'],
+  // Everything except Next's build output, the image optimizer, and static files served
+  // from public/. Those need no security headers and would only pay the middleware cost.
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.[^/]+$).*)'],
 };
