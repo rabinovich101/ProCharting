@@ -36,6 +36,18 @@ export interface ChartDrawingAnchor {
   time?: number;
 }
 
+/**
+ * A drawing mid-placement: the anchors already clicked plus the one tracking the
+ * pointer. It is not a `ChartDrawing` yet — the painter synthesises one to preview it.
+ */
+export interface PendingDrawing {
+  tool: DrawingToolId;
+  paneIndex: number;
+  indicatorId?: string;
+  anchors: ChartDrawingAnchor[];
+  preview: ChartDrawingAnchor;
+}
+
 export interface DrawingPatternBar {
   open: number;
   high: number;
