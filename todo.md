@@ -3659,3 +3659,51 @@ and prevent either guest filesystem or Proxmox thin-pool exhaustion.
 - Two command-wrapper anomalies did not affect the migration: the first dump-list sample ended
   with SIGPIPE after `pg_restore --list`, and the cutover wrapper's final multi-target `findmnt`
   report exited 1. Corrected validation commands and the complete independent post-check passed.
+
+# ai-dev-os TypeScript rule set as a vendored submodule (2026-09-04)
+
+## Goal
+
+Adopt the external rule set at github.com/yunbow/ai-dev-os-rules-typescript without letting it
+contradict the project's actual stack. The repo encodes one specific Next.js stack — NextAuth,
+Prisma/SQLite, React Hook Form, Zod, next-intl, Pino, Vercel, Server-Actions-only with an explicit
+ban on global state stores — while ProCharting runs Supabase, Zustand, Nextra, `node:test`/`tsx`
+plus Playwright, and a self-hosted blue-green VM/Kubernetes release. Take the 13 files that hold
+under our constraints, and record why the other 72 do not.
+
+## Plan and checklist
+
+- [x] Audit all 85 files in the upstream repo against this codebase and classify each as safe,
+      safe-after-edits, or conflicting, with the conflicting project file and line identified.
+- [x] Add the rule set at `docs/ai-dev-os` as a git submodule, pinned by SHA (upstream publishes
+      no tags), rather than copying files into the tree.
+- [x] Write `docs/guidelines.md` as the single pointer file: precedence order, the 13 referenced
+      files with per-section "in force / not in force" scope, the project facts that override the
+      submodule, and the deliberately unreferenced list.
+- [x] Verify every referenced path resolves at the pinned SHA and every cited project path exists.
+- [ ] Add the one-line pointer to `CLAUDE.md` / `AGENTS.md` — blocked pending the owner's
+      permission, since those files forbid modification without it.
+
+## Review
+
+- `docs/ai-dev-os` is a submodule pinned at `312ab6f`. Nothing from it was copied into the tree,
+  so `git submodule update --remote` plus a diff review is the whole update path.
+- `docs/guidelines.md` (81 lines) puts 13 files in force: `common/{ai-coding, code, comment-format,
+  naming, security, error-handling, performance, cors, rate-limiting}.md`,
+  `frameworks/nextjs/{routing, build, ui}.md`, and `frameworks/nodejs-cli/mcp-server.md`. Each row
+  names the sections that do not apply, so no rule is adopted whole where part of it assumes
+  Prisma, NextAuth, Vercel, or the ActionResult architecture.
+- Sections excluded by name: `code.md` §4 (Prettier — `.prettierrc` stays authoritative), §3.2 and
+  §7.1/§7.4; `comment-format.md` §1 (the native-language comment layer) and §5;
+  `naming.md` §2/§3/§6/§9; `cors.md` §3 `VERCEL_URL`; `rate-limiting.md` §7.2 Upstash;
+  `performance.md` §3 CDN; `build.md` §1.4 Vercel; and anything in `ui.md` that contradicts
+  `design/DESIGN.md`.
+- The most load-bearing exclusion is `frameworks/nextjs/state.md`, which bans Zustand at line 16
+  and client-side `fetch()` at line 12. Both are core to the chart, so that file is not referenced
+  and the override is recorded explicitly.
+- `templates/nextjs/submodule-setup.sh` is flagged never-run: in this repo it would create a root
+  `eslint.config.mjs` (flat config against ESLint 8), a root `prettier.config.js` that contradicts
+  `.prettierrc` and uses `module.exports` under `"type": "module"`, a stray root
+  `postcss.config.mjs`, and three `.claude/skills/` whose commands assume npm, `src/`, and Prisma.
+- No application code, config, or dependency was touched. `.gitmodules`, `docs/ai-dev-os`,
+  `docs/guidelines.md`, and this entry are the entire change.
