@@ -1,3 +1,4 @@
+import { readApiErrorMessage } from './api-error.ts';
 import {
   compileProScriptIndicator,
   type CompiledProScriptIndicator,
@@ -79,13 +80,8 @@ const readResponsePayload = async (response: Response): Promise<unknown> => {
   }
 };
 
-const getResponseError = (payload: unknown, fallback: string): string => {
-  if (payload && typeof payload === 'object') {
-    const error = (payload as Record<string, unknown>).error;
-    if (typeof error === 'string' && error.trim()) return error;
-  }
-  return fallback;
-};
+const getResponseError = (payload: unknown, fallback: string): string =>
+  readApiErrorMessage(payload, fallback).trim() || fallback;
 
 export const fetchSharedProScriptIndicators = async (
   request: typeof fetch = fetch,

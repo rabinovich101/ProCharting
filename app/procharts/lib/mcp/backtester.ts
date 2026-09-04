@@ -8,6 +8,7 @@
  * reads its environment per call — the stdio process outlives any one config.
  */
 
+import { readApiErrorMessage } from '../api-error.ts';
 import {
   BACKTESTER_MAX_ACTIVE_SELECTED_RUNS,
   BACKTESTER_RETENTION_DAYS,
@@ -94,8 +95,7 @@ const canSendAppAccessToken = (url: URL): boolean =>
 
 const readError = async (response: Response): Promise<string> => {
   try {
-    const body = (await response.json()) as { error?: unknown };
-    return typeof body.error === 'string' ? body.error : '';
+    return readApiErrorMessage(await response.json(), '');
   } catch {
     return '';
   }

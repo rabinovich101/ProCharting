@@ -1,6 +1,7 @@
 import 'server-only';
 
 import type { ScannerFilterState, ScannerLocalSeriesCoverage, ScannerRow } from '@/lib/scanner';
+import { readApiErrorMessage } from './api-error.ts';
 
 /**
  * Client for the local scanner engine (`services/scanner`).
@@ -92,11 +93,10 @@ export const fetchScannerServiceRows = async (
     if (!response.ok) {
       // The service's own message is the actionable one -- which timeframe is unmaintained, how
       // many candidates a strict scan would need -- so it is passed through rather than replaced.
-      const message =
-        isRecord(payload) && typeof payload.error === 'string'
-          ? payload.error
-          : `The scanner service returned HTTP ${response.status}.`;
-      throw new ScannerServiceError(message, response.status);
+      throw new ScannerServiceError(
+        readApiErrorMessage(payload, `The scanner service returned HTTP ${response.status}.`),
+        response.status,
+      );
     }
     if (!isRecord(payload) || !Array.isArray(payload.rows) || typeof payload.total !== 'number') {
       throw new ScannerServiceError('The scanner service returned an unexpected payload.', 502);
