@@ -9,11 +9,6 @@ import {
   type ChangeEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
-import {
-  screenBacktesterUniverse,
-  searchBacktesterUniverse,
-  type UniverseSecurity,
-} from '../api';
 import { parseScannerNumber } from '@/lib/scanner';
 import {
   formatMarketCap,
@@ -26,6 +21,11 @@ import {
   type MarketCapOperator,
   type UniverseIndexId,
 } from '@/lib/universeFilters';
+import {
+  screenBacktesterUniverse,
+  searchBacktesterUniverse,
+  type UniverseSecurity,
+} from '../api';
 import { BACKTESTER_CSV_MAX_BYTES, parseBacktesterCsvSymbols } from '../csvSymbols';
 import styles from '../backtester.module.css';
 

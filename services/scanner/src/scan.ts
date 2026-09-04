@@ -3,7 +3,6 @@ import {
   applyScannerQuery,
   collectScannerIndicatorColumns,
   collectScannerMacdDivergenceRequests,
-  collectScannerSupertrendRequests,
   collectScannerVolumeLevelRequests,
   scannerMacdDivergenceColumn,
   scannerSupertrendAgeColumn,
@@ -16,7 +15,7 @@ import {
 
 import { selectFundamentalsFreshness, type Db, type DbQueryExecutor } from './db.ts';
 import { SCANNER_TIMEFRAME_TO_INTERVAL, type Venue } from './intervals.ts';
-import { refineScannerRows, RefineLimitError, type RefineCoverage } from './refine.ts';
+import { refineScannerRows, type RefineCoverage } from './refine.ts';
 import { loadScannerBaseRows, loadScannerTechnicals } from './rows.ts';
 
 export class ScanValidationError extends Error {}

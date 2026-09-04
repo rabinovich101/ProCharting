@@ -214,7 +214,7 @@ export const fetchFundamentals = async (timeoutMs: number): Promise<Fundamentals
     if (!response.ok) {
       throw new Error(`The fundamentals provider returned HTTP ${response.status}.`);
     }
-    return normalizeFundamentalsPayload((await response.json()) as unknown);
+    return normalizeFundamentalsPayload((await response.json()));
   } finally {
     clearTimeout(timeout);
   }
@@ -308,7 +308,7 @@ export const fetchSymbolDirectory = async (timeoutMs: number): Promise<SymbolDir
     if (!response.ok) {
       throw new Error(`The symbol directory provider returned HTTP ${response.status}.`);
     }
-    return normalizeSymbolDirectoryPayload((await response.json()) as unknown);
+    return normalizeSymbolDirectoryPayload((await response.json()));
   } finally {
     clearTimeout(timeout);
   }
@@ -389,7 +389,7 @@ export const fetchSymbolClassification = async (
     if (!response.ok) {
       throw new Error(`The symbol classification provider returned HTTP ${response.status}.`);
     }
-    return normalizeSymbolClassificationPayload((await response.json()) as unknown);
+    return normalizeSymbolClassificationPayload((await response.json()));
   } finally {
     clearTimeout(timeout);
   }

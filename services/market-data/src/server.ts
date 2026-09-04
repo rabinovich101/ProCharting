@@ -11,10 +11,8 @@ import {
   isBacktestResultSort,
   isBacktestTradeSort,
   type BacktestApi,
-  type BacktestResultSort,
   type BacktestResultStatus,
   type BacktestSortDirection,
-  type BacktestTradeSort,
 } from './backtests.ts';
 import type { BacktestExportFormat } from './backtest-export.ts';
 import {
@@ -680,7 +678,7 @@ const handleBacktestResults = async (
     if (rawSort !== null && !isBacktestResultSort(rawSort)) {
       throw new BacktestValidationError('sort is not a sortable result column.');
     }
-    const sort = rawSort as BacktestResultSort | null;
+    const sort = rawSort;
     const rawDirection = url.searchParams.get('direction');
     if (rawDirection !== null && rawDirection !== 'asc' && rawDirection !== 'desc') {
       throw new BacktestValidationError('direction must be asc or desc.');
@@ -731,7 +729,7 @@ const handleBacktestTrades = async (
     if (rawSort !== null && !isBacktestTradeSort(rawSort)) {
       throw new BacktestValidationError('sort is not a sortable trade column.');
     }
-    const sort = rawSort as BacktestTradeSort | null;
+    const sort = rawSort;
     const rawDirection = url.searchParams.get('direction');
     if (rawDirection !== null && rawDirection !== 'asc' && rawDirection !== 'desc') {
       throw new BacktestValidationError('direction must be asc or desc.');
@@ -847,18 +845,18 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
       }
       const resultsMatch = /^\/backtests\/([^/]+)\/results$/.exec(url.pathname);
       if (resultsMatch && request.method === 'GET') {
-        return await handleBacktestResults(backtests, resultsMatch[1]!, url, res);
+        return await handleBacktestResults(backtests, resultsMatch[1], url, res);
       }
       const tradesMatch = /^\/backtests\/([^/]+)\/trades$/.exec(url.pathname);
       if (tradesMatch && request.method === 'GET') {
-        return await handleBacktestTrades(backtests, tradesMatch[1]!, url, res);
+        return await handleBacktestTrades(backtests, tradesMatch[1], url, res);
       }
       const exportMatch = /^\/backtests\/([^/]+)\/export\/(csv|pdf)$/.exec(url.pathname);
       if (exportMatch && request.method === 'GET') {
         return await handleBacktestExport(
           backtests,
-          exportMatch[1]!,
-          exportMatch[2]! as BacktestExportFormat,
+          exportMatch[1],
+          exportMatch[2] as BacktestExportFormat,
           request,
           res,
           url.searchParams.get('preflight') === '1',
@@ -866,11 +864,11 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
       }
       const cancelMatch = /^\/backtests\/([^/]+)\/cancel$/.exec(url.pathname);
       if (cancelMatch && request.method === 'POST') {
-        return await handleCancelBacktest(backtests, cancelMatch[1]!, res);
+        return await handleCancelBacktest(backtests, cancelMatch[1], res);
       }
       const runMatch = /^\/backtests\/([^/]+)$/.exec(url.pathname);
       if (runMatch && request.method === 'GET') {
-        return await handleGetBacktest(backtests, runMatch[1]!, res);
+        return await handleGetBacktest(backtests, runMatch[1], res);
       }
 
       return sendJson(res, 404, { error: 'Not found.' });

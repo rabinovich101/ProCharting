@@ -724,7 +724,7 @@ export const parseCreateBacktestInput = (
   }
 
   let targets: string[];
-  let universeVersion = universe.version;
+  const universeVersion = universe.version;
   if (scope === 'full') {
     if (value.universeVersion !== universe.version) {
       throw new BacktestConflictError(
@@ -1699,7 +1699,7 @@ const median = (values: readonly number[]): number => {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((left, right) => left - right);
   const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0 ? (sorted[middle - 1]! + sorted[middle]!) / 2 : sorted[middle]!;
+  return sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
 };
 
 const profitFactorFromTotals = (
@@ -2489,8 +2489,8 @@ export class BacktestWorker {
           symbol: target.symbol,
           status: 'success',
           barsUsed: candles.length,
-          historyStart: candles[0]!.time,
-          historyEnd: candles[candles.length - 1]!.time,
+          historyStart: candles[0].time,
+          historyEnd: candles[candles.length - 1].time,
           metrics,
           trades: execution.trades.map((trade) => ({ ...trade })),
           error: null,

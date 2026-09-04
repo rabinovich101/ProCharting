@@ -28,6 +28,35 @@ type DependencyResult = {
  * `MARKET_DATA_URL`/`SCANNER_URL` (see `lib/market-data.ts`). Supabase public configuration is a
  * separate required browser contract and is checked explicitly by GET below.
  */
+/**
+ * Reduce a fetch rejection to a stable category. The raw `error.message` embeds the target
+ * host and port (`connect ECONNREFUSED 10.0.0.4:8000`), and `/api/ready` is reachable from
+ * the public Ingress, so echoing it would disclose internal topology to anonymous callers.
+ * The categories stay specific enough for the blue-green deploy gate to diagnose a failure.
+ */
+function classifyProbeFailure(error: unknown): string {
+  if (!(error instanceof Error)) return 'request failed';
+  if (error.name === 'TimeoutError' || error.name === 'AbortError') return 'timeout';
+  const cause = error.cause;
+  const code =
+    cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : undefined;
+  switch (code) {
+    case 'ECONNREFUSED':
+      return 'connection refused';
+    case 'ENOTFOUND':
+    case 'EAI_AGAIN':
+      return 'dns lookup failed';
+    case 'ECONNRESET':
+      return 'connection reset';
+    case 'CERT_HAS_EXPIRED':
+    case 'DEPTH_ZERO_SELF_SIGNED_CERT':
+    case 'UNABLE_TO_VERIFY_LEAF_SIGNATURE':
+      return 'tls verification failed';
+    default:
+      return 'request failed';
+  }
+}
+
 async function probe({ headers, name, url }: DependencyCheck): Promise<DependencyResult> {
   if (!url) {
     return { name, status: 'unconfigured' };
@@ -44,11 +73,7 @@ async function probe({ headers, name, url }: DependencyCheck): Promise<Dependenc
     }
     return { name, status: 'ok' };
   } catch (error) {
-    return {
-      name,
-      status: 'unreachable',
-      detail: error instanceof Error ? error.message : 'request failed',
-    };
+    return { name, status: 'unreachable', detail: classifyProbeFailure(error) };
   }
 }
 

@@ -73,6 +73,12 @@ export function WidgetbarObjectTreeRows({
           role="button"
           tabIndex={0}
           onClick={() => setSelectedDrawingId(drawing.id)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              setSelectedDrawingId(drawing.id);
+            }
+          }}
         >
           <span className="wb-tree-icon" aria-hidden="true">
             <WbIcon name="ot-wave" />

@@ -1,5 +1,6 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 
+import { admitAnonymousRequest } from '@/lib/anonymous-rate-limit';
 import { createProChartingMcpServer } from '@/lib/mcp/server';
 
 export const runtime = 'nodejs';
@@ -14,13 +15,39 @@ export const dynamic = 'force-dynamic';
 // so serving those tools here would let an anonymous caller read, start, or
 // cancel runs, bypassing the bearer check and rate limits on
 // /api/backtester/runs. The stdio binary keeps the full set.
+// The route authenticates nobody and every tool call reaches market data or the sandboxed
+// ProScript runtime, so a per-IP bucket is the only bound available (rate-limiting.md 1).
+// The ceiling is generous because one MCP conversation issues many small tool calls; it
+// exists to stop a loop, not to pace normal use.
+//
+// Rate only, no concurrency cap: the streamable-HTTP transport returns a Response whose body
+// is still being written, so `release()` in the finally below runs when the response is
+// constructed rather than when the exchange ends. A concurrency limit measured that way would
+// not mean what it says.
+const MCP_RATE_LIMIT = 120;
+const MCP_RATE_WINDOW_MS = 60_000;
+const MCP_LEASE_TTL_MS = 120_000;
+
 const handleMcpRequest = async (request: Request): Promise<Response> => {
-  const transport = new WebStandardStreamableHTTPServerTransport({
-    sessionIdGenerator: undefined,
+  const admission = await admitAnonymousRequest(request, {
+    group: 'mcp-http',
+    whenAddressUnknown: 'share-bucket',
+    leaseTtlMs: MCP_LEASE_TTL_MS,
+    limit: MCP_RATE_LIMIT,
+    windowMs: MCP_RATE_WINDOW_MS,
   });
-  const server = createProChartingMcpServer({ durableBacktester: false });
-  await server.connect(transport);
-  return transport.handleRequest(request);
+  if (admission.status === 'rejected') return admission.response;
+
+  try {
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+    });
+    const server = createProChartingMcpServer({ durableBacktester: false });
+    await server.connect(transport);
+    return await transport.handleRequest(request);
+  } finally {
+    await admission.release();
+  }
 };
 
 export const GET = handleMcpRequest;

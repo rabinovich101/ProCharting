@@ -8,6 +8,7 @@ import {
 } from 'react';
 
 import { ASSET_DETAIL_STANDARDS, type AssetDetails, type AssetType } from '@/lib/assetDetails';
+import { useDismissLayer } from '@/lib/useDismissLayer';
 import {
   getSymbolVenue,
   isYahooFinanceVenue,
@@ -35,8 +36,8 @@ import type {
   WatchlistList,
   WatchlistQuote,
 } from '@/features/chart/types/watchlist';
-import { MARKET_SESSION_LABEL, MarketSessionGlyph, PriceFlash, type MarketSession } from './market-session';
 import { Skeleton } from '@/components/ui/skeleton';
+import { MARKET_SESSION_LABEL, MarketSessionGlyph, PriceFlash, type MarketSession } from './market-session';
 import { WbValue } from './widgetbar-value';
 import { SymbolLogo } from './symbol-logo';
 import { WbIcon } from './widgetbar-icon';
@@ -204,6 +205,28 @@ export function WatchlistPage({
   watchlistSplit,
   watchlistUploadInputRef,
 }: WatchlistPageProps) {
+  // Both menus are dismissed by clicking their `.wb-menu-scrim`, which is pointer-only by
+  // design -- a backdrop must not be a tab stop. Escape is the keyboard equivalent, and neither
+  // menu had it: ChartWorkspace's `base` sweep clears `headerPanel`, `openMenu` and friends but
+  // never `watchlistMenuOpen` / `watchlistSettingsMenuOpen`. `popup` rank means closing one of
+  // these does not also run that sweep and disarm the active drawing tool.
+  useDismissLayer({
+    active: watchlistMenuOpen,
+    priority: 'popup',
+    onEscape: (event) => {
+      event.preventDefault();
+      closeWatchlistMenu();
+    },
+  });
+  useDismissLayer({
+    active: watchlistSettingsMenuOpen,
+    priority: 'popup',
+    onEscape: (event) => {
+      event.preventDefault();
+      closeWatchlistSettingsMenu();
+    },
+  });
+
   const selectedQuote = resolveWatchlistQuote(activeSymbol);
   const selectedQuotePending = isQuotePending(activeSymbol);
   // The relay quote is fresher than the snapshot poll, so it wins when both exist.

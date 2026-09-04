@@ -1,6 +1,4 @@
-import { deriveMarketSessionQuote } from '../_lib';
-import { loadSessionChartShared } from '../session-chart';
-import { getStockStreamTailBarLimit, parseStockStreamSubscriptions } from './_lib';
+import { admitAnonymousRequest } from '@/lib/anonymous-rate-limit';
 import {
   fetchLakeCandlesResult,
   lakeVenueForSymbol,
@@ -20,12 +18,27 @@ import {
   type CanonicalStockCandle,
   type StockStreamSubscription,
 } from '@/lib/stock-stream';
+import { loadSessionChartShared } from '../session-chart';
+import { deriveMarketSessionQuote } from '../_lib';
+import { getStockStreamTailBarLimit, parseStockStreamSubscriptions } from './_lib';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const HEARTBEAT_MS = 20_000;
 const SHARED_CACHE_MAX_ENTRIES = 200;
+// One browser tab holds one stream; the cap allows a handful of tabs per address while
+// stopping a caller from pinning open an unbounded number of polling connections. The lease
+// outlives the poll interval so a wedged connection is reclaimed rather than leaked.
+//
+// `whenAddressUnknown: 'admit'` below is load-bearing. Without a configured
+// BACKTESTER_TRUSTED_CLIENT_IP_HEADER every caller resolves to the same `unknown` identity, so
+// a shared six-connection ceiling would cut the chart off for the whole site rather than
+// bound one abuser. The cap activates once the deployment names its trusted proxy header.
+const MAX_CONCURRENT_STREAMS_PER_IP = 6;
+const MAX_STREAM_OPENS_PER_WINDOW = 60;
+const STREAM_RATE_WINDOW_MS = 60_000;
+const STREAM_LEASE_TTL_MS = 15 * 60_000;
 
 interface CanonicalTailResult {
   candles: CanonicalStockCandle[];
@@ -107,6 +120,20 @@ export async function GET(request: Request) {
   if (subscriptions.length === 0) {
     return Response.json({ error: 'Provide at least one valid stock series.' }, { status: 400 });
   }
+
+  // Unauthenticated and long-lived: MAX_SERIES bounds one connection, but nothing bounded how
+  // many connections one caller could hold open. The lease is released from `stop()` below,
+  // which both the stream's cancel() and the request abort listener already call
+  // (rate-limiting.md 1).
+  const admission = await admitAnonymousRequest(request, {
+    concurrencyPerIp: MAX_CONCURRENT_STREAMS_PER_IP,
+    group: 'stocks-stream',
+    whenAddressUnknown: 'admit',
+    leaseTtlMs: STREAM_LEASE_TTL_MS,
+    limit: MAX_STREAM_OPENS_PER_WINDOW,
+    windowMs: STREAM_RATE_WINDOW_MS,
+  });
+  if (admission.status === 'rejected') return admission.response;
   // Old tabs send only `symbols` and understand only one-minute `bar` events.
   // A modern client sends `series` as well, so it receives only canonical batches.
   const legacySymbolsSubscription = !url.searchParams.has('series');
@@ -120,11 +147,14 @@ export async function GET(request: Request) {
   const lastLegacyBarTimeBySymbol = new Map<string, number>();
 
   const stop = () => {
+    // cancel() and the abort listener can both fire; release the admission slot once.
+    const alreadyStopped = stopped;
     stopped = true;
     if (timer !== null) clearTimeout(timer);
     if (heartbeatTimer !== null) clearInterval(heartbeatTimer);
     timer = null;
     heartbeatTimer = null;
+    if (!alreadyStopped) void admission.release();
   };
 
   const send = (payload: unknown) => {

@@ -1,7 +1,8 @@
 import { createHash, createHmac } from "node:crypto";
-import { isIP } from "node:net";
 import { NextResponse, after, type NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+
+import { trustedClientAddress } from "@/lib/trusted-client-address";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -167,42 +168,29 @@ const getAuthSessionId = (token: string): string => {
   return `token:${hashValue(token).slice(0, 64)}`;
 };
 
+/**
+ * Resolve the caller's address from the single header the deployment's trusted proxy
+ * overwrites, via the shared `trustedClientAddress` contract.
+ *
+ * The previous implementation walked `cf-connecting-ip` then `x-forwarded-for` then
+ * `x-real-ip` and took the first that parsed. `x-forwarded-for` is client-supplied, so any
+ * caller could choose the value stored as their own `login_ip_address` -- which is the field
+ * suspicious-login review reads. Recording no address is strictly better than recording an
+ * attacker-chosen one, so an unconfigured contract yields null rather than a guess.
+ */
 const getRequestIp = (
   request: NextRequest
 ): {
   address: string | null;
   source: string | null;
 } => {
-  const candidates: Array<{ source: string; value: string | null }> = [
-    { source: "cf-connecting-ip", value: request.headers.get("cf-connecting-ip") },
-    { source: "x-forwarded-for", value: request.headers.get("x-forwarded-for")?.split(",")[0] ?? null },
-    { source: "x-real-ip", value: request.headers.get("x-real-ip") },
-  ];
-
-  for (const candidate of candidates) {
-    const value = candidate.value?.trim();
-    if (!value) {
-      continue;
-    }
-
-    const withoutBrackets = value.startsWith("[") && value.includes("]") ? value.slice(1, value.indexOf("]")) : value;
-    const withoutPort =
-      withoutBrackets.includes(".") && withoutBrackets.includes(":")
-        ? withoutBrackets.replace(/:\d+$/u, "")
-        : withoutBrackets;
-
-    if (isIP(withoutPort)) {
-      return {
-        address: withoutPort,
-        source: candidate.source,
-      };
-    }
+  const headerName = process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER?.trim().toLowerCase();
+  const address = trustedClientAddress(request.headers, headerName);
+  if (address === "unknown") {
+    return { address: null, source: null };
   }
 
-  return {
-    address: null,
-    source: null,
-  };
+  return { address, source: headerName ?? null };
 };
 
 const createFingerprintHash = ({

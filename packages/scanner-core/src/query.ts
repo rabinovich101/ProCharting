@@ -852,10 +852,10 @@ export const resolveScannerCrossDirection = (
   if (!isScannerCrossField(filter.field)) return undefined;
   const [currentFastColumn, currentSlowColumn, previousFastColumn, previousSlowColumn] =
     scannerIndicatorColumns(filter);
-  const currentFast = resolveScannerIndicatorColumnValue(row, currentFastColumn!);
-  const currentSlow = resolveScannerIndicatorColumnValue(row, currentSlowColumn!);
-  const previousFast = resolveScannerIndicatorColumnValue(row, previousFastColumn!);
-  const previousSlow = resolveScannerIndicatorColumnValue(row, previousSlowColumn!);
+  const currentFast = resolveScannerIndicatorColumnValue(row, currentFastColumn);
+  const currentSlow = resolveScannerIndicatorColumnValue(row, currentSlowColumn);
+  const previousFast = resolveScannerIndicatorColumnValue(row, previousFastColumn);
+  const previousSlow = resolveScannerIndicatorColumnValue(row, previousSlowColumn);
   if (
     currentFast === undefined ||
     currentSlow === undefined ||

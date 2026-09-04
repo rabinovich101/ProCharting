@@ -106,11 +106,19 @@ jobs:
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-    - name: Install pnpm
-      uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
-      with:
-        version: 10.17.0
-
+    # Node is set up BEFORE pnpm on purpose. pnpm/action-setup's self-installer shells out to
+    # npm, so running it first made it depend on whatever Node the self-hosted runner happened
+    # to have -- which is how it failed with `Cannot find module '../lib/cli.js'` on four
+    # consecutive runs while every npm-based job passed. corepack ships with Node 22 and reads
+    # the pinned version from package.json's `packageManager`, so there is one source of truth
+    # for the pnpm version and no self-installer in the path.
+    #
+    # `cache: 'pnpm'` is dropped from setup-node: it resolves the pnpm store path while running,
+    # which is before any later step can provide pnpm. Re-adding a store cache means an
+    # actions/cache step, and every action in this repo is pinned to a full SHA -- so that is a
+    # deliberate follow-up with a verified pin rather than something to guess at here. The cost
+    # is a cold pnpm store on this job; correctness first.
+    #
     # Every image ships node:22 and services/* declare >=22.7, so 22 is the only
     # runtime under test. If packages/* are ever published to npm, restore consumer
     # coverage on release tags only -- not on every commit:
@@ -121,7 +129,13 @@ jobs:
       uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
       with:
         node-version: 22
-        cache: 'pnpm'
+
+    - name: Install pnpm
+      env:
+        COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      run: |
+        corepack enable
+        pnpm --version
 
     - name: Install dependencies
       run: pnpm install --frozen-lockfile

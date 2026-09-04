@@ -16,10 +16,11 @@ const createLogoutResponse = (request: Request) => {
   return response;
 };
 
-export function GET(request: Request) {
-  return createLogoutResponse(request);
-}
-
+/**
+ * POST only. Clearing the session is a state change, so a GET form of this route would be
+ * triggerable by any cross-origin image or link tag. The only caller is the admin shell's
+ * `<form method="post">` (`app/admin/admin-shell.tsx:83`).
+ */
 export function POST(request: Request) {
   return createLogoutResponse(request);
 }

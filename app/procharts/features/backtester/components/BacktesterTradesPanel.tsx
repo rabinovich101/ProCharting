@@ -3,6 +3,7 @@
 import type { FormEvent } from 'react';
 
 import labStyles from '@/features/strategy/components/StrategyLab.module.css';
+import { Skeleton } from '@/components/ui/skeleton';
 import type {
   BacktesterRun,
   BacktesterSortDirection,
@@ -18,7 +19,6 @@ import {
   isActiveRun,
   type TradeSortState,
 } from '../resultPresentation';
-import { Skeleton } from '@/components/ui/skeleton';
 
 import { EmptyState } from './BacktesterEmptyState';
 

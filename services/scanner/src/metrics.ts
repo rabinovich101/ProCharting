@@ -115,14 +115,14 @@ const performanceOver = (candles: Candle[], asOf: number, windowMs: number): num
   const target = asOf - windowMs;
   let anchor: Candle | null = null;
   for (let index = candles.length - 1; index >= 0; index -= 1) {
-    const candle = candles[index]!;
+    const candle = candles[index];
     if (candle.time <= target) {
       anchor = candle;
       break;
     }
   }
   if (!anchor || anchor.close <= 0) return null;
-  const close = candles[candles.length - 1]!.close;
+  const close = candles[candles.length - 1].close;
   return ((close - anchor.close) / anchor.close) * 100;
 };
 
@@ -138,7 +138,7 @@ const performanceYtd = (candles: Candle[], asOf: number): number | null => {
   // The opening bar of the year is the anchor, so the figure is measured from its open rather than
   // from a close that already contains part of the year's move.
   if (!anchor || anchor.open <= 0) return null;
-  const close = candles[candles.length - 1]!.close;
+  const close = candles[candles.length - 1].close;
   return ((close - anchor.open) / anchor.open) * 100;
 };
 
@@ -146,7 +146,7 @@ const averageOfLast = (values: readonly number[], period: number): number | null
   if (values.length < period || period <= 0) return null;
   let total = 0;
   for (let index = values.length - period; index < values.length; index += 1) {
-    total += values[index]!;
+    total += values[index];
   }
   return total / period;
 };
@@ -161,8 +161,8 @@ const averageOfLast = (values: readonly number[], period: number): number | null
 export const computeSeriesMetrics = (candles: Candle[]): SeriesMetrics | null => {
   if (candles.length < 2) return null;
 
-  const last = candles[candles.length - 1]!;
-  const prior = candles[candles.length - 2]!;
+  const last = candles[candles.length - 1];
+  const prior = candles[candles.length - 2];
   const closes = candles.map((candle) => candle.close);
   const volumes = candles.map((candle) => candle.volume);
   const values: Record<string, number> = {};

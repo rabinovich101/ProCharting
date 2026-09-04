@@ -190,6 +190,14 @@ export const runStateLabel = (run: BacktesterRun | null, canRun: boolean) => {
       return 'Cancelled';
     case 'failed':
       return 'Error';
+    default: {
+      // These are labels for a state parsed from an API response, so an unknown one must
+      // render something rather than throw -- but adding a BacktesterRunState now fails the
+      // build instead of silently returning undefined (code.md 2.4).
+      const unhandled: never = run.state;
+      void unhandled;
+      return 'Unknown';
+    }
   }
 };
 
@@ -207,7 +215,12 @@ export const rowStatusLabel = (
       return 'Running';
     case 'cancelled':
       return 'Cancelled';
-    default:
+    case 'queued':
       return 'Queued';
+    default: {
+      const unhandled: never = status;
+      void unhandled;
+      return 'Queued';
+    }
   }
 };

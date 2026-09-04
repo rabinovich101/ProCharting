@@ -96,6 +96,15 @@ export async function POST(request: NextRequest) {
   const token = getBearerToken(request);
   if (!token) return noStoreJson({ error: 'Log in to publish a community indicator.' }, 401);
 
+  // Verify the bearer before compiling. `compileProScriptIndicator` runs attacker-supplied
+  // source, so it must sit behind a proven identity rather than behind the mere presence of
+  // an `Authorization` header (security.md 1, zero trust).
+  const supabase = createAdminClient(config);
+  const { data: userResult, error: userError } = await supabase.auth.getUser(token);
+  if (userError || !userResult.user) {
+    return noStoreJson({ error: 'Your session expired. Log in again to publish.' }, 401);
+  }
+
   let payload: PublishIndicatorPayload;
   try {
     payload = (await request.json()) as PublishIndicatorPayload;
@@ -118,12 +127,6 @@ export async function POST(request: NextRequest) {
       },
       400,
     );
-  }
-
-  const supabase = createAdminClient(config);
-  const { data: userResult, error: userError } = await supabase.auth.getUser(token);
-  if (userError || !userResult.user) {
-    return noStoreJson({ error: 'Your session expired. Log in again to publish.' }, 401);
   }
 
   const sourceHash = createHash('sha256').update(program.source).digest('hex');

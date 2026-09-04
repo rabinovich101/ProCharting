@@ -14,7 +14,7 @@ import {
   selectSymbolDirectoryFreshness,
   type Db,
 } from './db.ts';
-import { isVenue, type Venue } from './intervals.ts';
+import { isVenue } from './intervals.ts';
 import { RefineLimitError } from './refine.ts';
 import { runScan, ScanUnavailableError, ScanValidationError, type ScanOptions } from './scan.ts';
 
@@ -131,7 +131,7 @@ export const createServer = (db: Db, options: ServerOptions) => {
       };
 
       const scanOptions: ScanOptions = {
-        venue: venue as Venue,
+        venue: venue,
         maintainedIntervals: options.maintainedIntervals,
         fundamentalsStaleMs: options.fundamentalsStaleMs,
         maxLimit: options.maxLimit,

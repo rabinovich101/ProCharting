@@ -105,11 +105,6 @@ import { AuthGate } from '@/features/auth/components/AuthGate';
 import { useSupabaseAuthUser } from '@/features/auth/lib/useSupabaseAuthUser';
 import { SCANNER_ASSET_LABELS, type ScannerTableColumn } from '@/lib/scannerTable';
 import type { ScannerIndexId } from '@/lib/scannerIndexes';
-import { ScannerHeader } from './ScannerHeader';
-import { ScannerIndexSelector } from './ScannerIndexSelector';
-import { ScannerNotices } from './ScannerNotices';
-import { ScannerResultsTable } from './ScannerResultsTable';
-import { ScannerViewBar } from './ScannerViewBar';
 import styles from '../scanner.module.css';
 import {
   COMPARABLE_FILTERS,
@@ -157,6 +152,11 @@ import {
   fetchScannerPage,
   type ScannerExportFormat,
 } from '../services/scanner-client-service';
+import { ScannerHeader } from './ScannerHeader';
+import { ScannerIndexSelector } from './ScannerIndexSelector';
+import { ScannerNotices } from './ScannerNotices';
+import { ScannerResultsTable } from './ScannerResultsTable';
+import { ScannerViewBar } from './ScannerViewBar';
 
 type SupertrendAgeMode = 'current' | 'first' | 'exact';
 

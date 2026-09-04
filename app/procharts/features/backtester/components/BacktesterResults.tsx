@@ -2,8 +2,8 @@
 
 import { BACKTESTER_GUIDE_INTRO, BACKTESTER_GUIDE_SECTIONS } from '@/lib/backtesterGuide';
 import { DEFAULT_PROSCRIPT_SOURCE } from '@/lib/strategy';
-import { DEFAULT_PYTHON_STRATEGY_SOURCE, PYTHON_STRATEGY_GUIDE } from '../pythonStrategy';
 import labStyles from '@/features/strategy/components/StrategyLab.module.css';
+import { DEFAULT_PYTHON_STRATEGY_SOURCE, PYTHON_STRATEGY_GUIDE } from '../pythonStrategy';
 import {
   type BacktesterRun,
   type BacktesterSidePerformance,

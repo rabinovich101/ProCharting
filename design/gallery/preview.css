@@ -1800,6 +1800,50 @@ html, body {
   line-height: var(--type-body-dense-leading);
 }
 
+/* route-error — the third member of States. `empty-state` is dashed because it will fill in;
+   this is solid because it will not until the reader acts. Ink and wash are `error-banner`'s,
+   so a failure reads the same whether it is a strip above a table or the whole viewport. */
+.pc-route-error {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  min-height: 220px;
+  padding: var(--space-9);
+}
+.pc-route-error-card {
+  background: color-mix(in srgb, var(--negative) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--negative) 45%, var(--border-subtle));
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-4);
+  justify-items: start;
+  max-width: 420px;
+  padding: var(--space-9);
+  text-align: left;
+}
+.pc-route-error-card > .label {
+  color: var(--negative-dense);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  text-transform: uppercase;
+}
+.pc-route-error-card > strong {
+  color: var(--text-strong);
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+}
+.pc-route-error-card > span {
+  color: var(--text-muted);
+  font-size: var(--type-body-dense-size);
+  line-height: var(--type-body-dense-leading);
+}
+.pc-route-error-actions {
+  display: flex;
+  gap: var(--space-4);
+  padding-top: var(--space-2);
+}
+
 .pc-banner {
   border-bottom: 1px solid color-mix(in srgb, var(--negative) 45%, var(--border-subtle));
   background: color-mix(in srgb, var(--negative) 6%, transparent);

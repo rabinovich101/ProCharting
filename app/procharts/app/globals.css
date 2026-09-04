@@ -12343,3 +12343,102 @@ button.watchlist-advanced-row:hover {
     display: none;
   }
 }
+
+/* route-error — design/DESIGN.md § States. The solid negative hairline is what separates it
+   from .wb-empty-state / .admin-empty-state: dashed means "will fill in", solid means
+   "failed and stays failed until the reader acts". Ink and wash are error-banner's, so a
+   failure reads the same whether it is a strip above a table or the whole viewport. */
+.route-error {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  flex: 1;
+  min-height: 100dvh;
+  padding: var(--space-9);
+  width: 100%;
+}
+.route-error-card {
+  background: color-mix(in srgb, var(--negative) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--negative) 45%, var(--border-subtle));
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-4);
+  justify-items: start;
+  max-width: 420px;
+  padding: var(--space-9);
+  text-align: left;
+}
+.route-error-card > .route-error-label {
+  color: var(--negative-dense);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  text-transform: uppercase;
+}
+.route-error-card > strong {
+  color: var(--text-strong);
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+}
+.route-error-card > p {
+  color: var(--text-muted);
+  font-size: var(--type-body-dense-size);
+  line-height: var(--type-body-dense-leading);
+  margin: 0;
+}
+/* A 404 is not an error: the dashed empty-state card, per DESIGN.md § States. */
+.route-error-card[data-tone='empty'] {
+  background: transparent;
+  border: 1px dashed var(--border-subtle);
+}
+.route-error-actions {
+  display: flex;
+  gap: var(--space-4);
+  padding-top: var(--space-2);
+}
+
+/* The two action buttons, mirroring preview.css `.pc-btn-primary` / `.pc-btn-ghost` exactly.
+   Local to this surface: components/ui/button.tsx is the shadcn primitive whose `legacy`
+   variant carries no styling, and the terminal's own chrome buttons are docked and square,
+   which a centred dialog-style action is not. */
+.route-error-actions .route-error-button {
+  align-items: center;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
+  gap: 6px;
+  justify-content: center;
+  min-height: 32px;
+  outline: 0;
+  padding: 0 14px;
+  text-decoration: none;
+  transition: background var(--motion-ui), color var(--motion-ui),
+    border-color var(--motion-ui), transform var(--motion-fast);
+}
+.route-error-actions .route-error-button[data-variant='primary'] {
+  background: var(--accent);
+  border: 1px solid transparent;
+  color: var(--accent-contrast);
+}
+.route-error-actions .route-error-button[data-variant='primary']:hover {
+  background: color-mix(in srgb, var(--accent) 92%, var(--surface-0));
+}
+.route-error-actions .route-error-button[data-variant='primary']:active {
+  transform: translateY(0.5px);
+}
+.route-error-actions .route-error-button[data-variant='ghost'] {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  padding: 0 12px;
+}
+.route-error-actions .route-error-button[data-variant='ghost']:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+  color: var(--text-strong);
+}
+.route-error-actions .route-error-button:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}

@@ -1,5 +1,3 @@
-import { runProScriptIndicator } from './strategy';
-
 // TradingView-style indicator engine: catalog, definitions, and chart series computation.
 // The pure math lives in `packages/scanner-core`, shared verbatim with `services/scanner`
 // so a scanner hit is the same event this chart draws. Everything below is chart-facing.
@@ -193,6 +191,7 @@ import {
   wilderMovingAverageValues,
 } from '../../../packages/scanner-core/src/indicators.ts';
 
+import { runProScriptIndicator } from './strategy';
 /** Histogram colouring is chart presentation, so it stays out of the shared math core. */
 const FOUR_COLOR_POS_RISE = '#26a69a';
 const FOUR_COLOR_POS_FALL = '#b2dfdb';

@@ -1049,7 +1049,7 @@ const writeBacktestPdf = async (
     ];
     let x = margin;
     for (let columnIndex = 0; columnIndex < resultColumns.length; columnIndex += 1) {
-      const column = resultColumns[columnIndex]!;
+      const column = resultColumns[columnIndex];
       document
         .fillColor(resultIndex % 2 === 0 ? PDF_COLORS.paper : PDF_COLORS.surface)
         .strokeColor(PDF_COLORS.border)

@@ -1,6 +1,6 @@
+import type { RefObject } from 'react';
 import { LAYOUT_GROUPS, type LayoutSyncKey } from '../lib/chart-layout-options';
 import type { HeaderPanelKey } from '../types/rendering';
-import type { RefObject } from 'react';
 import { HeaderIcon } from './header-icon';
 import { LayoutOptionIcon } from './layout-option-icon';
 

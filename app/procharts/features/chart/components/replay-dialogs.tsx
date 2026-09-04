@@ -5,6 +5,7 @@ import { DAY_MS, HOUR_MS, MINUTE_MS } from '@/features/chart/lib/timeframes';
 import type { Candle } from '@/features/chart/types/market';
 import type { ReplayDateDraft } from '@/features/chart/types/rendering';
 import type { ReplayState } from '@/lib/replay';
+import { useDismissLayer } from '@/lib/useDismissLayer';
 
 import { REPLAY_WEEKDAY_LABELS } from './replay-icons';
 
@@ -60,6 +61,20 @@ export function ReplayDialogs({
   startReplayAtDate,
   formatReplayDateInput,
 }: ReplayDialogsProps) {
+  // Both surfaces are aria-modal dialogs, so Escape has to close them. They register on the
+  // shared dismiss stack rather than adding local listeners: `modal` outranks the workspace
+  // `base` sweep in ChartWorkspace, so dismissing one of these does not also disarm the active
+  // drawing tool or clear the search query. Registered before the early return below because
+  // hooks cannot be conditional; `active` does the gating.
+  useDismissLayer({
+    active: Boolean(replay) && replayLeaveOpen,
+    priority: 'modal',
+    onEscape: (event) => {
+      event.preventDefault();
+      setReplayLeaveOpen(false);
+    },
+  });
+
   if (!replay) return null;
 
   return (
@@ -127,6 +142,15 @@ function ReplayDatePicker({
   startReplayAtDate,
   formatReplayDateInput,
 }: ReplayDatePickerProps) {
+  // Only mounted while the draft exists, so the layer is always live here.
+  useDismissLayer({
+    priority: 'modal',
+    onEscape: (event) => {
+      event.preventDefault();
+      setReplayDateDraft(null);
+    },
+  });
+
   const pane = livePaneStatesRef.current[activePaneIndex] ?? livePaneStatesRef.current[0];
   const firstAvailable = pane?.candles[0]?.time ?? null;
   const lastAvailable = pane?.candles[pane.candles.length - 1]?.time ?? null;

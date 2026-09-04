@@ -153,7 +153,7 @@ export const omitYahooIntradayLiveQuote = <T extends Candle>(
   if (!isYahooIntradayInterval(interval) || candles.length === 0) return [...candles];
 
   const liveQuoteTime = toEpochMs(regularMarketTime);
-  const candidate = candles[candles.length - 1]!;
+  const candidate = candles[candles.length - 1];
   if (liveQuoteTime === undefined || candidate.time !== liveQuoteTime) return [...candles];
 
   return isFlatZeroVolumeCandle(candidate) ? candles.slice(0, -1) : [...candles];
@@ -200,7 +200,7 @@ export const realignYahooDailyLiveQuote = (
     return [...candles];
   }
 
-  const live = candles[candles.length - 1]!;
+  const live = candles[candles.length - 1];
   const settled = candles.slice(0, -1);
   const newestSettled = settled[settled.length - 1];
   if (
@@ -220,7 +220,7 @@ export const realignYahooDailyLiveQuote = (
   // Same day observed twice. The live row is the later snapshot of one cumulative
   // session, so its volume replaces rather than adds -- summing is what inflated a
   // weekly bar 200x before `canonicalizePeriodCandles` existed.
-  const existing = settled[collision]!;
+  const existing = settled[collision];
   const merged: Candle = {
     time: canonicalTime,
     open: existing.open,
@@ -859,7 +859,7 @@ const fetchAlpacaCandles = async (
     providers: ['alpaca'],
     coverageStart:
       truncated && normalized.length > 0
-        ? normalized[0]!.time
+        ? normalized[0].time
         : Math.max(
             startTime,
             interval === '1d' ? ALPACA_DAILY_CANONICAL_HISTORY_START_MS : ALPACA_HISTORY_START_MS,
@@ -1314,7 +1314,7 @@ export const fetchStockCandlesWithProvider = async (
               providers: ['yahoo', 'alpaca'],
               coverageStart:
                 merged.length > safeLimit && candles.length > 0
-                  ? candles[0]!.time
+                  ? candles[0].time
                   : Math.min(yahooResult.coverageStart, alpacaResult.coverageStart),
               coverageEnd: Math.max(yahooResult.coverageEnd, alpacaResult.coverageEnd),
               degraded: yahooResult.degraded || alpacaResult.degraded,

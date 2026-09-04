@@ -3707,3 +3707,298 @@ under our constraints, and record why the other 72 do not.
   `postcss.config.mjs`, and three `.claude/skills/` whose commands assume npm, `src/`, and Prisma.
 - No application code, config, or dependency was touched. `.gitmodules`, `docs/ai-dev-os`,
   `docs/guidelines.md`, and this entry are the entire change.
+
+## CLAUDE.md / docs/guidelines.md compliance audit and remediation (2026-09-04)
+
+Audit of the 383 non-test source files plus all 34 API routes, `middleware.ts`, the Supabase
+migrations, CI, and the design system against `docs/guidelines.md`'s 13 in-force rule files,
+`design/DESIGN.md`, and the `vercel-react-best-practices` skill. Full findings with file:line
+evidence live in the audit plan; this is the execution checklist.
+
+Headline: the codebase is clean where something enforces a rule (0 `as any` in 383 files,
+0 arbitrary Tailwind colors, 0 unnamed buttons, SSRF clean, admin authz airtight) and drifts
+where nothing does.
+
+### Step 1 - Security (externally reachable first)
+
+- [x] `/admin/logout` is POST-only. The `GET` export was a CSRF-over-GET hole; the only caller
+      is the admin shell's `<form method="post">`, so removing it changes no behaviour.
+- [x] `/api/ready` no longer echoes `error.message`. The raw message embeds the internal target
+      (`connect ECONNREFUSED 10.0.0.4:8000`) and the route is reachable from the public Ingress.
+      Replaced with `classifyProbeFailure`, a stable category map that keeps the blue-green
+      deploy gate's diagnostics useful without disclosing topology.
+- [x] `/api/indicators` verifies the bearer before compiling. `compileProScriptIndicator` runs
+      attacker-supplied source and previously sat above the `auth.getUser` call, so presence of
+      any `Authorization` header was enough to trigger a full compile.
+- [x] `/api/user-tracking` resolves the client IP through `lib/trusted-client-address.ts`
+      instead of walking `cf-connecting-ip` / `x-forwarded-for` / `x-real-ip`. The old chain let
+      a caller choose the value stored as their own `login_ip_address`, which is the field
+      suspicious-login review reads. An unconfigured trusted-header contract now records null
+      rather than an attacker-chosen address.
+- [x] Widened security headers beyond `/auth/*`. Split the header set: `applyBaselineSecurityHeaders`
+      (X-Frame-Options DENY, Referrer-Policy, nosniff, Permissions-Policy, HSTS) now applies
+      app-wide; the strict CSP stays on `/auth/*` because `default-src 'self'` would break the
+      chart's direct Binance/Bybit WebSockets and Google Tag Manager. `no-store` stays scoped to
+      `/admin` so product and API caching is untouched. Verified by curl on 6 paths + a live
+      chart render.
+- [x] Rate-limited `/api/backtester/proscript-screen`, `/api/mcp` and `/api/stocks/stream` via a
+      new `lib/anonymous-rate-limit.ts` over the existing Redis-backed `distributedAdmission`.
+      Emits `X-RateLimit-Limit` / `X-RateLimit-Reset` / `Retry-After`; `X-RateLimit-Remaining` is
+      deliberately omitted because `AdmissionResult` reports only acquired/denied/unavailable and
+      a fabricated count is worse than an absent header.
+
+      The trap worth remembering: `trustedClientAddress` returns `unknown` unless
+      `BACKTESTER_TRUSTED_CLIENT_IP_HEADER` is set, and the compose/VM path leaves it unset, so a
+      "per-IP" cap silently becomes global. A 6-connection cap on `/api/stocks/stream` would then
+      have cut the chart off for the entire site. Every call site now declares
+      `whenAddressUnknown`: `'admit'` for the SSE stream (a shared bucket there is an outage, not
+      a protection), `'share-bucket'` for the two compute endpoints (bounding total load is the
+      point). Verified both ways against a dev server.
+- [ ] Close the `/api/backtester/runs/[id]/export/[format]` unauthenticated download path
+
+### Step 2 - Make the rules enforceable (config only)
+
+- [x] **CORRECTION to the audit.** The audit claimed `packages/proscript` + `packages/scanner-core`
+      (~7,900 lines) were "never typechecked". That was wrong, and I proved it wrong by probe
+      rather than by reading config: inserting a deliberate type error shows `app/procharts`'s
+      program catches the files it imports directly (query.ts, indicators.ts, ...), and
+      `services/scanner`'s build -- which CI runs -- catches `index.ts` and `version.ts`. All of
+      it is typechecked; nothing was uncovered.
+
+      What was real is narrower: no tsconfig *included* those two files, so ESLint's type-aware
+      parser could not parse `scanner-core/src/{index,version}.ts` at all (2 fatal errors). Added
+      a tooling-only `tsconfig.json` to each package -- `noEmit`, no `package.json`, so the build
+      model is untouched -- mirroring `services/scanner/tsconfig.json`'s options, which is the
+      bar these files already meet, rather than the root's stricter set. Both fatals cleared.
+- [x] Installed `eslint-plugin-import`; added `import/order` and `eqeqeq` to the root config
+      per code.md 3.1/3.3.
+- [x] `app/procharts/.eslintrc.cjs` now mirrors the mandated rules (`no-explicit-any`, `eqeqeq`,
+      `import/order`, `no-console`, `no-unused-vars`) instead of silently omitting them. Kept as
+      its own root config rather than extending the root one: the root config is type-aware
+      across every package and pointing it at these ~440 files made a full run prohibitively
+      slow. `no-non-null-assertion` is `warn`, not `error` -- there are ~240 existing `!` uses,
+      134 in ChartWorkspace.tsx, so erroring would make the app unlintable in one step.
+- [x] Widened the `lint` script to cover `services/*/src` and `app/procharts/components`.
+      Coverage went 342 -> 383 files.
+- [x] `git rm --cached` on the 8 stale `.playwright-mcp/*.yml` files (CLAUDE.md rule 17). Kept
+      on disk; `.gitignore:47` keeps them out from here.
+- [x] Ran `eslint --fix` over the widened set: 39 files, mostly removing `!` assertions that
+      TypeScript's own narrowing already proves redundant. Cleared 6 unused imports, 2 import
+      order violations. One `prefer-const` is suppressed with a reason -- `timeout` in
+      python-runner.ts is assigned once but a closure references it before that point.
+
+### Still open after this pass
+
+`pnpm lint` reports **228 errors**, so the CI escape at `.github/workflows/ci.yml:145` stays for
+now. 155 of them are `explicit-function-return-type`, which is a *project* rule, not one
+code.md 3.1 mandates -- clearing it means annotating 155 functions and is its own task. Most of
+the rest are `no-unsafe-*` in `services/`, newly visible because services were never linted
+before. Two findings worth a real look rather than a mechanical fix:
+`services/scanner/src/leader-lock.ts:187` (`no-unsafe-finally` -- a throw in a finally block can
+swallow the original error) and `services/market-data/src/server.ts:801`
+(`no-misused-promises`).
+
+### Deferred with reasons
+
+- Backtester IDOR: `strategy_backtest_runs` has no `user_id` column, so ownership cannot be
+  checked at all. Needs a migration + backfill - its own change, not a compliance pass.
+- The mandated `{ error: { code, message } }` response shape is a breaking API change for any
+  client reading `body.error` as a string. Needs a deliberate cutover.
+- 192 non-ASCII JSDoc lines, 169 of them just the em dash. Cheaper to amend the rule than to
+  churn 83 files.
+
+### Verification of Steps 1-2 (2026-09-04)
+
+Full Playwright suite with the four commits applied: **275 tests, 250 passed / 24 failed /
+1 skipped** (13.6m). True baseline at commit `655182c`, before any of this work, run over the
+same 10 affected spec files: **24 failed / 131 passed** (9.1m).
+
+Diffed by test name, not count: **0 regressions, 0 fixes, all 24 failures identical.** The
+middleware matcher now runs on every request path, so this was the change most likely to break
+something unrelated; it did not.
+
+Method note worth keeping. The first baseline attempt was invalid and briefly produced a
+confident "zero regressions" that meant nothing: everything had already been committed, so
+`git stash -q -u` had nothing to save, created no stash, and the "baseline" run executed the
+changed code. Both runs agreed perfectly, which looked like proof. The valid method against
+committed work is `git checkout <parent-sha>`, run, `git checkout <branch>` — and then grep the
+tree for a symbol the change introduced to confirm you actually moved. Recorded in the
+`e2e-baseline-15-failures` memory, whose own advice was the source of the mistake.
+
+Other suites: app tsc clean (1 pre-existing `mdx/types` error in `mdx-components.tsx`);
+`services/scanner`, `services/market-data` and `packages` typecheck at 0; scanner 99 tests,
+market-data 287, packages 10 all pass; app unit suite 130 pass / 1 fail, that failure being a
+missing `client-only` module reproduced on the clean tree.
+
+### Step 4 - UI fallbacks and accessibility (2026-09-04)
+
+**Accessibility.** Two corrections to the audit first: it claimed four `role="button"` divs
+lacked keyboard handlers, but three already had them, and it treated the two
+`watchlist-page.tsx` scrims as missing handlers when a backdrop must not be a tab stop at all.
+The real findings were narrower and different:
+
+- [x] `widgetbar-object-tree.tsx:68` was the one genuinely keyboard-inoperable row -- `role="button"`
+      and `tabIndex={0}` with no Enter/Space handler. Added, matching the pattern already used in
+      `drawing-tool-menu-items`, `ScannerResultsTable` and `watchlist-dialogs`.
+- [x] The watchlist and watchlist-settings menus had **no Escape at all**. `watchlistMenuOpen` /
+      `watchlistSettingsMenuOpen` are ChartWorkspace state that its `base` Escape sweep never
+      clears, so the only dismissal was clicking the scrim. Both now register `popup`-rank
+      dismiss layers. Verified live in a signed-in session: menu closes on Escape **and the armed
+      drawing tool survives**, which is the whole point of the priority split.
+- [x] `replay-dialogs.tsx` -- both `aria-modal` dialogs now on the shared dismiss stack at `modal`
+      rank. All `bar-replay` specs pass.
+
+**Loading.** `/scanner` and `/backtester` mount the existing `WorkbenchShellSkeleton`. `/` stays
+without one: a `loading.tsx` there shifts hydration timing enough to break ~11 chart specs.
+
+**Error boundaries.** New UI, so it ran the full `design/WORKFLOW.md` flow rather than going
+straight to app code: proposal -> drawn in `gallery/components/loading-states.html` -> reviewed
+in both themes with Playwright -> promoted into `DESIGN.md` § States -> implemented -> parity
+verified -> proposal deleted.
+
+`route-error` is now the third member of § States. `empty-state` is dashed ("will fill in"),
+`skeleton` is solid and sweeping ("arriving"), `route-error` is solid with `error-banner`'s
+negative ink ("failed, and stays failed until the reader acts"). A 404 keeps the dashed card --
+an absent page is not a failure. No new tokens.
+
+Files: `app/{error,global-error,not-found}.tsx`, `app/{scanner,backtester,admin,auth}/error.tsx`,
+all through `components/route-error-screen.tsx`.
+
+The trap worth remembering: the semantic colour tokens (`--negative`, `--text-muted`,
+`--border-strong`) are declared on `.chart-terminal`, **not** `:root`, because a custom property
+substitutes in the scope where it is declared. A route-level screen rendered outside that class
+resolves none of them and paints unstyled. `RouteErrorScreen` therefore wraps itself in
+`.chart-terminal`, with no `data-theme` -- a boundary that renders *because something failed*
+must not depend on reconstructing account layout state to look right.
+
+**Verification.** Parity proven numerically, not by eye: the app's error card computes to
+`bg: color(srgb 0.980392 0.498039 0.666667 / 0.06)` and
+`border: solid color(srgb 0.952697 0.549565 0.698226 / 0.538431)` -- byte-identical to the
+gallery. The 404's dashed `rgba(207, 207, 219, 0.16)` likewise matches the gallery's
+`empty-state`. Grep gate clean: no raw colours added to app CSS.
+
+Seven affected e2e specs, diffed by name against the `655182c` baseline: **16 of 16 failures
+identical, 0 regressions, 0 fixes.** One test (`backtester.spec.ts:834`) failed on the first
+combined run and then passed isolated, passed in its own full spec file, and passed on an
+identical re-run -- flaky under parallel load, 3 of 4, not a regression.
+
+### Found in passing, not fixed
+
+`BacktesterClient.tsx:951` and `BacktesterResults.tsx:62` both render a button whose accessible
+name is exactly "Choose symbols", and both can be present at once (the toolbar one disabled, the
+empty-state one live). That is what tripped Playwright's strict mode, but it is a real a11y
+ambiguity too -- a screen-reader user hears the same name twice with no way to tell them apart.
+Not fixed here: the e2e suite targets both by name, so renaming needs its own change and its own
+verification.
+
+### Step 5 - code.md 2.4 exhaustive checks (2026-09-04)
+
+Nine switches made exhaustive, plus one root-cause type fix. The plan said "28 switch
+statements, mechanical"; it is neither 28 nor mechanical, and the difference matters.
+
+**Made exhaustive:**
+
+- [x] `packages/proscript/src/index.ts:1450` `expression.kind`. Its `default` was really
+      `case 'call'` -- TypeScript narrowed to it, so a 13th Expression kind would have fallen
+      into the call handler and crashed on `expression.fn` rather than failing the build. Now a
+      real case with a throwing guard: the parser builds this AST in the same module, so an
+      unknown kind is a programming error, not untrusted input.
+- [x] `packages/core/src/renderer-factory.ts:252` and `packages/webgl/src/renderer.ts:209`
+      `series.type`. **These found a real gap.** `SeriesType` has seven members; the canvas
+      renderer painted five and the GL renderer three, with no `default` at either -- so
+      `heikinashi` and `renko` silently drew nothing, and there is no painter for them anywhere
+      in `packages/`. The unpainted types are now listed explicitly with the reason.
+- [x] Root cause behind that: `RenderableSeries.type` in `packages/types/src/renderer.ts` was
+      `string`, not `SeriesType`, so no exhaustiveness was possible at all. Tightened. Blast
+      radius was zero -- all packages still typecheck.
+- [x] `packages/scanner-core/src/indicators.ts:269` `IndicatorSource`
+- [x] `app/procharts/features/backtester/resultPresentation.ts` x2 (`run.state`, row `status`)
+- [x] `app/procharts/features/chart/lib/price-scale.ts` x2 (`PriceScaleMode`) -- `regular` was
+      the `default`, so a new mode would have been silently drawn on the linear scale
+- [x] `app/procharts/features/chart/components/ChartWorkspace.tsx:16903` `chartStyle`. All 20
+      ChartStyle members were already handled, but `default` sat alongside `candles`, so a 21st
+      style would have silently painted candles. This is the "E2E never switches chart style"
+      blind spot recorded in memory -- now a build error instead.
+
+**Throw vs graceful.** Only the ProScript one throws. Everywhere else the discriminant is
+restored from persisted layouts, indicator settings or an API response, so the guard gives
+compile-time exhaustiveness (`const unhandled: never = x; void unhandled;`) while the runtime
+keeps its existing safe fallback. A `never` assignment is compile-time; a `throw` in the same
+default is runtime, and turning a stale persisted value into a crash would be a worse bug than
+the one the rule prevents.
+
+**Deliberately skipped, with reason.** Not every `switch` is a 2.4 candidate:
+
+- String/number switches -- `api.ts:459,568` (`value.toLowerCase()`), `header-misc-dialogs.tsx:98`
+  (`event.key`), `ready/route.ts:43`. The rule excludes these.
+- `packages/webgpu/src/shaders/decimation.ts:95` is WGSL inside a template string, not TypeScript.
+- **Large-id-space lookups with a legitimate catch-all**: `ChartWorkspace.tsx:1037`
+  (`DrawingToolId`, **80 members**, 9 fib cases + default) and `lib/indicators.ts:280,3249`
+  (`IndicatorFormula`, 94 cases + `default: return { lines: [] }`). Enumerating 80 or 95 cases to
+  satisfy a guard would be pure churn and would make the code worse. 2.4 targets discriminated
+  unions where every case must be handled, not id lookups where the default is the design.
+
+**Verified.** packages, app, services/scanner and services/market-data all typecheck at 0 errors.
+Proved the guard actually works rather than assuming: adding a 13th Expression kind produced
+`TS2322: Type '{ kind: "probe13"; ... }' is not assignable to type 'never'`, then reverted.
+Tests: packages 10, scanner 99, market-data 287, app unit suite unchanged at 1 pre-existing
+failure; `test:indicators` passes all 115,109 checks. E2E over the same seven specs, diffed by
+name against the `655182c` baseline: **16 of 16 identical, 0 regressions, 0 fixes.**
+
+Note on what that e2e run does *not* prove: per the `e2e-blind-spot-chart-styles` memory, the
+suite never switches chart style, so it says nothing about the non-candle painters. The
+`chartStyle` change is safe for a different reason -- it is textually behaviour-preserving. The
+old `case 'candles': case 'heikin-ashi': default:` and the new split cases call
+`drawCandleBodies(..., 'filled')` for exactly the same inputs; only the compile-time guard is
+new.
+
+### Conflict resolution with main (2026-09-04)
+
+PR #341 was CONFLICTING. The conflict was confined to `CLAUDE.md` and `AGENTS.md`, and **none of
+the ten commits on this branch touch either file** — the conflicting hunks were inherited from
+`655182c`, the commit this branch was cut from, which never reached main. Resolved by taking
+main's version of both verbatim. PR is now MERGEABLE.
+
+Everything else merged silently: main's other two commits (#339, #340) were already contained in
+this branch, and `docs/guidelines.md` kept this branch's newer version because main never
+modified it after the merge base.
+
+**One line restored, with the owner's explicit permission** (these files carry "don't change this
+file without my permission"). `b2a9682` had replaced the `coding rules: docs/guidelines.md`
+pointer with the vercel-react-best-practices line, which left `docs/guidelines.md` and the
+`docs/ai-dev-os` submodule vendored in the repo with nothing referencing them — the 13 in-force
+rule files were invisible to anything reading CLAUDE.md. The pointer is back, one line per file,
+directly under the owner's vercel line; every other byte is theirs.
+
+**Left alone, worth a decision:** CLAUDE.md now says "write the code itself base om this skill:
+vercel-react-best-practices", while `docs/guidelines.md` places that skill at precedence #4 as
+governing *how fast* code runs, with the 13 files governing *how it is written and where it
+lives*. Those are mildly at odds. Not reinterpreted here — it is the owner's wording.
+
+**CI note:** the `Build packages` job fails at step 3, "Install pnpm"
+(`Cannot find module '../lib/cli.js'`), with every build/test/typecheck step skipped. It is the
+only job using `pnpm/action-setup`; all npm-based jobs pass. Reproduced across two consecutive
+runs, and not reproducible locally — `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm test`
+and `pnpm typecheck:packages` all exit 0. Self-hosted runner flakiness, not the branch. If it
+recurs, pinning pnpm through `packageManager` + corepack instead of the action's self-installer
+would remove the failure mode.
+
+### Handoff: Step 6 (ChartWorkspace decomposition) starts in a new session
+
+Not started. Scope and the traps that matter:
+
+- `ChartWorkspace.tsx` is 19,437 lines with a single 14,149-line component
+  (`ChartWorkspaceContent`, `:5289-19437`), 115 `useState` and 51 `useEffect`. It is the root of
+  the "22% of functions exceed 30 lines" and the re-render-cost findings.
+- Lowest-risk first cut: extract `paintDrawingsOnSurface` (1,691 lines, `:14844`) — pure canvas
+  painting, no React state. Then the Fib helpers at `:3596-3598`. Then move cohesive `useState`
+  clusters into the existing Zustand store, which `docs/guidelines.md` explicitly blesses.
+- **Verification cannot rely on a green e2e run.** Per the `e2e-blind-spot-chart-styles` memory
+  the suite never switches chart style, so it says nothing about the non-candle painters. Use
+  canvas pixel signatures with validity gates.
+- Baseline to diff against is commit `655182c`, by failure **name** not count: 16 failures across
+  the seven chart-related specs, 24 across the full suite. Do not measure a baseline with
+  `git stash` once work is committed — see the `e2e-baseline-15-failures` memory for why that
+  silently compares a branch against itself.
+- `app/procharts/features/chart/components/` is 44 kebab-case files and one PascalCase
+  (`ChartWorkspace.tsx`); renaming it is Step 8, not Step 6.

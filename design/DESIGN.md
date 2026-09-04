@@ -655,6 +655,18 @@ components:
     labelTypography: "{typography.micro-cap}"
     typography: "{typography.body-dense}"
     padding: "{spacing.s5} {spacing.s6}"
+  route-error:
+    backgroundColor: "color-mix(in srgb, {colors.negative} 6%, transparent)"
+    border: "1px solid color-mix(in srgb, {colors.negative} 45%, {colors.border-subtle})"
+    rounded: "{rounded.md}"
+    padding: "{spacing.s9}"
+    maxWidth: 420px
+    labelTypography: "{typography.micro-cap}"
+    labelColor: "{colors.negative-dense}"
+    titleTypography: "{typography.body-strong}"
+    bodyTypography: "{typography.body-dense}"
+    bodyColor: "{colors.text-muted}"
+    actionGap: "{spacing.s4}"
   notice-warn:
     backgroundColor: "color-mix(in srgb, {colors.warn} 7%, {colors.surface-1})"
     textColor: "{colors.text-muted}"
@@ -2046,7 +2058,7 @@ and the gutter in both polarities — and the caret goes; the ink stays
 `{colors.text-strong}`.
 45% opacity is for controls you might click, not for text you must read.
 
-### States (`skeleton`, `empty-state`, `error-banner`, `notice-warn`, `pager`)
+### States (`skeleton`, `empty-state`, `error-banner`, `route-error`, `notice-warn`, `pager`)
 
 > Drawn in `gallery/components/loading-states.html`.
 
@@ -2061,6 +2073,10 @@ and the gutter in both polarities — and the caret goes; the ink stays
 - `error-banner`: `{colors.negative-dense}` on a 6% negative wash with a 45%
   negative hairline. Loud enough to stop a scan, quiet enough to sit above data
   without becoming the subject. `notice-warn` is the same construction one step down.
+- `route-error`: the full-viewport failure surface — Next's `error.tsx` / `global-error.tsx`.
+  `empty-state`'s centred 420px card, but with a **solid** 45% negative hairline on a 6%
+  negative wash and a `{typography.micro-cap}` label in `{colors.negative-dense}`, both
+  borrowed verbatim from `error-banner`. See "Loading is not empty is not failed" below.
 - `pager`: 40px footer, count in `{typography.mono-dense}`, prev/next at 28px.
 
 #### The four rules of `skeleton`
@@ -2081,6 +2097,27 @@ flashes (§ Price flash) — a skeleton means *never had this yet*, and nothing 
 corollary is that a surface which cannot tell "not fetched" from "fetched, no value" has a
 data bug, not a styling gap: give it the settled flag first, then the placeholder. `—` is
 then free to mean only the second thing.
+
+#### Loading is not empty is not failed
+
+Rule 2 above draws the line between `skeleton` and `empty-state`; `route-error` is the third
+point on it, and the border says which is which. `empty-state` is **dashed** — nothing here
+yet, something will fill it. `route-error` is **solid** — this did not empty, it *failed*, and
+it stays failed until the reader acts. Rendering a skeleton or an empty state after a throw
+tells the reader to wait for something that is never coming.
+
+Two consequences:
+
+- **The action button is required, not earned.** § `empty-state` says a state owning most of
+  the viewport *earns* a button. An error screen without one is a dead end, so here it is
+  mandatory: a primary that retries the segment, and a secondary that leaves for a surface
+  known to work.
+- **A 404 is not an error.** `not-found.tsx` keeps the plain dashed `empty-state` card. The
+  page is absent; nothing broke, and dressing it in negative ink overstates what happened.
+
+Both live inside the route's own frame, so the surrounding chrome survives the fault — the
+same reason the app shell above draws its skeletons into the real frame rather than over a
+blank canvas.
 
 **3 · The 140ms delay belongs to the component.** `{motion.skeleton-in}` is a 160ms fade with
 a 140ms delay and `animation-fill-mode: both`, so the block is held at zero opacity through

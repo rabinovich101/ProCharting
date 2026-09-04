@@ -405,7 +405,7 @@ const upsertCandlesWithExecutor = async (
     }
     if (acceptedIndexes.length === 0) return { changed: 0, rejected };
 
-    const acceptedTimes = acceptedIndexes.map((index) => times[index]!);
+    const acceptedTimes = acceptedIndexes.map((index) => times[index]);
     await db.query(
       `delete from public.market_candles
         where venue = $1 and symbol = $2 and interval = $3
@@ -419,7 +419,7 @@ const upsertCandlesWithExecutor = async (
   }
 
   const selectAccepted = <T>(values: readonly T[]): T[] =>
-    acceptedIndexes.map((index) => values[index]!);
+    acceptedIndexes.map((index) => values[index]);
   const upsertValues = [
     venue,
     symbol,
