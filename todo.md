@@ -3829,3 +3829,64 @@ Other suites: app tsc clean (1 pre-existing `mdx/types` error in `mdx-components
 `services/scanner`, `services/market-data` and `packages` typecheck at 0; scanner 99 tests,
 market-data 287, packages 10 all pass; app unit suite 130 pass / 1 fail, that failure being a
 missing `client-only` module reproduced on the clean tree.
+
+### Step 4 - UI fallbacks and accessibility (2026-09-04)
+
+**Accessibility.** Two corrections to the audit first: it claimed four `role="button"` divs
+lacked keyboard handlers, but three already had them, and it treated the two
+`watchlist-page.tsx` scrims as missing handlers when a backdrop must not be a tab stop at all.
+The real findings were narrower and different:
+
+- [x] `widgetbar-object-tree.tsx:68` was the one genuinely keyboard-inoperable row -- `role="button"`
+      and `tabIndex={0}` with no Enter/Space handler. Added, matching the pattern already used in
+      `drawing-tool-menu-items`, `ScannerResultsTable` and `watchlist-dialogs`.
+- [x] The watchlist and watchlist-settings menus had **no Escape at all**. `watchlistMenuOpen` /
+      `watchlistSettingsMenuOpen` are ChartWorkspace state that its `base` Escape sweep never
+      clears, so the only dismissal was clicking the scrim. Both now register `popup`-rank
+      dismiss layers. Verified live in a signed-in session: menu closes on Escape **and the armed
+      drawing tool survives**, which is the whole point of the priority split.
+- [x] `replay-dialogs.tsx` -- both `aria-modal` dialogs now on the shared dismiss stack at `modal`
+      rank. All `bar-replay` specs pass.
+
+**Loading.** `/scanner` and `/backtester` mount the existing `WorkbenchShellSkeleton`. `/` stays
+without one: a `loading.tsx` there shifts hydration timing enough to break ~11 chart specs.
+
+**Error boundaries.** New UI, so it ran the full `design/WORKFLOW.md` flow rather than going
+straight to app code: proposal -> drawn in `gallery/components/loading-states.html` -> reviewed
+in both themes with Playwright -> promoted into `DESIGN.md` § States -> implemented -> parity
+verified -> proposal deleted.
+
+`route-error` is now the third member of § States. `empty-state` is dashed ("will fill in"),
+`skeleton` is solid and sweeping ("arriving"), `route-error` is solid with `error-banner`'s
+negative ink ("failed, and stays failed until the reader acts"). A 404 keeps the dashed card --
+an absent page is not a failure. No new tokens.
+
+Files: `app/{error,global-error,not-found}.tsx`, `app/{scanner,backtester,admin,auth}/error.tsx`,
+all through `components/route-error-screen.tsx`.
+
+The trap worth remembering: the semantic colour tokens (`--negative`, `--text-muted`,
+`--border-strong`) are declared on `.chart-terminal`, **not** `:root`, because a custom property
+substitutes in the scope where it is declared. A route-level screen rendered outside that class
+resolves none of them and paints unstyled. `RouteErrorScreen` therefore wraps itself in
+`.chart-terminal`, with no `data-theme` -- a boundary that renders *because something failed*
+must not depend on reconstructing account layout state to look right.
+
+**Verification.** Parity proven numerically, not by eye: the app's error card computes to
+`bg: color(srgb 0.980392 0.498039 0.666667 / 0.06)` and
+`border: solid color(srgb 0.952697 0.549565 0.698226 / 0.538431)` -- byte-identical to the
+gallery. The 404's dashed `rgba(207, 207, 219, 0.16)` likewise matches the gallery's
+`empty-state`. Grep gate clean: no raw colours added to app CSS.
+
+Seven affected e2e specs, diffed by name against the `655182c` baseline: **16 of 16 failures
+identical, 0 regressions, 0 fixes.** One test (`backtester.spec.ts:834`) failed on the first
+combined run and then passed isolated, passed in its own full spec file, and passed on an
+identical re-run -- flaky under parallel load, 3 of 4, not a regression.
+
+### Found in passing, not fixed
+
+`BacktesterClient.tsx:951` and `BacktesterResults.tsx:62` both render a button whose accessible
+name is exactly "Choose symbols", and both can be present at once (the toolbar one disabled, the
+empty-state one live). That is what tripped Playwright's strict mode, but it is a real a11y
+ambiguity too -- a screen-reader user hears the same name twice with no way to tell them apart.
+Not fixed here: the e2e suite targets both by name, so renaming needs its own change and its own
+verification.

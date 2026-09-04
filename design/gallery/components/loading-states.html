@@ -177,6 +177,45 @@
   </section>
 
   <section class="spec-section">
+    <h2>route-error — when the surface failed rather than emptied</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item">
+        <div class="pc-route-error" style="width: 470px; min-height: 200px;" role="alert">
+          <div class="pc-route-error-card">
+            <span class="label">Chart unavailable</span>
+            <strong>Something went wrong loading this view.</strong>
+            <span>The rest of the terminal is still running. Retrying re-renders this route only.</span>
+            <div class="pc-route-error-actions">
+              <button class="pc-btn-primary" type="button">Try again</button>
+              <button class="pc-btn-ghost" type="button">Go to chart</button>
+            </div>
+          </div>
+        </div>
+        <span class="spec-tag">error — solid negative hairline, it will not fill in on its own</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-empty" style="width: 470px; min-height: 200px;">
+          <div class="pc-empty-card">
+            <strong>This page does not exist.</strong>
+            <span>Check the address, or head back to the chart.</span>
+            <div class="pc-route-error-actions">
+              <button class="pc-btn-ghost" type="button">Go to chart</button>
+            </div>
+          </div>
+        </div>
+        <span class="spec-tag">not-found — the dashed empty-state card, not the error one</span>
+      </div>
+    </div>
+    <p class="spec-note">The third member of the family, and the border says why again.
+      <code>empty-state</code> is <strong>dashed</strong> — nothing here yet, something will fill it.
+      <code>route-error</code> is <strong>solid</strong> and carries <code>error-banner</code>'s ink and 6%
+      wash — this did not empty, it <em>failed</em>, and it stays failed until the reader acts. That is why
+      the action button is required here rather than merely earned: an error screen with no way out is a dead
+      end. A <strong>404 is not an error</strong>, so it keeps the dashed card — the page is absent, nothing
+      broke. Both sit in the route's own frame, so the surrounding chrome never disappears with the fault.</p>
+  </section>
+
+  <section class="spec-section">
     <h2>app shell — the terminal while the session resolves</h2>
     <div class="pc-artboard-shell">
       <div class="pc-shell-skeleton" aria-busy="true">

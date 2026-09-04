@@ -4370,6 +4370,31 @@ UI used for local QA and for the public VM deployment. The old
 Vite package demo has been removed so it cannot be mistaken for the product
 app.
 
+The App Router segment slots are populated as of 2026-09-04. Before that the app had no
+`error.tsx`, `global-error.tsx`, `not-found.tsx` or `loading.tsx` anywhere, so an uncaught
+render fault dropped the reader onto Next's unstyled default screen outside the terminal
+frame. Now:
+
+- `app/error.tsx`, `app/scanner/error.tsx`, `app/backtester/error.tsx`, `app/admin/error.tsx`
+  and `app/auth/error.tsx` are per-segment boundaries, so a fault is contained to its route
+  and `reset()` re-renders only that subtree.
+- `app/global-error.tsx` is the last boundary for a throw in the root layout itself. It
+  renders its own `<html>`/`<body>` and imports `globals.css` directly, because the layout
+  that normally supplies both is what failed. It offers no retry: a root-layout fault usually
+  reproduces, and a button that visibly does nothing is worse than a link that works.
+- `app/not-found.tsx` uses the dashed `empty-state` card rather than the negative
+  `route-error` one — a 404 is an absent page, not a failure (`design/DESIGN.md` § States).
+- `app/scanner/loading.tsx` and `app/backtester/loading.tsx` mount the existing
+  `WorkbenchShellSkeleton`. **`/` deliberately has no `loading.tsx`**: one there shifts
+  hydration timing enough to break roughly eleven chart specs. The terminal keeps doing its
+  loading state inside `AuthGate`, where it gates on `getSession()` rather than on route
+  streaming.
+
+All of them render through `components/route-error-screen.tsx`, which wraps its content in
+`.chart-terminal`. That wrapper is load-bearing rather than cosmetic: the semantic colour
+tokens (`--negative`, `--text-muted`, `--border-strong`) are declared on that class and not on
+`:root`, so a screen rendered outside it resolves none of them and paints unstyled.
+
 The standalone app's root Next.js layout owns the browser analytics boundary.
 It loads Google Analytics through Next's `Script` lifecycle with measurement ID
 `G-HW6ZYLMS7C`, so site-wide page loads initialize `gtag` from the app shell
