@@ -14,8 +14,13 @@ is fine; applying them is not.
 1. `CLAUDE.md` / `AGENTS.md` (workflow rules)
 2. `design/DESIGN.md` + `design/WORKFLOW.md` (all UI work)
 3. "Project overrides" in this file
-4. The 13 referenced files below
-5. Everything else in `docs/ai-dev-os` — not binding
+4. The `vercel-react-best-practices` skill, for performance mechanics (waterfalls, bundle size,
+   re-render cost, RSC serialization). It is complementary, not competing: it governs *how fast*
+   code runs, the files below govern *how it is written and where it lives*. Where both speak —
+   dynamic-importing heavy client components — they agree. Its `client-swr-dedup` rule is the one
+   exception, see the override below.
+5. The 13 referenced files below
+6. Everything else in `docs/ai-dev-os` — not binding
 
 ---
 
@@ -55,7 +60,10 @@ Where a referenced file assumes otherwise, these facts win:
 - **Tests:** `node --experimental-strip-types` / `tsx` over flat `app/procharts/tests/*.test.mts`, plus Playwright.
   No Jest, no MSW.
 - **Deploy:** GitHub Actions → blue-green VM release and Kubernetes. Not Vercel.
-- **Not installed, do not introduce as a side effect of a rule:** zod, react-hook-form, next-intl, pino, prisma.
+- **Not installed, do not introduce as a side effect of a rule:** zod, react-hook-form, next-intl,
+  pino, prisma, swr. The `vercel-react-best-practices` rule `client-swr-dedup` recommends SWR for
+  client-side request deduplication — the chart data path dedupes through its own request pool
+  (`tests/candle-request-pool.test.mts`). Take the rule's intent, not its dependency.
 
 ## Deliberately not referenced
 
