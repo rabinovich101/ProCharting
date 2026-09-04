@@ -3806,3 +3806,26 @@ swallow the original error) and `services/market-data/src/server.ts:801`
   client reading `body.error` as a string. Needs a deliberate cutover.
 - 192 non-ASCII JSDoc lines, 169 of them just the em dash. Cheaper to amend the rule than to
   churn 83 files.
+
+### Verification of Steps 1-2 (2026-09-04)
+
+Full Playwright suite with the four commits applied: **275 tests, 250 passed / 24 failed /
+1 skipped** (13.6m). True baseline at commit `655182c`, before any of this work, run over the
+same 10 affected spec files: **24 failed / 131 passed** (9.1m).
+
+Diffed by test name, not count: **0 regressions, 0 fixes, all 24 failures identical.** The
+middleware matcher now runs on every request path, so this was the change most likely to break
+something unrelated; it did not.
+
+Method note worth keeping. The first baseline attempt was invalid and briefly produced a
+confident "zero regressions" that meant nothing: everything had already been committed, so
+`git stash -q -u` had nothing to save, created no stash, and the "baseline" run executed the
+changed code. Both runs agreed perfectly, which looked like proof. The valid method against
+committed work is `git checkout <parent-sha>`, run, `git checkout <branch>` — and then grep the
+tree for a symbol the change introduced to confirm you actually moved. Recorded in the
+`e2e-baseline-15-failures` memory, whose own advice was the source of the mistake.
+
+Other suites: app tsc clean (1 pre-existing `mdx/types` error in `mdx-components.tsx`);
+`services/scanner`, `services/market-data` and `packages` typecheck at 0; scanner 99 tests,
+market-data 287, packages 10 all pass; app unit suite 130 pass / 1 fail, that failure being a
+missing `client-only` module reproduced on the clean tree.
