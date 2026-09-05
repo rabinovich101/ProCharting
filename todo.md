@@ -4340,3 +4340,61 @@ localStorage array: old app tabs must be refreshed to use the new reconciliation
 and synchronous read/write is not transactional across simultaneous writers.
 When local list membership/order changes, its ordering wins during that merge.
 Production deployment is outside this change; `.env` was not modified.
+
+
+# CLAUDE.md compliance review, with chart workspace focus (2026-09-05)
+
+## Scope and plan
+
+Review the current checkout against CLAUDE.md, the 13 rules explicitly activated by
+docs/guidelines.md and its overrides, and applicable Vercel React performance rules.
+Inspect chart-workspace.tsx deeply and audit repository architecture and enforcement
+more broadly. Follow the existing feature-oriented Bulletproof React direction.
+Produce evidence-backed findings and a staged refactoring recommendation; avoid a
+large behavior-changing rewrite during this review. Preserve existing task history.
+
+## Checklist
+
+- [x] Inspect repository status, governing rules, current architecture, and workspace dependencies.
+- [x] Review workspace responsibilities, state, effects, persistence, rendering, and type boundaries.
+- [x] Audit wider repository compliance and automated enforcement.
+- [x] Run applicable static checks and existing tests; distinguish baseline failures.
+- [x] Verify chart behavior with Playwright and browser/Next.js DevTools diagnostics.
+- [x] Write prioritized findings, rule citations, compliant patterns, and a staged refactor plan.
+- [x] Update ARCHITECTURE.md with newly established architectural facts.
+- [x] Record review results and limitations; commit, push, and clean task artifacts.
+
+## Review
+
+Completed review of baseline `05de2f3`; full findings and staged implementation
+plan: `docs/reviews/2026-09-05-claude-compliance.md`. Application source was not
+changed during this review. The current code is partially compliant.
+
+Confirmed workspace findings: uploads can precede cloud hydration (browser
+observed PATCH at 808 ms and POST at 810 ms before a 2501 ms read), account layout
+storage/sync refs are not scoped/reset per user, and the discarded Supabase
+delete builder sends no request. Wider review found missing backtester ownership
+checks and authentication on actual export downloads.
+
+The workspace contains 15,567 lines, 114 direct state hooks, 95 refs and 49 effects;
+its main component spans 12,517 lines and ChartStage receives 98 props. Existing
+extractions preserve parent-fiber ownership. The recommended refactor starts with
+correctness and domain contracts, then creates cohesive state/render boundaries.
+
+Validation: 34 chart unit tests and 24 Chromium Playwright tests passed. A focused
+mocked anonymous export test passed, confirming the current insecure behavior.
+The hydration probe reproduced the race twice. CDP recorded no runtime/page
+exceptions; two `/api/indicators` 503s came from the isolated unconfigured backend.
+Baseline checks fail: TypeScript cannot resolve `mdx/types`; app ESLint reports
+6 errors and 449 warnings (workspace 0 errors, 75 warnings); workspace Prettier
+fails. React Hooks/Next lint rules are not enabled.
+
+Review scope was a deep workspace review plus a broader structural/static and
+representative API/security audit, not certification of every service or database
+policy. ARCHITECTURE.md now distinguishes the current ownership and open defects
+from historical extraction checkpoints. Temporary probes, logs, caches and browser
+artifacts were removed and the test server stopped.
+
+
+Delivery branch: `codex/claude-compliance-review-2026-09-05`; documentation-only
+review commit. No application fixes, merges or deployments are included.
