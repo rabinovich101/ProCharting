@@ -1,5 +1,23 @@
 # ProCharting Architecture
 
+## Chart workspace ownership — current review, September 2026
+
+`features/chart/components/chart-workspace.tsx` remains the main client state and
+lifecycle owner. At the `05de2f3` review baseline it contains 15,567 lines;
+`ChartWorkspaceContent` owns 114 direct state hooks, 95 refs, and 49 effects.
+`ChartStage` receives 98 props. Existing component and controller extractions
+preserve parent-fiber ownership; moving more code into a hook called by the same
+workspace does not by itself isolate React renders. Earlier phase-specific counts
+below describe their historical checkpoints.
+
+Account-layout hydration, upload and deletion still run inside that component.
+The compliance review identified a confirmed upload-before-hydration race,
+unscoped browser layout/account-sync bookkeeping, and an unexecuted deletion
+thenable. These are open defects, not intended persistence contracts. The review
+also identifies missing backtester run ownership and actual-download authorization.
+See [the compliance review](docs/reviews/2026-09-05-claude-compliance.md) for evidence,
+verification limits and the proposed sequence of focused changes.
+
 ## API failures and anonymous stock streams
 
 `app/procharts/lib/api-error.ts` defines locally generated API failures as
