@@ -3,6 +3,7 @@ import pg from 'pg';
 import {
   scannerCompatibleAlgoVersions,
   type Candle,
+  type ScannerExtremePeriod,
 } from '../../../packages/scanner-core/src/index.ts';
 import type { Interval, Venue } from './intervals.ts';
 
@@ -247,6 +248,61 @@ export const selectCandleExtremes = async (
     extremes.set(row.symbol, { high: row.high, low: row.low });
   }
   return extremes;
+};
+
+export interface DailyExtremeRequest {
+  symbol: string;
+  period: ScannerExtremePeriod;
+  asOf: number;
+  opened: number;
+}
+
+export interface DailyExtremeResult {
+  symbol: string;
+  period: ScannerExtremePeriod;
+  high: number | null;
+  low: number | null;
+  complete: boolean;
+}
+
+/**
+ * Custom windows read indexed daily ranges across every candidate, without transferring candles
+ * or imposing the expensive geometry pass's symbol cap. Both ends are bound to the row's own
+ * snapshot time so a later ingested candle cannot change the level behind an older close.
+ */
+export const selectDailyExtremeWindows = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  requests: readonly DailyExtremeRequest[],
+): Promise<DailyExtremeResult[]> => {
+  if (requests.length === 0) return [];
+  const result = await db.query(
+    `with requested as (
+       select * from unnest($2::text[], $3::text[], $4::bigint[], $5::bigint[])
+         as windows(symbol, period, as_of, opened)
+     )
+     select requested.symbol, requested.period, extremes.high, extremes.low,
+            coalesce(extremes.latest = requested.as_of, false) and exists (
+              select 1 from public.market_candles as history
+               where history.venue = $1 and history.symbol = requested.symbol
+                 and history.interval = '1d' and history.time <= requested.opened
+            ) as complete
+       from requested
+       cross join lateral (
+         select max(high) as high, min(low) as low, max(time) as latest
+           from public.market_candles
+          where venue = $1 and symbol = requested.symbol and interval = '1d'
+            and time >= requested.opened and time <= requested.as_of
+       ) as extremes`,
+    [
+      venue,
+      requests.map((request) => request.symbol),
+      requests.map((request) => request.period),
+      requests.map((request) => request.asOf),
+      requests.map((request) => request.opened),
+    ],
+  );
+  return result.rows as DailyExtremeResult[];
 };
 
 export interface SnapshotRow {

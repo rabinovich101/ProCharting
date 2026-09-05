@@ -228,6 +228,7 @@ export const loadScannerBaseRows = async (
       market: text(raw.market) ?? '',
       currency: text(raw.currency) ?? 'USD',
       price,
+      ...(rowAsOf === null ? {} : { asOf: rowAsOf }),
       change: finite(metricValues.change_abs) ?? 0,
       changePercent: finite(metricValues.change) ?? 0,
       high: finite(raw.high) ?? 0,

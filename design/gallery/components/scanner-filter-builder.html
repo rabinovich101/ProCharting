@@ -157,10 +157,11 @@
         <button class="pc-scanner-filter-option" type="button">3 months</button>
         <button class="pc-scanner-filter-option" type="button">6 months</button>
         <button class="pc-scanner-filter-option" type="button">All Time</button>
-        <button class="pc-scanner-filter-option is-focus" type="button" onclick="document.getElementById('extreme-customize').scrollIntoView({block: 'center'})">Customize…</button>
+        <button class="pc-scanner-filter-option is-focus" type="button" onclick="document.getElementById('extreme-customize').scrollIntoView({block: 'center'})">Custom…</button>
       </div>
       <p class="spec-note">
-        One tap on a window applies and closes. <b>Customize…</b> opens a percentage condition
+        The catalog contains only <b>New high</b> and <b>New low</b> for price extremes.
+        One tap on a window applies and closes. <b>Custom…</b> opens a percentage condition
         with the selected period, replacing this chip only when Apply is pressed.
         <b>The chosen window leads the list when the chip is reopened.</b> In this list hover and
         selection share a fill, so position and the check are what carry the current answer; an
@@ -170,68 +171,137 @@
     </section>
 
     <section class="spec-section">
-      <h2 id="extreme-customize">Customize — period and percentage</h2>
-      <div
-        class="pc-scanner-filter-panel"
-        role="dialog"
-        aria-label="Percent below high filter"
-        data-extreme-editor
-        style="position: static"
-      >
-        <div class="pc-scanner-filter-panel-head">
-          <button type="button" aria-label="Back to preset conditions">←</button>
-          <strong>% below 52-week high</strong><button type="button" aria-label="Close filters">×</button>
+      <h2 id="extreme-customize">Custom — period, direction and percentage</h2>
+      <div class="pc-scanner-extreme-gallery">
+        <div class="pc-scanner-filter-panel" role="dialog" aria-label="Custom New high filter" data-extreme-editor style="position: static">
+          <div class="pc-scanner-filter-panel-head">
+            <button type="button" aria-label="Back to preset conditions">←</button>
+            <strong>New high</strong><button type="button" aria-label="Close filters">×</button>
+          </div>
+          <div class="pc-scanner-extreme-body">
+            <div class="pc-scanner-extreme-field">
+              <span>Period</span>
+              <div class="pc-scanner-extreme-period">
+                <input aria-label="Period value" type="number" min="1" step="1" value="52" />
+                <select aria-label="Period unit"><option>Days</option><option selected>Weeks</option><option>Months</option><option>Years</option><option>All time</option></select>
+              </div>
+            </div>
+            <label class="pc-scanner-extreme-field">
+              <span>Direction</span>
+              <select aria-label="Direction"><option>Below high</option><option>Above high</option></select>
+            </label>
+            <label class="pc-scanner-extreme-field">
+              <span>Condition</span>
+              <select aria-label="Condition"><option>Less than</option><option>At most</option><option>Equal to</option><option selected>At least</option><option>Greater than</option><option>Between</option></select>
+            </label>
+            <div class="pc-scanner-extreme-field">
+              <span>Percentage</span>
+              <div class="pc-scanner-filter-value">
+                <input aria-label="Percentage" type="number" min="0" step="any" value="80" />
+                <span aria-hidden="true">%</span>
+                <span class="pc-scanner-filter-stepper">
+                  <button type="button" aria-label="Increase" class="is-hover"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button>
+                  <button type="button" aria-label="Decrease"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
+                </span>
+              </div>
+            </div>
+            <p class="pc-scanner-extreme-hint">Percentages compare the last price with the period’s high, including the current daily candle.</p>
+            <div class="pc-scanner-extreme-actions"><button type="button">Apply</button></div>
+          </div>
         </div>
-        <div class="pc-scanner-extreme-body">
-        <div class="pc-scanner-filter-parameters" aria-label="Price extreme parameters">
-          <label class="pc-scanner-filter-parameter">
-            <span>Period</span>
-            <select aria-label="Period">
-              <option selected>52 weeks</option>
-              <option>1 month</option>
-              <option>3 months</option>
-              <option>6 months</option>
-              <option>All Time</option>
-            </select>
-          </label>
-        </div>
-        <label class="pc-scanner-extreme-field">
-          <span>Measure</span>
-          <select aria-label="Measure"><option>% below high</option><option>% of high</option></select>
-        </label>
-        <label class="pc-scanner-extreme-field">
-          <span>Condition</span>
-          <select aria-label="Condition"><option>Greater than or equal</option><option>Less than or equal</option><option>Between</option></select>
-        </label>
-        <div class="pc-scanner-extreme-field">
-        <span>Value</span>
-        <div class="pc-scanner-filter-value">
-          <input aria-label="Value" value="81" />
-          <span aria-hidden="true">%</span>
-          <span class="pc-scanner-filter-stepper">
-            <button type="button" aria-label="Increase"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button>
-            <button type="button" aria-label="Decrease"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
-          </span>
-        </div>
-        </div>
-        <p class="pc-scanner-extreme-hint">81% below a high of 100 means a price of 19. For a price of 81, choose % of high.</p>
-        <div class="pc-scanner-extreme-actions"><button type="button">Apply</button></div>
-        </div>
+        <form class="pc-scanner-filter-panel" role="dialog" aria-label="Custom New low filter" data-extreme-editor data-extreme-interactive style="position: static">
+          <div class="pc-scanner-filter-panel-head">
+            <button type="button" aria-label="Back to preset conditions">←</button>
+            <strong>New low</strong><button type="button" aria-label="Close filters">×</button>
+          </div>
+          <div class="pc-scanner-extreme-body">
+            <div class="pc-scanner-extreme-field">
+              <span>Period</span>
+              <div class="pc-scanner-extreme-period">
+                <input aria-label="Period value" name="periodValue" type="number" min="1" step="1" value="50" />
+                <select aria-label="Period unit" name="periodUnit"><option>Days</option><option selected>Weeks</option><option>Months</option><option>Years</option><option>All time</option></select>
+              </div>
+            </div>
+            <label class="pc-scanner-extreme-field">
+              <span>Direction</span>
+              <select aria-label="Direction" name="direction"><option selected>Above low</option><option>Below low</option><option data-across-option>Across low</option></select>
+            </label>
+            <label class="pc-scanner-extreme-field">
+              <span>Condition</span>
+              <select aria-label="Condition" name="condition"><option>Less than</option><option>At most</option><option>Equal to</option><option>At least</option><option>Greater than</option><option selected>Between</option></select>
+            </label>
+            <div class="pc-scanner-extreme-range">
+              <div class="pc-scanner-extreme-field is-focus">
+                <span data-percentage-label>From</span>
+                <div class="pc-scanner-filter-value"><input aria-label="From" name="percentage" type="number" min="0" step="any" value="30" /><span aria-hidden="true">%</span><span class="pc-scanner-filter-stepper"><button type="button" aria-label="Increase From percentage" data-step="1" data-input="percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button><button type="button" aria-label="Decrease From percentage" data-step="-1" data-input="percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button></span></div>
+              </div>
+              <div class="pc-scanner-extreme-field" data-range-end>
+                <span data-percentage-to-label>To</span>
+                <div class="pc-scanner-filter-value"><input aria-label="To" name="percentageTo" type="number" min="0" step="any" value="35" /><span aria-hidden="true">%</span><span class="pc-scanner-filter-stepper"><button type="button" aria-label="Increase To percentage" data-step="1" data-input="percentageTo"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button><button type="button" aria-label="Decrease To percentage" data-step="-1" data-input="percentageTo"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button></span></div>
+              </div>
+            </div>
+            <p class="pc-scanner-extreme-hint" data-custom-hint>Percentages compare the last price with the period’s low, including the current daily candle.</p>
+            <p class="pc-scanner-extreme-error" role="alert" data-custom-error hidden></p>
+            <div class="pc-scanner-extreme-actions"><button type="submit" data-custom-apply>Apply</button></div>
+          </div>
+        </form>
       </div>
       <p class="spec-note">
-        The same five windows, but here they are a <b>parameter</b> rather than the condition, so
-        they sit in the parameter row where every other picked setting sits — never as a Timeframe,
-        because these windows are wall-clock and the scan's own interval does not change what "52
-        weeks" measures. The panel title carries the chosen window, so two chips of the same
-        reading on different windows never read identically. The <code>%</code> stays inside the
-        value well, before the stepper, under the existing rule.
+        Only two price-extreme catalog entries: <b>New high</b> and <b>New low</b>.
+        Each has both directions and all six percentage comparisons. Between also offers
+        Across high or Across low: From (below) and To (above) span both sides of the reference.
+        Period accepts whole days,
+        weeks, calendar months or calendar years. All time hides the period number and uses the
+        available stored daily history. A period is not the scanner's Timeframe.
+        Above values may exceed 100%; below distances run from 0% to 100%.
+        Between includes its endpoints; same-direction From must not exceed To.
+        At least 80% below a high of 100 includes prices of 20 or less. Between 30% and 35%
+        above a low of 100 includes prices from 130 through 135.
       </p>
       <div class="pc-scanner-filter-applied" aria-label="Custom percentage examples">
-        <div class="pc-scanner-filter-chip"><button type="button">% below 52-week high ≥ 81%</button><button type="button" aria-label="Remove high percentage filter">×</button></div>
-        <div class="pc-scanner-filter-chip is-focus"><button type="button">% above 52-week low ≤ 3%</button><button type="button" aria-label="Remove low percentage filter">×</button></div>
+        <div class="pc-scanner-filter-chip"><button type="button">New high · 52 weeks · ≥80% below</button><button type="button" aria-label="Remove high percentage filter">×</button></div>
+        <div class="pc-scanner-filter-chip is-focus"><button type="button" data-custom-summary>New low · 50 weeks · 30–35% above</button><button type="button" aria-label="Remove low percentage filter">×</button></div>
       </div>
-      <p class="spec-note">3% above a low of 100 means 103. Empty or invalid percentages keep Apply disabled. All Time uses the available stored daily history.</p>
-      <button class="pc-btn-primary is-disabled" type="button" disabled>Apply</button>
+      <p class="spec-note">Apply replaces the originating chip. Closing leaves its previous value unchanged. Empty, non-finite or negative percentages, reversed ranges and invalid periods keep Apply disabled.</p>
+    </section>
+
+    <section class="spec-section">
+      <h2>Across a reference — one below endpoint and one above endpoint</h2>
+      <div class="pc-scanner-filter-panel" role="dialog" aria-label="Across Custom New high filter" data-extreme-editor style="position: static">
+        <div class="pc-scanner-filter-panel-head"><button type="button" aria-label="Back to preset conditions">←</button><strong>New high</strong><button type="button" aria-label="Close filters">×</button></div>
+        <div class="pc-scanner-extreme-body">
+          <div class="pc-scanner-extreme-field"><span>Period</span><div class="pc-scanner-extreme-period"><input aria-label="Period value" type="number" min="1" step="1" value="52" /><select aria-label="Period unit"><option selected>Weeks</option></select></div></div>
+          <label class="pc-scanner-extreme-field"><span>Direction</span><select aria-label="Direction"><option>Below high</option><option>Above high</option><option selected>Across high</option></select></label>
+          <label class="pc-scanner-extreme-field"><span>Condition</span><select aria-label="Condition"><option selected>Between</option></select></label>
+          <div class="pc-scanner-extreme-range">
+            <div class="pc-scanner-extreme-field"><span>From (below)</span><div class="pc-scanner-filter-value"><input aria-label="From" value="20" /><span aria-hidden="true">%</span><span class="pc-scanner-filter-stepper"><button type="button" aria-label="Increase percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button><button type="button" aria-label="Decrease percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button></span></div></div>
+            <div class="pc-scanner-extreme-field"><span>To (above)</span><div class="pc-scanner-filter-value"><input aria-label="To" value="30" /><span aria-hidden="true">%</span><span class="pc-scanner-filter-stepper"><button type="button" aria-label="Increase percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button><button type="button" aria-label="Decrease percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button></span></div></div>
+          </div>
+          <p class="pc-scanner-extreme-hint">Percentages compare the last price with the period’s high, including the current daily candle.</p>
+          <div class="pc-scanner-extreme-actions"><button type="button">Apply</button></div>
+        </div>
+      </div>
+      <div class="pc-scanner-filter-applied" aria-label="Across percentage example"><div class="pc-scanner-filter-chip"><button type="button">New high · 52 weeks · 20% below–30% above</button><button type="button" aria-label="Remove across percentage filter">×</button></div></div>
+      <p class="spec-note">From 20% below to 30% above a high of 100 includes prices from 80 through 130.</p>
+    </section>
+
+    <section class="spec-section">
+      <h2>Custom states — All time, invalid range and disabled Apply</h2>
+      <div class="pc-scanner-filter-panel" role="dialog" aria-label="Invalid Custom New low filter" data-extreme-editor style="position: static">
+        <div class="pc-scanner-filter-panel-head"><button type="button" aria-label="Back to preset conditions">←</button><strong>New low</strong><button type="button" aria-label="Close filters">×</button></div>
+        <div class="pc-scanner-extreme-body">
+          <div class="pc-scanner-extreme-field"><span>Period</span><div class="pc-scanner-extreme-period is-all-time"><select aria-label="Period unit"><option selected>All time</option></select></div></div>
+          <label class="pc-scanner-extreme-field"><span>Direction</span><select aria-label="Direction"><option>Above low</option></select></label>
+          <label class="pc-scanner-extreme-field"><span>Condition</span><select aria-label="Condition"><option>Between</option></select></label>
+          <div class="pc-scanner-extreme-range">
+            <div class="pc-scanner-extreme-field is-invalid"><span>From</span><div class="pc-scanner-filter-value"><input aria-label="From percentage" aria-invalid="true" aria-describedby="custom-range-error" value="35" /><span aria-hidden="true">%</span><span class="pc-scanner-filter-stepper"><button type="button" aria-label="Increase percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button><button type="button" aria-label="Decrease percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button></span></div></div>
+            <div class="pc-scanner-extreme-field is-invalid"><span>To</span><div class="pc-scanner-filter-value"><input aria-label="To percentage" aria-invalid="true" aria-describedby="custom-range-error" value="30" /><span aria-hidden="true">%</span><span class="pc-scanner-filter-stepper"><button type="button" aria-label="Increase percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button><button type="button" aria-label="Decrease percentage"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button></span></div></div>
+          </div>
+          <p class="pc-scanner-extreme-error" id="custom-range-error" role="alert">From must be less than or equal to To.</p>
+          <p class="pc-scanner-extreme-hint">All time uses the available stored daily history.</p>
+          <div class="pc-scanner-extreme-actions"><button type="button" class="is-disabled" disabled>Apply</button></div>
+        </div>
+      </div>
     </section>
 
     <section class="spec-section">
@@ -295,6 +365,64 @@
       </p>
     </section>
 
+    <script>
+      const customForm = document.querySelector('[data-extreme-interactive]');
+      const customControl = (name) => customForm.elements.namedItem(name);
+      const updateCustomPreview = () => {
+        const allTime = customControl('periodUnit').value === 'All time';
+        const between = customControl('condition').value === 'Between';
+        const period = customControl('periodValue');
+        const acrossOption = customForm.querySelector('[data-across-option]');
+        acrossOption.hidden = !between;
+        acrossOption.disabled = !between;
+        if (!between && customControl('direction').value === 'Across low') customControl('direction').value = 'Above low';
+        const across = customControl('direction').value === 'Across low';
+        const from = customControl('percentage');
+        const to = customControl('percentageTo');
+        period.hidden = allTime;
+        period.parentElement.classList.toggle('is-all-time', allTime);
+        customForm.querySelector('[data-range-end]').hidden = !between;
+        customForm.querySelector('.pc-scanner-extreme-range').classList.toggle('is-single', !between);
+        customForm.querySelector('[data-percentage-label]').textContent = across ? 'From (below)' : between ? 'From' : 'Percentage';
+        customForm.querySelector('[data-percentage-to-label]').textContent = across ? 'To (above)' : 'To';
+        from.setAttribute('aria-label', between ? 'From' : 'Percentage');
+        const below = customControl('direction').value === 'Below low';
+        let error = '';
+        if (!allTime && (!period.value.trim() || !Number.isInteger(Number(period.value)) || Number(period.value) < 1)) error = 'Enter a whole number of periods greater than zero.';
+        else if (!from.value.trim() || !Number.isFinite(Number(from.value)) || Number(from.value) < 0 || (between && (!to.value.trim() || !Number.isFinite(Number(to.value)) || Number(to.value) < 0))) error = 'Enter a percentage of zero or more.';
+        else if ((across && Number(from.value) > 100) || (below && (Number(from.value) > 100 || (between && Number(to.value) > 100)))) error = 'A below percentage cannot exceed 100%.';
+        else if (between && !across && Number(from.value) > Number(to.value)) error = 'From must be less than or equal to To.';
+        const errorNode = customForm.querySelector('[data-custom-error]');
+        errorNode.textContent = error;
+        errorNode.hidden = !error;
+        customForm.querySelector('[data-custom-apply]').disabled = Boolean(error);
+        const hint = customForm.querySelector('[data-custom-hint]');
+        hint.textContent = `${allTime ? 'All Time uses the available stored daily history. ' : ''}Percentages compare the last price with the period’s low, including the current daily candle.`;
+        return !error;
+      };
+      customForm.addEventListener('input', updateCustomPreview);
+      customForm.addEventListener('change', updateCustomPreview);
+      customForm.querySelectorAll('[data-step]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const input = customControl(button.dataset.input);
+          input.value = Math.max(0, Number(input.value) + Number(button.dataset.step));
+          updateCustomPreview();
+        });
+      });
+      customForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (!updateCustomPreview()) return;
+        const period = customControl('periodUnit').value === 'All time' ? 'All time' : `${customControl('periodValue').value} ${customControl('periodUnit').value.toLowerCase()}`;
+        const condition = customControl('condition').value;
+        const symbols = { 'Less than': '<', 'At most': '≤', 'Equal to': '=', 'At least': '≥', 'Greater than': '>' };
+        const across = customControl('direction').value === 'Across low';
+        const value = condition === 'Between' ? `${customControl('percentage').value}–${customControl('percentageTo').value}` : `${symbols[condition]}${customControl('percentage').value}`;
+        const direction = customControl('direction').value === 'Above low' ? 'above' : 'below';
+        document.querySelector('[data-custom-summary]').textContent = across
+          ? `New low · ${period} · ${customControl('percentage').value}% below–${customControl('percentageTo').value}% above`
+          : `New low · ${period} · ${value}% ${direction}`;
+      });
+    </script>
     <script src="../preview.js"></script>
   </body>
 </html>

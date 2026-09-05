@@ -53,6 +53,11 @@ import {
   getAssetIconUrl,
   getTradingViewAssetIconUrl,
 } from '../lib/assetIcons.ts';
+import {
+  extremeDraftFromFilter,
+  extremeFilterFromDraft,
+  extremeFilterSummary,
+} from '../features/scanner/lib/scanner-extreme-editor.ts';
 
 
 assert.equal(isUsdEquivalentQuote('USDT'), true);
@@ -2554,7 +2559,7 @@ assert.equal(paged.total, 2);
 assert.equal(paged.rows[0]?.symbol, 'AAPL');
 
 
-// --- Price extremes: New high / New low and the four distance readings ------------------------
+// --- Price extremes: New high / New low and custom percentage distances -----------------------
 
 // One row whose 52-week range is 60..120 and whose last bar printed the high but not the low.
 const extremeRow: ScannerRow = {
@@ -2579,18 +2584,22 @@ const extremeRow: ScannerRow = {
     'Low.3M': 80,
     'High.All': 300,
     'Low.All': 10,
+    'High.50W': 480,
+    'Low.50W': 72,
   },
 };
 
 const matchesExtreme = (filter: ScannerFieldFilter, row: ScannerRow = extremeRow): boolean =>
   matchesScannerFieldFilter(row, filter);
 
-// The window rides in `value`, and only the five the panel offers are accepted.
-for (const period of ['52W', '1M', '3M', '6M', 'All']) {
+// Preset event periods and custom calendar periods use the same validated contract.
+for (const period of ['52W', '1M', '3M', '6M', 'All', '50W', '3650D', '520W', '120M', '10Y']) {
   assert.equal(isScannerFieldFilter({ field: 'newHigh', operator: 'is', value: period }), true);
   assert.equal(isScannerFieldFilter({ field: 'newLow', operator: 'is', value: period }), true);
 }
-assert.equal(isScannerFieldFilter({ field: 'newHigh', operator: 'is', value: '2Y' }), false);
+for (const period of ['0Y', '11Y', '3651D', '521W', '121M', '-1W', '1.5W', 'NaNW']) {
+  assert.equal(isScannerFieldFilter({ field: 'newHigh', operator: 'is', value: period }), false);
+}
 assert.equal(isScannerFieldFilter({ field: 'newHigh', operator: 'gt', value: '52W' }), false);
 // A new high takes no parameters at all: the window is the condition, not a length.
 assert.equal(
@@ -2616,7 +2625,7 @@ assert.equal(
 );
 assert.equal(
   isScannerFieldFilter({ field: 'percentOfHigh', operator: 'gte', value: '81', length: '2Y' }),
-  false,
+  true,
 );
 // The window is wall-clock, so it is never a timeframe -- offering both would be two answers.
 assert.equal(
@@ -2640,6 +2649,18 @@ assert.equal(
   scannerFilterIdentity({ field: 'percentOfHigh', operator: 'gte', value: '81', length: '52W' }),
 );
 
+// Converting a saved ratio must not merge two independent bounds on the same reference.
+const lowerExtremeBound: ScannerFieldFilter = {
+  field: 'percentOffHigh', operator: 'gte', value: '10', length: '52W',
+};
+const upperExtremeBound: ScannerFieldFilter = {
+  field: 'percentOffHigh', operator: 'lte', value: '19', length: '52W',
+};
+assert.notEqual(scannerFilterIdentity(lowerExtremeBound), scannerFilterIdentity(upperExtremeBound));
+assert.deepEqual(normalizeScannerFieldFilters([
+  lowerExtremeBound, upperExtremeBound, { ...lowerExtremeBound, value: '10.0' },
+]), [lowerExtremeBound, upperExtremeBound]);
+
 // New high reads the bar, which printed 120 against a 52-week high of 120.
 assert.equal(matchesExtreme({ field: 'newHigh', operator: 'is', value: '52W' }), true);
 // ... and the bar's low of 95 is nowhere near the 52-week low of 60.
@@ -2653,7 +2674,7 @@ assert.equal(
   false,
 );
 
-// The four readings off one stored level. Close 96 against a 52-week range of 60..120.
+// Distance retains its sign, so a comparison works correctly even beyond the reference.
 const distance = (field: string, length = '52W'): number | undefined =>
   resolveScannerExtremeDistance(extremeRow, {
     field: field as ScannerFieldFilter['field'],
@@ -2664,6 +2685,8 @@ const distance = (field: string, length = '52W'): number | undefined =>
 assert.equal(distance('percentOfHigh'), 80); //  96 / 120
 assert.equal(distance('percentOffHigh'), 20); // (120 - 96) / 120
 assert.equal(distance('percentAboveLow'), 60); // (96 - 60) / 60
+assert.equal(distance('percentAboveHigh'), -20); // (96 - 120) / 120
+assert.equal(distance('percentBelowLow'), -60); // (60 - 96) / 60
 assert.equal(distance('percentOfLow'), 160); //  96 / 60
 // The window really is a parameter: the same row reads differently over three months.
 assert.equal(distance('percentOfHigh', '3M'), 96); // 96 / 100
@@ -2680,6 +2703,54 @@ assert.equal(
   ),
   true,
 );
+
+// These are percentages away from the reference, not ratios of the reference price.
+assert.equal(matchesExtreme({ field: 'percentOffHigh', operator: 'eq', value: '80', length: '50W' }), true);
+assert.equal(matchesExtreme({ field: 'percentAboveLow', operator: 'between', value: '30', valueTo: '35', length: '50W' }), true);
+assert.equal(matchesExtreme({ field: 'percentAboveLow', operator: 'between', value: '30', valueTo: '35', length: '52W' }), false);
+
+for (const direction of [
+  { field: 'percentOffHigh', price: 96, percentage: '20' },
+  { field: 'percentAboveHigh', price: 144, percentage: '20' },
+  { field: 'percentAboveLow', price: 72, percentage: '20' },
+  { field: 'percentBelowLow', price: 48, percentage: '20' },
+] as const) {
+  const row = { ...extremeRow, price: direction.price };
+  for (const [operator, expected] of [
+    ['lt', false], ['lte', true], ['eq', true], ['gte', true], ['gt', false], ['between', true],
+  ] as const) {
+    const filter: ScannerFieldFilter = {
+      field: direction.field, operator, value: direction.percentage,
+      ...(operator === 'between' ? { valueTo: direction.percentage } : {}), length: '52W',
+    };
+    assert.equal(isScannerFieldFilter(filter), true);
+    assert.equal(matchesScannerFieldFilter(row, filter), expected, `${direction.field} ${operator}`);
+  }
+}
+
+// Floating-point division must not lose either inclusive end of a percentage band.
+for (const price of [93.6, 97.2]) {
+  assert.equal(matchesScannerFieldFilter({ ...extremeRow, price }, {
+    field: 'percentAboveLow', operator: 'between', value: '30', valueTo: '35', length: '50W',
+  }), true);
+}
+for (const price of [93.59, 97.21]) {
+  assert.equal(matchesScannerFieldFilter({ ...extremeRow, price }, {
+    field: 'percentAboveLow', operator: 'between', value: '30', valueTo: '35', length: '50W',
+  }), false);
+}
+
+// An across-reference range includes both endpoints and both sides of the high.
+for (const price of [114, 120, 132]) {
+  assert.equal(matchesScannerFieldFilter({ ...extremeRow, price }, {
+    field: 'percentOfHigh', operator: 'between', value: '95', valueTo: '110', length: '52W',
+  }), true);
+}
+for (const price of [113.99, 132.01]) {
+  assert.equal(matchesScannerFieldFilter({ ...extremeRow, price }, {
+    field: 'percentOfHigh', operator: 'between', value: '95', valueTo: '110', length: '52W',
+  }), false);
+}
 
 // A row the snapshot has no level for answers nothing, rather than answering zero.
 const bareRow: ScannerRow = { ...extremeRow, technicals: {} };
@@ -2715,5 +2786,33 @@ assert.equal(matchesExtreme({ field: 'newHigh', operator: 'is', value: '' }), tr
     ['EXT'],
   );
 }
+
+// Saved ratios must preserve their result sets when converted to the new distance editor.
+for (const field of ['percentOfHigh', 'percentOfLow'] as const) {
+  for (const operator of ['lt', 'lte', 'eq', 'gte', 'gt', 'between'] as const) {
+    for (const [value, valueTo] of [['80', '90'], ['95', '105'], ['100', '120'], ['120', '150']]) {
+      assert.ok(value);
+      const original: ScannerFieldFilter = {
+        field, operator, value,
+        ...(operator === 'between' ? { valueTo } : {}), length: '50W',
+      };
+      const untouched = JSON.stringify(original);
+      const converted = extremeFilterFromDraft(extremeDraftFromFilter(original));
+      assert.ok(converted, `${field} ${operator} ${value} must remain editable`);
+      assert.equal(JSON.stringify(original), untouched, 'opening the editor does not mutate saved filters');
+      for (const price of [1, 79.9999, 80, 80.0001, 90, 95, 100, 105, 120, 150, 151]) {
+        const row: ScannerRow = {
+          ...extremeRow, price, technicals: { 'High.50W': 100, 'Low.50W': 100 },
+        };
+        assert.equal(matchesScannerFieldFilter(row, converted), matchesScannerFieldFilter(row, original),
+          `${field} ${operator} ${value}..${valueTo} at price ${price}`);
+      }
+    }
+  }
+}
+assert.equal(extremeFilterSummary({ field: 'percentOffHigh', operator: 'gte', value: '80', length: '52W' }),
+  'New high · 52 weeks · ≥80% below');
+assert.equal(extremeFilterSummary({ field: 'percentAboveLow', operator: 'between', value: '30', valueTo: '35', length: '50W' }),
+  'New low · 50 weeks · 30–35% above');
 
 console.log('Scanner query parsing, filtering, sorting, and pagination passed');

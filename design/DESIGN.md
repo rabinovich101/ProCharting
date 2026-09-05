@@ -383,6 +383,49 @@ components:
     textColor: "{colors.text-strong}"
     typography: "{typography.body-dense}"
     height: 34px
+  scanner-extreme-editor:
+    width: 340px
+    headerHeight: 48px
+    headerButtonSize: 30px
+    bodyPadding: 14px
+    bodyGap: 14px
+    title: "New high / New low"
+  scanner-extreme-field:
+    backgroundColor: "{colors.surface-1}"
+    border: "1px solid {colors.border-strong}"
+    rounded: "{rounded.sm}"
+    padding: "{spacing.s3} 9px 5px"
+    captionTypography: "{typography.micro-cap}"
+    valueTypography: "{typography.body-dense}"
+    numericFont: "{typography.price-mono.fontFamily}"
+    controlHeight: 22px
+  scanner-extreme-field-focus:
+    border: "1px solid {colors.accent}"
+    outline: "2px solid {colors.focus-ring}"
+  scanner-extreme-field-invalid:
+    border: "1px solid {colors.negative}"
+    errorTextColor: "{colors.negative}"
+  scanner-extreme-period:
+    columns: "equal number / unit; unit only for All time"
+    gap: "{spacing.s4}"
+  scanner-extreme-range:
+    columns: "equal From / To"
+    gap: "{spacing.s4}"
+    unit: "% inside each value well"
+  scanner-extreme-apply:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.accent-contrast}"
+    border: "1px solid {colors.accent}"
+    rounded: "{rounded.sm}"
+    height: 32px
+    padding: "0 14px"
+  scanner-extreme-apply-hover:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-strong}"
+  scanner-extreme-apply-focus:
+    outline: "2px solid {colors.focus-ring}"
+  scanner-extreme-apply-disabled:
+    opacity: 0.45
   modal:
     backgroundColor: "color-mix(in srgb, {colors.surface-1} 97%, #000000)"
     border: "1px solid {colors.border-strong}"
@@ -1898,25 +1941,49 @@ the caret — at the same 34px, in the same slot, at full ink. **It is not dimme
 opacity would say "unavailable", and this reads as a stated fact that happens not to be
 adjustable. Dropping the caret is what carries that; the row still reads as one row.
 
-A lookback window is drawn one of two ways, and which one depends on whether it is the condition
-or a setting on it. New high and New low offer one-tap period presets and a **Customize…** action.
-Customize opens the existing numeric editor with Period, Measure, Condition, percentage and Apply.
-High defaults to `% below high`; low defaults to `% above low`. Measure also offers `% of high`
-or `% of low` to distinguish price ratios from distances. For a high of 100, 81% below means 19,
-whereas 81% of means 81; 3% above a low of 100 means 103. Apply replaces the originating chip;
-cancel leaves it unchanged, and Back returns to the period presets. Invalid/empty percentages
-disable Apply. All Time is explicitly described as the available stored daily history.
+**New high and New low are the only price-extreme entries in the filter catalog.** Their
+TradingView-style menu retains one-tap **52 weeks, 1 month, 3 months, 6 months, All Time**, then
+**Custom…**. Choosing a preset applies it immediately. Custom opens a draft editor with the same
+New high or New low title and the selected period. It does not add another catalog entry.
+
+The Custom editor is one vertical sequence: **Period → Direction → Condition → Percentage →
+Apply**. Period is a numeric whole value and a **Days / Weeks / Months / Years / All time** unit
+select, inside one labeled group with two equal columns. All time hides the number and expands
+the select; it means the available stored daily history. These are calendar spans, independent of
+the scanner's Timeframe. Custom periods include arbitrary values such as 50 weeks.
+
+Direction offers **Below high / Above high** or **Above low / Below low**. High defaults to Below
+high; low defaults to Above low. Condition offers **Less than, At most, Equal to, At least,
+Greater than, Between**, with At least as the default. Every value measures percentage distance
+from the selected high or low. For a high of 100, 80% below means 20; At least 80% below includes
+20 and lower. For a low of 100, 30%–35% above means 130 through 135. The old ratio Measure control
+and separate percentage catalog entries are absent; existing saved filters reopen using this
+distance vocabulary.
+
+Between replaces the single **Percentage** field with equal-width **From** and **To** wells,
+each retaining its own `%` suffix. Its endpoints are inclusive. Between also adds an **Across
+high** or **Across low** direction, with captions **From (below)** and **To (above)**, and accessible
+input names From and To. For example, 20% below through 30% above a high of 100 means 80 through
+130. Leaving Between removes Across and returns to the normal direction for that filter.
+Below distances are 0%–100%; above distances can exceed 100%. Negative, empty, non-finite or
+out-of-bound percentages, invalid periods, and reversed same-direction ranges disable Apply and
+show a specific inline correction. An Across range permits either magnitude because its two
+endpoints are on different sides of the reference.
+
+Apply replaces the originating chip; Close leaves it unchanged, and Back returns to the period
+menu. The chip always retains New high or New low, period, comparator and direction:
+`New high · 52 weeks · ≥80% below`, `New low · 50 weeks · 30–35% above`, or
+`New high · 52 weeks · 20% below–30% above`.
+
 The gallery's `data-extreme-editor` variant follows the existing app manual-editor geometry:
-48px header with 30px back/close slots, 14px body gutters/gaps, boxed fields with 6px radii,
-an outer Value caption, and a separated footer with a right-aligned 32px Apply button. Its
-palette uses design tokens in both themes; the scanner retains its existing light workbench palette.
-The distance readings (`% of`, `% below`, `% above` a 52-week high or
-low) take the same five windows as a **parameter**, so those sit in the indicator-parameter row
-beside Condition, where every other picked setting sits. A window is never offered as a Timeframe:
-these are wall-clock spans, so the scan's own interval does not change what "52 weeks" measures, and
-a Timeframe control here would promise otherwise. Because the window is a parameter rather than part
-of the field, the panel title and the chip both carry the chosen one -- "% of the 3-month high" --
-or two chips of the same reading on different windows read identically.
+340px panel, 48px header with 30px back/close slots, 14px body gutters/gaps, boxed fields with 6px
+radii, and a separated footer with a right-aligned 32px Apply button. Period and percentage
+range columns use an 8px gap. Captions remain muted uppercase; numeric inputs use the mono font.
+The inline hint states that percentages compare the last price with the period's high or low,
+including the current daily candle. For All time it also states the available-history boundary.
+Its palette uses design tokens in both themes; the scanner retains its existing light workbench
+palette. The gallery includes normal high, interactive low range, Across, focus, invalid and
+disabled states, reviewed in dark and light themes.
 
 **In a one-tap condition list the selected row leads on reopen.** Hover and selection share a fill
 there, so position and the check are what carry the reader's current answer. This is scoped to lists

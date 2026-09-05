@@ -1,6 +1,5 @@
 import {
   SCANNER_DATE_FILTER_FIELDS,
-  SCANNER_DEFAULT_EXTREME_PERIOD,
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
   SCANNER_EXTREME_PERIODS,
   SCANNER_NUMERIC_FILTER_FIELDS,
@@ -14,7 +13,7 @@ import {
   scannerTargetDefaultLength,
   scannerTargetDefaultLine,
   type ScannerExtremeDistanceField,
-  type ScannerExtremePeriod,
+  type ScannerPrecomputedExtremePeriod,
   type ScannerFieldFilter,
   type ScannerFilterField,
   type ScannerFilterOperator,
@@ -27,6 +26,7 @@ import {
   type ScannerTableView,
 } from '@/lib/scanner';
 import type { ScannerTableColumn } from '@/lib/scannerTable';
+import { extremePeriodText, extremeSide } from './scanner-extreme-editor';
 
 const FILTER_LABELS: Record<ScannerFilterField, string> = {
   price: 'Price',
@@ -124,10 +124,12 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   trendlineSupportDistance: 'Distance to support (Auto Trend Lines) %',
   newHigh: 'New high',
   newLow: 'New low',
-  percentOfHigh: '% of 52-week high',
-  percentOffHigh: '% below 52-week high',
-  percentAboveLow: '% above 52-week low',
-  percentOfLow: '% of 52-week low',
+  percentOfHigh: 'New high',
+  percentOffHigh: 'New high',
+  percentAboveHigh: 'New high',
+  percentAboveLow: 'New low',
+  percentBelowLow: 'New low',
+  percentOfLow: 'New low',
   analystRating: 'Analyst rating',
   earningsNextDate: 'Next earnings date',
   earningsDate: 'Most recent earnings date',
@@ -178,10 +180,6 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
       'beta1y',
       'newHigh',
       'newLow',
-      'percentOfHigh',
-      'percentOffHigh',
-      'percentAboveLow',
-      'percentOfLow',
     ],
   },
   {
@@ -871,7 +869,7 @@ const trendlinePresets = (kind: 'resistance' | 'support'): FilterPreset[] => [
  * table serves the New high/New low list, the distance editor's Period control and the chips, so
  * a window is never spelled two ways in the same screen.
  */
-const EXTREME_PERIOD_LABELS: Record<ScannerExtremePeriod, string> = {
+const EXTREME_PERIOD_LABELS: Record<ScannerPrecomputedExtremePeriod, string> = {
   '52W': '52 weeks',
   '1M': '1 month',
   '3M': '3 months',
@@ -879,38 +877,7 @@ const EXTREME_PERIOD_LABELS: Record<ScannerExtremePeriod, string> = {
   All: 'All Time',
 };
 
-/** The same window as it reads inside a sentence: "% of the 3-month high". */
-const EXTREME_PERIOD_PHRASES: Record<ScannerExtremePeriod, string> = {
-  '52W': '52-week',
-  '1M': '1-month',
-  '3M': '3-month',
-  '6M': '6-month',
-  All: 'all-time',
-};
-
-const extremePeriodLabel = (period: string | undefined): string =>
-  EXTREME_PERIOD_LABELS[(period ?? SCANNER_DEFAULT_EXTREME_PERIOD) as ScannerExtremePeriod] ??
-  EXTREME_PERIOD_LABELS[SCANNER_DEFAULT_EXTREME_PERIOD];
-
-const extremePeriodPhrase = (period: string | undefined): string =>
-  EXTREME_PERIOD_PHRASES[(period ?? SCANNER_DEFAULT_EXTREME_PERIOD) as ScannerExtremePeriod] ??
-  EXTREME_PERIOD_PHRASES[SCANNER_DEFAULT_EXTREME_PERIOD];
-
-/**
- * The field's own wording with the chosen window inside it -- "% of the 3-month high". The
- * catalog entry names the default because that is what the reader searches for; once a window is
- * picked the chip has to say which one, or two chips read identically.
- */
-const extremeDistanceLabel = (
-  field: ScannerExtremeDistanceField,
-  period: string | undefined,
-): string => {
-  const phrase = extremePeriodPhrase(period);
-  if (field === 'percentOfHigh') return `% of ${phrase} high`;
-  if (field === 'percentOffHigh') return `% below ${phrase} high`;
-  if (field === 'percentAboveLow') return `% above ${phrase} low`;
-  return `% of ${phrase} low`;
-};
+const extremePeriodLabel = extremePeriodText;
 
 /**
  * Keep the reference's one-tap windows alongside the requested custom percentage editor.
@@ -920,31 +887,11 @@ const newExtremePresetSet = (kind: 'high' | 'low'): FilterPresetSet => ({
   presets: SCANNER_EXTREME_PERIODS.map((period) =>
     filterPreset(period, EXTREME_PERIOD_LABELS[period], undefined, 'is', period),
   ),
-  manualLabel: 'Customize…',
+  manualLabel: 'Custom…',
 });
 
-const HIGH_EXTREME_MEASURES: { field: ScannerExtremeDistanceField; label: string }[] = [
-  { field: 'percentOffHigh', label: '% below high' },
-  { field: 'percentOfHigh', label: '% of high' },
-];
-const LOW_EXTREME_MEASURES: { field: ScannerExtremeDistanceField; label: string }[] = [
-  { field: 'percentAboveLow', label: '% above low' },
-  { field: 'percentOfLow', label: '% of low' },
-];
-
 const newExtremeFieldForDistance = (field: ScannerExtremeDistanceField): 'newHigh' | 'newLow' =>
-  field === 'percentOffHigh' || field === 'percentOfHigh' ? 'newHigh' : 'newLow';
-
-const extremeDistanceMeasures = (field: ScannerExtremeDistanceField) =>
-  newExtremeFieldForDistance(field) === 'newHigh' ? HIGH_EXTREME_MEASURES : LOW_EXTREME_MEASURES;
-
-const extremeDistanceHint = (field: ScannerExtremeDistanceField): string => {
-  if (field === 'percentOffHigh')
-    return '81% below a high of 100 means a price of 19. For a price of 81, choose % of high.';
-  if (field === 'percentOfHigh') return '81% of a high of 100 means a price of 81 (19% below it).';
-  if (field === 'percentAboveLow') return '3% above a low of 100 means a price of 103.';
-  return '103% of a low of 100 means a price of 103 (3% above it).';
-};
+  extremeSide(field) === 'high' ? 'newHigh' : 'newLow';
 
 const SECTOR_OPTIONS = [
   'Commercial services',
@@ -1661,12 +1608,8 @@ export {
   INDICATOR_TIMEFRAME_LABELS,
   INDICATOR_TIMEFRAME_SUMMARIES,
   EXTREME_PERIOD_LABELS,
-  extremeDistanceLabel,
-  extremeDistanceMeasures,
-  extremeDistanceHint,
   newExtremeFieldForDistance,
   extremePeriodLabel,
-  extremePeriodPhrase,
   filterFieldMatchesSearch,
   MACD_DIVERGENCE_HINTS,
   MACD_DIVERGENCE_SIGNAL_LABELS,

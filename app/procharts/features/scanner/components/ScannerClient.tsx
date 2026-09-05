@@ -31,7 +31,6 @@ import {
   SCANNER_CROSS_DEFAULT_SLOW_LENGTH,
   SCANNER_DEFAULT_EXTREME_PERIOD,
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
-  SCANNER_EXTREME_PERIODS,
   SCANNER_INDICATOR_DEFAULT_LENGTH,
   SCANNER_INDICATOR_LENGTHS,
   SCANNER_INDICATOR_LINES,
@@ -110,6 +109,7 @@ import { useSupabaseAuthUser } from '@/features/auth/lib/useSupabaseAuthUser';
 import { SCANNER_ASSET_LABELS, type ScannerTableColumn } from '@/lib/scannerTable';
 import type { ScannerIndexId } from '@/lib/scannerIndexes';
 import styles from '../scanner.module.css';
+import { extremeFilterSummary } from '../lib/scanner-extreme-editor';
 import {
   COMPARABLE_FILTERS,
   CROSS_DIRECTION_LABELS,
@@ -142,10 +142,6 @@ import {
   targetSummary,
   type FilterPreset,
   bollingerBandsPresets,
-  EXTREME_PERIOD_LABELS,
-  extremeDistanceLabel,
-  extremeDistanceMeasures,
-  extremeDistanceHint,
   newExtremeFieldForDistance,
   extremePeriodLabel,
   filterFieldMatchesSearch,
@@ -163,6 +159,7 @@ import {
   fetchScannerPage,
   type ScannerExportFormat,
 } from '../services/scanner-client-service';
+import { ScannerExtremeEditor } from './scanner-extreme-editor';
 import { ScannerHeader } from './ScannerHeader';
 import { ScannerIndexSelector } from './ScannerIndexSelector';
 import { ScannerNotices } from './ScannerNotices';
@@ -467,6 +464,7 @@ function ScannerWorkspace() {
       setLoadMoreError('');
       try {
         const scannerData = await fetchScannerPage(filters, offset, controller.signal);
+        if (controller.signal.aborted) return;
         setRows((current) => {
           if (offset === 0) return scannerData.rows;
           const loadedIds = new Set(current.map((row) => row.id));
@@ -848,6 +846,25 @@ function ScannerWorkspace() {
     if (operator && !editingSlopeLookback.trim()) setEditingSlopeLookback('10');
   };
 
+  const commitFieldFilter = (nextFilter: ScannerFieldFilter) => {
+    if (!editingField) return;
+    const nextIdentity = scannerFilterIdentity(nextFilter);
+    const remainingFilters = activeFieldFilters.filter((filter) => {
+      const identity = scannerFilterIdentity(filter);
+      if (editingFilterIdentity) return identity !== editingFilterIdentity;
+      if (isScannerMacdDivergenceField(editingField) || isScannerExtremeDistanceField(editingField))
+        return true;
+      return filter.field !== editingField;
+    });
+    updateFilters({
+      fieldFilters: [
+        ...remainingFilters.filter((filter) => scannerFilterIdentity(filter) !== nextIdentity),
+        nextFilter,
+      ],
+    });
+    closeFilterMenu(true);
+  };
+
   const applyFieldFilter = (overrides?: Partial<ScannerFieldFilter>) => {
     if (!editingField) return;
     const operator = overrides?.operator ?? editingOperator;
@@ -964,20 +981,7 @@ function ScannerWorkspace() {
     };
     if (isScannerExtremeDistanceField(nextFilter.field) && !isScannerFieldFilterActive(nextFilter))
       return;
-    const nextIdentity = scannerFilterIdentity(nextFilter);
-    const remainingFilters = activeFieldFilters.filter((filter) => {
-      const identity = scannerFilterIdentity(filter);
-      if (editingFilterIdentity) return identity !== editingFilterIdentity;
-      if (isScannerMacdDivergenceField(editingField)) return true;
-      return filter.field !== editingField;
-    });
-    updateFilters({
-      fieldFilters: [
-        ...remainingFilters.filter((filter) => scannerFilterIdentity(filter) !== nextIdentity),
-        nextFilter,
-      ],
-    });
-    closeFilterMenu(true);
+    commitFieldFilter(nextFilter);
   };
 
   /** Switching condition keeps the filter valid: crosses and % need a series to compare to. */
@@ -1117,9 +1121,8 @@ function ScannerWorkspace() {
     if (isScannerNewExtremeField(filter.field)) {
       return `${FILTER_LABELS[filter.field]} ${extremePeriodLabel(filter.value)}`;
     }
-    const label = isScannerExtremeDistanceField(filter.field)
-      ? extremeDistanceLabel(filter.field, filter.length)
-      : (FILTER_RAIL_LABELS[filter.field] ?? FILTER_LABELS[filter.field]);
+    if (isScannerExtremeDistanceField(filter.field)) return extremeFilterSummary(filter);
+    const label = FILTER_RAIL_LABELS[filter.field] ?? FILTER_LABELS[filter.field];
     if (filter.operator === 'missing') return `${label} no rating`;
     if (filter.field === 'analystRating') {
       const ratingPreset = contextualFilterPresetSet('analystRating')?.presets.find(
@@ -1349,7 +1352,7 @@ function ScannerWorkspace() {
     contextualPresetSet?.title ??
     (editingField
       ? isScannerExtremeDistanceField(editingField)
-        ? extremeDistanceLabel(editingField, editingLength)
+        ? FILTER_LABELS[newExtremeFieldForDistance(editingField)]
         : FILTER_LABELS[editingField]
       : 'Filters');
   const editingDialogContext =
@@ -1471,19 +1474,6 @@ function ScannerWorkspace() {
         parseScannerSupertrendAge(editingSupertrendAge) === null) ||
         (editingSupertrendAllTimeframes && editingSupertrendAgeMode !== 'current')),
   );
-
-  const editingExtremeInvalid = Boolean(
-    editingField &&
-      isScannerExtremeDistanceField(editingField) &&
-      !isScannerFieldFilterActive({
-        field: editingField,
-        operator: editingOperator,
-        value: editingValue,
-        ...(isScannerRangeOperator(editingOperator) ? { valueTo: editingValueTo } : {}),
-        length: editingLength,
-      }),
-  );
-
   return (
     <main className={styles.shell}>
       <ScannerHeader />
@@ -1681,7 +1671,12 @@ function ScannerWorkspace() {
                                 onClick={() => openFilterEditor(field)}
                               >
                                 <span>{FILTER_LABELS[field]}</span>
-                                {activeFieldFilters.some((filter) => filter.field === field) && (
+                                {activeFieldFilters.some((filter) =>
+                                  filter.field === field ||
+                                  (isScannerNewExtremeField(field) &&
+                                    isScannerExtremeDistanceField(filter.field) &&
+                                    newExtremeFieldForDistance(filter.field) === field),
+                                ) && (
                                   <Check size={15} />
                                 )}
                               </button>
@@ -1690,6 +1685,26 @@ function ScannerWorkspace() {
                         );
                       })}
                     </div>
+                  ) : isScannerExtremeDistanceField(editingField) ? (
+                    <ScannerExtremeEditor
+                      key={`${editingFilterIdentity ?? 'new'}:${editingField}`}
+                      filter={{
+                        field: editingField,
+                        operator: editingOperator,
+                        value: editingValue,
+                        valueTo: editingValueTo,
+                        length: editingLength || SCANNER_DEFAULT_EXTREME_PERIOD,
+                      }}
+                      onApply={commitFieldFilter}
+                      onRemove={
+                        editingFilterIdentity
+                          ? () => {
+                              removeFieldFilter(editingField, editingFilterIdentity);
+                              closeFilterMenu(true);
+                            }
+                          : undefined
+                      }
+                    />
                   ) : (
                     <div className={styles.filterEditor}>
                       {isScannerIndicatorField(editingField) && (
@@ -1878,27 +1893,6 @@ function ScannerWorkspace() {
                           </label>
                         </div>
                       )}
-                      {isScannerExtremeDistanceField(editingField) && (
-                        <div
-                          className={styles.indicatorParameters}
-                          aria-label="Price extreme parameters"
-                        >
-                          <label className={styles.parameterField}>
-                            <span>Period</span>
-                            <select
-                              aria-label="Period"
-                              value={editingLength || SCANNER_DEFAULT_EXTREME_PERIOD}
-                              onChange={(event) => setEditingLength(event.target.value)}
-                            >
-                              {SCANNER_EXTREME_PERIODS.map((period) => (
-                                <option key={period} value={period}>
-                                  {EXTREME_PERIOD_LABELS[period]}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        </div>
-                      )}
                       {isScannerVolumeLevelField(editingField) && (
                         <div className={styles.indicatorParameters} aria-label="S/R Vol parameters">
                           <label className={styles.parameterField}>
@@ -1979,27 +1973,6 @@ function ScannerWorkspace() {
                         </>
                       ) : (
                         <>
-                          {isScannerExtremeDistanceField(editingField) && (
-                            <label className={styles.editorField}>
-                              <span>Measure</span>
-                              <select
-                                aria-label="Measure"
-                                value={editingField}
-                                onChange={(event) => {
-                                  const measure = extremeDistanceMeasures(editingField).find(
-                                    (option) => option.field === event.target.value,
-                                  );
-                                  if (measure) setEditingField(measure.field);
-                                }}
-                              >
-                                {extremeDistanceMeasures(editingField).map((measure) => (
-                                  <option key={measure.field} value={measure.field}>
-                                    {measure.label}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                          )}
                           {isScannerMacdDivergenceField(editingField) ? (
                             <>
                               <div className={styles.valueFields}>
@@ -2468,16 +2441,6 @@ function ScannerWorkspace() {
                           {editingInputHint && (
                             <p className={styles.numericHint}>{editingInputHint}</p>
                           )}
-                          {isScannerExtremeDistanceField(editingField) && (
-                            <p className={styles.numericHint} role="status">
-                              {extremeDistanceHint(editingField)}{' '}
-                              {editingLength === 'All' &&
-                                'All Time uses the available stored daily history. '}
-                              {editingExtremeInvalid &&
-                                editingValue.trim() &&
-                                'Enter a valid percentage and put the lower bound first.'}
-                            </p>
-                          )}
                           <div className={styles.editorActions}>
                             {editingFilterIdentity && (
                               <button
@@ -2501,7 +2464,6 @@ function ScannerWorkspace() {
                                 editingSlopeIncomplete ||
                                 editingPivotBarsIncomplete ||
                                 editingSupertrendAgeIncomplete ||
-                                editingExtremeInvalid ||
                                 (isScannerCrossField(editingField) &&
                                   editingLength === editingLength2) ||
                                 (isScannerRangeOperator(editingOperator) && !editingValueTo.trim())
