@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
 
 import { signInAsTestUser } from './support/session';
 
@@ -39,52 +40,54 @@ const createMockStockCandles = (basePrice: number) => {
 };
 
 const installAppMocks = async (page: Page) => {
-  await page.addInitScript(() => {
-    class MockWebSocket {
-      static readonly CONNECTING = 0;
-      static readonly OPEN = 1;
-      static readonly CLOSING = 2;
-      static readonly CLOSED = 3;
+  await page.addInitScript(
+    ({ storageKey }) => {
+      class MockWebSocket {
+        static readonly CONNECTING = 0;
+        static readonly OPEN = 1;
+        static readonly CLOSING = 2;
+        static readonly CLOSED = 3;
 
-      readyState = MockWebSocket.OPEN;
-      onclose: ((event: Event) => void) | null = null;
-      onerror: ((event: Event) => void) | null = null;
-      onmessage: ((event: MessageEvent) => void) | null = null;
-      onopen: ((event: Event) => void) | null = null;
+        readyState = MockWebSocket.OPEN;
+        onclose: ((event: Event) => void) | null = null;
+        onerror: ((event: Event) => void) | null = null;
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        onopen: ((event: Event) => void) | null = null;
 
-      constructor(readonly url: string) {}
+        constructor(readonly url: string) {}
 
-      addEventListener() {}
-      close() {}
-      removeEventListener() {}
-      send() {}
-    }
-
-    class MockEventSource extends EventTarget {
-      static readonly CONNECTING = 0;
-      static readonly OPEN = 1;
-      static readonly CLOSED = 2;
-
-      readyState = MockEventSource.OPEN;
-      onerror: ((event: Event) => void) | null = null;
-      onmessage: ((event: MessageEvent) => void) | null = null;
-      onopen: ((event: Event) => void) | null = null;
-
-      constructor(readonly url: string) {
-        super();
-        window.setTimeout(() => this.onopen?.(new Event('open')), 0);
+        addEventListener() {}
+        close() {}
+        removeEventListener() {}
+        send() {}
       }
 
-      close() {
-        this.readyState = MockEventSource.CLOSED;
-      }
-    }
+      class MockEventSource extends EventTarget {
+        static readonly CONNECTING = 0;
+        static readonly OPEN = 1;
+        static readonly CLOSED = 2;
 
-    Object.assign(window, { EventSource: MockEventSource, WebSocket: MockWebSocket });
-    window.localStorage.setItem('procharting.chartLayouts', '[]');
-    window.localStorage.removeItem('procharting.activeChartLayoutId');
-    window.localStorage.setItem('procharting.drawings', '[]');
-  });
+        readyState = MockEventSource.OPEN;
+        onerror: ((event: Event) => void) | null = null;
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        onopen: ((event: Event) => void) | null = null;
+
+        constructor(readonly url: string) {
+          super();
+          window.setTimeout(() => this.onopen?.(new Event('open')), 0);
+        }
+
+        close() {
+          this.readyState = MockEventSource.CLOSED;
+        }
+      }
+
+      Object.assign(window, { EventSource: MockEventSource, WebSocket: MockWebSocket });
+      window.localStorage.removeItem(storageKey);
+      window.localStorage.setItem('procharting.drawings', '[]');
+    },
+    { storageKey: TEST_ACCOUNT_LAYOUT_STORAGE_KEY },
+  );
 
   await page.route(
     (url) => url.pathname === '/rest/v1/chart_layouts',

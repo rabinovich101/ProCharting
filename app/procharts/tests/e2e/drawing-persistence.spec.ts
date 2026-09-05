@@ -147,7 +147,6 @@ test.describe('drawing persistence across tabs', () => {
           origin: E2E_BASE_URL,
           localStorage: [
             { name: DRAWINGS_STORAGE_KEY, value: JSON.stringify([SEEDED_DRAWING]) },
-            { name: 'procharting.chartLayouts', value: '[]' },
           ],
         },
       ],

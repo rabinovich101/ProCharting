@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
 
 import { signInAsTestUser } from './support/session';
 
@@ -35,7 +36,7 @@ const installAppMocks = async (
   { disableWebLocks = false }: { disableWebLocks?: boolean } = {},
 ) => {
   await page.addInitScript(
-    ([alertStorageKey, initializedKey, shouldDisableWebLocks]) => {
+    ({ storageKey, value: [alertStorageKey, initializedKey, shouldDisableWebLocks] }) => {
       class MockWebSocket {
         static readonly CONNECTING = 0;
         static readonly OPEN = 1;
@@ -88,13 +89,15 @@ const installAppMocks = async (
       // first document so the same test can verify localStorage persistence after navigation.
       if (!window.sessionStorage.getItem(initializedKey)) {
         window.sessionStorage.setItem(initializedKey, 'true');
-        window.localStorage.setItem('procharting.chartLayouts', '[]');
-        window.localStorage.removeItem('procharting.activeChartLayoutId');
+        window.localStorage.removeItem(storageKey);
         window.localStorage.setItem('procharting.drawings', '[]');
         window.localStorage.removeItem(alertStorageKey);
       }
     },
-    [ALERT_STORAGE_KEY, INITIALIZED_KEY, disableWebLocks] as const,
+    {
+      storageKey: TEST_ACCOUNT_LAYOUT_STORAGE_KEY,
+      value: [ALERT_STORAGE_KEY, INITIALIZED_KEY, disableWebLocks] as const,
+    },
   );
 
   await page.route(
@@ -229,7 +232,7 @@ test.describe('TradingView-style chart alerts', () => {
     await installAppMocks(page);
     await page.goto('/');
 
-    const createAlertButton = page.getByRole('button', { name: 'Create alert', exact: true });
+    const createAlertButton = page.locator('.chart-topbar').getByRole('button', { name: 'Create alert', exact: true });
     await expect(createAlertButton).toBeVisible({ timeout: 60_000 });
     await createAlertButton.click();
 

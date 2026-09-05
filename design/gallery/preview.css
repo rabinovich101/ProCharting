@@ -283,6 +283,26 @@ html, body {
 .pc-menu-item:focus-visible { background: var(--surface-2); }
 .pc-menu-item.is-active { background: var(--accent-soft); }
 .pc-menu-item.is-danger { color: var(--negative); }
+/* Existing header-menu-row variants used by Manage layouts. */
+.pc-menu-item.is-header-row { min-height: 32px; padding: 0 8px; }
+.pc-menu-item.is-stacked {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 2px;
+  justify-content: center;
+  min-height: 52px;
+  white-space: normal;
+}
+.pc-menu-item.is-stacked small,
+.pc-menu-status {
+  color: var(--text-muted);
+  font-size: var(--type-label-dense-size);
+}
+.pc-menu-item.is-header-row.is-focus,
+.pc-menu-item.is-header-row:focus-visible {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+}
 .pc-menu-check {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-xs);

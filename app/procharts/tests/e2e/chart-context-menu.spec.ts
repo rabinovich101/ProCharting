@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
 
 import { signInAsTestUser } from './support/session';
 
@@ -116,6 +117,15 @@ test.beforeEach(async ({ page }) => {
   await signInAsTestUser(page);
   await installMocks(page);
   await page.goto('/');
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (storageKey) =>
+          JSON.parse(window.localStorage.getItem(storageKey) ?? '{"layouts":[]}').layouts.length,
+        TEST_ACCOUNT_LAYOUT_STORAGE_KEY,
+      ),
+    )
+    .toBeGreaterThan(0);
 });
 
 test('main price canvas opens the TradingView chart menu and its template flyout', async ({ page }) => {
@@ -210,25 +220,31 @@ test('chart menu actions use existing chart surfaces and dismiss outside', async
 });
 
 test('indicator canvases never open the chart context menu', async ({ page }) => {
-  await page.evaluate(() => {
-    const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
-    const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
-    const layout = layouts.find((candidate: { id?: string }) => candidate.id === activeLayoutId) ?? layouts[0];
-    layout.indicators = [
-      ...layout.indicators.filter(
-        (indicator: { definitionId: string }) => indicator.definitionId !== 'rsi',
-      ),
-      {
-        id: 'rsi-context-menu-test',
-        definitionId: 'rsi',
-        visible: true,
-        settings: { period: 14, source: 'close', color: '#7e57c2' },
-      },
-    ];
-    layout.updatedAt = Date.now();
-    window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
-    window.localStorage.setItem('procharting.activeChartLayoutId', layout.id);
-  });
+  await page.evaluate(
+    ({ storageKey }) => {
+      const storedLayoutState = JSON.parse(
+        window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}',
+      );
+      const layouts = storedLayoutState.layouts;
+      const activeLayoutId = storedLayoutState.activeId;
+      const layout =
+        layouts.find((candidate: { id?: string }) => candidate.id === activeLayoutId) ?? layouts[0];
+      layout.indicators = [
+        ...layout.indicators.filter(
+          (indicator: { definitionId: string }) => indicator.definitionId !== 'rsi',
+        ),
+        {
+          id: 'rsi-context-menu-test',
+          definitionId: 'rsi',
+          visible: true,
+          settings: { period: 14, source: 'close', color: '#7e57c2' },
+        },
+      ];
+      layout.updatedAt = Date.now();
+      window.localStorage.setItem(storageKey, JSON.stringify({ layouts, activeId: layout.id }));
+    },
+    { storageKey: TEST_ACCOUNT_LAYOUT_STORAGE_KEY },
+  );
   await page.reload();
 
   const indicatorCanvas = page.locator('.chart-indicator-canvas').first();
@@ -247,31 +263,37 @@ test('indicator canvases never open the chart context menu', async ({ page }) =>
 test('removing pane indicators preserves shared indicators on sibling charts in one undo step', async ({
   page,
 }) => {
-  await page.evaluate(() => {
-    const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
-    const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
-    const layout = layouts.find((candidate: { id?: string }) => candidate.id === activeLayoutId) ?? layouts[0];
-    if (!layout?.panes?.[0]) throw new Error('Expected the default chart layout.');
-    layout.selectedLayoutId = '2-vertical';
-    layout.panes = [layout.panes[0], structuredClone(layout.panes[0])];
-    layout.indicators = [
-      {
-        id: 'shared-sma-context-menu-test',
-        definitionId: 'sma',
-        visible: true,
-        settings: { period: 20, source: 'close', color: '#f5c84b' },
-      },
-      {
-        id: 'shared-rsi-context-menu-test',
-        definitionId: 'rsi',
-        visible: true,
-        settings: { period: 14, source: 'close', color: '#7e57c2' },
-      },
-    ];
-    layout.updatedAt = Date.now();
-    window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
-    window.localStorage.setItem('procharting.activeChartLayoutId', layout.id);
-  });
+  await page.evaluate(
+    ({ storageKey }) => {
+      const storedLayoutState = JSON.parse(
+        window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}',
+      );
+      const layouts = storedLayoutState.layouts;
+      const activeLayoutId = storedLayoutState.activeId;
+      const layout =
+        layouts.find((candidate: { id?: string }) => candidate.id === activeLayoutId) ?? layouts[0];
+      if (!layout?.panes?.[0]) throw new Error('Expected the default chart layout.');
+      layout.selectedLayoutId = '2-vertical';
+      layout.panes = [layout.panes[0], structuredClone(layout.panes[0])];
+      layout.indicators = [
+        {
+          id: 'shared-sma-context-menu-test',
+          definitionId: 'sma',
+          visible: true,
+          settings: { period: 20, source: 'close', color: '#f5c84b' },
+        },
+        {
+          id: 'shared-rsi-context-menu-test',
+          definitionId: 'rsi',
+          visible: true,
+          settings: { period: 14, source: 'close', color: '#7e57c2' },
+        },
+      ];
+      layout.updatedAt = Date.now();
+      window.localStorage.setItem(storageKey, JSON.stringify({ layouts, activeId: layout.id }));
+    },
+    { storageKey: TEST_ACCOUNT_LAYOUT_STORAGE_KEY },
+  );
   await page.reload();
 
   await expect(getPriceCanvas(page, 1)).toHaveAttribute('data-candle-count', /[1-9]\d*/);
@@ -295,19 +317,22 @@ test('removing pane indicators preserves shared indicators on sibling charts in 
 
   await expect
     .poll(() =>
-      page.evaluate(() => {
-        const layouts = JSON.parse(
-          window.localStorage.getItem('procharting.chartLayouts') ?? '[]',
-        );
-        const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
-        const layout =
-          layouts.find((candidate: { id?: string }) => candidate.id === activeLayoutId) ??
-          layouts[0];
-        return layout?.indicators?.map(
-          (indicator: { excludedPaneIndexes?: number[] }) =>
-            indicator.excludedPaneIndexes ?? [],
-        );
-      }),
+      page.evaluate(
+        ({ storageKey }) => {
+          const storedLayoutState = JSON.parse(
+            window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}',
+          );
+          const layouts = storedLayoutState.layouts;
+          const activeLayoutId = storedLayoutState.activeId;
+          const layout =
+            layouts.find((candidate: { id?: string }) => candidate.id === activeLayoutId) ??
+            layouts[0];
+          return layout?.indicators?.map(
+            (indicator: { excludedPaneIndexes?: number[] }) => indicator.excludedPaneIndexes ?? [],
+          );
+        },
+        { storageKey: TEST_ACCOUNT_LAYOUT_STORAGE_KEY },
+      ),
     )
     .toEqual([[0], [0]]);
 

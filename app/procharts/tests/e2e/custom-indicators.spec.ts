@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
 
 import { signInAsTestUser } from './support/session';
 
@@ -231,30 +232,35 @@ test.describe('shared ProScript indicators', () => {
 
     await expect
       .poll(() =>
-        page.evaluate(() => {
-          const rawLayouts = window.localStorage.getItem('procharting.chartLayouts');
-          const layouts = rawLayouts ? JSON.parse(rawLayouts) : [];
-          const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
-          const activeLayout = Array.isArray(layouts)
-            ? layouts.find((candidate: { id?: string }) => candidate.id === activeLayoutId)
-            : null;
-          const activeIndicator = activeLayout?.indicators?.find(
-            (candidate: { proScript?: { scriptId?: string } }) =>
-              candidate.proScript?.scriptId === 'shared-momentum',
-          );
+        page.evaluate(
+          ({ storageKey }) => {
+            const storedLayoutState = JSON.parse(
+              window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}',
+            );
+            const layouts = storedLayoutState.layouts;
+            const activeLayoutId = storedLayoutState.activeId;
+            const activeLayout = Array.isArray(layouts)
+              ? layouts.find((candidate: { id?: string }) => candidate.id === activeLayoutId)
+              : null;
+            const activeIndicator = activeLayout?.indicators?.find(
+              (candidate: { proScript?: { scriptId?: string } }) =>
+                candidate.proScript?.scriptId === 'shared-momentum',
+            );
 
-          return {
-            localCatalog: window.localStorage.getItem('procharting.proscript.indicators.v1'),
-            snapshot: activeIndicator
-              ? {
-                  definitionId: activeIndicator.definitionId,
-                  pane: activeIndicator.proScript?.pane,
-                  source: activeIndicator.proScript?.source,
-                  title: activeIndicator.proScript?.title,
-                }
-              : null,
-          };
-        }),
+            return {
+              localCatalog: window.localStorage.getItem('procharting.proscript.indicators.v1'),
+              snapshot: activeIndicator
+                ? {
+                    definitionId: activeIndicator.definitionId,
+                    pane: activeIndicator.proScript?.pane,
+                    source: activeIndicator.proScript?.source,
+                    title: activeIndicator.proScript?.title,
+                  }
+                : null,
+            };
+          },
+          { storageKey: TEST_ACCOUNT_LAYOUT_STORAGE_KEY },
+        ),
       )
       .toEqual({
         localCatalog: null,
@@ -311,7 +317,7 @@ test.describe('shared ProScript indicators', () => {
 
     const authDialog = page.getByRole('dialog', { name: 'Sign up' });
     await expect(authDialog).toBeVisible();
-    await expect(authDialog).toContainText('Sign up to use indicators.');
+    await expect(authDialog).toContainText(/Account access required\s*indicators/i);
     await expect(page.getByRole('dialog', { name: 'Indicators, metrics, and strategies' })).toHaveCount(0);
     await expect(page.getByRole('dialog', { name: 'Publish indicator' })).toHaveCount(0);
     await expectInsideViewport(page, authDialog);

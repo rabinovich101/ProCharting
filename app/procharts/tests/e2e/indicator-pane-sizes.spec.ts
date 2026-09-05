@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
 
 import { E2E_BASE_URL, signInAsTestUser } from './support/session';
 
@@ -259,90 +260,138 @@ const dragResizeHandle = async (page: Page, handleIndex: number, distance: numbe
  * is a separate surface with its own coverage.
  */
 const addOscillatorIndicators = async (page: Page) => {
-  await page.evaluate(() => {
-    const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
-    const layout = layouts[0];
-    layout.indicators = [
-      ...layout.indicators.filter(
-        (indicator: { definitionId: string }) => indicator.definitionId !== 'rsi' && indicator.definitionId !== 'macd',
-      ),
-      { id: 'rsi-seed', definitionId: 'rsi', visible: true, settings: { period: 14, source: 'close', color: '#7e57c2' } },
-      {
-        id: 'macd-seed',
-        definitionId: 'macd',
-        visible: true,
-        settings: { fastPeriod: 12, slowPeriod: 26, signalPeriod: 9, source: 'close', color: '#2962ff' },
-      },
-    ];
-    layout.updatedAt = Date.now();
-    window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
-  });
+  await page.evaluate(
+    ({ storageKey }) => {
+      const storedLayoutState = JSON.parse(
+        window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}',
+      );
+      const layouts = storedLayoutState.layouts;
+      const layout = layouts[0];
+      layout.indicators = [
+        ...layout.indicators.filter(
+          (indicator: { definitionId: string }) =>
+            indicator.definitionId !== 'rsi' && indicator.definitionId !== 'macd',
+        ),
+        {
+          id: 'rsi-seed',
+          definitionId: 'rsi',
+          visible: true,
+          settings: { period: 14, source: 'close', color: '#7e57c2' },
+        },
+        {
+          id: 'macd-seed',
+          definitionId: 'macd',
+          visible: true,
+          settings: {
+            fastPeriod: 12,
+            slowPeriod: 26,
+            signalPeriod: 9,
+            source: 'close',
+            color: '#2962ff',
+          },
+        },
+      ];
+      layout.updatedAt = Date.now();
+      window.localStorage.setItem(
+        storageKey,
+        JSON.stringify({ layouts, activeId: storedLayoutState.activeId }),
+      );
+    },
+    { storageKey: TEST_ACCOUNT_LAYOUT_STORAGE_KEY },
+  );
   await page.reload();
   await waitForOscillatorPanes(page);
 };
 
 /** Seeds one visible lower-pane indicator and no rows in the price indicator legend. */
 const addOscillatorOnlyIndicator = async (page: Page) => {
-  await page.evaluate(() => {
-    const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
-    const layout = layouts[0];
-    layout.indicators = [
-      {
-        id: 'rsi-only-seed',
-        definitionId: 'rsi',
-        visible: true,
-        settings: { period: 14, source: 'close', color: '#7e57c2' },
-      },
-    ];
-    layout.updatedAt = Date.now();
-    window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
-  });
+  await page.evaluate(
+    ({ storageKey }) => {
+      const storedLayoutState = JSON.parse(
+        window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}',
+      );
+      const layouts = storedLayoutState.layouts;
+      const layout = layouts[0];
+      layout.indicators = [
+        {
+          id: 'rsi-only-seed',
+          definitionId: 'rsi',
+          visible: true,
+          settings: { period: 14, source: 'close', color: '#7e57c2' },
+        },
+      ];
+      layout.updatedAt = Date.now();
+      window.localStorage.setItem(
+        storageKey,
+        JSON.stringify({ layouts, activeId: storedLayoutState.activeId }),
+      );
+    },
+    { storageKey: TEST_ACCOUNT_LAYOUT_STORAGE_KEY },
+  );
   await page.reload();
   await expect(page.locator('.chart-indicator-pane-row')).toHaveCount(1);
 };
 
 /** Leaves only Volume while the legend is configured to show inputs that Volume does not have. */
 const addInputlessPriceIndicatorWithInputsOnlyLegend = async (page: Page) => {
-  await page.evaluate(() => {
-    const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
-    const layout = layouts[0];
-    const volumeIndicator = layout.indicators.find(
-      (indicator: { definitionId: string }) => indicator.definitionId === 'volume',
-    );
-    if (!volumeIndicator) throw new Error('Expected the default layout to contain Volume.');
+  await page.evaluate(
+    ({ storageKey }) => {
+      const storedLayoutState = JSON.parse(
+        window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}',
+      );
+      const layouts = storedLayoutState.layouts;
+      const layout = layouts[0];
+      const volumeIndicator = layout.indicators.find(
+        (indicator: { definitionId: string }) => indicator.definitionId === 'volume',
+      );
+      if (!volumeIndicator) throw new Error('Expected the default layout to contain Volume.');
 
-    layout.indicators = [volumeIndicator];
-    layout.chartSettings = {
-      ...layout.chartSettings,
-      showIndicatorLegend: false,
-      showIndicatorLegendTitles: false,
-      showIndicatorLegendInputs: true,
-    };
-    layout.updatedAt = Date.now();
-    window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
-  });
+      layout.indicators = [volumeIndicator];
+      layout.chartSettings = {
+        ...layout.chartSettings,
+        showIndicatorLegend: false,
+        showIndicatorLegendTitles: false,
+        showIndicatorLegendInputs: true,
+      };
+      layout.updatedAt = Date.now();
+      window.localStorage.setItem(
+        storageKey,
+        JSON.stringify({ layouts, activeId: storedLayoutState.activeId }),
+      );
+    },
+    { storageKey: TEST_ACCOUNT_LAYOUT_STORAGE_KEY },
+  );
   await page.reload();
   await expect(page.getByRole('button', { name: 'Indicators, 1 active' })).toBeVisible();
 };
 
 /** Seeds `count` price overlays without adding lower panes, so every row lands in the price stack. */
 const addPriceIndicators = async (page: Page, count: number) => {
-  await page.evaluate((total) => {
-    const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
-    const layout = layouts[0];
-    layout.indicators = Array.from({ length: total }, (_unused, index) => ({
-      id: `legend-sma-${index}`,
-      definitionId: 'sma',
-      visible: true,
-      settings: {
-        period: 10 + index * 3,
-        source: 'close',
-        color: '#f5c84b',
-      },
-    }));
-    layout.updatedAt = Date.now();
-    window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
-  }, count);
+  await page.evaluate(
+    ({ storageKey, value: total }) => {
+      const storedLayoutState = JSON.parse(
+        window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}',
+      );
+      const layouts = storedLayoutState.layouts;
+      const layout = layouts[0];
+      layout.indicators = Array.from({ length: total }, (_unused, index) => ({
+        id: `legend-sma-${index}`,
+        definitionId: 'sma',
+        visible: true,
+        settings: {
+          period: 10 + index * 3,
+          source: 'close',
+          color: '#f5c84b',
+        },
+      }));
+      layout.updatedAt = Date.now();
+      window.localStorage.setItem(
+        storageKey,
+        JSON.stringify({ layouts, activeId: storedLayoutState.activeId }),
+      );
+    },
+    { storageKey: TEST_ACCOUNT_LAYOUT_STORAGE_KEY, value: count },
+  );
   await page.reload();
   await expect(page.locator('#price-indicator-legend-0 .indicator-legend-row')).toHaveCount(count);
 };
@@ -609,12 +658,16 @@ test.describe('indicator pane sizes', () => {
     expect(await getVisualRowIds(page)).toEqual([macdId, 'price']);
     await expect
       .poll(() =>
-        page.evaluate(() => {
-          const layout = JSON.parse(
-            window.localStorage.getItem('procharting.chartLayouts') ?? '[]',
-          )[0];
-          return layout?.panes?.[0]?.paneStackState?.priceRowIndex;
-        }),
+        page.evaluate(
+          ({ storageKey }) => {
+            const storedLayoutState = JSON.parse(
+              window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}',
+            );
+            const layout = storedLayoutState.layouts[0];
+            return layout?.panes?.[0]?.paneStackState?.priceRowIndex;
+          },
+          { storageKey: TEST_ACCOUNT_LAYOUT_STORAGE_KEY },
+        ),
       )
       .toBe(2);
 
@@ -870,12 +923,16 @@ test.describe('indicator pane sizes', () => {
 
     await expect
       .poll(() =>
-        page.evaluate(() => {
-          const layout = JSON.parse(
-            window.localStorage.getItem('procharting.chartLayouts') ?? '[]',
-          )[0];
-          return layout?.panes?.[0]?.paneStackState?.collapsedIndicatorIndexes ?? [];
-        }),
+        page.evaluate(
+          ({ storageKey }) => {
+            const storedLayoutState = JSON.parse(
+              window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}',
+            );
+            const layout = storedLayoutState.layouts[0];
+            return layout?.panes?.[0]?.paneStackState?.collapsedIndicatorIndexes ?? [];
+          },
+          { storageKey: TEST_ACCOUNT_LAYOUT_STORAGE_KEY },
+        ),
       )
       .toEqual([0, 1]);
     // The blob also carries the bar's geometry (see `workspace-ui-state.ts`); what this
@@ -923,12 +980,16 @@ test.describe('indicator pane sizes', () => {
     await expect(restoredMacdRow).toHaveAttribute('data-maximized', 'true');
     await expect
       .poll(() =>
-        page.evaluate(() => {
-          const layout = JSON.parse(
-            window.localStorage.getItem('procharting.chartLayouts') ?? '[]',
-          )[0];
-          return layout?.panes?.[0]?.paneStackState?.maximizedRow;
-        }),
+        page.evaluate(
+          ({ storageKey }) => {
+            const storedLayoutState = JSON.parse(
+              window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}',
+            );
+            const layout = storedLayoutState.layouts[0];
+            return layout?.panes?.[0]?.paneStackState?.maximizedRow;
+          },
+          { storageKey: TEST_ACCOUNT_LAYOUT_STORAGE_KEY },
+        ),
       )
       .toBe(1);
 
@@ -1020,7 +1081,13 @@ test.describe('indicator pane sizes', () => {
 
     // The sizes are written into the saved layout, not a side channel.
     const savedPercents = await page.evaluate(
-      () => JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]')[0]?.panes?.[0]?.paneStackPercents,
+      ({ storageKey }) => {
+        const storedLayoutState = JSON.parse(
+          window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}',
+        );
+        return storedLayoutState.layouts[0]?.panes?.[0]?.paneStackPercents;
+      },
+      { storageKey: TEST_ACCOUNT_LAYOUT_STORAGE_KEY },
     );
     expect(savedPercents).toHaveLength(3);
 
@@ -1154,7 +1221,13 @@ test.describe('indicator pane sizes', () => {
 
     // And the seed is not pushed back over it.
     const stored = await page.evaluate(
-      () => JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]')[0]?.panes?.[0]?.paneStackPercents,
+      ({ storageKey }) => {
+        const storedLayoutState = JSON.parse(
+          window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}',
+        );
+        return storedLayoutState.layouts[0]?.panes?.[0]?.paneStackPercents;
+      },
+      { storageKey: TEST_ACCOUNT_LAYOUT_STORAGE_KEY },
     );
     expect(stored).toEqual([72, 28]);
   });

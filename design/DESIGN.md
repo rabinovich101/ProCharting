@@ -323,6 +323,26 @@ components:
   menu-item-active:
     backgroundColor: "{colors.accent-soft}"
     check: "{colors.accent} box with {colors.accent-contrast} tick"
+  menu-header-row:
+    extends: menu-item
+    minHeight: 32px
+    padding: 0 8px
+  menu-header-row-stacked:
+    extends: menu-header-row
+    minHeight: 52px
+    gap: 2px
+    descriptionColor: "{colors.text-muted}"
+    descriptionTypography: "{typography.label-dense}"
+  menu-header-row-hover:
+    backgroundColor: "{colors.surface-2}"
+  menu-header-row-focus:
+    backgroundColor: "{colors.surface-2}"
+    shadow: "inset 0 0 0 2px {colors.focus-ring}"
+  menu-header-row-disabled:
+    opacity: 0.45
+  menu-header-status:
+    textColor: "{colors.text-muted}"
+    typography: "{typography.label-dense}"
   scanner-filter-deck:
     backgroundColor: "{colors.surface-1}"
     border: "1px solid {colors.border-subtle}"
@@ -1416,6 +1436,32 @@ Floating dropdowns and context menus.
   accent fill, contrast tick).
 - Right-aligned shortcut hints in `{typography.price-mono}` muted.
 - Section separators: 1px `{colors.border-subtle}` with 4px block margins.
+
+**Manage layouts: browser import and sync recovery** — drawn in
+`gallery/components/menus.html#account-layout-sync`, reusing the menu shell,
+existing `header-menu-row` / `.stacked` dimensions, and `header-panel-status`.
+Plain header rows have a 32px minimum height and `0 8px` padding. Stacked rows
+have a 52px minimum height, a 2px label/description gap, and left-aligned copy.
+Descriptions and status use muted `{typography.label-dense}` text. Hover uses
+`{colors.surface-2}`; keyboard focus adds the inset 2px `{colors.focus-ring}`.
+Pending actions use the existing 45% disabled opacity. These are commands, so
+they have no committed/selected state.
+
+- When browser layouts are available, show **Import browser layouts** with the
+  description **Copy layouts saved in this browser to this account**. It is an
+  explicit copy action into the signed-in account, never an automatic import.
+  Invalid browser snapshots show **Could not import browser layouts. Please try
+  again.** and preserve the account library; the import action remains available.
+- A failed deletion shows **Could not delete layout. Please try again.** in the
+  existing status area. Keep the saved row and its existing Remove action until
+  deletion succeeds; the user can retry that action after a failure.
+- A failed account read shows **Could not load account layouts. Please try
+  again.** A failed upload shows **Could not save account layouts. Please try
+  again.** Show the plain **Retry sync** action for these load/save failures.
+  Keep the menu usable; a loading retry clears the failure prompt until its result arrives.
+
+The gallery was compared with the existing menu reference in both themes using
+Playwright. This behavior adds no tokens or new app component styling.
 
 **`menu-item -locked`** — an account-only row shown to a signed-out visitor
 (every timeframe except 1D, for example).
