@@ -28,6 +28,7 @@ import {
   getStockProviderMode,
   type StockProviderMode,
   YAHOO_SYMBOL_PATTERN,
+  type StockCandleFetchResult,
 } from './upstream/stocks.ts';
 import { dedupeAndSort, filterValidProviderCandles, isVenue, type Venue } from './types.ts';
 
@@ -76,7 +77,7 @@ const parseDateArg = (value: string, name: string): number => {
   return time;
 };
 
-const normalizeSymbol = (symbol: string) => symbol.trim().toUpperCase();
+const normalizeSymbol = (symbol: string): string => symbol.trim().toUpperCase();
 
 const validateSymbols = (symbols: string[]): string[] => {
   const normalized = symbols.map(normalizeSymbol).filter(Boolean);
@@ -170,9 +171,9 @@ export const parseArgs = (argv: string[]): BackfillArgs => {
   };
 };
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, ms));
 
-const formatDay = (time: number) => new Date(time).toISOString().slice(0, 10);
+const formatDay = (time: number): string => new Date(time).toISOString().slice(0, 10);
 
 export interface BackfillWindow {
   start: number;
@@ -206,7 +207,7 @@ const DEFAULT_BACKFILL_DEPENDENCIES = {
   // backwards from "now" (`clampStockHistoryStart`), so a fixture with fixed dates
   // silently changes meaning as real time passes and eventually stops exercising the
   // case it was written for.
-  now: () => Date.now(),
+  now: (): number => Date.now(),
   sleep,
   updateIngestionState,
   updateTailCursor,
@@ -235,7 +236,7 @@ export const backfillSeries = async (
     );
   }
 
-  const fetchSeriesWindow = async (start: number, end: number) => {
+  const fetchSeriesWindow = async (start: number, end: number): Promise<StockCandleFetchResult> => {
     try {
       const result = await dependencies.fetchStockCandlesWithProvider(
         symbol,
@@ -489,7 +490,7 @@ export const backfillSeries = async (
   console.log(`[backfill] ${args.venue}:${symbol} ${interval}: done, ${total} rows written`);
 };
 
-const main = async () => {
+const main = async (): Promise<void> => {
   if (!config.databaseUrl) {
     throw new Error('DATABASE_URL is required.');
   }

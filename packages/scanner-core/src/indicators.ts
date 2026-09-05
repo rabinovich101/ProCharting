@@ -253,19 +253,19 @@ export const INDICATOR_SMOOTHING_OPTIONS: IndicatorSmoothingType[] = ['RMA', 'SM
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
-export const clampValue = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+export const clampValue = (value: number, min: number, max: number): number => Math.min(Math.max(value, min), max);
 
-export const sanitizePeriod = (value: number | undefined, fallback: number, min = 1, max = 500) => {
+export const sanitizePeriod = (value: number | undefined, fallback: number, min = 1, max = 500): number => {
   if (value === undefined || Number.isNaN(value)) return fallback;
   return clampValue(Math.round(value), min, max);
 };
 
-export const sanitizeFloat = (value: number | undefined, fallback: number, min: number, max: number) => {
+export const sanitizeFloat = (value: number | undefined, fallback: number, min: number, max: number): number => {
   if (value === undefined || Number.isNaN(value)) return fallback;
   return clampValue(value, min, max);
 };
 
-export const getSourceValue = (candle: Candle, source: IndicatorSource = 'close') => {
+export const getSourceValue = (candle: Candle, source: IndicatorSource = 'close'): number => {
   switch (source) {
     case 'open':
       return candle.open;
@@ -324,7 +324,7 @@ const columnsFor = (candles: Candle[]): CandleColumnCache => {
   return created;
 };
 
-export const getSourceValues = (candles: Candle[], source: IndicatorSource = 'close') => {
+export const getSourceValues = (candles: Candle[], source: IndicatorSource = 'close'): number[] => {
   const columns = columnsFor(candles);
   const sources = (columns.sources ??= new Map<IndicatorSource, number[]>());
   const cached = sources.get(source);
@@ -521,10 +521,10 @@ export const weightedMovingAverageNullable = (values: Series, period: number): S
   return result;
 };
 
-export const calculateMovingAverageValues = (values: number[], period: number, maType: IndicatorMaType) =>
+export const calculateMovingAverageValues = (values: number[], period: number, maType: IndicatorMaType): Series =>
   maType === 'SMA' ? simpleMovingAverageValues(values, period) : exponentialMovingAverageValues(values, period);
 
-export const calculateMovingAverageNullable = (values: Series, period: number, maType: IndicatorMaType) =>
+export const calculateMovingAverageNullable = (values: Series, period: number, maType: IndicatorMaType): Series =>
   maType === 'SMA' ? simpleMovingAverageNullable(values, period) : exponentialMovingAverageNullable(values, period);
 
 export const smoothedAverageBy = (values: number[], period: number, smoothing: IndicatorSmoothingType): Series => {
@@ -742,7 +742,7 @@ export const mcginleyDynamicValues = (values: number[], period: number): Series 
   return result;
 };
 
-export const calculateBollingerBands = (values: number[], period: number, stdDev: number) => {
+export const calculateBollingerBands = (values: number[], period: number, stdDev: number): { basis: Series; upper: Series; lower: Series; } => {
   const basis = simpleMovingAverageValues(values, period);
   const deviation = standardDeviationValues(values, period);
   const upper: Series = values.map((_, index) =>
@@ -875,7 +875,7 @@ export const calculateMacdSeries = (
   signalPeriod: number,
   oscillatorMaType: IndicatorMaType,
   signalMaType: IndicatorMaType
-) => {
+): { macd: Series; signal: Series; histogram: Series; } => {
   const fast = calculateMovingAverageValues(values, fastPeriod, oscillatorMaType);
   const slow = calculateMovingAverageValues(values, slowPeriod, oscillatorMaType);
   const macd: Series = values.map((_, index) =>
@@ -980,7 +980,7 @@ export const calculateMacdDivergenceSignals = (
     pivots: OscillatorPivot[],
     direction: MacdDivergenceDirection,
     diverges: (previous: OscillatorPivot, current: OscillatorPivot) => boolean
-  ) => {
+  ): void => {
     for (let pivot = 1; pivot < pivots.length; pivot += 1) {
       const previous = pivots[pivot - 1];
       const current = pivots[pivot];
@@ -1016,7 +1016,7 @@ export const calculateMacdDivergenceSignals = (
   return signals.sort((first, second) => first.toIndex - second.toIndex);
 };
 
-export const calculateDonchianSeries = (candles: Candle[], period: number) => {
+export const calculateDonchianSeries = (candles: Candle[], period: number): { upper: Series; lower: Series; middle: Series; } => {
   const upper = highestValues(candles.map((candle) => candle.high), period);
   const lower = lowestValues(candles.map((candle) => candle.low), period);
   const middle: Series = candles.map((_, index) =>
@@ -1036,7 +1036,7 @@ export const calculateKeltnerSeries = (
   period: number,
   atrPeriod: number,
   multiplier: number
-) => {
+): { basis: Series; upper: Series; lower: Series; } => {
   const basis = exponentialMovingAverageValues(values, period);
   const atr = averageTrueRangeValues(candles, atrPeriod);
   return {
@@ -1046,7 +1046,7 @@ export const calculateKeltnerSeries = (
   };
 };
 
-export const calculateSupertrendSeries = (candles: Candle[], atrPeriod: number, factor: number) => {
+export const calculateSupertrendSeries = (candles: Candle[], atrPeriod: number, factor: number): { supertrend: Series; direction: (1 | -1 | null)[]; } => {
   const atr = averageTrueRangeValues(candles, atrPeriod);
   const upperBand = emptySeries(candles.length);
   const lowerBand = emptySeries(candles.length);
@@ -1143,7 +1143,7 @@ export const calculateVolatilityStopSeries = (
   source: IndicatorSource,
   period: number,
   multiplier: number
-) => {
+): { stop: Series; direction: (1 | -1 | null)[]; } => {
   const atr = averageTrueRangeValues(candles, period);
   const stop = emptySeries(candles.length);
   const direction: Array<1 | -1 | null> = new Array(candles.length).fill(null);
@@ -1202,7 +1202,7 @@ export const calculateIchimokuSeries = (
   basePeriod: number,
   spanBPeriod: number,
   displacement: number
-) => {
+): { conversion: Series; base: Series; spanA: Series; spanB: Series; lagging: Series; } => {
   const highs = candles.map((candle) => candle.high);
   const lows = candles.map((candle) => candle.low);
   const donchianMiddle = (period: number): Series => {
@@ -1245,7 +1245,7 @@ export const calculateAlligatorSeries = (
   teethOffset: number,
   lipsPeriod: number,
   lipsOffset: number
-) => {
+): { jaw: Series; teeth: Series; lips: Series; } => {
   const hl2 = candles.map((candle) => (candle.high + candle.low) / 2);
   const maxOffset = Math.max(jawOffset, teethOffset, lipsOffset);
   const extendedLength = candles.length + maxOffset;
@@ -1264,7 +1264,7 @@ export const calculateAlligatorSeries = (
   };
 };
 
-export const calculateDmiSeries = (candles: Candle[], diPeriod: number, adxPeriod: number) => {
+export const calculateDmiSeries = (candles: Candle[], diPeriod: number, adxPeriod: number): { plusDi: Series; minusDi: Series; adx: Series; } => {
   const length = candles.length;
   const plusDm: number[] = new Array(length).fill(0);
   const minusDm: number[] = new Array(length).fill(0);
@@ -1310,7 +1310,7 @@ export const calculatePivotPointsFromSeries = (
   lows: readonly number[],
   leftBars: number,
   rightBars: number,
-) => {
+): { highs: { index: number; price: number; }[]; lows: { index: number; price: number; }[]; } => {
   const pivotHighs: Array<{ index: number; price: number }> = [];
   const pivotLows: Array<{ index: number; price: number }> = [];
 
@@ -1336,7 +1336,7 @@ export const calculatePivotPointsFromSeries = (
   return { highs: pivotHighs, lows: pivotLows };
 };
 
-export const calculatePivotPointsHighLow = (candles: Candle[], leftBars: number, rightBars: number) =>
+export const calculatePivotPointsHighLow = (candles: Candle[], leftBars: number, rightBars: number): { highs: { index: number; price: number; }[]; lows: { index: number; price: number; }[]; } =>
   calculatePivotPointsFromSeries(
     candles.map((candle) => candle.high),
     candles.map((candle) => candle.low),
@@ -1377,7 +1377,7 @@ export const AUTOMATIC_TREND_LINE_INPUT_LIMITS = {
 export const getAutomaticTrendLineMinimumLookbackBars = (
   pivotBars: number,
   minTouches: number,
-) =>
+): number =>
   Math.max(
     AUTOMATIC_TREND_LINE_INPUT_LIMITS.lookbackBars.min,
     pivotBars + 1 + Math.max(pivotBars * 4, (minTouches - 1) * (pivotBars + 2)),
@@ -1575,10 +1575,10 @@ export const calculateAutomaticTrendLines = (
     1e-8,
   );
   const atrValues = averageTrueRangeValues(candles, Math.min(AUTO_TRENDLINE_ATR_PERIOD, candles.length));
-  const atrAt = (index: number) => Math.max(atrValues[index] ?? fallbackAtr, 1e-8);
-  const toleranceAt = (index: number, projectedPrice: number) =>
+  const atrAt = (index: number): number => Math.max(atrValues[index] ?? fallbackAtr, 1e-8);
+  const toleranceAt = (index: number, projectedPrice: number): number =>
     Math.max(atrAt(index) * atrTolerance, Math.abs(projectedPrice) * 1e-6, 1e-8);
-  const lineAt = (candidate: { slope: number; intercept: number }, index: number) =>
+  const lineAt = (candidate: { slope: number; intercept: number }, index: number): number =>
     candidate.intercept + candidate.slope * index;
   const pivots = calculatePivotPointsHighLow(candles, pivotBars, pivotBars);
   const anchorsByKind: Record<AutomaticTrendLineKind, Array<{ index: number; price: number }>> = {
@@ -1762,7 +1762,7 @@ export const calculateAutomaticTrendLines = (
     });
   };
 
-  const selectDistinctCandidates = (kind: AutomaticTrendLineKind) => {
+  const selectDistinctCandidates = (kind: AutomaticTrendLineKind): AutomaticTrendLineCandidate[] => {
     const retained: AutomaticTrendLineCandidate[] = [];
     const currentThreshold = Math.max(0.5 * atrAt(lastIndex), 1e-8);
 
@@ -1903,7 +1903,7 @@ const SR_DISPLAY_SEPARATION = 3;
 // Traded value rather than share count. A symbol that has moved 10x trades far fewer shares
 // at the top than at the bottom, so ranking levels by share volume makes the prices it left
 // behind look an order of magnitude more important than where it is actually trading now.
-const barTurnover = (candle: Candle, price: number) => Math.max(candle.volume, 0) * price;
+const barTurnover = (candle: Candle, price: number): number => Math.max(candle.volume, 0) * price;
 
 // High-volume nodes of the window's volume profile — the prices where business was actually
 // done. These are candidate levels in their own right, because swing pivots are structurally
@@ -1913,7 +1913,7 @@ const barTurnover = (candle: Candle, price: number) => Math.max(candle.volume, 0
 // surface the levels this indicator claims to rank.
 //
 // Bins are geometric, so one bin means the same percentage move at $10 and at $1,000.
-const volumeProfileNodes = (candles: Candle[], tolerance: number) => {
+const volumeProfileNodes = (candles: Candle[], tolerance: number): { price: number; weight: number; }[] => {
   let low = Infinity;
   let high = -Infinity;
   candles.forEach((candle) => {
@@ -1929,8 +1929,8 @@ const volumeProfileNodes = (candles: Candle[], tolerance: number) => {
     SR_MAX_PROFILE_BINS
   );
   const binWidth = span / binCount;
-  const binOf = (price: number) => clampValue(Math.floor(Math.log(price / low) / binWidth), 0, binCount - 1);
-  const priceOf = (bin: number) => low * Math.exp(binWidth * (bin + 0.5));
+  const binOf = (price: number): number => clampValue(Math.floor(Math.log(price / low) / binWidth), 0, binCount - 1);
+  const priceOf = (bin: number): number => low * Math.exp(binWidth * (bin + 0.5));
 
   const profile = new Array<number>(binCount).fill(0);
   candles.forEach((candle) => {
@@ -2120,7 +2120,7 @@ export const calculateVolumeSupportResistance = (
   // Agglomerate the price-sorted candidates while the next one sits within the merge distance
   // of the running centre.
   type Cluster = { weight: number; weighted: number; priceSum: number; count: number };
-  const centerOf = (cluster: Cluster) =>
+  const centerOf = (cluster: Cluster): number =>
     cluster.weight > 0 ? cluster.weighted / cluster.weight : cluster.priceSum / cluster.count;
 
   const clusters: Cluster[] = [];
@@ -2264,7 +2264,7 @@ export const calculateVolumeSupportResistance = (
   ];
   const cursors = [0, 0];
 
-  const takeFrom = (side: number) => {
+  const takeFrom = (side: number): boolean => {
     while (cursors[side] < sides[side].length) {
       const level = sides[side][cursors[side]];
       cursors[side] += 1;
@@ -2291,7 +2291,7 @@ export const calculateVolumeSupportResistance = (
   return selected.sort((a, b) => b.price - a.price);
 };
 
-export const calculateZigZagSeries = (candles: Candle[], deviationPercent: number, depth: number) => {
+export const calculateZigZagSeries = (candles: Candle[], deviationPercent: number, depth: number): Series => {
   const values = emptySeries(candles.length);
   if (candles.length < 2) return values;
 
@@ -2347,14 +2347,14 @@ export const calculateZigZagSeries = (candles: Candle[], deviationPercent: numbe
 
 type PivotAnchor = 'day' | 'month' | 'year';
 
-const getPivotAnchorKey = (time: number, anchor: PivotAnchor) => {
+const getPivotAnchorKey = (time: number, anchor: PivotAnchor): string => {
   const date = new Date(time);
   if (anchor === 'day') return `${date.getUTCFullYear()}-${date.getUTCMonth()}-${date.getUTCDate()}`;
   if (anchor === 'month') return `${date.getUTCFullYear()}-${date.getUTCMonth()}`;
   return `${date.getUTCFullYear()}`;
 };
 
-export const calculatePivotPointsStandard = (candles: Candle[], intervalMs: number) => {
+export const calculatePivotPointsStandard = (candles: Candle[], intervalMs: number): { p: Series; r1: Series; s1: Series; r2: Series; s2: Series; r3: Series; s3: Series; } => {
   const anchor: PivotAnchor = intervalMs < DAY_MS ? 'day' : intervalMs < 7 * DAY_MS ? 'month' : 'year';
   const length = candles.length;
   const levels = {
@@ -2432,7 +2432,7 @@ export const combineSeries = (a: Series, b: Series, combine: (x: number, y: numb
 export const mapSeries = (a: Series, map: (x: number) => number): Series =>
   a.map((value) => (value !== null ? map(value) : null));
 
-export const subtractSeries = (a: Series, b: Series) => combineSeries(a, b, (x, y) => x - y);
+export const subtractSeries = (a: Series, b: Series): Series => combineSeries(a, b, (x, y) => x - y);
 
 // Symmetrical weighted MA used by RVGI: (x + 2x[1] + 2x[2] + x[3]) / 6.
 export const symmetricalWeightedValues = (values: number[]): Series =>

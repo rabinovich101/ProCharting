@@ -755,30 +755,73 @@ test('downloads the current scanner result set as CSV and PDF', async ({ page })
   );
 });
 
-test('recovers the scanner export controls after a server error', async ({ page }) => {
-  await installMocks(page);
-  await page.route('**/api/scanner/export/csv', (route) =>
-    route.fulfill({
-      status: 503,
-      contentType: 'application/json',
-      body: JSON.stringify({ error: 'All selected markets must be available.' }),
+const scannerErrorResponses = [
+  {
+    name: 'structured API error',
+    contentType: 'application/json',
+    body: JSON.stringify({
+      error: { code: 'UNAVAILABLE', message: 'All selected markets must be available.' },
     }),
-  );
-  let downloads = 0;
-  page.on('download', () => {
-    downloads += 1;
-  });
-  await page.goto('/scanner');
-  const csvButton = page.getByRole('button', { name: 'Export scanner results as CSV' });
-  await csvButton.click();
+    message: 'All selected markets must be available.',
+  },
+  {
+    name: 'legacy API error',
+    contentType: 'application/json',
+    body: JSON.stringify({ error: 'All selected markets must be available.' }),
+    message: 'All selected markets must be available.',
+  },
+  {
+    name: 'HTML proxy error',
+    contentType: 'text/html',
+    body: '<html><body>Bad gateway</body></html>',
+    message: null,
+  },
+] as const;
 
-  await expect(page.getByText('Export unavailable', { exact: true }).locator('..')).toContainText(
-    'Export unavailableAll selected markets must be available.',
-  );
-  await expect(csvButton).toBeEnabled();
-  await expect(csvButton).toHaveAttribute('aria-busy', 'false');
-  expect(downloads).toBe(0);
-});
+for (const errorResponse of scannerErrorResponses) {
+  test(`shows scanner failure text for ${errorResponse.name}`, async ({ page }) => {
+    await installMocks(page);
+    await page.route('**/api/scanner?**', (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: errorResponse.contentType,
+        body: errorResponse.body,
+      }),
+    );
+
+    await page.goto('/scanner');
+    await expect(page.getByText('Scanner unavailable', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(errorResponse.message ?? 'Scanner data could not be loaded.', { exact: true }),
+    ).toBeVisible();
+    await expect(page.locator('tbody tr[role="link"]')).toHaveCount(0);
+  });
+
+  test(`recovers scanner export controls after ${errorResponse.name}`, async ({ page }) => {
+    await installMocks(page);
+    await page.route('**/api/scanner/export/csv', (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: errorResponse.contentType,
+        body: errorResponse.body,
+      }),
+    );
+    let downloads = 0;
+    page.on('download', () => {
+      downloads += 1;
+    });
+    await page.goto('/scanner');
+    const csvButton = page.getByRole('button', { name: 'Export scanner results as CSV' });
+    await csvButton.click();
+
+    await expect(page.getByText('Export unavailable', { exact: true }).locator('..')).toContainText(
+      `Export unavailable${errorResponse.message ?? 'Scanner export failed with HTTP 503.'}`,
+    );
+    await expect(csvButton).toBeEnabled();
+    await expect(csvButton).toHaveAttribute('aria-busy', 'false');
+    expect(downloads).toBe(0);
+  });
+}
 
 test('shows the related unit for every manual technical value', async ({ page }) => {
   await installMocks(page);

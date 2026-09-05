@@ -52,7 +52,7 @@ server.listen(config.port, () => {
 });
 
 let shuttingDown = false;
-const shutdown = () => {
+const shutdown = (): void => {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log('[market-data] shutting down');

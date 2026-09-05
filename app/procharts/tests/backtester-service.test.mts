@@ -31,6 +31,7 @@ const trustedClientAddressModuleUrl = new URL('../lib/trusted-client-address.ts'
 // module (module-scoped rate-limit state), and the alias has to carry that key
 // through or the route and the test would hold different instances.
 const ALIASED_MODULES = new Map([
+  ['@/lib/api-error', new URL('../lib/api-error.ts', import.meta.url)],
   ['@/lib/backtester-service', backtesterServiceModuleUrl],
   ['@/lib/backtester-auth', backtesterAuthModuleUrl],
   ['@/lib/distributed-admission', distributedAdmissionModuleUrl],
@@ -230,6 +231,33 @@ test('an unconfigured backtester proxy cancels an unread POST body', async () =>
   }
 });
 
+test('backtester proxy reports connection failures with the API error contract', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalMarketDataUrl = process.env.MARKET_DATA_URL;
+  process.env.MARKET_DATA_URL = 'http://market-data.test';
+  globalThis.fetch = async () => {
+    throw new TypeError('fetch failed');
+  };
+
+  try {
+    const { proxyBacktesterService } = await import(
+      `${backtesterServiceModuleUrl.href}?test=connection-failure`
+    );
+    const response = await proxyBacktesterService({
+      path: '/backtests',
+      request: new Request('http://app.test/api/backtester/runs'),
+    });
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {
+      error: { code: 'UNAVAILABLE', message: 'The advanced backtesting service is unavailable.' },
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalMarketDataUrl === undefined) delete process.env.MARKET_DATA_URL;
+    else process.env.MARKET_DATA_URL = originalMarketDataUrl;
+  }
+});
+
 test('backtester proxy aborts a slow incoming body at the shared request deadline', async () => {
   let bodyCancelled = false;
   let fetchCalls = 0;
@@ -266,7 +294,7 @@ test('backtester proxy aborts a slow incoming body at the shared request deadlin
 
     assert.equal(response.status, 503);
     assert.deepEqual(await response.json(), {
-      error: 'The advanced backtesting service timed out.',
+      error: { code: 'UNAVAILABLE', message: 'The advanced backtesting service timed out.' },
     });
     assert.equal(bodyCancelled, true);
     assert.equal(fetchCalls, 0);
@@ -316,6 +344,13 @@ test('backtester proxy rejects an oversized stream without awaiting client cance
     ]);
 
     assert.equal(response.status, 413);
+    assert.deepEqual(await response.json(), {
+      error: {
+        code: 'INVALID_INPUT',
+        message: 'Backtest requests are limited to 131,072 bytes.',
+      },
+    });
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
     assert.equal(cancelCalled, true);
     assert.equal(fetchCalls, 0);
   } finally {
@@ -368,7 +403,9 @@ test('backtest creation requires a verified bearer session and rejects declared 
       }),
     );
     assert.equal(oversized.status, 413);
-    assert.match(String(((await oversized.json()) as { error?: unknown }).error), /131,072 bytes/);
+    const oversizedPayload = await oversized.json();
+    assert.equal(oversizedPayload.error.code, 'INVALID_INPUT');
+    assert.match(oversizedPayload.error.message, /131,072 bytes/);
     assert.equal(fetchCalls, 0);
   } finally {
     globalThis.fetch = originalFetch;
@@ -583,7 +620,10 @@ test('authentication outages are retryable and distinct from expired sessions', 
 
     assert.equal(response.status, 503);
     assert.deepEqual(await response.json(), {
-      error: 'Backtest authentication is temporarily unavailable.',
+      error: {
+        code: 'UNAVAILABLE',
+        message: 'Backtest authentication is temporarily unavailable.',
+      },
     });
     assert.equal(response.headers.get('cache-control'), 'private, no-store');
     assert.equal(response.headers.get('retry-after'), '30');
@@ -919,7 +959,7 @@ test('export preflight applies a full-body timeout after upstream headers', asyn
     assert.equal(response.status, 503);
     assert.equal(upstreamSignal?.aborted, true);
     assert.deepEqual(await response.json(), {
-      error: 'The advanced backtesting service timed out.',
+      error: { code: 'UNAVAILABLE', message: 'The advanced backtesting service timed out.' },
     });
   } finally {
     globalThis.fetch = originalFetch;
@@ -1031,7 +1071,7 @@ test('export route rejects invalid ids and formats before proxying', async () =>
     );
     assert.equal(invalidFormat.status, 400);
     assert.deepEqual(await invalidFormat.json(), {
-      error: 'Report format must be csv or pdf.',
+      error: { code: 'INVALID_INPUT', message: 'Report format must be csv or pdf.' },
     });
     assert.equal(proxyCalls, 0);
   } finally {

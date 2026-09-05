@@ -363,7 +363,7 @@ const fetchJson = async (
   headers: Record<string, string> = {},
   acceptHttpErrorJson = false,
   signal?: AbortSignal,
-) => {
+): Promise<unknown> => {
   signal?.throwIfAborted();
   for (let attempt = 0; attempt < 3; attempt += 1) {
     signal?.throwIfAborted();

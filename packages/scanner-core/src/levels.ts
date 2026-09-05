@@ -60,7 +60,7 @@ export const scannerLevelValues = (
   const lastIndex = highs.length - 1;
   if (lastIndex < request.leftBars + request.rightBars + 1) return {};
   const pivots = calculatePivotPointsFromSeries(highs, lows, request.leftBars, request.rightBars);
-  const knownNow = (candidates: ReadonlyArray<{ index: number; price: number }>) => {
+  const knownNow = (candidates: ReadonlyArray<{ index: number; price: number }>): number | undefined => {
     for (let index = candidates.length - 1; index >= 0; index -= 1) {
       const pivot = candidates[index];
       if (pivot.index + request.rightBars + 1 <= lastIndex) return pivot.price;
@@ -71,7 +71,7 @@ export const scannerLevelValues = (
   const values: Record<string, number> = {};
   const resistance = knownNow(pivots.highs);
   const support = knownNow(pivots.lows);
-  const column = (field: 'srResistanceDistance' | 'srSupportDistance') =>
+  const column = (field: 'srResistanceDistance' | 'srSupportDistance'): string =>
     scannerLevelColumn(field, request.leftBars, request.rightBars, request.timeframe);
   if (resistance !== undefined) values[column('srResistanceDistance')] = resistance;
   if (support !== undefined) values[column('srSupportDistance')] = support;

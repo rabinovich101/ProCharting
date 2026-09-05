@@ -128,7 +128,7 @@ const mapConcurrent = async <T, R>(
   return results;
 };
 
-const selectedRule = (signal: ProScriptSignal) => ({
+const selectedRule = (signal: ProScriptSignal): { action: "enter" | "exit"; side: "long" | "short"; } => ({
   action: signal.startsWith('enter') ? ('enter' as const) : ('exit' as const),
   side: signal.endsWith('Long') ? ('long' as const) : ('short' as const),
 });
@@ -144,7 +144,7 @@ export const createProScriptScreenApi = (
   universe: BacktestUniverseCatalog,
   options: ProScriptScreenOptions = {},
 ): ProScriptScreenApi => ({
-  async scan(input) {
+  async scan(input): Promise<ProScriptScreenResult> {
     if (typeof input.source !== 'string' || input.source.trim().length === 0) {
       throw new ProScriptScreenValidationError('source is required.');
     }

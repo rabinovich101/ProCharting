@@ -51,6 +51,9 @@ assert.equal(readApiErrorCode({ error: { code: 'RATE_LIMITED', message: 'Slow do
 assert.equal(readApiErrorCode({ error: 'Slow down.' }), null);
 assert.equal(readApiErrorCode(null), null);
 assert.equal(readApiErrorCode({ error: { message: 'no code' } }), null);
+assert.equal(readApiErrorCode({ error: { code: 'UNKNOWN_UPSTREAM_CODE' } }), null);
+assert.equal(readApiErrorCode({ error: { code: '' } }), null);
+assert.equal(readApiErrorCode({ error: { code: 429 } }), null);
 
 // ---- the response builder ---------------------------------------------------------
 
