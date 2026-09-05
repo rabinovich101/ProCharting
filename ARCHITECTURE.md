@@ -1964,21 +1964,55 @@ never perform this unused full-history read. A symbol the aggregate has no row f
 keys. The lake does not prove listing-inception coverage: the UI explicitly describes All Time
 as the available stored daily history.
 
-Six filters read those ten numbers. `newHigh`/`newLow` are window-valued (`{operator: 'is', value:
-'52W'}`) and compare the **bar's** high or low against the level, because a new high is an event the
-bar either printed or did not. `percentOfHigh`, `percentOffHigh`, `percentAboveLow` and
-`percentOfLow` carry the window in `length` and read the **close** against the same level, because
-"how far is this from its high" is a question about the price. Both derive from one stored level, so
-they cannot disagree about where the high is.
+The catalog exposes only **New high** and **New low**. Their period presets stay `52W`,
+`1M`, `3M`, `6M`, and `All`; Custom opens the feature-owned `scanner-extreme-editor.tsx`.
+The local draft contains a calendar count/unit, direction, numeric comparison, and percentage
+bounds. Changes to the draft do not render the result table. Chips keep the New high/New low
+name and show period, comparator, percentage, and direction. Apply replaces an originating chip;
+adding a separate custom period preserves the other conditions. Cancel leaves the submitted
+filter untouched.
 
-The New high/New low menu's Customize action opens the existing numeric editor. High defaults
-to `percentOffHigh` (labelled `% below high`), low to `percentAboveLow`; Measure can instead select
-the corresponding `% of` ratio. Apply replaces the originating chip, retaining the existing
-period-aware filter identity and preset format. For a level of 100, 81% below high means 19,
-81% of high means 81, and 3% above low means 103. Percentage validation is shared by UI and API;
-ordered ranges and numeric bounds are required, with a 1e-9 percentage tolerance for arithmetic
-rounding at comparison boundaries. The shared matcher filters the full universe before pagination;
-price extremes do not use the candidate-limited historical refinement path.
+The shared contract additionally accepts positive integer `D`, `W`, `M`, and `Y` calendar counts,
+bounded to 3,650 days, 520 weeks, 120 months, or 10 years. Days/weeks are elapsed days; calendar
+months/years clamp month-end and leap-day boundaries. `All` still means available stored daily
+history. `newHigh`/`newLow` compare the daily bar's high/low to the level. Custom percentages
+compare the last price, so a bar touching a new high and closing below it is distinct from a
+close exactly on the high.
+
+Internal fields `percentOffHigh`, `percentAboveHigh`, `percentAboveLow`, and `percentBelowLow`
+express percentage offsets; `percentOfHigh`/`percentOfLow` remain compatible with existing saved
+queries. They are not separate catalog entries. `scanner-extreme-editor.ts` translates legacy
+ratio comparisons into above/below controls without changing matching prices. Between can also
+cross the reference (for example, 20% below through 30% above); that uses the existing ratio
+contract internally as an 80–130% range. Input offsets are nonnegative; below offsets cannot
+exceed 100%. Above offsets can exceed 100%. Comparisons retain signed calculated values: at
+most 5% above a level includes prices below it. The UI states that the window includes the
+current daily candle, so a positive above-high or below-low equality is normally empty for
+consistent OHLC data. Inclusive numeric boundaries use the existing 1e-9 tolerance.
+
+Preset levels continue reading the v5 daily snapshots. Custom periods use
+`services/scanner/src/price-extremes.ts`, before pagination and before the separate capped
+technical-geometry pass. Eligible candidates are filtered by their ordinary conditions, then
+`selectDailyExtremeWindows` aggregates indexed daily candle ranges for every candidate. It
+binds each window to the daily snapshot's `ScannerRow.asOf`, excludes later candles, and
+requires history reaching the period boundary plus a candle at the snapshot timestamp. Missing
+levels remain absent with an explicit incomplete-results warning; strict scans/exports reject
+incomplete custom coverage. This path neither bumps the snapshot version nor deletes/rebuilds
+the baseline universe. It bounds SQL batch size and shared query concurrency, not the symbol
+count. A per-database four-query limiter leaves room in the default six-connection pool.
+Identical in-flight selections coalesce; a 30-second cache retains at most eight selections or
+100,000 symbol/window pairs. Keys include venue and sorted period/symbol/snapshot timestamps,
+so paging and percentage changes reuse levels while new bars invalidate immediately. The TTL
+bounds staleness for same-timestamp history repairs. Results copy technical values rather than
+mutating cached baseline rows; operator row-cache resets clear custom levels too.
+
+Percentage chip identities include period, operator and normalized bounds. Converting a saved
+ratio to an offset therefore cannot silently remove a complementary condition with the same
+period and field; exact equivalent duplicates remain deduplicated.
+
+The scanner browser service checks successful response envelopes and propagates request
+cancellation after JSON body reads. Cancelled or malformed responses cannot enter deferred
+React row updates; malformed responses use the scanner's retryable error notice.
 
 Two values deliberately have no stored key. `atrPercent` shares the `ATR` column upstream and is
 derived as `ATR / price * 100` on both sides. Ichimoku's `spanA`/`spanB` run past the last candle

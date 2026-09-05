@@ -2,6 +2,7 @@ import {
   SCANNER_INDICATOR_LENGTHS,
   SCANNER_INDICATOR_LINES,
   scannerExtremeColumn,
+  scannerExtremeWindowStart,
   averageTrueRangeValues,
   calculateBollingerBands,
   calculateDmiSeries,
@@ -73,19 +74,6 @@ const PERFORMANCE_WINDOWS: ReadonlyArray<readonly [string, number]> = [
  * handed, so it arrives as an argument instead.
  */
 const EXTREME_PERIODS: readonly Exclude<ScannerExtremePeriod, 'All'>[] = ['52W', '1M', '3M', '6M'];
-
-/** Calendar months retain the day of month, clamped for February and shorter months. */
-const extremeWindowStart = (asOf: number, period: Exclude<ScannerExtremePeriod, 'All'>): number => {
-  if (period === '52W') return asOf - 52 * 7 * DAY_MS;
-  const months = Number(period.slice(0, -1));
-  const start = new Date(asOf);
-  const day = start.getUTCDate();
-  start.setUTCDate(1);
-  start.setUTCMonth(start.getUTCMonth() - months);
-  const monthEnd = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0));
-  start.setUTCDate(Math.min(day, monthEnd.getUTCDate()));
-  return start.getTime();
-};
 
 /** A series' extremes over its whole stored history, which outruns the snapshot's tail. */
 export interface SeriesExtremes {
@@ -266,7 +254,8 @@ export const computeSeriesMetrics = (
   put(values, 'Perf.YTD', performanceYtd(candles, last.time));
 
   for (const period of EXTREME_PERIODS) {
-    const opened = extremeWindowStart(last.time, period);
+    const opened = scannerExtremeWindowStart(last.time, period);
+    if (opened === null) continue;
     put(values, scannerExtremeColumn('high', period), extremeOver(candles, opened, 'high'));
     put(values, scannerExtremeColumn('low', period), extremeOver(candles, opened, 'low'));
   }

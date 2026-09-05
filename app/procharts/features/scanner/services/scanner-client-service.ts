@@ -17,8 +17,24 @@ export async function fetchScannerPage(
     signal,
   });
   const data: unknown = await response.json().catch(() => null);
+  signal.throwIfAborted();
   if (!response.ok) {
     throw new Error(readApiErrorMessage(data, 'Scanner data could not be loaded.'));
+  }
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    !('rows' in data) ||
+    !Array.isArray(data.rows) ||
+    !('total' in data) ||
+    typeof data.total !== 'number' ||
+    !Number.isFinite(data.total) ||
+    !('warnings' in data) ||
+    !Array.isArray(data.warnings) ||
+    !('updatedAt' in data) ||
+    typeof data.updatedAt !== 'number'
+  ) {
+    throw new Error('Scanner returned an invalid response. Please retry.');
   }
   return data as ScannerResponse;
 }

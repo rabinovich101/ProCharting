@@ -483,6 +483,23 @@
   overflow-y: auto;
   padding: 14px;
 }
+.extremePeriod,
+.extremeRange {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.extremeCustom input {
+  font-family: var(--font-mono);
+  min-width: 0;
+}
+.extremeCustom .editorField[data-invalid],
+.extremeCustom .editorField[data-invalid] .valueInput {
+  border-color: var(--red);
+}
+.extremeCustom .extremeError {
+  color: var(--red);
+}
 .indicatorParameters {
   border-bottom: 1px solid var(--line-soft);
   display: flex;

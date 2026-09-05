@@ -3583,6 +3583,61 @@ html, body {
   border-color: var(--accent);
   outline: 2px solid var(--focus-ring);
 }
+.pc-scanner-extreme-field.is-focus {
+  border-color: var(--accent);
+  outline: 2px solid var(--focus-ring);
+}
+.pc-scanner-extreme-gallery {
+  align-items: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+.pc-scanner-extreme-gallery > .pc-scanner-filter-panel {
+  flex: 0 1 340px;
+  max-width: 100%;
+}
+.pc-scanner-extreme-period,
+.pc-scanner-extreme-range {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.pc-scanner-extreme-period.is-all-time,
+.pc-scanner-extreme-range.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pc-scanner-extreme-period > input,
+.pc-scanner-extreme-period > select {
+  background: transparent;
+  border: 0;
+  color: var(--text-strong);
+  font: inherit;
+  height: 22px;
+  min-width: 0;
+  padding: 0;
+  width: 100%;
+}
+.pc-scanner-extreme-period > input,
+[data-extreme-editor] .pc-scanner-filter-value input {
+  font-family: var(--font-mono);
+}
+.pc-scanner-extreme-period > input:focus,
+.pc-scanner-extreme-period > select:focus {
+  outline: 0;
+}
+.pc-scanner-extreme-field.is-invalid {
+  border-color: var(--negative);
+}
+.pc-scanner-extreme-error {
+  color: var(--negative);
+  font-size: var(--type-label-dense-size);
+  line-height: 1.35;
+  margin: -6px 1px 0;
+}
+[data-extreme-editor] [hidden] {
+  display: none;
+}
 .pc-scanner-extreme-hint {
   color: var(--text-muted);
   font-size: var(--type-label-dense-size);
@@ -3606,6 +3661,20 @@ html, body {
   font-size: var(--type-control-size);
   height: 32px;
   padding: 0 14px;
+}
+.pc-scanner-extreme-actions button:hover {
+  background: var(--surface-2);
+  color: var(--text-strong);
+}
+.pc-scanner-extreme-actions button:focus-visible,
+.pc-scanner-filter-option.is-focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.pc-scanner-extreme-actions button:disabled,
+.pc-scanner-extreme-actions button.is-disabled {
+  cursor: default;
+  opacity: 0.45;
 }
 
 /* ---------- chart time zone (clock trigger + zone picker) ---------- */

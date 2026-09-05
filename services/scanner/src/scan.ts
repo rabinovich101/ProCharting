@@ -5,6 +5,8 @@ import {
   collectScannerMacdDivergenceRequests,
   collectScannerVolumeLevelRequests,
   isScannerExtremeField,
+  isScannerPrecomputedExtremePeriod,
+  scannerExtremePeriodOf,
   scannerMacdDivergenceColumn,
   scannerSupertrendAgeColumn,
   scannerSupertrendDirectionColumn,
@@ -17,6 +19,7 @@ import {
 import { selectFundamentalsFreshness, type Db, type DbQueryExecutor } from './db.ts';
 import { SCANNER_TIMEFRAME_TO_INTERVAL, type Venue } from './intervals.ts';
 import { refineScannerRows, type RefineCoverage } from './refine.ts';
+import { clearScannerCustomExtremeCache, enrichScannerCustomExtremes } from './price-extremes.ts';
 import { loadScannerBaseRows, loadScannerTechnicals } from './rows.ts';
 
 export class ScanValidationError extends Error {}
@@ -147,7 +150,10 @@ const loadBaseRowsCached = async (db: Db, venue: Venue): Promise<BaseRowsCacheEn
 };
 
 /** Only for tests and for a deliberate operator reset; a scan never needs to clear its own cache. */
-export const clearScannerRowCache = (): void => baseRowsCache.clear();
+export const clearScannerRowCache = (): void => {
+  baseRowsCache.clear();
+  clearScannerCustomExtremeCache();
+};
 
 const mergeTechnicals = (
   rows: readonly ScannerRow[],
@@ -235,7 +241,10 @@ export const runScan = async (
   }
   if (
     base.upgrading > 0 &&
-    query.fieldFilters?.some((filter) => isScannerExtremeField(filter.field))
+    query.fieldFilters?.some((filter) =>
+      isScannerExtremeField(filter.field) &&
+      isScannerPrecomputedExtremePeriod(scannerExtremePeriodOf(filter)),
+    )
   ) {
     const message = `Price high/low data is still being calculated for ${base.upgrading} symbols. Results are incomplete until the refresh finishes.`;
     if (options.strict) throw new ScanUnavailableError(message);
@@ -286,10 +295,20 @@ export const runScan = async (
 
   const rows = mergeTechnicals(base.rows, technicals.bySymbol);
 
+  const extremes = await enrichScannerCustomExtremes(db, rows, query, {
+    venue: options.venue,
+    maintainedIntervals: options.maintainedIntervals,
+    concurrency: options.refineConcurrency,
+  });
+  if (options.strict && !extremes.coverage.complete) {
+    throw new ScanUnavailableError(extremes.warnings.join(' '));
+  }
+  warnings.push(...extremes.warnings);
+
   // Conditions whose geometry the filter itself parameterizes -- slopes, S/R levels, trend lines,
   // Supertrend age, the MACD pivot divergence -- have no finite set of values to precompute, so
   // they are rebuilt here from the same lake the snapshot is built from.
-  const refined = await refineScannerRows(db, rows, query, {
+  const refined = await refineScannerRows(db, extremes.rows, query, {
     venue: options.venue,
     maintainedIntervals: options.maintainedIntervals,
     concurrency: options.refineConcurrency,
@@ -324,7 +343,9 @@ export const runScan = async (
         ageMs: freshness.ageMs,
         lastRunStatus: freshness.lastRunStatus,
       },
-      localSeries: refined.coverage,
+      localSeries: refined.coverage.candidates > 0
+        ? { ...refined.coverage, complete: refined.coverage.complete && extremes.coverage.complete }
+        : extremes.coverage,
     },
   };
 };

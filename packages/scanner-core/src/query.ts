@@ -100,7 +100,7 @@ export type ScannerSortDirection = 'asc' | 'desc';
 
 const SCANNER_SORT_KEYS_COVER_ALL_NUMERIC_FIELDS: Exclude<
   ScannerRowNumericKey,
-  ScannerSortKey
+  ScannerSortKey | 'asOf'
 > extends never
   ? true
   : never = true;
@@ -219,7 +219,9 @@ export const SCANNER_FILTER_FIELDS = [
   'newLow',
   'percentOfHigh',
   'percentOffHigh',
+  'percentAboveHigh',
   'percentAboveLow',
+  'percentBelowLow',
   'percentOfLow',
   'analystRating',
   'earningsNextDate',
@@ -362,11 +364,49 @@ export const isScannerSupertrendField = (
  * the snapshot reads, so it is aggregated separately.
  */
 export const SCANNER_EXTREME_PERIODS = ['52W', '1M', '3M', '6M', 'All'] as const;
-export type ScannerExtremePeriod = (typeof SCANNER_EXTREME_PERIODS)[number];
+export type ScannerPrecomputedExtremePeriod = (typeof SCANNER_EXTREME_PERIODS)[number];
+export const SCANNER_EXTREME_PERIOD_LIMITS = { D: 3650, W: 520, M: 120, Y: 10 } as const;
+export type ScannerExtremePeriodUnit = keyof typeof SCANNER_EXTREME_PERIOD_LIMITS;
+export type ScannerExtremePeriod = `${number}${ScannerExtremePeriodUnit}` | 'All';
 export const SCANNER_DEFAULT_EXTREME_PERIOD: ScannerExtremePeriod = '52W';
 
+/** Canonical positive calendar counts, bounded to approximately ten years of stored history. */
+export const parseScannerExtremePeriod = (
+  value: string | undefined,
+): { count: number; unit: ScannerExtremePeriodUnit } | null => {
+  const match = /^([1-9]\d{0,3})([DWMY])$/.exec(value ?? '');
+  if (!match) return null;
+  const count = Number(match[1]);
+  const unit = match[2] as ScannerExtremePeriodUnit;
+  return count <= SCANNER_EXTREME_PERIOD_LIMITS[unit] ? { count, unit } : null;
+};
+
 export const isScannerExtremePeriod = (value: string | undefined): value is ScannerExtremePeriod =>
-  SCANNER_EXTREME_PERIODS.includes(value as ScannerExtremePeriod);
+  value === 'All' || parseScannerExtremePeriod(value) !== null;
+
+export const isScannerPrecomputedExtremePeriod = (
+  value: string | undefined,
+): value is ScannerPrecomputedExtremePeriod =>
+  SCANNER_EXTREME_PERIODS.includes(value as ScannerPrecomputedExtremePeriod);
+
+/** Calendar months and years retain the UTC day, clamped for shorter months and leap years. */
+export const scannerExtremeWindowStart = (
+  asOf: number,
+  period: ScannerExtremePeriod,
+): number | null => {
+  const parsed = parseScannerExtremePeriod(period);
+  if (!parsed || !Number.isFinite(asOf)) return null;
+  if (parsed.unit === 'D' || parsed.unit === 'W') {
+    return asOf - parsed.count * (parsed.unit === 'W' ? 7 : 1) * 86_400_000;
+  }
+  const start = new Date(asOf);
+  const day = start.getUTCDate();
+  start.setUTCDate(1);
+  start.setUTCMonth(start.getUTCMonth() - parsed.count * (parsed.unit === 'Y' ? 12 : 1));
+  const monthEnd = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0));
+  start.setUTCDate(Math.min(day, monthEnd.getUTCDate()));
+  return start.getTime();
+};
 
 /** Screens the bar that reaches the window's own high or low -- a new high, a new low. */
 export const SCANNER_NEW_EXTREME_FIELDS = ['newHigh', 'newLow'] as const;
@@ -376,7 +416,9 @@ export type ScannerNewExtremeField = (typeof SCANNER_NEW_EXTREME_FIELDS)[number]
 export const SCANNER_EXTREME_DISTANCE_FIELDS = [
   'percentOfHigh',
   'percentOffHigh',
+  'percentAboveHigh',
   'percentAboveLow',
+  'percentBelowLow',
   'percentOfLow',
 ] as const;
 export type ScannerExtremeDistanceField = (typeof SCANNER_EXTREME_DISTANCE_FIELDS)[number];
@@ -398,13 +440,15 @@ export const isScannerExtremeDistanceField = (
 export const isScannerExtremeField = (field: ScannerFilterField): field is ScannerExtremeField =>
   isScannerNewExtremeField(field) || isScannerExtremeDistanceField(field);
 
-/** Which end of the range each field reads. Two fields per side, one stored level for both. */
+/** Every reading for the same side uses one stored level. */
 const SCANNER_EXTREME_SIDES: Readonly<Record<ScannerExtremeField, 'high' | 'low'>> = {
   newHigh: 'high',
   newLow: 'low',
   percentOfHigh: 'high',
   percentOffHigh: 'high',
+  percentAboveHigh: 'high',
   percentAboveLow: 'low',
+  percentBelowLow: 'low',
   percentOfLow: 'low',
 };
 
@@ -1352,7 +1396,9 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'trendlineSupportDistance',
   'percentOfHigh',
   'percentOffHigh',
+  'percentAboveHigh',
   'percentAboveLow',
+  'percentBelowLow',
   'percentOfLow',
   'analystRating',
 ];
@@ -1469,6 +1515,8 @@ export interface ScannerRow {
   market: string;
   currency: string;
   price: number;
+  /** Daily snapshot candle time, keeping custom calendar windows aligned with this price. */
+  asOf?: number;
   change: number;
   changePercent: number;
   high: number;
@@ -1699,7 +1747,8 @@ export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean 
 const isScannerExtremeDistanceFilterActive = (filter: ScannerFieldFilter): boolean => {
   if (!SCANNER_NUMERIC_OPERATORS.includes(filter.operator)) return false;
   if (filter.length !== undefined && !isScannerExtremePeriod(filter.length)) return false;
-  const maximum = filter.field === 'percentOffHigh' ? 100 : Infinity;
+  const maximum =
+    filter.field === 'percentOffHigh' || filter.field === 'percentBelowLow' ? 100 : Infinity;
   const value = parseScannerNumber(filter.value);
   if (value === null || value < 0 || value > maximum) return false;
   if (filter.operator !== 'between') return true;
@@ -1937,11 +1986,25 @@ export const resolveScannerExtremeLevel = (
 };
 
 /** The window a distance chip reads, defaulting to the 52 weeks the panel opens on. */
-export const scannerExtremePeriodOf = (filter: ScannerFieldFilter): ScannerExtremePeriod =>
-  isScannerExtremePeriod(filter.length) ? filter.length : SCANNER_DEFAULT_EXTREME_PERIOD;
+export const scannerExtremePeriodOf = (filter: ScannerFieldFilter): ScannerExtremePeriod => {
+  const period = isScannerNewExtremeField(filter.field) ? filter.value : filter.length;
+  return isScannerExtremePeriod(period) ? period : SCANNER_DEFAULT_EXTREME_PERIOD;
+};
+
+/** Periods absent from the snapshot, deduplicated so the service reads each window only once. */
+export const collectScannerCustomExtremePeriods = (
+  filters: readonly ScannerFieldFilter[] = [],
+): ScannerExtremePeriod[] => [
+  ...new Set(
+    filters
+      .filter((filter) => isScannerExtremeField(filter.field) && isScannerFieldFilterActive(filter))
+      .map(scannerExtremePeriodOf)
+      .filter((period) => !isScannerPrecomputedExtremePeriod(period)),
+  ),
+];
 
 /**
- * Where the last price sits inside the window, as a percentage. All four readings come off the
+ * Where the last price sits inside the window, as a percentage. All readings come off the
  * one stored level, so they can never disagree about where the high is -- only about how to say
  * it. `% of` is the price as a share of the extreme (100 = sitting on the 52-week high); `% off`
  * and `% above` are the gap from it, and are zero at the extreme.
@@ -1958,8 +2021,12 @@ export const resolveScannerExtremeDistance = (
   const level = resolveScannerExtremeLevel(row, filter.field, scannerExtremePeriodOf(filter));
   if (level === undefined) return undefined;
   if (!Number.isFinite(row.price) || row.price <= 0) return undefined;
-  if (filter.field === 'percentOffHigh') return ((level - row.price) / level) * 100;
-  if (filter.field === 'percentAboveLow') return ((row.price - level) / level) * 100;
+  if (filter.field === 'percentOffHigh' || filter.field === 'percentBelowLow') {
+    return ((level - row.price) / level) * 100;
+  }
+  if (filter.field === 'percentAboveLow' || filter.field === 'percentAboveHigh') {
+    return ((row.price - level) / level) * 100;
+  }
   return (row.price / level) * 100;
 };
 
@@ -2116,10 +2183,15 @@ export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
     return `${filter.field}:${filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME}`;
   }
   if (isScannerExtremeDistanceField(filter.field)) {
-    // "Within 5% of the 3-month high" and the same band on the 52-week high are two conditions,
-    // so the window belongs to the identity or editing one would reopen -- and removing one
-    // would delete -- the other.
-    return `${filter.field}:${filter.length ?? SCANNER_DEFAULT_EXTREME_PERIOD}`;
+    // Legacy ratio chips can become the same offset field as a complementary bound. Keep both
+    // constraints distinct when editing; only identical percentage conditions are duplicates.
+    return [
+      filter.field,
+      filter.length ?? SCANNER_DEFAULT_EXTREME_PERIOD,
+      filter.operator,
+      parseScannerNumber(filter.value),
+      filter.operator === 'between' ? parseScannerNumber(filter.valueTo ?? '') : '',
+    ].join(':');
   }
   if (!isScannerIndicatorField(filter.field)) return filter.field;
   if (isScannerCrossField(filter.field)) {
@@ -2472,9 +2544,15 @@ export const normalizeScannerFieldFilters = (
   const activeIndicatorFilters = new Set<string>();
   const activeMacdDivergenceFilters = new Set<string>();
   const activeSupertrendFilters = new Set<string>();
+  const activeExtremeFilters = new Set<string>();
   const dynamicIndicatorColumns = new Set<string>();
   for (const candidate of values) {
     if (!isScannerFieldFilter(candidate)) continue;
+    if (isScannerExtremeDistanceField(candidate.field) && isScannerFieldFilterActive(candidate)) {
+      const identity = scannerFilterIdentity(candidate);
+      if (activeExtremeFilters.has(identity)) continue;
+      activeExtremeFilters.add(identity);
+    }
     if (isScannerMacdDivergenceField(candidate.field)) {
       const identity = scannerFilterIdentity(candidate);
       if (activeMacdDivergenceFilters.has(identity)) continue;
