@@ -17,6 +17,7 @@ import {
   isScannerFieldFilterActive,
   isScannerFilterState,
   isScannerLevelFilterActive,
+  matchesScannerFieldFilter,
   isScannerSlopeFilterActive,
   isUsdEquivalentQuote,
   normalizeScannerFieldFilters,
@@ -24,6 +25,7 @@ import {
   parseScannerNumber,
   parseScannerPresetDefinition,
   parseScannerSearchParams,
+  resolveScannerExtremeDistance,
   resolveScannerLevelValue,
   scannerChangePercentColumn,
   scannerFilterIdentity,
@@ -43,6 +45,7 @@ import {
   scannerSlopeColumn,
   stripScannerLocalFilters,
   stripScannerSlopes,
+  type ScannerFieldFilter,
   type ScannerRow,
 } from '../lib/scanner.ts';
 import {
@@ -2549,5 +2552,168 @@ const paged = applyScannerQuery(rows, {
 });
 assert.equal(paged.total, 2);
 assert.equal(paged.rows[0]?.symbol, 'AAPL');
+
+
+// --- Price extremes: New high / New low and the four distance readings ------------------------
+
+// One row whose 52-week range is 60..120 and whose last bar printed the high but not the low.
+const extremeRow: ScannerRow = {
+  id: 'STOCK:EXT',
+  symbol: 'EXT',
+  name: 'Extremes Inc.',
+  assetGroup: 'stocks',
+  venue: 'stocks',
+  market: 'NASDAQ',
+  currency: 'USD',
+  price: 96,
+  change: 1,
+  changePercent: 1,
+  high: 120,
+  low: 95,
+  volume: 1_000_000,
+  quoteVolume: 96_000_000,
+  technicals: {
+    'High.52W': 120,
+    'Low.52W': 60,
+    'High.3M': 100,
+    'Low.3M': 80,
+    'High.All': 300,
+    'Low.All': 10,
+  },
+};
+
+const matchesExtreme = (filter: ScannerFieldFilter, row: ScannerRow = extremeRow): boolean =>
+  matchesScannerFieldFilter(row, filter);
+
+// The window rides in `value`, and only the five the panel offers are accepted.
+for (const period of ['52W', '1M', '3M', '6M', 'All']) {
+  assert.equal(isScannerFieldFilter({ field: 'newHigh', operator: 'is', value: period }), true);
+  assert.equal(isScannerFieldFilter({ field: 'newLow', operator: 'is', value: period }), true);
+}
+assert.equal(isScannerFieldFilter({ field: 'newHigh', operator: 'is', value: '2Y' }), false);
+assert.equal(isScannerFieldFilter({ field: 'newHigh', operator: 'gt', value: '52W' }), false);
+// A new high takes no parameters at all: the window is the condition, not a length.
+assert.equal(
+  isScannerFieldFilter({ field: 'newHigh', operator: 'is', value: '52W', length: '52W' }),
+  false,
+);
+assert.equal(
+  isScannerFieldFilter({ field: 'newHigh', operator: 'is', value: '52W', timeframe: '1W' }),
+  false,
+);
+assert.equal(
+  isScannerFieldFilter({ field: 'newHigh', operator: 'is', value: '52W', target: 'sma' }),
+  false,
+);
+assert.deepEqual(scannerFilterOperatorsFor('newHigh'), ['is']);
+assert.deepEqual(scannerFilterOperatorsFor('newLow'), ['is']);
+
+// The distance fields are plain numeric conditions carrying the window as a parameter.
+assert.deepEqual(scannerFilterOperatorsFor('percentOfHigh'), scannerFilterOperatorsFor('peRatio'));
+assert.equal(
+  isScannerFieldFilter({ field: 'percentOfHigh', operator: 'gte', value: '81', length: '3M' }),
+  true,
+);
+assert.equal(
+  isScannerFieldFilter({ field: 'percentOfHigh', operator: 'gte', value: '81', length: '2Y' }),
+  false,
+);
+// The window is wall-clock, so it is never a timeframe -- offering both would be two answers.
+assert.equal(
+  isScannerFieldFilter({ field: 'percentOfHigh', operator: 'gte', value: '81', timeframe: '1W' }),
+  false,
+);
+assert.equal(
+  isScannerFieldFilter({ field: 'percentOffHigh', operator: 'is', value: '5' }),
+  false,
+  'a distance reading is a number, so it does not offer the categorical conditions',
+);
+
+// Two windows of the same reading are two chips, not one overwriting the other.
+assert.notEqual(
+  scannerFilterIdentity({ field: 'percentOfHigh', operator: 'gte', value: '81', length: '3M' }),
+  scannerFilterIdentity({ field: 'percentOfHigh', operator: 'gte', value: '81', length: '52W' }),
+);
+// An omitted window is the default one, so a saved chip and a freshly built one are the same chip.
+assert.equal(
+  scannerFilterIdentity({ field: 'percentOfHigh', operator: 'gte', value: '81' }),
+  scannerFilterIdentity({ field: 'percentOfHigh', operator: 'gte', value: '81', length: '52W' }),
+);
+
+// New high reads the bar, which printed 120 against a 52-week high of 120.
+assert.equal(matchesExtreme({ field: 'newHigh', operator: 'is', value: '52W' }), true);
+// ... and the bar's low of 95 is nowhere near the 52-week low of 60.
+assert.equal(matchesExtreme({ field: 'newLow', operator: 'is', value: '52W' }), false);
+// The all-time high is 300, so touching the 52-week high is not touching that.
+assert.equal(matchesExtreme({ field: 'newHigh', operator: 'is', value: 'All' }), false);
+// A window the snapshot never wrote cannot match; it does not fall back to a shorter one.
+assert.equal(matchesExtreme({ field: 'newHigh', operator: 'is', value: '6M' }), false);
+assert.equal(
+  matchesExtreme({ field: 'percentOfHigh', operator: 'gte', value: '0', length: '6M' }),
+  false,
+);
+
+// The four readings off one stored level. Close 96 against a 52-week range of 60..120.
+const distance = (field: string, length = '52W'): number | undefined =>
+  resolveScannerExtremeDistance(extremeRow, {
+    field: field as ScannerFieldFilter['field'],
+    operator: 'gte',
+    value: '0',
+    length,
+  });
+assert.equal(distance('percentOfHigh'), 80); //  96 / 120
+assert.equal(distance('percentOffHigh'), 20); // (120 - 96) / 120
+assert.equal(distance('percentAboveLow'), 60); // (96 - 60) / 60
+assert.equal(distance('percentOfLow'), 160); //  96 / 60
+// The window really is a parameter: the same row reads differently over three months.
+assert.equal(distance('percentOfHigh', '3M'), 96); // 96 / 100
+assert.equal(distance('percentAboveLow', '3M'), 20); // (96 - 80) / 80
+
+// The user's two screens, phrased the way they were asked for.
+assert.equal(matchesExtreme({ field: 'percentOfHigh', operator: 'gte', value: '81' }), false);
+assert.equal(matchesExtreme({ field: 'percentOfHigh', operator: 'gte', value: '80' }), true);
+assert.equal(matchesExtreme({ field: 'percentAboveLow', operator: 'lte', value: '3' }), false);
+assert.equal(
+  matchesScannerFieldFilter(
+    { ...extremeRow, price: 61.5 },
+    { field: 'percentAboveLow', operator: 'lte', value: '3' },
+  ),
+  true,
+);
+
+// A row the snapshot has no level for answers nothing, rather than answering zero.
+const bareRow: ScannerRow = { ...extremeRow, technicals: {} };
+assert.equal(matchesExtreme({ field: 'newHigh', operator: 'is', value: '52W' }, bareRow), false);
+assert.equal(
+  matchesExtreme({ field: 'percentOfHigh', operator: 'gte', value: '0' }, bareRow),
+  false,
+);
+assert.equal(
+  matchesExtreme({ field: 'percentOffHigh', operator: 'lte', value: '999' }, bareRow),
+  false,
+);
+
+// An incomplete chip still passes every row, the way every other unfinished condition does.
+assert.equal(isScannerFieldFilterActive({ field: 'newHigh', operator: 'is', value: '' }), false);
+assert.equal(matchesExtreme({ field: 'newHigh', operator: 'is', value: '' }), true);
+
+// The whole path through the public query surface, including the catalog and the two chips.
+{
+  const query = parseScannerSearchParams(
+    new URLSearchParams({
+      filters: JSON.stringify([
+        { field: 'newHigh', operator: 'is', value: '52W' },
+        { field: 'percentOffHigh', operator: 'lte', value: '25', length: '3M' },
+      ]),
+    }),
+  );
+  assert.equal(query.fieldFilters?.length, 2);
+  assert.deepEqual(
+    applyScannerQuery([extremeRow, bareRow], { ...query, assetGroups: ['stocks'] }).rows.map(
+      (row) => row.symbol,
+    ),
+    ['EXT'],
+  );
+}
 
 console.log('Scanner query parsing, filtering, sorting, and pagination passed');

@@ -215,6 +215,12 @@ export const SCANNER_FILTER_FIELDS = [
   'srVolumeSupportDistance',
   'trendlineResistanceDistance',
   'trendlineSupportDistance',
+  'newHigh',
+  'newLow',
+  'percentOfHigh',
+  'percentOffHigh',
+  'percentAboveLow',
+  'percentOfLow',
   'analystRating',
   'earningsNextDate',
   'earningsDate',
@@ -347,6 +353,75 @@ export const SCANNER_MAX_SUPERTREND_AGE = 100;
 export const isScannerSupertrendField = (
   value: ScannerFilterField,
 ): value is ScannerSupertrendField => value === 'supertrend';
+
+/**
+ * The lookback windows the price-extreme filters offer, in the reference screener's own order.
+ * They are calendar windows rather than bar counts, so "52 weeks" means the same span whichever
+ * interval the scan runs on -- the same reason the performance columns are windowed by clock.
+ * `All` is every candle the lake holds for the series, which reaches further back than the tail
+ * the snapshot reads, so it is aggregated separately.
+ */
+export const SCANNER_EXTREME_PERIODS = ['52W', '1M', '3M', '6M', 'All'] as const;
+export type ScannerExtremePeriod = (typeof SCANNER_EXTREME_PERIODS)[number];
+export const SCANNER_DEFAULT_EXTREME_PERIOD: ScannerExtremePeriod = '52W';
+
+export const isScannerExtremePeriod = (value: string | undefined): value is ScannerExtremePeriod =>
+  SCANNER_EXTREME_PERIODS.includes(value as ScannerExtremePeriod);
+
+/** Screens the bar that reaches the window's own high or low -- a new high, a new low. */
+export const SCANNER_NEW_EXTREME_FIELDS = ['newHigh', 'newLow'] as const;
+export type ScannerNewExtremeField = (typeof SCANNER_NEW_EXTREME_FIELDS)[number];
+
+/** Screens how far the last price sits from that high or low, as a percentage. */
+export const SCANNER_EXTREME_DISTANCE_FIELDS = [
+  'percentOfHigh',
+  'percentOffHigh',
+  'percentAboveLow',
+  'percentOfLow',
+] as const;
+export type ScannerExtremeDistanceField = (typeof SCANNER_EXTREME_DISTANCE_FIELDS)[number];
+export type ScannerExtremeField = ScannerNewExtremeField | ScannerExtremeDistanceField;
+
+const SCANNER_NEW_EXTREME_FIELD_SET: ReadonlySet<string> = new Set(SCANNER_NEW_EXTREME_FIELDS);
+const SCANNER_EXTREME_DISTANCE_FIELD_SET: ReadonlySet<string> = new Set(
+  SCANNER_EXTREME_DISTANCE_FIELDS,
+);
+
+export const isScannerNewExtremeField = (
+  field: ScannerFilterField,
+): field is ScannerNewExtremeField => SCANNER_NEW_EXTREME_FIELD_SET.has(field);
+
+export const isScannerExtremeDistanceField = (
+  field: ScannerFilterField,
+): field is ScannerExtremeDistanceField => SCANNER_EXTREME_DISTANCE_FIELD_SET.has(field);
+
+export const isScannerExtremeField = (field: ScannerFilterField): field is ScannerExtremeField =>
+  isScannerNewExtremeField(field) || isScannerExtremeDistanceField(field);
+
+/** Which end of the range each field reads. Two fields per side, one stored level for both. */
+const SCANNER_EXTREME_SIDES: Readonly<Record<ScannerExtremeField, 'high' | 'low'>> = {
+  newHigh: 'high',
+  newLow: 'low',
+  percentOfHigh: 'high',
+  percentOffHigh: 'high',
+  percentAboveLow: 'low',
+  percentOfLow: 'low',
+};
+
+/**
+ * Snapshot key for the rolling high or low of one calendar window. There is no timeframe suffix
+ * on purpose: the window is wall-clock, so one stored value answers a scan on any interval.
+ */
+export const scannerExtremeColumn = (side: 'high' | 'low', period: ScannerExtremePeriod): string =>
+  `${side === 'high' ? 'High' : 'Low'}.${period}`;
+
+/** Every extreme key the snapshot writes, which is also what every base row carries. */
+export const SCANNER_EXTREME_COLUMNS: readonly string[] = (['high', 'low'] as const).flatMap(
+  (side) => SCANNER_EXTREME_PERIODS.map((period) => scannerExtremeColumn(side, period)),
+);
+
+/** A new high or new low is an event, so the only condition it offers is "is". */
+export const SCANNER_NEW_EXTREME_OPERATORS: readonly ScannerFilterOperator[] = ['is'];
 
 /** Exact Supertrend age is a whole number of candles; one is the current flip candle. */
 export const parseScannerSupertrendAge = (value: string | undefined): number | null => {
@@ -1275,6 +1350,10 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'srVolumeSupportDistance',
   'trendlineResistanceDistance',
   'trendlineSupportDistance',
+  'percentOfHigh',
+  'percentOffHigh',
+  'percentAboveLow',
+  'percentOfLow',
   'analystRating',
 ];
 export const SCANNER_DATE_FILTER_FIELDS: readonly ScannerFilterField[] = [
@@ -1299,6 +1378,7 @@ export const scannerFilterOperatorsFor = (
   field: ScannerFilterField,
 ): readonly ScannerFilterOperator[] => {
   if (field === 'atrPercent') return SCANNER_ATR_PERCENT_OPERATORS;
+  if (isScannerNewExtremeField(field)) return SCANNER_NEW_EXTREME_OPERATORS;
   if (isScannerComparableIndicatorField(field)) return SCANNER_MOVING_AVERAGE_OPERATORS;
   if (isScannerTrendlineLevelField(field)) return SCANNER_TRENDLINE_OPERATORS;
   if (NUMERIC_FILTER_FIELDS.has(field)) return SCANNER_NUMERIC_OPERATORS;
@@ -1587,6 +1667,9 @@ export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean 
       SCANNER_MACD_DIVERGENCE_SIGNALS.includes(filter.value as ScannerMacdDivergenceSignal)
     );
   }
+  if (isScannerNewExtremeField(filter.field)) {
+    return filter.operator === 'is' && isScannerExtremePeriod(filter.value);
+  }
   if (isScannerSupertrendField(filter.field)) return isScannerSupertrendFilterActive(filter);
   if (isScannerCrossField(filter.field)) {
     return SCANNER_CROSS_DIRECTIONS.includes(filter.value as ScannerCrossDirection);
@@ -1824,6 +1907,72 @@ export const resolveScannerLevelValue = (
 };
 
 /**
+ * The window's high or low as the snapshot stored it. Absent -- rather than zero -- when the
+ * series does not reach back that far, so a listing six months old cannot answer a 52-week
+ * screen with a number nothing backs. Zero and negative levels are refused for the same reason:
+ * every reading below divides by this.
+ */
+export const resolveScannerExtremeLevel = (
+  row: ScannerRow,
+  field: ScannerExtremeField,
+  period: ScannerExtremePeriod,
+): number | undefined => {
+  const level = row.technicals?.[scannerExtremeColumn(SCANNER_EXTREME_SIDES[field], period)];
+  return typeof level === 'number' && Number.isFinite(level) && level > 0 ? level : undefined;
+};
+
+/** The window a distance chip reads, defaulting to the 52 weeks the panel opens on. */
+export const scannerExtremePeriodOf = (filter: ScannerFieldFilter): ScannerExtremePeriod =>
+  isScannerExtremePeriod(filter.length) ? filter.length : SCANNER_DEFAULT_EXTREME_PERIOD;
+
+/**
+ * Where the last price sits inside the window, as a percentage. All four readings come off the
+ * one stored level, so they can never disagree about where the high is -- only about how to say
+ * it. `% of` is the price as a share of the extreme (100 = sitting on the 52-week high); `% off`
+ * and `% above` are the gap from it, and are zero at the extreme.
+ *
+ * The close is the reading, not the bar's own high: "how far is this from its high" is a
+ * question about the price, and reading the bar's high would answer it with 0% on any day the
+ * high was touched intraday and given straight back.
+ */
+export const resolveScannerExtremeDistance = (
+  row: ScannerRow,
+  filter: ScannerFieldFilter,
+): number | undefined => {
+  if (!isScannerExtremeDistanceField(filter.field)) return undefined;
+  const level = resolveScannerExtremeLevel(row, filter.field, scannerExtremePeriodOf(filter));
+  if (level === undefined) return undefined;
+  if (!Number.isFinite(row.price) || row.price <= 0) return undefined;
+  if (filter.field === 'percentOffHigh') return ((level - row.price) / level) * 100;
+  if (filter.field === 'percentAboveLow') return ((row.price - level) / level) * 100;
+  return (row.price / level) * 100;
+};
+
+/** Floating-point slack for an equality that is really "the bar reached the stored level". */
+const SCANNER_EXTREME_EPSILON = 1e-9;
+
+/**
+ * The stored level already includes the bar being screened, so a symbol printing a new high sits
+ * exactly on it and this is an equality in all but floating-point noise.
+ *
+ * It reads the bar's own high where the distance fields read the close, and that is the
+ * difference between the two questions: a new high is an event the bar either printed or did
+ * not, and a stock that traded through its 52-week high and closed under it still made one.
+ */
+const matchesScannerNewExtreme = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
+  if (!isScannerNewExtremeField(filter.field)) return false;
+  if (!isScannerExtremePeriod(filter.value)) return false;
+  const level = resolveScannerExtremeLevel(row, filter.field, filter.value);
+  if (level === undefined) return false;
+  if (filter.field === 'newHigh') {
+    return Number.isFinite(row.high) && row.high >= level * (1 - SCANNER_EXTREME_EPSILON);
+  }
+  return (
+    Number.isFinite(row.low) && row.low > 0 && row.low <= level * (1 + SCANNER_EXTREME_EPSILON)
+  );
+};
+
+/**
  * The bar price goes through the line, rather than how far away it is. Read as the difference
  * `price − line` changing sign between the previous bar and now — the same rule
  * `matchesScannerTargetFilter` applies to `price crosses SMA50`, so a cross means one thing
@@ -1931,6 +2080,12 @@ export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
   if (filter.field === 'changePercent') {
     // A daily chip and a weekly chip are different conditions; the timeframe keeps them apart.
     return `${filter.field}:${filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME}`;
+  }
+  if (isScannerExtremeDistanceField(filter.field)) {
+    // "Within 5% of the 3-month high" and the same band on the 52-week high are two conditions,
+    // so the window belongs to the identity or editing one would reopen -- and removing one
+    // would delete -- the other.
+    return `${filter.field}:${filter.length ?? SCANNER_DEFAULT_EXTREME_PERIOD}`;
   }
   if (!isScannerIndicatorField(filter.field)) return filter.field;
   if (isScannerCrossField(filter.field)) {
@@ -2133,6 +2288,16 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
       !SCANNER_INDICATOR_TIMEFRAMES.includes(candidate.timeframe as ScannerIndicatorTimeframe)
     )
       return false;
+  } else if (isScannerExtremeDistanceField(field)) {
+    // The window is a parameter, not a timeframe. These are wall-clock windows, so the scan's
+    // own interval never changes what "52 weeks" measures and a timeframe here would be a lie.
+    if (candidate.length !== undefined && !isScannerExtremePeriod(candidate.length)) return false;
+    if (
+      candidate.length2 !== undefined ||
+      candidate.timeframe !== undefined ||
+      candidate.line !== undefined
+    )
+      return false;
   } else if (field === 'changePercent') {
     // Change % takes no indicator parameters, only the timeframe of the scan column.
     if (
@@ -2159,6 +2324,19 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
       candidate.operator === 'is' &&
       SCANNER_CROSS_DIRECTIONS.includes(candidate.value as ScannerCrossDirection) &&
       candidate.valueTo === undefined
+    );
+  }
+  if (isScannerNewExtremeField(field)) {
+    // The window rides in `value` because it is the whole condition -- there is no second number
+    // to type, exactly as the reference screener presents it.
+    return (
+      candidate.operator === 'is' &&
+      isScannerExtremePeriod(candidate.value) &&
+      candidate.valueTo === undefined &&
+      candidate.target === undefined &&
+      candidate.targetLength === undefined &&
+      candidate.targetLine === undefined &&
+      candidate.targetTimeframe === undefined
     );
   }
   if (!isScannerTargetedFilter(candidate)) return false;
@@ -2406,6 +2584,9 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
       filter.value
     );
   }
+  if (isScannerNewExtremeField(filter.field)) {
+    return matchesScannerNewExtreme(row, filter);
+  }
   if (isScannerSupertrendField(filter.field)) {
     return matchesScannerSupertrendFilter(row, filter);
   }
@@ -2422,13 +2603,15 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
 
   const changeColumn =
     filter.field === 'changePercent' ? scannerChangePercentColumn(filter.timeframe) : undefined;
-  const rowValue = isScannerLevelField(filter.field)
-    ? resolveScannerLevelValue(row, filter)
-    : isScannerIndicatorField(filter.field)
-      ? resolveScannerIndicatorValue(row, filter)
-      : changeColumn
-        ? resolveScannerIndicatorColumnValue(row, changeColumn)
-        : row[filter.field];
+  const rowValue = isScannerExtremeDistanceField(filter.field)
+    ? resolveScannerExtremeDistance(row, filter)
+    : isScannerLevelField(filter.field)
+      ? resolveScannerLevelValue(row, filter)
+      : isScannerIndicatorField(filter.field)
+        ? resolveScannerIndicatorValue(row, filter)
+        : changeColumn
+          ? resolveScannerIndicatorColumnValue(row, changeColumn)
+          : row[filter.field];
   if (filter.operator === 'missing') return rowValue === undefined || rowValue === null;
   if (rowValue === undefined || rowValue === null) return false;
   if (typeof rowValue !== 'number') {

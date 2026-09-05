@@ -127,6 +127,88 @@
     </section>
 
     <section class="spec-section">
+      <h2>A window is a condition — New high, New low</h2>
+      <div class="pc-scanner-filter-applied" aria-label="Applied filters">
+        <div class="pc-scanner-filter-chip is-hover">
+          <button type="button">New high 52 weeks</button>
+          <button type="button" aria-label="Remove New high filter">×</button>
+        </div>
+        <div class="pc-scanner-filter-chip">
+          <button type="button">New low All Time</button>
+          <button type="button" aria-label="Remove New low filter">×</button>
+        </div>
+      </div>
+      <div
+        class="pc-scanner-filter-panel"
+        role="dialog"
+        aria-label="New high filter"
+        style="position: static"
+      >
+        <div class="pc-scanner-filter-panel-head">
+          <strong>New high</strong><button type="button" aria-label="Close filters">×</button>
+        </div>
+        <label class="pc-scanner-filter-panel-search"
+          ><span aria-hidden="true">⌕</span><input aria-label="Search conditions" placeholder="Search"
+        /></label>
+        <button class="pc-scanner-filter-option is-selected" type="button" aria-pressed="true">
+          52 weeks<span class="pc-scanner-filter-option-check" aria-hidden="true">✓</span>
+        </button>
+        <button class="pc-scanner-filter-option is-hover" type="button">1 month</button>
+        <button class="pc-scanner-filter-option" type="button">3 months</button>
+        <button class="pc-scanner-filter-option" type="button">6 months</button>
+        <button class="pc-scanner-filter-option" type="button">All Time</button>
+      </div>
+      <p class="spec-note">
+        The window is the whole condition, so the list of windows <b>is</b> the editor — no
+        operator, no number, and no "manual setup" behind it. One tap applies and closes, exactly
+        as the other one-tap condition lists do.
+        <b>The chosen window leads the list when the chip is reopened.</b> In this list hover and
+        selection share a fill, so position and the check are what carry the current answer; an
+        editorial order (a scale, a severity) must not be resorted this way, which is why the
+        behaviour is scoped to the windows alone.
+      </p>
+    </section>
+
+    <section class="spec-section">
+      <h2>A window as a parameter — the distance readings</h2>
+      <div
+        class="pc-scanner-filter-panel"
+        role="dialog"
+        aria-label="Percent of high filter"
+        style="position: static"
+      >
+        <div class="pc-scanner-filter-panel-head">
+          <strong>% of 3-month high</strong><button type="button" aria-label="Close filters">×</button>
+        </div>
+        <div class="pc-scanner-filter-parameters" aria-label="Price extreme parameters">
+          <label class="pc-scanner-filter-parameter">
+            <span>Period</span>
+            <select aria-label="Period">
+              <option>52 weeks</option>
+              <option selected>3 months</option>
+            </select>
+          </label>
+        </div>
+        <label class="pc-scanner-filter-value">
+          <input aria-label="Value" value="81" />
+          <span aria-hidden="true">%</span>
+          <span class="pc-scanner-filter-stepper">
+            <button type="button" aria-label="Increase"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg></button>
+            <button type="button" aria-label="Decrease"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
+          </span>
+        </label>
+      </div>
+      <p class="spec-note">
+        The same five windows, but here they are a <b>parameter</b> rather than the condition, so
+        they sit in the parameter row where every other picked setting sits — never as a Timeframe,
+        because these windows are wall-clock and the scan's own interval does not change what "52
+        weeks" measures. The panel title carries the chosen window, so two chips of the same
+        reading on different windows never read identically. The <code>%</code> stays inside the
+        value well, before the stepper, under the existing rule.
+      </p>
+    </section>
+
+    <section class="spec-section">
       <h2>Right-edge collision — shift, overlay, never widen the document</h2>
       <div class="pc-scanner-filter-boundary">
         <span class="pc-scanner-filter-gutter" aria-hidden="true"></span>

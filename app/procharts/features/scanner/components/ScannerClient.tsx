@@ -29,7 +29,9 @@ import {
   DEFAULT_SCANNER_FILTERS,
   SCANNER_ASSET_GROUPS,
   SCANNER_CROSS_DEFAULT_SLOW_LENGTH,
+  SCANNER_DEFAULT_EXTREME_PERIOD,
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+  SCANNER_EXTREME_PERIODS,
   SCANNER_INDICATOR_DEFAULT_LENGTH,
   SCANNER_INDICATOR_LENGTHS,
   SCANNER_INDICATOR_LINES,
@@ -48,6 +50,7 @@ import {
   isScannerCrossOperator,
   isScannerComparableIndicatorField,
   isScannerConstantCrossField,
+  isScannerExtremeDistanceField,
   isScannerIndicatorTarget,
   isScannerFieldFilterActive,
   isScannerIndicatorField,
@@ -55,6 +58,7 @@ import {
   isScannerLevelFilterActive,
   isScannerMacdDivergenceField,
   isScannerMovingAverageField,
+  isScannerNewExtremeField,
   isScannerPercentOperator,
   isScannerRangeOperator,
   isScannerResistanceLevelField,
@@ -138,6 +142,10 @@ import {
   targetSummary,
   type FilterPreset,
   bollingerBandsPresets,
+  EXTREME_PERIOD_LABELS,
+  extremeDistanceLabel,
+  extremePeriodLabel,
+  filterFieldMatchesSearch,
 } from '../lib/scanner-config';
 import {
   MAX_SCANNER_PRESETS,
@@ -738,6 +746,13 @@ function ScannerWorkspace() {
         (existing?.timeframe as ScannerIndicatorTimeframe | undefined) ??
           SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
       );
+    } else if (isScannerExtremeDistanceField(field)) {
+      // The window is the only parameter, and it is not a timeframe: these are wall-clock
+      // windows, so the scan's own interval never changes what "52 weeks" measures.
+      setEditingLength(existing?.length ?? SCANNER_DEFAULT_EXTREME_PERIOD);
+      setEditingLength2('');
+      setEditingLine('');
+      setEditingTimeframe(SCANNER_DEFAULT_INDICATOR_TIMEFRAME);
     } else if (isScannerVolumeLevelField(field) || isScannerTrendlineLevelField(field)) {
       // Both use their indicator exactly as it ships, so only the timeframe is editable.
       setEditingLength('');
@@ -911,7 +926,9 @@ function ScannerWorkspace() {
             editingField === 'changePercent' &&
               editingTimeframe !== SCANNER_DEFAULT_INDICATOR_TIMEFRAME
             ? { timeframe: editingTimeframe }
-            : {}),
+            : isScannerExtremeDistanceField(editingField)
+              ? { length: editingLength || SCANNER_DEFAULT_EXTREME_PERIOD }
+              : {}),
       ...(comparesSeries
         ? {
             target,
@@ -1065,7 +1082,12 @@ function ScannerWorkspace() {
         CROSS_DIRECTION_LABELS[filter.value as keyof typeof CROSS_DIRECTION_LABELS] ?? filter.value;
       return `${INDICATOR_SHORT_LABELS[filter.field]} ${fastLength}/${slowLength} ${INDICATOR_TIMEFRAME_SUMMARIES[timeframe]} ${direction.toLocaleLowerCase()}`;
     }
-    const label = FILTER_RAIL_LABELS[filter.field] ?? FILTER_LABELS[filter.field];
+    if (isScannerNewExtremeField(filter.field)) {
+      return `${FILTER_LABELS[filter.field]} ${extremePeriodLabel(filter.value)}`;
+    }
+    const label = isScannerExtremeDistanceField(filter.field)
+      ? extremeDistanceLabel(filter.field, filter.length)
+      : (FILTER_RAIL_LABELS[filter.field] ?? FILTER_LABELS[filter.field]);
     if (filter.operator === 'missing') return `${label} no rating`;
     if (filter.field === 'analystRating') {
       const ratingPreset = contextualFilterPresetSet('analystRating')?.presets.find(
@@ -1267,11 +1289,6 @@ function ScannerWorkspace() {
     : editingField === 'bollingerBands'
       ? bollingerBandsPresets(editingLength)
       : (contextualPresetSet?.presets ?? []);
-  const editingPresets = availableEditingPresets.filter((preset) =>
-    `${preset.title} ${preset.description ?? ''}`
-      .toLocaleLowerCase()
-      .includes(presetSearch.toLocaleLowerCase()),
-  );
   const hasPresetList = availableEditingPresets.length > 0;
   const showingPresetList = hasPresetList && !editingManual;
   const editingExistingFilter = editingFilterIdentity
@@ -1280,8 +1297,29 @@ function ScannerWorkspace() {
   const selectedPresetId = editingExistingFilter
     ? matchingPresetId(editingExistingFilter, availableEditingPresets)
     : null;
+  const matchingEditingPresets = availableEditingPresets.filter((preset) =>
+    `${preset.title} ${preset.description ?? ''}`
+      .toLocaleLowerCase()
+      .includes(presetSearch.toLocaleLowerCase()),
+  );
+  // Reopening a New high chip puts the chosen window first, as the reference screener does: the
+  // reader's current answer leads and the rest keep their order. It is scoped to that one list
+  // because everywhere else the order is editorial -- "Above 100" before "10 to 100" reads as a
+  // scale, and resorting it by whatever happens to be selected would lose that.
+  const editingPresets =
+    editingField && isScannerNewExtremeField(editingField) && selectedPresetId
+      ? [
+          ...matchingEditingPresets.filter((preset) => preset.id === selectedPresetId),
+          ...matchingEditingPresets.filter((preset) => preset.id !== selectedPresetId),
+        ]
+      : matchingEditingPresets;
   const editingDialogTitle =
-    contextualPresetSet?.title ?? (editingField ? FILTER_LABELS[editingField] : 'Filters');
+    contextualPresetSet?.title ??
+    (editingField
+      ? isScannerExtremeDistanceField(editingField)
+        ? extremeDistanceLabel(editingField, editingLength)
+        : FILTER_LABELS[editingField]
+      : 'Filters');
   const editingDialogContext =
     editingField === 'changePercent'
       ? INDICATOR_TIMEFRAME_LABELS[editingTimeframe]
@@ -1589,9 +1627,7 @@ function ScannerWorkspace() {
                       </label>
                       {FILTER_CATALOG.map((category) => {
                         const fields = category.fields.filter((field) =>
-                          FILTER_LABELS[field]
-                            .toLocaleLowerCase()
-                            .includes(filterSearch.toLocaleLowerCase()),
+                          filterFieldMatchesSearch(field, filterSearch),
                         );
                         if (fields.length === 0) return null;
                         return (
@@ -1798,6 +1834,27 @@ function ScannerWorkspace() {
                               {SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => (
                                 <option key={timeframe} value={timeframe}>
                                   {INDICATOR_TIMEFRAME_LABELS[timeframe]}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                      )}
+                      {isScannerExtremeDistanceField(editingField) && (
+                        <div
+                          className={styles.indicatorParameters}
+                          aria-label="Price extreme parameters"
+                        >
+                          <label className={styles.parameterField}>
+                            <span>Period</span>
+                            <select
+                              aria-label="Period"
+                              value={editingLength || SCANNER_DEFAULT_EXTREME_PERIOD}
+                              onChange={(event) => setEditingLength(event.target.value)}
+                            >
+                              {SCANNER_EXTREME_PERIODS.map((period) => (
+                                <option key={period} value={period}>
+                                  {EXTREME_PERIOD_LABELS[period]}
                                 </option>
                               ))}
                             </select>

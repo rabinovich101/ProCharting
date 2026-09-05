@@ -1,6 +1,8 @@
 import {
   SCANNER_DATE_FILTER_FIELDS,
+  SCANNER_DEFAULT_EXTREME_PERIOD,
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+  SCANNER_EXTREME_PERIODS,
   SCANNER_NUMERIC_FILTER_FIELDS,
   SCANNER_PIVOT_BARS_DEFAULT,
   SCANNER_TARGET_LENGTHS,
@@ -11,6 +13,8 @@ import {
   isScannerSlopeFilterActive,
   scannerTargetDefaultLength,
   scannerTargetDefaultLine,
+  type ScannerExtremeDistanceField,
+  type ScannerExtremePeriod,
   type ScannerFieldFilter,
   type ScannerFilterField,
   type ScannerFilterOperator,
@@ -118,6 +122,12 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   srVolumeSupportDistance: 'Distance to support (S/R Vol) %',
   trendlineResistanceDistance: 'Distance to resistance (Auto Trend Lines) %',
   trendlineSupportDistance: 'Distance to support (Auto Trend Lines) %',
+  newHigh: 'New high',
+  newLow: 'New low',
+  percentOfHigh: '% of 52-week high',
+  percentOffHigh: '% off 52-week high',
+  percentAboveLow: '% above 52-week low',
+  percentOfLow: '% of 52-week low',
   analystRating: 'Analyst rating',
   earningsNextDate: 'Next earnings date',
   earningsDate: 'Most recent earnings date',
@@ -166,6 +176,12 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
       'performanceYtd',
       'performance1y',
       'beta1y',
+      'newHigh',
+      'newLow',
+      'percentOfHigh',
+      'percentOffHigh',
+      'percentAboveLow',
+      'percentOfLow',
     ],
   },
   {
@@ -545,6 +561,10 @@ const FILTER_INPUT_UNITS: Partial<Record<ScannerFilterField, string>> = {
   volatility: '%',
   gapPercent: '%',
   changeFromOpenPercent: '%',
+  percentOfHigh: '%',
+  percentOffHigh: '%',
+  percentAboveLow: '%',
+  percentOfLow: '%',
   premarketChangePercent: '%',
   postmarketChangePercent: '%',
   premarketVolume: 'units',
@@ -846,6 +866,64 @@ const trendlinePresets = (kind: 'resistance' | 'support'): FilterPreset[] => [
   filterPreset('not-reached', 'Has not reached it', 'Line still ahead', 'gt', '0'),
 ];
 
+/**
+ * How each lookback window is written, in the reference screener's own wording and order. One
+ * table serves the New high/New low list, the distance editor's Period control and the chips, so
+ * a window is never spelled two ways in the same screen.
+ */
+const EXTREME_PERIOD_LABELS: Record<ScannerExtremePeriod, string> = {
+  '52W': '52 weeks',
+  '1M': '1 month',
+  '3M': '3 months',
+  '6M': '6 months',
+  All: 'All Time',
+};
+
+/** The same window as it reads inside a sentence: "% of the 3-month high". */
+const EXTREME_PERIOD_PHRASES: Record<ScannerExtremePeriod, string> = {
+  '52W': '52-week',
+  '1M': '1-month',
+  '3M': '3-month',
+  '6M': '6-month',
+  All: 'all-time',
+};
+
+const extremePeriodLabel = (period: string | undefined): string =>
+  EXTREME_PERIOD_LABELS[(period ?? SCANNER_DEFAULT_EXTREME_PERIOD) as ScannerExtremePeriod] ??
+  EXTREME_PERIOD_LABELS[SCANNER_DEFAULT_EXTREME_PERIOD];
+
+const extremePeriodPhrase = (period: string | undefined): string =>
+  EXTREME_PERIOD_PHRASES[(period ?? SCANNER_DEFAULT_EXTREME_PERIOD) as ScannerExtremePeriod] ??
+  EXTREME_PERIOD_PHRASES[SCANNER_DEFAULT_EXTREME_PERIOD];
+
+/**
+ * The field's own wording with the chosen window inside it -- "% of the 3-month high". The
+ * catalog entry names the default because that is what the reader searches for; once a window is
+ * picked the chip has to say which one, or two chips read identically.
+ */
+const extremeDistanceLabel = (
+  field: ScannerExtremeDistanceField,
+  period: string | undefined,
+): string => {
+  const phrase = extremePeriodPhrase(period);
+  if (field === 'percentOfHigh') return `% of ${phrase} high`;
+  if (field === 'percentOffHigh') return `% off ${phrase} high`;
+  if (field === 'percentAboveLow') return `% above ${phrase} low`;
+  return `% of ${phrase} low`;
+};
+
+/**
+ * New high and New low are a window and nothing else -- there is no number to type, so the list
+ * of windows is the whole editor and there is no manual escape hatch behind it. The window rides
+ * in `value` for the same reason.
+ */
+const newExtremePresetSet = (kind: 'high' | 'low'): FilterPresetSet => ({
+  title: kind === 'high' ? 'New high' : 'New low',
+  presets: SCANNER_EXTREME_PERIODS.map((period) =>
+    filterPreset(period, EXTREME_PERIOD_LABELS[period], undefined, 'is', period),
+  ),
+});
+
 const SECTOR_OPTIONS = [
   'Commercial services',
   'Communications',
@@ -1108,6 +1186,8 @@ const STATIC_FILTER_PRESET_SETS: Partial<Record<ScannerFilterField, FilterPreset
       filterPreset('above-100', 'Above 100%', undefined, 'gt', '100'),
     ],
   },
+  newHigh: newExtremePresetSet('high'),
+  newLow: newExtremePresetSet('low'),
   trendlineResistanceDistance: {
     title: 'Distance to the resistance trend line',
     context: 'Auto Trend Lines',
@@ -1532,6 +1612,20 @@ const INDICATOR_TIMEFRAME_SUMMARIES: Record<ScannerIndicatorTimeframe, string> =
   '1M': '1M',
 };
 
+/**
+ * A field is found by its own name and by the conditions it offers. That second half is what
+ * makes typing "52" reach New high: the window is the condition's name, and the reference
+ * screener lists it that way round -- "52 weeks", captioned "New high".
+ */
+const filterFieldMatchesSearch = (field: ScannerFilterField, search: string): boolean => {
+  const needle = search.trim().toLocaleLowerCase();
+  if (!needle) return true;
+  if (FILTER_LABELS[field].toLocaleLowerCase().includes(needle)) return true;
+  return (contextualFilterPresetSet(field)?.presets ?? []).some((preset) =>
+    preset.title.toLocaleLowerCase().includes(needle),
+  );
+};
+
 export {
   COMPARABLE_FILTERS,
   CROSS_DIRECTION_LABELS,
@@ -1544,6 +1638,11 @@ export {
   INDICATOR_SHORT_LABELS,
   INDICATOR_TIMEFRAME_LABELS,
   INDICATOR_TIMEFRAME_SUMMARIES,
+  EXTREME_PERIOD_LABELS,
+  extremeDistanceLabel,
+  extremePeriodLabel,
+  extremePeriodPhrase,
+  filterFieldMatchesSearch,
   MACD_DIVERGENCE_HINTS,
   MACD_DIVERGENCE_SIGNAL_LABELS,
   NUMERIC_FILTERS,

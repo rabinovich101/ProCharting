@@ -1,3 +1,98 @@
+# Scanner: New high / New low by window, and the distance from those extremes (2026-09-05)
+
+## Request
+
+Screen recording of the TradingView Stock Screener: typing `52` into the "+ Filters" picker surfaces
+`52 weeks / New high` and `52 weeks / New low` under a REGULAR HOURS group. Adding them makes chips
+reading `New high 52 weeks`, and clicking a chip's label opens a small popover — header, search box,
+single-select list of **52 weeks · 1 month · 3 months · 6 months · All Time**, selected item floated
+to the top. User: add that, "as well additionally to what you saw in the video and customize button.
+where i can choose the period and percentage for example i what to filter assets 81% from 52 high
+week high or 3% ip form 52 week low".
+
+Answers given during planning: ship **all four** percentage readings; render the chips exactly as
+TradingView does and add the percentage on top; take the correct rollout "even if it takes longer".
+
+## What was missing
+
+Nothing 52-week reached the scanner. The only 52w numbers in the product come from Finnhub per
+symbol on the asset-details request path (`lib/assetDetailsProviders.ts:76-77`), cached 15 minutes —
+useless for a 12,690-symbol scan. No rolling max/min existed in `scanner_metrics`,
+`scanner_fundamentals` or `ScannerRow`.
+
+## Design decisions
+
+- **Snapshot, not `refine.ts`.** `refine.ts:22-40` records why: its 2,000-candidate cap is ordered by
+  traded value, so a "new 52-week high" screen built there would systematically hide the small- and
+  mid-caps such a screen exists to find. `computeSeriesMetrics` already holds 1,000 daily bars, so a
+  252-bar extreme costs no extra read.
+- **Calendar windows, never a timeframe.** Modelled on `PERFORMANCE_WINDOWS`, including its null
+  contract: a series that does not reach back through a window gets no key rather than a shorter
+  window's answer.
+- **`All` is aggregated separately.** The tail is bounded at `snapshotBars` (1,000), so an all-time
+  high taken from it would silently be a four-year high. `selectCandleExtremes` reads
+  `max(high)/min(low)` over the whole stored series, one indexed scan per symbol per batch.
+- **Ten stored levels, no stored percentages.** The four distance readings derive from a level and
+  `row.price` in the evaluator, so they cannot disagree about where the high is.
+- **`newHigh` reads the bar's high; the distance fields read the close.** A new high is an event the
+  bar either printed or did not; "how far is this from its high" is a question about the price.
+
+## Checklist
+
+- [x] `packages/scanner-core/src/query.ts` — six fields, `SCANNER_EXTREME_PERIODS`,
+      `scannerExtremeColumn`, the operator gate, the guard's parameter and value rules,
+      `scannerFilterIdentity` (the window is part of a distance chip's identity),
+      `resolveScannerExtremeLevel` / `resolveScannerExtremeDistance` / `matchesScannerNewExtreme`
+- [x] `services/scanner/src/metrics.ts` — `EXTREME_WINDOWS` + `extremeOver`, emitted beside `Perf.*`
+- [x] `services/scanner/src/db.ts` + `snapshot-worker.ts` — `selectCandleExtremes` for `All`
+- [x] `services/scanner/src/rows.ts` — the ten keys on every base row
+- [x] `app/procharts/lib/scanner.ts` — the barrel's explicit re-exports
+- [x] `scanner-config.ts` — labels, catalog group, `%` units, the window preset set, the chip and
+      panel wording that carries the chosen window, and preset-title search
+- [x] `ScannerClient.tsx` — window seeding/writing, the Period parameter row, chip summaries,
+      selected-window-first ordering, catalog search through preset titles
+- [x] `app/procharts/lib/mcp/tools.ts` — `scan_market` prose for the new family
+- [x] Design: two gallery artboards + the `DESIGN.md` paragraph (no new component, no new token)
+- [x] `SCANNER_ALGO_VERSION` → `scanner-v4`
+- [x] Tests: `services/scanner/tests/metrics.test.mts` (5 new), `tests/scanner.test.mts` (validation,
+      identity, the four formulas, the absent-level row, the whole query surface), one new e2e spec
+- [x] `ARCHITECTURE.md` § Scanner Engine
+
+## Review
+
+Six new catalog fields, backed by ten stored levels and one evaluator branch.
+
+| Field | Shape | Chip |
+|---|---|---|
+| `newHigh` / `newLow` | `{operator: 'is', value: '52W'}` | `New high 52 weeks` |
+| `percentOfHigh` | numeric `%`, window in `length` | `% of 3-month high greater than or equal 81` |
+| `percentOffHigh` | numeric `%`, window in `length` | `% off 52-week high less than or equal 19` |
+| `percentAboveLow` | numeric `%`, window in `length` | `% above 52-week low less than or equal 3` |
+| `percentOfLow` | numeric `%`, window in `length` | `% of 52-week low greater than or equal 103` |
+
+The two screens from the request: "81% of the 52-week high" is
+`{field: 'percentOfHigh', operator: 'gte', value: '81'}`; "3% up off the 52-week low" is
+`{field: 'percentAboveLow', operator: 'lte', value: '3'}`.
+
+Verified: `pnpm typecheck` clean; ESLint 0 errors (the 5 remaining warnings are pre-existing);
+`test:scanner` and the 22 scanner-service tests green; scanner e2e 46/47, the one failure
+(`shows the normal empty state…`, a loading-state timing spec) reproduced with the scanner UI
+reverted, so it is pre-existing. Gallery measured in both themes: 340px panel, 36px rows, selected
+row on `--surface-2`, check on `--accent`, `%` inside the value well. No new Prettier drift in any
+touched file (every one of them was already non-clean at HEAD, so the files were hand-formatted
+rather than run through Prettier).
+
+**Not shipped, deliberately:** result-table columns and a sort key for the 52-week high/low — that
+needs named `ScannerRow` props, which the `SCANNER_SORT_KEYS` exhaustiveness assertion then forces
+into the table. Worth doing next; it is not what was asked for.
+
+**Deploy note.** `SCANNER_ALGO_VERSION` is now `scanner-v4`. A bump deletes every snapshot row, so
+`/scanner` answers 503 until the refresh queue drains and coverage then ramps symbol by symbol:
+**deploy in a market-closed window.** The bump is unconditional on purpose — if production is still
+on `scanner-v2` (v3 was committed but never deployed) this costs the same single window it already
+owed, and if production is on `scanner-v3` then not bumping would leave the new keys unwritten and
+the six filters silently matching nothing.
+
 # Daily charts: no current-day candle, and yesterday's bar wears today's price (2026-09-02)
 
 ## Report

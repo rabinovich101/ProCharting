@@ -3097,3 +3097,67 @@ test('keeps the complete footer when the search covered the whole universe', asy
   await expect(page.getByText('All results loaded')).toBeVisible();
   await expect(page.getByText('Partial search', { exact: true })).toHaveCount(0);
 });
+
+test('screens new highs and lows by window, and the distance from them by percentage', async ({
+  page,
+}) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  const waitForField = (field: string) =>
+    page.waitForRequest((request) => {
+      const requestUrl = new URL(request.url());
+      if (requestUrl.pathname !== '/api/scanner') return false;
+      const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+        field?: string;
+      }>;
+      return filters.some((filter) => filter.field === field);
+    });
+  const filtersOf = async (request: Promise<{ url(): string }>) =>
+    JSON.parse(new URL((await request).url()).searchParams.get('filters') ?? '[]') as Array<
+      Record<string, string>
+    >;
+
+  // Typing the window finds the field, because the window is the condition's own name.
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  const catalog = page.getByRole('dialog', { name: 'Filters' });
+  await catalog.getByRole('searchbox', { name: 'Search available filters' }).fill('52');
+  await expect(catalog.getByRole('button', { name: 'New high', exact: true })).toBeVisible();
+  await expect(catalog.getByRole('button', { name: 'New low', exact: true })).toBeVisible();
+
+  // One tap on a window applies and closes: no operator, no number, no Apply button.
+  const newHighRequest = waitForField('newHigh');
+  await catalog.getByRole('button', { name: 'New high', exact: true }).click();
+  const windowList = page.getByRole('dialog', { name: 'New high filter' });
+  await expect(windowList.getByRole('button', { name: 'Apply' })).toHaveCount(0);
+  await windowList.getByRole('button', { name: 'All Time', exact: true }).click();
+  expect(await filtersOf(newHighRequest)).toEqual([
+    { field: 'newHigh', operator: 'is', value: 'All' },
+  ]);
+  await expect(page.getByRole('button', { name: 'New high All Time' })).toBeVisible();
+
+  // Reopening the chip leads with the chosen window rather than the list's default order.
+  await page.getByRole('button', { name: 'New high All Time' }).click();
+  const reopened = page.getByRole('dialog', { name: 'New high filter' });
+  await expect(reopened.locator('button[aria-pressed]').first()).toHaveText('All Time');
+  await page.keyboard.press('Escape');
+
+  // The distance reading takes the same windows as a parameter, beside a percentage.
+  await addScannerFilter(page, '% of 52-week high');
+  const distanceDialog = page.getByRole('dialog', { name: '% of 52-week high filter' });
+  await distanceDialog.getByLabel('Period').selectOption('3M');
+  await distanceDialog.getByRole('textbox', { name: 'Value' }).fill('81');
+  const distanceRequest = waitForField('percentOfHigh');
+  await distanceDialog.getByRole('button', { name: 'Apply' }).click();
+  const distanceFilters = await filtersOf(distanceRequest);
+  expect(distanceFilters.find((filter) => filter.field === 'percentOfHigh')).toEqual({
+    field: 'percentOfHigh',
+    operator: 'gte',
+    value: '81',
+    length: '3M',
+  });
+  // The chip says which window it screens, or two chips of one reading read identically.
+  await expect(
+    page.getByRole('button', { name: '% of 3-month high greater than or equal 81' }),
+  ).toBeVisible();
+});

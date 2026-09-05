@@ -1084,6 +1084,18 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       'When allTimeframes is true, any supplied timeframe is ignored; trendAge and ' +
       'allTimeframes cannot be combined. Matching rows include a supertrend object keyed by ' +
       'timeframe with direction and candlesSinceFlip ("100+" when the exact flip is older or unknown). ' +
+      'newHigh and newLow accept operator "is" with the lookback window as the value: "52W", ' +
+      '"1M", "3M", "6M" or "All". They screen the bar that reached that window\'s own high or ' +
+      'low, so "made a new 52-week high" is {field: "newHigh", operator: "is", value: "52W"}, ' +
+      'and they take no other parameter. percentOfHigh, percentOffHigh, percentAboveLow and ' +
+      'percentOfLow read the last close against the same windows as a percentage, with the ' +
+      'window in length (default "52W") and the ordinary numeric operators: percentOfHigh is ' +
+      'price/high*100 so 100 means sitting on the high, percentOffHigh is the gap down from it, ' +
+      'percentAboveLow the gap up from the low, percentOfLow price/low*100. "Trading at 81% or ' +
+      'more of the 52-week high" is {field: "percentOfHigh", operator: "gte", value: "81"}, and ' +
+      '"no more than 3% off the 52-week low" is {field: "percentAboveLow", operator: "lte", ' +
+      'value: "3"}. A window is a calendar span, never a timeframe, and a symbol whose history ' +
+      'does not reach back through it matches nothing rather than answering on a shorter one. ' +
       'Technical indicator filters support length/timeframe parameters, multi-line overlays ' +
       'also support line, and all are stock-only. ' +
       'Crypto scans are fast; stocks/indices scans fan out to slower public providers.',
