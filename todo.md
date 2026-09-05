@@ -1,3 +1,21 @@
+# HON chart: mixed corporate-action adjustments (2026-09-05)
+
+## Problem and evidence
+The daily screenshot contains isolated Alpaca SIP candles on a different corporate-action price basis from surrounding Yahoo history. Production HON has 16 daily bars above $300. Live provider verification for 2021-06-02: Alpaca `split` close 461.48; `split,spin-off` close 227.88; Yahoo close 228.08. The shared Alpaca adapter requests only split adjustment, so a reverse split paired with a spin-off inflates historical prices. Indicators consume the same bad bars. This is a provider normalization/persistence defect, not a renderer defect.
+
+## Plan
+Keep the correction in the existing market-data service (feature ownership follows the repository's vertical slices). Use provider-adjusted complete tuples; do not infer repairs from price jumps or alter legitimate market gaps.
+
+- [x] Reproduce HON daily data and compare authoritative provider adjustment modes.
+- [x] Update the shared Alpaca request to include splits and spin-offs, excluding cash dividends; cover daily and intraday requests.
+- [x] Audit stored HON data and other intervals; design a conservative, repeatable provider-backed repair for existing SIP history.
+- [x] Test repair behavior, provider regressions, type checking, and relevant lint.
+- [x] Verify HON daily plus weekly/monthly and intraday in Playwright and inspect browser console/network diagnostics.
+- [x] Update architecture and review notes; commit and push only task changes. Browser artifacts are temporary and removed after verification.
+
+## Review
+Verified so far: 300 market-data tests pass (one host-dependent flock test skipped); service build and type checking pass. New repair CLI passes lint; the unchanged provider code has four existing lint errors. HON production dry run checks 1,893 SIP candles across daily, hourly, and four-hour series and proposes 1,439 exact-key replacements with no unavailable records or conflicts, including all 16 inflated daily bars. Playwright verified actual corrected HON data on 1D/1H/4H/1W/1M with RSI and MACD: all 16 floating daily candles disappear and the price axis returns to approximately $100–260. The complete production dry run audited 52,633 SIP records across 140 series with no missing rows or failures; price corrections are concentrated in HON and one historical DHR candle. Apply the audited repair only after the corrected provider is released; keep its JSONL audit as operational evidence. Existing unrelated untracked `tradingview-stock-screener-filters.md` must remain untouched. `.env` is read only for configured access and will not be edited.
+
 # Scanner: New high / New low by window, and the distance from those extremes (2026-09-05)
 
 ## Request

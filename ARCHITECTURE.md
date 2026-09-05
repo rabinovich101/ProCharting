@@ -1544,8 +1544,14 @@ reason to bypass the canonical lake.
   Transient connection, response-body, 429, and 5xx failures make up to three
   attempts. The duplication is deliberate: the lake must stay independently
   deployable. US `1m`–`12h` and `1d` persistence uses `feed=sip` with
-  `adjustment=split`; IEX is never canonical because it represents only one
-  exchange. A live range is combined only at whole-candle granularity: Yahoo
+  `adjustment=split,spin-off` (cash dividends excluded); IEX is never canonical
+  because it represents only one exchange. Spin-offs must accompany splits:
+  split-only HON history returned a 461.48 close for 2021-06-02 beside Yahoo's
+  228.08, whereas the combined adjustment returned 227.88. Interleaving those
+  split-only SIP restatements created isolated price and indicator spikes in
+  daily and intraday charts. Providers may still differ in their ordinary
+  historical prices and volumes; no client-side jump filter alters their data.
+  A live range is combined only at whole-candle granularity: Yahoo
   owns forming rows, while an Alpaca row replaces the complete OHLCV tuple only
   after its full interval/session close is at least the account's 15-minute SIP
   delay behind the wall clock. Every Alpaca intraday source row is checked
@@ -1562,6 +1568,18 @@ reason to bypass the canonical lake.
   repair, and persistence. PostgreSQL atomically ranks `alpaca_sip` above
   `yahoo`, `legacy`, and `external`, permits settled same-source restatements,
   and prevents a transient Yahoo fallback from downgrading a settled SIP row.
+- **Corporate-action repair** (`src/repair-candle-adjustments.ts`,
+  `npm run repair-adjustments`) re-fetches existing stock SIP keys after an
+  adjustment-policy correction. It defaults to a dry run across all SIP series;
+  `--symbols=HON` narrows the scope. `--apply --audit-file=PATH` exclusively
+  creates a JSONL audit and fsyncs original/replacement tuples before writes.
+  Keyset pages and bounded time windows avoid truncating sparse targets at the
+  provider's 10,000-bar cap. Only valid, unambiguous SIP tuples at exact stored
+  timestamps qualify. Atomic updates compare the original OHLCV and provider,
+  preserving concurrent corrections and never inserting or deleting history.
+  Existing revision/scanner triggers notify downstream consumers. Missing
+  provider rows, conflicts, and failures remain visible in the summary and
+  produce a nonzero exit. Deploy the corrected provider before applying repair.
 - **Yahoo intraday quote observations never become candle keys.** Active Yahoo
   `1m`/`5m`/`15m`/`30m`/`60m` chart payloads end with an extra live quote whose
   timestamp equals `meta.regularMarketTime`. That value is the last-trade clock,

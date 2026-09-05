@@ -400,6 +400,88 @@ test('Alpaca daily timestamps normalize to Yahoo session open across DST', () =>
   );
 });
 
+for (const interval of ['1d', '1m', '1h', '4h'] as const) {
+  test(`Alpaca ${interval} keeps HON spin-off history on the canonical price basis`, async () => {
+    const originalFetch = globalThis.fetch;
+    const originalKey = process.env.ALPACA_API_KEY;
+    const originalSecret = process.env.ALPACA_SECRET_KEY;
+    const requestedBars: URL[] = [];
+    const aggregated = interval === '1h' || interval === '4h';
+    process.env.ALPACA_API_KEY = 'test-key';
+    process.env.ALPACA_SECRET_KEY = 'test-secret';
+
+    globalThis.fetch = (async (input) => {
+      const url = new URL(String(input));
+      if (url.hostname === 'api.alpaca.markets') {
+        return new Response(
+          JSON.stringify([{ date: '2021-06-02', open: '09:30', close: '16:00' }]),
+        );
+      }
+      assert.equal(url.hostname, 'data.alpaca.markets');
+      assert.equal(url.pathname, '/v2/stocks/HON/bars');
+      requestedBars.push(url);
+      // HON's observed 2021-06-02 close doubles under split-only adjustment.
+      const close = url.searchParams.get('adjustment') === 'split,spin-off' ? 227.88 : 461.48;
+      const times =
+        interval === '1d'
+          ? ['2021-06-02T04:00:00Z']
+          : aggregated
+            ? ['2021-06-02T13:30:00Z', '2021-06-02T14:00:00Z']
+            : ['2021-06-02T13:30:00Z'];
+      return new Response(
+        JSON.stringify({
+          bars: times.map((time) => ({
+            t: time,
+            o: close,
+            h: close + 1,
+            l: close - 1,
+            c: close,
+            v: 300 / times.length,
+          })),
+          next_page_token: null,
+        }),
+      );
+    }) as typeof fetch;
+
+    try {
+      const result = await fetchStockCandlesForPersistence(
+        'HON',
+        interval,
+        Date.parse('2021-06-02T04:00:00Z'),
+        Date.parse('2021-06-02T20:00:00Z'),
+        10,
+        1_000,
+      );
+      assert.deepEqual(result.candles, [
+        {
+          time: Date.parse(interval === '4h' ? '2021-06-02T12:00:00Z' : '2021-06-02T13:30:00Z'),
+          open: 227.88,
+          high: 228.88,
+          low: 226.88,
+          close: 227.88,
+          volume: 300,
+          sourceProvider: 'alpaca_sip',
+        },
+      ]);
+      assert.equal(result.degraded, false);
+      assert.deepEqual(result.providers, ['alpaca']);
+      assert.equal(requestedBars.length, 1);
+      assert.equal(requestedBars[0]!.searchParams.get('feed'), 'sip');
+      assert.equal(requestedBars[0]!.searchParams.get('adjustment'), 'split,spin-off');
+      assert.equal(
+        requestedBars[0]!.searchParams.get('timeframe'),
+        interval === '1d' ? '1Day' : aggregated ? '30Min' : '1Min',
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+      else process.env.ALPACA_API_KEY = originalKey;
+      if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+      else process.env.ALPACA_SECRET_KEY = originalSecret;
+    }
+  });
+}
+
 test('settled SIP replaces the complete Yahoo UI row but never a forming daily row', () => {
   const yahoo = {
     time: Date.parse('2026-08-21T13:30:00Z'),
@@ -637,7 +719,9 @@ test('live persistence combines Yahoo forming history with settled Alpaca SIP wh
     assert.equal(result.candles[0]!.time, yahooTime);
     assert.equal(result.candles[0]!.volume, 450_028);
     assert.ok(requestedUrls.some((url) => /feed=sip/.test(url)));
-    assert.ok(requestedUrls.some((url) => /adjustment=split/.test(url)));
+    assert.ok(
+      requestedUrls.some((url) => new URL(url).searchParams.get('adjustment') === 'split,spin-off'),
+    );
     assert.ok(requestedUrls.every((url) => !/feed=iex/.test(url)));
   } finally {
     globalThis.fetch = originalFetch;
@@ -1081,7 +1165,9 @@ test('Alpaca SIP excludes extended hours and builds 09:30-anchored hourly candle
       '30Min must be the source for requested 30m, 1h, and 4h candles',
     );
     assert.ok(alpacaDataUrls.every((url) => url.searchParams.get('feed') === 'sip'));
-    assert.ok(alpacaDataUrls.every((url) => url.searchParams.get('adjustment') === 'split'));
+    assert.ok(
+      alpacaDataUrls.every((url) => url.searchParams.get('adjustment') === 'split,spin-off'),
+    );
     assert.ok(alpacaDataUrls.every((url) => url.searchParams.get('feed') !== 'iex'));
     assert.ok(requestedUrls.some((url) => new URL(url).hostname === 'api.alpaca.markets'));
     assert.ok(
