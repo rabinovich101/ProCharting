@@ -1243,7 +1243,12 @@ The browser starts IndexedDB and HTTP reads in parallel, so storage can win firs
 delay a completed network response. The browser snapshot cache is bounded to 24 identities and
 50,000 rows per identity in both its LRU memory layer and IndexedDB, expires after seven days, and is
 keyed by venue, normalized symbol, interval, session, adjustment policy, cache version, and schema
-generation. Only the settled prefix of a series is written: `selectSettledCandlePrefix` trims every row after
+generation. Browser schema generation 2 retires snapshots from the former SIP split-only
+adjustment policy after the split-and-spin-off history repair. This invalidation matters because
+stock reconnection confirms at most 1,000 bars and preserves older cached history; it can finish
+before the opening HTTP response. A reload must therefore miss the old generation instead of
+retaining an inflated historical prefix outside that confirmed tail.
+Only the settled prefix of a series is written: `selectSettledCandlePrefix` trims every row after
 `confirmedThrough`, so the forming bar — a reading of an interval still in progress — never reaches
 persistence. Storing it would repaint a frozen partial bar as the newest bar on the next cache-first
 load, with a close stale by up to the seven-day retention and a price scale autoscaled to that wrong

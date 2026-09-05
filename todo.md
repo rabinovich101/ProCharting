@@ -16,6 +16,32 @@ Keep the correction in the existing market-data service (feature ownership follo
 ## Review
 Verified so far: 300 market-data tests pass (one host-dependent flock test skipped); service build and type checking pass. New repair CLI passes lint; the unchanged provider code has four existing lint errors. HON production dry run checks 1,893 SIP candles across daily, hourly, and four-hour series and proposes 1,439 exact-key replacements with no unavailable records or conflicts, including all 16 inflated daily bars. Playwright verified actual corrected HON data on 1D/1H/4H/1W/1M with RSI and MACD: all 16 floating daily candles disappear and the price axis returns to approximately $100–260. The complete production dry run audited 52,633 SIP records across 140 series with no missing rows or failures; price corrections are concentrated in HON and one historical DHR candle. Apply the audited repair only after the corrected provider is released; keep its JSONL audit as operational evidence. Existing unrelated untracked `tradingview-stock-screener-filters.md` must remain untouched. `.env` is read only for configured access and will not be edited.
 
+### Browser snapshot follow-up
+
+The released provider correction and audited production repair replaced 1,441 SIP tuples.
+The browser can still hydrate a snapshot from the former split-only policy: a stock
+reconnection repairs at most 1,000 bars, preserves older cached history, and can finish
+before the opening HTTP response. Change the existing browser snapshot generation so
+the corrected deployment starts with fresh history under its current data contract.
+
+- [x] Trace IndexedDB hydration, opening HTTP authority, and stock stream repair behavior.
+- [x] Bump the browser snapshot generation and test rejection of an otherwise valid old HON snapshot.
+- [x] Verify current snapshots remain usable; run candle-loading tests and focused static checks.
+- [x] Document the cache migration and review the final diff.
+
+Review: generation 2 uses the existing identity key to exclude old history without changing
+storage or chart loading. The regression accepts the inflated generation-1 HON record under
+its old identity, rejects it under the current identity, and confirms corrected current
+snapshots still work through both synchronous and asynchronous cache reads. All nine snapshot
+tests pass. The broader candle-loading command passes 71 tests but its authority test file
+cannot load the existing `client-only` import in this installation. App TypeScript is blocked
+by the existing missing `mdx/types` declaration. Both changed files pass ESLint with only
+pre-existing non-null assertion warnings; new lines match formatting and `git diff --check`
+passes. The browser follow-up seeds actual old HON history in IndexedDB and checks the new
+generation using Playwright and DevTools diagnostics before delivery.
+
+Real Chromium/Playwright plus CDP verification seeded the original 5,000-bar generation-1 HON snapshot in IndexedDB, then loaded corrected public API history. Every cache read used generation 2; 1D/1H/4H/1W/1M rendered correctly with RSI and MACD. Public API verification matched every applied HON/DHR replacement, and a second production repair dry run reported zero changes, unavailable rows, conflicts, or failures. The durable repair audit is retained on the server.
+
 # Scanner: New high / New low by window, and the distance from those extremes (2026-09-05)
 
 ## Request

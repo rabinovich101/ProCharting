@@ -93,6 +93,48 @@ test('snapshot identity normalizes the public symbol and keys every data-contrac
   assert.equal(new Set(variants.map(candleSnapshotIdentityKey)).has(baseKey), false);
 });
 
+test('current identities reject valid HON snapshots from the old split-only policy', async () => {
+  const now = Date.UTC(2026, 8, 5);
+  const time = Date.UTC(2021, 5, 2, 13, 30);
+  const currentIdentity = createCandleSnapshotIdentity({
+    venue: 'stocks',
+    symbol: 'HON',
+    interval: '1d',
+  });
+  const legacyIdentity = createCandleSnapshotIdentity({
+    ...currentIdentity,
+    symbol: 'HON',
+    schemaGeneration: 1,
+  });
+  const legacyWrite = {
+    candles: [candle(time, 461.48)],
+    confirmedAt: now,
+    confirmedThrough: time,
+  };
+  const legacyRecord = {
+    ...legacyWrite,
+    cacheVersion: CANDLE_SNAPSHOT_CACHE_VERSION,
+    key: candleSnapshotIdentityKey(legacyIdentity),
+    authority: 'display-only',
+    confirmed: false,
+    identity: legacyIdentity,
+    savedAt: now,
+  };
+
+  assert.ok(parseCachedCandleSnapshot(legacyRecord, legacyIdentity, now));
+  assert.equal(parseCachedCandleSnapshot(legacyRecord, currentIdentity, now), null);
+
+  const cache = createCandleSnapshotCache({ indexedDB: null, now: () => now });
+  assert.equal(await cache.put(legacyIdentity, legacyWrite), true);
+  assert.equal(cache.peek(currentIdentity), null);
+  assert.equal(await cache.get(currentIdentity), null);
+
+  const corrected = [candle(time, 227.88)];
+  assert.equal(await cache.put(currentIdentity, { ...legacyWrite, candles: corrected }), true);
+  assert.deepEqual(cache.peek(currentIdentity)?.candles, corrected);
+  assert.deepEqual((await cache.get(currentIdentity))?.candles, corrected);
+});
+
 test('memory L1 returns defensive display-only snapshots with historical confirmation metadata', async () => {
   let now = 100_000;
   const cache = createCandleSnapshotCache({ indexedDB: null, now: () => now });
