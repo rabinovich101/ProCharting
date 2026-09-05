@@ -792,7 +792,9 @@ const fetchAlpacaCandles = async (
   url.searchParams.set('limit', String(sourcePageLimit));
   url.searchParams.set('feed', 'sip');
   url.searchParams.set('sort', 'desc');
-  url.searchParams.set('adjustment', 'split');
+  // Spin-offs must accompany split adjustments to keep SIP on Yahoo's price
+  // basis; split-only adjustment can double historical HON bars. Exclude dividends.
+  url.searchParams.set('adjustment', 'split,spin-off');
 
   const candles: Candle[] = [];
   let nextPageToken: string | null = null;
