@@ -1899,9 +1899,18 @@ opacity would say "unavailable", and this reads as a stated fact that happens no
 adjustable. Dropping the caret is what carries that; the row still reads as one row.
 
 A lookback window is drawn one of two ways, and which one depends on whether it is the condition
-or a setting on it. New high and New low **are** their window -- there is no operator and no number
-beside it -- so the list of windows is the whole editor, one tap applies and closes, and there is no
-manual escape hatch behind it. The distance readings (`% of`, `% off`, `% above` a 52-week high or
+or a setting on it. New high and New low offer one-tap period presets and a **Customize…** action.
+Customize opens the existing numeric editor with Period, Measure, Condition, percentage and Apply.
+High defaults to `% below high`; low defaults to `% above low`. Measure also offers `% of high`
+or `% of low` to distinguish price ratios from distances. For a high of 100, 81% below means 19,
+whereas 81% of means 81; 3% above a low of 100 means 103. Apply replaces the originating chip;
+cancel leaves it unchanged, and Back returns to the period presets. Invalid/empty percentages
+disable Apply. All Time is explicitly described as the available stored daily history.
+The gallery's `data-extreme-editor` variant follows the existing app manual-editor geometry:
+48px header with 30px back/close slots, 14px body gutters/gaps, boxed fields with 6px radii,
+an outer Value caption, and a separated footer with a right-aligned 32px Apply button. Its
+palette uses design tokens in both themes; the scanner retains its existing light workbench palette.
+The distance readings (`% of`, `% below`, `% above` a 52-week high or
 low) take the same five windows as a **parameter**, so those sit in the indicator-parameter row
 beside Condition, where every other picked setting sits. A window is never offered as a Timeframe:
 these are wall-clock spans, so the scan's own interval does not change what "52 weeks" measures, and

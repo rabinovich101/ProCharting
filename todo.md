@@ -4569,3 +4569,58 @@ review findings outside this slice. No scanner source, `.env`, `CLAUDE.md`, or
 Delivery: commit and push the isolated `codex/fix-layout-account-sync` branch.
 Temporary browser artifacts, baseline worktrees, compiler caches, and owned test
 servers are cleaned. Preserve the original checkout and its concurrent changes.
+# PR #347 scanner price-extremes repair (2026-09-05)
+
+## Scope and plan
+Review the merged feature against the user's TradingView recording and investigate the two-stock regression. Preserve the existing revert branch and .env. Work from current main in codex/fix-scanner-price-extremes, using the existing feature-owned scanner UI, shared scanner-core contract, and snapshot service boundaries.
+
+The reference provides New high/New low menus (52 weeks, 1 month, 3 months, 6 months, All Time). Add Customize directly to those menus with a period, comparison, and explicitly named percentage below the high or above the low. Preserve direct distance filters and saved presets. Repair coverage/version transitions so additive metrics cannot erase the unfiltered universe.
+
+## Checklist
+- [x] Inspect PR, branch state, recording, rules, and scanner structure.
+- [x] Reproduce the two-stock regression and identify calculation gaps.
+- [x] Draw menu/custom editor in the gallery, compare in Playwright, and promote its specification.
+- [x] Repair snapshot/query coverage and calculations with regression tests.
+- [x] Implement Customize, period selection, percentage labels and preset compatibility.
+- [x] Test requested percentages, reset/edit/remove, counts and both themes in Playwright with DevTools diagnostics.
+- [x] Run relevant tests/type/lint checks, review diff, and update ARCHITECTURE.md.
+- [x] Commit, push, and remove task-created temporary artifacts.
+
+## Review
+PR #347 bumped the writer to v4, excluded every v3 snapshot from reads, and attempted to delete
+them after its startup rebuild sweep. Live SSH inspection confirmed that sweep failed on a forex
+queue constraint before deletion: 12,569 v3 daily stock rows remained hidden and only 9 v4 rows
+were readable out of 12,578. V5 now retains compatible v4/v3 baseline rows while refreshing
+them in place. Outdated extrema stay excluded with an explicit incomplete-results warning;
+strict scans refuse incomplete exports. Coverage metadata and rows share one SQL snapshot/cache,
+including queue invalidation, so a finishing refresh cannot falsely mark stale rows complete.
+The recovery sweep now excludes unsupported venues that would otherwise abort its queue insert.
+Live unfiltered `/scan` returned total 9 with no warnings, and maintained intervals had no queued
+rebuilds. Kubernetes deployment now updates scanner readers before the new worker, preserving
+the existing ApplySet/prune behavior after reader readiness.
+
+New high/New low retain the TradingView period menus and now expose Customize directly.
+Period, measure and numeric comparison reuse the existing manual editor. Applying customization
+replaces the originating event chip; cancel/back and saved presets remain compatible. The wording
+distinguishes 81% below high from 81% of high and supports 3% above low. Shared validation rejects
+bad percentages/ranges; calendar-month boundaries and decimal comparison tolerance are corrected.
+All Time reads only daily full history and is labelled as available stored history.
+
+Validation: 114 scanner service tests, the app scanner query script and service TypeScript pass.
+All 53 scanner Playwright cases pass (52 in full run, one stale loading-state assertion corrected
+and passed separately); seven focused customization/viewport cases also passed together. CDP
+Runtime/JavaScript diagnostics were empty. Real PostgreSQL validation in an isolated temporary
+database confirmed compatible reads, unsupported-venue recovery, missing/upgrading counts and
+no snapshot deletion; the temporary database was dropped. Gallery and app editor geometry both
+measure 340 x 440.875 pixels; gallery verified in light/dark, app retains its existing light palette.
+
+Static checks: changed app production files lint with no errors; the six scanner-core non-null
+assertion lint errors were reproduced from HEAD unchanged. App tsc retains its existing missing
+mdx/types error. Existing whole-file formatting differences were left untouched; new code is
+formatted and whitespace checks pass. No .env edits or deployment were made. SSH authentication
+succeeded using the user's specified environment variables; live diagnostics remained read-only.
+Deployment validation: reader-before-worker success/failure tests and Bash syntax pass;
+the existing Kubernetes manifest policy/schema suite validates all 151 resources. PyYAML was
+provided through an ephemeral uv environment for that check, without adding a project dependency.
+Temporary screenshots, browser output, SSH adapters and the local database were cleaned. Delivery
+branch: codex/fix-scanner-price-extremes. The original revert branch remains intact.

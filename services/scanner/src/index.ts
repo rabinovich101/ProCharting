@@ -8,7 +8,6 @@ import {
 import { config } from './config.ts';
 import {
   createDb,
-  deleteStaleVersionRows,
   enqueueStaleSeries,
 } from './db.ts';
 import { FundamentalsWorker } from './fundamentals-worker.ts';
@@ -92,8 +91,8 @@ const workerLeader = workersEnabled
       heartbeatIntervalMs: config.leaderHeartbeatIntervalMs,
       heartbeatTimeoutMs: config.leaderHeartbeatTimeoutMs,
       onLeadershipStart: async (signal, lockClient): Promise<void> => {
-        // A version bump invalidates stored rows. Keep this singleton sweep under the same session
-        // lock as every loop so a duplicate worker pod has exactly one activation boundary.
+        // Rebuild older rows in place so compatible snapshots keep serving the whole universe.
+        // Keep the sweep under the worker lock so duplicate pods share one activation boundary.
         if (config.snapshotWorkerEnabled) {
           try {
             const queued = await enqueueStaleSeries(
@@ -103,13 +102,6 @@ const workerLeader = workersEnabled
             );
             if (queued > 0) {
               console.log(`[scanner] queued ${queued} series with no current snapshot row`);
-            }
-            const removed = await deleteStaleVersionRows(
-              lockClient,
-              SCANNER_ALGO_VERSION,
-            );
-            if (removed > 0) {
-              console.log(`[scanner] removed ${removed} rows from a previous algorithm version`);
             }
           } catch (error) {
             // The queue may already contain the work. Provider and queue loops can still serve and

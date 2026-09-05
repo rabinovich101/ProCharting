@@ -24,6 +24,7 @@ interface Recorded {
   deleted: string[];
   released: string[];
   failNextTail: boolean;
+  extremeIntervals: string[];
 }
 
 const fakeDb = (queue: Array<{ venue: string; symbol: string; interval: string }>, bars: Record<string, number>) => {
@@ -34,6 +35,7 @@ const fakeDb = (queue: Array<{ venue: string; symbol: string; interval: string }
     deleted: [],
     released: [],
     failNextTail: false,
+    extremeIntervals: [],
   };
   const db = {
     recorded,
@@ -46,6 +48,10 @@ const fakeDb = (queue: Array<{ venue: string; symbol: string; interval: string }
         return { rows: claimed, rowCount: claimed.length };
       }
       if (text.includes('market_candle_revisions')) return { rows: [{ revision: 42 }] };
+      if (text.includes('max(high) as high')) {
+        recorded.extremeIntervals.push(String(params[2]));
+        return { rows: (params[1] as string[]).map((symbol) => ({ symbol, high: 999, low: 3 })) };
+      }
       if (text.includes('cross join lateral')) {
         if (recorded.failNextTail) {
           recorded.failNextTail = false;
@@ -63,6 +69,8 @@ const fakeDb = (queue: Array<{ venue: string; symbol: string; interval: string }
             algoVersion: (params[4] as string[])[index],
             candleRevision: (params[5] as number[])[index],
             bars: (params[6] as number[])[index],
+            interval: (params[2] as string[])[index],
+            values: JSON.parse((params[12] as string[])[index]),
           });
         });
         return { rows: [], rowCount: symbols.length };
@@ -159,4 +167,27 @@ test('only maintained intervals are claimed', async () => {
   // The interval list is a bound parameter on the claim, so an unmaintained series is never even
   // fetched -- it stays queued for a deployment that does maintain it.
   assert.equal(db.recorded.claims, 1);
+});
+
+test('full-history extremes are read only for the daily rows the filters consume', async () => {
+  const db = fakeDb(
+    [
+      { venue: 'stocks', symbol: 'AAPL', interval: '1d' },
+      { venue: 'stocks', symbol: 'AAPL', interval: '1h' },
+      { venue: 'stocks', symbol: 'AAPL', interval: '1w' },
+    ],
+    { AAPL: 400 },
+  );
+  const summary = await drainSnapshotQueue(db as never, {
+    ...OPTIONS,
+    intervals: ['1d', '1h', '1w'],
+  });
+  assert.equal(summary.written, 3);
+  assert.deepEqual(db.recorded.extremeIntervals, ['1d']);
+  const daily = db.recorded.upserted.find((row) => row.interval === '1d');
+  assert.equal((daily?.values as Record<string, number>)['High.All'], 999);
+  assert.equal((daily?.values as Record<string, number>)['Low.All'], 3);
+  for (const row of db.recorded.upserted.filter((row) => row.interval !== '1d')) {
+    assert.equal((row.values as Record<string, number>)['High.All'], undefined);
+  }
 });

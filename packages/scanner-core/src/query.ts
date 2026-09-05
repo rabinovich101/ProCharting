@@ -1660,6 +1660,9 @@ const parseScannerNumberUncached = (value: string): number | null => {
 };
 
 export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean {
+  if (isScannerExtremeDistanceField(filter.field)) {
+    return isScannerExtremeDistanceFilterActive(filter);
+  }
   if (filter.operator === 'missing') return true;
   if (isScannerMacdDivergenceField(filter.field)) {
     return (
@@ -1691,6 +1694,18 @@ export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean 
   }
   return filter.value.trim().length > 0;
 }
+
+/** Distance bounds describe nonnegative percentages of positive price levels. */
+const isScannerExtremeDistanceFilterActive = (filter: ScannerFieldFilter): boolean => {
+  if (!SCANNER_NUMERIC_OPERATORS.includes(filter.operator)) return false;
+  if (filter.length !== undefined && !isScannerExtremePeriod(filter.length)) return false;
+  const maximum = filter.field === 'percentOffHigh' ? 100 : Infinity;
+  const value = parseScannerNumber(filter.value);
+  if (value === null || value < 0 || value > maximum) return false;
+  if (filter.operator !== 'between') return true;
+  const valueTo = parseScannerNumber(filter.valueTo ?? '');
+  return valueTo !== null && valueTo >= value && valueTo <= maximum;
+};
 
 export function isScannerSupertrendFilterActive(filter: ScannerFieldFilter): boolean {
   if (!isScannerSupertrendField(filter.field) || filter.operator !== 'is') return false;
@@ -1950,6 +1965,25 @@ export const resolveScannerExtremeDistance = (
 
 /** Floating-point slack for an equality that is really "the bar reached the stored level". */
 const SCANNER_EXTREME_EPSILON = 1e-9;
+
+/** Avoid losing a percentage boundary solely to floating-point division noise. */
+const matchesScannerExtremeDistance = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
+  const distance = resolveScannerExtremeDistance(row, filter);
+  const value = parseScannerNumber(filter.value);
+  if (distance === undefined || value === null) return false;
+  const compare = (boundary: number): number => {
+    const difference = distance - boundary;
+    return Math.abs(difference) <= SCANNER_EXTREME_EPSILON ? 0 : difference;
+  };
+  const difference = compare(value);
+  if (filter.operator === 'gt') return difference > 0;
+  if (filter.operator === 'gte') return difference >= 0;
+  if (filter.operator === 'lt') return difference < 0;
+  if (filter.operator === 'lte') return difference <= 0;
+  if (filter.operator === 'eq') return difference === 0;
+  const valueTo = parseScannerNumber(filter.valueTo ?? '');
+  return filter.operator === 'between' && valueTo !== null && difference >= 0 && compare(valueTo) <= 0;
+};
 
 /**
  * The stored level already includes the bar being screened, so a symbol printing a new high sits
@@ -2340,6 +2374,9 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
     );
   }
   if (!isScannerTargetedFilter(candidate)) return false;
+  if (isScannerExtremeDistanceField(field)) {
+    return isScannerExtremeDistanceFilterActive(candidate as ScannerFieldFilter);
+  }
   // The panel's own list is the whole rule, so a query cannot reach a condition the editor
   // never offers -- an ATR % crossover, say, which the reference screener does not have either.
   // `missing` survived the guard above only for the one field that offers it.
@@ -2587,6 +2624,9 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
   if (isScannerNewExtremeField(filter.field)) {
     return matchesScannerNewExtreme(row, filter);
   }
+  if (isScannerExtremeDistanceField(filter.field)) {
+    return matchesScannerExtremeDistance(row, filter);
+  }
   if (isScannerSupertrendField(filter.field)) {
     return matchesScannerSupertrendFilter(row, filter);
   }
@@ -2603,15 +2643,13 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
 
   const changeColumn =
     filter.field === 'changePercent' ? scannerChangePercentColumn(filter.timeframe) : undefined;
-  const rowValue = isScannerExtremeDistanceField(filter.field)
-    ? resolveScannerExtremeDistance(row, filter)
-    : isScannerLevelField(filter.field)
-      ? resolveScannerLevelValue(row, filter)
-      : isScannerIndicatorField(filter.field)
-        ? resolveScannerIndicatorValue(row, filter)
-        : changeColumn
-          ? resolveScannerIndicatorColumnValue(row, changeColumn)
-          : row[filter.field];
+  const rowValue = isScannerLevelField(filter.field)
+    ? resolveScannerLevelValue(row, filter)
+    : isScannerIndicatorField(filter.field)
+      ? resolveScannerIndicatorValue(row, filter)
+      : changeColumn
+        ? resolveScannerIndicatorColumnValue(row, changeColumn)
+        : row[filter.field];
   if (filter.operator === 'missing') return rowValue === undefined || rowValue === null;
   if (rowValue === undefined || rowValue === null) return false;
   if (typeof rowValue !== 'number') {

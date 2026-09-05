@@ -230,13 +230,13 @@ test('the price extremes are the window own high and low, measured by the calend
   assert.notEqual(metrics, null);
   const asOf = candles[candles.length - 1].time;
 
-  for (const [period, windowMs] of [
-    ['52W', 364 * DAY_MS],
-    ['1M', 30 * DAY_MS],
-    ['3M', 91 * DAY_MS],
-    ['6M', 182 * DAY_MS],
+  for (const [period, opened] of [
+    ['52W', asOf - 364 * DAY_MS],
+    ['1M', Date.UTC(2021, 0, 3)],
+    ['3M', Date.UTC(2020, 10, 3)],
+    ['6M', Date.UTC(2020, 7, 3)],
   ] as const) {
-    const inWindow = candles.filter((candle) => candle.time >= asOf - windowMs);
+    const inWindow = candles.filter((candle) => candle.time >= opened);
     assert.equal(
       metrics!.values[scannerExtremeColumn('high', period)],
       Math.max(...inWindow.map((candle) => candle.high)),
@@ -261,6 +261,24 @@ test('the price extremes are the window own high and low, measured by the calend
       metrics!.values['Low.6M'] <= metrics!.values['Low.3M'] &&
       metrics!.values['Low.3M'] <= metrics!.values['Low.1M'],
   );
+});
+
+test('month windows clamp month-end and preserve leap-day boundaries', () => {
+  for (const [asOf, period, opened] of [
+    [Date.UTC(2024, 2, 31), '1M', Date.UTC(2024, 1, 29)],
+    [Date.UTC(2025, 2, 31), '1M', Date.UTC(2025, 1, 28)],
+    [Date.UTC(2024, 4, 31), '3M', Date.UTC(2024, 1, 29)],
+    [Date.UTC(2024, 7, 31), '6M', Date.UTC(2024, 1, 29)],
+  ] as const) {
+    const candles = buildCandles(400, asOf - 399 * DAY_MS).map((candle) => ({
+      ...candle,
+      high: candle.time === opened - DAY_MS ? 900 : candle.time === opened ? 200 : 100,
+      low: candle.time === opened - DAY_MS ? 1 : candle.time === opened ? 20 : 50,
+    }));
+    const metrics = computeSeriesMetrics(candles)!;
+    assert.equal(metrics.values[`High.${period}`], 200, `${period} includes its calendar boundary`);
+    assert.equal(metrics.values[`Low.${period}`], 20, `${period} excludes the preceding date`);
+  }
 });
 
 test('a window the history does not reach back through is absent, never a shorter one', () => {

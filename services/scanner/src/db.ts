@@ -1,6 +1,9 @@
 import pg from 'pg';
 
-import type { Candle } from '../../../packages/scanner-core/src/index.ts';
+import {
+  scannerCompatibleAlgoVersions,
+  type Candle,
+} from '../../../packages/scanner-core/src/index.ts';
 import type { Interval, Venue } from './intervals.ts';
 
 export type Db = pg.Pool;
@@ -122,10 +125,8 @@ export const releaseRefresh = async (
 /**
  * Enqueues every series the lake holds that has no current snapshot row.
  *
- * This is what makes an algorithm-version bump self-healing. Rows are matched on `algo_version`, so
- * a bump invalidates the whole snapshot at once -- but the refresh queue is only fed by candle
- * writes, and a symbol whose candles are not moving would never be re-enqueued. Without this the
- * scanner would go dark after a version bump and stay dark. Run at startup, before serving.
+ * Rows are matched on the exact writer version so compatible older rows still get enriched, even
+ * while markets are closed. Their existing values stay readable until replacement is ready.
  *
  * It also covers a first install and any series that was ingested while no worker was running.
  */
@@ -140,7 +141,7 @@ export const enqueueStaleSeries = async (
        from (
          select venue, symbol, interval
            from public.market_candles
-          where interval = any($1::text[])
+          where venue in ('stocks', 'indices') and interval = any($1::text[])
           group by venue, symbol, interval
        ) as lake
        left join public.scanner_metrics as current
@@ -154,21 +155,6 @@ export const enqueueStaleSeries = async (
        locked_until = null,
        attempts = 0`,
     [intervals, algoVersion],
-  );
-  return result.rowCount ?? 0;
-};
-
-/**
- * Snapshot rows left behind by an older algorithm version. They can never satisfy a scan -- reads
- * filter on the running version -- so they are only occupying space and confusing coverage.
- */
-export const deleteStaleVersionRows = async (
-  db: DbQueryExecutor,
-  algoVersion: string,
-): Promise<number> => {
-  const result = await db.query(
-    `delete from public.scanner_metrics where algo_version <> $1`,
-    [algoVersion],
   );
   return result.rowCount ?? 0;
 };
@@ -370,7 +356,7 @@ export const selectSnapshotCoverage = async (
     `with current as (
        select interval, as_of, count(*)::int as symbols
          from public.scanner_metrics
-        where venue = $1 and algo_version = $2
+        where venue = $1 and algo_version = any($3::text[])
         group by interval, as_of
      ),
      best as (
@@ -389,7 +375,7 @@ export const selectSnapshotCoverage = async (
       where metrics.venue = $1
       group by metrics.interval, best.as_of
       order by metrics.interval`,
-    [venue, algoVersion],
+    [venue, algoVersion, scannerCompatibleAlgoVersions(algoVersion)],
   );
   return (result.rows as Array<Record<string, unknown>>).map((row) => ({
     interval: String(row.interval),

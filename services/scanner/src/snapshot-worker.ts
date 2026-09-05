@@ -106,15 +106,17 @@ export const drainSnapshotQueue = async (
       interval: unit.interval,
     }));
     try {
-      // The tail feeds every windowed metric; the extremes read the whole stored history, which
-      // is the only way "All Time" can mean what it says. Both are one round trip per batch.
+      // Price-extreme filters always read daily base rows. Aggregating the unused intraday
+      // histories on every refresh adds a full-history read to the hottest queue entries.
       const [series, allTime] = await Promise.all([
         selectCandleTails(db, unit.venue, unit.symbols, unit.interval, options.bars),
-        selectCandleExtremes(db, unit.venue, unit.symbols, unit.interval),
+        unit.interval === '1d'
+          ? selectCandleExtremes(db, unit.venue, unit.symbols, unit.interval)
+          : undefined,
       ]);
       const rows: SnapshotRow[] = [];
       for (const entry of series) {
-        const metrics = computeSeriesMetrics(entry.candles, allTime.get(entry.symbol));
+        const metrics = computeSeriesMetrics(entry.candles, allTime?.get(entry.symbol));
         const key = { venue: unit.venue, symbol: entry.symbol, interval: unit.interval };
         // Too little history to describe anything. Removing the row is deliberate: a stale snapshot
         // for a delisted or emptied series would keep answering scans with numbers nothing backs.

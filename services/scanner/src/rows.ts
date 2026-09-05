@@ -1,4 +1,5 @@
 import {
+  scannerCompatibleAlgoVersions,
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
   SCANNER_EXTREME_COLUMNS,
   type ScannerRow,
@@ -124,6 +125,10 @@ const text = (value: unknown): string | undefined => {
 
 export interface BaseRowsResult {
   rows: ScannerRow[];
+  /** Older rows in this exact result whose price extremes were withheld during rollout. */
+  upgrading: number;
+  /** Daily queued series with no compatible snapshot, counted in the same database snapshot. */
+  missing: number;
   /** Highest `updated_at` across the snapshot, used as the cache watermark. */
   watermark: string | null;
   asOf: number | null;
@@ -144,6 +149,7 @@ export const loadScannerBaseRows = async (
   const interval = SCANNER_TIMEFRAME_TO_INTERVAL[SCANNER_DEFAULT_INDICATOR_TIMEFRAME] ?? '1d';
   const result = await db.query(
     `select metrics.symbol,
+            metrics.algo_version,
             metrics.as_of,
             metrics.close,
             metrics.high,
@@ -152,6 +158,15 @@ export const loadScannerBaseRows = async (
             metrics.quote_volume,
             metrics.values as metric_values,
             metrics.updated_at,
+            (select count(*)::int
+               from public.scanner_refresh_queue as queue
+               left join public.scanner_metrics as pending_metrics
+                      on pending_metrics.venue = queue.venue
+                     and pending_metrics.symbol = queue.symbol
+                     and pending_metrics.interval = queue.interval
+              where queue.venue = $1 and queue.interval = $2
+                and (pending_metrics.symbol is null
+                     or not (pending_metrics.algo_version = any($3::text[])))) as missing_snapshots,
             fundamentals.name,
             fundamentals.market,
             fundamentals.currency,
@@ -168,16 +183,20 @@ export const loadScannerBaseRows = async (
               on fundamentals.symbol = metrics.symbol
       where metrics.venue = $1
         and metrics.interval = $2
-        and metrics.algo_version = $3`,
-    [venue, interval, algoVersion],
+        and metrics.algo_version = any($3::text[])`,
+    [venue, interval, scannerCompatibleAlgoVersions(algoVersion)],
   );
 
   let watermark: string | null = null;
   let asOf: number | null = null;
+  let upgrading = 0;
+  const first = result.rows[0] as { missing_snapshots?: number } | undefined;
+  const missing = Number(first?.missing_snapshots ?? 0);
   const assetGroup = venue === 'indices' ? 'indices' : 'stocks';
   const idPrefix = venue === 'indices' ? 'INDEX:' : 'STOCK:';
 
   const rows = (result.rows as Array<Record<string, unknown>>).map((raw): ScannerRow => {
+    if (raw.algo_version !== algoVersion) upgrading += 1;
     const symbol = String(raw.symbol);
     const metricValues = (raw.metric_values ?? {}) as Record<string, unknown>;
     const fundamentalValues = (raw.fundamental_values ?? {}) as Record<string, unknown>;
@@ -193,6 +212,9 @@ export const loadScannerBaseRows = async (
     const chartSymbol = symbol.replaceAll('.', '-');
     const technicals: Record<string, number> = {};
     for (const column of BASE_TECHNICAL_COLUMNS) {
+      // Compatible versions retain the same base indicators, but their extremes may be absent
+      // or use the former fixed-day month windows. Do not expose them until daily refresh.
+      if (raw.algo_version !== algoVersion && SCANNER_EXTREME_COLUMNS.includes(column)) continue;
       const value = finite(metricValues[column]);
       if (value !== undefined) technicals[column] = value;
     }
@@ -242,7 +264,7 @@ export const loadScannerBaseRows = async (
     return Object.assign(row, optional);
   });
 
-  return { rows, watermark, asOf };
+  return { rows, watermark, asOf, upgrading, missing };
 };
 
 /** A dynamic technical column decomposed into where its value actually lives. */
@@ -323,7 +345,7 @@ export const loadScannerTechnicals = async (
     // documents: a snapshot row carries over a hundred metrics and a query names at most sixteen,
     // so selecting `values` wholesale would move two orders of magnitude more data than the scan
     // can use. The key is a bound parameter, never interpolated.
-    const params: unknown[] = [venue, interval, algoVersion];
+    const params: unknown[] = [venue, interval, scannerCompatibleAlgoVersions(algoVersion)];
     const projections = requests.map((request, index) => {
       params.push(request.key);
       const source = request.previous ? 'previous_values' : 'values';
@@ -332,7 +354,7 @@ export const loadScannerTechnicals = async (
     const result = await db.query(
       `select symbol, ${projections.join(', ')}
          from public.scanner_metrics
-        where venue = $1 and interval = $2 and algo_version = $3`,
+        where venue = $1 and interval = $2 and algo_version = any($3::text[])`,
       params,
     );
     for (const raw of result.rows as Array<Record<string, unknown>>) {

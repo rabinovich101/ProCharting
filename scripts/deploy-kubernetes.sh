@@ -396,12 +396,41 @@ kubectl -n "$NAMESPACE" diff \
   -f "$MANIFEST" || diff_status=$?
 [[ "$diff_status" -le 1 ]] || fail "kubectl diff failed."
 
+apply_scanner_readers_first() {
+  local readers_dir="$RENDER_DIR/scanner-readers"
+  mkdir -p "$readers_dir"
+  cp "$MANIFEST" "$readers_dir/manifest-source.yaml"
+  cat > "$readers_dir/kustomization.yaml" <<'YAML'
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - manifest-source.yaml
+patches:
+  - target:
+      kind: Deployment
+      name: scanner-worker
+    patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: scanner-worker
+YAML
+  kubectl kustomize "$readers_dir" > "$readers_dir/manifest.yaml" || return
+  # Keep the old worker and ApplySet inventory until every reader accepts the new snapshot version.
+  # The intermediate apply deliberately does not prune; the complete release below owns pruning.
+  kubectl -n "$NAMESPACE" apply --server-side --field-manager=procharting-deployer \
+    -f "$readers_dir/manifest.yaml" || return
+  kubectl -n "$NAMESPACE" rollout status deployment/scanner --timeout=10m || return
+  kubectl -n "$NAMESPACE" apply \
+    --server-side \
+    --field-manager=procharting-deployer \
+    "${APPLYSET_ARGS[@]}" \
+    -f "$MANIFEST"
+}
+
 APPLIED=1
-kubectl -n "$NAMESPACE" apply \
-  --server-side \
-  --field-manager=procharting-deployer \
-  "${APPLYSET_ARGS[@]}" \
-  -f "$MANIFEST"
+apply_scanner_readers_first
 DEPLOYMENTS=(procharting-app market-data market-data-worker scanner scanner-worker redis)
 ROLLOUT_PIDS=()
 for deployment in "${DEPLOYMENTS[@]}"; do

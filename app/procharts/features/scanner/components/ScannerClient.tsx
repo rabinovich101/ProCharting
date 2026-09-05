@@ -144,6 +144,9 @@ import {
   bollingerBandsPresets,
   EXTREME_PERIOD_LABELS,
   extremeDistanceLabel,
+  extremeDistanceMeasures,
+  extremeDistanceHint,
+  newExtremeFieldForDistance,
   extremePeriodLabel,
   filterFieldMatchesSearch,
 } from '../lib/scanner-config';
@@ -959,6 +962,8 @@ function ScannerWorkspace() {
       ...(keepsSecondBound && valueTo ? { valueTo } : {}),
       ...(slope ?? {}),
     };
+    if (isScannerExtremeDistanceField(nextFilter.field) && !isScannerFieldFilterActive(nextFilter))
+      return;
     const nextIdentity = scannerFilterIdentity(nextFilter);
     const remainingFilters = activeFieldFilters.filter((filter) => {
       const identity = scannerFilterIdentity(filter);
@@ -1030,6 +1035,33 @@ function ScannerWorkspace() {
     setEditingValue(preset.filter.value ?? '');
     setEditingValueTo(preset.filter.valueTo ?? '');
     applyFieldFilter(preset.filter);
+  };
+
+  const handleFilterCustomize = () => {
+    if (editingField && isScannerNewExtremeField(editingField)) {
+      setEditingLength(editingValue || SCANNER_DEFAULT_EXTREME_PERIOD);
+      setEditingField(editingField === 'newHigh' ? 'percentOffHigh' : 'percentAboveLow');
+      setEditingOperator('gte');
+      setEditingValue('');
+      setEditingValueTo('');
+    }
+    setEditingManual(true);
+  };
+
+  const handleFilterBack = () => {
+    if (editingField && isScannerExtremeDistanceField(editingField)) {
+      setEditingField(newExtremeFieldForDistance(editingField));
+      setEditingValue(editingLength || SCANNER_DEFAULT_EXTREME_PERIOD);
+      setEditingValueTo('');
+      setEditingOperator('is');
+      setPresetSearch('');
+      setEditingManual(false);
+    } else if (hasPresetList && editingManual) {
+      setEditingManual(false);
+    } else {
+      setEditingField(null);
+      setEditingFilterIdentity(null);
+    }
   };
 
   const removeFieldFilter = (field: ScannerFilterField, filterIdentity?: string) => {
@@ -1440,6 +1472,18 @@ function ScannerWorkspace() {
         (editingSupertrendAllTimeframes && editingSupertrendAgeMode !== 'current')),
   );
 
+  const editingExtremeInvalid = Boolean(
+    editingField &&
+      isScannerExtremeDistanceField(editingField) &&
+      !isScannerFieldFilterActive({
+        field: editingField,
+        operator: editingOperator,
+        value: editingValue,
+        ...(isScannerRangeOperator(editingOperator) ? { valueTo: editingValueTo } : {}),
+        length: editingLength,
+      }),
+  );
+
   return (
     <main className={styles.shell}>
       <ScannerHeader />
@@ -1583,18 +1627,12 @@ function ScannerWorkspace() {
                       <button
                         type="button"
                         aria-label={
-                          hasPresetList && editingManual
+                          (hasPresetList && editingManual) ||
+                          isScannerExtremeDistanceField(editingField)
                             ? 'Back to preset conditions'
                             : 'Back to filter list'
                         }
-                        onClick={() => {
-                          if (hasPresetList && editingManual) {
-                            setEditingManual(false);
-                            return;
-                          }
-                          setEditingField(null);
-                          setEditingFilterIdentity(null);
-                        }}
+                        onClick={handleFilterBack}
                       >
                         <ArrowLeft size={16} />
                       </button>
@@ -1926,16 +1964,42 @@ function ScannerWorkspace() {
                               <button
                                 className={styles.manualLink}
                                 type="button"
-                                onClick={() => setEditingManual(true)}
+                                onClick={handleFilterCustomize}
                               >
                                 <SlidersHorizontal size={14} />
                                 {manualLabel}
                               </button>
                             )}
                           </div>
+                          {isScannerNewExtremeField(editingField) && (
+                            <p className={styles.numericHint}>
+                              All Time uses the available stored daily history.
+                            </p>
+                          )}
                         </>
                       ) : (
                         <>
+                          {isScannerExtremeDistanceField(editingField) && (
+                            <label className={styles.editorField}>
+                              <span>Measure</span>
+                              <select
+                                aria-label="Measure"
+                                value={editingField}
+                                onChange={(event) => {
+                                  const measure = extremeDistanceMeasures(editingField).find(
+                                    (option) => option.field === event.target.value,
+                                  );
+                                  if (measure) setEditingField(measure.field);
+                                }}
+                              >
+                                {extremeDistanceMeasures(editingField).map((measure) => (
+                                  <option key={measure.field} value={measure.field}>
+                                    {measure.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
                           {isScannerMacdDivergenceField(editingField) ? (
                             <>
                               <div className={styles.valueFields}>
@@ -2404,6 +2468,16 @@ function ScannerWorkspace() {
                           {editingInputHint && (
                             <p className={styles.numericHint}>{editingInputHint}</p>
                           )}
+                          {isScannerExtremeDistanceField(editingField) && (
+                            <p className={styles.numericHint} role="status">
+                              {extremeDistanceHint(editingField)}{' '}
+                              {editingLength === 'All' &&
+                                'All Time uses the available stored daily history. '}
+                              {editingExtremeInvalid &&
+                                editingValue.trim() &&
+                                'Enter a valid percentage and put the lower bound first.'}
+                            </p>
+                          )}
                           <div className={styles.editorActions}>
                             {editingFilterIdentity && (
                               <button
@@ -2427,6 +2501,7 @@ function ScannerWorkspace() {
                                 editingSlopeIncomplete ||
                                 editingPivotBarsIncomplete ||
                                 editingSupertrendAgeIncomplete ||
+                                editingExtremeInvalid ||
                                 (isScannerCrossField(editingField) &&
                                   editingLength === editingLength2) ||
                                 (isScannerRangeOperator(editingOperator) && !editingValueTo.trim())

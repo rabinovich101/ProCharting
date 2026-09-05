@@ -4,6 +4,7 @@ import {
   collectScannerIndicatorColumns,
   collectScannerMacdDivergenceRequests,
   collectScannerVolumeLevelRequests,
+  isScannerExtremeField,
   scannerMacdDivergenceColumn,
   scannerSupertrendAgeColumn,
   scannerSupertrendDirectionColumn,
@@ -66,6 +67,8 @@ interface BaseRowsCacheEntry {
   rows: ScannerRow[];
   asOf: number | null;
   count: number;
+  upgrading: number;
+  missing: number;
 }
 
 /**
@@ -82,10 +85,11 @@ interface SnapshotWatermark {
 }
 
 /**
- * Identity of the cached row set. It has to cover *both* sources the base rows are built from:
+ * Identity of the cached row set and its completeness. It covers both sources of base values:
  * the snapshot supplies price and technicals, the fundamentals table supplies classification and
  * valuation, and a refresh of either one changes what a scan should return. Watching only the
  * snapshot would leave a freshly loaded fundamentals set invisible until a candle happened to move.
+ * Queue changes also invalidate the cached count of missing snapshots before any metric is written.
  */
 const readWatermark = async (
   db: DbQueryExecutor,
@@ -99,13 +103,22 @@ const readWatermark = async (
        (select max(updated_at)::text from public.scanner_metrics
          where venue = $1 and interval = $2) as metrics_watermark,
        (select count(*)::int from public.scanner_fundamentals) as fundamentals_count,
-       (select max(fetched_at)::text from public.scanner_fundamentals) as fundamentals_watermark`,
+       (select max(fetched_at)::text from public.scanner_fundamentals) as fundamentals_watermark,
+       (select count(*)::int from public.scanner_refresh_queue
+         where venue = $1 and interval = $2) as refresh_count,
+       (select max(enqueued_at)::text from public.scanner_refresh_queue
+         where venue = $1 and interval = $2) as refresh_watermark`,
     [venue, interval],
   );
   const row = (result.rows[0] ?? {}) as Record<string, unknown>;
   const stamp = (value: unknown): string => (value === null || value === undefined ? '-' : String(value));
   return {
-    watermark: `${stamp(row.metrics_watermark)}|${stamp(row.fundamentals_watermark)}`,
+    watermark: [
+      row.metrics_watermark,
+      row.fundamentals_watermark,
+      row.refresh_watermark,
+      row.refresh_count,
+    ].map(stamp).join('|'),
     // Counts are part of the identity because a delete moves the row set without moving either
     // maximum timestamp.
     count: Number(row.metrics_count ?? 0) + Number(row.fundamentals_count ?? 0),
@@ -126,6 +139,8 @@ const loadBaseRowsCached = async (db: Db, venue: Venue): Promise<BaseRowsCacheEn
     count: current.count,
     rows: loaded.rows,
     asOf: loaded.asOf,
+    upgrading: loaded.upgrading,
+    missing: loaded.missing,
   };
   baseRowsCache.set(key, entry);
   return entry;
@@ -209,6 +224,22 @@ export const runScan = async (
     throw new ScanUnavailableError(
       'The scanner snapshot is empty. The market-data lake has no settled candles for this venue yet.',
     );
+  }
+
+  // Completeness belongs to this exact row set. A newer queue count must not mark cached rows
+  // complete while the worker is replacing their missing or older-version snapshots.
+  if (base.missing > 0) {
+    const message = `The scanner is rebuilding: ${base.rows.length} symbols are available and ${base.missing} are awaiting snapshots. Results are incomplete until the refresh finishes.`;
+    if (options.strict) throw new ScanUnavailableError(message);
+    warnings.push(message);
+  }
+  if (
+    base.upgrading > 0 &&
+    query.fieldFilters?.some((filter) => isScannerExtremeField(filter.field))
+  ) {
+    const message = `Price high/low data is still being calculated for ${base.upgrading} symbols. Results are incomplete until the refresh finishes.`;
+    if (options.strict) throw new ScanUnavailableError(message);
+    warnings.push(message);
   }
 
   // Supertrend, the MACD pivot divergence and the volume-scored S/R levels live in the snapshot, so

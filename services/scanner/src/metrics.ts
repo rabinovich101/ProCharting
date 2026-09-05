@@ -72,12 +72,20 @@ const PERFORMANCE_WINDOWS: ReadonlyArray<readonly [string, number]> = [
  * runs on. `All` is deliberately absent -- it reaches further back than the tail this function is
  * handed, so it arrives as an argument instead.
  */
-const EXTREME_WINDOWS: ReadonlyArray<readonly [Exclude<ScannerExtremePeriod, 'All'>, number]> = [
-  ['52W', 364 * DAY_MS],
-  ['1M', 30 * DAY_MS],
-  ['3M', 91 * DAY_MS],
-  ['6M', 182 * DAY_MS],
-];
+const EXTREME_PERIODS: readonly Exclude<ScannerExtremePeriod, 'All'>[] = ['52W', '1M', '3M', '6M'];
+
+/** Calendar months retain the day of month, clamped for February and shorter months. */
+const extremeWindowStart = (asOf: number, period: Exclude<ScannerExtremePeriod, 'All'>): number => {
+  if (period === '52W') return asOf - 52 * 7 * DAY_MS;
+  const months = Number(period.slice(0, -1));
+  const start = new Date(asOf);
+  const day = start.getUTCDate();
+  start.setUTCDate(1);
+  start.setUTCMonth(start.getUTCMonth() - months);
+  const monthEnd = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0));
+  start.setUTCDate(Math.min(day, monthEnd.getUTCDate()));
+  return start.getTime();
+};
 
 /** A series' extremes over its whole stored history, which outruns the snapshot's tail. */
 export interface SeriesExtremes {
@@ -157,11 +165,9 @@ const performanceOver = (candles: Candle[], asOf: number, windowMs: number): num
  */
 const extremeOver = (
   candles: Candle[],
-  asOf: number,
-  windowMs: number,
+  opened: number,
   side: 'high' | 'low',
 ): number | null => {
-  const opened = asOf - windowMs;
   if (candles.length === 0 || candles[0].time > opened) return null;
   let extreme: number | null = null;
   for (let index = candles.length - 1; index >= 0; index -= 1) {
@@ -259,10 +265,10 @@ export const computeSeriesMetrics = (
   }
   put(values, 'Perf.YTD', performanceYtd(candles, last.time));
 
-  for (const [period, windowMs] of EXTREME_WINDOWS) {
-    const asOf = last.time;
-    put(values, scannerExtremeColumn('high', period), extremeOver(candles, asOf, windowMs, 'high'));
-    put(values, scannerExtremeColumn('low', period), extremeOver(candles, asOf, windowMs, 'low'));
+  for (const period of EXTREME_PERIODS) {
+    const opened = extremeWindowStart(last.time, period);
+    put(values, scannerExtremeColumn('high', period), extremeOver(candles, opened, 'high'));
+    put(values, scannerExtremeColumn('low', period), extremeOver(candles, opened, 'low'));
   }
   // `All` is aggregated over the whole stored series rather than this tail, so it is written only
   // when the caller supplied it. An absent key cannot match a filter, which is the honest answer

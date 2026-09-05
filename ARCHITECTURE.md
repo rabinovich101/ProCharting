@@ -1894,39 +1894,48 @@ same keys one bar back, which is all the `crosses up`/`crosses down` operators r
 
 Indicator settings are the chart's shipped defaults from `INDICATOR_DEFINITIONS`. That is the point
 of `packages/scanner-core`: a scanner hit describes the same event the chart draws. Changing one is a
-`SCANNER_ALGO_VERSION` bump, and a row stamped with a different version is refused rather than
-silently re-interpreted.
+`SCANNER_ALGO_VERSION` bump. Reads accept only explicitly compatible versions through
+`scannerCompatibleAlgoVersions`; unknown versions remain excluded.
 
-A version bump therefore invalidates the entire snapshot at once — and since only candle writes feed
-the refresh queue, a symbol whose candles are quiet would never be recomputed. `enqueueStaleSeries`
-runs at startup and queues every series in the lake with no row at the running version, which is what
-makes a bump recover on its own; rows from a superseded version are then deleted, because reads filter
-on the running version and they can never satisfy a scan again. Rows also carry the
-`market_candle_revisions` watermark they were computed from, so a restatement of old history is
-distinguishable from a current snapshot.
+**Snapshot upgrades retain compatible rows.** PR #347's v4 reader excluded v3 snapshots, and its
+startup path attempted to purge them after enqueueing a rebuild. The live recovery sweep instead
+failed on an unsupported forex venue: 12,569 v3 stock rows remained hidden while only 9 v4 rows
+were available out of 12,578 daily snapshots. The repair writes v5 and accepts
+v4/v3 baseline metrics, whose existing indicator formulas are unchanged. `enqueueStaleSeries`
+queues stock/index series without an exact writer-version snapshot at startup, including quiet
+markets. The worker replaces each row in place; startup never bulk-deletes previous versions.
+`scanner_metrics` remains keyed `(venue, symbol, interval)`, and its candle revision watermark
+still records the underlying history revision.
 
-**A bump is not a rolling change, and recovering on its own is not the same as being seamless.**
-`scanner_metrics` is keyed `(venue, symbol, interval)` with `algo_version` as a stamp on the row, so
-two versions cannot coexist — an upsert overwrites, and `deleteStaleVersionRows` removes the rest on
-the new leader's first loop. The sequence at cutover is: old rows deleted → `loadScannerBaseRows`
-returns nothing → `runScan` raises `ScanUnavailableError` → **`/scanner` answers 503** until the
-queue drains, after which coverage ramps back symbol by symbol rather than returning at once. There
-is no staged or blue-green path for this; deploy a bump in a market-closed window, and size it from
-`snapshotBatchSize` × `snapshotConcurrency` against the universe times the maintained intervals.
+Old-version price extremes are excluded until each daily row has v5's corrected values. A scan
+using those filters reports incomplete enrichment, while ordinary filters continue reading the
+compatible universe. Queued daily series with no compatible snapshot produce a separate rebuild
+warning with available/missing counts; strict export/MCP scans reject incomplete results. This
+also exposes the partial state if an earlier deployment already deleted the snapshots. Recovery
+then requires the refresh worker to finish; the code cannot reconstruct deleted snapshots instantly.
+Completeness metadata is read in the same SQL snapshot as the base rows and cached with them;
+daily queue count/latest enqueue time participate in cache identity. A finishing refresh cannot
+mark an older cached result complete, and newly queued missing symbols invalidate that result.
+Kubernetes applies the release without `scanner-worker`, waits for all scanner API readers to
+finish rolling out, then applies the full release with the existing ApplySet pruning. This prevents
+old API pods from losing rows as a newer worker starts stamping v5. VM mode changes the combined
+reader/worker process together.
 
 The price extremes are the one family with a key per *window* rather than per parameter:
 `High.52W`, `High.1M`, `High.3M`, `High.6M`, `High.All` and their `Low.` twins. They carry no
-timeframe suffix because the windows are wall-clock, exactly like the `Perf.*` columns — a 52-week
-high has to mean the same span whichever interval the scan runs on — and `computeSeriesMetrics`
-already holds the tail they are measured over, so they cost no extra read. A series that does not
+timeframe suffix. Queries always read extremes from the daily base snapshot, independent of any
+indicator timeframes. `52W` is 364 days; `1M`/`3M`/`6M` subtract calendar months with month-end
+clamping. `computeSeriesMetrics` already holds their candle tail, so they cost no extra read. A series that does not
 reach back through a window gets **no key** rather than a shorter window's answer, the same
 distinction `performanceOver` draws: a listing eight months old has no 52-week high.
 
 `All` is the exception, and the reason is `snapshotBars`. The tail is bounded at 1,000 bars, so an
 all-time high taken from it would silently be a four-year high. `selectCandleExtremes` aggregates
 `max(high)/min(low)` over the whole stored series for the batch — one indexed range scan per symbol
-under the `market_candles` primary key — and the worker passes it in beside the tail. A symbol the
-aggregate has no row for simply has no `All` keys.
+under the `market_candles` primary key — only when refreshing daily snapshots. Other intervals
+never perform this unused full-history read. A symbol the aggregate has no row for has no `All`
+keys. The lake does not prove listing-inception coverage: the UI explicitly describes All Time
+as the available stored daily history.
 
 Six filters read those ten numbers. `newHigh`/`newLow` are window-valued (`{operator: 'is', value:
 '52W'}`) and compare the **bar's** high or low against the level, because a new high is an event the
@@ -1934,6 +1943,15 @@ bar either printed or did not. `percentOfHigh`, `percentOffHigh`, `percentAboveL
 `percentOfLow` carry the window in `length` and read the **close** against the same level, because
 "how far is this from its high" is a question about the price. Both derive from one stored level, so
 they cannot disagree about where the high is.
+
+The New high/New low menu's Customize action opens the existing numeric editor. High defaults
+to `percentOffHigh` (labelled `% below high`), low to `percentAboveLow`; Measure can instead select
+the corresponding `% of` ratio. Apply replaces the originating chip, retaining the existing
+period-aware filter identity and preset format. For a level of 100, 81% below high means 19,
+81% of high means 81, and 3% above low means 103. Percentage validation is shared by UI and API;
+ordered ranges and numeric bounds are required, with a 1e-9 percentage tolerance for arithmetic
+rounding at comparison boundaries. The shared matcher filters the full universe before pagination;
+price extremes do not use the candidate-limited historical refinement path.
 
 Two values deliberately have no stored key. `atrPercent` shares the `ATR` column upstream and is
 derived as `ATR / price * 100` on both sides. Ichimoku's `spanA`/`spanB` run past the last candle
