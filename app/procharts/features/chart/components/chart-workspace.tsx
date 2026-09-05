@@ -534,22 +534,18 @@ import {
   paneStackSizesFromPercents,
   restoreSavedPaneStackState,
   type ChartPaneStackSize,
-  type SavedPaneStackState,
 } from '@/lib/paneStackSizes';
 import {
   persistWorkspaceUiState,
   readWorkspaceUiState,
 } from '@/features/chart/lib/workspace-ui-state';
 import { useDismissLayer } from '@/lib/useDismissLayer';
-import {
-  fromChartLayoutRow,
-  isChartLayoutSnapshot,
-  mergeChartLayouts,
-  readChartLayoutTombstones,
-  selectChartLayoutsToPush,
-  toChartLayoutRow,
-  type ChartLayoutSyncRow,
-} from '@/lib/chartLayoutSync';
+import { useChartLayoutPersistence } from '@/features/chart/lib/use-chart-layout-persistence';
+import { readChartLayoutPresentation } from '@/features/chart/lib/chart-layout-presentation';
+import type {
+  SavedChartLayout,
+  SavedChartPaneSnapshot,
+} from '@/features/chart/types/saved-chart-layouts';
 import type { AuthMode } from '@/features/auth/lib/authProviders';
 import {
   DEFAULT_EMOJI_DRAWING_VALUE,
@@ -714,40 +710,6 @@ interface IndicatorTemplate {
   indicators: ActiveIndicator[];
 }
 
-interface SavedChartPaneSnapshot {
-  symbol: string;
-  timeframe: string;
-  priceScaleMode?: PriceScaleMode;
-  priceScaleAppearance?: Partial<PriceScaleAppearance>;
-  lockedPriceToBarRatio?: number | null;
-  scalePriceChartOnly?: boolean;
-  invertPriceScale?: boolean;
-  manualPriceRange: PriceRange | null;
-  viewRange: ViewRange;
-  // Pane-stack row heights as `[pricePercent, oscillator0, oscillator1, …]` — positional,
-  // not keyed by indicator id. See `paneStackSizesFromPercents`.
-  paneStackPercents?: number[];
-  // Pane chrome is positional for the same reason: restored indicators receive new ids.
-  paneStackState?: SavedPaneStackState;
-}
-
-interface SavedChartLayout {
-  id: string;
-  name: string;
-  createdAt: number;
-  updatedAt: number;
-  selectedLayoutId: string;
-  activePaneIndex: number;
-  chartStyle: ChartStyle;
-  theme: ThemeName;
-  layoutSync: Record<LayoutSyncKey, boolean>;
-  chartSettings: ChartSettingsState;
-  indicators: ActiveIndicator[];
-  // Legacy localStorage snapshots only; current layouts do not write or apply drawings.
-  drawings?: ChartDrawing[];
-  panes: SavedChartPaneSnapshot[];
-}
-
 interface ChartHistorySnapshot {
   drawings: ChartDrawing[];
   indicators: ActiveIndicator[];
@@ -909,7 +871,6 @@ const ACTIVE_CHART_LAYOUT_STORAGE_KEY = 'procharting.activeChartLayoutId';
  * v2: adds optional positional pane-stack chrome (order/collapse/maximize). Older
  *     layouts need no rewrite because omission intentionally restores expanded defaults.
  */
-const CHART_LAYOUT_SCHEMA_VERSION = 2;
 const CHART_LAYOUT_SCHEMA_VERSION_STORAGE_KEY = 'procharting.chartLayouts.schemaVersion';
 const LEGACY_COUNTDOWN_MIGRATION_STORAGE_KEY = 'procharting.migrations.countdownDefaultOff';
 const CHART_DRAWINGS_STORAGE_KEY = 'procharting.drawings';
@@ -1982,6 +1943,8 @@ const isStoredChartStyle = (value: unknown): value is ChartStyle =>
  */
 const readStoredChartPresentation = (): StoredChartPresentation | null => {
   if (typeof window === 'undefined') return null;
+  const presentation = readChartLayoutPresentation();
+  if (presentation) return presentation;
 
   try {
     const raw = window.localStorage.getItem(CHART_LAYOUT_STORAGE_KEY);
@@ -2077,7 +2040,7 @@ const stripLegacySavedCountdownPreference = (layouts: SavedChartLayout[]): boole
   return changed;
 };
 /**
- * Bring stored layouts up to `CHART_LAYOUT_SCHEMA_VERSION`, returning true when
+ * Migrate legacy browser layouts, returning true when
  * the caller must write them back. Steps are ordered and each is idempotent, so
  * a browser that missed several releases replays them in sequence.
  */
@@ -2790,25 +2753,6 @@ const readSavedPaneStackStates = (
 
   return { priceRowIndexes, collapsedRowIds, maximizedRowIds };
 };
-// The account sync merges against localStorage read fresh rather than against
-// `savedChartLayouts` state: the mount hydrator and the sync effect race, and the hydrator
-// is the one holding the user's real layouts.
-const readStoredChartLayouts = (): SavedChartLayout[] => {
-  try {
-    const raw = window.localStorage.getItem(CHART_LAYOUT_STORAGE_KEY);
-    if (!raw) return [];
-
-    const parsed = JSON.parse(raw) as unknown;
-
-    return Array.isArray(parsed)
-      ? parsed
-          .filter((layout): layout is SavedChartLayout => isChartLayoutSnapshot(layout))
-          .map(copySavedChartLayoutWithMigrations)
-      : [];
-  } catch {
-    return [];
-  }
-};
 const createDefaultSavedChartLayout = (timestamp = Date.now()): SavedChartLayout => {
   const pane = createChartPaneState(DEFAULT_ACCOUNT_LAYOUT_SYMBOL, DEFAULT_ACCOUNT_LAYOUT_TIMEFRAME);
 
@@ -3153,6 +3097,11 @@ function ChartWorkspaceContent() {
   const paneHoverStatesRef = useRef<PaneHoverState[]>([createPaneHoverState()]);
   const legendRenderFrameRef = useRef<number | undefined>(undefined);
   const authSessionRef = useRef<Session | null>(null);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  // True once getSession() has settled. Guest-only state normalization (forcing
+  // 1D, closing the widget bar) must wait for it, or a signed-in reload would
+  // clobber the restored layout during the pre-session tick.
+  const [authResolved, setAuthResolved] = useState(false);
   const pendingAuthTrackingEventRef = useRef<UserTrackingEventType | null>(null);
   const trackedAuthEventsRef = useRef<Set<string>>(new Set());
   const drawingsStorageLoadedRef = useRef(false);
@@ -3967,19 +3916,42 @@ function ChartWorkspaceContent() {
   const [headerPanel, setHeaderPanel] = useState<HeaderPanelKey | null>(null);
   const [indicatorTemplates, setIndicatorTemplates] = useState<IndicatorTemplate[]>([]);
   const [templateName, setTemplateName] = useState('My indicator template');
-  const [savedChartLayouts, setSavedChartLayouts] = useState<SavedChartLayout[]>(() => [
-    createDefaultSavedChartLayout(),
-  ]);
-  const [layoutName, setLayoutName] = useState(DEFAULT_ACCOUNT_LAYOUT_NAME);
-  const [activeSavedLayoutId, setActiveSavedLayoutId] = useState<string | null>(DEFAULT_ACCOUNT_LAYOUT_ID);
-  // Account-sync bookkeeping. The sync effects key off `authUser` alone, so they read the
-  // active layout id and their own push history through refs instead of stale closures.
-  const activeSavedLayoutIdRef = useRef<string | null>(DEFAULT_ACCOUNT_LAYOUT_ID);
-  const chartLayoutSyncAppliedRef = useRef(false);
-  const seededDefaultChartLayoutRef = useRef(false);
+  if (supabaseRef.current === null) {
+    supabaseRef.current = getSupabaseBrowserClient();
+  }
+
+  const supabase = supabaseRef.current;
   const chartLayoutHydratedRef = useRef(false);
-  const chartLayoutPushedUpdatedAtRef = useRef(new Map<string, number>());
-  const pushedActiveLayoutIdRef = useRef<string | null>(null);
+  const layoutPersistence = useChartLayoutPersistence<SavedChartLayout>(
+    {
+      userId: authUser?.id ?? null,
+      client: supabase,
+      isCurrentUser: () => (authSessionRef.current?.user.id ?? null) === (authUser?.id ?? null),
+      createDefault: createDefaultSavedChartLayout,
+      migrate: (layouts) => layouts.map(copySavedChartLayoutWithMigrations),
+      migrateLegacy: (layouts) => {
+        const migrated = layouts.map(copySavedChartLayoutWithMigrations);
+        migrateStoredChartLayouts(migrated, readChartLayoutSchemaVersion());
+        return migrated;
+      },
+      needsMigration: (layout) => hasPendingIndicatorSettingsMigration(layout.indicators),
+      restore: (layout) => {
+        const preserveDeepLink =
+          !chartLayoutHydratedRef.current ||
+          livePaneStatesRef.current[0]?.symbol === requestedChartSymbol;
+        restoreSavedChartLayout(authUser ? layout : projectSavedChartLayoutForGuest(layout), false);
+        chartLayoutHydratedRef.current = true;
+        if (preserveDeepLink) applyRequestedChartSymbol();
+      },
+      limit: MAX_SAVED_CHART_LAYOUTS,
+    },
+    authResolved,
+  );
+  const savedChartLayouts = layoutPersistence.layouts;
+  const activeSavedLayoutId = layoutPersistence.activeId;
+  const setSavedChartLayouts = layoutPersistence.controller.replaceLayouts;
+  const setPersistedActiveSavedLayoutId = layoutPersistence.controller.setActiveId;
+  const [layoutName, setLayoutName] = useState(DEFAULT_ACCOUNT_LAYOUT_NAME);
   const [layoutSaveTargetId, setLayoutSaveTargetId] = useState<string | null>(null);
   const [layoutAutosave, setLayoutAutosave] = useState(false);
   const [layoutSaveStatus, setLayoutSaveStatus] = useState('');
@@ -4037,13 +4009,8 @@ function ChartWorkspaceContent() {
     () => undefined,
   );
   const [legendMenu, setLegendMenu] = useState<{ paneIndex: number; x: number; y: number } | null>(null);
-  const [authUser, setAuthUser] = useState<User | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
   const [authActionLabel, setAuthActionLabel] = useState('');
-  // True once getSession() has settled. Guest-only state normalization (forcing
-  // 1D, closing the widget bar) must wait for it, or a signed-in reload would
-  // clobber the restored layout during the pre-session tick.
-  const [authResolved, setAuthResolved] = useState(false);
 
   useDismissLayer({
     active: legendMenu !== null,
@@ -4058,11 +4025,6 @@ function ChartWorkspaceContent() {
       setLegendMenu(null);
     },
   });
-  if (supabaseRef.current === null) {
-    supabaseRef.current = getSupabaseBrowserClient();
-  }
-
-  const supabase = supabaseRef.current;
   const isAuthenticated = authUser !== null;
   const hasAuthenticatedSession = () =>
     authUser !== null && authSessionRef.current?.user.id === authUser.id;
@@ -6318,99 +6280,6 @@ function ChartWorkspaceContent() {
     );
     // Mount only: later layout changes belong to the restore and the layout menu.
   }, []);
-
-  useEffect(() => {
-    if (!authResolved) return;
-
-    const restoreForCurrentSession = (layout: SavedChartLayout) => {
-      restoreSavedChartLayout(
-        isAuthenticated ? layout : projectSavedChartLayoutForGuest(layout),
-        false,
-      );
-    };
-    const seedDefaultSavedChartLayout = () => {
-      const defaultLayout = createDefaultSavedChartLayout();
-      const defaultLayouts = [defaultLayout];
-      window.localStorage.setItem(CHART_LAYOUT_STORAGE_KEY, JSON.stringify(defaultLayouts));
-      setSavedChartLayouts(defaultLayouts);
-      setPersistedActiveSavedLayoutId(defaultLayout.id);
-      setLayoutName(defaultLayout.name);
-      // A first-run seed is a placeholder, not something the user did. It is stamped with
-      // the current time, so without this marker last-write-wins would rank it above every
-      // layout already on the account and a signed-in machine with empty browser storage
-      // would overwrite the user's real layouts with an empty default.
-      seededDefaultChartLayoutRef.current = true;
-      restoreForCurrentSession(defaultLayout);
-    };
-
-    try {
-      const rawLayouts = window.localStorage.getItem(CHART_LAYOUT_STORAGE_KEY);
-      if (!rawLayouts) {
-        seedDefaultSavedChartLayout();
-        return;
-      }
-
-      const parsedLayouts = JSON.parse(rawLayouts) as SavedChartLayout[];
-      if (!Array.isArray(parsedLayouts)) {
-        seedDefaultSavedChartLayout();
-        return;
-      }
-
-      const storedSchemaVersion = readChartLayoutSchemaVersion();
-      if (storedSchemaVersion < CHART_LAYOUT_SCHEMA_VERSION) {
-        if (migrateStoredChartLayouts(parsedLayouts, storedSchemaVersion)) {
-          window.localStorage.setItem(CHART_LAYOUT_STORAGE_KEY, JSON.stringify(parsedLayouts));
-        }
-        window.localStorage.setItem(
-          CHART_LAYOUT_SCHEMA_VERSION_STORAGE_KEY,
-          String(CHART_LAYOUT_SCHEMA_VERSION)
-        );
-        window.localStorage.removeItem(LEGACY_COUNTDOWN_MIGRATION_STORAGE_KEY);
-      }
-
-      const validLayoutsBeforeMigration = parsedLayouts
-        .filter(
-          (layout) =>
-            typeof layout.id === 'string' &&
-            typeof layout.name === 'string' &&
-            typeof layout.selectedLayoutId === 'string' &&
-            Array.isArray(layout.panes) &&
-            Array.isArray(layout.indicators)
-        )
-        .slice(0, MAX_SAVED_CHART_LAYOUTS);
-      const layoutMigrationNeeded = validLayoutsBeforeMigration.some((layout) =>
-        hasPendingIndicatorSettingsMigration(layout.indicators)
-      );
-      const validLayouts = validLayoutsBeforeMigration.map(copySavedChartLayoutWithMigrations);
-
-      if (validLayouts.length === 0) {
-        seedDefaultSavedChartLayout();
-        return;
-      }
-
-      if (layoutMigrationNeeded) {
-        window.localStorage.setItem(CHART_LAYOUT_STORAGE_KEY, JSON.stringify(validLayouts));
-      }
-
-      const storedActiveLayoutId = window.localStorage.getItem(ACTIVE_CHART_LAYOUT_STORAGE_KEY);
-      const layoutToRestore =
-        validLayouts.find((layout) => layout.id === storedActiveLayoutId) ??
-        validLayouts.find((layout) => layout.id === DEFAULT_ACCOUNT_LAYOUT_ID) ??
-        validLayouts[0]!;
-
-      setSavedChartLayouts(validLayouts);
-      restoreForCurrentSession(layoutToRestore);
-    } catch {
-      seedDefaultSavedChartLayout();
-    } finally {
-      // `finally`, so the early returns above still honour the deep link. Each of them
-      // seeds the BTCUSDT default, which is what a `?symbol=` visitor used to land on.
-      if (!chartLayoutHydratedRef.current) {
-        chartLayoutHydratedRef.current = true;
-        applyRequestedChartSymbol();
-      }
-    }
-  }, [authResolved, isAuthenticated]);
 
   // Keep the URL honest about what is on screen. Every symbol change — search, watchlist,
   // layout restore, undo — lands in a pane, so mirroring the charted symbol here covers all
@@ -13658,17 +13527,7 @@ function ChartWorkspaceContent() {
     setHeaderPanel('quickSearch');
   };
   const persistSavedChartLayouts = (layouts: SavedChartLayout[]) => {
-    const nextLayouts = layouts.slice(0, MAX_SAVED_CHART_LAYOUTS);
-    setSavedChartLayouts(nextLayouts);
-    window.localStorage.setItem(CHART_LAYOUT_STORAGE_KEY, JSON.stringify(nextLayouts));
-  };
-  const setPersistedActiveSavedLayoutId = (layoutId: string | null) => {
-    setActiveSavedLayoutId(layoutId);
-    if (layoutId) {
-      window.localStorage.setItem(ACTIVE_CHART_LAYOUT_STORAGE_KEY, layoutId);
-    } else {
-      window.localStorage.removeItem(ACTIVE_CHART_LAYOUT_STORAGE_KEY);
-    }
+    layoutPersistence.controller.replaceLayouts(layouts);
   };
   const buildSavedChartLayout = (
     name: string,
@@ -13725,7 +13584,6 @@ function ChartWorkspaceContent() {
         0,
         MAX_SAVED_CHART_LAYOUTS
       );
-      window.localStorage.setItem(CHART_LAYOUT_STORAGE_KEY, JSON.stringify(nextLayouts));
       return nextLayouts;
     });
   };
@@ -13939,25 +13797,7 @@ const applySavedChartLayout = (layout: SavedChartLayout) => {
 };
 const removeSavedChartLayout = (layoutId: string) => {
   if (!requireAuthenticatedAction('manageLayouts')) return;
-
-  const nextLayouts = savedChartLayouts.filter((layout) => layout.id !== layoutId);
-  persistSavedChartLayouts(nextLayouts);
-  if (activeSavedLayoutId === layoutId) {
-    setPersistedActiveSavedLayoutId(nextLayouts[0]?.id ?? null);
-  }
-
-  // A removal is invisible to the push effect, which only sees rows that are still in the
-  // list, so the tombstone is written here. `is_autosave` is cleared with it so a deleted
-  // layout cannot keep holding the one-active-row slot.
-  const supabase = supabaseRef.current;
-  chartLayoutPushedUpdatedAtRef.current.delete(layoutId);
-  if (supabase && authUser) {
-    void supabase
-      .from('chart_layouts')
-      .update({ deleted_at: new Date().toISOString(), is_autosave: false })
-      .eq('user_id', authUser.id)
-      .eq('client_id', layoutId);
-  }
+  void layoutPersistence.controller.removeLayout(layoutId);
 };
   const formatSavedLayoutMetadata = (layout: SavedChartLayout) => {
     const layoutOption = getLayoutOptionById(layout.selectedLayoutId);
@@ -13972,7 +13812,7 @@ const removeSavedChartLayout = (layoutId: string) => {
     return `${layoutOption.count} ${layoutOption.count === 1 ? 'chart' : 'charts'} - ${savedAt}`;
   };
   useEffect(() => {
-    if (!isAuthenticated || !layoutAutosave || !activeSavedLayoutId) return;
+    if (!isAuthenticated || !layoutPersistence.ready || !layoutAutosave || !activeSavedLayoutId) return;
 
     const handle = window.setTimeout(() => {
       setSavedChartLayouts((current) => {
@@ -13985,7 +13825,6 @@ const removeSavedChartLayout = (layoutId: string) => {
           MAX_SAVED_CHART_LAYOUTS
         );
 
-        window.localStorage.setItem(CHART_LAYOUT_STORAGE_KEY, JSON.stringify(nextLayouts));
         return nextLayouts;
       });
     }, 600);
@@ -14001,150 +13840,14 @@ const removeSavedChartLayout = (layoutId: string) => {
     indicatorPaneSizesByPane,
     isAuthenticated,
     layoutAutosave,
+    layoutPersistence.ready,
+    layoutPersistence.controller,
+    authUser?.id,
     layoutSync,
     paneCount,
     selectedLayoutId,
     theme,
   ]);
-  useEffect(() => {
-    activeSavedLayoutIdRef.current = activeSavedLayoutId;
-  }, [activeSavedLayoutId]);
-  // Pull saved layouts from the account. Local-first: the browser copy stays authoritative
-  // until the server answers, and any failure degrades to the pre-existing
-  // localStorage-only behavior rather than surfacing an error mid-chart.
-  useEffect(() => {
-    const supabase = supabaseRef.current;
-    if (!supabase || !authUser) return;
-
-    let cancelled = false;
-
-    const pullChartLayouts = async () => {
-      const { data, error } = await supabase
-        .from('chart_layouts')
-        .select('client_id, name, snapshot, schema_version, is_autosave, deleted_at')
-        .order('updated_at', { ascending: false })
-        .limit(MAX_SAVED_CHART_LAYOUTS * 2);
-      if (cancelled || error || !data) return;
-
-      const rows = data as ChartLayoutSyncRow[];
-      const remoteBeforeMigration = rows.flatMap((row) => {
-        const layout = fromChartLayoutRow<SavedChartLayout>(row);
-        return layout ? [layout] : [];
-      });
-      const remoteLayoutIdsNeedingMigration = new Set(
-        remoteBeforeMigration
-          .filter((layout) => hasPendingIndicatorSettingsMigration(layout.indicators))
-          .map((layout) => layout.id)
-      );
-      const remote = remoteBeforeMigration.map(copySavedChartLayoutWithMigrations);
-      // A browser that only holds the first-run seed has nothing of the user's to defend,
-      // so the account's layouts are taken wholesale. If the account is empty too the
-      // merge comes back empty and the seed simply stays.
-      const local = seededDefaultChartLayoutRef.current ? [] : readStoredChartLayouts();
-      const merged = mergeChartLayouts({
-        local,
-        remote,
-        tombstones: readChartLayoutTombstones(rows),
-        limit: MAX_SAVED_CHART_LAYOUTS,
-      });
-      if (cancelled || merged.length === 0) return;
-
-      setSavedChartLayouts(merged);
-      window.localStorage.setItem(CHART_LAYOUT_STORAGE_KEY, JSON.stringify(merged));
-      // Whatever arrived from the server is already there — record it as pushed so the
-      // push effect does not immediately echo the entire list back.
-      const remoteById = new Map(remote.map((layout) => [layout.id, layout.updatedAt]));
-      for (const layout of merged) {
-        if (
-          remoteById.get(layout.id) === layout.updatedAt &&
-          !remoteLayoutIdsNeedingMigration.has(layout.id)
-        ) {
-          chartLayoutPushedUpdatedAtRef.current.set(layout.id, layout.updatedAt);
-        }
-      }
-
-      // Adopt the account's active layout, but only on the first sync of a page session,
-      // so a later background sync can never yank a chart the user is working in. This is
-      // additionally self-disarming: any local edit has already bumped the local
-      // `updatedAt` to now, which outranks the remote copy and skips the restore.
-      if (chartLayoutSyncAppliedRef.current) return;
-      chartLayoutSyncAppliedRef.current = true;
-
-      const remoteActiveId = rows.find((row) => row.is_autosave && row.deleted_at === null)?.client_id ?? null;
-      const targetId = remoteActiveId ?? activeSavedLayoutIdRef.current;
-      // The merge can drop the layout this browser had active — a first-run seed replaced
-      // by the account's layouts, or a layout deleted elsewhere — so fall back to the most
-      // recently edited one rather than leaving the active id pointing at nothing.
-      const target = merged.find((layout) => layout.id === targetId) ?? merged[0];
-      if (!target) return;
-
-      const localTarget = local.find((layout) => layout.id === target.id);
-      const remoteIsNewer = !localTarget || target.updatedAt > localTarget.updatedAt;
-      if (remoteIsNewer || target.id !== activeSavedLayoutIdRef.current) {
-        // Only re-assert the deep link while it is still what the chart shows: this lands
-        // seconds after mount, and a symbol the user picked in the meantime is theirs.
-        const deepLinkStillCharted = livePaneStatesRef.current[0]?.symbol === requestedChartSymbol;
-        restoreSavedChartLayout(target, false);
-        if (deepLinkStillCharted) applyRequestedChartSymbol();
-      }
-    };
-
-    void pullChartLayouts();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [authUser]);
-  // Push locally changed layouts back to the account, debounced. This one effect covers
-  // every local write path — `persistSavedChartLayouts`, `persistActiveSavedChartLayout`
-  // and the autosave effect all land in `savedChartLayouts`.
-  useEffect(() => {
-    const supabase = supabaseRef.current;
-    if (!supabase || !authUser) return;
-
-    const handle = window.setTimeout(() => {
-      void (async () => {
-        const activeId = activeSavedLayoutIdRef.current;
-        const changed = selectChartLayoutsToPush(savedChartLayouts, chartLayoutPushedUpdatedAtRef.current);
-        const activeChanged = pushedActiveLayoutIdRef.current !== activeId;
-        const activeLayout = savedChartLayouts.find((layout) => layout.id === activeId);
-        // Switching layouts without editing one still has to move the active marker, so
-        // the active layout joins the batch even when its snapshot is unchanged.
-        const pending =
-          activeChanged && activeLayout && !changed.some((layout) => layout.id === activeId)
-            ? [...changed, activeLayout]
-            : changed;
-        if (pending.length === 0) return;
-
-        // `chart_layouts_one_autosave_per_user_idx` is a partial unique index, so the old
-        // marker is cleared in its own statement first; a single multi-row upsert could
-        // transiently hold two autosave rows and trip the index.
-        if (activeId) {
-          await supabase
-            .from('chart_layouts')
-            .update({ is_autosave: false })
-            .eq('user_id', authUser.id)
-            .eq('is_autosave', true)
-            .neq('client_id', activeId);
-        }
-
-        const { error } = await supabase
-          .from('chart_layouts')
-          .upsert(
-            pending.map((layout) => toChartLayoutRow(layout, authUser.id, layout.id === activeId)),
-            { onConflict: 'user_id,client_id' }
-          );
-        if (error) return;
-
-        for (const layout of pending) {
-          chartLayoutPushedUpdatedAtRef.current.set(layout.id, layout.updatedAt);
-        }
-        pushedActiveLayoutIdRef.current = activeId;
-      })();
-    }, 800);
-
-    return () => window.clearTimeout(handle);
-  }, [activeSavedLayoutId, authUser, savedChartLayouts]);
   const persistIndicatorTemplates = (templates: IndicatorTemplate[]) => {
     const migratedTemplates = templates.map(copyIndicatorTemplateWithMigrations);
     setIndicatorTemplates(migratedTemplates);
@@ -15295,7 +14998,11 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             copyCurrentChartLayout={copyCurrentChartLayout}
             layoutAutosave={layoutAutosave}
             setLayoutAutosave={setLayoutAutosave}
-            layoutSaveStatus={layoutSaveStatus}
+            layoutSaveStatus={layoutPersistence.status || layoutSaveStatus}
+            canImportBrowserLayouts={layoutPersistence.canImport}
+            onBrowserLayoutsImport={layoutPersistence.controller.importLegacy}
+            canRetryLayoutSync={layoutPersistence.canRetry}
+            onLayoutSyncRetry={layoutPersistence.controller.retry}
             activeSavedLayoutId={activeSavedLayoutId}
             applySavedChartLayout={applySavedChartLayout}
             formatSavedLayoutMetadata={formatSavedLayoutMetadata}

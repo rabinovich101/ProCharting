@@ -57,6 +57,10 @@ interface ChartAccountControlsProps<Layout extends SavedLayoutSummary> {
   layoutAutosave: boolean;
   setLayoutAutosave: (update: boolean | ((current: boolean) => boolean)) => void;
   layoutSaveStatus: string;
+  canImportBrowserLayouts: boolean;
+  onBrowserLayoutsImport: () => void;
+  canRetryLayoutSync: boolean;
+  onLayoutSyncRetry: () => void;
   activeSavedLayoutId: string | null;
   applySavedChartLayout: (layout: Layout) => void;
   formatSavedLayoutMetadata: (layout: Layout) => string;
@@ -92,6 +96,10 @@ export function ChartAccountControls<Layout extends SavedLayoutSummary>({
   layoutAutosave,
   setLayoutAutosave,
   layoutSaveStatus,
+  canImportBrowserLayouts,
+  onBrowserLayoutsImport,
+  canRetryLayoutSync,
+  onLayoutSyncRetry,
   activeSavedLayoutId,
   applySavedChartLayout,
   formatSavedLayoutMetadata,
@@ -248,6 +256,27 @@ export function ChartAccountControls<Layout extends SavedLayoutSummary>({
                 <small>{layoutAutosave ? 'On' : 'Off'}</small>
               </button>
               {layoutSaveStatus && <span className="header-panel-status">{layoutSaveStatus}</span>}
+              {canRetryLayoutSync && (
+                <button
+                  type="button"
+                  className="header-menu-row"
+                  role="menuitem"
+                  onClick={onLayoutSyncRetry}
+                >
+                  Retry sync
+                </button>
+              )}
+              {canImportBrowserLayouts && (
+                <button
+                  type="button"
+                  className="header-menu-row stacked"
+                  role="menuitem"
+                  onClick={onBrowserLayoutsImport}
+                >
+                  <span>Import browser layouts</span>
+                  <small>Copy layouts saved in this browser to this account</small>
+                </button>
+              )}
               <span className="header-panel-label saved-layouts-heading">RECENTLY USED</span>
               {savedChartLayouts.length === 0 ? (
                 <span className="header-panel-empty">No saved layouts</span>

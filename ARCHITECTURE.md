@@ -1,6 +1,46 @@
 # ProCharting Architecture
 
-## Chart workspace ownership — current review, September 2026
+## Account-owned saved chart layouts
+
+`features/chart/lib/use-chart-layout-persistence.ts` subscribes the workspace to
+one `ChartLayoutController` instance per authenticated user. The controller owns
+local hydration, cloud hydration, upload acknowledgements, active-layout selection,
+failure status and a serialized mutation queue. Replacing an account disposes its
+controller and aborts its requests; owner checks also reject stale callbacks before
+requests, between dependent writes, and before applying results. The initial cloud
+read must succeed before uploads or automatic autosave can adopt a default seed.
+
+`features/chart/lib/chart-layout-storage.ts` stores `{ layouts, activeId }` under
+`procharting.chartLayouts:user:<encoded user ID>` or `procharting.chartLayouts:guest`.
+Account caches never fall back to another account or the old ownerless array.
+Legacy `procharting.chartLayouts` and `procharting.activeChartLayoutId` remain intact
+for guest restoration and an explicit **Import browser layouts** action. Import
+creates fresh layout identities, avoiding collisions with existing account layouts.
+Shared pane/layout snapshot contracts now live in `types/saved-chart-layouts.ts`.
+
+A separate versioned presentation cache preserves first paint using only theme,
+chart style, and pane symbol/timeframe pairs from a ready selected layout. It
+contains no layout IDs, indicators, drawings, or account details and never feeds
+account hydration, merging, uploads, or imports. Cached snapshots that fail migration
+or restoration use a temporary default without overwriting their bytes before
+account recovery. A failed legacy import preserves the existing account library.
+
+Saved-layout deletion is pessimistic: the row stays available until the awaited
+Supabase tombstone succeeds. Saves and deletions share one queue, so an earlier
+upsert cannot follow a completed deletion. Failure keeps the row and exposes a
+retry message; the existing Remove action retries it. Deleting the active layout
+restores its successor before autosave can capture the old chart under that ID.
+Account load/save failures expose **Retry sync**; an online transition also retries
+load/save work. Account layout reads disable the SDK's hidden retries so the
+controller can present the failure and own recovery explicitly.
+
+This is the first implementation slice of the September compliance review. It
+isolates persistence lifecycle ownership; chart rendering and most UI state still
+belong to the workspace fiber. Backtester authorization and broader render-boundary
+refactoring remain separate work. The concurrent scanner 52-week high/low feature
+is outside this change.
+
+## Chart workspace ownership — review baseline, September 2026
 
 `features/chart/components/chart-workspace.tsx` remains the main client state and
 lifecycle owner. At the `05de2f3` review baseline it contains 15,567 lines;
@@ -10,11 +50,11 @@ preserve parent-fiber ownership; moving more code into a hook called by the same
 workspace does not by itself isolate React renders. Earlier phase-specific counts
 below describe their historical checkpoints.
 
-Account-layout hydration, upload and deletion still run inside that component.
-The compliance review identified a confirmed upload-before-hydration race,
-unscoped browser layout/account-sync bookkeeping, and an unexecuted deletion
-thenable. These are open defects, not intended persistence contracts. The review
-also identifies missing backtester run ownership and actual-download authorization.
+At that baseline account-layout hydration, upload and deletion ran inside the
+component. The review identified an upload-before-hydration race, unscoped account
+bookkeeping, and an unexecuted deletion thenable; the controller described above
+addresses those defects. Missing backtester ownership and download authorization
+remain open findings.
 See [the compliance review](docs/reviews/2026-09-05-claude-compliance.md) for evidence,
 verification limits and the proposed sequence of focused changes.
 

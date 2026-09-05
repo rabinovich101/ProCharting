@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Response, type Route } from '@playwright/test';
+import { GUEST_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
 
 import { signInAsTestUser } from './support/session';
 
@@ -439,22 +440,26 @@ const installMarketMocks = async (
 };
 
 const restoreStockSymbol = async (page: Page, symbol: string) => {
-  await page.evaluate((restoredSymbol) => {
-    const rawLayouts = window.localStorage.getItem('procharting.chartLayouts');
-    const layouts = rawLayouts ? JSON.parse(rawLayouts) : [];
-    const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
-    const layout = Array.isArray(layouts)
-      ? layouts.find((item: { id?: string }) => item.id === activeLayoutId) ?? layouts[0]
-      : null;
-    if (!layout?.panes?.[0]) throw new Error('Expected a seeded chart layout.');
+  await page.evaluate(
+    ({ storageKey, value: restoredSymbol }) => {
+      const storedLayoutState = JSON.parse(
+        window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}',
+      );
+      const layouts = storedLayoutState.layouts;
+      const activeLayoutId = storedLayoutState.activeId;
+      const layout = Array.isArray(layouts)
+        ? (layouts.find((item: { id?: string }) => item.id === activeLayoutId) ?? layouts[0])
+        : null;
+      if (!layout?.panes?.[0]) throw new Error('Expected a seeded chart layout.');
 
-    layout.panes[0].symbol = `STOCK:${restoredSymbol}`;
-    window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
-    window.localStorage.setItem('procharting.activeChartLayoutId', layout.id);
-    // The chart mirrors its symbol into `?symbol=`, and that param outranks the stored
-    // layout on the next load. Clear it so the reload is a layout restore, not a deep link.
-    window.history.replaceState(window.history.state, '', window.location.pathname);
-  }, symbol);
+      layout.panes[0].symbol = `STOCK:${restoredSymbol}`;
+      window.localStorage.setItem(storageKey, JSON.stringify({ layouts, activeId: layout.id }));
+      // The chart mirrors its symbol into `?symbol=`, and that param outranks the stored
+      // layout on the next load. Clear it so the reload is a layout restore, not a deep link.
+      window.history.replaceState(window.history.state, '', window.location.pathname);
+    },
+    { storageKey: GUEST_LAYOUT_STORAGE_KEY, value: symbol },
+  );
 };
 
 test('stock symbol selection uses stock-specific display labels', async ({ page }) => {
@@ -542,7 +547,7 @@ test('stock symbol selection uses stock-specific display labels', async ({ page 
 
   await page.getByRole('button', { name: 'Watchlist, details, and news' }).click();
   await expect(page.getByRole('dialog', { name: 'Sign up' })).toBeVisible();
-  await expect(page.getByText('Sign up to use watchlists.')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Sign up' })).toContainText(/Account access required\s*watchlists/i);
 });
 
 test('TradingView .P search selects a live-catalog perpetual instead of spot', async ({ page }) => {

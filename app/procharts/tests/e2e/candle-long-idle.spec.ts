@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { GUEST_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
@@ -29,84 +30,86 @@ const installMarketMocks = async (
     onCandleRequest?: (url: URL) => void;
   } = {},
 ) => {
-  await page.addInitScript(() => {
-    const sockets: MockWebSocket[] = [];
-    class MockWebSocket {
-      static readonly CONNECTING = 0;
-      static readonly OPEN = 1;
-      static readonly CLOSING = 2;
-      static readonly CLOSED = 3;
+  await page.addInitScript(
+    ({ storageKey }) => {
+      const sockets: MockWebSocket[] = [];
+      class MockWebSocket {
+        static readonly CONNECTING = 0;
+        static readonly OPEN = 1;
+        static readonly CLOSING = 2;
+        static readonly CLOSED = 3;
 
-      readyState = MockWebSocket.CONNECTING;
-      onclose: ((event: Event) => void) | null = null;
-      onerror: ((event: Event) => void) | null = null;
-      onmessage: ((event: MessageEvent) => void) | null = null;
-      onopen: ((event: Event) => void) | null = null;
+        readyState = MockWebSocket.CONNECTING;
+        onclose: ((event: Event) => void) | null = null;
+        onerror: ((event: Event) => void) | null = null;
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        onopen: ((event: Event) => void) | null = null;
 
-      constructor(readonly url: string) {
-        sockets.push(this);
-        window.setTimeout(() => {
-          this.readyState = MockWebSocket.OPEN;
-          this.onopen?.(new Event('open'));
-        }, 0);
-      }
+        constructor(readonly url: string) {
+          sockets.push(this);
+          window.setTimeout(() => {
+            this.readyState = MockWebSocket.OPEN;
+            this.onopen?.(new Event('open'));
+          }, 0);
+        }
 
-      addEventListener() {}
+        addEventListener() {}
 
-      close() {
-        if (this.readyState === MockWebSocket.CLOSED) return;
-        this.readyState = MockWebSocket.CLOSED;
-      }
+        close() {
+          if (this.readyState === MockWebSocket.CLOSED) return;
+          this.readyState = MockWebSocket.CLOSED;
+        }
 
-      disconnect() {
-        if (this.readyState === MockWebSocket.CLOSED) return;
-        this.readyState = MockWebSocket.CLOSED;
-        this.onclose?.(new Event('close'));
-      }
+        disconnect() {
+          if (this.readyState === MockWebSocket.CLOSED) return;
+          this.readyState = MockWebSocket.CLOSED;
+          this.onclose?.(new Event('close'));
+        }
 
-      emitDailyCandle(time: number) {
-        this.onmessage?.(
-          new MessageEvent('message', {
-            data: JSON.stringify({
-              s: 'BTCUSDT',
-              k: {
-                t: time,
-                i: '1d',
-                o: '73000',
-                h: '73200',
-                l: '72800',
-                c: '73100',
-                v: '1200',
-                V: '600',
-                x: true,
-              },
-            }),
-          }),
-        );
-      }
-
-      removeEventListener() {}
-
-      send(serialized: string) {
-        const payload = JSON.parse(serialized) as { id?: number; method?: string };
-        if (payload.method !== 'SUBSCRIBE' || payload.id === undefined) return;
-        window.setTimeout(() => {
+        emitDailyCandle(time: number) {
           this.onmessage?.(
             new MessageEvent('message', {
-              data: JSON.stringify({ id: payload.id, result: null }),
+              data: JSON.stringify({
+                s: 'BTCUSDT',
+                k: {
+                  t: time,
+                  i: '1d',
+                  o: '73000',
+                  h: '73200',
+                  l: '72800',
+                  c: '73100',
+                  v: '1200',
+                  V: '600',
+                  x: true,
+                },
+              }),
             }),
           );
-        }, 0);
-      }
-    }
+        }
 
-    Object.assign(window, { WebSocket: MockWebSocket, __candleTestSockets: sockets });
-    if (window.localStorage.getItem('procharting.candleTestInitialized') !== 'true') {
-      window.localStorage.setItem('procharting.candleTestInitialized', 'true');
-      window.localStorage.setItem('procharting.chartLayouts', '[]');
-      window.localStorage.removeItem('procharting.activeChartLayoutId');
-    }
-  });
+        removeEventListener() {}
+
+        send(serialized: string) {
+          const payload = JSON.parse(serialized) as { id?: number; method?: string };
+          if (payload.method !== 'SUBSCRIBE' || payload.id === undefined) return;
+          window.setTimeout(() => {
+            this.onmessage?.(
+              new MessageEvent('message', {
+                data: JSON.stringify({ id: payload.id, result: null }),
+              }),
+            );
+          }, 0);
+        }
+      }
+
+      Object.assign(window, { WebSocket: MockWebSocket, __candleTestSockets: sockets });
+      if (window.localStorage.getItem('procharting.candleTestInitialized') !== 'true') {
+        window.localStorage.setItem('procharting.candleTestInitialized', 'true');
+        window.localStorage.removeItem(storageKey);
+      }
+    },
+    { storageKey: GUEST_LAYOUT_STORAGE_KEY },
+  );
 
   await page.route('https://www.googletagmanager.com/gtag/js**', (route) =>
     route.fulfill({ body: '', contentType: 'application/javascript', status: 200 }),
@@ -243,16 +246,21 @@ test('reload paints IndexedDB first, and duplicate panes share bootstrap work', 
   releaseBlockedRequests = [];
   await expect(page.getByRole('status', { name: 'Feed live' })).toBeVisible();
 
-  await page.evaluate(() => {
-    const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
-    const layout = layouts[0];
-    if (!layout?.panes?.[0]) throw new Error('Expected the default chart layout.');
-    layout.selectedLayoutId = '2-vertical';
-    layout.panes = [layout.panes[0], structuredClone(layout.panes[0])];
-    layout.updatedAt = Date.now();
-    window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
-    window.localStorage.setItem('procharting.activeChartLayoutId', layout.id);
-  });
+  await page.evaluate(
+    ({ storageKey }) => {
+      const storedLayoutState = JSON.parse(
+        window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}',
+      );
+      const layouts = storedLayoutState.layouts;
+      const layout = layouts[0];
+      if (!layout?.panes?.[0]) throw new Error('Expected the default chart layout.');
+      layout.selectedLayoutId = '2-vertical';
+      layout.panes = [layout.panes[0], structuredClone(layout.panes[0])];
+      layout.updatedAt = Date.now();
+      window.localStorage.setItem(storageKey, JSON.stringify({ layouts, activeId: layout.id }));
+    },
+    { storageKey: GUEST_LAYOUT_STORAGE_KEY },
+  );
   candleRequests = 0;
   await page.reload();
   await expect(page.locator('canvas.chart-canvas')).toHaveCount(2);

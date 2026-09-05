@@ -67,6 +67,38 @@
     <p class="spec-note">Locked ≠ disabled. The row keeps its hover surface and stays clickable because the click is what opens the sign-in dialog; only the copy drops to the 45% disabled ink level. Never use <code>.is-disabled</code> here — pointer-events:none would swallow the prompt.</p>
   </section>
 
+  <section class="spec-section" id="account-layout-sync">
+    <h2>Manage layouts — browser import and account sync recovery</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item">
+        <div class="pc-menu" style="width: 320px;" aria-label="Import browser layouts states">
+          <button class="pc-menu-item is-header-row is-stacked" type="button"><span>Import browser layouts</span><small>Copy layouts saved in this browser to this account</small></button>
+          <button class="pc-menu-item is-header-row is-stacked is-hover" type="button"><span>Import browser layouts</span><small>Copy layouts saved in this browser to this account</small></button>
+          <button class="pc-menu-item is-header-row is-stacked is-focus" type="button"><span>Import browser layouts</span><small>Copy layouts saved in this browser to this account</small></button>
+          <button class="pc-menu-item is-header-row is-stacked is-disabled" type="button" disabled><span>Import browser layouts</span><small>Copy layouts saved in this browser to this account</small></button>
+        </div>
+        <span class="spec-tag">rest (interactive) · hover · keyboard focus · pending</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-menu" style="width: 320px;" aria-label="Account layout load failure">
+          <strong class="pc-menu-eyebrow">Manage layouts</strong>
+          <span class="pc-menu-status" role="status">Could not load account layouts. Please try again.</span>
+          <button class="pc-menu-item is-header-row" type="button">Retry sync</button>
+          <button class="pc-menu-item is-header-row is-hover" type="button">Retry sync</button>
+          <button class="pc-menu-item is-header-row is-focus" type="button">Retry sync</button>
+          <button class="pc-menu-item is-header-row is-disabled" type="button" disabled>Retry sync</button>
+        </div>
+        <span class="spec-tag">load failure · retry rest / hover / focus / pending</span>
+        <div class="pc-menu" style="width: 320px;" aria-label="Account layout deletion failure">
+          <strong class="pc-menu-eyebrow">Manage layouts</strong>
+          <span class="pc-menu-status" role="status">Could not delete layout. Please try again.</span>
+        </div>
+        <span class="spec-tag">delete failure · saved row and its Remove action remain</span>
+      </div>
+    </div>
+    <p class="spec-note">The import action appears only while browser layouts are available to copy. Import and Retry sync are commands, so neither has a selected state. Retry sync retries account loading or saving. A failed deletion keeps its saved row and existing Remove action available for another attempt. Failures use the existing muted header-panel-status treatment; the menu stays usable. Header rows retain their existing 32px minimum height, with 52px stacked rows for label and description. Both themes use the same tokens and state grammar.</p>
+  </section>
+
 <script src="../preview.js"></script>
 </body>
 </html>

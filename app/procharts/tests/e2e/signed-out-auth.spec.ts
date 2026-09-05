@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { GUEST_LAYOUT_STORAGE_KEY, TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
 import { buildTestSession, E2E_BASE_URL, signInAsTestUser } from './support/session';
 
 const createMockKlines = (count = 180) => {
@@ -344,9 +345,9 @@ test.describe('signed-out chart access', () => {
     await expect(page.locator('canvas.chart-canvas')).toHaveAttribute('aria-label', 'BTC/USDT 1d chart pane 1');
     await expect
       .poll(() =>
-        page.evaluate(() => {
-          const rawLayouts = window.localStorage.getItem('procharting.chartLayouts');
-          const layouts = rawLayouts ? JSON.parse(rawLayouts) : [];
+        page.evaluate((storageKey) => {
+          const snapshot = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}');
+          const layouts = snapshot.layouts ?? [];
           const firstLayout = Array.isArray(layouts) ? layouts[0] : null;
 
           return {
@@ -363,7 +364,7 @@ test.describe('signed-out chart access', () => {
                 }
               : null,
           };
-        })
+        }, GUEST_LAYOUT_STORAGE_KEY),
       )
       .toEqual({
         layoutCount: 1,
@@ -496,19 +497,18 @@ test.describe('signed-out chart access', () => {
     const lightTypography = await readPriceScaleTypography();
     expect(['#089981', '#f23645']).toContain(lightTypography.lastPriceFillColor);
 
-    await page.evaluate(() => {
-      const rawLayouts = window.localStorage.getItem('procharting.chartLayouts');
-      const layouts = rawLayouts ? JSON.parse(rawLayouts) : [];
-      const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
+    await page.evaluate((storageKey) => {
+      const snapshot = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}');
+      const layouts = snapshot.layouts ?? [];
+      const activeLayoutId = snapshot.activeId;
       const layout = Array.isArray(layouts)
-        ? layouts.find((item: { id?: string }) => item.id === activeLayoutId) ?? layouts[0]
+        ? (layouts.find((item: { id?: string }) => item.id === activeLayoutId) ?? layouts[0])
         : null;
       if (!layout) throw new Error('Expected a seeded chart layout.');
 
       layout.theme = 'dark';
-      window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
-      window.localStorage.setItem('procharting.activeChartLayoutId', layout.id);
-    });
+      window.localStorage.setItem(storageKey, JSON.stringify({ layouts, activeId: layout.id }));
+    }, GUEST_LAYOUT_STORAGE_KEY);
 
     await page.reload();
     await expect(page.locator('.chart-terminal')).toHaveAttribute('data-theme', 'dark');
@@ -921,10 +921,6 @@ test.describe('signed-out chart access', () => {
     await expect
       .poll(async () => Number(await canvas.getAttribute('data-price-scale-label-count')))
       .toBeGreaterThan(0);
-    const priceScaleLabelCountBeforeIndicators = Number(
-      await canvas.getAttribute('data-price-scale-label-count')
-    );
-
     const movingAverageSettingsButton = page.getByRole('button', {
       name: 'Settings for Moving Average Simple',
     });
@@ -1261,12 +1257,12 @@ test.describe('signed-out chart access', () => {
   test('restores pane price-scale appearance from a saved layout snapshot', async ({ page }) => {
     await openApp(page);
 
-    await page.evaluate(() => {
-      const rawLayouts = window.localStorage.getItem('procharting.chartLayouts');
-      const layouts = rawLayouts ? JSON.parse(rawLayouts) : [];
-      const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
+    await page.evaluate((storageKey) => {
+      const snapshot = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}');
+      const layouts = snapshot.layouts ?? [];
+      const activeLayoutId = snapshot.activeId;
       const layout = Array.isArray(layouts)
-        ? layouts.find((item: { id?: string }) => item.id === activeLayoutId) ?? layouts[0]
+        ? (layouts.find((item: { id?: string }) => item.id === activeLayoutId) ?? layouts[0])
         : null;
       if (!layout?.panes?.[0]) throw new Error('Expected a seeded chart layout.');
 
@@ -1276,9 +1272,8 @@ test.describe('signed-out chart access', () => {
         showLastPriceLabel: false,
         showLastPriceLine: false,
       };
-      window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
-      window.localStorage.setItem('procharting.activeChartLayoutId', layout.id);
-    });
+      window.localStorage.setItem(storageKey, JSON.stringify({ layouts, activeId: layout.id }));
+    }, GUEST_LAYOUT_STORAGE_KEY);
 
     await page.reload();
     const { canvas } = await getReadyCanvasBox(page);
@@ -1387,10 +1382,9 @@ test.describe('signed-out chart access', () => {
       },
     );
     await signInAsTestUser(page);
-    await page.addInitScript(() => {
-      window.localStorage.setItem('procharting.chartLayouts', '[]');
-      window.localStorage.removeItem('procharting.activeChartLayoutId');
-    });
+    await page.addInitScript((storageKey) => {
+      window.localStorage.removeItem(storageKey);
+    }, TEST_ACCOUNT_LAYOUT_STORAGE_KEY);
     await page.goto('/');
 
     await expect(page.getByRole('button', { name: 'Layout setup' })).toBeVisible();
@@ -1407,7 +1401,7 @@ test.describe('signed-out chart access', () => {
     await expect(secondPane).toHaveAttribute('aria-current', 'true');
     await expect(secondCanvas).toHaveAttribute('data-active-pane', 'true');
 
-    const chartTypeButton = page.getByRole('button', { name: 'Chart type' });
+    const chartTypeButton = page.getByRole('button', { name: 'Chart type', exact: true });
     await chartTypeButton.click();
     await page.locator('#chartStyle-menu [data-menu-value="line"]').click();
     await expect(chartTypeButton.locator('.trigger-label')).toHaveText('Line');
@@ -1467,7 +1461,7 @@ test.describe('signed-out chart access', () => {
       );
     });
     await page.goto('/');
-    await expect(page.getByRole('button', { name: 'Sign up' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Signed in as e2e-tester@example.com. Sign out' })).toBeVisible();
 
     const expectedAnchors = [
       { logicalIndex: 10, price: 102.25, time: Date.UTC(2026, 0, 1, 0, 10, 0) },
@@ -1606,17 +1600,17 @@ test.describe('signed-out chart access', () => {
     await expect(volumeLegend.locator('.indicator-legend-actions')).toHaveCount(0);
     await expect(volumeLegend.getByRole('button')).toHaveCount(0);
 
-    // Guest normalization is view-only: the signed-in default layout remains intact in
-    // storage so logging in can restore it, but none of its account indicators may leak
-    // onto the signed-out chart.
+    // Guest normalization is view-only: the stored default indicator configuration
+    // remains intact, but only guest-supported volume appears on the signed-out chart.
     await expect
       .poll(() =>
-        page.evaluate(() => {
-          const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
+        page.evaluate((storageKey) => {
+          const snapshot = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}');
+          const layouts = snapshot.layouts ?? [];
           return layouts[0]?.indicators?.map(
             (indicator: { definitionId?: string }) => indicator.definitionId,
           );
-        })
+        }, GUEST_LAYOUT_STORAGE_KEY),
       )
       .toEqual(['volume', 'sma']);
 
@@ -1729,10 +1723,10 @@ test('adds and configures the automatic trend-line overlay', async ({ page }) =>
   await expect(canvas).toBeVisible();
   await expect
     .poll(() =>
-      page.evaluate(() => {
-        const rawLayouts = window.localStorage.getItem('procharting.chartLayouts');
-        const layouts = rawLayouts ? JSON.parse(rawLayouts) : [];
-        const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
+      page.evaluate((storageKey) => {
+        const snapshot = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}');
+        const layouts = snapshot.layouts ?? [];
+        const activeLayoutId = snapshot.activeId;
         const layout = Array.isArray(layouts)
           ? layouts.find((item: { id?: string }) => item.id === activeLayoutId)
           : null;
@@ -1749,7 +1743,7 @@ test('adds and configures the automatic trend-line overlay', async ({ page }) =>
               trendLineIndicator.settings?.automaticTrendLineVersion,
             ]
           : null;
-      }),
+      }, TEST_ACCOUNT_LAYOUT_STORAGE_KEY),
     )
     .toEqual([20, 175, 8, 1, 3, 2]);
   expect(pageErrors).toEqual([]);
@@ -1819,27 +1813,37 @@ test('migrates legacy automatic trend-line templates before applying them', asyn
   test('keeps saved account indicators intact but hides them from a signed-out reload', async ({ page }) => {
     await openApp(page);
 
-    await page.evaluate(() => {
-      const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
-      const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
-      const layout = layouts.find((item: { id?: string }) => item.id === activeLayoutId);
-      if (!layout) throw new Error('Expected an active saved layout.');
+    await page.evaluate(
+      ({ accountStorageKey, guestStorageKey }) => {
+        const snapshot = JSON.parse(window.localStorage.getItem(guestStorageKey) ?? '{}');
+        const layouts = snapshot.layouts ?? [];
+        const activeLayoutId = snapshot.activeId;
+        const layout = layouts.find((item: { id?: string }) => item.id === activeLayoutId);
+        if (!layout) throw new Error('Expected an active saved layout.');
 
-      layout.indicators = [
-        ...layout.indicators.filter(
-          (indicator: { definitionId?: string }) => indicator.definitionId !== 'rsi',
-        ),
-        {
-          definitionId: 'rsi',
-          id: 'rsi-saved-account',
-          paneIndex: 0,
-          settings: { color: '#7e57c2', period: 14, source: 'close' },
-          visible: true,
-        },
-      ];
-      layout.updatedAt = Date.now();
-      window.localStorage.setItem('procharting.chartLayouts', JSON.stringify(layouts));
-    });
+        layout.indicators = [
+          ...layout.indicators.filter(
+            (indicator: { definitionId?: string }) => indicator.definitionId !== 'rsi',
+          ),
+          {
+            definitionId: 'rsi',
+            id: 'rsi-saved-account',
+            paneIndex: 0,
+            settings: { color: '#7e57c2', period: 14, source: 'close' },
+            visible: true,
+          },
+        ];
+        layout.updatedAt = Date.now();
+        window.localStorage.setItem(
+          accountStorageKey,
+          JSON.stringify({ layouts, activeId: layout.id }),
+        );
+      },
+      {
+        accountStorageKey: TEST_ACCOUNT_LAYOUT_STORAGE_KEY,
+        guestStorageKey: GUEST_LAYOUT_STORAGE_KEY,
+      },
+    );
 
     await page.reload();
 
@@ -1874,14 +1878,15 @@ test('migrates legacy automatic trend-line templates before applying them', asyn
 
     await expect
       .poll(() =>
-        page.evaluate(() => {
-          const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
-          const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
+        page.evaluate((storageKey) => {
+          const snapshot = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}');
+          const layouts = snapshot.layouts ?? [];
+          const activeLayoutId = snapshot.activeId;
           const layout = layouts.find((item: { id?: string }) => item.id === activeLayoutId);
           return layout?.indicators?.map(
             (indicator: { definitionId?: string }) => indicator.definitionId,
           );
-        })
+        }, TEST_ACCOUNT_LAYOUT_STORAGE_KEY),
       )
       .toEqual(['volume', 'sma', 'rsi']);
 
@@ -1928,14 +1933,15 @@ test('migrates legacy automatic trend-line templates before applying them', asyn
     await expect(indicatorLegendRows.first().locator('.indicator-legend-actions')).toHaveCount(0);
     await expect
       .poll(() =>
-        page.evaluate(() => {
-          const layouts = JSON.parse(window.localStorage.getItem('procharting.chartLayouts') ?? '[]');
-          const activeLayoutId = window.localStorage.getItem('procharting.activeChartLayoutId');
+        page.evaluate((storageKey) => {
+          const snapshot = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}');
+          const layouts = snapshot.layouts ?? [];
+          const activeLayoutId = snapshot.activeId;
           const layout = layouts.find((item: { id?: string }) => item.id === activeLayoutId);
           return layout?.indicators?.map(
             (indicator: { definitionId?: string }) => indicator.definitionId,
           );
-        })
+        }, TEST_ACCOUNT_LAYOUT_STORAGE_KEY),
       )
       .toEqual(['volume', 'sma', 'rsi']);
   });

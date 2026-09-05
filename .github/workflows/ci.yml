@@ -264,6 +264,7 @@ jobs:
         npm run test:stock-stream-route &&
         npm run test:design-token-parity &&
         npm run test:drawing-storage &&
+        npm run test:chart-layout-persistence &&
         npx tsc -p tsconfig.json --noEmit --pretty false
 
   app-image:

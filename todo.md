@@ -4493,3 +4493,79 @@ artifacts were removed and the test server stopped.
 
 Delivery branch: `codex/claude-compliance-review-2026-09-05`; documentation-only
 review commit. No application fixes, merges or deployments are included.
+
+
+# Chart account-layout synchronization implementation (2026-09-05)
+
+## Plan
+
+First implementation slice of the compliance review: fix the three chart-layout
+persistence defects and extract their lifecycle from chart-workspace.tsx. Work in
+the isolated ProCharting-layout-sync worktree/branch; the other agent owns scanner
+52-week high/low work. Do not modify scanner files or the original checkout.
+
+- [x] Inspect live branch/worktrees, relevant rules, layout write/restore paths and review evidence.
+- [x] Add account-scoped storage and dedicated persistence types; preserve legacy browser layouts for explicit import.
+- [x] Extract a cohesive synchronization hook with hydration gating, account cancellation and serialized writes.
+- [x] Integrate every saved-layout mutation and restore path; consume deletions and show failures without losing the row.
+- [x] Add permanent regressions for slow/failed hydration, account switches, stale responses, deletion and import.
+- [x] Run focused unit/type/lint checks and Playwright with DevTools console/network inspection.
+- [x] Update architecture and record review results, baseline failures and remaining phases.
+- [x] Commit/push only this slice; clean generated artifacts and verify both worktrees.
+
+## Review
+
+Implemented the first persistence slice in `codex/fix-layout-account-sync`, isolated
+from the original checkout and its scanner 52-week high/low work. The workspace now
+subscribes to an account-owned controller; the controller gates uploads until cloud
+hydration succeeds, cancels obsolete account requests, serializes saves/deletions,
+and awaits tombstones before removing a row. Active deletion restores the surviving
+layout before autosave can capture it. Failed load/save operations expose recovery;
+failed deletion keeps the existing Remove action available.
+
+Browser records and active selections are scoped per account or guest. Legacy
+ownerless layouts are copied only through an explicit import, under fresh IDs.
+Malformed cached snapshots and failed imports fall back without overwriting usable
+account data. A versioned display-only mirror preserves first paint and never feeds
+account synchronization. Shared snapshot/persistence types moved to the chart
+feature's type directory. This removes 293 lines from the workspace (15,274 remain)
+and isolates lifecycle ownership; it does not claim to isolate the workspace's
+rendering or complete the larger component refactor.
+
+Added 21 controller/storage/presentation unit cases and eight Playwright account
+synchronization cases. The permanent unit command is included in the app aggregate
+suite and CI gate. Existing browser fixtures now use the scoped record format;
+intentional legacy-import cases keep the legacy keys. Only stale selectors/copy and
+an unused test read were maintained; viewport and guest-capability assertions remain.
+
+Validation: all 55 focused chart unit tests pass. Fresh locked dependencies make the
+full app TypeScript check pass; the review's earlier missing `mdx/types` was a stale
+installation issue. All 22 changed production/browser TypeScript files pass the configured ESLint check.
+The three new `.mts` tests pass syntax lint separately because the app tsconfig does
+not include `.mts`; no lint configuration was widened. New-file formatting,
+design-token parity, and whitespace checks pass.
+All eight account-sync Playwright cases pass across the final suite and corrected
+malformed-import fixture rerun. Overall, 107 of 118 distinct browser tests pass; the
+11 failures all reproduce on the original baseline. The final replay/drawing/undo/anchor compatibility
+run passes 24/24; stock restoration, pane sizes, alert and context-menu flows also
+passed. Ordinary fixtures use account/guest caches; explicit legacy cases remain.
+Dark/light menu screenshots and Chrome DevTools protocol checks verify the new
+import/recovery UI. Final DevTools smoke reports no page errors, runtime exceptions,
+or HTTP failures; separate failure cases use intentionally mocked responses. The aggregate browser suite is not fully green because of the 11
+baseline failures below.
+
+The untouched `c039167` baseline reproduces the four viewport/request-count failures
+exactly: newest-candle ratio 0.913223 versus 0.8; pan ratio 0.675 versus <0.65; final
+history batch 300 versus 0; duplicate-pane bootstrap three requests versus at most
+two. Seven additional unchanged signed-out tests also fail on that baseline: old
+guest indicator/drawing capabilities, OHLC labels, automatic trend-line defaults,
+and legacy trend-line migration expectations. All 11 remaining browser failures
+therefore reproduce on the original code; these assertions were preserved. Backtester ownership/download authorization,
+React/Next lint enforcement, and broader workspace render boundaries remain open
+review findings outside this slice. No scanner source, `.env`, `CLAUDE.md`, or
+`AGENTS.md` was changed; no merge or deployment is included.
+
+
+Delivery: commit and push the isolated `codex/fix-layout-account-sync` branch.
+Temporary browser artifacts, baseline worktrees, compiler caches, and owned test
+servers are cleaned. Preserve the original checkout and its concurrent changes.

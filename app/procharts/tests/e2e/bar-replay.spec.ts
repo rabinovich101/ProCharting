@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
 import { signInAsTestUser } from './support/session';
 
 /**
@@ -115,7 +116,10 @@ const installMarketMocks = async (page: Page) => {
 const openChart = async (page: Page) => {
   await installMarketMocks(page);
   await signInAsTestUser(page);
-  await page.addInitScript(() => window.localStorage.setItem('procharting.chartLayouts', '[]'));
+  await page.addInitScript(
+    (storageKey) => window.localStorage.removeItem(storageKey),
+    TEST_ACCOUNT_LAYOUT_STORAGE_KEY,
+  );
   await page.goto('/');
   await expect(page.locator('canvas.chart-canvas').first()).toBeVisible();
 };

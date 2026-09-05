@@ -1,0 +1,47 @@
+import type { ActiveIndicator } from '../../../lib/indicators';
+import type { SavedPaneStackState } from '../../../lib/paneStackSizes';
+import type { LayoutSyncKey } from '../lib/chart-layout-options';
+import type { ChartStyle } from '../state/chart-workspace-store';
+import type { ChartDrawing } from './drawings';
+import type {
+  ChartSettingsState,
+  PriceRange,
+  PriceScaleAppearance,
+  PriceScaleMode,
+  ThemeName,
+  ViewRange,
+} from './rendering';
+
+export interface SavedChartPaneSnapshot {
+  symbol: string;
+  timeframe: string;
+  priceScaleMode?: PriceScaleMode;
+  priceScaleAppearance?: Partial<PriceScaleAppearance>;
+  lockedPriceToBarRatio?: number | null;
+  scalePriceChartOnly?: boolean;
+  invertPriceScale?: boolean;
+  manualPriceRange: PriceRange | null;
+  viewRange: ViewRange;
+  // Pane-stack row heights as `[pricePercent, oscillator0, oscillator1, …]` — positional,
+  // not keyed by indicator id. See `paneStackSizesFromPercents`.
+  paneStackPercents?: number[];
+  // Pane chrome is positional for the same reason: restored indicators receive new ids.
+  paneStackState?: SavedPaneStackState;
+}
+
+export interface SavedChartLayout {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  selectedLayoutId: string;
+  activePaneIndex: number;
+  chartStyle: ChartStyle;
+  theme: ThemeName;
+  layoutSync: Record<LayoutSyncKey, boolean>;
+  chartSettings: ChartSettingsState;
+  indicators: ActiveIndicator[];
+  // Legacy localStorage snapshots only; current layouts do not write or apply drawings.
+  drawings?: ChartDrawing[];
+  panes: SavedChartPaneSnapshot[];
+}

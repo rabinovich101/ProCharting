@@ -1,0 +1,59 @@
+import { CHART_STYLE_OPTIONS } from '../data/chart-style-options.ts';
+import type { ChartLayoutPresentation } from '../types/chart-layout-presentation.ts';
+import type {
+  ChartLayoutStorageReader,
+  ChartLayoutStorageWriter,
+} from '../types/chart-layout-storage.ts';
+
+const PRESENTATION_KEY = 'procharting.chartPresentation:v1';
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+/** Select only public appearance fields; this cache never supplies account layout data. */
+const projectPresentation = (value: unknown): ChartLayoutPresentation | null => {
+  if (!isRecord(value) || !Array.isArray(value.panes)) return null;
+  const panes = value.panes.flatMap((pane: unknown) =>
+    isRecord(pane) &&
+    typeof pane.symbol === 'string' &&
+    pane.symbol.trim().length > 0 &&
+    typeof pane.timeframe === 'string' &&
+    pane.timeframe.trim().length > 0
+      ? [{ symbol: pane.symbol, timeframe: pane.timeframe }]
+      : [],
+  );
+  if (panes.length === 0) return null;
+  return {
+    theme: value.theme === 'dark' || value.theme === 'light' ? value.theme : null,
+    chartStyle:
+      CHART_STYLE_OPTIONS.find((option) => option.value === value.chartStyle)?.value ?? null,
+    panes,
+  };
+};
+
+/** Invalid or unavailable display storage leaves the caller's legacy/default fallback intact. */
+export const readChartLayoutPresentation = (
+  storage?: ChartLayoutStorageReader,
+): ChartLayoutPresentation | null => {
+  try {
+    const target = storage ?? (typeof window === 'undefined' ? null : window.localStorage);
+    const raw = target?.getItem(PRESENTATION_KEY);
+    return raw ? projectPresentation(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+};
+
+export const writeChartLayoutPresentation = (
+  layout: unknown,
+  storage?: ChartLayoutStorageWriter,
+): boolean => {
+  try {
+    const presentation = projectPresentation(layout);
+    const target = storage ?? (typeof window === 'undefined' ? null : window.localStorage);
+    if (!presentation || !target) return false;
+    target.setItem(PRESENTATION_KEY, JSON.stringify(presentation));
+    return true;
+  } catch {
+    return false;
+  }
+};
