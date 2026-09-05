@@ -3676,3 +3676,86 @@ html, body {
   cursor: default;
   opacity: 0.45;
 }
+
+/* ---------- chart time zone (clock trigger + zone picker) ---------- */
+
+/* The clock docked in the time-axis chrome. Flat and transparent at rest so it
+   reads as part of the axis, not as a control sitting on top of it; it only
+   grows a fill once the pointer or the open menu claims it. */
+.pc-chart-clock {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: var(--type-price-mono-size);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--type-price-mono-weight);
+  gap: 6px;
+  height: 28px;
+  outline: 0;
+  padding: 0 8px;
+  transition: background 120ms ease, color 120ms ease;
+  white-space: nowrap;
+}
+.pc-chart-clock:hover,
+.pc-chart-clock.is-hover,
+.pc-chart-clock.is-active { background: var(--surface-2); color: var(--text-strong); }
+.pc-chart-clock.is-focus,
+.pc-chart-clock:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.pc-chart-clock.is-disabled { opacity: 0.45; pointer-events: none; }
+
+/* The picker. Docked chrome, so it keeps the menu's radius and shadow but drops
+   the horizontal padding: rows run edge to edge because the 36px check gutter is
+   what aligns them, and a padded row would break that column against the
+   scrollbar. */
+.pc-timezone-menu {
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-menu);
+  display: grid;
+  max-height: 260px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 0;
+  scrollbar-width: thin;
+  width: 260px;
+}
+.pc-timezone-item {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: var(--text-strong);
+  cursor: pointer;
+  display: grid;
+  font: inherit;
+  font-size: var(--type-input-size);
+  grid-template-columns: 36px minmax(0, 1fr);
+  height: 32px;
+  outline: 0;
+  padding: 0 12px 0 0;
+  text-align: left;
+  white-space: nowrap;
+  width: 100%;
+}
+.pc-timezone-item:hover,
+.pc-timezone-item.is-hover { background: var(--surface-2); }
+.pc-timezone-item.is-active { background: var(--accent-soft); }
+.pc-timezone-item.is-focus,
+.pc-timezone-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* The gutter is always 36px wide whether or not it holds a tick, so every label
+   in the list starts on the same x — the reference's alignment. */
+.pc-timezone-check {
+  align-items: center;
+  color: var(--accent);
+  display: inline-flex;
+  justify-content: center;
+}
+.pc-timezone-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

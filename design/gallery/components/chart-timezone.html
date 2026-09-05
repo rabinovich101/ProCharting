@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Chart time zone — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Chart time zone</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>chart-clock — the trigger docked in the time-axis chrome (28px, ticks once a second)</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <button class="pc-chart-clock" type="button">17:05:44 UTC</button>
+        <span class="spec-tag">rest — transparent, <code>--text-muted</code>: it is axis chrome, not a button</span>
+      </div>
+      <div class="spec-item">
+        <button class="pc-chart-clock is-hover" type="button">17:05:44 UTC</button>
+        <span class="spec-tag">hover — <code>--surface-2</code>, ink lifts to <code>--text-strong</code></span>
+      </div>
+      <div class="spec-item">
+        <button class="pc-chart-clock is-active" type="button" aria-expanded="true">17:05:44 UTC</button>
+        <span class="spec-tag">open — holds the hover fill while its menu is up</span>
+      </div>
+      <div class="spec-item">
+        <button class="pc-chart-clock is-focus" type="button">17:05:44 UTC</button>
+        <span class="spec-tag">focus — <code>--focus-ring</code>, keyboard only</span>
+      </div>
+      <div class="spec-item">
+        <button class="pc-chart-clock is-disabled" type="button">--:--:-- UTC</button>
+        <span class="spec-tag">disabled — 45% while the pane has no candles</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      The label is <code>HH:MM:SS</code> plus the zone's live UTC offset — <code>UTC</code>,
+      <code>UTC+2</code>, <code>UTC+5:30</code> — never a zone abbreviation, because an
+      abbreviation is ambiguous (CST is two different clocks) and changes width across DST.
+      Type is <code>{typography.price-mono}</code> with <code>tabular-nums</code> in the UI
+      face: the seconds digit changes every second, and proportional figures would make the
+      whole label breathe. Sizing matches its neighbour in the axis chrome, the price-scale
+      gear, at 28px tall.
+    </p>
+  </section>
+
+  <section class="spec-section">
+    <h2>chart-timezone-menu — 32px rows, 36px check gutter, the list scrolls</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-timezone-menu" role="menu">
+          <button class="pc-timezone-item is-active" type="button" role="menuitemradio" aria-checked="true">
+            <span class="pc-timezone-check" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 6 9 17l-5-5"/></svg>
+            </span>
+            <span class="pc-timezone-label">UTC</span>
+          </button>
+          <button class="pc-timezone-item" type="button" role="menuitemradio" aria-checked="false">
+            <span class="pc-timezone-check" aria-hidden="true"></span>
+            <span class="pc-timezone-label">Exchange</span>
+          </button>
+          <button class="pc-timezone-item is-hover" type="button" role="menuitemradio" aria-checked="false">
+            <span class="pc-timezone-check" aria-hidden="true"></span>
+            <span class="pc-timezone-label">(UTC-10) Honolulu</span>
+          </button>
+          <button class="pc-timezone-item" type="button" role="menuitemradio" aria-checked="false">
+            <span class="pc-timezone-check" aria-hidden="true"></span>
+            <span class="pc-timezone-label">(UTC-7) Los Angeles</span>
+          </button>
+          <button class="pc-timezone-item is-focus" type="button" role="menuitemradio" aria-checked="false">
+            <span class="pc-timezone-check" aria-hidden="true"></span>
+            <span class="pc-timezone-label">(UTC-4) New York</span>
+          </button>
+          <button class="pc-timezone-item" type="button" role="menuitemradio" aria-checked="false">
+            <span class="pc-timezone-check" aria-hidden="true"></span>
+            <span class="pc-timezone-label">(UTC+1) London</span>
+          </button>
+          <button class="pc-timezone-item" type="button" role="menuitemradio" aria-checked="false">
+            <span class="pc-timezone-check" aria-hidden="true"></span>
+            <span class="pc-timezone-label">(UTC+2) Paris</span>
+          </button>
+          <button class="pc-timezone-item" type="button" role="menuitemradio" aria-checked="false">
+            <span class="pc-timezone-check" aria-hidden="true"></span>
+            <span class="pc-timezone-label">(UTC+5:30) Kolkata</span>
+          </button>
+          <button class="pc-timezone-item" type="button" role="menuitemradio" aria-checked="false">
+            <span class="pc-timezone-check" aria-hidden="true"></span>
+            <span class="pc-timezone-label">(UTC+9) Tokyo</span>
+          </button>
+          <button class="pc-timezone-item" type="button" role="menuitemradio" aria-checked="false">
+            <span class="pc-timezone-check" aria-hidden="true"></span>
+            <span class="pc-timezone-label">(UTC+10) Sydney</span>
+          </button>
+        </div>
+        <span class="spec-tag">rest / hover / selected / focus, in one list</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-timezone-menu" role="menu">
+          <button class="pc-timezone-item" type="button" role="menuitemradio" aria-checked="false">
+            <span class="pc-timezone-check" aria-hidden="true"></span>
+            <span class="pc-timezone-label">UTC</span>
+          </button>
+          <button class="pc-timezone-item is-active" type="button" role="menuitemradio" aria-checked="true">
+            <span class="pc-timezone-check" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 6 9 17l-5-5"/></svg>
+            </span>
+            <span class="pc-timezone-label">Exchange</span>
+          </button>
+          <button class="pc-timezone-item" type="button" role="menuitemradio" aria-checked="false">
+            <span class="pc-timezone-check" aria-hidden="true"></span>
+            <span class="pc-timezone-label">(UTC-6) Mexico City</span>
+          </button>
+          <button class="pc-timezone-item" type="button" role="menuitemradio" aria-checked="false">
+            <span class="pc-timezone-check" aria-hidden="true"></span>
+            <span class="pc-timezone-label">(UTC+12:45) Chatham Islands</span>
+          </button>
+        </div>
+        <span class="spec-tag">“Exchange” selected — it follows the charted symbol's venue</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      Rows are 32px on a <code>36px / 1fr</code> grid. The 36px column is the tick gutter and
+      it is present on every row, checked or not, so all 99 labels start on the same x. The
+      selected row carries both the <code>--accent-soft</code> wash and an
+      <code>--accent</code> tick: the wash alone disappears the moment the list is scrolled
+      past the selection, and the tick alone is what the reference shows.
+    </p>
+    <p class="spec-note">
+      Row order is <code>UTC</code>, <code>Exchange</code>, then 97 cities sorted by live UTC
+      offset and alphabetically inside an offset. The <code>(UTC-4)</code> prefix is computed
+      at open time from the zone itself, never stored — that is what makes a row relabel
+      itself across a DST changeover instead of going quietly stale.
+    </p>
+  </section>
+  <script src="../preview.js"></script>
+</body>
+</html>

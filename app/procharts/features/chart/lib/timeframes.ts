@@ -47,6 +47,10 @@ export const TIMELINE_STEPS: TimeStep[] = [
 
 export const timeframeToMilliseconds = (value: string) => TIMEFRAME_INTERVAL_MS[value] ?? MINUTE_MS;
 
+/** A bar that spans a whole calendar day or longer, so it carries no time of day. */
+export const isDailyPlusTimeframe = (timeframe: string) =>
+  timeframe === '1d' || timeframe === '1w' || timeframe === '1M';
+
 /** Provider period close boundary; unlike chart spacing, calendar months are not 30 days. */
 export const getCandleCloseTime = (openTime: number, timeframe: string): number => {
   if (timeframe !== '1M') return openTime + timeframeToMilliseconds(timeframe);

@@ -30,6 +30,8 @@ interface WidgetbarDataWindowProps {
   timeframeLabel: string;
   /** `selectedSymbolOption.exchange`, resolved by the caller. */
   exchangeLabel: string;
+  /** Resolved IANA zone the chart's axis is labelled in, so the Date/Time rows agree. */
+  timeZone: string;
   palette: Palette;
   paneIndicatorSeries: Array<Record<string, IndicatorComputedSeries>>;
   /**
@@ -72,6 +74,7 @@ export function WidgetbarDataWindow({
   symbolLabel,
   timeframeLabel,
   exchangeLabel,
+  timeZone,
   palette,
   paneIndicatorSeries,
   getPaneLegendSnapshot,
@@ -101,12 +104,12 @@ export function WidgetbarDataWindow({
     <div className="wb-datawindow">
       <div className="wb-dw-row">
         <span className="wb-dw-label">Date</span>
-        <span className="wb-dw-value">{formatWbDate(legendCandle.time)}</span>
+        <span className="wb-dw-value">{formatWbDate(legendCandle.time, timeZone)}</span>
       </div>
       {isIntraday && (
         <div className="wb-dw-row">
           <span className="wb-dw-label">Time</span>
-          <span className="wb-dw-value">{formatWbTime(legendCandle.time)}</span>
+          <span className="wb-dw-value">{formatWbTime(legendCandle.time, timeZone)}</span>
         </div>
       )}
       <div className="wb-dw-divider" />

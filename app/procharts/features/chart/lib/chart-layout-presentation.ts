@@ -4,6 +4,7 @@ import type {
   ChartLayoutStorageReader,
   ChartLayoutStorageWriter,
 } from '../types/chart-layout-storage.ts';
+import { isSupportedChartTimezone } from './timezones.ts';
 
 const PRESENTATION_KEY = 'procharting.chartPresentation:v1';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -26,6 +27,9 @@ const projectPresentation = (value: unknown): ChartLayoutPresentation | null => 
     theme: value.theme === 'dark' || value.theme === 'light' ? value.theme : null,
     chartStyle:
       CHART_STYLE_OPTIONS.find((option) => option.value === value.chartStyle)?.value ?? null,
+    // The axis is labelled before auth resolves, so the zone has to ride along with theme
+    // and chart style — otherwise every reload paints one frame of UTC ticks first.
+    timezone: isSupportedChartTimezone(value.timezone) ? value.timezone : null,
     panes,
   };
 };

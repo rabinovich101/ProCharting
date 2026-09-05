@@ -85,6 +85,28 @@ export const VENUE_EXCHANGE_LABEL: Record<Venue, string> = {
   expression: 'Expression',
 };
 
+/**
+ * The clock each venue's exchange keeps, for the chart's `Exchange` time-zone option.
+ * Crypto books never close and are quoted in UTC; US equities and the indices built on
+ * them run the New York session, and so do the Yahoo-fed forex/commodity/bond series,
+ * whose day boundary is the New York close.
+ */
+export const VENUE_TIME_ZONE: Record<Venue, string> = {
+  'binance-spot': 'Etc/UTC',
+  'bybit-spot': 'Etc/UTC',
+  'binance-futures': 'Etc/UTC',
+  'binance-coinm': 'Etc/UTC',
+  'bybit-futures': 'Etc/UTC',
+  'bybit-inverse': 'Etc/UTC',
+  stocks: 'America/New_York',
+  indices: 'America/New_York',
+  forex: 'America/New_York',
+  commodities: 'America/New_York',
+  bonds: 'America/New_York',
+  // A multi-symbol expression has no single exchange, so it keeps the neutral clock.
+  expression: 'Etc/UTC',
+};
+
 export const getSymbolVenue = (symbol: string): Venue => {
   if (parseSymbolExpression(symbol)) return 'expression';
 
@@ -118,3 +140,6 @@ export const isEquityVenue = (venue: Venue) => venue === 'stocks' || venue === '
 
 export const stripExchangePrefix = (symbol: string) =>
   symbol.slice((VENUE_PREFIXES[getSymbolVenue(symbol)] ?? '').length);
+
+/** The exchange clock for a symbol — what the chart's `Exchange` time zone resolves to. */
+export const getSymbolExchangeTimeZone = (symbol: string) => VENUE_TIME_ZONE[getSymbolVenue(symbol)];

@@ -135,6 +135,7 @@ import {
   SYMBOL_SEARCH_ENDPOINT,
   VENUE_EXCHANGE_LABEL,
   VENUE_PREFIXES,
+  getSymbolExchangeTimeZone,
   getSymbolVenue,
   isYahooFinanceVenue,
   stripExchangePrefix,
@@ -174,8 +175,22 @@ import {
   getCandleCloseTime,
   TIMELINE_STEPS,
   timeframeToMilliseconds,
-  type TimeStep,
 } from '@/features/chart/lib/timeframes';
+import {
+  DEFAULT_CHART_TIMEZONE,
+  isSupportedChartTimezone,
+  normalizeChartTimezone,
+  persistChartTimezone,
+  readStoredChartTimezone,
+  resolveChartTimeZone,
+} from '@/features/chart/lib/timezones';
+import {
+  formatAxisTimeLabel,
+  formatTimelineTickLabel,
+  getTimelineTickBucket,
+  getTimelineTickEmphasis,
+  isTimelineMajorTick,
+} from '@/features/chart/lib/time-format';
 import { CHART_STYLE_OPTIONS } from '@/features/chart/data/chart-style-options';
 import { CandleRequestPool } from '@/features/chart/lib/candle-request-pool';
 import {
@@ -1921,6 +1936,7 @@ interface StoredChartPresentation {
   /** `null` where storage held nothing usable, so the current default stands. */
   theme: ThemeName | null;
   chartStyle: ChartStyle | null;
+  timezone: string | null;
   panes: Array<{ symbol: string; timeframe: string }>;
 }
 
@@ -1979,6 +1995,7 @@ const readStoredChartPresentation = (): StoredChartPresentation | null => {
     return {
       theme: layout.theme === 'dark' || layout.theme === 'light' ? layout.theme : null,
       chartStyle: isStoredChartStyle(layout.chartStyle) ? layout.chartStyle : null,
+      timezone: isSupportedChartTimezone(layout.timezone) ? layout.timezone : null,
       panes,
     };
   } catch {
@@ -2547,55 +2564,6 @@ const positionLatestCandleInView = (viewRange: ViewRange, candleCount: number): 
 };
 
 
-const getTimelineBucket = (timestamp: number, step: TimeStep) => {
-  const date = new Date(timestamp);
-
-  if (step.unit === 'month') {
-    const monthIndex = date.getUTCFullYear() * 12 + date.getUTCMonth();
-    return Math.floor(monthIndex / step.step);
-  }
-  if (step.unit === 'year') {
-    return Math.floor(date.getUTCFullYear() / step.step);
-  }
-
-  return Math.floor(timestamp / step.durationMs);
-};
-
-const formatTimelineLabel = (timestamp: number, step: TimeStep) => {
-  const date = new Date(timestamp);
-
-  if (step.unit === 'year') {
-    return date.toLocaleDateString(undefined, { year: 'numeric' });
-  }
-  if (step.unit === 'month') {
-    if (date.getUTCMonth() === 0) {
-      return date.toLocaleDateString(undefined, { year: 'numeric' });
-    }
-    return date.toLocaleDateString(undefined, { month: 'short' });
-  }
-  if (step.unit === 'week' || step.unit === 'day') {
-    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  }
-  if (date.getUTCHours() === 0 && date.getUTCMinutes() === 0) {
-    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  }
-
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-};
-
-const getTimelineLabelEmphasis = (timestamp: number, step: TimeStep): 'none' | 'month' | 'year' => {
-  const date = new Date(timestamp);
-
-  if (step.unit === 'year' || (step.unit === 'month' && date.getUTCMonth() === 0)) {
-    return 'year';
-  }
-
-  const showsCalendarDate =
-    step.unit === 'week' || step.unit === 'day' || (date.getUTCHours() === 0 && date.getUTCMinutes() === 0);
-
-  return showsCalendarDate && date.getUTCDate() === 1 ? 'month' : 'none';
-};
-
 const chooseTimelineStep = (visibleTimeRange: number, chartWidth: number) => {
   const targetTickCount = Math.max(3, Math.floor(chartWidth / 80));
   const targetDuration = visibleTimeRange / targetTickCount;
@@ -2608,7 +2576,8 @@ const createTimelineTicks = (
   candles: Candle[],
   timeframe: string,
   chartWidth: number,
-  compact: boolean
+  compact: boolean,
+  timeZone: string
 ) => {
   const intervalMs = timeframeToMilliseconds(timeframe);
   const startTime = getTimeAtVirtualIndex(viewRange.startIndex, candles, intervalMs);
@@ -2621,17 +2590,16 @@ const createTimelineTicks = (
 
   for (let index = Math.floor(viewRange.startIndex); index < viewRange.endIndex; index += 1) {
     const time = getTimeAtVirtualIndex(index, candles, intervalMs);
-    const bucket = getTimelineBucket(time, step);
+    const bucket = getTimelineTickBucket(time, step, timeZone);
     const x = ((index - viewRange.startIndex) / viewRange.candlesPerView) * chartWidth;
 
     if (bucket !== lastBucket && x - lastX >= minLabelSpacing) {
-      const date = new Date(time);
       ticks.push({
         index,
         time,
-        label: formatTimelineLabel(time, step),
-        major: date.getUTCHours() === 0 && date.getUTCMinutes() === 0,
-        emphasis: getTimelineLabelEmphasis(time, step),
+        label: formatTimelineTickLabel(time, step, timeZone),
+        major: isTimelineMajorTick(time, timeZone),
+        emphasis: getTimelineTickEmphasis(time, step, timeZone),
       });
       lastX = x;
     }
@@ -2767,6 +2735,7 @@ const createDefaultSavedChartLayout = (timestamp = Date.now()): SavedChartLayout
     theme: DEFAULT_ACCOUNT_LAYOUT_THEME,
     layoutSync: { ...DEFAULT_LAYOUT_SYNC },
     chartSettings: { ...DEFAULT_CHART_SETTINGS },
+    timezone: DEFAULT_CHART_TIMEZONE,
     indicators: createDefaultActiveIndicators(),
     panes: [createSavedPaneSnapshot(pane)],
   };
@@ -3987,6 +3956,13 @@ function ChartWorkspaceContent() {
   const [snapshotStatus, setSnapshotStatus] = useState('');
   const [selectedBroker, setSelectedBroker] = useState('Paper Trading');
   const [chartSettings, setChartSettings] = useState<ChartSettingsState>(DEFAULT_CHART_SETTINGS);
+  /**
+   * The display time zone, as the *preference* the user picked — an IANA id, or the
+   * `exchange` sentinel. Kept beside `chartSettings` rather than inside it because it is a
+   * string union like `theme` and `chartStyle`, and `ChartSettingsState` is all booleans.
+   */
+  const [chartTimezone, setChartTimezone] = useState<string>(DEFAULT_CHART_TIMEZONE);
+  const chartTimezoneRef = useRef(chartTimezone);
   const chartStyleRef = useRef(chartStyle);
   const themeRef = useRef(theme);
   const chartSettingsRef = useRef(chartSettings);
@@ -4048,6 +4024,13 @@ function ChartWorkspaceContent() {
   const activePane = displayPanes[activePaneIndex] ?? displayPanes[0] ?? createChartPaneState();
   const activeSymbol = activePane.symbol;
   const activeTimeframe = activePane.timeframe;
+  /**
+   * The concrete IANA zone every formatter runs in. `Exchange` is resolved here, against
+   * the pane the user is looking at, so switching from BTCUSDT to AAPL re-labels the axis
+   * without the stored preference itself changing.
+   */
+  const activeExchangeTimeZone = getSymbolExchangeTimeZone(activeSymbol);
+  const resolvedTimeZone = resolveChartTimeZone(chartTimezone, activeExchangeTimeZone);
   // Signed out, every interval but the daily shows a lock and opens the sign-in
   // dialog instead of switching — visitors can see what an account buys them.
   const timeframeOptions = useMemo(
@@ -4881,6 +4864,7 @@ function ChartWorkspaceContent() {
   chartStyleRef.current = chartStyle;
   themeRef.current = theme;
   chartSettingsRef.current = chartSettings;
+  chartTimezoneRef.current = chartTimezone;
   pendingDrawingRef.current = pendingDrawing;
   selectedDrawingIdRef.current = selectedDrawingId;
   drawingTextEditorRef.current = drawingTextEditor;
@@ -5392,7 +5376,7 @@ function ChartWorkspaceContent() {
     paneBoundsStore[indicator.id] = { chartArea, minValue, maxValue };
     const indicatorDrawingValueLabels: Array<{ y: number; price: number; color: string; selected: boolean }> = [];
     const indicatorDrawingTimeLabels: Array<{ x: number; time: number; color: string }> = [];
-    const timeTicks = createTimelineTicks(viewRange, candles, timeframe, chartArea.width, compactChart)
+    const timeTicks = createTimelineTicks(viewRange, candles, timeframe, chartArea.width, compactChart, resolvedTimeZone)
       .map((tick) => ({
         ...tick,
         x: xForIndex(tick.index),
@@ -5631,7 +5615,7 @@ function ChartWorkspaceContent() {
       indicatorDrawingTimeLabels.forEach((label) => {
         if (label.x < chartArea.left || label.x > chartArea.left + chartArea.width) return;
 
-        const labelText = formatTime(label.time, true);
+        const labelText = formatAxisTimeLabel(label.time, timeframe, resolvedTimeZone);
         const labelWidth = ctx.measureText(labelText).width + 18;
         const labelX = clamp(label.x - labelWidth / 2, chartArea.left, chartArea.left + chartArea.width - labelWidth);
         const labelY = timeScaleTop + 4;
@@ -5651,9 +5635,10 @@ function ChartWorkspaceContent() {
       });
 
       if (crosshairInside && crosshairPosition) {
-        const timeLabel = formatTime(
+        const timeLabel = formatAxisTimeLabel(
           getTimeAtVirtualIndex(crosshairPosition.logicalIndex, candles, timeframeToMilliseconds(timeframe)),
-          true
+          timeframe,
+          resolvedTimeZone
         );
         const timeLabelWidth = ctx.measureText(timeLabel).width + 18;
         const labelX = clamp(
@@ -6263,7 +6248,16 @@ function ChartWorkspaceContent() {
    * projection above corrects the interval.
    */
   useBrowserLayoutEffect(() => {
+    // The device copy is written on every change; the layout projection only carries what
+    // the last *saved* layout held, which for a guest is never the current choice. So the
+    // device copy wins, and a restored account layout overrides both later on.
+    const storedTimezone = readStoredChartTimezone();
     const presentation = readStoredChartPresentation();
+    const firstPaintTimezone = storedTimezone ?? presentation?.timezone ?? null;
+    if (firstPaintTimezone) {
+      chartTimezoneRef.current = firstPaintTimezone;
+      setChartTimezone(firstPaintTimezone);
+    }
     if (!presentation) return;
 
     if (presentation.theme) setTheme(presentation.theme);
@@ -9519,29 +9513,6 @@ function ChartWorkspaceContent() {
       }
     };
   }, [stockSeriesRequestKey]);
-
-  const formatTime = (timestamp: number, detailed = false) => {
-    const date = new Date(timestamp);
-
-    if (detailed) {
-      return date.toLocaleString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23',
-      });
-    }
-
-    if (activeTimeframe.includes('d') || activeTimeframe.includes('w') || activeTimeframe.includes('M')) {
-      return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-    }
-    if (activeTimeframe.includes('h')) {
-      return date.toLocaleString(undefined, { day: 'numeric', hour: '2-digit', hourCycle: 'h23' });
-    }
-
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  };
 
   const getPointerArea = (paneIndex: number, x: number, y: number): ChartPointerArea => {
     const { chartArea, crosshairAreas, timeScaleArea } =
@@ -12823,7 +12794,7 @@ function ChartWorkspaceContent() {
       canvasWidth,
       measuredAxisLabels
     );
-    const timeTicks = createTimelineTicks(viewRange, candles, timeframe, chartArea.width, narrowChart)
+    const timeTicks = createTimelineTicks(viewRange, candles, timeframe, chartArea.width, narrowChart, resolvedTimeZone)
       .map((tick) => ({
         ...tick,
         x: xForIndex(tick.index),
@@ -13055,7 +13026,8 @@ function ChartWorkspaceContent() {
       cursorTool,
       paneHoverState: paneHoverStatesRef.current[paneIndex],
       timeForIndex,
-      formatTime,
+      formatTime: (timestamp: number) => formatAxisTimeLabel(timestamp, timeframe, resolvedTimeZone),
+      timeZone: resolvedTimeZone,
       formatSymbolName: () => formatSymbol(pane.symbol, symbolSearchOptions),
     };
 
@@ -13568,6 +13540,7 @@ function ChartWorkspaceContent() {
       theme,
       layoutSync: { ...layoutSync },
       chartSettings: { ...chartSettings },
+      timezone: chartTimezone,
       indicators: copyActiveIndicatorsWithMigrations(indicatorsSnapshot),
       panes: visiblePaneSnapshots.length > 0 ? visiblePaneSnapshots : [createSavedPaneSnapshot(activePane)],
     };
@@ -13763,6 +13736,12 @@ const restoreSavedChartLayout = (layout: SavedChartLayout, closeOverlays = true)
     const restoredChartSettings = normalizePersistedChartSettings(layout.chartSettings);
     chartSettingsRef.current = restoredChartSettings;
     setChartSettings(restoredChartSettings);
+    const restoredTimezone = normalizeChartTimezone(layout.timezone);
+    chartTimezoneRef.current = restoredTimezone;
+    setChartTimezone(restoredTimezone);
+    // A layout that arrived from another device carries the newer choice, so the device
+    // copy follows it rather than fighting it on the next reload.
+    persistChartTimezone(restoredTimezone);
     const restoredIndicators = copyActiveIndicatorsWithMigrations(layout.indicators).map((indicator, index) => ({
       ...indicator,
       id: `${indicator.definitionId}-${restoreNonce}-${index}`,
@@ -13837,6 +13816,7 @@ const removeSavedChartLayout = (layoutId: string) => {
     chartPanes,
     chartSettings,
     chartStyle,
+    chartTimezone,
     indicatorPaneSizesByPane,
     isAuthenticated,
     layoutAutosave,
@@ -13912,6 +13892,21 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     recordChartHistory('change chart theme');
     themeRef.current = nextTheme;
     setTheme(nextTheme);
+  };
+  /**
+   * Change the display time zone. Deliberately outside chart history: the axis relabels,
+   * but nothing about the chart's *content* moves, so folding it into undo would make
+   * Ctrl+Z step through relabels on the way back to a drawing the user actually wants
+   * undone.
+   */
+  const updateChartTimezone = (timezone: string) => {
+    const nextTimezone = normalizeChartTimezone(timezone);
+    if (chartTimezoneRef.current === nextTimezone) return;
+    chartTimezoneRef.current = nextTimezone;
+    setChartTimezone(nextTimezone);
+    // Written straight through rather than waiting on the layout autosave: that path is
+    // gated on a signed-in session, and a guest's zone has to survive a reload too.
+    persistChartTimezone(nextTimezone);
   };
   const updateChartSetting = (key: keyof ChartSettingsState, checked: boolean) => {
     if (chartSettingsRef.current[key] === checked) return;
@@ -14802,6 +14797,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       symbolLabel={formatSymbol(activeSymbol, symbolSearchOptions)}
       timeframeLabel={formatTimeframeLabel(activeTimeframe)}
       exchangeLabel={selectedSymbolOption.exchange}
+      timeZone={resolvedTimeZone}
       palette={palette}
       paneIndicatorSeries={paneIndicatorSeries}
       getPaneLegendSnapshot={getPaneLegendSnapshot}
@@ -15140,6 +15136,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               setSettingsTab={setSettingsTab}
               chartSettings={chartSettings}
               updateChartSetting={updateChartSetting}
+              chartTimezone={chartTimezone}
+              updateChartTimezone={updateChartTimezone}
+              exchangeTimeZone={activeExchangeTimeZone}
               chartStyle={chartStyle}
               setChartStyle={updateChartStyle}
               theme={theme}
@@ -15174,6 +15173,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         activePaneIndex={activePaneIndex}
         canvasRefs={canvasRefs}
         chartSettings={chartSettings}
+        chartTimezone={chartTimezone}
         closeIndicatorEditor={closeIndicatorEditor}
         closeScaleSettingsMenu={closeScaleSettingsMenu}
         closeScaleSettingsSubmenu={closeScaleSettingsSubmenu}
@@ -15257,6 +15257,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         setScaleSettingsSubmenu={setScaleSettingsSubmenu}
         setScaleSettingsSubmenuPlacement={setScaleSettingsSubmenuPlacement}
         setStrategyLabOpen={setStrategyLabOpen}
+        updateChartTimezone={updateChartTimezone}
         strategyLabOpen={strategyLabOpen}
         symbolSearchOptions={symbolSearchOptions}
         toggleAutoPriceScale={toggleAutoPriceScale}

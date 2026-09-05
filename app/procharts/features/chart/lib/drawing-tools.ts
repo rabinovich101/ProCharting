@@ -2,6 +2,7 @@ import { DRAWING_TOOL_LABELS } from '@/features/chart/data/drawing-tool-catalog'
 import { DRAWING_TIMEFRAME_VALUES } from '@/features/chart/data/timeframe-options';
 import { colorToInputValue } from '@/features/chart/lib/color';
 import { clamp } from '@/features/chart/lib/math';
+import { isDailyPlusTimeframe } from '@/features/chart/lib/timeframes';
 import type { DrawingToolId, IconDrawingToolId } from '@/features/chart/types/drawing-tools';
 import type {
   ChartDrawing,
@@ -449,7 +450,6 @@ export const isDrawingAlertCondition = (value: unknown): value is DrawingAlertCo
   value === 'less-than';
 export const isDrawingAlertFrequency = (value: unknown): value is DrawingAlertFrequency =>
   value === 'only-once' || value === 'once-per-bar' || value === 'once-per-bar-close';
-export const isDailyPlusTimeframe = (timeframe: string) => timeframe === '1d' || timeframe === '1w' || timeframe === '1M';
 // Pre-scoping records carry an empty symbol until the one-shot migration stamps them; keep
 // them visible in the meantime so nothing silently disappears before it runs.
 export const shouldRenderDrawingForSymbol = (drawing: ChartDrawing, symbol: string) =>
