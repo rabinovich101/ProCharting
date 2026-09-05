@@ -263,6 +263,7 @@ jobs:
         npm run test:backtester-service &&
         npm run test:stock-stream-route &&
         npm run test:design-token-parity &&
+        npm run test:drawing-storage &&
         npx tsc -p tsconfig.json --noEmit --pretty false
 
   app-image:

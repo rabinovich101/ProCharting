@@ -4460,6 +4460,26 @@ saved-layout state. `features/chart/components/chart-workspace.tsx` persists the
 the standalone `procharting.drawings` localStorage key, hydrates it on page load,
 and flushes the latest state during normal edits and browser refresh/pagehide.
 
+Drawing saves reconcile against a fresh read of that key using
+`features/chart/lib/drawing-storage.ts`. Each mounted workspace retains its last
+acknowledged storage snapshot and applies only its local changes to the current
+collection. A deletion on either side wins over an edit to that same drawing;
+unrelated additions (including images) and edits survive. A saved deletion can
+still be deliberately undone. Clean tabs do not rewrite an unchanged collection,
+and the debounce reads the latest drawing ref when it fires. Failed reads/writes
+do not advance the saved baseline.
+
+The browser `storage` event reconciles other tabs' changes with pending local edits.
+It reads the current value rather than replaying potentially delayed event payloads.
+Refresh/pagehide uses the same reconciliation and updates the local ref and state,
+including when a page later returns from the back/forward cache. External changes
+clear whole-collection undo history and remove selection of deleted drawings, so
+an unrelated undo cannot restore another tab's deletion. Storage remains a plain
+array compatible with existing installations; old app versions must be refreshed
+to participate in reconciliation. These synchronous localStorage writes do not
+provide a transaction across truly simultaneous writers.
+
+
 Every drawing carries the `symbol` it was drawn on, copied from that pane's
 `ChartPaneState.symbol` at creation. `shouldRenderDrawingForSymbol()` gates rendering,
 hit-testing, the object tree, and the pane drawing counts, each against _its own_ pane's

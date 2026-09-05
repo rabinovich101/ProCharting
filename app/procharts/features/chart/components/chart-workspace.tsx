@@ -61,6 +61,7 @@ import {
   type SavedReplay,
 } from '@/lib/replay';
 import { parseSymbolExpression } from '@/lib/symbolExpressions';
+import { mergeDrawingSnapshots } from '@/features/chart/lib/drawing-storage';
 import {
   getAssetIconUrl,
 } from '@/lib/assetIcons';
@@ -3155,6 +3156,8 @@ function ChartWorkspaceContent() {
   const pendingAuthTrackingEventRef = useRef<UserTrackingEventType | null>(null);
   const trackedAuthEventsRef = useRef<Set<string>>(new Set());
   const drawingsStorageLoadedRef = useRef(false);
+  const drawingsStorageSnapshotRef = useRef<ChartDrawing[]>([]);
+  const drawingsStorageValueRef = useRef<string | null>(null);
 
   useEffect(
     () => () => {
@@ -5205,12 +5208,49 @@ function ChartWorkspaceContent() {
   )
     .sort()
     .join(',');
-  const persistDrawingsToStorage = (nextDrawings: ChartDrawing[]) => {
+  const syncDrawingStorage = (nextDrawings: ChartDrawing[], persistChanges: boolean) => {
     try {
-      window.localStorage.setItem(CHART_DRAWINGS_STORAGE_KEY, JSON.stringify(nextDrawings.map(cloneDrawing)));
+      const raw = window.localStorage.getItem(CHART_DRAWINGS_STORAGE_KEY);
+      const baseline = drawingsStorageSnapshotRef.current;
+      let stored = baseline;
+      if (raw !== drawingsStorageValueRef.current) {
+        const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+        if (!Array.isArray(parsed)) return;
+        stored = sanitizeSavedDrawings(parsed, MAX_DRAWING_STORAGE_PANE_COUNT);
+      }
+      const merged = mergeDrawingSnapshots(baseline, nextDrawings, stored);
+      const serialized = JSON.stringify(merged.map(cloneDrawing));
+      if (persistChanges && serialized !== raw) {
+        window.localStorage.setItem(CHART_DRAWINGS_STORAGE_KEY, serialized);
+      }
+      if (stored !== baseline && JSON.stringify(stored) !== JSON.stringify(baseline)) {
+        // History snapshots contain the whole collection and must not undo another tab's deletion.
+        clearChartHistoryRef.current();
+      }
+      if (
+        merged.length !== nextDrawings.length ||
+        merged.some((drawing, index) => drawing !== nextDrawings[index])
+      ) {
+        drawingsRef.current = merged;
+        setDrawings(merged);
+      }
+      if (
+        selectedDrawingIdRef.current &&
+        !merged.some((drawing) => drawing.id === selectedDrawingIdRef.current)
+      ) {
+        selectedDrawingIdRef.current = null;
+        drawingTextEditorRef.current = null;
+        setSelectedDrawingId(null);
+        setDrawingTextEditor(null);
+      }
+      drawingsStorageSnapshotRef.current = persistChanges ? merged : stored;
+      drawingsStorageValueRef.current = persistChanges ? serialized : raw;
     } catch {
-      // storage unavailable
+      // Keep the previous baseline so unavailable storage never acknowledges an unsaved edit.
     }
+  };
+  const persistDrawingsToStorage = (nextDrawings: ChartDrawing[]) => {
+    syncDrawingStorage(nextDrawings, true);
   };
 
   const getIndicatorPaneVisualLayout = (
@@ -6095,6 +6135,8 @@ function ChartWorkspaceContent() {
       const rawDrawings = window.localStorage.getItem(CHART_DRAWINGS_STORAGE_KEY);
       if (rawDrawings !== null) {
         nextDrawings = sanitizeSavedDrawings(JSON.parse(rawDrawings), MAX_DRAWING_STORAGE_PANE_COUNT);
+        drawingsStorageSnapshotRef.current = nextDrawings;
+        drawingsStorageValueRef.current = rawDrawings;
       } else {
         const rawLayouts = window.localStorage.getItem(CHART_LAYOUT_STORAGE_KEY);
         nextDrawings = rawLayouts ? extractLegacyLayoutDrawings(JSON.parse(rawLayouts)) : [];
@@ -6106,6 +6148,7 @@ function ChartWorkspaceContent() {
       nextDrawings = [];
     }
 
+    drawingsRef.current = nextDrawings;
     setDrawings(nextDrawings);
     drawingsStorageLoadedRef.current = true;
   }, []);
@@ -6114,7 +6157,7 @@ function ChartWorkspaceContent() {
     if (!drawingsStorageLoadedRef.current) return;
 
     const handle = window.setTimeout(() => {
-      persistDrawingsToStorage(drawings);
+      persistDrawingsToStorage(drawingsRef.current);
     }, 250);
 
     return () => window.clearTimeout(handle);
@@ -6127,8 +6170,23 @@ function ChartWorkspaceContent() {
       }
     };
 
+    const handleDrawingStorage = (event: StorageEvent) => {
+      if (
+        drawingsStorageLoadedRef.current &&
+        event.storageArea === window.localStorage &&
+        (event.key === CHART_DRAWINGS_STORAGE_KEY || event.key === null)
+      ) {
+        // Suspended tabs can receive queued events after a newer value was saved.
+        syncDrawingStorage(drawingsRef.current, false);
+      }
+    };
+    window.addEventListener('storage', handleDrawingStorage);
+
     window.addEventListener('pagehide', flushDrawings);
-    return () => window.removeEventListener('pagehide', flushDrawings);
+    return () => {
+      window.removeEventListener('storage', handleDrawingStorage);
+      window.removeEventListener('pagehide', flushDrawings);
+    };
   }, []);
 
   const toggleIndicatorFavorite = (definitionId: string) => {
