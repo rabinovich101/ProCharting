@@ -1765,6 +1765,30 @@ button.watchlist-advanced-row:hover {
   padding-top: 8px;
 }
 
+/* A real control inside a settings row — the `text-input` grammar from
+   design/DESIGN.md, applied to a native select so the 99-row time-zone list keeps
+   the platform's own keyboard and type-ahead behaviour. */
+.setting-select {
+  background: var(--surface-0);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-strong);
+  font-family: inherit;
+  font-size: var(--type-input-size);
+  font-weight: var(--type-input-weight);
+  line-height: var(--type-input-leading);
+  max-width: 60%;
+  min-height: 32px;
+  outline: 0;
+  padding: 0 9px;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.setting-select:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
 .setting-row.static-setting {
   color: var(--text-strong);
   justify-content: space-between;
@@ -7217,6 +7241,107 @@ button.watchlist-advanced-row:hover {
 
 .chart-scale-settings-submenu[data-compact="true"] .chart-scale-settings-submenu-back {
   display: grid;
+}
+
+/* Chart clock — the display time-zone trigger docked beside the price-scale gear.
+   Spec: design/DESIGN.md -> "Chart time zone", drawn in
+   design/gallery/components/chart-timezone.html. */
+.chart-timezone-control {
+  bottom: 4px;
+  position: absolute;
+  /* Clears the 28px gear it sits beside, plus the gear's own 8px inset and a 2px gap. */
+  right: 38px;
+  z-index: 72;
+}
+
+.chart-timezone-control[data-price-scale-position="left"] {
+  left: 38px;
+  right: auto;
+}
+
+.chart-clock {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: var(--type-price-mono-size);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--type-price-mono-weight);
+  height: 28px;
+  padding: 0 8px;
+  transition: background 120ms ease, color 120ms ease;
+  white-space: nowrap;
+}
+
+.chart-clock:hover,
+.chart-clock[aria-expanded="true"] {
+  background: var(--surface-2);
+  color: var(--text-strong);
+}
+
+.chart-clock:focus-visible,
+.chart-timezone-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.chart-timezone-menu {
+  background: var(--surface-1);
+  border: 1px solid color-mix(in srgb, var(--border-subtle) 92%, transparent);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-menu);
+  display: grid;
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 0;
+  position: fixed;
+  scrollbar-width: thin;
+  width: min(260px, calc(100vw - 16px));
+  z-index: 73;
+}
+
+/* The 36px column is the tick gutter and is present on every row, checked or not,
+   so all 99 labels start on the same x. */
+.chart-timezone-item {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: var(--text-strong);
+  cursor: pointer;
+  display: grid;
+  font: inherit;
+  font-size: var(--type-input-size);
+  grid-template-columns: 36px minmax(0, 1fr);
+  height: 32px;
+  padding: 0 12px 0 0;
+  text-align: left;
+  white-space: nowrap;
+  width: 100%;
+}
+
+.chart-timezone-item:hover {
+  background: var(--surface-2);
+}
+
+.chart-timezone-item[aria-checked="true"] {
+  background: var(--accent-soft);
+}
+
+.chart-timezone-check {
+  align-items: center;
+  color: var(--accent);
+  display: inline-flex;
+  justify-content: center;
+}
+
+.chart-timezone-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chart-price-scale-left .instrument-legend-overlay,

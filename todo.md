@@ -1,3 +1,42 @@
+# Time axis: the 1D crosshair badge showed a clock (2026-09-05)
+
+## Problem and evidence
+Hovering a bar on 1D painted a time-axis badge reading `Sep 5, 16:30`. A daily bar spans a
+whole day, and the clock was not even the bar's time: a stock daily candle is stamped at the
+New York session open (`app/api/stocks/_lib.ts` sets `time: session.open`), so the same bar
+read `16:30` in UTC+3 and `09:30` in New York, and disagreed with the date-only tick beneath
+it. Root cause was one formatter — `formatTime` in `chart-workspace.tsx` returned a fixed
+month/day/hour/minute string from its `detailed` branch *before* any timeframe check, and
+every crosshair/drawing badge passed `detailed: true`.
+
+## Plan
+Match TradingView (user's call): on `1d`/`1w`/`1M` the badge is the date alone,
+`Fri 5 Sep '25` — the grammar the replay badge already uses. Intraday keeps its clock.
+
+- [x] Add one timeframe-aware `formatAxisTimeLabel` to `features/chart/lib/time-format.ts`,
+      sharing the replay badge's date assembly; move `isDailyPlusTimeframe` to the leaf
+      `timeframes.ts` so the formatter is importable without the drawing-tool catalog.
+- [x] Narrow `ChartChromePaintEnv.formatTime` to `(timestamp) => string` and build it from
+      the *pane's* timeframe in `drawChart` (the old closure read the active pane's).
+- [x] Point the indicator pane's own copy of both badges at the same formatter.
+- [x] Delete the unused `formatTime` closure and its dead `.includes('d')` branch.
+- [x] Spec the content rule in `design/DESIGN.md` § Price-axis badges.
+- [x] Add `tests/axis-time-label.test.mts` (TZ-pinned) and wire it into the test chain.
+- [x] Verify in Playwright on 1D/1W/1M/1H, the measure tool's anchor badges, and an
+      indicator pane that owns the time axis.
+
+## Review
+`formatAxisTimeLabel` returns `Fri 5 Sep '25` on 1d/1w/1M and the unchanged `Sep 5, 13:30`
+intraday; `formatReplayBadgeDate` is byte-identical after the extraction (unit-tested).
+Playwright against the local dev server, signed in with the e2e session helper's storage
+shape: 1D `Tue 14 Jul '26`, 1W `Mon 1 Sep '25`, 1M `Sun 1 May '22`, 1H `Sep 3, 12:00`; the
+measure tool's two anchor badges on 1D read `Sun 14 Jun '26` / `Sun 26 Jul '26`; with RSI
+added — so the indicator pane owns the time axis — the badge reads `Tue 14 Jul '26`. Lint
+clean on the touched files; `typecheck:test` reports only the pre-existing `mdx/types`
+error, and `candle-response-authority` fails on a missing `client-only` package in this
+checkout — both unrelated. Known drift left alone: `formatWbDate` (data window Date row)
+spells September "Sept" where every badge says "Sep"; filed as a follow-up.
+
 # HON chart: mixed corporate-action adjustments (2026-09-05)
 
 ## Problem and evidence

@@ -10,7 +10,23 @@
  * and stay private.
  */
 import { getPriceDecimals } from '@/features/chart/lib/price-format';
+import { DEFAULT_CHART_TIMEZONE, getZonedParts } from '@/features/chart/lib/timezones';
 import type { AssetDetailFieldDefinition, AssetDetails } from '@/lib/assetDetails';
+
+const WB_MONTH_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
 
 const WB_NARROW_SPACE = ' ';
 const WB_MINUS = '−';
@@ -100,27 +116,30 @@ export const formatAssetDetailValue = (
     return numericValue.toFixed(4);
   }
   if (field.format === 'dateTime') {
-    return new Date(numericValue).toLocaleString('en-US', {
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      month: 'short',
-    });
+    const { month, day, hour, minute } = getZonedParts(numericValue, DEFAULT_CHART_TIMEZONE);
+    return `${WB_MONTH_NAMES[month - 1]} ${day}, ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
   }
 
   return numericValue.toLocaleString('en-US', { maximumFractionDigits: 2 });
 };
 
-export const formatWbDate = (timestamp: number) => {
-  const date = new Date(timestamp);
-  const weekday = date.toLocaleDateString('en-GB', { weekday: 'short' });
-  const day = date.getDate();
-  const month = date.toLocaleDateString('en-GB', { month: 'short' });
-  const year = String(date.getFullYear()).slice(-2);
-  return `${weekday} ${day} ${month} '${year}`;
+/**
+ * The data window's Date and Time rows. Both take the chart's display time zone so the
+ * panel reads the same clock as the axis tick and the crosshair badge above it — before,
+ * these two used the viewer's machine zone while the badges used UTC, so the same bar was
+ * dated differently in two places on screen.
+ */
+export const formatWbDate = (timestamp: number, timeZone: string = DEFAULT_CHART_TIMEZONE) => {
+  const { year, month, day } = getZonedParts(timestamp, timeZone);
+  const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone }).format(
+    new Date(timestamp),
+  );
+  return `${weekday} ${day} ${WB_MONTH_NAMES[month - 1]} '${String(year).slice(-2)}`;
 };
 
-export const formatWbTime = (timestamp: number) =>
-  new Date(timestamp).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+export const formatWbTime = (timestamp: number, timeZone: string = DEFAULT_CHART_TIMEZONE) => {
+  const { hour, minute } = getZonedParts(timestamp, timeZone);
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+};
 
 export const WB_INTRADAY_TIMEFRAMES = new Set(['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h']);

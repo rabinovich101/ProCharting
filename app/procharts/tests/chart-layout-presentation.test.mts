@@ -19,6 +19,7 @@ const createStorage = () => {
 const appearance = {
   theme: 'dark',
   chartStyle: 'line',
+  timezone: 'Europe/Paris',
   panes: [{ symbol: 'STOCK:STRL', timeframe: '1d' }],
 };
 
@@ -62,6 +63,7 @@ test('malformed display storage permits legacy or default fallback', () => {
       ...appearance,
       theme: 'invalid',
       chartStyle: 'invalid',
+      timezone: 'Mars/Olympus_Mons',
       userId: 'private',
     }),
   );
@@ -69,6 +71,7 @@ test('malformed display storage permits legacy or default fallback', () => {
     ...appearance,
     theme: null,
     chartStyle: null,
+    timezone: null,
   });
 });
 

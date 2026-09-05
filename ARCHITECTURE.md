@@ -196,7 +196,9 @@ constants, `PriceAxisRenderMetrics` and `getPriceAxisRenderMetrics`,
 oscillator scales (its `calculateNiceInterval` stays private, since
 `createPriceTicks` is its only caller), and the `PRICE_SCALE_TEXT_COLORS`/
 `PRICE_SCALE_FONT_WEIGHT`/`LAST_PRICE_TEXT_COLOR` constants; `lib/time-format.ts`
-holds `formatCountdown` and `formatReplayBadgeDate`. Together these exist so a
+holds `formatCountdown`, `formatReplayBadgeDate` and `formatAxisTimeLabel` (the
+time-axis badge's own label, date-only on `1d`/`1w`/`1M`), which share one
+private badge-date builder. Together these exist so a
 painter module can name its parameter types and call the helpers without
 importing from a component module.
 
@@ -1034,9 +1036,11 @@ rather than a scope one: the grid is painted before the series, so it runs befor
 the last-price and high/low markers exist, and takes the narrower
 `ChartGridPaintEnv` that `ChartChromePaintEnv` extends. Three of the chrome env's
 fields are bound closures rather than raw dependencies, the way
-`DrawingSurfacePaintEnv.formatValue` already is — `formatTime` and
-`formatSymbolName` close over component state (`activeTimeframe`, the symbol
-search options) and `timeForIndex` closes over the pane's candles.
+`DrawingSurfacePaintEnv.formatValue` already is — `formatTime` binds
+`formatAxisTimeLabel` to the timeframe of the pane being painted (never the
+active pane's, which is a different pane in a multi-chart layout),
+`formatSymbolName` closes over the symbol search options, and `timeForIndex`
+closes over the pane's candles.
 `crosshairPriceLabelTop` is computed in `drawChart` and passed in because the
 label stack and the crosshair badge both need it.
 

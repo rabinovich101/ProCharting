@@ -116,8 +116,10 @@ export interface ChartChromePaintEnv extends ChartGridPaintEnv {
   paneHoverState: PaneHoverState | undefined;
 
   timeForIndex: (index: number) => number;
-  formatTime: (timestamp: number, detailed?: boolean) => string;
+  formatTime: (timestamp: number) => string;
   formatSymbolName: () => string;
+  /** Resolved IANA zone the axis and its badges spell their stamps in. */
+  timeZone: string;
 }
 
 /** Price and time grid lines. Painted by the caller inside the plot clip. */
@@ -463,7 +465,7 @@ export const drawAxisFrameAndTicks = (
     drawingTimeLabels.forEach((label) => {
       if (label.x < chartArea.left || label.x > chartArea.left + chartArea.width || timeScaleArea.height <= 0) return;
 
-      const labelText = formatTime(label.time, true);
+      const labelText = formatTime(label.time);
       const labelWidth = ctx.measureText(labelText).width + 18;
       const labelX = clamp(label.x - labelWidth / 2, chartArea.left, chartArea.left + chartArea.width - labelWidth);
       const labelY = timeScaleArea.top + 4;
@@ -583,7 +585,7 @@ export const drawCrosshair = ({
     }
 
     if (priceOwnsTimeScale) {
-      const timeLabel = formatTime(timeForIndex(crosshairLogicalIndex), true);
+      const timeLabel = formatTime(timeForIndex(crosshairLogicalIndex));
       ctx.font = getCanvasFont(axisFontSize);
       const timeLabelWidth = ctx.measureText(timeLabel).width + 18;
       const labelX = clamp(
@@ -622,6 +624,7 @@ export const drawReplayMarks = (
     paneShowVolume,
     crosshairPosition,
     timeForIndex,
+    timeZone,
   }: ChartChromePaintEnv,
   activeReplay: ReplayState
 ) => {
@@ -651,7 +654,7 @@ export const drawReplayMarks = (
     ctx.restore();
 
     if (priceOwnsTimeScale && timeScaleArea.height > 0) {
-      const badgeText = `Re: ${formatReplayBadgeDate(timeForIndex(crosshairPosition.logicalIndex))}`;
+      const badgeText = `Re: ${formatReplayBadgeDate(timeForIndex(crosshairPosition.logicalIndex), timeZone)}`;
       ctx.font = getCanvasFont(axisFontSize);
       const badgeWidth = ctx.measureText(badgeText).width + 18;
       const badgeX = clamp(

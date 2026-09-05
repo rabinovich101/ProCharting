@@ -20,7 +20,6 @@ import {
   getRequiredDrawingAnchorCount,
   getTextDrawingImage,
   isChannelDrawingTool,
-  isDailyPlusTimeframe,
   isFibDrawingTool,
   isForecastDrawingTool,
   isFreehandDrawingTool,
@@ -65,6 +64,7 @@ import { clamp } from '@/features/chart/lib/math';
 import { formatCompact } from '@/features/chart/lib/number-format';
 import { getFibRenderModel } from '@/features/chart/lib/painters/fib-model';
 import { getPatternRenderModel } from '@/features/chart/lib/painters/pattern-model';
+import { isDailyPlusTimeframe } from '@/features/chart/lib/timeframes';
 import {
   TEXT_DRAWING_CARD_BORDER,
   getTextDrawingRenderModel,

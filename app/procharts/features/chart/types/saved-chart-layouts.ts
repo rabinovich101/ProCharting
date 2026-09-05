@@ -40,6 +40,12 @@ export interface SavedChartLayout {
   theme: ThemeName;
   layoutSync: Record<LayoutSyncKey, boolean>;
   chartSettings: ChartSettingsState;
+  /**
+   * Display time zone preference — an IANA id, or the `exchange` sentinel. Optional
+   * because every snapshot written before the picker existed lacks it; those read back as
+   * UTC, which is the zone they were rendered in.
+   */
+  timezone?: string;
   indicators: ActiveIndicator[];
   // Legacy localStorage snapshots only; current layouts do not write or apply drawings.
   drawings?: ChartDrawing[];

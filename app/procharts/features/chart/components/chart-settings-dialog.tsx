@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from 'react';
+import { useMemo, type Dispatch, type SetStateAction } from 'react';
 
 import type { ChartStyle, StateUpdate } from '@/features/chart/state/chart-workspace-store';
 import type { SymbolSearchOption } from '@/features/chart/types/market';
@@ -10,6 +10,7 @@ import type {
   ThemeName,
 } from '@/features/chart/types/rendering';
 
+import { buildChartTimezoneOptions } from '../lib/timezones';
 import { CHART_STYLE_OPTIONS } from '../data/chart-style-options';
 
 const SETTINGS_TABS: Array<{ id: SettingsTab; label: string }> = [
@@ -27,6 +28,11 @@ interface ChartSettingsDialogProps {
   setSettingsTab: Dispatch<SetStateAction<SettingsTab>>;
   chartSettings: ChartSettingsState;
   updateChartSetting: (key: keyof ChartSettingsState, checked: boolean) => void;
+  /** Display time-zone preference — an IANA id, or the `exchange` sentinel. */
+  chartTimezone: string;
+  updateChartTimezone: (timezone: string) => void;
+  /** The charted symbol's exchange clock, which the `Exchange` row resolves to. */
+  exchangeTimeZone: string;
   chartStyle: ChartStyle;
   setChartStyle: (update: StateUpdate<ChartStyle>) => void;
   theme: ThemeName;
@@ -59,6 +65,9 @@ export function ChartSettingsDialog({
   setSettingsTab,
   chartSettings,
   updateChartSetting,
+  chartTimezone,
+  updateChartTimezone,
+  exchangeTimeZone,
   chartStyle,
   setChartStyle,
   theme,
@@ -72,6 +81,13 @@ export function ChartSettingsDialog({
   setPriceScaleAppearanceValue,
   closeHeaderOverlays,
 }: ChartSettingsDialogProps) {
+  // Offsets are read when the dialog mounts rather than at module load, so a tab left open
+  // across a DST changeover relabels its rows the next time Settings is opened.
+  const timezoneOptions = useMemo(
+    () => buildChartTimezoneOptions(Date.now(), exchangeTimeZone),
+    [exchangeTimeZone],
+  );
+
   return (
     <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
       <div
@@ -144,10 +160,20 @@ export function ChartSettingsDialog({
                     <span>Precision</span>
                     <small>Default</small>
                   </span>
-                  <span className="setting-row static-setting">
+                  <label className="setting-row static-setting">
                     <span>Timezone</span>
-                    <small>UTC</small>
-                  </span>
+                    <select
+                      className="setting-select"
+                      value={chartTimezone}
+                      onChange={(event) => updateChartTimezone(event.target.value)}
+                    >
+                      {timezoneOptions.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <span className="setting-row static-setting">
                     <span>Template</span>
                     <small>Default</small>
