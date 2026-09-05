@@ -1852,6 +1852,22 @@ the caret — at the same 34px, in the same slot, at full ink. **It is not dimme
 opacity would say "unavailable", and this reads as a stated fact that happens not to be
 adjustable. Dropping the caret is what carries that; the row still reads as one row.
 
+A lookback window is drawn one of two ways, and which one depends on whether it is the condition
+or a setting on it. New high and New low **are** their window -- there is no operator and no number
+beside it -- so the list of windows is the whole editor, one tap applies and closes, and there is no
+manual escape hatch behind it. The distance readings (`% of`, `% off`, `% above` a 52-week high or
+low) take the same five windows as a **parameter**, so those sit in the indicator-parameter row
+beside Condition, where every other picked setting sits. A window is never offered as a Timeframe:
+these are wall-clock spans, so the scan's own interval does not change what "52 weeks" measures, and
+a Timeframe control here would promise otherwise. Because the window is a parameter rather than part
+of the field, the panel title and the chip both carry the chosen one -- "% of the 3-month high" --
+or two chips of the same reading on different windows read identically.
+
+**In a one-tap condition list the selected row leads on reopen.** Hover and selection share a fill
+there, so position and the check are what carry the reader's current answer. This is scoped to lists
+whose order is arbitrary: where the order is editorial -- a scale, a severity -- resorting it by
+whatever happens to be selected destroys the thing the order was saying.
+
 The 340px builder is a fixed floating layer anchored 6px from the control that opened it. Prefer
 below/left alignment, then shift into a 20px desktop or 12px compact viewport gutter; flip above when
 that side has more useful room. Its comfortable height caps at 560px, then shrinks to the available

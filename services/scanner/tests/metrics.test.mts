@@ -9,6 +9,7 @@ import {
   exponentialMovingAverageValues,
   scannerIndicatorColumn,
   scannerMacdPivotDivergenceValues,
+  scannerExtremeColumn,
   scannerSupertrendValues,
   simpleMovingAverageValues,
   type Candle,
@@ -220,4 +221,90 @@ test('a history too short for the divergence leaves the key absent, not neutral'
   // A present 0 means "evaluated and neutral"; absence means "could not be evaluated". Collapsing
   // the two would let an unevaluable symbol read as a confirmed non-signal.
   assert.ok(!('MPD' in short.values));
+});
+
+test('the price extremes are the window own high and low, measured by the calendar', () => {
+  // 400 daily bars ending 2021-02-03, so every window below is covered except All Time.
+  const candles = buildCandles(400);
+  const metrics = computeSeriesMetrics(candles);
+  assert.notEqual(metrics, null);
+  const asOf = candles[candles.length - 1].time;
+
+  for (const [period, windowMs] of [
+    ['52W', 364 * DAY_MS],
+    ['1M', 30 * DAY_MS],
+    ['3M', 91 * DAY_MS],
+    ['6M', 182 * DAY_MS],
+  ] as const) {
+    const inWindow = candles.filter((candle) => candle.time >= asOf - windowMs);
+    assert.equal(
+      metrics!.values[scannerExtremeColumn('high', period)],
+      Math.max(...inWindow.map((candle) => candle.high)),
+      `${period} high`,
+    );
+    assert.equal(
+      metrics!.values[scannerExtremeColumn('low', period)],
+      Math.min(...inWindow.map((candle) => candle.low)),
+      `${period} low`,
+    );
+  }
+
+  // Longer windows cannot be tighter than shorter ones, which is the cheapest guard against a
+  // window quietly reading the wrong slice of the series.
+  assert.ok(
+    metrics!.values['High.52W'] >= metrics!.values['High.6M'] &&
+      metrics!.values['High.6M'] >= metrics!.values['High.3M'] &&
+      metrics!.values['High.3M'] >= metrics!.values['High.1M'],
+  );
+  assert.ok(
+    metrics!.values['Low.52W'] <= metrics!.values['Low.6M'] &&
+      metrics!.values['Low.6M'] <= metrics!.values['Low.3M'] &&
+      metrics!.values['Low.3M'] <= metrics!.values['Low.1M'],
+  );
+});
+
+test('a window the history does not reach back through is absent, never a shorter one', () => {
+  // Roughly six and a half months of bars: the 52-week window has no honest answer, the rest do.
+  const candles = buildCandles(200);
+  const metrics = computeSeriesMetrics(candles);
+  assert.notEqual(metrics, null);
+  assert.equal(metrics!.values['High.52W'], undefined);
+  assert.equal(metrics!.values['Low.52W'], undefined);
+  assert.equal(typeof metrics!.values['High.6M'], 'number');
+  assert.equal(typeof metrics!.values['High.1M'], 'number');
+  // A young listing has no 52-week high; writing its six-month high under that name would make
+  // it answer a screen it cannot answer, which is the rule `Perf.Y` already follows.
+  assert.notEqual(metrics!.values['High.6M'], metrics!.values['High.52W']);
+});
+
+test('All Time is written only when the whole-history aggregate is supplied', () => {
+  const candles = buildCandles(400);
+  assert.equal(computeSeriesMetrics(candles)!.values['High.All'], undefined);
+  assert.equal(computeSeriesMetrics(candles)!.values['Low.All'], undefined);
+
+  // The aggregate outruns the tail on purpose: the snapshot reads a bounded number of bars, so
+  // an all-time high taken from it would silently be a four-year high.
+  const withAll = computeSeriesMetrics(candles, { high: 999, low: 3 });
+  assert.equal(withAll!.values['High.All'], 999);
+  assert.equal(withAll!.values['Low.All'], 3);
+  assert.ok(withAll!.values['High.All'] > withAll!.values['High.52W']);
+});
+
+test('a gap longer than the window leaves the window reading only the bars inside it', () => {
+  // A year of history, then a nine-month hole, then a week of trading: the 1-month window sees
+  // only the recent week even though the series is long.
+  const older = buildCandles(250, Date.UTC(2019, 0, 1)).map((candle) => ({
+    ...candle,
+    high: 500,
+    low: 400,
+  }));
+  const recent = buildCandles(5, Date.UTC(2020, 6, 1)).map((candle) => ({
+    ...candle,
+    high: 50,
+    low: 40,
+  }));
+  const metrics = computeSeriesMetrics([...older, ...recent]);
+  assert.equal(metrics!.values['High.1M'], 50);
+  assert.equal(metrics!.values['Low.1M'], 40);
+  assert.equal(metrics!.values['High.52W'], 500);
 });

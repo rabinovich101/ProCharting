@@ -1,5 +1,6 @@
 import {
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+  SCANNER_EXTREME_COLUMNS,
   type ScannerRow,
 } from '../../../packages/scanner-core/src/index.ts';
 
@@ -52,7 +53,7 @@ const BASE_METRIC_FIELDS: ReadonlyArray<readonly [keyof ScannerRow, string]> = [
  * columns the upstream universe scan always returned, so a filter naming one of them needs no
  * dynamic fetch -- exactly as `BASE_INDICATOR_COLUMN_PROPS` assumes on the app side.
  */
-const BASE_TECHNICAL_COLUMNS = [
+const BASE_TECHNICAL_COLUMNS: readonly string[] = [
   'SMA20',
   'SMA50',
   'SMA200',
@@ -63,7 +64,10 @@ const BASE_TECHNICAL_COLUMNS = [
   'MACD.macd',
   'ATR',
   'relative_volume_10d_calc',
-] as const;
+  // The price extremes ride every row for the same reason: they take no parameters, so there is
+  // nothing to fetch dynamically, and six filters read the same ten numbers.
+  ...SCANNER_EXTREME_COLUMNS,
+];
 
 /** Numeric fundamentals that populate named `ScannerRow` props, keyed by that same prop name. */
 const FUNDAMENTAL_FIELDS = [

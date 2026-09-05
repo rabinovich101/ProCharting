@@ -1,6 +1,7 @@
 import {
   SCANNER_INDICATOR_LENGTHS,
   SCANNER_INDICATOR_LINES,
+  scannerExtremeColumn,
   averageTrueRangeValues,
   calculateBollingerBands,
   calculateDmiSeries,
@@ -20,6 +21,7 @@ import {
   simpleMovingAverageValues,
   volumeWeightedMovingAverageValues,
   type Candle,
+  type ScannerExtremePeriod,
   type ScannerIndicatorField,
   type Series,
 } from '../../../packages/scanner-core/src/index.ts';
@@ -63,6 +65,25 @@ const PERFORMANCE_WINDOWS: ReadonlyArray<readonly [string, number]> = [
   ['Perf.6M', 182 * DAY_MS],
   ['Perf.Y', 365 * DAY_MS],
 ];
+
+/**
+ * Calendar windows for the price extremes, timeframe-independent for the same reason the
+ * performance columns are: a 52-week high has to mean the same span whichever interval the scan
+ * runs on. `All` is deliberately absent -- it reaches further back than the tail this function is
+ * handed, so it arrives as an argument instead.
+ */
+const EXTREME_WINDOWS: ReadonlyArray<readonly [Exclude<ScannerExtremePeriod, 'All'>, number]> = [
+  ['52W', 364 * DAY_MS],
+  ['1M', 30 * DAY_MS],
+  ['3M', 91 * DAY_MS],
+  ['6M', 182 * DAY_MS],
+];
+
+/** A series' extremes over its whole stored history, which outruns the snapshot's tail. */
+export interface SeriesExtremes {
+  high: number;
+  low: number;
+}
 
 export interface SeriesMetrics {
   asOf: number;
@@ -126,6 +147,34 @@ const performanceOver = (candles: Candle[], asOf: number, windowMs: number): num
   return ((close - anchor.close) / anchor.close) * 100;
 };
 
+/**
+ * The highest high or lowest low of the trailing window, or null when the series does not reach
+ * back past the window's start -- the same distinction `performanceOver` draws, and for the same
+ * reason: a listing eight months old has no 52-week high, it does not have a lower one.
+ *
+ * The window is the bars at or after its opening instant; the older bar is read only as proof
+ * that the series predates the window.
+ */
+const extremeOver = (
+  candles: Candle[],
+  asOf: number,
+  windowMs: number,
+  side: 'high' | 'low',
+): number | null => {
+  const opened = asOf - windowMs;
+  if (candles.length === 0 || candles[0].time > opened) return null;
+  let extreme: number | null = null;
+  for (let index = candles.length - 1; index >= 0; index -= 1) {
+    const candle = candles[index];
+    if (candle.time < opened) break;
+    const reading = side === 'high' ? candle.high : candle.low;
+    if (!Number.isFinite(reading)) continue;
+    if (extreme === null) extreme = reading;
+    else extreme = side === 'high' ? Math.max(extreme, reading) : Math.min(extreme, reading);
+  }
+  return extreme;
+};
+
 const performanceYtd = (candles: Candle[], asOf: number): number | null => {
   const yearStart = Date.UTC(new Date(asOf).getUTCFullYear(), 0, 1);
   let anchor: Candle | null = null;
@@ -158,7 +207,10 @@ const averageOfLast = (values: readonly number[], period: number): number | null
  * average and no indicator, and writing zeros for it would make an empty series look like a flat
  * one to every filter.
  */
-export const computeSeriesMetrics = (candles: Candle[]): SeriesMetrics | null => {
+export const computeSeriesMetrics = (
+  candles: Candle[],
+  allTime?: SeriesExtremes | null,
+): SeriesMetrics | null => {
   if (candles.length < 2) return null;
 
   const last = candles[candles.length - 1];
@@ -206,6 +258,19 @@ export const computeSeriesMetrics = (candles: Candle[]): SeriesMetrics | null =>
     put(values, key, performanceOver(candles, last.time, windowMs));
   }
   put(values, 'Perf.YTD', performanceYtd(candles, last.time));
+
+  for (const [period, windowMs] of EXTREME_WINDOWS) {
+    const asOf = last.time;
+    put(values, scannerExtremeColumn('high', period), extremeOver(candles, asOf, windowMs, 'high'));
+    put(values, scannerExtremeColumn('low', period), extremeOver(candles, asOf, windowMs, 'low'));
+  }
+  // `All` is aggregated over the whole stored series rather than this tail, so it is written only
+  // when the caller supplied it. An absent key cannot match a filter, which is the honest answer
+  // when the series' true extremes are not known here.
+  if (allTime) {
+    put(values, scannerExtremeColumn('high', 'All'), allTime.high);
+    put(values, scannerExtremeColumn('low', 'All'), allTime.low);
+  }
 
   for (const length of SCANNER_INDICATOR_LENGTHS.sma) {
     putSeries(values, previousValues, column('sma', length), simpleMovingAverageValues(closes, Number(length)));

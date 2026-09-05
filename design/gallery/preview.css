@@ -2552,6 +2552,11 @@ html, body {
 }
 .pc-scanner-filter-option:hover,
 .pc-scanner-filter-option.is-hover { background: var(--surface-2); }
+.pc-scanner-filter-option.is-selected { background: var(--surface-2); }
+.pc-scanner-filter-option-check {
+  color: var(--accent);
+  float: right;
+}
 
 @media (max-width: 720px) {
   .pc-scanner-filter-command { overflow-x: auto; }

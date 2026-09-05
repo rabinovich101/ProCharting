@@ -1874,6 +1874,27 @@ queue drains, after which coverage ramps back symbol by symbol rather than retur
 is no staged or blue-green path for this; deploy a bump in a market-closed window, and size it from
 `snapshotBatchSize` × `snapshotConcurrency` against the universe times the maintained intervals.
 
+The price extremes are the one family with a key per *window* rather than per parameter:
+`High.52W`, `High.1M`, `High.3M`, `High.6M`, `High.All` and their `Low.` twins. They carry no
+timeframe suffix because the windows are wall-clock, exactly like the `Perf.*` columns — a 52-week
+high has to mean the same span whichever interval the scan runs on — and `computeSeriesMetrics`
+already holds the tail they are measured over, so they cost no extra read. A series that does not
+reach back through a window gets **no key** rather than a shorter window's answer, the same
+distinction `performanceOver` draws: a listing eight months old has no 52-week high.
+
+`All` is the exception, and the reason is `snapshotBars`. The tail is bounded at 1,000 bars, so an
+all-time high taken from it would silently be a four-year high. `selectCandleExtremes` aggregates
+`max(high)/min(low)` over the whole stored series for the batch — one indexed range scan per symbol
+under the `market_candles` primary key — and the worker passes it in beside the tail. A symbol the
+aggregate has no row for simply has no `All` keys.
+
+Six filters read those ten numbers. `newHigh`/`newLow` are window-valued (`{operator: 'is', value:
+'52W'}`) and compare the **bar's** high or low against the level, because a new high is an event the
+bar either printed or did not. `percentOfHigh`, `percentOffHigh`, `percentAboveLow` and
+`percentOfLow` carry the window in `length` and read the **close** against the same level, because
+"how far is this from its high" is a question about the price. Both derive from one stored level, so
+they cannot disagree about where the high is.
+
 Two values deliberately have no stored key. `atrPercent` shares the `ATR` column upstream and is
 derived as `ATR / price * 100` on both sides. Ichimoku's `spanA`/`spanB` run past the last candle
 because they are displaced forward; they are trimmed so `Lead1`/`Lead2` report the cloud at the
@@ -1887,6 +1908,11 @@ periods at the refine candidate limit or demand a whole re-snapshot per grid poi
 
 Indexed scalars (`quote_volume`, `change_percent`, `rsi`, `sma_50`, …) are GENERATED from `values`
 rather than written beside it, so a hot column cannot drift from the metric it indexes.
+
+The extremes ride `BASE_TECHNICAL_COLUMNS` rather than becoming named `ScannerRow` props. That is
+deliberate: a named numeric prop is forced into `SCANNER_SORT_KEYS` by the exhaustiveness assertion
+at `query.ts:96-106`, which would make these sortable table columns — a larger change than the
+filters need, and one the results table has no column for yet.
 
 ### One filter evaluator, not two
 

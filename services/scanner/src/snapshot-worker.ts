@@ -6,6 +6,7 @@ import {
   deleteSnapshotRows,
   releaseRefresh,
   selectCandleRevision,
+  selectCandleExtremes,
   selectCandleTails,
   upsertSnapshotRows,
   type Db,
@@ -105,10 +106,15 @@ export const drainSnapshotQueue = async (
       interval: unit.interval,
     }));
     try {
-      const series = await selectCandleTails(db, unit.venue, unit.symbols, unit.interval, options.bars);
+      // The tail feeds every windowed metric; the extremes read the whole stored history, which
+      // is the only way "All Time" can mean what it says. Both are one round trip per batch.
+      const [series, allTime] = await Promise.all([
+        selectCandleTails(db, unit.venue, unit.symbols, unit.interval, options.bars),
+        selectCandleExtremes(db, unit.venue, unit.symbols, unit.interval),
+      ]);
       const rows: SnapshotRow[] = [];
       for (const entry of series) {
-        const metrics = computeSeriesMetrics(entry.candles);
+        const metrics = computeSeriesMetrics(entry.candles, allTime.get(entry.symbol));
         const key = { venue: unit.venue, symbol: entry.symbol, interval: unit.interval };
         // Too little history to describe anything. Removing the row is deliberate: a stale snapshot
         // for a delisted or emptied series would keep answering scans with numbers nothing backs.
