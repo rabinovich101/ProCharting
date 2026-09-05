@@ -6,7 +6,8 @@ import { stripExchangePrefix, type Venue } from './symbol-venue.ts';
 export { selectSettledCandlePrefix };
 
 export const CANDLE_SNAPSHOT_CACHE_VERSION = 1 as const;
-export const CANDLE_SNAPSHOT_SCHEMA_GENERATION = 1;
+// Retire cached history written before SIP included spin-offs with split adjustments.
+export const CANDLE_SNAPSHOT_SCHEMA_GENERATION = 2;
 export const CANDLE_SNAPSHOT_SESSION = 'regular';
 export const CANDLE_SNAPSHOT_ADJUSTMENT = 'split-adjusted';
 export const CANDLE_SNAPSHOT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
