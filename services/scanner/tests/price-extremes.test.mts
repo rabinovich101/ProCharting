@@ -8,6 +8,12 @@ import {
   isScannerFieldFilter,
   isScannerFieldFilterActive,
   matchesScannerFieldFilter,
+  collectScannerCustomExtremePeriods,
+  isScannerExtremePeriod,
+  isScannerPrecomputedExtremePeriod,
+  parseScannerExtremePeriod,
+  scannerExtremeWindowStart,
+  type ScannerExtremeDistanceField,
   type ScannerFieldFilter,
 } from '../../../packages/scanner-core/src/index.ts';
 import { loadScannerBaseRows, loadScannerTechnicals } from '../src/rows.ts';
@@ -136,7 +142,7 @@ test('custom percentages reject invalid bounds before a filter can be applied or
     { value: '101' },
     { value: 'Infinity' },
     { value: 'NaN' },
-    { length: '2Y' },
+    { length: '11Y' },
     { operator: 'between', value: '5' },
     { operator: 'between', value: '5', valueTo: '3' },
     { operator: 'between', value: '5', valueTo: '101' },
@@ -157,5 +163,77 @@ test('custom percentages reject invalid bounds before a filter can be applied or
   ] as ScannerFieldFilter[]) {
     assert.equal(isScannerFieldFilterActive(filter), true, JSON.stringify(filter));
     assert.equal(isScannerFieldFilter(filter), true, JSON.stringify(filter));
+  }
+});
+
+test('custom periods validate whole calendar counts and keep fixed presets recognizable', () => {
+  for (const period of ['1D', '3650D', '50W', '520W', '120M', '1Y', '10Y', 'All']) {
+    assert.equal(isScannerExtremePeriod(period), true, period);
+  }
+  for (const period of ['', '0D', '-1W', '1.5M', '01Y', '1w', ' 50W', '3651D', '521W', '121M', '11Y', '1e2D']) {
+    assert.equal(isScannerExtremePeriod(period), false, period);
+  }
+  assert.deepEqual(parseScannerExtremePeriod('50W'), { count: 50, unit: 'W' });
+  assert.equal(parseScannerExtremePeriod('All'), null);
+  assert.equal(isScannerPrecomputedExtremePeriod('52W'), true);
+  assert.equal(isScannerPrecomputedExtremePeriod('50W'), false);
+});
+
+test('custom calendar windows clamp month ends and years without changing UTC clock time', () => {
+  const stamp = Date.UTC(2024, 2, 31, 14, 30);
+  assert.equal(scannerExtremeWindowStart(stamp, '1M'), Date.UTC(2024, 1, 29, 14, 30));
+  assert.equal(scannerExtremeWindowStart(Date.UTC(2024, 1, 29, 14, 30), '1Y'), Date.UTC(2023, 1, 28, 14, 30));
+  assert.equal(scannerExtremeWindowStart(stamp, '50W'), stamp - 350 * 86_400_000);
+  assert.equal(scannerExtremeWindowStart(stamp, '3D'), stamp - 3 * 86_400_000);
+  assert.equal(scannerExtremeWindowStart(stamp, 'All'), null);
+});
+
+test('custom requests deduplicate high and low windows and omit precomputed or invalid filters', () => {
+  assert.deepEqual(collectScannerCustomExtremePeriods([
+    { field: 'percentOffHigh', operator: 'gte', value: '80', length: '50W' },
+    { field: 'percentAboveLow', operator: 'between', value: '30', valueTo: '35', length: '50W' },
+    { field: 'newHigh', operator: 'is', value: '2Y' },
+    { field: 'newLow', operator: 'is', value: 'All' },
+    { field: 'percentOffHigh', operator: 'gte', value: '-1', length: '4Y' },
+    { field: 'percentAboveLow', operator: 'gte', value: '10', length: '52W' },
+  ]), ['50W', '2Y']);
+});
+
+test('all percentage directions and comparators retain exact decimal boundaries', async () => {
+  const { rows: [base] } = await loadRows([rawRow('BOUNDARY')]);
+  const cases: Array<{ field: ScannerExtremeDistanceField; price: number }> = [
+    { field: 'percentOffHigh', price: 67 },
+    { field: 'percentAboveHigh', price: 133 },
+    { field: 'percentAboveLow', price: 133 },
+    { field: 'percentBelowLow', price: 67 },
+  ];
+  for (const { field, price } of cases) {
+    const row = { ...base, price, technicals: { 'High.50W': 100, 'Low.50W': 100 } };
+    const filter: ScannerFieldFilter = { field, operator: 'between', value: '30', valueTo: '35', length: '50W' };
+    assert.equal(isScannerFieldFilter(filter), true, field);
+    assert.equal(matchesScannerFieldFilter(row, filter), true, field);
+    assert.equal(matchesScannerFieldFilter(row, { ...filter, value: '34' }), false, field);
+    for (const operator of ['eq', 'gte', 'lte', 'gt', 'lt'] as const) {
+      assert.equal(matchesScannerFieldFilter(row, { ...filter, operator, value: '33' }), !['gt', 'lt'].includes(operator), `${field} ${operator}`);
+    }
+  }
+});
+
+test('percentage threshold inequalities preserve signed distances across the reference level', async () => {
+  const { rows: [row] } = await loadRows([rawRow('SIGNED', SCANNER_ALGO_VERSION, 95)]);
+  row.technicals = { 'High.52W': 100, 'Low.52W': 90 };
+  const aboveHigh: ScannerFieldFilter = { field: 'percentAboveHigh', operator: 'lte', value: '5', length: '52W' };
+  const belowLow: ScannerFieldFilter = { field: 'percentBelowLow', operator: 'lte', value: '5', length: '52W' };
+  assert.equal(matchesScannerFieldFilter(row, aboveHigh), true);
+  assert.equal(matchesScannerFieldFilter(row, belowLow), true);
+  assert.equal(matchesScannerFieldFilter(row, { ...aboveHigh, operator: 'gte' }), false);
+  assert.equal(matchesScannerFieldFilter(row, { ...belowLow, operator: 'gte' }), false);
+});
+
+test('custom below-side bounds stop at 100 percent and above-side bounds may exceed 100', () => {
+  for (const field of ['percentOffHigh', 'percentBelowLow', 'percentAboveHigh', 'percentAboveLow'] as const) {
+    const filter: ScannerFieldFilter = { field, operator: 'gte', value: '101', length: '50W' };
+    assert.equal(isScannerFieldFilter(filter), field.includes('Above'), field);
+    assert.equal(isScannerFieldFilter({ ...filter, value: '-1' }), false, field);
   }
 });

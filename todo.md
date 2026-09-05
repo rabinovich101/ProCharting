@@ -4668,3 +4668,57 @@ the existing Kubernetes manifest policy/schema suite validates all 151 resources
 provided through an ephemeral uv environment for that check, without adding a project dependency.
 Temporary screenshots, browser output, SSH adapters and the local database were cleaned. Delivery
 branch: codex/fix-scanner-price-extremes. The original revert branch remains intact.
+
+
+# Scanner two-entry high/low Custom filters (2026-09-05)
+
+## Plan
+Keep only New high and New low in the extreme filter catalog, with TradingView period presets and Custom. Custom supports calendar day/week/month/year counts, including 50 weeks, an above/below direction, and percentage comparisons including inclusive ranges. Preserve existing saved filter meanings while consolidating their presentation. Use the existing scanner feature boundaries and shared query contract; aggregate custom daily windows across the complete candidate universe without a version reset or candidate truncation. Work in the isolated codex/scanner-high-low-custom worktree and preserve concurrent work and .env.
+
+## Checklist
+- [x] Inspect existing scanner, design rules, branch state, and period limitations.
+- [x] Draw and promote the two-entry menu and custom editor in the gallery.
+- [x] Add validated custom calendar periods and percentage directions to scanner-core and the scanner service.
+- [x] Consolidate catalog, editing, chip labels and saved-filter compatibility.
+- [x] Verify full-universe calculations, missing-history handling, and percentage boundary cases.
+- [x] Run scanner unit/service checks and Playwright with browser DevTools diagnostics.
+- [x] Review changes, update ARCHITECTURE.md and this review, commit, push, and clean artifacts.
+
+## Review
+Only New high and New low remain in the extreme catalog. The TradingView five-period menu
+includes Custom, with a numeric calendar period, above/below direction, all six numeric
+comparisons and percentage ranges. Across high/low supports bounds on opposite sides of the
+reference. The feature-owned component keeps draft state local; the pure helper converts old
+price-ratio filters without changing matching prices. Percentage identities now include
+normalized conditions/bounds so editing a legacy ratio cannot delete a complementary chip.
+
+Custom calendar windows aggregate daily SQL ranges for every eligible stock before pagination
+or the separate capped technical pass. Queries bind to each daily snapshot's timestamp and
+exclude later candles; missing coverage is explicit and strict exports reject it. No snapshot
+version bump, deletion, or baseline rebuild is required. A shared four-query limiter and bounded
+30-second cache/coalescing protect the pool and reuse pagination/percentage-only requests.
+
+Browser testing found and reproduced an aborted JSON body-read race that asserted null as a
+scanner response and crashed a deferred React row update. The client now propagates aborts and
+rejects malformed successful envelopes through the normal retryable error surface.
+
+Validation: 137 scanner service tests and service TypeScript pass. The app scanner query suite
+includes calendar/directional boundaries and 48 legacy ratio-conversion equivalence cases.
+The full browser suite passed 88/88; after the final identity fix, all 43 affected cases
+passed, for 89 unique verified browser cases. Independent review reproduced the original
+collision and verified unchanged before/after results after its repair. The gallery was promoted and checked in both
+themes; app/gallery normal geometry is 340 x 428 pixels, with mobile viewport fitting and empty
+Chrome DevTools runtime/error diagnostics. Invalid inputs use the existing negative token.
+Actual PostgreSQL temporal/coverage checks passed in an isolated temporary database. A
+12,578-symbol benchmark with 400 daily candles per symbol plus an old boundary row (about
+5.04 million rows) completed a 50-week full-universe scan in 7.7 seconds cold and exercised
+26 SQL batches; this is not a benchmark of ten complete years of candles. The database was
+dropped. Coalescing tests reduced 16 identical concurrent scans to one set of range queries.
+
+Changed app production files pass ESLint with only six existing non-null-assertion warnings.
+New-file formatting and diff whitespace checks pass. App TypeScript reports only the existing
+local dependency error resolving mdx/types; no new application type errors remain. The user’s
+other stock-snapshot checkout and .env remain untouched.
+
+Delivery: codex/scanner-high-low-custom. Browser artifacts, traces and temporary SQL databases
+were removed. The isolated scanner worktree contains only this change.

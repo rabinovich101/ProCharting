@@ -507,3 +507,61 @@ test('coverage reports a complete search when no condition is rebuilt per scan',
     complete: true,
   });
 });
+
+const withCustomExtremes = (base: FakeState, incomplete: string[] = []) => ({
+  query: async (text: string, params: unknown[] = []) => {
+    if (text.includes('as windows(symbol, period, as_of, opened)')) {
+      const symbols = params[1] as string[];
+      const periods = params[2] as string[];
+      return {
+        rows: symbols.map((symbol, index) => ({
+          symbol, period: periods[index], high: 200, low: 100,
+          complete: !incomplete.includes(symbol),
+        })),
+      };
+    }
+    return fakeDb(base).query(text, params);
+  },
+}) as never;
+
+const customLowQuery = () => query({
+  limit: 0,
+  fieldFilters: [{ field: 'percentAboveLow', operator: 'between', value: '30', valueTo: '35', length: '50W' }],
+});
+
+test('custom price percentages search the whole universe in strict mode regardless of the technical cap', async () => {
+  state.baseRows = Array.from({ length: 2_501 }, (_, index) => baseRow(`S${index}`, {
+    close: index === 2_500 ? 133 : 150,
+    quote_volume: index === 2_500 ? 1 : 1_000_000,
+  }));
+  state.metricsCount = state.baseRows.length;
+  const result = await runScan(withCustomExtremes(state), customLowQuery(), {
+    ...OPTIONS, strict: true, refineMaxCandidates: 1,
+  });
+  assert.equal(result.coverage.universe, 2_501);
+  assert.deepEqual(result.coverage.localSeries, { candidates: 2_501, evaluated: 2_501, complete: true });
+  assert.equal(result.total, 1);
+  assert.equal(result.rows[0].symbol, 'S2500');
+  assert.deepEqual(result.warnings, []);
+});
+
+test('custom periods can enrich compatible baseline snapshots without waiting for a version rebuild', async () => {
+  state.baseRows = state.baseRows.map((row) => ({ ...row, algo_version: 'scanner-v4', close: 133 }));
+  const result = await runScan(withCustomExtremes(state), customLowQuery(), { ...OPTIONS, strict: true });
+  assert.equal(result.total, 2);
+  assert.deepEqual(result.warnings, []);
+});
+
+test('a custom window missing history warns on interactive scans and refuses strict exports', async () => {
+  state.baseRows = state.baseRows.map((row) => ({ ...row, close: 133 }));
+  const db = withCustomExtremes(state, ['MSFT']);
+  const result = await runScan(db, customLowQuery(), OPTIONS);
+  assert.equal(result.coverage.universe, 2);
+  assert.equal(result.total, 1);
+  assert.deepEqual(result.coverage.localSeries, { candidates: 2, evaluated: 1, complete: false });
+  assert.match(result.warnings.join(' '), /unavailable for 1 of 2 candidates/);
+  await assert.rejects(() => runScan(db, customLowQuery(), { ...OPTIONS, strict: true }), ScanUnavailableError);
+  const unfiltered = await runScan(db, query(), { ...OPTIONS, strict: true });
+  assert.equal(unfiltered.total, 2);
+  assert.deepEqual(unfiltered.warnings, []);
+});
