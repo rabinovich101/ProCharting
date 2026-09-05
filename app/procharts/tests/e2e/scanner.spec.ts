@@ -696,15 +696,15 @@ test('shows the normal empty state and clears it immediately when filters reset'
 
   try {
     await resetFilters.click();
-    await expect(
-      resultsPanel.getByText('Scanning selected markets…', { exact: true }),
-    ).toBeVisible();
+    await expect(resultsPanel.locator('[aria-busy]')).toHaveAttribute('aria-busy', 'true');
+    await expect(resultsPanel.locator('tbody tr').first()).toBeVisible();
     await expect(normalEmptyState).toHaveCount(0);
   } finally {
     releaseDelayedResponse();
   }
 
   await expect(normalEmptyState).toBeVisible();
+  await expect(resultsPanel.locator('[aria-busy]')).toHaveAttribute('aria-busy', 'false');
 });
 
 test('downloads the current scanner result set as CSV and PDF', async ({ page }) => {
@@ -3161,3 +3161,182 @@ test('screens new highs and lows by window, and the distance from them by percen
     page.getByRole('button', { name: '% of 3-month high greater than or equal 81' }),
   ).toBeVisible();
 });
+
+for (const extreme of [
+  {
+    event: 'New high',
+    field: 'newHigh',
+    distance: 'percentOffHigh',
+    measure: 'percentOfHigh',
+    side: 'high',
+    relation: 'below',
+    value: '81',
+  },
+  {
+    event: 'New low',
+    field: 'newLow',
+    distance: 'percentAboveLow',
+    measure: 'percentOfLow',
+    side: 'low',
+    relation: 'above',
+    value: '3',
+  },
+] as const) {
+  test(`customizes ${extreme.event} without retaining the new-extreme condition`, async ({
+    page,
+  }) => {
+    await installMocks(page);
+    const submittedFilters: Array<Array<Record<string, string>>> = [];
+    page.on('request', (request) => {
+      const requestUrl = new URL(request.url());
+      if (requestUrl.pathname === '/api/scanner') {
+        submittedFilters.push(JSON.parse(requestUrl.searchParams.get('filters') ?? '[]'));
+      }
+    });
+    await page.goto('/scanner');
+    await expect(page.getByRole('link', { name: 'Open AAPL chart' })).toBeVisible();
+
+    await addScannerFilter(page, extreme.event);
+    const editor = page.locator('#scanner-filter-dialog');
+    await editor.getByRole('button', { name: '52 weeks', exact: true }).click();
+    await expect
+      .poll(() => submittedFilters.at(-1))
+      .toEqual([{ field: extreme.field, operator: 'is', value: '52W' }]);
+    const eventChip = page.getByRole('button', { name: `${extreme.event} 52 weeks`, exact: true });
+    await eventChip.click();
+    await editor.getByRole('button', { name: /Customize/ }).click();
+    await expect(editor.getByRole('combobox', { name: 'Period' })).toHaveValue('52W');
+    await expect(editor.getByRole('combobox', { name: 'Measure' })).toHaveValue(extreme.distance);
+
+    const value = editor.getByRole('textbox', { name: 'Value', exact: true });
+    const apply = editor.getByRole('button', { name: 'Apply', exact: true });
+    await value.fill('');
+    await expect(apply).toBeDisabled();
+    await value.fill('invalid');
+    await expect(apply).toBeDisabled();
+    await value.fill(extreme.value);
+    await editor.getByRole('combobox', { name: 'Condition' }).selectOption('gte');
+    await apply.click();
+    await expect
+      .poll(() => submittedFilters.at(-1))
+      .toEqual([{ field: extreme.distance, operator: 'gte', value: extreme.value, length: '52W' }]);
+    await expect(eventChip).toHaveCount(0);
+    const distanceChip = page.getByRole('button', {
+      name: `% ${extreme.relation} 52-week ${extreme.side} greater than or equal ${extreme.value}`,
+      exact: true,
+    });
+    await expect(distanceChip).toBeVisible();
+
+    // Dismissing an edited draft preserves the submitted percentage and period.
+    await distanceChip.click();
+    await expect(value).toHaveValue(extreme.value);
+    await value.fill('20');
+    await editor.getByRole('combobox', { name: 'Period' }).selectOption('1M');
+    await page.keyboard.press('Escape');
+    await distanceChip.click();
+    await expect(value).toHaveValue(extreme.value);
+    await expect(editor.getByRole('combobox', { name: 'Period' })).toHaveValue('52W');
+
+    // Switching the reading replaces the same chip; it must not AND two readings together.
+    await editor.getByRole('combobox', { name: 'Period' }).selectOption('3M');
+    await editor.getByRole('combobox', { name: 'Measure' }).selectOption(extreme.measure);
+    await editor.getByRole('combobox', { name: 'Condition' }).selectOption('lt');
+    await value.fill('81');
+    await apply.click();
+    await expect
+      .poll(() => submittedFilters.at(-1))
+      .toEqual([{ field: extreme.measure, operator: 'lt', value: '81', length: '3M' }]);
+    await expect(distanceChip).toHaveCount(0);
+    const ratioChip = page.getByRole('button', {
+      name: `% of 3-month ${extreme.side} less than 81`,
+      exact: true,
+    });
+    await ratioChip.click();
+    await expect(value).toHaveValue('81');
+    await expect(editor.getByRole('combobox', { name: 'Period' })).toHaveValue('3M');
+    await expect(editor.getByRole('combobox', { name: 'Measure' })).toHaveValue(extreme.measure);
+    await expect(editor.getByRole('combobox', { name: 'Condition' })).toHaveValue('lt');
+    await page.keyboard.press('Escape');
+    await page
+      .getByRole('button', { name: `Remove % of 52-week ${extreme.side} filter`, exact: true })
+      .click();
+    await expect(page.getByLabel('Applied filters')).toHaveCount(0);
+    await expect.poll(() => submittedFilters.at(-1)).toEqual([]);
+    await expect(page.getByRole('link', { name: 'Open AAPL chart' })).toBeVisible();
+
+    await addScannerFilter(page, extreme.event);
+    await editor.getByRole('button', { name: /Customize/ }).click();
+    await value.fill(extreme.value);
+    await editor.getByRole('button', { name: 'Back to preset conditions' }).click();
+    await expect(editor).toHaveAccessibleName(`${extreme.event} filter`);
+    await expect(editor.getByRole('button', { name: '52 weeks', exact: true })).toBeVisible();
+    await expect(editor.getByRole('combobox', { name: 'Measure' })).toHaveCount(0);
+    await editor.getByRole('button', { name: '52 weeks', exact: true }).click();
+    await expect(eventChip).toBeVisible();
+    await page.getByRole('button', { name: 'Reset options' }).click();
+    await expect(page.getByLabel('Applied filters')).toHaveCount(0);
+    await expect.poll(() => submittedFilters.at(-1)).toEqual([]);
+    await expect(page.getByRole('link', { name: 'Open AAPL chart' })).toBeVisible();
+  });
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  for (const viewport of [
+    { width: 1440, height: 1000 },
+    { width: 390, height: 844 },
+  ]) {
+    test(`keeps extreme customization usable at ${viewport.width}px with ${colorScheme} system colors`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ colorScheme });
+      await installMocks(page);
+      const devtools = await page.context().newCDPSession(page);
+      const runtimeErrors: string[] = [];
+      devtools.on('Runtime.exceptionThrown', ({ exceptionDetails }) => {
+        runtimeErrors.push(exceptionDetails.exception?.description ?? exceptionDetails.text);
+      });
+      devtools.on('Log.entryAdded', ({ entry }) => {
+        if (entry.level === 'error' && entry.source === 'javascript')
+          runtimeErrors.push(entry.text);
+      });
+      await devtools.send('Runtime.enable');
+      await devtools.send('Log.enable');
+      await page.goto('/scanner');
+      // Scanner has an explicit light palette regardless of the operating system preference.
+      await expect(page.locator('main')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+      for (const event of ['New high', 'New low']) {
+        await addScannerFilter(page, event);
+        const editor = page.locator('#scanner-filter-dialog');
+        await editor.getByRole('button', { name: /Customize/ }).click();
+        await expect(editor.getByRole('combobox', { name: 'Period' })).toBeVisible();
+        await expect(editor.getByRole('combobox', { name: 'Measure' })).toBeVisible();
+        await expect(editor.getByRole('combobox', { name: 'Condition' })).toBeVisible();
+        await editor.getByRole('textbox', { name: 'Value', exact: true }).fill('3');
+        await expect(editor.getByRole('button', { name: 'Apply', exact: true })).toBeEnabled();
+        await expect
+          .poll(async () => {
+            const box = await editor.boundingBox();
+            const inset = viewport.width <= 720 ? 12 : 20;
+            return Boolean(
+              box &&
+                box.x >= inset - 1 &&
+                box.y >= inset - 1 &&
+                box.x + box.width <= viewport.width - inset + 1 &&
+                box.y + box.height <= viewport.height - inset + 1,
+            );
+          })
+          .toBe(true);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        ).toBe(true);
+        await page.screenshot({
+          path: testInfo.outputPath(`${event.replace(' ', '-').toLowerCase()}.png`),
+        });
+        await editor.getByRole('button', { name: 'Close filters' }).click();
+      }
+      expect(runtimeErrors).toEqual([]);
+      await devtools.detach();
+    });
+  }
+}

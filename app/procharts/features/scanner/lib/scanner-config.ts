@@ -125,7 +125,7 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   newHigh: 'New high',
   newLow: 'New low',
   percentOfHigh: '% of 52-week high',
-  percentOffHigh: '% off 52-week high',
+  percentOffHigh: '% below 52-week high',
   percentAboveLow: '% above 52-week low',
   percentOfLow: '% of 52-week low',
   analystRating: 'Analyst rating',
@@ -907,22 +907,44 @@ const extremeDistanceLabel = (
 ): string => {
   const phrase = extremePeriodPhrase(period);
   if (field === 'percentOfHigh') return `% of ${phrase} high`;
-  if (field === 'percentOffHigh') return `% off ${phrase} high`;
+  if (field === 'percentOffHigh') return `% below ${phrase} high`;
   if (field === 'percentAboveLow') return `% above ${phrase} low`;
   return `% of ${phrase} low`;
 };
 
 /**
- * New high and New low are a window and nothing else -- there is no number to type, so the list
- * of windows is the whole editor and there is no manual escape hatch behind it. The window rides
- * in `value` for the same reason.
+ * Keep the reference's one-tap windows alongside the requested custom percentage editor.
  */
 const newExtremePresetSet = (kind: 'high' | 'low'): FilterPresetSet => ({
   title: kind === 'high' ? 'New high' : 'New low',
   presets: SCANNER_EXTREME_PERIODS.map((period) =>
     filterPreset(period, EXTREME_PERIOD_LABELS[period], undefined, 'is', period),
   ),
+  manualLabel: 'Customize…',
 });
+
+const HIGH_EXTREME_MEASURES: { field: ScannerExtremeDistanceField; label: string }[] = [
+  { field: 'percentOffHigh', label: '% below high' },
+  { field: 'percentOfHigh', label: '% of high' },
+];
+const LOW_EXTREME_MEASURES: { field: ScannerExtremeDistanceField; label: string }[] = [
+  { field: 'percentAboveLow', label: '% above low' },
+  { field: 'percentOfLow', label: '% of low' },
+];
+
+const newExtremeFieldForDistance = (field: ScannerExtremeDistanceField): 'newHigh' | 'newLow' =>
+  field === 'percentOffHigh' || field === 'percentOfHigh' ? 'newHigh' : 'newLow';
+
+const extremeDistanceMeasures = (field: ScannerExtremeDistanceField) =>
+  newExtremeFieldForDistance(field) === 'newHigh' ? HIGH_EXTREME_MEASURES : LOW_EXTREME_MEASURES;
+
+const extremeDistanceHint = (field: ScannerExtremeDistanceField): string => {
+  if (field === 'percentOffHigh')
+    return '81% below a high of 100 means a price of 19. For a price of 81, choose % of high.';
+  if (field === 'percentOfHigh') return '81% of a high of 100 means a price of 81 (19% below it).';
+  if (field === 'percentAboveLow') return '3% above a low of 100 means a price of 103.';
+  return '103% of a low of 100 means a price of 103 (3% above it).';
+};
 
 const SECTOR_OPTIONS = [
   'Commercial services',
@@ -1640,6 +1662,9 @@ export {
   INDICATOR_TIMEFRAME_SUMMARIES,
   EXTREME_PERIOD_LABELS,
   extremeDistanceLabel,
+  extremeDistanceMeasures,
+  extremeDistanceHint,
+  newExtremeFieldForDistance,
   extremePeriodLabel,
   extremePeriodPhrase,
   filterFieldMatchesSearch,

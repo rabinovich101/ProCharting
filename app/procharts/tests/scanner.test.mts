@@ -2689,7 +2689,7 @@ assert.equal(
   false,
 );
 assert.equal(
-  matchesExtreme({ field: 'percentOffHigh', operator: 'lte', value: '999' }, bareRow),
+  matchesExtreme({ field: 'percentOffHigh', operator: 'lte', value: '100' }, bareRow),
   false,
 );
 

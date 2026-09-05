@@ -3528,3 +3528,82 @@ html, body {
   opacity: 0.28;
   text-decoration: line-through;
 }
+.pc-scanner-filter-panel[data-extreme-editor] {
+  font-size: var(--type-body-dense-size);
+  line-height: 1.43;
+  padding: 0;
+}
+[data-extreme-editor] .pc-scanner-filter-panel-head {
+  display: grid;
+  grid-template-columns: 30px 1fr 30px;
+  margin: 0;
+  padding: 0 var(--space-4);
+}
+.pc-scanner-extreme-body {
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+}
+[data-extreme-editor] .pc-scanner-filter-parameters {
+  padding-bottom: var(--space-6);
+}
+[data-extreme-editor] .pc-scanner-filter-parameter select,
+[data-extreme-editor] .pc-scanner-filter-value {
+  background: var(--surface-1);
+  border-radius: var(--radius-sm);
+}
+.pc-scanner-extreme-field {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-3) 9px 5px;
+}
+.pc-scanner-extreme-field > span {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  text-transform: uppercase;
+}
+.pc-scanner-extreme-field > select {
+  background: transparent;
+  border: 0;
+  color: var(--text-strong);
+  font: inherit;
+  font-size: var(--type-body-dense-size);
+  height: 22px;
+  min-width: 0;
+  width: 100%;
+}
+[data-extreme-editor] .pc-scanner-filter-value input {
+  height: 32px;
+  padding: 0;
+}
+.pc-scanner-extreme-field:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--focus-ring);
+}
+.pc-scanner-extreme-hint {
+  color: var(--text-muted);
+  font-size: var(--type-label-dense-size);
+  line-height: 1.35;
+  margin: -6px 1px 0;
+}
+.pc-scanner-extreme-actions {
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 -14px -14px;
+  padding: var(--space-5) 14px;
+}
+.pc-scanner-extreme-actions button {
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  color: var(--accent-contrast);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--type-control-size);
+  height: 32px;
+  padding: 0 14px;
+}

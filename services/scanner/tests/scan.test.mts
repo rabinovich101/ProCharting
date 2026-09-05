@@ -3,6 +3,7 @@ import { beforeEach, test } from 'node:test';
 
 import {
   DEFAULT_SCANNER_FILTERS,
+  SCANNER_ALGO_VERSION,
   type ScannerQuery,
 } from '../../../packages/scanner-core/src/index.ts';
 import {
@@ -39,10 +40,15 @@ interface FakeState {
   fundamentalsAgeMs: number | null;
   baseRows: Array<Record<string, unknown>>;
   baseLoads: number;
+  missingSnapshots: number;
+  refreshCount: number;
+  refreshWatermark: string | null;
+  afterWatermarkRead?: () => void;
 }
 
 const baseRow = (symbol: string, overrides: Record<string, unknown> = {}) => ({
   symbol,
+  algo_version: SCANNER_ALGO_VERSION,
   as_of: 1_700_000_000_000,
   close: 100,
   high: 101,
@@ -73,20 +79,28 @@ const fakeDb = (state: FakeState) =>
         return { rows: [] };
       }
       if (text.includes('metrics_watermark')) {
-        return {
+        const result = {
           rows: [
             {
               metrics_count: state.metricsCount,
               metrics_watermark: state.metricsWatermark,
               fundamentals_count: state.fundamentalsCount,
               fundamentals_watermark: state.fundamentalsWatermark,
+              refresh_count: state.refreshCount,
+              refresh_watermark: state.refreshWatermark,
             },
           ],
         };
+        const afterRead = state.afterWatermarkRead;
+        state.afterWatermarkRead = undefined;
+        afterRead?.();
+        return result;
       }
       if (text.includes('scanner_fundamentals as fundamentals')) {
         state.baseLoads += 1;
-        return { rows: state.baseRows };
+        return {
+          rows: state.baseRows.map((row) => ({ ...row, missing_snapshots: state.missingSnapshots })),
+        };
       }
       if (text.includes('last_status')) {
         return {
@@ -118,6 +132,9 @@ beforeEach(() => {
     fundamentalsAgeMs: 1_000,
     baseRows: [baseRow('AAPL'), baseRow('MSFT', { quote_volume: 50_000 })],
     baseLoads: 0,
+    missingSnapshots: 0,
+    refreshCount: 0,
+    refreshWatermark: null,
   };
 });
 
@@ -155,6 +172,74 @@ test('an unpaginated scan above the row ceiling is refused, not truncated', asyn
 test('an empty snapshot is unavailable, not an empty market', async () => {
   state.baseRows = [];
   await assert.rejects(() => runScan(fakeDb(state), query(), OPTIONS), ScanUnavailableError);
+});
+
+test('a rebuilding snapshot reports missing symbols instead of presenting a two-stock universe', async () => {
+  state.missingSnapshots = 12_000;
+  const result = await runScan(fakeDb(state), query(), OPTIONS);
+  assert.equal(result.total, 2);
+  assert.ok(result.warnings.some((warning) => warning.includes('12000 are awaiting snapshots')));
+  await assert.rejects(
+    () => runScan(fakeDb(state), query(), { ...OPTIONS, strict: true }),
+    /Results are incomplete/,
+  );
+});
+
+test('compatible snapshots remain usable while additive high/low metrics are rebuilding', async () => {
+  state.baseRows = state.baseRows.map((row) => ({ ...row, algo_version: 'scanner-v4' }));
+  const result = await runScan(fakeDb(state), query(), { ...OPTIONS, strict: true });
+  assert.equal(result.total, 2);
+  assert.deepEqual(result.warnings, []);
+
+  const highs = query({ fieldFilters: [{ field: 'newHigh', operator: 'is', value: '52W' }] });
+  const partial = await runScan(fakeDb(state), highs, OPTIONS);
+  assert.ok(partial.warnings.some((warning) => warning.includes('calculated for 2 symbols')));
+  await assert.rejects(
+    () => runScan(fakeDb(state), highs, { ...OPTIONS, strict: true }),
+    /Price high\/low data/,
+  );
+});
+
+test('the last upgrade cannot mark an older cached high/low result complete', async () => {
+  state.baseRows = state.baseRows.map((row) => ({ ...row, algo_version: 'scanner-v4' }));
+  const db = fakeDb(state);
+  await runScan(db, query(), OPTIONS);
+  state.afterWatermarkRead = () => {
+    state.baseRows = state.baseRows.map((row) => ({
+      ...row,
+      algo_version: SCANNER_ALGO_VERSION,
+      metric_values: { 'High.52W': 101 },
+    }));
+    state.metricsWatermark = '2026-01-02T00:00:00.000Z';
+  };
+  const highs = query({ fieldFilters: [{ field: 'newHigh', operator: 'is', value: '52W' }] });
+  await assert.rejects(
+    () => runScan(db, highs, { ...OPTIONS, strict: true }),
+    /Price high\/low data/,
+  );
+  const refreshed = await runScan(db, highs, { ...OPTIONS, strict: true });
+  assert.equal(refreshed.total, 2);
+  assert.deepEqual(refreshed.warnings, []);
+});
+
+test('queue changes invalidate cached completeness even when metric rows are unchanged', async () => {
+  const db = fakeDb(state);
+  await runScan(db, query(), OPTIONS);
+  state.missingSnapshots = 1;
+  state.refreshCount = 1;
+  state.refreshWatermark = '2026-01-02T00:00:00.000Z';
+  await assert.rejects(
+    () => runScan(db, query(), { ...OPTIONS, strict: true }),
+    /1 are awaiting snapshots/,
+  );
+  // A one-bar series is removed from the queue without ever receiving a snapshot.
+  state.missingSnapshots = 0;
+  state.refreshCount = 0;
+  state.refreshWatermark = null;
+  const complete = await runScan(db, query(), { ...OPTIONS, strict: true });
+  assert.equal(complete.total, 2);
+  assert.deepEqual(complete.warnings, []);
+  assert.equal(state.baseLoads, 3);
 });
 
 test('the base row set is cached until the snapshot or the fundamentals move', async () => {
