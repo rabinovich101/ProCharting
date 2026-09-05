@@ -4291,3 +4291,52 @@ but the original compliance work was incomplete and its verification missed defe
 Delivery: review files are isolated in their own commit. The independent annotation
 commit f7354d6 and the user edit in CLAUDE.md are preserved. Push is blocked by this
 machine failing to resolve github.com; the review artifacts have been cleaned.
+
+## Deleted drawings returning after an app update (2026-09-05)
+
+### Plan and checklist
+
+Keep drawing persistence inside the chart feature, following the existing feature/lib,
+feature/types and component ownership boundaries. Drawings remain browser-local and
+independent of saved layouts. Diagnose the actual overwrite before changing storage.
+
+- [x] Read effective project rules and trace drawing deletion, hydration, autosave,
+  legacy layout migration and image placement.
+- [x] Reproduce deleted drawings returning across an older tab reload and establish
+  whether chart-image uploads expose the same stale-state write.
+- [x] Apply a focused persistence fix that preserves deletions and unrelated drawings,
+  including pending edits, refresh/pagehide and deliberate undo/redo.
+- [x] Add regression coverage for the reproduced failure and relevant edge cases.
+- [x] Run focused unit/browser tests, TypeScript/lint checks and DevTools diagnostics.
+- [x] Update ARCHITECTURE.md with the established drawing persistence contract.
+- [x] Review the diff and record results; prepare the change for commit/push and clean
+  up the generated test artifacts.
+
+### Review
+
+Confirmed the cause before the fix with Playwright: a deletion saved an empty
+collection, then an older tab's pagehide/reload restored the deleted drawing. The
+same stale whole-array write could occur when that tab created another drawing.
+
+The chart feature now merges edits against its last saved snapshot and a fresh
+storage read. Remote deletions survive stale saves, unrelated new drawings and
+images survive, storage events update open tabs, and old whole-collection history
+is cleared when another tab changes drawings. Failed writes keep the previous
+baseline so the next successful flush retries the pending edit. The standalone
+storage key and one-time legacy layout migration remain compatible.
+
+Validation: 14 unit tests passed (8 storage merge and 6 existing history tests).
+All 17 Playwright tests passed across drawing persistence, undo/redo and timeframe
+anchors: 16 together, followed by the added failed-write regression. Six new
+browser cases cover empty legacy snapshots, live/delayed storage events, stale
+pagehide/new drawing writes and a simulated quota failure. CDP Runtime exceptions
+and console errors were empty. Changed production/spec lint and new-file Prettier
+checks passed; git diff whitespace validation passed. App type checking still
+reports the pre-existing missing `mdx/types` declaration, reproduced before the
+component change; no additional TypeScript errors were reported.
+
+Independent review found no blocking defect. The storage format remains a plain
+localStorage array: old app tabs must be refreshed to use the new reconciliation,
+and synchronous read/write is not transactional across simultaneous writers.
+When local list membership/order changes, its ordering wins during that merge.
+Production deployment is outside this change; `.env` was not modified.
