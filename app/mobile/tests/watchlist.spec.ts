@@ -1,5 +1,35 @@
 import { expect, test } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/stocks/snapshots?**', async (route) => {
+    const symbols = new URL(route.request().url()).searchParams.get('symbols')?.split(',') ?? [];
+    await route.fulfill({
+      json: {
+        tickers: symbols.map((symbol) => ({
+          symbol,
+          lastPrice: symbol === 'AAPL' ? 212.34 : 100,
+          priceChange: -1.25,
+          priceChangePercent: -0.59,
+          session: 'closed',
+        })),
+      },
+    });
+  });
+  await page.route('**/api/binance/ticker24?**', async (route) => {
+    const symbols = new URL(route.request().url()).searchParams.get('symbols')?.split(',') ?? [];
+    await route.fulfill({
+      json: {
+        tickers: symbols.map((symbol) => ({
+          symbol,
+          lastPrice: 65432.1,
+          priceChange: 42.1,
+          priceChangePercent: 0.06,
+        })),
+      },
+    });
+  });
+});
+
 test('Watchlist opens first and other destinations stay outside this phase', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -41,7 +71,9 @@ test('list switching, sorting and quote details work', async ({ page }) => {
   await expect(page.getByTestId('quote-row').first()).toHaveAttribute('aria-label', /^AAPL,/);
   await page.getByRole('button', { name: /^AAPL,/ }).click();
   await expect(page.getByRole('heading', { name: 'AAPL' })).toBeVisible();
-  await expect(page.getByText('Demo quote · Not live market data')).toBeVisible();
+  await expect(page.getByText('212.34', { exact: true }).last()).toBeVisible();
+  await expect(page.getByText('Yahoo Finance via ProCharting')).toBeVisible();
+  await expect(page.getByText('Prices may be delayed.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close quote details' }).click();
   await page.getByRole('button', { name: 'Crypto list', exact: true }).click();
   await expect(page.getByRole('button', { name: /^ATOMUSD,/ })).toBeVisible();
@@ -64,8 +96,125 @@ for (const width of [320, 402, 768]) {
     await page.getByTestId('watchlist-quotes').evaluate((element) => {
       element.scrollTop = element.scrollHeight;
     });
-    await expect(page.getByText('Demo data · Not live market prices')).toBeVisible();
+    await expect(page.getByText('Market data · Prices may be delayed')).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Watchlist', exact: true })).toBeInViewport();
     await expect(page.getByRole('button', { name: 'Search watchlist' })).toBeInViewport();
   });
 }
+
+test('shows placeholders until the first backend response arrives', async ({ page }) => {
+  let release: () => void = () => undefined;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/stocks/snapshots?**', async (route) => {
+    await waiting;
+    await route.fallback();
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('quote-row').first()).toContainText('Loading');
+  await expect(page.getByTestId('quote-row').first()).toContainText('—');
+  await expect(page.getByText('Loading quotes…')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Refresh quotes' })).toBeDisabled();
+  release();
+  await expect(page.getByTestId('quote-row').first()).toContainText('100.00');
+  await expect(page.getByRole('button', { name: 'Refresh quotes' })).toBeEnabled();
+});
+
+test('shows unavailable prices, then recovers using Refresh', async ({ page }) => {
+  let failing = true;
+  await page.route('**/api/stocks/snapshots?**', async (route) => {
+    if (failing) {
+      await route.fulfill({ status: 502, json: { error: 'Provider unavailable' } });
+    } else {
+      await route.fallback();
+    }
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('quote-row').first()).toContainText('Unavailable');
+  await expect(page.getByTestId('quote-row').first()).toContainText('—');
+  await expect(page.getByText('Some quotes unavailable')).toBeVisible();
+  failing = false;
+  await page.getByRole('button', { name: 'Refresh quotes' }).click();
+  await expect(page.getByTestId('quote-row').first()).toContainText('100.00');
+  await expect(page.getByText('Some quotes unavailable')).toHaveCount(0);
+});
+
+test('keeps successful prices marked stale on failure and updates an open quote sheet', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Search watchlist' }).click();
+  await page.getByPlaceholder('Search symbol or name').fill('apple');
+  await expect(page.getByRole('button', { name: /^AAPL,/ })).toContainText('212.34');
+  await page.route('**/api/stocks/snapshots?**', (route) =>
+    route.fulfill({ status: 503, json: {} }),
+  );
+  await page.getByRole('button', { name: 'Refresh quotes' }).click();
+  await expect(page.getByRole('button', { name: /^AAPL,/ })).toContainText('Stale');
+  await expect(page.getByRole('button', { name: /^AAPL,/ })).toContainText('212.34');
+  await page.getByRole('button', { name: /^AAPL,/ }).click();
+  await expect(page.getByText('Last received quote · Stale')).toBeVisible();
+  await page.route('**/api/stocks/snapshots?**', (route) =>
+    route.fulfill({
+      json: {
+        tickers: [{ symbol: 'AAPL', lastPrice: 215.67, priceChange: 2, priceChangePercent: 0.93 }],
+      },
+    }),
+  );
+  // A foreground transition refreshes even while a detail modal is open.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.getByText('215.67', { exact: true }).last()).toBeVisible();
+  await expect(page.getByText('Last received quote · Stale')).toHaveCount(0);
+});
+
+test('refreshes only the active collection and never requests unsupported symbols', async ({
+  page,
+}) => {
+  const urls: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/api/')) urls.push(request.url());
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('quote-row').first()).toContainText('100.00');
+  expect(urls).toHaveLength(1);
+  expect(urls[0]).toContain('/api/stocks/snapshots');
+  await page.getByRole('button', { name: 'Crypto list', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^BTCUSDT,/ })).toContainText('65,432.10');
+  await expect(page.getByRole('button', { name: /^ATOMUSD,/ })).toContainText('Not supported');
+  expect(urls).toHaveLength(2);
+  expect(urls[1]).toContain('/api/binance/ticker24');
+  expect(urls[1]).not.toMatch(/ATOMUSD|BTC\.D/);
+});
+
+test('pauses refresh in the background and resumes once with a fresh request', async ({ page }) => {
+  let count = 0;
+  page.on('request', (request) => {
+    if (request.url().includes('/api/')) count++;
+  });
+  await page.clock.install();
+  await page.goto('/');
+  await expect(page.getByTestId('quote-row').first()).toContainText('100.00');
+  expect(count).toBe(1);
+  await page.clock.fastForward(30_001);
+  await expect.poll(() => count).toBe(2);
+  await expect(page.getByRole('button', { name: 'Refresh quotes' })).toBeEnabled();
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.getByTestId('quote-row').first()).toContainText('Stale');
+  await page.clock.fastForward(90_000);
+  expect(count).toBe(2);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.getByTestId('quote-row').first()).not.toContainText('Stale');
+  expect(count).toBe(3);
+});

@@ -12,19 +12,30 @@ and `theme/` own shared mobile primitives and mobile-only design tokens.
 See [the mobile architecture plan](docs/mobile-architecture.md) and
 [setup instructions](app/mobile/README.md).
 
-The first phase uses deterministic, labeled demo quotes with native SectionList
-virtualization and local component state. No Next.js modules, browser rendering
-packages, authentication, network transport, or production credentials enter the
-native bundle. The recording defines a white mobile Watchlist visual system,
-scoped separately from the violet web terminal in `design/DESIGN.md`.
+The Watchlist now fetches real snapshots through a feature-owned adapter: native requests
+call `/api/stocks/snapshots` and `/api/binance/ticker24` on the public backend (or
+`EXPO_PUBLIC_API_URL`). Explicit index aliases preserve provider identity; unsupported
+ATOMUSD/BTC.D rows never receive substitute prices. The catalog contains display metadata
+only, with nullable values and loading/ready/stale/unavailable/unsupported status.
 
-The existing web `WatchlistQuote` contract references a web market-session
-component and Watchlist lifecycle is embedded in `ChartWorkspace`; those are not
-safe native reuse boundaries. A later live-data phase should extract pure
-contracts and connect a feature-owned adapter to existing API/catalog routes,
-keeping list membership separate from live quote subscriptions. No shared package
-extraction or backend changes are part of this phase.
+`use-watchlist-quotes` owns one cancellable loop for the active collection, polling 30 seconds
+after completion, pausing in background and refreshing on foreground or user request. Venue
+reads run concurrently with 12-second deadlines and validation at the wire boundary. Failed
+reads retain last values as stale. Open detail sheets resolve the selected symbol from current
+state rather than holding an outdated quote object. Receipt time is shown as Fetched; existing
+backend routes expose neither market timestamps nor upstream cache age, so the app warns that
+prices may be delayed. Stock session labels reflect the backend response.
 
+Native quote text occupies its whole allocated column with right alignment and natural line
+height. Fixed price/change line heights made iOS auto-fit shrink BTC to approximately 4px
+when a loading placeholder became a price; natural line measurement fixes that transition.
+
+The Expo web preview uses an allowlisted GET-only Metro proxy for the same two routes because
+the deployed API has no browser CORS allowance. Native calls bypass that proxy; exported web
+hosting must reverse-proxy those paths. No Next.js code, provider secrets or web-renderer
+modules enter the native bundle. Native contracts remain feature-owned instead of importing
+the web quote type's component dependency. Login and account watchlist persistence are later
+steps; this integration keeps local collection membership separate from quote transport.
 
 ## Account-owned saved chart layouts
 

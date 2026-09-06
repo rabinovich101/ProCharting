@@ -21,10 +21,9 @@ export function WatchlistHeader({
         >
           <Icon name="more" size={22} />
         </Pressable>
-        <View style={styles.brand} accessibilityLabel="ProCharting, demo watchlist">
+        <View style={styles.brand} accessibilityLabel="ProCharting">
           <Icon name="brand" size={22} />
           <Text style={styles.brandName}>ProCharting</Text>
-          <Text style={styles.demo}>DEMO</Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -82,7 +81,6 @@ const styles = StyleSheet.create({
   },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   brandName: { color: colors.icon, fontWeight: '600', fontSize: 16, letterSpacing: -0.4 },
-  demo: { color: colors.muted, fontSize: 9, fontWeight: '600', marginLeft: 2 },
   searchBox: {
     marginHorizontal: layout.inset,
     marginVertical: 6,

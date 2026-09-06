@@ -1,9 +1,16 @@
+export type QuoteStatus = 'loading' | 'ready' | 'stale' | 'unavailable' | 'unsupported';
+
 export type WatchlistAsset = {
   symbol: string;
   name: string;
-  price: number;
-  change: number;
-  changePercent: number;
+  price: number | null;
+  change: number | null;
+  changePercent: number | null;
+  quoteStatus: QuoteStatus;
+  receivedAt?: number;
+  quoteTime?: number;
+  source?: string;
+  marketSession?: 'pre' | 'regular' | 'post' | 'closed';
   decimals: number;
   badge: string;
   badgeColor: 'red' | 'cyan' | 'teal' | 'blue' | 'green' | 'pale' | 'black' | 'orange' | 'purple';
