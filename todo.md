@@ -128,6 +128,155 @@ through the merge. Browser artifacts were removed; pre-existing untracked report
 `.env` were preserved.
 
 ---
+# Scanner: Commodity Channel Index, Directional Movement Index, and ADX as a target (2026-09-06)
+
+## Source of truth
+An 80s screen recording of TradingView's live Stock Screener, captured by the user
+(`Screen Recording 2026-09-06 at 13.27.11.mov`, 1918x1006, 60fps). Every string, parameter,
+preset, condition, plot and target below was read off frames of that video. The recording adds
+exactly two filters — `Commodity channel index` and `Directional movement index` — and the DMI
+panel then compares itself against a third indicator, `Average directional index`, which we ship
+as a filter but have never offered as a comparison target. Those are the three.
+
+They are items 12 of the Technicals gap in `tradingview-stock-screener-gap.md`
+(`CCI20`, `ADX+DI`/`ADX-DI`), continuing 13b8e52.
+
+### What the video shows, verbatim
+
+**Commodity channel index** — header `Commodity channel index`, inputs `20` (plain text, no
+caret: stated, not offered), interval `1 day ⌄`
+- Presets: `Above 100` (Overbought) · `Crosses down 100` (Leaving overbought) ·
+  `Crosses down 0` (Zero-line crossover down) · `Crosses up 0` (Zero-line crossover up) ·
+  `Crosses up −100` (Leaving oversold) · `Below −100` (Oversold) · `Manual setup`
+- Manual: Condition → Target (`Value` / `Commodity channel index`) → value, or the target's own
+  period (a one-entry, greyed select reading `20`) and interval. Single-line: no Plot row.
+- Chip: `CCI, 20 ≥ CCI, 20`.
+
+**Directional movement index** — header `Directional movement index`, inputs `14` (stated),
+interval `1 day ⌄`
+- Presets: `Positive above Negative` (Bullish directional bias) ·
+  `Positive crosses up Negative` (Bullish crossover) ·
+  `Positive crosses down Negative` (Bearish crossover) ·
+  `Positive below Negative` (Bearish directional bias) · `Manual setup`
+- Manual: Plot (`Positive` / `Negative`) → Condition → Target
+  (`Value` / `Average directional index` / `Directional movement index`) → value, or the
+  target's own period + interval (+ plot, when the target is the DMI).
+- Chips seen: `DMI, 14, Positive ≥ ADX, 14` and `DMI, 14, Positive ≥ Positive`.
+
+**Average directional index** — reached only as a target. Its target row carries a period (`14`)
+and an interval, exactly as the DMI's own does.
+
+**Shared** — the condition list is `Above · Above or equal · Below · Below or equal · Crosses ·
+Crosses up · Crosses down · Between · Outside · Equal · Above % · Below %` and the interval list
+is the ten we ship. Both already exist as `SCANNER_MOVING_AVERAGE_OPERATORS` and
+`SCANNER_INDICATOR_TIMEFRAMES` — nothing to add.
+
+## Three facts that shape the work
+1. **The CCI maths already ships on the chart**, `INDICATOR_DEFINITIONS` id `cci`: period 20,
+   source `hlc3`, `(tp − SMA(tp)) / (0.015 × mean absolute deviation)`. Verified against
+   TradingView on 2026-09-06: run over Yahoo's AAPL daily bars it gives `103.821380` where
+   TradingView's `CCI20` column reports `103.823685` — 2e-5 relative. The formula is right; the
+   0.3% gap seen against our own fixture is that fixture's bars, not the maths.
+2. **The DMI maths is already computed and then thrown away.** `calculateDmiSeries` returns
+   `{ plusDi, minusDi, adx }` and `services/scanner/src/metrics.ts` keeps only `.adx`. So the
+   second indicator costs two stored keys, not a formula.
+3. **ADX is a filter but not a target.** `adx` is absent from `SCANNER_FILTER_TARGETS`, so
+   `TARGET_INDICATOR_FIELDS` cannot resolve it and the DMI's headline comparison is unreachable.
+   Adding it is what makes item 3 real.
+
+## Decisions
+- **Column keys are TradingView's own**: `CCI20`, `ADX+DI`, `ADX-DI`, joining the `ADX` we already
+  store. `parseTechnicalColumn` splits on `[n]`/`|tf` only and the key is a bound jsonb parameter,
+  so `+` and `-` in a key are carried unchanged.
+- **No `SCANNER_ALGO_VERSION` bump.** Every key is new and no existing value moves, so compatible
+  rows stay readable and simply lack the keys until the worker rewrites them — the rollout the
+  price extremes and the last three oscillators already rely on.
+- **One period, stated in one place.** `SCANNER_CCI_LENGTH` / `SCANNER_DMI_LENGTH` live in
+  `packages/scanner-core`; `SCANNER_TARGET_LENGTHS` builds the target row's one-entry select from
+  them and the panel's `INDICATOR_FIXED_PARAMETERS` states the same constant, so the header and
+  the target row cannot drift.
+- **Plot ids `plusDi`/`minusDi`, labelled `Positive`/`Negative`** — the reference's own words.
+- **`adx` stays a plain numeric filter.** The video never opens its panel, so widening its own
+  conditions would be invention; it gains a target entry and nothing else.
+
+## Checklist
+- [x] `calculateCommodityChannelIndexValues` in `packages/scanner-core/src/indicators.ts`, and the
+      chart's `case 'cci'` calls it — one implementation, as MACD and the Stochastic already are.
+- [x] `packages/scanner-core/src/query.ts`: fields, indicator fields, comparable fields, numeric
+      fields, constant-cross fields, lines, line columns, `CCI20` column, targets, field targets,
+      target lengths, target lines.
+- [x] `services/scanner/src/metrics.ts`: one `calculateDmiSeries` call writing `ADX`, `ADX+DI`,
+      `ADX-DI`, plus `CCI20` from the shared function.
+- [x] `app/procharts/features/scanner/lib/scanner-config.ts`: labels, catalog group, target
+      labels, short labels, plot labels, fixed parameters, input units, and the ten presets.
+- [x] Unit tests: metrics keys, previous-bar readings, the stated period equals the computed one,
+      TradingView's own AAPL readings, and the filter/target/preset matrix in the app suite.
+- [x] Parity harness — `scripts/verify-oscillator-parity.mts` extended rather than a second script
+      written, because its three checks are exactly the three these need and the mechanics are
+      identical. Crosses now run over the whole universe for the new fields (see below), and the
+      values check prints per column.
+- [x] Lint, TypeScript, the scanner and app suites.
+- [x] Drive both panels in the browser against the recording, frame by frame.
+- [x] ARCHITECTURE.md, commit, push, clean.
+
+## Review
+
+**What shipped.** Two new filters, `cci` and `dmi`, and the Average Directional Index promoted from
+a filter to a comparison target so `DMI positive ≥ ADX` — the recording's own chip — is expressible.
+Ten one-tap rules, the plots, the stated periods, the condition list and the target lists are the
+reference screener's, string for string.
+
+**Verified against TradingView, not against a summary.**
+
+1. *The panels.* Driven in the browser at 1440x900 and read back against the recording frame by
+   frame. The search hit, the header, the stated period, the interval list, the preset titles and
+   captions in order, the twelve conditions in order, the plots, the target lists, the target's own
+   one-entry period control, the applied chip and the tick on the preset when the chip is reopened.
+2. *The values.* `scripts/verify-oscillator-parity.mts` over 261 sampled US stocks with real
+   candles from the production lake, against TradingView's own columns for the same session, RSI as
+   the control for a matching price history. On the 143 symbols whose history matches:
+   `ADX+DI` median 2.7e-3, `ADX-DI` 2.1e-3, `ADX` 5.6e-3, `CCI20` 2.9e-3 — the same band as the
+   Money Flow that shipped this morning (8.6e-3), and tighter at p95.
+3. *Every option, over every stock.* 1,464 option combinations — each plot, each of the twelve
+   conditions, each target and target plot, thresholds either side of zero and four bands — run
+   over all 11,790 US stocks carrying TradingView's own values, and compared against a brute-force
+   predicate that shares no evaluation code with the scanner. 17,260,560 verdicts, all agreeing;
+   298 of those combinations are the new fields (cci 90, dmi 208), which is 3.5M verdicts of their
+   own. Repeated over real candles for a further 562,590.
+4. *Crosses over the universe, not just the sample.* The old run could not cross-check over the
+   universe because TradingView serves several of its `[1]` columns from one shared slot. These
+   four are served at a single parameter set each, so there is no sibling to share with — measured
+   before it was relied on: `CCI20[1]`, `ADX+DI[1]`, `ADX-DI[1]` and `ADX[1]` agree with our own
+   recomputed previous bar to a median of 3e-3 and never repeat their current-bar value. So
+   `INDEPENDENT_PREVIOUS_FIELDS` lets the crossing conditions run over all 11,790 rows.
+
+**One measurement worth keeping.** The `CCI20` in the AAPL unit fixture is 0.32 off TradingView,
+where the Stochastics land on their number exactly. That is the fixture's bars, not the formula:
+two of its bars disagree with the series TradingView and Yahoo both report — 2026-08-07's high and
+2026-08-11's low, the 21st and 19th bars from the end, inside a twenty-bar window and outside an
+eighteen-bar one. The same formula over Yahoo's bars gives 103.821380 against TradingView's
+103.823685, 2e-5 relative. The fixture states this and the tolerances name it.
+
+**Two deliberate departures from the recording.**
+- The chip reads `DMI positive 1D above or equal ADX 14`, not `DMI, 14, Positive ≥ ADX, 14`. Our
+  chips have their own grammar — short label, plot, interval, condition in words — shared by all
+  ninety-seven filters, and changing the punctuation would have rewritten every one of them.
+- `SCANNER_FILTER_TARGETS` is a union that per-field lists narrow, so adding `adx`/`cci`/`dmi` to it
+  also offers them to the moving averages and bands, which already offer RSI, MACD and the
+  Stochastics. That is the existing design; narrowing those lists is its own change with its own
+  ground truth to gather.
+
+**No `SCANNER_ALGO_VERSION` bump.** `CCI20`, `ADX+DI` and `ADX-DI` are new keys and nothing moves,
+so compatible rows stay readable and simply lack them until the worker rewrites the snapshot. Until
+then these filters match nobody rather than matching wrongly, which is why the accuracy above was
+measured against TradingView's values and the real lake rather than against a local scan.
+
+**Validation.** 155 scanner-service tests pass (1 pre-existing PostgreSQL skip). The app scanner
+suite passes 45 tests plus the new assertion block; the full app suite is 163/164, the one failure
+being `candle-response-authority` failing to resolve `client-only` — reproduced identically with
+every change stashed. Packages, app and scanner-service TypeScript all clean. ESLint on every
+changed source file adds nothing: 16 errors and 1 warning, all pre-existing and all in code this
+change never touched.
 
 # Scanner: Stochastic, Stochastic RSI and Money Flow Index (2026-09-06)
 
@@ -5163,3 +5312,19 @@ Verify only Distance support (S/R Breaks) % and Distance support (S/R Vol) %, us
 
 ## Review
 Completed the all-option QA requested by the user. Both filters pass ordinary comparisons, AND behavior, editing/removal, and timeframe selection. All 200 allowed pivot input values pass in the UI; 10,000 pivot pairs pass core validation/lookup/roundtrip and 32 chart parity cases pass. Eight positive browser cases passed with empty completed DevTools checks. Two defects reproduced: exact decimal comparison boundaries and nonempty invalid numeric text being silently ignored. Live 1m/5m/15m/30m choices are explicitly unsupported; 4h support accuracy is unverified for AAPL/NVDA. Broad Breaks scans cover only 2,000/12,552 candidates, with a partial-search warning; Vol reports complete coverage. See docs/qa/scanner-support-filters-2026-09-06.md and the two structured live audits. No product code or .env changes. QA documents are delivered from an isolated codex/test-scanner-support-distance worktree; temporary testing artifacts are cleaned.
+
+# Daily candle divergence investigation (2026-09-06)
+
+## Plan
+Investigate PR #361's frozen AAPL daily-bar divergence through the existing market-data service and provider adapters. Keep the existing feature/service boundaries; this is an evidence and diagnosis task, with no frontend or production data changes. Preserve the frozen scanner fixture, `.env`, and unrelated work.
+
+- [x] Read the repository rules and prior investigation; inspect daily provider selection, persistence, and correction-window design.
+- [x] Fetch fresh production AAPL and Yahoo raw daily OHLCV, align exchange session dates, and compare every overlapping settled bar.
+- [x] Sample 46 liquid symbols over an explicitly measured history window, recording high/low discrepancies, missing sessions, errors, and volume ratios.
+- [x] Check provider provenance using direct SIP/IEX comparisons where credentials permit; distinguish measured facts from historical-ingestion hypotheses.
+- [x] Inspect the relevant git history and existing repair paths; document why historical interior rows may persist.
+- [x] Verify the public API in Playwright and inspect browser network/console diagnostics.
+- [x] Save an inspectable audit and findings, update ARCHITECTURE.md for new findings, review, commit/push only task files, and remove temporary browser artifacts.
+
+## Review
+Confirmed both AAPL tuples in production SQL and fresh API reads; their closes and volumes also differ from Yahoo. The 46-symbol sample contains 9 high/low differences in 11,592 sessions (8 symbols): eight legacy incomplete-session suspects and QCOM, whose alpaca_sip row exactly matches fresh SIP. Historical Yahoo daily ingestion skipped same-key tail restatements; deployed settlement fixes only revisit eight calendar days, leaving old interior residue. Saved full findings, sanitized provenance, exact comparison data and a read-only replay script under docs/qa/daily-candle-divergence-2026-09-06*. Independent raw-data audit and replay agree; targeted upstream/gap-fill tests pass (79), Playwright API/network checks pass with no console errors. No runtime implementation, production repair, .env or frozen fixture changes. Raw captures retained outside the repository; browser closed without screenshots. Task files committed/pushed separately from unrelated concurrent drawing work; temporary investigation files removed.

@@ -7,6 +7,8 @@ import {
   SCANNER_INDICATOR_LINES,
   SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_MAX_SLOPE_LOOKBACK,
+  SCANNER_TARGET_LENGTHS,
+  SCANNER_TARGET_LINES,
   applyScannerQuery,
   collectScannerIndicatorColumns,
   collectScannerLevelRequests,
@@ -32,6 +34,7 @@ import {
   scannerChangePercentColumn,
   scannerFilterIdentity,
   scannerFilterOperatorsFor,
+  scannerFilterTargetColumn,
   scannerFilterTargetsFor,
   scannerIndicatorColumn,
   scannerLevelColumn,
@@ -41,6 +44,7 @@ import {
   scannerSortSupertrendAgeTimeframe,
   scannerSupertrendAgeColumn,
   scannerSupertrendDirectionColumn,
+  scannerTargetDefaultLength,
   scannerTrendlineColumn,
   scannerTrendlinePreviousColumn,
   scannerVolumeLevelColumn,
@@ -3016,3 +3020,224 @@ assert.equal(scannerIndicatorColumn('bollingerBands', '50', '1W', 1, 'lower'), '
 }
 
 console.log('Stochastic, Stochastic RSI and Money Flow Index filters passed');
+
+// ---------------------------------------------------------------------------
+// Commodity Channel Index, Directional Movement Index, and the Average Directional Index
+// as a comparison target.
+//
+// Pinned against a capture of TradingView's live "+ Add filter" dialog (2026-09-06,
+// `Screen Recording 2026-09-06 at 13.27.11.mov`): the stated parameters, the plots, the
+// conditions, the target lists and the one-tap rules are what the reference screener offers.
+// ---------------------------------------------------------------------------
+
+// Both state one period rather than offering a grid, exactly as the reference prints them as
+// plain text beside the interval.
+assert.deepEqual(SCANNER_INDICATOR_LENGTHS.cci, []);
+assert.deepEqual(SCANNER_INDICATOR_LENGTHS.dmi, []);
+assert.deepEqual(SCANNER_TARGET_LENGTHS.cci, ['20']);
+assert.deepEqual(SCANNER_TARGET_LENGTHS.dmi, ['14']);
+// The average shares the directional index's period because it is smoothed from it.
+assert.deepEqual(SCANNER_TARGET_LENGTHS.adx, ['14']);
+assert.equal(scannerTargetDefaultLength('cci'), '20');
+assert.equal(scannerTargetDefaultLength('dmi'), '14');
+assert.equal(scannerTargetDefaultLength('adx'), '14');
+
+// Two plots on the directional index, spelled the reference's way; the index itself plots one
+// line, so its editor has no Plot row at all.
+assert.deepEqual(SCANNER_INDICATOR_LINES.dmi, ['plusDi', 'minusDi']);
+assert.deepEqual(SCANNER_TARGET_LINES.dmi, ['plusDi', 'minusDi']);
+assert.equal(SCANNER_INDICATOR_LINES.cci, undefined);
+assert.equal(SCANNER_TARGET_LINES.cci, undefined);
+assert.equal(SCANNER_TARGET_LINES.adx, undefined);
+
+// The target lists the reference offers, in its order. The directional index is the only filter
+// that reaches a second indicator, and it reaches the average it feeds.
+assert.deepEqual(scannerFilterTargetsFor('cci'), ['value', 'cci']);
+assert.deepEqual(scannerFilterTargetsFor('dmi'), ['value', 'adx', 'dmi']);
+
+// The twelve conditions, in the reference's order — the list every comparable indicator shares.
+for (const field of ['cci', 'dmi'] as const) {
+  assert.deepEqual(scannerFilterOperatorsFor(field), [
+    'gt', 'gte', 'lt', 'lte', 'crosses', 'crossesUp', 'crossesDown',
+    'between', 'outside', 'eq', 'abovePercent', 'belowPercent',
+  ]);
+}
+// The average is reachable as a target but its own filter is still a plain number, because the
+// recording never opens its panel and widening it would be invention.
+assert.deepEqual(scannerFilterOperatorsFor('adx'), ['gt', 'gte', 'lt', 'lte', 'eq', 'between']);
+assert.equal(isScannerFieldFilter({ field: 'adx', operator: 'gt', value: '', target: 'adx' }), false);
+assert.equal(isScannerFieldFilter({ field: 'adx', operator: 'crossesUp', value: '20' }), false);
+
+// The column keys are TradingView's own, verbatim, so a stored value means what a reader
+// comparing it against a TradingView scan expects. Verified against a live scan on 2026-09-06:
+// AAPL `CCI20` 103.8237, `ADX+DI` 25.3591, `ADX-DI` 20.7548, `ADX` 14.8499.
+assert.equal(scannerIndicatorColumn('cci'), 'CCI20');
+assert.equal(scannerIndicatorColumn('cci', undefined, '1W', 1), 'CCI20[1]|1W');
+assert.equal(scannerIndicatorColumn('dmi', undefined, undefined, 0, 'plusDi'), 'ADX+DI');
+assert.equal(scannerIndicatorColumn('dmi', undefined, undefined, 0, 'minusDi'), 'ADX-DI');
+assert.equal(scannerIndicatorColumn('dmi', undefined, '240', 1, 'minusDi'), 'ADX-DI[1]|240');
+// No plot named falls back to the first, which is the positive line the presets all read.
+assert.equal(scannerIndicatorColumn('dmi'), 'ADX+DI');
+// A stated period is decoration on the target row, never part of the key.
+assert.equal(scannerIndicatorColumn('cci', '20'), 'CCI20');
+assert.equal(scannerIndicatorColumn('adx', '14'), 'ADX');
+
+{
+  const baseRow: Omit<ScannerRow, 'technicals'> = {
+    id: 'STOCK:DIR',
+    symbol: 'DIR',
+    name: 'Directional Test',
+    assetGroup: 'stocks',
+    venue: 'stocks',
+    market: 'NASDAQ',
+    currency: 'USD',
+    price: 100,
+    change: 1,
+    changePercent: 1,
+    high: 101,
+    low: 99,
+    volume: 1_000_000,
+    quoteVolume: 100_000_000,
+  };
+  const rowWith = (technicals: Record<string, number>): ScannerRow => ({ ...baseRow, technicals });
+
+  // The six one-tap Commodity channel index rules, as filters, in the reference's order.
+  const cciPresets: Array<[string, ScannerFieldFilter]> = [
+    ['above-100', { field: 'cci', operator: 'gt', value: '100' }],
+    ['crosses-down-100', { field: 'cci', operator: 'crossesDown', value: '100' }],
+    ['crosses-down-0', { field: 'cci', operator: 'crossesDown', value: '0' }],
+    ['crosses-up-0', { field: 'cci', operator: 'crossesUp', value: '0' }],
+    ['crosses-up-minus-100', { field: 'cci', operator: 'crossesUp', value: '-100' }],
+    ['below-minus-100', { field: 'cci', operator: 'lt', value: '-100' }],
+  ];
+  // One row per shape of move, naming exactly which rules it must trip. An unbounded index has
+  // no ceiling to bump against, so the interesting cases are the two bands and the zero line.
+  const cciCases: Array<[string, number, number, string[]]> = [
+    ['deep in overbought', 120, 95, ['above-100']],
+    ['leaving overbought', 60, 130, ['crosses-down-100']],
+    ['losing the zero line into oversold', -130, 40, ['crosses-down-0', 'below-minus-100']],
+    ['reclaiming the zero line', 30, -20, ['crosses-up-0']],
+    ['leaving oversold', -40, -160, ['crosses-up-minus-100']],
+  ];
+  for (const [label, current, previous, expected] of cciCases) {
+    const row = rowWith({ CCI20: current, 'CCI20[1]': previous });
+    for (const [id, filter] of cciPresets) {
+      assert.ok(isScannerFieldFilter(filter), `${id} must validate`);
+      assert.equal(isScannerFieldFilterActive(filter), true, `${id} must be an active condition`);
+      assert.equal(
+        matchesScannerFieldFilter(row, filter),
+        expected.includes(id),
+        `${label}: ${id}`,
+      );
+    }
+  }
+
+  // The four one-tap Directional movement index rules. Every one compares the two plots, which
+  // is why each carries a target rather than a typed number.
+  const dmiPresets: Array<[string, ScannerFieldFilter]> = [
+    ['positive-above-negative', { field: 'dmi', line: 'plusDi', operator: 'gt', value: '', target: 'dmi', targetLine: 'minusDi' }],
+    ['positive-crosses-up-negative', { field: 'dmi', line: 'plusDi', operator: 'crossesUp', value: '', target: 'dmi', targetLine: 'minusDi' }],
+    ['positive-crosses-down-negative', { field: 'dmi', line: 'plusDi', operator: 'crossesDown', value: '', target: 'dmi', targetLine: 'minusDi' }],
+    ['positive-below-negative', { field: 'dmi', line: 'plusDi', operator: 'lt', value: '', target: 'dmi', targetLine: 'minusDi' }],
+  ];
+  const dmiCases: Array<[string, Record<string, number>, string[]]> = [
+    [
+      'bullish crossover',
+      { 'ADX+DI': 30, 'ADX-DI': 15, 'ADX+DI[1]': 18, 'ADX-DI[1]': 22 },
+      ['positive-above-negative', 'positive-crosses-up-negative'],
+    ],
+    [
+      'bearish crossover',
+      { 'ADX+DI': 14, 'ADX-DI': 25, 'ADX+DI[1]': 26, 'ADX-DI[1]': 19 },
+      ['positive-below-negative', 'positive-crosses-down-negative'],
+    ],
+    [
+      'a bias already established, with no crossing bar',
+      { 'ADX+DI': 31, 'ADX-DI': 12, 'ADX+DI[1]': 29, 'ADX-DI[1]': 14 },
+      ['positive-above-negative'],
+    ],
+  ];
+  for (const [label, technicals, expected] of dmiCases) {
+    const row = rowWith(technicals);
+    for (const [id, filter] of dmiPresets) {
+      assert.ok(isScannerFieldFilter(filter), `${id} must validate`);
+      assert.equal(isScannerFieldFilterActive(filter), true, `${id} must be an active condition`);
+      assert.equal(matchesScannerFieldFilter(row, filter), expected.includes(id), `${label}: ${id}`);
+    }
+  }
+
+  // The comparison the recording's own chip reads: `DMI, 14, Positive ≥ ADX, 14`. It is the one
+  // question the directional pair could never answer before, because the average it is smoothed
+  // from was a filter and not a target.
+  const positiveAgainstAverage: ScannerFieldFilter = {
+    field: 'dmi', line: 'plusDi', operator: 'gte', value: '', target: 'adx', targetLength: '14',
+  };
+  assert.ok(isScannerFieldFilter(positiveAgainstAverage));
+  assert.equal(scannerFilterTargetColumn(positiveAgainstAverage), 'ADX');
+  assert.equal(
+    matchesScannerFieldFilter(rowWith({ 'ADX+DI': 30, ADX: 27 }), positiveAgainstAverage),
+    true,
+  );
+  assert.equal(
+    matchesScannerFieldFilter(rowWith({ 'ADX+DI': 22, ADX: 27 }), positiveAgainstAverage),
+    false,
+  );
+  // Either side may sit on its own interval, which is what the target's own timeframe control is
+  // for; the column names follow.
+  assert.equal(
+    scannerFilterTargetColumn({ ...positiveAgainstAverage, targetTimeframe: '1W' }),
+    'ADX|1W',
+  );
+  assert.equal(
+    scannerFilterTargetColumn({
+      field: 'dmi', line: 'plusDi', operator: 'gt', value: '',
+      target: 'dmi', targetLine: 'minusDi', targetTimeframe: '1W',
+    }),
+    'ADX-DI|1W',
+  );
+  // A cross fetches the previous bar of both sides.
+  assert.deepEqual(
+    collectScannerIndicatorColumns([
+      { field: 'dmi', line: 'plusDi', operator: 'crossesUp', value: '', target: 'adx' },
+    ]),
+    ['ADX+DI', 'ADX+DI[1]', 'ADX', 'ADX[1]'],
+  );
+  assert.deepEqual(
+    collectScannerIndicatorColumns([{ field: 'cci', operator: 'gt', value: '100', timeframe: '1W' }]),
+    ['CCI20|1W'],
+  );
+
+  // A row not yet rewritten by the worker has no key to read, and must not match rather than
+  // matching on a missing number.
+  const stale = rowWith({});
+  for (const [id, filter] of [...cciPresets, ...dmiPresets, ['dmi-vs-adx', positiveAgainstAverage] as const]) {
+    assert.equal(matchesScannerFieldFilter(stale, filter), false, `${id} must not match a stale row`);
+  }
+
+  // The two plots are separate conditions, so a screen can hold both at once.
+  assert.notEqual(
+    scannerFilterIdentity({ field: 'dmi', line: 'plusDi', operator: 'gt', value: '20' }),
+    scannerFilterIdentity({ field: 'dmi', line: 'minusDi', operator: 'gt', value: '20' }),
+  );
+
+  // Parameters the panel never offers are rejected rather than silently falling back.
+  assert.equal(isScannerFieldFilter({ field: 'cci', line: 'plusDi', operator: 'gt', value: '100' }), false);
+  assert.equal(isScannerFieldFilter({ field: 'dmi', line: 'k', operator: 'gt', value: '20' }), false);
+  assert.equal(isScannerFieldFilter({ field: 'cci', length: '20', operator: 'gt', value: '100' }), false);
+  assert.equal(isScannerFieldFilter({ field: 'dmi', length: '14', operator: 'gt', value: '20' }), false);
+  // Cross-field targets are not on offer: an index has no business reading a directional line.
+  assert.equal(isScannerFieldFilter({ field: 'cci', operator: 'gt', value: '', target: 'dmi' }), false);
+  assert.equal(isScannerFieldFilter({ field: 'cci', operator: 'gt', value: '', target: 'adx' }), false);
+  // The average carries no plot, so naming one is a rejection rather than a silent fallback.
+  assert.equal(
+    isScannerFieldFilter({ field: 'dmi', line: 'plusDi', operator: 'gt', value: '', target: 'adx', targetLine: 'plusDi' }),
+    false,
+  );
+  // And the only period each target is served at is the only one it accepts.
+  assert.equal(
+    isScannerFieldFilter({ field: 'dmi', line: 'plusDi', operator: 'gt', value: '', target: 'adx', targetLength: '20' }),
+    false,
+  );
+}
+
+console.log('Commodity Channel Index, Directional Movement Index and ADX-target filters passed');

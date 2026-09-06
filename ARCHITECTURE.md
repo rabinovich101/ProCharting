@@ -1613,6 +1613,18 @@ reason to bypass the canonical lake.
   Existing revision/scanner triggers notify downstream consumers. Missing
   provider rows, conflicts, and failures remain visible in the summary and
   produce a nonzero exit. Deploy the corrected provider before applying repair.
+- **Historical daily price residue (2026-09-06 audit).** Correctly keyed interior
+  daily rows can still contain old forming-session OHLCV. A fresh 46-symbol audit
+  found nine high/low differences in 11,592 matched one-year bars: eight legacy
+  rows with incomplete-session evidence, plus QCOM where the stored tuple exactly
+  matches SIP and Yahoo disagrees. AAPL's August 7/11 rows were first inserted
+  during the session; the original Yahoo daily path's `maxTime + 1` tail fetch
+  skipped same-key restatements. Current deployed SIP settlement and overlapping
+  tail correction protect recent data but only revisit eight calendar days for
+  daily bars. Boundary coverage, timestamp-phase repair, and SIP-only adjustment
+  repair do not reconcile older correctly keyed legacy values. Historical repair
+  must explicitly re-fetch full tuples through canonical persistence and preserve
+  provider disagreements. See `docs/qa/daily-candle-divergence-2026-09-06.md`.
 - **Yahoo intraday quote observations never become candle keys.** Active Yahoo
   `1m`/`5m`/`15m`/`30m`/`60m` chart payloads end with an extra live quote whose
   timestamp equals `meta.regularMarketTime`. That value is the last-trade clock,
@@ -3824,6 +3836,23 @@ opens on, and `indicatorParameterSuffix` flattens every other set's parameters i
 identical to the reference's means a value stored under `Stoch.K` means what a reader comparing it
 against a TradingView scan expects; `scripts/verify-oscillator-parity.mts` relies on exactly that
 to compare column for column.
+
+Commodity Channel Index and Directional Movement Index join them under the same rules, and bring
+the Average Directional Index with them as a comparison target. The index states a fixed `20` and
+draws one line, so it has no plot control; its one-tap rules read ±100 and the zero line rather
+than the 20/80 of a bounded oscillator, because it has no ceiling. The directional index states a
+fixed `14` and plots `Positive` / `Negative` — `ADX+DI` and `ADX-DI` — and is the only filter whose
+target list reaches a second indicator: `Value`, `Average directional index`, or its own other
+plot, which is what makes `DMI positive ≥ ADX` expressible. Its four one-tap rules are the
+reference's own crossover and bias pair.
+
+`SCANNER_CCI_LENGTH` and `SCANNER_DMI_LENGTH` in `packages/scanner-core/src/query.ts` are the
+single statement of those two periods: `SCANNER_TARGET_LENGTHS` builds the target row's one-entry
+control from them, the panel's `INDICATOR_FIXED_PARAMETERS` prints the same constant, and
+`services/scanner/src/metrics.ts` computes from it — so a period the panel states cannot drift
+from the period the worker computed. The average is smoothed from the pair it is stored beside:
+one `calculateDmiSeries` call writes `ADX`, `ADX+DI` and `ADX-DI` together, and the directional
+lines it always produced are no longer discarded.
 
 The curated stock-screening subjects in the Add filter catalog use the same preset-list surface
 but own field-specific definitions rather than falling through to one generic editor.

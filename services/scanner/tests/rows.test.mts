@@ -56,6 +56,12 @@ test('column names round-trip through the shared generator', () => {
     ['stochastic', '14,1,3', 'k'],
     ['stochasticRsi', undefined, 'srK'],
     ['mfi', undefined, undefined],
+    // The two directional keys carry a `+` and a `-` inside the key itself, which is the one
+    // shape the `[n]`/`|tf` decomposition has never had to carry before.
+    ['dmi', undefined, 'plusDi'],
+    ['dmi', undefined, 'minusDi'],
+    ['cci', undefined, undefined],
+    ['adx', undefined, undefined],
   ] as const) {
     const bare = scannerIndicatorColumn(field, length, undefined, 0, line);
     const suffixed = scannerIndicatorColumn(field, length, '60', 0, line);
@@ -207,6 +213,34 @@ test('the new oscillator columns are projected under the keys the snapshot write
   // The daily read asks for the bare keys; the offset and the timeframe are stripped off first.
   const daily = db.calls[0]!;
   assert.deepEqual(daily.params.slice(3), ['Stoch.K', 'Stoch.K', 'Stoch.K_14_1_3', 'Stoch.RSI.K', 'MoneyFlow']);
+  assert.ok(daily.text.includes('previous_values ->>'), 'the offset column reads the previous bar');
+  assert.equal(db.calls[1]!.params[1], '1w');
+});
+
+test('the directional keys survive a jsonb projection despite their + and - signs', async () => {
+  // `ADX+DI` is TradingView's own column name and now ours. The key is bound as a parameter
+  // rather than interpolated, so the signs are data -- but only if `parseTechnicalColumn` splits
+  // the offset and the timeframe off without touching them. A wrong split does not error: it
+  // silently returns nothing, and every directional filter matches nobody.
+  const db = fakeDb([
+    [{ symbol: 'AAPL', c0: '25.36', c1: '28.29', c2: '20.75', c3: '14.85', c4: '103.82' }],
+    [{ symbol: 'AAPL', c0: '31.40' }],
+  ]);
+  const columns = ['ADX+DI', 'ADX+DI[1]', 'ADX-DI', 'ADX', 'CCI20', 'ADX+DI|1W'];
+  const result = await loadScannerTechnicals(db, 'stocks', columns, 'scanner-v1', ['1d', '1w']);
+  assert.deepEqual(result.unsupported, []);
+  assert.deepEqual(result.bySymbol, {
+    AAPL: {
+      'ADX+DI': 25.36,
+      'ADX+DI[1]': 28.29,
+      'ADX-DI': 20.75,
+      ADX: 14.85,
+      CCI20: 103.82,
+      'ADX+DI|1W': 31.4,
+    },
+  });
+  const daily = db.calls[0]!;
+  assert.deepEqual(daily.params.slice(3), ['ADX+DI', 'ADX+DI', 'ADX-DI', 'ADX', 'CCI20']);
   assert.ok(daily.text.includes('previous_values ->>'), 'the offset column reads the previous bar');
   assert.equal(db.calls[1]!.params[1], '1w');
 });

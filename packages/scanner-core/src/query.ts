@@ -208,6 +208,8 @@ export const SCANNER_FILTER_FIELDS = [
   'adx',
   'atr',
   'atrPercent',
+  'cci',
+  'dmi',
   'stochastic',
   'stochasticRsi',
   'mfi',
@@ -250,6 +252,8 @@ export const SCANNER_INDICATOR_FIELDS = [
   'adx',
   'atr',
   'atrPercent',
+  'cci',
+  'dmi',
   'stochastic',
   'stochasticRsi',
   'mfi',
@@ -287,6 +291,8 @@ export const SCANNER_COMPARABLE_INDICATOR_FIELDS = [
   'rsi',
   'macd',
   'atrPercent',
+  'cci',
+  'dmi',
   'stochastic',
   'stochasticRsi',
   'mfi',
@@ -542,6 +548,21 @@ const STOCHASTIC_PARAMETER_SETS = ['5,3,3', '6,3,3', '8,3,3', '14,1,3', '14,3,3'
 const STOCHASTIC_LINES = ['k', 'd'] as const;
 const STOCHASTIC_RSI_LINES = ['srK', 'srD'] as const;
 
+/**
+ * The single period each of these is served at. The reference screener writes them as plain text
+ * on the filter's own header rather than offering a grid, but a target row still names the period
+ * of the series being compared against -- so one constant feeds the panel's stated parameters,
+ * the target's own control and the worker's maths.
+ *
+ * The Directional movement index and the Average directional index share a period because they
+ * are one calculation: the DI pair and the ADX smoothed from them.
+ */
+export const SCANNER_CCI_LENGTH = '20';
+export const SCANNER_DMI_LENGTH = '14';
+
+/** The two plots a Directional movement index draws, spelled as the reference spells them. */
+const DMI_LINES = ['plusDi', 'minusDi'] as const;
+
 export const SCANNER_INDICATOR_LENGTHS: Record<ScannerIndicatorField, readonly string[]> = {
   sma: MOVING_AVERAGE_LENGTHS,
   smaCross: MOVING_AVERAGE_LENGTHS,
@@ -560,6 +581,10 @@ export const SCANNER_INDICATOR_LENGTHS: Record<ScannerIndicatorField, readonly s
   adx: [],
   atr: ['14'],
   atrPercent: ['14'],
+  // Both are stated rather than offered, so their grids are empty and the panel prints
+  // `SCANNER_CCI_LENGTH` / `SCANNER_DMI_LENGTH` instead.
+  cci: [],
+  dmi: [],
   stochastic: STOCHASTIC_PARAMETER_SETS,
   // Stochastic RSI and Money Flow are served at their shipped parameters only, which
   // `INDICATOR_FIXED_PARAMETERS` states in the panel rather than offering as a choice.
@@ -586,6 +611,8 @@ export const SCANNER_INDICATOR_DEFAULT_LENGTH: Record<ScannerIndicatorField, str
   adx: '',
   atr: '14',
   atrPercent: '14',
+  cci: '',
+  dmi: '',
   stochastic: '14,1,3',
   stochasticRsi: '',
   mfi: '',
@@ -613,6 +640,7 @@ export const SCANNER_INDICATOR_LINES: Partial<Record<ScannerIndicatorField, read
   // `level` is first, so the default resolves to the same `MACD.macd` column every saved
   // filter already names; the signal line was always in the snapshot, just unreachable.
   macd: ['level', 'signal'],
+  dmi: DMI_LINES,
   stochastic: STOCHASTIC_LINES,
   stochasticRsi: STOCHASTIC_RSI_LINES,
 };
@@ -645,6 +673,7 @@ const SCANNER_LINE_INDICATOR_COLUMNS: Partial<
     lead2: 'Ichimoku.Lead2',
   },
   macd: { level: 'MACD.macd', signal: 'MACD.signal' },
+  dmi: { plusDi: 'ADX+DI', minusDi: 'ADX-DI' },
   stochastic: { k: 'Stoch.K', d: 'Stoch.D' },
   stochasticRsi: { srK: 'Stoch.RSI.K', srD: 'Stoch.RSI.D' },
 };
@@ -736,6 +765,7 @@ export const scannerIndicatorColumn = (
     return `${resolvedLength === '14' ? 'RSI' : `RSI${resolvedLength}`}${history}${suffix}`;
   }
   if (field === 'mfi') return `MoneyFlow${history}${suffix}`;
+  if (field === 'cci') return `CCI${SCANNER_CCI_LENGTH}${history}${suffix}`;
   if (field === 'atr' || field === 'atrPercent') return `ATR${history}${suffix}`;
   if (field === 'relativeVolume') return `relative_volume_10d_calc${history}${suffix}`;
   if (field === 'adx') return `ADX${history}${suffix}`;
@@ -752,8 +782,11 @@ export const SCANNER_FILTER_TARGETS = [
   'high',
   'low',
   'price',
+  'adx',
   'atrPercent',
   'bollingerBands',
+  'cci',
+  'dmi',
   'donchianChannels',
   'ema',
   'hma',
@@ -783,6 +816,10 @@ export const SCANNER_FIELD_TARGETS: Partial<
   rsi: ['value', 'rsi'],
   macd: ['value', 'macd'],
   atrPercent: ['value', 'atrPercent'],
+  cci: ['value', 'cci'],
+  // The Directional movement index reads against the average it feeds as well as against its
+  // own other plot, which is the comparison the reference leads with.
+  dmi: ['value', 'adx', 'dmi'],
   stochastic: ['value', 'stochastic'],
   stochasticRsi: ['value', 'stochasticRsi'],
   mfi: ['value', 'mfi'],
@@ -803,6 +840,11 @@ export const SCANNER_TARGET_LENGTHS: Partial<Record<ScannerFilterTarget, readonl
   bollingerBands: SCANNER_INDICATOR_LENGTHS.bollingerBands,
   rsi: SCANNER_INDICATOR_LENGTHS.rsi,
   atrPercent: SCANNER_INDICATOR_LENGTHS.atrPercent,
+  // One entry each: the reference still names the period of the series being compared against,
+  // even where that period is the only one served.
+  adx: [SCANNER_DMI_LENGTH],
+  cci: [SCANNER_CCI_LENGTH],
+  dmi: [SCANNER_DMI_LENGTH],
   stochastic: SCANNER_INDICATOR_LENGTHS.stochastic,
 };
 
@@ -813,6 +855,7 @@ export const SCANNER_TARGET_LINES: Partial<Record<ScannerFilterTarget, readonly 
   keltnerChannels: SCANNER_INDICATOR_LINES.keltnerChannels!,
   ichimokuCloud: SCANNER_INDICATOR_LINES.ichimokuCloud!,
   macd: SCANNER_INDICATOR_LINES.macd!,
+  dmi: DMI_LINES,
   stochastic: STOCHASTIC_LINES,
   stochasticRsi: STOCHASTIC_RSI_LINES,
 };
@@ -845,7 +888,10 @@ const TARGET_INDICATOR_FIELDS: Partial<Record<ScannerFilterTarget, ScannerIndica
   psar: 'psar',
   rsi: 'rsi',
   macd: 'macd',
+  adx: 'adx',
   atrPercent: 'atrPercent',
+  cci: 'cci',
+  dmi: 'dmi',
   stochastic: 'stochastic',
   stochasticRsi: 'stochasticRsi',
   mfi: 'mfi',
@@ -1460,6 +1506,8 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'adx',
   'atr',
   'atrPercent',
+  'cci',
+  'dmi',
   'stochastic',
   'stochasticRsi',
   'mfi',
@@ -1515,6 +1563,8 @@ const SCANNER_CONSTANT_CROSS_FIELDS: ReadonlySet<string> = new Set([
   'rsi',
   'macd',
   'atrPercent',
+  'cci',
+  'dmi',
   'stochastic',
   'stochasticRsi',
   'mfi',
