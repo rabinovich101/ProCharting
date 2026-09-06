@@ -576,6 +576,7 @@ import {
 } from '../data/icon-data';
 import { AuthenticatedChartCommands } from './authenticated-chart-commands';
 import { ChartAccountControls } from './chart-account-controls';
+import { MobileNavigation, type MobileDestination } from './mobile-navigation';
 import { ChartPrimaryControls } from './chart-primary-controls';
 import { ChartStage } from './chart-stage';
 import { QuickSearchPanel, SymbolSearchPanel } from './symbol-search-panel';
@@ -612,6 +613,10 @@ import {
   type WidgetbarObjectTreeTab,
 } from './widgetbar-object-tree';
 import { focusMenuItem, type MenuKey } from './toolbar-dropdown';
+
+const AccountMenu = dynamic(() => import('./account-menu').then((module) => module.AccountMenu), {
+  ssr: false,
+});
 
 const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
   'renko',
@@ -3221,6 +3226,7 @@ function ChartWorkspaceContent() {
   widgetbarPageRef.current = widgetbarPage;
   const [mobileWidgetDrawerOpen, setMobileWidgetDrawerOpen] = useState(false);
   const mobileMoreActionsButtonRef = useRef<HTMLButtonElement>(null);
+  const mobileWidgetReturnFocusRef = useRef<HTMLButtonElement>(null);
   const setWidgetbarPage = useCallback(
     (update: StateUpdate<WidgetbarPageId | null>) => {
       const nextPage =
@@ -3991,6 +3997,10 @@ function ChartWorkspaceContent() {
   const [legendMenu, setLegendMenu] = useState<{ paneIndex: number; x: number; y: number } | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
   const [authActionLabel, setAuthActionLabel] = useState('');
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [signOutPending, setSignOutPending] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
+  const signOutInFlightRef = useRef(false);
 
   useDismissLayer({
     active: legendMenu !== null,
@@ -5924,6 +5934,7 @@ function ChartWorkspaceContent() {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
+      const previousUserId = authSessionRef.current?.user.id;
       authSessionRef.current = session;
       updateAuthUser(session?.user ?? null);
       setAuthResolved(true);
@@ -5942,6 +5953,7 @@ function ChartWorkspaceContent() {
         }
 
         if (event === 'SIGNED_IN') {
+          if (previousUserId !== session.user.id) setAccountMenuOpen(false);
           pendingAuthTrackingEventRef.current = null;
         }
 
@@ -13284,6 +13296,7 @@ function ChartWorkspaceContent() {
     setDrawingToolbarStatus('');
   };
   const openAuthPanel = (mode: AuthMode, actionLabel = '') => {
+    setAccountMenuOpen(false);
     setOpenMenu(null);
     setHeaderPanel(null);
     setQuickSearchQuery('');
@@ -13364,26 +13377,38 @@ function ChartWorkspaceContent() {
     openCreateAlert();
   };
   const handleSignOut = async () => {
-    // Drawings stay on the chart after signing out — drawing is part of the free
-    // tier, so there is nothing here to tear down.
-    closeHeaderOverlays();
-    closeAlertDialog();
-    dismissChartAlertToast();
-    clearChartHistory();
+    if (signOutInFlightRef.current) return;
+    signOutInFlightRef.current = true;
+    setSignOutPending(true);
+    setSignOutError('');
 
-    if (!supabase) {
+    try {
+      if (supabase) {
+        const currentSession = authSessionRef.current ?? (await supabase.auth.getSession()).data.session;
+        await sendUserTrackingEvent(currentSession, 'sign_out');
+        const { error } = await supabase.auth.signOut();
+        if (error) throw error;
+      }
+
+      // Only remove account access after the shared auth client confirms logout.
+      closeHeaderOverlays();
+      closeAlertDialog();
+      dismissChartAlertToast();
+      clearChartHistory();
       authSessionRef.current = null;
       resetIndicatorAccessForGuest();
       setAuthUser(null);
-      return;
+    } catch {
+      setSignOutError(
+        authSessionRef.current
+          ? 'Could not log out. Please try again.'
+          : 'You are logged out on this device. Other sessions could not be signed out.',
+      );
+      setAccountMenuOpen(true);
+    } finally {
+      signOutInFlightRef.current = false;
+      setSignOutPending(false);
     }
-
-    const currentSession = authSessionRef.current ?? (await supabase.auth.getSession()).data.session;
-    await sendUserTrackingEvent(currentSession, 'sign_out');
-    await supabase.auth.signOut();
-    authSessionRef.current = null;
-    resetIndicatorAccessForGuest();
-    setAuthUser(null);
   };
   const openSymbolSearch = () => {
     setOpenMenu(null);
@@ -13496,11 +13521,34 @@ function ChartWorkspaceContent() {
   };
   const openQuickSearch = () => {
     if (!requireAuthenticatedAction('quickSearch')) return;
+    mobileWidgetReturnFocusRef.current = mobileMoreActionsButtonRef.current;
 
     setSettingsTarget(null);
     setMoreTarget(null);
     setOpenMenu(null);
     setHeaderPanel('quickSearch');
+  };
+  const navigateMobile = (destination: MobileDestination, trigger: HTMLButtonElement) => {
+    closeHeaderOverlays();
+    setSignOutError('');
+    setAccountMenuOpen(destination === 'menu');
+    if (destination === 'menu') return;
+    if (destination === 'chart') {
+      setWidgetbarPage(null);
+      setStrategyLabOpen(false);
+      return;
+    }
+    if (!hasAuthenticatedSession()) {
+      openAuthPanel('login', destination === 'explore' ? 'the screener' : destination);
+      return;
+    }
+    if (destination === 'explore') {
+      window.location.assign('/scanner');
+      return;
+    }
+    mobileWidgetReturnFocusRef.current = trigger;
+    setWidgetbarPage(destination);
+    setMobileWidgetDrawerOpen(true);
   };
   const persistSavedChartLayouts = (layouts: SavedChartLayout[]) => {
     layoutPersistence.controller.replaceLayouts(layouts);
@@ -14828,7 +14876,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     <Widgetbar
       widgetbarPage={widgetbarPage}
       mobileDrawerOpen={mobileWidgetDrawerOpen}
-      mobileDrawerReturnFocusRef={mobileMoreActionsButtonRef}
+      mobileDrawerReturnFocusRef={mobileWidgetReturnFocusRef}
       widgetbarWidth={widgetbarWidth}
       widgetbarPagesRef={widgetbarPagesRef}
       isAuthenticated={isAuthenticated}
@@ -15071,6 +15119,31 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               }}
             />
           )}
+      {accountMenuOpen ? (
+        isAuthenticated ? (
+          <AccountMenu
+            userLabel={authUserLabel}
+            signOutPending={signOutPending}
+            signOutError={signOutError}
+            onClose={() => setAccountMenuOpen(false)}
+            onSettings={() => {
+              setAccountMenuOpen(false);
+              toggleHeaderPanel('settings');
+            }}
+            onSignOut={handleSignOut}
+          />
+        ) : (
+          <AuthDialog
+            mode="login"
+            presentation="menu"
+            notice={signOutError}
+            onClose={() => setAccountMenuOpen(false)}
+            onTrackingIntent={(event) => {
+              pendingAuthTrackingEventRef.current = event;
+            }}
+          />
+        )
+      ) : null}
           {watchlistNameDialog && (
             <WatchlistNameDialog
               watchlistNameDialog={watchlistNameDialog}
@@ -15274,6 +15347,18 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         togglePriceToBarRatioLock={togglePriceToBarRatioLock}
         toggleScalePriceChartOnly={toggleScalePriceChartOnly}
         zoomPaneView={zoomPaneView}
+      />
+      <MobileNavigation
+        activeDestination={
+          accountMenuOpen
+            ? 'menu'
+            : mobileWidgetDrawerOpen && widgetbarPage === 'watchlist'
+              ? 'watchlist'
+              : mobileWidgetDrawerOpen && widgetbarPage === 'community'
+                ? 'community'
+                : 'chart'
+        }
+        onNavigate={navigateMobile}
       />
       <ChartAlertToast toast={chartAlertToast} onDismiss={dismissChartAlertToast} />
     </main>

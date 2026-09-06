@@ -135,6 +135,7 @@ export function PasswordResetClient() {
   const [message, setMessage] = useState('Validating your time-limited recovery session…');
   const [statusTone, setStatusTone] = useState<RecoveryStatusTone>('info');
   const operationInFlightRef = useRef(false);
+  const recoveryAccessTokenRef = useRef('');
   const primaryActionRef = useRef<HTMLButtonElement>(null);
   const retrySignOutRef = useRef<HTMLButtonElement>(null);
   const returnLinkRef = useRef<HTMLAnchorElement>(null);
@@ -187,6 +188,7 @@ export function PasswordResetClient() {
           setMessage(INVALID_RECOVERY_MESSAGE);
           return;
         }
+        recoveryAccessTokenRef.current = data.session.access_token;
         setAccountEmail(data.session.user.email ?? '');
         setState('ready');
         setStatusTone('info');
@@ -202,6 +204,7 @@ export function PasswordResetClient() {
 
     return () => {
       active = false;
+      recoveryAccessTokenRef.current = '';
     };
   }, [recoveryCallback, supabase]);
 
@@ -225,11 +228,20 @@ export function PasswordResetClient() {
     setMessage(nextMessage);
   };
 
-  const revokeRecoverySessions = async () => {
-    if (!supabase) return false;
+  const revokeRecoverySessions = async (retry = false) => {
+    if (!supabase || (retry && !recoveryAccessTokenRef.current)) return false;
 
     try {
-      const { error } = await supabase.auth.signOut({ scope: 'global' });
+      if (!retry) {
+        const { data, error } = await supabase.auth.getSession();
+        if (error || !data.session) return false;
+        recoveryAccessTokenRef.current = data.session.access_token;
+      }
+      // Failed signOut calls also clear the isolated client's session. Retry
+      // with its validated JWT so a missing local session cannot imply success.
+      const { error } = retry
+        ? await supabase.auth.admin.signOut(recoveryAccessTokenRef.current, 'global')
+        : await supabase.auth.signOut({ scope: 'global' });
       return !error;
     } catch {
       return false;
@@ -237,6 +249,7 @@ export function PasswordResetClient() {
   };
 
   const completeRecovery = () => {
+    recoveryAccessTokenRef.current = '';
     clearRecoveryRuntimeCache();
     setPassword('');
     setConfirmation('');
@@ -255,7 +268,7 @@ export function PasswordResetClient() {
     setStatusTone('info');
     setMessage('Revoking active refresh sessions…');
     try {
-      if (await revokeRecoverySessions()) {
+      if (await revokeRecoverySessions(true)) {
         completeRecovery();
         return;
       }

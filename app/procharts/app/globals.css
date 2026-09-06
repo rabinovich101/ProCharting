@@ -12466,3 +12466,303 @@ button.watchlist-advanced-row:hover {
 .route-error-actions .route-error-button:focus-visible {
   box-shadow: 0 0 0 2px var(--focus-ring);
 }
+
+/* Mobile account access: design/gallery/components/account-menu.html. */
+.mobile-navigation {
+  background: var(--surface-1);
+  border-top: 1px solid var(--border-subtle);
+  display: none;
+  flex: 0 0 auto;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 0 max(var(--space-2), env(safe-area-inset-right)) env(safe-area-inset-bottom)
+    max(var(--space-2), env(safe-area-inset-left));
+}
+
+.account-menu,
+.auth-dialog[data-presentation='menu'] {
+  background: var(--surface-0);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-strong);
+  flex-direction: column;
+  height: min(740px, calc(100dvh - 32px));
+  max-height: calc(100dvh - 32px);
+  max-width: none;
+  overflow: auto;
+  padding: 0;
+  width: min(402px, calc(100vw - 32px));
+}
+
+.account-menu[open] {
+  display: flex;
+}
+.account-menu::backdrop {
+  background: var(--scrim);
+}
+.account-screen-header {
+  flex: 0 0 auto;
+  padding: var(--space-4) var(--space-4) 0;
+}
+
+.account-back,
+.account-row,
+.account-nav-item,
+.account-link,
+.auth-dialog[data-presentation='menu'] .auth-provider-button {
+  border: 1px solid transparent;
+  color: var(--text-strong);
+  cursor: pointer;
+  font-family: var(--font-ui);
+  transition:
+    background var(--motion-ui),
+    color var(--motion-ui),
+    border-color var(--motion-ui);
+}
+
+.account-back,
+.account-row,
+.auth-dialog[data-presentation='menu'] .auth-provider-button {
+  align-items: center;
+  border-radius: var(--radius-md);
+  display: flex;
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-body-lg-weight);
+  gap: var(--space-6);
+  line-height: var(--type-body-lg-leading);
+}
+
+.account-back {
+  background: transparent;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+}
+.account-back svg,
+.account-row svg,
+.account-nav-item svg,
+.account-email-option svg {
+  flex: 0 0 auto;
+}
+.account-brand {
+  background: var(--text-strong);
+  height: 44px;
+  mask: url('/procharts_logo_transparent_vector.svg') center / contain no-repeat;
+  width: 178px;
+}
+
+.auth-dialog[data-presentation='menu'] .auth-dialog-title {
+  background: transparent;
+  border: 0;
+  flex: 0 0 auto;
+  justify-content: center;
+  min-height: 0;
+  padding: var(--space-9) var(--space-7) 40px;
+}
+
+.auth-dialog[data-presentation='menu'] .auth-dialog-title-copy {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 0;
+  text-align: center;
+}
+
+.auth-dialog[data-presentation='menu'] h2,
+.account-identity h2 {
+  font-size: var(--type-heading-sm-size);
+  font-weight: var(--type-heading-sm-weight);
+  line-height: var(--type-heading-sm-leading);
+  margin: 0;
+}
+
+.auth-dialog[data-presentation='menu'] .auth-dialog-body {
+  align-content: start;
+  flex: 1;
+  gap: 0;
+  padding: 0 var(--space-7) var(--space-9);
+}
+
+.auth-dialog[data-presentation='menu'] .auth-provider-list {
+  gap: var(--space-7);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.auth-dialog[data-presentation='menu'] .auth-provider-button {
+  background: var(--surface-1);
+  box-shadow: none;
+  min-height: 48px;
+  padding: 0 var(--space-7);
+  transform: none;
+  width: 100%;
+}
+
+.auth-dialog[data-presentation='menu'] .auth-provider-mark {
+  background: transparent;
+  border: 0;
+  height: 22px;
+  width: 22px;
+}
+.auth-dialog[data-presentation='menu'] .auth-provider-button.github .auth-provider-mark {
+  background: var(--text-strong);
+  mask: url('/auth/github.svg') center / 18px 18px no-repeat;
+}
+.auth-dialog[data-presentation='menu'] .auth-provider-button.github .auth-provider-icon {
+  visibility: hidden;
+}
+
+.auth-dialog[data-presentation='menu'] .auth-dialog-divider {
+  gap: var(--space-6);
+  margin: var(--space-9) 0;
+}
+
+.auth-dialog[data-presentation='menu'] .auth-dialog-divider small {
+  font-family: var(--font-ui);
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-caption-weight);
+  letter-spacing: 0;
+  line-height: var(--type-caption-leading);
+  text-transform: none;
+}
+
+.auth-dialog[data-presentation='menu'] .auth-dialog-status,
+.auth-dialog[data-presentation='menu'] .auth-dialog-fineprint {
+  margin-top: var(--space-7);
+}
+
+.auth-dialog[data-presentation='menu'] .auth-dialog-footer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  font-size: var(--type-caption-size);
+  gap: var(--space-2);
+  justify-content: center;
+  line-height: var(--type-caption-leading);
+  margin-top: auto;
+  min-height: calc(64px + env(safe-area-inset-bottom));
+  padding: var(--space-4) var(--space-7) calc(var(--space-4) + env(safe-area-inset-bottom));
+}
+
+.auth-dialog[data-presentation='menu'] .account-link {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  color: var(--accent);
+  font-size: inherit;
+  font-weight: var(--type-caption-weight);
+  min-height: 44px;
+  padding: 0 var(--space-2);
+}
+
+.account-signup-prompt {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: center;
+}
+
+.account-nav-item {
+  align-items: center;
+  background: transparent;
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  gap: var(--space-2);
+  justify-content: center;
+  line-height: var(--type-label-dense-leading);
+  min-height: 56px;
+  min-width: 0;
+  padding: var(--space-2) 0;
+}
+
+.account-menu-body {
+  padding: var(--space-9) var(--space-7);
+}
+.account-identity {
+  align-items: center;
+  display: flex;
+  gap: var(--space-6);
+  margin-bottom: var(--space-9);
+}
+.account-identity > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.account-avatar {
+  align-items: center;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: var(--radius-circle);
+  display: flex;
+  flex: 0 0 44px;
+  height: 44px;
+  justify-content: center;
+}
+.account-identity p {
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-leading);
+  margin: var(--space-2) 0 0;
+}
+.account-row {
+  background: transparent;
+  min-height: 48px;
+  padding: 0 var(--space-6);
+  text-align: left;
+  text-decoration: none;
+  width: 100%;
+}
+.account-row > span {
+  flex: 1;
+}
+.account-error {
+  color: var(--negative);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-leading);
+  margin: var(--space-7) 0 0;
+}
+
+:is(.account-back, .account-row, .account-nav-item, .account-link):hover,
+.auth-dialog[data-presentation='menu'] .auth-provider-button:hover {
+  background: var(--surface-2);
+  color: var(--text-strong);
+}
+:is(.account-back, .account-row, .account-nav-item, .account-link):active,
+.account-nav-item[aria-current='page'],
+.auth-dialog[data-presentation='menu'] .auth-provider-button:active {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--text-strong);
+}
+:is(.account-back, .account-row, .account-nav-item, .account-link):focus-visible,
+.auth-dialog[data-presentation='menu'] .auth-provider-button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+:is(.account-back, .account-row, .account-nav-item, .account-link):disabled,
+.auth-dialog[data-presentation='menu'] .auth-provider-button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+@media (max-width: 767px) {
+  .mobile-navigation {
+    display: grid;
+  }
+  .auth-dialog-backdrop[data-presentation='menu'] {
+    padding: 0;
+  }
+  .account-menu,
+  .auth-dialog[data-presentation='menu'] {
+    border: 0;
+    border-radius: 0;
+    height: 100dvh;
+    margin: 0;
+    max-height: 100dvh;
+    padding-top: env(safe-area-inset-top);
+    width: 100%;
+  }
+}
