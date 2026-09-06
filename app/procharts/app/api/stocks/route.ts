@@ -8,6 +8,7 @@ import {
 import { setBoundedCacheEntry } from '@/lib/redis-cache';
 import {
   createStockCandleSnapshotIdentity,
+  parseCanonicalStockCandleTuples,
   sliceStockCandleSnapshot,
   stockCandleSnapshotKey,
   stockCandleSnapshotStore,
@@ -40,6 +41,7 @@ interface CurrentStockRefreshResult {
   candles: unknown[];
   refresh: LakeRefreshState;
   snapshot: StockCandleSnapshotEnvelope | null;
+  persistence: Promise<StockCandleSnapshotEnvelope | null>;
 }
 
 const currentRefreshes = new Map<string, Promise<CurrentStockRefreshResult | null>>();
@@ -64,27 +66,31 @@ const refreshCurrentStockSnapshot = (
       allowPartial,
     });
     if (!lakeResult) return null;
+    const candles = parseCanonicalStockCandleTuples(lakeResult.candles);
+    if (!candles) return null;
 
     const persistResult = !allowPartial || lakeResult.refresh === 'fresh';
-    const snapshot = persistResult
-      ? await stockCandleSnapshotStore.storeSnapshot(identity, lakeResult.candles, {
+    const persistence = persistResult
+      ? stockCandleSnapshotStore.storeSnapshot(identity, candles, {
           confirmed: lakeResult.refresh === 'fresh',
-          coverageLimit:
-            lakeResult.refresh === 'fresh' ? limit : Math.min(limit, lakeResult.candles.length),
+          coverageLimit: lakeResult.refresh === 'fresh' ? limit : Math.min(limit, candles.length),
         })
-      : null;
-    if (persistResult && !snapshot && lakeResult.candles.length > 0) return null;
-    return { candles: lakeResult.candles, refresh: lakeResult.refresh, snapshot };
+      : Promise.resolve(null);
+    // Fresh canonical rows are already validated. Keep the serialized cache update
+    // alive after the response without making first paint wait for Redis I/O.
+    const snapshot = lakeResult.refresh === 'fresh' ? null : await persistence;
+    if (lakeResult.refresh !== 'fresh' && persistResult && !snapshot && candles.length > 0) {
+      return null;
+    }
+    return { candles, refresh: lakeResult.refresh, snapshot, persistence };
   })();
   setBoundedCacheEntry(currentRefreshes, key, request, SHARED_REFRESH_MAX_ENTRIES);
-  void request.then(
-    () => {
-      if (currentRefreshes.get(key) === request) currentRefreshes.delete(key);
-    },
-    () => {
-      if (currentRefreshes.get(key) === request) currentRefreshes.delete(key);
-    },
-  );
+  const clear = () => {
+    if (currentRefreshes.get(key) === request) currentRefreshes.delete(key);
+  };
+  // Share the refresh until persistence finishes, including requests arriving
+  // after its early response while the snapshot is still absent from the cache.
+  void request.then((refreshed) => refreshed?.persistence).then(clear, clear);
   return request;
 };
 
@@ -256,8 +262,17 @@ export async function GET(request: Request) {
           : refreshCurrentStockSnapshot(identity, limit, false),
       )
     : refreshPromise;
-  if (partialBootstrapRequested) continueAfterResponse(refreshCompletion);
-  const cachedSnapshot = await cachedSnapshotPromise;
+  continueAfterResponse(refreshCompletion.then((refreshed) => refreshed?.persistence));
+  const firstResult = await Promise.race([
+    cachedSnapshotPromise.then((snapshot) => ({ snapshot })),
+    refreshPromise.then((refreshed) => ({ refreshed })),
+  ]);
+  request.signal.throwIfAborted();
+  if ('refreshed' in firstResult && firstResult.refreshed?.refresh === 'fresh') {
+    return refreshedResponse(firstResult.refreshed, limit);
+  }
+  const cachedSnapshot =
+    'snapshot' in firstResult ? firstResult.snapshot : await cachedSnapshotPromise;
   request.signal.throwIfAborted();
   if (
     !confirmationRequested &&
@@ -267,7 +282,6 @@ export async function GET(request: Request) {
     // A cached canonical window is displayable immediately, but only the
     // concurrently refreshed lake/SSE tail can confirm it as live.
     if (Date.now() - cachedSnapshot.storedAt <= SNAPSHOT_IMMEDIATE_MAX_AGE_MS) {
-      continueAfterResponse(refreshPromise);
       return staleSnapshotResponse(cachedSnapshot, limit);
     }
 
@@ -276,7 +290,6 @@ export async function GET(request: Request) {
     const graced = await refreshWithinGrace(refreshPromise, STALE_SNAPSHOT_REFRESH_GRACE_MS);
     request.signal.throwIfAborted();
     if (graced) return refreshedResponse(graced, limit);
-    continueAfterResponse(refreshPromise);
     return staleSnapshotResponse(cachedSnapshot, limit);
   }
 

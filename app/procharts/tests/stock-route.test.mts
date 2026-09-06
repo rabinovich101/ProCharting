@@ -37,6 +37,7 @@ after(() => {
 });
 
 const { GET } = await import('../app/api/stocks/route.ts');
+const { redisJsonCache } = await import('../lib/redis-cache.ts');
 const {
   STOCK_CANDLE_SNAPSHOT_RETENTION_MS,
   createStockCandleSnapshotIdentity,
@@ -54,7 +55,7 @@ test('configured lake outage fails closed without direct-provider OHLCV', async 
   );
   assert.equal(response.status, 502);
   assert.deepEqual(await response.json(), {
-    error: 'Stock market data is temporarily unavailable.',
+    error: { code: 'UNAVAILABLE', message: 'Stock market data is temporarily unavailable.' },
   });
   assert.equal(response.headers.get('x-candle-cache'), 'miss');
   assert.equal(response.headers.get('x-candle-confirmed'), 'false');
@@ -63,7 +64,7 @@ test('configured lake outage fails closed without direct-provider OHLCV', async 
   assert.equal(lakeUrl.searchParams.get('refreshTail'), 'true');
 });
 
-test('configured lake response is served unchanged after persistence', async () => {
+test('configured lake response is served unchanged', async () => {
   requestedUrls.length = 0;
   lakeStatus = 200;
   const response = await GET(
@@ -74,6 +75,102 @@ test('configured lake response is served unchanged after persistence', async () 
   assert.equal(response.headers.get('x-candle-cache'), 'fresh');
   assert.equal(response.headers.get('x-candle-confirmed'), 'true');
   assert.equal(requestedUrls.length, 1);
+});
+
+test('fresh candles answer while Redis reads are pending and keep the refresh shared', async () => {
+  await new Promise((resolve) => setImmediate(resolve));
+  requestedUrls.length = 0;
+  lakeStatus = 200;
+  let releaseRead!: () => void;
+  const readGate = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  const cacheRead = mock.method(redisJsonCache, 'get', async () => {
+    await readGate;
+    return null;
+  });
+  const url = 'https://app.example.test/api/stocks?symbol=SLOWREAD&interval=1d&limit=100';
+  let settled = false;
+  const request = GET(new Request(url)).then((response) => {
+    settled = true;
+    return response;
+  });
+  try {
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(cacheRead.mock.callCount() > 0);
+    assert.equal(settled, true, 'validated lake candles must not wait for Redis reads');
+    const response = await request;
+    assert.equal(response.headers.get('x-candle-confirmed'), 'true');
+    assert.deepEqual(await response.json(), lakeCandles);
+    const concurrent = await GET(new Request(`${url}&confirm=true`));
+    assert.equal(concurrent.headers.get('x-candle-confirmed'), 'true');
+    assert.deepEqual(await concurrent.json(), lakeCandles);
+    assert.equal(requestedUrls.length, 1, 'pending persistence must retain refresh coalescing');
+  } finally {
+    releaseRead();
+    await request;
+    await new Promise((resolve) => setImmediate(resolve));
+    cacheRead.mock.restore();
+  }
+});
+
+test('fresh candles answer while the serialized Redis write is pending', async () => {
+  await new Promise((resolve) => setImmediate(resolve));
+  requestedUrls.length = 0;
+  lakeStatus = 200;
+  let releaseWrite!: () => void;
+  const writeGate = new Promise<void>((resolve) => {
+    releaseWrite = resolve;
+  });
+  const cacheWrite = mock.method(redisJsonCache, 'set', async () => {
+    await writeGate;
+  });
+  const url = 'https://app.example.test/api/stocks?symbol=SLOWWRITE&interval=1d&limit=100';
+  let settled = false;
+  const request = GET(new Request(url)).then((response) => {
+    settled = true;
+    return response;
+  });
+  try {
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(cacheWrite.mock.callCount(), 1);
+    assert.equal(settled, true, 'validated lake candles must not wait for Redis persistence');
+    const response = await request;
+    assert.equal(response.headers.get('x-candle-confirmed'), 'true');
+    assert.deepEqual(await response.json(), lakeCandles);
+    const concurrent = await GET(new Request(`${url}&confirm=true`));
+    assert.deepEqual(await concurrent.json(), lakeCandles);
+    assert.equal(requestedUrls.length, 1, 'pending persistence must retain refresh coalescing');
+  } finally {
+    releaseWrite();
+    await request;
+    await new Promise((resolve) => setImmediate(resolve));
+    cacheWrite.mock.restore();
+  }
+});
+
+test('a malformed fresh lake payload cannot bypass canonical validation', async () => {
+  lakeStatus = 200;
+  const validCandles = lakeCandles;
+  const url = 'https://app.example.test/api/stocks?symbol=MALFORMED&interval=1d&limit=100';
+  try {
+    const seeded = await GET(new Request(url));
+    assert.equal(seeded.headers.get('x-candle-confirmed'), 'true');
+    await new Promise((resolve) => setImmediate(resolve));
+    lakeCandles = [[1_787_319_000_000, 597, 500, 515, 559, 448_400]];
+    const fallback = await GET(new Request(`${url}&confirm=true`));
+    assert.equal(fallback.headers.get('x-candle-confirmed'), 'false');
+    assert.equal(fallback.headers.get('x-candle-cache'), 'stale');
+    assert.deepEqual(await fallback.json(), validCandles);
+    const cold = await GET(
+      new Request('https://app.example.test/api/stocks?symbol=MALFORMEDCOLD&interval=1d&limit=100'),
+    );
+    assert.equal(cold.status, 502);
+    assert.equal(cold.headers.get('x-candle-confirmed'), 'false');
+  } finally {
+    lakeCandles = validCandles;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
 });
 
 test('a confirmed refresh does not resurrect a row removed by the canonical lake', async () => {
@@ -87,6 +184,7 @@ test('a confirmed refresh does not resurrect a row removed by the canonical lake
   try {
     const seeded = await GET(new Request(url));
     assert.deepEqual(await seeded.json(), [first, removed, latest]);
+    await new Promise((resolve) => setImmediate(resolve));
 
     lakeCandles = [first, latest];
     const confirmed = await GET(new Request(`${url}&confirm=true`));
@@ -128,6 +226,7 @@ test('confirm=true waits for lake confirmation and degrades to the prior snapsho
   lakeStatus = 200;
   const baseUrl = 'https://app.example.test/api/stocks?symbol=CONF&interval=1d&limit=100';
   await GET(new Request(baseUrl));
+  await new Promise((resolve) => setImmediate(resolve));
 
   requestedUrls.length = 0;
   let releaseRefresh!: (response: Response) => void;
@@ -209,6 +308,7 @@ test('an undersized snapshot awaits full coverage and is only an outage fallback
   assert.equal(fullCoverage.headers.get('x-candle-confirmed'), 'true');
 
   await GET(new Request('https://app.example.test/api/stocks?symbol=COVFAIL&interval=1d&limit=1'));
+  await new Promise((resolve) => setImmediate(resolve));
   requestedUrls.length = 0;
   lakeStatus = 503;
   const fallback = await GET(
@@ -227,6 +327,7 @@ test('partial=true paints an undersized snapshot while its lake refresh continue
   const baseUrl = 'https://app.example.test/api/stocks?symbol=PARTIAL&interval=1d';
   const seeded = await GET(new Request(`${baseUrl}&limit=1`));
   assert.equal(seeded.status, 200);
+  await new Promise((resolve) => setImmediate(resolve));
   requestedUrls.length = 0;
 
   let releaseRefresh!: (response: Response) => void;
@@ -357,6 +458,7 @@ test('an empty fresh response tombstones an older fallback without changing the 
     assert.equal(seeded.status, 200);
     assert.equal(seeded.headers.get('x-candle-confirmed'), 'true');
 
+    await new Promise((resolve) => setImmediate(resolve));
     lakeCandles = [];
     const response = await GET(
       new Request(
@@ -366,6 +468,7 @@ test('an empty fresh response tombstones an older fallback without changing the 
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), []);
     assert.equal(response.headers.get('x-candle-confirmed'), 'true');
+    await new Promise((resolve) => setImmediate(resolve));
 
     lakeStatus = 503;
     const laterOutage = await GET(

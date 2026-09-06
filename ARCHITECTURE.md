@@ -1,5 +1,33 @@
 # ProCharting Architecture
 
+## Chart startup critical path — September 2026
+
+The inline candle preflight now covers a fresh bare-homepage visit with the default
+BTCUSDT/1d/300-bar request as well as recorded opening requests for returning users.
+It runs only on `/`; documentation and other routes do not replay chart reads.
+Fresh query-string links keep the normal client router. Adoption still requires
+an exact URL and preserves authority headers, so a different symbol, layout or
+requested history depth cannot consume the speculative result. Both runtime URL
+validation and inline fallback serialization are bounded to candle API paths.
+
+Chart settings and indicator settings fields are dynamically imported behind
+their existing open-state guards. Search remains immediately available to preserve
+the existing focus/select-on-open behavior. Fresh stock responses validate lake
+tuples before racing the snapshot lookup; serialized cache persistence continues
+through `after()` and keeps its shared refresh registered until completion.
+Degraded responses retain their snapshot/grace/confirmation semantics.
+
+The September 6 production audit found a separate database contention risk:
+foreground market-data and background workers share a four-connection pool, with
+pool-acquisition timeouts during an observed slow stock-history burst. Warm indexed
+latest-520 queries took 0.5–3.5 ms. PostgreSQL remains on rotating/SSHD storage with
+128 MiB buffers despite available guest RAM. The current serving topology is
+Cloudflare Tunnel → Caddy → Docker blue/green app, with private service/DB hops;
+Kubernetes is not the active runtime. See the [loading review](docs/reviews/2026-09-06-chart-loading-performance.md)
+and [infrastructure evidence](docs/reviews/2026-09-06-chart-infrastructure.md) for
+measurements, limitations and prioritized operational work. No live tuning was
+applied as part of this change.
+
 ## Native mobile application — Watchlist first (September 2026)
 
 `app/mobile` is an independent Expo SDK 57 / React Native 0.86 / React 19.2.3

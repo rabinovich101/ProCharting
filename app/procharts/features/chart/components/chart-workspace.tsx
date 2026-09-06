@@ -101,6 +101,16 @@ const IconToolMenu = dynamic(
   () => import('./icon-tool-menu').then((module) => module.IconToolMenu),
   { ssr: false }
 );
+// These surfaces are already guarded by their open state below. Keep their
+// controls out of the bundle that must finish before the first chart can paint.
+const ChartSettingsDialog = dynamic(
+  () => import('./chart-settings-dialog').then((module) => module.ChartSettingsDialog),
+  { ssr: false },
+);
+const IndicatorSettingsFields = dynamic(
+  () => import('./indicator-settings-fields').then((module) => module.IndicatorSettingsFields),
+  { ssr: false },
+);
 import { getSupabaseBrowserClient } from '@/features/auth/lib/supabaseBrowserClient';
 import {
   DEFAULT_LAYOUT_ID,
@@ -580,7 +590,6 @@ import { MobileNavigation, type MobileDestination } from './mobile-navigation';
 import { ChartPrimaryControls } from './chart-primary-controls';
 import { ChartStage } from './chart-stage';
 import { QuickSearchPanel, SymbolSearchPanel } from './symbol-search-panel';
-import { ChartSettingsDialog } from './chart-settings-dialog';
 import { BrokerDialog } from './header-misc-dialogs';
 import {
   WatchlistAdvancedView,
@@ -593,7 +602,6 @@ import { WatchlistPage } from './watchlist-page';
 import { DrawingTextEditor } from './drawing-text-editor';
 import { DrawingToolRail } from './drawing-tool-rail';
 import { LayoutSaveDialog, TemplateSaveDialog } from './header-save-dialogs';
-import { IndicatorSettingsFields } from './indicator-settings-fields';
 import { IndicatorSettingsDialog } from './indicator-settings-dialog';
 import { IndicatorLegend } from './indicator-legend';
 import { InstrumentLegend, LegendContextMenu } from './instrument-legend';
