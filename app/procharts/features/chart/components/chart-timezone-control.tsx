@@ -144,7 +144,10 @@ export const ChartTimezoneControl = ({
               );
             })}
           </div>,
-          document.body,
+          // Portalled into `.chart-terminal`, not `document.body`: the design tokens are
+          // declared on that element, and a menu parented outside it renders with no
+          // surface and no shadow. Same target the price-scale menu beside it uses.
+          document.querySelector('.chart-terminal') ?? document.body,
         )}
     </div>
   );

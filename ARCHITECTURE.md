@@ -6027,14 +6027,50 @@ then route to persisted template save/apply surfaces, layout setup is a fixed
 right-side panel with chart-count/sync options, the save caret opens a layout
 management menu with local saved chart layouts, quick search opens a command
 dialog that can route to toolbar menus and actions, chart settings expose local
-status-line/grid/current-price/crosshair/theme/volume toggles plus Symbol rows
-for candle body/borders/wick/data/precision/timezone/template, fullscreen is a
+status-line/grid/current-price/crosshair/theme/volume toggles, a working Timezone
+picker, and static Symbol rows for candle body/borders/wick/data/precision/
+template, fullscreen is a
 direct document fullscreen toggle, and snapshot opens a menu for download,
 clipboard, link, new-tab, and Tweet actions. Alert and Replay open
 TradingView-like feature/sign-in dialogs, Save opens a persisted chart-layout
 dialog, Trade opens a broker-selection dialog, and Publish opens the compact
 idea/video/note menu. Undo and redo remain disabled only while their respective
 history stacks are empty.
+
+### Chart display time zone
+
+Every stamp the app stores is a UTC epoch millisecond; a time zone only changes how one
+is spelled on the axis, in a badge, or in the data window. `features/chart/lib/timezones.ts`
+owns the catalogue (`UTC`, an `exchange` sentinel, and 97 IANA cities, matching the
+reference terminal's picker) and one primitive, `getZonedParts`, that reads a stamp's
+wall-clock fields in a given zone through a cached `Intl.DateTimeFormat`. The `(UTC+2)`
+prefix on a row is computed when the picker opens, never stored, so a zone relabels itself
+across a DST changeover. `exchange` is resolved per charted symbol through
+`VENUE_TIME_ZONE` in `features/chart/lib/symbol-venue.ts` — crypto books keep UTC, the
+Yahoo-fed equity/index/forex/commodity/bond venues keep New York.
+
+Every label formatter lives in `features/chart/lib/time-format.ts` and takes the zone
+explicitly, defaulting to UTC. This closed a latent bug: the axis used to decide a label's
+*form* from UTC getters (`getUTCHours() === 0` ⇒ "show the date") while rendering its *text*
+with the viewer's own clock, so for anyone outside UTC the date boundary fired on the wrong
+bar and the month/year emphasis bolded the wrong tick. Branch and text now read the same
+`getZonedParts`.
+
+Persistence is two-tier, and the tiers have different jobs. The preference is written
+straight to `procharting.chartTimezone:v1` on every change — the device copy, which is what
+survives a reload for a signed-out visitor, whose layout autosave never runs. For a
+signed-in reader it also rides in `SavedChartLayout.timezone` into `chart_layouts.snapshot`,
+which is what carries it to another device. On restore a layout overrides the device copy
+**only when it actually names a zone**: a snapshot written before the picker existed, and
+the factory default layout, carry nothing, and must leave the reader's choice alone rather
+than resetting it to UTC on every load.
+
+Two surfaces set it, both drawn in `design/gallery/components/chart-timezone.html`: the
+`chart-clock` docked beside the price-scale gear (`features/chart/components/chart-timezone-control.tsx`,
+placement by `use-chart-timezone-menu-controller.ts`), and the Timezone row in Chart
+settings → Symbol. The clock's menu portals into `.chart-terminal`, not `document.body` —
+the design tokens are declared on that element, and a menu parented outside it renders with
+no surface and no shadow.
 
 ### Chart edit history
 

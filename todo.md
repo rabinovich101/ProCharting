@@ -4761,3 +4761,90 @@ other stock-snapshot checkout and .env remain untouched.
 
 Delivery: codex/scanner-high-low-custom. Browser artifacts, traces and temporary SQL databases
 were removed. The isolated scanner worktree contains only this change.
+
+---
+
+# Chart display time zone — all zones, UTC by default, persisted
+
+## Plan
+
+- [x] Map every place the chart spells a timestamp (axis ticks, crosshair/drawing badges,
+      replay badge, data window) and every existing per-user persistence path.
+- [x] Capture the reference terminal's picker live (rows, order, geometry, states) rather
+      than reproducing it from memory.
+- [x] Add `features/chart/lib/timezones.ts`: the catalogue, the `getZonedParts` primitive,
+      offset/label formatting, normalise/resolve, and the device-local store.
+- [x] Make every formatter in `time-format.ts` and `widgetbar-format.ts` zone-aware, and
+      fix the UTC-branch/local-text split they inherited.
+- [x] Resolve the `Exchange` option per venue in `symbol-venue.ts`.
+- [x] Thread the resolved zone through the axis ticks, the chrome paint env and the
+      data window.
+- [x] Persist: device-local key for every reader, `SavedChartLayout.timezone` for
+      cross-device; restore only overrides when a layout actually names a zone.
+- [x] Design flow: propose → draw `design/gallery/components/chart-timezone.html` →
+      promote into `design/DESIGN.md` → implement against the same tokens.
+- [x] Build the clock trigger + picker and the Chart settings → Symbol row.
+- [x] Unit tests (`tests/timezones.test.mts`), full suite, Playwright verification in both
+      themes, app ↔ gallery parity, grep gate.
+- [x] Update ARCHITECTURE.md and this review; commit and push.
+
+## Review
+
+The chart now offers 99 time zones — `UTC`, an `Exchange` option, and the 97 cities the
+reference terminal lists — and opens in UTC until the reader picks otherwise.
+
+`features/chart/lib/timezones.ts` is the whole model: the catalogue, and one primitive,
+`getZonedParts`, that reads a stamp's wall-clock fields in a zone through a cached
+`Intl.DateTimeFormat`. No date library was added. Row labels compute their `(UTC+2)` prefix
+when the picker opens rather than storing it, so a zone relabels itself across a DST
+changeover instead of going stale; the tests pin New York at `UTC-4` in September and
+`UTC-5` in January to hold that.
+
+Making the formatters zone-aware fixed a bug that predates the feature. The axis decided a
+label's *form* from UTC getters — `getUTCHours() === 0` ⇒ "show the date", `getUTCDate() === 1`
+⇒ bold the month — but rendered its *text* with the viewer's own clock. For anyone outside
+UTC the date boundary fired on the wrong bar and the emphasis bolded the wrong tick. Branch
+and text now read the same `getZonedParts`, and the tests assert both halves for a UTC
+midnight seen from UTC and from New York.
+
+Persistence is two-tier because the tiers answer different questions. `procharting.chartTimezone:v1`
+is written on every change and is what survives a reload — including for a signed-out
+visitor, whose layout autosave never runs. `SavedChartLayout.timezone` rides the existing
+`chart_layouts.snapshot` jsonb to Supabase and is what reaches another device; no migration
+was needed. The one subtlety, found by testing rather than by reading: a restore must
+override the device copy **only when the layout actually names a zone**. The factory layout
+originally stamped `Etc/UTC`, so every reload reset the reader's choice. It now carries
+nothing, and `buildSavedChartLayout` writes the real value on the first autosave.
+
+Design flow was followed end to end: proposed, drawn in
+`design/gallery/components/chart-timezone.html`, promoted into `design/DESIGN.md`
+(`chart-clock`, `timezone-menu`, `timezone-menu-item` + states), then implemented against
+the same token names. Two drifts surfaced during the parity pass and were resolved in the
+spec's favour: the menu's border went back to plain `--border-subtle`, and the row weight
+was pinned to `{typography.caption}` (14px/400) — the reference's weight and the weight the
+price-scale menu beside it already carries; a 500-weight list next to a 400-weight one reads
+as a mistake. One implementation bug came out of the same pass: the menu was portalled to
+`document.body`, outside `.chart-terminal` where the tokens are declared, so it rendered
+with no surface and no shadow. It now portals where its sibling menu does.
+
+Validation. `tests/timezones.test.mts` (new, wired into `pnpm test`) covers offsets across
+DST and the half/quarter-hour zones, label grammar, picker order, every catalogue id being a
+zone the runtime knows, every venue naming a supported zone, the formatter branch/text
+agreement, and the storage round trip including a zone this build no longer offers. The full
+unit suite passes apart from `candle-response-authority`, which fails identically on a clean
+checkout (`Cannot find module 'client-only'`, an install problem). TypeScript reports only
+the pre-existing `mdx/types` resolution error; ESLint is clean.
+
+Playwright, against the running app: the clock sits at 95×28 with a 2px gap to the gear on
+the same baseline; the menu opens with 99 rows at 32px and a 3176px scroll height (the
+reference measures 3180); selecting `(UTC+5:30) Kolkata` moves the clock to `UTC+5:30` and
+repaints the time-axis strip (pixel hash changes); the choice survives a reload; `Exchange`
+reads UTC on BTCUSDT and `UTC-4` on `STOCK:AAPL` without the stored preference changing; and
+the Chart settings → Symbol select shows all 99 options with the live value. App ↔ gallery
+computed styles match exactly in both themes — surface, border, shadow, radius, padding,
+grid columns, row height, type, selected wash and check colour — and the no-hardcoded-colour
+grep gate passes on every block added.
+
+Not changed, deliberately: `app/api/stocks/_lib.ts` and `services/market-data/**` keep their
+`America/New_York` and UTC usages. Those are data correctness — candle bucketing and session
+boundaries — not display, and a display preference must not reach them.
