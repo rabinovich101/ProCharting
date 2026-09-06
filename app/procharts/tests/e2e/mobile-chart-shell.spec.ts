@@ -161,8 +161,37 @@ test('the canvas takes every pixel the chrome does not', async ({ page }) => {
   const canvas = await boxOf(page, '.chart-canvas');
 
   expect(Math.abs(canvas.width - (VIEWPORT.width - 44))).toBeLessThanOrEqual(2);
-  expect(Math.abs(canvas.height - (VIEWPORT.height - bar.height))).toBeLessThanOrEqual(2);
+  const navigation = await boxOf(page, '.mobile-navigation');
+  const stage = await boxOf(page, '.chart-stage');
+  const availableHeight = VIEWPORT.height - bar.height - navigation.height;
+  expect(Math.abs(canvas.height - availableHeight)).toBeLessThanOrEqual(2);
+  expect(Math.abs(stage.height - availableHeight)).toBeLessThanOrEqual(2);
+  expect(Math.abs(stage.y + stage.height - navigation.y)).toBeLessThanOrEqual(1);
   expect(Math.abs(canvas.y - bar.height)).toBeLessThanOrEqual(1);
+});
+
+test('bottom navigation keeps all five destinations and Menu reachable', async ({ page }) => {
+  await openChart(page);
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+  await expect(navigation).toBeVisible();
+  await expect(navigation.getByRole('button')).toHaveCount(5);
+  for (const name of ['Watchlist', 'Chart', 'Explore', 'Community', 'Menu']) {
+    const destination = navigation.getByRole('button', { name, exact: true });
+    await expect(destination).toBeVisible();
+    const box = (await destination.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(VIEWPORT.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(VIEWPORT.height);
+  }
+
+  const menu = navigation.getByRole('button', { name: 'Menu', exact: true });
+  await menu.click();
+  const chooser = page.getByRole('dialog', { name: 'Log in', exact: true });
+  await expect(chooser).toBeVisible();
+  await chooser.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(chooser).toBeHidden();
+  await expect(menu).toBeFocused();
 });
 
 test('signed out, both auth buttons stay on screen and tappable', async ({ page }) => {

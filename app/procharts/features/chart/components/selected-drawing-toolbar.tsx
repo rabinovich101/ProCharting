@@ -20,6 +20,11 @@ import {
 } from 'lucide-react';
 
 import { clamp } from '@/features/chart/lib/math';
+import {
+  getDrawingLineWidthOptions,
+  getMaxDrawingLineWidth,
+  supportsDrawingLineWidth,
+} from '@/features/chart/lib/drawing-tools';
 import { colorToInputValue, hexToRgba } from '@/features/chart/lib/color';
 import {
   TEXT_TABLE_DEFAULT_COLS,
@@ -49,7 +54,6 @@ import { DRAWING_TOOL_LABELS } from '../data/drawing-tool-catalog';
 import type { MenuOption } from './toolbar-dropdown';
 
 const DRAWING_COLOR_SWATCHES = ['#2962ff', '#089981', '#f23645', '#ff9800', '#9c27b0', '#ffffff', '#000000'];
-const DRAWING_LINE_WIDTH_OPTIONS = [1, 2, 3, 4, 5, 6] as const;
 const DRAWING_TEXT_SIZE_OPTIONS = [10, 12, 14, 16, 18, 20] as const;
 const DRAWING_LINE_STYLE_OPTIONS: Array<{ value: DrawingLineStyle; label: string }> = [
   { value: 'solid', label: 'Solid' },
@@ -237,6 +241,13 @@ export function SelectedDrawingToolbar({
   const style = getSelectedDrawingToolbarStyle(paneIndex);
   if (!drawing || !style) return null;
   const isTextToolDrawing = isTextDrawingTool(drawing.kind);
+  // Thickness is offered wherever the painter actually reads `lineWidth`. The drawing's own
+  // width joins the presets so a restored off-preset value still selects.
+  const supportsLineWidth = supportsDrawingLineWidth(drawing.kind);
+  const maxLineWidth = getMaxDrawingLineWidth(drawing.kind);
+  const lineWidthOptions = Array.from(
+    new Set([...getDrawingLineWidthOptions(drawing.kind), drawing.lineWidth])
+  ).sort((first, second) => first - second);
   // The plain Text tool has no shape fill — its toolbar color button edits the text color instead.
   const toolbarColorTargetsText = drawing.kind === 'text';
   const toolbarColorValue = toolbarColorTargetsText ? drawing.textColor : drawing.color;
@@ -480,6 +491,23 @@ export function SelectedDrawingToolbar({
               )}
             </div>
           </div>
+          {supportsLineWidth && (
+            <label className="drawing-settings-row">
+              <span>Thickness</span>
+              <select
+                value={drawing.lineWidth}
+                onChange={(event) =>
+                  patchSelectedDrawing({ lineWidth: clamp(Number(event.target.value), 1, maxLineWidth) })
+                }
+              >
+                {lineWidthOptions.map((option) => (
+                  <option key={option} value={option}>
+                    {option}px
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {/* Channels honour extend too, matching TradingView's Extend Left/Right Line
               checkboxes. flat-top-bottom and disjoint-channel ignore it, so they stay out. */}
           {(drawing.kind === 'trend-line' ||
@@ -1077,7 +1105,7 @@ export function SelectedDrawingToolbar({
           <>
             <strong>Line width</strong>
             <div className="drawing-toolbar-choice-grid" role="radiogroup" aria-label="Line width">
-              {DRAWING_LINE_WIDTH_OPTIONS.map((lineWidth) => (
+              {lineWidthOptions.map((lineWidth) => (
                 <button
                   key={lineWidth}
                   type="button"
@@ -1174,9 +1202,11 @@ export function SelectedDrawingToolbar({
               <input
                 type="number"
                 min="1"
-                max="6"
+                max={maxLineWidth}
                 value={drawing.lineWidth}
-                onChange={(event) => patchSelectedDrawing({ lineWidth: clamp(Number(event.target.value), 1, 6) })}
+                onChange={(event) =>
+                  patchSelectedDrawing({ lineWidth: clamp(Number(event.target.value), 1, maxLineWidth) })
+                }
               />
             </label>
             {isClassicLineDrawingTool(drawing.kind) && (
@@ -1563,7 +1593,7 @@ export function SelectedDrawingToolbar({
       >
         <Type className="drawing-toolbar-icon" size={16} strokeWidth={2} aria-hidden="true" />
       </button>
-      {!isTextToolDrawing && (
+      {supportsLineWidth && (
         <button
           type="button"
           className="drawing-toolbar-wide-button"

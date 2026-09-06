@@ -28,6 +28,43 @@ and [infrastructure evidence](docs/reviews/2026-09-06-chart-infrastructure.md) f
 measurements, limitations and prioritized operational work. No live tuning was
 applied as part of this change.
 
+## Native mobile application — Watchlist first (September 2026)
+
+`app/mobile` is an independent Expo SDK 57 / React Native 0.86 / React 19.2.3
+application with its own pnpm boundary and lockfile, alongside `app/procharts`.
+The native runtime targets the current Expo Go SDK 57 client. Mobile uses TypeScript 6
+and TypeScript-ESLint 8 while retaining the repository's ESLint 8 legacy configuration.
+It starts directly on Watchlist. `app/` composes providers and the feature;
+`features/watchlist/` owns data, selection logic, and native views; `components/`
+and `theme/` own shared mobile primitives and mobile-only design tokens.
+See [the mobile architecture plan](docs/mobile-architecture.md) and
+[setup instructions](app/mobile/README.md).
+
+The Watchlist now fetches real snapshots through a feature-owned adapter: native requests
+call `/api/stocks/snapshots` and `/api/binance/ticker24` on the public backend (or
+`EXPO_PUBLIC_API_URL`). Explicit index aliases preserve provider identity; unsupported
+ATOMUSD/BTC.D rows never receive substitute prices. The catalog contains display metadata
+only, with nullable values and loading/ready/stale/unavailable/unsupported status.
+
+`use-watchlist-quotes` owns one cancellable loop for the active collection, polling 30 seconds
+after completion, pausing in background and refreshing on foreground or user request. Venue
+reads run concurrently with 12-second deadlines and validation at the wire boundary. Failed
+reads retain last values as stale. Open detail sheets resolve the selected symbol from current
+state rather than holding an outdated quote object. Receipt time is shown as Fetched; existing
+backend routes expose neither market timestamps nor upstream cache age, so the app warns that
+prices may be delayed. Stock session labels reflect the backend response.
+
+Native quote text occupies its whole allocated column with right alignment and natural line
+height. Fixed price/change line heights made iOS auto-fit shrink BTC to approximately 4px
+when a loading placeholder became a price; natural line measurement fixes that transition.
+
+The Expo web preview uses an allowlisted GET-only Metro proxy for the same two routes because
+the deployed API has no browser CORS allowance. Native calls bypass that proxy; exported web
+hosting must reverse-proxy those paths. No Next.js code, provider secrets or web-renderer
+modules enter the native bundle. Native contracts remain feature-owned instead of importing
+the web quote type's component dependency. Login and account watchlist persistence are later
+steps; this integration keeps local collection membership separate from quote transport.
+
 ## Account-owned saved chart layouts
 
 `features/chart/lib/use-chart-layout-persistence.ts` subscribes the workspace to
@@ -454,11 +491,22 @@ row (drag handle, templates, colour, text, line width, line style, settings,
 alert, lock, delete, more), one popover per menu id, and — behind the settings
 button — a four-tab dialog (Style / Text / Coordinates / Visibility). Two nested
 render closures, `renderToolbarPanel` and `renderDrawingSettingsDialog`, stay
-private inside it. The fifteen option catalogs it reads
+private inside it. The fourteen option catalogs it reads
 (`DRAWING_COLOR_SWATCHES` through `DRAWING_VISIBILITY_GROUPS`) and
 `isFibExtendableDrawingTool` are private to the module; the predicates with
 callers elsewhere (`isFibDrawingTool`, `isTextDrawingTool`,
 `isChannelDrawingTool`, …) come down as props rather than being duplicated.
+
+Line thickness is the exception to that prop rule, and deliberately so. The
+toolbar's width flyout and the Style tab's Thickness row both read
+`supportsDrawingLineWidth`, `getMaxDrawingLineWidth` and
+`getDrawingLineWidthOptions` straight from `lib/drawing-tools.ts`, because the
+same three answers gate the persisted-drawing clamp in `ChartWorkspace` and must
+not drift: freehand strokes run to 24px (the highlighter defaults to 20px) while
+everything else stops at 6px, and the four tools whose painters never read
+`lineWidth` — `bars-pattern`, `ghost-feed` and both volume profiles — show no
+thickness control at all rather than a dead one. A picker folds the drawing's own
+width into its presets, so a restored off-preset value still selects.
 
 Two menu shapes are worth knowing before writing a test against it. Only the
 `more` and `templates` popovers carry `role="menu"`; every other panel is a
@@ -469,9 +517,12 @@ reaching their rows directly hangs on "element is not visible". Delete is
 the "Unlock drawing to delete it" status belongs to the keyboard path in
 `ChartWorkspace`.
 
-Only the mount is covered by e2e: `indicator-pane-sizes.spec.ts:343` asserts the
-toolbar appears and disappears as panes move, collapse and restore, but no spec
-clicks a control inside it. Changes to any control need a throwaway probe.
+e2e covers the mount and the thickness path only:
+`indicator-pane-sizes.spec.ts:343` asserts the toolbar appears and disappears as
+panes move, collapse and restore, and `drawing-thickness.spec.ts` drives the
+Style tab's Thickness row on a trend line, a highlighter and a rectangle (and
+asserts a volume profile has none), checking the canvas actually strokes thicker.
+Changes to any other control still need a throwaway probe.
 
 `components/content-tool-dialog.tsx` is the modal that stands between picking a
 content tool and a drawing existing. The image, post and idea tools are the only
@@ -1617,6 +1668,18 @@ reason to bypass the canonical lake.
   Existing revision/scanner triggers notify downstream consumers. Missing
   provider rows, conflicts, and failures remain visible in the summary and
   produce a nonzero exit. Deploy the corrected provider before applying repair.
+- **Historical daily price residue (2026-09-06 audit).** Correctly keyed interior
+  daily rows can still contain old forming-session OHLCV. A fresh 46-symbol audit
+  found nine high/low differences in 11,592 matched one-year bars: eight legacy
+  rows with incomplete-session evidence, plus QCOM where the stored tuple exactly
+  matches SIP and Yahoo disagrees. AAPL's August 7/11 rows were first inserted
+  during the session; the original Yahoo daily path's `maxTime + 1` tail fetch
+  skipped same-key restatements. Current deployed SIP settlement and overlapping
+  tail correction protect recent data but only revisit eight calendar days for
+  daily bars. Boundary coverage, timestamp-phase repair, and SIP-only adjustment
+  repair do not reconcile older correctly keyed legacy values. Historical repair
+  must explicitly re-fetch full tuples through canonical persistence and preserve
+  provider disagreements. See `docs/qa/daily-candle-divergence-2026-09-06.md`.
 - **Yahoo intraday quote observations never become candle keys.** Active Yahoo
   `1m`/`5m`/`15m`/`30m`/`60m` chart payloads end with an extra live quote whose
   timestamp equals `meta.regularMarketTime`. That value is the last-trade clock,
@@ -5349,7 +5412,13 @@ local storage, or broadcast to another tab.
 The reset page validates the recovery session explicitly, updates the password,
 and reports completion only after global sign-out successfully revokes refresh
 sessions. A failed sign-out is a distinct retry-only state and never repeats the
-password update. Already-issued access JWTs can remain valid until their expiry
+password update. Before the first sign-out, the validated recovery client's current
+access token is retained in memory, including any refresh during password update.
+The SDK clears its local session even when remote revocation fails; retry therefore
+calls the same global logout endpoint with that retained user token instead of
+silently succeeding without a request. It uses no service key, restores no session,
+and clears the token on completion or unmount.
+Already-issued access JWTs can remain valid until their expiry
 (the supported runtime defaults to 3,600 seconds), so operators must keep that
 expiry bounded and use signing-key rotation only for incident response. The
 `/auth/*` boundary is no-store/no-referrer, excludes analytics, denies framing
@@ -6592,8 +6661,8 @@ Grep gate for this subsystem, alongside the color one:
 
 The chart page has one alternate frame, and viewport selection still lives entirely in
 `app/procharts/app/globals.css` — no component calls `matchMedia` or branches its tree on
-width. The transient mobile-drawer flag records an explicit command-palette action, not
-the viewport; CSS decides whether that page is a desktop panel or drawer. Two frame tokens on `.chart-terminal`
+width. The transient mobile-drawer flag records an explicit command-palette or bottom-navigation
+action, not the viewport; CSS decides whether that page is a desktop panel or drawer. Two frame tokens on `.chart-terminal`
 carry it: `--chart-topbar-height` (38px at every width — the *whole* bar,
 hairline included) and `--chart-rail-width` (52px, redeclared 44px in the mobile
 block). Everything that has to line up with the frame reads those tokens rather
@@ -6601,8 +6670,8 @@ than repeating the number: the drawing rail and its flyout's `left`, the
 viewport-clamped `position: fixed` menus' `top`, and the legend `max-width`
 clamps.
 
-The `@media (max-width: 767px)` block sits **last in the file** on purpose. It
-overrides base rules of equal specificity. Source order makes the mobile display rules
+The mobile frame and account-navigation `@media (max-width: 767px)` blocks follow
+their base rules to override equal specificity. Source order makes the mobile display rules
 win; the only `!important` declarations override the widget widths that are necessarily
 inline because desktop users can resize the panel.
 
@@ -6642,6 +6711,38 @@ What the block changes:
   text selection and the normal callout. Touch-active/recent canvas metadata
   suppresses the desktop chart context menu and compatibility hover tail during
   a phone gesture without changing normal desktop mouse or finger drawing taps.
+
+#### Mobile navigation and account access
+
+`features/chart/components/mobile-navigation.tsx` renders Watchlist, Chart,
+Explore, Community, and Menu. CSS shows this navigation only at <=767px as a
+separate flex row: 56px controls, bottom safe-area padding, and a top hairline.
+The chart receives the remaining viewport height. Watchlist and Community reuse
+the existing widget destinations, including their current availability; Explore
+uses `/scanner`. `ChartWorkspace` records the initiating More or navigation button
+in `mobileWidgetReturnFocusRef` so closing a drawer returns focus to that control.
+
+The Menu flag is transient state in `ChartWorkspace`. Signed-in users receive the
+lazily loaded `features/chart/components/account-menu.tsx`: a native modal dialog
+with account identity, Chart settings, Help center, and Log out. Native modality
+makes the chart inert; explicit Tab wrapping and unmount cleanup keep keyboard
+focus in the menu and restore the initiating control. Guests receive the existing
+`features/auth/components/AuthDialog.tsx` with `presentation="menu"`; its welcome
+chooser offers the supported Google and GitHub providers, then Email and Sign up.
+Email, registration, and recovery use the same form logic as the website dialog,
+including its existing focus isolation and restoration.
+
+Both presentations reuse the Supabase browser singleton, the same-origin auth
+gateway, callbacks, and account database. This interface adds no database or
+configuration changes. A successful sign-in closes Menu on an identity transition;
+repeated `SIGNED_IN` events on window focus keep an already-open account menu open.
+Successful logout with Menu open reveals the guest chooser. Logout failures follow
+the shared client's actual session state: a retained session keeps the account
+menu and error visible. Supabase SDK 2.114 can remove the persisted local session
+even when server logout returns 503; that state shows the guest chooser with
+"You are logged out on this device. Other sessions could not be signed out."
+The interface never restores removed tokens or maintains parallel authentication.
+An in-flight guard prevents duplicate logout requests.
 
 `app/procharts/tests/e2e/mobile-chart-shell.spec.ts` pins the default frame at 393×852 —
 no document scroll, a ≤40px bar that does not overflow, a 44px rail whose last

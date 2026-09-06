@@ -380,3 +380,71 @@
 
   color-scheme: dark;
 }
+/* Native watchlist: scoped palette approved from the user's mobile video.
+ * The native app ships light first; dark values preserve the same roles for
+ * gallery review and a future app theme. Desktop terminal tokens are unchanged. */
+:root,
+[data-theme="light"] {
+  --mobile-background: #ffffff;
+  --mobile-foreground: #20212b;
+  --mobile-muted: #858585;
+  --mobile-divider: #ebebed;
+  --mobile-selected: #efeff0;
+  --mobile-positive: #008577;
+  --mobile-negative: #c62435;
+  --mobile-icon: #111214;
+  --mobile-focus: #2962ff;
+  --mobile-warning: #ff5900;
+  --mobile-scrim: rgba(0, 0, 0, 0.32);
+  --mobile-sheet-radius: 24px;
+  --mobile-tab-radius: 14px;
+  --mobile-tab-label-size: 17px;
+  --mobile-brand-size: 16px;
+  --mobile-demo-size: 9px;
+  --mobile-quote-width: 128px;
+  --mobile-quote-max-width: 44%;
+  --mobile-badge-long-size: 8px;
+  --mobile-badge-four-size: 10px;
+  --mobile-badge-medium-size: 14px;
+  --mobile-badge-single-size: 25px;
+  --mobile-badge-ink: #ffffff;
+  --mobile-badge-red: #be1230;
+  --mobile-badge-cyan: #119dce;
+  --mobile-badge-teal: #087b6c;
+  --mobile-badge-blue: #0804b8;
+  --mobile-badge-green: #249125;
+  --mobile-badge-pale: #eaf0f8;
+  --mobile-badge-black: #111214;
+  --mobile-badge-orange: #ff5900;
+  --mobile-badge-purple: #7660d7;
+  --mobile-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mobile-topbar-height: 48px;
+  --mobile-tabs-height: 52px;
+  --mobile-row-height: 60px;
+  --mobile-badge-size: 36px;
+  --mobile-content-inset: 16px;
+  --mobile-item-gap: 12px;
+  --mobile-bottom-bar-height: 52px;
+  --mobile-label-size: 18px;
+  --mobile-detail-size: 15px;
+  --mobile-caption-size: 12px;
+  --mobile-group-size: 14px;
+  --mobile-group-height: 36px;
+  --mobile-icon-size: 24px;
+  --mobile-touch-size: 44px;
+  --mobile-radius-pill: 9999px;
+  --mobile-disabled-opacity: 0.45;
+}
+
+[data-theme="dark"] {
+  --mobile-background: #131722;
+  --mobile-foreground: #d1d4dc;
+  --mobile-muted: #8a8d97;
+  --mobile-divider: #2a2e39;
+  --mobile-selected: #2a2e39;
+  --mobile-positive: #4db6ac;
+  --mobile-negative: #f77c80;
+  --mobile-icon: #f8f9fd;
+  --mobile-focus: #90b2ff;
+  --mobile-warning: #ff9a57;
+}

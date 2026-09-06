@@ -999,6 +999,63 @@ test.describe('password recovery', () => {
     expect(findAuthRequests(authRequests, 'POST', '/auth/v1/logout')).toHaveLength(2);
   });
 
+  test('retries recovery logout with the current token after an expired session refreshes', async ({
+    page,
+  }) => {
+    const authRequests = await installAuthMocks(page, { logoutFailures: 1 });
+    const refreshTime = 4_102_444_860;
+    const refreshedAccessToken = [
+      RECOVERY_ACCESS_TOKEN.split('.')[0],
+      Buffer.from(JSON.stringify({ exp: refreshTime + 3600, sub: TEST_USER_ID })).toString(
+        'base64url',
+      ),
+      Buffer.from('e2e-refreshed-signature').toString('base64url'),
+    ].join('.');
+    const refreshRequests: Record<string, unknown>[] = [];
+    await page.route(
+      (url) =>
+        url.pathname === '/auth/v1/token' && url.searchParams.get('grant_type') === 'refresh_token',
+      async (route) => {
+        refreshRequests.push(route.request().postDataJSON() as Record<string, unknown>);
+        await jsonResponse(route, {
+          ...PASSWORD_SESSION,
+          access_token: refreshedAccessToken,
+          refresh_token: 'e2e-refreshed-recovery-refresh-token',
+        });
+      },
+    );
+    await page.goto(recoveryUrl());
+    const newPasswordInput = page.getByRole('textbox', { name: 'New password', exact: true });
+    await expect(newPasswordInput).toBeVisible();
+    await page.getByRole('button', { name: 'Generate secure password' }).click();
+    await page
+      .getByRole('textbox', { name: 'Confirm new password', exact: true })
+      .fill(await newPasswordInput.inputValue());
+
+    // Expire the initially validated JWT while leaving browser timers running.
+    await page.clock.setFixedTime(new Date(refreshTime * 1000));
+    await page.getByRole('button', { name: 'Update password' }).click();
+    const retry = page.getByRole('button', { name: 'Retry secure sign-out' });
+    await expect(retry).toBeVisible();
+    await retry.click();
+    await expect(page.getByText('Credential rotation complete')).toBeVisible();
+
+    expect(refreshRequests).toEqual([{ refresh_token: RECOVERY_REFRESH_TOKEN }]);
+    expect(findAuthRequests(authRequests, 'PUT', '/auth/v1/user')).toEqual([
+      expect.objectContaining({ authorization: `Bearer ${refreshedAccessToken}` }),
+    ]);
+    expect(findAuthRequests(authRequests, 'POST', '/auth/v1/logout')).toEqual([
+      expect.objectContaining({
+        authorization: `Bearer ${refreshedAccessToken}`,
+        search: { scope: 'global' },
+      }),
+      expect.objectContaining({
+        authorization: `Bearer ${refreshedAccessToken}`,
+        search: { scope: 'global' },
+      }),
+    ]);
+  });
+
   test('stops recovery animation for reduced motion and keeps browser zoom enabled', async ({
     page,
   }) => {
