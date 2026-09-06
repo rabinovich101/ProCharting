@@ -1925,11 +1925,24 @@ These are TradingView's own column names, chosen deliberately so a stored value 
 comparing it against a TradingView scan expects — including where the bare key is *not* the set the
 filter defaults to (see the Stochastic note under the unified scanner).
 
-**Adding a metric key is additive and needs no `SCANNER_ALGO_VERSION` bump.** No existing value
-moves, so compatible older rows stay readable; they simply lack the new key until the worker
-rewrites them, and a filter on it cannot match a row that has not been refreshed. That is the same
-behaviour the price extremes rely on during a rollout, and it is the reason a new oscillator does
-not open a rebuild window.
+**Adding a metric key is additive, but it still needs a `SCANNER_ALGO_VERSION` bump — for a
+different reason than a formula change does.** No existing value moves, so compatible older rows
+stay readable throughout and there is no rebuild window. What the bump buys is the *rewrite*:
+`enqueueStaleSeries` enqueues a series only when it has no row at the **exact** current writer
+version, so a row already stamped with it is never reconsidered and never gains the new key. Left
+unbumped, an added metric reaches a symbol only when that symbol's candles next change — which on
+a closed market is no symbol at all, and the filter reading it ships valid, well-formed, and
+silently matching nobody. Bump the version, list the previous one in
+`scannerCompatibleAlgoVersions`, and the universe answers from the old rows while the worker
+enriches them one by one. (This is how `scanner-v6` shipped the Commodity Channel and Directional
+Movement keys; the claim that preceded it here, that no bump was needed, was wrong in exactly this
+way.)
+
+Suppressing a column while a row is older is a separate decision from compatibility.
+`SCANNER_ACCURATE_EXTREME_VERSIONS` names the versions whose price extremes are the current
+calendar-window definition, and `loadScannerBaseRows` withholds extremes on that basis rather than
+on "not the newest" — otherwise every additive bump would take the New high / New low filters dark
+for the whole of its rebuild.
 
 Indicator settings are the chart's shipped defaults from `INDICATOR_DEFINITIONS`. That is the point
 of `packages/scanner-core`: a scanner hit describes the same event the chart draws. Changing one is a

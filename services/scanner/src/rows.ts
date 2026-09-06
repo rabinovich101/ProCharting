@@ -1,5 +1,6 @@
 import {
   scannerCompatibleAlgoVersions,
+  SCANNER_ACCURATE_EXTREME_VERSIONS,
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
   SCANNER_EXTREME_COLUMNS,
   type ScannerRow,
@@ -212,9 +213,15 @@ export const loadScannerBaseRows = async (
     const chartSymbol = symbol.replaceAll('.', '-');
     const technicals: Record<string, number> = {};
     for (const column of BASE_TECHNICAL_COLUMNS) {
-      // Compatible versions retain the same base indicators, but their extremes may be absent
-      // or use the former fixed-day month windows. Do not expose them until daily refresh.
-      if (raw.algo_version !== algoVersion && SCANNER_EXTREME_COLUMNS.includes(column)) continue;
+      // Compatible versions retain the same base indicators, but a row written before the
+      // extremes were corrected may hold none, or the former fixed-day month windows. Held back
+      // by the version that wrote them rather than by "not the newest": an additive rebuild must
+      // not take the New high / New low filters dark for its whole duration.
+      if (
+        !SCANNER_ACCURATE_EXTREME_VERSIONS.includes(String(raw.algo_version)) &&
+        SCANNER_EXTREME_COLUMNS.includes(column)
+      )
+        continue;
       const value = finite(metricValues[column]);
       if (value !== undefined) technicals[column] = value;
     }

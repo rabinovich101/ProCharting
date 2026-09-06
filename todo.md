@@ -220,12 +220,39 @@ eighteen-bar one. The same formula over Yahoo's bars gives 103.821380 against Tr
   Stochastics. That is the existing design; narrowing those lists is its own change with its own
   ground truth to gather.
 
-**No `SCANNER_ALGO_VERSION` bump.** `CCI20`, `ADX+DI` and `ADX-DI` are new keys and nothing moves,
-so compatible rows stay readable and simply lack them until the worker rewrites the snapshot. Until
-then these filters match nobody rather than matching wrongly, which is why the accuracy above was
-measured against TradingView's values and the real lake rather than against a local scan.
+**The bump was needed after all, and that was the whole bug.** The first cut of this change
+followed the note in ARCHITECTURE.md that an additive key needs no `SCANNER_ALGO_VERSION` bump —
+true about the *values*, wrong about the *rewrite*. `enqueueStaleSeries` enqueues a series only
+when it has no row at the exact current writer version, so every row already stamped with it was
+never reconsidered and never gained `CCI20`, `ADX+DI` or `ADX-DI`. The filters shipped valid,
+well-formed, and matching nobody — which is precisely what the user reported. `scanner-v6`, with
+v5 listed compatible, asks the worker to enrich every row while the universe keeps answering from
+the old ones. Proved locally: starting the service logged `queued 33 series with no current
+snapshot row` and 32 of 33 carried all three new keys within seconds.
 
-**Validation.** 155 scanner-service tests pass (1 pre-existing PostgreSQL skip). The app scanner
+That bump would itself have taken New high / New low dark for the length of the rebuild, because
+`loadScannerBaseRows` withheld extremes from any row that was not the newest version.
+`SCANNER_ACCURATE_EXTREME_VERSIONS` narrows that to the versions that predate the extremes
+correction, which is what the suppression was always for. ARCHITECTURE.md's guidance is corrected
+in the same commit, since following it is what produced the dark filter.
+
+**End to end, on the real service.** With the local engine running against the market-data lake
+(51 US symbols, all on the 2026-09-04 session TradingView last settled):
+
+- *Values.* Every stored `CCI20`, `ADX+DI`, `ADX-DI` and `ADX` against TradingView's own column for
+  the same session: medians 1.4e-3 to 6.2e-3, worst 0.53 — with the long-shipped RSI as the control
+  at a comparable maximum, so the outliers are bar differences rather than formula.
+- *Every option, through the HTTP service.* 312 combinations — each plot, each of the twelve
+  conditions, thresholds either side of zero, four bands, each target and target plot — POSTed to
+  `/scan` and compared against an oracle reading `scanner_metrics` directly. 199 returned at least
+  one symbol, 4,860 matches in total, **every set identical**.
+- *Against TradingView, set for set.* `CCI above 100` returns AAPL, CRM, JNJ, META, NVDA, QCOM, WFC
+  — exactly the seven of those 51 that TradingView's own `CCI20` puts above 100. `Positive above
+  Negative` returns the same 32 symbols their `ADX+DI`/`ADX-DI` do; `Positive ≥ ADX` the same 31;
+  `Positive crosses up Negative`, which reads the previous bar, the same two (CAT, INTC). The UI
+  screenshot shows those two rows.
+
+**Validation.** 157 scanner-service tests pass (1 pre-existing PostgreSQL skip). The app scanner
 suite passes 45 tests plus the new assertion block; the full app suite is 163/164, the one failure
 being `candle-response-authority` failing to resolve `client-only` — reproduced identically with
 every change stashed. Packages, app and scanner-service TypeScript all clean. ESLint on every
