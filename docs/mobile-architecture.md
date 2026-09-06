@@ -2,7 +2,7 @@
 
 ## Scope and decisions
 
-Create a standalone Expo SDK 55 / React Native / TypeScript application in `app/mobile`.
+Create a standalone Expo SDK 57 / React Native 0.86 / TypeScript application in `app/mobile`.
 The existing Next.js application and services keep their own builds. This follows the
 repository's independent `app/procharts` package pattern; mobile has its own lockfile
 and local pnpm workspace boundary to avoid changing the chart SDK dependency graph.

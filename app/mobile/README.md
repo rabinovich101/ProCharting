@@ -1,6 +1,6 @@
 # ProCharting mobile
 
-React Native app built with Expo SDK 55. Watchlist is the first and only active
+React Native app built with Expo SDK 57. Watchlist is the first and only active
 screen in this phase, with a layout based on the supplied screen recording.
 The bundled quotes are **demo snapshots, not live market prices**.
 
@@ -18,12 +18,20 @@ pnpm install --frozen-lockfile
 pnpm start
 ```
 
-Press `i` for an installed iOS simulator or `a` for an Android emulator. The native
-client needs Expo Go compatible with SDK 55; obtain the matching simulator or
-Android build from [Expo Go downloads](https://expo.dev/go?sdkVersion=55&platform=ios&device=false).
-The App Store Expo Go may support a newer SDK only. For an SDK 55 physical iPhone,
-use a development build with local Xcode/signing when required. There is no Expo
-account or `.env` requirement for local simulator and web development.
+Press `i` for an installed iOS simulator or `a` for an Android emulator. On a
+physical phone, open the current Expo Go app (SDK 57) and scan the Metro QR code;
+keep the computer and phone on the same network. The SDK major version in the
+project must match the version supported by Expo Go.
+
+After updating this checkout from SDK 55, stop the old Metro server and run:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm start --clear
+```
+
+Scan the newly printed QR code instead of reopening the old recent-project entry.
+There is no Expo account or `.env` requirement for local Expo Go development.
 
 ```sh
 pnpm ios
