@@ -426,11 +426,22 @@ row (drag handle, templates, colour, text, line width, line style, settings,
 alert, lock, delete, more), one popover per menu id, and — behind the settings
 button — a four-tab dialog (Style / Text / Coordinates / Visibility). Two nested
 render closures, `renderToolbarPanel` and `renderDrawingSettingsDialog`, stay
-private inside it. The fifteen option catalogs it reads
+private inside it. The fourteen option catalogs it reads
 (`DRAWING_COLOR_SWATCHES` through `DRAWING_VISIBILITY_GROUPS`) and
 `isFibExtendableDrawingTool` are private to the module; the predicates with
 callers elsewhere (`isFibDrawingTool`, `isTextDrawingTool`,
 `isChannelDrawingTool`, …) come down as props rather than being duplicated.
+
+Line thickness is the exception to that prop rule, and deliberately so. The
+toolbar's width flyout and the Style tab's Thickness row both read
+`supportsDrawingLineWidth`, `getMaxDrawingLineWidth` and
+`getDrawingLineWidthOptions` straight from `lib/drawing-tools.ts`, because the
+same three answers gate the persisted-drawing clamp in `ChartWorkspace` and must
+not drift: freehand strokes run to 24px (the highlighter defaults to 20px) while
+everything else stops at 6px, and the four tools whose painters never read
+`lineWidth` — `bars-pattern`, `ghost-feed` and both volume profiles — show no
+thickness control at all rather than a dead one. A picker folds the drawing's own
+width into its presets, so a restored off-preset value still selects.
 
 Two menu shapes are worth knowing before writing a test against it. Only the
 `more` and `templates` popovers carry `role="menu"`; every other panel is a
@@ -441,9 +452,12 @@ reaching their rows directly hangs on "element is not visible". Delete is
 the "Unlock drawing to delete it" status belongs to the keyboard path in
 `ChartWorkspace`.
 
-Only the mount is covered by e2e: `indicator-pane-sizes.spec.ts:343` asserts the
-toolbar appears and disappears as panes move, collapse and restore, but no spec
-clicks a control inside it. Changes to any control need a throwaway probe.
+e2e covers the mount and the thickness path only:
+`indicator-pane-sizes.spec.ts:343` asserts the toolbar appears and disappears as
+panes move, collapse and restore, and `drawing-thickness.spec.ts` drives the
+Style tab's Thickness row on a trend line, a highlighter and a rectangle (and
+asserts a volume profile has none), checking the canvas actually strokes thicker.
+Changes to any other control still need a throwaway probe.
 
 `components/content-tool-dialog.tsx` is the modal that stands between picking a
 content tool and a drawing existing. The image, post and idea tools are the only
