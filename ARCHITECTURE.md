@@ -1919,6 +1919,18 @@ generated through the shared `scannerIndicatorColumn()` rather than written as l
 snapshot's key space cannot drift from the one the app's matchers read. `previous_values` carries the
 same keys one bar back, which is all the `crosses up`/`crosses down` operators read.
 
+Where an indicator is served at several parameter sets, one set owns the bare key and the rest carry
+their parameters flattened into it: `BB.upper` and `BB.upper_50`, `Stoch.K` and `Stoch.K_5_3_3`.
+These are TradingView's own column names, chosen deliberately so a stored value means what a reader
+comparing it against a TradingView scan expects — including where the bare key is *not* the set the
+filter defaults to (see the Stochastic note under the unified scanner).
+
+**Adding a metric key is additive and needs no `SCANNER_ALGO_VERSION` bump.** No existing value
+moves, so compatible older rows stay readable; they simply lack the new key until the worker
+rewrites them, and a filter on it cannot match a row that has not been refreshed. That is the same
+behaviour the price extremes rely on during a rollout, and it is the reason a new oscillator does
+not open a rebuild window.
+
 Indicator settings are the chart's shipped defaults from `INDICATOR_DEFINITIONS`. That is the point
 of `packages/scanner-core`: a scanner hit describes the same event the chart draws. Changing one is a
 `SCANNER_ALGO_VERSION` bump. Reads accept only explicitly compatible versions through
@@ -3759,6 +3771,25 @@ target, target length, and independent target-plot controls. Donchian, Keltner, 
 and Parabolic SAR are searchable in the Technicals catalog and open directly in that manual
 editor because the reference supplies no preset vocabulary for them. Reopening a chip
 restores every source and target parameter from the same serialized filter contract.
+
+Stochastic, Stochastic RSI and Money Flow Index follow the same flow with the reference's own
+vocabulary. Stochastic offers its five input sets (`5,3,3` / `6,3,3` / `8,3,3` / `14,1,3` /
+`14,3,3`, defaulting to 14,1,3) and its `%K` / `%D` plots; Stochastic RSI states a fixed
+`3,3,14,14` and plots `K` / `D`; Money Flow states a fixed `14` and has no plot control because
+it draws one line. All three are oscillators, so their target list is themselves or a typed
+value, they cross a typed level as well as their own other plot, and their one-tap lists are the
+reference's own eight-rule and six-rule sets.
+
+**Their snapshot keys are TradingView's, verbatim, and the bare key is not the filter default.**
+TradingView's `Stoch.K` / `Stoch.D` columns are its 14,3,3 oscillator while its screener defaults
+the *filter* to 14,1,3, served as `Stoch.K_14_1_3` — two different questions under two different
+names. `SCANNER_INDICATOR_BARE_COLUMN_LENGTH` in `packages/scanner-core/src/query.ts` records
+which parameter set an indicator's unsuffixed column names when that is not the set the filter
+opens on, and `indicatorParameterSuffix` flattens every other set's parameters into the key
+(`Stoch.K_5_3_3`). Bollinger's former `_50` special case is the same rule. Keeping our key space
+identical to the reference's means a value stored under `Stoch.K` means what a reader comparing it
+against a TradingView scan expects; `scripts/verify-oscillator-parity.mts` relies on exactly that
+to compare column for column.
 
 The curated stock-screening subjects in the Add filter catalog use the same preset-list surface
 but own field-specific definitions rather than falling through to one generic editor.

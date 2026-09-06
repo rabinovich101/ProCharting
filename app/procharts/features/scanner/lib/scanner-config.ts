@@ -115,6 +115,9 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   adx: 'Average Directional Index (ADX)',
   atr: 'Average True Range (ATR)',
   atrPercent: 'Average True Range Percent (ATR %)',
+  stochastic: 'Stochastic',
+  stochasticRsi: 'Stochastic RSI',
+  mfi: 'Money Flow Index (MFI)',
   supertrend: 'Supertrend',
   srResistanceDistance: 'Distance to resistance (S/R Breaks) %',
   srSupportDistance: 'Distance to support (S/R Breaks) %',
@@ -197,6 +200,7 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
       'keltnerChannels',
       'macdDivergence',
       'macd',
+      'mfi',
       'psar',
       'rsi',
       'sma',
@@ -205,6 +209,8 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
       'srSupportDistance',
       'srVolumeResistanceDistance',
       'srVolumeSupportDistance',
+      'stochastic',
+      'stochasticRsi',
       'supertrend',
       'trendlineResistanceDistance',
       'trendlineSupportDistance',
@@ -538,6 +544,10 @@ const INDICATOR_INPUT_UNITS: Record<ScannerIndicatorField, string | undefined> =
   // screener leaves both blank and marks only the one value that really is a percentage.
   rsi: undefined,
   macd: undefined,
+  // Same species as RSI: a 0-100 reading is a range, not a unit.
+  stochastic: undefined,
+  stochasticRsi: undefined,
+  mfi: undefined,
   adx: '0–100',
   atr: 'USD',
   atrPercent: '%',
@@ -712,9 +722,12 @@ const TARGET_LABELS: Record<ScannerFilterTarget, string> = {
   ichimokuCloud: 'Ichimoku cloud',
   keltnerChannels: 'Keltner channels',
   macd: 'Moving average convergence divergence',
+  mfi: 'Money flow index',
   psar: 'Parabolic SAR',
   rsi: 'Relative strength index',
   sma: 'Simple moving average',
+  stochastic: 'Stochastic',
+  stochasticRsi: 'Stochastic RSI',
   vwap: 'Volume-weighted average price',
   vwma: 'Volume-weighted moving average',
 };
@@ -734,9 +747,12 @@ const TARGET_SHORT_LABELS: Record<ScannerFilterTarget, string> = {
   ichimokuCloud: 'Ichimoku',
   keltnerChannels: 'Keltner',
   macd: 'MACD',
+  mfi: 'MFI',
   psar: 'PSAR',
   rsi: 'RSI',
   sma: 'SMA',
+  stochastic: 'Stoch',
+  stochasticRsi: 'Stoch RSI',
   vwap: 'VWAP',
   vwma: 'VWMA',
 };
@@ -752,6 +768,21 @@ const TARGET_LINE_LABELS: Record<string, string> = {
   base: 'Base line',
   lead1: 'Leading span A',
   lead2: 'Leading span B',
+  k: '%K',
+  d: '%D',
+  srK: 'K',
+  srD: 'D',
+};
+
+/**
+ * Plot spellings for the chips, where every other line label is lowercased into the sentence.
+ * A plot named `%K` is a symbol rather than a word, so lowercasing it would misname it.
+ */
+const TARGET_LINE_SUMMARY_LABELS: Record<string, string> = {
+  k: '%K',
+  d: '%D',
+  srK: 'K',
+  srD: 'D',
 };
 
 /** Targets shown first, before the indicator group, exactly as in the reference. */
@@ -775,6 +806,9 @@ const INDICATOR_SHORT_LABELS: Record<ScannerIndicatorField, string> = {
   adx: 'ADX',
   atr: 'ATR',
   atrPercent: 'ATR %',
+  stochastic: 'Stoch',
+  stochasticRsi: 'Stoch RSI',
+  mfi: 'MFI',
   relativeVolume: 'Rel vol',
 };
 
@@ -863,6 +897,55 @@ const trendlinePresets = (kind: 'resistance' | 'support'): FilterPreset[] => [
   filterPreset('1-to-5-through', '1% to 5% past the line', 'Break has run', 'between', '-5', '-1'),
   filterPreset('not-reached', 'Has not reached it', 'Line still ahead', 'gt', '0'),
 ];
+
+/**
+ * The eight one-tap Stochastic rules, which the Stochastic and the Stochastic RSI share exactly.
+ * Only the plot ids and their spelling differ -- the reference writes `%K`/`%D` for the one and
+ * `K`/`D` for the other -- so the wording is built from the labels rather than duplicated.
+ */
+const stochasticPresets = (
+  target: Extract<ScannerFilterTarget, 'stochastic' | 'stochasticRsi'>,
+): FilterPreset[] => {
+  const [k, d] = SCANNER_TARGET_LINES[target] ?? [];
+  const kLabel = TARGET_LINE_LABELS[k ?? ''] ?? '';
+  const dLabel = TARGET_LINE_LABELS[d ?? ''] ?? '';
+  const crossover = (
+    id: string,
+    operator: 'crossesUp' | 'crossesDown',
+    description: string,
+  ): FilterPreset => ({
+    id,
+    title: `${kLabel} ${operator === 'crossesUp' ? 'crosses up' : 'crosses down'} ${dLabel}`,
+    description,
+    filter: { line: k, operator, value: '', target, targetLine: d },
+  });
+  const level = (
+    id: string,
+    operator: ScannerFilterOperator,
+    line: string,
+    lineLabel: string,
+    wording: string,
+    value: string,
+    description: string,
+  ): FilterPreset => ({
+    id,
+    title: `${lineLabel} ${wording} ${value}`,
+    description,
+    filter: { line, operator, value },
+  });
+  // The captions name the plot `%K`/`%D` on both indicators, even where the titles write the
+  // Stochastic RSI's plots bare. That is the reference screener's own inconsistency, kept.
+  return [
+    level('k-above-80', 'gt', k, kLabel, 'above', '80', 'Overbought (%K)'),
+    level('d-above-80', 'gt', d, dLabel, 'above', '80', 'Overbought (%D)'),
+    level('k-crosses-down-80', 'crossesDown', k, kLabel, 'crosses down', '80', 'Leaving overbought'),
+    crossover('k-crosses-up-d', 'crossesUp', 'Bullish crossover'),
+    crossover('k-crosses-down-d', 'crossesDown', 'Bearish crossover'),
+    level('k-crosses-up-20', 'crossesUp', k, kLabel, 'crosses up', '20', 'Leaving oversold'),
+    level('k-below-20', 'lt', k, kLabel, 'below', '20', 'Oversold (%K)'),
+    level('d-below-20', 'lt', d, dLabel, 'below', '20', 'Oversold (%D)'),
+  ];
+};
 
 /**
  * How each lookback window is written, in the reference screener's own wording and order. One
@@ -1140,6 +1223,28 @@ const STATIC_FILTER_PRESET_SETS: Partial<Record<ScannerFilterField, FilterPreset
         description: 'Bearish momentum',
         filter: { line: 'level', operator: 'lt', value: '0' },
       },
+    ],
+  },
+  stochastic: {
+    title: 'Stochastic',
+    manualLabel: 'Manual setup',
+    presets: stochasticPresets('stochastic'),
+  },
+  stochasticRsi: {
+    title: 'Stochastic RSI',
+    manualLabel: 'Manual setup',
+    presets: stochasticPresets('stochasticRsi'),
+  },
+  mfi: {
+    title: 'Money flow index',
+    manualLabel: 'Manual setup',
+    presets: [
+      filterPreset('above-90', 'Above 90', 'Extremely overbought', 'gt', '90'),
+      filterPreset('above-80', 'Above 80', 'Overbought', 'gt', '80'),
+      filterPreset('above-70', 'Above 70', 'Slightly overbought', 'gt', '70'),
+      filterPreset('below-30', 'Below 30', 'Slightly oversold', 'lt', '30'),
+      filterPreset('below-20', 'Below 20', 'Oversold', 'lt', '20'),
+      filterPreset('below-10', 'Below 10', 'Extremely oversold', 'lt', '10'),
     ],
   },
   atrPercent: {
@@ -1474,17 +1579,17 @@ const targetSummary = (filter: ScannerFieldFilter): string => {
   const length = SCANNER_TARGET_LENGTHS[target]
     ? (filter.targetLength ?? scannerTargetDefaultLength(target) ?? '')
     : '';
+  const targetLine = filter.targetLine ?? scannerTargetDefaultLine(target) ?? '';
   const line = SCANNER_TARGET_LINES[target]
-    ? (TARGET_LINE_LABELS[filter.targetLine ?? scannerTargetDefaultLine(target) ?? ''] ?? '')
+    ? (TARGET_LINE_SUMMARY_LABELS[targetLine] ??
+      (TARGET_LINE_LABELS[targetLine] ?? '').toLocaleLowerCase())
     : '';
   // Only named when the two sides differ, so the common same-interval comparison stays short.
   const timeframe =
     filter.targetTimeframe && filter.targetTimeframe !== (filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME)
       ? (INDICATOR_TIMEFRAME_SUMMARIES[filter.targetTimeframe as ScannerIndicatorTimeframe] ?? '')
       : '';
-  return [TARGET_SHORT_LABELS[target], length, line.toLocaleLowerCase(), timeframe]
-    .filter(Boolean)
-    .join(' ');
+  return [TARGET_SHORT_LABELS[target], length, line, timeframe].filter(Boolean).join(' ');
 };
 
 const percentSummary = (filter: ScannerFieldFilter) =>
@@ -1553,6 +1658,9 @@ const INDICATOR_FIXED_PARAMETERS: Partial<Record<ScannerIndicatorField, string>>
   // Fast and slow only, as the reference states them. The 9-period signal smoothing is a
   // property of the Signal plot rather than of the pair this row names.
   macd: '12, 26',
+  // Written the reference's way round: %K smoothing, %D smoothing, RSI length, Stochastic length.
+  stochasticRsi: '3,3,14,14',
+  mfi: '14',
 };
 
 const INDICATOR_TIMEFRAME_LABELS: Record<ScannerIndicatorTimeframe, string> = {
@@ -1620,6 +1728,7 @@ export {
   TABLE_VIEWS,
   TARGET_LABELS,
   TARGET_LINE_LABELS,
+  TARGET_LINE_SUMMARY_LABELS,
   contextualFilterPresetSet,
   filterInputPlaceholder,
   filterInputHint,

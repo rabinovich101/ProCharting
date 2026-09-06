@@ -1,3 +1,179 @@
+# New High / New Low accuracy audit (2026-09-06)
+
+## Plan
+
+Use the existing feature split: UI draft/validation in `features/scanner`, shared matching in
+`packages/scanner-core`, and daily history aggregation in `services/scanner`. Preserve the
+unrelated Stochastic/MFI work already present in this checkout.
+
+- [x] Read screenshots, project guidelines, and trace the filter editor, shared evaluator,
+      custom history aggregation, and coverage notices.
+- [ ] Reproduce the reported 1-day query and audit live stock coverage against source candles.
+- [ ] Verify every period unit, preset, direction, comparison, range, input boundary, and
+      saved-filter conversion with deterministic regression tests.
+- [ ] Fix supported calculation/coverage defects; remove mathematically unusable choices
+      with a concise explanation while preserving established rolling-window semantics.
+- [ ] Separate candidate-cap warnings from missing-history warnings so the UI explains the
+      actual limitation once and does not advise narrowing filters when it cannot help.
+- [ ] Verify in Playwright, inspect browser console/network diagnostics, and run relevant
+      scanner suites, lint, and TypeScript checks.
+- [ ] Update ARCHITECTURE.md and the review below; commit/push only this task's changes and
+      remove temporary test artifacts, preserving pre-existing work.
+
+## Review
+
+Pending implementation and verification. Live-universe checks will distinguish source-data
+coverage from mathematical correctness; unavailable history must never be fabricated.
+
+---
+
+# Scanner: Stochastic, Stochastic RSI and Money Flow Index (2026-09-06)
+
+## Source of truth
+A 105s screen recording of TradingView's live Stock Screener, captured by the user
+(`Screen Recording 2026-09-06 at 11.45.03.mov`). Every string, parameter set, preset,
+condition and plot below was read off frames of that video, not from a summary.
+These are items 12 and 3 of the Technicals gap in `tradingview-stock-screener-gap.md`.
+
+### What the video shows, verbatim
+
+**Stochastic** — header `Stochastic`, inputs `14,1,3 ⌄`, interval `1 day ⌄`
+- Input sets: `5,3,3` · `6,3,3` · `8,3,3` · **`14,1,3`** · `14,3,3`
+- Presets: `%K above 80` (Overbought (%K)) · `%D above 80` (Overbought (%D)) ·
+  `%K crosses down 80` (Leaving overbought) · `%K crosses up %D` (Bullish crossover) ·
+  `%K crosses down %D` (Bearish crossover) · `%K crosses up 20` (Leaving oversold) ·
+  `%K below 20` (Oversold (%K)) · `%D below 20` (Oversold (%D)) · `Manual setup`
+- Manual: Plot (`%K`/`%D`) → Condition → Target (`Value`/`Stochastic`) → value, or the
+  target's own inputs + interval + plot.
+
+**Stochastic RSI** — header `Stochastic RSI`, inputs `3,3,14,14` (stated, not a dropdown),
+interval `1 day ⌄`
+- Presets: the same eight, with the plots written `K`/`D` instead of `%K`/`%D`.
+- Manual: Plot (`K`/`D`) → Condition → Target (`Value`/`Stochastic RSI`).
+
+**Money flow index** — header `Money flow index`, inputs `14` (stated), interval `1 day ⌄`
+- Presets: `Above 90` (Extremely overbought) · `Above 80` (Overbought) ·
+  `Above 70` (Slightly overbought) · `Below 30` (Slightly oversold) · `Below 20` (Oversold) ·
+  `Below 10` (Extremely oversold) · `Manual setup`
+- Single-line, so the manual form has no Plot row.
+
+**Shared** — the condition list is `Above · Above or equal · Below · Below or equal · Crosses ·
+Crosses up · Crosses down · Between · Outside · Equal · Above % · Below %`, and the interval list
+is the ten we already ship. Both already exist as `SCANNER_MOVING_AVERAGE_OPERATORS` and
+`SCANNER_INDICATOR_TIMEFRAMES` — nothing to add.
+
+## Two facts that shape the work
+1. **Our chart already ships TradingView's exact defaults.** `INDICATOR_DEFINITIONS` has
+   Stochastic `14/1/3`, Stochastic RSI `14/14/3/3` (which TV writes `3,3,14,14`) and MFI `14`.
+   So the scanner reading and the chart drawing agree by construction, which is the rule
+   `services/scanner/src/metrics.ts` states.
+2. **The scanner computes locally.** Since the local engine landed, `scanner_metrics.values`
+   holds the numbers; nothing is fetched from `america/scan` for technicals. So these three are
+   snapshot maths, not a column-list widening — but the maths already exists on the chart side
+   and only has to move into the shared core.
+
+## Plan
+
+- [x] Lift the three formulas out of the chart's `case` blocks into
+      `packages/scanner-core/src/indicators.ts` as `calculateStochasticSeries`,
+      `calculateStochasticRsiSeries` and `calculateMoneyFlowIndexValues`, and have
+      `app/procharts/lib/indicators.ts` call them. One implementation, as with MACD.
+- [x] Replace the `bollingerBands && length === '50'` special case in `scannerIndicatorColumn`
+      with one `indicatorParameterSuffix` rule, so an indicator served at several parameter sets
+      keeps the bare key for its default set and suffixes the rest. Same output for Bollinger;
+      it is what gives Stochastic five distinct keys.
+- [x] Add `stochastic`, `stochasticRsi` and `mfi` to the query catalog: filter fields, indicator
+      fields, comparable fields, numeric fields, constant-cross fields, lengths, default lengths,
+      lines, line columns, targets, target lengths, target lines, target indicator fields.
+      Column keys are TradingView's own: `Stoch.K`/`Stoch.D`, `Stoch.RSI.K`/`Stoch.RSI.D`,
+      `MoneyFlow`.
+- [x] Write the values in `computeSeriesMetrics` — five parameter sets x two plots for
+      Stochastic, one pair for Stochastic RSI, one series for MFI. Additive only, so no
+      `SCANNER_ALGO_VERSION` bump: no existing value moves, and a row written by the previous
+      worker simply lacks the keys until its next refresh, exactly as the extremes did.
+- [x] Wire the app config: labels, `Technicals · Stocks` catalog entries, short labels, input
+      units, fixed-parameter notes for the two that state their inputs, plot labels, and the
+      three preset sets transcribed from the video.
+- [x] Keep the chip's plot spelling as TradingView writes it (`%K`, not `%k`) with a small
+      summary-label override; every other chip is untouched.
+- [x] Tests: catalog/validation/matcher in `app/procharts/tests/scanner.test.mts`, values in
+      `services/scanner/tests/metrics.test.mts`, and the chart formulas keep their existing
+      coverage in `app/procharts/tests/indicators.test.mts`.
+- [x] Verify against the video with Playwright: open each panel, assert the header, the input
+      set list, the interval list, the preset titles and captions in order, the condition list,
+      the plot list and the target list; then run a scan and check the maths against the chart.
+
+## Review
+
+All eight items done. What landed, and the two things worth knowing before touching it again.
+
+### Changes
+
+- `packages/scanner-core/src/indicators.ts` — `calculateStochasticSeries`,
+  `calculateStochasticRsiSeries` and `calculateMoneyFlowIndexValues`, lifted verbatim out of the
+  chart's `case` blocks in `app/procharts/lib/indicators.ts`, which now call them. One
+  implementation of each formula, as with MACD. The chart's 115,109 checks stayed green across
+  the move.
+- `packages/scanner-core/src/query.ts` — the three fields registered end to end, plus one
+  `indicatorParameterSuffix` rule replacing the `bollingerBands && length === '50'` special case,
+  and `SCANNER_INDICATOR_BARE_COLUMN_LENGTH` for the case below.
+- `services/scanner/src/metrics.ts` — the values written into the snapshot: five parameter sets x
+  two plots for the Stochastic, one pair for the Stochastic RSI, one series for Money Flow.
+- `app/procharts/features/scanner/lib/scanner-config.ts` — labels, catalog entries, plot labels,
+  fixed-parameter notes, and the three preset sets transcribed from the video.
+- `app/procharts/features/scanner/components/ScannerClient.tsx` — one chip change, so a plot
+  spelled `%K` stays `%K` instead of being lowercased into the sentence like a word.
+- `scripts/verify-oscillator-parity.mts` — the verification harness, re-runnable.
+- `services/scanner/tests/fixtures/aapl-daily.ts` — ninety real AAPL bars plus TradingView's
+  published readings for them, so the parity check is pinned offline.
+
+### The one real surprise
+
+**TradingView's bare `Stoch.K` is its 14,3,3 oscillator, but its screener defaults the filter to
+14,1,3.** The first implementation gave the bare key to the default set, which looked right and
+was wrong: it would have stored a 14,1,3 value under the name TradingView uses for 14,3,3. The
+diagnostic that found it was comparing our values against a live scan and seeing a median
+disagreement of 9.0 on `Stoch.K` while `Stoch.RSI.K` agreed to 0.008. TradingView's own
+parameterized spelling turned out to be `Stoch.K_14_1_3` — the same underscore convention chosen
+here independently — so the fix was to record which set owns the bare key and keep the rest of our
+key space identical to theirs.
+
+**No `SCANNER_ALGO_VERSION` bump.** Every key is new; no existing value moves. Old rows stay
+readable and simply lack the keys until the worker rewrites them, exactly as the price extremes
+behave during a rollout. A bump would have opened a rebuild window for nothing.
+
+### Verification
+
+Numbers from `scripts/verify-oscillator-parity.mts` on 2026-09-06:
+
+- **Values.** Against TradingView's own published readings for the same session, over real daily
+  candles. On the 143 sampled symbols whose stored history matches TradingView's — RSI is the
+  control, since it is a pure function of the same closes and has shipped for months — the median
+  disagreement across all twenty columns is **7.05e-6** and p95 is 0.10. The Stochastic sets are
+  exact: `Stoch.K_5_3_3` has a median delta of 0. On the 118 whose RSI already disagrees, the
+  oscillators disagree too; that is the lake's price/volume provenance and predates this change.
+- **Options.** 1,166 combinations over all **11,790 US stocks** = 13.7M row-level verdicts, each
+  compared against a brute-force predicate that shares no evaluation code with the scanner. Set
+  equality both ways. Pass.
+- **Crosses and presets.** 1,676 combinations, crosses included, over 284 symbols where both bars
+  are ours = 476k verdicts. Pass. All 22 one-tap presets run end to end through the scan.
+- **Browser.** Each of the three panels driven in the real app and read back: input sets, plots,
+  the ten intervals, the twelve conditions, the target lists and every preset title and caption
+  match the recording string for string. One miss found and fixed that way — TradingView writes
+  the Stochastic RSI's titles `K`/`D` but its captions still `(%K)`/`(%D)`.
+
+**Known TradingView quirk, recorded so nobody re-derives it:** `Stoch.K[1]`, `Stoch.K_5_3_3[1]`
+and `Stoch.K_6_3_3[1]` all return an identical number from `america/scan`, which cannot be three
+different oscillators. Those columns are excluded from the value oracle. The previous-bar reading
+is proved instead by recomputing the whole snapshot one bar back, which is its definition
+(`services/scanner/tests/metrics.test.mts`).
+
+### Not done, deliberately
+
+The chip grammar stays ours (`Stoch 14,1,3 %K 1D above or equal Stoch 14,1,3 %D`) rather than
+TradingView's glyph form (`Stoch, 14,1,3, %K ≥ %K`). Changing it is an app-wide change to all 95
+filters, not part of adding three indicators.
+
 # Time axis: the 1D crosshair badge showed a clock (2026-09-05)
 
 ## Problem and evidence

@@ -49,6 +49,13 @@ test('column names round-trip through the shared generator', () => {
     ['rsi', '7', undefined],
     ['bollingerBands', '50', 'upper'],
     ['ichimokuCloud', undefined, 'lead1'],
+    // The oscillators whose key carries a flattened parameter set (`Stoch.K_5_3_3`) and one
+    // whose key contains dots of its own (`Stoch.RSI.K`); both must survive decomposition.
+    ['stochastic', '14,3,3', 'k'],
+    ['stochastic', '5,3,3', 'd'],
+    ['stochastic', '14,1,3', 'k'],
+    ['stochasticRsi', undefined, 'srK'],
+    ['mfi', undefined, undefined],
   ] as const) {
     const bare = scannerIndicatorColumn(field, length, undefined, 0, line);
     const suffixed = scannerIndicatorColumn(field, length, '60', 0, line);
@@ -168,4 +175,38 @@ test('a dot-class ticker keeps its display form and reaches the chart by its hyp
   assert.equal(row.id, 'STOCK:BRK-B');
   assert.deepEqual(row.indexIds, ['SP:SPX']);
   assert.equal(row.marketCap, 900);
+});
+
+test('the new oscillator columns are projected under the keys the snapshot writes', async () => {
+  // The read path binds each key as a parameter, so a key that decomposes wrongly does not error
+  // -- it silently returns nothing and the filter matches nobody. This pins the whole round trip.
+  const db = fakeDb([
+    [{ symbol: 'AAPL', c0: '77.97', c1: '89.52', c2: '56.76', c3: '79.94', c4: '65.58' }],
+    [{ symbol: 'AAPL', c0: '43.21' }],
+  ]);
+  const columns = [
+    'Stoch.K',
+    'Stoch.K[1]',
+    'Stoch.K_14_1_3',
+    'Stoch.RSI.K',
+    'MoneyFlow',
+    'MoneyFlow|1W',
+  ];
+  const result = await loadScannerTechnicals(db, 'stocks', columns, 'scanner-v1', ['1d', '1w']);
+  assert.deepEqual(result.unsupported, []);
+  assert.deepEqual(result.bySymbol, {
+    AAPL: {
+      'Stoch.K': 77.97,
+      'Stoch.K[1]': 89.52,
+      'Stoch.K_14_1_3': 56.76,
+      'Stoch.RSI.K': 79.94,
+      MoneyFlow: 65.58,
+      'MoneyFlow|1W': 43.21,
+    },
+  });
+  // The daily read asks for the bare keys; the offset and the timeframe are stripped off first.
+  const daily = db.calls[0]!;
+  assert.deepEqual(daily.params.slice(3), ['Stoch.K', 'Stoch.K', 'Stoch.K_14_1_3', 'Stoch.RSI.K', 'MoneyFlow']);
+  assert.ok(daily.text.includes('previous_values ->>'), 'the offset column reads the previous bar');
+  assert.equal(db.calls[1]!.params[1], '1w');
 });

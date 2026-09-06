@@ -128,6 +128,7 @@ import {
   TABLE_COLUMNS,
   TARGET_LABELS,
   TARGET_LINE_LABELS,
+  TARGET_LINE_SUMMARY_LABELS,
   contextualFilterPresetSet,
   filterInputHint,
   filterInputPlaceholder,
@@ -1147,7 +1148,8 @@ function ScannerWorkspace() {
     if (isScannerIndicatorField(filter.field)) {
       const length = filter.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[filter.field];
       const line = filter.line
-        ? (TARGET_LINE_LABELS[filter.line] ?? filter.line).toLocaleLowerCase()
+        ? (TARGET_LINE_SUMMARY_LABELS[filter.line] ??
+          (TARGET_LINE_LABELS[filter.line] ?? filter.line).toLocaleLowerCase())
         : '';
       const timeframe =
         (filter.timeframe as ScannerIndicatorTimeframe | undefined) ??
