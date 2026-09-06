@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { scannerIndicatorColumn } from '../../../packages/scanner-core/src/index.ts';
+import {
+  SCANNER_ACCURATE_EXTREME_VERSIONS,
+  SCANNER_ALGO_VERSION,
+  scannerCompatibleAlgoVersions,
+} from '../../../packages/scanner-core/src/index.ts';
 import { loadScannerBaseRows, loadScannerTechnicals, parseTechnicalColumn } from '../src/rows.ts';
 
 /** Minimal stand-in for the pg pool: records queries and replays canned rows. */
@@ -243,4 +248,46 @@ test('the directional keys survive a jsonb projection despite their + and - sign
   assert.deepEqual(daily.params.slice(3), ['ADX+DI', 'ADX+DI', 'ADX-DI', 'ADX', 'CCI20']);
   assert.ok(daily.text.includes('previous_values ->>'), 'the offset column reads the previous bar');
   assert.equal(db.calls[1]!.params[1], '1w');
+});
+
+test('a rollout reads the previous writer version, and the version reads itself', () => {
+  // What stops an additive bump emptying the scanner: the reader accepts the rows already in the
+  // table. If this ever narrows to the current version alone, deploying is an outage.
+  const compatible = scannerCompatibleAlgoVersions(SCANNER_ALGO_VERSION);
+  assert.ok(compatible.includes(SCANNER_ALGO_VERSION), 'a version must read its own rows');
+  assert.ok(compatible.length > 1, 'a bump must keep reading the version it replaces');
+  assert.ok(
+    SCANNER_ACCURATE_EXTREME_VERSIONS.includes(SCANNER_ALGO_VERSION),
+    'rows this version writes carry current extremes',
+  );
+});
+
+test('an older compatible row keeps the extremes it computed correctly', async () => {
+  // The extremes are withheld by the version that wrote them, not by "not the newest". Holding
+  // them back on every older row would take New high / New low dark for a whole additive rebuild,
+  // which is a regression the rebuild does not need.
+  const olderAccurate = SCANNER_ACCURATE_EXTREME_VERSIONS.find(
+    (version) => version !== SCANNER_ALGO_VERSION,
+  );
+  assert.ok(olderAccurate, 'at least one prior version wrote current extremes');
+  const row = (algoVersion: string) => ({
+    symbol: 'SPY', algo_version: algoVersion, as_of: 1_700_000_000_000,
+    close: 500, high: 505, low: 495, volume: 1_000, quote_volume: 500_000,
+    metric_values: { SMA50: 480, 'High.52W': 512, 'Low.52W': 400 },
+    updated_at: '2026-01-01T00:00:00.000Z',
+    name: null, market: null, currency: null, sector: null, industry: null, country: null,
+    icon_url: null, index_ids: null, earnings_next_date: null, earnings_date: null,
+    fundamental_values: null,
+  });
+
+  const accurate = await loadScannerBaseRows(fakeDb([[row(olderAccurate)]]), 'stocks', SCANNER_ALGO_VERSION);
+  assert.equal(accurate.rows[0]?.technicals?.['High.52W'], 512);
+  assert.equal(accurate.rows[0]?.technicals?.SMA50, 480);
+
+  // A row from before the extremes were corrected still serves its indicators and still counts as
+  // part of the universe -- only the extremes are withheld.
+  const stale = await loadScannerBaseRows(fakeDb([[row('scanner-v3')]]), 'stocks', SCANNER_ALGO_VERSION);
+  assert.equal(stale.rows.length, 1);
+  assert.equal(stale.rows[0]?.technicals?.SMA50, 480);
+  assert.equal('High.52W' in (stale.rows[0]?.technicals ?? {}), false);
 });

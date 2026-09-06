@@ -7,12 +7,34 @@
  *
  * Bump on any change that can move a computed value: a formula fix, a different default period,
  * a new smoothing, or a change to how a timeframe is derived.
+ *
+ * **Bump on a purely additive metric too.** A new key is not a new number, so nothing already
+ * stored becomes wrong — but `enqueueStaleSeries` matches rows on the *exact* writer version, so a
+ * row already stamped with the current one is never re-enqueued and never gains the new key. Left
+ * unbumped, an added metric reaches a symbol only when its candles next change, which on a closed
+ * market is no symbol at all: the filter reading it is shipped, valid, and silently matches
+ * nobody. The bump is what asks the worker to enrich every row, and listing the previous version
+ * as compatible is what keeps the universe answering from the old rows while it does.
  */
-export const SCANNER_ALGO_VERSION = 'scanner-v5';
+export const SCANNER_ALGO_VERSION = 'scanner-v6';
 
-/** V4/V5 only add or correct price extremes; readers omit old extremes during their rebuild. */
+/**
+ * V4/V5 only add or correct price extremes and V6 only adds oscillator keys, so a reader can serve
+ * an older row throughout the rebuild -- it simply lacks whatever that version had not computed yet.
+ */
 export const scannerCompatibleAlgoVersions = (algoVersion: string): readonly string[] => {
+  if (algoVersion === 'scanner-v6') return ['scanner-v6', 'scanner-v5', 'scanner-v4', 'scanner-v3'];
   if (algoVersion === 'scanner-v5') return ['scanner-v5', 'scanner-v4', 'scanner-v3'];
   if (algoVersion === 'scanner-v4') return ['scanner-v4', 'scanner-v3'];
   return [algoVersion];
 };
+
+/**
+ * Versions whose price extremes are the current calendar-window definition.
+ *
+ * V5 is where the extremes were corrected, so a V5 row's `High.52W` means today what a V6 row's
+ * does. Suppressing extremes for every row that is merely *not the newest* would take the New
+ * high / New low filters dark for the whole of an additive rebuild, which is a regression the
+ * rebuild does not require -- only rows predating the correction have to be held back.
+ */
+export const SCANNER_ACCURATE_EXTREME_VERSIONS: readonly string[] = ['scanner-v6', 'scanner-v5'];
