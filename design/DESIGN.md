@@ -11,6 +11,70 @@ description: >
   shadows reserved for floating layers (menus, modals). Density is the point —
   38px control rows, 2–8px gaps, zero decorative padding.
 
+mobile-colors-light:
+  background: "#ffffff"
+  foreground: "#20212b"
+  muted: "#858585"
+  divider: "#ebebed"
+  selected: "#efeff0"
+  positive: "#008577"
+  negative: "#c62435"
+  icon: "#111214"
+  focus: "#2962ff"
+  warning: "#ff5900"
+  scrim: "rgba(0, 0, 0, 0.32)"
+mobile-colors-dark:
+  background: "#131722"
+  foreground: "#d1d4dc"
+  muted: "#8a8d97"
+  divider: "#2a2e39"
+  selected: "#2a2e39"
+  positive: "#4db6ac"
+  negative: "#f77c80"
+  icon: "#f8f9fd"
+  focus: "#90b2ff"
+  warning: "#ff9a57"
+  scrim: "rgba(0, 0, 0, 0.32)"
+mobile-badges:
+  ink: "#ffffff"
+  red: "#be1230"
+  cyan: "#119dce"
+  teal: "#087b6c"
+  blue: "#0804b8"
+  green: "#249125"
+  pale: "#eaf0f8"
+  black: "#111214"
+  orange: "#ff5900"
+  purple: "#7660d7"
+mobile-layout:
+  font-family: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
+  topbar-height: 48px
+  tabs-height: 52px
+  row-height: 60px
+  badge-size: 36px
+  content-inset: 16px
+  item-gap: 12px
+  bottom-bar-height: 52px
+  label-size: 18px
+  detail-size: 15px
+  caption-size: 12px
+  group-size: 14px
+  group-height: 36px
+  icon-size: 24px
+  touch-size: 44px
+  radius-pill: 9999px
+  sheet-radius: 24px
+  tab-radius: 14px
+  tab-label-size: 17px
+  brand-size: 16px
+  demo-size: 9px
+  quote-width: 128px
+  quote-max-width: 44%
+  badge-long-size: 8px
+  badge-four-size: 10px
+  badge-medium-size: 14px
+  badge-single-size: 25px
+  disabled-opacity: 0.45
 colors:
   surface-0: "#150f23"
   surface-1: "#1f1633"
@@ -246,6 +310,28 @@ motion:
   skeleton-in: 160ms ease 140ms
 
 components:
+  native-watchlist:
+    scope: "React Native app entry screen only; user-provided 2026-09-06 video"
+    appearance: "Light first; dedicated --mobile-* tokens, no desktop token changes"
+    anatomy: "Safe area · 48px header · 52px horizontal watchlists · 60px rows · 52px bottom bar + safe area"
+    typography: "Platform system font; tabular price figures; ticker/price 18px, detail/change 15px, navigation 12px"
+    badge: "36px circle; 12px gap; 16px horizontal inset"
+    reference: "gallery/components/native-watchlist.html"
+  native-watchlist-hover:
+    fill: "{mobile-colors-light.selected}"
+    ink: "{mobile-colors-light.foreground}"
+  native-watchlist-active:
+    fill: "{mobile-colors-light.selected}"
+    ink: "{mobile-colors-light.foreground}"
+    marker: "Selected 14px-radius watchlist tab / filled bookmark and bold bottom label on the plain bottom bar"
+  native-watchlist-focused:
+    outline: "2px {mobile-colors-light.focus}"
+  native-watchlist-disabled:
+    opacity: 0.45
+  native-watchlist-sheet:
+    anatomy: "Bottom-aligned modal; 24px upper corners; 16px inset; 44px close target; 52px sort choices"
+    scrim: "{mobile-colors-light.scrim}"
+    content: "Sort original order/A–Z/gainers within each section, or selected symbol's demo quote and explicit data status"
   button-toolbar:
     backgroundColor: "color-mix(in srgb, {colors.surface-1} 18%, transparent)"
     textColor: "color-mix(in srgb, {colors.text-muted} 84%, {colors.text-strong})"
@@ -2461,3 +2547,81 @@ Drawn in `gallery/components/mobile-shell.html`. Three parts, no fourth:
    the same variable names.
 5. If implementation reveals a better value, change it HERE first, then in the
    app — the two must never drift.
+## Native app entry screen — Watchlist
+
+The native React Native app opens on **Watchlist**. Its visual reference is the
+user's `ScreenRecording_09-06-2026 13-43-22_1.MP4`, specifically the initial index
+rows and the scrolled stock rows. This scoped, explicitly requested reference
+promotes a white mobile surface, native system typography, teal gains and red
+losses. The existing desktop terminal palette, typography and mobile chart shell
+stay independent. Native values are exported by the `--mobile-*` tokens above;
+the native implementation maps those exact roles and values to TypeScript.
+
+The gallery reference is `gallery/components/native-watchlist.html` (light by
+default, `?theme=dark` for future parity, `?states=1` for state specimens and
+`?sheet=sort` / `?sheet=quote` for supporting watchlist sheets). Dark is a design
+reference for a later phase; the first app release uses light appearance.
+
+- Respect platform safe areas and the operating system status bar; do not draw a
+  fake time, battery, camera island or device frame in the app.
+- Keep a 48px fixed top bar with a 44px options target and a 44px search target.
+  The centered brand pairs a 22px chart-bar mark, 16px/600 **ProCharting** text and
+  a subtle 9px/600 **DEMO** label, with 5px gaps. Header horizontal inset is 6px.
+  Search reveals a local symbol/company field. The screen respects native safe
+  areas, with a 12px minimum top inset and 8px minimum bottom inset for web parity.
+- Follow with a 52px horizontally scrollable list selector. The selected list is
+  a neutral rounded tab with 14px corners, 13px horizontal padding, 17px/600 type
+  and 10px gaps. The collections are **Watchlist**, **Stocks**, **Crypto**, and
+  **ETFs**. Watchlist opens first and contains indices, ETFs and stocks; Crypto
+  has its own collection. Scrolling quotes must not move either fixed bar.
+- Rows are 60px, separated by a 1px divider from the 16px leading inset. Each has
+  a 36px circular identifier, a 12px gap, a flexible ticker/company column and a
+  right-aligned price/change column: 128px, capped at 44% of row width; Crypto
+  uses the full 44%. Truncate long company names to one line and preserve quote
+  alignment. At narrow widths, prices/changes may scale down to 80% of their
+  normal size to retain precision. Tickers/prices use 18px, company/change text 15px,
+  and figures use the platform's tabular-number variant. This native typography
+  is a scoped exception to desktop Rubik/Monaco. A grey 10 × 4px dash may express
+  the reference market marker; an orange **D** marks delayed examples only.
+- Use badge palette tokens for generated identifiers, with contrasting initials
+  or a simple financial mark. Badge text is always single-line: 8px for labels
+  longer than four characters (including **iShares** and Micron), 10px for four
+  characters, 14px for two/three characters and 25px for a single mark. Microsoft
+  and Apple use compact SVG marks. Do not copy the reference product's brand logo.
+- Use explicit `+`/`−` signs as well as teal/red semantic colors. Initial fixture
+  quotes primarily reference the supplied video; BTC and ETH are illustrative
+  fixtures. Every populated collection ends with **Demo data · Not live market
+  prices**. The quote detail sheet states **Demo quote · Not live market data**.
+  A 36px **Stocks** group divider
+  follows the initial index/ETF block in the default list.
+- Bottom navigation is 52px plus the device bottom inset, with five equal cells:
+  **Watchlist**, Chart, Explore, Community and Menu. Watchlist is selected;
+  future destinations are disabled with 45% opacity and accessible labels that
+  state their availability. Do not implement those destination pages in phase one.
+- Hover/press/selection use `--mobile-selected`; selection uses a pill or filled
+  bookmark and stronger label, matching the reference's neutral treatment. Focus
+  is a 2px `--mobile-focus` outline on keyboard-capable previews. Disabled controls
+  use `--mobile-disabled-opacity`. These roles are a scoped exception to the
+  desktop lime/purple state grammar.
+- Options open a bottom sheet for **Original order**, **Symbol A–Z** and
+  **Biggest gainers**, applied within existing sections. A row can open a quote
+  detail sheet without navigating to
+  another page. Sheets use `--mobile-scrim`, `--mobile-sheet-radius` upper corners,
+  16px content insets and a 44px Close action, with platform modal semantics and
+  a dismissible backdrop. Search/filter state stays local to the watchlist.
+
+Design review: the gallery was drawn before native UI implementation and checked
+with Playwright against the supplied frames at a 402px content width. Verified
+60px rows, 36px badges, fixed bars, company truncation, light/dark palettes,
+sort/quote sheets, one-result search and the empty state. The neutral selected
+pill, ProCharting name and disabled future destinations are intentional scoped
+adaptations. Native simulator verification is tracked with the app implementation.
+
+Implementation parity update: the gallery was backported from the light native
+and browser app captures to match the final four collections, chart-bar/DEMO
+brand, quote widths, small single-line badge labels, SVG examples, filled selected
+bookmark and precise demo-data wording. The gallery's dark mode remains a future
+design reference only; it does not imply a shipping native theme toggle.
+The backported gallery was checked again in Playwright at 320px, 402px and 430px
+for all four collections: no document or quote-column overflow, no page errors,
+and working collection filters, section-preserving sorting, search and empty state.

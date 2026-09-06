@@ -1,5 +1,29 @@
 # ProCharting Architecture
 
+## Native mobile application — Watchlist first (September 2026)
+
+`app/mobile` is an independent Expo SDK 55 / React Native 0.83 / React 19.2
+application with its own pnpm boundary and lockfile, alongside `app/procharts`.
+It starts directly on Watchlist. `app/` composes providers and the feature;
+`features/watchlist/` owns data, selection logic, and native views; `components/`
+and `theme/` own shared mobile primitives and mobile-only design tokens.
+See [the mobile architecture plan](docs/mobile-architecture.md) and
+[setup instructions](app/mobile/README.md).
+
+The first phase uses deterministic, labeled demo quotes with native SectionList
+virtualization and local component state. No Next.js modules, browser rendering
+packages, authentication, network transport, or production credentials enter the
+native bundle. The recording defines a white mobile Watchlist visual system,
+scoped separately from the violet web terminal in `design/DESIGN.md`.
+
+The existing web `WatchlistQuote` contract references a web market-session
+component and Watchlist lifecycle is embedded in `ChartWorkspace`; those are not
+safe native reuse boundaries. A later live-data phase should extract pure
+contracts and connect a feature-owned adapter to existing API/catalog routes,
+keeping list membership separate from live quote subscriptions. No shared package
+extraction or backend changes are part of this phase.
+
+
 ## Account-owned saved chart layouts
 
 `features/chart/lib/use-chart-layout-persistence.ts` subscribes the workspace to
