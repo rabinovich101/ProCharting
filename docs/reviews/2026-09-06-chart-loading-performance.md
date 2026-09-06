@@ -157,4 +157,49 @@ assertion allows a cold development server to compile the deferred chunk. The
 production test server was given its required local public-origin configuration.
 These are test-harness corrections. The full repository test suite was not run.
 Temporary screenshots, traces and benchmark outputs are removed after the results
-are recorded here. No production deployment was performed.
+are recorded here. The initial performance review preceded the deployment recorded below.
+
+## Production deployment follow-up
+
+The user authorized deployment after the initial review. The performance branch
+was merged with production baseline `994497bf40aa9d1bf5edd15e49ce3085a1c8652b`
+to preserve the newer mobile account menu, native Watchlist and drawing changes.
+[PR #369](https://github.com/rabinovich101/ProCharting/pull/369) passed required
+CI and merged to main as `c2d65f0fded176950b03f62cd1168cbce303bf79`.
+
+[Deploy VM run 34044827020](https://github.com/rabinovich101/ProCharting/actions/runs/34044827020)
+completed successfully on September 6, 2026. Public `/api/health` reports that exact
+release SHA and `status: ok`; the replacement app started at 16:20:49 UTC. The
+workflow passed readiness and end-to-end routing checks, switched traffic, and
+completed its 90-second drain. Unchanged migration phases, market-data services
+and scanner service were reused. The hardware and database-tuning proposals were
+not applied. The previous image tag remains the rollback reference.
+
+After integrating main, all 87 candle-loading and 20 stock-route unit tests passed.
+Nine of ten additional Playwright cases passed, including all startup/settings
+and drawing-thickness cases plus three account-menu cases. The remaining test,
+failed remote logout, fails identically on a detached checkout of the unchanged
+production baseline: a single simulated logout 503 returns in about 2.3 ms, and
+the existing auth code retains the session/menu while showing the error. This is
+an existing auth behavior/test mismatch, not a chart-loading regression or a
+retry timeout. No auth source changes are included in this release.
+
+Live Playwright/CDP checks confirmed that fresh desktop and mobile visits issue
+the exact 300-bar default history request from the inline script while the
+document is still loading, before the chart canvas mounts. Candles rendered in
+both contexts, and neither produced a page JavaScript error. The mobile guest
+account-menu chooser works. Guest production does not expose Chart settings;
+its authenticated lazy interaction was verified in the local browser suite.
+Single live first-candle samples were about 1.23 s desktop and 1.20 s mobile;
+these are smoke-test observations, not a causal before/after comparison or
+real-user percentiles.
+
+The merged-release CI run
+[34044827058](https://github.com/rabinovich101/ProCharting/actions/runs/34044827058)
+also completed successfully. Guest trendline creation and Drawing settings were
+confirmed in the live DOM and a visually inspected screenshot. Initial optional
+smoke selectors assumed exact labels without shortcut/option text; inspecting
+the actual controls resolved those harness mismatches. Analytics DNS failures
+and an asset-details cancellation appeared in network diagnostics; they did not
+prevent chart rendering and produced no page JavaScript exception. Temporary
+logs, screenshots, traces and smoke scripts were removed after recording results.

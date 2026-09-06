@@ -5582,10 +5582,10 @@ Preserve the newer mobile account menu, native Watchlist and scanner releases.
 
 - [x] Inspect the active release and deployment/rollback workflow.
 - [x] Merge current main into the tested performance branch and preserve both sets of architecture/task documentation.
-- [ ] Validate the integrated release and pass required pull-request checks.
-- [ ] Promote through main and wait for the health-gated deployment to finish.
-- [ ] Verify the public release SHA, browser chart rendering, startup request ordering and settings behavior.
-- [ ] Record the deployment result, clean temporary verification artifacts and push the final task record.
+- [x] Validate the integrated release and pass required pull-request checks.
+- [x] Promote through main and wait for the health-gated deployment to finish.
+- [x] Verify the public release SHA, browser chart rendering, startup request ordering and settings behavior.
+- [x] Record the deployment result, clean temporary verification artifacts and push the final task record.
 
 ### Review
 
@@ -5594,3 +5594,26 @@ original measurements. The release integrates that baseline so deploying the
 performance work does not replace newer features. Source merged automatically;
 only independent additions to ARCHITECTURE.md and todo.md needed combining.
 The previous image tag is available for the existing health-gated rollback path.
+
+PR #369 passed required CI and deployed release
+`c2d65f0fded176950b03f62cd1168cbce303bf79` through successful Deploy VM run
+34044827020. Public health reports the exact release and status ok. The workflow
+reused unchanged data/scanner services and migration phases, passed readiness
+and routing checks, switched traffic and drained the previous app.
+
+Integrated verification passed 87 candle and 20 stock-route unit cases plus nine
+of ten additional Playwright cases. The one failed-logout assertion reproduces
+identically on unchanged main 994497bf and is unrelated to this release; details
+are recorded in the loading review. Live desktop/mobile Playwright and CDP
+verified inline history acquisition before canvas mounting, visible candles,
+no page JavaScript errors and the mobile guest menu. Authenticated settings and
+drawing behavior passed locally. The controlled 16.2% result remains a local
+benchmark, not a production percentile.
+
+Merged-release CI run 34044827058 also passed. Live guest trendline creation and
+Drawing settings were verified through DOM and screenshot inspection; test-only
+exact-name selector mismatches were distinguished from product behavior. The
+final evidence is recorded in the loading review. Temporary local test servers,
+browser traces, screenshots, smoke scripts and deployment logs were cleaned.
+The deployment record is committed and pushed on the task branch; production
+remains the verified release c2d65f0.
