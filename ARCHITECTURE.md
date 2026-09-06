@@ -2,6 +2,10 @@
 
 ## Chart startup critical path — September 2026
 
+This startup path was deployed on September 6, 2026 in release
+`c2d65f0fded176950b03f62cd1168cbce303bf79` through the existing blue/green VM
+workflow; public health and desktop/mobile browser checks verified the release.
+
 The inline candle preflight now covers a fresh bare-homepage visit with the default
 BTCUSDT/1d/300-bar request as well as recorded opening requests for returning users.
 It runs only on `/`; documentation and other routes do not replay chart reads.
