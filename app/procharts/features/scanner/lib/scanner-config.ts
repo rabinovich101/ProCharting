@@ -115,6 +115,8 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   adx: 'Average Directional Index (ADX)',
   atr: 'Average True Range (ATR)',
   atrPercent: 'Average True Range Percent (ATR %)',
+  cci: 'Commodity Channel Index (CCI)',
+  dmi: 'Directional Movement Index (DMI)',
   stochastic: 'Stochastic',
   stochasticRsi: 'Stochastic RSI',
   mfi: 'Money Flow Index (MFI)',
@@ -192,6 +194,8 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
       'atrPercent',
       'adx',
       'bollingerBands',
+      'cci',
+      'dmi',
       'donchianChannels',
       'ema',
       'emaCross',
@@ -545,6 +549,10 @@ const INDICATOR_INPUT_UNITS: Record<ScannerIndicatorField, string | undefined> =
   rsi: undefined,
   macd: undefined,
   // Same species as RSI: a 0-100 reading is a range, not a unit.
+  // The Commodity channel index is the exception -- it is unbounded, so there is no range to
+  // state; its ±100 lines are conventions, not limits.
+  cci: undefined,
+  dmi: '0–100',
   stochastic: undefined,
   stochasticRsi: undefined,
   mfi: undefined,
@@ -721,6 +729,9 @@ const TARGET_LABELS: Record<ScannerFilterTarget, string> = {
   hma: 'Hull moving average',
   ichimokuCloud: 'Ichimoku cloud',
   keltnerChannels: 'Keltner channels',
+  adx: 'Average directional index',
+  cci: 'Commodity channel index',
+  dmi: 'Directional movement index',
   macd: 'Moving average convergence divergence',
   mfi: 'Money flow index',
   psar: 'Parabolic SAR',
@@ -746,6 +757,9 @@ const TARGET_SHORT_LABELS: Record<ScannerFilterTarget, string> = {
   hma: 'HMA',
   ichimokuCloud: 'Ichimoku',
   keltnerChannels: 'Keltner',
+  adx: 'ADX',
+  cci: 'CCI',
+  dmi: 'DMI',
   macd: 'MACD',
   mfi: 'MFI',
   psar: 'PSAR',
@@ -768,6 +782,8 @@ const TARGET_LINE_LABELS: Record<string, string> = {
   base: 'Base line',
   lead1: 'Leading span A',
   lead2: 'Leading span B',
+  plusDi: 'Positive',
+  minusDi: 'Negative',
   k: '%K',
   d: '%D',
   srK: 'K',
@@ -806,6 +822,8 @@ const INDICATOR_SHORT_LABELS: Record<ScannerIndicatorField, string> = {
   adx: 'ADX',
   atr: 'ATR',
   atrPercent: 'ATR %',
+  cci: 'CCI',
+  dmi: 'DMI',
   stochastic: 'Stoch',
   stochasticRsi: 'Stoch RSI',
   mfi: 'MFI',
@@ -944,6 +962,33 @@ const stochasticPresets = (
     level('k-crosses-up-20', 'crossesUp', k, kLabel, 'crosses up', '20', 'Leaving oversold'),
     level('k-below-20', 'lt', k, kLabel, 'below', '20', 'Oversold (%K)'),
     level('d-below-20', 'lt', d, dLabel, 'below', '20', 'Oversold (%D)'),
+  ];
+};
+
+/**
+ * The four one-tap Directional movement index rules. Each is the same comparison -- the two plots
+ * against each other -- so the wording is built from the plot labels rather than typed twice.
+ */
+const dmiPresets = (): FilterPreset[] => {
+  const [positive, negative] = SCANNER_TARGET_LINES.dmi ?? [];
+  const positiveLabel = TARGET_LINE_LABELS[positive ?? ''] ?? '';
+  const negativeLabel = TARGET_LINE_LABELS[negative ?? ''] ?? '';
+  const rule = (
+    id: string,
+    operator: ScannerFilterOperator,
+    wording: string,
+    description: string,
+  ): FilterPreset => ({
+    id,
+    title: `${positiveLabel} ${wording} ${negativeLabel}`,
+    description,
+    filter: { line: positive, operator, value: '', target: 'dmi', targetLine: negative },
+  });
+  return [
+    rule('positive-above-negative', 'gt', 'above', 'Bullish directional bias'),
+    rule('positive-crosses-up-negative', 'crossesUp', 'crosses up', 'Bullish crossover'),
+    rule('positive-crosses-down-negative', 'crossesDown', 'crosses down', 'Bearish crossover'),
+    rule('positive-below-negative', 'lt', 'below', 'Bearish directional bias'),
   ];
 };
 
@@ -1224,6 +1269,25 @@ const STATIC_FILTER_PRESET_SETS: Partial<Record<ScannerFilterField, FilterPreset
         filter: { line: 'level', operator: 'lt', value: '0' },
       },
     ],
+  },
+  cci: {
+    title: 'Commodity channel index',
+    manualLabel: 'Manual setup',
+    // ±100 rather than the 20/80 of a bounded oscillator: the index has no ceiling, so the
+    // one-tap rules read the two conventional bands and the zero line it swings around.
+    presets: [
+      filterPreset('above-100', 'Above 100', 'Overbought', 'gt', '100'),
+      filterPreset('crosses-down-100', 'Crosses down 100', 'Leaving overbought', 'crossesDown', '100'),
+      filterPreset('crosses-down-0', 'Crosses down 0', 'Zero-line crossover down', 'crossesDown', '0'),
+      filterPreset('crosses-up-0', 'Crosses up 0', 'Zero-line crossover up', 'crossesUp', '0'),
+      filterPreset('crosses-up-minus-100', 'Crosses up −100', 'Leaving oversold', 'crossesUp', '-100'),
+      filterPreset('below-minus-100', 'Below −100', 'Oversold', 'lt', '-100'),
+    ],
+  },
+  dmi: {
+    title: 'Directional movement index',
+    manualLabel: 'Manual setup',
+    presets: dmiPresets(),
   },
   stochastic: {
     title: 'Stochastic',
@@ -1661,6 +1725,10 @@ const INDICATOR_FIXED_PARAMETERS: Partial<Record<ScannerIndicatorField, string>>
   // Written the reference's way round: %K smoothing, %D smoothing, RSI length, Stochastic length.
   stochasticRsi: '3,3,14,14',
   mfi: '14',
+  // Both are served at one period, which `SCANNER_TARGET_LENGTHS` already names for the target
+  // row. Stating it from that same list is what keeps the header and the target from drifting.
+  cci: SCANNER_TARGET_LENGTHS.cci?.[0],
+  dmi: SCANNER_TARGET_LENGTHS.dmi?.[0],
 };
 
 const INDICATOR_TIMEFRAME_LABELS: Record<ScannerIndicatorTimeframe, string> = {

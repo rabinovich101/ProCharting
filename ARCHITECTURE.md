@@ -3801,6 +3801,23 @@ identical to the reference's means a value stored under `Stoch.K` means what a r
 against a TradingView scan expects; `scripts/verify-oscillator-parity.mts` relies on exactly that
 to compare column for column.
 
+Commodity Channel Index and Directional Movement Index join them under the same rules, and bring
+the Average Directional Index with them as a comparison target. The index states a fixed `20` and
+draws one line, so it has no plot control; its one-tap rules read ±100 and the zero line rather
+than the 20/80 of a bounded oscillator, because it has no ceiling. The directional index states a
+fixed `14` and plots `Positive` / `Negative` — `ADX+DI` and `ADX-DI` — and is the only filter whose
+target list reaches a second indicator: `Value`, `Average directional index`, or its own other
+plot, which is what makes `DMI positive ≥ ADX` expressible. Its four one-tap rules are the
+reference's own crossover and bias pair.
+
+`SCANNER_CCI_LENGTH` and `SCANNER_DMI_LENGTH` in `packages/scanner-core/src/query.ts` are the
+single statement of those two periods: `SCANNER_TARGET_LENGTHS` builds the target row's one-entry
+control from them, the panel's `INDICATOR_FIXED_PARAMETERS` prints the same constant, and
+`services/scanner/src/metrics.ts` computes from it — so a period the panel states cannot drift
+from the period the worker computed. The average is smoothed from the pair it is stored beside:
+one `calculateDmiSeries` call writes `ADX`, `ADX+DI` and `ADX-DI` together, and the directional
+lines it always produced are no longer discarded.
+
 The curated stock-screening subjects in the Add filter catalog use the same preset-list surface
 but own field-specific definitions rather than falling through to one generic editor.
 Price, daily change, market capitalization, P/E, diluted-EPS growth, dividend yield,

@@ -20,6 +20,7 @@ export {
   calculateAlligatorSeries,
   calculateAutomaticTrendLines,
   calculateBollingerBands,
+  calculateCommodityChannelIndexValues,
   calculateDmiSeries,
   calculateDonchianSeries,
   calculateIchimokuSeries,
@@ -145,6 +146,7 @@ import {
   calculateAlligatorSeries,
   calculateAutomaticTrendLines,
   calculateBollingerBands,
+  calculateCommodityChannelIndexValues,
   calculateDmiSeries,
   calculateDonchianSeries,
   calculateIchimokuSeries,
@@ -1242,20 +1244,7 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
     }
 
     case 'cci': {
-      const ma = simpleMovingAverageValues(values, period);
-      const cci = emptySeries(values.length);
-
-      for (let index = period - 1; index < values.length; index += 1) {
-        const mean = ma[index];
-        if (mean === null) continue;
-
-        let deviation = 0;
-        for (let offset = 0; offset < period; offset += 1) {
-          deviation += Math.abs(values[index - offset] - mean);
-        }
-        deviation /= period;
-        cci[index] = deviation === 0 ? 0 : (values[index] - mean) / (0.015 * deviation);
-      }
+      const cci = calculateCommodityChannelIndexValues(values, period);
 
       return {
         lines: [{ label: shortName, color, values: cci }],

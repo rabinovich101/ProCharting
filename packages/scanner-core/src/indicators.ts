@@ -867,6 +867,36 @@ export const calculateStochasticRsiSeries = (
 };
 
 /**
+ * Commodity Channel Index: how far the source sits from its own average, scaled by the average
+ * distance it usually sits from it. Takes a source series rather than candles because the chart
+ * lets the user pick one and ships `hlc3`, which is the series the scanner feeds it.
+ *
+ * A window whose values never leave the average has no distance to scale by; that reads as 0
+ * rather than as an infinite deviation, matching the chart and TradingView alike.
+ */
+export const calculateCommodityChannelIndexValues = (
+  values: readonly number[],
+  period: number,
+): Series => {
+  const average = simpleMovingAverageValues(values as number[], period);
+  const result = emptySeries(values.length);
+
+  for (let index = period - 1; index < values.length; index += 1) {
+    const mean = average[index];
+    if (mean === null) continue;
+
+    let deviation = 0;
+    for (let offset = 0; offset < period; offset += 1) {
+      deviation += Math.abs(values[index - offset] - mean);
+    }
+    deviation /= period;
+    result[index] = deviation === 0 ? 0 : (values[index] - mean) / (0.015 * deviation);
+  }
+
+  return result;
+};
+
+/**
  * Money Flow Index: an RSI of typical price weighted by volume. A bar whose typical price is
  * unchanged contributes to neither side, which is what keeps a flat session from reading as
  * distribution.

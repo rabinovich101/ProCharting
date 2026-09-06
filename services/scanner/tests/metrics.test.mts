@@ -3,7 +3,11 @@ import { test } from 'node:test';
 
 import {
   SCANNER_INDICATOR_LENGTHS,
+  SCANNER_CCI_LENGTH,
+  SCANNER_DMI_LENGTH,
   averageTrueRangeValues,
+  calculateCommodityChannelIndexValues,
+  calculateDmiSeries,
   calculateMacdSeries,
   calculateMoneyFlowIndexValues,
   calculateRsiValues,
@@ -18,7 +22,11 @@ import {
   type Candle,
 } from '../../../packages/scanner-core/src/index.ts';
 import { computeSeriesMetrics } from '../src/metrics.ts';
-import { AAPL_DAILY_BARS, TRADINGVIEW_AAPL } from './fixtures/aapl-daily.ts';
+import {
+  AAPL_DAILY_BARS,
+  TRADINGVIEW_AAPL,
+  TRADINGVIEW_AAPL_TOLERANCE,
+} from './fixtures/aapl-daily.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -485,4 +493,121 @@ test('the previous-bar reading is the value the series produced one bar ago', ()
     checked += 1;
   }
   assert.equal(checked, columns.length);
+});
+
+test('the Commodity channel index and both directional lines are written at their stated periods', () => {
+  const candles = buildCandles(600);
+  const metrics = computeSeriesMetrics(candles);
+  assert.ok(metrics);
+
+  // The panel states one period for each of these, and this is where that statement is held to
+  // the maths behind it: the same constant, recomputed independently, has to land on the value
+  // the snapshot stored.
+  const cci = calculateCommodityChannelIndexValues(
+    candles.map((candle) => (candle.high + candle.low + candle.close) / 3),
+    Number(SCANNER_CCI_LENGTH),
+  );
+  assert.equal(metrics.values.CCI20, cci.at(-1));
+  assert.equal(metrics.previousValues.CCI20, cci.at(-2));
+  assert.equal(scannerIndicatorColumn('cci'), 'CCI20');
+
+  const dmi = calculateDmiSeries(candles, Number(SCANNER_DMI_LENGTH), Number(SCANNER_DMI_LENGTH));
+  assert.equal(metrics.values['ADX+DI'], dmi.plusDi.at(-1));
+  assert.equal(metrics.values['ADX-DI'], dmi.minusDi.at(-1));
+  assert.equal(metrics.previousValues['ADX+DI'], dmi.plusDi.at(-2));
+  assert.equal(metrics.previousValues['ADX-DI'], dmi.minusDi.at(-2));
+  // The average is smoothed from the very pair now stored beside it, so folding three columns
+  // into one call cannot have changed what `ADX` means.
+  assert.equal(metrics.values.ADX, dmi.adx.at(-1));
+
+  for (const key of ['ADX', 'ADX+DI', 'ADX-DI'] as const) {
+    const value = metrics.values[key];
+    assert.ok(value >= 0 && value <= 100, `${key} must stay inside 0-100, got ${value}`);
+  }
+});
+
+test('each new column appears only once its own window is filled', () => {
+  // An absent key is the honest answer for a listing too young to have the reading: a filter
+  // cannot match it, where a zero would read as "sitting exactly on its own average". The three
+  // boundaries differ, and the average is the deepest of them because it is smoothed from the
+  // pair rather than measured directly -- fourteen bars for the lines, fourteen more for it.
+  const at = (bars: number): Record<string, boolean> => {
+    const metrics = computeSeriesMetrics(buildCandles(bars));
+    assert.ok(metrics);
+    return {
+      cci: 'CCI20' in metrics.values,
+      di: 'ADX+DI' in metrics.values,
+      adx: 'ADX' in metrics.values,
+    };
+  };
+  assert.deepEqual(at(14), { cci: false, di: false, adx: false });
+  assert.deepEqual(at(15), { cci: false, di: true, adx: false });
+  assert.deepEqual(at(20), { cci: true, di: true, adx: false });
+  assert.deepEqual(at(30), { cci: true, di: true, adx: true });
+});
+
+test('a window with no deviation reads the Commodity channel index as zero, not as infinity', () => {
+  // Every typical price identical, so the mean absolute deviation is zero and the ratio is 0/0.
+  // Zero is the reading the chart and TradingView both draw: the source is on its own average.
+  const flat: Candle[] = Array.from({ length: 60 }, (_, index) => ({
+    time: Date.UTC(2020, 0, 1) + index * DAY_MS,
+    open: 50, high: 50, low: 50, close: 50, volume: 1_000,
+  }));
+  const metrics = computeSeriesMetrics(flat);
+  assert.ok(metrics);
+  assert.equal(metrics.values.CCI20, 0);
+  // No directional movement at all: neither line can be computed, so neither is written.
+  assert.equal('ADX+DI' in metrics.values, false);
+  assert.equal('ADX-DI' in metrics.values, false);
+});
+
+test('the Commodity channel index and the DMI family reproduce TradingView on real AAPL bars', () => {
+  const candles: Candle[] = AAPL_DAILY_BARS.map(([time, open, high, low, close, volume]) => ({
+    time, open, high, low, close, volume,
+  }));
+  const metrics = computeSeriesMetrics(candles);
+  assert.ok(metrics);
+  assert.equal(metrics.close, 319.97);
+
+  // Tolerances rather than equality, and the fixture states exactly why for each column: two
+  // divergent bars for the index, ninety bars of Wilder seeding for the directional family.
+  // Neither is loose enough to hide a formula change -- 0.4 on a reading of 103, 0.7 on 25.
+  for (const [column, ours] of [
+    ['CCI20', metrics.values.CCI20],
+    ['CCI20[1]', metrics.previousValues.CCI20],
+    ['ADX', metrics.values.ADX],
+    ['ADX+DI', metrics.values['ADX+DI']],
+    ['ADX-DI', metrics.values['ADX-DI']],
+  ] as const) {
+    const theirs = TRADINGVIEW_AAPL[column];
+    const tolerance = TRADINGVIEW_AAPL_TOLERANCE[column];
+    const delta = Math.abs(ours - theirs);
+    assert.ok(delta < tolerance, `${column}: ours ${ours}, TradingView ${theirs}, delta ${delta}`);
+  }
+
+  // The sign of the spread is the whole point of the pair, and it is not a tolerance question:
+  // AAPL closed this session with the positive line above the negative one.
+  assert.ok(metrics.values['ADX+DI'] > metrics.values['ADX-DI']);
+  assert.equal(
+    metrics.values['ADX+DI'] > metrics.values['ADX-DI'],
+    TRADINGVIEW_AAPL['ADX+DI'] > TRADINGVIEW_AAPL['ADX-DI'],
+  );
+});
+
+test('the previous-bar reading of the new columns is the value one bar ago', () => {
+  const candles: Candle[] = AAPL_DAILY_BARS.map(([time, open, high, low, close, volume]) => ({
+    time, open, high, low, close, volume,
+  }));
+  const full = computeSeriesMetrics(candles);
+  const truncated = computeSeriesMetrics(candles.slice(0, -1));
+  assert.ok(full && truncated);
+
+  const columns = [
+    scannerIndicatorColumn('cci'),
+    scannerIndicatorColumn('adx'),
+    ...['plusDi', 'minusDi'].map((line) => scannerIndicatorColumn('dmi', undefined, undefined, 0, line)),
+  ];
+  for (const column of columns) {
+    assert.equal(full.previousValues[column], truncated.values[column], column);
+  }
 });

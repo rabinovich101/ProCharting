@@ -1,10 +1,13 @@
 import {
+  SCANNER_CCI_LENGTH,
+  SCANNER_DMI_LENGTH,
   SCANNER_INDICATOR_LENGTHS,
   SCANNER_INDICATOR_LINES,
   scannerExtremeColumn,
   scannerExtremeWindowStart,
   averageTrueRangeValues,
   calculateBollingerBands,
+  calculateCommodityChannelIndexValues,
   calculateDmiSeries,
   calculateDonchianSeries,
   calculateIchimokuSeries,
@@ -48,8 +51,10 @@ const DEFAULTS = {
   psarStart: 0.02,
   psarIncrement: 0.02,
   psarMax: 0.2,
-  adxDiPeriod: 14,
-  adxSmoothing: 14,
+  // The chart ships the DMI and the ADX at 14/14, which is also the single period the filter
+  // panel states for both, so the constant that names it there is the one computed from.
+  adxDiPeriod: Number(SCANNER_DMI_LENGTH),
+  adxSmoothing: Number(SCANNER_DMI_LENGTH),
   atrPeriod: 14,
   macdFast: 12,
   macdSlow: 26,
@@ -64,6 +69,10 @@ const DEFAULTS = {
   stochasticRsiK: 3,
   stochasticRsiD: 3,
   mfiPeriod: 14,
+  // The chart's shipped Commodity Channel Index: 20 periods of the typical price. Its period is
+  // also the one the filter panel states, so it is read from `SCANNER_CCI_LENGTH` rather than
+  // written twice.
+  cciPeriod: Number(SCANNER_CCI_LENGTH),
   // Supertrend and MACD-divergence periods are deliberately absent: `packages/scanner-core` owns
   // them, and a second copy here would be free to drift from the one the filters actually use.
 } as const;
@@ -369,11 +378,29 @@ export const computeSeriesMetrics = (
   // be a second source of truth for the same number.
   putSeries(values, previousValues, column('atr'), averageTrueRangeValues(candles, DEFAULTS.atrPeriod));
 
+  // One calculation, three columns: the two directional lines and the average smoothed from
+  // them. The pair was always computed here and discarded.
+  const dmi = calculateDmiSeries(candles, DEFAULTS.adxDiPeriod, DEFAULTS.adxSmoothing);
+  putSeries(values, previousValues, column('adx'), dmi.adx);
+  const dmiLines = { plusDi: dmi.plusDi, minusDi: dmi.minusDi };
+  for (const line of SCANNER_INDICATOR_LINES.dmi ?? []) {
+    putSeries(
+      values,
+      previousValues,
+      column('dmi', undefined, line),
+      dmiLines[line as keyof typeof dmiLines],
+    );
+  }
+
   putSeries(
     values,
     previousValues,
-    column('adx'),
-    calculateDmiSeries(candles, DEFAULTS.adxDiPeriod, DEFAULTS.adxSmoothing).adx,
+    column('cci'),
+    // `hlc3`, the source the chart's definition ships and the one TradingView's own column uses.
+    calculateCommodityChannelIndexValues(
+      candles.map((candle) => (candle.high + candle.low + candle.close) / 3),
+      DEFAULTS.cciPeriod,
+    ),
   );
 
   // `%K length, %K smoothing, %D smoothing` -- the reference screener's own order, which is also

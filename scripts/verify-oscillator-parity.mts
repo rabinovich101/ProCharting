@@ -1,6 +1,8 @@
 #!/usr/bin/env node --experimental-strip-types
 /**
- * Verify the Stochastic, Stochastic RSI and Money Flow Index scanner filters against reality.
+ * Verify the locally computed oscillator filters against reality: the Stochastic, the Stochastic
+ * RSI, the Money Flow Index, the Commodity Channel Index and the Directional Movement Index --
+ * plus the Average Directional Index, which the DMI compares itself against.
  *
  * Three checks, each answering a different question:
  *
@@ -60,6 +62,7 @@ const APP = args.get('base') ?? 'https://procharts.thefiscalwire.com';
 
 const STOCHASTIC_PLOTS = ['k', 'd'] as const;
 const STOCHASTIC_RSI_PLOTS = ['srK', 'srD'] as const;
+const DMI_PLOTS = ['plusDi', 'minusDi'] as const;
 
 /** Every column the three filters can read, named by the same generator the scan uses. */
 const METRIC_COLUMNS: string[] = [
@@ -70,6 +73,12 @@ const METRIC_COLUMNS: string[] = [
     scannerIndicatorColumn('stochasticRsi', undefined, undefined, 0, line),
   ),
   scannerIndicatorColumn('mfi'),
+  scannerIndicatorColumn('cci'),
+  ...DMI_PLOTS.map((line) => scannerIndicatorColumn('dmi', undefined, undefined, 0, line)),
+  // The average the directional pair is smoothed from. It has shipped as a filter for months,
+  // but this is the first run that reads it as a comparison target, so it is checked like a
+  // new column rather than assumed.
+  scannerIndicatorColumn('adx'),
 ];
 
 /**
@@ -80,6 +89,17 @@ const METRIC_COLUMNS: string[] = [
 const TRADINGVIEW_SHARED_PREVIOUS = new Set([
   'Stoch.K', 'Stoch.D', 'Stoch.K_5_3_3', 'Stoch.D_5_3_3', 'Stoch.K_6_3_3', 'Stoch.D_6_3_3',
 ]);
+
+/**
+ * Fields whose previous-bar columns TradingView serves independently, so their crossing
+ * conditions can be checked over the whole universe rather than only over the sampled candles.
+ * Each of these is served at a single parameter set, so there is no sibling to share a slot with.
+ *
+ * Measured before it was relied on (2026-09-06, 143 symbols whose stored history matches theirs):
+ * `CCI20[1]`, `ADX+DI[1]`, `ADX-DI[1]` and `ADX[1]` agree with our independently recomputed
+ * previous bar to a median of 3e-3, and not one of them repeats its own current-bar value.
+ */
+const INDEPENDENT_PREVIOUS_FIELDS = new Set(['cci', 'dmi']);
 
 const quantile = (values: number[], q: number): number =>
   values.slice().sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * q))]!;
@@ -237,14 +257,21 @@ const checkValues = (reference: Reference[], loaded: Loaded[]): void => {
     }
   }
 
-  const summarize = (label: string, bucket: Record<string, number[]>): void => {
+  const summarize = (label: string, bucket: Record<string, number[]>, perColumn = false): void => {
     const all = Object.values(bucket).flat();
     if (all.length === 0) { console.log(`  ${label}: nothing to compare`); return; }
     console.log(`  ${label}: ${all.length} comparisons, median ${quantile(all, 0.5).toExponential(2)}, p95 ${quantile(all, 0.95).toExponential(2)}, max ${Math.max(...all).toExponential(2)}`);
+    // One line per column where it matters: a single flattened median can hide one column that
+    // disagrees behind twenty that do not.
+    if (!perColumn) return;
+    for (const column of Object.keys(bucket).sort()) {
+      const values = bucket[column]!;
+      console.log(`      ${column.padEnd(18)} n=${String(values.length).padStart(4)}  median ${quantile(values, 0.5).toExponential(2)}  p95 ${quantile(values, 0.95).toExponential(2)}  max ${Math.max(...values).toExponential(2)}`);
+    }
   };
   console.log(`\n1. Values against TradingView, over ${matched + diverged} symbols with real candles`);
   console.log(`   ${matched} share our stored history (RSI agrees), ${diverged} do not`);
-  summarize('formula check  (matching history)', agree);
+  summarize('formula check  (matching history)', agree, true);
   summarize('inherited drift (differing history)', differ);
 };
 
@@ -299,26 +326,33 @@ const referenceVerdict = (row: ScannerRow, filter: ScannerFieldFilter): boolean 
 
 const buildCases = (includeCrosses: boolean): Array<{ label: string; filter: ScannerFieldFilter }> => {
   const cases: Array<{ label: string; filter: ScannerFieldFilter }> = [];
-  const levelOperators: ScannerFilterOperator[] = includeCrosses
-    ? ['gt', 'gte', 'lt', 'lte', 'eq', 'crosses', 'crossesUp', 'crossesDown']
-    : ['gt', 'gte', 'lt', 'lte', 'eq'];
+  const withCrosses: ScannerFilterOperator[] = ['gt', 'gte', 'lt', 'lte', 'eq', 'crosses', 'crossesUp', 'crossesDown'];
+  const withoutCrosses: ScannerFilterOperator[] = ['gt', 'gte', 'lt', 'lte', 'eq'];
   const thresholds = ['0', '10', '20', '30', '50', '70', '80', '90', '100'];
   const bands: Array<[string, string]> = [['20', '80'], ['0', '20'], ['80', '100'], ['30', '70']];
+  // The Commodity channel index is unbounded and swings either side of zero, so a 0-100 ladder
+  // would only ever exercise half of it.
+  const cciThresholds = ['-300', '-200', '-100', '-50', '0', '50', '100', '200', '300'];
+  const cciBands: Array<[string, string]> = [['-100', '100'], ['100', '300'], ['-300', '-100']];
 
-  for (const [field, plots, lengths] of [
-    ['stochastic', STOCHASTIC_PLOTS, SCANNER_INDICATOR_LENGTHS.stochastic],
-    ['stochasticRsi', STOCHASTIC_RSI_PLOTS, ['']],
-    ['mfi', [undefined], ['']],
+  for (const [field, plots, lengths, levels, ranges] of [
+    ['stochastic', STOCHASTIC_PLOTS, SCANNER_INDICATOR_LENGTHS.stochastic, thresholds, bands],
+    ['stochasticRsi', STOCHASTIC_RSI_PLOTS, [''], thresholds, bands],
+    ['mfi', [undefined], [''], thresholds, bands],
+    ['cci', [undefined], [''], cciThresholds, cciBands],
+    ['dmi', DMI_PLOTS, [''], thresholds, bands],
   ] as const) {
     for (const length of lengths) {
       for (const line of plots) {
         const base = { field, ...(length ? { length } : {}), ...(line ? { line } : {}) } as Partial<ScannerFieldFilter>;
         const name = `${field}${length ? ` ${length}` : ''}${line ? ` ${line}` : ''}`;
+        const levelOperators =
+          includeCrosses || INDEPENDENT_PREVIOUS_FIELDS.has(field) ? withCrosses : withoutCrosses;
         for (const operator of levelOperators) {
-          for (const value of thresholds) cases.push({ label: `${name} ${operator} ${value}`, filter: { ...base, operator, value } as ScannerFieldFilter });
+          for (const value of levels) cases.push({ label: `${name} ${operator} ${value}`, filter: { ...base, operator, value } as ScannerFieldFilter });
         }
         for (const operator of ['between', 'outside'] as const) {
-          for (const [value, valueTo] of bands) cases.push({ label: `${name} ${operator} ${value}-${valueTo}`, filter: { ...base, operator, value, valueTo } as ScannerFieldFilter });
+          for (const [value, valueTo] of ranges) cases.push({ label: `${name} ${operator} ${value}-${valueTo}`, filter: { ...base, operator, value, valueTo } as ScannerFieldFilter });
         }
         const targets: Array<{ target: string; targetLine?: string; targetLength?: string }> = [];
         for (const targetLine of plots) if (targetLine !== line) targets.push({ target: field, targetLine });
@@ -327,7 +361,10 @@ const buildCases = (includeCrosses: boolean): Array<{ label: string; filter: Sca
             if (targetLength !== length) targets.push({ target: field, targetLine: line, targetLength });
           }
         }
-        if (field === 'mfi') targets.push({ target: field });
+        if (field === 'mfi' || field === 'cci') targets.push({ target: field });
+        // The comparison the reference leads with: a directional line against the average it
+        // feeds. The average carries no plot of its own.
+        if (field === 'dmi') targets.push({ target: 'adx' });
         for (const target of targets) {
           const suffix = `${target.targetLength ?? ''} ${target.targetLine ?? ''}`.trim();
           for (const operator of levelOperators) {
@@ -376,6 +413,13 @@ const runMatrix = (
   }
   console.log(`\n${title}`);
   console.log(`   ${evaluated} option combinations x ${rows.length} rows = ${(evaluated * rows.length).toLocaleString()} verdicts, ${matches.toLocaleString()} matches`);
+  // Per field, so a claim about one indicator can be read off the run rather than inferred from
+  // the total.
+  const byField = new Map<string, number>();
+  for (const { filter } of cases) byField.set(filter.field, (byField.get(filter.field) ?? 0) + 1);
+  console.log(
+    `   by field: ${[...byField].map(([field, count]) => `${field} ${count}`).join(', ')}`,
+  );
   console.log(failures.length === 0 ? '   PASS' : `   FAIL (${failures.length})`);
   for (const failure of failures.slice(0, 20)) console.log(`     ${failure}`);
   return failures;
@@ -383,7 +427,9 @@ const runMatrix = (
 
 // ---------------------------------------------------------------------------
 const main = async (): Promise<void> => {
-  console.log('Oscillator parity: Stochastic, Stochastic RSI, Money Flow Index\n');
+  console.log(
+    'Oscillator parity: Stochastic, Stochastic RSI, Money Flow, Commodity Channel, DMI/ADX\n',
+  );
   const reference = await fetchReference();
   await fetchCandles(reference);
   const loaded = loadLocal();
