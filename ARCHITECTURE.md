@@ -1589,6 +1589,18 @@ reason to bypass the canonical lake.
   Existing revision/scanner triggers notify downstream consumers. Missing
   provider rows, conflicts, and failures remain visible in the summary and
   produce a nonzero exit. Deploy the corrected provider before applying repair.
+- **Historical daily price residue (2026-09-06 audit).** Correctly keyed interior
+  daily rows can still contain old forming-session OHLCV. A fresh 46-symbol audit
+  found nine high/low differences in 11,592 matched one-year bars: eight legacy
+  rows with incomplete-session evidence, plus QCOM where the stored tuple exactly
+  matches SIP and Yahoo disagrees. AAPL's August 7/11 rows were first inserted
+  during the session; the original Yahoo daily path's `maxTime + 1` tail fetch
+  skipped same-key restatements. Current deployed SIP settlement and overlapping
+  tail correction protect recent data but only revisit eight calendar days for
+  daily bars. Boundary coverage, timestamp-phase repair, and SIP-only adjustment
+  repair do not reconcile older correctly keyed legacy values. Historical repair
+  must explicitly re-fetch full tuples through canonical persistence and preserve
+  provider disagreements. See `docs/qa/daily-candle-divergence-2026-09-06.md`.
 - **Yahoo intraday quote observations never become candle keys.** Active Yahoo
   `1m`/`5m`/`15m`/`30m`/`60m` chart payloads end with an extra live quote whose
   timestamp equals `meta.regularMarketTime`. That value is the last-trade clock,

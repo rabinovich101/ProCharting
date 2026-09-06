@@ -5266,3 +5266,19 @@ Verify only Distance support (S/R Breaks) % and Distance support (S/R Vol) %, us
 
 ## Review
 Completed the all-option QA requested by the user. Both filters pass ordinary comparisons, AND behavior, editing/removal, and timeframe selection. All 200 allowed pivot input values pass in the UI; 10,000 pivot pairs pass core validation/lookup/roundtrip and 32 chart parity cases pass. Eight positive browser cases passed with empty completed DevTools checks. Two defects reproduced: exact decimal comparison boundaries and nonempty invalid numeric text being silently ignored. Live 1m/5m/15m/30m choices are explicitly unsupported; 4h support accuracy is unverified for AAPL/NVDA. Broad Breaks scans cover only 2,000/12,552 candidates, with a partial-search warning; Vol reports complete coverage. See docs/qa/scanner-support-filters-2026-09-06.md and the two structured live audits. No product code or .env changes. QA documents are delivered from an isolated codex/test-scanner-support-distance worktree; temporary testing artifacts are cleaned.
+
+# Daily candle divergence investigation (2026-09-06)
+
+## Plan
+Investigate PR #361's frozen AAPL daily-bar divergence through the existing market-data service and provider adapters. Keep the existing feature/service boundaries; this is an evidence and diagnosis task, with no frontend or production data changes. Preserve the frozen scanner fixture, `.env`, and unrelated work.
+
+- [x] Read the repository rules and prior investigation; inspect daily provider selection, persistence, and correction-window design.
+- [x] Fetch fresh production AAPL and Yahoo raw daily OHLCV, align exchange session dates, and compare every overlapping settled bar.
+- [x] Sample 46 liquid symbols over an explicitly measured history window, recording high/low discrepancies, missing sessions, errors, and volume ratios.
+- [x] Check provider provenance using direct SIP/IEX comparisons where credentials permit; distinguish measured facts from historical-ingestion hypotheses.
+- [x] Inspect the relevant git history and existing repair paths; document why historical interior rows may persist.
+- [x] Verify the public API in Playwright and inspect browser network/console diagnostics.
+- [x] Save an inspectable audit and findings, update ARCHITECTURE.md for new findings, review, commit/push only task files, and remove temporary browser artifacts.
+
+## Review
+Confirmed both AAPL tuples in production SQL and fresh API reads; their closes and volumes also differ from Yahoo. The 46-symbol sample contains 9 high/low differences in 11,592 sessions (8 symbols): eight legacy incomplete-session suspects and QCOM, whose alpaca_sip row exactly matches fresh SIP. Historical Yahoo daily ingestion skipped same-key tail restatements; deployed settlement fixes only revisit eight calendar days, leaving old interior residue. Saved full findings, sanitized provenance, exact comparison data and a read-only replay script under docs/qa/daily-candle-divergence-2026-09-06*. Independent raw-data audit and replay agree; targeted upstream/gap-fill tests pass (79), Playwright API/network checks pass with no console errors. No runtime implementation, production repair, .env or frozen fixture changes. Raw captures retained outside the repository; browser closed without screenshots. Task files committed/pushed separately from unrelated concurrent drawing work; temporary investigation files removed.
