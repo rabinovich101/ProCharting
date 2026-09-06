@@ -76,6 +76,39 @@ assert.equal(
   'the gallery badge inset and PRICE_AXIS_TEXT_INSET must be the same inset'
 );
 
+// ---- no custom property is referenced without being declared -----------------------
+/**
+ * `var(--nope)` with no fallback is *invalid at computed-value time*: the declaration is
+ * dropped and an inherited property like `color` silently falls back to `inherit`. It
+ * therefore fails without an error, without a visual break, and without anything in the
+ * build noticing — `--text-bright` was referenced six times for months and happened to
+ * inherit the colour it meant, so nothing looked wrong until the token was searched for.
+ *
+ * A `var()` that supplies a fallback is fine and is not checked; only bare references have
+ * to name a property this stylesheet actually declares.
+ */
+const globalsCss = readFileSync(
+  fileURLToPath(new URL('../app/globals.css', import.meta.url)),
+  'utf8'
+);
+const declaredProperties = new Set(
+  [...globalsCss.matchAll(/(--[A-Za-z0-9_-]+)\s*:/g)].map((match) => match[1]!)
+);
+const bareReferences = [...globalsCss.matchAll(/var\(\s*(--[A-Za-z0-9_-]+)\s*(,)?/g)]
+  .filter((match) => !match[2])
+  .map((match) => match[1]!);
+const undeclaredReferences = [...new Set(bareReferences)]
+  .filter((name) => !declaredProperties.has(name))
+  .sort();
+
+assert.ok(globalsCss.length > 1_000, 'app/globals.css did not load');
+assert.ok(bareReferences.length > 50, 'no bare var() references found — the scan is broken');
+assert.deepEqual(
+  undeclaredReferences,
+  [],
+  `app/globals.css references custom properties it never declares: ${undeclaredReferences.join(', ')}`
+);
+
 // ---- the gate on the gate ---------------------------------------------------------
 // Every assertion above passes vacuously if the file failed to load, so prove it did.
 assert.ok(tokensCss.length > 1_000, 'design/tokens.css did not load');
@@ -84,4 +117,6 @@ assert.ok(
   'the light block must actually override --chart-axis-bg, or occurrence 2 is not the light theme'
 );
 
-console.log('design token parity: 7 canvas-chrome tokens match the app constants');
+console.log(
+  `design token parity: 7 canvas-chrome tokens match the app constants; ${bareReferences.length} bare var() references all declared`
+);
