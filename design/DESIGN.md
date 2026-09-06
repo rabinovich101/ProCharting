@@ -508,47 +508,6 @@ components:
     marginTop: 4px
     separator: " · "
     fallback: "per-asset-class constant (Stocks · Equity, Crypto · Spot, Futures · Contract)"
-  chart-clock:
-    backgroundColor: transparent
-    textColor: "{colors.text-muted}"
-    typography: "{typography.price-mono}"
-    numericVariant: tabular-nums
-    rounded: "{rounded.sm}"
-    height: 28px
-    padding: "0 {spacing.s3}"
-  chart-clock-hover:
-    backgroundColor: "{colors.surface-2}"
-    textColor: "{colors.text-strong}"
-  chart-clock-open:
-    extends: chart-clock-hover
-  chart-clock-focus:
-    outline: "2px solid {colors.focus-ring}"
-    outlineOffset: 1px
-  chart-clock-disabled:
-    opacity: 0.45
-  timezone-menu:
-    backgroundColor: "{colors.surface-1}"
-    border: "1px solid {colors.border-subtle}"
-    rounded: "{rounded.md}"
-    shadow: "{shadow-menu}"
-    padding: "4px 0"
-    width: 260px
-    maxHeight: "clamped to the viewport; the list scrolls"
-  timezone-menu-item:
-    backgroundColor: transparent
-    textColor: "{colors.text-strong}"
-    typography: "{typography.caption}"
-    height: 32px
-    gridTemplateColumns: "36px minmax(0, 1fr)"
-    padding: "0 {spacing.s5} 0 0"
-  timezone-menu-item-hover:
-    backgroundColor: "{colors.surface-2}"
-  timezone-menu-item-selected:
-    backgroundColor: "{colors.accent-soft}"
-    check: "{colors.accent} tick, 17px, in the 36px gutter"
-  timezone-menu-item-focus:
-    outline: "2px solid {colors.focus-ring}"
-    outlineOffset: -2px
   axis-badge:
     height: 22px
     width: "full price-scale width, flush to the outer edge"
@@ -1881,51 +1840,6 @@ chrome cannot drift:
 
 Drawings stay visible past the replay cutoff. A trendline projected into the future is
 the whole point of replaying up to it.
-
-### Chart time zone (`chart-clock`, `timezone-menu`)
-
-The chart's display time zone. Every stamp the app *stores* is a UTC epoch
-millisecond; a zone only changes how one is spelled. Two surfaces own the
-preference — the clock docked in the time-axis chrome, and the Timezone row in
-Chart settings → Symbol, which opens the same picker.
-
-**`chart-clock`** — the docked trigger, sibling of the price-scale gear at the
-bottom-right of the time axis.
-- 28px tall (matching the gear), transparent at rest with `{colors.text-muted}`
-  ink: it is axis chrome, not a button competing with the chart.
-- Label is `HH:MM:SS` plus the zone's live UTC offset — `UTC`, `UTC+2`,
-  `UTC+5:30`. Never a zone abbreviation: abbreviations are ambiguous (CST names
-  two different clocks) and change width across a DST changeover.
-- `{typography.price-mono}` with `tabular-nums`, in the **UI face**, not a mono
-  family — the axis chrome around it is Rubik, and matching the siblings beats
-  matching the token's name. The seconds digit changes once a second, so
-  proportional figures would make the whole label breathe.
-- `-hover` and `-open` share one fill (`{colors.surface-2}`, strong ink): while
-  the menu is up the trigger stays lit whether or not the pointer is on it.
-
-**`timezone-menu`** — the picker. Docked-chrome menu: `{rounded.md}`,
-`{shadow-menu}`, a `{colors.border-subtle}` edge, 260px wide, and the list
-scrolls inside a viewport-clamped max-height.
-- Rows are 32px on a `36px / 1fr` grid. The 36px column is the tick gutter and is
-  present on **every** row, checked or not, so all 99 labels start on the same x.
-- Row type is `{typography.caption}` (14px/400), not `{typography.input}`: 400 is
-  the reference's row weight and the weight the docked price-scale menu beside it
-  already carries, and a 500-weight list next to a 400-weight one reads as a
-  mistake.
-- The selected row carries both the `{colors.accent-soft}` wash and an
-  `{colors.accent}` tick. The wash alone vanishes as soon as the list is scrolled
-  past the selection; the tick alone is what the reference shows. Keeping both is
-  the only way a scrolled-away selection stays findable.
-- Rows run edge to edge — no horizontal padding on the menu — because the gutter
-  is what aligns the labels, and padding would break that column against the
-  scrollbar.
-
-Order is `UTC`, `Exchange`, then 97 cities sorted by live UTC offset and
-alphabetically inside an offset. **The `(UTC-4)` prefix is computed when the menu
-opens, never stored:** that is what relabels a row across a DST changeover
-instead of letting it go quietly stale. `Exchange` is not an IANA zone — it
-resolves against the charted symbol's venue, so it re-points when the symbol
-changes without the stored preference moving.
 
 ### Price-axis badges (`axis-badge`, `axis-tick`)
 

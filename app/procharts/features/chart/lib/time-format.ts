@@ -157,12 +157,6 @@ export const getTimelineTickEmphasis = (
 export const isTimelineMajorTick = (timestamp: number, timeZone: string = DEFAULT_CHART_TIMEZONE) =>
   isZonedMidnight(timestamp, timeZone);
 
-/** The chart clock's readout: `17:05:44 UTC`, `19:05:44 UTC+2`. */
-export const formatChartClock = (timestamp: number, timeZone: string, offsetLabel: string) => {
-  const { hour, minute, second } = getZonedParts(timestamp, timeZone);
-  return `${pad2(hour)}:${pad2(minute)}:${pad2(second)} ${offsetLabel}`;
-};
-
 /** The data window's `Date` row. */
 export const formatZonedDate = (timestamp: number, timeZone: string = DEFAULT_CHART_TIMEZONE) => {
   const { year, month, day } = getZonedParts(timestamp, timeZone);

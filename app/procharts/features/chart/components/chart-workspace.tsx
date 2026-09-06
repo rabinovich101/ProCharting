@@ -15180,7 +15180,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         activePaneIndex={activePaneIndex}
         canvasRefs={canvasRefs}
         chartSettings={chartSettings}
-        chartTimezone={chartTimezone}
         closeIndicatorEditor={closeIndicatorEditor}
         closeScaleSettingsMenu={closeScaleSettingsMenu}
         closeScaleSettingsSubmenu={closeScaleSettingsSubmenu}
@@ -15264,7 +15263,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         setScaleSettingsSubmenu={setScaleSettingsSubmenu}
         setScaleSettingsSubmenuPlacement={setScaleSettingsSubmenuPlacement}
         setStrategyLabOpen={setStrategyLabOpen}
-        updateChartTimezone={updateChartTimezone}
         strategyLabOpen={strategyLabOpen}
         symbolSearchOptions={symbolSearchOptions}
         toggleAutoPriceScale={toggleAutoPriceScale}

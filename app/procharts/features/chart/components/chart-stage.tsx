@@ -27,7 +27,6 @@ import { formatPriceToBarRatio, getPriceToBarRatio } from '@/features/chart/lib/
 import { formatPrice, getPriceDecimals } from '@/features/chart/lib/price-format';
 import type { ChartLayoutOption, LayoutCellSpec } from '@/features/chart/lib/chart-layout-options';
 import { PRICE_SCALE_MODE_OPTIONS } from '@/features/chart/data/price-scale-options';
-import { getSymbolExchangeTimeZone } from '@/features/chart/lib/symbol-venue';
 import type { StateUpdate, CursorToolId } from '@/features/chart/state/chart-workspace-store';
 import type { DrawingToolId } from '@/features/chart/types/drawing-tools';
 import type { Candle, SymbolSearchOption } from '@/features/chart/types/market';
@@ -43,7 +42,6 @@ import type {
 import { Skeleton } from '@/components/ui/skeleton';
 import { ChartPane } from './chart-pane';
 import { ChartContextMenu, type ChartContextMenuState } from './chart-context-menu';
-import { ChartTimezoneControl } from './chart-timezone-control';
 import { PaneControls } from './pane-controls';
 
 // Both overlays are interaction-only and remain gated at their render sites, so
@@ -147,8 +145,6 @@ interface ChartStageProps<TPane extends ChartStagePane> {
   activePaneIndex: number;
   canvasRefs: RefObject<(HTMLCanvasElement | null)[]>;
   chartSettings: ChartSettingsState;
-  /** Display time-zone preference — an IANA id, or the `exchange` sentinel. */
-  chartTimezone: string;
   closeIndicatorEditor: () => void;
   closeScaleSettingsMenu: (paneIndex: number, restoreFocus?: boolean) => void;
   closeScaleSettingsSubmenu: (paneIndex: number, submenu: 'labels' | 'lines') => void;
@@ -274,7 +270,6 @@ interface ChartStageProps<TPane extends ChartStagePane> {
     SetStateAction<ChartStageFloatingMenuPlacement | null>
   >;
   setStrategyLabOpen: Dispatch<SetStateAction<boolean>>;
-  updateChartTimezone: (timezone: string) => void;
   strategyLabOpen: boolean;
   symbolSearchOptions: SymbolSearchOption[];
   toggleAutoPriceScale: (paneIndex: number) => void;
@@ -297,7 +292,6 @@ export function ChartStage<TPane extends ChartStagePane>({
   activePaneIndex,
   canvasRefs,
   chartSettings,
-  chartTimezone,
   closeIndicatorEditor,
   closeScaleSettingsMenu,
   closeScaleSettingsSubmenu,
@@ -381,7 +375,6 @@ export function ChartStage<TPane extends ChartStagePane>({
   setScaleSettingsSubmenu,
   setScaleSettingsSubmenuPlacement,
   setStrategyLabOpen,
-  updateChartTimezone,
   strategyLabOpen,
   symbolSearchOptions,
   toggleAutoPriceScale,
@@ -672,17 +665,6 @@ export function ChartStage<TPane extends ChartStagePane>({
                         <RotateCcw aria-hidden="true" size={15} strokeWidth={2} />
                       </button>
                     </div>
-                    {(maximizedRowId === null || maximizedRowId === PRICE_PANE_STACK_ID) && (
-                      <ChartTimezoneControl
-                        timezone={chartTimezone}
-                        exchangeTimeZone={getSymbolExchangeTimeZone(pane.symbol)}
-                        priceScalePosition={pane.priceScaleAppearance.position}
-                        // Rides the same offset as the gear beside it, so the pair stays on
-                        // the time axis when a stacked indicator pane owns it.
-                        bottomOffset={timeScaleBottomOffset}
-                        onSelect={updateChartTimezone}
-                      />
-                    )}
                     {(maximizedRowId === null || maximizedRowId === PRICE_PANE_STACK_ID) && (
                       <div
                         className="chart-scale-settings"

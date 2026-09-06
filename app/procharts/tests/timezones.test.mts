@@ -23,7 +23,6 @@ const {
   EXCHANGE_TIMEZONE_ID,
   buildChartTimezoneOptions,
   formatTimeZoneOffsetLabel,
-  getChartTimezoneLabel,
   getTimeZoneOffsetMinutes,
   getZonedParts,
   isSupportedChartTimezone,
@@ -35,7 +34,6 @@ const {
 
 const {
   formatAxisTimeLabel,
-  formatChartClock,
   formatTimelineTickLabel,
   getTimelineTickBucket,
   getTimelineTickEmphasis,
@@ -142,13 +140,6 @@ assert.equal(resolveChartTimeZone(EXCHANGE_TIMEZONE_ID, 'America/New_York'), 'Am
 assert.equal(resolveChartTimeZone(EXCHANGE_TIMEZONE_ID, null), DEFAULT_CHART_TIMEZONE);
 assert.equal(resolveChartTimeZone('Europe/Paris', 'America/New_York'), 'Europe/Paris');
 
-assert.equal(getChartTimezoneLabel('Etc/UTC', null, SUMMER), 'UTC');
-assert.equal(getChartTimezoneLabel('Europe/Paris', null, SUMMER), '(UTC+2) Paris');
-assert.equal(
-  getChartTimezoneLabel(EXCHANGE_TIMEZONE_ID, 'America/New_York', SUMMER),
-  'Exchange (UTC-4)',
-);
-
 // ---- venue clocks ---------------------------------------------------------------------
 
 assert.equal(getSymbolExchangeTimeZone('BTCUSDT'), 'Etc/UTC');
@@ -205,9 +196,6 @@ assert.equal(formatAxisTimeLabel(SUMMER, '1h', 'Etc/UTC'), 'Sep 5, 12:00');
 assert.equal(formatAxisTimeLabel(SUMMER, '1h', 'Asia/Kolkata'), 'Sep 5, 17:30');
 // A zone far enough east rolls the badge's calendar day, date-only bars included.
 assert.equal(formatAxisTimeLabel(SUMMER, '1d', 'Pacific/Auckland'), "Sat 6 Sep '25");
-
-assert.equal(formatChartClock(SUMMER, 'Etc/UTC', 'UTC'), '12:00:00 UTC');
-assert.equal(formatChartClock(SUMMER, 'Asia/Kolkata', 'UTC+5:30'), '17:30:00 UTC+5:30');
 
 // ---- device-local storage --------------------------------------------------------------
 

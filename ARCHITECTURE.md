@@ -6065,12 +6065,11 @@ which is what carries it to another device. On restore a layout overrides the de
 the factory default layout, carry nothing, and must leave the reader's choice alone rather
 than resetting it to UTC on every load.
 
-Two surfaces set it, both drawn in `design/gallery/components/chart-timezone.html`: the
-`chart-clock` docked beside the price-scale gear (`features/chart/components/chart-timezone-control.tsx`,
-placement by `use-chart-timezone-menu-controller.ts`), and the Timezone row in Chart
-settings → Symbol. The clock's menu portals into `.chart-terminal`, not `document.body` —
-the design tokens are declared on that element, and a menu parented outside it renders with
-no surface and no shadow.
+One surface sets it: the Timezone row in Chart settings → Symbol, a native `<select>`
+carrying all 99 options, styled with the approved `text-input` grammar (`.setting-select`).
+An on-chart clock docked beside the price-scale gear was built and then deliberately
+removed — the preference belongs in settings, and a second entry point for it was chrome
+the time axis did not need.
 
 ### Chart edit history
 
