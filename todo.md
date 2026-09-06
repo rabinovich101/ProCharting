@@ -18,6 +18,7 @@ a layout reference; account providers and branding remain ProCharting's.
 - [x] Fix the verified recovery retry bug: a failed revoke clears the SDK session, so retry must send the validated in-memory user token explicitly instead of falsely succeeding.
 - [x] Run focused auth checks, lint, type checks, and design-token validation.
 - [x] Update architecture and this review; commit and push only task files; remove temporary QA artifacts.
+- [x] Resolve integration conflicts with main, preserve both gallery recipes and task histories, and verify the combined menu before pushing.
 
 ## Review
 
@@ -45,6 +46,126 @@ were not exercised. Menu-only logo/provider masks fix contrast in both themes;
 the final four Menu cases pass after this correction. Design-token parity passes.
 Task changes are delivered on `codex/mobile-account-menu`; temporary screenshots,
 traces, and the gallery server are cleaned up, preserving unrelated user documents.
+
+Integration review: merged current `main` into the menu branch. The shared gallery
+retains both account-menu and native Watchlist styles in their separate namespaces;
+this log retains all task histories from both branches. The seven Menu and drawing
+thickness Playwright cases pass on the combined branch, including browser runtime
+diagnostics. Design-token parity and conflict/whitespace checks pass.
+
+---
+
+# Mobile real market-data integration (2026-09-06)
+
+## Plan
+
+Keep the existing Bulletproof React feature split: metadata-only catalog, validated quote
+adapter, a cancellable foreground refresh hook, and native components consuming nullable
+quote state. Use the existing stock/index and Binance endpoints without backend changes.
+Detailed checklist: [mobile integration plan](docs/mobile-live-integration-plan.md).
+
+- [x] Inspect mobile app and existing backend contracts; initialize CodeGraph.
+- [x] Implement metadata-only symbols, validated API reads, lifecycle and visible data status.
+- [x] Validate unit, browser/DevTools and native iOS behavior.
+- [x] Update docs/review, commit, push and clean task artifacts.
+
+## Review
+
+The mobile Watchlist now uses real backend quotes, refreshes its active collection, pauses
+in background, retries failures and keeps open details current. Unavailable/unsupported
+quotes display em dashes; failed refreshes retain prices marked stale. Fixed the native
+loading-to-price auto-fit issue and covered the preview proxy's interrupted-body failure.
+
+Validation: 25 unit/HTTP tests, 11 Playwright tests, TypeScript, lint and all three platform
+bundles pass. Real reads returned 21 stock/index and 10 crypto quotes; browser DevTools was
+clean. XcodeBuildMCP on iPhone 17 Pro / iOS 26.5 verified real prices, details, refresh, tabs
+and foreground recovery. Android device testing and account/cloud-list integration remain
+future work. Quote receipt time is not a provider timestamp; prices may be delayed.
+
+Delivery uses `codex/mobile-live-quotes`. Full review and limits are in the detailed plan.
+No `.env` or existing backend files changed.
+
+---
+
+# Expo Go SDK 57 compatibility (2026-09-06)
+
+## Plan
+
+The mobile app was pinned to SDK 55, while the user's installed Expo Go supports
+SDK 57. Upgrade the independent mobile runtime to the official SDK 57 dependency
+matrix; keep the Watchlist layout and feature boundaries unchanged.
+
+- [x] Confirm the SDK mismatch and official Expo 57 / React Native dependency versions.
+- [x] Upgrade mobile dependencies and regenerate the lockfile.
+- [x] Update startup instructions and architecture version references.
+- [x] Validate dependencies, TypeScript, lint, unit tests, and all platform bundles.
+- [x] Check Watchlist in Playwright/DevTools and Expo Go 57 using XcodeBuildMCP.
+- [x] Commit, push, and remove temporary QA artifacts.
+
+## Review
+
+Upgraded to Expo 57.0.20, React Native 0.86.3, React 19.2.3 and compatible native
+modules. Explicitly aligned the Expo DOM WebView peer because pnpm retained its
+SDK 55 version across the upgrade. Expo-required TypeScript 6 uses TypeScript-ESLint
+8 with the existing ESLint 8 legacy configuration. The Watchlist source/layout
+is unchanged; setup instructions now describe current Expo Go and clearing Metro.
+
+Validation: Expo dependency check and all 21 Expo Doctor checks pass; TypeScript,
+ESLint, 7 unit tests, and 6 Playwright tests pass. Web/iOS/Android production
+bundles export successfully. Chrome DevTools reports no runtime/log errors.
+XcodeBuildMCP verified the app on iPhone 17 Pro / iOS 26.5 with Expo Go 57.0.9:
+startup, Apple search, AAPL quote details, close, and cancel all pass. The served
+manifest confirms SDK 57.0.0 / runtime exposdk:57.0.0, and native logs contain no
+compatibility or app-runtime errors. Android was bundled, not device-tested.
+No changes to the existing web app or `.env` files.
+
+---
+
+# React Native Watchlist app (2026-09-06)
+
+## Plan
+
+See `docs/mobile-architecture.md` for scope, module ownership, future data integration,
+and the Bulletproof React adaptation. Implement in isolated branch
+`codex/react-native-watchlist`; preserve the original checkout's unrelated changes.
+
+- [x] Inspect project rules, Watchlist contracts, and supplied video.
+- [x] Record architecture, scope, native data boundaries, and visual decisions.
+- [x] Draw and review the mobile Watchlist reference; promote scoped design tokens.
+- [x] Set up independent Expo/React Native TypeScript package and scripts.
+- [x] Build Watchlist first screen, section rows, list tabs, search, and quote sheet.
+- [x] Validate types, lint, dependencies, bundles, and search/sort behavior.
+- [x] Compare phone layouts and interactions using Playwright and DevTools.
+- [x] Run and inspect native iOS app using XcodeBuildMCP.
+- [x] Update architecture and review, commit, push, and remove QA artifacts.
+
+## Review
+
+Implemented an independent Expo SDK 55 / React Native 0.83 app in `app/mobile`,
+following feature ownership and the repository's no-`src` convention. Watchlist
+opens first with the recording's white palette, dense quote rows, list tabs, and
+fixed navigation. Search, category selection, section-preserving sorting, and
+quote sheets work locally. Other destinations are disabled. Reference/illustrative
+prices are labeled demo data; no live feeds, account sync, or credentials are used.
+
+Validated: TypeScript and ESLint pass; 7 unit tests and 6 Playwright tests pass;
+Expo dependency compatibility and all 20 Expo Doctor checks pass; production
+web, iOS, and Android bundles export successfully. Browser checks cover 320/402/768px,
+search/empty state/clear, tabs, sorting, details, fixed navigation, and scrolling.
+Chrome DevTools reports no runtime/log errors; rows measure 60px and keyboard
+focus is visible. Native iPhone 17 Pro / iOS 26.5 checks passed with XcodeBuildMCP: initial screen,
+company search, clear/cancel, Stocks, sorting after scrolling, AAPL details,
+closing sheets, fixed chrome while scrolling, and returning to Watchlist at SPX.
+CUA selected the native sort radio because XcodeBuildMCP's parser omitted radio
+roles. Native logs contain no ReactNativeJS/uncaught/invariant/fatal errors.
+The native check caught and corrected iShares badge text wrapping.
+
+Android was bundled, not exercised on an Android device. The dark gallery is a
+future reference; this app intentionally ships the video's light appearance.
+The existing web application, backend, original checkout changes, and `.env`
+remain untouched.
+
+---
 
 # New High / New Low accuracy audit (2026-09-06)
 
@@ -5341,3 +5462,63 @@ Verify only Distance support (S/R Breaks) % and Distance support (S/R Vol) %, us
 
 ## Review
 Completed the all-option QA requested by the user. Both filters pass ordinary comparisons, AND behavior, editing/removal, and timeframe selection. All 200 allowed pivot input values pass in the UI; 10,000 pivot pairs pass core validation/lookup/roundtrip and 32 chart parity cases pass. Eight positive browser cases passed with empty completed DevTools checks. Two defects reproduced: exact decimal comparison boundaries and nonempty invalid numeric text being silently ignored. Live 1m/5m/15m/30m choices are explicitly unsupported; 4h support accuracy is unverified for AAPL/NVDA. Broad Breaks scans cover only 2,000/12,552 candidates, with a partial-search warning; Vol reports complete coverage. See docs/qa/scanner-support-filters-2026-09-06.md and the two structured live audits. No product code or .env changes. QA documents are delivered from an isolated codex/test-scanner-support-distance worktree; temporary testing artifacts are cleaned.
+
+# Daily candle divergence investigation (2026-09-06)
+
+## Plan
+Investigate PR #361's frozen AAPL daily-bar divergence through the existing market-data service and provider adapters. Keep the existing feature/service boundaries; this is an evidence and diagnosis task, with no frontend or production data changes. Preserve the frozen scanner fixture, `.env`, and unrelated work.
+
+- [x] Read the repository rules and prior investigation; inspect daily provider selection, persistence, and correction-window design.
+- [x] Fetch fresh production AAPL and Yahoo raw daily OHLCV, align exchange session dates, and compare every overlapping settled bar.
+- [x] Sample 46 liquid symbols over an explicitly measured history window, recording high/low discrepancies, missing sessions, errors, and volume ratios.
+- [x] Check provider provenance using direct SIP/IEX comparisons where credentials permit; distinguish measured facts from historical-ingestion hypotheses.
+- [x] Inspect the relevant git history and existing repair paths; document why historical interior rows may persist.
+- [x] Verify the public API in Playwright and inspect browser network/console diagnostics.
+- [x] Save an inspectable audit and findings, update ARCHITECTURE.md for new findings, review, commit/push only task files, and remove temporary browser artifacts.
+
+## Review
+Confirmed both AAPL tuples in production SQL and fresh API reads; their closes and volumes also differ from Yahoo. The 46-symbol sample contains 9 high/low differences in 11,592 sessions (8 symbols): eight legacy incomplete-session suspects and QCOM, whose alpaca_sip row exactly matches fresh SIP. Historical Yahoo daily ingestion skipped same-key tail restatements; deployed settlement fixes only revisit eight calendar days, leaving old interior residue. Saved full findings, sanitized provenance, exact comparison data and a read-only replay script under docs/qa/daily-candle-divergence-2026-09-06*. Independent raw-data audit and replay agree; targeted upstream/gap-fill tests pass (79), Playwright API/network checks pass with no console errors. No runtime implementation, production repair, .env or frozen fixture changes. Raw captures retained outside the repository; browser closed without screenshots. Task files committed/pushed separately from unrelated concurrent drawing work; temporary investigation files removed.
+
+# Drawing line thickness in the settings dialog (2026-09-06)
+
+## Plan
+Every line-drawing tool can already store a `lineWidth`, but the tabbed drawing **settings dialog**
+(Style tab) never exposes it — thickness is only reachable from the floating toolbar's width flyout,
+which is hardcoded to 1-6px and therefore cannot represent the freehand tools (brush/highlighter clamp
+to 24px, highlighter defaults to 20px). Add the missing control and make one predicate decide which
+drawings have an editable thickness at all. No new CSS or design tokens: the row reuses the existing
+`.drawing-settings-row` + `<select>` pattern already styled in `app/globals.css`.
+
+- [x] Add `supportsDrawingLineWidth`, `getMaxDrawingLineWidth`, `getDrawingLineWidthOptions` to `features/chart/lib/drawing-tools.ts` as the single source of truth.
+- [x] Reuse `getMaxDrawingLineWidth` in the `chart-workspace.tsx` drawing normalizer instead of its inline `isFreehandDrawingTool(...) ? 24 : 6`.
+- [x] Add a "Thickness" row to the Style tab of the drawing settings dialog, gated by `supportsDrawingLineWidth`.
+- [x] Drive the floating toolbar's width flyout from the per-tool options so brush/highlighter reach 24px.
+- [x] Gate the toolbar width button on `supportsDrawingLineWidth` (it is currently shown for bars-pattern, ghost feed and both volume profiles, whose painters ignore `lineWidth`).
+- [x] Typecheck, then verify in Playwright that thickness is editable from the settings dialog for a line tool and a freehand tool, and that the canvas stroke actually changes.
+- [x] Clean up test artifacts, update ARCHITECTURE.md if the drawing-style contract changed, and record a review here.
+
+## Review
+The settings dialog's Style tab now carries a Thickness row between Line and Extend — TradingView's
+own ordering — for every drawing whose painter reads `lineWidth`. It reuses the existing
+`.drawing-settings-row` + `<select>` markup, so no CSS, no new tokens and no gallery entry were
+needed; `test:design-token-parity` still passes untouched.
+
+Three helpers in `lib/drawing-tools.ts` are now the single source of truth for thickness:
+`supportsDrawingLineWidth` (false for text/icon/content tools and for `bars-pattern`, `ghost-feed`
+and both volume profiles, whose painters stroke at fixed weights), `getMaxDrawingLineWidth` (24 for
+freehand, 6 otherwise) and `getDrawingLineWidthOptions`. The workspace's persisted-drawing clamp
+reads the same `getMaxDrawingLineWidth` instead of its own inline `? 24 : 6`, and the toolbar's width
+flyout is driven by the per-tool option list — which fixes a real bug: the flyout used to offer only
+1-6px, so a 20px highlighter or 3px brush had no selected option and the (unreachable) numeric input
+clamped 20px down to 6px. Each picker folds the drawing's own width into its presets so a restored
+off-preset value still selects. The toolbar's width button now uses the same predicate as the dialog,
+which removes it from the four tools where it did nothing.
+
+Verified with `tests/e2e/drawing-thickness.spec.ts` (kept, not throwaway — the toolbar previously had
+no control-level e2e coverage at all): a trend line defaults to 2px, offers 1-6px, and a 6px switch
+measurably increases blue ink in a canvas column probe; a highlighter keeps its 20px default, offers
+2/4/8/12/16/20/24px, and reaches 24px; a rectangle gets the row and a fixed-range volume profile gets
+neither the row nor the toolbar button. All three pass with no page errors, alongside 35 existing
+drawing/undo/pane specs (38 passed, 2.3m). `tsc --noEmit` is clean apart from the pre-existing
+`mdx-components.tsx` `mdx/types` error. ARCHITECTURE.md's toolbar section records the new
+direct-import exception to its props rule and the updated e2e coverage. Screenshot artifacts removed.

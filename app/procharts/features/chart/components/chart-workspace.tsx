@@ -274,6 +274,7 @@ import {
   getDrawingHitTargetForAnchorIndex,
   getFibLevelColor,
   getMaxDrawingAnchorCount,
+  getMaxDrawingLineWidth,
   getRequiredDrawingAnchorCount,
   hasInlineTextEditor,
   isAutoControlCurveDrawingTool,
@@ -1769,7 +1770,7 @@ const sanitizeSavedDrawings = (drawings: unknown, paneCount: number): ChartDrawi
         color: typeof drawing.color === 'string' ? drawing.color : getDefaultDrawingColor(drawing.kind),
         opacity: Number.isFinite(drawing.opacity) ? clamp(drawing.opacity!, 0.1, 1) : getDefaultDrawingOpacity(drawing.kind),
         lineWidth: Number.isFinite(drawing.lineWidth)
-          ? clamp(drawing.lineWidth!, 1, isFreehandDrawingTool(drawing.kind) ? 24 : 6)
+          ? clamp(drawing.lineWidth!, 1, getMaxDrawingLineWidth(drawing.kind))
           : getDefaultDrawingLineWidth(drawing.kind),
         lineStyle: isDrawingLineStyle(drawing.lineStyle) ? drawing.lineStyle : DRAWING_DEFAULT_LINE_STYLE,
         extend: isDrawingExtendMode(drawing.extend) ? drawing.extend : 'none',

@@ -1,0 +1,2758 @@
+{
+  "audit_started_utc": "2026-09-06T11:33:07.255770+00:00",
+  "mode": "replay",
+  "raw_capture_directory": "raw/",
+  "session_timezone": "America/New_York",
+  "excluded_on_or_after": "2026-09-06",
+  "requests": {
+    "production_limit": 1000,
+    "yahoo_range": "1y",
+    "maximum_concurrent_symbols": 3
+  },
+  "thresholds": {
+    "strict_absolute_dollars": 0.01,
+    "epsilon_absolute_dollars": 0.01005,
+    "rounded_cents_absolute_difference_greater_than": 1
+  },
+  "symbols_requested": 46,
+  "symbols_without_errors": 46,
+  "matched_bars": 11592,
+  "symbols_with_high_low_discrepancies": 8,
+  "counts": {
+    "open_over_epsilon_cent": 7,
+    "high_over_epsilon_cent": 5,
+    "low_over_epsilon_cent": 6,
+    "close_over_epsilon_cent": 14,
+    "high_or_low_over_strict_cent": 9,
+    "high_or_low_over_epsilon_cent": 9,
+    "high_or_low_over_rounded_cent": 9,
+    "any_ohlc_over_strict_cent": 15,
+    "any_ohlc_over_epsilon_cent": 15,
+    "any_ohlc_over_rounded_cent": 15,
+    "volume_unequal": 520,
+    "volume_under_95pct_yahoo": 15
+  },
+  "results": [
+    {
+      "symbol": "AAPL",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 1,
+        "high_over_epsilon_cent": 1,
+        "low_over_epsilon_cent": 1,
+        "close_over_epsilon_cent": 2,
+        "high_or_low_over_strict_cent": 2,
+        "high_or_low_over_epsilon_cent": 2,
+        "high_or_low_over_rounded_cent": 2,
+        "any_ohlc_over_strict_cent": 2,
+        "any_ohlc_over_epsilon_cent": 2,
+        "any_ohlc_over_rounded_cent": 2,
+        "volume_unequal": 22,
+        "volume_under_95pct_yahoo": 2
+      }
+    },
+    {
+      "symbol": "MSFT",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 1,
+        "close_over_epsilon_cent": 1,
+        "high_or_low_over_strict_cent": 1,
+        "high_or_low_over_epsilon_cent": 1,
+        "high_or_low_over_rounded_cent": 1,
+        "any_ohlc_over_strict_cent": 1,
+        "any_ohlc_over_epsilon_cent": 1,
+        "any_ohlc_over_rounded_cent": 1,
+        "volume_unequal": 19,
+        "volume_under_95pct_yahoo": 1
+      }
+    },
+    {
+      "symbol": "NVDA",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 1,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 1,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 1,
+        "any_ohlc_over_epsilon_cent": 1,
+        "any_ohlc_over_rounded_cent": 1,
+        "volume_unequal": 18,
+        "volume_under_95pct_yahoo": 1
+      }
+    },
+    {
+      "symbol": "AMZN",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 1,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 1,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 1,
+        "any_ohlc_over_epsilon_cent": 1,
+        "any_ohlc_over_rounded_cent": 1,
+        "volume_unequal": 17,
+        "volume_under_95pct_yahoo": 1
+      }
+    },
+    {
+      "symbol": "GOOGL",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 1,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 1,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 1,
+        "any_ohlc_over_epsilon_cent": 1,
+        "any_ohlc_over_rounded_cent": 1,
+        "volume_unequal": 15,
+        "volume_under_95pct_yahoo": 1
+      }
+    },
+    {
+      "symbol": "META",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 1,
+        "high_over_epsilon_cent": 1,
+        "low_over_epsilon_cent": 1,
+        "close_over_epsilon_cent": 2,
+        "high_or_low_over_strict_cent": 1,
+        "high_or_low_over_epsilon_cent": 1,
+        "high_or_low_over_rounded_cent": 1,
+        "any_ohlc_over_strict_cent": 2,
+        "any_ohlc_over_epsilon_cent": 2,
+        "any_ohlc_over_rounded_cent": 2,
+        "volume_unequal": 20,
+        "volume_under_95pct_yahoo": 2
+      }
+    },
+    {
+      "symbol": "TSLA",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 1,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 1,
+        "any_ohlc_over_epsilon_cent": 1,
+        "any_ohlc_over_rounded_cent": 1,
+        "volume_unequal": 17,
+        "volume_under_95pct_yahoo": 1
+      }
+    },
+    {
+      "symbol": "AVGO",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 1,
+        "high_over_epsilon_cent": 1,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 1,
+        "high_or_low_over_strict_cent": 1,
+        "high_or_low_over_epsilon_cent": 1,
+        "high_or_low_over_rounded_cent": 1,
+        "any_ohlc_over_strict_cent": 1,
+        "any_ohlc_over_epsilon_cent": 1,
+        "any_ohlc_over_rounded_cent": 1,
+        "volume_unequal": 15,
+        "volume_under_95pct_yahoo": 1
+      }
+    },
+    {
+      "symbol": "JPM",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 1,
+        "low_over_epsilon_cent": 1,
+        "close_over_epsilon_cent": 1,
+        "high_or_low_over_strict_cent": 1,
+        "high_or_low_over_epsilon_cent": 1,
+        "high_or_low_over_rounded_cent": 1,
+        "any_ohlc_over_strict_cent": 1,
+        "any_ohlc_over_epsilon_cent": 1,
+        "any_ohlc_over_rounded_cent": 1,
+        "volume_unequal": 13,
+        "volume_under_95pct_yahoo": 1
+      }
+    },
+    {
+      "symbol": "V",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 8,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "MA",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 1,
+        "close_over_epsilon_cent": 1,
+        "high_or_low_over_strict_cent": 1,
+        "high_or_low_over_epsilon_cent": 1,
+        "high_or_low_over_rounded_cent": 1,
+        "any_ohlc_over_strict_cent": 1,
+        "any_ohlc_over_epsilon_cent": 1,
+        "any_ohlc_over_rounded_cent": 1,
+        "volume_unequal": 9,
+        "volume_under_95pct_yahoo": 1
+      }
+    },
+    {
+      "symbol": "UNH",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 8,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "XOM",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 9,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "WMT",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 9,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "COST",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 7,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "HD",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 8,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "PG",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 8,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "JNJ",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 9,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "ABBV",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 8,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "BAC",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 8,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "KO",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 9,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "PEP",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 1,
+        "high_over_epsilon_cent": 1,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 1,
+        "high_or_low_over_strict_cent": 1,
+        "high_or_low_over_epsilon_cent": 1,
+        "high_or_low_over_rounded_cent": 1,
+        "any_ohlc_over_strict_cent": 1,
+        "any_ohlc_over_epsilon_cent": 1,
+        "any_ohlc_over_rounded_cent": 1,
+        "volume_unequal": 10,
+        "volume_under_95pct_yahoo": 1
+      }
+    },
+    {
+      "symbol": "MRK",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 9,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "CVX",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 7,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "CRM",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 15,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "ORCL",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 18,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "NFLX",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 20,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "AMD",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 12,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "QCOM",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 1,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 1,
+        "high_or_low_over_epsilon_cent": 1,
+        "high_or_low_over_rounded_cent": 1,
+        "any_ohlc_over_strict_cent": 1,
+        "any_ohlc_over_epsilon_cent": 1,
+        "any_ohlc_over_rounded_cent": 1,
+        "volume_unequal": 13,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "INTC",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 9,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "CSCO",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 8,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "ADBE",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 1,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 1,
+        "any_ohlc_over_epsilon_cent": 1,
+        "any_ohlc_over_rounded_cent": 1,
+        "volume_unequal": 13,
+        "volume_under_95pct_yahoo": 2
+      }
+    },
+    {
+      "symbol": "DIS",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 8,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "NKE",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 9,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "MCD",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 8,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "ABT",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 8,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "TMO",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 8,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "ACN",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 7,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "GE",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 7,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "CAT",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 10,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "GS",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 8,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "MS",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 9,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "WFC",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 9,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "SPY",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 13,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "QQQ",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 13,
+        "volume_under_95pct_yahoo": 0
+      }
+    },
+    {
+      "symbol": "IWM",
+      "errors": [],
+      "production": {
+        "raw_rows": 1000,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 1000,
+          "first": "2022-09-12",
+          "last": "2026-09-04"
+        }
+      },
+      "yahoo": {
+        "raw_rows": 252,
+        "duplicates": [],
+        "null_fields": [],
+        "invalid_rows": [],
+        "excluded_on_or_after_as_of": [],
+        "observed_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        },
+        "valid_session_span": {
+          "rows": 252,
+          "first": "2025-09-05",
+          "last": "2026-09-04"
+        }
+      },
+      "missing_production_sessions": [],
+      "missing_yahoo_sessions_within_yahoo_span": [],
+      "matched": {
+        "rows": 252,
+        "first": "2025-09-05",
+        "last": "2026-09-04"
+      },
+      "counts": {
+        "open_over_epsilon_cent": 0,
+        "high_over_epsilon_cent": 0,
+        "low_over_epsilon_cent": 0,
+        "close_over_epsilon_cent": 0,
+        "high_or_low_over_strict_cent": 0,
+        "high_or_low_over_epsilon_cent": 0,
+        "high_or_low_over_rounded_cent": 0,
+        "any_ohlc_over_strict_cent": 0,
+        "any_ohlc_over_epsilon_cent": 0,
+        "any_ohlc_over_rounded_cent": 0,
+        "volume_unequal": 13,
+        "volume_under_95pct_yahoo": 0
+      }
+    }
+  ],
+  "raw_capture_archive": {
+    "filename": "raw-captures.zip",
+    "sha256": "9e9e8847594153c2c763af70366df07161b0fc0e1bc165f8b3b665bb1a86817e",
+    "capture_started_utc": "2026-09-06T11:26:02.226117+00:00",
+    "capture_duration_seconds": 34,
+    "retained_locally": true
+  }
+}

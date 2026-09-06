@@ -418,6 +418,32 @@ export const getDefaultDrawingOpacity = (kind: DrawingToolId) =>
   kind === 'highlighter' ? 0.3 : kind === 'callout' ? 0.75 : DRAWING_DEFAULT_OPACITY;
 export const getDefaultDrawingLineWidth = (kind: DrawingToolId) =>
   kind === 'highlighter' ? 20 : kind === 'brush' ? 3 : 2;
+/**
+ * Which drawings own an editable thickness, and what range it spans.
+ *
+ * Freehand strokes go up to 24px (the highlighter alone defaults to 20px); every other
+ * tool tops out at 6px like TradingView's line-width picker. Text, icon and content
+ * drawings paint their chrome at fixed weights, and bars-pattern, ghost feed and the two
+ * volume profiles paint candles or histogram rows rather than a stroked path — none of
+ * their painters read `lineWidth`, so a thickness control on them would be dead.
+ */
+const FIXED_LINE_WIDTH_DRAWING_TOOLS: ReadonlySet<DrawingToolId> = new Set([
+  'bars-pattern',
+  'ghost-feed',
+  'fixed-volume-profile',
+  'anchored-volume-profile',
+]);
+export const supportsDrawingLineWidth = (kind: DrawingToolId) =>
+  !isTextDrawingTool(kind) && !FIXED_LINE_WIDTH_DRAWING_TOOLS.has(kind);
+export const getMaxDrawingLineWidth = (kind: DrawingToolId) => (isFreehandDrawingTool(kind) ? 24 : 6);
+const CLASSIC_DRAWING_LINE_WIDTH_OPTIONS = [1, 2, 3, 4, 5, 6];
+const FREEHAND_DRAWING_LINE_WIDTH_OPTIONS = [2, 4, 8, 12, 16, 24];
+/**
+ * The presets a width picker offers. The drawing's own width is folded in by the caller so
+ * a restored off-preset value (a 3px brush, a 20px highlighter) still selects something.
+ */
+export const getDrawingLineWidthOptions = (kind: DrawingToolId): readonly number[] =>
+  isFreehandDrawingTool(kind) ? FREEHAND_DRAWING_LINE_WIDTH_OPTIONS : CLASSIC_DRAWING_LINE_WIDTH_OPTIONS;
 export const getDefaultDrawingLeftEnd = (_kind: DrawingToolId): DrawingArrowEnd => 'none';
 export const getDefaultDrawingRightEnd = (kind: DrawingToolId): DrawingArrowEnd => (kind === 'arrow' ? 'arrow' : 'none');
 const DRAWING_HIT_TARGETS_BY_ANCHOR_INDEX = ['start', 'end', 'third', 'fourth', 'fifth', 'sixth', 'seventh'] as const;

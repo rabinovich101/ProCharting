@@ -1,5 +1,42 @@
 # ProCharting Architecture
 
+## Native mobile application — Watchlist first (September 2026)
+
+`app/mobile` is an independent Expo SDK 57 / React Native 0.86 / React 19.2.3
+application with its own pnpm boundary and lockfile, alongside `app/procharts`.
+The native runtime targets the current Expo Go SDK 57 client. Mobile uses TypeScript 6
+and TypeScript-ESLint 8 while retaining the repository's ESLint 8 legacy configuration.
+It starts directly on Watchlist. `app/` composes providers and the feature;
+`features/watchlist/` owns data, selection logic, and native views; `components/`
+and `theme/` own shared mobile primitives and mobile-only design tokens.
+See [the mobile architecture plan](docs/mobile-architecture.md) and
+[setup instructions](app/mobile/README.md).
+
+The Watchlist now fetches real snapshots through a feature-owned adapter: native requests
+call `/api/stocks/snapshots` and `/api/binance/ticker24` on the public backend (or
+`EXPO_PUBLIC_API_URL`). Explicit index aliases preserve provider identity; unsupported
+ATOMUSD/BTC.D rows never receive substitute prices. The catalog contains display metadata
+only, with nullable values and loading/ready/stale/unavailable/unsupported status.
+
+`use-watchlist-quotes` owns one cancellable loop for the active collection, polling 30 seconds
+after completion, pausing in background and refreshing on foreground or user request. Venue
+reads run concurrently with 12-second deadlines and validation at the wire boundary. Failed
+reads retain last values as stale. Open detail sheets resolve the selected symbol from current
+state rather than holding an outdated quote object. Receipt time is shown as Fetched; existing
+backend routes expose neither market timestamps nor upstream cache age, so the app warns that
+prices may be delayed. Stock session labels reflect the backend response.
+
+Native quote text occupies its whole allocated column with right alignment and natural line
+height. Fixed price/change line heights made iOS auto-fit shrink BTC to approximately 4px
+when a loading placeholder became a price; natural line measurement fixes that transition.
+
+The Expo web preview uses an allowlisted GET-only Metro proxy for the same two routes because
+the deployed API has no browser CORS allowance. Native calls bypass that proxy; exported web
+hosting must reverse-proxy those paths. No Next.js code, provider secrets or web-renderer
+modules enter the native bundle. Native contracts remain feature-owned instead of importing
+the web quote type's component dependency. Login and account watchlist persistence are later
+steps; this integration keeps local collection membership separate from quote transport.
+
 ## Account-owned saved chart layouts
 
 `features/chart/lib/use-chart-layout-persistence.ts` subscribes the workspace to
@@ -426,11 +463,22 @@ row (drag handle, templates, colour, text, line width, line style, settings,
 alert, lock, delete, more), one popover per menu id, and — behind the settings
 button — a four-tab dialog (Style / Text / Coordinates / Visibility). Two nested
 render closures, `renderToolbarPanel` and `renderDrawingSettingsDialog`, stay
-private inside it. The fifteen option catalogs it reads
+private inside it. The fourteen option catalogs it reads
 (`DRAWING_COLOR_SWATCHES` through `DRAWING_VISIBILITY_GROUPS`) and
 `isFibExtendableDrawingTool` are private to the module; the predicates with
 callers elsewhere (`isFibDrawingTool`, `isTextDrawingTool`,
 `isChannelDrawingTool`, …) come down as props rather than being duplicated.
+
+Line thickness is the exception to that prop rule, and deliberately so. The
+toolbar's width flyout and the Style tab's Thickness row both read
+`supportsDrawingLineWidth`, `getMaxDrawingLineWidth` and
+`getDrawingLineWidthOptions` straight from `lib/drawing-tools.ts`, because the
+same three answers gate the persisted-drawing clamp in `ChartWorkspace` and must
+not drift: freehand strokes run to 24px (the highlighter defaults to 20px) while
+everything else stops at 6px, and the four tools whose painters never read
+`lineWidth` — `bars-pattern`, `ghost-feed` and both volume profiles — show no
+thickness control at all rather than a dead one. A picker folds the drawing's own
+width into its presets, so a restored off-preset value still selects.
 
 Two menu shapes are worth knowing before writing a test against it. Only the
 `more` and `templates` popovers carry `role="menu"`; every other panel is a
@@ -441,9 +489,12 @@ reaching their rows directly hangs on "element is not visible". Delete is
 the "Unlock drawing to delete it" status belongs to the keyboard path in
 `ChartWorkspace`.
 
-Only the mount is covered by e2e: `indicator-pane-sizes.spec.ts:343` asserts the
-toolbar appears and disappears as panes move, collapse and restore, but no spec
-clicks a control inside it. Changes to any control need a throwaway probe.
+e2e covers the mount and the thickness path only:
+`indicator-pane-sizes.spec.ts:343` asserts the toolbar appears and disappears as
+panes move, collapse and restore, and `drawing-thickness.spec.ts` drives the
+Style tab's Thickness row on a trend line, a highlighter and a rectangle (and
+asserts a volume profile has none), checking the canvas actually strokes thicker.
+Changes to any other control still need a throwaway probe.
 
 `components/content-tool-dialog.tsx` is the modal that stands between picking a
 content tool and a drawing existing. The image, post and idea tools are the only
@@ -1589,6 +1640,18 @@ reason to bypass the canonical lake.
   Existing revision/scanner triggers notify downstream consumers. Missing
   provider rows, conflicts, and failures remain visible in the summary and
   produce a nonzero exit. Deploy the corrected provider before applying repair.
+- **Historical daily price residue (2026-09-06 audit).** Correctly keyed interior
+  daily rows can still contain old forming-session OHLCV. A fresh 46-symbol audit
+  found nine high/low differences in 11,592 matched one-year bars: eight legacy
+  rows with incomplete-session evidence, plus QCOM where the stored tuple exactly
+  matches SIP and Yahoo disagrees. AAPL's August 7/11 rows were first inserted
+  during the session; the original Yahoo daily path's `maxTime + 1` tail fetch
+  skipped same-key restatements. Current deployed SIP settlement and overlapping
+  tail correction protect recent data but only revisit eight calendar days for
+  daily bars. Boundary coverage, timestamp-phase repair, and SIP-only adjustment
+  repair do not reconcile older correctly keyed legacy values. Historical repair
+  must explicitly re-fetch full tuples through canonical persistence and preserve
+  provider disagreements. See `docs/qa/daily-candle-divergence-2026-09-06.md`.
 - **Yahoo intraday quote observations never become candle keys.** Active Yahoo
   `1m`/`5m`/`15m`/`30m`/`60m` chart payloads end with an extra live quote whose
   timestamp equals `meta.regularMarketTime`. That value is the last-trade clock,

@@ -3763,3 +3763,167 @@ html, body {
 :is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link).is-focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 :is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link):disabled,
 :is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link).is-disabled { cursor: default; opacity: 0.45; }
+
+/* Native watchlist — video-referenced, mobile-only visual language. */
+.pc-native-watchlist {
+  background: var(--mobile-background);
+  color: var(--mobile-foreground);
+  display: flex;
+  flex-direction: column;
+  font-family: var(--mobile-font-family);
+  height: 100dvh;
+  overflow: hidden;
+  padding-top: max(12px, env(safe-area-inset-top));
+}
+.pc-native-watchlist * { box-sizing: border-box; }
+.pc-native-watchlist button, .pc-native-watchlist input { font-family: inherit; }
+.pc-native-watchlist button { border: 0; cursor: pointer; }
+.pc-native-watchlist button:focus-visible,
+.pc-native-watchlist .is-focus { outline: 2px solid var(--mobile-focus); outline-offset: -2px; }
+.pc-native-watchlist button:disabled,
+.pc-native-watchlist .is-disabled { cursor: default; opacity: var(--mobile-disabled-opacity); }
+.pc-native-watchlist-topbar {
+  align-items: center;
+  display: flex;
+  flex: 0 0 var(--mobile-topbar-height);
+  justify-content: space-between;
+  padding: 0 6px;
+}
+.pc-native-watchlist-brand { align-items: center; color: var(--mobile-icon); display: flex; gap: 5px; font-size: var(--mobile-brand-size); font-weight: 600; letter-spacing: -0.4px; margin: 0; }
+.pc-native-watchlist-brand svg { height: 22px; width: 22px; }
+.pc-native-watchlist-action {
+  align-items: center;
+  background: var(--mobile-background);
+  border: 0;
+  color: var(--mobile-icon);
+  display: inline-flex;
+  height: var(--mobile-touch-size);
+  justify-content: center;
+  width: var(--mobile-touch-size);
+}
+.pc-native-watchlist svg { height: var(--mobile-icon-size); width: var(--mobile-icon-size); }
+.pc-native-watchlist-tabs {
+  align-items: center;
+  display: flex;
+  flex: 0 0 var(--mobile-tabs-height);
+  gap: 10px;
+  overflow-x: auto;
+  padding: 0 var(--mobile-content-inset);
+  scrollbar-width: none;
+}
+.pc-native-watchlist-tabs::-webkit-scrollbar { display: none; }
+.pc-native-watchlist-tab {
+  background: var(--mobile-background);
+  border-radius: var(--mobile-tab-radius);
+  color: var(--mobile-muted);
+  flex-shrink: 0;
+  font-size: var(--mobile-tab-label-size);
+  font-weight: 600;
+  min-height: var(--mobile-touch-size);
+  padding: 0 13px;
+}
+.pc-native-watchlist-tab.is-active,
+.pc-native-watchlist-tab.is-hover,
+.pc-native-watchlist-tab:hover { background: var(--mobile-selected); color: var(--mobile-foreground); }
+.pc-native-watchlist-tab.is-focus { outline: 2px solid var(--mobile-focus); outline-offset: -2px; }
+.pc-native-watchlist-tab.is-disabled { opacity: var(--mobile-disabled-opacity); }
+.pc-native-watchlist-list { flex: 1; min-height: 0; overflow-y: auto; padding-left: var(--mobile-content-inset); }
+.pc-native-watchlist-row {
+  padding-block: 4px;
+  align-items: center;
+  border-bottom: 1px solid var(--mobile-divider);
+  display: flex;
+  gap: var(--mobile-item-gap);
+  min-height: var(--mobile-row-height);
+  padding-right: var(--mobile-content-inset);
+}
+.pc-native-watchlist-row:focus-visible { outline: 2px solid var(--mobile-focus); outline-offset: -2px; }
+.pc-native-watchlist-badge {
+  align-items: center;
+  background: var(--mobile-badge-pale);
+  border-radius: var(--mobile-radius-pill);
+  color: var(--mobile-badge-ink);
+  display: inline-flex;
+  flex: 0 0 var(--mobile-badge-size);
+  font-size: var(--mobile-badge-medium-size);
+  font-weight: 600;
+  height: var(--mobile-badge-size);
+  justify-content: center;
+  white-space: nowrap;
+}
+.pc-native-watchlist-badge[data-length="long"] { font-size: var(--mobile-badge-long-size); }
+.pc-native-watchlist-badge[data-length="four"] { font-size: var(--mobile-badge-four-size); }
+.pc-native-watchlist-badge[data-length="single"] { font-size: var(--mobile-badge-single-size); }
+.pc-native-watchlist-badge[data-ink="dark"] { color: var(--mobile-foreground); }
+.pc-native-watchlist-badge .pc-native-watchlist-msft { height: 23px; width: 23px; }
+.pc-native-watchlist-badge[data-color="red"] { background: var(--mobile-badge-red); }
+.pc-native-watchlist-badge[data-color="cyan"] { background: var(--mobile-badge-cyan); }
+.pc-native-watchlist-badge[data-color="teal"] { background: var(--mobile-badge-teal); }
+.pc-native-watchlist-badge[data-color="blue"] { background: var(--mobile-badge-blue); }
+.pc-native-watchlist-badge[data-color="green"] { background: var(--mobile-badge-green); }
+.pc-native-watchlist-badge[data-color="black"] { background: var(--mobile-badge-black); }
+.pc-native-watchlist-badge[data-color="orange"] { background: var(--mobile-badge-orange); }
+.pc-native-watchlist-badge[data-color="purple"] { background: var(--mobile-badge-purple); }
+.pc-native-watchlist-badge[data-color="pale"] { color: var(--mobile-badge-black); }
+.pc-native-watchlist-copy { flex: 1; min-width: 0; }
+.pc-native-watchlist-symbol,
+.pc-native-watchlist-price { font-size: var(--mobile-label-size); font-weight: 500; line-height: 24px; }
+.pc-native-watchlist-symbol { align-items: center; display: flex; gap: 6px; }
+.pc-native-watchlist-company,
+.pc-native-watchlist-change { font-size: var(--mobile-detail-size); line-height: 21px; }
+.pc-native-watchlist-company { color: var(--mobile-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-native-watchlist-quote { flex-shrink: 0; font-variant-numeric: tabular-nums; max-width: var(--mobile-quote-max-width); text-align: right; width: var(--mobile-quote-width); }
+.pc-native-watchlist-quote.is-crypto { width: var(--mobile-quote-max-width); }
+.pc-native-watchlist-quote .pc-native-watchlist-price,
+.pc-native-watchlist-quote .pc-native-watchlist-change { white-space: nowrap; width: 100%; text-align: right; line-height: normal; }
+.pc-native-watchlist-quote .pc-native-watchlist-price { font-size: clamp(14.4px, 4.47vw, var(--mobile-label-size)); }
+.pc-native-watchlist-quote .pc-native-watchlist-change { font-size: clamp(12px, 3.73vw, var(--mobile-detail-size)); }
+.pc-native-watchlist-symbol { overflow: hidden; white-space: nowrap; }
+.pc-native-watchlist-detail-price { font-size: var(--mobile-badge-size); font-variant-numeric: tabular-nums; font-weight: 500; }
+.pc-native-watchlist-change.is-positive { color: var(--mobile-positive); }
+.pc-native-watchlist-change.is-negative { color: var(--mobile-negative); }
+.pc-native-watchlist-group { align-items: center; color: var(--mobile-muted); display: flex; font-size: var(--mobile-group-size); font-weight: 600; height: var(--mobile-group-height); }
+.pc-native-watchlist-bottom {
+  background: var(--mobile-background);
+  border-top: 1px solid var(--mobile-divider);
+  display: grid;
+  flex-shrink: 0;
+  grid-template-columns: repeat(5, 1fr);
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+}
+.pc-native-watchlist-destination {
+  align-items: center;
+  background: var(--mobile-background);
+  color: var(--mobile-icon);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--mobile-caption-size);
+  gap: 2px;
+  justify-content: center;
+  min-height: var(--mobile-bottom-bar-height);
+  padding: 4px 0;
+}
+.pc-native-watchlist-destination.is-active { font-weight: 600; }
+.pc-native-watchlist-footer { color: var(--mobile-muted); font-size: var(--mobile-caption-size); margin: 0; padding: 24px var(--mobile-content-inset); text-align: center; }
+.pc-native-watchlist-search { background: var(--mobile-selected); border: 0; border-radius: var(--radius-sm); color: var(--mobile-foreground); margin: 4px var(--mobile-content-inset); min-height: var(--mobile-touch-size); padding: 0 var(--mobile-item-gap); }
+.pc-native-watchlist-search::placeholder { color: var(--mobile-muted); }
+.pc-native-watchlist-empty { color: var(--mobile-muted); font-size: var(--mobile-detail-size); padding: var(--mobile-content-inset); }
+.pc-native-watchlist-states { background: var(--mobile-background); color: var(--mobile-foreground); font-family: var(--mobile-font-family); padding: var(--mobile-content-inset); }
+.pc-native-watchlist-scrim { align-items: flex-end; background: var(--mobile-scrim); display: flex; inset: 0; position: fixed; z-index: 10; }
+.pc-native-watchlist-sheet { background: var(--mobile-background); border-radius: var(--mobile-sheet-radius) var(--mobile-sheet-radius) 0 0; color: var(--mobile-foreground); font-family: var(--mobile-font-family); padding: var(--mobile-content-inset); padding-bottom: max(var(--mobile-content-inset), env(safe-area-inset-bottom)); width: 100%; }
+.pc-native-watchlist-sheet header { align-items: center; display: flex; justify-content: space-between; }
+.pc-native-watchlist-sheet h2 { font-size: var(--mobile-label-size); font-weight: 600; margin: 0; }
+.pc-native-watchlist-sheet p { color: var(--mobile-muted); font-size: var(--mobile-detail-size); }
+.pc-native-watchlist-sheet-option { align-items: center; background: var(--mobile-background); border: 0; border-bottom: 1px solid var(--mobile-divider); color: var(--mobile-foreground); display: flex; font: inherit; justify-content: space-between; min-height: var(--mobile-tabs-height); width: 100%; }
+.pc-native-watchlist-sheet-option.is-active { background: var(--mobile-selected); }
+
+/* Native market data status; existing mobile tokens only. */
+.pc-native-watchlist-status-strip { align-items: center; display: flex; flex-shrink: 0; gap: 8px; min-height: var(--mobile-touch-size); padding: 0 var(--mobile-content-inset); }
+.pc-native-watchlist-status-strip p { color: var(--mobile-muted); flex: 1; font-size: var(--mobile-caption-size); line-height: 16px; margin: 0; min-width: 0; }
+.pc-native-watchlist-refresh { background: var(--mobile-background); border: 0; border-radius: var(--mobile-tab-radius); color: var(--mobile-foreground); flex-shrink: 0; font-family: inherit; font-size: var(--mobile-caption-size); font-weight: 600; min-height: var(--mobile-touch-size); padding: 0 8px; }
+.pc-native-watchlist-refresh:hover, .pc-native-watchlist-refresh:active, .pc-native-watchlist-refresh.is-hover, .pc-native-watchlist-refresh.is-active { background: var(--mobile-selected); }
+.pc-native-watchlist-refresh:focus-visible, .pc-native-watchlist-refresh.is-focus { outline: 2px solid var(--mobile-focus); outline-offset: -2px; }
+.pc-native-watchlist-refresh:disabled, .pc-native-watchlist-refresh.is-disabled { opacity: var(--mobile-disabled-opacity); }
+.pc-native-watchlist-change.is-muted, .pc-native-watchlist-stale-label { color: var(--mobile-muted); }
+.pc-native-watchlist-stale-label { font-size: var(--mobile-caption-size); line-height: 12px; }
+.pc-native-watchlist-detail-quote .pc-native-watchlist-price { font-size: var(--mobile-badge-size); font-variant-numeric: tabular-nums; }

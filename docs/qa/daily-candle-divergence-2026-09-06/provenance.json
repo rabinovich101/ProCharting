@@ -1,0 +1,432 @@
+{
+  "columns": [
+    {
+      "data_type": "text",
+      "column_name": "venue",
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "data_type": "text",
+      "column_name": "symbol",
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "data_type": "text",
+      "column_name": "interval",
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "data_type": "bigint",
+      "column_name": "time",
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "data_type": "double precision",
+      "column_name": "open",
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "data_type": "double precision",
+      "column_name": "high",
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "data_type": "double precision",
+      "column_name": "low",
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "data_type": "double precision",
+      "column_name": "close",
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "data_type": "double precision",
+      "column_name": "volume",
+      "is_nullable": "NO",
+      "column_default": "0"
+    },
+    {
+      "data_type": "timestamp with time zone",
+      "column_name": "ingested_at",
+      "is_nullable": "NO",
+      "column_default": "now()"
+    },
+    {
+      "data_type": "text",
+      "column_name": "source_provider",
+      "is_nullable": "NO",
+      "column_default": "'legacy'::text"
+    }
+  ],
+  "triggers": [
+    {
+      "tgname": "market_candles_revision_insert",
+      "proname": "bump_market_candle_revisions",
+      "definition": "CREATE TRIGGER market_candles_revision_insert AFTER INSERT ON public.market_candles REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION bump_market_candle_revisions()",
+      "function_source": "CREATE OR REPLACE FUNCTION public.bump_market_candle_revisions()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nbegin\n  insert into public.market_candle_revisions (venue, interval, revision, updated_at)\n  select venue, interval, 1, clock_timestamp()\n    from new_rows\n   group by venue, interval\n  on conflict (venue, interval) do update set\n    revision = public.market_candle_revisions.revision + 1,\n    updated_at = excluded.updated_at;\n  return null;\nend;\n$function$\n"
+    },
+    {
+      "tgname": "market_candles_revision_update",
+      "proname": "bump_market_candle_revisions",
+      "definition": "CREATE TRIGGER market_candles_revision_update AFTER UPDATE ON public.market_candles REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION bump_market_candle_revisions()",
+      "function_source": "CREATE OR REPLACE FUNCTION public.bump_market_candle_revisions()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nbegin\n  insert into public.market_candle_revisions (venue, interval, revision, updated_at)\n  select venue, interval, 1, clock_timestamp()\n    from new_rows\n   group by venue, interval\n  on conflict (venue, interval) do update set\n    revision = public.market_candle_revisions.revision + 1,\n    updated_at = excluded.updated_at;\n  return null;\nend;\n$function$\n"
+    },
+    {
+      "tgname": "market_candles_revision_delete",
+      "proname": "bump_market_candle_revisions_from_old_rows",
+      "definition": "CREATE TRIGGER market_candles_revision_delete AFTER DELETE ON public.market_candles REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION bump_market_candle_revisions_from_old_rows()",
+      "function_source": "CREATE OR REPLACE FUNCTION public.bump_market_candle_revisions_from_old_rows()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nbegin\n  insert into public.market_candle_revisions (venue, interval, revision, updated_at)\n  select venue, interval, 1, clock_timestamp()\n    from old_rows\n   group by venue, interval\n  on conflict (venue, interval) do update set\n    revision = public.market_candle_revisions.revision + 1,\n    updated_at = excluded.updated_at;\n  return null;\nend;\n$function$\n"
+    },
+    {
+      "tgname": "market_candles_scanner_enqueue_insert",
+      "proname": "enqueue_scanner_refresh_from_new_rows",
+      "definition": "CREATE TRIGGER market_candles_scanner_enqueue_insert AFTER INSERT ON public.market_candles REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION enqueue_scanner_refresh_from_new_rows()",
+      "function_source": "CREATE OR REPLACE FUNCTION public.enqueue_scanner_refresh_from_new_rows()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nbegin\n  insert into public.scanner_refresh_queue (venue, symbol, interval, enqueued_at)\n  select venue, symbol, interval, clock_timestamp()\n    from new_rows\n   where venue in ('stocks', 'indices')\n   group by venue, symbol, interval\n  on conflict (venue, symbol, interval) do update set\n    enqueued_at = excluded.enqueued_at,\n    -- A fresh candle makes an earlier failure worth retrying immediately.\n    locked_until = null,\n    attempts = 0;\n  return null;\nend;\n$function$\n"
+    },
+    {
+      "tgname": "market_candles_scanner_enqueue_update",
+      "proname": "enqueue_scanner_refresh_from_new_rows",
+      "definition": "CREATE TRIGGER market_candles_scanner_enqueue_update AFTER UPDATE ON public.market_candles REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION enqueue_scanner_refresh_from_new_rows()",
+      "function_source": "CREATE OR REPLACE FUNCTION public.enqueue_scanner_refresh_from_new_rows()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nbegin\n  insert into public.scanner_refresh_queue (venue, symbol, interval, enqueued_at)\n  select venue, symbol, interval, clock_timestamp()\n    from new_rows\n   where venue in ('stocks', 'indices')\n   group by venue, symbol, interval\n  on conflict (venue, symbol, interval) do update set\n    enqueued_at = excluded.enqueued_at,\n    -- A fresh candle makes an earlier failure worth retrying immediately.\n    locked_until = null,\n    attempts = 0;\n  return null;\nend;\n$function$\n"
+    },
+    {
+      "tgname": "market_candles_scanner_enqueue_delete",
+      "proname": "enqueue_scanner_refresh_from_old_rows",
+      "definition": "CREATE TRIGGER market_candles_scanner_enqueue_delete AFTER DELETE ON public.market_candles REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION enqueue_scanner_refresh_from_old_rows()",
+      "function_source": "CREATE OR REPLACE FUNCTION public.enqueue_scanner_refresh_from_old_rows()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nbegin\n  insert into public.scanner_refresh_queue (venue, symbol, interval, enqueued_at)\n  select venue, symbol, interval, clock_timestamp()\n    from old_rows\n   where venue in ('stocks', 'indices')\n   group by venue, symbol, interval\n  on conflict (venue, symbol, interval) do update set\n    enqueued_at = excluded.enqueued_at,\n    locked_until = null,\n    attempts = 0;\n  return null;\nend;\n$function$\n"
+    }
+  ],
+  "audit_utc": "2026-09-06T11:32:14.342894+00:00",
+  "recent_aapl": [
+    {
+      "low": 314.73,
+      "high": 327.3,
+      "open": 316.98,
+      "time": 1788269400000,
+      "close": 325.13,
+      "venue": "stocks",
+      "symbol": "AAPL",
+      "volume": 53363417,
+      "interval": "1d",
+      "ingested_at": "2026-09-01T23:26:40.646118+00:00",
+      "session_time": "2026-09-01T13:30:00+00:00",
+      "source_provider": "alpaca_sip"
+    },
+    {
+      "low": 323.53,
+      "high": 328.4,
+      "open": 326.865,
+      "time": 1788355800000,
+      "close": 324.96,
+      "venue": "stocks",
+      "symbol": "AAPL",
+      "volume": 33980608,
+      "interval": "1d",
+      "ingested_at": "2026-09-02T14:21:34.358268+00:00",
+      "session_time": "2026-09-02T13:30:00+00:00",
+      "source_provider": "alpaca_sip"
+    },
+    {
+      "low": 324.11,
+      "high": 330.81,
+      "open": 324.87,
+      "time": 1788442200000,
+      "close": 328.21,
+      "venue": "stocks",
+      "symbol": "AAPL",
+      "volume": 37422571,
+      "interval": "1d",
+      "ingested_at": "2026-09-03T23:23:04.551171+00:00",
+      "session_time": "2026-09-03T13:30:00+00:00",
+      "source_provider": "alpaca_sip"
+    },
+    {
+      "low": 317.86,
+      "high": 328.93,
+      "open": 328.305,
+      "time": 1788528600000,
+      "close": 319.97,
+      "venue": "stocks",
+      "symbol": "AAPL",
+      "volume": 39788274,
+      "interval": "1d",
+      "ingested_at": "2026-09-04T23:07:42.700096+00:00",
+      "session_time": "2026-09-04T13:30:00+00:00",
+      "source_provider": "alpaca_sip"
+    }
+  ],
+  "suspect_bars": [
+    {
+      "low": 310.739990234375,
+      "high": 313.809997558594,
+      "open": 311.320007324219,
+      "time": 1786109400000,
+      "close": 313.190002441406,
+      "venue": "stocks",
+      "symbol": "AAPL",
+      "volume": 6422600,
+      "interval": "1d",
+      "ingested_at": "2026-08-07T14:21:33.912308+00:00",
+      "session_time": "2026-08-07T13:30:00+00:00",
+      "source_provider": "legacy"
+    },
+    {
+      "low": 305.670013427734,
+      "high": 309.970001220703,
+      "open": 307.75,
+      "time": 1786455000000,
+      "close": 306.234985351562,
+      "venue": "stocks",
+      "symbol": "AAPL",
+      "volume": 7448060,
+      "interval": "1d",
+      "ingested_at": "2026-08-11T14:18:10.322693+00:00",
+      "session_time": "2026-08-11T13:30:00+00:00",
+      "source_provider": "legacy"
+    },
+    {
+      "low": 421.609985351562,
+      "high": 430.820007324219,
+      "open": 428.785003662109,
+      "time": 1786109400000,
+      "close": 424.908996582031,
+      "venue": "stocks",
+      "symbol": "AVGO",
+      "volume": 5782266,
+      "interval": "1d",
+      "ingested_at": "2026-08-07T17:07:39.432887+00:00",
+      "session_time": "2026-08-07T13:30:00+00:00",
+      "source_provider": "legacy"
+    },
+    {
+      "low": 353.375,
+      "high": 357.934997558594,
+      "open": 355.760009765625,
+      "time": 1786109400000,
+      "close": 357.713104248047,
+      "venue": "stocks",
+      "symbol": "JPM",
+      "volume": 1898015,
+      "interval": "1d",
+      "ingested_at": "2026-08-07T17:07:37.372493+00:00",
+      "session_time": "2026-08-07T13:30:00+00:00",
+      "source_provider": "legacy"
+    },
+    {
+      "low": 562.914978027344,
+      "high": 572.989990234375,
+      "open": 572.570007324219,
+      "time": 1786109400000,
+      "close": 563.609985351562,
+      "venue": "stocks",
+      "symbol": "MA",
+      "volume": 1487576,
+      "interval": "1d",
+      "ingested_at": "2026-08-07T17:07:38.4239+00:00",
+      "session_time": "2026-08-07T13:30:00+00:00",
+      "source_provider": "legacy"
+    },
+    {
+      "low": 579.429992675781,
+      "high": 589.75,
+      "open": 580.375,
+      "time": 1786627800000,
+      "close": 588.969970703125,
+      "venue": "stocks",
+      "symbol": "META",
+      "volume": 2077049,
+      "interval": "1d",
+      "ingested_at": "2026-08-13T14:00:22.342348+00:00",
+      "session_time": "2026-08-13T13:30:00+00:00",
+      "source_provider": "legacy"
+    },
+    {
+      "low": 499.119995117188,
+      "high": 505.179992675781,
+      "open": 499.209991455078,
+      "time": 1786109400000,
+      "close": 500.244995117188,
+      "venue": "stocks",
+      "symbol": "MSFT",
+      "volume": 13056292,
+      "interval": "1d",
+      "ingested_at": "2026-08-07T17:07:36.425004+00:00",
+      "session_time": "2026-08-07T13:30:00+00:00",
+      "source_provider": "legacy"
+    },
+    {
+      "low": 137.149993896484,
+      "high": 138.880004882812,
+      "open": 137.5,
+      "time": 1786109400000,
+      "close": 138.725006103516,
+      "venue": "stocks",
+      "symbol": "PEP",
+      "volume": 1917571,
+      "interval": "1d",
+      "ingested_at": "2026-08-07T17:07:40.120883+00:00",
+      "session_time": "2026-08-07T13:30:00+00:00",
+      "source_provider": "legacy"
+    },
+    {
+      "low": 160.05,
+      "high": 165.11,
+      "open": 163.15,
+      "time": 1787232600000,
+      "close": 160.74,
+      "venue": "stocks",
+      "symbol": "QCOM",
+      "volume": 8508041,
+      "interval": "1d",
+      "ingested_at": "2026-08-23T16:41:11.340118+00:00",
+      "session_time": "2026-08-20T13:30:00+00:00",
+      "source_provider": "alpaca_sip"
+    }
+  ],
+  "recent_sources": [
+    {
+      "rows": 1055,
+      "symbols": 276,
+      "max_ingested_at": "2026-09-06T11:26:33.993034+00:00",
+      "min_ingested_at": "2026-09-01T13:30:19.364984+00:00",
+      "source_provider": "alpaca_sip"
+    },
+    {
+      "rows": 41939,
+      "symbols": 12347,
+      "max_ingested_at": "2026-09-06T10:54:19.932557+00:00",
+      "min_ingested_at": "2026-09-01T19:45:44.397192+00:00",
+      "source_provider": "yahoo"
+    }
+  ],
+  "deployment": {
+    "container": {
+      "container": "/market-data-market-data-1",
+      "image": "ghcr.io/rabinovich101/procharting-market-data:sha-c00cb7ce1464daa7f9682d6e8e59b22ecfdb02d5",
+      "image_id": "sha256:ebb9630778ec901d008333468d6add17c956c4a9f3ffcceddbbf0dc204bd886c",
+      "created": "2026-09-05T14:27:11.402597424Z",
+      "started_at": "2026-09-06T05:00:40.338777812Z"
+    },
+    "image_metadata": {
+      "revision": "0000000000000000000000000000000000000000",
+      "source": "",
+      "created": "2026-09-05T14:25:36.126870131Z"
+    }
+  },
+  "alpaca_comparisons": [
+    {
+      "symbol": "AAPL",
+      "feed": "sip",
+      "count": 25,
+      "bars": [
+        {
+          "c": 313.33,
+          "h": 314.81,
+          "l": 310.74,
+          "n": 718830,
+          "o": 311.45,
+          "t": "2026-08-07T04:00:00Z",
+          "v": 34646756,
+          "vw": 312.930246
+        },
+        {
+          "c": 304.91,
+          "h": 309.97,
+          "l": 302.79,
+          "n": 762383,
+          "o": 307.75,
+          "t": "2026-08-11T04:00:00Z",
+          "v": 37688321,
+          "vw": 305.47738
+        }
+      ]
+    },
+    {
+      "symbol": "AAPL",
+      "feed": "iex",
+      "count": 25,
+      "bars": [
+        {
+          "c": 313.29,
+          "h": 314.785,
+          "l": 310.76,
+          "n": 20840,
+          "o": 311.395,
+          "t": "2026-08-07T04:00:00Z",
+          "v": 1073989,
+          "vw": 312.787299
+        },
+        {
+          "c": 304.885,
+          "h": 309.91,
+          "l": 302.86,
+          "n": 27129,
+          "o": 307.665,
+          "t": "2026-08-11T04:00:00Z",
+          "v": 1321762,
+          "vw": 305.67018
+        }
+      ]
+    },
+    {
+      "symbol": "QCOM",
+      "feed": "sip",
+      "count": 25,
+      "bars": [
+        {
+          "c": 160.74,
+          "h": 165.11,
+          "l": 160.05,
+          "n": 111813,
+          "o": 163.15,
+          "t": "2026-08-20T04:00:00Z",
+          "v": 8508041,
+          "vw": 161.884285
+        }
+      ]
+    },
+    {
+      "symbol": "QCOM",
+      "feed": "iex",
+      "count": 25,
+      "bars": [
+        {
+          "c": 160.76,
+          "h": 165.045,
+          "l": 160.07,
+          "n": 3341,
+          "o": 162.85,
+          "t": "2026-08-20T04:00:00Z",
+          "v": 213863,
+          "vw": 162.634046
+        }
+      ]
+    }
+  ],
+  "timestamp_semantics": "ingested_at is first insertion, not last rewrite; generic legacy source does not prove an original provider receipt.",
+  "aapl_historical_api_equals_live": true,
+  "tradingview_latest_snapshot": {
+    "totalCount": 1,
+    "data": [
+      {
+        "s": "NASDAQ:AAPL",
+        "d": [
+          "AAPL",
+          319.97,
+          328.93,
+          317.86,
+          103.82368507116911
+        ]
+      }
+    ]
+  }
+}
