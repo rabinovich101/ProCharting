@@ -4208,7 +4208,7 @@ button.watchlist-advanced-row:hover {
   align-items: center;
   background: transparent;
   border: 0;
-  color: var(--text-bright);
+  color: var(--text-strong);
   cursor: pointer;
   display: grid;
   font: inherit;
@@ -4266,7 +4266,7 @@ button.watchlist-advanced-row:hover {
   background: transparent;
   border: 0;
   border-radius: 0;
-  color: var(--text-bright);
+  color: var(--text-strong);
   cursor: pointer;
   display: grid;
   font: inherit;
@@ -6890,7 +6890,7 @@ button.watchlist-advanced-row:hover {
 .chart-pane-controls button:hover {
   background: color-mix(in srgb, var(--surface-2) 88%, var(--surface-1));
   border-color: color-mix(in srgb, var(--border-subtle) 96%, transparent);
-  color: var(--text-bright);
+  color: var(--text-strong);
 }
 
 .chart-pane-controls button:focus-visible {
@@ -7063,7 +7063,7 @@ button.watchlist-advanced-row:hover {
 
 .chart-navigation-controls button:hover {
   background: color-mix(in srgb, var(--surface-2) 84%, var(--accent));
-  color: var(--text-bright);
+  color: var(--text-strong);
 }
 
 .chart-navigation-controls button:focus-visible {
@@ -7119,7 +7119,7 @@ button.watchlist-advanced-row:hover {
 .chart-scale-settings-trigger:hover,
 .chart-scale-settings-trigger[aria-expanded="true"] {
   background: color-mix(in srgb, var(--surface-2) 84%, var(--accent));
-  color: var(--text-bright);
+  color: var(--text-strong);
 }
 
 .chart-scale-settings-trigger:focus-visible,
@@ -7148,7 +7148,7 @@ button.watchlist-advanced-row:hover {
   align-items: center;
   background: transparent;
   border: 0;
-  color: var(--text-bright);
+  color: var(--text-strong);
   cursor: pointer;
   display: grid;
   font: inherit;
@@ -7283,15 +7283,21 @@ button.watchlist-advanced-row:hover {
   color: var(--text-strong);
 }
 
-.chart-clock:focus-visible,
-.chart-timezone-item:focus-visible {
+.chart-clock:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
+/* Inset, unlike the trigger's: the row is the full width of a scrolling menu, so an
+   outer offset would be clipped by the container on both edges. */
+.chart-timezone-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
 .chart-timezone-menu {
   background: var(--surface-1);
-  border: 1px solid color-mix(in srgb, var(--border-subtle) 92%, transparent);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-menu);
   display: grid;
@@ -7315,7 +7321,11 @@ button.watchlist-advanced-row:hover {
   cursor: pointer;
   display: grid;
   font: inherit;
-  font-size: var(--type-input-size);
+  /* 14px/400 — the reference's row weight, and the weight the price-scale menu
+     beside it already inherits. Set explicitly so it cannot drift with whatever
+     the chart chrome happens to inherit. */
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-caption-weight);
   grid-template-columns: 36px minmax(0, 1fr);
   height: 32px;
   padding: 0 12px 0 0;

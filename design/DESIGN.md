@@ -537,7 +537,7 @@ components:
   timezone-menu-item:
     backgroundColor: transparent
     textColor: "{colors.text-strong}"
-    typography: "{typography.input}"
+    typography: "{typography.caption}"
     height: 32px
     gridTemplateColumns: "36px minmax(0, 1fr)"
     padding: "0 {spacing.s5} 0 0"
@@ -1908,6 +1908,10 @@ bottom-right of the time axis.
 scrolls inside a viewport-clamped max-height.
 - Rows are 32px on a `36px / 1fr` grid. The 36px column is the tick gutter and is
   present on **every** row, checked or not, so all 99 labels start on the same x.
+- Row type is `{typography.caption}` (14px/400), not `{typography.input}`: 400 is
+  the reference's row weight and the weight the docked price-scale menu beside it
+  already carries, and a 500-weight list next to a 400-weight one reads as a
+  mistake.
 - The selected row carries both the `{colors.accent-soft}` wash and an
   `{colors.accent}` tick. The wash alone vanishes as soon as the list is scrolled
   past the selection; the tick alone is what the reference shows. Keeping both is

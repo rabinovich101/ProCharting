@@ -2735,7 +2735,10 @@ const createDefaultSavedChartLayout = (timestamp = Date.now()): SavedChartLayout
     theme: DEFAULT_ACCOUNT_LAYOUT_THEME,
     layoutSync: { ...DEFAULT_LAYOUT_SYNC },
     chartSettings: { ...DEFAULT_CHART_SETTINGS },
-    timezone: DEFAULT_CHART_TIMEZONE,
+    // Deliberately no `timezone`: the factory layout has no opinion about the clock, and
+    // stamping UTC here would make every load of it overwrite the zone the reader picked
+    // on this device. `buildSavedChartLayout` writes the real value the first time
+    // anything autosaves.
     indicators: createDefaultActiveIndicators(),
     panes: [createSavedPaneSnapshot(pane)],
   };
@@ -13736,12 +13739,16 @@ const restoreSavedChartLayout = (layout: SavedChartLayout, closeOverlays = true)
     const restoredChartSettings = normalizePersistedChartSettings(layout.chartSettings);
     chartSettingsRef.current = restoredChartSettings;
     setChartSettings(restoredChartSettings);
-    const restoredTimezone = normalizeChartTimezone(layout.timezone);
-    chartTimezoneRef.current = restoredTimezone;
-    setChartTimezone(restoredTimezone);
-    // A layout that arrived from another device carries the newer choice, so the device
-    // copy follows it rather than fighting it on the next reload.
-    persistChartTimezone(restoredTimezone);
+    // Only a layout that actually names a zone speaks for one. A snapshot written before
+    // the picker existed — and the factory layout — carry nothing, and must leave the
+    // device preference alone rather than resetting it to UTC on every load.
+    if (isSupportedChartTimezone(layout.timezone)) {
+      chartTimezoneRef.current = layout.timezone;
+      setChartTimezone(layout.timezone);
+      // A layout that arrived from another device carries the newer choice, so the device
+      // copy follows it rather than fighting it on the next reload.
+      persistChartTimezone(layout.timezone);
+    }
     const restoredIndicators = copyActiveIndicatorsWithMigrations(layout.indicators).map((indicator, index) => ({
       ...indicator,
       id: `${indicator.definitionId}-${restoreNonce}-${index}`,

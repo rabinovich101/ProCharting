@@ -73,6 +73,11 @@ Only now touch app code. Rules:
   states (rest/hover/active/focus) and both themes until identical.
 - Grep gate — new hardcoded colors in app styles are a failure:
   `grep -nE "#[0-9a-fA-F]{3,8}|rgba?\(" <changed css> | grep -v "var(--"`.
+- Undeclared-token gate — `pnpm --filter procharts test:design-token-parity` fails if
+  `app/globals.css` reaches for a `var(--token)` it never declares. A bare `var()` naming
+  nothing is *invalid at computed-value time*: the declaration is dropped and an inherited
+  property like `color` quietly falls back to `inherit`, so a typo can look right for
+  months. `--text-bright` did exactly that in six rules.
 - Run the app test suites as usual.
 
 ### 7 · Sync & ship

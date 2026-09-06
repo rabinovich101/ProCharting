@@ -3733,7 +3733,10 @@ html, body {
   cursor: pointer;
   display: grid;
   font: inherit;
-  font-size: var(--type-input-size);
+  /* 14px/400 — the reference's row weight, and the weight the docked price-scale
+     menu beside it already carries. */
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-caption-weight);
   grid-template-columns: 36px minmax(0, 1fr);
   height: 32px;
   outline: 0;
