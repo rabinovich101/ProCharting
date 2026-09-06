@@ -806,6 +806,96 @@ export const calculateStochasticRaw = (
   });
 };
 
+/**
+ * The Stochastic oscillator's two plots. `kSmoothing` of 1 leaves the raw %K untouched, which is
+ * what the shipped 14/1/3 means: a fast %K and a 3-period %D.
+ */
+export const calculateStochasticSeries = (
+  candles: Candle[],
+  period: number,
+  kSmoothing: number,
+  dSmoothing: number,
+): { k: Series; d: Series } => {
+  const raw = calculateStochasticRaw(
+    getCandleHighs(candles),
+    getCandleLows(candles),
+    getCandleCloses(candles),
+    period,
+  );
+  const k = simpleMovingAverageNullable(raw, kSmoothing);
+  return { k, d: simpleMovingAverageNullable(k, dSmoothing) };
+};
+
+/**
+ * The Stochastic oscillator applied to an RSI instead of to price. The stochastic window walks the
+ * RSI series itself, so it must skip the leading bars the RSI has not filled and abandon any window
+ * that still contains one -- an RSI hole is missing information, not a zero.
+ */
+export const calculateStochasticRsiSeries = (
+  values: number[],
+  stochasticPeriod: number,
+  rsiPeriod: number,
+  kSmoothing: number,
+  dSmoothing: number,
+): { k: Series; d: Series } => {
+  const rsi = calculateRsiValues(values, rsiPeriod);
+  const stochOfRsi = emptySeries(values.length);
+
+  for (let index = stochasticPeriod - 1; index < values.length; index += 1) {
+    const current = rsi[index];
+    if (current === null) continue;
+
+    let highest: number | null = null;
+    let lowest: number | null = null;
+    let valid = true;
+    for (let back = 0; back < stochasticPeriod; back += 1) {
+      const value = rsi[index - back];
+      if (value === null) {
+        valid = false;
+        break;
+      }
+      highest = highest === null ? value : Math.max(highest, value);
+      lowest = lowest === null ? value : Math.min(lowest, value);
+    }
+    if (!valid || highest === null || lowest === null) continue;
+    const range = highest - lowest;
+    stochOfRsi[index] = range === 0 ? null : ((current - lowest) / range) * 100;
+  }
+
+  const k = simpleMovingAverageNullable(stochOfRsi, kSmoothing);
+  return { k, d: simpleMovingAverageNullable(k, dSmoothing) };
+};
+
+/**
+ * Money Flow Index: an RSI of typical price weighted by volume. A bar whose typical price is
+ * unchanged contributes to neither side, which is what keeps a flat session from reading as
+ * distribution.
+ */
+export const calculateMoneyFlowIndexValues = (candles: Candle[], period: number): Series => {
+  const typical = candles.map((candle) => (candle.high + candle.low + candle.close) / 3);
+  const positiveFlow: number[] = Array.from({ length: candles.length }, () => 0);
+  const negativeFlow: number[] = Array.from({ length: candles.length }, () => 0);
+
+  for (let index = 1; index < candles.length; index += 1) {
+    const rawFlow = typical[index] * candles[index].volume;
+    if (typical[index] > typical[index - 1]) positiveFlow[index] = rawFlow;
+    else if (typical[index] < typical[index - 1]) negativeFlow[index] = rawFlow;
+  }
+
+  const positiveSum = rollingSumValues(positiveFlow.slice(1), period);
+  const negativeSum = rollingSumValues(negativeFlow.slice(1), period);
+  const result = emptySeries(candles.length);
+
+  for (let index = 1; index < candles.length; index += 1) {
+    const positive = positiveSum[index - 1];
+    const negative = negativeSum[index - 1];
+    if (positive === null || negative === null) continue;
+    result[index] = negative === 0 ? 100 : 100 - 100 / (1 + positive / negative);
+  }
+
+  return result;
+};
+
 export const calculateVwapValues = (candles: Candle[], source: IndicatorSource): Series => {
   const result = emptySeries(candles.length);
   let sessionKey = '';

@@ -208,6 +208,9 @@ export const SCANNER_FILTER_FIELDS = [
   'adx',
   'atr',
   'atrPercent',
+  'stochastic',
+  'stochasticRsi',
+  'mfi',
   'supertrend',
   'srResistanceDistance',
   'srSupportDistance',
@@ -247,6 +250,9 @@ export const SCANNER_INDICATOR_FIELDS = [
   'adx',
   'atr',
   'atrPercent',
+  'stochastic',
+  'stochasticRsi',
+  'mfi',
   'relativeVolume',
 ] as const;
 export type ScannerIndicatorField = (typeof SCANNER_INDICATOR_FIELDS)[number];
@@ -281,6 +287,9 @@ export const SCANNER_COMPARABLE_INDICATOR_FIELDS = [
   'rsi',
   'macd',
   'atrPercent',
+  'stochastic',
+  'stochasticRsi',
+  'mfi',
 ] as const;
 export type ScannerComparableIndicatorField = (typeof SCANNER_COMPARABLE_INDICATOR_FIELDS)[number];
 const SCANNER_COMPARABLE_INDICATOR_FIELD_SET: ReadonlySet<string> = new Set(SCANNER_COMPARABLE_INDICATOR_FIELDS);
@@ -518,6 +527,21 @@ const MOVING_AVERAGE_LENGTHS = [
 /** Hull moving averages are only served at these three lengths; every other one is null. */
 const HULL_MOVING_AVERAGE_LENGTHS = ['9', '20', '200'] as const;
 
+/**
+ * The Stochastic input sets the reference screener offers, written as it writes them:
+ * `%K length, %K smoothing, %D smoothing`. The chart's shipped 14/1/3 is the default here too,
+ * so a hit describes the very oscillator the chart draws.
+ */
+const STOCHASTIC_PARAMETER_SETS = ['5,3,3', '6,3,3', '8,3,3', '14,1,3', '14,3,3'] as const;
+
+/**
+ * The two plots each stochastic oscillator draws. Distinct ids per indicator because the
+ * reference screener spells them `%K`/`%D` on the Stochastic and `K`/`D` on the Stochastic RSI,
+ * and one label table serves both.
+ */
+const STOCHASTIC_LINES = ['k', 'd'] as const;
+const STOCHASTIC_RSI_LINES = ['srK', 'srD'] as const;
+
 export const SCANNER_INDICATOR_LENGTHS: Record<ScannerIndicatorField, readonly string[]> = {
   sma: MOVING_AVERAGE_LENGTHS,
   smaCross: MOVING_AVERAGE_LENGTHS,
@@ -536,6 +560,11 @@ export const SCANNER_INDICATOR_LENGTHS: Record<ScannerIndicatorField, readonly s
   adx: [],
   atr: ['14'],
   atrPercent: ['14'],
+  stochastic: STOCHASTIC_PARAMETER_SETS,
+  // Stochastic RSI and Money Flow are served at their shipped parameters only, which
+  // `INDICATOR_FIXED_PARAMETERS` states in the panel rather than offering as a choice.
+  stochasticRsi: [],
+  mfi: [],
   relativeVolume: [],
 };
 
@@ -557,9 +586,23 @@ export const SCANNER_INDICATOR_DEFAULT_LENGTH: Record<ScannerIndicatorField, str
   adx: '',
   atr: '14',
   atrPercent: '14',
+  stochastic: '14,1,3',
+  stochasticRsi: '',
+  mfi: '',
   relativeVolume: '',
 };
 export const SCANNER_CROSS_DEFAULT_SLOW_LENGTH = '21';
+
+/**
+ * The parameter set an indicator's unsuffixed column names, where that is not the set the filter
+ * opens on. TradingView's `Stoch.K` is the 14,3,3 oscillator while its screener defaults the
+ * filter to 14,1,3 (served as `Stoch.K_14_1_3`), so the two are genuinely different questions.
+ * Keeping our snapshot on the same key space means a value stored under `Stoch.K` means what a
+ * reader comparing it against a TradingView scan expects it to mean.
+ */
+const SCANNER_INDICATOR_BARE_COLUMN_LENGTH: Partial<Record<ScannerIndicatorField, string>> = {
+  stochastic: '14,3,3',
+};
 
 /** Selectable source plots for the provider's multi-line technical indicators. */
 export const SCANNER_INDICATOR_LINES: Partial<Record<ScannerIndicatorField, readonly string[]>> = {
@@ -570,6 +613,8 @@ export const SCANNER_INDICATOR_LINES: Partial<Record<ScannerIndicatorField, read
   // `level` is first, so the default resolves to the same `MACD.macd` column every saved
   // filter already names; the signal line was always in the snapshot, just unreachable.
   macd: ['level', 'signal'],
+  stochastic: STOCHASTIC_LINES,
+  stochasticRsi: STOCHASTIC_RSI_LINES,
 };
 
 export const SCANNER_INDICATOR_LINE_VALUES = Array.from(
@@ -600,6 +645,8 @@ const SCANNER_LINE_INDICATOR_COLUMNS: Partial<
     lead2: 'Ichimoku.Lead2',
   },
   macd: { level: 'MACD.macd', signal: 'MACD.signal' },
+  stochastic: { k: 'Stoch.K', d: 'Stoch.D' },
+  stochasticRsi: { srK: 'Stoch.RSI.K', srD: 'Stoch.RSI.D' },
 };
 /**
  * Budget for the extra columns one scan may request. A cross against another average costs
@@ -610,6 +657,19 @@ export const SCANNER_MAX_DYNAMIC_INDICATOR_COLUMNS = 16;
 
 const indicatorTimeframeSuffix = (timeframe?: string): string =>
   !timeframe || timeframe === SCANNER_DEFAULT_INDICATOR_TIMEFRAME ? '' : `|${timeframe}`;
+
+/**
+ * Separates the parameter sets of an indicator the snapshot serves at more than one. The default
+ * set keeps the bare key every saved filter already names -- `BB.upper`, `Stoch.K` -- and the
+ * others append their own parameters with the commas flattened, so the key stays a plain
+ * identifier the jsonb projection and `parseTechnicalColumn` can both carry unchanged.
+ */
+const indicatorParameterSuffix = (field: ScannerIndicatorField, length?: string): string => {
+  if (SCANNER_INDICATOR_LENGTHS[field].length < 2) return '';
+  const resolved = length || SCANNER_INDICATOR_DEFAULT_LENGTH[field];
+  const bare = SCANNER_INDICATOR_BARE_COLUMN_LENGTH[field] ?? SCANNER_INDICATOR_DEFAULT_LENGTH[field];
+  return resolved === bare ? '' : `_${resolved.replaceAll(',', '_')}`;
+};
 
 /** Its own series prefix, kept distinct from every other local-series family. */
 const MACD_DIVERGENCE_COLUMN_PREFIXES: Record<ScannerMacdDivergenceField, string> = {
@@ -667,8 +727,7 @@ export const scannerIndicatorColumn = (
     const resolvedLine = line ?? scannerIndicatorDefaultLine(field) ?? '';
     const base = lineColumns[resolvedLine] ?? lineColumns[scannerIndicatorDefaultLine(field) ?? ''];
     if (base) {
-      const bollingerLength = field === 'bollingerBands' && length === '50' ? '_50' : '';
-      return `${base}${bollingerLength}${history}${suffix}`;
+      return `${base}${indicatorParameterSuffix(field, length)}${history}${suffix}`;
     }
   }
   if (field === 'psar') return `P.SAR${history}${suffix}`;
@@ -676,6 +735,7 @@ export const scannerIndicatorColumn = (
     const resolvedLength = length || SCANNER_INDICATOR_DEFAULT_LENGTH.rsi;
     return `${resolvedLength === '14' ? 'RSI' : `RSI${resolvedLength}`}${history}${suffix}`;
   }
+  if (field === 'mfi') return `MoneyFlow${history}${suffix}`;
   if (field === 'atr' || field === 'atrPercent') return `ATR${history}${suffix}`;
   if (field === 'relativeVolume') return `relative_volume_10d_calc${history}${suffix}`;
   if (field === 'adx') return `ADX${history}${suffix}`;
@@ -700,9 +760,12 @@ export const SCANNER_FILTER_TARGETS = [
   'ichimokuCloud',
   'keltnerChannels',
   'macd',
+  'mfi',
   'psar',
   'rsi',
   'sma',
+  'stochastic',
+  'stochasticRsi',
   'vwap',
   'vwma',
 ] as const;
@@ -720,6 +783,9 @@ export const SCANNER_FIELD_TARGETS: Partial<
   rsi: ['value', 'rsi'],
   macd: ['value', 'macd'],
   atrPercent: ['value', 'atrPercent'],
+  stochastic: ['value', 'stochastic'],
+  stochasticRsi: ['value', 'stochasticRsi'],
+  mfi: ['value', 'mfi'],
 };
 
 /** The target list a filter field offers, for the panel and for validation alike. */
@@ -737,6 +803,7 @@ export const SCANNER_TARGET_LENGTHS: Partial<Record<ScannerFilterTarget, readonl
   bollingerBands: SCANNER_INDICATOR_LENGTHS.bollingerBands,
   rsi: SCANNER_INDICATOR_LENGTHS.rsi,
   atrPercent: SCANNER_INDICATOR_LENGTHS.atrPercent,
+  stochastic: SCANNER_INDICATOR_LENGTHS.stochastic,
 };
 
 /** Targets that plot several lines; the filter picks which one to compare against. */
@@ -746,6 +813,8 @@ export const SCANNER_TARGET_LINES: Partial<Record<ScannerFilterTarget, readonly 
   keltnerChannels: SCANNER_INDICATOR_LINES.keltnerChannels!,
   ichimokuCloud: SCANNER_INDICATOR_LINES.ichimokuCloud!,
   macd: SCANNER_INDICATOR_LINES.macd!,
+  stochastic: STOCHASTIC_LINES,
+  stochasticRsi: STOCHASTIC_RSI_LINES,
 };
 
 const TARGET_BASE_COLUMNS: Partial<Record<ScannerFilterTarget, string>> = {
@@ -777,6 +846,9 @@ const TARGET_INDICATOR_FIELDS: Partial<Record<ScannerFilterTarget, ScannerIndica
   rsi: 'rsi',
   macd: 'macd',
   atrPercent: 'atrPercent',
+  stochastic: 'stochastic',
+  stochasticRsi: 'stochasticRsi',
+  mfi: 'mfi',
 };
 
 /** Whether a target names an indicator, so it carries its own interval and parameters. */
@@ -1388,6 +1460,9 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'adx',
   'atr',
   'atrPercent',
+  'stochastic',
+  'stochasticRsi',
+  'mfi',
   'srResistanceDistance',
   'srSupportDistance',
   'srVolumeResistanceDistance',
@@ -1436,7 +1511,14 @@ export const scannerFilterOperatorsFor = (
  * crosses up 0", "RSI crosses down 30". An average crossing a fixed price is meaningless, so this
  * stays a short, explicit list rather than a property of every comparable indicator.
  */
-const SCANNER_CONSTANT_CROSS_FIELDS: ReadonlySet<string> = new Set(['rsi', 'macd', 'atrPercent']);
+const SCANNER_CONSTANT_CROSS_FIELDS: ReadonlySet<string> = new Set([
+  'rsi',
+  'macd',
+  'atrPercent',
+  'stochastic',
+  'stochasticRsi',
+  'mfi',
+]);
 
 export const isScannerConstantCrossField = (field: ScannerFilterField): boolean =>
   SCANNER_CONSTANT_CROSS_FIELDS.has(field);

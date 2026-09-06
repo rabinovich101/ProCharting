@@ -10,8 +10,11 @@ import {
   calculateIchimokuSeries,
   calculateKeltnerSeries,
   calculateMacdSeries,
+  calculateMoneyFlowIndexValues,
   calculateParabolicSarValues,
   calculateRsiValues,
+  calculateStochasticRsiSeries,
+  calculateStochasticSeries,
   calculateVwapValues,
   exponentialMovingAverageValues,
   hullMovingAverageValues,
@@ -52,6 +55,15 @@ const DEFAULTS = {
   macdSlow: 26,
   macdSignal: 9,
   vwmaPeriod: 20,
+  // The Stochastic RSI and Money Flow ship at one parameterization each, which
+  // `INDICATOR_FIXED_PARAMETERS` states in the filter panel. The Stochastic's own five sets are
+  // parsed out of `SCANNER_INDICATOR_LENGTHS.stochastic` instead, so the served grid and the
+  // computed keys cannot fall out of step.
+  stochasticRsiStochastic: 14,
+  stochasticRsiRsi: 14,
+  stochasticRsiK: 3,
+  stochasticRsiD: 3,
+  mfiPeriod: 14,
   // Supertrend and MACD-divergence periods are deliberately absent: `packages/scanner-core` owns
   // them, and a second copy here would be free to drift from the one the filters actually use.
 } as const;
@@ -362,6 +374,46 @@ export const computeSeriesMetrics = (
     previousValues,
     column('adx'),
     calculateDmiSeries(candles, DEFAULTS.adxDiPeriod, DEFAULTS.adxSmoothing).adx,
+  );
+
+  // `%K length, %K smoothing, %D smoothing` -- the reference screener's own order, which is also
+  // the order `calculateStochasticSeries` takes and the order the chart's definition ships.
+  for (const parameters of SCANNER_INDICATOR_LENGTHS.stochastic) {
+    const [period, kSmoothing, dSmoothing] = parameters.split(',').map(Number);
+    const stochastic = calculateStochasticSeries(candles, period, kSmoothing, dSmoothing);
+    const lines = { k: stochastic.k, d: stochastic.d };
+    for (const line of SCANNER_INDICATOR_LINES.stochastic ?? []) {
+      putSeries(
+        values,
+        previousValues,
+        column('stochastic', parameters, line),
+        lines[line as keyof typeof lines],
+      );
+    }
+  }
+
+  const stochasticRsi = calculateStochasticRsiSeries(
+    closes,
+    DEFAULTS.stochasticRsiStochastic,
+    DEFAULTS.stochasticRsiRsi,
+    DEFAULTS.stochasticRsiK,
+    DEFAULTS.stochasticRsiD,
+  );
+  const stochasticRsiLines = { srK: stochasticRsi.k, srD: stochasticRsi.d };
+  for (const line of SCANNER_INDICATOR_LINES.stochasticRsi ?? []) {
+    putSeries(
+      values,
+      previousValues,
+      column('stochasticRsi', undefined, line),
+      stochasticRsiLines[line as keyof typeof stochasticRsiLines],
+    );
+  }
+
+  putSeries(
+    values,
+    previousValues,
+    column('mfi'),
+    calculateMoneyFlowIndexValues(candles, DEFAULTS.mfiPeriod),
   );
 
   const macd = calculateMacdSeries(

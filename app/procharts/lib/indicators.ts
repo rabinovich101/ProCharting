@@ -32,8 +32,11 @@ export {
   calculatePivotPointsFromSeries,
   calculatePivotPointsHighLow,
   calculatePivotPointsStandard,
+  calculateMoneyFlowIndexValues,
   calculateRsiValues,
   calculateStochasticRaw,
+  calculateStochasticRsiSeries,
+  calculateStochasticSeries,
   calculateSupertrendSeries,
   calculateTwapValues,
   calculateVolatilityStopSeries,
@@ -152,8 +155,10 @@ import {
   calculateParabolicSarValues,
   calculatePivotPointsHighLow,
   calculatePivotPointsStandard,
+  calculateMoneyFlowIndexValues,
   calculateRsiValues,
-  calculateStochasticRaw,
+  calculateStochasticRsiSeries,
+  calculateStochasticSeries,
   calculateSupertrendSeries,
   calculateTwapValues,
   calculateVolatilityStopSeries,
@@ -1027,9 +1032,7 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
     }
 
     case 'stochastic': {
-      const raw = calculateStochasticRaw(highs, lows, closes, period);
-      const k = simpleMovingAverageNullable(raw, period2);
-      const d = simpleMovingAverageNullable(k, signalPeriod);
+      const { k, d } = calculateStochasticSeries(candles, period, period2, signalPeriod);
       return {
         lines: [
           { label: '%K', color, values: k },
@@ -1041,33 +1044,13 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
     }
 
     case 'stoch-rsi': {
-      const rsi = calculateRsiValues(values, period2);
-      const rsiNumbers = rsi.map((value) => value);
-      const stochOfRsi = emptySeries(candles.length);
-
-      for (let index = 0; index < candles.length; index += 1) {
-        const current = rsiNumbers[index];
-        if (current === null || index < period - 1) continue;
-
-        let highest: number | null = null;
-        let lowest: number | null = null;
-        let valid = true;
-        for (let back = 0; back < period; back += 1) {
-          const value = rsiNumbers[index - back];
-          if (value === null) {
-            valid = false;
-            break;
-          }
-          highest = highest === null ? value : Math.max(highest, value);
-          lowest = lowest === null ? value : Math.min(lowest, value);
-        }
-        if (!valid || highest === null || lowest === null) continue;
-        const range = highest - lowest;
-        stochOfRsi[index] = range === 0 ? null : ((current - lowest) / range) * 100;
-      }
-
-      const k = simpleMovingAverageNullable(stochOfRsi, period3);
-      const d = simpleMovingAverageNullable(k, signalPeriod);
+      const { k, d } = calculateStochasticRsiSeries(
+        values,
+        period,
+        period2,
+        period3,
+        signalPeriod,
+      );
       return {
         lines: [
           { label: '%K', color, values: k },
@@ -1837,27 +1820,7 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
     }
 
     case 'mfi': {
-      const typical = candles.map((candle) => (candle.high + candle.low + candle.close) / 3);
-      const positiveFlow: number[] = new Array(candles.length).fill(0);
-      const negativeFlow: number[] = new Array(candles.length).fill(0);
-
-      for (let index = 1; index < candles.length; index += 1) {
-        const rawFlow = typical[index] * candles[index].volume;
-        if (typical[index] > typical[index - 1]) positiveFlow[index] = rawFlow;
-        else if (typical[index] < typical[index - 1]) negativeFlow[index] = rawFlow;
-      }
-
-      const positiveSum = rollingSumValues(positiveFlow.slice(1), period);
-      const negativeSum = rollingSumValues(negativeFlow.slice(1), period);
-      const mfi = emptySeries(candles.length);
-
-      for (let index = 1; index < candles.length; index += 1) {
-        const positive = positiveSum[index - 1];
-        const negative = negativeSum[index - 1];
-        if (positive === null || negative === null) continue;
-        mfi[index] = negative === 0 ? 100 : 100 - 100 / (1 + positive / negative);
-      }
-
+      const mfi = calculateMoneyFlowIndexValues(candles, period);
       return {
         lines: [{ label: shortName, color, values: mfi }],
         guideLines: [{ value: 80 }, { value: 50 }, { value: 20 }],

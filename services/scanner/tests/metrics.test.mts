@@ -5,7 +5,10 @@ import {
   SCANNER_INDICATOR_LENGTHS,
   averageTrueRangeValues,
   calculateMacdSeries,
+  calculateMoneyFlowIndexValues,
   calculateRsiValues,
+  calculateStochasticRsiSeries,
+  calculateStochasticSeries,
   exponentialMovingAverageValues,
   scannerIndicatorColumn,
   scannerMacdPivotDivergenceValues,
@@ -15,6 +18,7 @@ import {
   type Candle,
 } from '../../../packages/scanner-core/src/index.ts';
 import { computeSeriesMetrics } from '../src/metrics.ts';
+import { AAPL_DAILY_BARS, TRADINGVIEW_AAPL } from './fixtures/aapl-daily.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -325,4 +329,160 @@ test('a gap longer than the window leaves the window reading only the bars insid
   assert.equal(metrics!.values['High.1M'], 50);
   assert.equal(metrics!.values['Low.1M'], 40);
   assert.equal(metrics!.values['High.52W'], 500);
+});
+
+test('the Stochastic is written for all five served input sets, both plots', () => {
+  const candles = buildCandles(600);
+  const metrics = computeSeriesMetrics(candles);
+  assert.ok(metrics);
+
+  // The reference screener writes an input set `%K length, %K smoothing, %D smoothing`, which is
+  // the order `calculateStochasticSeries` takes. Recomputing each set here is what proves the
+  // parsing in `computeSeriesMetrics` did not transpose two of the three.
+  for (const parameters of SCANNER_INDICATOR_LENGTHS.stochastic) {
+    const [period, kSmoothing, dSmoothing] = parameters.split(',').map(Number);
+    const expected = calculateStochasticSeries(candles, period, kSmoothing, dSmoothing);
+    const kColumn = scannerIndicatorColumn('stochastic', parameters, undefined, 0, 'k');
+    const dColumn = scannerIndicatorColumn('stochastic', parameters, undefined, 0, 'd');
+    assert.equal(metrics.values[kColumn], expected.k.at(-1), `${parameters} %K`);
+    assert.equal(metrics.values[dColumn], expected.d.at(-1), `${parameters} %D`);
+    assert.equal(metrics.previousValues[kColumn], expected.k.at(-2), `${parameters} %K previous`);
+    assert.equal(metrics.previousValues[dColumn], expected.d.at(-2), `${parameters} %D previous`);
+    // A bounded oscillator that leaves 0-100 is a formula bug, not an unusual market.
+    for (const value of [metrics.values[kColumn], metrics.values[dColumn]]) {
+      assert.ok(value >= 0 && value <= 100, `${parameters} must stay inside 0-100, got ${value}`);
+    }
+  }
+
+  // TradingView's bare `Stoch.K`/`Stoch.D` are its 14,3,3 oscillator, and the other four sets
+  // carry their own suffix. The five are genuinely different numbers, not aliases.
+  assert.ok('Stoch.K' in metrics.values && 'Stoch.D' in metrics.values);
+  assert.ok('Stoch.K_14_1_3' in metrics.values && 'Stoch.K_5_3_3' in metrics.values);
+  assert.equal('Stoch.K_14_3_3' in metrics.values, false);
+  assert.equal(
+    new Set(
+      SCANNER_INDICATOR_LENGTHS.stochastic.map(
+        (parameters) => metrics.values[scannerIndicatorColumn('stochastic', parameters, undefined, 0, 'k')],
+      ),
+    ).size,
+    SCANNER_INDICATOR_LENGTHS.stochastic.length,
+  );
+});
+
+test('the Stochastic RSI and Money Flow are written at their shipped parameters', () => {
+  const candles = buildCandles(600);
+  const closes = candles.map((candle) => candle.close);
+  const metrics = computeSeriesMetrics(candles);
+  assert.ok(metrics);
+
+  // 14/14/3/3, which the filter panel states as the reference writes it: `3,3,14,14`.
+  const stochasticRsi = calculateStochasticRsiSeries(closes, 14, 14, 3, 3);
+  assert.equal(metrics.values['Stoch.RSI.K'], stochasticRsi.k.at(-1));
+  assert.equal(metrics.values['Stoch.RSI.D'], stochasticRsi.d.at(-1));
+  assert.equal(metrics.previousValues['Stoch.RSI.K'], stochasticRsi.k.at(-2));
+  assert.equal(metrics.previousValues['Stoch.RSI.D'], stochasticRsi.d.at(-2));
+
+  const moneyFlow = calculateMoneyFlowIndexValues(candles, 14);
+  assert.equal(metrics.values.MoneyFlow, moneyFlow.at(-1));
+  assert.equal(metrics.previousValues.MoneyFlow, moneyFlow.at(-2));
+
+  for (const key of ['Stoch.RSI.K', 'Stoch.RSI.D', 'MoneyFlow'] as const) {
+    const value = metrics.values[key];
+    assert.ok(value >= 0 && value <= 100, `${key} must stay inside 0-100, got ${value}`);
+  }
+});
+
+test('a series too short for an oscillator omits its key rather than writing a placeholder', () => {
+  // 20 daily bars cannot fill a 14-period Stochastic RSI (14 RSI bars, then a 14-bar stochastic
+  // window over them, then two smoothings), and an absent key is the honest answer: a filter
+  // cannot match it, where a zero would read as "extremely oversold".
+  const metrics = computeSeriesMetrics(buildCandles(20));
+  assert.ok(metrics);
+  assert.equal('Stoch.RSI.K' in metrics.values, false);
+  assert.equal('Stoch.RSI.D' in metrics.values, false);
+  // A 14-period Money Flow and a 5,3,3 Stochastic both fit inside twenty bars.
+  assert.ok(Number.isFinite(metrics.values.MoneyFlow));
+  assert.ok(Number.isFinite(metrics.values['Stoch.K_5_3_3']));
+});
+
+test('a flat series leaves the Stochastic undefined instead of reading zero', () => {
+  // Every high equals every low, so the %K denominator is zero. That is "no range to measure",
+  // not "at the bottom of the range", and writing 0 would make every halted symbol look oversold.
+  const flat: Candle[] = Array.from({ length: 60 }, (_, index) => ({
+    time: Date.UTC(2020, 0, 1) + index * DAY_MS,
+    open: 50,
+    high: 50,
+    low: 50,
+    close: 50,
+    volume: 1_000,
+  }));
+  const metrics = computeSeriesMetrics(flat);
+  assert.ok(metrics);
+  assert.equal('Stoch.K' in metrics.values, false);
+  assert.equal('Stoch.D' in metrics.values, false);
+  assert.equal('Stoch.K_14_1_3' in metrics.values, false);
+  assert.equal('Stoch.RSI.K' in metrics.values, false);
+  // Typical price never moves, so neither flow side accumulates and the ratio is 0/0. The
+  // implementation reports 100 for a zero negative side, matching the chart's own MFI.
+  assert.equal(metrics.values.MoneyFlow, 100);
+});
+
+test('the three oscillators reproduce TradingView on real AAPL bars', () => {
+  const candles: Candle[] = AAPL_DAILY_BARS.map(([time, open, high, low, close, volume]) => ({
+    time, open, high, low, close, volume,
+  }));
+  const metrics = computeSeriesMetrics(candles);
+  assert.ok(metrics);
+  assert.equal(metrics.close, 319.97);
+
+  // Every Stochastic set is fully determined by the last few bars, so these must land on
+  // TradingView's own number to floating-point noise. A change here is a formula regression,
+  // not market movement: the bars are frozen in the fixture.
+  for (const column of [
+    'Stoch.K', 'Stoch.D',
+    'Stoch.K_14_1_3', 'Stoch.D_14_1_3',
+    'Stoch.K_5_3_3', 'Stoch.D_5_3_3',
+    'Stoch.K_6_3_3', 'Stoch.D_6_3_3',
+    'Stoch.K_8_3_3', 'Stoch.D_8_3_3',
+  ] as const) {
+    const delta = Math.abs(metrics.values[column] - TRADINGVIEW_AAPL[column]);
+    assert.ok(delta < 1e-9, `${column}: ours ${metrics.values[column]}, TradingView ${TRADINGVIEW_AAPL[column]}`);
+  }
+
+  // The other two carry a seed from history this fixture does not reach back to, so they are
+  // pinned to a tolerance that is still far tighter than any threshold a filter screens on.
+  for (const [column, tolerance] of [
+    ['Stoch.RSI.K', 0.05],
+    ['Stoch.RSI.D', 0.05],
+    ['MoneyFlow', 0.01],
+  ] as const) {
+    const delta = Math.abs(metrics.values[column] - TRADINGVIEW_AAPL[column]);
+    assert.ok(delta < tolerance, `${column}: ours ${metrics.values[column]}, TradingView ${TRADINGVIEW_AAPL[column]}, delta ${delta}`);
+  }
+});
+
+test('the previous-bar reading is the value the series produced one bar ago', () => {
+  // What every cross condition compares against. Recomputing the whole snapshot over the series
+  // with its last bar removed is the only definition of "previous" that cannot drift.
+  const candles: Candle[] = AAPL_DAILY_BARS.map(([time, open, high, low, close, volume]) => ({
+    time, open, high, low, close, volume,
+  }));
+  const full = computeSeriesMetrics(candles);
+  const truncated = computeSeriesMetrics(candles.slice(0, -1));
+  assert.ok(full && truncated);
+
+  const columns = [
+    ...SCANNER_INDICATOR_LENGTHS.stochastic.flatMap((parameters) =>
+      ['k', 'd'].map((line) => scannerIndicatorColumn('stochastic', parameters, undefined, 0, line)),
+    ),
+    ...['srK', 'srD'].map((line) => scannerIndicatorColumn('stochasticRsi', undefined, undefined, 0, line)),
+    scannerIndicatorColumn('mfi'),
+  ];
+  let checked = 0;
+  for (const column of columns) {
+    if (!(column in full.previousValues)) continue;
+    assert.equal(full.previousValues[column], truncated.values[column], column);
+    checked += 1;
+  }
+  assert.equal(checked, columns.length);
 });

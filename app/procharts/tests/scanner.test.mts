@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 
 import {
   SCANNER_ATR_PERCENT_OPERATORS,
+  SCANNER_INDICATOR_DEFAULT_LENGTH,
   SCANNER_INDICATOR_LENGTHS,
+  SCANNER_INDICATOR_LINES,
   SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_MAX_SLOPE_LOOKBACK,
   applyScannerQuery,
@@ -54,6 +56,7 @@ import {
   getTradingViewAssetIconUrl,
 } from '../lib/assetIcons.ts';
 import {
+  extremeDraftError,
   extremeDraftFromFilter,
   extremeFilterFromDraft,
   extremeFilterSummary,
@@ -2797,7 +2800,14 @@ for (const field of ['percentOfHigh', 'percentOfLow'] as const) {
         ...(operator === 'between' ? { valueTo } : {}), length: '50W',
       };
       const untouched = JSON.stringify(original);
-      const converted = extremeFilterFromDraft(extremeDraftFromFilter(original));
+      const draft = extremeDraftFromFilter(original);
+      const converted = extremeFilterFromDraft(draft);
+      if (draft.field === 'percentAboveHigh' || draft.field === 'percentBelowLow') {
+        assert.equal(converted, null, 'unavailable directions cannot be reapplied');
+        assert.match(extremeDraftError(draft), /includes the current daily candle/);
+        assert.equal(JSON.stringify(original), untouched, 'saved filters remain unchanged');
+        continue;
+      }
       assert.ok(converted, `${field} ${operator} ${value} must remain editable`);
       assert.equal(JSON.stringify(original), untouched, 'opening the editor does not mutate saved filters');
       for (const price of [1, 79.9999, 80, 80.0001, 90, 95, 100, 105, 120, 150, 151]) {
@@ -2816,3 +2826,193 @@ assert.equal(extremeFilterSummary({ field: 'percentAboveLow', operator: 'between
   'New low · 50 weeks · 30–35% above');
 
 console.log('Scanner query parsing, filtering, sorting, and pagination passed');
+
+// ---------------------------------------------------------------------------
+// Stochastic, Stochastic RSI and Money Flow Index
+//
+// Pinned against a capture of TradingView's live "+ Add filter" dialog (2026-09-06): the input
+// sets, the plots, the conditions, the target lists and the one-tap rules are what the reference
+// screener offers, so a drift here is a parity regression rather than a style choice.
+// ---------------------------------------------------------------------------
+
+// The five input sets, in the reference's own order and spelling.
+assert.deepEqual(SCANNER_INDICATOR_LENGTHS.stochastic, [
+  '5,3,3',
+  '6,3,3',
+  '8,3,3',
+  '14,1,3',
+  '14,3,3',
+]);
+// Both of the others state one parameterization rather than offering a grid.
+assert.deepEqual(SCANNER_INDICATOR_LENGTHS.stochasticRsi, []);
+assert.deepEqual(SCANNER_INDICATOR_LENGTHS.mfi, []);
+assert.equal(SCANNER_INDICATOR_DEFAULT_LENGTH.stochastic, '14,1,3');
+assert.deepEqual(SCANNER_INDICATOR_LINES.stochastic, ['k', 'd']);
+assert.deepEqual(SCANNER_INDICATOR_LINES.stochasticRsi, ['srK', 'srD']);
+// Money Flow plots one line, so its editor has no Plot row at all.
+assert.equal(SCANNER_INDICATOR_LINES.mfi, undefined);
+
+// An oscillator is measured against itself or a typed number, never against a price or a band.
+assert.deepEqual(scannerFilterTargetsFor('stochastic'), ['value', 'stochastic']);
+assert.deepEqual(scannerFilterTargetsFor('stochasticRsi'), ['value', 'stochasticRsi']);
+assert.deepEqual(scannerFilterTargetsFor('mfi'), ['value', 'mfi']);
+
+// The twelve conditions the reference lists, in its order. All three share the list every
+// comparable indicator already offers, so this asserts they joined that family rather than
+// acquiring a list of their own.
+for (const field of ['stochastic', 'stochasticRsi', 'mfi'] as const) {
+  assert.deepEqual(scannerFilterOperatorsFor(field), [
+    'gt', 'gte', 'lt', 'lte', 'crosses', 'crossesUp', 'crossesDown',
+    'between', 'outside', 'eq', 'abovePercent', 'belowPercent',
+  ]);
+}
+
+// The column keys are TradingView's, verbatim. Its bare `Stoch.K` is the 14,3,3 oscillator while
+// its screener defaults the *filter* to 14,1,3, served as `Stoch.K_14_1_3` — two different
+// questions, and our snapshot answers each under the key the reference uses for it. Verified
+// against a live scan on 2026-09-06: AAPL `Stoch.K` 77.9738, `Stoch.K_14_1_3` 56.7611.
+assert.equal(scannerIndicatorColumn('stochastic', '14,3,3', undefined, 0, 'k'), 'Stoch.K');
+assert.equal(scannerIndicatorColumn('stochastic', '14,3,3', undefined, 0, 'd'), 'Stoch.D');
+assert.equal(scannerIndicatorColumn('stochastic', '14,1,3', undefined, 0, 'k'), 'Stoch.K_14_1_3');
+// No length is the filter's default, which is 14,1,3 and not the bare column.
+assert.equal(scannerIndicatorColumn('stochastic', undefined, undefined, 0, 'd'), 'Stoch.D_14_1_3');
+assert.equal(scannerIndicatorColumn('stochastic', '5,3,3', undefined, 0, 'k'), 'Stoch.K_5_3_3');
+assert.equal(scannerIndicatorColumn('stochastic', '8,3,3', '1W', 1, 'd'), 'Stoch.D_8_3_3[1]|1W');
+assert.equal(scannerIndicatorColumn('stochasticRsi', undefined, undefined, 0, 'srK'), 'Stoch.RSI.K');
+assert.equal(scannerIndicatorColumn('stochasticRsi', undefined, '60', 1, 'srD'), 'Stoch.RSI.D[1]|60');
+assert.equal(scannerIndicatorColumn('mfi'), 'MoneyFlow');
+assert.equal(scannerIndicatorColumn('mfi', undefined, '240', 1), 'MoneyFlow[1]|240');
+// The parameter suffix replaced a Bollinger-only special case; its keys must not have moved.
+assert.equal(scannerIndicatorColumn('bollingerBands', '20', undefined, 0, 'upper'), 'BB.upper');
+assert.equal(scannerIndicatorColumn('bollingerBands', '50', undefined, 0, 'upper'), 'BB.upper_50');
+assert.equal(scannerIndicatorColumn('bollingerBands', '50', '1W', 1, 'lower'), 'BB.lower_50[1]|1W');
+
+{
+  const oscillatorRow: ScannerRow = {
+    id: 'STOCK:OSC',
+    symbol: 'OSC',
+    name: 'Oscillator Test',
+    assetGroup: 'stocks',
+    venue: 'stocks',
+    market: 'NASDAQ',
+    currency: 'USD',
+    price: 100,
+    change: 1,
+    changePercent: 1,
+    high: 101,
+    low: 99,
+    volume: 1_000_000,
+    quoteVolume: 100_000_000,
+    technicals: {
+      'Stoch.K_14_1_3': 85,
+      'Stoch.D_14_1_3': 78,
+      'Stoch.K_14_1_3[1]': 74,
+      'Stoch.D_14_1_3[1]': 81,
+      'Stoch.K_5_3_3': 12,
+      'Stoch.K_5_3_3[1]': 25,
+      'Stoch.RSI.K': 15,
+      'Stoch.RSI.D': 24,
+      'Stoch.RSI.K[1]': 31,
+      'Stoch.RSI.D[1]': 26,
+      MoneyFlow: 92,
+      'MoneyFlow[1]': 88,
+    },
+  };
+  const matches = (filter: ScannerFieldFilter) => matchesScannerFieldFilter(oscillatorRow, filter);
+
+  // Every filter the three preset lists produce must be a filter the validator accepts and the
+  // matcher can answer, so the one-tap rules and the manual editor cannot diverge.
+  const presets: Array<[string, ScannerFieldFilter, boolean]> = [
+    ['%K above 80', { field: 'stochastic', line: 'k', operator: 'gt', value: '80' }, true],
+    ['%D above 80', { field: 'stochastic', line: 'd', operator: 'gt', value: '80' }, false],
+    // 74 -> 85 never touches 80 downwards, but 81 -> 78 does on the %D.
+    ['%K crosses down 80', { field: 'stochastic', line: 'k', operator: 'crossesDown', value: '80' }, false],
+    ['%D crosses down 80', { field: 'stochastic', line: 'd', operator: 'crossesDown', value: '80' }, true],
+    // %K went from below %D (74 < 81) to above it (85 > 78): the bullish crossover.
+    ['%K crosses up %D', { field: 'stochastic', line: 'k', operator: 'crossesUp', value: '', target: 'stochastic', targetLine: 'd' }, true],
+    ['%K crosses down %D', { field: 'stochastic', line: 'k', operator: 'crossesDown', value: '', target: 'stochastic', targetLine: 'd' }, false],
+    ['%K crosses up 20', { field: 'stochastic', line: 'k', operator: 'crossesUp', value: '20' }, false],
+    ['%K below 20', { field: 'stochastic', line: 'k', operator: 'lt', value: '20' }, false],
+    ['%D below 20', { field: 'stochastic', line: 'd', operator: 'lt', value: '20' }, false],
+    // The 5,3,3 set reads its own column, which is the whole point of the parameter suffix.
+    ['5,3,3 %K below 20', { field: 'stochastic', length: '5,3,3', line: 'k', operator: 'lt', value: '20' }, true],
+    // 25 -> 12 on the 5,3,3 set, while the default set never leaves the eighties.
+    ['5,3,3 %K crosses down 20', { field: 'stochastic', length: '5,3,3', line: 'k', operator: 'crossesDown', value: '20' }, true],
+    ['14,1,3 %K crosses down 20', { field: 'stochastic', line: 'k', operator: 'crossesDown', value: '20' }, false],
+    ['K above 80', { field: 'stochasticRsi', line: 'srK', operator: 'gt', value: '80' }, false],
+    ['K below 20', { field: 'stochasticRsi', line: 'srK', operator: 'lt', value: '20' }, true],
+    ['D below 20', { field: 'stochasticRsi', line: 'srD', operator: 'lt', value: '20' }, false],
+    // 31 > 26 then 15 < 24: the bearish crossover.
+    ['K crosses down D', { field: 'stochasticRsi', line: 'srK', operator: 'crossesDown', value: '', target: 'stochasticRsi', targetLine: 'srD' }, true],
+    ['K crosses up D', { field: 'stochasticRsi', line: 'srK', operator: 'crossesUp', value: '', target: 'stochasticRsi', targetLine: 'srD' }, false],
+    ['MFI above 90', { field: 'mfi', operator: 'gt', value: '90' }, true],
+    ['MFI above 80', { field: 'mfi', operator: 'gt', value: '80' }, true],
+    ['MFI below 30', { field: 'mfi', operator: 'lt', value: '30' }, false],
+    ['MFI crosses up 90', { field: 'mfi', operator: 'crossesUp', value: '90' }, true],
+    ['MFI between 90 and 95', { field: 'mfi', operator: 'between', value: '90', valueTo: '95' }, true],
+    ['MFI outside 90 and 95', { field: 'mfi', operator: 'outside', value: '90', valueTo: '95' }, false],
+  ];
+  for (const [label, filter, expected] of presets) {
+    assert.ok(isScannerFieldFilter(filter), `${label} must validate`);
+    assert.equal(isScannerFieldFilterActive(filter), true, `${label} must be an active condition`);
+    assert.equal(matches(filter), expected, label);
+  }
+
+  // A row that has not been refreshed since these metrics were added has no key to read, and
+  // must not match rather than matching on a missing number.
+  const staleRow: ScannerRow = { ...oscillatorRow, technicals: {} };
+  for (const [label, filter] of presets) {
+    assert.equal(
+      matchesScannerFieldFilter(staleRow, filter),
+      false,
+      `${label} must not match a row without the metric`,
+    );
+  }
+
+  // The two plots and the two input sets are separate conditions, so a screen can hold both.
+  const identities = new Set(
+    presets.map(([, filter]) => scannerFilterIdentity(filter)),
+  );
+  assert.equal(identities.has(scannerFilterIdentity(presets[0][1])), true);
+  assert.notEqual(
+    scannerFilterIdentity({ field: 'stochastic', line: 'k', operator: 'gt', value: '80' }),
+    scannerFilterIdentity({ field: 'stochastic', line: 'd', operator: 'gt', value: '80' }),
+  );
+  assert.notEqual(
+    scannerFilterIdentity({ field: 'stochastic', line: 'k', operator: 'gt', value: '80' }),
+    scannerFilterIdentity({ field: 'stochastic', length: '5,3,3', line: 'k', operator: 'gt', value: '80' }),
+  );
+  // The bare column is a served set of its own, so it is a distinct chip from the default too.
+  assert.notEqual(
+    scannerFilterIdentity({ field: 'stochastic', line: 'k', operator: 'gt', value: '80' }),
+    scannerFilterIdentity({ field: 'stochastic', length: '14,3,3', line: 'k', operator: 'gt', value: '80' }),
+  );
+
+  // A cross fetches the previous bar too, and a target fetches both of its own.
+  assert.deepEqual(
+    collectScannerIndicatorColumns([
+      { field: 'stochastic', line: 'k', operator: 'crossesUp', value: '', target: 'stochastic', targetLine: 'd' },
+    ]),
+    ['Stoch.K_14_1_3', 'Stoch.K_14_1_3[1]', 'Stoch.D_14_1_3', 'Stoch.D_14_1_3[1]'],
+  );
+  assert.deepEqual(
+    collectScannerIndicatorColumns([{ field: 'mfi', operator: 'gt', value: '80', timeframe: '1W' }]),
+    ['MoneyFlow|1W'],
+  );
+
+  // A plot that does not belong to the field, and a parameter set that is not served, are both
+  // rejected rather than silently falling back to the default column.
+  assert.equal(isScannerFieldFilter({ field: 'stochastic', line: 'srK', operator: 'gt', value: '80' }), false);
+  assert.equal(isScannerFieldFilter({ field: 'stochasticRsi', line: 'k', operator: 'gt', value: '80' }), false);
+  assert.equal(isScannerFieldFilter({ field: 'mfi', line: 'k', operator: 'gt', value: '80' }), false);
+  assert.equal(isScannerFieldFilter({ field: 'stochastic', length: '9,3,3', operator: 'gt', value: '80' }), false);
+  assert.equal(isScannerFieldFilter({ field: 'stochasticRsi', length: '14', operator: 'gt', value: '80' }), false);
+  assert.equal(isScannerFieldFilter({ field: 'mfi', length: '14', operator: 'gt', value: '80' }), false);
+  // Cross-field targets are not on offer either.
+  assert.equal(
+    isScannerFieldFilter({ field: 'mfi', operator: 'gt', value: '', target: 'stochastic' }),
+    false,
+  );
+}
+
+console.log('Stochastic, Stochastic RSI and Money Flow Index filters passed');
