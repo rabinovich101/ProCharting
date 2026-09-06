@@ -4848,3 +4848,24 @@ grep gate passes on every block added.
 Not changed, deliberately: `app/api/stocks/_lib.ts` and `services/market-data/**` keep their
 `America/New_York` and UTC usages. Those are data correctness — candle bucketing and session
 boundaries — not display, and a display preference must not reach them.
+
+### Follow-up — the on-chart clock was removed
+
+The reader asked for the time zone to live in settings only, so the `chart-clock` docked
+beside the price-scale gear and its 99-row picker menu are gone: the component, its
+placement controller, the CSS, the gallery page, and the `chart-clock` / `timezone-menu`
+specs in `DESIGN.md`. The feature itself is unchanged — the Timezone row in Chart settings →
+Symbol is now its only entry point, and the axis, badges and data window still read the same
+resolved zone.
+
+Removal was audited rather than assumed: `formatChartClock`, `getChartTimezoneShortLabel`
+and `getChartTimezoneLabel` had no remaining callers and went with it, while
+`buildChartTimezoneOptions`, `resolveChartTimeZone`, `getSymbolExchangeTimeZone` and the
+device-local storage helpers are still live and stayed. 835 lines deleted, 5 added.
+
+Verified after removal: no `.chart-clock` node and no "Time zone" control anywhere in the
+DOM, the price-scale gear back at its original (1195, 688, 28×28), 99 options in the
+settings select, changing it repaints the time-axis strip within one page load, and the
+choice reads back as `(UTC+5:30) Kolkata` after a reload. Zero console errors. Typecheck and
+ESLint clean; suite green apart from the pre-existing `candle-response-authority`
+`client-only` install failure.

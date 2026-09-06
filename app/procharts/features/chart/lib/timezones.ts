@@ -291,37 +291,6 @@ export const resolveChartTimeZone = (
     ? (exchangeTimeZone ?? DEFAULT_CHART_TIMEZONE)
     : normalizeChartTimezone(preference);
 
-/** The short label the picker trigger and the chart clock show for a preference. */
-export const getChartTimezoneShortLabel = (
-  preference: string,
-  exchangeTimeZone: string | null | undefined,
-  at: number = Date.now()
-) => {
-  const zone = resolveChartTimeZone(preference, exchangeTimeZone);
-  return formatTimeZoneOffsetLabel(getTimeZoneOffsetMinutes(zone, at));
-};
-
-/**
- * The full label for a preference — what the settings row reads. `Exchange` keeps its own
- * name and carries the resolved city's offset so the row still says which clock it means.
- */
-export const getChartTimezoneLabel = (
-  preference: string,
-  exchangeTimeZone: string | null | undefined,
-  at: number = Date.now()
-) => {
-  if (preference === EXCHANGE_TIMEZONE_ID) {
-    const zone = exchangeTimeZone ?? DEFAULT_CHART_TIMEZONE;
-    return `Exchange (${formatTimeZoneOffsetLabel(getTimeZoneOffsetMinutes(zone, at))})`;
-  }
-  if (preference === DEFAULT_CHART_TIMEZONE) return 'UTC';
-
-  const entry = CHART_TIMEZONE_CITIES.find((city) => city.id === preference);
-  if (!entry) return 'UTC';
-
-  return `(${formatTimeZoneOffsetLabel(getTimeZoneOffsetMinutes(entry.id, at))}) ${entry.city}`;
-};
-
 /**
  * Device-local copy of the preference.
  *
