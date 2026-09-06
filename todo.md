@@ -5328,3 +5328,47 @@ Investigate PR #361's frozen AAPL daily-bar divergence through the existing mark
 
 ## Review
 Confirmed both AAPL tuples in production SQL and fresh API reads; their closes and volumes also differ from Yahoo. The 46-symbol sample contains 9 high/low differences in 11,592 sessions (8 symbols): eight legacy incomplete-session suspects and QCOM, whose alpaca_sip row exactly matches fresh SIP. Historical Yahoo daily ingestion skipped same-key tail restatements; deployed settlement fixes only revisit eight calendar days, leaving old interior residue. Saved full findings, sanitized provenance, exact comparison data and a read-only replay script under docs/qa/daily-candle-divergence-2026-09-06*. Independent raw-data audit and replay agree; targeted upstream/gap-fill tests pass (79), Playwright API/network checks pass with no console errors. No runtime implementation, production repair, .env or frozen fixture changes. Raw captures retained outside the repository; browser closed without screenshots. Task files committed/pushed separately from unrelated concurrent drawing work; temporary investigation files removed.
+
+# Drawing line thickness in the settings dialog (2026-09-06)
+
+## Plan
+Every line-drawing tool can already store a `lineWidth`, but the tabbed drawing **settings dialog**
+(Style tab) never exposes it — thickness is only reachable from the floating toolbar's width flyout,
+which is hardcoded to 1-6px and therefore cannot represent the freehand tools (brush/highlighter clamp
+to 24px, highlighter defaults to 20px). Add the missing control and make one predicate decide which
+drawings have an editable thickness at all. No new CSS or design tokens: the row reuses the existing
+`.drawing-settings-row` + `<select>` pattern already styled in `app/globals.css`.
+
+- [x] Add `supportsDrawingLineWidth`, `getMaxDrawingLineWidth`, `getDrawingLineWidthOptions` to `features/chart/lib/drawing-tools.ts` as the single source of truth.
+- [x] Reuse `getMaxDrawingLineWidth` in the `chart-workspace.tsx` drawing normalizer instead of its inline `isFreehandDrawingTool(...) ? 24 : 6`.
+- [x] Add a "Thickness" row to the Style tab of the drawing settings dialog, gated by `supportsDrawingLineWidth`.
+- [x] Drive the floating toolbar's width flyout from the per-tool options so brush/highlighter reach 24px.
+- [x] Gate the toolbar width button on `supportsDrawingLineWidth` (it is currently shown for bars-pattern, ghost feed and both volume profiles, whose painters ignore `lineWidth`).
+- [x] Typecheck, then verify in Playwright that thickness is editable from the settings dialog for a line tool and a freehand tool, and that the canvas stroke actually changes.
+- [x] Clean up test artifacts, update ARCHITECTURE.md if the drawing-style contract changed, and record a review here.
+
+## Review
+The settings dialog's Style tab now carries a Thickness row between Line and Extend — TradingView's
+own ordering — for every drawing whose painter reads `lineWidth`. It reuses the existing
+`.drawing-settings-row` + `<select>` markup, so no CSS, no new tokens and no gallery entry were
+needed; `test:design-token-parity` still passes untouched.
+
+Three helpers in `lib/drawing-tools.ts` are now the single source of truth for thickness:
+`supportsDrawingLineWidth` (false for text/icon/content tools and for `bars-pattern`, `ghost-feed`
+and both volume profiles, whose painters stroke at fixed weights), `getMaxDrawingLineWidth` (24 for
+freehand, 6 otherwise) and `getDrawingLineWidthOptions`. The workspace's persisted-drawing clamp
+reads the same `getMaxDrawingLineWidth` instead of its own inline `? 24 : 6`, and the toolbar's width
+flyout is driven by the per-tool option list — which fixes a real bug: the flyout used to offer only
+1-6px, so a 20px highlighter or 3px brush had no selected option and the (unreachable) numeric input
+clamped 20px down to 6px. Each picker folds the drawing's own width into its presets so a restored
+off-preset value still selects. The toolbar's width button now uses the same predicate as the dialog,
+which removes it from the four tools where it did nothing.
+
+Verified with `tests/e2e/drawing-thickness.spec.ts` (kept, not throwaway — the toolbar previously had
+no control-level e2e coverage at all): a trend line defaults to 2px, offers 1-6px, and a 6px switch
+measurably increases blue ink in a canvas column probe; a highlighter keeps its 20px default, offers
+2/4/8/12/16/20/24px, and reaches 24px; a rectangle gets the row and a fixed-range volume profile gets
+neither the row nor the toolbar button. All three pass with no page errors, alongside 35 existing
+drawing/undo/pane specs (38 passed, 2.3m). `tsc --noEmit` is clean apart from the pre-existing
+`mdx-components.tsx` `mdx/types` error. ARCHITECTURE.md's toolbar section records the new
+direct-import exception to its props rule and the updated e2e coverage. Screenshot artifacts removed.
