@@ -282,17 +282,18 @@ export const selectDailyExtremeWindows = async (
          as windows(symbol, period, as_of, opened)
      )
      select requested.symbol, requested.period, extremes.high, extremes.low,
-            coalesce(extremes.latest = requested.as_of, false) and exists (
-              select 1 from public.market_candles as history
-               where history.venue = $1 and history.symbol = requested.symbol
-                 and history.interval = '1d' and history.time <= requested.opened
-            ) as complete
+            coalesce(extremes.latest = requested.as_of, false) as complete
        from requested
        cross join lateral (
          select max(high) as high, min(low) as low, max(time) as latest
            from public.market_candles
           where venue = $1 and symbol = requested.symbol and interval = '1d'
             and time >= requested.opened and time <= requested.as_of
+            and exists (
+              select 1 from public.market_candles as history
+               where history.venue = $1 and history.symbol = requested.symbol
+                 and history.interval = '1d' and history.time <= requested.opened
+            )
        ) as extremes`,
     [
       venue,

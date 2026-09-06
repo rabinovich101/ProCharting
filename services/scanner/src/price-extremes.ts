@@ -4,6 +4,10 @@ import {
   collectScannerCustomExtremePeriods,
   filterScannerRows,
   isScannerExtremeField,
+  isScannerFieldFilterActive,
+  isScannerPrecomputedExtremePeriod,
+  matchesScannerFieldFilter,
+  resolveScannerExtremeLevel,
   scannerExtremeColumn,
   scannerExtremePeriodOf,
   scannerExtremeWindowStart,
@@ -162,7 +166,7 @@ const cachedCustomExtremeValues = (
 };
 
 /**
- * Resolves custom calendar windows across the full eligible universe before pagination or any
+ * Checks every requested extreme and resolves custom windows before pagination or any
  * costly technical refinement. SQL returns only aggregated levels, so a thinly traded candidate
  * costs the same as a large cap and is never dropped to meet a history-download cap.
  */
@@ -172,21 +176,34 @@ export const enrichScannerCustomExtremes = async (
   query: ScannerQuery,
   options: CustomExtremeOptions,
 ): Promise<CustomExtremeResult> => {
-  const periods = collectScannerCustomExtremePeriods(query.fieldFilters);
-  if (periods.length === 0) {
+  const extremeFilters = (query.fieldFilters ?? []).filter(
+    (filter) => isScannerExtremeField(filter.field) && isScannerFieldFilterActive(filter),
+  );
+  if (extremeFilters.length === 0) {
     return {
       rows: [...rows],
       warnings: [],
       coverage: { candidates: 0, evaluated: 0, complete: true },
     };
   }
+  const periods = collectScannerCustomExtremePeriods(extremeFilters);
+  const fixedFilters = extremeFilters.filter((filter) =>
+    isScannerPrecomputedExtremePeriod(scannerExtremePeriodOf(filter)),
+  );
   const candidates = filterScannerRows(rows, {
     ...query,
     fieldFilters: stripScannerLocalFilters(query.fieldFilters).filter(
-      (filter) =>
-        !isScannerExtremeField(filter.field) || !periods.includes(scannerExtremePeriodOf(filter)),
+      (filter) => !isScannerExtremeField(filter.field),
     ),
-  });
+  }).filter((row) =>
+    fixedFilters.every(
+      (filter) =>
+        !isScannerExtremeField(filter.field) ||
+        resolveScannerExtremeLevel(row, filter.field, scannerExtremePeriodOf(filter)) ===
+          undefined ||
+        matchesScannerFieldFilter(row, filter),
+    ),
+  );
   const requests: DailyExtremeRequest[] = [];
   if (options.maintainedIntervals.includes('1d')) {
     for (const row of candidates) {
@@ -208,17 +225,30 @@ export const enrichScannerCustomExtremes = async (
 
   let evaluated = 0;
   const enriched = candidates.map((row) => {
-    const technicals = values.get(row.symbol) ?? {};
-    if (periods.every((period) => technicals[scannerExtremeColumn('high', period)] !== undefined)) {
+    const technicals = { ...row.technicals };
+    for (const period of periods) {
+      delete technicals[scannerExtremeColumn('high', period)];
+      delete technicals[scannerExtremeColumn('low', period)];
+    }
+    Object.assign(technicals, values.get(row.symbol));
+    const enrichedRow = { ...row, technicals };
+    if (
+      extremeFilters.every(
+        (filter) =>
+          !isScannerExtremeField(filter.field) ||
+          resolveScannerExtremeLevel(enrichedRow, filter.field, scannerExtremePeriodOf(filter)) !==
+            undefined,
+      )
+    ) {
       evaluated += 1;
     }
-    return { ...row, technicals: { ...row.technicals, ...technicals } };
+    return enrichedRow;
   });
   const complete = evaluated === candidates.length;
   const warnings = complete
     ? []
     : [
-        `Custom price high/low data (${periods.join(', ')}) is unavailable for ${candidates.length - evaluated} of ${candidates.length} candidates because their stored daily history does not cover the requested window. Results are incomplete.`,
+        `Price high/low data (${[...new Set(extremeFilters.map(scannerExtremePeriodOf))].join(', ')}) is unavailable for ${candidates.length - evaluated} of ${candidates.length} candidates because the requested daily history is missing or incomplete. Results are incomplete.`,
       ];
   return {
     rows: enriched,

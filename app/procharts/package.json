@@ -38,7 +38,7 @@
     "test:indicators": "npx -y tsx tests/indicators.test.mts",
     "test:timezones": "npx -y tsx tests/timezones.test.mts",
     "test:lake-candle-batch": "npx -y tsx tests/lake-candle-batch.test.mts",
-    "test:scanner": "node --experimental-strip-types tests/scanner.test.mts",
+    "test:scanner": "node --experimental-strip-types tests/scanner.test.mts && node --experimental-strip-types --test tests/scanner-extreme-options.test.mts",
     "test:scanner-supertrend": "npx -y tsx tests/scanner-supertrend.test.mts",
     "test:scanner-export": "npx -y tsx --test tests/scanner-export.test.mts",
     "test:scanner-levels": "npx -y tsx tests/scanner-levels.test.mts",

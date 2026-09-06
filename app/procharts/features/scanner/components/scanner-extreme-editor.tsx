@@ -16,6 +16,7 @@ import {
   extremeFilterFromDraft,
   extremeSide,
   isAcrossExtreme,
+  isUnavailableExtremeDirection,
   type ScannerExtremeDraft,
 } from '../lib/scanner-extreme-editor';
 import styles from '../scanner.module.css';
@@ -98,7 +99,8 @@ export function ScannerExtremeEditor({ filter, onApply, onRemove }: ScannerExtre
   const periodInvalid =
     draft.periodUnit !== 'All' &&
     !parseScannerExtremePeriod(`${draft.periodCount}${draft.periodUnit}`);
-  const showError = touched && Boolean(error);
+  const unavailableDirection = isUnavailableExtremeDirection(draft.field);
+  const showError = (touched || unavailableDirection) && Boolean(error);
   const isRange = draft.operator === 'between';
   const isAcross = isAcrossExtreme(draft.field);
 
@@ -136,10 +138,11 @@ export function ScannerExtremeEditor({ filter, onApply, onRemove }: ScannerExtre
           </select>
         </div>
       </div>
-      <label className={styles.editorField}>
+      <label className={styles.editorField} data-invalid={unavailableDirection || undefined}>
         <span>Direction</span>
         <select
           aria-label="Direction"
+          aria-invalid={unavailableDirection || undefined}
           value={draft.field}
           onChange={(event) => {
             if (event.target.value === across && isRange) {
@@ -151,7 +154,11 @@ export function ScannerExtremeEditor({ filter, onApply, onRemove }: ScannerExtre
           }}
         >
           {directions.map((direction) => (
-            <option key={direction.value} value={direction.value}>
+            <option
+              key={direction.value}
+              value={direction.value}
+              disabled={isUnavailableExtremeDirection(direction.value)}
+            >
               {direction.label}
             </option>
           ))}
@@ -185,7 +192,7 @@ export function ScannerExtremeEditor({ filter, onApply, onRemove }: ScannerExtre
       </label>
       <div className={isRange ? styles.extremeRange : undefined}>
         <PercentageInput
-          invalid={showError && !periodInvalid}
+          invalid={showError && !periodInvalid && !unavailableDirection}
           label={isRange ? 'From' : 'Percentage'}
           caption={isRange ? (isAcross ? 'From (below)' : 'From') : 'Percentage'}
           value={draft.value}
@@ -193,7 +200,7 @@ export function ScannerExtremeEditor({ filter, onApply, onRemove }: ScannerExtre
         />
         {isRange && (
           <PercentageInput
-            invalid={showError && !periodInvalid}
+            invalid={showError && !periodInvalid && !unavailableDirection}
             label="To"
             caption={isAcross ? 'To (above)' : 'To'}
             value={draft.valueTo}
@@ -209,7 +216,7 @@ export function ScannerExtremeEditor({ filter, onApply, onRemove }: ScannerExtre
       <p className={styles.numericHint}>
         {draft.periodUnit === 'All' ? 'All Time uses the available stored daily history. ' : ''}
         Percentages compare the last price with the period’s {side}, including the current daily
-        candle.
+        candle. Price cannot be {side === 'high' ? 'above that high' : 'below that low'}.
       </p>
       <div className={styles.editorActions}>
         {onRemove && (

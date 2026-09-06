@@ -207,7 +207,7 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
         {!loading && !error && rows.length === 0 && (
           <div className={styles.tableState}>
             <strong>No assets match</strong>
-            <span>Broaden the price, change, or traded-value range.</span>
+            <span>Adjust or remove a filter to see more results.</span>
             <button type="button" onClick={onResetFilters}>
               Reset filters
             </button>

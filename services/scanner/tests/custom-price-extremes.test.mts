@@ -64,19 +64,77 @@ const fakeExtremes = (missing: string[] = []) => {
   return { db, calls };
 };
 
-test('fixed windows and an unfiltered scan never introduce per-request candle work', async () => {
+test('an unfiltered scan never introduces per-request candle work', async () => {
   const { db, calls } = fakeExtremes();
   const input = [row('AAPL'), row('MSFT')];
-  for (const fieldFilters of [
-    [],
-    [{ field: 'newHigh', operator: 'is', value: '52W' }],
-  ] as ScannerQuery['fieldFilters'][]) {
-    const result = await enrichScannerCustomExtremes(db, input, query({ fieldFilters }), OPTIONS);
-    assert.deepEqual(result.rows, input);
-    assert.deepEqual(result.warnings, []);
-    assert.deepEqual(result.coverage, { candidates: 0, evaluated: 0, complete: true });
-  }
+  const result = await enrichScannerCustomExtremes(db, input, query({ fieldFilters: [] }), OPTIONS);
+  assert.deepEqual(result.rows, input);
+  assert.deepEqual(result.warnings, []);
+  assert.deepEqual(result.coverage, { candidates: 0, evaluated: 0, complete: true });
   assert.equal(calls.length, 0);
+});
+
+test('every preset reports missing requested-side data without querying daily candles', async () => {
+  for (const period of ['52W', '1M', '3M', '6M', 'All']) {
+    for (const side of ['high', 'low'] as const) {
+      const { db, calls } = fakeExtremes();
+      const valid = {
+        ...row('VALID'),
+        technicals: {
+          [`${side === 'high' ? 'High' : 'Low'}.${period}`]: side === 'high' ? 151 : 149,
+        },
+      };
+      const activeQuery = query({
+        fieldFilters: [
+          { field: side === 'high' ? 'newHigh' : 'newLow', operator: 'is', value: period },
+        ],
+      });
+      const result = await enrichScannerCustomExtremes(
+        db,
+        [valid, row('SHORT')],
+        activeQuery,
+        OPTIONS,
+      );
+      assert.deepEqual(result.coverage, { candidates: 2, evaluated: 1, complete: false });
+      assert.match(result.warnings[0], /unavailable for 1 of 2 candidates/);
+      assert.equal(applyScannerQuery(result.rows, activeQuery).rows[0].symbol, 'VALID');
+      assert.equal(calls.length, 0);
+    }
+  }
+});
+
+test('known fixed nonmatches do not create missing-history warnings for other fixed conditions', async () => {
+  const { db, calls } = fakeExtremes();
+  const result = await enrichScannerCustomExtremes(
+    db,
+    [{ ...row('NO_MATCH'), technicals: { 'High.52W': 200 } }],
+    query({
+      fieldFilters: [
+        { field: 'newHigh', operator: 'is', value: '52W' },
+        { field: 'newLow', operator: 'is', value: 'All' },
+      ],
+    }),
+    OPTIONS,
+  );
+  assert.deepEqual(result.coverage, { candidates: 0, evaluated: 0, complete: true });
+  assert.deepEqual(result.warnings, []);
+  assert.equal(calls.length, 0);
+});
+
+test('invalid stored preset levels cannot make an incomplete scan appear complete', async () => {
+  const { db } = fakeExtremes();
+  const result = await enrichScannerCustomExtremes(
+    db,
+    [0, -1, Number.NaN, Number.POSITIVE_INFINITY].map((value, index) => ({
+      ...row(`INVALID${index}`),
+      technicals: { 'Low.52W': value },
+    })),
+    query({
+      fieldFilters: [{ field: 'percentAboveLow', operator: 'gte', value: '0', length: '52W' }],
+    }),
+    OPTIONS,
+  );
+  assert.deepEqual(result.coverage, { candidates: 4, evaluated: 0, complete: false });
 });
 
 test('custom fifty-week bands search every candidate including the least-traded final row', async () => {
@@ -166,6 +224,25 @@ test('missing daily history is withheld and reported without changing the baseli
     OPTIONS,
   );
   assert.equal(baseline.rows.length, 2);
+});
+
+test('previous custom levels cannot survive a refreshed window whose history is missing', async () => {
+  const missing: string[] = [];
+  const { db } = fakeExtremes(missing);
+  const first = await enrichScannerCustomExtremes(db, [row('AAPL', 133)], query(), OPTIONS);
+  assert.equal(applyScannerQuery(first.rows, query()).total, 1);
+  missing.push('AAPL');
+  const refreshed = await enrichScannerCustomExtremes(
+    db,
+    first.rows.map((entry) => ({ ...entry, asOf: AS_OF + 86_400_000 })),
+    query(),
+    OPTIONS,
+  );
+  assert.deepEqual(refreshed.coverage, { candidates: 1, evaluated: 0, complete: false });
+  assert.equal(refreshed.rows[0].technicals?.['High.50W'], undefined);
+  assert.equal(refreshed.rows[0].technicals?.['Low.50W'], undefined);
+  assert.equal(applyScannerQuery(refreshed.rows, query()).total, 0);
+  assert.equal(first.rows[0].technicals?.['Low.50W'], 100);
 });
 
 test('mixed fixed and custom windows count missing history only among eligible candidates', async () => {
