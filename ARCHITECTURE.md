@@ -2117,7 +2117,7 @@ Because those per-symbol costs differ by ~70×, the budget is a **latency budget
 count**. `refine.ts` sums the measured cost of the conditions a query actually names and divides a
 1.5 s interactive budget by it, clamped between a 200-symbol floor and the
 `SCANNER_REFINE_MAX_CANDIDATES` ceiling (2,000) that bounds the candle read itself. A slope or pivot
-scan is therefore effectively uncapped; a trend-line scan resolves a few hundred.
+scan is therefore still limited by the candidate ceiling; a trend-line scan resolves a few hundred.
 
 The previous design was a single flat 600 for all of them, inherited from `SCANNER_MAX_SLOPE_SYMBOLS`
 — a budget for *per-symbol Alpaca HTTP requests*, from before the path read local Postgres in batched
@@ -3875,6 +3875,18 @@ Its returned row includes a `supertrend` object keyed by requested timeframe, wi
 `up`/`down` direction and `candlesSinceFlip`; an older or unobservable flip is reported as `100+`.
 
 ### S/R Breaks levels: how far price is from the break point
+
+Verification on 2026-09-06 found that the live stock paths cannot evaluate the offered
+1m/5m/15m/30m choices: Breaks reports missing candle-lake coverage, and Vol reports
+unmaintained snapshot keys. Both returned no auditable 4h support for AAPL or NVDA.
+A broad daily 15/15 Breaks query evaluated 2,000 of 12,552 candidates and correctly
+reported partial coverage; the hard ceiling still applies to cheap pivot calculations.
+All six numeric comparisons can misclassify exact decimal boundaries because signed
+distances use floating-point arithmetic followed by strict comparison. Nonempty invalid
+numeric input can also be committed and then ignored as an inactive condition. These
+are observed limitations, not changed contracts; see
+[the option-by-option QA report](docs/qa/scanner-support-filters-2026-09-06.md).
+
 
 `srResistanceDistance` and `srSupportDistance` bring the `sr-breaks` levels into the
 scanner, so a setup can be found **before** it fires rather than only seen on a chart already

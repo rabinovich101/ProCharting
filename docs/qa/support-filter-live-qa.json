@@ -1,0 +1,625 @@
+{
+  "testedAtUtc": "2026-09-06T09:02:14.728314+00:00",
+  "endpoint": "https://procharts.thefiscalwire.com/api/scanner",
+  "method": "GET",
+  "assetGroup": "stocks",
+  "formula": "(row.price - row.technicals[supportKey]) / row.price * 100",
+  "baseline": {
+    "total": 12578,
+    "warnings": [],
+    "localSeries": {
+      "candidates": 0,
+      "evaluated": 0,
+      "complete": true
+    }
+  },
+  "tests": [
+    {
+      "case": "aapl_breaks_daily_0_10",
+      "query": "AAPL",
+      "filters": [
+        {
+          "field": "srSupportDistance",
+          "operator": "between",
+          "value": "0",
+          "valueTo": "10",
+          "length": "15",
+          "length2": "15",
+          "timeframe": "1D"
+        }
+      ],
+      "elapsedSeconds": 0.83,
+      "totalMatches": 1,
+      "returnedRows": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "audits": [
+        {
+          "field": "srSupportDistance",
+          "technicalKey": "SRS@15:15",
+          "auditedRows": 1,
+          "minDistancePercent": 6.241210113448144,
+          "maxDistancePercent": 6.241210113448144,
+          "mismatchCount": 0,
+          "mismatches": [],
+          "examples": [
+            {
+              "symbol": "AAPL",
+              "price": 319.97,
+              "support": 300,
+              "distancePercent": 6.241210113448144
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "aapl_breaks_weekly",
+      "query": "AAPL",
+      "filters": [
+        {
+          "field": "srSupportDistance",
+          "operator": "between",
+          "value": "-100",
+          "valueTo": "100",
+          "length": "15",
+          "length2": "15",
+          "timeframe": "1W"
+        }
+      ],
+      "elapsedSeconds": 4.31,
+      "totalMatches": 1,
+      "returnedRows": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "audits": [
+        {
+          "field": "srSupportDistance",
+          "technicalKey": "SRS@15:15|1W",
+          "auditedRows": 1,
+          "minDistancePercent": 23.92411845831016,
+          "maxDistancePercent": 23.92411845831016,
+          "mismatchCount": 0,
+          "mismatches": [],
+          "examples": [
+            {
+              "symbol": "AAPL",
+              "price": 319.97,
+              "support": 243.419998168945,
+              "distancePercent": 23.92411845831016
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "aapl_breaks_weekly_0_10",
+      "query": "AAPL",
+      "filters": [
+        {
+          "field": "srSupportDistance",
+          "operator": "between",
+          "value": "0",
+          "valueTo": "10",
+          "length": "15",
+          "length2": "15",
+          "timeframe": "1W"
+        }
+      ],
+      "elapsedSeconds": 0.87,
+      "totalMatches": 0,
+      "returnedRows": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "audits": [
+        {
+          "field": "srSupportDistance",
+          "technicalKey": "SRS@15:15|1W",
+          "auditedRows": 0,
+          "minDistancePercent": null,
+          "maxDistancePercent": null,
+          "mismatchCount": 0,
+          "mismatches": [],
+          "examples": []
+        }
+      ]
+    },
+    {
+      "case": "aapl_combined_daily",
+      "query": "AAPL",
+      "filters": [
+        {
+          "field": "srSupportDistance",
+          "operator": "between",
+          "value": "-100",
+          "valueTo": "100",
+          "length": "15",
+          "length2": "15",
+          "timeframe": "1D"
+        },
+        {
+          "field": "srVolumeSupportDistance",
+          "operator": "between",
+          "value": "-100",
+          "valueTo": "100",
+          "timeframe": "1D"
+        }
+      ],
+      "elapsedSeconds": 1.59,
+      "totalMatches": 1,
+      "returnedRows": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "audits": [
+        {
+          "field": "srSupportDistance",
+          "technicalKey": "SRS@15:15",
+          "auditedRows": 1,
+          "minDistancePercent": 6.241210113448144,
+          "maxDistancePercent": 6.241210113448144,
+          "mismatchCount": 0,
+          "mismatches": [],
+          "examples": [
+            {
+              "symbol": "AAPL",
+              "price": 319.97,
+              "support": 300,
+              "distancePercent": 6.241210113448144
+            }
+          ]
+        },
+        {
+          "field": "srVolumeSupportDistance",
+          "technicalKey": "SRVS",
+          "auditedRows": 1,
+          "minDistancePercent": 0.8032022075557239,
+          "maxDistancePercent": 0.8032022075557239,
+          "mismatchCount": 0,
+          "mismatches": [],
+          "examples": [
+            {
+              "symbol": "AAPL",
+              "price": 319.97,
+              "support": 317.399993896484,
+              "distancePercent": 0.8032022075557239
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "aapl_combined_daily_0_2",
+      "query": "AAPL",
+      "filters": [
+        {
+          "field": "srSupportDistance",
+          "operator": "between",
+          "value": "0",
+          "valueTo": "2",
+          "length": "15",
+          "length2": "15",
+          "timeframe": "1D"
+        },
+        {
+          "field": "srVolumeSupportDistance",
+          "operator": "between",
+          "value": "0",
+          "valueTo": "2",
+          "timeframe": "1D"
+        }
+      ],
+      "elapsedSeconds": 1.48,
+      "totalMatches": 0,
+      "returnedRows": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "audits": [
+        {
+          "field": "srSupportDistance",
+          "technicalKey": "SRS@15:15",
+          "auditedRows": 0,
+          "minDistancePercent": null,
+          "maxDistancePercent": null,
+          "mismatchCount": 0,
+          "mismatches": [],
+          "examples": []
+        },
+        {
+          "field": "srVolumeSupportDistance",
+          "technicalKey": "SRVS",
+          "auditedRows": 0,
+          "minDistancePercent": null,
+          "maxDistancePercent": null,
+          "mismatchCount": 0,
+          "mismatches": [],
+          "examples": []
+        }
+      ]
+    },
+    {
+      "case": "aapl_vol_daily_0_2",
+      "query": "AAPL",
+      "filters": [
+        {
+          "field": "srVolumeSupportDistance",
+          "operator": "between",
+          "value": "0",
+          "valueTo": "2",
+          "timeframe": "1D"
+        }
+      ],
+      "elapsedSeconds": 1.7,
+      "totalMatches": 1,
+      "returnedRows": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "audits": [
+        {
+          "field": "srVolumeSupportDistance",
+          "technicalKey": "SRVS",
+          "auditedRows": 1,
+          "minDistancePercent": 0.8032022075557239,
+          "maxDistancePercent": 0.8032022075557239,
+          "mismatchCount": 0,
+          "mismatches": [],
+          "examples": [
+            {
+              "symbol": "AAPL",
+              "price": 319.97,
+              "support": 317.399993896484,
+              "distancePercent": 0.8032022075557239
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "aapl_vol_weekly",
+      "query": "AAPL",
+      "filters": [
+        {
+          "field": "srVolumeSupportDistance",
+          "operator": "between",
+          "value": "-100",
+          "valueTo": "100",
+          "timeframe": "1W"
+        }
+      ],
+      "elapsedSeconds": 1.98,
+      "totalMatches": 1,
+      "returnedRows": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "audits": [
+        {
+          "field": "srVolumeSupportDistance",
+          "technicalKey": "SRVS|1W",
+          "auditedRows": 1,
+          "minDistancePercent": 18.711127260831955,
+          "maxDistancePercent": 18.711127260831955,
+          "mismatchCount": 0,
+          "mismatches": [],
+          "examples": [
+            {
+              "symbol": "AAPL",
+              "price": 319.97,
+              "support": 260.100006103516,
+              "distancePercent": 18.711127260831955
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "aapl_vol_weekly_0_2",
+      "query": "AAPL",
+      "filters": [
+        {
+          "field": "srVolumeSupportDistance",
+          "operator": "between",
+          "value": "0",
+          "valueTo": "2",
+          "timeframe": "1W"
+        }
+      ],
+      "elapsedSeconds": 0.92,
+      "totalMatches": 0,
+      "returnedRows": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "audits": [
+        {
+          "field": "srVolumeSupportDistance",
+          "technicalKey": "SRVS|1W",
+          "auditedRows": 0,
+          "minDistancePercent": null,
+          "maxDistancePercent": null,
+          "mismatchCount": 0,
+          "mismatches": [],
+          "examples": []
+        }
+      ]
+    },
+    {
+      "case": "breaks_daily_0_2",
+      "query": "",
+      "filters": [
+        {
+          "field": "srSupportDistance",
+          "operator": "between",
+          "value": "0",
+          "valueTo": "2",
+          "length": "15",
+          "length2": "15",
+          "timeframe": "1D"
+        }
+      ],
+      "elapsedSeconds": 18.71,
+      "totalMatches": 130,
+      "returnedRows": 20,
+      "warnings": [
+        "These conditions were evaluated on the 2,000 most-traded of 12,552 candidates. Narrow the other filters to cover the rest."
+      ],
+      "localSeries": {
+        "candidates": 12552,
+        "evaluated": 2000,
+        "complete": false
+      },
+      "audits": [
+        {
+          "field": "srSupportDistance",
+          "technicalKey": "SRS@15:15",
+          "auditedRows": 20,
+          "minDistancePercent": 0.0,
+          "maxDistancePercent": 1.8098790555253226,
+          "mismatchCount": 0,
+          "mismatches": [],
+          "examples": [
+            {
+              "symbol": "AVGO",
+              "price": 357.895,
+              "support": 356.429992675781,
+              "distancePercent": 0.40933998078178213
+            },
+            {
+              "symbol": "WMT",
+              "price": 108.419998168945,
+              "support": 106.790000915527,
+              "distancePercent": 1.5034101466023462
+            },
+            {
+              "symbol": "SGOV",
+              "price": 100.430000305176,
+              "support": 100.419998168945,
+              "distancePercent": 0.009959311162601936
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "breaks_daily_neg",
+      "query": "",
+      "filters": [
+        {
+          "field": "srSupportDistance",
+          "operator": "between",
+          "value": "-2",
+          "valueTo": "0",
+          "length": "15",
+          "length2": "15",
+          "timeframe": "1D"
+        }
+      ],
+      "elapsedSeconds": 2.76,
+      "totalMatches": 129,
+      "returnedRows": 100,
+      "warnings": [
+        "These conditions were evaluated on the 2,000 most-traded of 12,552 candidates. Narrow the other filters to cover the rest."
+      ],
+      "localSeries": {
+        "candidates": 12552,
+        "evaluated": 2000,
+        "complete": false
+      },
+      "audits": [
+        {
+          "field": "srSupportDistance",
+          "technicalKey": "SRS@15:15",
+          "auditedRows": 100,
+          "minDistancePercent": -1.9289869104802841,
+          "maxDistancePercent": 0.0,
+          "mismatchCount": 0,
+          "mismatches": [],
+          "examples": [
+            {
+              "symbol": "LQD",
+              "price": 105.5,
+              "support": 106.930000305176,
+              "distancePercent": -1.3554505262331702
+            },
+            {
+              "symbol": "TLT",
+              "price": 82.0699996948242,
+              "support": 82.7699966430664,
+              "distancePercent": -0.852926709936795
+            },
+            {
+              "symbol": "XLI",
+              "price": 174.559997558594,
+              "support": 175.960006713867,
+              "distancePercent": -0.8020217546136514
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "vol_daily_0_2",
+      "query": "",
+      "filters": [
+        {
+          "field": "srVolumeSupportDistance",
+          "operator": "between",
+          "value": "0",
+          "valueTo": "2",
+          "timeframe": "1D"
+        }
+      ],
+      "elapsedSeconds": 4.1,
+      "totalMatches": 4883,
+      "returnedRows": 100,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "audits": [
+        {
+          "field": "srVolumeSupportDistance",
+          "technicalKey": "SRVS",
+          "auditedRows": 100,
+          "minDistancePercent": 0.02963246394824024,
+          "maxDistancePercent": 1.999945373823699,
+          "mismatchCount": 0,
+          "mismatches": [],
+          "examples": [
+            {
+              "symbol": "QQQ",
+              "price": 717.669982910156,
+              "support": 711.7050412519185,
+              "distancePercent": 0.8311538451210767
+            },
+            {
+              "symbol": "AAPL",
+              "price": 319.97,
+              "support": 317.399993896484,
+              "distancePercent": 0.8032022075557239
+            },
+            {
+              "symbol": "AVGO",
+              "price": 357.895,
+              "support": 352.73670672268656,
+              "distancePercent": 1.4412867677149497
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "vol_daily_neg",
+      "query": "",
+      "filters": [
+        {
+          "field": "srVolumeSupportDistance",
+          "operator": "between",
+          "value": "-2",
+          "valueTo": "0",
+          "timeframe": "1D"
+        }
+      ],
+      "elapsedSeconds": 1.66,
+      "totalMatches": 94,
+      "returnedRows": 94,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "audits": [
+        {
+          "field": "srVolumeSupportDistance",
+          "technicalKey": "SRVS",
+          "auditedRows": 94,
+          "minDistancePercent": 0.0,
+          "maxDistancePercent": 0.0,
+          "mismatchCount": 0,
+          "mismatches": [],
+          "examples": [
+            {
+              "symbol": "BITX",
+              "price": 18.25,
+              "support": 18.25,
+              "distancePercent": 0.0
+            },
+            {
+              "symbol": "AS",
+              "price": 29.5300006866455,
+              "support": 29.5300006866455,
+              "distancePercent": 0.0
+            },
+            {
+              "symbol": "IR",
+              "price": 75.4000015258789,
+              "support": 75.4000015258789,
+              "distancePercent": 0.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "requestCountExcludingBaseline": 12,
+    "returnedRowsAuditedIncludingRepeatedSymbols": 319,
+    "conditionChecks": 320,
+    "mismatchCount": 0,
+    "coverageLimitation": "Unrestricted custom 15/15 S/R Breaks daily filters evaluate only the 2,000 most-traded of 12,552 candidates, with explicit API warning and complete=false. Vol daily filters report complete=true. Query=AAPL returns complete=true for both daily and weekly."
+  },
+  "behaviorAssertions": [
+    {
+      "assertion": "AAPL Breaks 0..10 daily includes AAPL; weekly excludes it",
+      "pass": true
+    },
+    {
+      "assertion": "AAPL Vol 0..2 daily includes AAPL; weekly excludes it",
+      "pass": true
+    },
+    {
+      "assertion": "AAPL combined daily Breaks+Vol 0..2 excludes AAPL because Breaks is above2%",
+      "pass": true
+    },
+    {
+      "assertion": "AAPL combined wide daily bounds includes AAPL and both support keys",
+      "pass": true
+    },
+    {
+      "assertion": "Negative daily inclusive Vol -2..0 returns94 rows exactly atzero",
+      "pass": true
+    }
+  ]
+}

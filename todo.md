@@ -4869,3 +4869,19 @@ settings select, changing it repaints the time-axis strip within one page load, 
 choice reads back as `(UTC+5:30) Kolkata` after a reload. Zero console errors. Typecheck and
 ESLint clean; suite green apart from the pre-existing `candle-response-authority`
 `client-only` install failure.
+
+
+# Scanner support-distance filter verification (2026-09-06)
+
+## Plan
+Verify only Distance support (S/R Breaks) % and Distance support (S/R Vol) %, using the existing scanner feature and shared scanner-core contract. Preserve unrelated work and .env. This is a testing task; record any defects with reproducible evidence.
+
+- [x] Identify the two filter fields and inspect relevant project/testing rules.
+- [x] Validate support-level calculation, signed percentage meaning, missing data, timeframes, and numeric boundaries.
+- [x] Exercise each filter separately and together in the scanner browser UI; verify requests and returned rows.
+- [x] Verify editing, removal, invalid input, and browser DevTools diagnostics.
+- [x] Expanded request: exercise every timeframe and comparison option for both filters, plus S/R Breaks pivot input bounds; distinguish missing live data from verified calculations.
+- [x] Record conclusions and limitations, update architecture documentation for new findings if needed, commit/push task documentation, and remove temporary browser artifacts.
+
+## Review
+Completed the all-option QA requested by the user. Both filters pass ordinary comparisons, AND behavior, editing/removal, and timeframe selection. All 200 allowed pivot input values pass in the UI; 10,000 pivot pairs pass core validation/lookup/roundtrip and 32 chart parity cases pass. Eight positive browser cases passed with empty completed DevTools checks. Two defects reproduced: exact decimal comparison boundaries and nonempty invalid numeric text being silently ignored. Live 1m/5m/15m/30m choices are explicitly unsupported; 4h support accuracy is unverified for AAPL/NVDA. Broad Breaks scans cover only 2,000/12,552 candidates, with a partial-search warning; Vol reports complete coverage. See docs/qa/scanner-support-filters-2026-09-06.md and the two structured live audits. No product code or .env changes. QA documents are delivered from an isolated codex/test-scanner-support-distance worktree; temporary testing artifacts are cleaned.

@@ -1,0 +1,1503 @@
+{
+  "testedAtUtc": "2026-09-06T09:07:26.824322+00:00",
+  "deployment": "LIVE https://procharts.thefiscalwire.com",
+  "query": "AAPL",
+  "timeframeTests": [
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "1",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 2.25,
+      "total": 0,
+      "warnings": [
+        "The candle lake does not cover the 1 timeframe, so those conditions cannot be evaluated."
+      ],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [],
+      "accuracyStatus": "unverified_no_data"
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "5",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.73,
+      "total": 0,
+      "warnings": [
+        "The candle lake does not cover the 5 timeframe, so those conditions cannot be evaluated."
+      ],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [],
+      "accuracyStatus": "unverified_no_data"
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "15",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.75,
+      "total": 0,
+      "warnings": [
+        "The candle lake does not cover the 15 timeframe, so those conditions cannot be evaluated."
+      ],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [],
+      "accuracyStatus": "unverified_no_data"
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "30",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.75,
+      "total": 0,
+      "warnings": [
+        "The candle lake does not cover the 30 timeframe, so those conditions cannot be evaluated."
+      ],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [],
+      "accuracyStatus": "unverified_no_data"
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "60",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.88,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "asOf": 1788528600000,
+          "technicalKey": "SRS@15:15|60",
+          "support": 300.585,
+          "distancePercent": 6.058380473169374
+        }
+      ],
+      "accuracyStatus": "verified_returned_support_arithmetic"
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "120",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.83,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "asOf": 1788528600000,
+          "technicalKey": "SRS@15:15|120",
+          "support": 300.585,
+          "distancePercent": 6.058380473169374
+        }
+      ],
+      "accuracyStatus": "verified_returned_support_arithmetic"
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "240",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.91,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [],
+      "accuracyStatus": "unverified_no_data"
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "1D",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.85,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "asOf": 1788528600000,
+          "technicalKey": "SRS@15:15",
+          "support": 300,
+          "distancePercent": 6.241210113448144
+        }
+      ],
+      "accuracyStatus": "verified_returned_support_arithmetic"
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "1W",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.84,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "asOf": 1788528600000,
+          "technicalKey": "SRS@15:15|1W",
+          "support": 243.419998168945,
+          "distancePercent": 23.92411845831016
+        }
+      ],
+      "accuracyStatus": "verified_returned_support_arithmetic"
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "1M",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.89,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "asOf": 1788528600000,
+          "technicalKey": "SRS@15:15|1M",
+          "support": 124.169998168945,
+          "distancePercent": 61.193237438214524
+        }
+      ],
+      "accuracyStatus": "verified_returned_support_arithmetic"
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "1"
+      },
+      "elapsedSeconds": 0.83,
+      "total": 0,
+      "warnings": [
+        "The scanner snapshot does not maintain SRVS|1, SRVR|1. Choose a timeframe the snapshot covers."
+      ],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [],
+      "accuracyStatus": "unverified_no_data"
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "5"
+      },
+      "elapsedSeconds": 0.74,
+      "total": 0,
+      "warnings": [
+        "The scanner snapshot does not maintain SRVS|5, SRVR|5. Choose a timeframe the snapshot covers."
+      ],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [],
+      "accuracyStatus": "unverified_no_data"
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "15"
+      },
+      "elapsedSeconds": 0.83,
+      "total": 0,
+      "warnings": [
+        "The scanner snapshot does not maintain SRVS|15, SRVR|15. Choose a timeframe the snapshot covers."
+      ],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [],
+      "accuracyStatus": "unverified_no_data"
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "30"
+      },
+      "elapsedSeconds": 0.8,
+      "total": 0,
+      "warnings": [
+        "The scanner snapshot does not maintain SRVS|30, SRVR|30. Choose a timeframe the snapshot covers."
+      ],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [],
+      "accuracyStatus": "unverified_no_data"
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "60"
+      },
+      "elapsedSeconds": 0.72,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "asOf": 1788528600000,
+          "technicalKey": "SRVS|60",
+          "support": 304.64,
+          "distancePercent": 4.791074163202812
+        }
+      ],
+      "accuracyStatus": "verified_returned_support_arithmetic"
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "120"
+      },
+      "elapsedSeconds": 0.73,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "asOf": 1788528600000,
+          "technicalKey": "SRVS|120",
+          "support": 304.64,
+          "distancePercent": 4.791074163202812
+        }
+      ],
+      "accuracyStatus": "verified_returned_support_arithmetic"
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "240"
+      },
+      "elapsedSeconds": 0.75,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [],
+      "accuracyStatus": "unverified_no_data"
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "1D"
+      },
+      "elapsedSeconds": 1.48,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "asOf": 1788528600000,
+          "technicalKey": "SRVS",
+          "support": 317.399993896484,
+          "distancePercent": 0.8032022075557239
+        }
+      ],
+      "accuracyStatus": "verified_returned_support_arithmetic"
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "1W"
+      },
+      "elapsedSeconds": 0.83,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "asOf": 1788528600000,
+          "technicalKey": "SRVS|1W",
+          "support": 260.100006103516,
+          "distancePercent": 18.711127260831955
+        }
+      ],
+      "accuracyStatus": "verified_returned_support_arithmetic"
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "1M"
+      },
+      "elapsedSeconds": 0.73,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "asOf": 1788528600000,
+          "technicalKey": "SRVS|1M",
+          "support": 229.63288947047056,
+          "distancePercent": 28.23299388365455
+        }
+      ],
+      "accuracyStatus": "verified_returned_support_arithmetic"
+    }
+  ],
+  "operatorTests": [
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "gt",
+        "value": "6.240210113448144",
+        "timeframe": "1D",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 2.12,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "technicalKey": "SRS@15:15",
+          "support": 300,
+          "distancePercent": 6.241210113448144,
+          "availableSupportKeys": [
+            "SRS@15:15"
+          ]
+        }
+      ],
+      "referenceDistancePercent": 6.241210113448144,
+      "boundaryCase": "below",
+      "expectedTotal": 1,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "gt",
+        "value": "6.242210113448144",
+        "timeframe": "1D",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.81,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [],
+      "referenceDistancePercent": 6.241210113448144,
+      "boundaryCase": "above",
+      "expectedTotal": 0,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "gte",
+        "value": "6.241210113448144",
+        "timeframe": "1D",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.92,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "technicalKey": "SRS@15:15",
+          "support": 300,
+          "distancePercent": 6.241210113448144,
+          "availableSupportKeys": [
+            "SRS@15:15"
+          ]
+        }
+      ],
+      "referenceDistancePercent": 6.241210113448144,
+      "boundaryCase": "exact",
+      "expectedTotal": 1,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "gte",
+        "value": "6.242210113448144",
+        "timeframe": "1D",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.84,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [],
+      "referenceDistancePercent": 6.241210113448144,
+      "boundaryCase": "above",
+      "expectedTotal": 0,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "lt",
+        "value": "6.242210113448144",
+        "timeframe": "1D",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.76,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "technicalKey": "SRS@15:15",
+          "support": 300,
+          "distancePercent": 6.241210113448144,
+          "availableSupportKeys": [
+            "SRS@15:15"
+          ]
+        }
+      ],
+      "referenceDistancePercent": 6.241210113448144,
+      "boundaryCase": "above",
+      "expectedTotal": 1,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "lt",
+        "value": "6.240210113448144",
+        "timeframe": "1D",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.83,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [],
+      "referenceDistancePercent": 6.241210113448144,
+      "boundaryCase": "below",
+      "expectedTotal": 0,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "lte",
+        "value": "6.241210113448144",
+        "timeframe": "1D",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.83,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "technicalKey": "SRS@15:15",
+          "support": 300,
+          "distancePercent": 6.241210113448144,
+          "availableSupportKeys": [
+            "SRS@15:15"
+          ]
+        }
+      ],
+      "referenceDistancePercent": 6.241210113448144,
+      "boundaryCase": "exact",
+      "expectedTotal": 1,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "lte",
+        "value": "6.240210113448144",
+        "timeframe": "1D",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.85,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [],
+      "referenceDistancePercent": 6.241210113448144,
+      "boundaryCase": "below",
+      "expectedTotal": 0,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "eq",
+        "value": "6.241210113448144",
+        "timeframe": "1D",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.88,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "technicalKey": "SRS@15:15",
+          "support": 300,
+          "distancePercent": 6.241210113448144,
+          "availableSupportKeys": [
+            "SRS@15:15"
+          ]
+        }
+      ],
+      "referenceDistancePercent": 6.241210113448144,
+      "boundaryCase": "exact",
+      "expectedTotal": 1,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "eq",
+        "value": "6.242210113448144",
+        "timeframe": "1D",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.86,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [],
+      "referenceDistancePercent": 6.241210113448144,
+      "boundaryCase": "above",
+      "expectedTotal": 0,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "6.241210113448144",
+        "timeframe": "1D",
+        "valueTo": "6.241210113448144",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.87,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "technicalKey": "SRS@15:15",
+          "support": 300,
+          "distancePercent": 6.241210113448144,
+          "availableSupportKeys": [
+            "SRS@15:15"
+          ]
+        }
+      ],
+      "referenceDistancePercent": 6.241210113448144,
+      "boundaryCase": "exact_both",
+      "expectedTotal": 1,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "6.242210113448144",
+        "timeframe": "1D",
+        "valueTo": "6.243210113448144",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.8,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [],
+      "referenceDistancePercent": 6.241210113448144,
+      "boundaryCase": "above",
+      "expectedTotal": 0,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "gt",
+        "value": "0.8022022075557239",
+        "timeframe": "1D"
+      },
+      "elapsedSeconds": 1.45,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "technicalKey": "SRVS",
+          "support": 317.399993896484,
+          "distancePercent": 0.8032022075557239,
+          "availableSupportKeys": [
+            "SRVS"
+          ]
+        }
+      ],
+      "referenceDistancePercent": 0.8032022075557239,
+      "boundaryCase": "below",
+      "expectedTotal": 1,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "gt",
+        "value": "0.8042022075557239",
+        "timeframe": "1D"
+      },
+      "elapsedSeconds": 1.34,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [],
+      "referenceDistancePercent": 0.8032022075557239,
+      "boundaryCase": "above",
+      "expectedTotal": 0,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "gte",
+        "value": "0.8032022075557239",
+        "timeframe": "1D"
+      },
+      "elapsedSeconds": 1.3,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "technicalKey": "SRVS",
+          "support": 317.399993896484,
+          "distancePercent": 0.8032022075557239,
+          "availableSupportKeys": [
+            "SRVS"
+          ]
+        }
+      ],
+      "referenceDistancePercent": 0.8032022075557239,
+      "boundaryCase": "exact",
+      "expectedTotal": 1,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "gte",
+        "value": "0.8042022075557239",
+        "timeframe": "1D"
+      },
+      "elapsedSeconds": 1.26,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [],
+      "referenceDistancePercent": 0.8032022075557239,
+      "boundaryCase": "above",
+      "expectedTotal": 0,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "lt",
+        "value": "0.8042022075557239",
+        "timeframe": "1D"
+      },
+      "elapsedSeconds": 1.38,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "technicalKey": "SRVS",
+          "support": 317.399993896484,
+          "distancePercent": 0.8032022075557239,
+          "availableSupportKeys": [
+            "SRVS"
+          ]
+        }
+      ],
+      "referenceDistancePercent": 0.8032022075557239,
+      "boundaryCase": "above",
+      "expectedTotal": 1,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "lt",
+        "value": "0.8022022075557239",
+        "timeframe": "1D"
+      },
+      "elapsedSeconds": 1.29,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [],
+      "referenceDistancePercent": 0.8032022075557239,
+      "boundaryCase": "below",
+      "expectedTotal": 0,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "lte",
+        "value": "0.8032022075557239",
+        "timeframe": "1D"
+      },
+      "elapsedSeconds": 1.29,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "technicalKey": "SRVS",
+          "support": 317.399993896484,
+          "distancePercent": 0.8032022075557239,
+          "availableSupportKeys": [
+            "SRVS"
+          ]
+        }
+      ],
+      "referenceDistancePercent": 0.8032022075557239,
+      "boundaryCase": "exact",
+      "expectedTotal": 1,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "lte",
+        "value": "0.8022022075557239",
+        "timeframe": "1D"
+      },
+      "elapsedSeconds": 1.38,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [],
+      "referenceDistancePercent": 0.8032022075557239,
+      "boundaryCase": "below",
+      "expectedTotal": 0,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "eq",
+        "value": "0.8032022075557239",
+        "timeframe": "1D"
+      },
+      "elapsedSeconds": 1.52,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "technicalKey": "SRVS",
+          "support": 317.399993896484,
+          "distancePercent": 0.8032022075557239,
+          "availableSupportKeys": [
+            "SRVS"
+          ]
+        }
+      ],
+      "referenceDistancePercent": 0.8032022075557239,
+      "boundaryCase": "exact",
+      "expectedTotal": 1,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "eq",
+        "value": "0.8042022075557239",
+        "timeframe": "1D"
+      },
+      "elapsedSeconds": 1.42,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [],
+      "referenceDistancePercent": 0.8032022075557239,
+      "boundaryCase": "above",
+      "expectedTotal": 0,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "between",
+        "value": "0.8032022075557239",
+        "timeframe": "1D",
+        "valueTo": "0.8032022075557239"
+      },
+      "elapsedSeconds": 1.41,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "technicalKey": "SRVS",
+          "support": 317.399993896484,
+          "distancePercent": 0.8032022075557239,
+          "availableSupportKeys": [
+            "SRVS"
+          ]
+        }
+      ],
+      "referenceDistancePercent": 0.8032022075557239,
+      "boundaryCase": "exact_both",
+      "expectedTotal": 1,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "between",
+        "value": "0.8042022075557239",
+        "timeframe": "1D",
+        "valueTo": "0.8052022075557239"
+      },
+      "elapsedSeconds": 1.36,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": [],
+      "referenceDistancePercent": 0.8032022075557239,
+      "boundaryCase": "above",
+      "expectedTotal": 0,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "gt",
+        "value": "6.241210113448144",
+        "timeframe": "1D",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.75,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "symbols": [],
+      "referenceDistancePercent": 6.241210113448144,
+      "boundaryCase": "exact_strict",
+      "expectedTotal": 0,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "lt",
+        "value": "6.241210113448144",
+        "timeframe": "1D",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.82,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "symbols": [],
+      "referenceDistancePercent": 6.241210113448144,
+      "boundaryCase": "exact_strict",
+      "expectedTotal": 0,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "gt",
+        "value": "0.8032022075557239",
+        "timeframe": "1D"
+      },
+      "elapsedSeconds": 1.42,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "symbols": [],
+      "referenceDistancePercent": 0.8032022075557239,
+      "boundaryCase": "exact_strict",
+      "expectedTotal": 0,
+      "passed": true
+    },
+    {
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "lt",
+        "value": "0.8032022075557239",
+        "timeframe": "1D"
+      },
+      "elapsedSeconds": 1.29,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "symbols": [],
+      "referenceDistancePercent": 0.8032022075557239,
+      "boundaryCase": "exact_strict",
+      "expectedTotal": 0,
+      "passed": true
+    }
+  ],
+  "pivotTests": [
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "1D",
+        "length": "1",
+        "length2": "1"
+      },
+      "elapsedSeconds": 0.84,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "technicalKey": "SRS@1:1",
+          "support": 312.8,
+          "distancePercent": 2.2408350782885944,
+          "availableSupportKeys": [
+            "SRS@1:1"
+          ]
+        }
+      ],
+      "accuracyStatus": "verified_returned_support_arithmetic"
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "1D",
+        "length": "5",
+        "length2": "5"
+      },
+      "elapsedSeconds": 0.81,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "technicalKey": "SRS@5:5",
+          "support": 300.57,
+          "distancePercent": 6.063068412663697,
+          "availableSupportKeys": [
+            "SRS@5:5"
+          ]
+        }
+      ],
+      "accuracyStatus": "verified_returned_support_arithmetic"
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "1D",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.8,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "technicalKey": "SRS@15:15",
+          "support": 300,
+          "distancePercent": 6.241210113448144,
+          "availableSupportKeys": [
+            "SRS@15:15"
+          ]
+        }
+      ],
+      "accuracyStatus": "verified_returned_support_arithmetic"
+    },
+    {
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "1D",
+        "length": "100",
+        "length2": "100"
+      },
+      "elapsedSeconds": 0.84,
+      "total": 1,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": [
+        {
+          "symbol": "AAPL",
+          "price": 319.97,
+          "technicalKey": "SRS@100:100",
+          "support": 169.210006713867,
+          "distancePercent": 47.116915112708384,
+          "availableSupportKeys": [
+            "SRS@100:100"
+          ]
+        }
+      ],
+      "accuracyStatus": "verified_returned_support_arithmetic"
+    }
+  ],
+  "secondarySymbolTimeframeChecks": [
+    {
+      "query": "NVDA",
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "1",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 0.84,
+      "total": 0,
+      "warnings": [
+        "The candle lake does not cover the 1 timeframe, so those conditions cannot be evaluated."
+      ],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": []
+    },
+    {
+      "query": "NVDA",
+      "filter": {
+        "field": "srSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "240",
+        "length": "15",
+        "length2": "15"
+      },
+      "elapsedSeconds": 1.58,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 1,
+        "evaluated": 1,
+        "complete": true
+      },
+      "rows": []
+    },
+    {
+      "query": "NVDA",
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "1"
+      },
+      "elapsedSeconds": 2.11,
+      "total": 0,
+      "warnings": [
+        "The scanner snapshot does not maintain SRVS|1, SRVR|1. Choose a timeframe the snapshot covers."
+      ],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": []
+    },
+    {
+      "query": "NVDA",
+      "filter": {
+        "field": "srVolumeSupportDistance",
+        "operator": "between",
+        "value": "-100000",
+        "valueTo": "100000",
+        "timeframe": "240"
+      },
+      "elapsedSeconds": 0.84,
+      "total": 0,
+      "warnings": [],
+      "localSeries": {
+        "candidates": 0,
+        "evaluated": 0,
+        "complete": true
+      },
+      "rows": []
+    }
+  ],
+  "summary": {
+    "requestCount": 56,
+    "timeframeCombinationsTested": 20,
+    "timeframeCombinationsWithAuditableLevel": 10,
+    "timeframesWithExplicitUnsupportedWarnings": [
+      "1",
+      "5",
+      "15",
+      "30"
+    ],
+    "timeframesWithMissingSupportForAaplAndNvda": [
+      "240"
+    ],
+    "operatorAssertionCount": 28,
+    "operatorAssertionsPassed": 28,
+    "pivotConfigurationsAuditable": 4,
+    "definiteArithmeticOrOperatorFailures": 0,
+    "scopeCaveat": "Audits validate filtering arithmetic against returned live technical levels; source-candle indicator accuracy is a separate local test. Missing live timeframe data prevents accuracy verification for those options."
+  },
+  "finishedAtUtc": "2026-09-06T09:10:14.525339+00:00"
+}
