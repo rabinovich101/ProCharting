@@ -1,3 +1,37 @@
+# Expo Go SDK 57 compatibility (2026-09-06)
+
+## Plan
+
+The mobile app was pinned to SDK 55, while the user's installed Expo Go supports
+SDK 57. Upgrade the independent mobile runtime to the official SDK 57 dependency
+matrix; keep the Watchlist layout and feature boundaries unchanged.
+
+- [x] Confirm the SDK mismatch and official Expo 57 / React Native dependency versions.
+- [x] Upgrade mobile dependencies and regenerate the lockfile.
+- [x] Update startup instructions and architecture version references.
+- [x] Validate dependencies, TypeScript, lint, unit tests, and all platform bundles.
+- [x] Check Watchlist in Playwright/DevTools and Expo Go 57 using XcodeBuildMCP.
+- [x] Commit, push, and remove temporary QA artifacts.
+
+## Review
+
+Upgraded to Expo 57.0.20, React Native 0.86.3, React 19.2.3 and compatible native
+modules. Explicitly aligned the Expo DOM WebView peer because pnpm retained its
+SDK 55 version across the upgrade. Expo-required TypeScript 6 uses TypeScript-ESLint
+8 with the existing ESLint 8 legacy configuration. The Watchlist source/layout
+is unchanged; setup instructions now describe current Expo Go and clearing Metro.
+
+Validation: Expo dependency check and all 21 Expo Doctor checks pass; TypeScript,
+ESLint, 7 unit tests, and 6 Playwright tests pass. Web/iOS/Android production
+bundles export successfully. Chrome DevTools reports no runtime/log errors.
+XcodeBuildMCP verified the app on iPhone 17 Pro / iOS 26.5 with Expo Go 57.0.9:
+startup, Apple search, AAPL quote details, close, and cancel all pass. The served
+manifest confirms SDK 57.0.0 / runtime exposdk:57.0.0, and native logs contain no
+compatibility or app-runtime errors. Android was bundled, not device-tested.
+No changes to the existing web app or `.env` files.
+
+---
+
 # React Native Watchlist app (2026-09-06)
 
 ## Plan

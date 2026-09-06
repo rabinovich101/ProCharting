@@ -2,8 +2,10 @@
 
 ## Native mobile application — Watchlist first (September 2026)
 
-`app/mobile` is an independent Expo SDK 55 / React Native 0.83 / React 19.2
+`app/mobile` is an independent Expo SDK 57 / React Native 0.86 / React 19.2.3
 application with its own pnpm boundary and lockfile, alongside `app/procharts`.
+The native runtime targets the current Expo Go SDK 57 client. Mobile uses TypeScript 6
+and TypeScript-ESLint 8 while retaining the repository's ESLint 8 legacy configuration.
 It starts directly on Watchlist. `app/` composes providers and the feature;
 `features/watchlist/` owns data, selection logic, and native views; `components/`
 and `theme/` own shared mobile primitives and mobile-only design tokens.
