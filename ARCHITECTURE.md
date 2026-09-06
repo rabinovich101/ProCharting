@@ -5321,7 +5321,13 @@ local storage, or broadcast to another tab.
 The reset page validates the recovery session explicitly, updates the password,
 and reports completion only after global sign-out successfully revokes refresh
 sessions. A failed sign-out is a distinct retry-only state and never repeats the
-password update. Already-issued access JWTs can remain valid until their expiry
+password update. Before the first sign-out, the validated recovery client's current
+access token is retained in memory, including any refresh during password update.
+The SDK clears its local session even when remote revocation fails; retry therefore
+calls the same global logout endpoint with that retained user token instead of
+silently succeeding without a request. It uses no service key, restores no session,
+and clears the token on completion or unmount.
+Already-issued access JWTs can remain valid until their expiry
 (the supported runtime defaults to 3,600 seconds), so operators must keep that
 expiry bounded and use signing-key rotation only for incident response. The
 `/auth/*` boundary is no-store/no-referrer, excludes analytics, denies framing
@@ -6564,8 +6570,8 @@ Grep gate for this subsystem, alongside the color one:
 
 The chart page has one alternate frame, and viewport selection still lives entirely in
 `app/procharts/app/globals.css` — no component calls `matchMedia` or branches its tree on
-width. The transient mobile-drawer flag records an explicit command-palette action, not
-the viewport; CSS decides whether that page is a desktop panel or drawer. Two frame tokens on `.chart-terminal`
+width. The transient mobile-drawer flag records an explicit command-palette or bottom-navigation
+action, not the viewport; CSS decides whether that page is a desktop panel or drawer. Two frame tokens on `.chart-terminal`
 carry it: `--chart-topbar-height` (38px at every width — the *whole* bar,
 hairline included) and `--chart-rail-width` (52px, redeclared 44px in the mobile
 block). Everything that has to line up with the frame reads those tokens rather
@@ -6573,8 +6579,8 @@ than repeating the number: the drawing rail and its flyout's `left`, the
 viewport-clamped `position: fixed` menus' `top`, and the legend `max-width`
 clamps.
 
-The `@media (max-width: 767px)` block sits **last in the file** on purpose. It
-overrides base rules of equal specificity. Source order makes the mobile display rules
+The mobile frame and account-navigation `@media (max-width: 767px)` blocks follow
+their base rules to override equal specificity. Source order makes the mobile display rules
 win; the only `!important` declarations override the widget widths that are necessarily
 inline because desktop users can resize the panel.
 
@@ -6614,6 +6620,38 @@ What the block changes:
   text selection and the normal callout. Touch-active/recent canvas metadata
   suppresses the desktop chart context menu and compatibility hover tail during
   a phone gesture without changing normal desktop mouse or finger drawing taps.
+
+#### Mobile navigation and account access
+
+`features/chart/components/mobile-navigation.tsx` renders Watchlist, Chart,
+Explore, Community, and Menu. CSS shows this navigation only at <=767px as a
+separate flex row: 56px controls, bottom safe-area padding, and a top hairline.
+The chart receives the remaining viewport height. Watchlist and Community reuse
+the existing widget destinations, including their current availability; Explore
+uses `/scanner`. `ChartWorkspace` records the initiating More or navigation button
+in `mobileWidgetReturnFocusRef` so closing a drawer returns focus to that control.
+
+The Menu flag is transient state in `ChartWorkspace`. Signed-in users receive the
+lazily loaded `features/chart/components/account-menu.tsx`: a native modal dialog
+with account identity, Chart settings, Help center, and Log out. Native modality
+makes the chart inert; explicit Tab wrapping and unmount cleanup keep keyboard
+focus in the menu and restore the initiating control. Guests receive the existing
+`features/auth/components/AuthDialog.tsx` with `presentation="menu"`; its welcome
+chooser offers the supported Google and GitHub providers, then Email and Sign up.
+Email, registration, and recovery use the same form logic as the website dialog,
+including its existing focus isolation and restoration.
+
+Both presentations reuse the Supabase browser singleton, the same-origin auth
+gateway, callbacks, and account database. This interface adds no database or
+configuration changes. A successful sign-in closes Menu on an identity transition;
+repeated `SIGNED_IN` events on window focus keep an already-open account menu open.
+Successful logout with Menu open reveals the guest chooser. Logout failures follow
+the shared client's actual session state: a retained session keeps the account
+menu and error visible. Supabase SDK 2.114 can remove the persisted local session
+even when server logout returns 503; that state shows the guest chooser with
+"You are logged out on this device. Other sessions could not be signed out."
+The interface never restores removed tokens or maintains parallel authentication.
+An in-flight guard prevents duplicate logout requests.
 
 `app/procharts/tests/e2e/mobile-chart-shell.spec.ts` pins the default frame at 393×852 —
 no document scroll, a ≤40px bar that does not overflow, a 44px rail whose last

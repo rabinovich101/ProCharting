@@ -3676,3 +3676,90 @@ html, body {
   cursor: default;
   opacity: 0.45;
 }
+
+/* ---------- mobile account menu and shared sign-in chooser ---------- */
+.pc-account-symbols { height: 0; overflow: hidden; position: absolute; width: 0; }
+.pc-account-stage { max-width: 402px; }
+.pc-account-screen {
+  background: var(--surface-0);
+  color: var(--text-strong);
+  display: flex;
+  flex-direction: column;
+  min-height: 740px;
+  width: 100%;
+}
+.pc-account-screen-short { min-height: 420px; }
+.pc-account-header { flex: 0 0 auto; padding: var(--space-4) var(--space-4) 0; }
+.pc-account-back,
+.pc-account-provider,
+.pc-account-row,
+.pc-account-nav-item,
+.pc-account-link {
+  border: 1px solid transparent;
+  color: var(--text-strong);
+  cursor: pointer;
+  font-family: var(--font-ui);
+  transition: background var(--motion-ui), color var(--motion-ui), border-color var(--motion-ui);
+}
+.pc-account-back,
+.pc-account-provider,
+.pc-account-row {
+  align-items: center;
+  border-radius: var(--radius-md);
+  display: flex;
+  font-size: var(--type-body-lg-size);
+  font-weight: var(--type-body-lg-weight);
+  gap: var(--space-6);
+  line-height: var(--type-body-lg-leading);
+}
+.pc-account-back { background: transparent; min-height: 44px; padding: 0 var(--space-4); }
+.pc-account-back svg,
+.pc-account-provider svg,
+.pc-account-row svg,
+.pc-account-nav-item svg {
+  fill: none;
+  flex: 0 0 auto;
+  height: 22px;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+  width: 22px;
+}
+.pc-account-auth-body { flex: 1; padding: var(--space-9) var(--space-7); }
+.pc-account-welcome { align-items: center; display: flex; flex-direction: column; gap: var(--space-4); margin-bottom: 40px; text-align: center; }
+.pc-account-logo { background: var(--text-strong); height: 44px; mask: url('../../app/procharts/public/procharts_logo_transparent_vector.svg') center / contain no-repeat; width: 178px; }
+.pc-account-welcome h2,
+.pc-account-identity h2 {
+  font-size: var(--type-heading-sm-size);
+  font-weight: var(--type-heading-sm-weight);
+  line-height: var(--type-heading-sm-leading);
+  margin: 0;
+}
+.pc-account-providers { display: grid; gap: var(--space-7); }
+.pc-account-provider { background: var(--surface-1); min-height: 48px; padding: 0 var(--space-7); width: 100%; }
+.pc-account-google { font-size: var(--type-heading-md-size); font-weight: var(--type-body-strong-weight); text-align: center; width: 22px; }
+.pc-account-github { background: var(--text-strong); flex: 0 0 22px; height: 22px; mask: url('../../app/procharts/public/auth/github.svg') center / 18px 18px no-repeat; width: 22px; }
+.pc-account-divider { align-items: center; color: var(--text-muted); display: flex; font-size: var(--type-caption-size); gap: var(--space-6); line-height: var(--type-caption-leading); margin: var(--space-9) 0; }
+.pc-account-divider::before,
+.pc-account-divider::after { background: var(--border-subtle); content: ''; flex: 1; height: 1px; }
+.pc-account-footer { align-items: center; border-top: 1px solid var(--border-subtle); display: flex; flex: 0 0 auto; flex-wrap: wrap; font-size: var(--type-caption-size); gap: var(--space-2); justify-content: center; line-height: var(--type-caption-leading); min-height: calc(64px + env(safe-area-inset-bottom)); padding: var(--space-4) var(--space-7) calc(var(--space-4) + env(safe-area-inset-bottom)); }
+.pc-account-link { background: transparent; border-radius: var(--radius-xs); color: var(--accent); font-size: inherit; min-height: 44px; padding: 0 var(--space-2); }
+.pc-account-nav { background: var(--surface-1); border-top: 1px solid var(--border-subtle); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 402px; padding: 0 max(var(--space-2), env(safe-area-inset-right)) env(safe-area-inset-bottom) max(var(--space-2), env(safe-area-inset-left)); }
+.pc-account-nav-item { align-items: center; background: transparent; border-radius: var(--radius-xs); color: var(--text-muted); display: flex; flex-direction: column; font-size: var(--type-label-dense-size); font-weight: var(--type-label-dense-weight); gap: var(--space-2); justify-content: center; line-height: var(--type-label-dense-leading); min-height: 56px; min-width: 0; padding: var(--space-2) 0; }
+.pc-account-menu-body { padding: var(--space-9) var(--space-7); }
+.pc-account-identity { align-items: center; display: flex; gap: var(--space-6); margin-bottom: var(--space-9); }
+.pc-account-avatar { align-items: center; background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: var(--radius-circle); display: flex; flex: 0 0 auto; height: 44px; justify-content: center; width: 44px; }
+.pc-account-identity p { color: var(--text-muted); font-size: var(--type-caption-size); line-height: var(--type-caption-leading); margin: var(--space-2) 0 0; }
+.pc-account-row { background: transparent; min-height: 48px; padding: 0 var(--space-6); text-align: left; width: 100%; }
+.pc-account-chevron { color: var(--text-muted); margin-left: auto; }
+.pc-account-error { color: var(--negative); font-size: var(--type-caption-size); line-height: var(--type-caption-leading); margin: var(--space-7) 0 0; }
+.pc-account-states { display: grid; gap: var(--space-7); grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link):hover,
+:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link).is-hover { background: var(--surface-2); color: var(--text-strong); }
+:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link):active,
+:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link).is-active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--text-strong); }
+:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link):focus-visible,
+:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link).is-focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link):disabled,
+:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link).is-disabled { cursor: default; opacity: 0.45; }

@@ -1,5 +1,6 @@
 'use client';
 
+import { ChevronLeft, Mail } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 
 import { getSupabaseBrowserClient } from '../lib/supabaseBrowserClient';
@@ -20,6 +21,8 @@ import { PasswordField } from './PasswordField';
 
 interface AuthDialogProps {
   mode: AuthMode;
+  presentation?: 'dialog' | 'menu';
+  notice?: string;
   /** Feature that triggered the gate, e.g. "indicators" → "Sign up to use indicators." */
   actionLabel?: string;
   initialEmail?: string;
@@ -82,6 +85,8 @@ const AUTH_VIEW_COPY: Record<
 
 export function AuthDialog({
   mode,
+  presentation = 'dialog',
+  notice = '',
   actionLabel = '',
   initialEmail = '',
   onClose,
@@ -92,12 +97,14 @@ export function AuthDialog({
   const dialogRef = useRef<HTMLFormElement>(null);
   const doneButtonRef = useRef<HTMLButtonElement>(null);
   const emailInputRef = useRef<HTMLInputElement>(null);
+  const firstProviderRef = useRef<HTMLButtonElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const onCloseRef = useRef(onClose);
   const requestInFlightRef = useRef(false);
   onCloseRef.current = onClose;
 
   const [view, setView] = useState<AuthView>(mode);
+  const [emailSelected, setEmailSelected] = useState(false);
   const [form, setForm] = useState<AuthFormState>(() => ({
     ...EMPTY_AUTH_FORM,
     email: initialEmail,
@@ -110,6 +117,8 @@ export function AuthDialog({
   const isLogin = view === 'login';
   const isSignup = view === 'signup';
   const isForgotPassword = view === 'forgot-password';
+  const isMenu = presentation === 'menu';
+  const providerStep = isMenu && !emailSelected && !isForgotPassword;
   const passwordReport = useMemo(
     () =>
       getPasswordSecurityReport(form.password, {
@@ -126,6 +135,7 @@ export function AuthDialog({
     setMessage(supabase ? '' : NOT_CONNECTED_MESSAGE);
     setStatusTone('info');
     setRecoverySent(false);
+    setEmailSelected(false);
     requestInFlightRef.current = false;
   }, [initialEmail, mode, supabase]);
 
@@ -205,12 +215,13 @@ export function AuthDialog({
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
-      if (recoverySent) doneButtonRef.current?.focus();
+      if (providerStep) firstProviderRef.current?.focus();
+      else if (recoverySent) doneButtonRef.current?.focus();
       else if (view === 'signup') nameInputRef.current?.focus();
       else emailInputRef.current?.focus();
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [view, recoverySent]);
+  }, [view, recoverySent, providerStep]);
 
   const setStatus = (nextMessage: string, tone: AuthStatusTone) => {
     setMessage(nextMessage);
@@ -219,6 +230,7 @@ export function AuthDialog({
 
   const switchView = (nextView: AuthView) => {
     setView(nextView);
+    setEmailSelected(true);
     setForm((current) => ({ ...EMPTY_AUTH_FORM, email: current.email }));
     setRecoverySent(false);
     setStatus(supabase ? '' : NOT_CONNECTED_MESSAGE, 'info');
@@ -258,6 +270,7 @@ export function AuthDialog({
 
   const handleAuthSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (providerStep) return;
     const email = form.email.trim();
 
     if (!email) {
@@ -361,6 +374,7 @@ export function AuthDialog({
     <div
       ref={backdropRef}
       className="header-modal-backdrop auth-dialog-backdrop"
+      data-presentation={presentation}
       onMouseDown={() => onCloseRef.current()}
     >
       <form
@@ -371,36 +385,70 @@ export function AuthDialog({
         aria-describedby="auth-dialog-description"
         aria-label={copy.dialogLabel}
         data-view={view}
+        data-presentation={presentation}
+        data-provider-step={providerStep ? 'true' : undefined}
         onMouseDown={(event) => event.stopPropagation()}
         onSubmit={(event) => void handleAuthSubmit(event)}
       >
+        {isMenu ? (
+          <div className="account-screen-header">
+            <button
+              type="button"
+              className="account-back"
+              disabled={loading}
+              onClick={() => {
+                if (providerStep) onCloseRef.current();
+                else if (isForgotPassword) switchView('login');
+                else {
+                  setEmailSelected(false);
+                  setView('login');
+                  setForm((current) => ({ ...current, password: '' }));
+                  setStatus(supabase ? '' : NOT_CONNECTED_MESSAGE, 'info');
+                }
+              }}
+            >
+              <ChevronLeft size={22} aria-hidden="true" />
+              <span>Back</span>
+            </button>
+          </div>
+        ) : null}
         <div className="header-modal-title auth-dialog-title">
           <div className="auth-dialog-title-copy">
-            <span>{copy.eyebrow}</span>
-            <h2 id="auth-dialog-title">{copy.title}</h2>
-            <small id="auth-dialog-description">{copy.description}</small>
+            {isMenu ? <span className="account-brand" aria-hidden="true" /> : <span>{copy.eyebrow}</span>}
+            <h2 id="auth-dialog-title">{providerStep ? 'Welcome to ProCharting' : copy.title}</h2>
+            <small id="auth-dialog-description" hidden={providerStep}>
+              {copy.description}
+            </small>
           </div>
-          <button
-            type="button"
-            aria-label="Close account access"
-            onClick={() => onCloseRef.current()}
-          >
-            ×
-          </button>
+          {!isMenu ? (
+            <button
+              type="button"
+              aria-label="Close account access"
+              onClick={() => onCloseRef.current()}
+            >
+              ×
+            </button>
+          ) : null}
         </div>
 
         <div className="auth-dialog-body">
+          {notice ? (
+            <p className="auth-dialog-status" data-tone="error" role="alert">
+              {notice}
+            </p>
+          ) : null}
           {actionLabel && !isForgotPassword ? (
             <span className="auth-dialog-context">
               Account access required <strong>{actionLabel}</strong>
             </span>
           ) : null}
 
-          {!isForgotPassword ? (
+          {!isForgotPassword && (!isMenu || providerStep) ? (
             <>
               <div className="auth-provider-list" aria-label="Single sign-on options">
-                {AUTH_OAUTH_PROVIDERS.map((option) => (
+                {AUTH_OAUTH_PROVIDERS.map((option, index) => (
                   <button
+                    ref={index === 0 ? firstProviderRef : undefined}
                     key={option.provider}
                     type="button"
                     className={`auth-provider-button ${option.provider}`}
@@ -416,13 +464,23 @@ export function AuthDialog({
               </div>
               <span className="auth-dialog-divider" aria-hidden="true">
                 <span />
-                <small>Or continue with email</small>
+                <small>{providerStep ? 'or sign in with' : 'Or continue with email'}</small>
                 <span />
               </span>
             </>
           ) : null}
 
-          {recoverySent ? (
+          {providerStep ? (
+            <button
+              type="button"
+              className="auth-provider-button account-email-option"
+              disabled={loading}
+              onClick={() => setEmailSelected(true)}
+            >
+              <Mail size={22} aria-hidden="true" />
+              <span>Email</span>
+            </button>
+          ) : recoverySent ? (
             <div className="auth-recovery-confirmation">
               <span className="auth-recovery-mark" aria-hidden="true">
                 ✓
@@ -517,7 +575,7 @@ export function AuthDialog({
             </div>
           ) : null}
 
-          {!isForgotPassword ? (
+          {!isForgotPassword && !providerStep ? (
             <p className="auth-dialog-fineprint">
               Password and social sign-in use the same protected account. Your chart workspace stays
               connected whichever method you choose.
@@ -526,7 +584,19 @@ export function AuthDialog({
         </div>
 
         <div className="settings-footer auth-dialog-footer">
-          {isForgotPassword ? (
+          {providerStep ? (
+            <span className="account-signup-prompt">
+              Don't have an account?{' '}
+              <button
+                type="button"
+                className="account-link"
+                disabled={loading}
+                onClick={() => switchView('signup')}
+              >
+                Sign up
+              </button>
+            </span>
+          ) : isForgotPassword ? (
             <>
               <button type="button" disabled={loading} onClick={() => switchView('login')}>
                 Back to log in

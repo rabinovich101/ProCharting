@@ -953,7 +953,7 @@ components:
     height: 100dvh
     overflow: hidden
     overscrollBehavior: none
-    grid: "bar {frame.topbar-height} / rail {frame.rail-width-mobile} + chart"
+    grid: "bar {frame.topbar-height} / rail {frame.rail-width-mobile} + chart / navigation 56px + safe-area"
     widgetBar: hidden
   mobile-shell-bar:
     height: "{frame.topbar-height}"
@@ -974,6 +974,91 @@ components:
     button: "44 x 38"
     overflowY: auto
     padding: "{spacing.s2} 0 calc({spacing.s2} + env(safe-area-inset-bottom))"
+  account-mobile-nav:
+    breakpoint: "<=767px"
+    backgroundColor: "{colors.surface-1}"
+    borderTop: "1px solid {colors.border-subtle}"
+    columns: "repeat(5, minmax(0, 1fr))"
+    minHeight: "56px + env(safe-area-inset-bottom)"
+    destinations: "Watchlist, Chart, Explore, Community, Menu"
+  account-mobile-nav-item:
+    backgroundColor: transparent
+    textColor: "{colors.text-muted}"
+    typography: "{typography.label-dense}"
+    rounded: "{rounded.xs}"
+    border: "1px solid transparent"
+    minHeight: 56px
+    iconSize: 22px
+    gap: "{spacing.s2}"
+  account-surface:
+    backgroundColor: "{colors.surface-0}"
+    textColor: "{colors.text-strong}"
+    mobile: "full viewport, 100dvh, no border or radius"
+    desktopMaxWidth: 402px
+    backMinHeight: 44px
+    headerPadding: "{spacing.s4} {spacing.s4} 0"
+    bodyPadding: "{spacing.s9} {spacing.s7}"
+  account-welcome:
+    logo: "existing wordmark as monochrome mask, 178 x 44px, contain"
+    logoColor: "{colors.text-strong}"
+    typography: "{typography.heading-sm}"
+    alignment: center
+    gap: "{spacing.s4}"
+    marginBottom: 40px
+  account-provider:
+    backgroundColor: "{colors.surface-1}"
+    textColor: "{colors.text-strong}"
+    typography: "{typography.body-lg}"
+    rounded: "{rounded.md}"
+    border: "1px solid transparent"
+    minHeight: 48px
+    width: "100%"
+    padding: "0 {spacing.s7}"
+    gap: "{spacing.s6}"
+    iconSize: 22px
+    stackGap: "{spacing.s7}"
+    githubMark: "existing asset as 18px monochrome mask in 22px box, {colors.text-strong}"
+  account-divider:
+    textColor: "{colors.text-muted}"
+    typography: "{typography.caption}"
+    border: "1px {colors.border-subtle} lines either side"
+    margin: "{spacing.s9} 0"
+    gap: "{spacing.s6}"
+  account-footer:
+    borderTop: "1px solid {colors.border-subtle}"
+    typography: "{typography.caption}"
+    minHeight: "64px + env(safe-area-inset-bottom)"
+    linkColor: "{colors.accent}"
+    linkMinHeight: 44px
+  account-identity:
+    avatar: "44px circle, {colors.accent-soft}, 40% accent hairline"
+    typography: "{typography.heading-sm}"
+    subtitle: "{typography.caption}, {colors.text-muted}"
+    gap: "{spacing.s6}"
+    marginBottom: "{spacing.s9}"
+  account-row:
+    extends: account-provider
+    backgroundColor: transparent
+    padding: "0 {spacing.s6}"
+  account-action-hover:
+    appliesTo: "provider, row, back, footer link, mobile-nav-item"
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-strong}"
+  account-action-active:
+    appliesTo: "provider, row, back, footer link, mobile-nav-item"
+    backgroundColor: "{colors.accent-soft}"
+    textColor: "{colors.text-strong}"
+    border: "1px solid color-mix(in srgb, {colors.accent} 40%, transparent)"
+  account-action-focused:
+    outline: "2px solid {colors.focus-ring}"
+    outlineOffset: 2px
+  account-action-disabled:
+    opacity: 0.45
+    cursor: default
+  account-error:
+    textColor: "{colors.negative}"
+    typography: "{typography.caption}"
+    marginTop: "{spacing.s7}"
 
 # ---------------------------------------------------------------------------
 # Admin console — a SEPARATE, single-theme system from the terminal above.
@@ -1551,6 +1636,46 @@ Dialog shell for pickers, settings, auth.
   sit shoulder to shoulder. A muted `{typography.label-dense}` hint under the
   row states the K/M/B/T grammar, and a `chip` clears the axis once it holds a
   value.
+
+### Account menu and mobile sign-in (`account-surface`)
+
+Drawn in `gallery/components/account-menu.html`, reviewed against the supplied
+TradingView mobile recording. The existing ProCharting wordmark keeps its 2100:520
+aspect ratio inside a 178 x 44px box and renders as a `text-strong` monochrome mask.
+The GitHub mark uses the same token and its existing asset as an 18px mask inside
+a 22px box. Both marks remain legible in either theme without changing shared
+branding or other authentication dialogs.
+
+- **Menu is always available.** At <=767px, the bottom navigation contains
+  Watchlist, Chart, Explore, Community, and Menu in five equal columns. It reserves
+  56px plus the bottom safe area and uses 22px icons with `label-dense` labels.
+  Chart is the initial selected destination. Existing destinations retain their
+  current availability; a navigation label does not promise a new product feature.
+- **Guests see the welcome chooser.** Back sits at the top left. A centered brand
+  and `heading-sm` welcome precede Google and GitHub rows, then the muted
+  "or sign in with" divider and Email row. Rows are 48px tall with 16px side
+  padding, 12px icon gap, and 8px radius; the provider stack has a 16px gap.
+- **Registration stays at the bottom.** The footer has a subtle top hairline,
+  64px minimum height plus the safe area, and a 44px Sign up target. The body can
+  scroll in short viewports without making Back or the footer unreachable.
+- **Authentication is shared with the website.** Email, Sign up, and password
+  recovery reuse the existing form, Supabase client, callbacks, and session.
+  Provider choices remain limited to those already supported by this project.
+- **Signed-in users see their account.** A 44px avatar sits beside the account
+  name and muted subtitle, followed by 48px Chart settings, Help center, and
+  Log out rows. Logout errors follow the shared client's actual session state.
+  If the session remains, the account menu shows the error in `negative` caption
+  text. If the auth client already removed the local session, the guest chooser
+  explains: "You are logged out on this device. Other sessions could not be signed
+  out." The interface must not imply that remote session revocation succeeded.
+- **The account menu uses a modal dialog.** Mobile fills `100dvh`; desktop is
+  capped at 402px. Native dialog semantics contain keyboard focus, support Escape,
+  and return focus to the trigger. This full-screen account route is distinct
+  from the chart's anchored command dropdowns.
+- **States use the shared grammar.** Hover fills `surface-2`, active fills
+  `accent-soft` with a 40% accent hairline, focus has a 2px `focus-ring` outline,
+  and disabled or busy actions have 45% opacity. Gallery forces each state
+  statically and supports both themes through its normal theme toggle.
 
 ### Auth gate (`auth-gate`)
 
@@ -2401,24 +2526,28 @@ action unreachable.
 
 ### The mobile chart shell (`mobile-shell`)
 
-Drawn in `gallery/components/mobile-shell.html`. Three parts, no fourth:
+The chart region is drawn in `gallery/components/mobile-shell.html`; its bottom
+navigation and account routes are drawn in `gallery/components/account-menu.html`.
 
 ```
 ┌───────────────────────────────────────┐
-│ [◎ COST ▾] ● 1D ▮ ƒ ······ [Log in][Sign up] │  38px, one row
+│ [◎ COST ▾] ● 1D ▮ ƒ             More │  38px, one row
 ├────┬──────────────────────────────────┤
 │ ▮  │                                  │
-│ ▮  │            chart                 │  100dvh − 38px
+│ ▮  │            chart                 │  remaining height
 │ ▮  │                                  │
-└────┴──────────────────────────────────┘
-  44px rail
+├────┴──────────────────────────────────┤
+│ Watchlist  Chart  Explore Community Menu│ 56px + safe area
+└───────────────────────────────────────┘
+  44px drawing rail
 ```
 
 - **The shell is `100dvh` and `overflow: hidden`.** Never `100vh` — mobile Safari
   resolves `vh` against the URL-bar-expanded viewport, so `100vh` buries the last
   ~60px of chart under the browser chrome. `overscroll-behavior: none` keeps a drag
   on the canvas from becoming a pull-to-refresh. The document does not scroll; the
-  chart does.
+  chart does. The bottom navigation reserves 56px plus its safe area and top
+  hairline as a separate flex row, leaving the chart the remaining height.
 - **The bar keeps its 38px and its single row.** It never wraps and never scrolls:
   labels drop to glyphs (`chart style`, `indicators`, the exchange under the ticker)
   until the row fits. A wrapped command bar is a defect — every row it grows costs
@@ -2428,17 +2557,18 @@ Drawn in `gallery/components/mobile-shell.html`. Three parts, no fourth:
   `env(safe-area-inset-bottom)`. It does not become a sheet: the reference product
   keeps the drawing tools one tap away, and a sheet costs a tap plus an occlusion.
 - **The right widget rail is hidden by default.** Choosing a widget destination from
-  **More chart actions** opens that page as a contained drawer over the chart, inset by the
-  drawing rail and capped to the visible viewport. The drawer has its own label and Close control;
+  **More chart actions** or the bottom navigation opens that page as a contained drawer over the chart, inset by the
+  drawing rail and capped above the bottom navigation. The drawer has its own label and Close control;
   closing it restores the full chart. A persisted desktop widget selection does not open the
   drawer automatically on a phone.
-- **The account cluster is pinned** (`position: sticky; right: 0`, bar background)
-  so Log in / Sign up — or More plus the account button when signed in — can never be pushed
-  off the edge by a long symbol.
-- **Menus stay anchored dropdowns**, clamped to the viewport
+- **Menu provides the mobile account entry.** Guests can open sign-in or create
+  an account there; signed-in users can open account actions and log out. The
+  existing compact and desktop account controls keep their current behavior.
+- **Chart command menus stay anchored dropdowns**, clamped to the viewport
   (`position: fixed; top: calc({frame.topbar-height} + 8px)`, insets of 10px, height
   capped against `100dvh`). Not bottom sheets: the trigger stays visible, and the
-  same menu markup serves both form factors.
+  same menu markup serves both form factors. The account menu and mobile sign-in
+  chooser use the full-screen modal surface specified above.
 
 ### Touch & density
 - Interactive rows never shrink below 30px, inside a 38px bar; icon-only buttons

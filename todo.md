@@ -1,3 +1,51 @@
+# Mobile Menu and shared account access (2026-09-06)
+
+## Plan
+
+Keep navigation in `features/chart` and authentication in `features/auth`, following
+the existing feature boundaries. Reuse the website's Supabase singleton, account
+identity, confirmation and recovery flows. The supplied TradingView recording is
+a layout reference; account providers and branding remain ProCharting's.
+
+- [x] Inspect the recording, current mobile shell, shared auth flow, and design rules.
+- [x] Draw and review the mobile navigation, account menu, and login chooser in the gallery.
+- [x] Add five mobile navigation destinations using the current chart/widget routes.
+- [x] Keep Menu available to guests and authenticated users; show account actions when signed in.
+- [x] Add the reference's full-screen login chooser using the existing auth dialog and providers.
+- [x] Preserve email login/signup/recovery, OAuth return URLs, and persisted account sessions.
+- [x] Report logout failures using the SDK's actual session state, including local logout with failed remote revocation.
+- [x] Verify login, reload, logout, failure, provider redirect, keyboard focus, and both themes with Playwright and browser diagnostics.
+- [x] Fix the verified recovery retry bug: a failed revoke clears the SDK session, so retry must send the validated in-memory user token explicitly instead of falsely succeeding.
+- [x] Run focused auth checks, lint, type checks, and design-token validation.
+- [x] Update architecture and this review; commit and push only task files; remove temporary QA artifacts.
+
+## Review
+
+The mobile chart now has the recording's five-tab navigation and full-screen Menu
+login chooser. Signed-in accounts receive account identity, settings, help, and
+logout. Email login, signup, confirmation, recovery, and OAuth continue through
+the website's existing Supabase singleton and same-origin gateway. The website
+and app are interfaces of this project and share the same account database.
+
+Testing exposed two real lifecycle defects: native-dialog removal did not restore
+the Menu trigger, and recovery logout retry could falsely succeed after the SDK
+cleared its local session. Cleanup now restores focus; recovery retains the current
+validated user token only in memory and uses it for global revocation retry,
+including after a token refresh. No password update repeats and no session is restored.
+
+Validation: 27 auth/Menu Playwright tests and 19 mobile-shell tests pass, including
+light/dark screenshots, keyboard navigation, session persistence, failed remote
+logout, OAuth return URL, and refreshed-token recovery. Chrome DevTools runtime
+diagnostics are empty. The 10 auth middleware/public-config checks pass. ESLint
+reports no errors (non-null assertion warnings remain). Application TypeScript is
+blocked only by the existing missing `mdx/types` dependency in `mdx-components.tsx`.
+Live public auth settings confirm Google, GitHub, email, and signup are enabled
+on the existing website origin; provider completion and real account credentials
+were not exercised. Menu-only logo/provider masks fix contrast in both themes;
+the final four Menu cases pass after this correction. Design-token parity passes.
+Task changes are delivered on `codex/mobile-account-menu`; temporary screenshots,
+traces, and the gallery server are cleaned up, preserving unrelated user documents.
+
 # New High / New Low accuracy audit (2026-09-06)
 
 ## Plan
