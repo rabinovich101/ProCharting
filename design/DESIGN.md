@@ -1960,8 +1960,12 @@ select, inside one labeled group with two equal columns. All time hides the numb
 the select; it means the available stored daily history. These are calendar spans, independent of
 the scanner's Timeframe. Custom periods include arbitrary values such as 50 weeks.
 
-Direction offers **Below high / Above high** or **Above low / Below low**. High defaults to Below
-high; low defaults to Above low. Condition offers **Less than, At most, Equal to, At least,
+Direction offers **Below high / Above high** or **Above low / Below low**. **Above high** and
+**Below low** are disabled: the reference includes the current daily candle, so price cannot be
+beyond that extreme. Saved filters keep an unavailable positive direction visible, explain it
+immediately, and disable Apply until a supported direction is chosen. Saved zero-offset conditions
+reopen on the supported side with the comparator reversed, preserving their meaning.
+High defaults to Below high; low defaults to Above low. Condition offers **Less than, At most, Equal to, At least,
 Greater than, Between**, with At least as the default. Every value measures percentage distance
 from the selected high or low. For a high of 100, 80% below means 20; At least 80% below includes
 20 and lower. For a low of 100, 30%–35% above means 130 through 135. The old ratio Measure control
@@ -1988,7 +1992,8 @@ The gallery's `data-extreme-editor` variant follows the existing app manual-edit
 radii, and a separated footer with a right-aligned 32px Apply button. Period and percentage
 range columns use an 8px gap. Captions remain muted uppercase; numeric inputs use the mono font.
 The inline hint states that percentages compare the last price with the period's high or low,
-including the current daily candle. For All time it also states the available-history boundary.
+including the current daily candle, and explains why price cannot exceed that high or fall below
+that low. For All time it also states the available-history boundary.
 Its palette uses design tokens in both themes; the scanner retains its existing light workbench
 palette. The gallery includes normal high, interactive low range, Across, focus, invalid and
 disabled states, reviewed in dark and light themes.

@@ -3069,11 +3069,10 @@ const fulfillPartialScanner = async (
 test('reports a partial search instead of claiming every result is loaded', async ({ page }) => {
   await installMocks(page);
   await page.route('**/api/scanner?**', (route) =>
-    fulfillPartialScanner(
-      route,
-      { candidates: 4812, evaluated: 600, complete: false },
-      ['Fundamental data is 3 minutes old.'],
-    ),
+    fulfillPartialScanner(route, { candidates: 4812, evaluated: 600, complete: false }, [
+      'These conditions were evaluated on the 600 most-traded of 4,812 candidates. Narrow the other filters to cover the rest.',
+      'Fundamental data is 3 minutes old.',
+    ]),
   );
 
   await page.goto('/scanner');
@@ -3083,7 +3082,7 @@ test('reports a partial search instead of claiming every result is loaded', asyn
   const partial = page.getByText(/most-traded of 4,812 candidates/);
   await expect(partial).toBeVisible();
   await expect(page.getByText('Partial search', { exact: true })).toBeVisible();
-  await expect(page.getByText(/4,212 are not shown/)).toBeVisible();
+  await expect(page.getByText(/Narrow the other filters to cover the rest/)).toBeVisible();
 
   // The footer must not contradict it.
   await expect(page.getByText('All results loaded')).toHaveCount(0);
@@ -3368,9 +3367,7 @@ test('combines separate periods of New high and removes only the chosen conditio
 
 for (const direction of [
   { event: 'New high', field: 'percentOffHigh', label: 'Below high' },
-  { event: 'New high', field: 'percentAboveHigh', label: 'Above high' },
   { event: 'New low', field: 'percentAboveLow', label: 'Above low' },
-  { event: 'New low', field: 'percentBelowLow', label: 'Below low' },
 ] as const) {
   for (const condition of [
     { operator: 'lt', label: 'Less than' },
@@ -3468,9 +3465,6 @@ test('validates percentage bounds and ranges while allowing large rises', async 
     await percentage.fill(valid);
     await expect(apply).toBeEnabled();
   }
-  await editor.getByRole('combobox', { name: 'Direction' }).selectOption('percentAboveHigh');
-  await percentage.fill('250');
-  await expect(apply).toBeEnabled();
   await editor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
   const from = editor.getByRole('textbox', { name: 'From', exact: true });
   const to = editor.getByRole('textbox', { name: 'To', exact: true });
@@ -3482,8 +3476,6 @@ test('validates percentage bounds and ranges while allowing large rises', async 
   await to.fill('35');
   await expect(apply).toBeEnabled();
   await to.fill('500');
-  await expect(apply).toBeEnabled();
-  await editor.getByRole('combobox', { name: 'Direction' }).selectOption('percentOffHigh');
   await expect(apply).toBeDisabled();
   await to.fill('100');
   await expect(apply).toBeEnabled();
@@ -3491,6 +3483,14 @@ test('validates percentage bounds and ranges while allowing large rises', async 
   await editor.getByRole('combobox', { name: 'Condition' }).selectOption('gte');
   await expect(editor.getByRole('textbox', { name: 'To', exact: true })).toHaveCount(0);
   await expect(percentage).toHaveValue('35');
+  await editor.getByRole('button', { name: 'Close filters' }).click();
+  const lowEditor = await openExtremeCustom(page, 'New low');
+  await lowEditor.getByRole('textbox', { name: 'Percentage', exact: true }).fill('250');
+  await expect(lowEditor.getByRole('button', { name: 'Apply', exact: true })).toBeEnabled();
+  await lowEditor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
+  await lowEditor.getByRole('textbox', { name: 'From', exact: true }).fill('250');
+  await lowEditor.getByRole('textbox', { name: 'To', exact: true }).fill('500');
+  await expect(lowEditor.getByRole('button', { name: 'Apply', exact: true })).toBeEnabled();
 });
 
 test('supports all custom period units and validates their limits', async ({ page }) => {
@@ -3756,3 +3756,139 @@ for (const colorScheme of ['light', 'dark'] as const) {
     });
   }
 }
+
+for (const scenario of [
+  {
+    event: 'New high',
+    field: 'percentAboveHigh',
+    available: 'percentOffHigh',
+    label: 'Above high',
+    side: 'high',
+  },
+  {
+    event: 'New low',
+    field: 'percentBelowLow',
+    available: 'percentAboveLow',
+    label: 'Below low',
+    side: 'low',
+  },
+] as const) {
+  test(`disables unavailable ${scenario.label.toLowerCase()} and explains saved filters`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: scenario.side === 'high' ? 390 : 1440, height: 1000 });
+    await installMocks(page);
+    await page.addInitScript(
+      ({ filters }) => {
+        window.localStorage.setItem(
+          'procharting.scannerPresets',
+          JSON.stringify([
+            {
+              id: 'unavailable-direction',
+              name: 'Unavailable direction',
+              filters,
+              createdAt: 1,
+              updatedAt: 2,
+            },
+          ]),
+        );
+      },
+      {
+        filters: {
+          ...DEFAULT_SCANNER_FILTERS,
+          fieldFilters: [
+            {
+              field: scenario.field,
+              operator: 'gt',
+              value: '1',
+              length: '1D',
+            },
+          ],
+        },
+      },
+    );
+    await page.goto('/scanner');
+    const freshEditor = await openExtremeCustom(page, scenario.event);
+    await expect(
+      freshEditor.getByRole('option', { name: scenario.label, exact: true }),
+    ).toHaveAttribute('disabled', '');
+    await expect(
+      freshEditor.getByText(
+        `Price cannot be ${scenario.side === 'high' ? 'above that high' : 'below that low'}.`,
+        { exact: false },
+      ),
+    ).toBeVisible();
+    await freshEditor.getByRole('button', { name: 'Close filters' }).click();
+    await page
+      .getByRole('combobox', { name: 'Saved scanner presets' })
+      .selectOption({ label: 'Unavailable direction' });
+    await page
+      .getByLabel('Applied filters')
+      .getByRole('button', { name: new RegExp(`^${scenario.event}`) })
+      .click();
+    const editor = page.locator('#scanner-filter-dialog');
+    await expect(editor.getByRole('combobox', { name: 'Direction' })).toHaveValue(scenario.field);
+    await expect(editor.getByRole('alert')).toContainText(`${scenario.label} is unavailable`);
+    await expect(editor.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    const box = await editor.boundingBox();
+    expect(box).not.toBeNull();
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(1000);
+    await page.screenshot({ path: testInfo.outputPath('saved-unavailable-direction.png') });
+    await editor.getByRole('combobox', { name: 'Direction' }).selectOption(scenario.available);
+    await expect(editor.getByRole('alert')).toHaveCount(0);
+    await expect(editor.getByRole('button', { name: 'Apply', exact: true })).toBeEnabled();
+    await editor.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(
+      page.getByLabel('Applied filters').getByRole('button', { name: /^Remove / }),
+    ).toHaveCount(1);
+  });
+}
+
+test('reports missing daily history once without claiming a candidate limit', async ({ page }) => {
+  await installMocks(page);
+  const warning =
+    'Price high/low data (1D) is unavailable for 1 of 12578 candidates. Results are incomplete.';
+  await page.route('**/api/scanner?**', (route) =>
+    fulfillPartialScanner(route, { candidates: 12578, evaluated: 12577, complete: false }, [
+      warning,
+    ]),
+  );
+  await page.goto('/scanner');
+  await expect(page.getByText(warning, { exact: true })).toHaveCount(1);
+  await expect(page.getByText('Partial search', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/most-traded|Narrow the other filters/)).toHaveCount(0);
+  await expect(page.getByText('All results loaded', { exact: true })).toHaveCount(0);
+});
+
+test('keeps incomplete coverage visible when no detailed warning was supplied', async ({
+  page,
+}) => {
+  await installMocks(page);
+  await page.route('**/api/scanner?**', (route) =>
+    fulfillPartialScanner(route, { candidates: 10, evaluated: 9, complete: false }),
+  );
+  await page.goto('/scanner');
+  await expect(page.getByText('Incomplete results', { exact: true })).toBeVisible();
+  await expect(page.getByText(/most-traded|Narrow the other filters/)).toHaveCount(0);
+});
+
+test('keeps history gaps separate from a different market candidate limit', async ({ page }) => {
+  await installMocks(page);
+  const limited =
+    'These conditions were evaluated on the 10 most-traded of 20 candidates. Narrow the other filters to cover the rest.';
+  const missing =
+    'Price high/low data (1D) is unavailable for 1 of 100 candidates because the requested daily history is missing or incomplete. Results are incomplete.';
+  await page.route('**/api/scanner?**', (route) =>
+    fulfillPartialScanner(route, { candidates: 120, evaluated: 109, complete: false }, [
+      limited,
+      missing,
+    ]),
+  );
+  await page.goto('/scanner');
+  await expect(page.getByText(limited, { exact: true })).toHaveCount(1);
+  await expect(page.getByText(missing, { exact: true })).toHaveCount(1);
+  await expect(page.getByText(/109 most-traded|most-traded of 120/)).toHaveCount(0);
+});

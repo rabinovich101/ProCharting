@@ -54,6 +54,7 @@ import {
   getTradingViewAssetIconUrl,
 } from '../lib/assetIcons.ts';
 import {
+  extremeDraftError,
   extremeDraftFromFilter,
   extremeFilterFromDraft,
   extremeFilterSummary,
@@ -2797,7 +2798,14 @@ for (const field of ['percentOfHigh', 'percentOfLow'] as const) {
         ...(operator === 'between' ? { valueTo } : {}), length: '50W',
       };
       const untouched = JSON.stringify(original);
-      const converted = extremeFilterFromDraft(extremeDraftFromFilter(original));
+      const draft = extremeDraftFromFilter(original);
+      const converted = extremeFilterFromDraft(draft);
+      if (draft.field === 'percentAboveHigh' || draft.field === 'percentBelowLow') {
+        assert.equal(converted, null, 'unavailable directions cannot be reapplied');
+        assert.match(extremeDraftError(draft), /includes the current daily candle/);
+        assert.equal(JSON.stringify(original), untouched, 'saved filters remain unchanged');
+        continue;
+      }
       assert.ok(converted, `${field} ${operator} ${value} must remain editable`);
       assert.equal(JSON.stringify(original), untouched, 'opening the editor does not mutate saved filters');
       for (const price of [1, 79.9999, 80, 80.0001, 90, 95, 100, 105, 120, 150, 151]) {

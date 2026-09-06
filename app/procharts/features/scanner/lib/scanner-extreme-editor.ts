@@ -44,6 +44,10 @@ export const isAcrossExtreme = (field: ScannerExtremeDistanceField) =>
 export const isBelowExtreme = (field: ScannerExtremeDistanceField) =>
   field === 'percentOffHigh' || field === 'percentBelowLow';
 
+/** The current candle is part of the level, so price cannot extend beyond that side. */
+export const isUnavailableExtremeDirection = (field: ScannerExtremeDistanceField): boolean =>
+  field === 'percentAboveHigh' || field === 'percentBelowLow';
+
 export const extremePeriodText = (period: string | undefined): string => {
   if (period === 'All') return 'All Time';
   const parsed = parseScannerExtremePeriod(period ?? SCANNER_DEFAULT_EXTREME_PERIOD);
@@ -61,6 +65,22 @@ const reverseCondition = (operator: ScannerFilterOperator): ScannerFilterOperato
   return operator;
 };
 
+/** A zero offset has the same boundary from either side when its comparison is reversed. */
+const preserveZeroExtremeDraft = (draft: ScannerExtremeDraft): ScannerExtremeDraft => {
+  if (
+    !isUnavailableExtremeDirection(draft.field) ||
+    parseScannerNumber(draft.value) !== 0 ||
+    (draft.operator === 'between' && parseScannerNumber(draft.valueTo) !== 0)
+  ) {
+    return draft;
+  }
+  return {
+    ...draft,
+    field: draft.field === 'percentAboveHigh' ? 'percentOffHigh' : 'percentAboveLow',
+    operator: reverseCondition(draft.operator),
+  };
+};
+
 /** Translate saved price ratios into offset controls without changing their comparisons. */
 export const extremeDraftFromFilter = (filter: ScannerFieldFilter): ScannerExtremeDraft => {
   const period = filter.length ?? SCANNER_DEFAULT_EXTREME_PERIOD;
@@ -73,7 +93,7 @@ export const extremeDraftFromFilter = (filter: ScannerFieldFilter): ScannerExtre
     value: filter.value,
     valueTo: filter.valueTo ?? '',
   };
-  if (!isAcrossExtreme(draft.field)) return draft;
+  if (!isAcrossExtreme(draft.field)) return preserveZeroExtremeDraft(draft);
   const from = parseScannerNumber(filter.value);
   const to = parseScannerNumber(filter.valueTo ?? '');
   if (from === null) return draft;
@@ -84,12 +104,12 @@ export const extremeDraftFromFilter = (filter: ScannerFieldFilter): ScannerExtre
     return { ...draft, value: percentageText(100 - from), valueTo: percentageText(to - 100) };
   }
   if (from >= 100) {
-    return {
+    return preserveZeroExtremeDraft({
       ...draft,
       field: above,
       value: percentageText(from - 100),
       valueTo: to === null ? '' : percentageText(to - 100),
-    };
+    });
   }
   return {
     ...draft,
@@ -101,6 +121,7 @@ export const extremeDraftFromFilter = (filter: ScannerFieldFilter): ScannerExtre
 };
 
 export const extremeFilterFromDraft = (draft: ScannerExtremeDraft): ScannerFieldFilter | null => {
+  if (isUnavailableExtremeDirection(draft.field)) return null;
   const value = parseScannerNumber(draft.value);
   const valueTo = parseScannerNumber(draft.valueTo);
   if (value === null || value < 0 || (isBelowExtreme(draft.field) && value > 100)) return null;
@@ -127,6 +148,11 @@ export const extremeFilterFromDraft = (draft: ScannerExtremeDraft): ScannerField
 };
 
 export const extremeDraftError = (draft: ScannerExtremeDraft): string => {
+  if (isUnavailableExtremeDirection(draft.field)) {
+    return draft.field === 'percentAboveHigh'
+      ? 'Above high is unavailable: the high includes the current daily candle. Choose Below high, or a New high period preset to find stocks reaching that high.'
+      : 'Below low is unavailable: the low includes the current daily candle. Choose Above low, or a New low period preset to find stocks reaching that low.';
+  }
   if (
     draft.periodUnit !== 'All' &&
     !parseScannerExtremePeriod(`${draft.periodCount}${draft.periodUnit}`)

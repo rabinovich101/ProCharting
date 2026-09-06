@@ -1987,17 +1987,27 @@ cross the reference (for example, 20% below through 30% above); that uses the ex
 contract internally as an 80–130% range. Input offsets are nonnegative; below offsets cannot
 exceed 100%. Above offsets can exceed 100%. Comparisons retain signed calculated values: at
 most 5% above a level includes prices below it. The UI states that the window includes the
-current daily candle, so a positive above-high or below-low equality is normally empty for
-consistent OHLC data. Inclusive numeric boundaries use the existing 1e-9 tolerance.
+current daily candle, so price cannot be above that high or below that low. The editor disables
+Above high and Below low, keeps an existing saved selection visible with an immediate explanation,
+and requires a supported direction before Apply. Saved zero-offset comparisons reopen on the
+supported side with the comparator reversed. The shared API retains signed comparisons for
+backward compatibility. Inclusive numeric boundaries use the existing 1e-9 tolerance.
 
 Preset levels continue reading the v5 daily snapshots. Custom periods use
 `services/scanner/src/price-extremes.ts`, before pagination and before the separate capped
 technical-geometry pass. Eligible candidates are filtered by their ordinary conditions, then
 `selectDailyExtremeWindows` aggregates indexed daily candle ranges for every candidate. It
 binds each window to the daily snapshot's `ScannerRow.asOf`, excludes later candles, and
-requires history reaching the period boundary plus a candle at the snapshot timestamp. Missing
-levels remain absent with an explicit incomplete-results warning; strict scans/exports reject
-incomplete custom coverage. This path neither bumps the snapshot version nor deletes/rebuilds
+requires history reaching the period boundary plus a candle at the snapshot timestamp. The boundary
+history check guards the range aggregate, so unavailable windows skip their candle-range scan. Coverage
+also checks the requested side of every preset/All level already in the snapshot, without adding
+SQL reads for those periods. Missing or invalid levels remain absent with an explicit incomplete-results
+warning; strict scans/exports reject incomplete extreme coverage. Known preset nonmatches are
+excluded before coverage accounting because missing values for another condition cannot change their
+verdict. ScannerNotices reserves its most-traded/candidate-limit explanation for an actual truncation
+warning; each service warning retains its own counts when venues are combined. Missing daily history
+is reported once with its real cause. Refreshed custom windows replace their requested keys, so
+unavailable history cannot reuse a stale level from an earlier enriched row. This path neither bumps the snapshot version nor deletes/rebuilds
 the baseline universe. It bounds SQL batch size and shared query concurrency, not the symbol
 count. A per-database four-query limiter leaves room in the default six-connection pool.
 Identical in-flight selections coalesce; a 30-second cache retains at most eight selections or

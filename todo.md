@@ -1,3 +1,68 @@
+# New High / New Low accuracy audit (2026-09-06)
+
+## Plan
+
+Keep the existing feature split: UI drafts in `features/scanner`, shared matching in
+`packages/scanner-core`, and history aggregation in `services/scanner`. Preserve rolling
+windows including the current daily candle and avoid changing existing saved query semantics.
+
+- [x] Trace screenshots through editor, evaluator, daily aggregation, and coverage notices.
+- [x] Audit live stock history and identify the missing 1-day candidate.
+- [x] Test all 4,300 supported calendar counts, preset periods, comparisons, ranges,
+      validation boundaries, missing levels, and saved-filter conversions.
+- [x] Disable unavailable Above high / Below low directions with an explanation and safe
+      handling of existing saved filters.
+- [x] Fix silent missing-history coverage in preset periods and misleading candidate-cap
+      notices; make the empty-result suggestion apply to all filter types.
+- [x] Complete Playwright verification, browser DevTools diagnostics, lint and TypeScript.
+- [x] Skip expensive range aggregation when the requested history is known to be unavailable;
+      verify the PostgreSQL execution plan.
+- [x] Finish production source-value comparisons and the idle longest-window timing check.
+- [x] Update architecture/review, commit/push task changes, clean temporary artifacts.
+
+## Review
+
+The editor disables Above high and Below low because rolling levels include the current
+daily candle. Existing saved filters retain their API meaning; zero-offset comparisons
+reopen on the supported side with the comparator reversed. Missing preset history now
+produces explicit coverage warnings, and the UI no longer describes a history gap as a
+most-traded candidate limit or repeats the same warning. Refreshed custom windows cannot
+reuse stale levels. PostgreSQL checks the history boundary before scanning a requested
+range; EXPLAIN ANALYZE verifies zero range-scan executions for an unavailable 10-year window.
+
+Validation: 147 scanner-service tests pass with no failures or skips, including real
+PostgreSQL comparisons for every one of the 4,300 supported numeric periods. Service
+TypeScript passes. The application scanner suite and 45 exhaustive option tests pass.
+The targeted Playwright matrix passed 37 tests; five affected cases passed again after
+the final saved-filter changes. Desktop/mobile checks include both system color settings
+and empty Chrome DevTools runtime/error diagnostics. Changed application source passes
+ESLint; the E2E file has only nine pre-existing non-null assertion warnings. Full app
+TypeScript remains blocked by the existing missing `mdx/types` dependency in
+`mdx-components.tsx`; no unrelated dependency changes were made.
+
+Production audit: all 12,741 stock snapshot OHLC values match their exact source candles;
+209,262 available fixed/custom high/low comparisons match independently aggregated stored
+history. All ten preset result sets and four custom eligibility sets have zero false
+positives or negatives. Coverage thresholds were checked for all 4,300 numeric periods;
+the full-market source-value checks cover representative windows, not every possible
+period/stock combination. The idle public 10-year scan returned HTTP 200 in 8.39 seconds,
+with 4,521 covered stocks and 8,220 missing sufficient history. This used the deployed
+code; caches were not cleared and preceding audit reads may have warmed database pages.
+The new SQL guard's production speedup has not been measured.
+
+TRBG has only two daily records from its first stored day; its missing full 1-day coverage
+is real. Snapshot dates span July 17 through September 4, so source-relative correctness
+does not establish current-market freshness for every stock. All Time means available
+stored history, not a verified lifetime record. No production data or `.env` was changed.
+Full methodology, counts, freshness dates and limitations are recorded in
+[`docs/reports/scanner-high-low-audit-2026-09-06.md`](docs/reports/scanner-high-low-audit-2026-09-06.md).
+Delivery branch: `fix/daily-crosshair-time-badge`. Changes are committed and pushed for
+deployment; this task did not deploy them. Task-created browser images, temporary audit
+files, credential helpers and PostgreSQL containers were removed. The two pre-existing
+untracked stock-screener reports were preserved.
+
+---
+
 # Time axis: the 1D crosshair badge showed a clock (2026-09-05)
 
 ## Problem and evidence
