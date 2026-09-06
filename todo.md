@@ -1,3 +1,49 @@
+# React Native Watchlist app (2026-09-06)
+
+## Plan
+
+See `docs/mobile-architecture.md` for scope, module ownership, future data integration,
+and the Bulletproof React adaptation. Implement in isolated branch
+`codex/react-native-watchlist`; preserve the original checkout's unrelated changes.
+
+- [x] Inspect project rules, Watchlist contracts, and supplied video.
+- [x] Record architecture, scope, native data boundaries, and visual decisions.
+- [x] Draw and review the mobile Watchlist reference; promote scoped design tokens.
+- [x] Set up independent Expo/React Native TypeScript package and scripts.
+- [x] Build Watchlist first screen, section rows, list tabs, search, and quote sheet.
+- [x] Validate types, lint, dependencies, bundles, and search/sort behavior.
+- [x] Compare phone layouts and interactions using Playwright and DevTools.
+- [x] Run and inspect native iOS app using XcodeBuildMCP.
+- [x] Update architecture and review, commit, push, and remove QA artifacts.
+
+## Review
+
+Implemented an independent Expo SDK 55 / React Native 0.83 app in `app/mobile`,
+following feature ownership and the repository's no-`src` convention. Watchlist
+opens first with the recording's white palette, dense quote rows, list tabs, and
+fixed navigation. Search, category selection, section-preserving sorting, and
+quote sheets work locally. Other destinations are disabled. Reference/illustrative
+prices are labeled demo data; no live feeds, account sync, or credentials are used.
+
+Validated: TypeScript and ESLint pass; 7 unit tests and 6 Playwright tests pass;
+Expo dependency compatibility and all 20 Expo Doctor checks pass; production
+web, iOS, and Android bundles export successfully. Browser checks cover 320/402/768px,
+search/empty state/clear, tabs, sorting, details, fixed navigation, and scrolling.
+Chrome DevTools reports no runtime/log errors; rows measure 60px and keyboard
+focus is visible. Native iPhone 17 Pro / iOS 26.5 checks passed with XcodeBuildMCP: initial screen,
+company search, clear/cancel, Stocks, sorting after scrolling, AAPL details,
+closing sheets, fixed chrome while scrolling, and returning to Watchlist at SPX.
+CUA selected the native sort radio because XcodeBuildMCP's parser omitted radio
+roles. Native logs contain no ReactNativeJS/uncaught/invariant/fatal errors.
+The native check caught and corrected iShares badge text wrapping.
+
+Android was bundled, not exercised on an Android device. The dark gallery is a
+future reference; this app intentionally ships the video's light appearance.
+The existing web application, backend, original checkout changes, and `.env`
+remain untouched.
+
+---
+
 # New High / New Low accuracy audit (2026-09-06)
 
 ## Plan
