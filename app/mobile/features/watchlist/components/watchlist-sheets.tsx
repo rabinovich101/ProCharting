@@ -3,6 +3,7 @@ import { Icon } from '../../../components/icon';
 import { Sheet } from '../../../components/sheet';
 import { colors, layout, typography } from '../../../theme/tokens';
 import { formatChange, formatPercent, formatPrice } from '../lib/watchlist-selectors';
+import { marketSessionLabel, quoteStatusLabel } from '../lib/quote-status';
 import type { WatchlistSheetsProps } from '../types/component-props';
 import type { WatchlistSort } from '../types/watchlist';
 import { AssetBadge } from './asset-badge';
@@ -46,7 +47,7 @@ export function WatchlistSheets({
             </Pressable>
           ))}
         </View>
-        <Text style={styles.note}>Demo watchlists · Changes last for this session.</Text>
+        <Text style={styles.note}>Changes last for this session.</Text>
       </Sheet>
       <Sheet
         visible={selectedAsset !== null}
@@ -68,20 +69,38 @@ export function WatchlistSheets({
                 styles.change,
                 {
                   color:
-                    selectedAsset.changePercent < 0
+                    selectedAsset.changePercent !== null && selectedAsset.changePercent < 0
                       ? colors.negative
-                      : selectedAsset.changePercent > 0
+                      : selectedAsset.changePercent !== null && selectedAsset.changePercent > 0
                         ? colors.positive
                         : colors.muted,
                 },
               ]}
             >
-              {formatChange(selectedAsset)} ({formatPercent(selectedAsset.changePercent)})
+              {selectedAsset.price === null
+                ? quoteStatusLabel(selectedAsset)
+                : `${formatChange(selectedAsset)} (${formatPercent(selectedAsset.changePercent)})`}
             </Text>
-            {selectedAsset.delayed ? (
-              <Text style={styles.description}>Delayed quote in the reference recording</Text>
+            {selectedAsset.quoteStatus === 'stale' ? (
+              <Text style={styles.note}>Last received quote · Stale</Text>
             ) : null}
-            <Text style={styles.note}>Demo quote · Not live market data</Text>
+            {selectedAsset.source ? <Text style={styles.note}>{selectedAsset.source}</Text> : null}
+            {selectedAsset.marketSession ? (
+              <Text style={styles.description}>
+                {marketSessionLabel(selectedAsset.marketSession)}
+              </Text>
+            ) : null}
+            {selectedAsset.receivedAt !== undefined ? (
+              <Text style={styles.description}>
+                Fetched {new Date(selectedAsset.receivedAt).toLocaleString()}
+              </Text>
+            ) : null}
+            {selectedAsset.quoteTime !== undefined ? (
+              <Text style={styles.description}>
+                Quote time {new Date(selectedAsset.quoteTime).toLocaleString()}
+              </Text>
+            ) : null}
+            <Text style={styles.note}>Prices may be delayed.</Text>
           </View>
         ) : null}
       </Sheet>

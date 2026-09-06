@@ -44,7 +44,11 @@ function sortAssets(assets: WatchlistAsset[], sort: WatchlistSort): WatchlistAss
     case 'symbol':
       return assets.sort((first, second) => first.symbol.localeCompare(second.symbol, 'en-US'));
     case 'change':
-      return assets.sort((first, second) => second.changePercent - first.changePercent);
+      return assets.sort((first, second) => {
+        if (first.changePercent === null) return second.changePercent === null ? 0 : 1;
+        if (second.changePercent === null) return -1;
+        return second.changePercent - first.changePercent;
+      });
     default: {
       const exhaustiveSort: never = sort;
       throw new Error(`Unknown watchlist sort: ${String(exhaustiveSort)}`);
@@ -82,18 +86,19 @@ export function buildWatchlistSections(
 
 /** @returns A grouped quote with the asset's fixed decimal precision and no currency symbol. */
 export function formatPrice(asset: WatchlistAsset): string {
-  return formatNumber(asset.price, asset.decimals);
+  return asset.price === null ? '—' : formatNumber(asset.price, asset.decimals);
 }
 
 /** @returns The signed absolute price movement at the asset's quote precision. */
 export function formatChange(asset: WatchlistAsset): string {
-  return formatSignedNumber(asset.change, asset.decimals);
+  return asset.change === null ? '—' : formatSignedNumber(asset.change, asset.decimals);
 }
 
 /**
  * @param value - Percentage points, so 1.5 means 1.50 percent.
  * @returns Signed percentage points to two decimals; zero has no sign.
  */
-export function formatPercent(value: number): string {
+export function formatPercent(value: number | null): string {
+  if (value === null) return '—';
   return `${formatSignedNumber(value, 2)}%`;
 }

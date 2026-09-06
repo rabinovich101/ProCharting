@@ -2,7 +2,7 @@
 
 React Native app built with Expo SDK 57. Watchlist is the first and only active
 screen in this phase, with a layout based on the supplied screen recording.
-The bundled quotes are **demo snapshots, not live market prices**.
+Quotes come from the existing ProCharting backend: Yahoo Finance stock/index snapshots and Binance spot prices. Quotes refresh every 30 seconds while the active collection is foregrounded; prices may be delayed.
 
 ## Run
 
@@ -47,7 +47,7 @@ configuration stays in `app.json`. Store signing/distribution is a later phase.
 ## Structure
 
 - `app/`: application composition and native providers.
-- `features/watchlist/`: screen, rows, typed demo data, search and sorting.
+- `features/watchlist/`: screen, metadata-only symbol catalog, validated quote adapter, foreground refresh lifecycle, search and sorting.
 - `components/`: shared native icons, sheets, and bottom navigation.
 - `theme/`: tokens mirroring the mobile specification in `design/DESIGN.md`.
 
@@ -71,3 +71,27 @@ Install its browser with `pnpm exec playwright install chromium` if needed.
 Native iOS simulator validation additionally uses XcodeBuildMCP screenshots and
 accessibility interactions. Android bundling is checked; Android device behavior
 needs separate emulator/device validation before release.
+
+## Market data
+
+The default native API origin is `https://procharts.thefiscalwire.com`. To use a development
+backend, pass a public origin when starting Metro, without adding credentials to the app:
+
+```sh
+EXPO_PUBLIC_API_URL=https://your-backend.example pnpm start --clear
+```
+
+Restart Metro after changing its configuration. Native devices call that origin directly.
+The Metro preview proxies only GET `/api/stocks/snapshots` and `/api/binance/ticker24` to
+the configured backend, because the deployed web API does not allow cross-origin browser
+requests. An exported web build needs those two paths reverse-proxied on its hosting origin.
+
+Refresh or pull down to retry. Requests stop in the background, resume immediately on
+foreground, and time out after 12 seconds. The open quote sheet tracks the same current quote
+as the row. A failed refresh retains the last price with a **Stale** label; missing or invalid
+quotes show **Unavailable** and em dashes. **Fetched** means receipt time, not a market tick
+timestamp: the existing APIs do not expose quote timestamps or upstream cache age.
+
+Index labels map explicitly to backend symbols (SPX → ^GSPC, DJI → ^DJI, DXY → DX-Y.NYB,
+NDQ → ^NDX, VIX → ^VIX). ATOMUSD and BTC.D remain visible as **Not supported** until an
+exact matching provider is integrated; the app does not substitute another pair or series.

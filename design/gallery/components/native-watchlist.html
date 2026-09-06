@@ -12,7 +12,7 @@
   <main class="pc-native-watchlist">
     <header class="pc-native-watchlist-topbar">
       <button class="pc-native-watchlist-action" id="options-toggle" aria-label="Watchlist options" type="button"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg></button>
-      <h1 class="pc-native-watchlist-brand" aria-label="ProCharting, demo watchlist"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 20V12H7V20ZM10 20V7H14V20ZM17 20V3H21V20Z"/></svg><span>ProCharting</span><span class="pc-native-watchlist-demo">DEMO</span></h1>
+      <h1 class="pc-native-watchlist-brand" aria-label="ProCharting"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 20V12H7V20ZM10 20V7H14V20ZM17 20V3H21V20Z"/></svg><span>ProCharting</span></h1>
       <button class="pc-native-watchlist-action" id="search-toggle" aria-label="Search watchlist" aria-expanded="false" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.2"/><path d="m16 16 5 5"/></svg></button>
     </header>
     <input class="pc-native-watchlist-search" id="search" type="search" placeholder="Search symbol or name" aria-label="Search symbol or name" hidden />
@@ -22,6 +22,7 @@
       <button class="pc-native-watchlist-tab" type="button" data-list="crypto">Crypto</button>
       <button class="pc-native-watchlist-tab" type="button" data-list="etfs">ETFs</button>
     </nav>
+    <div class="pc-native-watchlist-status-strip"><p id="quote-status" role="status" aria-live="polite">Fetched 14:32:18 · Prices may be delayed</p><button class="pc-native-watchlist-refresh" id="refresh" type="button">Refresh</button></div>
     <section class="pc-native-watchlist-list" aria-label="Watchlist quotes" id="quotes"></section>
     <nav class="pc-native-watchlist-bottom" aria-label="Primary navigation">
       <button class="pc-native-watchlist-destination is-active" aria-current="page" type="button"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 2h16v21l-8-4-8 4Z"/><path d="M7 7h10M7 11h10M7 15h10" stroke="var(--mobile-background)" stroke-width="1.4"/></svg><span>Watchlist</span></button>
@@ -33,7 +34,10 @@
   </main>
   <section class="pc-native-watchlist-states" id="states" hidden>
     <h2>Watchlist states</h2>
-    <p>Light is the shipping app appearance. Dark is a future theme reference.</p>
+    <p>Design samples only: all numeric values and timestamps in this gallery are illustrative. This prototype does not fetch market data. Light is the shipping app appearance. Dark is a future theme reference.</p>
+    <label for="status-preview">Quote status</label><select id="status-preview"><option value="ready">Ready</option><option value="loading">Loading</option><option value="stale">Stale</option><option value="unavailable">Unavailable</option><option value="unsupported">Not supported</option><option value="mixed">Mixed results</option></select>
+    <div id="quote-state-samples"></div>
+    <div class="pc-native-watchlist-status-strip"><p>Fetched 14:32:18 · Prices may be delayed</p><button class="pc-native-watchlist-refresh is-hover" type="button">Hover</button><button class="pc-native-watchlist-refresh is-focus" type="button">Focus</button><button class="pc-native-watchlist-refresh is-disabled" type="button" disabled>Disabled</button></div>
     <button type="button" id="theme-toggle">Toggle theme</button>
     <div class="pc-native-watchlist-tabs">
       <button class="pc-native-watchlist-tab" type="button">Rest</button>
@@ -88,16 +92,30 @@
     ];
     const params = new URLSearchParams(location.search);
     let selectedSort = 'default';
+    const quoteStates = ['ready', 'loading', 'stale', 'unavailable', 'unsupported'];
+    let selectedStatus = [...quoteStates, 'mixed'].includes(params.get('status')) ? params.get('status') : 'ready';
+    function rowStatus(row) { return selectedStatus === 'mixed' ? quoteStates[rows.indexOf(row) % quoteStates.length] : selectedStatus; }
+    function quoteMarkup(row, status = rowStatus(row)) {
+      const hasPrice = status === 'ready' || status === 'stale';
+      const label = { loading: 'Loading', unavailable: 'Unavailable', unsupported: 'Not supported' }[status];
+      return `<div class="pc-native-watchlist-price">${hasPrice ? row[2] : '—'}</div><div class="pc-native-watchlist-change ${hasPrice ? (row[3][0] === '+' ? 'is-positive' : 'is-negative') : 'is-muted'}">${hasPrice ? row[3] : label}</div>${status === 'stale' ? '<div class="pc-native-watchlist-stale-label">Stale</div>' : ''}`;
+    }
+    function renderStatus() {
+      document.getElementById('quote-status').textContent = selectedStatus === 'loading' ? 'Loading quotes…' : selectedStatus === 'stale' ? 'Quotes may be stale' : ['unavailable','unsupported','mixed'].includes(selectedStatus) ? 'Some quotes unavailable' : 'Fetched 14:32:18 · Prices may be delayed';
+      document.getElementById('refresh').disabled = selectedStatus === 'loading';
+    }
     document.documentElement.dataset.theme = params.get('theme') === 'dark' ? 'dark' : 'light';
     document.getElementById('states').hidden = !params.has('states');
     function showSheet(kind, row = rows[0]) {
       document.getElementById('sheet').hidden = false;
       if (kind === 'quote') {
         document.getElementById('sheet-title').textContent = row[0];
-        document.getElementById('sheet-body').innerHTML = `<p>${row[1]}</p><div class="pc-native-watchlist-detail-price">${row[2]}</div><div class="pc-native-watchlist-change ${row[3][0] === '+' ? 'is-positive' : 'is-negative'}">${row[3]}</div>${['SPX','VIX'].includes(row[0]) ? '<p>Delayed quote in the reference recording</p>' : ''}<p>Demo quote · Not live market data</p>`;
+        const status = rowStatus(row);
+        const hasPrice = status === 'ready' || status === 'stale';
+        document.getElementById('sheet-body').innerHTML = `<p>${row[1]}</p><div class="pc-native-watchlist-detail-quote ${status === 'stale' ? 'is-stale' : ''}">${quoteMarkup(row, status)}</div><p>Source: ${hasPrice ? 'Yahoo Finance' : '—'}</p><p>Fetched: ${hasPrice ? '14:32:18' : '—'}</p>${hasPrice ? '<p>Regular session</p>' : ''}${hasPrice && params.has('quote-time') ? '<p>Quote time: 14:30:00</p>' : ''}<p>Prices may be delayed.</p>${status === 'stale' ? '<p>Stale · Showing the last available quote.</p>' : status === 'unavailable' ? '<p>Unavailable · Refresh to try again.</p>' : status === 'unsupported' ? '<p>Not supported by the current market data provider.</p>' : ''}`;
       } else {
         document.getElementById('sheet-title').textContent = 'Sort watchlist';
-        document.getElementById('sheet-body').innerHTML = '<p>Choose the order within each section.</p>' + [['default','Original order'],['symbol','Symbol A–Z'],['change','Biggest gainers']].map(([value,label]) => `<button class="pc-native-watchlist-sheet-option ${selectedSort === value ? 'is-active' : ''}" type="button" data-sort="${value}">${label}${selectedSort === value ? '<span>✓</span>' : ''}</button>`).join('') + '<p>Demo watchlists · Changes last for this session.</p>';
+        document.getElementById('sheet-body').innerHTML = '<p>Choose the order within each section.</p>' + [['default','Original order'],['symbol','Symbol A–Z'],['change','Biggest gainers']].map(([value,label]) => `<button class="pc-native-watchlist-sheet-option ${selectedSort === value ? 'is-active' : ''}" type="button" data-sort="${value}">${label}${selectedSort === value ? '<span>✓</span>' : ''}</button>`).join('') + '<p>Changes last for this session.</p>';
         document.querySelectorAll('[data-sort]').forEach(button => button.addEventListener('click', () => { selectedSort = button.dataset.sort; document.getElementById('sheet').hidden = true; render(); quoteList.scrollTop = 0; }));
       }
     }
@@ -112,6 +130,7 @@
       return row[5];
     }
     function render() {
+      renderStatus();
       const query = search.value.trim().toLowerCase();
       const filtered = rows.filter(row => (selectedList ? row[6] === selectedList : row[6] !== 'crypto') && `${row[0]} ${row[1]}`.toLowerCase().includes(query));
       const grouped = [['','indices','etfs'],['Stocks','stocks'],['Crypto','crypto']].map(([title,...categories]) => {
@@ -127,15 +146,16 @@
         }
         for (const row of entries) {
         const item = document.createElement('article'); item.className = 'pc-native-watchlist-row';
-        item.tabIndex = 0; item.setAttribute('role','button'); item.setAttribute('aria-label',`${row[0]}, ${row[1]}, ${row[2]}, ${row[3]}`);
+        const status = rowStatus(row);
+        item.tabIndex = 0; item.setAttribute('role','button'); item.setAttribute('aria-label',`${row[0]}, ${row[1]}, ${status === 'ready' || status === 'stale' ? row[2] + ', ' + row[3] : '—'}, ${status === 'unsupported' ? 'Not supported' : status}`);
         item.addEventListener('click', () => showSheet('quote', row));
         item.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showSheet('quote', row); } });
-        item.innerHTML = `<span class="pc-native-watchlist-badge" data-color="${row[4]}" data-ink="${row[4] === 'pale' || row[0] === 'IWM' ? 'dark' : 'light'}" data-length="${row[5].length > 4 ? 'long' : row[5].length === 4 ? 'four' : row[5].length === 1 ? 'single' : 'medium'}" aria-hidden="true">${badgeMarkup(row)}</span><div class="pc-native-watchlist-copy"><div class="pc-native-watchlist-symbol">${row[0]} ${row[6] !== 'crypto' ? '<span class="pc-native-watchlist-market" aria-hidden="true"></span>' : ''}${['SPX','VIX'].includes(row[0]) ? '<span class="pc-native-watchlist-delayed">D</span>' : ''}</div><div class="pc-native-watchlist-company">${row[1]}</div></div><div class="pc-native-watchlist-quote ${row[6] === 'crypto' ? 'is-crypto' : ''}"><div class="pc-native-watchlist-price">${row[2]}</div><div class="pc-native-watchlist-change ${row[3][0] === '+' ? 'is-positive' : 'is-negative'}">${row[3]}</div></div>`;
+        item.innerHTML = `<span class="pc-native-watchlist-badge" data-color="${row[4]}" data-ink="${row[4] === 'pale' || row[0] === 'IWM' ? 'dark' : 'light'}" data-length="${row[5].length > 4 ? 'long' : row[5].length === 4 ? 'four' : row[5].length === 1 ? 'single' : 'medium'}" aria-hidden="true">${badgeMarkup(row)}</span><div class="pc-native-watchlist-copy"><div class="pc-native-watchlist-symbol">${row[0]}</div><div class="pc-native-watchlist-company">${row[1]}</div></div><div class="pc-native-watchlist-quote ${row[6] === 'crypto' ? 'is-crypto' : ''} ${status === 'stale' ? 'is-stale' : ''}">${quoteMarkup(row, status)}</div>`;
         quoteList.append(item);
         }
       }
       if (!filtered.length) { const empty = document.createElement('p'); empty.className = 'pc-native-watchlist-empty'; empty.textContent = 'No symbols found. Try another symbol or company name.'; quoteList.append(empty); }
-      else { const footer = document.createElement('p'); footer.className = 'pc-native-watchlist-footer'; footer.textContent = 'Demo data · Not live market prices'; quoteList.append(footer); }
+      else { const footer = document.createElement('p'); footer.className = 'pc-native-watchlist-footer'; footer.textContent = 'Market data · Prices may be delayed'; quoteList.append(footer); }
     }
     document.querySelectorAll('.pc-native-watchlist-tabs button').forEach(button => button.addEventListener('click', () => {
       if (button.closest('#states')) return;
@@ -147,6 +167,10 @@
     document.getElementById('search-toggle').addEventListener('click', event => { search.hidden = !search.hidden; event.currentTarget.setAttribute('aria-expanded', String(!search.hidden)); if (!search.hidden) search.focus(); else { search.value = ''; render(); } });
     search.addEventListener('input', render);
     document.getElementById('theme-toggle').addEventListener('click', () => { document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; });
+    document.getElementById('status-preview').value = selectedStatus;
+    document.getElementById('status-preview').addEventListener('change', event => { selectedStatus = event.target.value; render(); });
+    document.getElementById('quote-state-samples').innerHTML = quoteStates.map(status => `<div class="pc-native-watchlist-row"><div class="pc-native-watchlist-copy">${status === 'unsupported' ? 'Not supported' : status[0].toUpperCase() + status.slice(1)}</div><div class="pc-native-watchlist-quote ${status === 'stale' ? 'is-stale' : ''}">${quoteMarkup(rows[0], status)}</div></div>`).join('');
+    document.getElementById('refresh').addEventListener('click', () => { selectedStatus = 'loading'; render(); window.setTimeout(() => { selectedStatus = 'ready'; document.getElementById('status-preview').value = selectedStatus; render(); }, 700); });
     render();
   </script>
 </body>

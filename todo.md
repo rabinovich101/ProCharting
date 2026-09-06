@@ -1,3 +1,35 @@
+# Mobile real market-data integration (2026-09-06)
+
+## Plan
+
+Keep the existing Bulletproof React feature split: metadata-only catalog, validated quote
+adapter, a cancellable foreground refresh hook, and native components consuming nullable
+quote state. Use the existing stock/index and Binance endpoints without backend changes.
+Detailed checklist: [mobile integration plan](docs/mobile-live-integration-plan.md).
+
+- [x] Inspect mobile app and existing backend contracts; initialize CodeGraph.
+- [x] Implement metadata-only symbols, validated API reads, lifecycle and visible data status.
+- [x] Validate unit, browser/DevTools and native iOS behavior.
+- [x] Update docs/review, commit, push and clean task artifacts.
+
+## Review
+
+The mobile Watchlist now uses real backend quotes, refreshes its active collection, pauses
+in background, retries failures and keeps open details current. Unavailable/unsupported
+quotes display em dashes; failed refreshes retain prices marked stale. Fixed the native
+loading-to-price auto-fit issue and covered the preview proxy's interrupted-body failure.
+
+Validation: 25 unit/HTTP tests, 11 Playwright tests, TypeScript, lint and all three platform
+bundles pass. Real reads returned 21 stock/index and 10 crypto quotes; browser DevTools was
+clean. XcodeBuildMCP on iPhone 17 Pro / iOS 26.5 verified real prices, details, refresh, tabs
+and foreground recovery. Android device testing and account/cloud-list integration remain
+future work. Quote receipt time is not a provider timestamp; prices may be delayed.
+
+Delivery uses `codex/mobile-live-quotes`. Full review and limits are in the detailed plan.
+No `.env` or existing backend files changed.
+
+---
+
 # Expo Go SDK 57 compatibility (2026-09-06)
 
 ## Plan

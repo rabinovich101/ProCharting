@@ -1,6 +1,6 @@
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { colors, layout } from '../../../theme/tokens';
-import { WATCHLIST_TABS } from '../data/demo-watchlist';
+import { WATCHLIST_TABS } from '../data/default-watchlist';
 import type { WatchlistTabsProps } from '../types/component-props';
 
 export function WatchlistTabs({ selected, onTabSelect }: WatchlistTabsProps): React.JSX.Element {

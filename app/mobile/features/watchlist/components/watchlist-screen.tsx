@@ -1,10 +1,11 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Keyboard, Platform, SectionList, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Platform, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomNavigation } from '../../../components/bottom-navigation';
 import { colors, layout, typography } from '../../../theme/tokens';
-import { DEMO_ASSETS } from '../data/demo-watchlist';
 import { buildWatchlistSections } from '../lib/watchlist-selectors';
+import { collectionStatus } from '../lib/quote-status';
+import { useWatchlistQuotes } from '../lib/use-watchlist-quotes';
 import type {
   WatchlistAsset,
   WatchlistSection,
@@ -25,8 +26,8 @@ function EmptyWatchlist(): React.JSX.Element {
   );
 }
 
-function DemoFooter(): React.JSX.Element {
-  return <Text style={styles.footer}>Demo data · Not live market prices</Text>;
+function QuoteFooter(): React.JSX.Element {
+  return <Text style={styles.footer}>Market data · Prices may be delayed</Text>;
 }
 
 function SectionHeader({ section }: { section: WatchlistSection }): React.JSX.Element | null {
@@ -49,15 +50,21 @@ export function WatchlistScreen(): React.JSX.Element {
   const [searching, setSearching] = useState(false);
   const [sort, setSort] = useState<WatchlistSort>('default');
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const [selectedAsset, setSelectedAsset] = useState<WatchlistAsset | null>(null);
+  const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
+  const { assets, refreshing, refresh } = useWatchlistQuotes(tab);
+  const selectedAsset = assets.find((asset) => asset.symbol === selectedSymbol) ?? null;
   const sections = useMemo(
-    () => buildWatchlistSections(DEMO_ASSETS, tab, query, sort),
-    [tab, query, sort],
+    () => buildWatchlistSections(assets, tab, query, sort),
+    [assets, tab, query, sort],
+  );
+  const status = collectionStatus(
+    buildWatchlistSections(assets, tab, '', 'default').flatMap((section) => section.data),
+    refreshing,
   );
 
   const handleAssetPress = useCallback((asset: WatchlistAsset): void => {
     Keyboard.dismiss();
-    setSelectedAsset(asset);
+    setSelectedSymbol(asset.symbol);
   }, []);
   const renderAsset = useCallback(
     ({ item }: { item: WatchlistAsset }): React.JSX.Element => (
@@ -114,6 +121,20 @@ export function WatchlistScreen(): React.JSX.Element {
         }}
       />
       <WatchlistTabs selected={tab} onTabSelect={handleTabSelect} />
+      <View style={styles.quoteStatus}>
+        <Text style={styles.statusText} accessibilityLiveRegion="polite">
+          {status}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Refresh quotes"
+          disabled={refreshing}
+          onPress={refresh}
+          style={({ pressed }) => [styles.refresh, pressed && styles.refreshPressed]}
+        >
+          <Text style={[styles.refreshText, refreshing && styles.refreshDisabled]}>Refresh</Text>
+        </Pressable>
+      </View>
       <SectionList
         ref={listRef}
         key={`${tab}:${sort}:${query}`}
@@ -131,14 +152,16 @@ export function WatchlistScreen(): React.JSX.Element {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         ListEmptyComponent={EmptyWatchlist}
-        ListFooterComponent={sections.length > 0 ? DemoFooter : null}
+        refreshing={refreshing}
+        onRefresh={refresh}
+        ListFooterComponent={sections.length > 0 ? QuoteFooter : null}
       />
       <BottomNavigation onWatchlistPress={handleWatchlistPress} />
       <WatchlistSheets
         selectedAsset={selectedAsset}
         optionsOpen={optionsOpen}
         sort={sort}
-        onQuoteClose={() => setSelectedAsset(null)}
+        onQuoteClose={() => setSelectedSymbol(null)}
         onOptionsClose={() => setOptionsOpen(false)}
         onSortChange={handleSortChange}
       />
@@ -149,6 +172,25 @@ export function WatchlistScreen(): React.JSX.Element {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   list: { flex: 1 },
+  quoteStatus: {
+    minHeight: layout.touch,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: layout.inset,
+    gap: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.divider,
+  },
+  statusText: { flex: 1, color: colors.muted, fontSize: typography.caption, lineHeight: 16 },
+  refresh: {
+    minHeight: layout.touch,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    borderRadius: 14,
+  },
+  refreshPressed: { backgroundColor: colors.selected },
+  refreshText: { color: colors.foreground, fontSize: typography.caption, fontWeight: '600' },
+  refreshDisabled: { opacity: layout.disabledOpacity },
   section: {
     color: colors.muted,
     fontSize: typography.group,

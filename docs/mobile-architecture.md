@@ -26,8 +26,9 @@ app/mobile/
   theme/               mobile tokens from design/DESIGN.md
   features/watchlist/
     components/        screen, list tabs, rows, search, quote details
-    data/              explicitly labeled, deterministic demo quotes
-    lib/               search and ordering logic
+    data/              metadata-only initial symbol catalog
+    api/               validated backend quote adapter
+    lib/               quote lifecycle, search and ordering logic
     types/             native Watchlist contracts
   tests/               meaningful behavior and browser smoke checks
 ```
@@ -38,32 +39,29 @@ browser-only canvas/WebGPU renderer. A navigation library and global store are n
 needed for one screen. Introduce them when a second real feature requires routing
 or shared state.
 
-## First-phase behavior
+## Current behavior
 
-- Watchlist is visible immediately without login or network requests.
-- Horizontal list tabs switch among Watchlist, Stocks, Crypto, and ETFs.
-- Ticker/name search filters the selected list and handles no results.
-- Rows show symbol badges, ticker, company, price, signed change, and percentage.
-- Scroll keeps the top controls and bottom navigation visible.
-- Row press opens a quote summary with a clear demo-data label, not a chart route.
-- Watchlist options support original order, symbol, and percentage ordering.
-- Other bottom destinations remain visibly disabled; no extra pages are built.
-- A list footer and quote summaries identify sample prices as demo data.
+- Watchlist opens immediately with metadata and loading placeholders, then real quotes.
+- Collections, ticker/name search, section-preserving sorting and sheets retain the original layout.
+- Native requests use the public ProCharting API or `EXPO_PUBLIC_API_URL`. No provider keys or account tokens enter the bundle.
+- Stock/index snapshots map Yahoo symbols explicitly; crypto requests use exact supported Binance spot pairs. Unsupported rows keep their identity and show no synthetic price.
+- Feature-owned `api/watchlist-api.ts` validates unknown wire data and batches venues concurrently with 12-second deadlines. One failed venue or omitted quote does not discard another venue's result.
+- `lib/use-watchlist-quotes.ts` owns one cancellable refresh loop for the active collection, refreshes 30 seconds after completion, cancels on collection change/background/unmount, and refreshes on foreground. Search does not start extra requests.
+- Refresh and pull-to-refresh share that loop. Failed refreshes preserve values as stale; first-load failures show unavailable placeholders. Open sheets derive their selected symbol from current quote state.
+- Received timestamps describe receipt only. The backend does not expose market timestamps/cache age; the app explicitly warns prices may be delayed and does not promise tick realtime.
+- `metro.config.cjs` permits only GET on the two quote paths for same-origin web preview. Native bypasses this proxy. Exported web hosting must reverse-proxy those paths.
 
-## Future integration boundary
+## Integration boundary
 
-The web Watchlist model is an ordered collection of sections and symbols. Its quote
-type currently imports a web component's market-session type, and its lifecycle is
-owned by ChartWorkspace. Do not import those modules into native or move them during
-this layout phase. Before live integration, extract platform-neutral contracts
-into a shared package and add a feature-owned API adapter for existing `/api/*`
-quote/catalog routes. Keep quote subscriptions separate from list membership and
-subscribe only to visible/active symbols. Validate mobile auth, transport support,
-reconnection, cancellation, and stale-price status before presenting live data.
+The web Watchlist quote type imports a web component's market-session type and its lifecycle
+is owned by ChartWorkspace. Keep the native presentation contract local and adapt the
+existing JSON routes inside the feature; a shared-package extraction is unnecessary for this
+slice and would broaden changes into the web application. List membership remains separate
+from fetched quote state.
 
-Account login, cloud watchlist persistence, live quotes, charts, Explore, Community,
-push notifications, signing, store distribution, and production deployment are
-future phases. No credentials or `.env` files are needed for this phase.
+Account login, cloud watchlist persistence, symbol catalog search/add/remove, charts, Explore,
+Community, push notifications, signing and store distribution remain future integration
+steps. Collection membership and sorting reset on restart. No `.env` file is changed.
 
 ## Validation and delivery
 

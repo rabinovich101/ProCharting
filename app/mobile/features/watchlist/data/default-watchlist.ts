@@ -2,26 +2,22 @@ import type { WatchlistAsset, WatchlistTab } from '../types/watchlist';
 
 export const WATCHLIST_TABS: readonly WatchlistTab[] = ['Watchlist', 'Stocks', 'Crypto', 'ETFs'];
 
-/** Static reference-video quotes for layout work; BTC and ETH are illustrative demo values. */
-export const DEMO_ASSETS: readonly WatchlistAsset[] = [
+/** Display metadata only. Quotes are populated by the watchlist API adapter. */
+const ASSET_METADATA: readonly Omit<
+  WatchlistAsset,
+  'price' | 'change' | 'changePercent' | 'quoteStatus'
+>[] = [
   {
     symbol: 'SPX',
     name: 'S&P 500 Index',
-    price: 7718.6,
-    change: -29.11,
-    changePercent: -0.38,
     decimals: 2,
     badge: '500',
     badgeColor: 'red',
-    delayed: true,
     category: 'index',
   },
   {
     symbol: 'DJI',
     name: 'Dow Jones Industrial Average',
-    price: 53419.33,
-    change: -272.05,
-    changePercent: -0.51,
     decimals: 2,
     badge: '30',
     badgeColor: 'cyan',
@@ -30,9 +26,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'DXY',
     name: 'U.S. Dollar Currency Index',
-    price: 99.159,
-    change: 0.158,
-    changePercent: 0.16,
     decimals: 3,
     badge: '$',
     badgeColor: 'teal',
@@ -41,9 +34,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'NDQ',
     name: 'US 100 Index',
-    price: 29544.16,
-    change: 61.84,
-    changePercent: 0.21,
     decimals: 2,
     badge: '100',
     badgeColor: 'cyan',
@@ -52,21 +42,14 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'VIX',
     name: 'Volatility S&P 500 Index',
-    price: 14.53,
-    change: 0.21,
-    changePercent: 1.47,
     decimals: 2,
     badge: '◆',
     badgeColor: 'green',
-    delayed: true,
     category: 'index',
   },
   {
     symbol: 'SPY',
     name: 'SPDR S&P 500 ETF TRUST',
-    price: 770.19,
-    change: -2.98,
-    changePercent: -0.39,
     decimals: 2,
     badge: 'SPDR',
     badgeColor: 'pale',
@@ -76,9 +59,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'IWM',
     name: 'iShares Russell 2000 Index Fund',
-    price: 296.01,
-    change: 0.82,
-    changePercent: 0.28,
     decimals: 2,
     badge: 'iShares',
     badgeColor: 'cyan',
@@ -88,9 +68,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'QQQ',
     name: 'Invesco QQQ Trust, Series 1',
-    price: 718.96,
-    change: 1.29,
-    changePercent: 0.18,
     decimals: 2,
     badge: '▲',
     badgeColor: 'blue',
@@ -99,9 +76,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'RSP',
     name: 'Invesco S&P 500 Equal Weight ETF',
-    price: 219,
-    change: -1.05,
-    changePercent: -0.48,
     decimals: 2,
     badge: '▲',
     badgeColor: 'blue',
@@ -110,9 +84,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'MSFT',
     name: 'Microsoft Corp.',
-    price: 499.7,
-    change: -10.42,
-    changePercent: -2.04,
     decimals: 2,
     badge: '⊞',
     badgeColor: 'pale',
@@ -122,9 +93,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'AAPL',
     name: 'Apple Inc.',
-    price: 319.97,
-    change: -8.24,
-    changePercent: -2.51,
     decimals: 2,
     badge: 'A',
     badgeColor: 'black',
@@ -133,9 +101,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'BABA',
     name: 'Alibaba Group Holdings Ltd.',
-    price: 113.24,
-    change: 1.43,
-    changePercent: 1.28,
     decimals: 2,
     badge: 'a',
     badgeColor: 'orange',
@@ -144,9 +109,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'META',
     name: 'Meta Platforms, Inc.',
-    price: 616.77,
-    change: 6.09,
-    changePercent: 1,
     decimals: 2,
     badge: '∞',
     badgeColor: 'pale',
@@ -156,9 +118,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'NFLX',
     name: 'Netflix, Inc.',
-    price: 78.25,
-    change: -4.42,
-    changePercent: -5.35,
     decimals: 2,
     badge: 'N',
     badgeColor: 'black',
@@ -167,9 +126,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'NVDA',
     name: 'NVIDIA Corporation',
-    price: 230.36,
-    change: 1.91,
-    changePercent: 0.84,
     decimals: 2,
     badge: 'N',
     badgeColor: 'black',
@@ -178,9 +134,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'GOOG',
     name: 'Alphabet Inc (Google) Class C',
-    price: 335.31,
-    change: -3.77,
-    changePercent: -1.11,
     decimals: 2,
     badge: 'G',
     badgeColor: 'pale',
@@ -190,9 +143,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'PYPL',
     name: 'PayPal Holdings, Inc.',
-    price: 54.96,
-    change: -1.86,
-    changePercent: -3.27,
     decimals: 2,
     badge: 'P',
     badgeColor: 'pale',
@@ -202,9 +152,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'AMZN',
     name: 'Amazon.com, Inc.',
-    price: 258.51,
-    change: -0.39,
-    changePercent: -0.15,
     decimals: 2,
     badge: 'a',
     badgeColor: 'orange',
@@ -213,9 +160,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'TSLA',
     name: 'Tesla, Inc.',
-    price: 354.08,
-    change: -22.29,
-    changePercent: -5.92,
     decimals: 2,
     badge: 'T',
     badgeColor: 'red',
@@ -224,9 +168,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'SMCI',
     name: 'Super Micro Computer, Inc.',
-    price: 39.59,
-    change: 1.72,
-    changePercent: 4.54,
     decimals: 2,
     badge: 'SM',
     badgeColor: 'pale',
@@ -236,9 +177,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'MU',
     name: 'Micron Technology, Inc.',
-    price: 1016.59,
-    change: 58.43,
-    changePercent: 6.1,
     decimals: 2,
     badge: 'Micron',
     badgeColor: 'blue',
@@ -247,9 +185,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'BTCUSDT',
     name: 'Bitcoin / TetherUS',
-    price: 108420.6,
-    change: 1256.4,
-    changePercent: 1.17,
     decimals: 2,
     badge: '₿',
     badgeColor: 'orange',
@@ -258,9 +193,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'ETHUSDT',
     name: 'Ethereum / TetherUS',
-    price: 4268.32,
-    change: 48.12,
-    changePercent: 1.14,
     decimals: 2,
     badge: '♦',
     badgeColor: 'purple',
@@ -269,9 +201,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'ATOMUSD',
     name: 'Cosmos / US Dollar',
-    price: 1.5988468,
-    change: 0.0419806,
-    changePercent: 2.7,
     decimals: 7,
     badge: '⚛',
     badgeColor: 'black',
@@ -280,9 +209,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'BCHUSDT',
     name: 'Bitcoin Cash / TetherUS',
-    price: 260.9,
-    change: 4.8,
-    changePercent: 1.87,
     decimals: 1,
     badge: '₿',
     badgeColor: 'green',
@@ -291,9 +217,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'BOMEUSDT',
     name: 'BOME / TetherUS',
-    price: 0.0009236,
-    change: -0.0000159,
-    changePercent: -1.69,
     decimals: 7,
     badge: 'B',
     badgeColor: 'green',
@@ -302,9 +225,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'BTC.D',
     name: 'Market Cap BTC Dominance',
-    price: 59.65,
-    change: -0.13,
-    changePercent: -0.22,
     decimals: 2,
     badge: '₿',
     badgeColor: 'orange',
@@ -313,9 +233,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'DOGEBTC',
     name: 'Dogecoin / Bitcoin',
-    price: 0.00000113,
-    change: 0.00000001,
-    changePercent: 0.89,
     decimals: 8,
     badge: 'Ð',
     badgeColor: 'orange',
@@ -324,9 +241,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'DOGEUSDT',
     name: 'Dogecoin / TetherUS',
-    price: 0.08994,
-    change: 0.00025,
-    changePercent: 0.28,
     decimals: 5,
     badge: 'Ð',
     badgeColor: 'orange',
@@ -335,9 +249,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'XRPUSDT',
     name: 'XRP / TetherUS',
-    price: 1.4202,
-    change: 0.0078,
-    changePercent: 0.55,
     decimals: 4,
     badge: 'X',
     badgeColor: 'black',
@@ -346,9 +257,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'XRPBTC',
     name: 'Ripple / Bitcoin',
-    price: 0.00001775,
-    change: 0.00000006,
-    changePercent: 0.34,
     decimals: 8,
     badge: 'X',
     badgeColor: 'black',
@@ -357,9 +265,6 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'LTCBTC',
     name: 'Litecoin / Bitcoin',
-    price: 0.00068,
-    change: -0.000005,
-    changePercent: -0.73,
     decimals: 6,
     badge: 'Ł',
     badgeColor: 'blue',
@@ -368,12 +273,17 @@ export const DEMO_ASSETS: readonly WatchlistAsset[] = [
   {
     symbol: 'LTCUSDT',
     name: 'Litecoin / TetherUS',
-    price: 54.31,
-    change: -0.38,
-    changePercent: -0.69,
     decimals: 2,
     badge: 'Ł',
     badgeColor: 'blue',
     category: 'crypto',
   },
 ];
+
+export const DEFAULT_ASSETS: readonly WatchlistAsset[] = ASSET_METADATA.map((asset) => ({
+  ...asset,
+  price: null,
+  change: null,
+  changePercent: null,
+  quoteStatus: asset.symbol === 'ATOMUSD' || asset.symbol === 'BTC.D' ? 'unsupported' : 'loading',
+}));
