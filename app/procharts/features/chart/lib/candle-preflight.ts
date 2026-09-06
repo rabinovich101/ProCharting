@@ -14,6 +14,8 @@
  * a dependency-free string — the transport records the exact URL of each
  * latest-N load, and the tag replays it. The chart's symbol, timeframe and pane
  * width rarely change between loads, so the replay almost always matches.
+ * A first visit to the bare homepage can start the default request without
+ * storage; deep links retain the normal client-side routing decisions.
  *
  * Adoption requires a byte-exact URL match, so a miss can only ever cost one
  * unused request; it can never feed a pane the wrong series.
@@ -21,8 +23,15 @@
 
 export const CANDLE_PREFLIGHT_STORAGE_KEY = 'procharting.candlePreflight';
 export const CANDLE_PREFLIGHT_GLOBAL = '__procharting_candlePreflight';
+/** Matches the default homepage transport request; adoption still requires an exact URL. */
+export const CANDLE_PREFLIGHT_DEFAULT_URL = '/api/binance?symbol=BTCUSDT&interval=1d&limit=300';
 /** Hydration takes hundreds of milliseconds; beyond this the tail is worth refetching. */
 export const CANDLE_PREFLIGHT_MAX_AGE_MS = 30_000;
+
+// Restrict both the stored replay and inline fallback to the current candle routes.
+const REPLAYABLE_CANDLE_PREFLIGHT_URL =
+  // eslint-disable-next-line no-control-regex -- Reject controls before browser URL normalization.
+  /^\/api\/(?:binance(?:\/(?:futures|coinm))?|bybit|stocks)(?:\?[^\\\u0000-\u0020\u007f#]*)?(?![\s\S])/;
 
 export interface CandlePreflightResponse {
   ok: boolean;
@@ -50,11 +59,7 @@ type PreflightWindow = Window & {
  * otherwise send the request off-origin.
  */
 export const isReplayableCandlePreflightUrl = (value: unknown): value is string =>
-  typeof value === 'string' &&
-  value.length > 1 &&
-  value.length <= 2_048 &&
-  value.startsWith('/') &&
-  !value.startsWith('//');
+  typeof value === 'string' && value.length <= 2_048 && REPLAYABLE_CANDLE_PREFLIGHT_URL.test(value);
 
 /**
  * Records the URL to replay on the next load. Only latest-N requests qualify:
@@ -104,12 +109,22 @@ export const takeCandlePreflightResponse = (
  * `{error:true}` so the promise is never rejected without a handler, and the
  * whole body is wrapped so a storage exception cannot break the document.
  */
-export const buildCandlePreflightScript = (): string =>
-  `(function(){try{` +
-    `var u=localStorage.getItem(${JSON.stringify(CANDLE_PREFLIGHT_STORAGE_KEY)});` +
-    `if(typeof u!=="string"||u.length<2||u.length>2048||u.charAt(0)!=="/"||u.charAt(1)==="/")return;` +
+export const buildCandlePreflightScript = (fallbackUrl = CANDLE_PREFLIGHT_DEFAULT_URL): string => {
+  const fallback = JSON.stringify(isReplayableCandlePreflightUrl(fallbackUrl) ? fallbackUrl : null)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+
+  return (
+    `(function(){try{` +
+    `if(location.pathname!=="/")return;` +
+    `var u=null;try{u=localStorage.getItem(${JSON.stringify(CANDLE_PREFLIGHT_STORAGE_KEY)});}catch(e){}` +
+    `if(u===null){if(location.search!=="")return;u=${fallback};}` +
+    `if(typeof u!=="string"||u.length>2048||!${REPLAYABLE_CANDLE_PREFLIGHT_URL}.test(u))return;` +
     `window[${JSON.stringify(CANDLE_PREFLIGHT_GLOBAL)}]={url:u,startedAt:Date.now(),` +
     `result:fetch(u).then(function(r){return r.json().then(function(p){` +
     `return{ok:r.ok,status:r.status,confirmed:r.headers.get("x-candle-confirmed"),payload:p};` +
     `})}).catch(function(){return{error:true}})};` +
-  `}catch(e){}})();`;
+    `}catch(e){}})();`
+  );
+};

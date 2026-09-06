@@ -39,6 +39,7 @@ const createMockKlines = () => {
 };
 
 const installAppMocks = async (page: Page) => {
+  await page.route('**/api/indicators', (route) => route.fulfill({ json: { indicators: [] } }));
   await page.addInitScript(() => {
     class MockWebSocket {
       static readonly CONNECTING = 0;
@@ -190,7 +191,8 @@ test('MACD Divergence stacks below the chart and prints BUY and SELL signals', a
 
   await settingsButton.click();
   const settings = page.getByRole('dialog', { name: 'MACD Div', exact: true });
-  await expect(settings.getByLabel('Pivot lookback left')).toHaveValue('5');
+  // A cold development server compiles the lazy settings chunk on its first open.
+  await expect(settings.getByLabel('Pivot lookback left')).toHaveValue('5', { timeout: 15_000 });
   await expect(settings.getByLabel('Pivot lookback right')).toHaveValue('5');
   await expect(settings.getByLabel('Min lookback range')).toHaveValue('5');
   await expect(settings.getByLabel('Max lookback range')).toHaveValue('60');

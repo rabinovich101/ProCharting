@@ -5293,3 +5293,54 @@ Verify only Distance support (S/R Breaks) % and Distance support (S/R Vol) %, us
 
 ## Review
 Completed the all-option QA requested by the user. Both filters pass ordinary comparisons, AND behavior, editing/removal, and timeframe selection. All 200 allowed pivot input values pass in the UI; 10,000 pivot pairs pass core validation/lookup/roundtrip and 32 chart parity cases pass. Eight positive browser cases passed with empty completed DevTools checks. Two defects reproduced: exact decimal comparison boundaries and nonempty invalid numeric text being silently ignored. Live 1m/5m/15m/30m choices are explicitly unsupported; 4h support accuracy is unverified for AAPL/NVDA. Broad Breaks scans cover only 2,000/12,552 candidates, with a partial-search warning; Vol reports complete coverage. See docs/qa/scanner-support-filters-2026-09-06.md and the two structured live audits. No product code or .env changes. QA documents are delivered from an isolated codex/test-scanner-support-distance worktree; temporary testing artifacts are cleaned.
+
+
+## Chart loading performance review — 2026-09-06
+
+Plan: trace chart startup and the candle request lifecycle, measure browser and
+public API latency, and inspect actual VM hardware and deployment topology.
+Preserve existing feature boundaries (App Router entry, chart feature transport
+and state, server cache, canonical lake) and fix only measured or reproducible
+critical-path delays. Work in the isolated `codex/chart-loading-performance`
+branch so existing UI edits remain intact.
+
+- [x] Inspect engineering rules, chart transport, snapshot/preflight design, and existing verification setup.
+- [x] Measure fresh and repeat browser loading with Playwright and DevTools, including constrained CPU/network conditions.
+- [x] Audit hardware, live resource pressure, proxy/network topology, cache and database placement over read-only SSH.
+- [x] Reproduce avoidable request waterfalls and choose the smallest correction with regression coverage.
+- [x] Implement targeted latency improvements without changing candle authority, account permissions or data correctness.
+- [x] Run relevant unit/type/lint/build checks and browser regressions; compare repeatable before/after measurements.
+- [x] Document measured findings, limits and operational recommendations in ARCHITECTURE.md and focused reviews.
+- [x] Independently review the final implementation and coverage.
+- [x] Commit and push only this task; remove temporary browser artifacts and verify a clean task worktree.
+
+### Review
+
+The opening candle request now starts before hydration on a fresh bare homepage;
+returning visits retain exact-request adoption and response-authority checks.
+Closed chart and indicator settings defer their code until needed. Fresh valid
+stock data can return without waiting for Redis reads or writes, while serialized
+persistence and degraded-response authority rules remain intact.
+
+Three isolated production-build runs under 4× CPU slowdown, 150 ms latency and
+1.6 Mbps throughput reduced median first candles from 4,251.5 to 3,564.8 ms
+(**16.2%**). History begins at 1,328 ms versus 3,601 ms, with one candle request
+per run. This is a local controlled default-homepage result, not a deployed or
+population-level measurement. The separate injected Redis-delay benchmark
+improved from 404.45 to 2.66 ms; production Redis is not currently configured.
+
+The production build/type checks, targeted lint and formatting checks, 124 focused
+unit cases, and 28 production Playwright cases passed. CDP measurements and a
+visual screenshot check verified startup behavior and chart rendering. Independent
+reviews found no remaining actionable defects. The full repository suite was not
+run.
+
+Read-only infrastructure inspection found a shared four-connection market-data
+pool with acquisition timeouts, PostgreSQL on rotating/SSHD storage with 128 MiB
+cache settings, and limited host NVMe capacity. Warm indexed chart queries were
+already fast. Prioritize request/pool telemetry and background-worker capacity
+budgets, then reviewed database memory tuning and additional NVMe capacity. Keep
+the current private service hops and blue/green deployment. No production or
+`.env` changes were made. Evidence, caveats and operational priorities are in
+`docs/reviews/2026-09-06-chart-loading-performance.md` and
+`docs/reviews/2026-09-06-chart-infrastructure.md`.
