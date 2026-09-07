@@ -27,7 +27,7 @@ export function createAccountAsset(symbol: string): WatchlistAsset {
     decimals: metadata?.decimals ?? (crypto || venue === 'FOREX' ? 8 : 2),
     badge: metadata?.badge ?? ticker.slice(0, 3),
     badgeColor: metadata?.badgeColor ?? 'pale',
-    badgeTextColor: metadata?.badgeTextColor ?? 'dark',
+    badgeTextColor: metadata ? metadata.badgeTextColor : 'dark',
     category: metadata?.category ?? (crypto ? 'crypto' : venue === 'STOCK' ? 'stock' : 'index'),
     price: null,
     change: null,

@@ -52,6 +52,8 @@ test('saved sections retain mixed assets, order and repeat membership across sec
   );
   assert.equal(buildAccountWatchlistSections(list, assets, 'apple', 'default').length, 2);
   assert.deepEqual(accountWatchlistAssets(undefined), []);
+  assert.equal(createAccountAsset('STOCK:AAPL').badgeTextColor, undefined);
+  assert.equal(createAccountAsset('STOCK:UNKNOWN').badgeTextColor, 'dark');
   const sorted = buildAccountWatchlistSections(list, assets, '', 'symbol');
   assert.deepEqual(
     sorted[0]?.data.map(({ displaySymbol }) => displaySymbol),

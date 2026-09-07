@@ -16,9 +16,9 @@ ordering; never merge demo collections into authenticated account data.
 - [x] Load native collections from the authenticated account with refresh, empty/error states, and account isolation.
 - [x] Preserve provider identity and website section/member ordering in native quote rendering.
 - [x] Add regression coverage for account loading, cross-account isolation, refresh and persistence failures.
-- [ ] Apply/verify required schema and website delivery through existing deployment workflow.
+- [x] Apply/verify required schema and website delivery through existing deployment workflow.
 - [x] Run type/lint/tests, Playwright with console/network checks, and XcodeBuildMCP native validation.
-- [ ] Update architecture/setup documentation, review, commit, push and remove generated test artifacts.
+- [x] Update architecture/setup documentation, review, commit, push and remove generated test artifacts.
 
 ## Review
 
@@ -28,13 +28,14 @@ initialization; the first signed-in browser account can migrate its legacy
 library once. Owner caches, generation guards and a serialized website queue
 prevent account mixing and stale-read overwrites. Native remounts on account
 changes, cancels pending work and refreshes membership while active. Saved section
-order and exact symbol venue identities are preserved. Quote requests now batch
+order and exact symbol venue identities are preserved. Native badge rendering also resolves the
+displayed ticker and retains catalog ink colors for saved stock identities. Quote requests now batch
 at provider caps (50 Yahoo, 40 Binance), retaining partial results and cancellation.
 
 Validation so far: mobile typecheck/lint and 59 unit tests passed; all 22 mobile
 Playwright cases passed, with 17 affected watchlist cases rerun after batching.
 Website 26 unit tests, 24 targeted Playwright cases, scoped ESLint and page-error
-checks passed. Web standalone typecheck reports the existing missing mdx/types
+checks passed. Production app-image CI also passed. Web standalone typecheck reports the existing missing mdx/types
 module; no new runtime file diagnostics. Native XcodeBuildMCP simulator build,
 installation and rendered watchlist passed after restarting the intended Metro
 checkout. React Native DevTools itself fails with a pageAgent/live-metrics error;
@@ -44,7 +45,10 @@ inspection is covered by browser tests rather than claimed as a device result.
 Migration 028 was applied to the production database and the transactional RLS
 smoke passed: owners can manage their library, other accounts and anonymous
 callers cannot access it, and all synthetic test data was rolled back. Website
-release and migration of the user's Brave library remain to be verified. `.env` was not changed. Existing unrelated untracked files are kept.
+release c50a86ab6fba8c97a480a5514bc4f6581d625102 passed the production health
+gates and the signed-in Brave library migrated successfully. The visible website
+picker and database library matched, including an existing empty saved list that
+is retained unless the user requests deletion. `.env` was not changed. Existing unrelated untracked files are kept.
 
 ---
 
