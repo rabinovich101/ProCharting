@@ -70,12 +70,27 @@ steps. Collection membership and sorting reset on restart. No `.env` file is cha
 
 ## Shared accounts
 
-The native Menu is a separate presentation of the same website identity service,
-not a second Supabase project. Email/password login accepts existing website
-credentials. Signup and recovery use the same gateway policy; confirmation and
-password-reset emails return to the existing website pages. OAuth completion is
-not presented as an available Expo Go method because the native callback flow
-has not been configured. Website provider authentication remains unchanged.
+The native Menu presents the website identity service through Google, GitHub and
+email choices. Email/password login accepts existing website credentials. Signup
+and recovery use the same gateway policy; confirmation and password-reset emails
+return to the existing website pages. The provider browser session requires the
+installed/development app because Expo Go cannot register an app callback scheme.
+The native web preview gives the same clear runtime boundary; the Next.js website
+keeps its existing provider flow.
+
+Provider sign-in uses a transient PKCE client and the website's same-origin
+`/auth/mobile-callback` relay. That route validates the query shape and redirects
+only to `procharting://auth/callback`, carrying a one-time code (or bounded error)
+and a 32-byte random state. The native attempt validates the exact destination and
+state, exchanges the code, and adopts the resulting session into its main auth
+client. Cancellation or termination discards the attempt. The normal client and
+email-link behavior stay unchanged. S256 is required before browser authorization;
+the verifier, provider secrets and session tokens are never carried by the relay.
+
+Deploy the website callback route before completing social login. GoTrue v2.189.0
+accepts redirects matching SITE_URL's hostname, so this uses the existing website
+host and provider registrations without extending the recovery allowlist or editing
+`.env`. The relay's destination is hardcoded rather than accepting a return URL.
 
 `/api/auth/config` publishes only the website's existing public Supabase configuration.
 Native clients use the configured website origin directly; Metro's development web

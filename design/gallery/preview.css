@@ -3942,6 +3942,13 @@ html, body {
 .pc-native-account h1 { font-size: 20px; font-weight: 500; line-height: 26px; margin: 0; }
 .pc-native-account h2 { font-size: var(--mobile-label-size); font-weight: 600; margin: 0; }
 .pc-native-account-view { display: flex; flex-direction: column; gap: 16px; }
+.pc-native-account-chooser { gap: 0; }
+.pc-native-account-providers { display: flex; flex-direction: column; gap: var(--mobile-content-inset); }
+.pc-native-account-provider-mark { flex: 0 0 22px; height: 22px; object-fit: contain; width: 22px; }
+.pc-native-account-provider-mark.is-github { background: var(--mobile-icon); mask: url('../../app/procharts/public/auth/github.svg') center / contain no-repeat; }
+.pc-native-account-spinner { border: 2px solid var(--mobile-divider); border-top-color: var(--mobile-icon); border-radius: var(--mobile-radius-pill); height: 22px; width: 22px; }
+.pc-native-account-divider { align-items: center; color: var(--mobile-muted); display: flex; font-size: var(--mobile-detail-size); gap: var(--mobile-item-gap); line-height: 22px; margin: 24px 0; }
+.pc-native-account-divider::before, .pc-native-account-divider::after { background: var(--mobile-divider); content: ''; flex: 1; height: 1px; }
 .pc-native-account-action { align-items: center; background: var(--mobile-selected); border: 0; border-radius: 12px; color: var(--mobile-foreground); cursor: pointer; display: flex; font-family: var(--mobile-font-family); font-size: var(--mobile-label-size); gap: var(--mobile-item-gap); min-height: var(--mobile-topbar-height); padding: 0 var(--mobile-content-inset); text-align: left; width: 100%; }
 .pc-native-account-action.is-primary { background: var(--mobile-icon); color: var(--mobile-background); font-weight: 600; justify-content: center; }
 .pc-native-account-action.is-row { background: var(--mobile-background); border-bottom: 1px solid var(--mobile-divider); border-radius: 0; justify-content: space-between; }

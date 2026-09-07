@@ -73,8 +73,9 @@ Account watchlist persistence remains a later step; local collection membership
 stays separate from quote transport.
 
 The native Menu and web Menu are different renderers of the same account service.
-`features/auth` owns native email login, signup, recovery, session persistence and
-logout through the existing Supabase gateway. Signup and recovery return to the
+`features/auth` owns native Google/GitHub authorization, email login, signup,
+recovery, session persistence and logout through the existing Supabase gateway.
+Signup and recovery return to the
 website's confirmation/reset pages. Native sessions use Expo SecureStore and
 foreground-only refresh; browser preview uses its own origin's storage. These
 are separate device sessions for the same account database, not copied browser
@@ -84,9 +85,19 @@ validation are reused without importing web UI or a Next.js dependency.
 `/api/auth/config` exposes only the existing server-resolved public URL and
 publishable key. Native bootstrap validates the origin/key and supports an explicit
 public build-key override for older backend deployments. Administrative keys are
-rejected. Expo Go's OAuth callback flow is not configured, so the native chooser
-offers the supported email method rather than claiming website OAuth authenticates
-the native client. The supplied recording determines layout, not provider availability.
+rejected. Google/GitHub use a system browser session in the installed/development
+app and a transient PKCE client, leaving the existing email-link behavior intact.
+The website's `/auth/mobile-callback` route relays only a one-time code or bounded
+provider error plus the per-attempt state to the fixed `procharting://auth/callback`
+destination. The app validates the callback and exchanges the code before adopting
+the session into the main SecureStore-backed client. Browser provider secrets stay
+on the existing Supabase backend. The callback route must be deployed to complete
+this flow; the gateway already accepts redirects on its configured website host.
+
+Expo Go cannot register the custom OAuth callback scheme. It and the native web
+preview give explicit provider-runtime guidance while retaining email account
+access. `expo-dev-client` and the existing app scheme provide the supported native
+development path. Website Google/GitHub authentication remains its existing renderer.
 
 The observed Expo Go development server runs from the separate clean
 `ProCharting-mobile/app/mobile` worktree on port 8087. Deploying Next.js or changing

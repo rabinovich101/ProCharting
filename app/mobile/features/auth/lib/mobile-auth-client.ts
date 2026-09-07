@@ -6,11 +6,13 @@ import { Platform } from 'react-native';
 
 import { fetchAuthConfig } from '../api/auth-config-api';
 import { createAuthFetch } from './auth-fetch';
+import { createMobileOAuthClient } from './oauth-flow';
 import { createNativeSessionStorage, createWebSessionStorage } from './session-storage';
 
-interface MobileAuthClient {
+export interface MobileAuthClient {
   supabase: SupabaseClient;
   websiteOrigin: string;
+  createOAuthClient: (state: string, signal: AbortSignal) => SupabaseClient;
 }
 
 let pendingClient: Promise<MobileAuthClient> | null = null;
@@ -48,7 +50,12 @@ export function getMobileAuthClient(): Promise<MobileAuthClient> {
       void supabase.auth.stopAutoRefresh();
       throw error;
     }
-    return { supabase, websiteOrigin: config.url };
+    return {
+      supabase,
+      websiteOrigin: config.url,
+      createOAuthClient: (state, signal) =>
+        createMobileOAuthClient(config.url, config.publishableKey, state, signal),
+    };
   })().catch((error: unknown) => {
     pendingClient = null;
     throw error;

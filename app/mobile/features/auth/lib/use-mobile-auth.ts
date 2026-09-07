@@ -8,9 +8,11 @@ import {
   getSafeAuthErrorMessage,
   isRecoveryIdentityMiss,
 } from '../../../../procharts/features/auth/lib/passwordSecurity';
-import type { MobileAuthController, MobileAuthUser } from '../types/auth';
+import type { MobileAuthController, MobileAuthUser, MobileOAuthProvider } from '../types/auth';
 import { getMobileLoginErrorMessage } from './auth-feedback';
-import { getMobileAuthClient } from './mobile-auth-client';
+import { getMobileAuthClient, type MobileAuthClient } from './mobile-auth-client';
+import { loginWithNativeProvider } from './native-oauth';
+import { NativeOAuthError } from './oauth-flow';
 
 function readUser(user: User | null | undefined): MobileAuthUser | null {
   if (!user) return null;
@@ -35,6 +37,8 @@ export function useMobileAuth(): MobileAuthController {
   const [notice, setNotice] = useState<string | null>(null);
   const [initialization, setInitialization] = useState(0);
   const clientRef = useRef<SupabaseClient | null>(null);
+  const initializedRef = useRef<MobileAuthClient | null>(null);
+  const oauthAbortRef = useRef<AbortController | null>(null);
   const websiteOriginRef = useRef('');
   const mountedRef = useRef(false);
   const inFlightRef = useRef(false);
@@ -59,6 +63,7 @@ export function useMobileAuth(): MobileAuthController {
         const initialized = await getMobileAuthClient();
         if (!active) return;
         client = initialized.supabase;
+        initializedRef.current = initialized;
         clientRef.current = client;
         websiteOriginRef.current = initialized.websiteOrigin;
         const {
@@ -93,6 +98,8 @@ export function useMobileAuth(): MobileAuthController {
     return (): void => {
       active = false;
       mountedRef.current = false;
+      oauthAbortRef.current?.abort();
+      initializedRef.current = null;
       unsubscribe();
       removeAppState();
       void client?.auth.stopAutoRefresh();
@@ -137,6 +144,27 @@ export function useMobileAuth(): MobileAuthController {
       if (mountedRef.current) setError(getMobileLoginErrorMessage(authError));
       return false;
     } finally {
+      finish();
+    }
+  };
+
+  const loginWithProvider = async (provider: MobileOAuthProvider): Promise<void> => {
+    if (!begin()) return;
+    const controller = new AbortController();
+    oauthAbortRef.current = controller;
+    try {
+      const initialized = initializedRef.current;
+      if (!initialized) throw new NativeOAuthError('Account access is not connected. Retry first.');
+      await loginWithNativeProvider(initialized, provider, controller.signal);
+    } catch (authError) {
+      if (mountedRef.current)
+        setError(
+          authError instanceof NativeOAuthError
+            ? authError.message
+            : getMobileLoginErrorMessage(authError),
+        );
+    } finally {
+      oauthAbortRef.current = null;
       finish();
     }
   };
@@ -243,6 +271,7 @@ export function useMobileAuth(): MobileAuthController {
     error,
     notice,
     login,
+    loginWithProvider,
     signup,
     recover,
     logout,

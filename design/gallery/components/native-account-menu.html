@@ -13,7 +13,7 @@
     <header class="pc-native-account-header"><button class="pc-native-account-back" type="button"><svg><use href="#native-account-back" /></svg>Back</button></header>
     <div class="pc-native-account-content">
       <div class="pc-native-account-welcome"><svg class="pc-native-account-brand" aria-hidden="true"><use href="#native-account-brand" /></svg><h1>Welcome to ProCharting</h1></div>
-      <div class="pc-native-account-view" data-view="chooser"><button class="pc-native-account-action" type="button"><svg><use href="#native-account-email" /></svg>Email</button></div>
+      <div class="pc-native-account-view pc-native-account-chooser" data-view="chooser"><div class="pc-native-account-providers"><button class="pc-native-account-action" type="button" data-provider="google"><img class="pc-native-account-provider-mark" src="../../../app/procharts/public/auth/google.svg" alt="" />Continue with Google</button><button class="pc-native-account-action" type="button" data-provider="github"><span class="pc-native-account-provider-mark is-github" aria-hidden="true"></span>Continue with GitHub</button></div><div class="pc-native-account-divider">or sign in with</div><button class="pc-native-account-action" type="button"><svg><use href="#native-account-email" /></svg>Email</button></div>
       <form class="pc-native-account-view" data-view="login" hidden><label>Email<input aria-label="Email" type="email" placeholder="you@example.com" /></label><label>Password<input aria-label="Password" type="password" placeholder="Password" /></label><button class="pc-native-account-link" type="button">Forgot password?</button><button class="pc-native-account-action is-primary" type="button">Log in</button></form>
       <form class="pc-native-account-view" data-view="signup" hidden><label>Name (optional)<input aria-label="Name (optional)" placeholder="Your name" /></label><label>Email<input aria-label="Email" type="email" placeholder="you@example.com" /></label><label>Password<input aria-label="Password" type="password" placeholder="Create a password" /></label><button class="pc-native-account-action is-primary" type="button">Create account</button></form>
       <form class="pc-native-account-view" data-view="recovery" hidden><p class="pc-native-account-copy">Enter your email and we'll send you a password reset link.</p><label>Email<input aria-label="Email" type="email" placeholder="you@example.com" /></label><button class="pc-native-account-action is-primary" type="button">Send reset link</button></form>
@@ -32,6 +32,16 @@
     document.documentElement.dataset.theme = params.get('theme') === 'dark' ? 'dark' : 'light';
     const view = params.get('view') || 'chooser';
     document.querySelectorAll('[data-view]').forEach(element => { element.hidden = element.dataset.view !== view; });
+    const busyProvider = params.get('busy');
+    if (busyProvider) {
+      document.querySelectorAll('#screen button').forEach(button => { button.disabled = true; });
+      const providerButton = document.querySelector(`[data-provider="${busyProvider === 'github' ? 'github' : 'google'}"]`);
+      providerButton.setAttribute('aria-busy', 'true');
+      const spinner = document.createElement('span');
+      spinner.className = 'pc-native-account-spinner';
+      spinner.setAttribute('aria-hidden', 'true');
+      providerButton.firstElementChild.replaceWith(spinner);
+    }
     const titles = { login: 'Log in', signup: 'Create your account', recovery: 'Reset your password', confirmation: 'Check your email', account: 'Account', loading: 'Welcome to ProCharting', error: 'Welcome to ProCharting' };
     document.querySelector('h1').textContent = titles[view] || 'Welcome to ProCharting';
     document.querySelector('footer').hidden = !['chooser', 'login', 'signup'].includes(view);

@@ -41,6 +41,7 @@ export function AccountScreen({
   const [displayName, setDisplayName] = useState('');
   const [confirmation, setConfirmation] = useState<'signup' | 'recover'>('signup');
   const [helpError, setHelpError] = useState<string | null>(null);
+  const [activeProvider, setActiveProvider] = useState<'google' | 'github' | null>(null);
   const formVisible = !auth.user && auth.ready && ['login', 'signup', 'recover'].includes(view);
   const footerVisible = !auth.user && auth.ready && ['chooser', 'login', 'signup'].includes(view);
   const title = auth.user ? 'Account' : titles[view];
@@ -79,6 +80,16 @@ export function AccountScreen({
     } else if (view === 'recover' && (await auth.recover(email))) {
       setConfirmation('recover');
       setView('confirmation');
+    }
+  }
+
+  async function handleProviderLogin(provider: 'google' | 'github'): Promise<void> {
+    if (auth.busy || !auth.ready) return;
+    setActiveProvider(provider);
+    try {
+      await auth.loginWithProvider(provider);
+    } finally {
+      setActiveProvider(null);
     }
   }
 
@@ -185,12 +196,35 @@ export function AccountScreen({
             />
           </View>
         ) : view === 'chooser' ? (
-          <AccountButton
-            label="Email"
-            icon="email"
-            onPress={() => handleViewChange('login')}
-            disabled={auth.busy}
-          />
+          <View>
+            <View style={styles.stack}>
+              <AccountButton
+                label="Continue with Google"
+                icon="google"
+                onPress={() => void handleProviderLogin('google')}
+                disabled={auth.busy}
+                busy={auth.busy && activeProvider === 'google'}
+              />
+              <AccountButton
+                label="Continue with GitHub"
+                icon="github"
+                onPress={() => void handleProviderLogin('github')}
+                disabled={auth.busy}
+                busy={auth.busy && activeProvider === 'github'}
+              />
+            </View>
+            <View style={styles.divider}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.copy}>or sign in with</Text>
+              <View style={styles.dividerLine} />
+            </View>
+            <AccountButton
+              label="Email"
+              icon="email"
+              onPress={() => handleViewChange('login')}
+              disabled={auth.busy}
+            />
+          </View>
         ) : view === 'confirmation' ? (
           <View style={styles.stack}>
             <Text style={styles.copy}>
