@@ -36,7 +36,8 @@ applied as part of this change.
 
 `app/mobile` is an independent Expo SDK 57 / React Native 0.86 / React 19.2.3
 application with its own pnpm boundary and lockfile, alongside `app/procharts`.
-The native runtime targets the current Expo Go SDK 57 client. Mobile uses TypeScript 6
+The native runtime supports Expo Go SDK 57 for email access and a ProCharting
+development build for Google/GitHub authentication. Mobile uses TypeScript 6
 and TypeScript-ESLint 8 while retaining the repository's ESLint 8 legacy configuration.
 It starts directly on Watchlist. `app/` composes providers, the auth controller,
 and a full-screen native account modal;
@@ -69,8 +70,30 @@ permit only the supported auth paths and methods. Native calls bypass that proxy
 exported web hosting must reverse-proxy those paths. No Next.js runtime, provider
 secrets or web-renderer modules enter the native bundle. Native quote contracts
 remain feature-owned instead of importing the web quote type's component dependency.
-Account watchlist persistence remains a later step; local collection membership
-stays separate from quote transport.
+Account watchlist membership now uses the same `public.user_watchlists` row as
+the website. Migration `028_user_watchlists.sql` stores one atomic library per
+user (`lists`, `active_id`) with owner-only RLS. Shared pure DTO validation lives
+in `app/procharts/types/saved-watchlists.ts`; native never imports web components.
+The website's feature-owned persistence controller hydrates the database before
+allowing changes, serializes writes, isolates owner caches, and imports legacy
+browser membership only when no account row exists. The first resolved account
+claims that legacy browser library; existing cloud data always wins initialization.
+Failed writes retain a pending owner cache and expose Retry. Website refreshes
+on focus, online and visibility changes.
+
+The mobile screen remounts on account changes and reads the authenticated library
+on login, foreground, manual refresh and every 15 seconds while active. It never
+uploads sample lists. Signed-out samples are explicitly labeled; authenticated
+loading, missing/empty libraries and read failures never fall back to them. Native
+collection names, section names and member order come from the saved library.
+Search, sorting and the selected tab remain local presentation choices. Symbol
+identity retains the website's venue prefix, separately from the displayed ticker;
+Yahoo venue families and Binance spot route to exact provider symbols, while
+unsupported venues remain visible without substituting another exchange's price.
+Quote transport refreshes only active members. Account reads have a 15-second
+deadline and visible retry; SDK retries are disabled for native database requests.
+Metro permits authenticated GET only for `/rest/v1/user_watchlists`, forwarding
+only required headers; native reads go straight to the same website gateway.
 
 The native Menu and web Menu are different renderers of the same account service.
 `features/auth` owns native Google/GitHub authorization, email login, signup,
@@ -91,21 +114,21 @@ The website's `/auth/mobile-callback` route relays only a one-time code or bound
 provider error plus the per-attempt state to the fixed `procharting://auth/callback`
 destination. The app validates the callback and exchanges the code before adopting
 the session into the main SecureStore-backed client. Browser provider secrets stay
-on the existing Supabase backend. The callback route must be deployed to complete
-this flow; the gateway already accepts redirects on its configured website host.
+on the existing Supabase backend. The callback route is deployed with the website;
+the gateway already accepts redirects on its configured website host.
 
 Expo Go cannot register the custom OAuth callback scheme. It and the native web
 preview give explicit provider-runtime guidance while retaining email account
 access. `expo-dev-client` and the existing app scheme provide the supported native
 development path. Website Google/GitHub authentication remains its existing renderer.
 
-The observed Expo Go development server runs from the separate clean
-`ProCharting-mobile/app/mobile` worktree on port 8087. Deploying Next.js or changing
-another checkout cannot update that bundle. Native delivery must update the Metro
-worktree, install changed dependencies, and reload/restart its exact Expo URL.
-Provider validation additionally uses a native development build served from the
-main working checkout on Metro 8098. Explicit `--go` / `--dev-client` startup selects
-the correct runtime now that the mobile package includes the development client.
+Metro serves the `app/mobile` directory of the checkout where it starts. Deploying
+Next.js or changing another checkout cannot update that bundle. Native delivery
+must update the intended Metro worktree, install changed dependencies, and open its
+current QR code or URL. Explicit `--go` / `--dev-client` startup selects the runtime;
+the installed development app connects to that server over the LAN. Local iPhone
+signing uses the Personal Team in the ignored generated iOS project. Installation
+also requires the phone to trust its developer profile before the app can launch.
 
 ## Account-owned saved chart layouts
 

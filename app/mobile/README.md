@@ -34,11 +34,10 @@ pnpm start:expo-go --clear
 Scan the newly printed QR code instead of reopening the old recent-project entry.
 There is no Expo account or `.env` requirement for local Expo Go development.
 
-Expo Go shows the files served by its Metro process, not the deployed website.
-If you use several Git worktrees, update the one running Metro. The development
-instance used during this task serves `ProCharting-mobile/app/mobile` on port 8087.
-After pulling native changes there, install dependencies and restart that server
-with `pnpm start:expo-go --port 8087 --clear`, then reload its Expo Go project.
+The native app shows the files served by its Metro process, not the deployed website.
+If you use several Git worktrees, start Metro from the intended checkout's `app/mobile`
+directory. After pulling native changes there, install changed dependencies and
+restart that server, then open its current QR code or URL in the matching app.
 If Expo Go retains an old hot-update error after the restart, fully close and reopen
 Expo Go and open the current Metro URL.
 
@@ -49,10 +48,27 @@ pnpm web
 ```
 
 `ios`/`android` generate and build the ProCharting development app with its registered
-`procharting` callback scheme. After installing that build, use `pnpm start:dev` to
-start Metro for it. Generated platform directories are ignored; app configuration
-stays in `app.json`. Physical iOS installation requires the appropriate Apple signing
-and provisioning. Store distribution is a later phase.
+`procharting` callback scheme. Generated platform directories are ignored; app
+configuration stays in `app.json`.
+
+For a physical iPhone, sign into Xcode with your Apple Account, connect and unlock
+the phone, trust the computer, and enable Developer Mode. Use automatically managed
+signing with your Personal Team in the generated `ios/ProCharting.xcworkspace`, then
+run `pnpm ios --device --no-bundler`. A free Personal Team supports local testing;
+its provisioning profile expires after seven days, requiring a rebuild and reinstall. If iOS blocks
+the installed app as untrusted, open **Settings → General → VPN & Device Management**,
+select your developer account, and follow the **Trust** or **Allow & Restart** prompt.
+
+After installing the development app, start Metro from this checkout on an available
+LAN port (8098 is an example):
+
+```sh
+pnpm start:dev --host lan --port 8098
+```
+
+Keep the phone and computer on the same network and open the printed development
+client QR code/URL in ProCharting. Use `start:expo-go` for Expo Go and `start:dev` for
+the installed ProCharting app. Store distribution is a later phase.
 
 ## Structure
 
@@ -109,7 +125,15 @@ public configuration from `/api/auth/config`; a publishable/anon key may alterna
 be supplied through `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` when starting Metro for an
 older backend. This is a public client key, never an administrative/service-role key.
 No `.env` file needs editing. Native account sessions live in Expo SecureStore and
-refresh only while the app is foregrounded. Watchlist membership remains local.
+refresh only while the app is foregrounded. Watchlists are read from the same account-owned database library as the website.
+The website must deploy migration `028_user_watchlists.sql` and its persistence
+code. Open the website once while signed in to migrate an existing browser-saved
+watchlist, then refresh mobile. The account's actual list names, sections and
+symbols replace the signed-out samples. Membership refreshes every 15 seconds,
+on foreground and on manual refresh; failed reads expose retry and never display
+sample lists as account data. Account changes discard the prior screen state.
+Mobile search, sorting and tab selection remain presentation preferences;
+watchlist editing is currently provided by the website.
 
 ## Market data
 

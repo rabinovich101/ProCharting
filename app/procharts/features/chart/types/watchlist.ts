@@ -1,4 +1,5 @@
 import type { MarketSession } from '../components/market-session';
+import type { SavedWatchlist, SavedWatchlistSection } from '../../../types/saved-watchlists';
 
 export interface WatchlistQuote {
   last: number;
@@ -27,21 +28,8 @@ export interface StockSessionQuote {
 
 // Multiple named watchlists, each grouped into collapsible sections (TV's
 // "Watchlist ⌄" menu: Create new list / Make a copy / Add section / etc).
-export interface WatchlistSection {
-  id: string;
-  name: string;
-  collapsed: boolean;
-  symbols: string[];
-}
-
-export interface WatchlistList {
-  id: string;
-  name: string;
-  shared: boolean;
-  createdAt: number;
-  updatedAt: number;
-  sections: WatchlistSection[];
-}
+export type WatchlistSection = SavedWatchlistSection;
+export type WatchlistList = SavedWatchlist;
 
 // "Settings" (⋯) dropdown on the Watchlist widget — table view toggle, per-column
 // visibility, and symbol/name + logo display, mirroring TV's watchlist settings menu.

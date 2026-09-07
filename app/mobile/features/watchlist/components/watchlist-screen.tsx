@@ -6,6 +6,9 @@ import { colors, layout, typography } from '../../../theme/tokens';
 import { buildWatchlistSections } from '../lib/watchlist-selectors';
 import { collectionStatus } from '../lib/quote-status';
 import { useWatchlistQuotes } from '../lib/use-watchlist-quotes';
+import { useAccountWatchlists } from '../lib/use-account-watchlists';
+import { accountWatchlistAssets, buildAccountWatchlistSections } from '../lib/account-watchlists';
+import { DEFAULT_ASSETS, WATCHLIST_TABS } from '../data/default-watchlist';
 import type {
   WatchlistAsset,
   WatchlistSection,
@@ -17,11 +20,13 @@ import { WatchlistHeader } from './watchlist-header';
 import { WatchlistSheets } from './watchlist-sheets';
 import { WatchlistTabs } from './watchlist-tabs';
 
-function EmptyWatchlist(): React.JSX.Element {
+const SAMPLE_TABS = WATCHLIST_TABS.map((name) => ({ id: name, name }));
+
+function EmptyWatchlist({ title, hint }: { title: string; hint: string }): React.JSX.Element {
   return (
     <View style={styles.empty}>
-      <Text style={styles.emptyTitle}>No symbols found</Text>
-      <Text style={styles.emptyHint}>Try another symbol or company name.</Text>
+      <Text style={styles.emptyTitle}>{title}</Text>
+      <Text style={styles.emptyHint}>{hint}</Text>
     </View>
   );
 }
@@ -42,25 +47,78 @@ function assetKey(asset: WatchlistAsset): string {
   return asset.symbol;
 }
 
-export function WatchlistScreen({ onMenuPress }: { onMenuPress: () => void }): React.JSX.Element {
+export function WatchlistScreen({
+  onMenuPress,
+  userId,
+  authReady,
+}: {
+  onMenuPress: () => void;
+  userId: string | null;
+  authReady: boolean;
+}): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const listRef = useRef<SectionList<WatchlistAsset, WatchlistSection>>(null);
   const [tab, setTab] = useState<WatchlistTab>('Watchlist');
+  const [selectedListId, setSelectedListId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [sort, setSort] = useState<WatchlistSort>('default');
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
-  const { assets, refreshing, refresh } = useWatchlistQuotes(tab);
+  const account = useAccountWatchlists(userId);
+  const activeList =
+    account.lists.find((list) => list.id === selectedListId) ??
+    account.lists.find((list) => list.id === account.activeId) ??
+    account.lists[0];
+  const sourceAssets = useMemo(
+    () =>
+      userId
+        ? accountWatchlistAssets(activeList)
+        : authReady
+          ? buildWatchlistSections(DEFAULT_ASSETS, tab, '', 'default').flatMap(
+              (section) => section.data,
+            )
+          : [],
+    [userId, authReady, activeList, tab],
+  );
+  const quotes = useWatchlistQuotes(sourceAssets);
+  const { assets } = quotes;
+  const refreshing = quotes.refreshing || account.refreshing;
+  function refresh(): void {
+    account.refresh();
+    quotes.refresh();
+  }
   const selectedAsset = assets.find((asset) => asset.symbol === selectedSymbol) ?? null;
   const sections = useMemo(
-    () => buildWatchlistSections(assets, tab, query, sort),
-    [assets, tab, query, sort],
+    () =>
+      userId
+        ? buildAccountWatchlistSections(activeList, assets, query, sort)
+        : buildWatchlistSections(assets, tab, query, sort),
+    [userId, activeList, assets, tab, query, sort],
   );
-  const status = collectionStatus(
-    buildWatchlistSections(assets, tab, '', 'default').flatMap((section) => section.data),
-    refreshing,
-  );
+  const status = !authReady
+    ? 'Connecting to your account…'
+    : userId
+      ? (account.error ??
+        (account.loading ? 'Loading your watchlists…' : collectionStatus(assets, refreshing)))
+      : `${collectionStatus(assets, refreshing)} · Sample watchlists · Sign in to sync your account`;
+  const emptyTitle =
+    !authReady || account.loading
+      ? 'Loading your watchlists…'
+      : account.error && account.lists.length === 0
+        ? 'Watchlists unavailable'
+        : query.trim()
+          ? 'No symbols found'
+          : userId && account.lists.length === 0
+            ? 'No saved watchlists'
+            : 'This watchlist is empty';
+  const emptyHint = account.error
+    ? 'Tap Refresh to try again.'
+    : query.trim()
+      ? 'Try another symbol or company name.'
+      : userId
+        ? 'Save your watchlist on the website, then refresh here.'
+        : 'Open Menu to connect to your account.';
 
   const handleAssetPress = useCallback((asset: WatchlistAsset): void => {
     Keyboard.dismiss();
@@ -79,14 +137,19 @@ export function WatchlistScreen({ onMenuPress }: { onMenuPress: () => void }): R
     Keyboard.dismiss();
   }
 
-  function handleTabSelect(nextTab: WatchlistTab): void {
-    setTab(nextTab);
+  function handleTabSelect(nextTab: string): void {
+    if (userId) setSelectedListId(nextTab);
+    else {
+      const sample = WATCHLIST_TABS.find((name) => name === nextTab);
+      if (sample) setTab(sample);
+    }
+    setSelectedSymbol(null);
     setQuery('');
     Keyboard.dismiss();
   }
 
   function handleWatchlistPress(): void {
-    setTab('Watchlist');
+    if (!userId) setTab('Watchlist');
     setQuery('');
     setSearching(false);
     Keyboard.dismiss();
@@ -120,7 +183,11 @@ export function WatchlistScreen({ onMenuPress }: { onMenuPress: () => void }): R
           setOptionsOpen(true);
         }}
       />
-      <WatchlistTabs selected={tab} onTabSelect={handleTabSelect} />
+      <WatchlistTabs
+        tabs={userId ? account.lists : authReady ? SAMPLE_TABS : []}
+        selected={userId ? (activeList?.id ?? null) : tab}
+        onTabSelect={handleTabSelect}
+      />
       <View style={styles.quoteStatus}>
         <Text style={styles.statusText} accessibilityLiveRegion="polite">
           {status}
@@ -137,7 +204,7 @@ export function WatchlistScreen({ onMenuPress }: { onMenuPress: () => void }): R
       </View>
       <SectionList
         ref={listRef}
-        key={`${tab}:${sort}:${query}`}
+        key={`${userId ? activeList?.id : tab}:${sort}:${query}`}
         testID="watchlist-quotes"
         style={styles.list}
         sections={sections}
@@ -151,7 +218,7 @@ export function WatchlistScreen({ onMenuPress }: { onMenuPress: () => void }): R
         windowSize={7}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        ListEmptyComponent={EmptyWatchlist}
+        ListEmptyComponent={<EmptyWatchlist title={emptyTitle} hint={emptyHint} />}
         refreshing={refreshing}
         onRefresh={refresh}
         ListFooterComponent={sections.length > 0 ? QuoteFooter : null}

@@ -58,15 +58,20 @@ controller and keeps Watchlist mounted beneath the full-screen native modal.
 
 ## Integration boundary
 
-The web Watchlist quote type imports a web component's market-session type and its lifecycle
-is owned by ChartWorkspace. Keep the native presentation contract local and adapt the
-existing JSON routes inside the feature; a shared-package extraction is unnecessary for this
-slice and would broaden changes into the web application. List membership remains separate
-from fetched quote state.
+Quote presentation remains native-owned. The mobile feature adapts existing
+JSON routes without importing web components; membership uses pure shared
+saved-watchlist contracts and stays separate from fetched quote state.
 
-Cloud watchlist persistence, symbol catalog search/add/remove, charts, Explore,
-Community, push notifications, signing and store distribution remain future integration
-steps. Collection membership and sorting reset on restart. No `.env` file is changed.
+Account watchlists share the website database through the pure saved-watchlists
+contract and owner-scoped reads. The website migrates its legacy browser library
+once; mobile loads only the authenticated account document and refreshes on
+foreground, manual refresh and a 15-second active interval. See ARCHITECTURE.md
+for migration and account-isolation details. Symbol catalog search/add/remove,
+charts, Explore, Community, push notifications and store distribution remain
+future integration steps.
+Local iPhone development signing uses the Personal Team in the ignored
+generated iOS project. Sorting and native tab selection remain local presentation preferences.
+No `.env` file is changed.
 
 ## Shared accounts
 
@@ -87,7 +92,7 @@ client. Cancellation or termination discards the attempt. The normal client and
 email-link behavior stay unchanged. S256 is required before browser authorization;
 the verifier, provider secrets and session tokens are never carried by the relay.
 
-Deploy the website callback route before completing social login. GoTrue v2.189.0
+The website callback route is deployed with the shared backend. GoTrue v2.189.0
 accepts redirects matching SITE_URL's hostname, so this uses the existing website
 host and provider registrations without extending the recovery allowlist or editing
 `.env`. The relay's destination is hardcoded rather than accepting a return URL.
@@ -104,11 +109,12 @@ and clears local account access on logout even if remote revocation fails. Brows
 preview storage is isolated from the website's browser storage. These are separate
 device sessions for the same account; no browser tokens are copied into the app.
 
-Expo Go loads the working directory of its Metro process. Updating another Git
-worktree or deploying Next.js does not update that running native bundle. The
-observed development instance serves `ProCharting-mobile/app/mobile` on port 8087;
-delivery must also update that clean worktree and restart Metro after dependency or
-public configuration changes. Native validation targets that exact Expo URL.
+Expo Go and the development app load the checkout served by their Metro process.
+Updating another Git worktree or deploying Next.js does not update that native
+bundle. Start Metro from the intended `app/mobile` directory using `start:expo-go`
+or `start:dev`, and restart it after dependency or public configuration changes.
+Native validation targets that server's current QR code or URL. Physical iPhone
+launch also requires trusting the installed app's developer profile on the device.
 
 ## Validation and delivery
 

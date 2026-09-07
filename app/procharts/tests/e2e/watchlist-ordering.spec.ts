@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { signInAsTestUser } from './support/session';
+import { TEST_WATCHLIST_CACHE_KEY } from './support/watchlists';
 
 const WATCHLIST_LISTS_STORAGE_KEY = 'procharting:watchlist-lists:v1';
 const ACTIVE_WATCHLIST_STORAGE_KEY = 'procharting:watchlist-active:v1';
@@ -63,12 +64,12 @@ const openSeededWatchlist = async (page: Page) => {
 
 const savedSections = (page: Page) =>
   page.evaluate((storageKey) => {
-    const lists = JSON.parse(window.localStorage.getItem(storageKey) ?? '[]') as {
+    const lists = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}').snapshot?.lists as {
       id: string;
       sections: { id: string; collapsed: boolean; symbols: string[] }[];
     }[];
-    return lists.find((list) => list.id === 'ordering-test')?.sections ?? [];
-  }, WATCHLIST_LISTS_STORAGE_KEY);
+    return lists?.find((list) => list.id === 'ordering-test')?.sections ?? [];
+  }, TEST_WATCHLIST_CACHE_KEY);
 
 const symbolRow = (page: Page, symbol: string) =>
   page.locator(`.wb-row-wrap[data-watchlist-symbol="${symbol}"]`);

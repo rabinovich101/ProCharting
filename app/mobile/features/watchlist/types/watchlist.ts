@@ -2,6 +2,8 @@ export type QuoteStatus = 'loading' | 'ready' | 'stale' | 'unavailable' | 'unsup
 
 export type WatchlistAsset = {
   symbol: string;
+  displaySymbol?: string;
+  quoteRequest?: { venue: 'stocks' | 'binance'; symbol: string } | null;
   name: string;
   price: number | null;
   change: number | null;

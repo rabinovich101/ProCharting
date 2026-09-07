@@ -1,4 +1,4 @@
-import type { WatchlistAsset, WatchlistSort, WatchlistTab } from './watchlist';
+import type { WatchlistAsset, WatchlistSort } from './watchlist';
 
 export type AssetBadgeProps = { asset: WatchlistAsset };
 export type QuoteRowProps = AssetBadgeProps & { onAssetPress: (asset: WatchlistAsset) => void };
@@ -10,8 +10,9 @@ export type WatchlistHeaderProps = {
   onOptionsOpen: () => void;
 };
 export type WatchlistTabsProps = {
-  selected: WatchlistTab;
-  onTabSelect: (tab: WatchlistTab) => void;
+  tabs: readonly { id: string; name: string }[];
+  selected: string | null;
+  onTabSelect: (tab: string) => void;
 };
 export type WatchlistSheetsProps = {
   selectedAsset: WatchlistAsset | null;

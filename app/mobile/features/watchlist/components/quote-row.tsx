@@ -21,7 +21,7 @@ export const QuoteRow = memo(function QuoteRow({
     <Pressable
       testID="quote-row"
       accessibilityRole="button"
-      accessibilityLabel={`${asset.symbol}, ${asset.name}, ${formatPrice(asset)}, ${formatPercent(asset.changePercent)}${status ? `, ${status}` : ''}`}
+      accessibilityLabel={`${asset.displaySymbol ?? asset.symbol}, ${asset.name}, ${formatPrice(asset)}, ${formatPercent(asset.changePercent)}${status ? `, ${status}` : ''}`}
       accessibilityHint="Opens quote details"
       onPress={() => onAssetPress(asset)}
       style={({ pressed }) => [
@@ -34,7 +34,7 @@ export const QuoteRow = memo(function QuoteRow({
       <View style={styles.identity}>
         <View style={styles.symbolLine}>
           <Text numberOfLines={1} style={styles.symbol}>
-            {asset.symbol}
+            {asset.displaySymbol ?? asset.symbol}
           </Text>
         </View>
         <Text numberOfLines={1} style={styles.name}>

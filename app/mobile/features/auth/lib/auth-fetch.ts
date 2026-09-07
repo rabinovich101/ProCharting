@@ -11,9 +11,14 @@ export function createAuthFetch(
     const url = new URL(
       typeof input === 'string' ? input : 'url' in input ? input.url : input.href,
     );
+    const method = (
+      init?.method ??
+      (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET')
+    ).toUpperCase();
     if (
       url.origin !== origin ||
-      !url.pathname.startsWith('/auth/v1/') ||
+      (!url.pathname.startsWith('/auth/v1/') &&
+        !(url.pathname === '/rest/v1/user_watchlists' && method === 'GET')) ||
       url.username ||
       url.password
     ) {

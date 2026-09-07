@@ -10,10 +10,12 @@ const authMethods = new Map([
   ['/auth/v1/recover', 'POST'],
   ['/auth/v1/logout', 'POST'],
   ['/auth/v1/user', 'GET'],
+  ['/rest/v1/user_watchlists', 'GET'],
 ]);
 config.watchFolders = [
   ...(config.watchFolders || []),
   path.resolve(__dirname, '../procharts/features/auth/lib'),
+  path.resolve(__dirname, '../procharts/types'),
 ];
 const enhanceMiddleware = config.server.enhanceMiddleware;
 
@@ -72,6 +74,7 @@ config.server.enhanceMiddleware = (middleware, server) => {
       if (authMethod) {
         for (const name of [
           'authorization',
+          'accept',
           'apikey',
           'content-type',
           'x-client-info',

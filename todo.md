@@ -1,3 +1,97 @@
+# Account watchlist sync for mobile (2026-09-07)
+
+## Plan
+
+The native screen currently displays fixed sample collections even after login.
+Website membership currently lives in browser storage, so account authentication
+alone cannot synchronize it. Add one account-owned database document for the
+watchlist library and its active selection, migrate the existing website library
+only when no cloud document exists, and consume that same document on mobile.
+Keep transport and lifecycle code feature-owned, with pure shared wire contracts
+and no web renderer imports into native. Preserve existing sections, symbols and
+ordering; never merge demo collections into authenticated account data.
+
+- [x] Trace native collections, account ownership, and website persistence.
+- [x] Add database schema/RLS and website account persistence with safe migration.
+- [x] Load native collections from the authenticated account with refresh, empty/error states, and account isolation.
+- [x] Preserve provider identity and website section/member ordering in native quote rendering.
+- [x] Add regression coverage for account loading, cross-account isolation, refresh and persistence failures.
+- [ ] Apply/verify required schema and website delivery through existing deployment workflow.
+- [x] Run type/lint/tests, Playwright with console/network checks, and XcodeBuildMCP native validation.
+- [ ] Update architecture/setup documentation, review, commit, push and remove generated test artifacts.
+
+## Review
+
+Replaced authenticated native sample collections with account-owned database
+watchlists and added the missing website persistence. Existing cloud rows win
+initialization; the first signed-in browser account can migrate its legacy
+library once. Owner caches, generation guards and a serialized website queue
+prevent account mixing and stale-read overwrites. Native remounts on account
+changes, cancels pending work and refreshes membership while active. Saved section
+order and exact symbol venue identities are preserved. Quote requests now batch
+at provider caps (50 Yahoo, 40 Binance), retaining partial results and cancellation.
+
+Validation so far: mobile typecheck/lint and 59 unit tests passed; all 22 mobile
+Playwright cases passed, with 17 affected watchlist cases rerun after batching.
+Website 26 unit tests, 24 targeted Playwright cases, scoped ESLint and page-error
+checks passed. Web standalone typecheck reports the existing missing mdx/types
+module; no new runtime file diagnostics. Native XcodeBuildMCP simulator build,
+installation and rendered watchlist passed after restarting the intended Metro
+checkout. React Native DevTools itself fails with a pageAgent/live-metrics error;
+its raw debugger socket gives no CDP replies, so authenticated native fixture
+inspection is covered by browser tests rather than claimed as a device result.
+
+Migration 028 was applied to the production database and the transactional RLS
+smoke passed: owners can manage their library, other accounts and anonymous
+callers cannot access it, and all synthetic test data was rolled back. Website
+release and migration of the user's Brave library remain to be verified. `.env` was not changed. Existing unrelated untracked files are kept.
+
+---
+
+# Native iPhone development setup (2026-09-07)
+
+## Plan
+
+Use the existing ProCharting iOS development app and shared website authentication.
+Configure local Apple signing, build for the connected physical iPhone, then install
+and connect it to Metro from this checkout. Document the reproducible development
+workflow without changing application code or backend configuration.
+
+- [x] Configure the Personal Team and create a development signing certificate.
+- [x] Build for the connected iPhone and verify the resulting code signature.
+- [x] Start development-client Metro from this checkout on an available LAN port.
+- [x] Install the development app on the physical iPhone.
+- [x] Trust the developer profile and launch the installed app.
+- [x] Verify the physical app connects to the current native runtime.
+- [x] Update the mobile runtime documentation and review the final diff.
+
+## Review
+
+Personal Team signing is configured in the ignored generated iOS project. A signed
+device build succeeded with an explicit physical-device destination, and strict
+deep code-signature verification passed. The installed XcodeBuildMCP version's
+combined build-and-run command used a generic iOS destination despite receiving
+a device ID, so the build used direct `xcodebuild` with the physical destination
+and automatic provisioning flags. XcodeBuildMCP installed the app on the physical
+iPhone 17 Pro. After the user trusted the developer profile, launching ProCharting
+with the development-client URL succeeded. Metro bundled `index.ts`, and its React
+Native inspector confirmed `com.procharting.mobile` connected from the iPhone.
+An Xcode device screenshot also verified the Watchlist, fetched quotes and Menu on
+the physical screen.
+No runtime error was reported; the existing Supabase lock deprecation warning
+remains. The profile includes this device and expires on 2026-09-14 at 14:34:33 UTC.
+
+Development-client Metro now runs from this checkout's `app/mobile` directory on
+LAN port 8098. The unrelated Metro process in the home directory was left untouched.
+The website callback is deployed. Successful real-account Google/GitHub sign-in
+on the physical phone has not yet been verified. Earlier setup notes below record
+the state at their original validation time and are superseded by this review.
+README and architecture guidance now describe the intended checkout, development
+client startup and device trust requirements without assuming a fixed worktree.
+`git diff --check` passed for these documentation changes.
+
+---
+
 # Native Google and GitHub account access (2026-09-07)
 
 ## Plan
