@@ -1,3 +1,47 @@
+# Native iPhone development setup (2026-09-07)
+
+## Plan
+
+Use the existing ProCharting iOS development app and shared website authentication.
+Configure local Apple signing, build for the connected physical iPhone, then install
+and connect it to Metro from this checkout. Document the reproducible development
+workflow without changing application code or backend configuration.
+
+- [x] Configure the Personal Team and create a development signing certificate.
+- [x] Build for the connected iPhone and verify the resulting code signature.
+- [x] Start development-client Metro from this checkout on an available LAN port.
+- [x] Install the development app on the physical iPhone.
+- [x] Trust the developer profile and launch the installed app.
+- [x] Verify the physical app connects to the current native runtime.
+- [x] Update the mobile runtime documentation and review the final diff.
+
+## Review
+
+Personal Team signing is configured in the ignored generated iOS project. A signed
+device build succeeded with an explicit physical-device destination, and strict
+deep code-signature verification passed. The installed XcodeBuildMCP version's
+combined build-and-run command used a generic iOS destination despite receiving
+a device ID, so the build used direct `xcodebuild` with the physical destination
+and automatic provisioning flags. XcodeBuildMCP installed the app on the physical
+iPhone 17 Pro. After the user trusted the developer profile, launching ProCharting
+with the development-client URL succeeded. Metro bundled `index.ts`, and its React
+Native inspector confirmed `com.procharting.mobile` connected from the iPhone.
+An Xcode device screenshot also verified the Watchlist, fetched quotes and Menu on
+the physical screen.
+No runtime error was reported; the existing Supabase lock deprecation warning
+remains. The profile includes this device and expires on 2026-09-14 at 14:34:33 UTC.
+
+Development-client Metro now runs from this checkout's `app/mobile` directory on
+LAN port 8098. The unrelated Metro process in the home directory was left untouched.
+The website callback is deployed. Successful real-account Google/GitHub sign-in
+on the physical phone has not yet been verified. Earlier setup notes below record
+the state at their original validation time and are superseded by this review.
+README and architecture guidance now describe the intended checkout, development
+client startup and device trust requirements without assuming a fixed worktree.
+`git diff --check` passed for these documentation changes.
+
+---
+
 # Native Google and GitHub account access (2026-09-07)
 
 ## Plan

@@ -65,8 +65,10 @@ slice and would broaden changes into the web application. List membership remain
 from fetched quote state.
 
 Cloud watchlist persistence, symbol catalog search/add/remove, charts, Explore,
-Community, push notifications, signing and store distribution remain future integration
-steps. Collection membership and sorting reset on restart. No `.env` file is changed.
+Community, push notifications and store distribution remain future integration
+steps. Local iPhone development signing uses the Personal Team in the ignored
+generated iOS project. Collection membership and sorting reset on restart.
+No `.env` file is changed.
 
 ## Shared accounts
 
@@ -87,7 +89,7 @@ client. Cancellation or termination discards the attempt. The normal client and
 email-link behavior stay unchanged. S256 is required before browser authorization;
 the verifier, provider secrets and session tokens are never carried by the relay.
 
-Deploy the website callback route before completing social login. GoTrue v2.189.0
+The website callback route is deployed with the shared backend. GoTrue v2.189.0
 accepts redirects matching SITE_URL's hostname, so this uses the existing website
 host and provider registrations without extending the recovery allowlist or editing
 `.env`. The relay's destination is hardcoded rather than accepting a return URL.
@@ -104,11 +106,12 @@ and clears local account access on logout even if remote revocation fails. Brows
 preview storage is isolated from the website's browser storage. These are separate
 device sessions for the same account; no browser tokens are copied into the app.
 
-Expo Go loads the working directory of its Metro process. Updating another Git
-worktree or deploying Next.js does not update that running native bundle. The
-observed development instance serves `ProCharting-mobile/app/mobile` on port 8087;
-delivery must also update that clean worktree and restart Metro after dependency or
-public configuration changes. Native validation targets that exact Expo URL.
+Expo Go and the development app load the checkout served by their Metro process.
+Updating another Git worktree or deploying Next.js does not update that native
+bundle. Start Metro from the intended `app/mobile` directory using `start:expo-go`
+or `start:dev`, and restart it after dependency or public configuration changes.
+Native validation targets that server's current QR code or URL. Physical iPhone
+launch also requires trusting the installed app's developer profile on the device.
 
 ## Validation and delivery
 
