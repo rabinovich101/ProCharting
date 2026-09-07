@@ -94,6 +94,9 @@ Quote transport refreshes only active members. Account reads have a 15-second
 deadline and visible retry; SDK retries are disabled for native database requests.
 Metro permits authenticated GET only for `/rest/v1/user_watchlists`, forwarding
 only required headers; native reads go straight to the same website gateway.
+The account persistence release was deployed on September 7, 2026 as
+`c50a86ab6fba8c97a480a5514bc4f6581d625102`; migration, transactional RLS checks
+and a real Brave-to-database library migration were verified.
 
 The native Menu and web Menu are different renderers of the same account service.
 `features/auth` owns native Google/GitHub authorization, email login, signup,

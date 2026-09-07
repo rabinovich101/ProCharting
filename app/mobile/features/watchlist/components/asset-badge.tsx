@@ -26,14 +26,15 @@ function AppleMark(): React.JSX.Element {
 }
 
 export function AssetBadge({ asset }: AssetBadgeProps): React.JSX.Element {
+  const symbol = asset.displaySymbol ?? asset.symbol;
   return (
     <View
       style={[styles.badge, { backgroundColor: colors.badge[asset.badgeColor] }]}
       aria-hidden={true}
     >
-      {asset.symbol === 'MSFT' ? (
+      {asset.category === 'stock' && symbol === 'MSFT' ? (
         <MicrosoftMark />
-      ) : asset.symbol === 'AAPL' ? (
+      ) : asset.category === 'stock' && symbol === 'AAPL' ? (
         <AppleMark />
       ) : (
         <Text
