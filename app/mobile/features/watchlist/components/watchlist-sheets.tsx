@@ -51,7 +51,7 @@ export function WatchlistSheets({
       </Sheet>
       <Sheet
         visible={selectedAsset !== null}
-        title={selectedAsset?.symbol ?? 'Quote details'}
+        title={selectedAsset?.displaySymbol ?? selectedAsset?.symbol ?? 'Quote details'}
         closeLabel="Close quote details"
         onSheetClose={onQuoteClose}
       >

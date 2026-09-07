@@ -86,6 +86,9 @@ const pointerDropPosition = (event: ReactDragEvent<HTMLElement>): WatchlistDropP
 };
 
 interface WatchlistPageProps {
+  watchlistSyncStatus: string;
+  retryWatchlistSync: () => void;
+  watchlistReady: boolean;
   activeSymbol: string;
   activeWatchlistList: WatchlistList;
   assetDetailsBySymbol: Record<string, AssetDetails>;
@@ -157,6 +160,9 @@ interface WatchlistPageProps {
  * "Chart Render Loop Contract").
  */
 export function WatchlistPage({
+  watchlistSyncStatus,
+  retryWatchlistSync,
+  watchlistReady,
   activeSymbol,
   activeWatchlistList,
   assetDetailsBySymbol,
@@ -677,6 +683,16 @@ export function WatchlistPage({
             )}
           </div>
         </div>
+        {(!watchlistReady || watchlistSyncStatus) && (
+          <div className="wb-wlmenu-section-label" role="status">
+            {watchlistSyncStatus || 'Loading watchlists…'}
+            {watchlistSyncStatus && (
+              <button type="button" className="wb-title-button" onClick={retryWatchlistSync}>
+                Retry
+              </button>
+            )}
+          </div>
+        )}
         {/* Header row + list share one positioned box: the column-resize guide is
             measured against it, so it runs from the top of the header to the bottom
             of the list exactly as TV's does. */}

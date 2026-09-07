@@ -1,25 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { fetchWatchlistQuotes } from '../api/watchlist-api';
-import { DEFAULT_ASSETS } from '../data/default-watchlist';
-import type { WatchlistAsset, WatchlistTab } from '../types/watchlist';
-import { buildWatchlistSections } from './watchlist-selectors';
+import type { WatchlistAsset } from '../types/watchlist';
 
 const REFRESH_INTERVAL_MS = 30_000;
 
 /** Own one cancellable refresh loop for the active collection and stop it in the background. */
-export function useWatchlistQuotes(tab: WatchlistTab): {
+export function useWatchlistQuotes(sourceAssets: readonly WatchlistAsset[]): {
   assets: readonly WatchlistAsset[];
   refreshing: boolean;
   refresh: () => void;
 } {
-  const [assets, setAssets] = useState<readonly WatchlistAsset[]>(DEFAULT_ASSETS);
+  const [snapshot, setSnapshot] = useState({ source: sourceAssets, assets: sourceAssets });
+  const assets = snapshot.source === sourceAssets ? snapshot.assets : sourceAssets;
   const [refreshing, setRefreshing] = useState(false);
   const assetsRef = useRef(assets);
   const refreshRef = useRef<() => void>(() => undefined);
   const refresh = useCallback(() => refreshRef.current(), []);
 
   useEffect(() => {
+    assetsRef.current = sourceAssets;
     let disposed = false;
     let active = AppState.currentState === 'active' || AppState.currentState === null;
     let request: AbortController | undefined;
@@ -27,7 +27,7 @@ export function useWatchlistQuotes(tab: WatchlistTab): {
 
     const publish = (nextAssets: readonly WatchlistAsset[]): void => {
       assetsRef.current = nextAssets;
-      setAssets(nextAssets);
+      setSnapshot({ source: sourceAssets, assets: nextAssets });
     };
 
     const markStale = (): void => {
@@ -50,9 +50,7 @@ export function useWatchlistQuotes(tab: WatchlistTab): {
       const controller = new AbortController();
       request = controller;
       setRefreshing(true);
-      const requestedAssets = buildWatchlistSections(assetsRef.current, tab, '', 'default').flatMap(
-        (section) => section.data,
-      );
+      const requestedAssets = assetsRef.current;
       try {
         const updatedAssets = await fetchWatchlistQuotes(
           requestedAssets,
@@ -108,7 +106,7 @@ export function useWatchlistQuotes(tab: WatchlistTab): {
       subscription.remove();
       refreshRef.current = (): void => undefined;
     };
-  }, [tab]);
+  }, [sourceAssets]);
 
   return { assets, refreshing, refresh };
 }

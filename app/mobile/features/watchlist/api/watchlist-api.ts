@@ -25,10 +25,12 @@ const VENUES = {
   stocks: {
     path: '/api/stocks/snapshots',
     source: 'Yahoo Finance via ProCharting',
+    maxSymbols: 50,
   },
   binance: {
     path: '/api/binance/ticker24',
     source: 'Binance via ProCharting',
+    maxSymbols: 40,
   },
 } as const;
 
@@ -50,6 +52,7 @@ function getDefaultApiUrl(): string {
 }
 
 function getQuoteRequest(asset: WatchlistAsset): QuoteRequest | null {
+  if (asset.quoteRequest !== undefined) return asset.quoteRequest;
   if (asset.category === 'crypto') {
     return BINANCE_SYMBOLS.has(asset.symbol) ? { venue: 'binance', symbol: asset.symbol } : null;
   }
@@ -141,6 +144,23 @@ async function fetchVenueQuotes(
   }
 }
 
+async function fetchBatchedVenueQuotes(
+  venue: Venue,
+  symbols: readonly string[],
+  baseUrl: string,
+  signal?: AbortSignal,
+): Promise<Map<string, Quote>> {
+  const batches: Promise<Map<string, Quote>>[] = [];
+  const { maxSymbols } = VENUES[venue];
+  for (let start = 0; start < symbols.length; start += maxSymbols) {
+    batches.push(
+      fetchVenueQuotes(venue, symbols.slice(start, start + maxSymbols), baseUrl, signal),
+    );
+  }
+  const results = await Promise.all(batches);
+  return new Map(results.flatMap((quotes) => [...quotes]));
+}
+
 function unavailableQuote(asset: WatchlistAsset): WatchlistAsset {
   if (
     isFiniteNumber(asset.price) &&
@@ -181,8 +201,8 @@ export async function fetchWatchlistQuotes(
   }
   const normalizedBaseUrl = baseUrl.replace(/\/+$/, '');
   const [stocks, binance] = await Promise.all([
-    fetchVenueQuotes('stocks', [...symbols.stocks], normalizedBaseUrl, signal),
-    fetchVenueQuotes('binance', [...symbols.binance], normalizedBaseUrl, signal),
+    fetchBatchedVenueQuotes('stocks', [...symbols.stocks], normalizedBaseUrl, signal),
+    fetchBatchedVenueQuotes('binance', [...symbols.binance], normalizedBaseUrl, signal),
   ]);
   throwIfAborted(signal);
   const quotes: Record<Venue, Map<string, Quote>> = { stocks, binance };

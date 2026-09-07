@@ -35,6 +35,7 @@ export function getMobileAuthClient(): Promise<MobileAuthClient> {
             }),
         });
     const supabase = createClient(authOrigin, config.publishableKey, {
+      db: { retry: false, timeout: 15_000 },
       auth: {
         storage,
         storageKey: `sb-${new URL(config.url).hostname.split('.')[0]}-auth-token`,

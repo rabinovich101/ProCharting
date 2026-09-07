@@ -15,7 +15,12 @@ export function App(): React.JSX.Element {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <StatusBar style="dark" />
-      <WatchlistScreen onMenuPress={() => setMenuOpen(true)} />
+      <WatchlistScreen
+        key={auth.user?.id ?? (auth.ready ? 'guest' : 'connecting')}
+        userId={auth.user?.id ?? null}
+        authReady={auth.ready}
+        onMenuPress={() => setMenuOpen(true)}
+      />
       <Modal
         visible={menuOpen}
         animationType="slide"

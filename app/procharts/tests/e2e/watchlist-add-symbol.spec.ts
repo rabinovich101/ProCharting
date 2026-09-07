@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { signInAsTestUser } from './support/session';
+import { TEST_WATCHLIST_CACHE_KEY } from './support/watchlists';
 
 /**
  * The watchlist's "+" — adding a symbol to the saved list, and taking one back out.
@@ -28,14 +29,15 @@ const stubRemoteSymbolSearch = async (page: Page) => {
 };
 
 const watchlistSymbols = (page: Page) =>
-  page.evaluate(() => {
-    const raw = window.localStorage.getItem('procharting:watchlist-lists:v1');
+  page.evaluate((storageKey) => {
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) return null;
-    const lists = JSON.parse(raw) as { id: string; sections: { symbols: string[] }[] }[];
-    const active = window.localStorage.getItem('procharting:watchlist-active:v1');
-    const list = lists.find((entry) => entry.id === active) ?? lists[0];
+    const { snapshot } = JSON.parse(raw) as {
+      snapshot: { lists: { id: string; sections: { symbols: string[] }[] }[]; activeId: string };
+    };
+    const list = snapshot.lists.find((entry) => entry.id === snapshot.activeId) ?? snapshot.lists[0];
     return list.sections.flatMap((section) => section.symbols);
-  });
+  }, TEST_WATCHLIST_CACHE_KEY);
 
 const openWatchlist = async (page: Page) => {
   await signInAsTestUser(page);

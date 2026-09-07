@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { mockSavedWatchlists } from './watchlists';
 
 /**
  * The dev server the suite drives, and the `NEXT_PUBLIC_SUPABASE_URL` the browser
@@ -64,6 +65,7 @@ export const buildTestSession = () => {
  * behind. Call it before `page.goto()`.
  */
 export const signInAsTestUser = async (page: Page) => {
+  await mockSavedWatchlists(page);
   await page.addInitScript(
     ([storageKey, session]) => {
       window.localStorage.setItem(storageKey as string, JSON.stringify(session));

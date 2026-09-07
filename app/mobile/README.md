@@ -125,7 +125,15 @@ public configuration from `/api/auth/config`; a publishable/anon key may alterna
 be supplied through `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` when starting Metro for an
 older backend. This is a public client key, never an administrative/service-role key.
 No `.env` file needs editing. Native account sessions live in Expo SecureStore and
-refresh only while the app is foregrounded. Watchlist membership remains local.
+refresh only while the app is foregrounded. Watchlists are read from the same account-owned database library as the website.
+The website must deploy migration `028_user_watchlists.sql` and its persistence
+code. Open the website once while signed in to migrate an existing browser-saved
+watchlist, then refresh mobile. The account's actual list names, sections and
+symbols replace the signed-out samples. Membership refreshes every 15 seconds,
+on foreground and on manual refresh; failed reads expose retry and never display
+sample lists as account data. Account changes discard the prior screen state.
+Mobile search, sorting and tab selection remain presentation preferences;
+watchlist editing is currently provided by the website.
 
 ## Market data
 

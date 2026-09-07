@@ -1,3 +1,53 @@
+# Account watchlist sync for mobile (2026-09-07)
+
+## Plan
+
+The native screen currently displays fixed sample collections even after login.
+Website membership currently lives in browser storage, so account authentication
+alone cannot synchronize it. Add one account-owned database document for the
+watchlist library and its active selection, migrate the existing website library
+only when no cloud document exists, and consume that same document on mobile.
+Keep transport and lifecycle code feature-owned, with pure shared wire contracts
+and no web renderer imports into native. Preserve existing sections, symbols and
+ordering; never merge demo collections into authenticated account data.
+
+- [x] Trace native collections, account ownership, and website persistence.
+- [x] Add database schema/RLS and website account persistence with safe migration.
+- [x] Load native collections from the authenticated account with refresh, empty/error states, and account isolation.
+- [x] Preserve provider identity and website section/member ordering in native quote rendering.
+- [x] Add regression coverage for account loading, cross-account isolation, refresh and persistence failures.
+- [ ] Apply/verify required schema and website delivery through existing deployment workflow.
+- [x] Run type/lint/tests, Playwright with console/network checks, and XcodeBuildMCP native validation.
+- [ ] Update architecture/setup documentation, review, commit, push and remove generated test artifacts.
+
+## Review
+
+Replaced authenticated native sample collections with account-owned database
+watchlists and added the missing website persistence. Existing cloud rows win
+initialization; the first signed-in browser account can migrate its legacy
+library once. Owner caches, generation guards and a serialized website queue
+prevent account mixing and stale-read overwrites. Native remounts on account
+changes, cancels pending work and refreshes membership while active. Saved section
+order and exact symbol venue identities are preserved. Quote requests now batch
+at provider caps (50 Yahoo, 40 Binance), retaining partial results and cancellation.
+
+Validation so far: mobile typecheck/lint and 59 unit tests passed; all 22 mobile
+Playwright cases passed, with 17 affected watchlist cases rerun after batching.
+Website 26 unit tests, 24 targeted Playwright cases, scoped ESLint and page-error
+checks passed. Web standalone typecheck reports the existing missing mdx/types
+module; no new runtime file diagnostics. Native XcodeBuildMCP simulator build,
+installation and rendered watchlist passed after restarting the intended Metro
+checkout. React Native DevTools itself fails with a pageAgent/live-metrics error;
+its raw debugger socket gives no CDP replies, so authenticated native fixture
+inspection is covered by browser tests rather than claimed as a device result.
+
+Migration 028 was applied to the production database and the transactional RLS
+smoke passed: owners can manage their library, other accounts and anonymous
+callers cannot access it, and all synthetic test data was rolled back. Website
+release and migration of the user's Brave library remain to be verified. `.env` was not changed. Existing unrelated untracked files are kept.
+
+---
+
 # Native iPhone development setup (2026-09-07)
 
 ## Plan

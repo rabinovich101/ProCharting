@@ -39,6 +39,7 @@ async function installMocks(
   await page.route('**/api/auth/config', (route) =>
     route.fulfill({ json: { url: WEBSITE, publishableKey: PUBLIC_KEY } }),
   );
+  await page.route('**/rest/v1/user_watchlists?**', (route) => route.fulfill({ json: null }));
   await page.route('**/api/stocks/snapshots?**', (route) => {
     const symbols = new URL(route.request().url()).searchParams.get('symbols')?.split(',') ?? [];
     return route.fulfill({

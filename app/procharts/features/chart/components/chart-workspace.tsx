@@ -567,6 +567,7 @@ import {
 } from '@/features/chart/lib/workspace-ui-state';
 import { useDismissLayer } from '@/lib/useDismissLayer';
 import { useChartLayoutPersistence } from '@/features/chart/lib/use-chart-layout-persistence';
+import { useWatchlistPersistence } from '@/features/chart/lib/use-watchlist-persistence';
 import { readChartLayoutPresentation } from '@/features/chart/lib/chart-layout-presentation';
 import type {
   SavedChartLayout,
@@ -2849,14 +2850,11 @@ const getIndicatorLegendValues = ({
 
 const WIDGETBAR_QUOTE_POLL_MS = 5000;
 const WATCHLIST_DEFAULT_SYMBOLS = SYMBOL_SEARCH_OPTIONS.map((option) => option.symbol);
-const WATCHLIST_LISTS_STORAGE_KEY = 'procharting:watchlist-lists:v1';
-const ACTIVE_WATCHLIST_STORAGE_KEY = 'procharting:watchlist-active:v1';
 // The catalog row (name, exchange, logo) behind every symbol added from search. Remote
 // search results only ever live in memory, so without this a reload turns an added
 // stock back into a bare ticker. See `watchlist-symbols.ts`.
 const WATCHLIST_SYMBOL_META_STORAGE_KEY = 'procharting:watchlist-symbol-meta:v1';
 const DEFAULT_WATCHLIST_ID = 'default';
-const MAX_WATCHLIST_LISTS = 20;
 
 const createDefaultWatchlistList = (): WatchlistList => {
   const now = Date.now();
@@ -2870,43 +2868,7 @@ const createDefaultWatchlistList = (): WatchlistList => {
   };
 };
 
-const sanitizeWatchlistLists = (raw: unknown): WatchlistList[] => {
-  if (!Array.isArray(raw)) return [];
-
-  const sanitized: WatchlistList[] = [];
-  for (const entry of raw) {
-    if (!entry || typeof entry !== 'object') continue;
-    const candidate = entry as Partial<WatchlistList>;
-    if (typeof candidate.id !== 'string' || typeof candidate.name !== 'string') continue;
-
-    const rawSections = Array.isArray(candidate.sections) ? candidate.sections : [];
-    const sections: WatchlistSection[] = [];
-    for (const rawSection of rawSections) {
-      if (!rawSection || typeof rawSection !== 'object') continue;
-      const sectionCandidate = rawSection as Partial<WatchlistSection>;
-      if (typeof sectionCandidate.id !== 'string' || typeof sectionCandidate.name !== 'string') continue;
-      sections.push({
-        id: sectionCandidate.id,
-        name: sectionCandidate.name,
-        collapsed: sectionCandidate.collapsed === true,
-        symbols: Array.isArray(sectionCandidate.symbols)
-          ? sectionCandidate.symbols.filter((symbol): symbol is string => typeof symbol === 'string')
-          : [],
-      });
-    }
-
-    sanitized.push({
-      id: candidate.id,
-      name: candidate.name,
-      shared: candidate.shared === true,
-      createdAt: typeof candidate.createdAt === 'number' ? candidate.createdAt : Date.now(),
-      updatedAt: typeof candidate.updatedAt === 'number' ? candidate.updatedAt : Date.now(),
-      sections,
-    });
-  }
-
-  return sanitized.slice(0, MAX_WATCHLIST_LISTS);
-};
+const EMPTY_WATCHLIST_LIST: WatchlistList = { ...createDefaultWatchlistList(), sections: [] };
 
 const sanitizeWatchlistColumnWidths = (raw: unknown): WatchlistColumnWidths => {
   const candidate = (raw ?? {}) as Partial<WatchlistColumnWidths>;
@@ -3269,8 +3231,19 @@ function ChartWorkspaceContent() {
   // first paint and "this provider has nothing" afterwards.
   const [assetDetailsLoading, setAssetDetailsLoading] = useState(true);
   // Multiple named/sectioned watchlists behind the "Watchlist ⌄" dropdown menu.
-  const [watchlistLists, setWatchlistLists] = useState<WatchlistList[]>(() => [createDefaultWatchlistList()]);
-  const [activeWatchlistId, setActiveWatchlistId] = useState<string>(DEFAULT_WATCHLIST_ID);
+  if (supabaseRef.current === null) {
+    supabaseRef.current = getSupabaseBrowserClient();
+  }
+  const supabase = supabaseRef.current;
+  const watchlistPersistence = useWatchlistPersistence({
+    userId: authUser?.id ?? null,
+    authResolved,
+    client: supabase,
+    isCurrentUser: () => (authSessionRef.current?.user.id ?? null) === (authUser?.id ?? null),
+    createDefault: createDefaultWatchlistList,
+  });
+  const watchlistLists = watchlistPersistence.lists;
+  const activeWatchlistId = watchlistPersistence.activeId ?? DEFAULT_WATCHLIST_ID;
   const [watchlistMenuOpen, setWatchlistMenuOpen] = useState(false);
   const [watchlistNameDialog, setWatchlistNameDialog] = useState<WatchlistNameDialogState | null>(null);
   const [watchlistOpenPickerOpen, setWatchlistOpenPickerOpen] = useState(false);
@@ -3303,7 +3276,7 @@ function ChartWorkspaceContent() {
   } = useWidgetbarResizeController();
 
   // ----- "Watchlist ⌄" dropdown menu: create/rename/copy/clear/share/open lists -----
-  const activeWatchlistList = watchlistLists.find((list) => list.id === activeWatchlistId) ?? watchlistLists[0];
+  const activeWatchlistList = watchlistLists.find((list) => list.id === activeWatchlistId) ?? watchlistLists[0] ?? EMPTY_WATCHLIST_LIST;
 
   // Stock rows: unlike the crypto poll above (which only ever refreshes a hardcoded
   // default symbol list), there's no fixed default list for stocks, so this recomputes
@@ -3378,30 +3351,14 @@ function ChartWorkspaceContent() {
     // Turning the switch on refetches immediately rather than waiting out a poll tick.
   }, [widgetbarPage, activeWatchlistList, watchlistExtendedHours]);
 
-  const persistWatchlistLists = (lists: WatchlistList[]) => {
-    const nextLists = lists.slice(0, MAX_WATCHLIST_LISTS);
-    setWatchlistLists(nextLists);
-    try {
-      window.localStorage.setItem(WATCHLIST_LISTS_STORAGE_KEY, JSON.stringify(nextLists));
-    } catch {
-      // ignore storage failures (private browsing, quota, etc.)
-    }
-  };
-
-  const setPersistedActiveWatchlistId = (id: string) => {
-    setActiveWatchlistId(id);
-    try {
-      window.localStorage.setItem(ACTIVE_WATCHLIST_STORAGE_KEY, id);
-    } catch {
-      // ignore storage failures
-    }
-  };
+  const persistWatchlistLists = watchlistPersistence.controller.replaceLists;
+  const setPersistedActiveWatchlistId = watchlistPersistence.controller.setActiveId;
 
   // Watchlist management mirrors TV: browsing the menu is free, but every
   // mutating action (rename, create, copy, clear, share, upload, open) requires
   // an account — same gate TV shows when you click these while signed out.
   const requireWatchlistAuth = () => {
-    if (isAuthenticated) return true;
+    if (isAuthenticated) return watchlistPersistence.ready;
     openAuthPanel('signup', 'watchlists');
     return false;
   };
@@ -3903,11 +3860,6 @@ function ChartWorkspaceContent() {
   const [headerPanel, setHeaderPanel] = useState<HeaderPanelKey | null>(null);
   const [indicatorTemplates, setIndicatorTemplates] = useState<IndicatorTemplate[]>([]);
   const [templateName, setTemplateName] = useState('My indicator template');
-  if (supabaseRef.current === null) {
-    supabaseRef.current = getSupabaseBrowserClient();
-  }
-
-  const supabase = supabaseRef.current;
   const chartLayoutHydratedRef = useRef(false);
   const layoutPersistence = useChartLayoutPersistence<SavedChartLayout>(
     {
@@ -6057,20 +6009,6 @@ function ChartWorkspaceContent() {
             parsedIndicatorFavorites.filter(
               (id) => typeof id === 'string' && INDICATOR_DEFINITIONS.some((definition) => definition.id === id)
             )
-          );
-        }
-      }
-
-      const rawWatchlistLists = window.localStorage.getItem(WATCHLIST_LISTS_STORAGE_KEY);
-      if (rawWatchlistLists) {
-        const parsedWatchlistLists = sanitizeWatchlistLists(JSON.parse(rawWatchlistLists));
-        if (parsedWatchlistLists.length > 0) {
-          setWatchlistLists(parsedWatchlistLists);
-          const rawActiveWatchlistId = window.localStorage.getItem(ACTIVE_WATCHLIST_STORAGE_KEY);
-          setActiveWatchlistId(
-            rawActiveWatchlistId && parsedWatchlistLists.some((list) => list.id === rawActiveWatchlistId)
-              ? rawActiveWatchlistId
-              : parsedWatchlistLists[0].id
           );
         }
       }
@@ -14744,6 +14682,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   // ===== TradingView right widget bar =====
   const renderWatchlistPage = () => (
     <WatchlistPage
+      watchlistSyncStatus={watchlistPersistence.status}
+      retryWatchlistSync={watchlistPersistence.controller.retry}
+      watchlistReady={watchlistPersistence.ready}
       activeSymbol={activeSymbol}
       activeWatchlistList={activeWatchlistList}
       assetDetailsBySymbol={assetDetailsBySymbol}

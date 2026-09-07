@@ -4,11 +4,11 @@ import { signInAsTestUser } from './support/session';
 
 /**
  * The watchlist panel's own layout — which sections are folded away, how tall the details
- * widget is, how wide the whole bar is — is browser-local workspace chrome, not part of a
+ * widget is, how wide the whole bar is — persists independently of a
  * saved chart layout. It has to survive a reload: a reader who folds a section away and
  * finds it open again on the next visit reads the panel as broken, not as stateless.
  *
- * Collapse rides along with the list in `procharting:watchlist-lists:v1`; the two sizes
+ * Collapse rides with the account-synced list; the two browser-local sizes
  * live beside the open page in `procharting:workspace-ui:v1`.
  */
 
@@ -118,6 +118,7 @@ test('switching the open page does not discard the stored geometry', async ({ pa
 test('the list scroller takes no layout width from the rows', async ({ page }) => {
   await signInAsTestUser(page);
   await page.goto('/');
+  await expect(page.locator('.wb-row').first()).toBeVisible();
 
   // A detached header cannot share a scrollbar with its rows (DESIGN.md § Data table →
   // Detached header), so every column has to measure the same in both.

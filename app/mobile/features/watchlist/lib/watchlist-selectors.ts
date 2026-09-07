@@ -37,12 +37,17 @@ function formatSignedNumber(value: number, decimals: number): string {
   return `${sign}${formatNumber(Math.abs(value), decimals)}`;
 }
 
-function sortAssets(assets: WatchlistAsset[], sort: WatchlistSort): WatchlistAsset[] {
+export function sortAssets(assets: WatchlistAsset[], sort: WatchlistSort): WatchlistAsset[] {
   switch (sort) {
     case 'default':
       return assets;
     case 'symbol':
-      return assets.sort((first, second) => first.symbol.localeCompare(second.symbol, 'en-US'));
+      return assets.sort((first, second) =>
+        (first.displaySymbol ?? first.symbol).localeCompare(
+          second.displaySymbol ?? second.symbol,
+          'en-US',
+        ),
+      );
     case 'change':
       return assets.sort((first, second) => {
         if (first.changePercent === null) return second.changePercent === null ? 0 : 1;

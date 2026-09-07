@@ -145,7 +145,9 @@ test('public config is proxied without caching and auth forwards only required h
   let receivedBody = '';
   const fixture = await createProxy(t, (request, response) => {
     receivedHeaders = request.headers;
-    request.on('data', (chunk: Buffer) => { receivedBody += chunk.toString(); });
+    request.on('data', (chunk: Buffer) => {
+      receivedBody += chunk.toString();
+    });
     request.on('end', () => {
       response.writeHead(200, { 'Content-Type': 'application/json' });
       response.end(JSON.stringify({ ok: true }));
@@ -171,7 +173,10 @@ test('public config is proxied without caching and auth forwards only required h
   assert.equal(receivedHeaders.apikey, 'sb_publishable_test');
   assert.equal(receivedHeaders.cookie, undefined);
   assert.equal(receivedHeaders['x-unrelated-header'], undefined);
-  assert.deepEqual(fixture.upstreamRequests, ['/api/auth/config', '/auth/v1/token?grant_type=password']);
+  assert.deepEqual(fixture.upstreamRequests, [
+    '/api/auth/config',
+    '/auth/v1/token?grant_type=password',
+  ]);
   assert.deepEqual(fixture.middlewareErrors, []);
 });
 
@@ -183,7 +188,9 @@ test('auth proxy rejects extra paths, unsupported methods and oversized credenti
   assert.equal(wrongMethod.status, 405);
   assert.equal(wrongMethod.headers.get('allow'), 'POST');
   const oversized = await fetch(`${fixture.url}/auth/v1/signup`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: 'x'.repeat(16_385),
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: 'x'.repeat(16_385),
   });
   assert.equal(oversized.status, 413);
   assert.deepEqual(fixture.upstreamRequests, []);
@@ -196,9 +203,39 @@ test('auth credentials are not followed through an upstream redirect', async (t)
     response.end();
   });
   const response = await fetch(`${fixture.url}/auth/v1/token?grant_type=password`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"password":"test-only"}',
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{"password":"test-only"}',
   });
   assert.equal(response.status, 502);
   assert.deepEqual(fixture.upstreamRequests, ['/auth/v1/token?grant_type=password']);
   assert.deepEqual(fixture.middlewareErrors, []);
+});
+
+test('watchlist preview forwards only authenticated reads and preserves account query', async (t) => {
+  let headers: IncomingMessage['headers'] = {};
+  const fixture = await createProxy(t, (request, response) => {
+    headers = request.headers;
+    response.writeHead(200, { 'Content-Type': 'application/json' });
+    response.end('[]');
+  });
+  const path = '/rest/v1/user_watchlists?select=lists%2Cactive_id&user_id=eq.owner';
+  const result = await fetch(fixture.url + path, {
+    headers: {
+      Authorization: 'Bearer test-user',
+      apikey: 'test-public',
+      Accept: 'application/json',
+      Cookie: 'private=no',
+    },
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get('cache-control'), 'no-store');
+  assert.equal(headers.authorization, 'Bearer test-user');
+  assert.equal(headers.apikey, 'test-public');
+  assert.equal(headers.cookie, undefined);
+  for (const method of ['POST', 'PATCH', 'DELETE']) {
+    assert.equal((await fetch(fixture.url + path, { method })).status, 405);
+  }
+  assert.equal((await fetch(fixture.url + '/rest/v1/other')).status, 404);
+  assert.deepEqual(fixture.upstreamRequests, [path]);
 });

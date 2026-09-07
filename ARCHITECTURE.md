@@ -70,8 +70,30 @@ permit only the supported auth paths and methods. Native calls bypass that proxy
 exported web hosting must reverse-proxy those paths. No Next.js runtime, provider
 secrets or web-renderer modules enter the native bundle. Native quote contracts
 remain feature-owned instead of importing the web quote type's component dependency.
-Account watchlist persistence remains a later step; local collection membership
-stays separate from quote transport.
+Account watchlist membership now uses the same `public.user_watchlists` row as
+the website. Migration `028_user_watchlists.sql` stores one atomic library per
+user (`lists`, `active_id`) with owner-only RLS. Shared pure DTO validation lives
+in `app/procharts/types/saved-watchlists.ts`; native never imports web components.
+The website's feature-owned persistence controller hydrates the database before
+allowing changes, serializes writes, isolates owner caches, and imports legacy
+browser membership only when no account row exists. The first resolved account
+claims that legacy browser library; existing cloud data always wins initialization.
+Failed writes retain a pending owner cache and expose Retry. Website refreshes
+on focus, online and visibility changes.
+
+The mobile screen remounts on account changes and reads the authenticated library
+on login, foreground, manual refresh and every 15 seconds while active. It never
+uploads sample lists. Signed-out samples are explicitly labeled; authenticated
+loading, missing/empty libraries and read failures never fall back to them. Native
+collection names, section names and member order come from the saved library.
+Search, sorting and the selected tab remain local presentation choices. Symbol
+identity retains the website's venue prefix, separately from the displayed ticker;
+Yahoo venue families and Binance spot route to exact provider symbols, while
+unsupported venues remain visible without substituting another exchange's price.
+Quote transport refreshes only active members. Account reads have a 15-second
+deadline and visible retry; SDK retries are disabled for native database requests.
+Metro permits authenticated GET only for `/rest/v1/user_watchlists`, forwarding
+only required headers; native reads go straight to the same website gateway.
 
 The native Menu and web Menu are different renderers of the same account service.
 `features/auth` owns native Google/GitHub authorization, email login, signup,

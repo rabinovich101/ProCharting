@@ -1,9 +1,12 @@
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { colors, layout } from '../../../theme/tokens';
-import { WATCHLIST_TABS } from '../data/default-watchlist';
 import type { WatchlistTabsProps } from '../types/component-props';
 
-export function WatchlistTabs({ selected, onTabSelect }: WatchlistTabsProps): React.JSX.Element {
+export function WatchlistTabs({
+  tabs,
+  selected,
+  onTabSelect,
+}: WatchlistTabsProps): React.JSX.Element {
   return (
     <ScrollView
       horizontal
@@ -12,17 +15,19 @@ export function WatchlistTabs({ selected, onTabSelect }: WatchlistTabsProps): Re
       contentContainerStyle={styles.content}
       accessibilityLabel="Watchlist collections"
     >
-      {WATCHLIST_TABS.map((tab) => (
+      {tabs.map((tab) => (
         <Pressable
-          key={tab}
+          key={tab.id}
           accessibilityRole="button"
-          accessibilityLabel={`${tab} list`}
-          accessibilityState={{ selected: tab === selected }}
-          aria-pressed={tab === selected}
-          onPress={() => onTabSelect(tab)}
-          style={({ pressed }) => [styles.tab, (tab === selected || pressed) && styles.selected]}
+          accessibilityLabel={`${tab.name} list`}
+          accessibilityState={{ selected: tab.id === selected }}
+          aria-pressed={tab.id === selected}
+          onPress={() => onTabSelect(tab.id)}
+          style={({ pressed }) => [styles.tab, (tab.id === selected || pressed) && styles.selected]}
         >
-          <Text style={[styles.label, tab === selected && styles.selectedLabel]}>{tab}</Text>
+          <Text style={[styles.label, tab.id === selected && styles.selectedLabel]}>
+            {tab.name}
+          </Text>
         </Pressable>
       ))}
     </ScrollView>
