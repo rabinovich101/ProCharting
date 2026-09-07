@@ -103,6 +103,9 @@ The observed Expo Go development server runs from the separate clean
 `ProCharting-mobile/app/mobile` worktree on port 8087. Deploying Next.js or changing
 another checkout cannot update that bundle. Native delivery must update the Metro
 worktree, install changed dependencies, and reload/restart its exact Expo URL.
+Provider validation additionally uses a native development build served from the
+main working checkout on Metro 8098. Explicit `--go` / `--dev-client` startup selects
+the correct runtime now that the mobile package includes the development client.
 
 ## Account-owned saved chart layouts
 

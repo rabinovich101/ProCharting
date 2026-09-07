@@ -15,7 +15,7 @@ validate callback destinations; keep provider secrets on the existing backend.
 - [x] Implement browser authorization, cancellation, callback validation and session exchange.
 - [x] Verify provider redirects, callback failure/cancellation, session persistence and logout.
 - [x] Run relevant unit/type/lint/bundle checks, Playwright/DevTools and XcodeBuildMCP validation.
-- [ ] Update architecture/review, commit/push and sync the active native checkout; clean QA artifacts.
+- [x] Update architecture/review, commit/push and sync the active native checkout; clean QA artifacts.
 
 ## Review
 
@@ -47,6 +47,15 @@ identity, provisioning profile or development team configured. No Apple account 
 device settings were changed. The website callback must be deployed before a real
 provider login can complete. The earlier email-menu PR #371 is already deployed;
 this extension is delivered separately on `codex/native-social-auth`.
+
+Delivery: PR #372, with the clean active Expo checkout fast-forwarded and dependencies
+installed. Expo Go Metro 8087 now uses explicit `--go` and the deployed public config
+endpoint without a build-key override. Google/GitHub runtime guidance, email login
+errors from the real backend, Back and Menu were rechecked there. The native
+development client remains available on Metro 8098; unsolicited app callback links
+do not establish a session. Owned QA artifacts are cleaned, preserving running
+development servers and unrelated user files. The local full website typecheck is
+still limited by the existing missing `mdx/types` dependency; CI is running separately.
 
 ---
 
