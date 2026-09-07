@@ -102,6 +102,9 @@ async function installMocks(
 async function openMenu(page: Page): Promise<void> {
   await page.getByRole('tab', { name: 'Menu', exact: true }).click();
   await expect(page.getByTestId('account-screen')).toBeVisible();
+  await expect
+    .poll(async () => (await page.getByTestId('account-screen').boundingBox())?.y)
+    .toBe(0);
 }
 
 async function logIn(page: Page): Promise<void> {

@@ -39,6 +39,8 @@ If you use several Git worktrees, update the one running Metro. The development
 instance used during this task serves `ProCharting-mobile/app/mobile` on port 8087.
 After pulling native changes there, install dependencies and restart that server
 with `pnpm start --port 8087 --clear`, then reload its Expo Go project.
+If Expo Go retains an old hot-update error after the restart, fully close and reopen
+Expo Go and open the current Metro URL.
 
 ```sh
 pnpm ios

@@ -22,8 +22,8 @@ Do not present unsupported native OAuth completion as a working sign-in method.
 - [x] Add shared-gateway auth configuration, secure persistence, lifecycle and email flows.
 - [x] Verify configuration safety, signup/recovery behavior, login/reload/logout and failures.
 - [x] Run native type/lint/unit/bundle checks and Playwright/DevTools verification.
-- [ ] Fast-forward the clean active Expo worktree, install dependencies, restart its Metro as needed, and validate in Expo Go through XcodeBuildMCP.
-- [ ] Update architecture and setup notes; commit/push task changes and clean QA artifacts.
+- [x] Fast-forward the clean active Expo worktree, install dependencies, restart its Metro as needed, and validate in Expo Go through XcodeBuildMCP.
+- [x] Update architecture and setup notes; commit/push task changes and clean QA artifacts.
 
 ## Review
 
@@ -33,12 +33,29 @@ website Supabase gateway and accounts. SecureStore persists native sessions;
 foreground lifecycle controls refresh. Watchlist search state survives opening
 and closing Menu. Unconfirmed accounts receive explicit confirmation guidance.
 
-Validation so far: 37 native unit tests, 15 Playwright interaction tests with browser
-runtime diagnostics, TypeScript, lint, Expo dependency compatibility and production
-web/iOS/Android bundles pass. Nine gallery views were reviewed in both themes.
-Browser authentication uses controlled backend responses; live successful account
-login has not been verified. Actual Expo checkout synchronization and iOS verification
-are the remaining delivery steps. No `.env` changes or separate identity database.
+Validation: 37 native unit tests, 15 Playwright interaction tests with browser
+runtime diagnostics, TypeScript, lint, Expo dependency compatibility, design-token
+parity and production web/iOS/Android bundles pass. Public configuration endpoint
+tests pass. Nine gallery views were reviewed in both themes. Account tests wait for
+the modal slide to finish before capturing the full-screen layout; all four account
+cases pass after that verification improvement.
+
+The clean active `ProCharting-mobile` worktree was fast-forwarded to this implementation,
+dependencies installed, and its Metro server restarted on port 8087 with the existing
+public auth configuration supplied through its environment. No `.env` changes were
+made. The LAN project URL is `exp://192.168.1.26:8087`; Metro stays running for the user.
+Expo Go needed a full close/reopen to discard its old hot-update error.
+
+XcodeBuildMCP on iPhone 17 Pro / iOS 26.5 verified the native chooser, Back, signup
+fields, login, recovery navigation, safe areas, and invalid credentials from the real
+website auth gateway. No signup or recovery emails were sent. Successful login,
+session persistence and logout use controlled backend responses in Playwright;
+a live successful account login was not exercised. Native text entry works, but
+software-keyboard overlay behavior was not verified because the simulator used a
+hardware keyboard and its toggle required unavailable macOS Accessibility permission.
+Android was bundled, not device-tested. Generated QA artifacts were removed.
+Delivery: `codex/native-account-menu`, PR #371. The new public configuration endpoint
+is included for deployment; this running Expo instance uses the public build override.
 
 ---
 
