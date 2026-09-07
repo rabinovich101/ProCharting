@@ -310,6 +310,29 @@ motion:
   skeleton-in: 160ms ease 140ms
 
 components:
+  native-account-menu:
+    scope: "React Native app; same project accounts as the website"
+    appearance: "Light shipping; --mobile-* colors and platform system typography"
+    anatomy: "Safe area / Back 44px / scrollable welcome and form / footer 64px + bottom inset"
+    brand: "Existing native chart-bar mark, 44px, mobile icon color"
+    welcome: "20px/500, 26px line height, centered, 8px mark gap, 40px bottom gap"
+    content: "24px vertical and 16px horizontal inset"
+    action: "48px minimum, 12px radius and icon gap, 16px horizontal inset, native label18"
+    input: "48px minimum, 12px radius/inset, 1px mobile-divider border, native label18"
+    fieldLabel: "14px, 8px gap; fields separated by 16px"
+    primary: "mobile-icon fill and mobile-background ink; 600 weight, centered"
+    feedback: "15px/22px; mobile-negative errors and mobile-muted notices"
+    reference: "gallery/components/native-account-menu.html"
+  native-account-menu-hover:
+    fill: "{mobile-colors-light.selected}"
+    ink: "{mobile-colors-light.foreground}"
+  native-account-menu-active:
+    fill: "{mobile-colors-light.selected}"
+    ink: "{mobile-colors-light.foreground}"
+  native-account-menu-focused:
+    outline: "2px {mobile-colors-light.focus}"
+  native-account-menu-disabled:
+    opacity: 0.45
   native-watchlist:
     scope: "React Native app entry screen only; user-provided 2026-09-06 video"
     appearance: "Light first; dedicated --mobile-* tokens, no desktop token changes"
@@ -2749,8 +2772,8 @@ reference; the shipping native app uses light appearance.
   follows the index/ETF block in the default list.
 - Bottom navigation is 52px plus device bottom inset, with five equal cells:
   **Watchlist**, Chart, Explore, Community and Menu. Watchlist is selected;
-  future destinations are disabled at 45% opacity with accessible availability
-  labels. Do not implement destination pages in this phase.
+  **Menu** opens the native account screen. Chart, Explore, and Community remain
+  disabled at 45% opacity with accessible availability labels.
 - Hover/press/selection use `--mobile-selected`; selection uses a pill or filled
   bookmark and stronger label. Focus is a 2px `--mobile-focus` outline on
   keyboard-capable previews. Disabled controls use `--mobile-disabled-opacity`.
@@ -2778,3 +2801,27 @@ states panel; the prototype performs no market-data requests. Playwright checked
 320px, 402px and 430px in light and future dark appearances without document
 overflow; the Refresh target measures 44px. Mixed and stale screenshots were
 visually reviewed. Loading, refresh completion and quote details were checked.
+
+
+## Native account menu
+
+`gallery/components/native-account-menu.html` is the reviewed native counterpart to
+the supplied account-menu recording. Query `view=login|signup|recovery|confirmation|account|loading|error`
+shows each static view; `states=1` exposes action states. Light is the shipping
+appearance; dark remains a design reference. This surface uses the native chart-bar
+brand, white background, platform text, neutral Email choice, and blue Sign up link.
+The operating system supplies status bars and safe areas; never draw them in content.
+
+Menu is available to guests and signed-in users. Its initial guest view offers Email;
+login, optional-name signup, and recovery follow in the same full-screen surface.
+The native Expo Go interface uses shared email authentication. Website Google/GitHub
+flows remain on the website and are not presented as native actions. Signup and
+recovery success show email instructions; returning to login retains email and
+clears passwords. Signed-in content shows identity, Help center, and Log out.
+
+The parent owns modal presentation and Android Back. The screen respects safe-area
+insets, avoids the native keyboard, and scrolls form content while preserving access
+to Back and the footer. Busy requests disable Back and submissions and show progress.
+Initialization has an explicit loading state and retry action on failure. Feedback
+reflects the shared controller's real session and network results. No alternate
+account storage or authentication protocol belongs to this component.

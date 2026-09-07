@@ -1,12 +1,13 @@
 # ProCharting mobile
 
-React Native app built with Expo SDK 57. Watchlist is the first and only active
-screen in this phase, with a layout based on the supplied screen recording.
+React Native interface built with Expo SDK 57. Watchlist opens first; Menu provides
+account access using the same website authentication and account database.
+The native layout follows the supplied screen recording.
 Quotes come from the existing ProCharting backend: Yahoo Finance stock/index snapshots and Binance spot prices. Quotes refresh every 30 seconds while the active collection is foregrounded; prices may be delayed.
 
 ## Run
 
-Only Watchlist is active. The other bottom destinations are labeled as future
+Watchlist and Menu are active. Chart, Explore and Community are labeled as future
 features and disabled. Search, list selection, sorting, and quote details work
 locally; preferences reset when the app restarts.
 
@@ -33,6 +34,14 @@ pnpm start --clear
 Scan the newly printed QR code instead of reopening the old recent-project entry.
 There is no Expo account or `.env` requirement for local Expo Go development.
 
+Expo Go shows the files served by its Metro process, not the deployed website.
+If you use several Git worktrees, update the one running Metro. The development
+instance used during this task serves `ProCharting-mobile/app/mobile` on port 8087.
+After pulling native changes there, install dependencies and restart that server
+with `pnpm start --port 8087 --clear`, then reload its Expo Go project.
+If Expo Go retains an old hot-update error after the restart, fully close and reopen
+Expo Go and open the current Metro URL.
+
 ```sh
 pnpm ios
 pnpm android
@@ -48,6 +57,7 @@ configuration stays in `app.json`. Store signing/distribution is a later phase.
 
 - `app/`: application composition and native providers.
 - `features/watchlist/`: screen, metadata-only symbol catalog, validated quote adapter, foreground refresh lifecycle, search and sorting.
+- `features/auth/`: native account screens, shared-gateway configuration, secure session lifecycle, login, signup and recovery.
 - `components/`: shared native icons, sheets, and bottom navigation.
 - `theme/`: tokens mirroring the mobile specification in `design/DESIGN.md`.
 
@@ -72,6 +82,24 @@ Native iOS simulator validation additionally uses XcodeBuildMCP screenshots and
 accessibility interactions. Android bundling is checked; Android device behavior
 needs separate emulator/device validation before release.
 
+Set `EXPO_E2E_PORT` to an unused port when testing a second checkout so Playwright
+does not accidentally reuse another worktree's running Metro server.
+
+## Accounts
+
+Menu supports existing website email/password credentials, new email accounts,
+password-recovery requests and logout. Confirmation and reset links open the
+website's existing secure pages; after confirmation, log into the native app with
+the same credentials. Expo Go does not yet have a configured native OAuth callback,
+so the app presents email authentication. Google/GitHub remain available on the website.
+
+The default gateway is the same website origin used for quotes. The app reads its
+public configuration from `/api/auth/config`; a publishable/anon key may alternatively
+be supplied through `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` when starting Metro for an
+older backend. This is a public client key, never an administrative/service-role key.
+No `.env` file needs editing. Native account sessions live in Expo SecureStore and
+refresh only while the app is foregrounded. Watchlist membership remains local.
+
 ## Market data
 
 The default native API origin is `https://procharts.thefiscalwire.com`. To use a development
@@ -82,9 +110,12 @@ EXPO_PUBLIC_API_URL=https://your-backend.example pnpm start --clear
 ```
 
 Restart Metro after changing its configuration. Native devices call that origin directly.
-The Metro preview proxies only GET `/api/stocks/snapshots` and `/api/binance/ticker24` to
-the configured backend, because the deployed web API does not allow cross-origin browser
-requests. An exported web build needs those two paths reverse-proxied on its hosting origin.
+For market data, the Metro preview proxies GET `/api/stocks/snapshots` and
+`/api/binance/ticker24` to the configured backend because the deployed web API does
+not allow cross-origin browser requests. It also proxies public auth configuration
+and the specific GoTrue operations used by the account screens. An exported web
+build needs these routes reverse-proxied on its hosting origin; Metro's development
+proxy is not part of the export.
 
 Refresh or pull down to retry. Requests stop in the background, resume immediately on
 foreground, and time out after 12 seconds. The open quote sheet tracks the same current quote

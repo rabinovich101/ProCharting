@@ -42,7 +42,7 @@ function assetKey(asset: WatchlistAsset): string {
   return asset.symbol;
 }
 
-export function WatchlistScreen(): React.JSX.Element {
+export function WatchlistScreen({ onMenuPress }: { onMenuPress: () => void }): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const listRef = useRef<SectionList<WatchlistAsset, WatchlistSection>>(null);
   const [tab, setTab] = useState<WatchlistTab>('Watchlist');
@@ -156,7 +156,7 @@ export function WatchlistScreen(): React.JSX.Element {
         onRefresh={refresh}
         ListFooterComponent={sections.length > 0 ? QuoteFooter : null}
       />
-      <BottomNavigation onWatchlistPress={handleWatchlistPress} />
+      <BottomNavigation onWatchlistPress={handleWatchlistPress} onMenuPress={onMenuPress} />
       <WatchlistSheets
         selectedAsset={selectedAsset}
         optionsOpen={optionsOpen}

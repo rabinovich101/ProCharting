@@ -12,7 +12,10 @@ const destinations: { label: string; icon: IconName }[] = [
   { label: 'Menu', icon: 'menu' },
 ];
 
-export function BottomNavigation({ onWatchlistPress }: BottomNavigationProps): React.JSX.Element {
+export function BottomNavigation({
+  onWatchlistPress,
+  onMenuPress,
+}: BottomNavigationProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   return (
     <View
@@ -23,13 +26,13 @@ export function BottomNavigation({ onWatchlistPress }: BottomNavigationProps): R
         <Pressable
           key={label}
           accessibilityRole="tab"
-          disabled={index !== 0}
-          accessibilityLabel={index === 0 ? label : `${label}, coming later`}
-          accessibilityState={{ selected: index === 0, disabled: index !== 0 }}
+          disabled={index !== 0 && label !== 'Menu'}
+          accessibilityLabel={index === 0 || label === 'Menu' ? label : `${label}, coming later`}
+          accessibilityState={{ selected: index === 0, disabled: index !== 0 && label !== 'Menu' }}
           aria-selected={index === 0}
-          aria-disabled={index !== 0}
-          onPress={onWatchlistPress}
-          style={[styles.tab, index !== 0 && styles.disabled]}
+          aria-disabled={index !== 0 && label !== 'Menu'}
+          onPress={label === 'Menu' ? onMenuPress : onWatchlistPress}
+          style={[styles.tab, index !== 0 && label !== 'Menu' && styles.disabled]}
         >
           <Icon name={icon} />
           <Text style={[styles.label, index === 0 && styles.selected]} maxFontSizeMultiplier={1.2}>

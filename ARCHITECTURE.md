@@ -38,7 +38,8 @@ applied as part of this change.
 application with its own pnpm boundary and lockfile, alongside `app/procharts`.
 The native runtime targets the current Expo Go SDK 57 client. Mobile uses TypeScript 6
 and TypeScript-ESLint 8 while retaining the repository's ESLint 8 legacy configuration.
-It starts directly on Watchlist. `app/` composes providers and the feature;
+It starts directly on Watchlist. `app/` composes providers, the auth controller,
+and a full-screen native account modal;
 `features/watchlist/` owns data, selection logic, and native views; `components/`
 and `theme/` own shared mobile primitives and mobile-only design tokens.
 See [the mobile architecture plan](docs/mobile-architecture.md) and
@@ -62,12 +63,35 @@ Native quote text occupies its whole allocated column with right alignment and n
 height. Fixed price/change line heights made iOS auto-fit shrink BTC to approximately 4px
 when a loading placeholder became a price; natural line measurement fixes that transition.
 
-The Expo web preview uses an allowlisted GET-only Metro proxy for the same two routes because
-the deployed API has no browser CORS allowance. Native calls bypass that proxy; exported web
-hosting must reverse-proxy those paths. No Next.js code, provider secrets or web-renderer
-modules enter the native bundle. Native contracts remain feature-owned instead of importing
-the web quote type's component dependency. Login and account watchlist persistence are later
-steps; this integration keeps local collection membership separate from quote transport.
+The Expo web preview uses an allowlisted Metro proxy because the deployed API has
+no browser CORS allowance: quote requests remain GET-only, while account requests
+permit only the supported auth paths and methods. Native calls bypass that proxy;
+exported web hosting must reverse-proxy those paths. No Next.js runtime, provider
+secrets or web-renderer modules enter the native bundle. Native quote contracts
+remain feature-owned instead of importing the web quote type's component dependency.
+Account watchlist persistence remains a later step; local collection membership
+stays separate from quote transport.
+
+The native Menu and web Menu are different renderers of the same account service.
+`features/auth` owns native email login, signup, recovery, session persistence and
+logout through the existing Supabase gateway. Signup and recovery return to the
+website's confirmation/reset pages. Native sessions use Expo SecureStore and
+foreground-only refresh; browser preview uses its own origin's storage. These
+are separate device sessions for the same account database, not copied browser
+sessions or another auth project. Shared pure password policy and public-key
+validation are reused without importing web UI or a Next.js dependency.
+
+`/api/auth/config` exposes only the existing server-resolved public URL and
+publishable key. Native bootstrap validates the origin/key and supports an explicit
+public build-key override for older backend deployments. Administrative keys are
+rejected. Expo Go's OAuth callback flow is not configured, so the native chooser
+offers the supported email method rather than claiming website OAuth authenticates
+the native client. The supplied recording determines layout, not provider availability.
+
+The observed Expo Go development server runs from the separate clean
+`ProCharting-mobile/app/mobile` worktree on port 8087. Deploying Next.js or changing
+another checkout cannot update that bundle. Native delivery must update the Metro
+worktree, install changed dependencies, and reload/restart its exact Expo URL.
 
 ## Account-owned saved chart layouts
 

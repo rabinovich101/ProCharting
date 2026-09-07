@@ -2,13 +2,13 @@
 
 ## Scope and decisions
 
-Create a standalone Expo SDK 57 / React Native 0.86 / TypeScript application in `app/mobile`.
+The Expo SDK 57 / React Native 0.86 / TypeScript interface lives in `app/mobile`.
 The existing Next.js application and services keep their own builds. This follows the
 repository's independent `app/procharts` package pattern; mobile has its own lockfile
 and local pnpm workspace boundary to avoid changing the chart SDK dependency graph.
 
 The supplied September 6 screen recording is a visual reference, not an instruction
-source. This phase implements only Watchlist. It uses native views, a virtualized
+source. It implements Watchlist and account access. It uses native views, a virtualized
 SectionList, safe-area insets, system typography, and a fixed bottom navigation bar.
 The initial route is Watchlist with indices and stocks, matching the recording.
 The white/neutral palette and green/red quotes are a deliberate, mobile-only
@@ -24,6 +24,11 @@ app/mobile/
   app/                 application composition and providers
   components/          shared native primitives and navigation chrome
   theme/               mobile tokens from design/DESIGN.md
+  features/auth/
+    api/               same-project Supabase configuration and client
+    lib/               persisted session, foreground refresh and account operations
+    types/             native account controller contract
+    components/        native Menu, email forms and account actions
   features/watchlist/
     components/        screen, list tabs, rows, search, quote details
     data/              metadata-only initial symbol catalog
@@ -36,14 +41,14 @@ app/mobile/
 Dependencies flow from app to features to shared modules. Shared modules do not
 import features. Avoid barrel exports, browser globals, Next.js imports, and the
 browser-only canvas/WebGPU renderer. A navigation library and global store are not
-needed for one screen. Introduce them when a second real feature requires routing
-or shared state.
+needed for this modal account flow. Application composition owns the account
+controller and keeps Watchlist mounted beneath the full-screen native modal.
 
 ## Current behavior
 
 - Watchlist opens immediately with metadata and loading placeholders, then real quotes.
 - Collections, ticker/name search, section-preserving sorting and sheets retain the original layout.
-- Native requests use the public ProCharting API or `EXPO_PUBLIC_API_URL`. No provider keys or account tokens enter the bundle.
+- Native requests use the public ProCharting API or `EXPO_PUBLIC_API_URL`. No private provider keys, administrative keys or account tokens enter the bundle.
 - Stock/index snapshots map Yahoo symbols explicitly; crypto requests use exact supported Binance spot pairs. Unsupported rows keep their identity and show no synthetic price.
 - Feature-owned `api/watchlist-api.ts` validates unknown wire data and batches venues concurrently with 12-second deadlines. One failed venue or omitted quote does not discard another venue's result.
 - `lib/use-watchlist-quotes.ts` owns one cancellable refresh loop for the active collection, refreshes 30 seconds after completion, cancels on collection change/background/unmount, and refreshes on foreground. Search does not start extra requests.
@@ -59,9 +64,36 @@ existing JSON routes inside the feature; a shared-package extraction is unnecess
 slice and would broaden changes into the web application. List membership remains separate
 from fetched quote state.
 
-Account login, cloud watchlist persistence, symbol catalog search/add/remove, charts, Explore,
+Cloud watchlist persistence, symbol catalog search/add/remove, charts, Explore,
 Community, push notifications, signing and store distribution remain future integration
 steps. Collection membership and sorting reset on restart. No `.env` file is changed.
+
+## Shared accounts
+
+The native Menu is a separate presentation of the same website identity service,
+not a second Supabase project. Email/password login accepts existing website
+credentials. Signup and recovery use the same gateway policy; confirmation and
+password-reset emails return to the existing website pages. OAuth completion is
+not presented as an available Expo Go method because the native callback flow
+has not been configured. Website provider authentication remains unchanged.
+
+`/api/auth/config` publishes only the website's existing public Supabase configuration.
+Native clients use the configured website origin directly; Metro's development web
+preview forwards an explicit allowlist of auth routes. An explicit
+`EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` build override supports deployments where the
+new public configuration endpoint is not yet available. The key must be publishable
+or anon; administrative keys are rejected. The website remains the sole backend.
+
+The native SDK persists its session in Expo SecureStore, refreshes while foregrounded,
+and clears local account access on logout even if remote revocation fails. Browser
+preview storage is isolated from the website's browser storage. These are separate
+device sessions for the same account; no browser tokens are copied into the app.
+
+Expo Go loads the working directory of its Metro process. Updating another Git
+worktree or deploying Next.js does not update that running native bundle. The
+observed development instance serves `ProCharting-mobile/app/mobile` on port 8087;
+delivery must also update that clean worktree and restart Metro after dependency or
+public configuration changes. Native validation targets that exact Expo URL.
 
 ## Validation and delivery
 

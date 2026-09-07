@@ -28,4 +28,5 @@ export type SheetProps = {
 
 export type BottomNavigationProps = {
   onWatchlistPress: () => void;
+  onMenuPress: () => void;
 };
