@@ -1,6 +1,14 @@
 import { expect, test } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/auth/config', (route) =>
+    route.fulfill({
+      json: {
+        url: 'https://procharts.thefiscalwire.com',
+        publishableKey: 'sb_publishable_native_e2e_key',
+      },
+    }),
+  );
   await page.route('**/api/stocks/snapshots?**', async (route) => {
     const symbols = new URL(route.request().url()).searchParams.get('symbols')?.split(',') ?? [];
     await route.fulfill({
@@ -30,7 +38,9 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('Watchlist opens first and other destinations stay outside this phase', async ({ page }) => {
+test('Watchlist opens first and Menu is available alongside future destinations', async ({
+  page,
+}) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
@@ -44,6 +54,7 @@ test('Watchlist opens first and other destinations stay outside this phase', asy
   );
   await expect(page.getByRole('tab', { name: 'Chart, coming later' })).toBeDisabled();
   await expect(page.getByRole('tab', { name: 'Explore, coming later' })).toBeDisabled();
+  await expect(page.getByRole('tab', { name: 'Menu', exact: true })).toBeEnabled();
   expect(errors).toEqual([]);
 });
 
@@ -178,7 +189,8 @@ test('refreshes only the active collection and never requests unsupported symbol
 }) => {
   const urls: string[] = [];
   page.on('request', (request) => {
-    if (request.url().includes('/api/')) urls.push(request.url());
+    if (/\/api\/(stocks\/snapshots|binance\/ticker24)/.test(request.url()))
+      urls.push(request.url());
   });
   await page.goto('/');
   await expect(page.getByTestId('quote-row').first()).toContainText('100.00');
@@ -195,7 +207,7 @@ test('refreshes only the active collection and never requests unsupported symbol
 test('pauses refresh in the background and resumes once with a fresh request', async ({ page }) => {
   let count = 0;
   page.on('request', (request) => {
-    if (request.url().includes('/api/')) count++;
+    if (/\/api\/(stocks\/snapshots|binance\/ticker24)/.test(request.url())) count++;
   });
   await page.clock.install();
   await page.goto('/');

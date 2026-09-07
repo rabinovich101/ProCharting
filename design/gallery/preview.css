@@ -3927,3 +3927,35 @@ html, body {
 .pc-native-watchlist-change.is-muted, .pc-native-watchlist-stale-label { color: var(--mobile-muted); }
 .pc-native-watchlist-stale-label { font-size: var(--mobile-caption-size); line-height: 12px; }
 .pc-native-watchlist-detail-quote .pc-native-watchlist-price { font-size: var(--mobile-badge-size); font-variant-numeric: tabular-nums; }
+
+/* Native account menu — shared account, native email presentation. */
+.pc-native-account-symbols { height: 0; overflow: hidden; position: absolute; width: 0; }
+.pc-native-account { background: var(--mobile-background); color: var(--mobile-foreground); display: flex; flex-direction: column; font-family: var(--mobile-font-family); min-height: 100dvh; padding-top: max(12px, env(safe-area-inset-top)); }
+.pc-native-account [hidden], .pc-native-account-states[hidden] { display: none; }
+.pc-native-account button, .pc-native-account input { font-family: inherit; }
+.pc-native-account-header { padding: 0 8px; }
+.pc-native-account-back { align-items: center; background: var(--mobile-background); border: 0; border-radius: 12px; color: var(--mobile-icon); cursor: pointer; display: inline-flex; font-size: var(--mobile-label-size); gap: 4px; min-height: var(--mobile-touch-size); padding: 0 4px; }
+.pc-native-account-back svg, .pc-native-account-action svg { fill: none; height: 22px; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; width: 22px; }
+.pc-native-account-content { flex: 1; padding: 24px var(--mobile-content-inset); }
+.pc-native-account-welcome { align-items: center; display: flex; flex-direction: column; gap: 8px; margin-bottom: 40px; text-align: center; }
+.pc-native-account-brand { color: var(--mobile-icon); fill: currentColor; height: var(--mobile-touch-size); width: var(--mobile-touch-size); }
+.pc-native-account h1 { font-size: 20px; font-weight: 500; line-height: 26px; margin: 0; }
+.pc-native-account h2 { font-size: var(--mobile-label-size); font-weight: 600; margin: 0; }
+.pc-native-account-view { display: flex; flex-direction: column; gap: 16px; }
+.pc-native-account-action { align-items: center; background: var(--mobile-selected); border: 0; border-radius: 12px; color: var(--mobile-foreground); cursor: pointer; display: flex; font-family: var(--mobile-font-family); font-size: var(--mobile-label-size); gap: var(--mobile-item-gap); min-height: var(--mobile-topbar-height); padding: 0 var(--mobile-content-inset); text-align: left; width: 100%; }
+.pc-native-account-action.is-primary { background: var(--mobile-icon); color: var(--mobile-background); font-weight: 600; justify-content: center; }
+.pc-native-account-action.is-row { background: var(--mobile-background); border-bottom: 1px solid var(--mobile-divider); border-radius: 0; justify-content: space-between; }
+.pc-native-account-view label { color: var(--mobile-foreground); display: flex; flex-direction: column; font-size: var(--mobile-group-size); gap: 8px; }
+.pc-native-account-view input { background: var(--mobile-background); border: 1px solid var(--mobile-divider); border-radius: 12px; color: var(--mobile-foreground); font-size: var(--mobile-label-size); min-height: var(--mobile-topbar-height); padding: 0 var(--mobile-item-gap); }
+.pc-native-account-view input::placeholder { color: var(--mobile-muted); }
+.pc-native-account-link { align-items: center; background: transparent; border: 0; color: var(--mobile-focus); cursor: pointer; display: inline-flex; font-size: var(--mobile-detail-size); justify-content: center; min-height: var(--mobile-touch-size); padding: 0 4px; }
+.pc-native-account-footer { align-items: center; border-top: 1px solid var(--mobile-divider); display: flex; flex-wrap: wrap; font-size: var(--mobile-detail-size); gap: 4px; justify-content: center; min-height: calc(64px + env(safe-area-inset-bottom)); padding: 8px var(--mobile-content-inset) max(8px, env(safe-area-inset-bottom)); }
+.pc-native-account-copy, .pc-native-account-error { color: var(--mobile-muted); font-size: var(--mobile-detail-size); line-height: 22px; margin: 0; }
+.pc-native-account-error { color: var(--mobile-negative); }
+.pc-native-account-identity { align-items: center; display: flex; gap: var(--mobile-item-gap); margin-bottom: 8px; }
+.pc-native-account-identity > span { align-items: center; background: var(--mobile-selected); border-radius: var(--mobile-radius-pill); display: flex; font-size: 20px; height: var(--mobile-touch-size); justify-content: center; width: var(--mobile-touch-size); }
+.pc-native-account-identity p { color: var(--mobile-muted); font-size: var(--mobile-detail-size); margin: 4px 0 0; overflow-wrap: anywhere; }
+.pc-native-account-states { background: var(--mobile-background); color: var(--mobile-foreground); display: grid; font-family: var(--mobile-font-family); gap: 16px; padding: var(--mobile-content-inset); }
+:is(.pc-native-account-action, .pc-native-account-back, .pc-native-account-link):hover, :is(.pc-native-account-action, .pc-native-account-back, .pc-native-account-link):active, .pc-native-account-action.is-hover, .pc-native-account-action.is-active { background: var(--mobile-selected); color: var(--mobile-foreground); }
+:is(.pc-native-account-action, .pc-native-account-back, .pc-native-account-link):focus-visible, .pc-native-account-view input:focus, .pc-native-account-action.is-focus { outline: 2px solid var(--mobile-focus); outline-offset: -2px; }
+:is(.pc-native-account-action, .pc-native-account-back, .pc-native-account-link):disabled, .pc-native-account-action.is-disabled { cursor: default; opacity: var(--mobile-disabled-opacity); }

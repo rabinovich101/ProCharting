@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Native account menu — ProCharting design reference</title>
+  <link rel="stylesheet" href="../../tokens.css" />
+  <link rel="stylesheet" href="../preview.css" />
+</head>
+<body>
+  <svg class="pc-native-account-symbols" aria-hidden="true"><symbol id="native-account-brand" viewBox="0 0 24 24"><path d="M3 20V12H7V20ZM10 20V7H14V20ZM17 20V3H21V20Z" /></symbol><symbol id="native-account-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" /></symbol><symbol id="native-account-email" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 6 9 7 9-7" /></symbol></svg>
+  <main class="pc-native-account" id="screen">
+    <header class="pc-native-account-header"><button class="pc-native-account-back" type="button"><svg><use href="#native-account-back" /></svg>Back</button></header>
+    <div class="pc-native-account-content">
+      <div class="pc-native-account-welcome"><svg class="pc-native-account-brand" aria-hidden="true"><use href="#native-account-brand" /></svg><h1>Welcome to ProCharting</h1></div>
+      <div class="pc-native-account-view" data-view="chooser"><button class="pc-native-account-action" type="button"><svg><use href="#native-account-email" /></svg>Email</button></div>
+      <form class="pc-native-account-view" data-view="login" hidden><label>Email<input aria-label="Email" type="email" placeholder="you@example.com" /></label><label>Password<input aria-label="Password" type="password" placeholder="Password" /></label><button class="pc-native-account-link" type="button">Forgot password?</button><button class="pc-native-account-action is-primary" type="button">Log in</button></form>
+      <form class="pc-native-account-view" data-view="signup" hidden><label>Name (optional)<input aria-label="Name (optional)" placeholder="Your name" /></label><label>Email<input aria-label="Email" type="email" placeholder="you@example.com" /></label><label>Password<input aria-label="Password" type="password" placeholder="Create a password" /></label><button class="pc-native-account-action is-primary" type="button">Create account</button></form>
+      <form class="pc-native-account-view" data-view="recovery" hidden><p class="pc-native-account-copy">Enter your email and we'll send you a password reset link.</p><label>Email<input aria-label="Email" type="email" placeholder="you@example.com" /></label><button class="pc-native-account-action is-primary" type="button">Send reset link</button></form>
+      <div class="pc-native-account-view" data-view="confirmation" hidden><h2>Check your email</h2><p class="pc-native-account-copy">Follow the link in your email, then return here to log in.</p><button class="pc-native-account-action is-primary" type="button">Back to log in</button></div>
+      <div class="pc-native-account-view" data-view="account" hidden><div class="pc-native-account-identity"><span>P</span><div><h2>ProCharting user</h2><p>user@example.com</p></div></div><button class="pc-native-account-action is-row" type="button">Help center <span>›</span></button><button class="pc-native-account-action is-row" type="button">Log out</button></div>
+      <div class="pc-native-account-view" data-view="loading" hidden><p class="pc-native-account-copy" role="status">Loading your account…</p></div>
+      <div class="pc-native-account-view" data-view="error" hidden><p class="pc-native-account-error" role="alert">Unable to load your account. Please try again.</p><button class="pc-native-account-action" type="button">Try again</button></div>
+    </div>
+    <footer class="pc-native-account-footer"><span>Don't have an account?</span><button class="pc-native-account-link" type="button">Sign up</button></footer>
+  </main>
+  <section class="pc-native-account-states" id="states" hidden>
+    <h2>Native account action states</h2><button class="pc-native-account-action" type="button">Rest</button><button class="pc-native-account-action is-hover" type="button">Hover</button><button class="pc-native-account-action is-active" type="button">Pressed</button><button class="pc-native-account-action is-focus" type="button">Focus</button><button class="pc-native-account-action is-disabled" type="button" disabled>Logging in…</button><p class="pc-native-account-error">Unable to log in. Please try again.</p><p class="pc-native-account-copy" role="status">Check your email for the next step.</p><button class="pc-native-account-link" id="theme-toggle" type="button">Toggle theme</button>
+  </section>
+  <script>
+    const params = new URLSearchParams(location.search);
+    document.documentElement.dataset.theme = params.get('theme') === 'dark' ? 'dark' : 'light';
+    const view = params.get('view') || 'chooser';
+    document.querySelectorAll('[data-view]').forEach(element => { element.hidden = element.dataset.view !== view; });
+    const titles = { login: 'Log in', signup: 'Create your account', recovery: 'Reset your password', confirmation: 'Check your email', account: 'Account', loading: 'Welcome to ProCharting', error: 'Welcome to ProCharting' };
+    document.querySelector('h1').textContent = titles[view] || 'Welcome to ProCharting';
+    document.querySelector('footer').hidden = !['chooser', 'login', 'signup'].includes(view);
+    if (view === 'signup') { document.querySelector('footer span').textContent = 'Already have an account?'; document.querySelector('footer button').textContent = 'Log in'; }
+    document.getElementById('states').hidden = !params.has('states');
+    document.getElementById('theme-toggle').addEventListener('click', () => { document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; });
+  </script>
+</body>
+</html>

@@ -139,3 +139,66 @@ test('an upstream body interrupted after headers returns a complete 502 response
   assert.deepEqual(fixture.upstreamRequests, ['/api/stocks/snapshots?symbols=AAPL']);
   assert.deepEqual(fixture.middlewareErrors, []);
 });
+
+test('public config is proxied without caching and auth forwards only required headers and exact JSON', async (t) => {
+  let receivedHeaders: IncomingMessage['headers'] = {};
+  let receivedBody = '';
+  const fixture = await createProxy(t, (request, response) => {
+    receivedHeaders = request.headers;
+    request.on('data', (chunk: Buffer) => { receivedBody += chunk.toString(); });
+    request.on('end', () => {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ ok: true }));
+    });
+  });
+  const configResponse = await fetch(`${fixture.url}/api/auth/config`);
+  assert.equal(configResponse.headers.get('cache-control'), 'no-store');
+  const body = JSON.stringify({ email: 'native-test@example.com', password: 'test-only' });
+  const response = await fetch(`${fixture.url}/auth/v1/token?grant_type=password`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer sb_publishable_test',
+      apikey: 'sb_publishable_test',
+      Cookie: 'must-not-forward=test',
+      'x-unrelated-header': 'must-not-forward',
+    },
+    body,
+  });
+  assert.equal(response.status, 200);
+  assert.equal(receivedBody, body);
+  assert.equal(receivedHeaders.authorization, 'Bearer sb_publishable_test');
+  assert.equal(receivedHeaders.apikey, 'sb_publishable_test');
+  assert.equal(receivedHeaders.cookie, undefined);
+  assert.equal(receivedHeaders['x-unrelated-header'], undefined);
+  assert.deepEqual(fixture.upstreamRequests, ['/api/auth/config', '/auth/v1/token?grant_type=password']);
+  assert.deepEqual(fixture.middlewareErrors, []);
+});
+
+test('auth proxy rejects extra paths, unsupported methods and oversized credential bodies', async (t) => {
+  const fixture = await createProxy(t, (_request, response) => response.end('Unexpected upstream'));
+  const unknown = await fetch(`${fixture.url}/auth/v1/admin/users`);
+  assert.equal(unknown.status, 404);
+  const wrongMethod = await fetch(`${fixture.url}/auth/v1/token`);
+  assert.equal(wrongMethod.status, 405);
+  assert.equal(wrongMethod.headers.get('allow'), 'POST');
+  const oversized = await fetch(`${fixture.url}/auth/v1/signup`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: 'x'.repeat(16_385),
+  });
+  assert.equal(oversized.status, 413);
+  assert.deepEqual(fixture.upstreamRequests, []);
+  assert.deepEqual(fixture.middlewareErrors, []);
+});
+
+test('auth credentials are not followed through an upstream redirect', async (t) => {
+  const fixture = await createProxy(t, (_request, response) => {
+    response.writeHead(307, { Location: '/credential-redirect' });
+    response.end();
+  });
+  const response = await fetch(`${fixture.url}/auth/v1/token?grant_type=password`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"password":"test-only"}',
+  });
+  assert.equal(response.status, 502);
+  assert.deepEqual(fixture.upstreamRequests, ['/auth/v1/token?grant_type=password']);
+  assert.deepEqual(fixture.middlewareErrors, []);
+});
