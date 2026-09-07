@@ -1,3 +1,64 @@
+# Native Google and GitHub account access (2026-09-07)
+
+## Plan
+
+Extend the native account feature with the website's Google and GitHub providers.
+Keep a single Supabase project and account database, browser authorization in the
+system authentication session, and session completion/persistence in the existing
+native controller. Verify the exact Expo Go callback constraints and current
+website redirect configuration before choosing the return path. Use PKCE and
+validate callback destinations; keep provider secrets on the existing backend.
+
+- [x] Verify official Expo/Supabase support and existing provider/redirect configuration.
+- [x] Choose and document the supported native callback and Expo Go behavior.
+- [x] Promote native Google/GitHub chooser design and implement provider actions.
+- [x] Implement browser authorization, cancellation, callback validation and session exchange.
+- [x] Verify provider redirects, callback failure/cancellation, session persistence and logout.
+- [x] Run relevant unit/type/lint/bundle checks, Playwright/DevTools and XcodeBuildMCP validation.
+- [x] Update architecture/review, commit/push and sync the active native checkout; clean QA artifacts.
+
+## Review
+
+Google, GitHub and Email now share the recording's native chooser. Native provider
+authorization uses the existing Supabase gateway and provider registrations. A
+transient SDK client holds the PKCE verifier in memory, requires S256 before opening
+the system browser, validates the fixed callback and random state, then exchanges
+the code and adopts the session into the existing SecureStore client. The main
+email client keeps its original flow so website confirmation/recovery still work.
+Cancellation, timeout and late results cannot establish a new session.
+
+The website relay forwards only a code/error and state to the hardcoded native
+scheme. Review identified browser fragment inheritance on GoTrue error redirects;
+an explicit empty fragment clears that data. Two real-browser regressions verify
+successful-code and denied-provider redirects with Chrome DevTools diagnostics.
+
+Validation: the full native unit suite (including 13 new SDK integration tests),
+native TypeScript/lint, 16 mobile Playwright tests, 15 website auth tests, two relay
+browser tests and web/iOS/Android exports pass. Gallery light/dark and native
+simulator views were reviewed. XcodeBuildMCP built and installed the development
+client on iPhone 17 Pro / iOS 26.5; both real provider login pages open and cancel
+back to the guest chooser without errors. No provider credentials or consent were
+submitted; successful exchange/session adoption use controlled SDK test responses.
+
+Expo Go cannot register this OAuth callback. The installed/development app supports
+providers; Expo Go and the browser preview explain the runtime boundary and retain
+email access. Physical iPhones are paired but unavailable, with no local signing
+identity, provisioning profile or development team configured. No Apple account or
+device settings were changed. The website callback must be deployed before a real
+provider login can complete. The earlier email-menu PR #371 is already deployed;
+this extension is delivered separately on `codex/native-social-auth`.
+
+Delivery: PR #372, with the clean active Expo checkout fast-forwarded and dependencies
+installed. Expo Go Metro 8087 now uses explicit `--go` and the deployed public config
+endpoint without a build-key override. Google/GitHub runtime guidance, email login
+errors from the real backend, Back and Menu were rechecked there. The native
+development client remains available on Metro 8098; unsolicited app callback links
+do not establish a session. Owned QA artifacts are cleaned, preserving running
+development servers and unrelated user files. The local full website typecheck is
+still limited by the existing missing `mdx/types` dependency; CI is running separately.
+
+---
+
 # Expo Go Menu and shared website authentication (2026-09-07)
 
 ## Plan

@@ -16,7 +16,7 @@ Use Node 22.13 or newer and pnpm 10:
 ```sh
 cd app/mobile
 pnpm install --frozen-lockfile
-pnpm start
+pnpm start:expo-go
 ```
 
 Press `i` for an installed iOS simulator or `a` for an Android emulator. On a
@@ -28,7 +28,7 @@ After updating this checkout from SDK 55, stop the old Metro server and run:
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm start --clear
+pnpm start:expo-go --clear
 ```
 
 Scan the newly printed QR code instead of reopening the old recent-project entry.
@@ -38,7 +38,7 @@ Expo Go shows the files served by its Metro process, not the deployed website.
 If you use several Git worktrees, update the one running Metro. The development
 instance used during this task serves `ProCharting-mobile/app/mobile` on port 8087.
 After pulling native changes there, install dependencies and restart that server
-with `pnpm start --port 8087 --clear`, then reload its Expo Go project.
+with `pnpm start:expo-go --port 8087 --clear`, then reload its Expo Go project.
 If Expo Go retains an old hot-update error after the restart, fully close and reopen
 Expo Go and open the current Metro URL.
 
@@ -48,10 +48,11 @@ pnpm android
 pnpm web
 ```
 
-`ios`/`android` start Metro and open Expo Go. To generate and build a standalone
-native development project later, use `pnpm exec expo run:ios` or
-`pnpm exec expo run:android`. Generated platform directories are ignored; app
-configuration stays in `app.json`. Store signing/distribution is a later phase.
+`ios`/`android` generate and build the ProCharting development app with its registered
+`procharting` callback scheme. After installing that build, use `pnpm start:dev` to
+start Metro for it. Generated platform directories are ignored; app configuration
+stays in `app.json`. Physical iOS installation requires the appropriate Apple signing
+and provisioning. Store distribution is a later phase.
 
 ## Structure
 
@@ -87,11 +88,21 @@ does not accidentally reuse another worktree's running Metro server.
 
 ## Accounts
 
-Menu supports existing website email/password credentials, new email accounts,
-password-recovery requests and logout. Confirmation and reset links open the
-website's existing secure pages; after confirmation, log into the native app with
-the same credentials. Expo Go does not yet have a configured native OAuth callback,
-so the app presents email authentication. Google/GitHub remain available on the website.
+Menu supports the website's Google, GitHub and email accounts. Google/GitHub require
+the installed ProCharting app or a development build: Expo Go cannot register the
+app callback scheme. The browser preview also directs provider sign-in to the
+website; its email flows remain testable locally. See [Expo's OAuth guidance](https://docs.expo.dev/guides/authentication/).
+
+Native provider authorization uses the existing website Supabase gateway, then
+returns through `/auth/mobile-callback` to `procharting://auth/callback`. The website
+route must be deployed for social sign-in to complete. It relays only a one-time
+PKCE code and a per-attempt state value to the fixed app destination. The app
+validates the callback and exchanges the code before persisting a session. Provider
+secrets and provider configuration stay on the existing backend; no new auth project
+or `.env` changes are needed.
+
+Email signup and password recovery retain the website's existing secure confirmation
+and reset pages. After confirmation, log into the native app with the same credentials.
 
 The default gateway is the same website origin used for quotes. The app reads its
 public configuration from `/api/auth/config`; a publishable/anon key may alternatively

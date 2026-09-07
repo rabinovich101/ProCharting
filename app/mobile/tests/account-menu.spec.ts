@@ -186,6 +186,29 @@ test('native signup and password recovery use the website confirmation and reset
   expect(requests.filter((request) => request.path.endsWith('/token'))).toHaveLength(0);
 });
 
+test('provider choices explain the browser-preview boundary without starting a broken OAuth flow', async ({
+  page,
+}) => {
+  const requests = await installMocks(page);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  await openMenu(page);
+  for (const provider of ['Google', 'GitHub']) {
+    const button = page.getByRole('button', { name: `Continue with ${provider}`, exact: true });
+    await button.click();
+    await expect(page.getByRole('alert')).toContainText(
+      'Use the website to sign in from a browser.',
+    );
+    await expect(button).toBeEnabled();
+  }
+  expect(requests).toHaveLength(0);
+  await page.getByRole('button', { name: 'Email', exact: true }).click();
+  await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('failed remote logout stays logged out locally and reports the remaining remote-session risk', async ({
   page,
 }) => {

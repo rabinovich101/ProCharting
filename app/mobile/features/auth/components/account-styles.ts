@@ -26,6 +26,8 @@ export const accountStyles = StyleSheet.create({
     textAlign: 'center',
   },
   stack: { gap: layout.inset },
+  divider: { flexDirection: 'row', alignItems: 'center', gap: layout.gap, marginVertical: 24 },
+  dividerLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.divider },
   action: {
     minHeight: layout.topbar,
     borderRadius: layout.gap,

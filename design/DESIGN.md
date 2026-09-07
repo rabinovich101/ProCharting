@@ -318,6 +318,8 @@ components:
     welcome: "20px/500, 26px line height, centered, 8px mark gap, 40px bottom gap"
     content: "24px vertical and 16px horizontal inset"
     action: "48px minimum, 12px radius and icon gap, 16px horizontal inset, native label18"
+    providers: "Google / GitHub, 16px stack gap; 24px divider margins; Email below"
+    providerMarks: "22px; existing Google multicolor SVG paths; GitHub path uses mobile-icon"
     input: "48px minimum, 12px radius/inset, 1px mobile-divider border, native label18"
     fieldLabel: "14px, 8px gap; fields separated by 16px"
     primary: "mobile-icon fill and mobile-background ink; 600 weight, centered"
@@ -2809,15 +2811,24 @@ visually reviewed. Loading, refresh completion and quote details were checked.
 the supplied account-menu recording. Query `view=login|signup|recovery|confirmation|account|loading|error`
 shows each static view; `states=1` exposes action states. Light is the shipping
 appearance; dark remains a design reference. This surface uses the native chart-bar
-brand, white background, platform text, neutral Email choice, and blue Sign up link.
+brand, white background, platform text, neutral provider choices, and blue Sign up link.
 The operating system supplies status bars and safe areas; never draw them in content.
 
-Menu is available to guests and signed-in users. Its initial guest view offers Email;
-login, optional-name signup, and recovery follow in the same full-screen surface.
-The native Expo Go interface uses shared email authentication. Website Google/GitHub
-flows remain on the website and are not presented as native actions. Signup and
-recovery success show email instructions; returning to login retains email and
-clears passwords. Signed-in content shows identity, Help center, and Log out.
+Menu is available to guests and signed-in users. Its initial guest view offers
+**Continue with Google**, **Continue with GitHub**, then the muted "or sign in with"
+divider and **Email**. Provider rows have a 16px gap; the divider has 24px vertical
+margins and 12px gaps beside its hairlines. Provider marks are 22px and reuse the
+website's existing SVG artwork. Google's four official asset colors are a scoped
+brand exception; GitHub uses `mobile-icon` for contrast in either theme.
+
+Provider actions call the shared authentication controller. They never infer success
+from opening a browser. While pending, the active provider shows progress and all
+choices, Back, and Sign up are disabled. Cancellation, failures, and unsupported
+runtime guidance use the existing feedback area, without technical copy in the
+welcome view. Email login, optional-name signup, and recovery remain in the same
+full-screen surface. Signup and recovery success show email instructions; returning
+to login retains email and clears passwords. Signed-in content shows identity,
+Help center, and Log out.
 
 The parent owns modal presentation and Android Back. The screen respects safe-area
 insets, avoids the native keyboard, and scrolls form content while preserving access
