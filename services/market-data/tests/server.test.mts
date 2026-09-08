@@ -8,7 +8,7 @@ import {
   BACKTEST_CREATE_MAX_BODY_BYTES,
   CANDLE_BATCH_MAX_BODY_BYTES,
   CANDLE_BATCH_MAX_SYMBOLS,
-  createServer as createServerWithAdjustments,
+  createServer,
 } from '../src/server.ts';
 import { settledCandleBatchEndTime } from '../src/candle-batch-settlement.ts';
 import {
@@ -23,10 +23,6 @@ import {
   ProScriptScreenValidationError,
   type ProScriptScreenApi,
 } from '../src/proscript-screen.ts';
-
-// Route fixtures isolate HTTP behavior from independently tested adjustment transactions.
-const createServer = (...[db, options]: Parameters<typeof createServerWithAdjustments>) =>
-  createServerWithAdjustments(db, { checkAdjustment: async () => undefined, ...options });
 
 const backtestRun = (): BacktestRunResource => ({
   id: '11111111-1111-4111-8111-111111111111',
@@ -234,7 +230,6 @@ test('nonempty external ingest clears unavailability without changing certified 
         venue: 'stocks',
         symbol: 'aapl',
         interval: '1d',
-        adjustmentEpoch: 0,
         candles: [[1_700_000_000_000, 100, 102, 99, 101, 0]],
       }),
     });
@@ -245,7 +240,7 @@ test('nonempty external ingest clears unavailability without changing certified 
     assert.match(queries[0]!.text, /insert into public\.market_candles/);
     assert.deepEqual(queries[0]!.values?.[9], ['external']);
     assert.match(queries[1]!.text, /set unavailable_until = null/);
-    assert.deepEqual(queries[1]!.values, ['stocks', 'AAPL', '1d', null]);
+    assert.deepEqual(queries[1]!.values, ['stocks', 'AAPL', '1d']);
     assert.doesNotMatch(queries[1]!.text, /oldest_time\s*=/);
     assert.doesNotMatch(queries[1]!.text, /newest_time\s*=/);
     assert.doesNotMatch(queries[1]!.text, /tail_cursor\s*=/);

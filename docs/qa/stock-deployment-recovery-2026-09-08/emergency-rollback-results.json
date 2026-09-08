@@ -1,0 +1,358 @@
+{
+  "expectedSha": "2a7e94652a85ec57a5b47f628ea56ec037dc271f",
+  "startedAt": "2026-09-08T16:12:47.718Z",
+  "mockedRequests": 0,
+  "scope": "Emergency rollback availability verification only; no production data writes.",
+  "cases": [
+    {
+      "label": "fresh-mnst",
+      "symbol": "MNST",
+      "interval": "1d",
+      "minimumCandles": 300,
+      "responses": [
+        {
+          "path": "/api/stocks?symbol=MNST&interval=1d&limit=300&partial=true",
+          "status": 200,
+          "contentType": "application/json",
+          "headers": {
+            "x-market-data-refresh": "degraded",
+            "x-candle-confirmed": "false",
+            "x-candle-age-ms": "0",
+            "x-candle-cache": "miss"
+          }
+        },
+        {
+          "path": "/api/stocks/stream?series=MNST%7C1d&symbols=MNST",
+          "status": 200,
+          "contentType": "text/event-stream",
+          "headers": {}
+        },
+        {
+          "path": "/api/stocks?symbol=MNST&interval=1d&limit=300&confirm=true",
+          "status": 200,
+          "contentType": "application/json",
+          "headers": {
+            "x-market-data-refresh": "fresh",
+            "x-candle-confirmed": "true",
+            "x-candle-age-ms": "0",
+            "x-candle-cache": "fresh"
+          }
+        }
+      ],
+      "restPayloads": [
+        {
+          "path": "/api/stocks?symbol=MNST&interval=1d&limit=300&partial=true",
+          "status": 200,
+          "rows": 300,
+          "finite": true,
+          "ordered": true
+        },
+        {
+          "path": "/api/stocks?symbol=MNST&interval=1d&limit=300&confirm=true",
+          "status": 200,
+          "rows": 300,
+          "finite": true,
+          "ordered": true
+        }
+      ],
+      "failedStockRequests": [],
+      "runtimeExceptions": [],
+      "consoleErrors": [],
+      "renderMs": 1442,
+      "canvas": {
+        "aria-label": "MNST 1d chart pane 1",
+        "data-candle-count": "300",
+        "data-price-scale-min": "38.585600128173795",
+        "data-price-scale-max": "104.91439605712931",
+        "data-loaded-candles": "300",
+        "data-price-scale-current-value": "43.2050018310547"
+      },
+      "feed": [
+        "Feed live"
+      ],
+      "passed": true,
+      "visualReview": {
+        "screenshotInspected": true,
+        "candlesRendered": true,
+        "loadingOrErrorOverlay": false,
+        "knownHistoricalSplitDiscontinuityStillVisible": true
+      }
+    },
+    {
+      "label": "fresh-aapl",
+      "symbol": "AAPL",
+      "interval": "1d",
+      "minimumCandles": 300,
+      "responses": [
+        {
+          "path": "/api/stocks/stream?series=AAPL%7C1d&symbols=AAPL",
+          "status": 200,
+          "contentType": "text/event-stream",
+          "headers": {}
+        },
+        {
+          "path": "/api/stocks?symbol=AAPL&interval=1d&limit=300&partial=true",
+          "status": 200,
+          "contentType": "application/json",
+          "headers": {
+            "x-market-data-refresh": "degraded",
+            "x-candle-confirmed": "false",
+            "x-candle-age-ms": "0",
+            "x-candle-cache": "miss"
+          }
+        },
+        {
+          "path": "/api/stocks?symbol=AAPL&interval=1d&limit=300&confirm=true",
+          "status": 200,
+          "contentType": "application/json",
+          "headers": {
+            "x-market-data-refresh": "fresh",
+            "x-candle-confirmed": "true",
+            "x-candle-age-ms": "0",
+            "x-candle-cache": "fresh"
+          }
+        }
+      ],
+      "restPayloads": [
+        {
+          "path": "/api/stocks?symbol=AAPL&interval=1d&limit=300&partial=true",
+          "status": 200,
+          "rows": 300,
+          "finite": true,
+          "ordered": true
+        },
+        {
+          "path": "/api/stocks?symbol=AAPL&interval=1d&limit=300&confirm=true",
+          "status": 200,
+          "rows": 300,
+          "finite": true,
+          "ordered": true
+        }
+      ],
+      "failedStockRequests": [],
+      "runtimeExceptions": [],
+      "consoleErrors": [],
+      "renderMs": 1569,
+      "canvas": {
+        "aria-label": "AAPL 1d chart pane 1",
+        "data-candle-count": "300",
+        "data-price-scale-min": "235.32799743652308",
+        "data-price-scale-max": "352.6620080566409",
+        "data-loaded-candles": "300",
+        "data-price-scale-current-value": "315.629913330078"
+      },
+      "feed": [
+        "Feed live"
+      ],
+      "passed": true,
+      "visualReview": {
+        "screenshotInspected": true,
+        "candlesRendered": true,
+        "loadingOrErrorOverlay": false
+      }
+    },
+    {
+      "label": "fresh-msft",
+      "symbol": "MSFT",
+      "interval": "1d",
+      "minimumCandles": 300,
+      "responses": [
+        {
+          "path": "/api/stocks/stream?series=MSFT%7C1d&symbols=MSFT",
+          "status": 200,
+          "contentType": "text/event-stream",
+          "headers": {}
+        },
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=300&partial=true",
+          "status": 200,
+          "contentType": "application/json",
+          "headers": {
+            "x-market-data-refresh": "degraded",
+            "x-candle-confirmed": "false",
+            "x-candle-age-ms": "0",
+            "x-candle-cache": "miss"
+          }
+        },
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=300&confirm=true",
+          "status": 200,
+          "contentType": "application/json",
+          "headers": {
+            "x-market-data-refresh": "fresh",
+            "x-candle-confirmed": "true",
+            "x-candle-age-ms": "0",
+            "x-candle-cache": "fresh"
+          }
+        }
+      ],
+      "restPayloads": [
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=300&partial=true",
+          "status": 200,
+          "rows": 300,
+          "finite": true,
+          "ordered": true
+        },
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=300&confirm=true",
+          "status": 200,
+          "rows": 300,
+          "finite": true,
+          "ordered": true
+        }
+      ],
+      "failedStockRequests": [],
+      "runtimeExceptions": [],
+      "consoleErrors": [],
+      "renderMs": 1381,
+      "canvas": {
+        "aria-label": "MSFT 1d chart pane 1",
+        "data-candle-count": "300",
+        "data-price-scale-min": "332.8384155273435",
+        "data-price-scale-max": "570.0815673828125",
+        "data-loaded-candles": "300",
+        "data-price-scale-current-value": "492.549987792969"
+      },
+      "feed": [
+        "Feed live"
+      ],
+      "passed": true,
+      "visualReview": {
+        "screenshotInspected": true,
+        "candlesRendered": true,
+        "loadingOrErrorOverlay": false
+      }
+    },
+    {
+      "label": "reloaded-msft",
+      "symbol": "MSFT",
+      "interval": "1d",
+      "minimumCandles": 300,
+      "responses": [
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=300&partial=true",
+          "status": 200,
+          "contentType": "application/json",
+          "headers": {
+            "x-market-data-refresh": "degraded",
+            "x-candle-confirmed": "false",
+            "x-candle-age-ms": "2492",
+            "x-candle-cache": "stale"
+          }
+        },
+        {
+          "path": "/api/stocks/stream?series=MSFT%7C1d&symbols=MSFT",
+          "status": 200,
+          "contentType": "text/event-stream",
+          "headers": {}
+        },
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=120&endTime=1751290199999",
+          "status": 200,
+          "contentType": "application/json",
+          "headers": {
+            "x-market-data-refresh": "not-requested",
+            "x-candle-confirmed": "false",
+            "x-candle-age-ms": "0",
+            "x-candle-cache": "miss"
+          }
+        },
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=300&partial=true",
+          "status": 200,
+          "contentType": "application/json",
+          "headers": {
+            "x-market-data-refresh": "degraded",
+            "x-candle-confirmed": "false",
+            "x-candle-age-ms": "46",
+            "x-candle-cache": "stale"
+          }
+        },
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=300&confirm=true",
+          "status": 200,
+          "contentType": "application/json",
+          "headers": {
+            "x-market-data-refresh": "fresh",
+            "x-candle-confirmed": "true",
+            "x-candle-age-ms": "0",
+            "x-candle-cache": "fresh"
+          }
+        }
+      ],
+      "restPayloads": [
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=300&partial=true",
+          "status": 200,
+          "rows": 300,
+          "finite": true,
+          "ordered": true
+        },
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=120&endTime=1751290199999",
+          "status": 200,
+          "rows": 120,
+          "finite": true,
+          "ordered": true
+        },
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=300&partial=true",
+          "status": 200,
+          "rows": 300,
+          "finite": true,
+          "ordered": true
+        },
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=300&confirm=true",
+          "status": 200,
+          "rows": 300,
+          "finite": true,
+          "ordered": true
+        }
+      ],
+      "failedStockRequests": [],
+      "runtimeExceptions": [],
+      "consoleErrors": [],
+      "renderMs": 527,
+      "canvas": {
+        "aria-label": "MSFT 1d chart pane 1",
+        "data-candle-count": "300",
+        "data-price-scale-min": "332.8384155273435",
+        "data-price-scale-max": "570.0815673828125",
+        "data-loaded-candles": "300",
+        "data-price-scale-current-value": "492.354797363281"
+      },
+      "feed": [
+        "Feed live"
+      ],
+      "passed": true,
+      "visualReview": {
+        "screenshotInspected": true,
+        "candlesRendered": true,
+        "loadingOrErrorOverlay": false
+      }
+    }
+  ],
+  "healthBefore": {
+    "status": 200,
+    "serviceStatus": "ok",
+    "sha": "2a7e94652a85ec57a5b47f628ea56ec037dc271f",
+    "startedAt": "2026-09-08T16:07:11.918Z"
+  },
+  "healthAfter": {
+    "status": 200,
+    "serviceStatus": "ok",
+    "sha": "2a7e94652a85ec57a5b47f628ea56ec037dc271f",
+    "startedAt": "2026-09-08T16:07:11.918Z"
+  },
+  "passed": true,
+  "limitations": [
+    "Signed-out daily charts only.",
+    "Availability checks do not certify the full historical dataset or the blocked row-epoch prototype.",
+    "Intentional browser closure and prior navigation request cancellation are outside each captured check phase.",
+    "MNST historical split-related discontinuity remains visibly present; this is availability recovery, not a data-integrity repair."
+  ],
+  "finishedAt": "2026-09-08T16:13:14.824Z",
+  "isolatedBrowserClosed": true
+}

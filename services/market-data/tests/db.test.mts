@@ -54,7 +54,7 @@ const upsertSqlAllowsSourceReplacement = (
 ): boolean => {
   assert.match(
     sql,
-    /where[\s\S]*?case excluded\.source_provider[\s\S]*?end\s*>=\s*case existing\.source_provider/,
+    /where\s+case excluded\.source_provider[\s\S]*?end\s*>=\s*case existing\.source_provider/,
   );
   return (
     sourceRankFromUpsertSql(sql, 'excluded', incoming) >=
@@ -1030,7 +1030,7 @@ test('ingestion bounds merge only across provider-certified connected coverage',
     await updateIngestionState(db, 'stocks', 'AAPL', '1m', 190, 200, 150, 210, 60_000),
     false,
   );
-  assert.deepEqual(calls[0]!.values, ['stocks', 'AAPL', '1m', 190, 200, 150, 210, 60_000, null]);
+  assert.deepEqual(calls[0]!.values, ['stocks', 'AAPL', '1m', 190, 200, 150, 210, 60_000]);
   assert.match(calls[0]!.text, /\$6 <= greatest\(/);
   assert.match(calls[0]!.text, /when market_ingestion_state\.tail_contiguous/);
   assert.match(calls[0]!.text, /market_ingestion_state\.tail_cursor/);

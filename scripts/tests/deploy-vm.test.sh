@@ -11,6 +11,20 @@ touch "$TEST_ROOT/runtime/docker-compose.yml" "$TEST_ROOT/runtime/.env"
 cat > "$TEST_ROOT/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$DEPLOY_TEST_LOG"
+if [[ -n "${DEPLOY_TEST_RUNNING_TAG_FILE:-}" && "$*" == *" up -d --no-build"* ]]; then
+  printf 'shared-images:%s|%s|%s\n' "${MARKET_DATA_IMAGE:-}" \
+    "${PYTHON_RUNNER_IMAGE:-}" "${SCANNER_IMAGE:-}" >> "$DEPLOY_TEST_LOG"
+  if [[ "${DEPLOY_TEST_RECOVERY_FAILURE:-}" == interrupted &&
+    "${MARKET_DATA_IMAGE:-}" == *:sha-abc123 ]]; then
+    kill -TERM "$PPID"
+    exit 1
+  fi
+  if [[ "${DEPLOY_TEST_RECOVERY_FAILURE:-}" == all_services ||
+    ( "${DEPLOY_TEST_RECOVERY_FAILURE:-}" == before_app &&
+      "${MARKET_DATA_IMAGE:-}" == *:sha-abc123 ) ]]; then
+    exit 1
+  fi
+fi
 if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "migration_apply_fail" &&
   "$*" == *"compose exec -T db psql"* && "$*" != *" -q"* ]]; then
   exit 1
@@ -20,6 +34,11 @@ if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "migration_reload_fail" &&
   exit 1
 fi
 
+if [[ "${DEPLOY_TEST_RECOVERY_FAILURE:-}" == post_migration &&
+  "$*" == *"compose exec -T db psql"* && "$*" != *" -q"* ]] &&
+  grep -Fq 'shared-images:ghcr.io/rabinovich101/procharting-market-data:sha-abc123|' "$DEPLOY_TEST_LOG"; then
+  exit 1
+fi
 # --- blue-green surface -------------------------------------------------
 # The stub can expose one slot (`DEPLOY_TEST_ACTIVE_SLOT=blue`) or both
 # (`DEPLOY_TEST_RUNNING_SLOTS=blue,green`) so interrupted drains are testable.
@@ -74,6 +93,13 @@ case "$1" in
     exit 0
     ;;
   run)
+    if [[ -n "${DEPLOY_TEST_RUNNING_TAG_FILE:-}" && "$*" == *"--name procharts-app-"* ]]; then
+      for arg in "$@"; do
+        if [[ "$arg" == procharts.release.tag=* ]]; then
+          printf '%s\n' "${arg#procharts.release.tag=}" > "$DEPLOY_TEST_RUNNING_TAG_FILE"
+        fi
+      done
+    fi
     if [[ "$*" == *"omitYahooIntradayLiveQuote"* &&
       "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "legacy_market_data" ]]; then
       exit 1
@@ -154,6 +180,14 @@ cat > "$TEST_ROOT/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 url="${*: -1}"
 printf 'curl %s\n' "$*" >> "$DEPLOY_TEST_LOG"
+if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == late_stock_failure &&
+  "$url" == http://127.0.0.1:3000/api/stocks\?* &&
+  ( -z "${DEPLOY_TEST_RUNNING_TAG_FILE:-}" ||
+    "$(cat "$DEPLOY_TEST_RUNNING_TAG_FILE")" == sha-abc123 ) ]]; then
+  checks="$(grep -c 'http://127.0.0.1:3000/api/stocks?' "$DEPLOY_TEST_LOG" || true)"
+  # Both initial public series passed; the post-drain stock read now times out.
+  ((checks > 2)) && exit 28
+fi
 if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == empty_public &&
   "$url" == http://127.0.0.1:3000/* &&
   "$*" == *"--header Host: procharts.thefiscalwire.com"* ]]; then
@@ -191,7 +225,14 @@ case "${DEPLOY_TEST_CURL_MODE:-healthy}:$url" in
   not_ready:*/api/ready) exit 22 ;;
   *:*/api/ready) printf '{"status":"ready"}\n' ;;
   wrong_sha:*/api/health) printf '{"status":"ok","sha":"someoneelse"}\n' ;;
-  *:*/api/health) printf '{"status":"ok","sha":"%s"}\n' "${DEPLOY_TEST_REPORTED_SHA:-abc123}" ;;
+  *:*/api/health)
+    reported_sha="${DEPLOY_TEST_REPORTED_SHA:-abc123}"
+    if [[ -n "${DEPLOY_TEST_RUNNING_TAG_FILE:-}" ]]; then
+      reported_sha="$(cat "$DEPLOY_TEST_RUNNING_TAG_FILE")"
+      reported_sha="${reported_sha#sha-}"
+    fi
+    printf '{"status":"ok","sha":"%s"}\n' "$reported_sha"
+    ;;
   *:*/health) printf '{"ok":true}\n' ;;
   *:*/backtests/universe*|*:*/api/backtester/universe*)
     printf '{"symbols":[{"symbol":"A"}],"total":%s,"version":"%s","hash":"%s"}\n' \
@@ -800,7 +841,8 @@ STATE_FILE="$TEST_ROOT/state/release"
 DRAIN_SECONDS=0
 APP_READY_ATTEMPTS=3
 APP_READY_CONSECUTIVE=2
-CUTOVER_HEALTH_ATTEMPTS=1
+CUTOVER_HEALTH_ATTEMPTS=3
+CUTOVER_HEALTH_CONSECUTIVE=2
 IMAGE_TAG="sha-abc123"
 export DEPLOY_TEST_REPORTED_SHA="abc123"
 
@@ -1030,6 +1072,30 @@ if ! grep -Fq "PREVIOUS_TAG=sha-old999" "$STATE_FILE"; then
   exit 1
 fi
 
+# Initial candidate/public checks pass, but shared lake pressure appears during
+# the drain. Preserve the exact prior route, live slot, and committed release.
+: > "$DEPLOY_TEST_LOG"
+set_test_caddy_backend 3001
+cp "$CADDYFILE" "$TEST_ROOT/late-failure.caddy.before"
+cp "$STATE_FILE" "$TEST_ROOT/late-failure.state.before"
+if (
+  sleep() { printf 'drain-wait:%s\n' "$1" >> "$DEPLOY_TEST_LOG"; }
+  DRAIN_SECONDS=90
+  DEPLOY_TEST_CURL_MODE=late_stock_failure DEPLOY_TEST_ACTIVE_SLOT=blue \
+    DEPLOY_TEST_ACTIVE_TAG=sha-a11d999 deploy_app_blue_green
+); then
+  echo "Expected late stock failure to reject the release before retiring its fallback." >&2
+  exit 1
+fi
+assert_log_contains "drain-wait:90"
+assert_log_before "http://127.0.0.1:3000/api/stocks?symbol=MNST" "drain-wait:90"
+assert_log_count 0 "docker rm -f procharts-app-blue"
+assert_log_count 0 "docker images"
+assert_log_count 2 "caddy reload"
+command cmp -s "$TEST_ROOT/late-failure.caddy.before" "$CADDYFILE"
+command cmp -s "$TEST_ROOT/late-failure.state.before" "$STATE_FILE"
+[[ "$(cat "$DEPLOY_TEST_CADDY_STATE_FILE")" == 3001 ]]
+
 # If a drain was interrupted after a green cutover, both containers remain. The
 # persisted Caddy backend is the live one, so blue is safely replaced next.
 : > "$DEPLOY_TEST_LOG"
@@ -1163,6 +1229,8 @@ if ! (
   ensure_scanner_url_env() { :; }
   configure_redis_url() { :; }
   configure_backtester_client_ip_header() { :; }
+  active_slot() { echo blue; }
+  current_app_tag() { echo sha-a11d999; }
   preflight_release_target() {
     printf 'preflight-release-target\n' >> "$DEPLOY_TEST_LOG"
   }
@@ -1196,7 +1264,7 @@ assert_log_before "run-supabase-migrations:pre-market-data" "deploy-market-data-
 assert_log_before "deploy-market-data-service" "run-supabase-migrations:post-market-data"
 assert_log_before "run-supabase-migrations:post-market-data" "deploy-scanner-service"
 assert_log_before "deploy-scanner-service" "deploy-app-blue-green"
-assert_log_before "deploy-app-blue-green" "probe-deployed-app"
+assert_log_count 0 "probe-deployed-app"
 
 # A failed post-service repair must stop before scanner/app rollout even when
 # main is invoked from a conditional context that suppresses Bash errexit.
@@ -1208,6 +1276,8 @@ if (
   ensure_scanner_url_env() { :; }
   configure_redis_url() { :; }
   configure_backtester_client_ip_header() { :; }
+  active_slot() { echo blue; }
+  current_app_tag() { echo sha-a11d999; }
   preflight_release_target() { :; }
   validate_runtime_supabase_config() { :; }
   run_supabase_migrations() {
@@ -1305,6 +1375,114 @@ for forbidden in run-supabase-migrations deploy-market-data-service deploy-scann
     echo "Supabase runtime config failure still ran $forbidden." >&2
     exit 1
   fi
+done
+
+# Run the real main -> rollback-vm.sh -> main path against only transport stubs.
+# The app env deliberately tries to re-enable migrations and disable recreation:
+# a recovery child must override those settings after loading it.
+cat > "$TEST_ROOT/recovery-app.env" <<'ENV'
+SUPABASE_PUBLIC_URL=https://supabase.example.test
+SUPABASE_PUBLISHABLE_KEY=test-publishable-key
+PROCHARTS_SUPABASE_MIGRATIONS=true
+PROCHARTS_FORCE_DEPLOY=0
+PROCHARTS_RECOVERY_IN_PROGRESS=0
+ENV
+run_recovery_deployment() (
+  export PROCHARTS_ENV_FILE="$TEST_ROOT/recovery-app.env"
+  export PROCHARTS_CADDYFILE="$CADDYFILE"
+  export PROCHARTS_CADDYFILE_TEMPLATE="$CADDYFILE_TEMPLATE"
+  export PROCHARTS_STATE_FILE="$STATE_FILE"
+  export PROCHARTS_IMAGE_TAG=sha-abc123
+  export PROCHARTS_DRAIN_SECONDS=0
+  export PROCHARTS_APP_READY_ATTEMPTS=1
+  export PROCHARTS_APP_READY_CONSECUTIVE=1
+  export PROCHARTS_CUTOVER_HEALTH_ATTEMPTS=3
+  export PROCHARTS_CUTOVER_HEALTH_CONSECUTIVE=2
+  export PROCHARTS_SCANNER_BUILD_RETRY_DELAY_SECONDS=0
+  export PROCHARTS_SCANNER_HEALTH_ATTEMPTS=1
+  export DEPLOY_TEST_ACTIVE_SLOT=blue
+  export DEPLOY_TEST_ACTIVE_TAG=sha-a11d999
+  export DEPLOY_TEST_RUNNING_TAG_FILE="$TEST_ROOT/running-app-tag"
+  printf '%s\n' "$DEPLOY_TEST_ACTIVE_TAG" > "$DEPLOY_TEST_RUNNING_TAG_FILE"
+  command bash "$REPO_ROOT/scripts/deploy-vm.sh"
+)
+
+for recovery_failure in late_stock before_app post_migration interrupted all_services; do
+  : > "$DEPLOY_TEST_LOG"
+  set_test_caddy_backend 3001
+  write_release_state sha-a11d999 sha-b22d888
+  if DEPLOY_TEST_RECOVERY_FAILURE="$recovery_failure" \
+    DEPLOY_TEST_CURL_MODE="$([[ "$recovery_failure" == late_stock ]] && echo late_stock_failure || echo healthy)" \
+    run_recovery_deployment > "$TEST_ROOT/recovery-$recovery_failure.log" 2>&1; then
+    echo "Expected $recovery_failure to leave the original deployment failed." >&2
+    exit 1
+  else
+    recovery_status=$?
+  fi
+  if [[ "$recovery_failure" == interrupted ]]; then
+    [[ "$recovery_status" == 143 ]]
+  fi
+  recovery_output="$(cat "$TEST_ROOT/recovery-$recovery_failure.log")"
+  [[ "$recovery_output" == *"restoring the prior release sha-a11d999"* ]]
+  [[ "$recovery_output" == *"Skipping Supabase migrations because PROCHARTS_SUPABASE_MIGRATIONS=false"* ]]
+  assert_log_contains "shared-images:ghcr.io/rabinovich101/procharting-market-data:sha-a11d999|ghcr.io/rabinovich101/procharting-python-runner:sha-a11d999|"
+  assert_log_count 1 "shared-images:ghcr.io/rabinovich101/procharting-market-data:sha-a11d999|"
+  if [[ "$recovery_failure" == all_services ]]; then
+    [[ "$recovery_output" == *"No further automatic rollback will run"* ]]
+    assert_log_count 0 "docker run --detach"
+    assert_log_count 0 "docker rm -f procharts-app-blue"
+    [[ "$(cat "$DEPLOY_TEST_CADDY_STATE_FILE")" == 3001 ]]
+  else
+    [[ "$recovery_output" == *"Restored the prior app and shared services from sha-a11d999"* ]]
+    assert_log_contains "shared-images:||ghcr.io/rabinovich101/procharting-scanner:sha-a11d999"
+    assert_log_contains "--label procharts.release.tag=sha-a11d999"
+    assert_log_before "shared-images:||ghcr.io/rabinovich101/procharting-scanner:sha-a11d999" "docker rm -f procharts-app-blue"
+    grep -Fq 'ACTIVE_TAG=sha-a11d999' "$STATE_FILE"
+  fi
+done
+
+# A missing/invalid label on a live slot must stop before replacing shared
+# services; the persisted state file cannot substitute for the actual app tag.
+for invalid_tag in '' '<no value>' sha-not-a-commit; do
+  : > "$DEPLOY_TEST_LOG"
+  if (
+    ENV_FILE="$TEST_ROOT/missing-app-env"
+    configure_caddy_public_host() { :; }
+    ensure_market_data_url_env() { :; }
+    ensure_scanner_url_env() { :; }
+    configure_redis_url() { :; }
+    configure_backtester_client_ip_header() { :; }
+    preflight_release_target() { :; }
+    validate_runtime_supabase_config() { :; }
+    run_supabase_migrations() { echo migration-mutation >> "$DEPLOY_TEST_LOG"; }
+    active_slot() { echo blue; }
+    current_app_tag() { echo "$invalid_tag"; }
+    deploy_market_data_service() { echo shared-mutation >> "$DEPLOY_TEST_LOG"; }
+    main
+  ); then
+    echo "Expected invalid live app tag '$invalid_tag' to reject shared-service changes." >&2
+    exit 1
+  fi
+  assert_log_count 0 shared-mutation
+  assert_log_count 0 migration-mutation
+done
+
+for invalid_consecutive in 0 -1 invalid 4; do
+  : > "$DEPLOY_TEST_LOG"
+  if (
+    ENV_FILE="$TEST_ROOT/missing-app-env"
+    CUTOVER_HEALTH_ATTEMPTS=3
+    CUTOVER_HEALTH_CONSECUTIVE="$invalid_consecutive"
+    configure_caddy_public_host() { :; }
+    ensure_market_data_url_env() { echo configuration-mutation >> "$DEPLOY_TEST_LOG"; }
+    main
+  ); then
+    echo "Expected invalid consecutive probe count '$invalid_consecutive' to reject the release." >&2
+    exit 1
+  fi
+  assert_log_count 0 configuration-mutation
+  assert_log_count 0 "docker compose"
+  assert_log_count 0 "docker run"
 done
 
 echo "deploy-vm tests passed"

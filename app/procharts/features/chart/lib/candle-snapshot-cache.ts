@@ -6,8 +6,8 @@ import { stripExchangePrefix, type Venue } from './symbol-venue.ts';
 export { selectSettledCandlePrefix };
 
 export const CANDLE_SNAPSHOT_CACHE_VERSION = 1 as const;
-// Retire history written before snapshots carried the stock adjustment epoch.
-export const CANDLE_SNAPSHOT_SCHEMA_GENERATION = 3;
+// Retire cached history written before SIP included spin-offs with split adjustments.
+export const CANDLE_SNAPSHOT_SCHEMA_GENERATION = 2;
 export const CANDLE_SNAPSHOT_SESSION = 'regular';
 export const CANDLE_SNAPSHOT_ADJUSTMENT = 'split-adjusted';
 export const CANDLE_SNAPSHOT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -41,7 +41,6 @@ export interface CandleSnapshotIdentityInput {
   session?: string;
   adjustment?: string;
   schemaGeneration?: number;
-  adjustmentEpoch?: number;
 }
 
 /** Every field that can change the meaning of one timestamp is part of the key. */
@@ -52,7 +51,6 @@ export interface CandleSnapshotIdentity {
   session: string;
   adjustment: string;
   schemaGeneration: number;
-  adjustmentEpoch: number;
 }
 
 export interface CanonicalCandleSnapshotWrite {
@@ -130,14 +128,10 @@ export const createCandleSnapshotIdentity = ({
   session = CANDLE_SNAPSHOT_SESSION,
   adjustment = CANDLE_SNAPSHOT_ADJUSTMENT,
   schemaGeneration = CANDLE_SNAPSHOT_SCHEMA_GENERATION,
-  adjustmentEpoch = 0,
 }: CandleSnapshotIdentityInput): CandleSnapshotIdentity => {
   if (!CANDLE_SNAPSHOT_VENUES.has(venue)) throw new TypeError('Unknown candle snapshot venue.');
   if (!Number.isSafeInteger(schemaGeneration) || schemaGeneration <= 0) {
     throw new TypeError('schemaGeneration must be a positive safe integer.');
-  }
-  if (!Number.isSafeInteger(adjustmentEpoch) || adjustmentEpoch < 0) {
-    throw new TypeError('adjustmentEpoch must be a nonnegative safe integer.');
   }
 
   const normalizedSymbol = stripExchangePrefix(
@@ -150,7 +144,6 @@ export const createCandleSnapshotIdentity = ({
     session: normalizeIdentityPart(session, 'session').toLowerCase(),
     adjustment: normalizeIdentityPart(adjustment, 'adjustment').toLowerCase(),
     schemaGeneration,
-    adjustmentEpoch,
   };
 };
 
@@ -163,7 +156,6 @@ export const candleSnapshotIdentityKey = (identity: CandleSnapshotIdentity): str
     identity.session,
     identity.adjustment,
     identity.schemaGeneration,
-    identity.adjustmentEpoch,
   ]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -171,15 +163,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const parseIdentity = (value: unknown): CandleSnapshotIdentity | null => {
   if (!isRecord(value)) return null;
-  const {
-    venue,
-    normalizedSymbol,
-    interval,
-    session,
-    adjustment,
-    schemaGeneration,
-    adjustmentEpoch,
-  } = value;
+  const { venue, normalizedSymbol, interval, session, adjustment, schemaGeneration } = value;
   if (
     typeof venue !== 'string' ||
     !CANDLE_SNAPSHOT_VENUES.has(venue as Venue) ||
@@ -187,8 +171,7 @@ const parseIdentity = (value: unknown): CandleSnapshotIdentity | null => {
     typeof interval !== 'string' ||
     typeof session !== 'string' ||
     typeof adjustment !== 'string' ||
-    typeof schemaGeneration !== 'number' ||
-    typeof adjustmentEpoch !== 'number'
+    typeof schemaGeneration !== 'number'
   ) {
     return null;
   }
@@ -201,7 +184,6 @@ const parseIdentity = (value: unknown): CandleSnapshotIdentity | null => {
       session,
       adjustment,
       schemaGeneration,
-      adjustmentEpoch,
     });
     return parsed.normalizedSymbol === normalizedSymbol &&
       parsed.interval === interval &&
