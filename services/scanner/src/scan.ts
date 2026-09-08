@@ -3,6 +3,11 @@ import {
   applyScannerQuery,
   collectScannerIndicatorColumns,
   collectScannerMacdDivergenceRequests,
+  collectScannerMultiTimeframeLevelRequests,
+  filterScannerRows,
+  scannerMultiTimeframeLevelColumn,
+  stripScannerLocalFilters,
+  SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
   collectScannerVolumeLevelRequests,
   isScannerExtremeField,
   isScannerPrecomputedExtremePeriod,
@@ -25,6 +30,7 @@ import { loadScannerBaseRows, loadScannerTechnicals } from './rows.ts';
 export class ScanValidationError extends Error {}
 export class ScanUnavailableError extends Error {}
 export { RefineLimitError } from './refine.ts';
+export { ScannerPendingError } from './multi-timeframe-levels.ts';
 
 export interface ScanOptions {
   venue: Venue;
@@ -37,6 +43,7 @@ export interface ScanOptions {
   strict?: boolean;
   refineConcurrency: number;
   refineMaxCandidates: number;
+  refinePendingAfterMs?: number;
 }
 
 export interface ScanCoverage {
@@ -295,6 +302,41 @@ export const runScan = async (
 
   const rows = mergeTechnicals(base.rows, technicals.bySymbol);
 
+  // Default SNR is rebuilt by the daily snapshot job, so thinly traded names and missing native
+  // weekly/monthly series receive the same six levels. A rollout must disclose rows awaiting SNR.
+  const defaultSnrRequests = collectScannerMultiTimeframeLevelRequests(query.fieldFilters).filter(
+    (request) => request.period === Number(SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT),
+  );
+  const defaultSnrCandidates =
+    defaultSnrRequests.length === 0
+      ? []
+      : filterScannerRows(rows, {
+          ...query,
+          fieldFilters: stripScannerLocalFilters(query.fieldFilters),
+        });
+  const defaultSnrMissing = defaultSnrCandidates.filter((row) =>
+    defaultSnrRequests.some((request) =>
+      ['srMultiTimeframeResistanceDistance', 'srMultiTimeframeSupportDistance'].some((field) => {
+        const column = scannerMultiTimeframeLevelColumn(
+          field as 'srMultiTimeframeResistanceDistance' | 'srMultiTimeframeSupportDistance',
+          request.period,
+          request.timeframe,
+        );
+        return !Number.isFinite(row.technicals?.[column]);
+      }),
+    ),
+  ).length;
+  const defaultSnrCoverage: RefineCoverage = {
+    candidates: defaultSnrCandidates.length,
+    evaluated: defaultSnrCandidates.length - defaultSnrMissing,
+    complete: defaultSnrMissing === 0,
+  };
+  if (defaultSnrMissing > 0) {
+    const message = `SNR levels are still being calculated for ${defaultSnrMissing} of ${defaultSnrCandidates.length} candidates. Results are incomplete until the snapshot refresh finishes.`;
+    if (options.strict) throw new ScanUnavailableError(message);
+    warnings.push(message);
+  }
+
   const extremes = await enrichScannerCustomExtremes(db, rows, query, {
     venue: options.venue,
     maintainedIntervals: options.maintainedIntervals,
@@ -314,6 +356,7 @@ export const runScan = async (
     concurrency: options.refineConcurrency,
     complete: options.strict,
     maxCandidates: options.refineMaxCandidates,
+    pendingAfterMs: options.refinePendingAfterMs,
   });
   warnings.push(...refined.warnings);
 
@@ -343,9 +386,15 @@ export const runScan = async (
         ageMs: freshness.ageMs,
         lastRunStatus: freshness.lastRunStatus,
       },
-      localSeries: refined.coverage.candidates > 0
-        ? { ...refined.coverage, complete: refined.coverage.complete && extremes.coverage.complete }
-        : extremes.coverage,
+      localSeries: {
+        ...(refined.coverage.candidates > 0
+          ? refined.coverage
+          : defaultSnrCoverage.candidates > 0
+            ? defaultSnrCoverage
+            : extremes.coverage),
+        complete:
+          refined.coverage.complete && extremes.coverage.complete && defaultSnrCoverage.complete,
+      },
     },
   };
 };

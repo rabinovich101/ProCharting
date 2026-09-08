@@ -514,6 +514,18 @@ test('historical pagination neither reads nor writes the current snapshot fallba
   assert.equal(requestedUrls.length, 1);
 });
 
+test('historical pagination accepts early-1970 timestamps and rejects unsafe bounds', async () => {
+  requestedUrls.length = 0;
+  lakeStatus = 200;
+  const url = 'https://app.example.test/api/stocks?symbol=HIST&interval=1d&endTime=';
+  const response = await GET(new Request(`${url}138599999`));
+  assert.equal(response.status, 200);
+  assert.equal(new URL(requestedUrls[0]!).searchParams.get('endTime'), '138599999');
+  for (const invalid of ['0', '-1', '1.5', '9007199254740992', 'Infinity']) {
+    assert.equal((await GET(new Request(`${url}${invalid}`))).status, 400);
+  }
+});
+
 test('snapshot store validates identity and preserves history across small SSE tails', async () => {
   const values = new Map<string, unknown>();
   const reads = new Map<string, number>();

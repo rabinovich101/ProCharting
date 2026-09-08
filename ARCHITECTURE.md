@@ -1,5 +1,75 @@
 # ProCharting Architecture
 
+## Multi-timeframe support and resistance (SNR) — September 2026
+
+The `sr-multi-timeframe` chart definition implements the supplied Pine retained-extreme
+semantics through `packages/scanner-core/src/multi-timeframe-support-resistance.ts`.
+A qualifying high/low event remains the level until another event qualifies, even after
+it leaves the rolling window. Equal extremes qualify; young listings use available
+history. The default lookback is 34, with six independently colored and visible normal
+line series for daily, weekly and monthly resistance/support. Existing indicator
+settings, series types and canvas rendering own presentation; no second renderer or
+state store is introduced.
+
+`use-support-resistance-sources` shares daily history across visible SNR panes using
+the chart request pool. It pages backward until an authoritative empty response,
+requires live-tail confirmation, and accepts historical pages whose confirmation flag
+is deliberately false. Weekly Monday-based and monthly calendar OHLCV are derived
+from those daily sessions by the same shared aggregator used by the scanner.
+The September 8 read-only production audit found 34,877,041 daily rows across 12,930
+symbols, versus only 109 symbols with native weekly rows and 14 with monthly rows;
+using native W/M as prerequisites would silently discard most of the stock universe.
+The stock API accepts positive safe-integer historical timestamps, including the
+lake's early-1970 rows. Visible sources refresh every minute through authoritative
+suffix replacement; failed refreshes clear their readings until recovery.
+
+Historical higher-timeframe values become available on the final chart bar of each
+period. Replay supplies the actual revealed sub-bar close as an explicit cutoff,
+replaces the completed provider candle with the rendered forming candle for a
+matching timeframe, and excludes unrevealed source periods. Where a partial higher
+period cannot be reconstructed, replay retains the last completed source value.
+Live higher-timeframe values can incorporate the rendered terminal candle's extremes
+only within the same source period.
+
+Scanner SNR filters reuse the existing signed support/resistance distance contracts,
+with a 1–500 lookback and D/W/M selection. Resistance distance is
+`(level - price) / price * 100`; support distance is
+`(price - level) / price * 100`. Field, period and timeframe identify independent
+filters and sort columns. Default-34 levels are added to the daily snapshot row by
+the existing background worker using complete daily history. Algorithm version v7
+triggers enrichment while preserving compatible v3–v6 rows for existing filters.
+SNR queries report incomplete coverage until the required levels exist; strict
+exports/jobs fail instead of claiming missing rows are nonmatches.
+First-day listings receive a daily OHLC/SNR snapshot even though ordinary metrics
+need two bars; unavailable changes and averages remain absent. Existing missing-snapshot
+queue coverage and the new missing-SNR-key check jointly disclose rebuild progress.
+
+Custom lookbacks use the existing refinement stage before final filtering and
+pagination. Indexed daily tails and database-aggregated UTC week/month windows expand
+until both retained extrema are certified by events with complete lookback windows,
+or the full listing history is loaded. PostgreSQL first/last OHLCV and calendar grouping
+are verified against the shared daily aggregator; only the shared Pine calculation
+computes levels. An incomplete first aggregated week/month cannot certify an event.
+
+The scanner coalesces custom history work across pages and thresholds, limits distinct
+background calculations to four, and returns HTTP 202 after an eight-second wait.
+Browser GET polling retains the existing loading state, honors cancellation and has a
+five-minute total deadline. Pending venues never produce partial combined-market rows.
+Exports prewarm the same calculation through GET before their single protected POST.
+Work already handed back as pending remains available for 30 seconds after completion,
+so a changing market-data revision cannot starve polls or restart an immediate export;
+the underlying value cache still keys its captured daily revision.
+
+Read-only production validation evaluated all 12,750 existing scanner rows for a
+35-month support-distance screen and returned 964 matches. The first cold calculation
+took 117.7 seconds; with database caches warm, a fresh computation took 27.4 seconds
+and a cached repeat 0.878 seconds. Actual HTTP polling returned two 202 responses then
+all matches in 32.55 seconds, followed by a strict export containing the same 964 rows.
+Default-34 rollout readiness took 1.99 seconds and correctly disclosed all rows awaiting
+v7 enrichment. These measurements validate query coverage and transport, not a deployed
+v7 rebuild: release and snapshot completion are still required for live availability.
+
+
 ## Chart startup critical path — September 2026
 
 This startup path was deployed on September 6, 2026 in release

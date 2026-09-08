@@ -4,9 +4,11 @@ import {
   SCANNER_EXTREME_PERIODS,
   SCANNER_NUMERIC_FILTER_FIELDS,
   SCANNER_PIVOT_BARS_DEFAULT,
+  SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
   SCANNER_TARGET_LENGTHS,
   SCANNER_TARGET_LINES,
   isScannerBreakLevelField,
+  isScannerMultiTimeframeLevelField,
   isScannerIndicatorField,
   isScannerPercentOperator,
   isScannerSlopeFilterActive,
@@ -125,6 +127,8 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   srSupportDistance: 'Distance to support (S/R Breaks) %',
   srVolumeResistanceDistance: 'Distance to resistance (S/R Vol) %',
   srVolumeSupportDistance: 'Distance to support (S/R Vol) %',
+  srMultiTimeframeResistanceDistance: 'SNR resistance distance',
+  srMultiTimeframeSupportDistance: 'SNR support distance',
   trendlineResistanceDistance: 'Distance to resistance (Auto Trend Lines) %',
   trendlineSupportDistance: 'Distance to support (Auto Trend Lines) %',
   newHigh: 'New high',
@@ -213,6 +217,8 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
       'srSupportDistance',
       'srVolumeResistanceDistance',
       'srVolumeSupportDistance',
+      'srMultiTimeframeResistanceDistance',
+      'srMultiTimeframeSupportDistance',
       'stochastic',
       'stochasticRsi',
       'supertrend',
@@ -297,6 +303,8 @@ const FILTER_RAIL_FIELDS: ScannerFilterField[] = [
   'srSupportDistance',
   'srVolumeResistanceDistance',
   'srVolumeSupportDistance',
+  'srMultiTimeframeResistanceDistance',
+  'srMultiTimeframeSupportDistance',
   'trendlineResistanceDistance',
   'trendlineSupportDistance',
 ];
@@ -335,6 +343,8 @@ const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
   srSupportDistance: '% to S',
   srVolumeResistanceDistance: 'Vol % to R',
   srVolumeSupportDistance: 'Vol % to S',
+  srMultiTimeframeResistanceDistance: 'SNR resistance',
+  srMultiTimeframeSupportDistance: 'SNR support',
   trendlineResistanceDistance: 'Trend % to R',
   trendlineSupportDistance: 'Trend % to S',
 };
@@ -633,6 +643,8 @@ const FILTER_INPUT_UNITS: Partial<Record<ScannerFilterField, string>> = {
   srSupportDistance: '%',
   srVolumeResistanceDistance: '%',
   srVolumeSupportDistance: '%',
+  srMultiTimeframeResistanceDistance: '%',
+  srMultiTimeframeSupportDistance: '%',
   trendlineResistanceDistance: '%',
   trendlineSupportDistance: '%',
   analystRating: '1–5',
@@ -1663,9 +1675,13 @@ const percentSummary = (filter: ScannerFieldFilter) =>
 const pivotBarsSummary = (filter: ScannerFieldFilter) =>
   `${filter.length ?? SCANNER_PIVOT_BARS_DEFAULT}/${filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT}`;
 
-/** S/R Breaks names its geometry; S/R Vol has one shared default calculation. */
+/** Parameterized levels include their geometry in chips and exported columns. */
 const levelParametersSummary = (filter: ScannerFieldFilter) =>
-  isScannerBreakLevelField(filter.field) ? pivotBarsSummary(filter) : '';
+  isScannerMultiTimeframeLevelField(filter.field)
+    ? (filter.length ?? SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT)
+    : isScannerBreakLevelField(filter.field)
+      ? pivotBarsSummary(filter)
+      : '';
 
 /** "and higher than 10 bars ago", "and up 2%–5% over 10 bars" — the chip's second half. */
 const slopeSummary = (filter: ScannerFieldFilter): string => {

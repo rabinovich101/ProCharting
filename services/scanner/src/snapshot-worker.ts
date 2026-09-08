@@ -1,4 +1,7 @@
-import { SCANNER_ALGO_VERSION } from '../../../packages/scanner-core/src/index.ts';
+import {
+  SCANNER_ALGO_VERSION,
+  scannerDefaultMultiTimeframeLevelValues,
+} from '../../../packages/scanner-core/src/index.ts';
 
 import {
   claimRefreshBatch,
@@ -15,7 +18,7 @@ import {
 } from './db.ts';
 import { CancellableSleep } from './cancellable-sleep.ts';
 import type { Interval, Venue } from './intervals.ts';
-import { computeSeriesMetrics } from './metrics.ts';
+import { computeSeriesMetrics, type SeriesMetrics } from './metrics.ts';
 
 export interface SnapshotWorkerOptions {
   intervals: readonly string[];
@@ -109,20 +112,52 @@ export const drainSnapshotQueue = async (
       // Price-extreme filters always read daily base rows. Aggregating the unused intraday
       // histories on every refresh adds a full-history read to the hottest queue entries.
       const [series, allTime] = await Promise.all([
-        selectCandleTails(db, unit.venue, unit.symbols, unit.interval, options.bars),
+        selectCandleTails(
+          db,
+          unit.venue,
+          unit.symbols,
+          unit.interval,
+          unit.interval === '1d' ? null : options.bars,
+        ),
         unit.interval === '1d'
           ? selectCandleExtremes(db, unit.venue, unit.symbols, unit.interval)
           : undefined,
       ]);
       const rows: SnapshotRow[] = [];
       for (const entry of series) {
-        const metrics = computeSeriesMetrics(entry.candles, allTime?.get(entry.symbol));
+        let metrics: SeriesMetrics | null = computeSeriesMetrics(
+          entry.candles.slice(-options.bars),
+          allTime?.get(entry.symbol),
+        );
+        if (!metrics && unit.interval === '1d' && entry.candles.length === 1) {
+          const candle = entry.candles[0];
+          metrics = {
+            asOf: candle.time,
+            bars: 1,
+            open: candle.open,
+            high: candle.high,
+            low: candle.low,
+            close: candle.close,
+            volume: candle.volume,
+            values: {
+              open: candle.open,
+              high: candle.high,
+              low: candle.low,
+              close: candle.close,
+              volume: candle.volume,
+            },
+            previousValues: {},
+          };
+        }
         const key = { venue: unit.venue, symbol: entry.symbol, interval: unit.interval };
         // Too little history to describe anything. Removing the row is deliberate: a stale snapshot
         // for a delisted or emptied series would keep answering scans with numbers nothing backs.
         if (!metrics) {
           gone.push(key);
           continue;
+        }
+        if (unit.interval === '1d') {
+          Object.assign(metrics.values, scannerDefaultMultiTimeframeLevelValues(entry.candles));
         }
         rows.push({
           ...key,

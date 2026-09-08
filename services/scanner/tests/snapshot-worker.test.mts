@@ -25,6 +25,7 @@ interface Recorded {
   released: string[];
   failNextTail: boolean;
   extremeIntervals: string[];
+  tailLimits: Array<number | null>;
 }
 
 const fakeDb = (queue: Array<{ venue: string; symbol: string; interval: string }>, bars: Record<string, number>) => {
@@ -36,6 +37,7 @@ const fakeDb = (queue: Array<{ venue: string; symbol: string; interval: string }
     released: [],
     failNextTail: false,
     extremeIntervals: [],
+    tailLimits: [],
   };
   const db = {
     recorded,
@@ -53,6 +55,7 @@ const fakeDb = (queue: Array<{ venue: string; symbol: string; interval: string }
         return { rows: (params[1] as string[]).map((symbol) => ({ symbol, high: 999, low: 3 })) };
       }
       if (text.includes('cross join lateral')) {
+        recorded.tailLimits.push(params[3] as number | null);
         if (recorded.failNextTail) {
           recorded.failNextTail = false;
           throw new Error('candle read failed');
@@ -190,4 +193,41 @@ test('full-history extremes are read only for the daily rows the filters consume
   for (const row of db.recorded.upserted.filter((row) => row.interval !== '1d')) {
     assert.equal((row.values as Record<string, number>)['High.All'], undefined);
   }
+});
+
+test('one daily refresh builds all six SNR levels from full history without native W/M series', async () => {
+  const db = fakeDb([{ venue: 'stocks', symbol: 'OLD', interval: '1d' }], { OLD: 2_000 });
+  await drainSnapshotQueue(db as never, OPTIONS);
+  assert.deepEqual(db.recorded.tailLimits, [null]);
+  const snapshot = db.recorded.upserted[0];
+  assert.equal(
+    snapshot.bars,
+    OPTIONS.bars,
+    'existing metrics retain their established tail geometry',
+  );
+  const values = snapshot.values as Record<string, number>;
+  for (const suffix of ['', '|1W', '|1M']) {
+    assert.equal(
+      values[`SNRS@34${suffix}`],
+      99,
+      'an ancient retained event survives the snapshot tail',
+    );
+    assert.ok(Number.isFinite(values[`SNRR@34${suffix}`]));
+  }
+  assert.deepEqual(db.recorded.completed, ['OLD']);
+});
+
+test('a first-day listing receives OHLC and SNR without invented history-dependent metrics', async () => {
+  const db = fakeDb([{ venue: 'stocks', symbol: 'IPO', interval: '1d' }], { IPO: 1 });
+  const result = await drainSnapshotQueue(db as never, OPTIONS);
+  assert.equal(result.written, 1);
+  assert.deepEqual(db.recorded.deleted, []);
+  const snapshot = db.recorded.upserted[0];
+  const values = snapshot.values as Record<string, number>;
+  assert.equal(snapshot.bars, 1);
+  assert.equal(values['SNRS@34|1M'], 99);
+  assert.equal(values['SNRR@34|1W'], 101);
+  assert.equal(values.SMA50, undefined);
+  assert.equal(values.change, undefined);
+  assert.equal(values.change_abs, undefined);
 });

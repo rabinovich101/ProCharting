@@ -2645,7 +2645,10 @@ INDICATOR_DEFINITIONS.forEach((definition) => {
 
   let computed;
   try {
-    computed = computeIndicatorSeries(active, candles);
+    computed = computeIndicatorSeries(active, candles, definition.formula === 'snr' ? {
+      supportResistanceSources: { '1D': candles, '1W': candles, '1M': candles },
+      timeframe: '1d', live: true,
+    } : undefined);
   } catch (error) {
     fail(`${definition.id}: computeIndicatorSeries threw ${error}`);
     return;

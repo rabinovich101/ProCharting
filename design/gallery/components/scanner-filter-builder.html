@@ -93,6 +93,34 @@
       </p>
     </section>
 
+    <section class="spec-section" id="snr-multi-timeframe">
+      <h2>SNR — daily, weekly and monthly support and resistance</h2>
+      <div class="pc-scanner-filter-panel" role="dialog" aria-label="SNR resistance distance" data-extreme-editor style="position: static">
+        <div class="pc-scanner-filter-panel-head">
+          <button type="button" aria-label="Back to filters">←</button>
+          <strong>SNR resistance distance</strong><button type="button" aria-label="Close filters">×</button>
+        </div>
+        <div class="pc-scanner-extreme-body">
+          <div class="pc-scanner-filter-parameters" aria-label="SNR parameters">
+            <label class="pc-scanner-filter-parameter"><span>Number of bars to go back</span><input type="text" inputmode="numeric" aria-label="Number of bars to go back" value="34" /></label>
+            <label class="pc-scanner-filter-parameter"><span>Timeframe</span><select aria-label="Timeframe"><option>1 day</option><option selected>1 week</option><option>1 month</option></select></label>
+          </div>
+          <label class="pc-scanner-extreme-field"><span>Condition</span><select aria-label="Condition"><option>Above or equal</option><option selected>Between</option><option>Below or equal</option></select></label>
+          <div class="pc-scanner-extreme-range">
+            <div class="pc-scanner-extreme-field is-focus"><span>From</span><div class="pc-scanner-filter-value"><input aria-label="From" value="0" /><span aria-hidden="true">%</span></div></div>
+            <div class="pc-scanner-extreme-field"><span>To</span><div class="pc-scanner-filter-value"><input aria-label="To" value="3" /><span aria-hidden="true">%</span></div></div>
+          </div>
+          <p class="pc-scanner-extreme-hint">Distance from the last price to the latest rolling high on 1W bars. The SNR indicator retains the level until another 34-bar high occurs. Positive means resistance is above price; negative means price has broken it.</p>
+          <div class="pc-scanner-extreme-actions"><button class="is-hover" type="button">Apply</button></div>
+        </div>
+      </div>
+      <div class="pc-scanner-filter-applied" aria-label="SNR filter examples">
+        <div class="pc-scanner-filter-chip"><button type="button">SNR resistance 34 1W 0–3</button><button type="button" aria-label="Remove SNR resistance filter">×</button></div>
+        <div class="pc-scanner-filter-chip is-hover"><button type="button">SNR support 34 1M 0–5</button><button type="button" aria-label="Remove SNR support filter">×</button></div>
+      </div>
+      <p class="spec-note">Reuse the support/resistance distance editor, signed percentage rules, and sortable result column. The period defaults to 34 whole bars; only daily, weekly and monthly intervals are offered. Different periods and intervals can be combined as separate chips. Invalid periods disable Apply. Chart lines retain the latest qualifying level; support uses rolling lows.</p>
+    </section>
+
     <section class="spec-section">
       <h2>The numeric value — unit inside the field, stepper beside it</h2>
       <div class="pc-scanner-filter-panel" role="dialog" aria-label="Value field" style="position: static">

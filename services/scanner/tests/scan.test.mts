@@ -565,3 +565,64 @@ test('a custom window missing history warns on interactive scans and refuses str
   assert.equal(unfiltered.total, 2);
   assert.deepEqual(unfiltered.warnings, []);
 });
+
+const withSnrHistory = (base: FakeState, missing: string[] = []) =>
+  fakeDb({
+    ...base,
+    baseRows: base.baseRows.map((entry) => ({
+      ...entry,
+      metric_values: {
+        ...(entry.metric_values as Record<string, number>),
+        ...(!missing.includes(String(entry.symbol))
+          ? {
+              'SNRR@34': 105,
+              'SNRS@34': entry.symbol === 'TINY' ? 99.5 : 90,
+            }
+          : {}),
+      },
+    })),
+  });
+
+test('SNR service scans include the least-traded stock regardless of the refine ceiling', async () => {
+  state.baseRows = [baseRow('MEGA'), baseRow('TINY', { quote_volume: 1 })];
+  const snr = query({
+    limit: 1,
+    fieldFilters: [
+      {
+        field: 'srMultiTimeframeSupportDistance',
+        operator: 'between',
+        value: '0',
+        valueTo: '1',
+      },
+    ],
+  });
+  const result = await runScan(withSnrHistory(state), snr, {
+    ...OPTIONS,
+    strict: true,
+    refineMaxCandidates: 1,
+  });
+  assert.equal(result.total, 1);
+  assert.equal(result.rows[0].symbol, 'TINY');
+  assert.deepEqual(result.coverage.localSeries, { candidates: 2, evaluated: 2, complete: true });
+  assert.deepEqual(result.warnings, []);
+});
+
+test('SNR service exports refuse missing snapshot levels instead of returning an incomplete universe', async () => {
+  const snr = query({
+    fieldFilters: [
+      {
+        field: 'srMultiTimeframeSupportDistance',
+        operator: 'gte',
+        value: '0',
+      },
+    ],
+  });
+  const db = withSnrHistory(state, ['MSFT']);
+  const interactive = await runScan(db, snr, OPTIONS);
+  assert.deepEqual(interactive.coverage.localSeries, {
+    candidates: 2,
+    evaluated: 1,
+    complete: false,
+  });
+  await assert.rejects(() => runScan(db, snr, { ...OPTIONS, strict: true }), ScanUnavailableError);
+});

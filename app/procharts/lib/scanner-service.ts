@@ -90,6 +90,12 @@ export const fetchScannerServiceRows = async (
       signal: controller.signal,
     });
     const payload: unknown = await response.json().catch(() => null);
+    if (response.status === 202) {
+      throw new ScannerServiceError(
+        readApiErrorMessage(payload, 'Custom SNR levels are being calculated. Retrying shortly.'),
+        202,
+      );
+    }
     if (!response.ok) {
       // The service's own message is the actionable one -- which timeframe is unmaintained, how
       // many candidates a strict scan would need -- so it is passed through rather than replaced.

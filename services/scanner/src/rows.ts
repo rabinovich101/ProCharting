@@ -2,6 +2,7 @@ import {
   scannerCompatibleAlgoVersions,
   SCANNER_ACCURATE_EXTREME_VERSIONS,
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+  SCANNER_DEFAULT_MULTI_TIMEFRAME_LEVEL_COLUMNS,
   SCANNER_EXTREME_COLUMNS,
   type ScannerRow,
 } from '../../../packages/scanner-core/src/index.ts';
@@ -56,6 +57,7 @@ const BASE_METRIC_FIELDS: ReadonlyArray<readonly [keyof ScannerRow, string]> = [
  * dynamic fetch -- exactly as `BASE_INDICATOR_COLUMN_PROPS` assumes on the app side.
  */
 const BASE_TECHNICAL_COLUMNS: readonly string[] = [
+  ...SCANNER_DEFAULT_MULTI_TIMEFRAME_LEVEL_COLUMNS,
   'SMA20',
   'SMA50',
   'SMA200',

@@ -1,6 +1,12 @@
 import 'client-only';
 
-import type { ScannerFilterState, ScannerResponse, ScannerTableView } from '@/lib/scanner';
+import {
+  SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
+  collectScannerMultiTimeframeLevelRequests,
+  type ScannerFilterState,
+  type ScannerResponse,
+  type ScannerTableView,
+} from '@/lib/scanner';
 import { serializeScannerExportColumns, type ScannerTableColumn } from '@/lib/scannerTable';
 
 import { readApiErrorMessage } from '@/lib/api-error';
@@ -8,35 +14,77 @@ import { createScannerSearchParams } from '../lib/scanner-client';
 
 export type ScannerExportFormat = 'csv' | 'pdf';
 
+const SCANNER_POLL_TIMEOUT_MS = 5 * 60_000;
+const SCANNER_POLL_DELAY_MS = 2_000;
+
+/** Stops a pending scan immediately when its filter, page, or export is retired. */
+const waitForScannerPoll = (delay: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const handleAbort = () => {
+      window.clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener('abort', handleAbort);
+      resolve();
+    }, delay);
+    signal.addEventListener('abort', handleAbort, { once: true });
+  });
+
 export async function fetchScannerPage(
   filters: ScannerFilterState,
   offset: number,
   signal: AbortSignal,
 ) {
-  const response = await fetch(`/api/scanner?${createScannerSearchParams(filters, offset)}`, {
-    signal,
-  });
-  const data: unknown = await response.json().catch(() => null);
   signal.throwIfAborted();
-  if (!response.ok) {
-    throw new Error(readApiErrorMessage(data, 'Scanner data could not be loaded.'));
+  const controller = new AbortController();
+  const handleAbort = () => controller.abort(signal.reason);
+  signal.addEventListener('abort', handleAbort, { once: true });
+  const timeout = window.setTimeout(
+    () => controller.abort(new Error('Scanner is taking longer than expected. Please retry.')),
+    SCANNER_POLL_TIMEOUT_MS,
+  );
+  const url = `/api/scanner?${createScannerSearchParams(filters, offset)}`;
+  try {
+    for (;;) {
+      controller.signal.throwIfAborted();
+      const response = await fetch(url, { signal: controller.signal });
+      const data: unknown = await response.json().catch(() => null);
+      controller.signal.throwIfAborted();
+      if (response.status === 202) {
+        const retryAfter = Number(response.headers.get('retry-after'));
+        const delay =
+          Number.isFinite(retryAfter) && retryAfter > 0
+            ? Math.min(30_000, retryAfter * 1000)
+            : SCANNER_POLL_DELAY_MS;
+        await waitForScannerPoll(delay, controller.signal);
+        continue;
+      }
+      if (!response.ok) {
+        throw new Error(readApiErrorMessage(data, 'Scanner data could not be loaded.'));
+      }
+      if (
+        !data ||
+        typeof data !== 'object' ||
+        !('rows' in data) ||
+        !Array.isArray(data.rows) ||
+        !('total' in data) ||
+        typeof data.total !== 'number' ||
+        !Number.isFinite(data.total) ||
+        !('warnings' in data) ||
+        !Array.isArray(data.warnings) ||
+        !('updatedAt' in data) ||
+        typeof data.updatedAt !== 'number'
+      ) {
+        throw new Error('Scanner returned an invalid response. Please retry.');
+      }
+      return data as ScannerResponse;
+    }
+  } finally {
+    window.clearTimeout(timeout);
+    signal.removeEventListener('abort', handleAbort);
   }
-  if (
-    !data ||
-    typeof data !== 'object' ||
-    !('rows' in data) ||
-    !Array.isArray(data.rows) ||
-    !('total' in data) ||
-    typeof data.total !== 'number' ||
-    !Number.isFinite(data.total) ||
-    !('warnings' in data) ||
-    !Array.isArray(data.warnings) ||
-    !('updatedAt' in data) ||
-    typeof data.updatedAt !== 'number'
-  ) {
-    throw new Error('Scanner returned an invalid response. Please retry.');
-  }
-  return data as ScannerResponse;
 }
 
 interface DownloadScannerExportOptions {
@@ -64,6 +112,15 @@ export async function downloadScannerExport({
   title,
   view,
 }: DownloadScannerExportOptions) {
+  if (
+    collectScannerMultiTimeframeLevelRequests(filters.fieldFilters).some(
+      ({ period }) => period !== Number(SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT),
+    )
+  ) {
+    // GET polls share the full-universe calculation without spending the export POST quota.
+    await fetchScannerPage(filters, 0, signal);
+  }
+  signal.throwIfAborted();
   const response = await fetch(`/api/scanner/export/${format}`, {
     body: JSON.stringify({
       columns: serializeScannerExportColumns(columns),
@@ -79,6 +136,9 @@ export async function downloadScannerExport({
     method: 'POST',
     signal,
   });
+  if (response.status === 202) {
+    throw new Error('Scanner results are still being prepared. Please retry the export shortly.');
+  }
   if (!response.ok) {
     const payload: unknown = await response.json().catch(() => null);
     throw new Error(

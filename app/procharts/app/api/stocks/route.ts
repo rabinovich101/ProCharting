@@ -180,12 +180,12 @@ const continueAfterResponse = (task: Promise<unknown>) => {
 const parseEndTime = (value: string | null) => {
   if (value === null) return Date.now();
 
-  if (!/^\d{10,16}$/.test(value)) {
+  if (!/^\d{1,16}$/.test(value)) {
     throw new Error('Invalid endTime.');
   }
 
   const endTime = Number(value);
-  if (!Number.isFinite(endTime)) {
+  if (!Number.isSafeInteger(endTime) || endTime <= 0) {
     throw new Error('Invalid endTime.');
   }
 

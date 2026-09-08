@@ -1,3 +1,55 @@
+# Multi-timeframe support and resistance (2026-09-08)
+
+## Plan
+
+Reuse the shared scanner-core Candle/Series and support-level filter contracts. Implement the supplied Pine valuewhen event semantics once; chart daily, weekly and monthly resistance/support as six green/yellow/red lines and use the same levels for scanner filters. Keep feature UI in its existing chart/scanner boundaries, with no new state library or duplicate renderer. Preserve higher-timeframe history, avoid future-data leakage, and surface incomplete data instead of claiming complete scans.
+
+- [x] Inspect shared indicator, catalog and support-level scanner paths and applicable repository guidelines.
+- [x] Implement shared retained extreme-event levels and daily/weekly/monthly chart alignment with boundary tests.
+- [x] Register SNR with a 34-bar input and six line plots using the existing indicator settings and rendering interfaces.
+- [x] Add SNR support/resistance scanner filters with shared length/timeframe/distance contracts and job integration.
+- [x] Verify history requirements, filtering before pagination, missing-data behavior and chart/scanner numerical parity.
+- [x] Validate chart and scanner UI in Playwright and inspect browser console/network via developer tools.
+- [x] Run relevant tests, type/lint checks, review changes and update ARCHITECTURE.md.
+- [ ] Commit, push, verify delivery checks and remove temporary test artifacts, preserving existing untracked user files.
+
+## Review
+
+Implemented six independent normal SNR lines with the supplied default 34 and the video's
+configurable 35-bar example. Existing chart/scanner contracts own settings, signed distance,
+filter identity, sorting, rendering and export. Shared Pine retained-event logic handles ties,
+old retained events, young listings, calendar boundaries and replay cutoffs. Both paths use
+daily-derived higher timeframes because production has 12,930 daily symbols but only 109
+native weekly and 14 monthly symbols. First-day IPOs receive OHLC/SNR-only snapshots.
+
+Default-34 levels are precomputed by the existing daily job under scanner-v7. Missing snapshots
+and missing SNR keys remain explicit; strict jobs/exports reject incomplete coverage. Custom
+periods use certified adaptive history windows, database UTC aggregation, bounded/coalesced
+background work and cancellable 202 polling before final filtering/pagination. Exports prewarm
+through GET to preserve their admission quota and never download a pending JSON response.
+
+Validation: 22 shared/chart/history tests and 3 gateway pending tests passed; 21 stock-route
+tests passed. The full indicator regression passed 119,311 checks. App scanner/export,
+shared-catalog and design-token parity regressions passed. All 15 Playwright/CDP checks passed,
+including line styles/settings, long history, refresh recovery, polling, cancellation and exports.
+Real PostgreSQL tests passed 270 combinations against the shared OHLCV/level oracle. Scanner
+service build and full suite passed: 170 tests passed, with two optional database tests skipped
+in the ordinary run; the new PostgreSQL parity test also passed separately against a real database.
+Scoped lint has no errors. App TypeScript retains only the preexisting missing `mdx/types` module.
+
+Read-only production validation: default-34 readiness returned in 1.99 seconds and correctly
+reported all 12,750 scanner rows awaiting v7 enrichment. Custom 35M evaluated 12,750/12,750
+stocks with 964 matches: cold 117.7s, warm database 27.4s, cached repeat 0.878s. Actual HTTP 202
+polling completed in 32.55s and strict export returned the same 964 rows. This is an exact
+full-universe query check against stored lake data; production deployment and the v7 snapshot
+rebuild have not been performed. No production data or `.env` changes were made.
+
+Architecture and design documentation updated. QA processes and generated artifacts are cleaned;
+existing unrelated untracked files remain. Commit/push and review checks are the remaining
+handoff steps.
+
+---
+
 # Account watchlist sync for mobile (2026-09-07)
 
 ## Plan

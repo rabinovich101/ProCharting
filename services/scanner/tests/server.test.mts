@@ -8,6 +8,7 @@ import {
 } from '../../../packages/scanner-core/src/index.ts';
 import { clearScannerRowCache } from '../src/scan.ts';
 import { createServer } from '../src/server.ts';
+import { clearScannerRefineCache } from '../src/refine.ts';
 
 const OPTIONS = {
   maintainedIntervals: ['1d', '1h'],
@@ -247,6 +248,88 @@ test('a valid scan returns rows in the shape the app already reads', async () =>
   assert.equal(body.rows[0].symbol, 'AAPL');
   assert.equal(body.rows[0].id, 'STOCK:AAPL');
   assert.ok(body.coverage);
+});
+
+test('custom SNR returns 202 while computing and polling consumes the same completed universe', async () => {
+  clearScannerRowCache();
+  clearScannerRefineCache();
+  let releaseHistory!: () => void;
+  const historyGate = new Promise<void>((resolve) => {
+    releaseHistory = resolve;
+  });
+  let historyReads = 0;
+  let revision = 1;
+  const pendingDb = {
+    query: async (text: string, params: unknown[] = []) => {
+      if (text.includes('market_candle_revisions')) return { rows: [{ revision }] };
+      if (text.includes('cross join lateral')) {
+        historyReads += 1;
+        await historyGate;
+        return {
+          rows: (params[1] as string[]).flatMap((symbol) =>
+            Array.from({ length: 40 }, (_, index) => ({
+              symbol,
+              time: Date.UTC(2025, 0, 1) + index * 86_400_000,
+              open: 100,
+              high: 101,
+              low: 99,
+              close: 100,
+              volume: 10,
+            })),
+          ),
+        };
+      }
+      return db.query(text);
+    },
+  } as never;
+  const pendingServer = createServer(pendingDb, { ...OPTIONS, refinePendingAfterMs: 5 });
+  await new Promise<void>((resolve) => pendingServer.listen(0, resolve));
+  const endpoint = `http://127.0.0.1:${(pendingServer.address() as AddressInfo).port}/scan`;
+  const payload = {
+    query: {
+      ...validQuery,
+      fieldFilters: [
+        {
+          field: 'srMultiTimeframeSupportDistance',
+          operator: 'between',
+          value: '0',
+          valueTo: '2',
+          length: '35',
+        },
+      ],
+    },
+    limit: 50,
+    strict: true,
+  };
+  const poll = () =>
+    fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  try {
+    const first = await poll();
+    assert.equal(first.status, 202);
+    assert.equal(first.headers.get('retry-after'), '2');
+    assert.equal((await first.json()).status, 'pending');
+    revision += 1;
+    const duringIngestion = await poll();
+    assert.equal(duringIngestion.status, 202);
+    await duringIngestion.arrayBuffer();
+    assert.equal(historyReads, 1, 'revision changes do not start duplicate pending work');
+    releaseHistory();
+    const completed = await poll();
+    assert.equal(completed.status, 200);
+    const result = await completed.json();
+    assert.equal(result.total, 1);
+    assert.deepEqual(result.coverage.localSeries, { candidates: 1, evaluated: 1, complete: true });
+    assert.equal(historyReads, 1, 'the completed pending snapshot survives for poll delivery');
+  } finally {
+    releaseHistory();
+    pendingServer.closeAllConnections();
+    await new Promise<void>((resolve) => pendingServer.close(() => resolve()));
+    clearScannerRefineCache();
+  }
 });
 
 test('coverage rejects an unknown venue', async () => {

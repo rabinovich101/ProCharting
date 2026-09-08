@@ -204,6 +204,10 @@ export function IndicatorSettingsFields({
       ? getIndicatorColorLabel(definition.formula, 'quinaryColor') ?? 'Color 5'
       : null;
   const canEditFillColor = defaults.fillColor !== undefined;
+  const senaryColorLabel =
+    defaults.senaryColor !== undefined
+      ? getIndicatorColorLabel(definition.formula, 'senaryColor') ?? 'Color 6'
+      : null;
   const canEditHistogramColors = defaults.histogramPositiveColor !== undefined;
   const canEditPrimaryColor = !isFundamental && defaults.color !== undefined;
 
@@ -254,6 +258,14 @@ export function IndicatorSettingsFields({
       update: (color) => updateIndicatorSettings(indicator.id, { quinaryColor: color }),
     });
   }
+  if (senaryColorLabel) {
+    styleColorRows.push({
+      key: 'senaryColor',
+      label: senaryColorLabel,
+      value: colorToInputValue(settings.senaryColor ?? defaults.senaryColor),
+      update: (color) => updateIndicatorSettings(indicator.id, { senaryColor: color }),
+    });
+  }
   if (canEditFillColor) {
     styleColorRows.push({
       key: 'fillColor',
@@ -291,7 +303,10 @@ export function IndicatorSettingsFields({
       <>
         <div className="indicator-style-rows">
           {styleColorRows.map((row) => {
-            const enabled = indicatorStyleRowsEnabled[row.key] ?? true;
+            const enabled =
+              definition.formula === 'snr'
+                ? settings.lineVisibility?.[row.key] ?? true
+                : indicatorStyleRowsEnabled[row.key] ?? true;
 
             return (
               <div className="indicator-style-row" key={row.key}>
@@ -300,10 +315,17 @@ export function IndicatorSettingsFields({
                     type="checkbox"
                     checked={enabled}
                     onChange={(event) =>
-                      setIndicatorStyleRowsEnabled((current) => ({
-                        ...current,
-                        [row.key]: event.target.checked,
-                      }))
+                      definition.formula === 'snr'
+                        ? updateIndicatorSettings(indicator.id, {
+                            lineVisibility: {
+                              ...settings.lineVisibility,
+                              [row.key]: event.target.checked,
+                            },
+                          })
+                        : setIndicatorStyleRowsEnabled((current) => ({
+                            ...current,
+                            [row.key]: event.target.checked,
+                          }))
                     }
                   />
                   <span>{row.label}</span>
