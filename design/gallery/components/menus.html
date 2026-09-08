@@ -67,6 +67,33 @@
     <p class="spec-note">Locked ≠ disabled. The row keeps its hover surface and stays clickable because the click is what opens the sign-in dialog; only the copy drops to the 45% disabled ink level. Never use <code>.is-disabled</code> here — pointer-events:none would swallow the prompt.</p>
   </section>
 
+  <section class="spec-section" id="layout-setup">
+    <h2>Layout setup — shared header palette</h2>
+    <div class="spec-item">
+      <div class="pc-layout-setup" aria-label="Layout setup palette and states">
+        <div class="pc-layout-setup-matrix">
+          <div class="pc-layout-setup-options" aria-label="Static layout choice states">
+            <span class="pc-layout-setup-count">2</span>
+            <button class="pc-layout-setup-choice" type="button" aria-label="Rest"><svg viewBox="0 0 21 19" fill="none" stroke="currentColor" aria-hidden="true"><rect x="1" y="1" width="19" height="17"/><path d="M10.5 1v17"/></svg></button>
+            <button class="pc-layout-setup-choice is-hover" type="button" aria-label="Hover"><svg viewBox="0 0 21 19" fill="none" stroke="currentColor" aria-hidden="true"><rect x="1" y="1" width="19" height="17"/><path d="M1 9.5h19"/></svg></button>
+            <button class="pc-layout-setup-choice is-active" type="button" aria-label="Selected" aria-pressed="true"><svg viewBox="0 0 21 19" fill="none" stroke="currentColor" aria-hidden="true"><rect x="1" y="1" width="19" height="17"/><path d="M7 1v17"/></svg></button>
+            <button class="pc-layout-setup-choice is-focus" type="button" aria-label="Keyboard focus"><svg viewBox="0 0 21 19" fill="none" stroke="currentColor" aria-hidden="true"><rect x="1" y="1" width="19" height="17"/><path d="M1 6h19"/></svg></button>
+          </div>
+          <div class="pc-layout-setup-options" data-layout-setup-interactive aria-label="Interactive layout choices">
+            <span class="pc-layout-setup-count">2</span>
+            <button class="pc-layout-setup-choice is-active" type="button" aria-label="Two columns" aria-pressed="true"><svg viewBox="0 0 21 19" fill="none" stroke="currentColor" aria-hidden="true"><rect x="1" y="1" width="19" height="17"/><path d="M10.5 1v17"/></svg></button>
+            <button class="pc-layout-setup-choice" type="button" aria-label="Two rows" aria-pressed="false"><svg viewBox="0 0 21 19" fill="none" stroke="currentColor" aria-hidden="true"><rect x="1" y="1" width="19" height="17"/><path d="M1 9.5h19"/></svg></button>
+          </div>
+        </div>
+        <span class="pc-layout-setup-heading">Sync in layout</span>
+        <label class="pc-layout-setup-sync">Symbol<input type="checkbox" checked /><span class="pc-layout-setup-switch" aria-hidden="true"></span></label>
+        <label class="pc-layout-setup-sync">Interval<input type="checkbox" /><span class="pc-layout-setup-switch" aria-hidden="true"></span></label>
+      </div>
+      <span class="spec-tag">top: rest · hover · selected · focus; bottom: interactive choices and sync on/off</span>
+    </div>
+    <p class="spec-note">The panel uses the existing header-panel surface-1 mix and strong ink in both themes. Existing selected accent, hover/focus surface-2, and sync states stay unchanged. This compact specimen isolates the palette and controls; app placement and shadow are unchanged.</p>
+  </section>
+
   <section class="spec-section" id="account-layout-sync">
     <h2>Manage layouts — browser import and account sync recovery</h2>
     <div class="spec-row" style="align-items: flex-start;">
@@ -135,6 +162,14 @@
   </section>
 
 <script>
+document.querySelector('[data-layout-setup-interactive]').addEventListener('click', (event) => {
+  const selected = event.target.closest('button');
+  if (!selected) return;
+  selected.parentElement.querySelectorAll('button').forEach((choice) => {
+    choice.classList.toggle('is-active', choice === selected);
+    choice.setAttribute('aria-pressed', String(choice === selected));
+  });
+});
 const plotStylePreview = document.querySelector('[aria-label="SNR plot style"]');
 plotStylePreview.addEventListener('click', (event) => {
   const item = event.target.closest('button');

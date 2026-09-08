@@ -426,6 +426,22 @@ components:
     padding: 5px
     gap: 2px
     minWidth: 198px
+  layout-setup:
+    backgroundColor: "color-mix(in srgb, {colors.surface-1} 96%, #000000)"
+    textColor: "{colors.text-strong}"
+    width: "min(428px, 100vw - 16px)"
+    rounded: 6px
+    matrixPadding: 10px 12px 0
+    choiceSize: 29px 27px
+    glyphSize: 21px 19px
+    syncRowMinHeight: 32px
+    syncSwitchSize: 38px 20px
+    syncThumbSize: 14px
+  layout-setup-choice-hover:
+    backgroundColor: "{colors.surface-2}"
+  layout-setup-choice-active:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.accent-contrast}"
   indicator-plot-style-menu:
     extends: menu
     backgroundColor: "{colors.surface-1}"
@@ -1686,6 +1702,17 @@ Floating dropdowns and context menus.
   accent fill, contrast tick).
 - Right-aligned shortcut hints in `{typography.price-mono}` muted.
 - Section separators: 1px `{colors.border-subtle}` with 4px block margins.
+
+**Layout setup** — drawn in `gallery/components/menus.html#layout-setup` and
+reviewed with Playwright in dark and light themes against the September 8
+recording. The panel inherits the shared `header-panel` 96% black-mixed
+`{colors.surface-1}` background and `{colors.text-strong}` ink. It must not
+override those with the invariant paper surface or fixed dark ink. Existing
+geometry, placement, and shadow stay unchanged. The compact gallery isolates
+the panel contents: transparent resting choices, surface-2 hover/focus,
+accent-selected choices with accent-contrast ink, and sync switches using
+surface-2 off / accent on with a surface-light thumb. This palette repair
+preserves the existing selection and focus behavior; it introduces no tokens.
 
 **SNR plot styles** — drawn in `gallery/components/menus.html#snr-plot-style-menu`,
 reviewed against the supplied recording at 27 seconds in both themes. Each existing
