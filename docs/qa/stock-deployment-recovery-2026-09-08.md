@@ -22,8 +22,9 @@ candle responses, often taking about 5–9 seconds, and `pg-pool` connection-acq
 timeouts in candle and backtest work. Scanner health/fundamentals/snapshot work
 also reported connection-acquisition timeouts.
 
-A later live AAPL sample returned confirmed fresh HTTP 200 in 5.77 seconds, so this
-was not evidence that every request remained permanently blocked. It was an
+A later live AAPL body request returned HTTP 200 in 5.77 seconds; a separate
+header probe also confirmed a fresh response. Thus the observations did not show
+that every request remained permanently blocked. It was an
 unstable failed rollout. The supplied log does not establish whether database
 locks, expensive queries, CPU/disk pressure, or a leaked transaction caused the
 pool waits. A short read-only SSH attempt timed out; live PostgreSQL wait/lock
@@ -93,3 +94,12 @@ deployment cannot be blindly trusted after an old runtime has written those rows
 The candidate's scanner/backtest coverage transition remains a release blocker.
 
 Source delivery and final deployment status are recorded in the task checklist.
+
+## Delivery
+
+The documentation conflicts in PR #382 were resolved against current main, and
+the source/runtime recovery was included in that same PR to prevent a
+documentation-only merge from redeploying the failed candidate. Local checks and
+independent review are complete; GitHub confirms the branch is mergeable.
+The emergency rollback is verified above. Final source-release CI and deployment
+results are tracked on [PR #382](https://github.com/rabinovich101/ProCharting/pull/382).

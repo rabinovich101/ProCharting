@@ -17,7 +17,9 @@ migration history. Preserve `.env` and unrelated user files.
 - [x] Retain the exact old Caddy snapshot and app slot through the drain period and repeated confirmed public probes; record release state only after they pass.
 - [x] Capture the live release tag before shared-service mutation and recover its app/lake/scanner images on deployment failure, disabling migrations and recursive recovery.
 - [x] Test initial-success/late-failure, failure before app launch, recovery failure, and successful release ordering.
-- [ ] Update architecture/incident evidence; review, commit, push, verify release, and clean task artifacts.
+- [x] Update architecture and incident evidence, complete independent review, and publish the source recovery in conflict-free PR #382.
+- [x] Verify the emergency rollback release and preserve sanitized browser evidence.
+- [x] Clean disposable database and dependency resources; final source-release CI/deployment is tracked on PR #382.
 
 ## Review
 
