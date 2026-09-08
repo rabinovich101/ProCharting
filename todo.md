@@ -15,9 +15,11 @@ safe cold-rollout path.
 - [x] Revert faulty runtime on a separate branch while preserving the theme fix.
 - [x] Add real confirmed stock reads to candidate and public deployment gates.
 - [x] Validate backend build/tests and independently compare restored runtime.
-- [x] Finish gateway checks:77passed; full deployment suite and real public stock probes passed.
-- [ ] Publish the reviewed source recovery and verify release.
-- [ ] Record final delivery, preserve the blocked candidate, and clean artifacts.
+- [x] Finish gateway checks: 77 passed; full deployment suite and real public stock probes passed.
+- [x] Publish and merge reviewed source recovery: PR #380; all required CI checks passed.
+- [x] Verify successful deployment 34242852811 and exact public merge `2a7e94652a85ec57a5b47f628ea56ec037dc271f`; final Playwright/CDP chart checks passed with the reload-count caveat recorded.
+- [x] Record final delivery and preserve the blocked candidate on its remote branch.
+- [x] Resolve the user-reported candidate merge conflict, keep PR #381 in draft, and clean task-owned browser/test artifacts.
 
 ## Review
 

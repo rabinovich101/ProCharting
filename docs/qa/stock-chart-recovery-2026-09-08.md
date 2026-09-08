@@ -53,6 +53,24 @@ traffic moves and after cutover. The lake is a shared service replaced earlier
 in deployment: the new probes detect bad reads but do not provide an automatic
 backend rollback or make incompatible service changes safe.
 
+## Source recovery delivery
+
+[PR #380](https://github.com/rabinovich101/ProCharting/pull/380) passed all required
+CI checks and merged as `2a7e94652a85ec57a5b47f628ea56ec037dc271f`.
+The automatic [Deploy VM run 34242852811](https://github.com/rabinovich101/ProCharting/actions/runs/34242852811)
+succeeded. Public health confirmed that exact SHA before and after final browser
+verification at 15:16:49–15:17:16 UTC. Fresh MNST, NVDA, and MSFT each rendered
+300 candles in about 1.2 seconds and reached Feed live. MSFT reload rendered 420
+candles in 282 ms after a successful 120-row older-history request. Every stock
+REST/SSE response was 200, with no CDP runtime exceptions, console errors, or
+failed stock requests. Screenshots were visually reviewed and contexts closed.
+
+The initial automated reload assertion incorrectly required exactly 300 candles.
+That failure is retained in the evidence; subsequent review of the captured
+canvas/network data and real API rows confirmed 300 + 120 finite, ordered candles.
+Fresh cases were not rerun. This assertion correction is distinct from a product
+fix. [Final source-release evidence](stock-chart-recovery-2026-09-08/browser-source-recovery.json).
+
 ## Replacement candidate is not approved for release
 
 `codex/restore-stock-chart-loading` contains an isolated, unmerged prototype:
