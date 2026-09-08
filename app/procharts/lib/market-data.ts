@@ -1,4 +1,11 @@
 import { YAHOO_SEED_ASSET_CLASS } from '@/lib/marketCatalog';
+import {
+  getStockAdjustmentState,
+  markStockAdjustmentPending,
+  observeStockAdjustmentEpoch,
+  parseStockAdjustmentEpoch,
+  StockAdjustmentPendingError,
+} from '@/lib/stock-adjustment-state';
 
 // Client for the self-hosted market-data lake (services/market-data).
 // `null` means the lake was not able to answer. Stock OHLCV callers fail closed;
@@ -49,6 +56,7 @@ export type LakeRefreshState = 'not-requested' | 'fresh' | 'degraded';
 export interface LakeCandlesResult {
   candles: unknown[];
   refresh: LakeRefreshState;
+  adjustmentEpoch?: number;
 }
 
 export type LakeCandleTuple = [number, number, number, number, number, number];
@@ -214,6 +222,7 @@ export const fetchLakeCandlesResult = async (
 ): Promise<LakeCandlesResult | null> => {
   request.signal?.throwIfAborted();
   if (!MARKET_DATA_URL) return null;
+  const adjustmentState = getStockAdjustmentState(request.venue, request.symbol);
 
   const url = new URL(`${MARKET_DATA_URL}/candles`);
   url.searchParams.set('venue', request.venue);
@@ -231,19 +240,44 @@ export const fetchLakeCandlesResult = async (
       cache: 'no-store',
       signal: request.signal ? AbortSignal.any([request.signal, timeoutSignal]) : timeoutSignal,
     });
+    const adjustmentEpoch = parseStockAdjustmentEpoch(
+      response.headers.get('x-stock-adjustment-epoch'),
+    );
+    if (response.headers.get('x-stock-adjustment-pending') === 'true') {
+      markStockAdjustmentPending(request.venue, request.symbol, adjustmentEpoch, adjustmentState);
+      const current = getStockAdjustmentState(request.venue, request.symbol);
+      throw new StockAdjustmentPendingError(
+        current.pending ? current.epoch : adjustmentEpoch,
+        current.pending,
+      );
+    }
     if (!response.ok) return null;
+    const acceptedAdjustmentState = observeStockAdjustmentEpoch(
+      request.venue,
+      request.symbol,
+      adjustmentEpoch,
+      adjustmentState,
+    );
     const payload: unknown = await response.json();
     request.signal?.throwIfAborted();
+    observeStockAdjustmentEpoch(
+      request.venue,
+      request.symbol,
+      adjustmentEpoch,
+      acceptedAdjustmentState,
+    );
     if (!Array.isArray(payload)) return null;
     return {
       candles: payload,
+      adjustmentEpoch,
       refresh: parseLakeRefreshState(
         response.headers.get('x-market-data-refresh'),
         request.refreshTail === true,
       ),
     };
-  } catch {
+  } catch (error) {
     request.signal?.throwIfAborted();
+    if (error instanceof StockAdjustmentPendingError) throw error;
     return null;
   }
 };

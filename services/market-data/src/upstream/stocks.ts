@@ -5,6 +5,8 @@
 
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Candle, SourcedCandle } from '../types.ts';
+import type { StockSplit } from '../stock-adjustment-types.ts';
+import { parseStockSplits } from '../stock-splits.ts';
 import { canonicalPeriodOpen, INTERVAL_MS, utcDayStart, type Interval } from '../intervals.ts';
 
 // Caret prefixes are Yahoo indices and rate series (^GSPC, ^TNX); '=' carries the
@@ -357,7 +359,7 @@ const parseAlpacaCalendar = (payload: unknown): AlpacaTradingSession[] => {
   return sessions;
 };
 
-const fetchJson = async (
+export const fetchStockProviderJson = async (
   url: URL,
   timeoutMs: number,
   headers: Record<string, string> = {},
@@ -422,6 +424,20 @@ const fetchJson = async (
   throw new Error(`${url.hostname} request failed after retries.`);
 };
 
+/** A compact complete event history covers symbols dormant past the candle refresh window. */
+export const fetchStockSplits = async (
+  symbol: string,
+  timeoutMs: number,
+  now: number,
+  signal?: AbortSignal,
+): Promise<StockSplit[]> => {
+  const url = new URL(`${YAHOO_CHART_BASE}/${encodeURIComponent(symbol)}`);
+  url.searchParams.set('range', 'max');
+  url.searchParams.set('interval', '3mo');
+  url.searchParams.set('events', 'splits');
+  return parseStockSplits(await fetchStockProviderJson(url, timeoutMs, {}, false, signal), now);
+};
+
 // ---------------------------------------------------------------------------
 // Alpaca (preferred for US intraday when credentials exist)
 
@@ -445,7 +461,7 @@ const fetchAlpacaCalendar = async (
   const url = new URL(`${ALPACA_TRADING_BASE}/v2/calendar`);
   url.searchParams.set('start', formatNewYorkDate(startTime));
   url.searchParams.set('end', formatNewYorkDate(endTime));
-  return parseAlpacaCalendar(await fetchJson(url, timeoutMs, headers, false, signal));
+  return parseAlpacaCalendar(await fetchStockProviderJson(url, timeoutMs, headers, false, signal));
 };
 
 export const hasAlpacaIntradayAccess = (symbol: string, interval: Interval): boolean =>
@@ -471,6 +487,12 @@ export const isAlpacaSipRangeComplete = (
 
 export type StockProviderMode = 'yahoo' | 'alpaca';
 
+export interface StockSplitEventCoverage {
+  start: number;
+  /** Yahoo period2 is exclusive. */
+  end: number;
+}
+
 export interface StockCandleFetchResult {
   candles: SourcedCandle[];
   provider: StockProviderMode;
@@ -479,6 +501,9 @@ export interface StockCandleFetchResult {
   coverageEnd: number;
   /** True when usable fallback data survived an attempted provider-leg failure. */
   degraded: boolean;
+  /** Confirmed split events in this Yahoo window; absent when no metadata was fetched. */
+  splitEvents?: StockSplit[];
+  splitEventCoverage?: StockSplitEventCoverage;
 }
 
 export const getStockProviderMode = (
@@ -806,7 +831,7 @@ const fetchAlpacaCandles = async (
     if (nextPageToken) url.searchParams.set('page_token', nextPageToken);
     else url.searchParams.delete('page_token');
 
-    const payload = await fetchJson(url, timeoutMs, headers, false, signal);
+    const payload = await fetchStockProviderJson(url, timeoutMs, headers, false, signal);
     const alpacaPage = parseAlpacaPage(payload, symbol);
     candles.push(...alpacaPage.candles);
     nextPageToken = alpacaPage.nextPageToken;
@@ -890,7 +915,7 @@ export const parseYahooCandles = (
   }
 
   const result = (chart as { result?: unknown }).result;
-  const firstResult = Array.isArray(result) ? result[0] : undefined;
+  const firstResult: unknown = Array.isArray(result) ? result[0] : undefined;
   if (!firstResult || typeof firstResult !== 'object') {
     const error = (chart as { error?: { description?: unknown } }).error;
     const description =
@@ -903,7 +928,7 @@ export const parseYahooCandles = (
   const chartError = (chart as { error?: unknown }).error;
   const timestamps = (firstResult as { timestamp?: unknown }).timestamp;
   const quote = (firstResult as { indicators?: { quote?: unknown } }).indicators?.quote;
-  const values = Array.isArray(quote) ? quote[0] : undefined;
+  const values: unknown = Array.isArray(quote) ? quote[0] : undefined;
   const quoteRecord =
     values !== null && typeof values === 'object' && !Array.isArray(values)
       ? (values as Record<string, unknown>)
@@ -1109,16 +1134,23 @@ const fetchYahooCandles = async (
       degraded: false,
     };
   }
+  const splitEventCoverage = {
+    start: Math.max(0, Math.floor(start / 1000)) * 1000,
+    end: Math.ceil(sourceEnd / 1000) * 1000,
+  };
   const url = new URL(`${YAHOO_CHART_BASE}/${encodeURIComponent(symbol)}`);
-  url.searchParams.set('period1', String(Math.max(0, Math.floor(start / 1000))));
-  url.searchParams.set('period2', String(Math.ceil(sourceEnd / 1000)));
+  url.searchParams.set('period1', String(splitEventCoverage.start / 1000));
+  url.searchParams.set('period2', String(splitEventCoverage.end / 1000));
   url.searchParams.set('interval', yahooInterval);
   url.searchParams.set('events', 'div,splits');
   url.searchParams.set('includePrePost', 'false');
 
-  const payload = await fetchJson(url, timeoutMs, {}, true, signal);
+  const payload = await fetchStockProviderJson(url, timeoutMs, {}, true, signal);
   const sourceInterval = AGGREGATED_INTERVAL_MS[interval] === undefined ? interval : '1h';
-  const candles = parseYahooCandles(payload, symbol, sourceInterval).filter(
+  const providerCandles = parseYahooCandles(payload, symbol, sourceInterval);
+  const splitEvents =
+    providerCandles.length > 0 ? parseStockSplits(payload, Date.now()) : undefined;
+  const candles = providerCandles.filter(
     (candle) =>
       candle.time >= start &&
       // Yahoo can stamp the live weekly/monthly partition a few seconds after
@@ -1146,6 +1178,7 @@ const fetchYahooCandles = async (
     coverageStart: start,
     coverageEnd: endTime,
     degraded: false,
+    ...(splitEvents === undefined ? {} : { splitEvents, splitEventCoverage }),
   };
 };
 
@@ -1213,7 +1246,8 @@ export const fetchStockCandlesForPersistence = async (
   // The shared live deadline may stop a slow SIP leg after Yahoo already
   // completed. Preserve that complete Yahoo fallback; the gap-fill caller
   // separately enforces its client-abort signal before persistence.
-  if (!yahooResult && !alpacaResult) {
+  const survivingResult = yahooResult ?? alpacaResult;
+  if (!survivingResult) {
     signal?.throwIfAborted();
     throw yahooState.status === 'rejected'
       ? yahooState.reason
@@ -1222,16 +1256,10 @@ export const fetchStockCandlesForPersistence = async (
         : new Error('No stock candle provider was available.');
   }
   const providerLegRejected = yahooState.status === 'rejected' || alpacaState.status === 'rejected';
-  if (!yahooResult) {
+  if (!yahooResult || !alpacaResult || alpacaResult.candles.length === 0) {
     return {
-      ...alpacaResult!,
-      degraded: alpacaResult!.degraded || providerLegRejected,
-    };
-  }
-  if (!alpacaResult || alpacaResult.candles.length === 0) {
-    return {
-      ...yahooResult,
-      degraded: yahooResult.degraded || providerLegRejected,
+      ...survivingResult,
+      degraded: survivingResult.degraded || providerLegRejected,
     };
   }
 
@@ -1248,6 +1276,12 @@ export const fetchStockCandlesForPersistence = async (
     coverageStart: yahooResult.coverageStart,
     coverageEnd: yahooResult.coverageEnd,
     degraded: yahooResult.degraded || alpacaResult.degraded || providerLegRejected,
+    ...(yahooResult.splitEvents === undefined
+      ? {}
+      : {
+          splitEvents: yahooResult.splitEvents,
+          splitEventCoverage: yahooResult.splitEventCoverage,
+        }),
   };
 };
 
@@ -1320,6 +1354,12 @@ export const fetchStockCandlesWithProvider = async (
                   : Math.min(yahooResult.coverageStart, alpacaResult.coverageStart),
               coverageEnd: Math.max(yahooResult.coverageEnd, alpacaResult.coverageEnd),
               degraded: yahooResult.degraded || alpacaResult.degraded,
+              ...(yahooResult.splitEvents === undefined
+                ? {}
+                : {
+                    splitEvents: yahooResult.splitEvents,
+                    splitEventCoverage: yahooResult.splitEventCoverage,
+                  }),
             };
           } catch (error) {
             signal?.throwIfAborted();

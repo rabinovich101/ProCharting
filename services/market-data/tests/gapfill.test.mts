@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { config } from '../src/config.ts';
 import {
   calendarPadForInterval,
-  getLakeCandles,
+  getLakeCandles as getLakeCandlesWithAdjustments,
   paddedWindowStart,
   planGapFill,
   tailCorrectionStart,
@@ -13,6 +13,10 @@ import {
 import type { Db } from '../src/db.ts';
 import { INTERVAL_MS } from '../src/intervals.ts';
 import { ALPACA_SIP_DELAY_MS } from '../src/upstream/stocks.ts';
+
+// These tests isolate gap planning; adjustment transactions have dedicated integration coverage.
+const getLakeCandles = (...[db, request]: Parameters<typeof getLakeCandlesWithAdjustments>) =>
+  getLakeCandlesWithAdjustments(db, request, async () => undefined);
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -477,6 +481,7 @@ test('gap-fill isolates provider evidence and caches disjoint fallback bars with
         chart: {
           result: [
             {
+              meta: {},
               timestamp: [candleTime / 1000, invalidCandleTime / 1000],
               indicators: {
                 quote: [
@@ -617,6 +622,7 @@ test('live daily refresh persists and serves a provider revision at the cached t
         chart: {
           result: [
             {
+              meta: {},
               timestamp: [candleTime / 1000],
               indicators: {
                 quote: [
@@ -749,6 +755,7 @@ test('a populated live series keeps one stable claim after its cached maximum ad
         chart: {
           result: [
             {
+              meta: {},
               timestamp: [priorTime / 1000, latestTime / 1000],
               indicators: {
                 quote: [
@@ -958,6 +965,7 @@ test('empty live bootstraps coalesce identical ranges without suppressing wider 
         chart: {
           result: [
             {
+              meta: {},
               timestamp: returnEmpty ? null : [candleTime / 1000],
               indicators: {
                 quote: [
@@ -1260,6 +1268,7 @@ test('one live deadline spans Alpaca calendar and bars before falling back to Ya
         chart: {
           result: [
             {
+              meta: {},
               timestamp: [candleTime / 1000],
               indicators: {
                 quote: [
@@ -1384,6 +1393,7 @@ test('settled Alpaca daily SIP replaces the Yahoo session row without creating a
         chart: {
           result: [
             {
+              meta: {},
               timestamp: [candleTime / 1000],
               indicators: {
                 quote: [
@@ -1517,6 +1527,7 @@ test('a settled SIP row survives a lower Yahoo fallback after an Alpaca refresh 
         chart: {
           result: [
             {
+              meta: {},
               timestamp: [candleTime / 1000],
               indicators: {
                 quote: [

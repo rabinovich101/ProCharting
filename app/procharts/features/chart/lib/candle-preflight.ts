@@ -38,6 +38,8 @@ export interface CandlePreflightResponse {
   status: number;
   /** `x-candle-confirmed`, preserved so lake authority survives the handoff. */
   confirmed: string | null;
+  adjustmentEpoch?: string | null;
+  adjustmentPending?: string | null;
   payload: unknown;
 }
 
@@ -123,7 +125,7 @@ export const buildCandlePreflightScript = (fallbackUrl = CANDLE_PREFLIGHT_DEFAUL
     `if(typeof u!=="string"||u.length>2048||!${REPLAYABLE_CANDLE_PREFLIGHT_URL}.test(u))return;` +
     `window[${JSON.stringify(CANDLE_PREFLIGHT_GLOBAL)}]={url:u,startedAt:Date.now(),` +
     `result:fetch(u).then(function(r){return r.json().then(function(p){` +
-    `return{ok:r.ok,status:r.status,confirmed:r.headers.get("x-candle-confirmed"),payload:p};` +
+    `return{ok:r.ok,status:r.status,confirmed:r.headers.get("x-candle-confirmed"),adjustmentEpoch:r.headers.get("x-stock-adjustment-epoch"),adjustmentPending:r.headers.get("x-stock-adjustment-pending"),payload:p};` +
     `})}).catch(function(){return{error:true}})};` +
     `}catch(e){}})();`
   );

@@ -1,3 +1,54 @@
+# MNST historical candle integrity (2026-09-08)
+
+## Plan
+
+Trace the isolated below-price candles to persisted OHLCV tuples and provider
+adjustment semantics. Keep reconciliation in the shared market-data service and
+retain the existing chart feature, gateway, and cache boundaries. Preserve `.env`
+and unrelated working files.
+
+- [x] Read applicable repository rules and inspect provider, repair, and cache contracts.
+- [x] Compare fresh MNST lake/provider history; identify the split and the prior SIP-only repair gap.
+- [x] Add split metadata, per-symbol adjustment epochs, leased reconciliation, and atomic audited replacement across stored intervals.
+- [x] Guard ordinary fetches, backfills, and external ingest against a changed adjustment basis.
+- [x] Invalidate complete server/browser history; reject stale pagination, HTTP, SSE, and pending responses.
+- [x] Repair a 5,000-row MNST capture in isolated PostgreSQL using live providers; verify exact keys and zero isolated lower points.
+- [x] Run scoped unit/integration tests, build, Playwright, and Chrome DevTools inspection.
+- [x] Finish independent concurrency review and its final targeted regressions.
+- [x] Update ARCHITECTURE.md, API documentation, and durable QA evidence.
+- [x] Commit and push task changes; remove generated QA artifacts and temporary processes.
+
+## Review
+
+MNST's August 11, 2026 two-for-one split exposed mixed stored price bases: 4,956 of
+5,000 candles were still twice the current adjusted price, while 25 isolated older
+candles were already correct. The prior adjustment repair targeted SIP data and
+ordinary refresh only revisited eight days. The fix re-fetches authoritative whole
+rows rather than filtering prices or rescaling mixed history arithmetically.
+
+Split metadata and a persisted epoch now govern ingestion and whole-history cache
+invalidation. All stored intervals publish together with a durable audit;
+provider omissions, changed metadata, or concurrent writes leave the repair
+pending. Historical Yahoo event windows and external producers receive fresh
+metadata checks so a split inside the ordinary 15-minute check interval cannot
+introduce mixed rows. Pending responses carry their epoch; later obsolete work
+cannot overwrite recovered history.
+
+The isolated live-provider repair preserved all 5,000 timestamps, completed in
+about 3.2 seconds, and left zero isolated lower points. Playwright also inspected
+real MNST history from 2013 through 2026 and cached/repaired response races;
+DevTools reported no runtime or console errors. Full market-data and scoped
+upstream/gateway/browser tests passed. Final verification includes 310 market-data tests, 13 PostgreSQL adjustment
+tests, 58 upstream tests, 48 final gateway/browser checks, and the expanded
+Chromium regression. Evidence and release limits are recorded in
+`docs/qa/mnst-candle-integrity-2026-09-08.md`.
+
+Scoped source lint and market-data build pass. Baseline comparison confirms the
+same 12 pre-existing errors in server/backfill lint; app TypeScript has the existing
+missing `mdx/types` declaration. Automatic repair has a 250,000-row per-symbol cap
+and requires provider coverage for every stored interval. Delivery branch: `codex/mnst-candle-integrity`. Production deployment
+and reconciliation remain outstanding. No production or `.env` changes made.
+
 # SNR plot-style settings follow-up (2026-09-08)
 
 ## Plan

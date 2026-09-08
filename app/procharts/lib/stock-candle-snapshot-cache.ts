@@ -1,12 +1,13 @@
 import { isLakeVenue, type LakeCandleTuple, type LakeVenue } from './market-data';
 import { redisJsonCache, setBoundedCacheEntry } from './redis-cache';
+import { getStockAdjustmentState, isStockAdjustmentCurrent } from './stock-adjustment-state';
 
 export const STOCK_CANDLE_SNAPSHOT_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
 export const STOCK_CANDLE_SNAPSHOT_SCHEMA_GENERATION = 1 as const;
 export const STOCK_CANDLE_SESSION = 'regular' as const;
 export const STOCK_CANDLE_ADJUSTMENT = 'split-adjusted' as const;
 
-const STOCK_CANDLE_SNAPSHOT_VERSION = 1 as const;
+const STOCK_CANDLE_SNAPSHOT_VERSION = 2 as const;
 const DEFAULT_MAX_ENTRIES = 200;
 const DEFAULT_MAX_CANDLES = 5_000;
 const DEFAULT_CACHE_DEADLINE_MS = 250;
@@ -19,6 +20,7 @@ export interface StockCandleSnapshotIdentity {
   session: typeof STOCK_CANDLE_SESSION;
   adjustment: typeof STOCK_CANDLE_ADJUSTMENT;
   schemaGeneration: typeof STOCK_CANDLE_SNAPSHOT_SCHEMA_GENERATION;
+  adjustmentEpoch?: number;
 }
 
 export interface StockCandleSnapshotEnvelope {
@@ -66,15 +68,17 @@ const identitiesMatch = (
   left.interval === right.interval &&
   left.session === right.session &&
   left.adjustment === right.adjustment &&
-  left.schemaGeneration === right.schemaGeneration;
+  left.schemaGeneration === right.schemaGeneration &&
+  (left.adjustmentEpoch ?? 0) === (right.adjustmentEpoch ?? 0);
 
 export const createStockCandleSnapshotIdentity = ({
   venue,
   symbol,
   interval,
+  adjustmentEpoch = getStockAdjustmentState(venue, symbol).epoch,
 }: Pick<
   StockCandleSnapshotIdentity,
-  'venue' | 'symbol' | 'interval'
+  'venue' | 'symbol' | 'interval' | 'adjustmentEpoch'
 >): StockCandleSnapshotIdentity => ({
   venue,
   symbol: symbol.trim().toUpperCase(),
@@ -82,6 +86,7 @@ export const createStockCandleSnapshotIdentity = ({
   session: STOCK_CANDLE_SESSION,
   adjustment: STOCK_CANDLE_ADJUSTMENT,
   schemaGeneration: STOCK_CANDLE_SNAPSHOT_SCHEMA_GENERATION,
+  adjustmentEpoch,
 });
 
 export const stockCandleSnapshotKey = (identity: StockCandleSnapshotIdentity): string =>
@@ -89,6 +94,7 @@ export const stockCandleSnapshotKey = (identity: StockCandleSnapshotIdentity): s
     'stock-candles',
     `v${STOCK_CANDLE_SNAPSHOT_VERSION}`,
     `g${identity.schemaGeneration}`,
+    `e${identity.adjustmentEpoch ?? 0}`,
     identity.venue,
     encodeURIComponent(identity.symbol),
     identity.interval,
@@ -147,7 +153,15 @@ export const parseCanonicalStockCandleTuples = (
 
 const parseIdentity = (value: unknown): StockCandleSnapshotIdentity | null => {
   if (!isRecord(value)) return null;
-  const { venue, symbol, interval, session, adjustment, schemaGeneration } = value;
+  const {
+    venue,
+    symbol,
+    interval,
+    session,
+    adjustment,
+    schemaGeneration,
+    adjustmentEpoch = 0,
+  } = value;
   if (
     typeof venue !== 'string' ||
     !isLakeVenue(venue) ||
@@ -158,11 +172,21 @@ const parseIdentity = (value: unknown): StockCandleSnapshotIdentity | null => {
     interval.length === 0 ||
     session !== STOCK_CANDLE_SESSION ||
     adjustment !== STOCK_CANDLE_ADJUSTMENT ||
-    schemaGeneration !== STOCK_CANDLE_SNAPSHOT_SCHEMA_GENERATION
+    schemaGeneration !== STOCK_CANDLE_SNAPSHOT_SCHEMA_GENERATION ||
+    !Number.isSafeInteger(adjustmentEpoch) ||
+    (adjustmentEpoch as number) < 0
   ) {
     return null;
   }
-  return { venue, symbol, interval, session, adjustment, schemaGeneration };
+  return {
+    venue,
+    symbol,
+    interval,
+    session,
+    adjustment,
+    schemaGeneration,
+    adjustmentEpoch: adjustmentEpoch as number,
+  };
 };
 
 export const parseStockCandleSnapshotEnvelope = (
@@ -301,6 +325,9 @@ export const createStockCandleSnapshotStore = (options: StockCandleSnapshotStore
   const get = async (
     identity: StockCandleSnapshotIdentity,
   ): Promise<StockCandleSnapshotEnvelope | null> => {
+    // Epoch keys retire every interval in L1 and Redis together. Older writes
+    // can finish only in their obsolete namespace, which expires normally.
+    if (!isStockAdjustmentCurrent(identity)) return null;
     const key = stockCandleSnapshotKey(identity);
     const currentTime = now();
     const memorySnapshot = memory.get(key);
@@ -313,6 +340,7 @@ export const createStockCandleSnapshotStore = (options: StockCandleSnapshotStore
     }
 
     const cached = await beforeCacheDeadline((signal) => cache.get<unknown>(key, signal), null);
+    if (!isStockAdjustmentCurrent(identity)) return null;
     const snapshot = parseStockCandleSnapshotEnvelope(
       cached,
       identity,
@@ -348,8 +376,10 @@ export const createStockCandleSnapshotStore = (options: StockCandleSnapshotStore
     replaceConfirmedSuffix: boolean,
   ): Promise<StockCandleSnapshotEnvelope | null> =>
     update(identity, async () => {
+      if (!isStockAdjustmentCurrent(identity)) return null;
       const key = stockCandleSnapshotKey(identity);
       const existing = await get(identity);
+      if (!isStockAdjustmentCurrent(identity)) return null;
       if (requireExisting && !existing) return null;
 
       const storedAt = now();
@@ -372,7 +402,7 @@ export const createStockCandleSnapshotStore = (options: StockCandleSnapshotStore
         (signal) => cache.set(key, snapshot, retentionMs, signal),
         undefined,
       );
-      return snapshot;
+      return isStockAdjustmentCurrent(identity) ? snapshot : null;
     });
 
   const storeSnapshot = (

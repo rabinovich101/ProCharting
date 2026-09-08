@@ -34,7 +34,13 @@ HTTP, SSE, and MCP candle reads fail closed if the lake is unavailable or
   `startTime` and `refreshTail` are optional; without `startTime` you get the latest `limit` bars
   at or before `endTime`. Live callers set `refreshTail=true` to refresh the inclusive correction
   window before the final database read.
-- `POST /ingest` — `{ "venue", "symbol", "interval", "candles": [[ms,o,h,l,c,v], ...] }`
+- `POST /ingest` — `{ "venue", "symbol", "interval", "candles": [[ms,o,h,l,c,v], ...] }`.
+  Stock producers must also send `adjustmentEpoch`, captured from a stock candle response's
+  `X-Stock-Adjustment-Epoch` **before** fetching their batch. A changed epoch returns 409;
+  the producer must re-fetch the whole batch. Missing stock epochs return 400.
+  Ingest also checks fresh split metadata; a newly detected action or pending repair
+  returns retryable 503 with `X-Stock-Adjustment-Pending: true` and the current epoch.
+  Re-read the epoch and fetch a new batch after recovery.
   bulk upsert (max 50k rows) for external/future producers. A successful
   nonempty ingest clears a stale unsupported-series retry marker, but external
   candle extrema are not provider-certified and therefore never initialize or
@@ -48,7 +54,7 @@ HTTP, SSE, and MCP candle reads fail closed if the lake is unavailable or
   ticker reads covered history locally and imports only missing/correction
   ranges.
 - Yahoo owns forming whole candles. Consolidated Alpaca SIP (`feed=sip`,
-  `adjustment=split`) may replace a complete whole row only after the actual
+  `adjustment=split,spin-off`) may replace a complete whole row only after the actual
   interval/session close plus the account's 15-minute delay. IEX is never
   canonical, and fields from different providers are never spliced.
 - Every tuple retains its whole-row provenance through validation, dedupe,
@@ -258,7 +264,7 @@ ownership token; only that owner can complete or release it, while the bounded
 stale lease lets a later bucket recover from a dead worker. One live provider
 operation uses `LIVE_TAIL_FETCH_TIMEOUT_MS`, clamped to at most eight seconds.
 Yahoo owns forming whole candles. Consolidated Alpaca SIP
-(`feed=sip`, `adjustment=split`) replaces a complete whole row only after its
+(`feed=sip`, `adjustment=split,spin-off`) replaces a complete whole row only after its
 calendar-aware interval/session close and the account's 15-minute delay; IEX is
 never canonical. The Alpaca calendar filters all intraday source rows to the
 regular session, including early closes. `1h` is built from 30-minute bars at the
