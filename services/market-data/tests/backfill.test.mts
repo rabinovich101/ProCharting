@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 import {
-  backfillSeries as backfillSeriesWithAdjustments,
+  backfillSeries,
   getBackfillSummaryExitCode,
   PARTIAL_FAILURE_EXIT_CODE,
   parseArgs,
@@ -13,15 +13,6 @@ import {
   type BackfillDependencyOverrides,
 } from '../src/backfill.ts';
 import type { IngestionState } from '../src/db.ts';
-
-// Keep provider-window fixtures separate from adjustment-epoch integration coverage.
-const backfillSeries = (
-  ...[db, args, symbol, interval, overrides]: Parameters<typeof backfillSeriesWithAdjustments>
-) =>
-  backfillSeriesWithAdjustments(db, args, symbol, interval, {
-    ensureStockAdjustment: async () => undefined,
-    ...overrides,
-  });
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;

@@ -11,10 +11,6 @@ import { timeframeToMilliseconds } from '@/features/chart/lib/timeframes';
 import { isCandleResponseConfirmed } from '@/features/chart/lib/candle-response-authority';
 import { parseCanonicalCandleFields } from '@/features/chart/lib/candle-validation';
 import {
-  parseStockAdjustmentEpoch,
-  stockAdjustmentEpochs,
-} from '@/features/chart/lib/stock-adjustment-epoch';
-import {
   recordCandlePreflightUrl,
   takeCandlePreflightResponse,
 } from '@/features/chart/lib/candle-preflight';
@@ -23,7 +19,6 @@ import { readApiErrorMessage } from '@/lib/api-error';
 
 export interface MarketCandleBatch {
   candles: Candle[];
-  adjustmentEpoch?: number;
   /** False when the server deliberately served a previously canonical stale snapshot. */
   confirmed: boolean;
 }
@@ -64,7 +59,6 @@ const fetchSingleSymbolCandles = async (
   timeframe: string,
   request: MarketCandleRequest,
 ): Promise<MarketCandleBatch> => {
-  const adjustmentRevision = stockAdjustmentEpochs.revision(symbol);
   const marketDataEndpoint = VENUE_KLINES_ENDPOINT[getSymbolVenue(symbol)];
   if (!marketDataEndpoint) {
     throw new Error('Expression legs must resolve to real market symbols.');
@@ -131,54 +125,23 @@ const fetchSingleSymbolCandles = async (
             ok: response.ok,
             status: response.status,
             confirmed: response.headers.get('x-candle-confirmed'),
-            adjustmentEpoch: response.headers.get('x-stock-adjustment-epoch'),
-            adjustmentPending: response.headers.get('x-stock-adjustment-pending'),
             payload,
           };
         })();
 
   const payload = settled.payload;
-  const stockResponse = isYahooFinanceVenue(getSymbolVenue(symbol));
-  const adjustmentEpoch = parseStockAdjustmentEpoch(settled.adjustmentEpoch);
-  if (
-    stockResponse &&
-    (adjustmentEpoch < stockAdjustmentEpochs.get(symbol) ||
-      (adjustmentRevision !== stockAdjustmentEpochs.revision(symbol) &&
-        adjustmentEpoch <= stockAdjustmentEpochs.get(symbol)))
-  ) {
-    throw new DOMException('Stock history adjustment changed.', 'AbortError');
-  }
-  if (stockResponse && settled.adjustmentPending === 'true') {
-    stockAdjustmentEpochs.markPending(symbol, adjustmentEpoch);
-  }
   if (!settled.ok) {
     throw new Error(
-      readApiErrorMessage(payload, `Market data request failed with ${settled.status}.`),
+      readApiErrorMessage(payload, `Market data request failed with ${settled.status}.`)
     );
-  }
-
-  const confirmed = isCandleResponseConfirmed(getSymbolVenue(symbol), settled.confirmed);
-  if (stockResponse) {
-    if (
-      stockAdjustmentEpochs.isPending(symbol) &&
-      adjustmentEpoch === stockAdjustmentEpochs.get(symbol) &&
-      !confirmed
-    ) {
-      throw new Error('Stock history confirmation is still pending. Retry shortly.');
-    }
-    if (stockAdjustmentEpochs.observe(symbol, adjustmentEpoch).stale) {
-      throw new DOMException('Stock history adjustment changed.', 'AbortError');
-    }
-    request.signal?.throwIfAborted();
   }
 
   return {
     candles: parseCandles(payload),
-    ...(stockResponse ? { adjustmentEpoch } : {}),
     // Crypto routes and historical stock pagination are authoritative by default.
     // The current stock bootstrap explicitly opts out when it serves its canonical
     // stale snapshot while the lake is being revalidated in the background.
-    confirmed,
+    confirmed: isCandleResponseConfirmed(getSymbolVenue(symbol), settled.confirmed),
   };
 };
 

@@ -254,10 +254,6 @@ import {
   selectSettledCandlePrefix,
   type CandleSnapshotIdentity,
 } from '@/features/chart/lib/candle-snapshot-cache';
-import {
-  parseStockAdjustmentEpoch,
-  stockAdjustmentEpochs,
-} from '@/features/chart/lib/stock-adjustment-epoch';
 import { getCanvasFont, getUiFontStack } from '@/features/chart/lib/canvas-text';
 import { formatChartDocumentTitle } from '@/features/chart/lib/document-title';
 import {
@@ -2147,9 +2143,6 @@ const createPaneCandleSnapshotIdentity = (
     venue: getSymbolVenue(symbol),
     symbol,
     interval: timeframe,
-    adjustmentEpoch: isYahooFinanceVenue(getSymbolVenue(symbol))
-      ? stockAdjustmentEpochs.get(symbol)
-      : 0,
   });
 
 /**
@@ -2166,7 +2159,6 @@ const createPaneCandleSnapshotIdentity = (
  * the live price.
  */
 const peekCachedPaneCandles = (symbol: string, timeframe: string): Candle[] => {
-  if (stockAdjustmentEpochs.isPending(symbol)) return [];
   try {
     return (
       candleSnapshotCache.peek(createPaneCandleSnapshotIdentity(symbol, timeframe))?.candles ?? []
@@ -7671,44 +7663,6 @@ function ChartWorkspaceContent() {
     return () => observer.disconnect();
   }, [paneCount, selectedLayoutId]);
 
-  useEffect(
-    () => stockAdjustmentEpochs.subscribe(({ symbol, pending }) => {
-      const matches = (pane: ChartPaneState) =>
-        isYahooFinanceVenue(getSymbolVenue(pane.symbol)) &&
-        stripExchangePrefix(pane.symbol).toUpperCase() === symbol;
-      for (const [index, pane] of livePaneStatesRef.current.entries()) {
-        if (!matches(pane)) continue;
-        candleSeriesAuthorityTracker.advance(paneCandleSeriesKey(pane.symbol, pane.timeframe));
-        paneCandleLoadsRef.current.get(index)?.controller.abort();
-        historyBackfillRef.current.delete(`${pane.symbol}|${pane.timeframe}`);
-        seededPaneSeriesRef.current.delete(index);
-        if (pending) {
-          void candleSnapshotCache.delete(
-            createPaneCandleSnapshotIdentity(pane.symbol, pane.timeframe),
-          );
-        }
-      }
-      const reset = (pane: ChartPaneState): ChartPaneState => matches(pane)
-        ? {
-            ...pane,
-            candles: [],
-            candlesConfirmed: false,
-            confirmedThrough: null,
-            settledHorizon: null,
-            loading: true,
-            error: null,
-            feedStatus: 'connecting',
-            refreshNonce: pane.refreshNonce + 1,
-            manualPriceRange: null,
-          }
-        : pane;
-      // Clear the full retained series before a new tail or repair can inspect it.
-      livePaneStatesRef.current = livePaneStatesRef.current.map(reset);
-      setChartPanes((current) => current.map(reset));
-    }),
-    [candleSeriesAuthorityTracker],
-  );
-
   useEffect(() => {
     // One limit per series, not per pane: panes sharing a symbol and timeframe must agree
     // or the request-pool key splits and each pays its own round-trip. The widest pane's
@@ -7777,10 +7731,7 @@ function ChartWorkspaceContent() {
       // IndexedDB and the network start together. The cache usually wins first paint,
       // but a slow storage backend can never hold up an already-finished response.
       void candleSnapshotCache.get(identity).then((snapshot) => {
-        if (
-          !snapshot || snapshot.candles.length === 0 || !isCurrentLoad() ||
-          load.networkApplied || stockAdjustmentEpochs.isPending(requestPane.symbol)
-        ) {
+        if (!snapshot || snapshot.candles.length === 0 || !isCurrentLoad() || load.networkApplied) {
           return;
         }
         setChartPanes((current) =>
@@ -7816,7 +7767,7 @@ function ChartWorkspaceContent() {
       const fetchData = async () => {
         try {
           const batch = await candleRequestPoolRef.current.acquire(
-            `${seriesKey}\u0000latest\u0000${requestLimit}\u0000${stockAdjustmentEpochs.get(requestPane.symbol)}`,
+            `${seriesKey}\u0000latest\u0000${requestLimit}`,
             controller.signal,
             (signal) =>
               fetchMarketCandleBatch(requestPane.symbol, requestPane.timeframe, {
@@ -8169,9 +8120,7 @@ function ChartWorkspaceContent() {
       if (backfillState?.loading || backfillState?.exhausted) return;
 
       const firstCandleTime = pane.candles[0]!.time;
-      const historyRequest = { loading: true, exhausted: false };
-      const isCurrentHistory = () => historyBackfillRef.current.get(backfillKey) === historyRequest;
-      historyBackfillRef.current.set(backfillKey, historyRequest);
+      historyBackfillRef.current.set(backfillKey, { loading: true, exhausted: false });
 
       const loadOlderCandles = async () => {
         try {
@@ -8187,17 +8136,14 @@ function ChartWorkspaceContent() {
             limit: requestLimit,
             endTime: firstCandleTime - 1,
           });
-          if (!isCurrentHistory()) return;
           const olderCandles = batch.candles.filter(
             (candle) => candle.time < firstCandleTime,
           );
-          historyRequest.loading = false;
-          historyRequest.exhausted = olderCandles.length === 0;
+          historyBackfillRef.current.set(backfillKey, { loading: false, exhausted: olderCandles.length === 0 });
           if (olderCandles.length === 0) return;
 
           setChartPanes((current) =>
             current.map((candidate, index) => {
-              if (!isCurrentHistory()) return candidate;
               if (index !== paneIndex) return candidate;
               if (candidate.symbol !== pane.symbol || candidate.timeframe !== pane.timeframe) return candidate;
               if (candidate.candles[0]?.time !== firstCandleTime) return candidate;
@@ -8227,7 +8173,6 @@ function ChartWorkspaceContent() {
           );
         } catch {
           // Leave the key retryable so the next pan/zoom can attempt the fetch again.
-          if (!isCurrentHistory()) return;
           historyBackfillRef.current.set(backfillKey, { loading: false, exhausted: false });
         }
       };
@@ -9034,7 +8979,7 @@ function ChartWorkspaceContent() {
 
       try {
         const batch = await candleRequestPoolRef.current.acquire(
-          `${paneCandleSeriesKey(repair.paneSymbol, repair.subscription.timeframe)}\u0000confirmed\u0000latest\u0000${repair.requestLimit}\u0000${stockAdjustmentEpochs.get(repair.paneSymbol)}`,
+          `${paneCandleSeriesKey(repair.paneSymbol, repair.subscription.timeframe)}\u0000confirmed\u0000latest\u0000${repair.requestLimit}`,
           repair.controller.signal,
           (signal) =>
             fetchMarketCandleBatch(
@@ -9209,19 +9154,6 @@ function ChartWorkspaceContent() {
     const reconcileAllStockSeries = () => {
       for (const seriesKey of nextSeriesKeys) startStockRepair(seriesKey);
     };
-    const unsubscribeAdjustments = stockAdjustmentEpochs.subscribe(({ symbol, pending }) => {
-      for (const repair of [...repairs.values()]) {
-        if (repair.subscription.symbol.toUpperCase() !== symbol) continue;
-        repair.controller.abort();
-        repairs.retire(repair);
-      }
-      if (pending) return;
-      queueMicrotask(() => {
-        for (const [seriesKey, subscription] of nextSeriesByKey) {
-          if (subscription.symbol.toUpperCase() === symbol) startStockRepair(seriesKey);
-        }
-      });
-    });
 
     // `series` selects canonical per-timeframe rows on the new relay. `symbols`
     // lets this same client survive a rolling deployment against the old relay.
@@ -9277,8 +9209,6 @@ function ChartWorkspaceContent() {
         revision?: string;
         candles?: unknown;
         replaceFrom?: number | null;
-        adjustmentEpoch?: number;
-        adjustmentPending?: boolean;
         time?: number;
         open?: number;
         high?: number;
@@ -9296,32 +9226,6 @@ function ChartWorkspaceContent() {
         payload = JSON.parse(event.data);
       } catch {
         return;
-      }
-
-      if (payload.symbol && payload.adjustmentPending === true) {
-        if (
-          parseStockAdjustmentEpoch(payload.adjustmentEpoch) < stockAdjustmentEpochs.get(payload.symbol)
-        ) return;
-        stockAdjustmentEpochs.markPending(payload.symbol, payload.adjustmentEpoch);
-        return;
-      }
-      if (payload.symbol && (payload.type === 'bars' || payload.type === 'status')) {
-        if (
-          stockAdjustmentEpochs.isPending(payload.symbol) &&
-          parseStockAdjustmentEpoch(payload.adjustmentEpoch) <= stockAdjustmentEpochs.get(payload.symbol)
-        ) {
-          if (
-            payload.type === 'status' && payload.state === 'live' && payload.timeframe &&
-            parseStockAdjustmentEpoch(payload.adjustmentEpoch) === stockAdjustmentEpochs.get(payload.symbol)
-          ) {
-            // Metadata can recover without rewriting history. A new REST read
-            // proves recovery; an older buffered SSE tail cannot clear pending.
-            startStockRepair(stockSeriesKey({ symbol: payload.symbol, timeframe: payload.timeframe }));
-          }
-          return;
-        }
-        const adjustment = stockAdjustmentEpochs.observe(payload.symbol, payload.adjustmentEpoch);
-        if (adjustment.stale || adjustment.changed) return;
       }
 
       if (payload.type === 'subscribed') {
@@ -9618,7 +9522,6 @@ function ChartWorkspaceContent() {
     };
     return () => {
       disposed = true;
-      unsubscribeAdjustments();
       window.removeEventListener('online', handleOnline);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       repairs.abortAll();
