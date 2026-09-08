@@ -1,3 +1,43 @@
+# Layout setup dark-theme colors (2026-09-08)
+
+## Plan
+
+Restore the layout popover's shared header-menu palette. Keep the existing chart
+feature boundary, layout selection, sync behavior, and compact dimensions intact.
+The root cause is a paper-white `--surface-light` background override paired with
+dark-theme foreground tokens; removing the panel's background and ink overrides
+lets `.header-panel` own both theme-aware colors.
+
+- [x] Inspect the recording, relevant component/CSS, and design guidelines.
+- [x] Draw and inspect a small gallery reference using the existing menu palette.
+- [x] Remove only the layout panel's conflicting background and ink overrides.
+- [x] Verify dark/light states, selection, sync controls, and compact sizing with Playwright and browser DevTools.
+- [x] Run relevant design checks and review the diff.
+- [x] Update design/architecture documentation and this review; commit and push.
+- [x] Remove task-generated browser artifacts and stop temporary processes.
+
+## Review
+
+Removed exactly two palette overrides from `.layout-panel`; its existing
+`.header-panel` class now supplies the themed background and foreground. Added
+a compact gallery specimen and documented this inheritance contract. No React,
+layout persistence, interaction, or environment configuration changed.
+
+Playwright reproduced the original white-on-white dark panel before the fix.
+Afterward, Chromium DevTools computed styles matched Manage layouts exactly in
+both themes: dark background `color(srgb 0.116706 0.0828235 0.192)` with
+`rgb(255, 250, 255)` ink; light background `color(srgb 0.96 0.96 0.96)` with
+`rgb(31, 22, 51)` ink. Visual app/gallery comparison, hover/focus, sync toggling,
+two-chart selection, Escape dismissal, and 1024x768 containment passed with zero
+page errors or DevTools runtime exceptions. The existing design token parity
+check passed (7 canvas token comparisons; all 2011 CSS variable uses declared).
+`git diff --check` passed; independent review confirmed the two-line app scope.
+The temporary Playwright spec and screenshots are removed after verification.
+Existing untracked `.ua/`, `stock-screener-filters.md`, and
+`tradingview-stock-screener-gap.md` are preserved as prior work.
+
+---
+
 # MNST historical candle integrity (2026-09-08)
 
 ## Plan

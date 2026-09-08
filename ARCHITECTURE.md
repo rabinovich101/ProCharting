@@ -1,5 +1,13 @@
 # ProCharting Architecture
 
+## Layout setup theme inheritance — September 2026
+
+`ChartAccountControls` renders Layout setup with both `header-panel` and
+`layout-panel` classes. The shared header class owns its theme-aware surface-1
+background mix and text-strong ink; the layout class only specializes geometry
+and elevation. Layout choice and sync states use the same terminal theme tokens.
+The palette reference is `design/gallery/components/menus.html#layout-setup`.
+
 ## Multi-timeframe support and resistance (SNR) — September 2026
 
 The `sr-multi-timeframe` chart definition implements the supplied Pine retained-extreme

@@ -819,11 +819,9 @@ summary {
 }
 
 .layout-panel {
-  background: var(--surface-light);
   border: 0;
   border-radius: 6px;
   box-shadow: 0 2px 4px rgba(31, 22, 51, 0.2);
-  color: #1f1633;
   gap: 0;
   max-height: calc(100vh - var(--chart-topbar-height) - 16px);
   max-height: calc(100dvh - var(--chart-topbar-height) - 16px);
