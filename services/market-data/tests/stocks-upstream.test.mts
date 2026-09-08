@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseStockSplits } from '../src/stock-splits.ts';
 
 import {
   ALPACA_SIP_DELAY_MS,
@@ -10,7 +9,6 @@ import {
   fetchStockCandles,
   fetchStockCandlesForPersistence,
   fetchStockCandlesWithProvider,
-  fetchStockSplits,
   getStockProviderMode,
   isAlpacaCandleSettled,
   mergeStockCandleSources,
@@ -26,58 +24,6 @@ import {
 } from '../src/upstream/stocks.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
-
-test('Yahoo split evidence retains the actual request window after a slow response', async () => {
-  const originalFetch = globalThis.fetch;
-  const originalNow = Date.now;
-  const startedAt = Date.parse('2026-09-08T12:00:00.100Z');
-  const monday = Date.parse('2026-09-07T04:00:00Z');
-  let clock = startedAt;
-  Date.now = () => clock;
-  globalThis.fetch = (async (input) => {
-    const url = new URL(String(input));
-    clock += 2_000;
-    return new Response(
-      JSON.stringify(yahooPayload([Number(url.searchParams.get('period1'))], [50])),
-    );
-  }) as typeof fetch;
-  try {
-    const current = await fetchStockCandlesWithProvider(
-      'MNST',
-      '1w',
-      monday,
-      startedAt,
-      100,
-      1_000,
-    );
-    assert.deepEqual(current.splitEvents, []);
-    assert.deepEqual(current.splitEventCoverage, {
-      start: monday,
-      end: Math.ceil(startedAt / 1000) * 1000,
-    });
-    assert.ok(
-      current.splitEventCoverage.end < clock,
-      'a slow response does not extend event coverage',
-    );
-    const oldMonday = Date.parse('2020-01-06T05:00:00Z');
-    const historical = await fetchStockCandlesWithProvider(
-      'MNST',
-      '1w',
-      oldMonday,
-      oldMonday + DAY,
-      100,
-      1_000,
-    );
-    assert.deepEqual(historical.splitEvents, []);
-    assert.ok(
-      historical.splitEventCoverage!.end < startedAt,
-      'an old page cannot attest to current splits',
-    );
-  } finally {
-    globalThis.fetch = originalFetch;
-    Date.now = originalNow;
-  }
-});
 
 test('the two-argument provider mode remains Alpaca-access based for backfill callers', () => {
   const originalKey = process.env.ALPACA_API_KEY;
@@ -101,7 +47,6 @@ const yahooPayload = (timestamps: number[], closes: number[]) => ({
   chart: {
     result: [
       {
-        meta: {},
         timestamp: timestamps,
         indicators: {
           quote: [
@@ -118,70 +63,6 @@ const yahooPayload = (timestamps: number[], closes: number[]) => ({
     ],
     error: null,
   },
-});
-
-test('split metadata rejects coerced values and follows the effective event date', () => {
-  const date = Date.parse('2026-08-11T13:30:00Z') / 1_000;
-  const payload = (event: Record<string, unknown>) => ({
-    chart: {
-      result: [
-        {
-          meta: {},
-          indicators: {},
-          events: { splits: { announcement: event } },
-        },
-      ],
-      error: null,
-    },
-  });
-  assert.deepEqual(
-    parseStockSplits(payload({ date, numerator: 2, denominator: 1 }), date * 1_000),
-    [{ time: date * 1_000, numerator: 2, denominator: 1 }],
-  );
-  assert.deepEqual(
-    parseStockSplits(payload({ date, numerator: 2, denominator: 1 }), date * 1_000 - 1),
-    [],
-  );
-  for (const field of ['date', 'numerator', 'denominator']) {
-    for (const value of [true, false, null, '2', [], {}, NaN, Infinity, 0, -1]) {
-      assert.throws(
-        () =>
-          parseStockSplits(
-            payload({ date, numerator: 2, denominator: 1, [field]: value }),
-            date * 1_000,
-          ),
-        /invalid event/,
-      );
-    }
-  }
-});
-
-test('compact split history and Yahoo candles retain the MNST split event', async () => {
-  const originalFetch = globalThis.fetch;
-  const date = Date.parse('2026-08-11T13:30:00Z') / 1_000;
-  const candleTime = Date.parse('2026-08-10T04:00:00Z');
-  const now = Date.parse('2026-09-08T12:00:00Z');
-  const expected = [{ time: date * 1_000, numerator: 2, denominator: 1 }];
-  const payload = yahooPayload([candleTime / 1_000], [50]);
-  Object.assign(payload.chart.result[0], {
-    events: { splits: { announcement: { date, numerator: 2, denominator: 1 } } },
-  });
-  const urls: URL[] = [];
-  globalThis.fetch = (async (input) => {
-    urls.push(new URL(String(input)));
-    return new Response(JSON.stringify(payload), { status: 200 });
-  }) as typeof fetch;
-  try {
-    assert.deepEqual(await fetchStockSplits('MNST', 1_000, now), expected);
-    assert.equal(urls[0].searchParams.get('range'), 'max');
-    assert.equal(urls[0].searchParams.get('interval'), '3mo');
-    assert.equal(urls[0].searchParams.get('events'), 'splits');
-    const result = await fetchStockCandlesWithProvider('MNST', '1w', candleTime, now, 100, 1_000);
-    assert.deepEqual(result.splitEvents, expected);
-    assert.equal(result.candles.length, 1);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
 });
 
 test('parseYahooCandles converts seconds to sorted millisecond candles', () => {
@@ -834,7 +715,6 @@ test('live persistence combines Yahoo forming history with settled Alpaca SIP wh
     );
     assert.deepEqual(result.providers, ['yahoo', 'alpaca']);
     assert.equal(result.degraded, false);
-    assert.deepEqual(result.splitEvents, []);
     assert.equal(result.candles.length, 1);
     assert.equal(result.candles[0]!.time, yahooTime);
     assert.equal(result.candles[0]!.volume, 450_028);
@@ -1107,7 +987,6 @@ test('a first daily request across the Alpaca floor returns Yahoo prefix and who
     const result = await fetchStockCandlesWithProvider('UI', '1d', start, end, 5, 1_000);
     assert.deepEqual(result.providers, ['yahoo', 'alpaca']);
     assert.equal(result.provider, 'alpaca');
-    assert.deepEqual(result.splitEvents, []);
     assert.equal(result.coverageStart, start);
     assert.equal(result.coverageEnd, end);
     assert.deepEqual(
@@ -2063,7 +1942,6 @@ test('a calendar-period fetch keeps Yahoo live rows newer than its frozen reques
         chart: {
           result: [
             {
-              meta: {},
               timestamp: [monday / 1_000, liveTime / 1_000],
               indicators: {
                 quote: [

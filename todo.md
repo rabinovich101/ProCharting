@@ -1,3 +1,43 @@
+# Restore stock chart availability (2026-09-08)
+
+## Plan
+
+Restore service first, then remove the failing implementation from the release
+branch so a later deployment cannot reintroduce it. Preserve the user's layout
+colors, applied migrations, original evidence, `.env`, and unrelated files.
+Keep the unproven row-epoch replacement isolated until every shared reader has a
+safe cold-rollout path.
+
+- [x] Reproduce stock failures and compare crypto/no-split controls.
+- [x] Identify full-history initial adjustment repair as the request blocker.
+- [x] Roll back production through the existing deployment workflow.
+- [x] Verify real stock rendering, REST/SSE, and DevTools after rollback.
+- [x] Revert faulty runtime on a separate branch while preserving the theme fix.
+- [x] Add real confirmed stock reads to candidate and public deployment gates.
+- [x] Validate backend build/tests and independently compare restored runtime.
+- [x] Finish gateway checks:77passed; full deployment suite and real public stock probes passed.
+- [ ] Publish the reviewed source recovery and verify release.
+- [ ] Record final delivery, preserve the blocked candidate, and clean artifacts.
+
+## Review
+
+The first change caused the outage: daily charts waited for repair of unrelated
+old minute history. Production was restored to `c0bebb`; Playwright confirmed
+300 daily candles each for MNST, NVDA, and MSFT with successful REST/SSE and no
+DevTools errors. Original MNST price discontinuities remain unresolved.
+
+The source recovery restores that exact stock runtime and keeps the theme fix.
+Migration 029 remains because it has already been applied. Candidate/public
+stock reads supplement readiness and fail on pending, empty, or invalid data.
+They detect shared-backend failures but do not automatically roll back services.
+
+The replacement candidate remains isolated: its new PostgreSQL regressions pass,
+but scanner/batch/backtest history coverage would not survive a cold rollout.
+Do not deploy it. See `docs/qa/stock-chart-recovery-2026-09-08.md` for evidence,
+release constraints, and the missed coverage in the original implementation.
+
+---
+
 # Layout setup dark-theme colors (2026-09-08)
 
 ## Plan

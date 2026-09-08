@@ -2,7 +2,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { config } from './config.ts';
 import {
-  assertStockAdjustmentEpoch,
   claimFetchWindow,
   completeFetchWindowClaim,
   logFetchWindow,
@@ -15,8 +14,6 @@ import {
   type CandleBounds,
   type Db,
 } from './db.ts';
-import { ensureStockAdjustment, verifyFetchedStockAdjustment } from './stock-adjustments.ts';
-import { StockAdjustmentPendingError } from './stock-adjustment-types.ts';
 import { INTERVAL_MS, type Interval } from './intervals.ts';
 import {
   ALPACA_SIP_DELAY_MS,
@@ -147,7 +144,6 @@ export interface LakeCandlesResult {
   candles: Candle[];
   source: 'db' | 'mixed' | 'upstream';
   refresh: 'not-requested' | 'fresh' | 'degraded';
-  adjustmentEpoch?: number;
 }
 
 export interface FetchClaimIdentity {
@@ -281,23 +277,13 @@ const boundsOf = (candles: readonly Candle[]): CandleBounds => ({
 export const getLakeCandles = async (
   db: Db,
   request: LakeCandlesRequest,
-  checkAdjustment: typeof ensureStockAdjustment = ensureStockAdjustment,
 ): Promise<LakeCandlesResult> => {
   request.signal?.throwIfAborted();
-  const adjustmentEpoch = await checkAdjustment(db, request.venue, request.symbol, request.signal);
   const initial = await readCached(db, request);
   request.signal?.throwIfAborted();
   const fetches = planGapFill(boundsOf(initial), request, config.tailStaleCapMs);
   if (request.allowPartial && initial.length > 0 && fetches.length > 0) {
-    if (adjustmentEpoch !== undefined) {
-      await assertStockAdjustmentEpoch(db, request.symbol, adjustmentEpoch);
-    }
-    return {
-      candles: initial,
-      source: 'db',
-      refresh: 'degraded',
-      ...(adjustmentEpoch === undefined ? {} : { adjustmentEpoch }),
-    };
+    return { candles: initial, source: 'db', refresh: 'degraded' };
   }
   const providerMode = getStockProviderMode(request.symbol, request.interval, request.end);
 
@@ -398,14 +384,6 @@ export const getLakeCandles = async (
             fetchSignal,
           );
           if (result.degraded) degraded = true;
-          await verifyFetchedStockAdjustment(
-            db,
-            request.venue,
-            request.symbol,
-            adjustmentEpoch,
-            result,
-            request.signal,
-          );
           request.signal?.throwIfAborted();
           const candles = dedupeAndSort(
             filterValidProviderCandles(result.candles, {
@@ -421,7 +399,6 @@ export const getLakeCandles = async (
             request.symbol,
             request.interval,
             candles,
-            adjustmentEpoch,
           );
           if (candles.length > 0) {
             await updateIngestionState(
@@ -502,7 +479,6 @@ export const getLakeCandles = async (
     for (const result of settled) {
       if (result.status === 'fulfilled') upserted += result.value;
       else {
-        if (result.reason instanceof StockAdjustmentPendingError) throw result.reason;
         failed += 1;
         console.warn(
           `[market-data] upstream fetch failed for ${request.venue}:${request.symbol} ${request.interval}:`,
@@ -514,9 +490,6 @@ export const getLakeCandles = async (
 
   request.signal?.throwIfAborted();
   const finalCandles = fetches.length === 0 ? initial : await readCached(db, request);
-  if (adjustmentEpoch !== undefined) {
-    await assertStockAdjustmentEpoch(db, request.symbol, adjustmentEpoch);
-  }
   request.signal?.throwIfAborted();
   if (finalCandles.length === 0 && failed === fetches.length && fetches.length > 0) {
     throw new Error(
@@ -525,7 +498,6 @@ export const getLakeCandles = async (
   }
   return {
     candles: finalCandles,
-    ...(adjustmentEpoch === undefined ? {} : { adjustmentEpoch }),
     source: upserted > 0 ? (initial.length === 0 ? 'upstream' : 'mixed') : 'db',
     refresh: !request.refreshTail ? 'not-requested' : failed > 0 || degraded ? 'degraded' : 'fresh',
   };

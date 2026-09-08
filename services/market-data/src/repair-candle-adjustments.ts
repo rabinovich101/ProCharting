@@ -1,19 +1,17 @@
-/** Re-fetch complete stock history after changing corporate-action adjustment policy. */
+/** Re-fetch stored SIP tuples after changing corporate-action adjustment policy. */
 /* eslint-disable no-console -- This maintenance CLI writes its JSONL audit to stdout. */
 import { open } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.ts';
-import { createDb, type Db, type DbQueryExecutor } from './db.ts';
+import { createDb, type DbQueryExecutor } from './db.ts';
 import { INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
-import { CANDLE_SOURCE_PROVIDERS, validateCandle, type SourcedCandle } from './types.ts';
+import { validateCandle, type SourcedCandle } from './types.ts';
 import { fetchStockCandlesForPersistence } from './upstream/stocks.ts';
 
 const BATCH_SIZE = 1_000;
 const FETCH_LIMIT = 10_000;
 const FIELDS = ['open', 'high', 'low', 'close', 'volume'] as const;
-/** Bound staging memory; larger series fail before applying any replacements. */
-export const MAX_ADJUSTMENT_REPAIR_ROWS = 250_000;
 
 export interface AdjustmentRepairKey {
   symbol: string;
@@ -29,10 +27,6 @@ export interface AdjustmentRepairPlan {
   replacements: AdjustmentReplacement[];
   unavailableTimes: number[];
   unchanged: number;
-}
-
-export interface StagedAdjustmentRepair extends AdjustmentRepairPlan {
-  checked: number;
 }
 
 interface AdjustmentRepairOptions {
@@ -54,7 +48,6 @@ export interface AdjustmentRepairSummary {
 export interface AdjustmentRepairDependencies {
   load(key: AdjustmentRepairKey, afterTime: number, limit: number): Promise<SourcedCandle[]>;
   fetch(key: AdjustmentRepairKey, startTime: number, endTime: number): Promise<SourcedCandle[]>;
-  /** Apply every replacement atomically, or return no times on a comparison conflict. */
   apply(
     key: AdjustmentRepairKey,
     replacements: readonly AdjustmentReplacement[],
@@ -62,11 +55,6 @@ export interface AdjustmentRepairDependencies {
   audit(event: Record<string, unknown>): Promise<void>;
   sleep(ms: number): Promise<void>;
 }
-
-const canReplaceAdjustment = (before: SourcedCandle, after: SourcedCandle): boolean =>
-  CANDLE_SOURCE_PROVIDERS.includes(before.sourceProvider) &&
-  (after.sourceProvider === 'alpaca_sip' ||
-    (after.sourceProvider === 'yahoo' && before.sourceProvider !== 'alpaca_sip'));
 
 export const parseAdjustmentRepairArgs = (argv: readonly string[]): AdjustmentRepairOptions => {
   let apply = false;
@@ -92,7 +80,7 @@ export const parseAdjustmentRepairArgs = (argv: readonly string[]): AdjustmentRe
   return { apply, symbols, auditFile };
 };
 
-/** Exact-key, whole-tuple repair; provider fallbacks never downgrade stored SIP. */
+/** Exact-key, whole-tuple repair; absent, ambiguous and fallback rows cannot replace SIP. */
 export const planAdjustmentRepair = (
   stored: readonly SourcedCandle[],
   fetched: readonly SourcedCandle[],
@@ -104,17 +92,13 @@ export const planAdjustmentRepair = (
     if (candidates.has(candle.time)) duplicates.add(candle.time);
     candidates.set(candle.time, candle);
   }
-  const storedTimes = new Set<number>();
-  for (const candle of stored) {
-    if (storedTimes.has(candle.time)) duplicates.add(candle.time);
-    storedTimes.add(candle.time);
-  }
   for (const before of stored) {
+    if (before.sourceProvider !== 'alpaca_sip') continue;
     const after = candidates.get(before.time);
     if (
       !after ||
       duplicates.has(before.time) ||
-      !canReplaceAdjustment(before, after) ||
+      after.sourceProvider !== 'alpaca_sip' ||
       validateCandle(after) !== null
     ) {
       plan.unavailableTimes.push(before.time);
@@ -127,7 +111,7 @@ export const planAdjustmentRepair = (
   return plan;
 };
 
-/** Lock and compare every original tuple; any conflict prevents the entire series update. */
+/** Each UPDATE is atomic and compares the fetched snapshot before replacing any tuple. */
 export const applyAdjustmentRepair = async (
   db: DbQueryExecutor,
   key: AdjustmentRepairKey,
@@ -137,39 +121,28 @@ export const applyAdjustmentRepair = async (
   const times = new Set<number>();
   for (const { before, after } of replacements) {
     if (
-      !canReplaceAdjustment(before, after) ||
+      before.sourceProvider !== 'alpaca_sip' ||
+      after.sourceProvider !== 'alpaca_sip' ||
       before.time !== after.time ||
       times.has(before.time) ||
       validateCandle(after) !== null
     )
-      throw new Error('Refusing an invalid stock adjustment replacement.');
+      throw new Error('Refusing an invalid SIP adjustment replacement.');
     times.add(before.time);
   }
   const result = await db.query(
-    `with incoming as materialized (
-       select * from unnest(
-         $3::bigint[], $4::float8[], $5::float8[], $6::float8[], $7::float8[], $8::float8[],
-         $9::float8[], $10::float8[], $11::float8[], $12::float8[], $13::float8[],
-         $14::text[], $15::text[]
-       ) as tuples(t, old_o, old_h, old_l, old_c, old_v, o, h, l, c, v,
-                   old_provider, provider)
-     ), matched as materialized (
-       select existing.time from public.market_candles as existing
-       join incoming on existing.time = incoming.t
-       where existing.venue = 'stocks' and existing.symbol = $1 and existing.interval = $2
-         and existing.source_provider = incoming.old_provider
-         and row(existing.open, existing.high, existing.low, existing.close, existing.volume)
-             is not distinct from row(incoming.old_o, incoming.old_h, incoming.old_l,
-                                      incoming.old_c, incoming.old_v)
-       order by existing.time for update of existing
-     )
-     update public.market_candles as existing
+    `update public.market_candles as existing
         set open = incoming.o, high = incoming.h, low = incoming.l,
-            close = incoming.c, volume = incoming.v, source_provider = incoming.provider
-       from incoming join matched on matched.time = incoming.t
+            close = incoming.c, volume = incoming.v
+       from unnest(
+         $3::bigint[], $4::float8[], $5::float8[], $6::float8[], $7::float8[], $8::float8[],
+         $9::float8[], $10::float8[], $11::float8[], $12::float8[], $13::float8[]
+       ) as incoming(t, old_o, old_h, old_l, old_c, old_v, o, h, l, c, v)
       where existing.venue = 'stocks' and existing.symbol = $1 and existing.interval = $2
-        and existing.time = incoming.t
-        and (select count(*) from matched) = cardinality($3::bigint[])
+        and existing.time = incoming.t and existing.source_provider = 'alpaca_sip'
+        and row(existing.open, existing.high, existing.low, existing.close, existing.volume)
+            is not distinct from row(incoming.old_o, incoming.old_h, incoming.old_l,
+                                     incoming.old_c, incoming.old_v)
       returning existing.time`,
     [
       key.symbol,
@@ -177,107 +150,9 @@ export const applyAdjustmentRepair = async (
       replacements.map(({ before }) => before.time),
       ...FIELDS.map((field) => replacements.map(({ before }) => before[field])),
       ...FIELDS.map((field) => replacements.map(({ after }) => after[field])),
-      replacements.map(({ before }) => before.sourceProvider),
-      replacements.map(({ after }) => after.sourceProvider),
     ],
   );
   return result.rows.map((row: { time: number }) => Number(row.time));
-};
-
-/** Publish CLI repairs with their cache epoch and respect an active automatic repair lease. */
-export const applyAdjustmentRepairWithEpoch = async (
-  db: Db,
-  key: AdjustmentRepairKey,
-  replacements: readonly AdjustmentReplacement[],
-): Promise<number[]> => {
-  if (replacements.length === 0) return [];
-  const client = await db.connect();
-  let discardClient = false;
-  try {
-    await client.query('begin');
-    await client.query(
-      `insert into public.stock_adjustment_state (symbol) values ($1)
-      on conflict (symbol) do nothing`,
-      [key.symbol],
-    );
-    const state = await client.query<{ busy: boolean | null }>(
-      `select pending and lease_expires_at > clock_timestamp() as busy
-      from public.stock_adjustment_state where symbol = $1 for update`,
-      [key.symbol],
-    );
-    if (state.rows[0]?.busy === true)
-      throw new Error(`An adjustment repair is active for ${key.symbol}.`);
-    const applied = await applyAdjustmentRepair(client, key, replacements);
-    if (applied.length !== replacements.length) {
-      await client.query('rollback');
-      return [];
-    }
-    await client.query(
-      `update public.stock_adjustment_state
-      set epoch = epoch + 1, checked_at = null where symbol = $1`,
-      [key.symbol],
-    );
-    await client.query('commit');
-    return applied;
-  } catch (error) {
-    try {
-      await client.query('rollback');
-    } catch {
-      discardClient = true;
-    }
-    throw error;
-  } finally {
-    client.release(discardClient);
-  }
-};
-
-/** Stage and audit bounded provider windows without writing a partially repaired series. */
-export const stageAdjustmentRepair = async (
-  key: AdjustmentRepairKey,
-  dependencies: Pick<AdjustmentRepairDependencies, 'load' | 'fetch' | 'audit' | 'sleep'>,
-  maximumRows = MAX_ADJUSTMENT_REPAIR_ROWS,
-): Promise<StagedAdjustmentRepair> => {
-  if (
-    !Number.isSafeInteger(maximumRows) ||
-    maximumRows < 0 ||
-    maximumRows > MAX_ADJUSTMENT_REPAIR_ROWS
-  ) {
-    throw new Error('Invalid adjustment repair staging limit.');
-  }
-  const staged: StagedAdjustmentRepair = {
-    replacements: [],
-    unavailableTimes: [],
-    unchanged: 0,
-    checked: 0,
-  };
-  let afterTime = 0;
-  for (;;) {
-    const loaded = await dependencies.load(key, afterTime, BATCH_SIZE);
-    if (loaded.length === 0) return staged;
-    if (
-      loaded.length > BATCH_SIZE ||
-      loaded.some((row, index) => row.time <= (loaded[index - 1]?.time ?? afterTime))
-    ) {
-      throw new Error('Stored repair pages must be bounded and strictly ascending.');
-    }
-    // Sparse history can span years; calendar bounds prevent provider-limit truncation.
-    const endTime = loaded[0].time + INTERVAL_MS[key.interval] * (FETCH_LIMIT - 2);
-    const stored = loaded.filter((row) => row.time <= endTime);
-    staged.checked += stored.length;
-    if (staged.checked > maximumRows) {
-      throw new Error(`Series exceeds the ${maximumRows}-row repair staging limit.`);
-    }
-    afterTime = stored[stored.length - 1].time;
-    const fetched = await dependencies.fetch(key, stored[0].time, afterTime);
-    const plan = planAdjustmentRepair(stored, fetched);
-    staged.replacements.push(...plan.replacements);
-    staged.unavailableTimes.push(...plan.unavailableTimes);
-    staged.unchanged += plan.unchanged;
-    if (plan.replacements.length > 0 || plan.unavailableTimes.length > 0) {
-      await dependencies.audit({ type: 'planned', key, ...plan });
-    }
-    await dependencies.sleep(25);
-  }
 };
 
 export const repairCandleAdjustments = async (
@@ -297,15 +172,33 @@ export const repairCandleAdjustments = async (
   for (const key of keys) {
     summary.series += 1;
     try {
-      const plan = await stageAdjustmentRepair(key, dependencies);
-      summary.checked += plan.checked;
-      summary.changed += plan.replacements.length;
-      summary.unavailable += plan.unavailableTimes.length;
-      if (apply && plan.unavailableTimes.length === 0 && plan.replacements.length > 0) {
-        const appliedTimes = await dependencies.apply(key, plan.replacements);
-        summary.applied += appliedTimes.length;
-        summary.conflicts += plan.replacements.length - appliedTimes.length;
-        await dependencies.audit({ type: 'applied', key, appliedTimes });
+      let afterTime = 0;
+      for (;;) {
+        const loaded = await dependencies.load(key, afterTime, BATCH_SIZE);
+        if (loaded.length === 0) break;
+        if (loaded.some((row, index) => row.time <= (loaded[index - 1]?.time ?? afterTime))) {
+          throw new Error('Stored repair rows must be strictly ascending.');
+        }
+        // Sparse SIP history can span years. Bound the calendar window so the
+        // provider's 10k canonical-bar limit cannot truncate an earlier target.
+        const endTime = loaded[0].time + INTERVAL_MS[key.interval] * (FETCH_LIMIT - 2);
+        const stored = loaded.filter((row) => row.time <= endTime);
+        afterTime = stored[stored.length - 1].time;
+        const fetched = await dependencies.fetch(key, stored[0].time, afterTime);
+        const plan = planAdjustmentRepair(stored, fetched);
+        summary.checked += stored.filter((row) => row.sourceProvider === 'alpaca_sip').length;
+        summary.changed += plan.replacements.length;
+        summary.unavailable += plan.unavailableTimes.length;
+        if (plan.replacements.length > 0 || plan.unavailableTimes.length > 0) {
+          await dependencies.audit({ type: 'planned', key, ...plan });
+        }
+        if (apply && plan.replacements.length > 0) {
+          const appliedTimes = await dependencies.apply(key, plan.replacements);
+          summary.applied += appliedTimes.length;
+          summary.conflicts += plan.replacements.length - appliedTimes.length;
+          await dependencies.audit({ type: 'applied', key, appliedTimes });
+        }
+        await dependencies.sleep(25);
       }
       await dependencies.audit({ type: 'series-complete', key, summary: { ...summary } });
     } catch (error) {
@@ -337,7 +230,7 @@ const main = async (): Promise<void> => {
   try {
     const selected = await db.query(
       `select distinct symbol, interval from public.market_candles
-        where venue = 'stocks'
+        where venue = 'stocks' and source_provider = 'alpaca_sip'
           and ($1::text[] is null or symbol = any($1::text[]))
         order by symbol, interval`,
       [options.symbols],
@@ -358,7 +251,7 @@ const main = async (): Promise<void> => {
             `select time, open, high, low, close, volume, source_provider as "sourceProvider"
              from public.market_candles
             where venue = 'stocks' and symbol = $1 and interval = $2
-              and time > $3
+              and source_provider = 'alpaca_sip' and time > $3
             order by time limit $4`,
             [key.symbol, key.interval, afterTime, limit],
           );
@@ -375,7 +268,7 @@ const main = async (): Promise<void> => {
               config.fetchTimeoutMs,
             )
           ).candles,
-        apply: (key, replacements) => applyAdjustmentRepairWithEpoch(db, key, replacements),
+        apply: (key, replacements) => applyAdjustmentRepair(db, key, replacements),
         audit,
         sleep: (ms) => delay(ms),
       },

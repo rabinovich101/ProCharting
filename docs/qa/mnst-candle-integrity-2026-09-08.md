@@ -1,3 +1,8 @@
+> Superseded deployment assessment: PR #378 caused stock chart loading failures
+> and was rolled back on 2026-09-08. The original data investigation below remains
+> useful, but its implementation and validation did not establish rollout safety.
+> See [the incident record](stock-chart-recovery-2026-09-08.md).
+
 # MNST candle integrity evidence — 2026-09-08
 
 Status: root cause reproduced; implementation and isolated database/browser verification complete. Production deployment and reconciliation are outstanding.

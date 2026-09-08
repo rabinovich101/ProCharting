@@ -183,6 +183,11 @@ case "${DEPLOY_TEST_CURL_MODE:-healthy}:$url" in
     printf '{"symbols":[{"symbol":"A"}],"total":%s,"version":"us-0000000000000000","hash":"%064d"}\n' "$DEPLOY_TEST_EXPECTED_TOTAL" 0
     ;;
   app_universe_down:*/api/backtester/universe*) exit 7 ;;
+  stock_pending:*/api/stocks\?*) exit 22 ;;
+  stock_empty:*/api/stocks\?*) printf 'HTTP/1.1 200 OK\r\nX-Candle-Confirmed: true\r\n\r\n[]\n' ;;
+  stock_error_body:*/api/stocks\?*) printf 'HTTP/1.1 200 OK\r\nX-Candle-Confirmed: true\r\n\r\n{"error":"Stock history is being adjusted."}\n' ;;
+  stock_unconfirmed:*/api/stocks\?*) printf 'HTTP/1.1 200 OK\r\nX-Candle-Confirmed: false\r\nX-Market-Data-Refresh: degraded\r\n\r\n[[1700000000000,100,102,99,101,1000]]\n' ;;
+  *:*/api/stocks\?*) printf 'HTTP/1.1 200 OK\r\nX-Candle-Confirmed: true\r\n\r\n[[1700000000000,100,102,99,101,1000]]\n' ;;
   not_ready:*/api/ready) exit 22 ;;
   *:*/api/ready) printf '{"status":"ready"}\n' ;;
   wrong_sha:*/api/health) printf '{"status":"ok","sha":"someoneelse"}\n' ;;
@@ -697,6 +702,17 @@ if DEPLOY_TEST_CURL_MODE=app_universe_down probe_deployed_app; then
   exit 1
 fi
 PROCHARTS_MARKET_DATA_DEPLOY=off DEPLOY_TEST_CURL_MODE=app_universe_down probe_deployed_app
+
+for stock_failure in stock_pending stock_empty stock_error_body stock_unconfirmed; do
+  if DEPLOY_TEST_CURL_MODE="$stock_failure" probe_deployed_app; then
+    echo "Expected unavailable stock candles ($stock_failure) to fail deployment." >&2
+    exit 1
+  fi
+done
+if DEPLOY_TEST_CURL_MODE=stock_pending gate_app_container blue sha-abc123; then
+  echo "Expected stock adjustment-pending responses to stop the candidate before cutover." >&2
+  exit 1
+fi
 
 # --- unchanged-component reuse ------------------------------------------------
 # The property every one of these protects: a recreate is skipped only when the

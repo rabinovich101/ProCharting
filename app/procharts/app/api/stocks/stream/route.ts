@@ -19,11 +19,6 @@ import {
   type StockStreamSubscription,
 } from '@/lib/stock-stream';
 import { apiErrorResponse } from '@/lib/api-error';
-import {
-  assertStockAdjustmentCurrent,
-  getStockAdjustmentState,
-  StockAdjustmentPendingError,
-} from '@/lib/stock-adjustment-state';
 import { loadSessionChartShared } from '../session-chart';
 import { deriveMarketSessionQuote } from '../_lib';
 import { getStockStreamTailBarLimit, parseStockStreamSubscriptions } from './_lib';
@@ -50,7 +45,6 @@ const MAX_STREAM_DURATION_MS = 14 * 60_000;
 interface CanonicalTailResult {
   candles: CanonicalStockCandle[];
   refresh: LakeRefreshState;
-  adjustmentEpoch: number;
 }
 
 const tailCache = new Map<string, Promise<CanonicalTailResult>>();
@@ -86,7 +80,6 @@ const loadCanonicalTail = async (
         venue: lakeVenueForSymbol(subscription.symbol),
         symbol: subscription.symbol,
         interval: subscription.timeframe,
-        adjustmentEpoch: lakeResult.adjustmentEpoch ?? 0,
       }),
       validatedTuples,
       {
@@ -97,7 +90,6 @@ const loadCanonicalTail = async (
     return {
       candles: parsedCandles,
       refresh: lakeResult.refresh,
-      adjustmentEpoch: lakeResult.adjustmentEpoch ?? 0,
     };
   }
   throw new Error('The market-data lake did not return a canonical tail.');
@@ -107,11 +99,7 @@ const loadCanonicalTailShared = (
   subscription: StockStreamSubscription,
   now: number,
 ): Promise<CanonicalTailResult> => {
-  const adjustmentState = getStockAdjustmentState(
-    lakeVenueForSymbol(subscription.symbol),
-    subscription.symbol,
-  );
-  const key = `${stockSeriesKey(subscription)}:${adjustmentState.epoch}:${adjustmentState.revision}`;
+  const key = stockSeriesKey(subscription);
   const cached = tailCache.get(key);
   if (cached) return cached;
 
@@ -160,7 +148,6 @@ export async function GET(request: Request) {
   let lifetimeTimer: ReturnType<typeof setTimeout> | null = null;
   let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
   const lastSentBySeries = new Map<string, Map<number, string>>();
-  const lastAdjustmentEpochBySeries = new Map<string, number>();
   const lastLegacyBarTimeBySymbol = new Map<string, number>();
 
   const stop = () => {
@@ -205,20 +192,8 @@ export async function GET(request: Request) {
     });
     const tailTasks = subscriptions.map(async (subscription) => {
       try {
-        const { candles, refresh, adjustmentEpoch } = await loadCanonicalTailShared(
-          subscription,
-          startedAt,
-        );
-        assertStockAdjustmentCurrent({
-          venue: lakeVenueForSymbol(subscription.symbol),
-          symbol: subscription.symbol,
-          adjustmentEpoch,
-        });
+        const { candles, refresh } = await loadCanonicalTailShared(subscription, startedAt);
         const key = stockSeriesKey(subscription);
-        if (lastAdjustmentEpochBySeries.get(key) !== adjustmentEpoch) {
-          lastSentBySeries.delete(key);
-          lastAdjustmentEpochBySeries.set(key, adjustmentEpoch);
-        }
         const firstObservation = !lastSentBySeries.has(key);
         const previous = lastSentBySeries.get(key) ?? new Map<number, string>();
         const delta =
@@ -228,7 +203,7 @@ export async function GET(request: Request) {
             : null);
         lastSentBySeries.set(key, previous);
         if (delta) {
-          send({ type: 'bars', ...subscription, adjustmentEpoch, ...delta });
+          send({ type: 'bars', ...subscription, ...delta });
         }
         if (legacySymbolsSubscription && subscription.timeframe === '1m') {
           const latest = candles[candles.length - 1];
@@ -250,17 +225,12 @@ export async function GET(request: Request) {
           type: 'status',
           ...subscription,
           state: refresh === 'fresh' ? 'live' : 'degraded',
-          adjustmentEpoch,
         });
-      } catch (error) {
-        if (error instanceof StockAdjustmentPendingError && !error.adjustmentPending) return;
+      } catch {
         send({
           type: 'error',
           ...subscription,
           message: 'Canonical stock data is temporarily unavailable.',
-          ...(error instanceof StockAdjustmentPendingError
-            ? { adjustmentPending: true, adjustmentEpoch: error.adjustmentEpoch }
-            : {}),
         });
       }
     });
