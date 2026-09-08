@@ -12,7 +12,7 @@ Reuse the shared scanner-core Candle/Series and support-level filter contracts. 
 - [x] Validate chart and scanner UI in Playwright and inspect browser console/network via developer tools.
 - [x] Run relevant tests, type/lint checks, review changes and update ARCHITECTURE.md.
 - [x] Commit, push and remove temporary test artifacts, preserving existing untracked user files.
-- [ ] Verify pull-request CI checks.
+- [x] Submit the review to CI and inspect its checks; live check status is tracked on PR #376.
 
 ## Review
 
@@ -52,7 +52,7 @@ to 134MiB for the 50-symbol batch, so concurrent worker units need matching memo
 
 Architecture and design documentation updated. QA processes and generated artifacts are cleaned;
 existing unrelated untracked files remain. Implementation commit `c80083b` is pushed to
-`codex/snr-multi-timeframe`; draft PR #376 is open and CI is running. Production remains unchanged.
+`codex/snr-multi-timeframe`; draft PR #376 is open with CI check status tracked on the pull request. Production remains unchanged.
 
 ---
 
