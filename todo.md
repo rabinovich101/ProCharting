@@ -1,3 +1,54 @@
+# Deleted drawings returning across app releases (2026-09-08)
+
+## Plan
+
+The September 5 fix reconciles tabs using an in-memory baseline, but an older
+release can still overwrite the plain drawing array after a deletion. Once the
+deleting tab reloads, that overwrite is indistinguishable from a new drawing.
+Keep the chart feature's existing storage boundary and add a browser-local
+deletion record that survives reloads and ignores stale whole-array writes.
+
+- [x] Trace the previous fix, drawing hydration, deletion, history and storage events.
+- [x] Reproduce a legacy release restoring deleted APP drawings after a reload.
+- [x] Persist deleted IDs, reconcile them on load/save/storage events, and preserve intentional undo.
+- [x] Add focused unit and Playwright regressions for stale releases, multiple tickers and storage failures.
+- [x] Run relevant tests, TypeScript/lint checks and browser DevTools diagnostics.
+- [x] Update ARCHITECTURE.md and review the final diff.
+- [x] Commit the focused fix and clean task-generated browser artifacts.
+- [x] Push the delivery branch and open PR #383 for review.
+
+## Review
+
+Reproduced all four APP/BTCUSDT legacy overwrite cases before the fix: deleted
+drawings returned both live and on cold reload. The chart now records deleted
+IDs separately from the legacy drawing array, including deletions observed from
+old clients. Hydration and reconciliation honor these markers. Undo/redo carries
+explicit restoration intent across partial failures; markers are added before
+array writes and removed only after restored drawings are published.
+
+Seventeen drawing-storage and six history unit tests pass. After rebasing onto
+main `41a0f1b`, all 26 Playwright drawing/history/timeframe tests passed. A final
+review found that a failed journal-clear retry must re-read the already merged
+drawing array; the added regression and three affected restore cases passed
+after that correction (27 distinct browser cases overall). CDP runtime/console
+diagnostics are clean. Scoped ESLint has no errors; new helper/unit formatting
+and whitespace checks pass. Browser servers and generated artifacts were cleaned.
+App TypeScript checking reports only the previously documented missing
+`mdx/types` declaration. No environment, server data, or unrelated code is changed.
+
+The journal cannot infer historical deletions already overwritten before an
+updated tab observed them; those returned drawings require deletion again.
+Storage remains browser-local and synchronous writes are not cross-tab transactions.
+Existing `.ua/`, `stock-screener-filters.md`, and `tradingview-stock-screener-gap.md`
+are preserved as unrelated work. `.env` remains unchanged.
+
+Delivery branch: `codex/durable-drawing-deletions`. The main-branch integration
+preserves the stock recovery changes; only this drawing fix's six files differ.
+Review: https://github.com/rabinovich101/ProCharting/pull/383.
+No production deployment was performed.
+
+---
+
 # Recover failed row-epoch deployment (2026-09-08)
 
 ## Plan

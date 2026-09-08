@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { mergeDrawingSnapshots } from '../features/chart/lib/drawing-storage.ts';
+import {
+  mergeDrawingSnapshots,
+  parseDrawingDeletions,
+  reconcileDrawingStorage,
+} from '../features/chart/lib/drawing-storage.ts';
 
 const line = { id: 'line', color: 'blue', updatedAt: 1 };
 const arrow = { id: 'arrow', color: 'red', updatedAt: 1 };
@@ -57,4 +61,88 @@ test('undo can intentionally restore a drawing after its deletion was saved', ()
 
 test('initial legacy migration retains drawings without requiring a stored collection', () => {
   assert.deepEqual(mergeDrawingSnapshots([], [line, arrow], []), [line, arrow]);
+});
+
+test('deleted IDs survive a legacy overwrite after the deleting tab reloads', () => {
+  const deletion = reconcileDrawingStorage([line], [], [line], new Set(), new Set());
+  assert.deepEqual(deletion.drawings, []);
+  assert.deepEqual([...deletion.deletedIds], [line.id]);
+  const refreshed = reconcileDrawingStorage([], [], [line, arrow], deletion.deletedIds, new Set());
+  assert.deepEqual(refreshed.drawings, [arrow]);
+  assert.deepEqual([...refreshed.deletedIds], [line.id]);
+});
+
+test('observed legacy deletions stay deleted after the receiving tab reloads', () => {
+  const observed = reconcileDrawingStorage([line], [line], [], new Set(), new Set());
+  assert.deepEqual(observed.drawings, []);
+  assert.deepEqual([...observed.deletedIds], [line.id]);
+  const overwritten = reconcileDrawingStorage([], [], [line], observed.deletedIds, new Set());
+  assert.deepEqual(overwritten.drawings, []);
+});
+
+test('stale local edits and apparent additions cannot clear saved deletion markers', () => {
+  const editedLine = { ...line, color: 'green', updatedAt: 99 };
+  for (const baseline of [[], [line]]) {
+    const result = reconcileDrawingStorage(
+      baseline,
+      [editedLine, image],
+      [line, arrow],
+      new Set([line.id]),
+      new Set(),
+    );
+    assert.deepEqual(result.drawings, [image, arrow]);
+    assert.ok(result.deletedIds.has(line.id));
+  }
+});
+
+test('explicit undo restores after either a complete or partially failed deletion save', () => {
+  for (const baseline of [[], [line]]) {
+    for (const stored of [[], [line]]) {
+      const restored = reconcileDrawingStorage(
+        baseline,
+        [line],
+        stored,
+        new Set([line.id]),
+        new Set([line.id]),
+      );
+      assert.deepEqual(restored.drawings, [line]);
+      assert.deepEqual([...restored.deletedIds], []);
+    }
+  }
+});
+
+test('undo only clears its own marker and preserves other symbols deletions', () => {
+  const restored = reconcileDrawingStorage(
+    [],
+    [line],
+    [arrow, image],
+    new Set([line.id, arrow.id]),
+    new Set([line.id]),
+  );
+  assert.deepEqual(restored.drawings, [line, image]);
+  assert.deepEqual([...restored.deletedIds], [arrow.id]);
+});
+
+test('canceling an undo whose array write failed records the deletion again', () => {
+  const canceled = reconcileDrawingStorage([], [], [line], new Set(), new Set([line.id]));
+  assert.deepEqual(canceled.drawings, []);
+  assert.deepEqual([...canceled.deletedIds], [line.id]);
+});
+
+test('reconciliation does not mutate the saved journal and keeps absent deleted IDs', () => {
+  const journal = new Set([arrow.id]);
+  const result = reconcileDrawingStorage([line], [], [], journal, new Set());
+  assert.deepEqual([...journal], [arrow.id]);
+  assert.deepEqual([...result.deletedIds], [arrow.id, line.id]);
+});
+
+test('deletion journal accepts missing storage and deduplicates drawing IDs', () => {
+  assert.deepEqual([...parseDrawingDeletions(null)], []);
+  assert.deepEqual([...parseDrawingDeletions('["line","line","arrow"]')], ['line', 'arrow']);
+});
+
+test('malformed deletion journals cannot silently remove deletion protection', () => {
+  for (const raw of ['null', '{}', 'true', '[1]', '["line",null]', '{']) {
+    assert.throws(() => parseDrawingDeletions(raw));
+  }
 });
