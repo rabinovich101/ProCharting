@@ -66,7 +66,10 @@ took 117.7 seconds; with database caches warm, a fresh computation took 27.4 sec
 and a cached repeat 0.878 seconds. Actual HTTP polling returned two 202 responses then
 all matches in 32.55 seconds, followed by a strict export containing the same 964 rows.
 Default-34 rollout readiness took 1.99 seconds and correctly disclosed all rows awaiting
-v7 enrichment. These measurements validate query coverage and transport, not a deployed
+v7 enrichment. A read-only snapshot-job dry run processed 50 real daily series in 777ms:
+all 50 snapshots contained six finite SNR levels, with no failed/removed rows. Process RSS
+rose from 56MiB to 134MiB for that 50-symbol batch; concurrent full-history worker units
+need corresponding memory headroom. These measurements validate query coverage and transport, not a deployed
 v7 rebuild: release and snapshot completion are still required for live availability.
 
 

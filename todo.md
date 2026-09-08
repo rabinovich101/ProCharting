@@ -11,7 +11,8 @@ Reuse the shared scanner-core Candle/Series and support-level filter contracts. 
 - [x] Verify history requirements, filtering before pagination, missing-data behavior and chart/scanner numerical parity.
 - [x] Validate chart and scanner UI in Playwright and inspect browser console/network via developer tools.
 - [x] Run relevant tests, type/lint checks, review changes and update ARCHITECTURE.md.
-- [ ] Commit, push, verify delivery checks and remove temporary test artifacts, preserving existing untracked user files.
+- [x] Commit, push and remove temporary test artifacts, preserving existing untracked user files.
+- [ ] Verify pull-request CI checks.
 
 ## Review
 
@@ -44,9 +45,14 @@ polling completed in 32.55s and strict export returned the same 964 rows. This i
 full-universe query check against stored lake data; production deployment and the v7 snapshot
 rebuild have not been performed. No production data or `.env` changes were made.
 
+The snapshot-job dry run processed 50 real daily stock series in 777ms; all 50 captured
+snapshots contained six finite SNR levels, with zero failed/removed rows. Reads used a
+read-only database connection and writes were intercepted in memory. RSS rose from 56MiB
+to 134MiB for the 50-symbol batch, so concurrent worker units need matching memory headroom.
+
 Architecture and design documentation updated. QA processes and generated artifacts are cleaned;
-existing unrelated untracked files remain. Commit/push and review checks are the remaining
-handoff steps.
+existing unrelated untracked files remain. Implementation commit `c80083b` is pushed to
+`codex/snr-multi-timeframe`; draft PR #376 is open and CI is running. Production remains unchanged.
 
 ---
 
