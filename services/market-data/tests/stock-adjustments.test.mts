@@ -3,7 +3,20 @@ import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
-import { createDb, upsertCandles } from '../src/db.ts';
+import {
+  claimFetchWindow,
+  createDb,
+  getIngestionState,
+  logFetchWindow,
+  markSeriesUnavailable,
+  selectLatestCandles,
+  selectRangeCandles,
+  updateIngestionState,
+  updateTailCursor,
+  upsertCandles,
+  wasWindowFetchedRecently,
+} from '../src/db.ts';
+import { getLakeCandles } from '../src/gapfill.ts';
 import {
   ensureStockAdjustment,
   verifyFetchedStockAdjustment,
@@ -15,7 +28,7 @@ import { createServer } from '../src/server.ts';
 import type { SourcedCandle } from '../src/types.ts';
 
 const splitTime = Date.parse('2026-08-11T13:30:00Z');
-const now = Date.parse('2026-09-08T12:00:00Z');
+const now = Date.now();
 const split = { time: splitTime, numerator: 2, denominator: 1 };
 const payload = (splits: unknown) => ({
   chart: {
@@ -57,51 +70,67 @@ test('empty actions are valid, malformed or ambiguous metadata is not an empty b
 
 const testDatabaseUrl = process.env.STOCK_ADJUSTMENT_TEST_DATABASE_URL;
 test(
-  'stock adjustment transactions and HTTP epoch contract',
-  { skip: !testDatabaseUrl },
+  'stock chart cold-deploy recovery uses bounded verified rows in real Postgres',
+  {
+    skip: !testDatabaseUrl,
+  },
   async (t) => {
     const db = createDb(testDatabaseUrl!, 4);
     const existing = await db.query("select to_regclass('public.market_candles') as existing");
     assert.equal(existing.rows[0].existing, null, 'Use an empty, dedicated test database.');
-    await db.query(`create table public.market_candles (
-    venue text, symbol text, interval text, time bigint, open float8, high float8, low float8,
-    close float8, volume float8, source_provider text, ingested_at timestamptz default now(),
-    primary key (venue, symbol, interval, time))`);
-    const migration = await readFile(
-      new URL(
-        '../../../infra/supabase/migrations/029_stock_adjustment_epochs.sql',
-        import.meta.url,
-      ),
-      'utf8',
-    );
-    await db.query(migration);
+    const originalFetch = globalThis.fetch;
+    const originalNow = Date.now;
+    const credentialKeys = [
+      'ALPACA_API_KEY',
+      'ALPACA_API_KEY_ID',
+      'ALPACA_SECRET_KEY',
+      'ALPACA_API_SECRET_KEY',
+    ];
+    const credentials = credentialKeys.map((key) => process.env[key]);
+    for (const key of credentialKeys) delete process.env[key];
+    Date.now = () => now;
+    await db.query(`do $$ begin
+    if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon; end if;
+    if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated; end if;
+    if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role; end if;
+  end $$`);
+    for (const migration of [
+      '006_market_data_candles.sql',
+      '007_market_data_backfill_progress.sql',
+      '016_market_fetch_window_claims.sql',
+      '017_market_candle_provenance.sql',
+      '029_stock_adjustment_epochs.sql',
+      '030_stock_candle_adjustment_epochs.sql',
+    ]) {
+      const sql = await readFile(
+        new URL(`../../../infra/supabase/migrations/${migration}`, import.meta.url),
+        'utf8',
+      );
+      const indexOffset = migration.startsWith('030_') ? sql.search(/^create index/im) : -1;
+      if (indexOffset < 0) await db.query(sql);
+      else {
+        await db.query(sql.slice(0, indexOffset));
+        await db.query(sql.slice(indexOffset));
+      }
+    }
     const canonical: SourcedCandle[] = [
       {
-        time: Date.parse('2010-10-06T13:30:00Z'),
-        open: 2,
-        high: 2.2,
-        low: 1.9,
-        close: 2.1,
-        volume: 200,
+        time: Date.parse('2026-09-02T13:30:00Z'),
+        open: 45,
+        high: 46,
+        low: 44,
+        close: 45.5,
+        volume: 1_000,
         sourceProvider: 'yahoo',
       },
       {
-        time: Date.parse('2010-10-07T13:30:00Z'),
-        open: 2.1,
-        high: 2.3,
-        low: 2,
-        close: 2.2,
-        volume: 300,
+        time: Date.parse('2026-09-03T13:30:00Z'),
+        open: 44,
+        high: 45,
+        low: 43,
+        close: 44.5,
+        volume: 2_000,
         sourceProvider: 'yahoo',
-      },
-      {
-        time: Date.parse('2021-10-07T13:30:00Z'),
-        open: 23,
-        high: 24,
-        low: 22,
-        close: 23.5,
-        volume: 500,
-        sourceProvider: 'alpaca_sip',
       },
       {
         time: Date.parse('2026-09-04T13:30:00Z'),
@@ -109,428 +138,633 @@ test(
         high: 44.17,
         low: 43.65,
         close: 43.82,
-        volume: 1000,
-        sourceProvider: 'alpaca_sip',
+        volume: 3_000,
+        sourceProvider: 'yahoo',
       },
     ];
-    let splitFetches = 0;
-    let candleFetches = 0;
+    const dailyEnd = canonical.at(-1)!.time;
+    const withoutSource = (rows: SourcedCandle[]) =>
+      rows.map(({ sourceProvider: _provider, ...row }) => row);
+    let splits = [split];
+    let metadataUnavailable = false;
+    let metadataChecks = 0;
+    const barRequests: string[] = [];
     const dependencies: StockAdjustmentDependencies = {
       now: () => now,
       fetchSplits: async () => {
-        splitFetches += 1;
-        return [split];
-      },
-      fetchCandles: async (_symbol, _interval, start, end) => {
-        candleFetches += 1;
-        return {
-          candles: canonical.filter((row) => row.time >= start && row.time <= end),
-          provider: 'alpaca',
-          providers: ['yahoo', 'alpaca'],
-          coverageStart: start,
-          coverageEnd: end,
-          degraded: false,
-        };
+        metadataChecks += 1;
+        if (metadataUnavailable) throw new Error('Metadata temporarily unavailable');
+        return splits;
       },
     };
-    const seed = async () => {
-      await db.query(
-        'truncate public.market_candles, public.stock_adjustment_state, public.stock_adjustment_audit',
+    const checkAdjustment: typeof ensureStockAdjustment = (pool, venue, symbol, signal) =>
+      ensureStockAdjustment(pool, venue, symbol, signal, dependencies);
+    globalThis.fetch = (async (input) => {
+      const url = new URL(String(input));
+      assert.match(url.hostname, /yahoo/);
+      if (url.searchParams.get('range') === 'max') {
+        const events = Object.fromEntries(
+          splits.map((event, index) => [
+            String(index),
+            {
+              date: event.time / 1_000,
+              numerator: event.numerator,
+              denominator: event.denominator,
+            },
+          ]),
+        );
+        return new Response(JSON.stringify(payload(events)), { status: 200 });
+      }
+      const interval = url.searchParams.get('interval') ?? '';
+      barRequests.push(interval);
+      if (interval !== '1d')
+        throw new Error('Historical one-minute data is permanently unavailable');
+      return new Response(
+        JSON.stringify({
+          chart: {
+            error: null,
+            result: [
+              {
+                meta: { symbol: 'MNST' },
+                timestamp: canonical.map((row) => row.time / 1_000),
+                indicators: {
+                  quote: [
+                    {
+                      open: canonical.map((row) => row.open),
+                      high: canonical.map((row) => row.high),
+                      low: canonical.map((row) => row.low),
+                      close: canonical.map((row) => row.close),
+                      volume: canonical.map((row) => row.volume),
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        }),
+        { status: 200 },
       );
-      splitFetches = 0;
-      candleFetches = 0;
-      for (const [index, row] of canonical.entries()) {
-        const stale = index === 0 || index === 2;
+    }) as typeof fetch;
+    const rawDaily = async () =>
+      (
         await db.query(
-          `insert into public.market_candles values
-        ('stocks', 'MNST', '1d', $1, $2, $3, $4, $5, $6, $7, '2026-08-01')`,
+          `select time, open, high, low, close, volume, source_provider as "sourceProvider", adjustment_epoch as "adjustmentEpoch"
+     from public.market_candles where symbol = 'MNST' and interval = '1d' order by time`,
+        )
+      ).rows;
+    const seed = async () => {
+      await db.query(`truncate public.market_candles, public.market_fetch_windows,
+      public.market_ingestion_state, public.stock_adjustment_state, public.stock_adjustment_audit`);
+      splits = [split];
+      metadataUnavailable = false;
+      metadataChecks = 0;
+      barRequests.length = 0;
+      for (const [index, row] of canonical.entries()) {
+        const multiplier = index === 1 ? 0.5 : 2;
+        await db.query(
+          `insert into public.market_candles
+        (venue, symbol, interval, time, open, high, low, close, volume, source_provider)
+        values ('stocks', 'MNST', '1d', $1, $2, $3, $4, $5, $6, 'alpaca_sip')`,
           [
             row.time,
-            row.open * (stale ? 2 : 1),
-            row.high * (stale ? 2 : 1),
-            row.low * (stale ? 2 : 1),
-            row.close * (stale ? 2 : 1),
-            row.volume / (stale ? 2 : 1),
-            index === 0 ? 'legacy' : row.sourceProvider,
+            row.open * multiplier,
+            row.high * multiplier,
+            row.low * multiplier,
+            row.close * multiplier,
+            row.volume,
           ],
         );
       }
+      await db.query(
+        `insert into public.market_candles
+      (venue, symbol, interval, time, open, high, low, close, volume, source_provider)
+      values ('stocks', 'MNST', '1m', $1, 20, 21, 19, 20, 100, 'yahoo')`,
+        [Date.parse('2010-10-07T13:30:00Z')],
+      );
     };
-    const stored = async () =>
-      (
-        await db.query(`select time, open, high, low, close, volume,
-    source_provider as "sourceProvider" from public.market_candles order by time`)
-      ).rows;
+    const request = {
+      venue: 'stocks' as const,
+      symbol: 'MNST',
+      interval: '1d' as const,
+      limit: 3,
+      end: dailyEnd,
+      refreshTail: true,
+    };
     try {
       await t.test(
-        'initial mixed basis repairs complete provider tuples, caches checks, and rejects old pages',
+        'cold deploy establishes metadata without fetching any stored interval',
         async () => {
           await seed();
-          assert.equal(
-            await ensureStockAdjustment(db, 'stocks', 'MNST', undefined, dependencies),
-            1,
+          const before = await rawDaily();
+          assert.equal(await checkAdjustment(db, 'stocks', 'MNST'), 1);
+          assert.equal(metadataChecks, 1);
+          assert.deepEqual(barRequests, []);
+          assert.deepEqual(await rawDaily(), before, 'baseline never rewrites all stored history');
+          assert.deepEqual(await selectLatestCandles(db, 'stocks', 'MNST', '1d', dailyEnd, 3), []);
+          const server = createServer(db, { checkAdjustment });
+          server.listen(0, '127.0.0.1');
+          await once(server, 'listening');
+          try {
+            const address = server.address();
+            assert.ok(address && typeof address === 'object');
+            const response = await originalFetch(
+              `http://127.0.0.1:${address.port}/candles?venue=stocks&symbol=MNST&interval=1d&limit=3&endTime=${dailyEnd}&refreshTail=true`,
+            );
+            assert.equal(response.status, 200);
+            assert.equal(response.headers.get('x-stock-adjustment-epoch'), '1');
+            assert.equal(response.headers.get('x-market-data-refresh'), 'fresh');
+            assert.deepEqual(
+              await response.json(),
+              canonical.map((row) => [
+                row.time,
+                row.open,
+                row.high,
+                row.low,
+                row.close,
+                row.volume,
+              ]),
+            );
+          } finally {
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+          }
+          assert.deepEqual(
+            barRequests,
+            ['1d'],
+            'unavailable old one-minute history cannot block daily bootstrap',
           );
-          assert.deepEqual(await stored(), canonical);
-          const fetched = candleFetches;
-          assert.ok(fetched > 0);
-          assert.equal(
-            await ensureStockAdjustment(db, 'stocks', 'MNST', undefined, dependencies),
-            1,
+          assert.deepEqual(
+            await rawDaily(),
+            canonical.map((row) => ({ ...row, adjustmentEpoch: 1 })),
           );
-          assert.equal(splitFetches, 2);
-          assert.equal(candleFetches, fetched);
-          await assert.rejects(
-            upsertCandles(db, 'stocks', 'MNST', '1d', [{ ...canonical[0], close: 2 }], 0),
-            StockAdjustmentPendingError,
-          );
-          assert.deepEqual(await stored(), canonical);
           assert.equal(
-            (await db.query('select replacements from public.stock_adjustment_audit')).rows[0]
-              .replacements.length,
-            2,
+            (
+              await db.query(
+                `select adjustment_epoch from public.market_candles where interval = '1m'`,
+              )
+            ).rows[0].adjustment_epoch,
+            null,
           );
         },
       );
+
       await t.test(
-        'a dormant symbol detects a split beyond the eight-day tail correction',
+        'failed-deploy pending baseline recovers without a whole-symbol candle scan',
         async () => {
           await seed();
           await db.query(
-            `insert into public.stock_adjustment_state (symbol, signature, epoch, checked_at)
-        values ('MNST', $1, 4, '2026-07-01')`,
-            [stockSplitSignature([])],
+            `insert into public.stock_adjustment_state (symbol, pending) values ('MNST', true)`,
           );
-          assert.equal(
-            await ensureStockAdjustment(db, 'stocks', 'MNST', undefined, dependencies),
-            5,
+          const result = await getLakeCandles(db, request, checkAdjustment);
+          assert.equal(result.adjustmentEpoch, 1);
+          assert.deepEqual(result.candles, withoutSource(canonical));
+          assert.deepEqual(barRequests, ['1d']);
+          assert.deepEqual(
+            (await db.query('select epoch, pending from public.stock_adjustment_state')).rows,
+            [{ epoch: 1, pending: false }],
           );
-          assert.deepEqual(await stored(), canonical);
         },
       );
+
       await t.test(
-        'an observed split bypasses a still-fresh check before any new row is accepted',
+        'old-epoch empty evidence and live claims cannot suppress a fresh daily fetch',
         async () => {
           await seed();
-          await db.query(
-            `insert into public.stock_adjustment_state (symbol, signature, epoch, checked_at)
-        values ('MNST', $1, 0, to_timestamp($2 / 1000.0))`,
-            [stockSplitSignature([]), now],
-          );
-          assert.equal(
-            await ensureStockAdjustment(db, 'stocks', 'MNST', undefined, dependencies),
-            0,
-          );
-          assert.equal(splitFetches, 0);
-          await assert.rejects(
-            verifyFetchedStockAdjustment(
-              db,
-              'stocks',
-              'MNST',
-              0,
-              { splitEvents: [split] },
-              undefined,
-              dependencies,
-            ),
-            StockAdjustmentPendingError,
-          );
-          assert.deepEqual(await stored(), canonical);
-          const fetched = candleFetches;
-          await verifyFetchedStockAdjustment(
+          await logFetchWindow(db, 'stocks', 'MNST', '1d', 'yahoo', -3, -3, 0, 0);
+          await logFetchWindow(db, 'stocks', 'MNST', '1d', 'alpaca', -3, -3, 0, 0);
+          const priorClaim = await claimFetchWindow(
             db,
             'stocks',
             'MNST',
-            1,
-            { splitEvents: [split], splitEventCoverage: { start: now - 60_000, end: now + 1000 } },
-            undefined,
-            dependencies,
+            '1d',
+            'yahoo',
+            -3,
+            -3,
+            now,
+            60_000,
+            0,
           );
-          assert.equal(splitFetches, 2);
-          await verifyFetchedStockAdjustment(db, 'stocks', 'MNST', 1, {}, undefined, dependencies);
-          assert.equal(splitFetches, 3, 'SIP-only pages check event metadata before writing');
-          assert.equal(candleFetches, fetched, 'unchanged events never re-fetch old candles');
+          assert.ok(priorClaim);
+          const result = await getLakeCandles(db, request, checkAdjustment);
+          assert.deepEqual(result.candles, withoutSource(canonical));
+          assert.deepEqual(barRequests, ['1d']);
+          const rows = (
+            await db.query(`select adjustment_epoch, claim_token from public.market_fetch_windows
+        where provider = 'yahoo' and window_start = -3 and window_end = -3`)
+          ).rows;
+          assert.deepEqual(rows, [{ adjustment_epoch: 1, claim_token: null }]);
+          assert.equal(
+            await wasWindowFetchedRecently(db, 'stocks', 'MNST', '1d', 'yahoo', -3, -3, 60_000, 1),
+            true,
+          );
+          assert.equal(
+            await wasWindowFetchedRecently(db, 'stocks', 'MNST', '1d', 'yahoo', -3, -3, 60_000, 0),
+            false,
+          );
+          await logFetchWindow(db, 'stocks', 'MNST', '1d', 'yahoo', 1, dailyEnd, 3, 0);
+          await logFetchWindow(db, 'stocks', 'MNST', '1d', 'yahoo', 1, dailyEnd, 3, 1);
+          assert.equal(
+            await wasWindowFetchedRecently(
+              db,
+              'stocks',
+              'MNST',
+              '1d',
+              'yahoo',
+              1,
+              dailyEnd,
+              60_000,
+              1,
+            ),
+            true,
+          );
+          await logFetchWindow(db, 'stocks', 'MNST', '1d', 'yahoo', 1, dailyEnd, 0, 0);
+          assert.equal(
+            await wasWindowFetchedRecently(
+              db,
+              'stocks',
+              'MNST',
+              '1d',
+              'yahoo',
+              1,
+              dailyEnd,
+              60_000,
+              1,
+            ),
+            true,
+            'late older evidence cannot downgrade the current epoch',
+          );
+          const currentClaim = await claimFetchWindow(
+            db,
+            'stocks',
+            'MNST',
+            '1d',
+            'yahoo',
+            2,
+            dailyEnd,
+            now,
+            60_000,
+            1,
+          );
+          assert.ok(currentClaim);
+          assert.equal(
+            await claimFetchWindow(
+              db,
+              'stocks',
+              'MNST',
+              '1d',
+              'yahoo',
+              2,
+              dailyEnd,
+              now,
+              60_000,
+              0,
+            ),
+            null,
+            'a stale worker cannot steal a current-epoch live claim',
+          );
         },
       );
-      for (const [name, end] of [
-        ['historical Yahoo page', now - 86_400_000],
-        ['slow response at the exclusive event boundary', now],
-      ] as const) {
-        await t.test(`${name} cannot use an empty event subset to skip a new split`, async () => {
+
+      await t.test(
+        'old progress and unavailable markers cannot suppress or contaminate verified bounded recovery',
+        async () => {
           await seed();
           await db.query(
-            `insert into public.stock_adjustment_state (symbol, signature, epoch, checked_at)
-            values ('MNST', $1, 3, to_timestamp($2 / 1000.0))`,
-            [stockSplitSignature([]), now - 60_000],
+            `insert into public.market_ingestion_state
+        (venue, symbol, interval, oldest_time, newest_time, tail_cursor, tail_provider, tail_contiguous, unavailable_until, adjustment_epoch)
+        values ('stocks', 'MNST', '1d', 1, $1, $1, 'yahoo', true, clock_timestamp() + interval '1 day', 0)`,
+            [now + 86_400_000],
           );
-          const observation = {
-            splitEvents: [],
-            splitEventCoverage: { start: now - 2 * 86_400_000, end },
-          };
+          await checkAdjustment(db, 'stocks', 'MNST');
+          assert.deepEqual(await getIngestionState(db, 'stocks', 'MNST', '1d'), {
+            oldestTime: null,
+            newestTime: null,
+            tailCursor: null,
+            tailProvider: null,
+            tailContiguous: true,
+            unavailableUntil: null,
+          });
+          const result = await getLakeCandles(db, request, checkAdjustment);
+          assert.deepEqual(result.candles, withoutSource(canonical));
+          const verified = await getIngestionState(db, 'stocks', 'MNST', '1d');
+          assert.equal(verified.oldestTime, canonical[0].time);
+          assert.equal(verified.newestTime, dailyEnd);
+          assert.equal(verified.unavailableUntil, null);
+          await updateTailCursor(db, 'stocks', 'MNST', '1d', now + 86_400_000, 'yahoo', true, 0);
+          await markSeriesUnavailable(db, 'stocks', 'MNST', '1d', 'yahoo', now + 86_400_000, 0);
+          assert.equal(
+            await updateIngestionState(db, 'stocks', 'MNST', '1d', 1, now, 1, now, 86_400_000, 0),
+            false,
+          );
+          assert.deepEqual(
+            await getIngestionState(db, 'stocks', 'MNST', '1d'),
+            verified,
+            'late old workers cannot restore obsolete progress',
+          );
+        },
+      );
+
+      await t.test(
+        'a new epoch invalidates old rows and rejects an in-flight previous-epoch write',
+        async () => {
+          await seed();
+          const initial = await getLakeCandles(db, request, checkAdjustment);
+          let release: () => void = () => {};
+          const gate = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          const delayedWrite = gate.then(() =>
+            upsertCandles(db, 'stocks', 'MNST', '1d', canonical, initial.adjustmentEpoch),
+          );
+          await db.query(`update public.stock_adjustment_state set checked_at = null`);
+          splits = [...splits, { time: now - 1_000, numerator: 3, denominator: 1 }];
+          assert.equal(await checkAdjustment(db, 'stocks', 'MNST'), 2);
+          assert.deepEqual(await selectRangeCandles(db, 'stocks', 'MNST', '1d', 1, now), []);
+          const rejected = assert.rejects(delayedWrite, StockAdjustmentPendingError);
+          release();
+          await rejected;
+          assert.ok((await rawDaily()).every((row) => row.adjustmentEpoch === 1));
+          await upsertCandles(db, 'stocks', 'MNST', '1d', canonical, 2);
+          assert.deepEqual(
+            await selectLatestCandles(db, 'stocks', 'MNST', '1d', dailyEnd, 3),
+            withoutSource(canonical),
+          );
+        },
+      );
+
+      await t.test(
+        'newly observed splits bypass a fresh metadata TTL without fetching other intervals',
+        async () => {
+          await seed();
+          await getLakeCandles(db, request, checkAdjustment);
+          splits = [...splits, { time: now - 1_000, numerator: 3, denominator: 1 }];
+          const requestsBefore = barRequests.length;
           await assert.rejects(
             verifyFetchedStockAdjustment(
               db,
               'stocks',
               'MNST',
-              3,
-              observation,
+              1,
+              {
+                splitEvents: splits,
+                splitEventCoverage: { start: 0, end: now },
+              },
               undefined,
               dependencies,
             ),
             (error: unknown) =>
-              error instanceof StockAdjustmentPendingError && error.adjustmentEpoch === 4,
+              error instanceof StockAdjustmentPendingError && error.adjustmentEpoch === 2,
           );
-          assert.deepEqual(await stored(), canonical);
-          assert.equal(splitFetches, 2);
-          const fetched = candleFetches;
-          await verifyFetchedStockAdjustment(
-            db,
-            'stocks',
-            'MNST',
-            4,
-            observation,
-            undefined,
-            dependencies,
-          );
-          assert.equal(splitFetches, 3, 'historical coverage requires a fresh compact check');
-          assert.equal(
-            candleFetches,
-            fetched,
-            'known splits do not cause repeated historical repair',
-          );
-        });
-      }
+          assert.equal(barRequests.length, requestsBefore);
+          assert.deepEqual(await selectLatestCandles(db, 'stocks', 'MNST', '1d', dailyEnd, 3), []);
+        },
+      );
+
       await t.test(
-        'a missing canonical row leaves all history untouched and pending for retry',
+        'metadata outage serves only established current rows as degraded and forbids unverified writes',
         async () => {
           await seed();
-          const before = await stored();
-          await assert.rejects(
-            ensureStockAdjustment(db, 'stocks', 'MNST', undefined, {
-              ...dependencies,
-              fetchCandles: async (...args) => {
-                const result = await dependencies.fetchCandles(...args);
-                return {
-                  ...result,
-                  candles: result.candles.filter((row) => row.time !== canonical[2].time),
-                };
-              },
-            }),
-            StockAdjustmentPendingError,
+          await getLakeCandles(db, request, checkAdjustment);
+          const before = await rawDaily();
+          const requestsBefore = barRequests.length;
+          await db.query(
+            `update public.stock_adjustment_state set checked_at = to_timestamp($1 / 1000.0)`,
+            [now - 16 * 60_000],
           );
-          assert.deepEqual(await stored(), before);
-          assert.deepEqual(
-            (await db.query('select epoch, pending from public.stock_adjustment_state')).rows,
-            [{ epoch: 0, pending: true }],
-          );
-          await assert.rejects(
-            upsertCandles(db, 'stocks', 'MNST', '1d', [canonical[0]], 0),
-            StockAdjustmentPendingError,
-          );
+          metadataUnavailable = true;
+          const result = await getLakeCandles(db, request, checkAdjustment);
+          assert.equal(result.adjustmentEpoch, 1);
+          assert.equal(result.refresh, 'degraded');
+          assert.deepEqual(result.candles, withoutSource(canonical));
           assert.equal(
-            await ensureStockAdjustment(db, 'stocks', 'MNST', undefined, dependencies),
+            barRequests.length,
+            requestsBefore,
+            'metadata failure must not fetch or tag new bars',
+          );
+          await assert.rejects(
+            upsertCandles(db, 'stocks', 'MNST', '1d', canonical, 1),
+            StockAdjustmentPendingError,
+          );
+          assert.deepEqual(await rawDaily(), before);
+          metadataUnavailable = false;
+          assert.equal(
+            await checkAdjustment(db, 'stocks', 'MNST'),
             1,
+            'metadata recovery does not fabricate a new adjustment',
           );
         },
       );
+
       await t.test(
-        'a second action arriving during staging prevents a mixed-basis commit',
+        'metadata timeout returns verified cached rows within the gateway budget and releases its lease',
+        { timeout: 8_000 },
         async () => {
           await seed();
-          const before = await stored();
-          let checks = 0;
-          await assert.rejects(
-            ensureStockAdjustment(db, 'stocks', 'MNST', undefined, {
-              ...dependencies,
-              fetchSplits: async () => (++checks === 1 ? [split] : [{ ...split, numerator: 3 }]),
-            }),
-            StockAdjustmentPendingError,
-          );
-          assert.deepEqual(await stored(), before);
-          assert.equal(
-            (await db.query('select count(*)::int as count from stock_adjustment_audit')).rows[0]
-              .count,
-            0,
-          );
-        },
-      );
-      await t.test(
-        'a pending event observed during a metadata check survives its stale publication',
-        async () => {
-          await seed();
-          assert.equal(
-            await ensureStockAdjustment(db, 'stocks', 'MNST', undefined, dependencies),
-            1,
-          );
+          await getLakeCandles(db, request, checkAdjustment);
+          const before = await rawDaily();
+          const requestsBefore = barRequests.length;
           await db.query('update public.stock_adjustment_state set checked_at = null');
-          let release: () => void = () => {};
-          const gate = new Promise<void>((resolve) => {
-            release = resolve;
-          });
-          let entered: () => void = () => {};
-          const ready = new Promise<void>((resolve) => {
-            entered = resolve;
-          });
-          const checking = ensureStockAdjustment(db, 'stocks', 'MNST', undefined, {
-            ...dependencies,
-            fetchSplits: async () => {
-              entered();
-              await gate;
-              return [split];
+          let aborted = false;
+          const slowDependencies: StockAdjustmentDependencies = {
+            now: () => now,
+            fetchSplits: async (_symbol, timeoutMs, _now, signal) => {
+              assert.ok(timeoutMs <= 3_000);
+              assert.ok(signal);
+              return new Promise((_, reject) => {
+                signal.addEventListener(
+                  'abort',
+                  () => {
+                    aborted = true;
+                    reject(signal.reason);
+                  },
+                  { once: true },
+                );
+              });
             },
-          });
-          await ready;
-          try {
-            await assert.rejects(
-              verifyFetchedStockAdjustment(
-                db,
-                'stocks',
-                'MNST',
-                1,
-                { splitEvents: [{ ...split, time: now - 1000, numerator: 3 }] },
-                undefined,
-                dependencies,
-              ),
-              StockAdjustmentPendingError,
-            );
-          } finally {
-            release();
-          }
-          await assert.rejects(checking, StockAdjustmentPendingError);
+          };
+          const started = performance.now();
+          const result = await getLakeCandles(db, request, (pool, venue, symbol, signal) =>
+            ensureStockAdjustment(pool, venue, symbol, signal, slowDependencies),
+          );
+          assert.ok(aborted, 'the metadata operation receives its total deadline signal');
+          assert.ok(
+            performance.now() - started < 6_000,
+            'degraded fallback fits the gateway deadline',
+          );
+          assert.equal(result.adjustmentEpoch, 1);
+          assert.equal(result.refresh, 'degraded');
+          assert.deepEqual(result.candles, withoutSource(canonical));
+          assert.equal(barRequests.length, requestsBefore);
+          assert.deepEqual(await rawDaily(), before);
           assert.deepEqual(
             (
               await db.query(
-                'select epoch, pending, lease_token from public.stock_adjustment_state',
+                'select lease_token, lease_expires_at, pending from public.stock_adjustment_state',
               )
             ).rows,
-            [{ epoch: 1, pending: true, lease_token: null }],
+            [{ lease_token: null, lease_expires_at: null, pending: false }],
           );
-          assert.deepEqual(await stored(), canonical);
         },
       );
+
       await t.test(
-        'concurrent checks use one lease, and a repair continues after the chart disconnects',
+        'late historical-response metadata failure preserves cached rows without persisting new bars',
         async () => {
           await seed();
-          let release: () => void = () => {};
-          const gate = new Promise<void>((resolve) => {
-            release = resolve;
-          });
-          let started: () => void = () => {};
-          const ready = new Promise<void>((resolve) => {
-            started = resolve;
-          });
-          const controller = new AbortController();
-          const repair = ensureStockAdjustment(db, 'stocks', 'MNST', controller.signal, {
-            ...dependencies,
-            fetchCandles: async (...args) => {
-              started();
-              await gate;
-              return dependencies.fetchCandles(...args);
-            },
-          });
-          await ready;
-          await assert.rejects(
-            ensureStockAdjustment(db, 'stocks', 'MNST', undefined, dependencies),
-            StockAdjustmentPendingError,
-          );
-          controller.abort();
-          release();
-          assert.equal(await repair, 1);
-          assert.deepEqual(await stored(), canonical);
+          await getLakeCandles(db, request, checkAdjustment);
+          const before = await rawDaily();
+          const requestsBefore = barRequests.length;
+          await db.query('truncate public.market_fetch_windows');
+          const providerFetch = globalThis.fetch;
+          globalThis.fetch = (async (input, init) => {
+            const url = new URL(String(input));
+            if (url.searchParams.get('range') === 'max') {
+              throw new Error('Metadata failed after the historical candle response');
+            }
+            const response = await providerFetch(input, init);
+            const body = await response.json();
+            body.chart.result[0].indicators.quote[0].volume = [9_001, 9_002, 9_003];
+            return new Response(JSON.stringify(body), { status: 200 });
+          }) as typeof fetch;
+          try {
+            const result = await getLakeCandles(db, request, checkAdjustment);
+            assert.equal(result.adjustmentEpoch, 1);
+            assert.equal(result.refresh, 'degraded');
+            assert.deepEqual(result.candles, withoutSource(canonical));
+            assert.ok(
+              barRequests.length > requestsBefore,
+              'failure occurs after bars were fetched',
+            );
+            assert.deepEqual(
+              await rawDaily(),
+              before,
+              'unverified fetched volumes are never written',
+            );
+            const state = (
+              await db.query(
+                'select pending, checked_at from public.stock_adjustment_state where symbol = $1',
+                ['MNST'],
+              )
+            ).rows[0];
+            assert.deepEqual(state, { pending: false, checked_at: null });
+          } finally {
+            globalThis.fetch = providerFetch;
+          }
         },
       );
+
       await t.test(
-        'historical HTTP reads return the epoch; pending repairs return retryable 503',
+        'metadata failure cannot expose unverified legacy rows or a known pending action',
         async () => {
-          let externalSplitObserved = false;
+          await seed();
+          metadataUnavailable = true;
+          await assert.rejects(
+            getLakeCandles(db, request, checkAdjustment),
+            StockAdjustmentPendingError,
+          );
+          assert.deepEqual(barRequests, []);
+          metadataUnavailable = false;
+          await getLakeCandles(db, request, checkAdjustment);
+          await db.query(`update public.stock_adjustment_state set pending = true`);
+          metadataUnavailable = true;
+          await assert.rejects(
+            getLakeCandles(db, request, checkAdjustment),
+            StockAdjustmentPendingError,
+          );
+        },
+      );
+
+      await t.test(
+        'external HTTP writes require a matching verified epoch, including during metadata outage',
+        async () => {
+          await seed();
+          await getLakeCandles(db, request, checkAdjustment);
           const server = createServer(db, {
-            checkAdjustment: (pool, venue, symbol, signal) =>
-              ensureStockAdjustment(pool, venue, symbol, signal, dependencies),
+            checkAdjustment,
             verifyAdjustment: (pool, venue, symbol, epoch, observation, signal) =>
-              verifyFetchedStockAdjustment(pool, venue, symbol, epoch, observation, signal, {
-                ...dependencies,
-                fetchSplits: async () => {
-                  splitFetches += 1;
-                  return externalSplitObserved ? [split, { ...split, time: now - 1 }] : [split];
-                },
-              }),
+              verifyFetchedStockAdjustment(
+                pool,
+                venue,
+                symbol,
+                epoch,
+                observation,
+                signal,
+                dependencies,
+              ),
           });
           server.listen(0, '127.0.0.1');
           await once(server, 'listening');
           try {
             const address = server.address();
             assert.ok(address && typeof address === 'object');
-            const url = `http://127.0.0.1:${address.port}/candles?venue=stocks&symbol=MNST&interval=1d&limit=4&endTime=${canonical[3].time}`;
-            const response = await fetch(url);
-            assert.equal(response.status, 200);
-            assert.equal(response.headers.get('x-stock-adjustment-epoch'), '1');
-            assert.equal((await response.json()).length, 4);
-            const ingest = `http://127.0.0.1:${address.port}/ingest`;
+            const url = `http://127.0.0.1:${address.port}/ingest`;
             const body = {
               venue: 'stocks',
               symbol: 'MNST',
               interval: '1d',
-              candles: [[now, 1, 2, 1, 2, 10]],
+              candles: [[dailyEnd + 86_400_000, 43, 44, 42, 43, 1_000]],
             };
-            const missingEpoch = await fetch(ingest, {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify(body),
-            });
-            assert.equal(missingEpoch.status, 400);
-            const staleEpoch = await fetch(ingest, {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ ...body, adjustmentEpoch: 0 }),
-            });
-            assert.equal(staleEpoch.status, 409);
-            assert.equal(staleEpoch.headers.get('x-stock-adjustment-epoch'), '1');
+            const post = (adjustmentEpoch?: number) =>
+              originalFetch(url, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                  ...body,
+                  ...(adjustmentEpoch === undefined ? {} : { adjustmentEpoch }),
+                }),
+              });
+            assert.equal((await post()).status, 400);
+            const stale = await post(0);
+            assert.equal(stale.status, 409);
+            assert.equal(stale.headers.get('x-stock-adjustment-epoch'), '1');
+            await db.query(`update public.stock_adjustment_state set checked_at = null`);
+            metadataUnavailable = true;
+            const unavailable = await post(1);
+            assert.equal(unavailable.status, 503);
+            assert.equal(unavailable.headers.get('x-stock-adjustment-pending'), 'true');
             assert.equal(
-              (await stored()).length,
-              4,
-              'an obsolete producer cannot insert missing keys',
+              (await rawDaily()).length,
+              3,
+              'no external rows survive an unverified metadata check',
             );
-
-            const checksBeforeIngest = splitFetches;
-            const currentEpoch = await fetch(ingest, {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ ...body, candles: [], adjustmentEpoch: 1 }),
-            });
-            assert.equal(currentEpoch.status, 200);
-            assert.ok(
-              splitFetches > checksBeforeIngest,
-              'external data requires fresh event metadata',
-            );
-            await db.query(`update public.stock_adjustment_state set pending = true, lease_token = 'other',
-          lease_expires_at = clock_timestamp() + interval '1 minute'`);
-            const pending = await fetch(url);
-            assert.equal(pending.status, 503);
-            assert.equal(pending.headers.get('x-stock-adjustment-pending'), 'true');
-            assert.equal(pending.headers.get('x-stock-adjustment-epoch'), '1');
-            await db.query(`update public.stock_adjustment_state
-        set pending = false, lease_token = null, lease_expires_at = null`);
-            externalSplitObserved = true;
-            const newSplit = await fetch(ingest, {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ ...body, adjustmentEpoch: 1 }),
-            });
-            assert.equal(newSplit.status, 503);
-            assert.equal(newSplit.headers.get('x-stock-adjustment-epoch'), '2');
-            assert.equal(
-              (await stored()).length,
-              4,
-              'a split during the metadata TTL rejects external rows',
-            );
+            metadataUnavailable = false;
+            assert.equal((await post(1)).status, 200);
+            assert.equal((await rawDaily()).at(-1).adjustmentEpoch, 1);
           } finally {
             await new Promise<void>((resolve) => server.close(() => resolve()));
           }
         },
       );
-    } finally {
-      await db.query(
-        'drop table public.stock_adjustment_audit, public.stock_adjustment_state, public.market_candles',
+
+      await t.test(
+        'epoch advancement replaces legacy SIP but preserves SIP priority within the current epoch',
+        async () => {
+          await seed();
+          await getLakeCandles(db, request, checkAdjustment);
+          const sip = { ...canonical[0], sourceProvider: 'alpaca_sip' as const, volume: 9_999 };
+          await upsertCandles(db, 'stocks', 'MNST', '1d', [sip], 1);
+          assert.equal(await upsertCandles(db, 'stocks', 'MNST', '1d', [canonical[0]], 1), 0);
+          assert.equal((await rawDaily())[0].volume, 9_999);
+          await upsertCandles(db, 'stocks', 'MNST', '1d', [{ ...sip, close: sip.close + 0.1 }]);
+          assert.equal(
+            (await rawDaily())[0].adjustmentEpoch,
+            null,
+            'unverified maintenance cannot retain a verified tag',
+          );
+          assert.deepEqual(
+            await selectLatestCandles(db, 'stocks', 'MNST', '1d', dailyEnd, 3),
+            withoutSource(canonical.slice(1)),
+          );
+        },
       );
+    } finally {
+      globalThis.fetch = originalFetch;
+      Date.now = originalNow;
+      credentialKeys.forEach((key, index) => {
+        if (credentials[index] === undefined) delete process.env[key];
+        else process.env[key] = credentials[index];
+      });
+      await db.query(`drop table public.stock_adjustment_audit, public.stock_adjustment_state,
+      public.market_candles, public.market_fetch_windows, public.market_ingestion_state`);
       await db.end();
     }
   },

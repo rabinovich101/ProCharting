@@ -547,6 +547,9 @@ gate_app_container() {
       else
         streak=$((streak + 1))
         if ((streak >= APP_READY_CONSECUTIVE)); then
+          if ! market_data_deploy_disabled && [[ -n "${MARKET_DATA_URL:-}" ]]; then
+            probe_stock_candles "http://127.0.0.1:${port}" || return 1
+          fi
           echo "Slot $slot passed readiness ${streak}x at 127.0.0.1:${port}."
           return 0
         fi
@@ -1303,12 +1306,39 @@ deploy_market_data_service() {
   return 1
 }
 
+probe_stock_candles() {
+  local origin="$1" series
+  # Schema health alone misses reads blocked by adjustment work on existing history.
+  for series in 'symbol=AAPL&interval=1d' 'symbol=MNST&interval=5m'; do
+    if ! curl -fsS --include --max-time 20 --header "Host: ${CADDY_PUBLIC_HOST}" \
+      "${origin}/api/stocks?${series}&limit=5&confirm=true" | node -e '
+        let data = "";
+        process.stdin.on("data", (chunk) => data += chunk).on("end", () => {
+          try {
+            const boundary = data.indexOf("\r\n\r\n");
+            if (boundary < 0 || !/^x-candle-confirmed:[ \t]*true\r?$/im.test(data.slice(0, boundary))) {
+              process.exit(1);
+            }
+            const rows = JSON.parse(data.slice(boundary + 4));
+            if (!Array.isArray(rows) || rows.length === 0 || !rows.every((row) =>
+              Array.isArray(row) && row.length >= 6 && row.slice(0, 6).every(Number.isFinite)
+            )) process.exit(1);
+          } catch { process.exit(1); }
+        });
+      '; then
+      echo "ERROR: stock candle read failed at ${origin} (${series})." >&2
+      return 1
+    fi
+  done
+}
+
 probe_deployed_app() {
   probe_caddy_public_route || return 1
   if ! market_data_deploy_disabled && [[ -n "${MARKET_DATA_URL:-}" ]]; then
     curl -fsS --max-time 10 --header "Host: ${CADDY_PUBLIC_HOST}" \
       "http://${HOST}:${PORT}/api/backtester/universe?q=&offset=0&limit=1" |
-      validate_universe_payload
+      validate_universe_payload || return 1
+    probe_stock_candles "http://${HOST}:${PORT}" || return 1
   fi
 }
 

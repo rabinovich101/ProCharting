@@ -537,6 +537,53 @@ test('historical pagination accepts early-1970 timestamps and rejects unsafe bou
   }
 });
 
+test('empty degraded historical windows remain retryable without marking adjustment pending', async () => {
+  const url =
+    'https://app.example.test/api/stocks?symbol=HRETRY&interval=1d&limit=50&endTime=1787319000000';
+  pendingLakeResponse = Promise.resolve(
+    new Response(JSON.stringify([]), {
+      headers: { 'x-market-data-refresh': 'degraded', 'x-stock-adjustment-epoch': '1' },
+    }),
+  );
+  const unavailable = await GET(new Request(url));
+  assert.equal(unavailable.status, 502);
+  assert.equal(unavailable.headers.get('x-market-data-refresh'), 'degraded');
+  assert.equal(unavailable.headers.get('x-candle-confirmed'), 'false');
+  assert.equal(unavailable.headers.get('x-stock-adjustment-epoch'), '1');
+  assert.equal(unavailable.headers.get('x-stock-adjustment-pending'), null);
+  assert.equal((await unavailable.json()).error.code, 'UNAVAILABLE');
+
+  pendingLakeResponse = Promise.resolve(
+    new Response(JSON.stringify([]), {
+      headers: { 'x-market-data-refresh': 'fresh', 'x-stock-adjustment-epoch': '1' },
+    }),
+  );
+  const recovered = await GET(new Request(url));
+  assert.equal(recovered.status, 200);
+  assert.deepEqual(await recovered.json(), []);
+  assert.equal(recovered.headers.get('x-market-data-refresh'), 'not-requested');
+});
+
+test('nonempty degraded historical windows remain displayable at their established epoch', async () => {
+  const candles = [[1_787_319_000_000, 50, 51, 49, 50, 100]];
+  pendingLakeResponse = Promise.resolve(
+    new Response(JSON.stringify(candles), {
+      headers: { 'x-market-data-refresh': 'degraded', 'x-stock-adjustment-epoch': '1' },
+    }),
+  );
+  const response = await GET(
+    new Request(
+      'https://app.example.test/api/stocks?symbol=HPARTIAL&interval=1d&limit=50&endTime=1787319000000',
+    ),
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), candles);
+  assert.equal(response.headers.get('x-market-data-refresh'), 'degraded');
+  assert.equal(response.headers.get('x-candle-confirmed'), 'false');
+  assert.equal(response.headers.get('x-stock-adjustment-epoch'), '1');
+  assert.equal(response.headers.get('x-stock-adjustment-pending'), null);
+});
+
 test('snapshot store validates identity and preserves history across small SSE tails', async () => {
   const values = new Map<string, unknown>();
   const reads = new Map<string, number>();

@@ -165,7 +165,7 @@ export const applyAdjustmentRepair = async (
      )
      update public.market_candles as existing
         set open = incoming.o, high = incoming.h, low = incoming.l,
-            close = incoming.c, volume = incoming.v, source_provider = incoming.provider
+            close = incoming.c, volume = incoming.v, source_provider = incoming.provider, adjustment_epoch = null
        from incoming join matched on matched.time = incoming.t
       where existing.venue = 'stocks' and existing.symbol = $1 and existing.interval = $2
         and existing.time = incoming.t

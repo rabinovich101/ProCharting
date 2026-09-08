@@ -1596,7 +1596,7 @@ test('a settled SIP row survives a lower Yahoo fallback after an Alpaca refresh 
         attemptedVolumes.push(incomingVolume);
 
         const hasPriorityGuard =
-          text.includes('where case excluded.source_provider') &&
+          text.includes('case excluded.source_provider') &&
           text.includes('case existing.source_provider');
         if (
           hasPriorityGuard &&

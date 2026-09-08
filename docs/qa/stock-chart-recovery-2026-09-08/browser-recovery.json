@@ -1,0 +1,58 @@
+{
+  "startedAt": "2026-09-08T14:33:54.779Z",
+  "releaseSha": "c0bebb6475013e82b6761fdf7b8f1f9867f8c0f8",
+  "mockedRequests": 0,
+  "cases": [
+    {
+      "symbol": "MNST",
+      "renderMs": 1374,
+      "candleCount": 300,
+      "feed": [
+        "Feed live"
+      ],
+      "stockResponseStatuses": [
+        200
+      ],
+      "runtimeExceptions": 0,
+      "consoleErrors": 0,
+      "failedStockRequests": 0
+    },
+    {
+      "symbol": "NVDA",
+      "renderMs": 1200,
+      "candleCount": 300,
+      "feed": [
+        "Feed live"
+      ],
+      "stockResponseStatuses": [
+        200
+      ],
+      "runtimeExceptions": 0,
+      "consoleErrors": 0,
+      "failedStockRequests": 0
+    },
+    {
+      "symbol": "MSFT",
+      "renderMs": 1306,
+      "candleCount": 300,
+      "feed": [
+        "Feed live"
+      ],
+      "stockResponseStatuses": [
+        200
+      ],
+      "runtimeExceptions": 0,
+      "consoleErrors": 0,
+      "failedStockRequests": 0
+    }
+  ],
+  "intraday": {
+    "symbol": "MSFT",
+    "interval": "1h",
+    "httpStatus": 200,
+    "durationMs": 787,
+    "rows": 2,
+    "uiCoverage": "Signed-out UI requires an account for other timeframes."
+  },
+  "remainingIssue": "MNST original mixed split basis remains visible on rolled-back release."
+}

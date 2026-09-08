@@ -264,15 +264,18 @@ const getStockCandles = async (request: Request) => {
         symbol,
         adjustmentEpoch: lakeResult.adjustmentEpoch ?? 0,
       });
-      return NextResponse.json(lakeResult.candles, {
-        headers: candleHeaders({
-          ageMs: 0,
-          cache: 'miss',
-          confirmed: false,
-          refresh: 'not-requested',
-          adjustmentEpoch: lakeResult.adjustmentEpoch,
-        }),
+      const headers = candleHeaders({
+        ageMs: 0,
+        cache: 'miss',
+        confirmed: false,
+        refresh: lakeResult.refresh === 'degraded' ? 'degraded' : 'not-requested',
+        adjustmentEpoch: lakeResult.adjustmentEpoch,
       });
+      // An empty degraded window cannot establish the end of chart history.
+      if (lakeResult.refresh === 'degraded' && lakeResult.candles.length === 0) {
+        return apiErrorResponse('Stock market data is temporarily unavailable.', 502, { headers });
+      }
+      return NextResponse.json(lakeResult.candles, { headers });
     }
     request.signal.throwIfAborted();
     assertStockAdjustmentCurrent(createStockCandleSnapshotIdentity({ venue, symbol, interval }));

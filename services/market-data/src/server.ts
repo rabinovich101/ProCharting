@@ -627,7 +627,7 @@ const handleIngest = async (
   if (candles.length > 0) {
     // External producers prove that the series is available, but not that their
     // payload connects to the lake's provider-certified contiguous anchor.
-    await clearSeriesUnavailable(db, venue, symbol, interval);
+    await clearSeriesUnavailable(db, venue, symbol, interval, adjustmentEpoch);
   }
   return sendJson(res, 200, { upserted });
 };

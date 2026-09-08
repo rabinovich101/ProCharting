@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url';
 
 import { config } from './config.ts';
 import { ensureStockAdjustment, verifyFetchedStockAdjustment } from './stock-adjustments.ts';
+import { StockAdjustmentPendingError } from './stock-adjustment-types.ts';
 import {
   createDb,
   findRecentEmptyWindowCoveringEnd,
@@ -226,9 +227,9 @@ export const backfillSeries = async (
   overrides: BackfillDependencyOverrides = {},
 ): Promise<void> => {
   const dependencies = { ...DEFAULT_BACKFILL_DEPENDENCIES, ...overrides };
+  const adjustmentEpoch = await dependencies.ensureStockAdjustment(db, args.venue, symbol);
   const state = await dependencies.getIngestionState(db, args.venue, symbol, interval);
   const providerMode = dependencies.getStockProviderMode(symbol, interval);
-  let adjustmentEpoch: number | undefined;
   if (
     state.tailProvider === providerMode &&
     state.unavailableUntil !== null &&
@@ -241,7 +242,8 @@ export const backfillSeries = async (
 
   const fetchSeriesWindow = async (start: number, end: number): Promise<StockCandleFetchResult> => {
     try {
-      adjustmentEpoch = await dependencies.ensureStockAdjustment(db, args.venue, symbol);
+      const currentEpoch = await dependencies.ensureStockAdjustment(db, args.venue, symbol);
+      if (currentEpoch !== adjustmentEpoch) throw new StockAdjustmentPendingError(currentEpoch);
       const result = await dependencies.fetchStockCandlesWithProvider(
         symbol,
         interval,
@@ -250,13 +252,7 @@ export const backfillSeries = async (
         10_000,
         config.fetchTimeoutMs,
       );
-      await verifyFetchedStockAdjustment(
-        db,
-        args.venue,
-        symbol,
-        adjustmentEpoch,
-        result,
-      );
+      await verifyFetchedStockAdjustment(db, args.venue, symbol, adjustmentEpoch, result);
       return {
         ...result,
         candles: filterValidProviderCandles(result.candles, {
@@ -312,6 +308,7 @@ export const backfillSeries = async (
           initialResult.coverageStart,
           initialResult.coverageEnd,
           INTERVAL_MS[interval],
+          adjustmentEpoch,
         );
       }
       if (hasCoverage) {
@@ -323,6 +320,7 @@ export const backfillSeries = async (
           initialResult.coverageEnd,
           initialResult.provider,
           true,
+          adjustmentEpoch,
         );
       }
     }
@@ -375,6 +373,7 @@ export const backfillSeries = async (
           tailResult.coverageStart,
           tailResult.coverageEnd,
           INTERVAL_MS[interval],
+          adjustmentEpoch,
         );
       }
       if (!hasCoverage) break;
@@ -386,6 +385,7 @@ export const backfillSeries = async (
         tailResult.coverageEnd,
         tailResult.provider,
         tailContiguous,
+        adjustmentEpoch,
       );
 
       if (
@@ -433,6 +433,7 @@ export const backfillSeries = async (
         'yahoo',
         end,
         EMPTY_HISTORY_CACHE_MS,
+        adjustmentEpoch,
       );
       if (cachedEmptyWindow !== null) {
         if (cachedEmptyWindow.start <= start) {
@@ -460,6 +461,7 @@ export const backfillSeries = async (
           historyResult.coverageStart,
           historyResult.coverageEnd,
           0,
+          adjustmentEpoch,
         );
       }
       if (hasCoverage && historyResult.coverageStart > start) {
@@ -490,6 +492,7 @@ export const backfillSeries = async (
       historyResult.coverageStart,
       historyResult.coverageEnd,
       INTERVAL_MS[interval],
+      adjustmentEpoch,
     );
     total += upserted;
     console.log(
@@ -511,6 +514,7 @@ export const backfillSeries = async (
         interval,
         lastFetchProvider,
         dependencies.now() + UNAVAILABLE_RETRY_MS,
+        adjustmentEpoch,
       );
     }
     throw new SeriesBackfillError(

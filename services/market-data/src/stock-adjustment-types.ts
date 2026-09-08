@@ -1,3 +1,5 @@
+export const STOCK_ADJUSTMENT_CHECK_INTERVAL_MS = 15 * 60_000;
+
 export interface StockSplit {
   time: number;
   numerator: number;

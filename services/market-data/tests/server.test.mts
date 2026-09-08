@@ -245,7 +245,7 @@ test('nonempty external ingest clears unavailability without changing certified 
     assert.match(queries[0]!.text, /insert into public\.market_candles/);
     assert.deepEqual(queries[0]!.values?.[9], ['external']);
     assert.match(queries[1]!.text, /set unavailable_until = null/);
-    assert.deepEqual(queries[1]!.values, ['stocks', 'AAPL', '1d']);
+    assert.deepEqual(queries[1]!.values, ['stocks', 'AAPL', '1d', null]);
     assert.doesNotMatch(queries[1]!.text, /oldest_time\s*=/);
     assert.doesNotMatch(queries[1]!.text, /newest_time\s*=/);
     assert.doesNotMatch(queries[1]!.text, /tail_cursor\s*=/);

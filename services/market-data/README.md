@@ -1,5 +1,11 @@
 # ProCharting Market Data Lake
 
+> **BLOCKED candidate, not release-ready:** this branch prototypes row adjustment
+> epochs after the 2026-09-08 stock chart incident. Its migration is not approved
+> for production. Read the rollout blockers below before using this branch's
+> stock-data behavior. The production rollback restored availability, not MNST's
+> historical price integrity.
+
 A self-hosted candle archive for stocks and indices. It stores every OHLCV bar
 it has ever fetched in the self-hosted Supabase Postgres and serves them to the
 ProCharting app. The app asks the lake **first**; the lake fetches **only the
@@ -24,6 +30,52 @@ tuples. App integration is a few lines in `app/api/stocks/route.ts` and
 `lib/mcp/candles.ts` (`app/procharts/lib/market-data.ts`).
 HTTP, SSE, and MCP candle reads fail closed if the lake is unavailable or
 `MARKET_DATA_URL` is missing; they never serve an unpersisted provider row.
+
+## Stock row epochs: candidate behavior and rollout blockers
+
+Migration `029_stock_adjustment_epochs.sql` records symbol adjustment metadata;
+`030_stock_candle_adjustment_epochs.sql` adds nullable epochs to candle rows and
+fetch/ingestion evidence. A compact split check establishes or advances a symbol's
+verified epoch, with a total three-second metadata budget and a 15-minute freshness
+policy. It does not synchronously repair all stored intervals. Initial metadata
+verification advances epoch zero, so pre-existing NULL/obsolete rows cannot be
+mistaken for verified current-basis data.
+
+Canonical stock readers expose only rows matching the current verified,
+non-pending epoch. The existing request-scoped gap fill fetches missing ranges,
+checks the captured epoch before persistence, audits changed originals, and
+rereads the database. Verified rows may replace obsolete epochs; source precedence
+continues to apply within one epoch. Fetch-window and ingestion-state epochs keep
+old completion evidence from suppressing the replacement fetches.
+
+When metadata is unavailable, an established same-epoch snapshot can be returned
+with `X-Market-Data-Refresh: degraded`, including failures during later provider
+verification. Writes remain blocked until metadata is fresh. This fallback cannot
+cross an epoch change or known pending state. The gateway keeps nonempty degraded
+history displayable and unconfirmed; an empty degraded historical page returns a
+retryable non-pending 502 so the chart does not stop pagination. Unknown baselines
+and genuine pending states still fail closed.
+
+**Release blockers:**
+
+- Scanner candle SQL (`selectCandleTails`, `selectSupportResistanceCandleTails`,
+  `selectCandleExtremes`, and `selectDailyExtremeWindows`) still bypasses row epochs
+  and can combine obsolete rows with a newly fetched tail. Existing
+  `scanner_metrics` is not epoch-tagged, and metadata publication alone does not
+  trigger a candle-based snapshot rebuild. Both need a tested transition policy.
+- `/candles/batch`, `/candles/batch/v2`, ProScript screens, and backtests use filtered
+  readers but do not initialize/refill all requested symbols. Legacy NULL rows
+  become unavailable until verified replacements exist. Measure coverage for the
+  actual universe, every required interval, and required history depth before
+  enabling this migration.
+- Tail collection alone does not restore deep backtest windows or all-time price
+  extrema. A representative legacy-data migration must demonstrate historical
+  coverage and read latency, including partial refreshes and provider outages.
+- This candidate has no browser/DevTools verification. Successful production
+  rollback checks used the restored `c0bebb` runtime and must not be treated as
+  evidence for the row-epoch implementation.
+
+See [the incident and candidate validation record](../../docs/qa/stock-chart-recovery-2026-09-08.md).
 
 ## API
 

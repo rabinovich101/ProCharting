@@ -1831,29 +1831,42 @@ reason to bypass the canonical lake.
   repair, and persistence. PostgreSQL atomically ranks `alpaca_sip` above
   `yahoo`, `legacy`, and `external`, permits settled same-source restatements,
   and prevents a transient Yahoo fallback from downgrading a settled SIP row.
-- **Stock split consistency** (`src/stock-adjustments.ts`, migration
-  `029_stock_adjustment_epochs.sql`) stores a per-symbol split signature, effective
-  events, monotonic adjustment epoch, and expiring database lease. Cached stock
-  reads check compact Yahoo event metadata every 15 minutes; ingestion verifies
-  the fetched adjustment basis before writing. Historical pages without complete
-  recent event coverage require a fresh compact event check. The first baseline
-  reconciles persisted history that predates a split, including recently ingested
-  rows; ingestion time does not prove the price basis.
-  A changed event set stages exact, whole OHLCV replacements for every stored
-  interval, using the existing Yahoo/SIP coverage and source-priority rules.
-  Data, original/replacement audit, and the new epoch commit in one transaction.
-  Missing provider keys, degraded responses, concurrent changes, or changed split
-  metadata publish nothing. Work survives a client disconnect and has a ten-minute
-  deadline; staging is capped at 250,000 stored rows per symbol. Unavailable or
-  oversized history remains pending and needs operator reconciliation rather than
-  publishing partial history. Existing candle-revision/scanner triggers announce
-  committed changes.
-  Stock writes capture the epoch before the upstream fetch and lock/check it when
-  persisting, so an old request cannot add stale rows after a repair. External
-  `POST /ingest` producers must supply the observed `adjustmentEpoch` and refetch
-  their batch on a mismatch. Candle responses expose `X-Stock-Adjustment-Epoch`;
-  pending reads return retryable 503 with the epoch and
-  `X-Stock-Adjustment-Pending: true`.
+- **Blocked stock row-epoch prototype (2026-09-08).** This branch contains an
+  unmerged recovery candidate, not the production architecture or a release-ready
+  migration. Production chart availability was restored on `c0bebb`; the original
+  MNST mixed-basis history remains unresolved there. See
+  `docs/qa/stock-chart-recovery-2026-09-08.md` for the incident evidence and release
+  blockers below.
+- **Stock split consistency candidate** (`src/stock-adjustments.ts`, migrations
+  `029_stock_adjustment_epochs.sql` and `030_stock_candle_adjustment_epochs.sql`)
+  separates symbol metadata publication from candle replacement. The symbol state
+  stores its split signature, effective events, monotonic epoch, and expiring
+  lease. Metadata checks retain the 15-minute freshness policy but have one total
+  three-second deadline, including provider retries. Establishing the first
+  verified signature advances epoch zero; an event change advances it again.
+  Metadata publication no longer waits for every stored interval to be repaired.
+  Nullable epochs on candle rows, fetch-window evidence, and ingestion state keep
+  legacy history and old fetch coverage from being treated as verified data.
+  Canonical stock SQL readers return only rows matching the current non-pending
+  symbol epoch with a verified signature. Old rows remain stored until requested
+  ranges are fetched and replaced; publishing metadata alone does not certify
+  those rows or restore their coverage.
+  Provider fetches capture the epoch before fetching and verify fresh metadata
+  and the database lease under a transaction lock before writing. A verified new
+  epoch can replace obsolete rows; source priority still controls replacements
+  within one epoch. Changed originals are audited before replacement. Ordinary
+  gap filling refreshes only the requested ranges and returns a canonical database
+  reread, without mixing unverified prefixes with a verified tail.
+  A metadata outage or lease contention can return established same-epoch rows
+  as `degraded` while blocking writes. This fallback covers both initial checks
+  and later fetch verification, and cannot cross an epoch change or a genuine
+  pending state. Nonempty degraded rows remain displayable and unconfirmed;
+  empty degraded historical pages become retryable gateway 502 responses rather
+  than falsely exhausting pagination. Unknown baselines and known pending state
+  still fail closed. Candle responses expose `X-Stock-Adjustment-Epoch`; genuine
+  pending reads expose retryable 503 plus `X-Stock-Adjustment-Pending: true`.
+  External `POST /ingest` producers must supply the epoch captured before fetching
+  and refetch the complete batch after an epoch mismatch.
 - **Adjustment-aware chart caches.** The Next stock gateway namespaces in-memory
   and Redis snapshots by epoch and forwards the epoch through historical/current
   HTTP and SSE. The chart persists a per-symbol epoch barrier, namespaces IndexedDB
@@ -1874,6 +1887,22 @@ reason to bypass the canonical lake.
   than generic price-jump filtering or arithmetic rescaling, drives automatic
   reconciliation. See `docs/qa/mnst-candle-integrity-2026-09-08.md` for the MNST
   mixed-basis reproduction, local repair, and browser verification.
+- **Row-epoch rollout blockers.** Do not merge or deploy this candidate until
+  scanner and historical coverage have an explicit migration plan. The scanner's
+  `selectCandleTails`, `selectSupportResistanceCandleTails`, `selectCandleExtremes`,
+  and `selectDailyExtremeWindows` still read raw candles without the epoch filter.
+  They can mix old and current rows after a partial refresh. Existing
+  `scanner_metrics` also carry no adjustment epoch; metadata publication alone
+  does not enqueue a candle-triggered rebuild. Both raw reads and stored metrics
+  need a tested transition policy.
+  Lake batch routes, ProScript screens, and backtests use filtered SQL readers but
+  do not initialize every requested symbol or refill its missing history. Legacy
+  NULL rows therefore disappear from their coverage until verified replacements
+  exist. A recent-tail collector does not restore deep backtest ranges, every
+  interval, or all-time extrema. Before rollout, measure the configured universe's
+  coverage at the required intervals and history depths, exercise a representative
+  legacy-data migration, and verify real browser/DevTools behavior on the candidate.
+  The current production rollback browser evidence does not validate this prototype.
 - **Historical daily price residue (2026-09-06 audit).** Correctly keyed interior
   daily rows can still contain old forming-session OHLCV. A fresh 46-symbol audit
   found nine high/low differences in 11,592 matched one-year bars: eight legacy

@@ -1,46 +1,27 @@
 import { randomUUID } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
 
 import { config } from './config.ts';
 import type { Db, DbQueryExecutor } from './db.ts';
-import { isInterval } from './intervals.ts';
 import {
-  applyAdjustmentRepair,
-  stageAdjustmentRepair,
-  type AdjustmentRepairKey,
-  type StagedAdjustmentRepair,
-} from './repair-candle-adjustments.ts';
-import {
+  STOCK_ADJUSTMENT_CHECK_INTERVAL_MS,
   StockAdjustmentPendingError,
   type StockAdjustmentState,
   type StockSplit,
 } from './stock-adjustment-types.ts';
 import { stockSplitSignature } from './stock-splits.ts';
-import type { SourcedCandle, Venue } from './types.ts';
-import {
-  fetchStockCandlesForPersistence,
-  fetchStockSplits,
-  type StockCandleFetchResult,
-} from './upstream/stocks.ts';
+import type { Venue } from './types.ts';
+import { fetchStockSplits, type StockCandleFetchResult } from './upstream/stocks.ts';
 
-const CHECK_INTERVAL_MS = 15 * 60_000;
-const LEASE_MS = 10 * 60_000;
-const MAX_STAGED_ROWS = 250_000;
-
-interface AdjustmentPlan {
-  key: AdjustmentRepairKey;
-  plan: StagedAdjustmentRepair;
-}
+const LEASE_MS = 60_000;
+const METADATA_BUDGET_MS = 3_000;
 
 export interface StockAdjustmentDependencies {
   fetchSplits: typeof fetchStockSplits;
-  fetchCandles: typeof fetchStockCandlesForPersistence;
   now(): number;
 }
 
 const DEFAULT_DEPENDENCIES: StockAdjustmentDependencies = {
   fetchSplits: fetchStockSplits,
-  fetchCandles: fetchStockCandlesForPersistence,
   now: Date.now,
 };
 
@@ -54,6 +35,15 @@ const selectState = async (
     [symbol],
   );
   return result.rows[0] ?? null;
+};
+
+/** An established snapshot can remain readable when metadata refresh is unavailable. */
+export const readableStockAdjustmentEpoch = async (
+  db: DbQueryExecutor,
+  symbol: string,
+): Promise<number | undefined> => {
+  const state = await selectState(db, symbol);
+  return state?.signature != null && !state.pending ? state.epoch : undefined;
 };
 
 const claimCheck = async (db: Db, symbol: string, token: string): Promise<boolean> => {
@@ -70,128 +60,42 @@ const claimCheck = async (db: Db, symbol: string, token: string): Promise<boolea
   return result.rows.length === 1;
 };
 
-const renewClaim = async (db: Db, symbol: string, token: string): Promise<void> => {
-  const result = await db.query(
-    `update public.stock_adjustment_state
-     set lease_expires_at = clock_timestamp() + $3 * interval '1 millisecond'
-     where symbol = $1 and lease_token = $2 returning symbol`,
-    [symbol, token, LEASE_MS],
-  );
-  if (result.rows.length !== 1) throw new StockAdjustmentPendingError();
-};
-
-const hasPreSplitHistory = async (db: Db, symbol: string, splitTime: number): Promise<boolean> => {
-  if (splitTime === 0) return false;
-  const result = await db.query<{ affected: boolean }>(
-    `select exists (select 1 from public.market_candles where venue = 'stocks'
-     and symbol = $1 and time < $2) as affected`,
-    [symbol, splitTime],
-  );
-  return result.rows[0]?.affected === true;
-};
-
-const loadRepairRows = async (
-  db: Db,
-  key: AdjustmentRepairKey,
-  after: number,
-  limit: number,
-): Promise<SourcedCandle[]> => {
-  const result = await db.query<SourcedCandle>(
-    `select time, open, high, low, close, volume, source_provider as "sourceProvider"
-     from public.market_candles where venue = 'stocks' and symbol = $1 and interval = $2
-       and time > $3 order by time limit $4`,
-    [key.symbol, key.interval, after, limit],
-  );
-  return result.rows;
-};
-
-const stageSymbolRepair = async (
+/** Publish metadata only; requested ranges acquire the new basis when persisted. */
+const publishAdjustmentEpoch = async (
   db: Db,
   symbol: string,
   token: string,
-  dependencies: StockAdjustmentDependencies,
-  signal?: AbortSignal,
-): Promise<AdjustmentPlan[]> => {
-  const series = await db.query<{ interval: string }>(
-    `select distinct interval from public.market_candles
-     where venue = 'stocks' and symbol = $1 order by interval`,
-    [symbol],
-  );
-  const plans: AdjustmentPlan[] = [];
-  let checked = 0;
-  for (const row of series.rows) {
-    if (!isInterval(row.interval)) throw new Error('Unsupported stored stock interval.');
-    const key = { symbol, interval: row.interval };
-    const plan = await stageAdjustmentRepair(
-      key,
-      {
-        load: async (target, after, limit) => {
-          signal?.throwIfAborted();
-          await renewClaim(db, symbol, token);
-          return loadRepairRows(db, target, after, limit);
-        },
-        fetch: async (target, start, end) => {
-          const result = await dependencies.fetchCandles(
-            symbol,
-            target.interval,
-            start,
-            end,
-            10_000,
-            config.fetchTimeoutMs,
-            signal,
-          );
-          if (result.degraded)
-            throw new Error('Incomplete provider coverage during stock adjustment.');
-          return result.candles;
-        },
-        audit: async () => {}, // Durable original/replacement audit commits with the replacement below.
-        sleep: (ms) => delay(ms, undefined, { signal }),
-      },
-      MAX_STAGED_ROWS - checked,
-    );
-    checked += plan.checked;
-    if (checked > MAX_STAGED_ROWS || plan.unavailableTimes.length > 0) {
-      throw new StockAdjustmentPendingError();
-    }
-    plans.push({ key, plan });
-  }
-  return plans;
-};
-
-/** Publish every interval and its epoch together; a conflict rolls back the whole symbol. */
-const publishRepair = async (
-  db: Db,
-  symbol: string,
-  token: string,
-  signature: string,
-  plans: readonly AdjustmentPlan[],
-  now: number,
-  repaired: boolean,
   splits: readonly StockSplit[],
+  now: number,
 ): Promise<number> => {
+  const signature = stockSplitSignature(splits);
   const client = await db.connect();
   let discard = false;
   try {
     await client.query('begin');
-    const locked = await client.query<{ epoch: number; pending: boolean }>(
-      `select epoch, pending from public.stock_adjustment_state
+    const locked = await client.query<StockAdjustmentState & { split_events: StockSplit[] }>(
+      `select signature, epoch, pending, split_events from public.stock_adjustment_state
        where symbol = $1 and lease_token = $2 for update`,
       [symbol, token],
     );
     const current = locked.rows[0];
     if (!current) throw new StockAdjustmentPendingError();
-    // A candle response may report a new action while this metadata check awaits upstream.
-    if (current.pending && !repaired) throw new StockAdjustmentPendingError(current.epoch);
-    const epoch = current.epoch + (repaired ? 1 : 0);
-    for (const { key, plan } of plans) {
-      await client.query(
-        `insert into public.stock_adjustment_audit (symbol, epoch, interval, signature, replacements)
-         values ($1, $2, $3, $4, $5::jsonb)`,
-        [symbol, epoch, key.interval, signature, JSON.stringify(plan.replacements)],
-      );
-      const applied = await applyAdjustmentRepair(client, key, plan.replacements);
-      if (applied.length !== plan.replacements.length) throw new StockAdjustmentPendingError();
+    // Preserve newer event evidence reported while this metadata request was in flight.
+    if (
+      current.pending &&
+      current.split_events.some(
+        (known) =>
+          !splits.some(
+            (event) =>
+              event.time === known.time &&
+              event.numerator === known.numerator &&
+              event.denominator === known.denominator,
+          ),
+      )
+    ) {
+      throw new StockAdjustmentPendingError(current.epoch);
     }
+    const epoch = current.epoch + (current.signature !== signature ? 1 : 0);
     await client.query(
       `update public.stock_adjustment_state set signature = $3, epoch = $4,
        checked_at = to_timestamp($5 / 1000.0), pending = false,
@@ -213,48 +117,7 @@ const publishRepair = async (
   }
 };
 
-const checkClaimedSymbol = async (
-  db: Db,
-  symbol: string,
-  token: string,
-  dependencies: StockAdjustmentDependencies,
-  signal?: AbortSignal,
-): Promise<number> => {
-  const state = await selectState(db, symbol);
-  const now = dependencies.now();
-  const splits = await dependencies.fetchSplits(symbol, config.fetchTimeoutMs, now, signal);
-  const signature = stockSplitSignature(splits);
-  const repaired =
-    state?.signature != null
-      ? state.signature !== signature || state.pending
-      : await hasPreSplitHistory(db, symbol, splits.at(-1)?.time ?? 0);
-  if (repaired) {
-    await db.query(
-      `update public.stock_adjustment_state set pending = true
-       where symbol = $1 and lease_token = $2`,
-      [symbol, token],
-    );
-  }
-  // A chart timeout must not repeatedly cancel a large repair halfway through staging.
-  // Its durable lease and independent deadline let the next request observe completion.
-  const repairSignal = repaired ? AbortSignal.timeout(LEASE_MS) : signal;
-  const plans = repaired
-    ? await stageSymbolRepair(db, symbol, token, dependencies, repairSignal)
-    : [];
-  if (repaired) {
-    const latest = await dependencies.fetchSplits(
-      symbol,
-      config.fetchTimeoutMs,
-      dependencies.now(),
-      repairSignal,
-    );
-    if (stockSplitSignature(latest) !== signature) throw new StockAdjustmentPendingError();
-  }
-  repairSignal?.throwIfAborted();
-  return publishRepair(db, symbol, token, signature, plans, now, repaired, splits);
-};
-
-/** Coalesce checks in Postgres; only a changed provider event re-fetches historical candles. */
+/** Coalesce short metadata checks without fetching unrelated candle history. */
 export const ensureStockAdjustment = async (
   db: Db,
   venue: Venue,
@@ -266,18 +129,32 @@ export const ensureStockAdjustment = async (
   signal?.throwIfAborted();
   const state = await selectState(db, symbol);
   if (
-    state &&
+    state?.signature != null &&
     !state.pending &&
     state.checkedAt !== null &&
-    dependencies.now() - Number(state.checkedAt) < CHECK_INTERVAL_MS
-  )
+    dependencies.now() - Number(state.checkedAt) < STOCK_ADJUSTMENT_CHECK_INTERVAL_MS
+  ) {
     return state.epoch;
+  }
   const token = randomUUID();
   if (!(await claimCheck(db, symbol, token))) {
     throw new StockAdjustmentPendingError(state?.epoch ?? 0);
   }
   try {
-    return await checkClaimedSymbol(db, symbol, token, dependencies, signal);
+    // Bound the complete metadata operation, including provider retries, so an
+    // established lake snapshot can return before the gateway request expires.
+    const timeoutMs = Math.min(config.fetchTimeoutMs, METADATA_BUDGET_MS);
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const metadataSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+    const splits = await dependencies.fetchSplits(
+      symbol,
+      timeoutMs,
+      dependencies.now(),
+      metadataSignal,
+    );
+    metadataSignal.throwIfAborted();
+    signal?.throwIfAborted();
+    return await publishAdjustmentEpoch(db, symbol, token, splits, dependencies.now());
   } catch (error) {
     await db.query(
       `update public.stock_adjustment_state set lease_token = null, lease_expires_at = null
