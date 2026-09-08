@@ -11,6 +11,31 @@ line series for daily, weekly and monthly resistance/support. Existing indicator
 settings, series types and canvas rendering own presentation; no second renderer or
 state store is introduced.
 
+Each SNR plot also persists its display style in `IndicatorSettings.lineStyles` and
+its Price line toggle in `linePriceLines`, keyed by the existing six color setting
+keys. The shared ordered `INDICATOR_LINE_STYLES` contract and
+`normalizeIndicatorLineStyle` accept eleven styles, safely falling back to Line
+for unsupported saved values. The chart adapter maps these settings into the
+existing `IndicatorLineSeries` (including `priceLine`); they never change the
+computed numerical levels or scanner filtering. Continuous Line/Step/Area variants
+connect missing values; explicit break variants split paths. The existing painter
+handles staircase diamonds, circles/crosses, thin histogram bars, candle-width
+columns and translucent zero-baseline areas. A finite positive baseline preserves
+area/bar rendering on logarithmic and inverted scales. Price line extends the
+latest available value as a dashed horizontal stroke, even when that value is
+offscreen; hidden plots draw neither their series nor their price line.
+
+`components/indicator-plot-style-menu.tsx` owns only ephemeral menu placement and
+focus state. Its fixed menu is portaled into the existing settings dialog so it
+inherits theme tokens and dialog containment while escaping the scrolling body.
+It clamps to the viewport, supports radio/checkbox menu semantics and keyboard
+navigation, and restores trigger focus after selection/Escape. Plot changes still
+flow through workspace-owned settings, so live repaint, Cancel, Defaults and
+layout persistence reuse the existing lifecycle. The menu recipe lives in
+`design/gallery/components/menus.html#snr-plot-style-menu`. Painter geometry tests
+and the SNR browser suite cover rendering, independent plot settings, persistence,
+reset/cancel, keyboard dismissal and dark/light compact viewport placement.
+
 `use-support-resistance-sources` shares daily history across visible SNR panes using
 the chart request pool. It pages backward until an authoritative empty response,
 requires live-tail confirmation, and accepts historical pages whose confirmation flag
@@ -957,11 +982,11 @@ none of which moved.
 and the setters come down as props, for the render-loop reason spelled out for
 the widget bar above and in "Chart Render Loop Contract" below.
 
-No spec covers this dialog. The only two that open it
-(`signed-out-auth.spec.ts:1761` and `:1821`) are in the environment's pinned
-failing set, so a green suite says nothing here — verify changes by driving the
-three tabs by hand, and if the change could affect the plot, by counting repaints
-rather than reading the DOM.
+`snr-multi-timeframe.spec.ts` now covers this dialog's SNR plot controls, including
+all style choices, independent saved settings, Cancel/Defaults, keyboard dismissal,
+visibility and both themes on desktop and compact viewports. Canvas behavior is
+covered separately by `indicator-plot-styles.test.mts`; control text alone is not
+accepted as evidence that the renderer changed.
 
 ### The pane legends
 

@@ -1,3 +1,43 @@
+# SNR plot-style settings follow-up (2026-09-08)
+
+## Plan
+
+Match the reference video's per-plot menu while reusing the shared indicator series contracts, chart painter and settings persistence. Keep the six SNR plots independent and default them to Line. Scanner level calculations remain shared and unaffected by visual choices.
+
+- [x] Inspect the reference video, existing settings controls, shared painter and menu design recipe.
+- [x] Draw all eleven styles and the Price line toggle in the menu gallery; review both themes and promote the specification.
+- [x] Extend shared plot contracts and painter for line/step breaks, step diamonds, histogram, cross, area/breaks, columns and circles.
+- [x] Add accessible per-plot menus with selected glyphs, keyboard navigation, viewport-safe placement and saved Price line/style choices.
+- [x] Verify independent settings, reset/cancel/save behavior, actual canvas geometry and browser interactions with Playwright and DevTools.
+- [ ] Update architecture and review notes, run scoped checks, commit and push to the existing feature branch.
+- [x] Remove generated QA artifacts and stop temporary servers, preserving the original recording and unrelated user files.
+
+## Review
+
+Each of the six SNR plot controls now opens the video's eleven style choices and
+an independent Price line toggle. The selected glyph updates immediately; keyboard
+navigation, menu dismissal, viewport clamping, hidden-row disabling, Cancel,
+Defaults and saved-layout reload are covered. Shared style IDs, safe normalization,
+settings maps and the existing painter avoid duplicate rendering or calculation.
+Line remains the default. Explicit break variants split missing data, histogram
+and columns keep distinct widths, step diamonds mark points, and areas/bars remain
+finite on logarithmic and inverted scales. Price line uses the latest valid value,
+including when that point is outside the viewport. All numerical SNR levels remain
+unchanged by visual settings.
+
+Validation: all 16 Playwright/CDP SNR tests passed (9 existing and 7 added), with
+no unexpected runtime/console/network errors. Four desktop/compact dark/light
+screenshots were reviewed against the gallery and source video. Eleven painter
+and four adapter/history tests passed; the 19 shared-math and 3 scanner-pending
+tests also pass. The full indicator regression passed 119,311 checks. Scoped
+ESLint and design-token parity pass. App TypeScript reports only the existing
+missing `mdx/types` module. Independent review found no blocking defects.
+
+The original SNR PR #376 has merged; this follow-up uses
+`codex/snr-plot-style-settings` from the matching current main baseline.
+Architecture and design specifications are updated. Delivery is pending the
+commit/push step below. No production or `.env` changes were made.
+
 # Multi-timeframe support and resistance (2026-09-08)
 
 ## Plan

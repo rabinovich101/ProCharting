@@ -117,6 +117,52 @@ export const drawIndicatorSeriesLine = (
   const lineWidth = line.lineWidth ?? defaultLineWidth;
   const firstIndex = Math.max(0, startIndex);
   const maxIndex = Math.min(endIndex, line.values.length - 1);
+  const getZeroBaseline = () => {
+    const zeroY = valueToY(0);
+    // Logarithmic scales cannot represent zero. The smallest positive price keeps
+    // the fill finite and on the correct side of an inverted scale; the pane clips it.
+    return Number.isFinite(zeroY) ? zeroY : valueToY(Number.MIN_VALUE);
+  };
+  const drawPriceLine = () => {
+    if (!line.priceLine) return;
+    for (let index = line.values.length - 1; index >= 0; index -= 1) {
+      const value = line.values[index];
+      if (value === null || value === undefined || !Number.isFinite(value)) continue;
+      const y = valueToY(value);
+      if (!Number.isFinite(y)) return;
+      ctx.save();
+      ctx.strokeStyle = line.colors?.[index] ?? line.color;
+      ctx.lineWidth = lineWidth;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(xForIndex(firstIndex), y);
+      ctx.lineTo(xForIndex(endIndex), y);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+  };
+
+  if (style === 'histogram' || style === 'columns') {
+    const baseline = getZeroBaseline();
+    if (Number.isFinite(baseline)) {
+      for (let index = firstIndex; index <= maxIndex; index += 1) {
+        const value = line.values[index];
+        if (value === null || value === undefined || !Number.isFinite(value)) continue;
+        const x = xForIndex(index);
+        const y = valueToY(value);
+        if (!Number.isFinite(y)) continue;
+        const width =
+          style === 'columns'
+            ? Math.max(1, Math.abs(xForIndex(index + 1) - x) * 0.7)
+            : Math.max(1, lineWidth);
+        ctx.fillStyle = line.colors?.[index] ?? line.color;
+        ctx.fillRect(x - width / 2, Math.min(y, baseline), width, Math.max(1, Math.abs(baseline - y)));
+      }
+    }
+    drawPriceLine();
+    return;
+  }
 
   if (style === 'dots' || style === 'cross') {
     for (let index = firstIndex; index <= maxIndex; index += 1) {
@@ -144,14 +190,37 @@ export const drawIndicatorSeriesLine = (
         ctx.stroke();
       }
     }
+    drawPriceLine();
     return;
   }
 
+  const isStep = style === 'step' || style === 'step-breaks' || style === 'step-diamonds';
+  const isArea = style === 'area' || style === 'area-breaks';
+  const breakOnNull =
+    style === 'line-breaks' || style === 'step-breaks' || style === 'area-breaks';
+  const connectNulls = !breakOnNull && (line.connectNulls ?? style === 'area');
   let pathColor: string | null = null;
   let pathPoints: Array<{ x: number; y: number }> = [];
 
   const flushPath = () => {
     if (pathColor !== null && pathPoints.length > 1) {
+      if (isArea) {
+        const baseline = getZeroBaseline();
+        const firstPoint = pathPoints[0];
+        const lastPoint = pathPoints[pathPoints.length - 1];
+        if (firstPoint && lastPoint && Number.isFinite(baseline)) {
+          ctx.save();
+          ctx.fillStyle = pathColor;
+          ctx.globalAlpha *= 0.18;
+          ctx.beginPath();
+          ctx.moveTo(firstPoint.x, baseline);
+          pathPoints.forEach((point) => ctx.lineTo(point.x, point.y));
+          ctx.lineTo(lastPoint.x, baseline);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      }
       ctx.strokeStyle = pathColor;
       ctx.lineWidth = lineWidth;
       ctx.lineJoin = 'round';
@@ -169,7 +238,7 @@ export const drawIndicatorSeriesLine = (
   for (let index = firstIndex; index <= maxIndex; index += 1) {
     const value = line.values[index];
     if (value === null || value === undefined || !Number.isFinite(value)) {
-      if (!line.connectNulls) flushPath();
+      if (!connectNulls) flushPath();
       continue;
     }
 
@@ -191,7 +260,7 @@ export const drawIndicatorSeriesLine = (
       continue;
     }
 
-    if (style === 'step') {
+    if (isStep) {
       const previous = pathPoints[pathPoints.length - 1];
       if (previous && previous.y !== y) {
         pathPoints.push({ x, y: previous.y });
@@ -201,6 +270,24 @@ export const drawIndicatorSeriesLine = (
   }
 
   flushPath();
+  if (style === 'step-diamonds') {
+    for (let index = firstIndex; index <= maxIndex; index += 1) {
+      const value = line.values[index];
+      if (value === null || value === undefined || !Number.isFinite(value)) continue;
+      const x = xForIndex(index);
+      const y = valueToY(value);
+      if (!Number.isFinite(y)) continue;
+      ctx.fillStyle = line.colors?.[index] ?? line.color;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 3);
+      ctx.lineTo(x + 3, y);
+      ctx.lineTo(x, y + 3);
+      ctx.lineTo(x - 3, y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  drawPriceLine();
 };
 
 export const drawIndicatorFills = (

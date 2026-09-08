@@ -146,6 +146,8 @@ export interface IndicatorSettings {
   quinaryColor?: string;
   senaryColor?: string;
   lineVisibility?: Record<string, boolean>;
+  lineStyles?: Record<string, IndicatorLineStyle>;
+  linePriceLines?: Record<string, boolean>;
   fillColor?: string;
   histogramPositiveColor?: string;
   histogramNegativeColor?: string;
@@ -182,7 +184,25 @@ export interface ActiveIndicator {
   };
 }
 
-export type IndicatorLineStyle = 'line' | 'step' | 'dots' | 'cross';
+export const INDICATOR_LINE_STYLES = [
+  'line',
+  'line-breaks',
+  'step',
+  'step-breaks',
+  'step-diamonds',
+  'histogram',
+  'cross',
+  'area',
+  'area-breaks',
+  'columns',
+  'dots',
+] as const;
+
+export type IndicatorLineStyle = (typeof INDICATOR_LINE_STYLES)[number];
+
+/** Persisted layouts from older clients may contain unsupported plot styles. */
+export const normalizeIndicatorLineStyle = (value: unknown): IndicatorLineStyle =>
+  INDICATOR_LINE_STYLES.find((style) => style === value) ?? 'line';
 
 export interface IndicatorLineSeries {
   label: string;
@@ -192,6 +212,8 @@ export interface IndicatorLineSeries {
   hidden?: boolean;
   style?: IndicatorLineStyle;
   lineWidth?: number;
+  /** Extend the latest available value across the visible plot. */
+  priceLine?: boolean;
   colors?: Array<string | null>;
   connectNulls?: boolean;
   /** Break the stroke before this index, so no segment joins it to the previous point. */

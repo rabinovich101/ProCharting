@@ -9,6 +9,7 @@ export {
   AUTOMATIC_TREND_LINE_INPUT_LIMITS,
   AUTOMATIC_TREND_LINE_SETTINGS_VERSION,
   DAY_MS,
+  INDICATOR_LINE_STYLES,
   INDICATOR_MA_TYPE_OPTIONS,
   INDICATOR_SMOOTHING_OPTIONS,
   INDICATOR_SOURCE_OPTIONS,
@@ -68,6 +69,7 @@ export {
   migrateActiveIndicatorSettings,
   migrateAutomaticTrendLineSettings,
   normalizeAutomaticTrendLineOptions,
+  normalizeIndicatorLineStyle,
   percentRankValues,
   rollingSumNullable,
   rollingSumValues,
@@ -129,6 +131,7 @@ import type {
 } from '../../../packages/scanner-core/src/indicators.ts';
 import {
   DAY_MS,
+  normalizeIndicatorLineStyle,
   SR_FIB_CONFIRMED,
   clampValue,
   combineSeries,
@@ -738,23 +741,29 @@ export const computeIndicatorSeries = (
         'quinaryColor',
         'senaryColor',
       ];
+      const plotSettings = (key: string) => {
+        const style = normalizeIndicatorLineStyle(settings.lineStyles?.[key]);
+        return {
+          style,
+          lineWidth: 1,
+          connectNulls: !style.endsWith('-breaks'),
+          hidden: settings.lineVisibility?.[key] === false,
+          priceLine: settings.linePriceLines?.[key] === true,
+        };
+      };
       return {
         lines: SNR_TIMEFRAMES.flatMap((timeframe, index) => [
           {
             label: `Resistance ${labels[index]}`,
             color: colors[index * 2],
             values: series[timeframe].resistance,
-            style: 'line' as const,
-            lineWidth: 1,
-            hidden: settings.lineVisibility?.[colorKeys[index * 2]] === false,
+            ...plotSettings(colorKeys[index * 2]),
           },
           {
             label: `Support ${labels[index]}`,
             color: colors[index * 2 + 1],
             values: series[timeframe].support,
-            style: 'line' as const,
-            lineWidth: 1,
-            hidden: settings.lineVisibility?.[colorKeys[index * 2 + 1]] === false,
+            ...plotSettings(colorKeys[index * 2 + 1]),
           },
         ]),
       };
