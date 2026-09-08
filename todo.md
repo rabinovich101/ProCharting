@@ -15,7 +15,7 @@ deletion record that survives reloads and ignores stale whole-array writes.
 - [x] Run relevant tests, TypeScript/lint checks and browser DevTools diagnostics.
 - [x] Update ARCHITECTURE.md and review the final diff.
 - [x] Commit the focused fix and clean task-generated browser artifacts.
-- [ ] Push the delivery branch and open a draft PR.
+- [x] Push the delivery branch and open PR #383 for review.
 
 ## Review
 
@@ -44,6 +44,7 @@ are preserved as unrelated work. `.env` remains unchanged.
 
 Delivery branch: `codex/durable-drawing-deletions`. The main-branch integration
 preserves the stock recovery changes; only this drawing fix's six files differ.
+Review: https://github.com/rabinovich101/ProCharting/pull/383.
 No production deployment was performed.
 
 ---
