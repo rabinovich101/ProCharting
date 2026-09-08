@@ -22,6 +22,15 @@ checks does not establish scanner/backtest coverage or production readiness.
 - [ ] Run candidate Playwright and DevTools checks against realistic migrated data, including metadata outages, pagination, and epoch transitions.
 - [ ] Resolve all rollout blockers before considering merge or deployment; preserve this candidate separately and unmerged meanwhile.
 
+## Merge-conflict reconciliation
+
+- [x] Inspect PR #381 conflicts against current main and keep the blocked candidate in draft.
+- [x] Merge the source rollback history and preserve all candidate adjustment modules, including files Git would otherwise silently delete.
+- [x] Retain confirmed-stock deployment gates and the superseded original QA assessment.
+- [x] Record successful production recovery separately from this undeployed candidate.
+- [x] Verify market-data build and all 93 focused gateway/cache/adjustment tests; independent comparison confirms unchanged app/service/package code.
+- [x] Commit and push the mainline merge resolution; retain PR #381 as a draft pending the rollout blockers above.
+
 ## Review
 
 The prototype removes all-interval repair from the chart read path. Symbol

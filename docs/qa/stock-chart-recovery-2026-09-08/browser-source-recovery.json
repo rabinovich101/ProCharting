@@ -1,0 +1,250 @@
+{
+  "expectedSha": "2a7e94652a85ec57a5b47f628ea56ec037dc271f",
+  "startedAt": "2026-09-08T15:16:49.848Z",
+  "finishedAt": "2026-09-08T15:17:16.619Z",
+  "mockedRequests": 0,
+  "healthBefore": {
+    "status": 200,
+    "serviceStatus": "ok",
+    "sha": "2a7e94652a85ec57a5b47f628ea56ec037dc271f",
+    "startedAt": "2026-09-08T15:15:39.226Z"
+  },
+  "healthAfter": {
+    "status": 200,
+    "serviceStatus": "ok",
+    "sha": "2a7e94652a85ec57a5b47f628ea56ec037dc271f",
+    "startedAt": "2026-09-08T15:15:39.226Z"
+  },
+  "passed": true,
+  "limitations": [
+    "Daily signed-out chart coverage only.",
+    "MNST split-related historical price discontinuity remains on this recovered runtime.",
+    "This verifies the safe source recovery release; it does not verify the blocked row-epoch candidate."
+  ],
+  "finalReview": {
+    "passed": true,
+    "reviewedAt": "2026-09-08T15:20:21.154Z",
+    "method": "Revalidated existing captured canvas/CDP evidence with a minimum of 300 candles for reload only; the original strict-count automated failure is retained above and in the reload case.",
+    "reloadExplanation": "Reload kept the 300 daily candles and successfully fetched 120 older daily candles; all 420 are finite and ordered. Fresh charts were not rerun.",
+    "isolatedBrowserClosed": true
+  },
+  "initialAutomatedResult": {
+    "passed": false,
+    "freshCasesPassed": 3,
+    "reason": "The original reload assertion required exactly 300 candles, but successful historical pagination added 120 older candles.",
+    "reloadFailure": "Exact-count assertion expected 300 candles; observed 420 after successful older-history pagination."
+  },
+  "cases": [
+    {
+      "label": "source-fresh-nvda",
+      "symbol": "NVDA",
+      "interval": "1d",
+      "responses": [
+        {
+          "path": "/api/stocks?symbol=NVDA&interval=1d&limit=300&partial=true",
+          "status": 200,
+          "contentType": "application/json"
+        },
+        {
+          "path": "/api/stocks/stream?series=NVDA%7C1d&symbols=NVDA",
+          "status": 200,
+          "contentType": "text/event-stream"
+        },
+        {
+          "path": "/api/stocks?symbol=NVDA&interval=1d&limit=300&confirm=true",
+          "status": 200,
+          "contentType": "application/json"
+        }
+      ],
+      "failedStockRequests": [],
+      "runtimeExceptions": [],
+      "consoleErrors": [],
+      "renderMs": 1197,
+      "canvas": {
+        "aria-label": "NVDA 1d chart pane 1",
+        "data-candle-count": "300",
+        "data-price-scale-min": "158.48840515136723",
+        "data-price-scale-max": "242.32159240722677",
+        "data-loaded-candles": "300",
+        "data-price-scale-current-value": "227.410003662109"
+      },
+      "feed": [
+        "Feed live"
+      ],
+      "passed": true,
+      "reviewedPassed": true,
+      "screenshotReview": {
+        "reviewed": true,
+        "candlesRendered": true,
+        "loadingOrErrorOverlay": false
+      }
+    },
+    {
+      "label": "source-fresh-msft",
+      "symbol": "MSFT",
+      "interval": "1d",
+      "responses": [
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=300&partial=true",
+          "status": 200,
+          "contentType": "application/json"
+        },
+        {
+          "path": "/api/stocks/stream?series=MSFT%7C1d&symbols=MSFT",
+          "status": 200,
+          "contentType": "text/event-stream"
+        },
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=300&confirm=true",
+          "status": 200,
+          "contentType": "application/json"
+        }
+      ],
+      "failedStockRequests": [],
+      "runtimeExceptions": [],
+      "consoleErrors": [],
+      "renderMs": 1185,
+      "canvas": {
+        "aria-label": "MSFT 1d chart pane 1",
+        "data-candle-count": "300",
+        "data-price-scale-min": "332.8384155273435",
+        "data-price-scale-max": "570.0815673828125",
+        "data-loaded-candles": "300",
+        "data-price-scale-current-value": "493.940002441406"
+      },
+      "feed": [
+        "Feed live"
+      ],
+      "passed": true,
+      "reviewedPassed": true,
+      "screenshotReview": {
+        "reviewed": true,
+        "candlesRendered": true,
+        "loadingOrErrorOverlay": false
+      }
+    },
+    {
+      "label": "source-fresh-mnst",
+      "symbol": "MNST",
+      "interval": "1d",
+      "responses": [
+        {
+          "path": "/api/stocks?symbol=MNST&interval=1d&limit=300&partial=true",
+          "status": 200,
+          "contentType": "application/json"
+        },
+        {
+          "path": "/api/stocks/stream?series=MNST%7C1d&symbols=MNST",
+          "status": 200,
+          "contentType": "text/event-stream"
+        },
+        {
+          "path": "/api/stocks?symbol=MNST&interval=1d&limit=300&confirm=true",
+          "status": 200,
+          "contentType": "application/json"
+        }
+      ],
+      "failedStockRequests": [],
+      "runtimeExceptions": [],
+      "consoleErrors": [],
+      "renderMs": 1191,
+      "canvas": {
+        "aria-label": "MNST 1d chart pane 1",
+        "data-candle-count": "300",
+        "data-price-scale-min": "38.704400787353514",
+        "data-price-scale-max": "104.90559600830117",
+        "data-loaded-candles": "300",
+        "data-price-scale-current-value": "43.3050003051758"
+      },
+      "feed": [
+        "Feed live"
+      ],
+      "passed": true,
+      "reviewedPassed": true,
+      "screenshotReview": {
+        "reviewed": true,
+        "candlesRendered": true,
+        "loadingOrErrorOverlay": false,
+        "knownHistoricalSplitDiscontinuity": true
+      }
+    },
+    {
+      "label": "source-reloaded-msft",
+      "symbol": "MSFT",
+      "interval": "1d",
+      "responses": [
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=300&partial=true",
+          "status": 200,
+          "contentType": "application/json"
+        },
+        {
+          "path": "/api/stocks/stream?series=MSFT%7C1d&symbols=MSFT",
+          "status": 200,
+          "contentType": "text/event-stream"
+        },
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=300&partial=true",
+          "status": 200,
+          "contentType": "application/json"
+        },
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=300&confirm=true",
+          "status": 200,
+          "contentType": "application/json"
+        },
+        {
+          "path": "/api/stocks?symbol=MSFT&interval=1d&limit=120&endTime=1751290199999",
+          "status": 200,
+          "contentType": "application/json"
+        }
+      ],
+      "failedStockRequests": [],
+      "runtimeExceptions": [],
+      "consoleErrors": [],
+      "renderMs": 282,
+      "canvas": {
+        "aria-label": "MSFT 1d chart pane 1",
+        "data-candle-count": "420",
+        "data-price-scale-min": "332.8384155273435",
+        "data-price-scale-max": "570.0815673828125",
+        "data-loaded-candles": "420",
+        "data-price-scale-current-value": "494.089996337891"
+      },
+      "feed": [
+        "Feed live"
+      ],
+      "passed": false,
+      "dataValidation": {
+        "method": "Follow-up real API reads of the exact current and older-history URLs observed in reload CDP capture; browser cases were not rerun.",
+        "requests": [
+          {
+            "path": "/api/stocks?symbol=MSFT&interval=1d&limit=300&confirm=true",
+            "status": 200,
+            "rows": 300,
+            "ordered": true,
+            "finite": true
+          },
+          {
+            "path": "/api/stocks?symbol=MSFT&interval=1d&limit=120&endTime=1751290199999",
+            "status": 200,
+            "rows": 120,
+            "ordered": true,
+            "finite": true
+          }
+        ],
+        "mergedRows": 420,
+        "strictlyOrdered": true,
+        "finite": true,
+        "matchesRenderedCandleCount": true
+      },
+      "reviewedPassed": true,
+      "screenshotReview": {
+        "reviewed": true,
+        "candlesRendered": true,
+        "loadingOrErrorOverlay": false
+      },
+      "initialAssertionFailure": "Exact-count assertion expected 300 candles; observed 420 after successful older-history pagination."
+    }
+  ]
+}

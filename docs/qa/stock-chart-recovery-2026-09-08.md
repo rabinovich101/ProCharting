@@ -119,3 +119,27 @@ No `.env` edits or manual production database rewrites were performed. The
 rollback used existing immutable images and retained data. This prototype remains
 separate, blocked, and unmerged; it is not a completed fix for the original MNST
 history issue.
+
+## Safe source recovery and candidate merge reconciliation
+
+Production recovery PR #380 passed CI and deployed successfully through
+[run 34242852811](https://github.com/rabinovich101/ProCharting/actions/runs/34242852811).
+Public health and final Playwright/CDP verification confirmed the exact release
+`2a7e94652a85ec57a5b47f628ea56ec037dc271f`. Fresh MNST/NVDA/MSFT each loaded 300
+daily candles and reached Feed live without browser or stock-request errors.
+MSFT reload included 120 extra older candles. The evidence preserves the initial
+incorrect exact-300 assertion and its explicit review against the captured
+network/canvas and finite, ordered API rows.
+[Source recovery evidence](stock-chart-recovery-2026-09-08/browser-source-recovery.json).
+
+This candidate now incorporates that mainline recovery in its commit history
+while retaining its complete, blocked adjustment implementation. The merge must
+not silently delete unchanged epoch dependencies from the original feature.
+PR #381 remains a draft; resolving its Git conflicts does not resolve the
+scanner/backtest rollout blockers described above. No candidate code was deployed.
+
+Merge verification: the market-data build and 93 focused gateway/cache/adjustment
+tests passed. Independent comparison against pre-merge `5990eec` found no
+app/service/package implementation changes, and all required epoch dependencies
+remain present. The conflict resolution adds current main to the candidate
+history; it does not approve a candidate release.
