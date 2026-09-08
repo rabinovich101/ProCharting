@@ -24,8 +24,6 @@ import {
   type Db,
 } from './db.ts';
 import { getLakeCandles } from './gapfill.ts';
-import { ensureStockAdjustment, verifyFetchedStockAdjustment } from './stock-adjustments.ts';
-import { StockAdjustmentPendingError } from './stock-adjustment-types.ts';
 import { isInterval, type Interval } from './intervals.ts';
 import { settledCandleBatchEndTime } from './candle-batch-settlement.ts';
 import { config } from './config.ts';
@@ -478,13 +476,7 @@ const parseCandleRows = (value: unknown, venue: Venue): Candle[] => {
   });
 };
 
-const handleCandles = async (
-  db: Db,
-  url: URL,
-  res: http.ServerResponse,
-  signal: AbortSignal,
-  checkAdjustment: typeof ensureStockAdjustment,
-): Promise<void> => {
+const handleCandles = async (db: Db, url: URL, res: http.ServerResponse, signal: AbortSignal): Promise<void> => {
   const venue = url.searchParams.get('venue') ?? '';
   const symbol = (url.searchParams.get('symbol') ?? '').trim().toUpperCase();
   const interval = url.searchParams.get('interval') ?? '';
@@ -514,58 +506,31 @@ const handleCandles = async (
     : 1000;
 
   try {
-    const result = await getLakeCandles(
-      db,
-      {
-        venue,
-        symbol,
-        interval,
-        limit,
-        end,
-        start,
-        refreshTail,
-        allowPartial,
-        signal,
-      },
-      checkAdjustment,
-    );
+    const result = await getLakeCandles(db, {
+      venue,
+      symbol,
+      interval,
+      limit,
+      end,
+      start,
+      refreshTail,
+      allowPartial,
+      signal,
+    });
     return sendJson(res, 200, result.candles.map(toTuple), {
       'x-market-data-source': result.source,
       'x-market-data-refresh': result.refresh,
       'x-market-data-bars': String(result.candles.length),
-      ...(result.adjustmentEpoch === undefined
-        ? {}
-        : {
-            'x-stock-adjustment-epoch': String(result.adjustmentEpoch),
-          }),
     });
   } catch (error) {
     if (signal.aborted) return;
-    if (error instanceof StockAdjustmentPendingError) {
-      return sendJson(
-        res,
-        503,
-        { error: error.message },
-        {
-          'x-stock-adjustment-pending': 'true',
-          'x-stock-adjustment-epoch': String(error.adjustmentEpoch),
-          'retry-after': '5',
-        },
-      );
-    }
     return sendJson(res, 502, {
       error: error instanceof Error ? error.message : 'Failed to fetch candles.',
     });
   }
 };
 
-const handleIngest = async (
-  db: Db,
-  request: http.IncomingMessage,
-  res: http.ServerResponse,
-  checkAdjustment: typeof ensureStockAdjustment,
-  verifyAdjustment: typeof verifyFetchedStockAdjustment,
-): Promise<void> => {
+const handleIngest = async (db: Db, request: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
   let payload: unknown;
   try {
     payload = JSON.parse(await readBody(request));
@@ -594,40 +559,17 @@ const handleIngest = async (
     });
   }
 
-  if (
-    venue === 'stocks' &&
-    (typeof body.adjustmentEpoch !== 'number' ||
-      !Number.isSafeInteger(body.adjustmentEpoch) ||
-      body.adjustmentEpoch < 0)
-  ) {
-    return sendJson(res, 400, {
-      error: 'Stock producers must provide the adjustmentEpoch observed before fetching candles.',
-    });
-  }
-  const adjustmentEpoch = await checkAdjustment(db, venue, symbol);
-  if (adjustmentEpoch !== undefined && body.adjustmentEpoch !== adjustmentEpoch) {
-    return sendJson(
-      res,
-      409,
-      { error: 'Stock adjustment epoch changed; re-fetch the complete candle batch.' },
-      {
-        'x-stock-adjustment-epoch': String(adjustmentEpoch),
-      },
-    );
-  }
-  await verifyAdjustment(db, venue, symbol, adjustmentEpoch, {});
   const upserted = await upsertCandles(
     db,
     venue,
     symbol,
     interval,
     candles.map((candle) => ({ ...candle, sourceProvider: 'external' })),
-    adjustmentEpoch,
   );
   if (candles.length > 0) {
     // External producers prove that the series is available, but not that their
     // payload connects to the lake's provider-certified contiguous anchor.
-    await clearSeriesUnavailable(db, venue, symbol, interval, adjustmentEpoch);
+    await clearSeriesUnavailable(db, venue, symbol, interval);
   }
   return sendJson(res, 200, { upserted });
 };
@@ -857,15 +799,11 @@ const handleCancelBacktest = async (
 };
 
 export interface ServerOptions {
-  checkAdjustment?: typeof ensureStockAdjustment;
-  verifyAdjustment?: typeof verifyFetchedStockAdjustment;
   backtests?: BacktestApi;
   proscriptScreens?: ProScriptScreenApi;
 }
 
 export const createServer = (db: Db, options: ServerOptions = {}): http.Server => {
-  const checkAdjustment = options.checkAdjustment ?? ensureStockAdjustment;
-  const verifyAdjustment = options.verifyAdjustment ?? verifyFetchedStockAdjustment;
   const universe = loadBacktestUniverse();
   const backtests = options.backtests ?? createBacktestApi(db, universe);
   const proscriptScreens = options.proscriptScreens ?? createProScriptScreenApi(db, universe);
@@ -890,13 +828,7 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
         });
       }
       if (url.pathname === '/candles' && request.method === 'GET') {
-        return await handleCandles(
-          db,
-          url,
-          res,
-          createDisconnectSignal(request, res),
-          checkAdjustment,
-        );
+        return await handleCandles(db, url, res, createDisconnectSignal(request, res));
       }
       if (
         (url.pathname === '/candles/batch' || url.pathname === '/candles/batch/v2') &&
@@ -911,7 +843,7 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
         );
       }
       if (url.pathname === '/ingest' && request.method === 'POST') {
-        return await handleIngest(db, request, res, checkAdjustment, verifyAdjustment);
+        return await handleIngest(db, request, res);
       }
       if (url.pathname === '/screens/proscript' && request.method === 'POST') {
         return await handleProScriptScreen(proscriptScreens, request, res);
@@ -952,18 +884,6 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
 
       return sendJson(res, 404, { error: 'Not found.' });
     } catch (error) {
-      if (error instanceof StockAdjustmentPendingError) {
-        return sendJson(
-          res,
-          503,
-          { error: error.message },
-          {
-            'x-stock-adjustment-pending': 'true',
-            'x-stock-adjustment-epoch': String(error.adjustmentEpoch),
-            'retry-after': '5',
-          },
-        );
-      }
       console.error('[market-data] unhandled request error:', error);
       return sendJson(res, 500, { error: 'Internal error.' });
     } finally {

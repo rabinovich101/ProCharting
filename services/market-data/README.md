@@ -1,11 +1,5 @@
 # ProCharting Market Data Lake
 
-> **BLOCKED candidate, not release-ready:** this branch prototypes row adjustment
-> epochs after the 2026-09-08 stock chart incident. Its migration is not approved
-> for production. Read the rollout blockers below before using this branch's
-> stock-data behavior. The production rollback restored availability, not MNST's
-> historical price integrity.
-
 A self-hosted candle archive for stocks and indices. It stores every OHLCV bar
 it has ever fetched in the self-hosted Supabase Postgres and serves them to the
 ProCharting app. The app asks the lake **first**; the lake fetches **only the
@@ -31,52 +25,6 @@ tuples. App integration is a few lines in `app/api/stocks/route.ts` and
 HTTP, SSE, and MCP candle reads fail closed if the lake is unavailable or
 `MARKET_DATA_URL` is missing; they never serve an unpersisted provider row.
 
-## Stock row epochs: candidate behavior and rollout blockers
-
-Migration `029_stock_adjustment_epochs.sql` records symbol adjustment metadata;
-`030_stock_candle_adjustment_epochs.sql` adds nullable epochs to candle rows and
-fetch/ingestion evidence. A compact split check establishes or advances a symbol's
-verified epoch, with a total three-second metadata budget and a 15-minute freshness
-policy. It does not synchronously repair all stored intervals. Initial metadata
-verification advances epoch zero, so pre-existing NULL/obsolete rows cannot be
-mistaken for verified current-basis data.
-
-Canonical stock readers expose only rows matching the current verified,
-non-pending epoch. The existing request-scoped gap fill fetches missing ranges,
-checks the captured epoch before persistence, audits changed originals, and
-rereads the database. Verified rows may replace obsolete epochs; source precedence
-continues to apply within one epoch. Fetch-window and ingestion-state epochs keep
-old completion evidence from suppressing the replacement fetches.
-
-When metadata is unavailable, an established same-epoch snapshot can be returned
-with `X-Market-Data-Refresh: degraded`, including failures during later provider
-verification. Writes remain blocked until metadata is fresh. This fallback cannot
-cross an epoch change or known pending state. The gateway keeps nonempty degraded
-history displayable and unconfirmed; an empty degraded historical page returns a
-retryable non-pending 502 so the chart does not stop pagination. Unknown baselines
-and genuine pending states still fail closed.
-
-**Release blockers:**
-
-- Scanner candle SQL (`selectCandleTails`, `selectSupportResistanceCandleTails`,
-  `selectCandleExtremes`, and `selectDailyExtremeWindows`) still bypasses row epochs
-  and can combine obsolete rows with a newly fetched tail. Existing
-  `scanner_metrics` is not epoch-tagged, and metadata publication alone does not
-  trigger a candle-based snapshot rebuild. Both need a tested transition policy.
-- `/candles/batch`, `/candles/batch/v2`, ProScript screens, and backtests use filtered
-  readers but do not initialize/refill all requested symbols. Legacy NULL rows
-  become unavailable until verified replacements exist. Measure coverage for the
-  actual universe, every required interval, and required history depth before
-  enabling this migration.
-- Tail collection alone does not restore deep backtest windows or all-time price
-  extrema. A representative legacy-data migration must demonstrate historical
-  coverage and read latency, including partial refreshes and provider outages.
-- This candidate has no browser/DevTools verification. Successful production
-  rollback checks used the restored `c0bebb` runtime and must not be treated as
-  evidence for the row-epoch implementation.
-
-See [the incident and candidate validation record](../../docs/qa/stock-chart-recovery-2026-09-08.md).
-
 ## API
 
 - `GET /health` → `{ "ok": true, "db": "up" }`
@@ -86,13 +34,7 @@ See [the incident and candidate validation record](../../docs/qa/stock-chart-rec
   `startTime` and `refreshTail` are optional; without `startTime` you get the latest `limit` bars
   at or before `endTime`. Live callers set `refreshTail=true` to refresh the inclusive correction
   window before the final database read.
-- `POST /ingest` — `{ "venue", "symbol", "interval", "candles": [[ms,o,h,l,c,v], ...] }`.
-  Stock producers must also send `adjustmentEpoch`, captured from a stock candle response's
-  `X-Stock-Adjustment-Epoch` **before** fetching their batch. A changed epoch returns 409;
-  the producer must re-fetch the whole batch. Missing stock epochs return 400.
-  Ingest also checks fresh split metadata; a newly detected action or pending repair
-  returns retryable 503 with `X-Stock-Adjustment-Pending: true` and the current epoch.
-  Re-read the epoch and fetch a new batch after recovery.
+- `POST /ingest` — `{ "venue", "symbol", "interval", "candles": [[ms,o,h,l,c,v], ...] }`
   bulk upsert (max 50k rows) for external/future producers. A successful
   nonempty ingest clears a stale unsupported-series retry marker, but external
   candle extrema are not provider-certified and therefore never initialize or
@@ -106,7 +48,7 @@ See [the incident and candidate validation record](../../docs/qa/stock-chart-rec
   ticker reads covered history locally and imports only missing/correction
   ranges.
 - Yahoo owns forming whole candles. Consolidated Alpaca SIP (`feed=sip`,
-  `adjustment=split,spin-off`) may replace a complete whole row only after the actual
+  `adjustment=split`) may replace a complete whole row only after the actual
   interval/session close plus the account's 15-minute delay. IEX is never
   canonical, and fields from different providers are never spliced.
 - Every tuple retains its whole-row provenance through validation, dedupe,
@@ -316,7 +258,7 @@ ownership token; only that owner can complete or release it, while the bounded
 stale lease lets a later bucket recover from a dead worker. One live provider
 operation uses `LIVE_TAIL_FETCH_TIMEOUT_MS`, clamped to at most eight seconds.
 Yahoo owns forming whole candles. Consolidated Alpaca SIP
-(`feed=sip`, `adjustment=split,spin-off`) replaces a complete whole row only after its
+(`feed=sip`, `adjustment=split`) replaces a complete whole row only after its
 calendar-aware interval/session close and the account's 15-minute delay; IEX is
 never canonical. The Alpaca calendar filters all intraday source rows to the
 regular session, including early closes. `1h` is built from 30-minute bars at the

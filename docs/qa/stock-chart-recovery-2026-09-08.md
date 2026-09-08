@@ -1,3 +1,8 @@
+> Subsequent incident: the previously blocked candidate was later merged and
+> deployed as `5c05aff`, and its deployment failed under chart traffic. The
+> assessment below records the earlier recovery. See the [subsequent incident
+> and deployment lifecycle correction](stock-deployment-recovery-2026-09-08.md).
+
 # Stock chart availability incident — 2026-09-08
 
 ## Impact and recovery

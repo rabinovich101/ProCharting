@@ -1499,10 +1499,9 @@ cached, and because Bybit reports application errors inside an HTTP 200 the cach
 The browser starts IndexedDB and HTTP reads in parallel, so storage can win first paint but can never
 delay a completed network response. The browser snapshot cache is bounded to 24 identities and
 50,000 rows per identity in both its LRU memory layer and IndexedDB, expires after seven days, and is
-keyed by venue, normalized symbol, interval, session, adjustment policy, cache version, schema
-generation, and stock adjustment epoch. Browser schema generation 3 retires snapshots
-created before per-symbol epochs (generation 2 retired the former SIP split-only
-adjustment policy). This invalidation matters because
+keyed by venue, normalized symbol, interval, session, adjustment policy, cache version, and schema
+generation. Browser schema generation 2 retires snapshots from the former SIP split-only
+adjustment policy after the split-and-spin-off history repair. This invalidation matters because
 stock reconnection confirms at most 1,000 bars and preserves older cached history; it can finish
 before the opening HTTP response. A reload must therefore miss the old generation instead of
 retaining an inflated historical prefix outside that confirmed tail.
@@ -1831,78 +1830,26 @@ reason to bypass the canonical lake.
   repair, and persistence. PostgreSQL atomically ranks `alpaca_sip` above
   `yahoo`, `legacy`, and `external`, permits settled same-source restatements,
   and prevents a transient Yahoo fallback from downgrading a settled SIP row.
-- **Blocked stock row-epoch prototype (2026-09-08).** This branch contains an
-  unmerged recovery candidate, not the production architecture or a release-ready
-  migration. Production chart availability was restored on `c0bebb`; the original
-  MNST mixed-basis history remains unresolved there. See
-  `docs/qa/stock-chart-recovery-2026-09-08.md` for the incident evidence and release
-  blockers below.
-- **Stock split consistency candidate** (`src/stock-adjustments.ts`, migrations
-  `029_stock_adjustment_epochs.sql` and `030_stock_candle_adjustment_epochs.sql`)
-  separates symbol metadata publication from candle replacement. The symbol state
-  stores its split signature, effective events, monotonic epoch, and expiring
-  lease. Metadata checks retain the 15-minute freshness policy but have one total
-  three-second deadline, including provider retries. Establishing the first
-  verified signature advances epoch zero; an event change advances it again.
-  Metadata publication no longer waits for every stored interval to be repaired.
-  Nullable epochs on candle rows, fetch-window evidence, and ingestion state keep
-  legacy history and old fetch coverage from being treated as verified data.
-  Canonical stock SQL readers return only rows matching the current non-pending
-  symbol epoch with a verified signature. Old rows remain stored until requested
-  ranges are fetched and replaced; publishing metadata alone does not certify
-  those rows or restore their coverage.
-  Provider fetches capture the epoch before fetching and verify fresh metadata
-  and the database lease under a transaction lock before writing. A verified new
-  epoch can replace obsolete rows; source priority still controls replacements
-  within one epoch. Changed originals are audited before replacement. Ordinary
-  gap filling refreshes only the requested ranges and returns a canonical database
-  reread, without mixing unverified prefixes with a verified tail.
-  A metadata outage or lease contention can return established same-epoch rows
-  as `degraded` while blocking writes. This fallback covers both initial checks
-  and later fetch verification, and cannot cross an epoch change or a genuine
-  pending state. Nonempty degraded rows remain displayable and unconfirmed;
-  empty degraded historical pages become retryable gateway 502 responses rather
-  than falsely exhausting pagination. Unknown baselines and known pending state
-  still fail closed. Candle responses expose `X-Stock-Adjustment-Epoch`; genuine
-  pending reads expose retryable 503 plus `X-Stock-Adjustment-Pending: true`.
-  External `POST /ingest` producers must supply the epoch captured before fetching
-  and refetch the complete batch after an epoch mismatch.
-- **Adjustment-aware chart caches.** The Next stock gateway namespaces in-memory
-  and Redis snapshots by epoch and forwards the epoch through historical/current
-  HTTP and SSE. The chart persists a per-symbol epoch barrier, namespaces IndexedDB
-  snapshots, and replaces all retained history on a basis change. Earlier paging,
-  tail repairs, and delayed HTTP/SSE responses cannot restore an obsolete prefix.
-  Pending-state revisions allow a fresh confirmed same-epoch response to recover
-  from a metadata outage while rejecting requests started before that pending
-  state and display-only bootstrap caches from another gateway replica.
-- **Audited manual adjustment repair** (`src/repair-candle-adjustments.ts`,
-  `npm run repair-adjustments`) covers persisted Yahoo, legacy, external, and SIP
-  stock rows, retaining the same provider precedence as ordinary ingestion.
-  It defaults to dry run; `--symbols=MNST` narrows scope. Applying requires an
-  exclusively created `--audit-file=PATH` with original/replacement tuples fsynced
-  before writes. Keyset pages and bounded provider windows preserve exact keys.
-  Each complete series is updated atomically with its adjustment epoch, using
-  original-value comparisons to reject concurrent edits. Missing keys prevent
-  application; repair never inserts or deletes history. Split metadata, rather
-  than generic price-jump filtering or arithmetic rescaling, drives automatic
-  reconciliation. See `docs/qa/mnst-candle-integrity-2026-09-08.md` for the MNST
-  mixed-basis reproduction, local repair, and browser verification.
-- **Row-epoch rollout blockers.** Do not merge or deploy this candidate until
-  scanner and historical coverage have an explicit migration plan. The scanner's
-  `selectCandleTails`, `selectSupportResistanceCandleTails`, `selectCandleExtremes`,
-  and `selectDailyExtremeWindows` still read raw candles without the epoch filter.
-  They can mix old and current rows after a partial refresh. Existing
-  `scanner_metrics` also carry no adjustment epoch; metadata publication alone
-  does not enqueue a candle-triggered rebuild. Both raw reads and stored metrics
-  need a tested transition policy.
-  Lake batch routes, ProScript screens, and backtests use filtered SQL readers but
-  do not initialize every requested symbol or refill its missing history. Legacy
-  NULL rows therefore disappear from their coverage until verified replacements
-  exist. A recent-tail collector does not restore deep backtest ranges, every
-  interval, or all-time extrema. Before rollout, measure the configured universe's
-  coverage at the required intervals and history depths, exercise a representative
-  legacy-data migration, and verify real browser/DevTools behavior on the candidate.
-  The current production rollback browser evidence does not validate this prototype.
+- **Stock availability recovery (2026-09-08).** The symbol-wide adjustment gate
+  from PR #378 was reverted after its initial baseline made ordinary stock reads
+  wait for all stored intervals to be repaired. An unavailable old minute range
+  could therefore block a daily chart. The deployed migration 029 remains in
+  migration history, but the restored runtime does not consult its state. Any
+  replacement must prove cold-rollout chart availability and scanner/backtest
+  history coverage before release; a healthy schema is insufficient evidence.
+  See `docs/qa/stock-chart-recovery-2026-09-08.md`.
+- **Corporate-action repair** (`src/repair-candle-adjustments.ts`,
+  `npm run repair-adjustments`) re-fetches existing stock SIP keys after an
+  adjustment-policy correction. It defaults to a dry run across all SIP series;
+  `--symbols=HON` narrows the scope. `--apply --audit-file=PATH` exclusively
+  creates a JSONL audit and fsyncs original/replacement tuples before writes.
+  Keyset pages and bounded time windows avoid truncating sparse targets at the
+  provider's 10,000-bar cap. Only valid, unambiguous SIP tuples at exact stored
+  timestamps qualify. Atomic updates compare the original OHLCV and provider,
+  preserving concurrent corrections and never inserting or deleting history.
+  Existing revision/scanner triggers notify downstream consumers. Missing
+  provider rows, conflicts, and failures remain visible in the summary and
+  produce a nonzero exit. Deploy the corrected provider before applying repair.
 - **Historical daily price residue (2026-09-06 audit).** Correctly keyed interior
   daily rows can still contain old forming-session OHLCV. A fresh 46-symbol audit
   found nine high/low differences in 11,592 matched one-year bars: eight legacy
@@ -5216,6 +5163,12 @@ never reaches the VM**. `scripts/deploy-vm.sh` then, in order:
    enough), and `/api/health` must report the SHA being released — which proves
    the probe is talking to the new container and not something stale on that
    port.
+   With the market-data service enabled, confirmed AAPL daily and MNST five-minute
+   requests must also return nonempty finite candle arrays with
+   `X-Candle-Confirmed: true`; stale display-only snapshots cannot pass. Pending failures,
+   empty data, and error JSON stop the candidate before app cutover. The public
+   cutover probe repeats these reads. Shared services may already have changed; deployment failure now restores the
+   captured prior release through the guarded recovery path described below.
 8. Renders and syntax-checks a candidate `infra/proxy/Caddyfile.tmpl`, preserves
    the exact old file through the complete public gate, and runs `caddy reload`.
    Caddy's reload is graceful: in-flight requests finish against the old
@@ -5224,19 +5177,28 @@ never reaches the VM**. `scripts/deploy-vm.sh` then, in order:
    public health and root document before the candidate can be removed; otherwise
    both backends remain running for recovery. The public path must serve the
    expected release SHA before state is written or legacy pm2 is removed.
-9. Waits `PROCHARTS_DRAIN_SECONDS` (default 90) before stopping the old
-   container. `/api/stocks/stream` is long-lived SSE, and stopping the old slot
-   at flip time would sever every open stream.
+9. Keeps the old app and exact Caddy snapshot through
+   `PROCHARTS_DRAIN_SECONDS` (default 90), then requires
+   `PROCHARTS_CUTOVER_HEALTH_CONSECUTIVE` complete public checks (default 3,
+   bounded by `PROCHARTS_CUTOVER_HEALTH_ATTEMPTS`). Invalid probe counts fail
+   before mutation. A late failure restores the prior Caddy configuration while
+   the old app is still available. Only after successful final checks is release
+   state written, the prior app stopped, and old images pruned.
 
-**Any failure before step 8 leaves the selected backend, serving app container,
-traffic target and release state untouched**; step 2 may only refresh Caddy's
-routing semantics around that same backend, with exact-file rollback. A broken
-app candidate cannot cause an outage. Migrations and the market-data /
-scanner service images may already have advanced in step 4, which is why those
-changes must remain compatible with the still-serving app. Measured on a local
-reproduction of this topology, a cutover under continuous traffic served 188/188
-requests with zero non-200 responses while the backend demonstrably changed
-mid-flight.
+The deploy captures and validates the immutable tag on the actual Caddy-selected
+app before migrations or shared-service replacement. Once Compose has started
+replacing a shared stack, a failed deployment invokes `rollback-vm.sh` for that
+captured tag, restoring the previous app/lake/scanner images with forced service
+recreation. The child disables migrations after loading runtime settings and
+cannot recursively recover again. The original deployment retains its failure
+status even when recovery succeeds. INT/TERM initiate this same recovery path;
+a hard kill or host failure cannot guarantee its completion.
+
+Database migrations are not undone. They must remain compatible with the prior
+runtime, and no first-deployment recovery is possible without a valid prior tag.
+The late-gate, before-app, post-service migration, termination, and failed-recovery
+sequences are covered in `scripts/tests/deploy-vm.test.sh`. See
+`docs/qa/stock-deployment-recovery-2026-09-08.md` for the observed failure.
 
 Rollback is the same code path: `scripts/rollback-vm.sh` releases the previously
 recorded tag through the identical gate, so rollback is exercised by every

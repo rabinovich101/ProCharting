@@ -1,5 +1,6 @@
 import { NextResponse, after } from 'next/server';
 import {
+  fetchLakeCandles,
   fetchLakeCandlesResult,
   lakeVenueForSymbol,
   type LakeRefreshState,
@@ -15,11 +16,6 @@ import {
   type StockCandleSnapshotIdentity,
 } from '@/lib/stock-candle-snapshot-cache';
 import { apiErrorResponse } from '@/lib/api-error';
-import {
-  assertStockAdjustmentCurrent,
-  getStockAdjustmentState,
-  StockAdjustmentPendingError,
-} from '@/lib/stock-adjustment-state';
 import { isSupportedStockInterval, isValidStockSymbol, normalizeStockSymbol } from './_lib';
 
 export const runtime = 'nodejs';
@@ -42,7 +38,6 @@ const SNAPSHOT_IMMEDIATE_MAX_AGE_MS = 30_000;
 const STALE_SNAPSHOT_REFRESH_GRACE_MS = 1_500;
 
 interface CurrentStockRefreshResult {
-  identity: StockCandleSnapshotIdentity;
   candles: unknown[];
   refresh: LakeRefreshState;
   snapshot: StockCandleSnapshotEnvelope | null;
@@ -56,8 +51,7 @@ const refreshCurrentStockSnapshot = (
   limit: number,
   allowPartial = false,
 ): Promise<CurrentStockRefreshResult | null> => {
-  const revision = getStockAdjustmentState(identity.venue, identity.symbol).revision;
-  const key = `${stockCandleSnapshotKey(identity)}\u0000${revision}\u0000${limit}\u0000${allowPartial ? 'partial' : 'full'}`;
+  const key = `${stockCandleSnapshotKey(identity)}\u0000${limit}\u0000${allowPartial ? 'partial' : 'full'}`;
   const cached = currentRefreshes.get(key);
   if (cached) return cached;
 
@@ -72,14 +66,12 @@ const refreshCurrentStockSnapshot = (
       allowPartial,
     });
     if (!lakeResult) return null;
-    const refreshedIdentity = { ...identity, adjustmentEpoch: lakeResult.adjustmentEpoch ?? 0 };
-    assertStockAdjustmentCurrent(refreshedIdentity);
     const candles = parseCanonicalStockCandleTuples(lakeResult.candles);
     if (!candles) return null;
 
     const persistResult = !allowPartial || lakeResult.refresh === 'fresh';
     const persistence = persistResult
-      ? stockCandleSnapshotStore.storeSnapshot(refreshedIdentity, candles, {
+      ? stockCandleSnapshotStore.storeSnapshot(identity, candles, {
           confirmed: lakeResult.refresh === 'fresh',
           coverageLimit: lakeResult.refresh === 'fresh' ? limit : Math.min(limit, candles.length),
         })
@@ -90,14 +82,7 @@ const refreshCurrentStockSnapshot = (
     if (lakeResult.refresh !== 'fresh' && persistResult && !snapshot && candles.length > 0) {
       return null;
     }
-    assertStockAdjustmentCurrent(refreshedIdentity);
-    return {
-      identity: refreshedIdentity,
-      candles,
-      refresh: lakeResult.refresh,
-      snapshot,
-      persistence,
-    };
+    return { candles, refresh: lakeResult.refresh, snapshot, persistence };
   })();
   setBoundedCacheEntry(currentRefreshes, key, request, SHARED_REFRESH_MAX_ENTRIES);
   const clear = () => {
@@ -114,34 +99,28 @@ const candleHeaders = ({
   cache,
   confirmed,
   refresh,
-  adjustmentEpoch = 0,
 }: {
   ageMs: number;
   cache: 'fresh' | 'stale' | 'miss';
   confirmed: boolean;
   refresh: LakeRefreshState;
-  adjustmentEpoch?: number;
 }) => ({
   'Cache-Control': 'no-store',
   'X-Candle-Age-Ms': String(Math.max(0, Math.floor(ageMs))),
   'X-Candle-Cache': cache,
   'X-Candle-Confirmed': String(confirmed),
   'X-Market-Data-Refresh': refresh,
-  'X-Stock-Adjustment-Epoch': String(adjustmentEpoch),
 });
 
-const staleSnapshotResponse = (snapshot: StockCandleSnapshotEnvelope, limit: number) => {
-  assertStockAdjustmentCurrent(snapshot.identity);
-  return NextResponse.json(sliceStockCandleSnapshot(snapshot, limit), {
+const staleSnapshotResponse = (snapshot: StockCandleSnapshotEnvelope, limit: number) =>
+  NextResponse.json(sliceStockCandleSnapshot(snapshot, limit), {
     headers: candleHeaders({
       ageMs: Date.now() - snapshot.storedAt,
       cache: 'stale',
       confirmed: false,
       refresh: 'degraded',
-      adjustmentEpoch: snapshot.identity.adjustmentEpoch,
     }),
   });
-};
 
 /**
  * A completed refresh, as the response. `confirmed` picks the lake's own rows; otherwise
@@ -149,7 +128,6 @@ const staleSnapshotResponse = (snapshot: StockCandleSnapshotEnvelope, limit: num
  * history outside this suffix, but it must never reintroduce a row the lake omitted.
  */
 const refreshedResponse = (refreshed: CurrentStockRefreshResult, limit: number) => {
-  assertStockAdjustmentCurrent(refreshed.identity);
   const confirmed = refreshed.refresh === 'fresh';
   const candles = confirmed
     ? refreshed.candles
@@ -162,7 +140,6 @@ const refreshedResponse = (refreshed: CurrentStockRefreshResult, limit: number) 
       cache: confirmed ? 'fresh' : 'miss',
       confirmed,
       refresh: refreshed.refresh,
-      adjustmentEpoch: refreshed.identity.adjustmentEpoch,
     }),
   });
 };
@@ -175,10 +152,7 @@ const refreshWithinGrace = async (
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      refresh.catch((error: unknown) => {
-        if (error instanceof StockAdjustmentPendingError) throw error;
-        return null;
-      }),
+      refresh.catch(() => null),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), graceMs);
       }),
@@ -218,7 +192,7 @@ const parseEndTime = (value: string | null) => {
   return endTime;
 };
 
-const getStockCandles = async (request: Request) => {
+export async function GET(request: Request) {
   request.signal.throwIfAborted();
   const { searchParams } = new URL(request.url);
   const symbol = normalizeStockSymbol(searchParams.get('symbol') ?? '');
@@ -249,7 +223,7 @@ const getStockCandles = async (request: Request) => {
   if (historicalRequest) {
     // Pagination remains an authoritative lake read and never enters or falls
     // back to the current-tail snapshot cache.
-    const lakeResult = await fetchLakeCandlesResult({
+    const lakeCandles = await fetchLakeCandles({
       venue,
       symbol,
       interval,
@@ -258,27 +232,17 @@ const getStockCandles = async (request: Request) => {
       refreshTail: false,
       signal: request.signal,
     });
-    if (lakeResult !== null) {
-      assertStockAdjustmentCurrent({
-        venue,
-        symbol,
-        adjustmentEpoch: lakeResult.adjustmentEpoch ?? 0,
+    if (lakeCandles !== null) {
+      return NextResponse.json(lakeCandles, {
+        headers: candleHeaders({
+          ageMs: 0,
+          cache: 'miss',
+          confirmed: false,
+          refresh: 'not-requested',
+        }),
       });
-      const headers = candleHeaders({
-        ageMs: 0,
-        cache: 'miss',
-        confirmed: false,
-        refresh: lakeResult.refresh === 'degraded' ? 'degraded' : 'not-requested',
-        adjustmentEpoch: lakeResult.adjustmentEpoch,
-      });
-      // An empty degraded window cannot establish the end of chart history.
-      if (lakeResult.refresh === 'degraded' && lakeResult.candles.length === 0) {
-        return apiErrorResponse('Stock market data is temporarily unavailable.', 502, { headers });
-      }
-      return NextResponse.json(lakeResult.candles, { headers });
     }
     request.signal.throwIfAborted();
-    assertStockAdjustmentCurrent(createStockCandleSnapshotIdentity({ venue, symbol, interval }));
     return apiErrorResponse('Stock market data is temporarily unavailable.', 502);
   }
 
@@ -340,7 +304,6 @@ const getStockCandles = async (request: Request) => {
 
   if (cachedSnapshot) return staleSnapshotResponse(cachedSnapshot, limit);
 
-  assertStockAdjustmentCurrent(identity);
   return apiErrorResponse('Stock market data is temporarily unavailable.', 502, {
     headers: candleHeaders({
       ageMs: 0,
@@ -349,21 +312,4 @@ const getStockCandles = async (request: Request) => {
       refresh: 'degraded',
     }),
   });
-};
-
-export async function GET(request: Request) {
-  try {
-    return await getStockCandles(request);
-  } catch (error) {
-    if (!(error instanceof StockAdjustmentPendingError)) throw error;
-    return apiErrorResponse(error.message, 503, {
-      headers: {
-        'Cache-Control': 'no-store',
-        'Retry-After': '5',
-        'X-Candle-Confirmed': 'false',
-        ...(error.adjustmentPending ? { 'X-Stock-Adjustment-Pending': 'true' } : {}),
-        'X-Stock-Adjustment-Epoch': String(error.adjustmentEpoch),
-      },
-    });
-  }
 }

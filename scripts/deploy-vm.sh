@@ -33,6 +33,10 @@ CADDY_ADMIN="${PROCHARTS_CADDY_ADMIN:-127.0.0.1:2019}"
 APP_READY_ATTEMPTS="${PROCHARTS_APP_READY_ATTEMPTS:-60}"
 APP_READY_CONSECUTIVE="${PROCHARTS_APP_READY_CONSECUTIVE:-3}"
 CUTOVER_HEALTH_ATTEMPTS="${PROCHARTS_CUTOVER_HEALTH_ATTEMPTS:-20}"
+CUTOVER_HEALTH_CONSECUTIVE="${PROCHARTS_CUTOVER_HEALTH_CONSECUTIVE:-3}"
+# Recovery reuses this script once, but must never recursively deploy on failure.
+RECOVERY_IN_PROGRESS="${PROCHARTS_RECOVERY_IN_PROGRESS:-0}"
+SHARED_SERVICES_CHANGED=0
 # /api/stocks/stream is long-lived SSE. Cutting the old container at flip time
 # severs every open stream, so it keeps serving its existing connections for the
 # drain window while all new traffic already goes to the new container.
@@ -708,8 +712,17 @@ flip_traffic() {
   apply_caddy_backend "$(slot_port "$slot")" "the $slot slot"
 }
 
+validate_cutover_health_config() {
+  if [[ ! "$CUTOVER_HEALTH_ATTEMPTS" =~ ^[1-9][0-9]*$ ||
+    ! "$CUTOVER_HEALTH_CONSECUTIVE" =~ ^[1-9][0-9]*$ ]] ||
+    ((CUTOVER_HEALTH_CONSECUTIVE > CUTOVER_HEALTH_ATTEMPTS)); then
+    echo "ERROR: cutover health attempts and consecutive checks must be positive integers, with consecutive checks no greater than attempts." >&2
+    return 1
+  fi
+}
+
 gate_cutover_through_caddy() {
-  local attempt reported_sha
+  local required_consecutive="${1:-1}" consecutive=0 attempt reported_sha
   for ((attempt = 1; attempt <= CUTOVER_HEALTH_ATTEMPTS; attempt += 1)); do
     reported_sha="$(
       curl -fsS --max-time 5 --header "Host: ${CADDY_PUBLIC_HOST}" \
@@ -719,11 +732,16 @@ gate_cutover_through_caddy() {
     if probe_deployed_app &&
       [[ -n "$reported_sha" ]] &&
       { [[ "$IMAGE_TAG" == "sha-${reported_sha}" ]] || [[ "$IMAGE_TAG" == "$reported_sha" ]]; }; then
-      echo "Cutover passed its end-to-end check through Caddy."
-      return 0
-    fi
-    if [[ -n "$reported_sha" ]]; then
-      echo "Public Caddy path reports '${reported_sha}', expected '${IMAGE_TAG}'." >&2
+      consecutive=$((consecutive + 1))
+      if ((consecutive >= required_consecutive)); then
+        echo "Cutover passed ${consecutive} consecutive end-to-end checks through Caddy."
+        return 0
+      fi
+    else
+      consecutive=0
+      if [[ -n "$reported_sha" ]]; then
+        echo "Public Caddy check failed (reported '${reported_sha}', expected '${IMAGE_TAG}')." >&2
+      fi
     fi
     sleep "$HEALTH_RETRY_DELAY_SECONDS"
   done
@@ -746,14 +764,11 @@ cleanup_legacy_pm2() {
   fi
 }
 
-# Keep the old container alive through the drain window so the SSE streams still
-# attached to it finish naturally; all new traffic already goes to the new slot.
-drain_and_stop() {
+# Called only after the drain window and final public gates have passed.
+stop_app_slot() {
   local slot="$1"
   container_running "$slot" || return 0
 
-  echo "Draining the $slot slot for ${DRAIN_SECONDS}s before stopping it..."
-  sleep "$DRAIN_SECONDS"
   docker rm -f "$(app_container_name "$slot")" >/dev/null 2>&1 || true
   echo "Stopped the $slot slot."
 }
@@ -795,6 +810,7 @@ prune_old_release_images() {
 # idle slot, gate it, and only then move traffic. Every failure before the flip
 # leaves the current release untouched and serving.
 deploy_app_blue_green() {
+  validate_cutover_health_config || return 1
   if [[ -z "$IMAGE_TAG" ]]; then
     echo "ERROR: PROCHARTS_IMAGE_TAG is required; the VM no longer builds the app." >&2
     return 1
@@ -866,7 +882,14 @@ deploy_app_blue_green() {
     return 1
   fi
 
-  if ! gate_cutover_through_caddy; then
+  # Initial success cannot retire the fallback: shared services may fail only
+  # after receiving public traffic. Keep the exact config and old app through
+  # the drain, then require repeated complete probes before committing release.
+  if gate_cutover_through_caddy &&
+    sleep "$DRAIN_SECONDS" &&
+    gate_cutover_through_caddy "$CUTOVER_HEALTH_CONSECUTIVE"; then
+    :
+  else
     echo "ERROR: the $target slot failed its end-to-end check through Caddy; restoring the exact pre-cutover config." >&2
     if restore_caddy_config_snapshot "$cutover_snapshot" "$previous_backend_port" &&
       probe_caddy_public_route; then
@@ -888,7 +911,7 @@ deploy_app_blue_green() {
   cleanup_legacy_pm2
 
   if [[ -n "$previous" && "$previous" != "$target" ]]; then
-    drain_and_stop "$previous"
+    stop_app_slot "$previous"
   fi
 
   prune_old_release_images
@@ -1110,6 +1133,7 @@ deploy_scanner_service() {
     echo "Scanner inputs are unchanged, but its health probe failed; recreating it." >&2
   fi
   # --wait blocks on the healthcheck the compose file already defines.
+  SHARED_SERVICES_CHANGED=1
   if ! scanner_compose up -d --no-build --pull never --wait; then
     echo "ERROR: scanner Compose start failed." >&2
     dump_scanner_diagnostics
@@ -1287,6 +1311,7 @@ deploy_market_data_service() {
     echo "Market-data inputs are unchanged, but its behavior probe failed; recreating the stack." >&2
   fi
   # --wait blocks on the healthchecks the compose file already defines.
+  SHARED_SERVICES_CHANGED=1
   if ! market_data_compose up -d --no-build --pull never --wait; then
     echo "ERROR: market-data Compose start failed." >&2
     dump_market_data_diagnostics
@@ -1383,6 +1408,25 @@ run_post_market_data_migrations() {
   run_supabase_migrations post-market-data
 }
 
+recover_failed_deployment() {
+  local status="$1" previous_tag="$2"
+  trap - EXIT
+  ((status != 0 && SHARED_SERVICES_CHANGED != 0)) || return 0
+
+  if [[ "$RECOVERY_IN_PROGRESS" == 1 || -z "$previous_tag" ]]; then
+    echo "ERROR: shared services changed, but automatic recovery is unavailable or already attempted. Restore a verified release with scripts/rollback-vm.sh sha-<commit>." >&2
+    return 0
+  fi
+
+  echo "Deployment failed after shared services changed; restoring the prior release ${previous_tag}..." >&2
+  if PROCHARTS_RECOVERY_IN_PROGRESS=1 PROCHARTS_SUPABASE_MIGRATIONS=false \
+    PROCHARTS_FORCE_DEPLOY=1 bash "$ROOT_DIR/scripts/rollback-vm.sh" "$previous_tag"; then
+    echo "Restored the prior app and shared services from ${previous_tag}; the failed deployment remains failed." >&2
+  else
+    echo "ERROR: recovery to ${previous_tag} failed. No further automatic rollback will run; inspect the retained app slots and shared-service logs." >&2
+  fi
+}
+
 main() {
 cd "$ROOT_DIR"
 
@@ -1421,10 +1465,17 @@ if [[ -f "$ENV_FILE" ]]; then
   set +a
 fi
 
+# A sourced runtime setting must not re-enable the migration that recovery is
+# trying to escape, or prevent recreation of a shared service that just failed.
+if [[ "$RECOVERY_IN_PROGRESS" == 1 ]]; then
+  export PROCHARTS_SUPABASE_MIGRATIONS=false PROCHARTS_FORCE_DEPLOY=1
+fi
+
 # Resolve this after sourcing the app env so a generic PUBLIC_HOST entry cannot
 # overwrite the already-validated Caddy routing value. A namespaced override in
 # the env file remains supported deliberately.
 configure_caddy_public_host || exit 1
+validate_cutover_health_config || exit 1
 
 ensure_market_data_url_env
 ensure_scanner_url_env
@@ -1434,7 +1485,21 @@ configure_backtester_client_ip_header
 preflight_release_target || exit 1
 validate_runtime_supabase_config || exit 1
 
+local previous_release_slot previous_release_tag=""
+previous_release_slot="$(active_slot)" || exit 1
+if [[ -n "$previous_release_slot" ]]; then
+  previous_release_tag="$(current_app_tag "$previous_release_slot")" || exit 1
+  if [[ ! "$previous_release_tag" =~ ^sha-[0-9a-f]{7,40}$ ]]; then
+    echo "ERROR: the live app has no valid immutable release tag; shared services are unchanged." >&2
+    exit 1
+  fi
+fi
 run_supabase_migrations pre-market-data || exit 1
+
+SHARED_SERVICES_CHANGED=0
+trap 'recover_failed_deployment "$?" "$previous_release_tag"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 deploy_market_data_service || exit 1
 
@@ -1452,27 +1517,8 @@ if ! deploy_app_blue_green; then
   exit 1
 fi
 
-# Final end-to-end check through Caddy on the public port, so the deploy also
-# proves the cutover itself, not just the container behind it.
-for attempt in {1..20}; do
-  if probe_deployed_app; then
-    echo "Deployment, market-data lake, and advanced-backtester universe healthy at http://${HOST}:${PORT}/"
-    exit 0
-  fi
-
-  sleep 1
-done
-
-echo "Cutover completed, but the public health check failed at http://${HOST}:${PORT}/" >&2
-echo "Roll back with: scripts/rollback-vm.sh" >&2
-dump_app_diagnostics "$(active_slot)"
-if ! market_data_deploy_disabled && [[ -n "${MARKET_DATA_URL:-}" ]]; then
-  dump_market_data_diagnostics
-fi
-if ! scanner_deploy_disabled && [[ -n "${SCANNER_URL:-}" ]]; then
-  dump_scanner_diagnostics
-fi
-exit 1
+echo "Deployment, market-data lake, and advanced-backtester universe healthy at http://${HOST}:${PORT}/"
+exit 0
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

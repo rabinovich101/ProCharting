@@ -1,3 +1,34 @@
+# Recover failed row-epoch deployment (2026-09-08)
+
+## Plan
+
+The deployment of previously blocked PR #381 passed initial probes, switched
+traffic, retired the old app, then failed real stock reads. Restore the proven
+release first, diagnose the observed database connection waits, and make failed
+shared-service deployments restore the prior release automatically. Keep the
+unvalidated row-epoch implementation out of the release path and retain applied
+migration history. Preserve `.env` and unrelated user files.
+
+- [x] Read the provided failed deployment log and confirm the active release.
+- [x] Dispatch rollback to verified release `2a7e94652a85ec57a5b47f628ea56ec037dc271f`.
+- [x] Revert PR #381 source while retaining already-applied migration 030.
+- [x] Verify exact rollback release in real Playwright/CDP: MNST/AAPL/MSFT and reload each show 300 daily candles with live feeds, REST/SSE 200, and no browser/request errors.
+- [x] Diagnose connection-wait evidence and document uncertainty without guessing a leak or database limit.
+- [x] Retain the exact old Caddy snapshot and app slot through the drain period and repeated confirmed public probes; record release state only after they pass.
+- [x] Capture the live release tag before shared-service mutation and recover its app/lake/scanner images on deployment failure, disabling migrations and recursive recovery.
+- [x] Test initial-success/late-failure, failure before app launch, recovery failure, and successful release ordering.
+- [ ] Update architecture/incident evidence; review, commit, push, verify release, and clean task artifacts.
+
+## Review
+
+The log proves connection acquisition timeouts across market-data,
+backtest, and scanner workers, but does not distinguish slow queries, locks, or
+connection leaks. The final stock gate ran after the prior app had been stopped;
+its failure left the failing release live. Correcting that release lifecycle is
+required independently of the candidate's unresolved scanner/backtest rollout.
+
+---
+
 # Restore stock chart availability (2026-09-08)
 
 ## Plan
