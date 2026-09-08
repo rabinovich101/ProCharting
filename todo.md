@@ -9,7 +9,7 @@ Match the reference video's per-plot menu while reusing the shared indicator ser
 - [x] Extend shared plot contracts and painter for line/step breaks, step diamonds, histogram, cross, area/breaks, columns and circles.
 - [x] Add accessible per-plot menus with selected glyphs, keyboard navigation, viewport-safe placement and saved Price line/style choices.
 - [x] Verify independent settings, reset/cancel/save behavior, actual canvas geometry and browser interactions with Playwright and DevTools.
-- [ ] Update architecture and review notes, run scoped checks, commit and push to the existing feature branch.
+- [x] Update architecture and review notes, run scoped checks, commit and push to the follow-up feature branch.
 - [x] Remove generated QA artifacts and stop temporary servers, preserving the original recording and unrelated user files.
 
 ## Review
@@ -35,8 +35,11 @@ missing `mdx/types` module. Independent review found no blocking defects.
 
 The original SNR PR #376 has merged; this follow-up uses
 `codex/snr-plot-style-settings` from the matching current main baseline.
-Architecture and design specifications are updated. Delivery is pending the
-commit/push step below. No production or `.env` changes were made.
+Architecture and design specifications are updated. Implementation commit
+`20a67e9` is pushed, and draft PR [#377](https://github.com/rabinovich101/ProCharting/pull/377)
+contains the follow-up. Generated screenshots and browser metadata are removed;
+temporary servers are stopped. The original video and unrelated untracked user
+files remain. No production or `.env` changes were made.
 
 # Multi-timeframe support and resistance (2026-09-08)
 
