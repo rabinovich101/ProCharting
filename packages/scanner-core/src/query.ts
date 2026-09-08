@@ -1,8 +1,5 @@
-import {
-  SCANNER_INDEXES,
-  isScannerIndexId,
-  type ScannerIndexId,
-} from './indexes.ts';
+import { SCANNER_INDEXES, isScannerIndexId, type ScannerIndexId } from './indexes.ts';
+import { SNR_DEFAULT_PERIOD, SNR_TIMEFRAMES } from './multi-timeframe-support-resistance.ts';
 
 export const SCANNER_ASSET_GROUPS = ['stocks', 'indices', 'spot', 'futures'] as const;
 const USD_EQUIVALENT_QUOTES = new Set(['USD', 'USDT', 'USDC', 'FDUSD', 'TUSD', 'DAI']);
@@ -218,6 +215,8 @@ export const SCANNER_FILTER_FIELDS = [
   'srSupportDistance',
   'srVolumeResistanceDistance',
   'srVolumeSupportDistance',
+  'srMultiTimeframeResistanceDistance',
+  'srMultiTimeframeSupportDistance',
   'trendlineResistanceDistance',
   'trendlineSupportDistance',
   'newHigh',
@@ -1275,6 +1274,28 @@ export const SCANNER_VOLUME_LEVEL_FIELDS = [
 ] as const;
 export type ScannerVolumeLevelField = (typeof SCANNER_VOLUME_LEVEL_FIELDS)[number];
 
+export const SCANNER_MULTI_TIMEFRAME_LEVEL_FIELDS = [
+  'srMultiTimeframeResistanceDistance',
+  'srMultiTimeframeSupportDistance',
+] as const;
+export type ScannerMultiTimeframeLevelField = (typeof SCANNER_MULTI_TIMEFRAME_LEVEL_FIELDS)[number];
+export const SCANNER_MULTI_TIMEFRAME_LEVEL_TIMEFRAMES = SNR_TIMEFRAMES;
+export const SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT = String(SNR_DEFAULT_PERIOD);
+export const SCANNER_MAX_MULTI_TIMEFRAME_PERIOD = 500;
+
+/** Pine requires a positive lookback; zero does not define a highest/lowest window. */
+export const parseScannerMultiTimeframePeriod = (value: string | undefined): number | null => {
+  const normalized = (value ?? '').trim();
+  if (!/^\d{1,3}$/.test(normalized)) return null;
+  const parsed = Number(normalized);
+  return parsed >= 1 && parsed <= SCANNER_MAX_MULTI_TIMEFRAME_PERIOD ? parsed : null;
+};
+
+export const isScannerMultiTimeframeLevelField = (
+  value: ScannerFilterField,
+): value is ScannerMultiTimeframeLevelField =>
+  value === 'srMultiTimeframeResistanceDistance' || value === 'srMultiTimeframeSupportDistance';
+
 /**
  * The Auto Trend Lines levels. Same signed-distance contract as the two S/R families, on the
  * sloped geometry the `auto-trend-lines` indicator draws rather than a horizontal pivot level.
@@ -1288,6 +1309,7 @@ export type ScannerTrendlineLevelField = (typeof SCANNER_TRENDLINE_LEVEL_FIELDS)
 export const SCANNER_LEVEL_FIELDS = [
   ...SCANNER_BREAK_LEVEL_FIELDS,
   ...SCANNER_VOLUME_LEVEL_FIELDS,
+  ...SCANNER_MULTI_TIMEFRAME_LEVEL_FIELDS,
   ...SCANNER_TRENDLINE_LEVEL_FIELDS,
 ] as const;
 export type ScannerLevelField = (typeof SCANNER_LEVEL_FIELDS)[number];
@@ -1317,6 +1339,7 @@ export const isScannerTrendlineLevelField = (
 export const isScannerResistanceLevelField = (value: ScannerLevelField): boolean =>
   value === 'srResistanceDistance' ||
   value === 'srVolumeResistanceDistance' ||
+  value === 'srMultiTimeframeResistanceDistance' ||
   value === 'trendlineResistanceDistance';
 
 /** The indicator's own Left Bars / Right Bars defaults, and the cap one scan may ask for. */
@@ -1355,6 +1378,20 @@ export const scannerVolumeLevelColumn = (
   `${field === 'srVolumeResistanceDistance' ? 'SRVR' : 'SRVS'}${indicatorTimeframeSuffix(
     timeframe,
   )}`;
+
+/** Both retained event levels share the chart calculation and the existing distance contract. */
+export const scannerMultiTimeframeLevelColumn = (
+  field: ScannerMultiTimeframeLevelField,
+  period: string | number = SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
+  timeframe?: string,
+): string =>
+  `${field === 'srMultiTimeframeResistanceDistance' ? 'SNRR' : 'SNRS'}@${period}${indicatorTimeframeSuffix(timeframe)}`;
+
+export const SCANNER_DEFAULT_MULTI_TIMEFRAME_LEVEL_COLUMNS = SNR_TIMEFRAMES.flatMap((timeframe) =>
+  SCANNER_MULTI_TIMEFRAME_LEVEL_FIELDS.map((field) =>
+    scannerMultiTimeframeLevelColumn(field, SNR_DEFAULT_PERIOD, timeframe),
+  ),
+);
 
 /** Synthetic key for the nearest Auto Trend Line's price at the last bar. */
 export const scannerTrendlineColumn = (
@@ -1515,6 +1552,8 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'srSupportDistance',
   'srVolumeResistanceDistance',
   'srVolumeSupportDistance',
+  'srMultiTimeframeResistanceDistance',
+  'srMultiTimeframeSupportDistance',
   'trendlineResistanceDistance',
   'trendlineSupportDistance',
   'percentOfHigh',
@@ -1623,6 +1662,11 @@ export interface ScannerLevelRequest {
 
 export interface ScannerVolumeLevelRequest {
   timeframe: ScannerIndicatorTimeframe;
+}
+
+export interface ScannerMultiTimeframeLevelRequest {
+  period: number;
+  timeframe: (typeof SNR_TIMEFRAMES)[number];
 }
 
 export interface ScannerTrendlineRequest {
@@ -1980,6 +2024,25 @@ export const collectScannerVolumeLevelRequests = (
   return Array.from(requests.values());
 };
 
+/** One shared calculation per lookback and source timeframe, regardless of the selected side. */
+export const collectScannerMultiTimeframeLevelRequests = (
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+): ScannerMultiTimeframeLevelRequest[] => {
+  const requests = new Map<string, ScannerMultiTimeframeLevelRequest>();
+  for (const filter of fieldFilters) {
+    if (!isScannerMultiTimeframeLevelField(filter.field) || !isScannerLevelFilterActive(filter))
+      continue;
+    const period = parseScannerMultiTimeframePeriod(
+      filter.length ?? SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
+    );
+    const timeframe = filter.timeframe ?? '1D';
+    if (period === null || (timeframe !== '1D' && timeframe !== '1W' && timeframe !== '1M'))
+      continue;
+    requests.set(`${period}:${timeframe}`, { period, timeframe });
+  }
+  return Array.from(requests.values());
+};
+
 /** Auto Trend Lines likewise run on the indicator's own defaults, one geometry per timeframe. */
 export const collectScannerTrendlineRequests = (
   fieldFilters: readonly ScannerFieldFilter[] = [],
@@ -2081,7 +2144,16 @@ export const resolveScannerLevelValue = (
 ): number | undefined => {
   if (!isScannerLevelField(filter.field)) return undefined;
   let level: number | undefined;
-  if (isScannerBreakLevelField(filter.field)) {
+  if (isScannerMultiTimeframeLevelField(filter.field)) {
+    const period = parseScannerMultiTimeframePeriod(
+      filter.length ?? SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
+    );
+    if (period === null) return undefined;
+    level =
+      row.technicals?.[
+        scannerMultiTimeframeLevelColumn(filter.field, period, scannerLevelTimeframe(filter))
+      ];
+  } else if (isScannerBreakLevelField(filter.field)) {
     const leftBars = parseScannerPivotBars(filter.length ?? SCANNER_PIVOT_BARS_DEFAULT);
     const rightBars = parseScannerPivotBars(filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT);
     if (leftBars === null || rightBars === null) return undefined;
@@ -2249,7 +2321,9 @@ export const stripScannerLocalFilters = (
 ): ScannerFieldFilter[] =>
   stripScannerSlopes(fieldFilters).filter(
     (filter) =>
-      !isScannerBreakLevelField(filter.field) && !isScannerTrendlineLevelField(filter.field),
+      !isScannerBreakLevelField(filter.field) &&
+      !isScannerMultiTimeframeLevelField(filter.field) &&
+      !isScannerTrendlineLevelField(filter.field),
   );
 
 const matchesScannerSupertrendFilter = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
@@ -2296,6 +2370,13 @@ export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
       ? 'all'
       : (filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME);
     return `${filter.field}:${timeframe}`;
+  }
+  if (isScannerMultiTimeframeLevelField(filter.field)) {
+    return [
+      filter.field,
+      filter.length ?? SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
+      scannerLevelTimeframe(filter),
+    ].join(':');
   }
   if (isScannerBreakLevelField(filter.field)) {
     // Two S/R chips differ only by their geometry and timeframe, so both belong to the
@@ -2498,6 +2579,21 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
     if (
       candidate.timeframe !== undefined &&
       !SCANNER_INDICATOR_TIMEFRAMES.includes(candidate.timeframe as ScannerIndicatorTimeframe)
+    )
+      return false;
+  } else if (isScannerMultiTimeframeLevelField(field)) {
+    if (
+      candidate.length !== undefined &&
+      (typeof candidate.length !== 'string' ||
+        parseScannerMultiTimeframePeriod(candidate.length) === null)
+    )
+      return false;
+    if (candidate.length2 !== undefined || candidate.line !== undefined) return false;
+    if (
+      candidate.timeframe !== undefined &&
+      candidate.timeframe !== '1D' &&
+      candidate.timeframe !== '1W' &&
+      candidate.timeframe !== '1M'
     )
       return false;
   } else if (isScannerBreakLevelField(field)) {

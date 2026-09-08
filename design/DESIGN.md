@@ -2162,6 +2162,22 @@ flattens back into the undifferentiated grey it started as.
 
 ### Scanner filter builder (`scanner-filter-deck`, `scanner-filter-chip`, `scanner-filter-panel`)
 
+**SNR multi-timeframe support and resistance** reuses this editor, its numeric parameter well,
+percentage condition field and applied chip. Its lookback defaults to 34 whole bars (1-500);
+timeframe choices are Daily, Weekly and Monthly only. Support and resistance are independent
+filters, as are different lookbacks and timeframes. Distance is positive before price reaches
+the level, zero at the level, and negative after crossing it. The specimen lives in
+`scanner-filter-builder.html` and uses the same states in both themes.
+
+The chart catalog exposes **Support and Resistance Multi Time frame** (`SNR`) through the
+existing picker, input dialog and legend. One lookback input applies to all three source
+timeframes. Six continuous one-pixel line series replace the supplied Pine dots/crosses:
+Daily support/resistance green, Weekly yellow, Monthly red. These user-requested plot colors
+are editable data colors, like the other indicator plots; they do not change UI accent roles.
+Six existing style color wells control Resistance Daily, Support Daily, Resistance Weekly,
+Support Weekly, Resistance Monthly and Support Monthly independently, matching the reference video.
+No new component recipe or chrome token is introduced.
+
 The scanner separates commands from committed state. Its first lane is stable:
 
 `[Search symbols] [Choose indices] [+ Add filter] ······ [Reset]`

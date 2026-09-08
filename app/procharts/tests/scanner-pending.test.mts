@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { after, test } from 'node:test';
+
+// Next resolves this build-time marker; the Node test runner needs the same empty module.
+const markerDirectory = mkdtempSync(join(tmpdir(), 'snr-server-marker-'));
+const markerPath = join(markerDirectory, 'empty.cjs');
+writeFileSync(markerPath, 'module.exports = {};');
+const hooks = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === 'server-only') {
+      return { url: pathToFileURL(markerPath).href, shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const originalFetch = globalThis.fetch;
+const originalUrl = process.env.SCANNER_URL;
+process.env.SCANNER_URL = 'https://scanner.example.test';
+let pending = true;
+globalThis.fetch = (async (_input, init) => {
+  const { venue } = JSON.parse(String(init?.body)) as { venue: string };
+  if (pending && venue === 'stocks') {
+    return Response.json({ error: 'SNR calculation in progress.' }, { status: 202 });
+  }
+  return Response.json({
+    rows: [],
+    total: 0,
+    warnings: [],
+    coverage: { universe: 0, localSeries: { candidates: 0, evaluated: 0, complete: true } },
+  });
+}) as typeof fetch;
+
+after(() => {
+  hooks.deregister();
+  rmSync(markerDirectory, { recursive: true, force: true });
+  globalThis.fetch = originalFetch;
+  if (originalUrl === undefined) delete process.env.SCANNER_URL;
+  else process.env.SCANNER_URL = originalUrl;
+});
+
+const { fetchScannerServiceRows, ScannerServiceError } = await import('../lib/scanner-service.ts');
+const { executeScannerQuery, ScannerDataError } = await import('../lib/scannerServer.ts');
+const { GET } = await import('../app/api/scanner/route.ts');
+const { parseScannerSearchParams } = await import('../lib/scanner.ts');
+
+const query = parseScannerSearchParams(new URLSearchParams({ assets: 'stocks,indices' }));
+
+test('pending service work is distinct from an empty successful scan', async () => {
+  await assert.rejects(
+    fetchScannerServiceRows('stocks', query),
+    (error: unknown) => error instanceof ScannerServiceError && error.status === 202,
+  );
+});
+
+test('a pending venue prevents partial results for the combined requested universe', async () => {
+  await assert.rejects(
+    executeScannerQuery(query),
+    (error: unknown) => error instanceof ScannerDataError && error.status === 202,
+  );
+});
+
+test('scanner route preserves pending status and serves rows only after completion', async () => {
+  const request = new Request('https://app.example.test/api/scanner?assets=stocks,indices');
+  const waiting = await GET(request);
+  assert.equal(waiting.status, 202);
+  assert.equal(waiting.headers.get('retry-after'), '2');
+  assert.equal((await waiting.json()).status, 'pending');
+  pending = false;
+  const completed = await GET(request);
+  assert.equal(completed.status, 200);
+  assert.deepEqual((await completed.json()).rows, []);
+});

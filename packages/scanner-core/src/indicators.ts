@@ -55,6 +55,7 @@ export type IndicatorFormula =
   | 'auto-trendlines'
   | 'vwsr'
   | 'srbreaks'
+  | 'snr'
   | 'zigzag'
   | 'fractals'
   | 'alligator'
@@ -143,6 +144,8 @@ export interface IndicatorSettings {
   tertiaryColor?: string;
   quaternaryColor?: string;
   quinaryColor?: string;
+  senaryColor?: string;
+  lineVisibility?: Record<string, boolean>;
   fillColor?: string;
   histogramPositiveColor?: string;
   histogramNegativeColor?: string;

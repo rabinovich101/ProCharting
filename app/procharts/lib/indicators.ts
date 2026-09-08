@@ -198,7 +198,20 @@ import {
   wilderMovingAverageValues,
 } from '../../../packages/scanner-core/src/indicators.ts';
 
+import {
+  SNR_DEFAULT_PERIOD,
+  SNR_TIMEFRAMES,
+  calculateMultiTimeframeSupportResistance,
+  type SupportResistanceTimeframe,
+} from '../../../packages/scanner-core/src/multi-timeframe-support-resistance.ts';
 import { runProScriptIndicator } from './strategy';
+
+export interface IndicatorSeriesContext {
+  supportResistanceSources?: Record<SupportResistanceTimeframe, readonly Candle[]>;
+  timeframe: string;
+  live?: boolean;
+  asOfTime?: number;
+}
 /** Histogram colouring is chart presentation, so it stays out of the shared math core. */
 const FOUR_COLOR_POS_RISE = '#26a69a';
 const FOUR_COLOR_POS_FALL = '#b2dfdb';
@@ -226,7 +239,11 @@ const deltaColorHistogram = (histogram: Series, riseColor: string, fallColor: st
 const signColorHistogram = (histogram: Series, positive: string, negative: string): Array<string | null> =>
   histogram.map((value) => (value === null ? null : value >= 0 ? positive : negative));
 
-export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Candle[]): IndicatorComputedSeries => {
+export const computeIndicatorSeries = (
+  indicator: ActiveIndicator,
+  candles: Candle[],
+  context?: IndicatorSeriesContext,
+): IndicatorComputedSeries => {
   const definition = getIndicatorDefinition(indicator.definitionId);
   const settings = indicator.settings;
   const defaults = definition.defaults;
@@ -689,6 +706,57 @@ export const computeIndicatorSeries = (indicator: ActiveIndicator, candles: Cand
           values: trendLine.values,
           lineWidth: trendLine.touches >= 4 ? 3 : trendLine.touches >= 3 ? 2 : 1,
         })),
+      };
+    }
+
+    case 'snr': {
+      if (!context?.supportResistanceSources) return { lines: [], noData: true };
+      const series = calculateMultiTimeframeSupportResistance(
+        candles,
+        context.supportResistanceSources,
+        period,
+        {
+          chartTimeframe: context.timeframe,
+          live: context.live,
+          asOfTime: context.asOfTime,
+        },
+      );
+      const colors = [
+        color,
+        secondaryColor,
+        tertiaryColor,
+        quaternaryColor,
+        quinaryColor,
+        settings.senaryColor ?? defaults.senaryColor ?? '#ff5252',
+      ];
+      const labels = ['Daily', 'Weekly', 'Monthly'];
+      const colorKeys = [
+        'color',
+        'secondaryColor',
+        'tertiaryColor',
+        'quaternaryColor',
+        'quinaryColor',
+        'senaryColor',
+      ];
+      return {
+        lines: SNR_TIMEFRAMES.flatMap((timeframe, index) => [
+          {
+            label: `Resistance ${labels[index]}`,
+            color: colors[index * 2],
+            values: series[timeframe].resistance,
+            style: 'line' as const,
+            lineWidth: 1,
+            hidden: settings.lineVisibility?.[colorKeys[index * 2]] === false,
+          },
+          {
+            label: `Support ${labels[index]}`,
+            color: colors[index * 2 + 1],
+            values: series[timeframe].support,
+            style: 'line' as const,
+            lineWidth: 1,
+            hidden: settings.lineVisibility?.[colorKeys[index * 2 + 1]] === false,
+          },
+        ]),
       };
     }
 
@@ -2825,6 +2893,24 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     },
   },
   {
+    id: 'sr-multi-timeframe',
+    name: 'Support and Resistance Multi Time frame',
+    shortName: 'SNR',
+    description: 'Daily, weekly and monthly retained support and resistance levels drawn as lines',
+    category: 'Trend',
+    pane: 'price',
+    formula: 'snr',
+    defaults: {
+      period: SNR_DEFAULT_PERIOD,
+      color: '#4caf50',
+      secondaryColor: '#4caf50',
+      tertiaryColor: '#ffeb3b',
+      quaternaryColor: '#ffeb3b',
+      quinaryColor: '#ff5252',
+      senaryColor: '#ff5252',
+    },
+  },
+  {
     id: 'sr-breaks',
     name: 'Support and Resistance Levels with Breaks',
     shortName: 'S/R Breaks',
@@ -3402,6 +3488,7 @@ const SETTING_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Record<string, s
     multiplier: 'Fib confirmation %',
   },
   srbreaks: { period: 'Left Bars', period2: 'Right Bars', percent: 'Volume Threshold' },
+  snr: { period: 'Number of bars to go back' },
   zigzag: { percent: 'Deviation %', period: 'Depth' },
   'linreg-channel': { period: 'Length', multiplier: 'Deviation' },
   env: { percent: 'Percent' },
@@ -3483,6 +3570,14 @@ const COLOR_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Partial<Record<str
   'pivots-hl': { color: 'High color', secondaryColor: 'Low color' },
   'auto-trendlines': { color: 'Resistance color', secondaryColor: 'Support color' },
   vwsr: { color: 'Resistance color', secondaryColor: 'Support color' },
+  snr: {
+    color: 'Resistance Daily',
+    secondaryColor: 'Support Daily',
+    tertiaryColor: 'Resistance Weekly',
+    quaternaryColor: 'Support Weekly',
+    quinaryColor: 'Resistance Monthly',
+    senaryColor: 'Support Monthly',
+  },
   srbreaks: {
     color: 'Resistance',
     secondaryColor: 'Support',

@@ -7,9 +7,17 @@ import {
 import {
   scannerLevelColumn,
   scannerVolumeLevelColumn,
+  scannerMultiTimeframeLevelColumn,
   type ScannerLevelRequest,
   type ScannerVolumeLevelRequest,
+  type ScannerMultiTimeframeLevelRequest,
 } from './query.ts';
+import {
+  aggregateSupportResistanceCandles,
+  calculateSupportResistanceSeries,
+  SNR_DEFAULT_PERIOD,
+  SNR_TIMEFRAMES,
+} from './multi-timeframe-support-resistance.ts';
 import { SCANNER_MAX_DAILY_BARS } from './slope.ts';
 
 /**
@@ -112,3 +120,45 @@ export const scannerVolumeLevelValues = (
   }
   return values;
 };
+
+/** Latest Pine valuewhen levels, evaluated on the complete available source-timeframe history. */
+export const scannerMultiTimeframeLevelValues = (
+  candles: Candle[],
+  request: ScannerMultiTimeframeLevelRequest,
+): Record<string, number> => {
+  const series = calculateSupportResistanceSeries(candles, request.period);
+  const values: Record<string, number> = {};
+  const resistance = series.resistance.at(-1);
+  const support = series.support.at(-1);
+  if (typeof resistance === 'number' && Number.isFinite(resistance)) {
+    values[
+      scannerMultiTimeframeLevelColumn(
+        'srMultiTimeframeResistanceDistance',
+        request.period,
+        request.timeframe,
+      )
+    ] = resistance;
+  }
+  if (typeof support === 'number' && Number.isFinite(support)) {
+    values[
+      scannerMultiTimeframeLevelColumn(
+        'srMultiTimeframeSupportDistance',
+        request.period,
+        request.timeframe,
+      )
+    ] = support;
+  }
+  return values;
+};
+
+/** All six default SNR levels ride the daily snapshot, including markets without native W/M bars. */
+export const scannerDefaultMultiTimeframeLevelValues = (daily: Candle[]): Record<string, number> =>
+  Object.assign(
+    {},
+    ...SNR_TIMEFRAMES.map((timeframe) =>
+      scannerMultiTimeframeLevelValues(aggregateSupportResistanceCandles(daily, timeframe), {
+        period: SNR_DEFAULT_PERIOD,
+        timeframe,
+      }),
+    ),
+  );

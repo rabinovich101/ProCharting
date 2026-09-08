@@ -1070,6 +1070,9 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       'srVolumeResistanceDistance and srVolumeSupportDistance use the same signed-distance ' +
       'semantics for the nearest levels drawn by S/R Vol with its built-in defaults; timeframe ' +
       'selects their OHLCV bars and no length parameter is accepted. ' +
+      'srMultiTimeframeResistanceDistance and srMultiTimeframeSupportDistance use the same signed-distance ' +
+      'semantics for Support and Resistance Multi Time frame (SNR). length is 1-500 bars (default 34); ' +
+      'timeframe must be 1D, 1W or 1M. Retained rolling-extreme event levels use the complete available history. ' +
       'trendlineResistanceDistance and trendlineSupportDistance apply that same signed-distance ' +
       'contract to the nearest sloped line drawn by the Auto Trend Lines indicator on its built-in ' +
       'defaults; timeframe is again the only parameter. They additionally accept crosses, crossesUp ' +
@@ -1123,7 +1126,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
               length: {
                 type: 'string',
                 description:
-                  'Optional supported calculation length, fast length for SMA/EMA Cross, or pivot ' +
+                  'Optional supported calculation length, fast length for SMA/EMA Cross, SNR lookback (1-500, default 34), or pivot ' +
                   `Left Bars for srResistanceDistance/srSupportDistance (1-${SCANNER_MAX_PIVOT_BARS}, default ${SCANNER_PIVOT_BARS_DEFAULT}).`,
               },
               length2: {

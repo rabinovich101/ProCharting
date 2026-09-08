@@ -1,5 +1,6 @@
 import {
   collectScannerLevelRequests,
+  collectScannerMultiTimeframeLevelRequests,
   collectScannerSlopeRequests,
   collectScannerTrendlineRequests,
   filterScannerRows,
@@ -7,6 +8,7 @@ import {
   requiredLevelBars,
   requiredTrendlineBars,
   scannerLevelValues,
+  SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
   scannerSlopeValues,
   scannerTrendlineValues,
   stripScannerLocalFilters,
@@ -18,6 +20,10 @@ import {
 
 import { selectCandleTails, type DbQueryExecutor } from './db.ts';
 import { SCANNER_TIMEFRAME_TO_INTERVAL, type Interval, type Venue } from './intervals.ts';
+import {
+  clearScannerMultiTimeframeLevelCache,
+  loadScannerMultiTimeframeLevelValues,
+} from './multi-timeframe-levels.ts';
 
 /**
  * The conditions that cannot be precomputed into the snapshot: an average against its own past N
@@ -98,7 +104,10 @@ const writeValueCache = (key: string, values: Record<string, number>): void => {
   }
 };
 
-export const clearScannerRefineCache = (): void => valueCache.clear();
+export const clearScannerRefineCache = (): void => {
+  valueCache.clear();
+  clearScannerMultiTimeframeLevelCache();
+};
 
 const chunksOf = <T>(values: readonly T[], size: number): T[][] => {
   const chunks: T[][] = [];
@@ -112,6 +121,8 @@ export interface RefineOptions {
   venue: Venue;
   maintainedIntervals: readonly string[];
   concurrency: number;
+  /** HTTP callers poll a shared custom calculation before an edge proxy can time out. */
+  pendingAfterMs?: number;
   complete?: boolean;
   /**
    * Hard ceiling on how many symbols may have their history read, whichever conditions are asked
@@ -131,7 +142,7 @@ export interface RefineCoverage {
   candidates: number;
   /** How many of those actually had their history read. */
   evaluated: number;
-  /** False only when the budget cut the candidate set short. */
+  /** False when a budget or missing candle history prevented any eligible symbol evaluation. */
   complete: boolean;
 }
 
@@ -169,8 +180,17 @@ export const refineScannerRows = async (
 ): Promise<RefineResult> => {
   const slopeRequests = collectScannerSlopeRequests(query.fieldFilters);
   const levelRequests = collectScannerLevelRequests(query.fieldFilters);
+  const allMultiTimeframeRequests = collectScannerMultiTimeframeLevelRequests(query.fieldFilters);
+  const multiTimeframeRequests = allMultiTimeframeRequests.filter(
+    (request) => request.period !== Number(SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT),
+  );
   const trendlineRequests = collectScannerTrendlineRequests(query.fieldFilters);
-  if (slopeRequests.length === 0 && levelRequests.length === 0 && trendlineRequests.length === 0) {
+  if (
+    slopeRequests.length === 0 &&
+    levelRequests.length === 0 &&
+    trendlineRequests.length === 0 &&
+    multiTimeframeRequests.length === 0
+  ) {
     return { rows: [...rows], warnings: [], coverage: COMPLETE_COVERAGE };
   }
 
@@ -180,11 +200,15 @@ export const refineScannerRows = async (
     ...query,
     fieldFilters: stripScannerLocalFilters(query.fieldFilters),
   })
-    .filter((row) => row.assetGroup === 'stocks' && SYMBOL_PATTERN.test(row.symbol))
+    .filter(
+      (row) =>
+        row.assetGroup === options.venue &&
+        (allMultiTimeframeRequests.length > 0 || SYMBOL_PATTERN.test(row.symbol)),
+    )
     .sort((left, right) => right.quoteVolume - left.quoteVolume);
   if (candidates.length === 0) return { rows: [], warnings: [], coverage: COMPLETE_COVERAGE };
 
-  const bars = new Map<ScannerIndicatorTimeframe, number>();
+  const bars = new Map<ScannerIndicatorTimeframe, number | null>();
   const need = (timeframe: ScannerIndicatorTimeframe, count: number): void => {
     bars.set(timeframe, Math.max(bars.get(timeframe) ?? 0, count));
   };
@@ -193,9 +217,15 @@ export const refineScannerRows = async (
   for (const request of levelRequests) need(request.timeframe, requiredLevelBars([request]));
   for (const request of trendlineRequests) need(request.timeframe, requiredTrendlineBars([request]));
 
+  // SNR higher timeframes derive from the daily source, whose actual coverage spans the universe.
+  if (multiTimeframeRequests.length > 0) need('1D', 0);
+
   const warnings: string[] = [];
   const unmaintained: string[] = [];
-  const timeframes = new Map<ScannerIndicatorTimeframe, { interval: Interval; bars: number }>();
+  const timeframes = new Map<
+    ScannerIndicatorTimeframe,
+    { interval: Interval; bars: number | null }
+  >();
   for (const [timeframe, count] of bars) {
     const interval = SCANNER_TIMEFRAME_TO_INTERVAL[timeframe];
     if (!interval || !options.maintainedIntervals.includes(interval)) {
@@ -208,10 +238,18 @@ export const refineScannerRows = async (
     const message = `The candle lake does not cover the ${unmaintained.join(', ')} timeframe, so those conditions cannot be evaluated.`;
     if (options.complete) throw new RefineLimitError(message);
     warnings.push(message);
-    return { rows: [], warnings, coverage: COMPLETE_COVERAGE };
+    return {
+      rows: [],
+      warnings,
+      coverage: { candidates: candidates.length, evaluated: 0, complete: false },
+    };
   }
 
-  if (options.complete && candidates.length > options.maxCandidates) {
+  if (
+    options.complete &&
+    allMultiTimeframeRequests.length === 0 &&
+    candidates.length > options.maxCandidates
+  ) {
     throw new RefineLimitError(
       `This technical scan has ${candidates.length.toLocaleString('en-US')} historical-series candidates. Narrow the other filters to ${options.maxCandidates.toLocaleString('en-US')} stocks or fewer before exporting.`,
     );
@@ -226,7 +264,11 @@ export const refineScannerRows = async (
     trendlineRequests.length * COST_PER_SYMBOL_MS.trendline;
 
   const limit = interactiveBudget(costPerSymbolMs, options.maxCandidates);
-  const resolved = options.complete ? candidates : candidates.slice(0, limit);
+  // SNR must screen the entire eligible universe, including the least-traded names.
+  const resolved =
+    options.complete || allMultiTimeframeRequests.length > 0
+      ? candidates
+      : candidates.slice(0, limit);
   const coverage: RefineCoverage = {
     candidates: candidates.length,
     evaluated: resolved.length,
@@ -249,70 +291,102 @@ export const refineScannerRows = async (
         ].join(',')}`,
     );
   }
-  const symbols = resolved.map((row) => row.symbol);
+  const multiTimeframeValues = await loadScannerMultiTimeframeLevelValues(
+    db,
+    resolved.map((row) => row.symbol),
+    multiTimeframeRequests,
+    options,
+  );
+  const output: ScannerRow[] = [];
+  // Complete SNR histories are released after each bounded batch, never retained for the universe.
+  const historyBatchSize = multiTimeframeRequests.length > 0 ? 10 : 100;
+  for (const resolvedBatch of chunksOf(
+    resolved,
+    historyBatchSize * Math.max(1, options.concurrency),
+  )) {
+    const symbols = resolvedBatch.map((row) => row.symbol);
 
-  const series = new Map<ScannerIndicatorTimeframe, Map<string, Candle[]>>();
-  for (const [timeframe, spec] of timeframes) {
-    const loaded = new Map<string, Candle[]>();
-    for (const batch of chunksOf(chunksOf(symbols, 100), options.concurrency)) {
-      const results = await Promise.all(
-        batch.map((chunk) => selectCandleTails(db, options.venue, chunk, spec.interval, spec.bars)),
-      );
-      for (const result of results) {
-        for (const entry of result) loaded.set(entry.symbol, entry.candles);
-      }
-    }
-    series.set(timeframe, loaded);
-  }
-
-  const output = resolved.flatMap((row): ScannerRow[] => {
-    const values: Record<string, number> = {};
-    for (const [timeframe] of timeframes) {
-      const candles = series.get(timeframe)?.get(row.symbol);
-      // A row has to carry every series its filters read, or a condition would silently pass on a
-      // timeframe that never loaded.
-      if (!candles || candles.length === 0) return [];
-      const stamp = `${row.symbol}|${timeframe}|${candles.length}|${candles.at(-1)?.time ?? 0}`;
-
-      const compute = (signature: string, work: () => Record<string, number>): void => {
-        const key = `${stamp}|${signature}`;
-        const cached = readValueCache(key);
-        if (cached) {
-          Object.assign(values, cached);
-          return;
-        }
-        const computed = work();
-        writeValueCache(key, computed);
-        Object.assign(values, computed);
-      };
-
-      if (timeframe === '1D') {
-        for (const request of slopeRequests) {
-          compute(`slope:${request.field}:${request.length}:${request.lookback}`, () =>
-            scannerSlopeValues(
-              candles.map((candle) => candle.close),
-              request,
-            ),
-          );
-        }
-      }
-      for (const request of levelRequests) {
-        if (request.timeframe !== timeframe) continue;
-        compute(`level:${request.leftBars}:${request.rightBars}`, () =>
-          scannerLevelValues(
-            candles.map((candle) => candle.high),
-            candles.map((candle) => candle.low),
-            request,
+    const series = new Map<ScannerIndicatorTimeframe, Map<string, Candle[]>>();
+    for (const [timeframe, spec] of timeframes) {
+      if (spec.bars === 0) continue;
+      const loaded = new Map<string, Candle[]>();
+      for (const batch of chunksOf(
+        chunksOf(symbols, historyBatchSize),
+        Math.max(1, options.concurrency),
+      )) {
+        const results = await Promise.all(
+          batch.map((chunk) =>
+            selectCandleTails(db, options.venue, chunk, spec.interval, spec.bars),
           ),
         );
+        for (const result of results) {
+          for (const entry of result) loaded.set(entry.symbol, entry.candles);
+        }
       }
-      for (const request of trendlineRequests) {
-        if (request.timeframe !== timeframe) continue;
-        compute('trendline', () => scannerTrendlineValues(candles, request));
-      }
+      series.set(timeframe, loaded);
     }
-    return [{ ...row, technicals: { ...row.technicals, ...values } }];
-  });
 
+    output.push(
+      ...resolvedBatch.flatMap((row): ScannerRow[] => {
+        if (multiTimeframeRequests.length > 0 && !multiTimeframeValues.has(row.symbol)) return [];
+        const values: Record<string, number> = { ...multiTimeframeValues.get(row.symbol) };
+        for (const [timeframe, spec] of timeframes) {
+          if (spec.bars === 0) continue;
+          const candles = series.get(timeframe)?.get(row.symbol);
+          // A row has to carry every series its filters read, or a condition would silently pass on a
+          // timeframe that never loaded.
+          if (!candles || candles.length === 0) return [];
+          const latest = candles.at(-1);
+          const stamp = `${options.venue}|${row.symbol}|${timeframe}|${candles.length}|${candles[0].time}|${latest?.time ?? 0}|${latest?.high}|${latest?.low}|${latest?.close}`;
+
+          const compute = (signature: string, work: () => Record<string, number>): void => {
+            const key = `${stamp}|${signature}`;
+            const cached = readValueCache(key);
+            if (cached) {
+              Object.assign(values, cached);
+              return;
+            }
+            const computed = work();
+            writeValueCache(key, computed);
+            Object.assign(values, computed);
+          };
+
+          if (timeframe === '1D') {
+            for (const request of slopeRequests) {
+              compute(`slope:${request.field}:${request.length}:${request.lookback}`, () =>
+                scannerSlopeValues(
+                  candles.map((candle) => candle.close),
+                  request,
+                ),
+              );
+            }
+          }
+          for (const request of levelRequests) {
+            if (request.timeframe !== timeframe) continue;
+            compute(`level:${request.leftBars}:${request.rightBars}`, () =>
+              scannerLevelValues(
+                candles.map((candle) => candle.high),
+                candles.map((candle) => candle.low),
+                request,
+              ),
+            );
+          }
+          for (const request of trendlineRequests) {
+            if (request.timeframe !== timeframe) continue;
+            compute('trendline', () => scannerTrendlineValues(candles, request));
+          }
+        }
+        return [{ ...row, technicals: { ...row.technicals, ...values } }];
+      }),
+    );
+  }
+
+  if (output.length < resolved.length) {
+    coverage.evaluated = output.length;
+    coverage.complete = false;
+    const message = `Candle history is unavailable for ${resolved.length - output.length} of ${candidates.length} candidates. Results are incomplete until their history is available.`;
+    if (options.complete) throw new RefineLimitError(message);
+    warnings.push(message);
+  }
   return { rows: output, warnings, coverage };
 };

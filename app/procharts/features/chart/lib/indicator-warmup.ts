@@ -40,6 +40,8 @@ export const MAX_INDICATOR_WARMUP_BARS = 600;
  */
 export const getIndicatorWarmupBars = (indicator: ActiveIndicator): number => {
   if (!indicator.visible) return 0;
+  // SNR owns full D/W/M source history; chart-timeframe warmup cannot initialize it.
+  if (indicator.definitionId === 'sr-multi-timeframe') return 0;
 
   const { defaults } = getIndicatorDefinition(indicator.definitionId);
   let total = 0;

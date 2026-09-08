@@ -2414,7 +2414,8 @@ html, body {
   font-weight: var(--type-body-dense-strong-weight);
   text-transform: uppercase;
 }
-.pc-scanner-filter-parameter select {
+.pc-scanner-filter-parameter select,
+.pc-scanner-filter-parameter input {
   background: var(--surface-0);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
@@ -3548,6 +3549,7 @@ html, body {
   padding-bottom: var(--space-6);
 }
 [data-extreme-editor] .pc-scanner-filter-parameter select,
+[data-extreme-editor] .pc-scanner-filter-parameter input,
 [data-extreme-editor] .pc-scanner-filter-value {
   background: var(--surface-1);
   border-radius: var(--radius-sm);

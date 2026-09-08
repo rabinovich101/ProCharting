@@ -17,6 +17,7 @@ import {
 import { isVenue } from './intervals.ts';
 import { RefineLimitError } from './refine.ts';
 import { runScan, ScanUnavailableError, ScanValidationError, type ScanOptions } from './scan.ts';
+import { ScannerPendingError } from './multi-timeframe-levels.ts';
 
 export interface ServerOptions {
   maintainedIntervals: readonly string[];
@@ -27,6 +28,7 @@ export interface ServerOptions {
   maxBodyBytes: number;
   refineConcurrency: number;
   refineMaxCandidates: number;
+  refinePendingAfterMs?: number;
   symbolDirectoryMaxLimit: number;
   symbolClassificationMaxSymbols: number;
   /** Worker pods stay unready until their PostgreSQL advisory leadership is active. */
@@ -139,6 +141,7 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
         strict: body.strict === true,
         refineConcurrency: options.refineConcurrency,
         refineMaxCandidates: options.refineMaxCandidates,
+        refinePendingAfterMs: options.refinePendingAfterMs ?? 8_000,
       };
       const result = await runScan(db, query, scanOptions);
       return json(res, 200, { algoVersion: SCANNER_ALGO_VERSION, ...result });
@@ -250,6 +253,18 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
 
         return json(res, 404, { error: 'Not found.' });
       } catch (error) {
+        if (error instanceof ScannerPendingError) {
+          return json(
+            res,
+            202,
+            {
+              status: 'pending',
+              error: error.message,
+              retryAfterMs: 2_000,
+            },
+            { 'retry-after': '2' },
+          );
+        }
         if (error instanceof ScanBodyTooLargeError) {
           return json(res, 413, { error: error.message });
         }

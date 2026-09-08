@@ -100,6 +100,16 @@ export const executeScannerQuery = async (
   options.signal?.throwIfAborted();
 
   const groupOrder = [...lakeGroups, ...directGroups];
+  const pending = results.find(
+    (result) =>
+      result.status === 'rejected' &&
+      result.reason instanceof ScannerServiceError &&
+      result.reason.status === 202,
+  );
+  if (pending?.status === 'rejected') {
+    // Keep the whole requested universe pending; never present completed venues alone.
+    throw new ScannerDataError(pending.reason.message, [], 202);
+  }
   const rows = results.flatMap((result) => (result.status === 'fulfilled' ? result.value.rows : []));
   const warnings = results.flatMap((result, index) => {
     if (result.status === 'fulfilled') return result.value.warnings;

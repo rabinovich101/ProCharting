@@ -455,6 +455,7 @@ import {
   fetchMarketCandles,
   type MarketCandleBatch,
 } from '@/features/chart/services/market-data';
+import { useSupportResistanceSources } from '@/features/chart/lib/use-support-resistance-sources';
 import {
   sendUserTrackingEvent,
   type UserTrackingEventType,
@@ -731,6 +732,9 @@ interface PaneIndicatorSeriesCache {
   candles: Candle[];
   indicators: ActiveIndicator[];
   seriesById: Record<string, IndicatorComputedSeries>;
+  supportResistanceSources?: ReturnType<typeof useSupportResistanceSources>[string];
+  live?: boolean;
+  replayCutoff?: number;
 }
 
 interface IndicatorTemplate {
@@ -4706,19 +4710,64 @@ function ChartWorkspaceContent() {
     window.addEventListener('pointerup', stopResize, { once: true });
     window.addEventListener('pointercancel', stopResize, { once: true });
   };
+  const supportResistanceSources = useSupportResistanceSources(
+    displayPanes.flatMap((pane, paneIndex) =>
+      (paneIndicatorsByPane[paneIndex] ?? []).some(
+        (indicator) => indicator.visible && indicator.definitionId === 'sr-multi-timeframe',
+      )
+        ? [{ symbol: pane.symbol, refreshNonce: pane.refreshNonce }]
+        : [],
+    ),
+    candleRequestPoolRef.current,
+  );
+  const supportResistanceLive = replay === null || replay.picking;
   const paneIndicatorSeries = useMemo(() => {
     const nextCache = displayPanes.map((pane, paneIndex) => {
       const paneIndicators = paneIndicatorsByPane[paneIndex] ?? [];
       const cached = indicatorSeriesCacheRef.current[paneIndex];
-      if (cached?.candles === pane.candles && cached.indicators === paneIndicators) {
+      const sources = supportResistanceSources[pane.symbol];
+      const terminalCandle = pane.candles[pane.candles.length - 1];
+      const subBars =
+        replay?.updateInterval && replay.cursorTime !== null
+          ? replaySubBars[
+              getReplaySubBarKey(
+                pane.symbol,
+                pane.timeframe,
+                replay.updateInterval,
+                replay.cursorTime,
+              )
+            ]
+          : undefined;
+      const subBar = subBars && replay ? subBars[replay.subStep] : undefined;
+      const replayCutoff =
+        !supportResistanceLive && terminalCandle
+          ? subBar && subBars && replay?.updateInterval && replay.subStep < subBars.length - 1
+            ? getCandleCloseTime(subBar.time, replay.updateInterval)
+            : getCandleCloseTime(terminalCandle.time, pane.timeframe)
+          : undefined;
+      if (
+        cached?.candles === pane.candles &&
+        cached.indicators === paneIndicators &&
+        cached.supportResistanceSources === sources &&
+        cached.live === supportResistanceLive &&
+        cached.replayCutoff === replayCutoff
+      ) {
         return cached;
       }
 
       return {
         candles: pane.candles,
         indicators: paneIndicators,
+        supportResistanceSources: sources,
+        live: supportResistanceLive,
+        replayCutoff,
         seriesById: paneIndicators.reduce<Record<string, IndicatorComputedSeries>>((seriesById, indicator) => {
-          seriesById[indicator.id] = computeIndicatorSeries(indicator, pane.candles);
+          seriesById[indicator.id] = computeIndicatorSeries(indicator, pane.candles, {
+            supportResistanceSources: sources,
+            timeframe: pane.timeframe,
+            live: supportResistanceLive,
+            asOfTime: replayCutoff ?? Date.now(),
+          });
           return seriesById;
         }, {}),
       };
@@ -4726,7 +4775,14 @@ function ChartWorkspaceContent() {
 
     indicatorSeriesCacheRef.current = nextCache;
     return nextCache.map((cache) => cache.seriesById);
-  }, [displayPanes, paneIndicatorsByPane]);
+  }, [
+    displayPanes,
+    paneIndicatorsByPane,
+    supportResistanceSources,
+    supportResistanceLive,
+    replay,
+    replaySubBars,
+  ]);
   const chartAlertSnapshots = useMemo<ChartAlertRuntimeSnapshot[]>(() => {
     return displayPanes.flatMap((pane, paneIndex) => {
       if (!canEvaluateCandleAlerts(pane.candlesConfirmed, pane.candles.length)) return [];

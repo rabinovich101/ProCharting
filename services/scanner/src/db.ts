@@ -178,13 +178,13 @@ export interface SymbolCandleSeries {
   candles: Candle[];
 }
 
-/** Indexed tail reads for a bounded symbol batch, returned oldest-first in request order. */
+/** Indexed reads for a bounded symbol batch. A null limit reads all available history. */
 export const selectCandleTails = async (
   db: DbQueryExecutor,
   venue: Venue,
   symbols: readonly string[],
   interval: Interval,
-  limit: number,
+  limit: number | null,
 ): Promise<SymbolCandleSeries[]> => {
   if (symbols.length === 0) return [];
   const result = await db.query(
@@ -217,6 +217,91 @@ export const selectCandleTails = async (
     });
   }
   return symbols.map((symbol) => ({ symbol, candles: grouped.get(symbol) ?? [] }));
+};
+
+export interface SupportResistanceCandleSeries extends SymbolCandleSeries {
+  complete: boolean;
+}
+
+/** Indexed calendar ranges avoid transporting years of daily bars for one W/M SNR window. */
+export const selectSupportResistanceCandleTails = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbols: readonly string[],
+  timeframe: '1D' | '1W' | '1M',
+  limit: number,
+): Promise<SupportResistanceCandleSeries[]> => {
+  if (timeframe === '1D') {
+    const series = await selectCandleTails(db, venue, symbols, '1d', limit);
+    return series.map((entry) => ({ ...entry, complete: entry.candles.length < limit }));
+  }
+  if (symbols.length === 0) return [];
+  const unit = timeframe === '1W' ? 'week' : 'month';
+  const result = await db.query(
+    `with requested as (
+       select symbol, ordinal from unnest($2::text[]) with ordinality as symbols(symbol, ordinal)
+     ), windows as materialized (
+       select requested.symbol, requested.ordinal, bounds.start_time,
+              not exists (
+                select 1 from public.market_candles as older
+                 where older.venue = $1 and older.symbol = requested.symbol and older.interval = '1d'
+                   and older.time < bounds.start_time
+              ) as history_complete
+         from requested
+         cross join lateral (
+           select time from public.market_candles
+            where venue = $1 and symbol = requested.symbol and interval = '1d'
+            order by time desc limit 1
+         ) as latest
+         cross join lateral (
+           select (extract(epoch from ((
+             date_trunc($4, to_timestamp(latest.time / 1000.0) at time zone 'UTC')
+             - (($3::int - 1) * ('1 ' || $4)::interval)
+           ) at time zone 'UTC')) * 1000)::bigint as start_time
+         ) as bounds
+     )
+     select windows.symbol, candle.time, candle.open, candle.high, candle.low,
+            candle.close, candle.volume, windows.history_complete
+       from windows
+       cross join lateral (
+         select (extract(epoch from (date_trunc($4, to_timestamp(time / 1000.0)
+                  at time zone 'UTC') at time zone 'UTC')) * 1000)::bigint as time,
+                (array_agg(open order by time asc))[1] as open,
+                max(high) as high, min(low) as low,
+                (array_agg(close order by time desc))[1] as close,
+                sum(volume)::double precision as volume
+           from public.market_candles
+          where venue = $1 and symbol = windows.symbol and interval = '1d'
+            and time >= windows.start_time
+          group by date_trunc($4, to_timestamp(time / 1000.0) at time zone 'UTC')
+       ) as candle
+      order by windows.ordinal, candle.time asc`,
+    [venue, symbols, limit, unit],
+  );
+  const grouped = new Map<string, SupportResistanceCandleSeries>(
+    symbols.map((symbol) => [
+      symbol,
+      {
+        symbol,
+        candles: [],
+        complete: false,
+      },
+    ]),
+  );
+  for (const row of result.rows as Array<Candle & { symbol: string; history_complete: boolean }>) {
+    const entry = grouped.get(row.symbol);
+    if (!entry) continue;
+    entry.candles.push({
+      time: row.time,
+      open: row.open,
+      high: row.high,
+      low: row.low,
+      close: row.close,
+      volume: row.volume,
+    });
+    entry.complete = row.history_complete;
+  }
+  return [...grouped.values()];
 };
 
 /**

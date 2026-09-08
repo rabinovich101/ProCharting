@@ -37,6 +37,9 @@ import {
   SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_MACD_DIVERGENCE_SIGNALS,
   SCANNER_MACD_DIVERGENCE_TIMEFRAMES,
+  SCANNER_MAX_MULTI_TIMEFRAME_PERIOD,
+  SCANNER_MULTI_TIMEFRAME_LEVEL_TIMEFRAMES,
+  SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
   SCANNER_MAX_PIVOT_BARS,
   SCANNER_MAX_SLOPE_LOOKBACK,
   SCANNER_MAX_SUPERTREND_AGE,
@@ -57,6 +60,7 @@ import {
   isScannerLevelFilterActive,
   isScannerMacdDivergenceField,
   isScannerMovingAverageField,
+  isScannerMultiTimeframeLevelField,
   isScannerNewExtremeField,
   isScannerPercentOperator,
   isScannerRangeOperator,
@@ -67,6 +71,7 @@ import {
   isScannerVolumeLevelField,
   normalizeScannerSort,
   parseScannerNumber,
+  parseScannerMultiTimeframePeriod,
   parseScannerPivotBars,
   parseScannerPresetDefinition,
   parseScannerSlopeLookback,
@@ -692,7 +697,7 @@ function ScannerWorkspace() {
   const openFilterEditor = (field: ScannerFilterField, filterIdentity?: string) => {
     const existing = filterIdentity
       ? activeFieldFilters.find((filter) => scannerFilterIdentity(filter) === filterIdentity)
-      : isScannerMacdDivergenceField(field)
+      : isScannerMacdDivergenceField(field) || isScannerMultiTimeframeLevelField(field)
         ? undefined
         : activeFieldFilters.find((filter) => filter.field === field);
     setEditingField(field);
@@ -747,6 +752,13 @@ function ScannerWorkspace() {
       setEditingTimeframe(
         (existing?.timeframe as ScannerIndicatorTimeframe | undefined) ??
           SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+      );
+    } else if (isScannerMultiTimeframeLevelField(field)) {
+      setEditingLength(existing?.length ?? SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT);
+      setEditingLength2('');
+      setEditingLine('');
+      setEditingTimeframe(
+        existing ? scannerLevelTimeframe(existing) : SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
       );
     } else if (isScannerExtremeDistanceField(field)) {
       // The window is the only parameter, and it is not a timeframe: these are wall-clock
@@ -853,7 +865,11 @@ function ScannerWorkspace() {
     const remainingFilters = activeFieldFilters.filter((filter) => {
       const identity = scannerFilterIdentity(filter);
       if (editingFilterIdentity) return identity !== editingFilterIdentity;
-      if (isScannerMacdDivergenceField(editingField) || isScannerExtremeDistanceField(editingField))
+      if (
+        isScannerMacdDivergenceField(editingField) ||
+        isScannerExtremeDistanceField(editingField) ||
+        isScannerMultiTimeframeLevelField(editingField)
+      )
         return true;
       return filter.field !== editingField;
     });
@@ -889,6 +905,11 @@ function ScannerWorkspace() {
       isScannerBreakLevelField(editingField) &&
       (parseScannerPivotBars(editingLength) === null ||
         parseScannerPivotBars(editingLength2) === null)
+    )
+      return;
+    if (
+      isScannerMultiTimeframeLevelField(editingField) &&
+      (editingMultiTimeframePeriodIncomplete || editingMultiTimeframeValueIncomplete)
     )
       return;
     const supertrendAge =
@@ -941,15 +962,17 @@ function ScannerWorkspace() {
       // S/R Breaks carries its pivot geometry; every local level family carries timeframe.
       ...(isScannerBreakLevelField(editingField)
         ? { length: editingLength, length2: editingLength2, timeframe: editingTimeframe }
-        : isScannerVolumeLevelField(editingField) || isScannerTrendlineLevelField(editingField)
-          ? { timeframe: editingTimeframe }
-          : // Change % keeps its historical no-timeframe shape on the default daily interval.
-            editingField === 'changePercent' &&
-              editingTimeframe !== SCANNER_DEFAULT_INDICATOR_TIMEFRAME
+        : isScannerMultiTimeframeLevelField(editingField)
+          ? { length: editingLength.trim(), timeframe: editingTimeframe }
+          : isScannerVolumeLevelField(editingField) || isScannerTrendlineLevelField(editingField)
             ? { timeframe: editingTimeframe }
-            : isScannerExtremeDistanceField(editingField)
-              ? { length: editingLength || SCANNER_DEFAULT_EXTREME_PERIOD }
-              : {}),
+            : // Change % keeps its historical no-timeframe shape on the default daily interval.
+              editingField === 'changePercent' &&
+                editingTimeframe !== SCANNER_DEFAULT_INDICATOR_TIMEFRAME
+              ? { timeframe: editingTimeframe }
+              : isScannerExtremeDistanceField(editingField)
+                ? { length: editingLength || SCANNER_DEFAULT_EXTREME_PERIOD }
+                : {}),
       ...(comparesSeries
         ? {
             target,
@@ -1476,6 +1499,17 @@ function ScannerWorkspace() {
         parseScannerSupertrendAge(editingSupertrendAge) === null) ||
         (editingSupertrendAllTimeframes && editingSupertrendAgeMode !== 'current')),
   );
+  const editingMultiTimeframePeriodIncomplete = Boolean(
+    editingField &&
+      isScannerMultiTimeframeLevelField(editingField) &&
+      parseScannerMultiTimeframePeriod(editingLength) === null,
+  );
+  const editingMultiTimeframeValueIncomplete = Boolean(
+    editingField &&
+      isScannerMultiTimeframeLevelField(editingField) &&
+      (parseScannerNumber(editingValue) === null ||
+        (isScannerRangeOperator(editingOperator) && parseScannerNumber(editingValueTo) === null)),
+  );
   return (
     <main className={styles.shell}>
       <ScannerHeader />
@@ -1864,6 +1898,38 @@ function ScannerWorkspace() {
                               }
                             >
                               {SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => (
+                                <option key={timeframe} value={timeframe}>
+                                  {INDICATOR_TIMEFRAME_LABELS[timeframe]}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                      )}
+                      {isScannerMultiTimeframeLevelField(editingField) && (
+                        <div className={styles.indicatorParameters} aria-label="SNR parameters">
+                          <label className={styles.parameterField}>
+                            <span>Number of bars to go back</span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              aria-label="Number of bars to go back"
+                              aria-invalid={editingMultiTimeframePeriodIncomplete}
+                              aria-describedby="scanner-snr-period-hint"
+                              value={editingLength}
+                              onChange={(event) => setEditingLength(event.target.value)}
+                            />
+                          </label>
+                          <label className={styles.parameterField}>
+                            <span>Timeframe</span>
+                            <select
+                              aria-label="Timeframe"
+                              value={editingTimeframe}
+                              onChange={(event) =>
+                                setEditingTimeframe(event.target.value as ScannerIndicatorTimeframe)
+                              }
+                            >
+                              {SCANNER_MULTI_TIMEFRAME_LEVEL_TIMEFRAMES.map((timeframe) => (
                                 <option key={timeframe} value={timeframe}>
                                   {INDICATOR_TIMEFRAME_LABELS[timeframe]}
                                 </option>
@@ -2407,6 +2473,23 @@ function ScannerWorkspace() {
                                 price; negative means price already broke it.
                               </p>
                             ))}
+                          {isScannerMultiTimeframeLevelField(editingField) && (
+                            <p id="scanner-snr-period-hint" className={styles.numericHint}>
+                              {editingMultiTimeframePeriodIncomplete &&
+                                `Enter a whole number from 1 to ${SCANNER_MAX_MULTI_TIMEFRAME_PERIOD}. `}
+                              {editingMultiTimeframeValueIncomplete &&
+                                'Enter a valid percentage in each value field. '}
+                              Distance from the last price to the latest rolling{' '}
+                              {isScannerResistanceLevelField(editingField) ? 'high' : 'low'} on{' '}
+                              {INDICATOR_TIMEFRAME_SUMMARIES[editingTimeframe]} bars. The SNR
+                              indicator retains the level until another{' '}
+                              {editingLength || SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT}-bar{' '}
+                              {isScannerResistanceLevelField(editingField) ? 'high' : 'low'} occurs.
+                              Positive means the level is still{' '}
+                              {isScannerResistanceLevelField(editingField) ? 'above' : 'below'}{' '}
+                              price; negative means price has broken it.
+                            </p>
+                          )}
                           {isScannerVolumeLevelField(editingField) && (
                             <p className={styles.numericHint}>
                               Distance from the last price to the nearest volume-scored{' '}
@@ -2465,6 +2548,8 @@ function ScannerWorkspace() {
                                   editingSlopeFilter === null) ||
                                 editingSlopeIncomplete ||
                                 editingPivotBarsIncomplete ||
+                                editingMultiTimeframePeriodIncomplete ||
+                                editingMultiTimeframeValueIncomplete ||
                                 editingSupertrendAgeIncomplete ||
                                 (isScannerCrossField(editingField) &&
                                   editingLength === editingLength2) ||
