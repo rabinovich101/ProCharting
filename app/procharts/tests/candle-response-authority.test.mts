@@ -121,3 +121,89 @@ test('an HTML gateway failure reports a stable market-data status error', async 
     globalThis.fetch = originalFetch;
   }
 });
+
+test('stock transport carries adjustment epochs and rejects obsolete history responses', async () => {
+  const originalFetch = globalThis.fetch;
+  let epoch = 2;
+  globalThis.fetch = (async () =>
+    new Response('[[1000,50,51,49,50,1]]', {
+      headers: { 'x-candle-confirmed': 'true', 'x-stock-adjustment-epoch': String(epoch) },
+    })) as typeof fetch;
+  try {
+    const batch = await fetchMarketCandleBatch('STOCK:EPOCH', '1d', { limit: 1000 });
+    assert.equal(batch.adjustmentEpoch, 2);
+    epoch = 1;
+    await assert.rejects(
+      fetchMarketCandleBatch('STOCK:EPOCH', '1d', { limit: 1000, endTime: 1000 }),
+      (error: unknown) => error instanceof DOMException && error.name === 'AbortError',
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('a pre-repair response with an unchanged epoch cannot clear a newer pending repair', async () => {
+  const originalFetch = globalThis.fetch;
+  let release: (response: Response) => void = () => {
+    throw new Error('Request did not start');
+  };
+  let requests = 0;
+  globalThis.fetch = (() => {
+    requests += 1;
+    return requests === 1
+      ? new Promise<Response>((resolve) => {
+          release = resolve;
+        })
+      : Promise.resolve(
+          new Response('{}', {
+            status: 503,
+            headers: {
+              'x-stock-adjustment-epoch': '0',
+              'x-stock-adjustment-pending': 'true',
+            },
+          }),
+        );
+  }) as typeof fetch;
+  try {
+    const oldRequest = fetchMarketCandleBatch('STOCK:PENDING', '1d', {
+      limit: 1000,
+      endTime: 1000,
+    });
+    await assert.rejects(fetchMarketCandleBatch('STOCK:PENDING', '1d', { limit: 1000 }), /503/);
+    release(
+      new Response('[[1000,100,101,99,100,1]]', {
+        headers: { 'x-candle-confirmed': 'true', 'x-stock-adjustment-epoch': '0' },
+      }),
+    );
+    await assert.rejects(
+      oldRequest,
+      (error: unknown) => error instanceof DOMException && error.name === 'AbortError',
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('a new canonical request can recover a pending metadata check at the same epoch', async () => {
+  const originalFetch = globalThis.fetch;
+  let pending = true;
+  globalThis.fetch = (async () =>
+    new Response(pending ? '{}' : '[[1000,50,51,49,50,1]]', {
+      status: pending ? 503 : 200,
+      headers: {
+        'x-candle-confirmed': 'true',
+        'x-stock-adjustment-epoch': '0',
+        ...(pending ? { 'x-stock-adjustment-pending': 'true' } : {}),
+      },
+    })) as typeof fetch;
+  try {
+    await assert.rejects(fetchMarketCandleBatch('STOCK:TEMP', '1d', { limit: 1000 }), /503/);
+    pending = false;
+    const recovered = await fetchMarketCandleBatch('STOCK:TEMP', '1d', { limit: 1000 });
+    assert.equal(recovered.adjustmentEpoch, 0);
+    assert.equal(recovered.confirmed, true);
+    assert.equal(recovered.candles[0]?.close, 50);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

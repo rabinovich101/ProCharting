@@ -25,7 +25,7 @@
     "test:drawing-storage": "node --experimental-strip-types --test tests/drawing-storage.test.mts",
     "test:bar-density": "npx -y tsx --test tests/bar-density.test.mts",
     "test:axis-time-label": "TZ=UTC npx -y tsx --test tests/axis-time-label.test.mts",
-    "test:candle-loading": "npx -y tsx --test tests/candle-series.test.mts tests/candle-snapshot-cache.test.mts tests/candle-request-pool.test.mts tests/candle-response-authority.test.mts tests/candle-validation.test.mts tests/candle-preflight.test.mts tests/crypto-klines-upstream.test.mts tests/visibility-aware-interval.test.mts tests/series-repair-registry.test.mts tests/crypto-websocket-coordinator.test.mts tests/timeframes.test.mts",
+    "test:candle-loading": "npx -y tsx --test tests/candle-series.test.mts tests/candle-snapshot-cache.test.mts tests/candle-request-pool.test.mts tests/candle-response-authority.test.mts tests/stock-adjustment-epoch.test.mts tests/candle-validation.test.mts tests/candle-preflight.test.mts tests/crypto-klines-upstream.test.mts tests/visibility-aware-interval.test.mts tests/series-repair-registry.test.mts tests/crypto-websocket-coordinator.test.mts tests/timeframes.test.mts",
     "test:chart-alerts": "node --experimental-strip-types tests/chart-alerts.test.mts",
     "test:chart-workspace-store": "node --experimental-strip-types tests/chart-workspace-store.test.mts",
     "test:design-token-parity": "npx -y tsx tests/design-token-parity.test.mts",

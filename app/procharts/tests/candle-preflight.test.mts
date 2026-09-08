@@ -324,3 +324,21 @@ test('a synchronous fetch failure cannot break the inline bootstrap', () => {
   });
   assert.equal(preflight, undefined);
 });
+
+test('inline stock preflight preserves adjustment epoch and pending repair headers', async () => {
+  const { preflight } = runInlinePreflight({
+    storedUrl: '/api/stocks?symbol=MNST&interval=1d&limit=1000',
+    fetchResponse: () =>
+      Promise.resolve(
+        new Response('[]', {
+          status: 503,
+          headers: { 'x-stock-adjustment-epoch': '4', 'x-stock-adjustment-pending': 'true' },
+        }),
+      ),
+  });
+  assert.ok(preflight);
+  const result = await preflight.result;
+  assert.ok(!('error' in result));
+  assert.equal(result.adjustmentEpoch, '4');
+  assert.equal(result.adjustmentPending, 'true');
+});

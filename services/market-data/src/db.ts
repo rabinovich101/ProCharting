@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import {
+  STOCK_ADJUSTMENT_CHECK_INTERVAL_MS,
+  StockAdjustmentPendingError,
+} from './stock-adjustment-types.ts';
+import {
   validateCandle,
   venueAllowsNonPositivePrices,
   type Candle,
@@ -18,6 +22,35 @@ pg.types.setTypeParser(20, (value: string) => Number(value));
 export type Db = pg.Pool;
 export type DbQueryExecutor = Pick<Db, 'query'>;
 export type FetchProvider = 'yahoo' | 'alpaca';
+
+/** Reject responses fetched before a whole-symbol repair, including in-flight old pages. */
+export const assertStockAdjustmentEpoch = async (
+  db: DbQueryExecutor,
+  symbol: string,
+  expected: number,
+  lock = false,
+): Promise<void> => {
+  const result = await db.query<{
+    epoch: number;
+    pending: boolean;
+    lease_token: string | null;
+    fresh: boolean;
+  }>(
+    `select epoch, pending, lease_token,
+       checked_at > clock_timestamp() - $2 * interval '1 millisecond' as fresh from public.stock_adjustment_state
+     where symbol = $1${lock ? ' for share' : ''}`,
+    [symbol, STOCK_ADJUSTMENT_CHECK_INTERVAL_MS],
+  );
+  const state = result.rows[0];
+  if (
+    !state ||
+    state.epoch !== expected ||
+    state.pending ||
+    (lock && (!state.fresh || state.lease_token !== null))
+  ) {
+    throw new StockAdjustmentPendingError(state?.epoch ?? expected);
+  }
+};
 
 const LEGACY_YAHOO_INTRADAY_INTERVAL_MS: Partial<Record<Interval, number>> = {
   '1m': 60_000,
@@ -45,8 +78,11 @@ const canonicalCandlePredicate = (
   interval: Interval,
   symbolSql: string,
 ): string => {
+  const verified = (alias: string): string => `($1 <> 'stocks' or
+    ${alias}.adjustment_epoch = (select epoch from public.stock_adjustment_state
+      where symbol = ${symbolSql} and signature is not null and not pending))`;
   const intervalMs = LEGACY_YAHOO_INTRADAY_INTERVAL_MS[interval];
-  if (intervalMs === undefined) return 'true';
+  if (intervalMs === undefined) return verified(candleAlias);
 
   const isFlatZeroVolume = (alias: string): string =>
     `${alias}.volume = 0 and ${alias}.open = ${alias}.high and ` +
@@ -55,6 +91,7 @@ const canonicalCandlePredicate = (
   const realReferenceWhere = (alias: string): string => `${alias}.venue = $1
            and ${alias}.symbol = ${symbolSql}
            and ${alias}.interval = $3
+           and ${verified(alias)}
            and ${alias}.source_provider in ('yahoo', 'legacy')
            and not (${isFlatZeroVolume(alias)})`;
   const hasReferencePhase = `exists (
@@ -70,7 +107,7 @@ const canonicalCandlePredicate = (
                mod(${candleAlias}.time, ${String(intervalMs)})
       )`;
 
-  return `not (
+  return `${verified(candleAlias)} and not (
     ${candleAlias}.source_provider in ('yahoo', 'legacy')
     and ${isFlatZeroVolume(candleAlias)}
     and ${hasReferencePhase}
@@ -95,9 +132,12 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
       `select run.engine_version, run.strategy_language, run.strategy_source,
               run.lowered_strategy_source, run.start_time, run.end_before,
               target.ordinal, result.status, trade.trade_ordinal, trade.trade,
-              fetch_window.claim_token, fetch_window.claim_bucket_start,
-              fetch_window.claim_expires_at, candle.source_provider,
-              candle_revision.revision, candle_revision.updated_at
+              fetch_window.claim_token, fetch_window.adjustment_epoch, fetch_window.claim_bucket_start,
+              ingestion.adjustment_epoch,
+              fetch_window.claim_expires_at, candle.source_provider, candle.adjustment_epoch,
+              candle_revision.revision, candle_revision.updated_at,
+              adjustment.epoch, adjustment.split_events, adjustment.pending,
+              adjustment.lease_token, adjustment.lease_expires_at, adjustment_audit.replacements
          from public.strategy_backtest_runs as run
          cross join public.strategy_backtest_targets as target
          cross join public.strategy_backtest_results as result
@@ -106,6 +146,8 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
          cross join public.market_candle_revisions as candle_revision
          cross join public.market_fetch_windows as fetch_window
          cross join public.market_ingestion_state as ingestion
+         cross join public.stock_adjustment_state as adjustment
+         cross join public.stock_adjustment_audit as adjustment_audit
         limit 0`,
     );
     const capabilities = await db.query(
@@ -263,6 +305,7 @@ const upsertCandlesWithExecutor = async (
   symbol: string,
   interval: Interval,
   candles: readonly SourcedCandle[],
+  adjustmentEpoch?: number,
 ): Promise<CandleUpsertResult> => {
   if (candles.length === 0) return { changed: 0, rejected: 0 };
 
@@ -291,10 +334,10 @@ const upsertCandlesWithExecutor = async (
 
   // Same-source restatements self-repair, while the explicit rank makes the
   // final row order-independent across concurrent Yahoo, SIP, and external
-  // writers. A lower-quality whole row can never downgrade a stored SIP row.
+  // writers on the same epoch. A verified basis replaces any obsolete basis.
   const upsertSql = `insert into public.market_candles as existing
-       (venue, symbol, interval, time, open, high, low, close, volume, source_provider)
-     select $1, $2, $3, t, o, h, l, c, v, source_provider
+       (venue, symbol, interval, time, open, high, low, close, volume, source_provider, adjustment_epoch)
+     select $1, $2, $3, t, o, h, l, c, v, source_provider, $11::bigint
        from unnest(
          $4::bigint[], $5::float8[], $6::float8[], $7::float8[], $8::float8[],
          $9::float8[], $10::text[]
@@ -305,8 +348,10 @@ const upsertCandlesWithExecutor = async (
        low = excluded.low,
        close = excluded.close,
        volume = excluded.volume,
-       source_provider = excluded.source_provider
-     where case excluded.source_provider
+       source_provider = excluded.source_provider,
+       adjustment_epoch = excluded.adjustment_epoch
+     where (($11::bigint is not null and existing.adjustment_epoch is distinct from $11)
+       or case excluded.source_provider
              when 'external' then 0
              when 'legacy' then 1
              when 'yahoo' then 2
@@ -319,13 +364,13 @@ const upsertCandlesWithExecutor = async (
              when 'yahoo' then 2
              when 'alpaca_sip' then 3
              else 4
-           end
+           end)
        and row(
              existing.open, existing.high, existing.low, existing.close,
-             existing.volume, existing.source_provider
+             existing.volume, existing.source_provider, existing.adjustment_epoch
            ) is distinct from row(
              excluded.open, excluded.high, excluded.low, excluded.close,
-             excluded.volume, excluded.source_provider
+             excluded.volume, excluded.source_provider, excluded.adjustment_epoch
            )`;
   let acceptedIndexes = times.map((_, index) => index);
   let rejected = 0;
@@ -348,6 +393,7 @@ const upsertCandlesWithExecutor = async (
           select 1
             from public.market_candles as stored
            where stored.venue = $1 and stored.symbol = $2 and stored.interval = $3
+              and ($11::bigint is null or stored.adjustment_epoch = $11)
              and date_trunc(
                    case when $3 = '1w' then 'week' else 'month' end,
                    timezone('UTC', to_timestamp(stored.time / 1000.0))
@@ -390,7 +436,19 @@ const upsertCandlesWithExecutor = async (
                )
              )
         )`,
-      [venue, symbol, interval, times, opens, highs, lows, closes, volumes, sourceProviders],
+      [
+        venue,
+        symbol,
+        interval,
+        times,
+        opens,
+        highs,
+        lows,
+        closes,
+        volumes,
+        sourceProviders,
+        adjustmentEpoch ?? null,
+      ],
     );
     const rejectedOrdinals = new Set(
       rejectedResult.rows.map((row: Record<string, unknown>) => Number(row.ordinality) - 1),
@@ -404,18 +462,6 @@ const upsertCandlesWithExecutor = async (
       );
     }
     if (acceptedIndexes.length === 0) return { changed: 0, rejected };
-
-    const acceptedTimes = acceptedIndexes.map((index) => times[index]);
-    await db.query(
-      `delete from public.market_candles
-        where venue = $1 and symbol = $2 and interval = $3
-          and time <> all($4::bigint[])
-          and date_trunc($5, timezone('UTC', to_timestamp(time / 1000.0))) in (
-            select date_trunc($5, timezone('UTC', to_timestamp(t / 1000.0)))
-              from unnest($4::bigint[]) as incoming(t)
-          )`,
-      [venue, symbol, interval, acceptedTimes, interval === '1w' ? 'week' : 'month'],
-    );
   }
 
   const selectAccepted = <T>(values: readonly T[]): T[] =>
@@ -431,7 +477,55 @@ const upsertCandlesWithExecutor = async (
     selectAccepted(closes),
     selectAccepted(volumes),
     selectAccepted(sourceProviders),
+    adjustmentEpoch ?? null,
   ];
+  if (venue === 'stocks' && adjustmentEpoch !== undefined) {
+    await db.query(
+      `with incoming as materialized (
+         select * from unnest($4::bigint[], $5::float8[], $6::float8[], $7::float8[],
+           $8::float8[], $9::float8[], $10::text[]) as rows(t, o, h, l, c, v, provider)
+       ), originals as materialized (
+         select stored.*, incoming.t, incoming.o, incoming.h, incoming.l,
+           incoming.c, incoming.v, incoming.provider
+         from public.market_candles as stored join incoming on
+           stored.time = incoming.t or ($3 in ('1w', '1M') and
+             date_trunc(case $3 when '1w' then 'week' else 'month' end,
+               timezone('UTC', to_timestamp(stored.time / 1000.0))) =
+             date_trunc(case $3 when '1w' then 'week' else 'month' end,
+               timezone('UTC', to_timestamp(incoming.t / 1000.0))))
+         where stored.venue = $1 and stored.symbol = $2 and stored.interval = $3
+           and stored.adjustment_epoch is distinct from $11::bigint
+           and row(stored.time, stored.open, stored.high, stored.low, stored.close,
+             stored.volume, stored.source_provider) is distinct from
+             row(incoming.t, incoming.o, incoming.h, incoming.l, incoming.c,
+               incoming.v, incoming.provider)
+         for update of stored
+       ) insert into public.stock_adjustment_audit (symbol, epoch, interval, signature, replacements)
+         select $2, $11, $3,
+           (select signature from public.stock_adjustment_state where symbol = $2),
+           jsonb_agg(jsonb_build_object(
+             'original', jsonb_build_object('time', time, 'open', open, 'high', high,
+               'low', low, 'close', close, 'volume', volume, 'sourceProvider', source_provider,
+               'adjustmentEpoch', adjustment_epoch),
+             'replacement', jsonb_build_object('time', t, 'open', o, 'high', h,
+               'low', l, 'close', c, 'volume', v, 'sourceProvider', provider)))
+         from originals having count(*) > 0`,
+      upsertValues,
+    );
+  }
+  if (interval === '1w' || interval === '1M') {
+    const acceptedTimes = acceptedIndexes.map((index) => times[index]);
+    await db.query(
+      `delete from public.market_candles
+        where venue = $1 and symbol = $2 and interval = $3
+          and time <> all($4::bigint[])
+          and date_trunc($5, timezone('UTC', to_timestamp(time / 1000.0))) in (
+            select date_trunc($5, timezone('UTC', to_timestamp(t / 1000.0)))
+              from unnest($4::bigint[]) as incoming(t)
+          )`,
+      [venue, symbol, interval, acceptedTimes, interval === '1w' ? 'week' : 'month'],
+    );
+  }
   const result = await db.query(upsertSql, upsertValues);
   return { changed: result.rowCount ?? 0, rejected };
 };
@@ -464,9 +558,10 @@ export const upsertCandlesDetailed = async (
   symbol: string,
   interval: Interval,
   candles: readonly SourcedCandle[],
+  adjustmentEpoch?: number,
 ): Promise<CandleUpsertResult> => {
   if (candles.length === 0) return { changed: 0, rejected: 0 };
-  if (interval !== '1w' && interval !== '1M') {
+  if (interval !== '1w' && interval !== '1M' && adjustmentEpoch === undefined) {
     return upsertCandlesWithExecutor(db, venue, symbol, interval, candles);
   }
 
@@ -480,7 +575,17 @@ export const upsertCandlesDetailed = async (
   let discardClient = false;
   try {
     await client.query('begin');
-    const result = await upsertCandlesWithExecutor(client, venue, symbol, interval, candles);
+    if (adjustmentEpoch !== undefined) {
+      await assertStockAdjustmentEpoch(client, symbol, adjustmentEpoch, true);
+    }
+    const result = await upsertCandlesWithExecutor(
+      client,
+      venue,
+      symbol,
+      interval,
+      candles,
+      adjustmentEpoch,
+    );
     await client.query('commit');
     return result;
   } catch (error) {
@@ -503,7 +608,9 @@ export const upsertCandles = async (
   symbol: string,
   interval: Interval,
   candles: readonly SourcedCandle[],
-): Promise<number> => (await upsertCandlesDetailed(db, venue, symbol, interval, candles)).changed;
+  adjustmentEpoch?: number,
+): Promise<number> =>
+  (await upsertCandlesDetailed(db, venue, symbol, interval, candles, adjustmentEpoch)).changed;
 
 export const selectLatestCandles = async (
   db: Db,
@@ -786,6 +893,7 @@ export const wasWindowFetchedRecently = async (
   start: number,
   end: number,
   cooldownMs: number,
+  adjustmentEpoch?: number,
 ): Promise<boolean> => {
   const result = await db.query(
     `select 1
@@ -793,9 +901,10 @@ export const wasWindowFetchedRecently = async (
       where venue = $1 and symbol = $2 and interval = $3
         and provider = $4
         and window_start <= $5 and window_end >= $6
+        and ($1 <> 'stocks' or adjustment_epoch is not distinct from $8::bigint)
         and fetched_at > now() - $7::double precision * interval '1 millisecond'
       limit 1`,
-    [venue, symbol, interval, provider, start, end, cooldownMs],
+    [venue, symbol, interval, provider, start, end, cooldownMs, adjustmentEpoch ?? null],
   );
   return result.rowCount !== null && result.rowCount > 0;
 };
@@ -811,19 +920,23 @@ export const claimFetchWindow = async (
   end: number,
   bucketStart: number,
   leaseMs: number,
+  adjustmentEpoch?: number,
 ): Promise<string | null> => {
   const token = randomUUID();
   const result = await db.query(
     `insert into public.market_fetch_windows
        (venue, symbol, interval, provider, window_start, window_end, bars, fetched_at,
-        claim_token, claim_bucket_start, claim_expires_at)
+        claim_token, claim_bucket_start, claim_expires_at, adjustment_epoch)
      values ($1, $2, $3, $4, $5, $6, 0, to_timestamp(0), $7, $8,
-             clock_timestamp() + $9::double precision * interval '1 millisecond')
+             clock_timestamp() + $9::double precision * interval '1 millisecond', $10::bigint)
      on conflict (venue, symbol, interval, provider, window_start, window_end) do update set
+       adjustment_epoch = excluded.adjustment_epoch,
        claim_token = excluded.claim_token,
        claim_bucket_start = excluded.claim_bucket_start,
        claim_expires_at = excluded.claim_expires_at
-     where (
+     where ($1 <> 'stocks' or public.market_fetch_windows.adjustment_epoch is null
+       or $10::bigint >= public.market_fetch_windows.adjustment_epoch) and (
+       ($1 = 'stocks' and public.market_fetch_windows.adjustment_epoch is distinct from $10::bigint) or (
              public.market_fetch_windows.claim_token is null
              and (
                public.market_fetch_windows.claim_bucket_start is null
@@ -835,8 +948,19 @@ export const claimFetchWindow = async (
              and public.market_fetch_windows.claim_expires_at <= clock_timestamp()
              and public.market_fetch_windows.claim_bucket_start <= excluded.claim_bucket_start
            )
-     returning 1`,
-    [venue, symbol, interval, provider, start, end, token, bucketStart, leaseMs],
+     ) returning 1`,
+    [
+      venue,
+      symbol,
+      interval,
+      provider,
+      start,
+      end,
+      token,
+      bucketStart,
+      leaseMs,
+      adjustmentEpoch ?? null,
+    ],
   );
   return result.rowCount !== null && result.rowCount > 0 ? token : null;
 };
@@ -853,6 +977,7 @@ export const completeFetchWindowClaim = async (
   claimToken: string,
   bucketStart: number,
   bars: number,
+  adjustmentEpoch?: number,
 ): Promise<boolean> => {
   const result = await db.query(
     `update public.market_fetch_windows
@@ -862,9 +987,21 @@ export const completeFetchWindowClaim = async (
             claim_expires_at = null
       where venue = $1 and symbol = $2 and interval = $3 and provider = $4
         and window_start = $5 and window_end = $6
-        and claim_token = $7 and claim_bucket_start = $8
+        and ($1 <> 'stocks' or adjustment_epoch is not distinct from $10::bigint)
+       and claim_token = $7 and claim_bucket_start = $8
       returning 1`,
-    [venue, symbol, interval, provider, start, end, claimToken, bucketStart, bars],
+    [
+      venue,
+      symbol,
+      interval,
+      provider,
+      start,
+      end,
+      claimToken,
+      bucketStart,
+      bars,
+      adjustmentEpoch ?? null,
+    ],
   );
   return result.rowCount !== null && result.rowCount > 0;
 };
@@ -908,6 +1045,7 @@ export const findRecentEmptyWindowCoveringEnd = async (
   provider: FetchProvider,
   end: number,
   cooldownMs: number,
+  adjustmentEpoch?: number,
 ): Promise<FetchWindow | null> => {
   const result = await db.query(
     `select window_start, window_end
@@ -915,11 +1053,12 @@ export const findRecentEmptyWindowCoveringEnd = async (
       where venue = $1 and symbol = $2 and interval = $3
         and provider = $4
         and window_start <= $5 and window_end >= $5
+        and ($1 <> 'stocks' or adjustment_epoch is not distinct from $7::bigint)
         and bars = 0
         and fetched_at > now() - $6::double precision * interval '1 millisecond'
       order by window_start asc, fetched_at desc
       limit 1`,
-    [venue, symbol, interval, provider, end, cooldownMs],
+    [venue, symbol, interval, provider, end, cooldownMs, adjustmentEpoch ?? null],
   );
   const row = result.rows[0] as { window_start: number; window_end: number } | undefined;
   return row === undefined ? null : { start: row.window_start, end: row.window_end };
@@ -934,15 +1073,17 @@ export const logFetchWindow = async (
   start: number,
   end: number,
   bars: number,
+  adjustmentEpoch?: number,
 ): Promise<void> => {
   await db.query(
     `insert into public.market_fetch_windows
-       (venue, symbol, interval, provider, window_start, window_end, bars)
-     values ($1, $2, $3, $4, $5, $6, $7)
+       (venue, symbol, interval, provider, window_start, window_end, bars, adjustment_epoch)
+     values ($1, $2, $3, $4, $5, $6, $7, $8::bigint)
      on conflict (venue, symbol, interval, provider, window_start, window_end) do update set
-       fetched_at = now(),
-       bars = excluded.bars`,
-    [venue, symbol, interval, provider, start, end, bars],
+       fetched_at = now(), bars = excluded.bars, adjustment_epoch = excluded.adjustment_epoch
+     where public.market_fetch_windows.adjustment_epoch is null
+        or excluded.adjustment_epoch >= public.market_fetch_windows.adjustment_epoch`,
+    [venue, symbol, interval, provider, start, end, bars, adjustmentEpoch ?? null],
   );
 };
 
@@ -965,7 +1106,10 @@ export const getIngestionState = async (
     `select oldest_time, newest_time, tail_cursor, tail_provider,
             tail_contiguous, unavailable_until
        from public.market_ingestion_state
-      where venue = $1 and symbol = $2 and interval = $3`,
+      where venue = $1 and symbol = $2 and interval = $3
+       and ($1 <> 'stocks' or adjustment_epoch = (
+         select epoch from public.stock_adjustment_state
+         where symbol = $2 and signature is not null and not pending))`,
     [venue, symbol, interval],
   );
   const row = result.rows[0] as
@@ -998,22 +1142,35 @@ export const updateIngestionState = async (
   coverageStart: number,
   coverageEnd: number,
   adjacencyMs: number,
+  adjustmentEpoch?: number,
 ): Promise<boolean> => {
   const result = await db.query(
-    `insert into public.market_ingestion_state (venue, symbol, interval, oldest_time, newest_time)
-     values ($1, $2, $3, $4, $5)
+    `insert into public.market_ingestion_state (venue, symbol, interval, oldest_time, newest_time, adjustment_epoch)
+     values ($1, $2, $3, $4, $5, $9::bigint)
      on conflict (venue, symbol, interval) do update set
-       oldest_time = least(
+       oldest_time = case when market_ingestion_state.adjustment_epoch is distinct from excluded.adjustment_epoch
+         then excluded.oldest_time else least(
          coalesce(market_ingestion_state.oldest_time, excluded.oldest_time),
          excluded.oldest_time
-       ),
-       newest_time = greatest(
+       ) end,
+       newest_time = case when market_ingestion_state.adjustment_epoch is distinct from excluded.adjustment_epoch
+         then excluded.newest_time else greatest(
          coalesce(market_ingestion_state.newest_time, excluded.newest_time),
          excluded.newest_time
-       ),
+       ) end,
+       adjustment_epoch = excluded.adjustment_epoch,
+       tail_cursor = case when market_ingestion_state.adjustment_epoch is distinct from excluded.adjustment_epoch
+         then null else market_ingestion_state.tail_cursor end,
+       tail_provider = case when market_ingestion_state.adjustment_epoch is distinct from excluded.adjustment_epoch
+         then null else market_ingestion_state.tail_provider end,
+       tail_contiguous = case when market_ingestion_state.adjustment_epoch is distinct from excluded.adjustment_epoch
+         then true else market_ingestion_state.tail_contiguous end,
        unavailable_until = null,
        updated_at = now()
-     where market_ingestion_state.oldest_time is null
+     where (market_ingestion_state.adjustment_epoch is null or $9::bigint is null
+       or excluded.adjustment_epoch >= market_ingestion_state.adjustment_epoch)
+       and (market_ingestion_state.adjustment_epoch is distinct from excluded.adjustment_epoch
+       or market_ingestion_state.oldest_time is null
         or market_ingestion_state.newest_time is null
         or (
           $6 <= greatest(
@@ -1029,8 +1186,18 @@ export const updateIngestionState = async (
           ) + $8
           and $7 >= market_ingestion_state.oldest_time - $8
         )
-     returning 1`,
-    [venue, symbol, interval, oldestTime, newestTime, coverageStart, coverageEnd, adjacencyMs],
+     ) returning 1`,
+    [
+      venue,
+      symbol,
+      interval,
+      oldestTime,
+      newestTime,
+      coverageStart,
+      coverageEnd,
+      adjacencyMs,
+      adjustmentEpoch ?? null,
+    ],
   );
   return result.rowCount !== null && result.rowCount > 0;
 };
@@ -1040,14 +1207,16 @@ export const clearSeriesUnavailable = async (
   venue: Venue,
   symbol: string,
   interval: Interval,
+  adjustmentEpoch?: number,
 ): Promise<void> => {
   await db.query(
     `update public.market_ingestion_state
         set unavailable_until = null,
             updated_at = now()
       where venue = $1 and symbol = $2 and interval = $3
-        and unavailable_until is not null`,
-    [venue, symbol, interval],
+        and unavailable_until is not null
+       and ($1 <> 'stocks' or adjustment_epoch is not distinct from $4::bigint)`,
+    [venue, symbol, interval, adjustmentEpoch ?? null],
   );
 };
 
@@ -1059,17 +1228,28 @@ export const updateTailCursor = async (
   cursor: number,
   provider: FetchProvider,
   contiguous: boolean,
+  adjustmentEpoch?: number,
 ): Promise<void> => {
   await db.query(
     `insert into public.market_ingestion_state
-       (venue, symbol, interval, tail_cursor, tail_provider, tail_contiguous)
-     values ($1, $2, $3, $4, $5, $6)
+       (venue, symbol, interval, tail_cursor, tail_provider, tail_contiguous, adjustment_epoch)
+     values ($1, $2, $3, $4, $5, $6, $7::bigint)
      on conflict (venue, symbol, interval) do update set
        tail_cursor = excluded.tail_cursor,
        tail_provider = excluded.tail_provider,
        tail_contiguous = excluded.tail_contiguous,
-       updated_at = now()`,
-    [venue, symbol, interval, cursor, provider, contiguous],
+       unavailable_until = case when market_ingestion_state.adjustment_epoch is distinct from excluded.adjustment_epoch
+         then null else market_ingestion_state.unavailable_until end,
+       adjustment_epoch = excluded.adjustment_epoch,
+       oldest_time = case when market_ingestion_state.adjustment_epoch is distinct from excluded.adjustment_epoch
+         then null else market_ingestion_state.oldest_time end,
+       newest_time = case when market_ingestion_state.adjustment_epoch is distinct from excluded.adjustment_epoch
+         then null else market_ingestion_state.newest_time end,
+       updated_at = now()
+     where market_ingestion_state.adjustment_epoch is null
+       or excluded.adjustment_epoch is null
+       or excluded.adjustment_epoch >= market_ingestion_state.adjustment_epoch`,
+    [venue, symbol, interval, cursor, provider, contiguous, adjustmentEpoch ?? null],
   );
 };
 
@@ -1080,15 +1260,28 @@ export const markSeriesUnavailable = async (
   interval: Interval,
   provider: FetchProvider,
   unavailableUntil: number,
+  adjustmentEpoch?: number,
 ): Promise<void> => {
   await db.query(
     `insert into public.market_ingestion_state
-       (venue, symbol, interval, tail_provider, unavailable_until)
-     values ($1, $2, $3, $4, $5)
+       (venue, symbol, interval, tail_provider, unavailable_until, adjustment_epoch)
+     values ($1, $2, $3, $4, $5, $6::bigint)
      on conflict (venue, symbol, interval) do update set
        tail_provider = excluded.tail_provider,
        unavailable_until = excluded.unavailable_until,
-       updated_at = now()`,
-    [venue, symbol, interval, provider, new Date(unavailableUntil)],
+       tail_cursor = case when market_ingestion_state.adjustment_epoch is distinct from excluded.adjustment_epoch
+         then null else market_ingestion_state.tail_cursor end,
+       tail_contiguous = case when market_ingestion_state.adjustment_epoch is distinct from excluded.adjustment_epoch
+         then true else market_ingestion_state.tail_contiguous end,
+       adjustment_epoch = excluded.adjustment_epoch,
+       oldest_time = case when market_ingestion_state.adjustment_epoch is distinct from excluded.adjustment_epoch
+         then null else market_ingestion_state.oldest_time end,
+       newest_time = case when market_ingestion_state.adjustment_epoch is distinct from excluded.adjustment_epoch
+         then null else market_ingestion_state.newest_time end,
+       updated_at = now()
+     where market_ingestion_state.adjustment_epoch is null
+       or excluded.adjustment_epoch is null
+       or excluded.adjustment_epoch >= market_ingestion_state.adjustment_epoch`,
+    [venue, symbol, interval, provider, new Date(unavailableUntil), adjustmentEpoch ?? null],
   );
 };

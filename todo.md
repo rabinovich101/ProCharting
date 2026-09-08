@@ -1,42 +1,63 @@
-# Restore stock chart availability (2026-09-08)
+# Blocked stock row-epoch recovery candidate (2026-09-08)
 
-## Plan
+## Plan and status
 
-Restore service first, then remove the failing implementation from the release
-branch so a later deployment cannot reintroduce it. Preserve the user's layout
-colors, applied migrations, original evidence, `.env`, and unrelated files.
-Keep the unproven row-epoch replacement isolated until every shared reader has a
-safe cold-rollout path.
+**BLOCKED: preserve this prototype for review; do not merge or deploy it.** The
+production rollback restored chart availability on the known working runtime.
+This branch explores a separate metadata-only epoch publication and row-level
+replacement design. It is not the safe rollback release plan, and passing local
+checks does not establish scanner/backtest coverage or production readiness.
 
-- [x] Reproduce stock failures and compare crypto/no-split controls.
-- [x] Identify full-history initial adjustment repair as the request blocker.
-- [x] Roll back production through the existing deployment workflow.
-- [x] Verify real stock rendering, REST/SSE, and DevTools after rollback.
-- [x] Revert faulty runtime on a separate branch while preserving the theme fix.
-- [x] Add real confirmed stock reads to candidate and public deployment gates.
-- [x] Validate backend build/tests and independently compare restored runtime.
-- [x] Finish gateway checks:77passed; full deployment suite and real public stock probes passed.
-- [ ] Publish the reviewed source recovery and verify release.
-- [ ] Record final delivery, preserve the blocked candidate, and clean artifacts.
+- [x] Reproduce the production stock failures and identify synchronous whole-history repair as the rollout blocker.
+- [x] Restore production with the existing rollback workflow and preserve real Playwright/API/DevTools recovery evidence.
+- [x] Prototype bounded metadata checks, nullable candle/fetch/ingestion epochs, audited writes, and canonical current-epoch reads.
+- [x] Preserve readable same-epoch snapshots during initial and later metadata failures without permitting unsafe writes.
+- [x] Make empty degraded historical pages retryable without marking adjustment pending or exhausting chart pagination.
+- [x] Run the candidate regression suite: 325 total, 323 passed, 2 skipped; the new stock-adjustment PostgreSQL suite was enabled.
+- [x] Run all 28 gateway route tests, the service build, targeted lint, and whitespace checks; record baseline lint limitations below.
+- [x] Update architecture, service documentation, and the incident record with candidate behavior and explicit rollout blockers.
+- [ ] Define and test epoch filtering for raw scanner reads and a transition/rebuild policy for existing scanner metrics.
+- [ ] Prove batch/scanner/backtest coverage for the configured universe, required intervals, and full history depths after migrating legacy NULL rows.
+- [ ] Verify partial tail refreshes cannot be mistaken for restored deep history or all-time extrema; measure representative migration/read latency.
+- [ ] Run candidate Playwright and DevTools checks against realistic migrated data, including metadata outages, pagination, and epoch transitions.
+- [ ] Resolve all rollout blockers before considering merge or deployment; preserve this candidate separately and unmerged meanwhile.
+
+## Merge-conflict reconciliation
+
+- [x] Inspect PR #381 conflicts against current main and keep the blocked candidate in draft.
+- [x] Merge the source rollback history and preserve all candidate adjustment modules, including files Git would otherwise silently delete.
+- [x] Retain confirmed-stock deployment gates and the superseded original QA assessment.
+- [x] Record successful production recovery separately from this undeployed candidate.
+- [x] Verify market-data build and all 93 focused gateway/cache/adjustment tests; independent comparison confirms unchanged app/service/package code.
+- [x] Commit and push the mainline merge resolution; retain PR #381 as a draft pending the rollout blockers above.
 
 ## Review
 
-The first change caused the outage: daily charts waited for repair of unrelated
-old minute history. Production was restored to `c0bebb`; Playwright confirmed
-300 daily candles each for MNST, NVDA, and MSFT with successful REST/SSE and no
-DevTools errors. Original MNST price discontinuities remain unresolved.
+The prototype removes all-interval repair from the chart read path. Symbol
+metadata checks have a total three-second deadline; current-epoch provider rows
+replace obsolete rows only in requested ranges. Known readable snapshots survive
+soft metadata failures while writes remain guarded. The gateway returns a
+non-pending 502 for an empty degraded historical window, so an outage cannot mark
+chart history exhausted.
 
-The source recovery restores that exact stock runtime and keeps the theme fix.
-Migration 029 remains because it has already been applied. Candidate/public
-stock reads supplement readiness and fail on pending, empty, or invalid data.
-They detect shared-backend failures but do not automatically roll back services.
+Validation: the candidate suite completed **325 tests: 323 passed, 2 skipped**.
+The optional manual `ADJUSTMENT_REPAIR_TEST_DATABASE_URL` suite and host `flock`
+case were skipped; the new `STOCK_ADJUSTMENT_TEST_DATABASE_URL` PostgreSQL suite
+ran. All **28 gateway route tests passed**. Service `npm run build` passed. Lint
+for `db.ts`, `gapfill.ts`, `stock-adjustments.ts`, `stock-adjustment-types.ts`, and
+`repair-candle-adjustments.ts` reported zero errors/warnings; gateway route lint
+also passed. Backfill/server retain 12 baseline errors (four non-null assertions
+and eight unsafe/misused-promise findings), with no new lint findings. The route
+test file is outside the existing typed-lint tsconfig, but its tests execute.
+Whitespace checks passed.
 
-The replacement candidate remains isolated: its new PostgreSQL regressions pass,
-but scanner/batch/backtest history coverage would not survive a cold rollout.
-Do not deploy it. See `docs/qa/stock-chart-recovery-2026-09-08.md` for evidence,
-release constraints, and the missed coverage in the original implementation.
-
----
+**No candidate browser verification was performed.** Earlier real production
+Playwright checks verified only the rollback runtime. Raw scanner readers and
+stored scanner metrics still lack the required epoch transition policy. Filtered
+batch/backtest readers omit legacy NULL rows, and ordinary tail collection does
+not repopulate their full history requirements. These are release blockers, not
+follow-up cleanup. No `.env` edits or manual production database rewrite were
+performed. Evidence remains in `docs/qa/stock-chart-recovery-2026-09-08.md`.
 
 # Layout setup dark-theme colors (2026-09-08)
 
