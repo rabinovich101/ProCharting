@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { StockAdjustmentPendingError } from './stock-adjustment-types.ts';
 import {
   validateCandle,
   venueAllowsNonPositivePrices,
@@ -18,6 +19,24 @@ pg.types.setTypeParser(20, (value: string) => Number(value));
 export type Db = pg.Pool;
 export type DbQueryExecutor = Pick<Db, 'query'>;
 export type FetchProvider = 'yahoo' | 'alpaca';
+
+/** Reject responses fetched before a whole-symbol repair, including in-flight old pages. */
+export const assertStockAdjustmentEpoch = async (
+  db: DbQueryExecutor,
+  symbol: string,
+  expected: number,
+  lock = false,
+): Promise<void> => {
+  const result = await db.query<{ epoch: number; pending: boolean; lease_token: string | null }>(
+    `select epoch, pending, lease_token from public.stock_adjustment_state
+     where symbol = $1${lock ? ' for share' : ''}`,
+    [symbol],
+  );
+  const state = result.rows[0];
+  if (!state || state.epoch !== expected || state.pending || state.lease_token !== null) {
+    throw new StockAdjustmentPendingError(state?.epoch ?? expected);
+  }
+};
 
 const LEGACY_YAHOO_INTRADAY_INTERVAL_MS: Partial<Record<Interval, number>> = {
   '1m': 60_000,
@@ -97,7 +116,9 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
               target.ordinal, result.status, trade.trade_ordinal, trade.trade,
               fetch_window.claim_token, fetch_window.claim_bucket_start,
               fetch_window.claim_expires_at, candle.source_provider,
-              candle_revision.revision, candle_revision.updated_at
+              candle_revision.revision, candle_revision.updated_at,
+              adjustment.epoch, adjustment.split_events, adjustment.pending,
+              adjustment.lease_token, adjustment.lease_expires_at, adjustment_audit.replacements
          from public.strategy_backtest_runs as run
          cross join public.strategy_backtest_targets as target
          cross join public.strategy_backtest_results as result
@@ -106,6 +127,8 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
          cross join public.market_candle_revisions as candle_revision
          cross join public.market_fetch_windows as fetch_window
          cross join public.market_ingestion_state as ingestion
+         cross join public.stock_adjustment_state as adjustment
+         cross join public.stock_adjustment_audit as adjustment_audit
         limit 0`,
     );
     const capabilities = await db.query(
@@ -464,9 +487,10 @@ export const upsertCandlesDetailed = async (
   symbol: string,
   interval: Interval,
   candles: readonly SourcedCandle[],
+  adjustmentEpoch?: number,
 ): Promise<CandleUpsertResult> => {
   if (candles.length === 0) return { changed: 0, rejected: 0 };
-  if (interval !== '1w' && interval !== '1M') {
+  if (interval !== '1w' && interval !== '1M' && adjustmentEpoch === undefined) {
     return upsertCandlesWithExecutor(db, venue, symbol, interval, candles);
   }
 
@@ -480,6 +504,9 @@ export const upsertCandlesDetailed = async (
   let discardClient = false;
   try {
     await client.query('begin');
+    if (adjustmentEpoch !== undefined) {
+      await assertStockAdjustmentEpoch(client, symbol, adjustmentEpoch, true);
+    }
     const result = await upsertCandlesWithExecutor(client, venue, symbol, interval, candles);
     await client.query('commit');
     return result;
@@ -503,7 +530,9 @@ export const upsertCandles = async (
   symbol: string,
   interval: Interval,
   candles: readonly SourcedCandle[],
-): Promise<number> => (await upsertCandlesDetailed(db, venue, symbol, interval, candles)).changed;
+  adjustmentEpoch?: number,
+): Promise<number> =>
+  (await upsertCandlesDetailed(db, venue, symbol, interval, candles, adjustmentEpoch)).changed;
 
 export const selectLatestCandles = async (
   db: Db,

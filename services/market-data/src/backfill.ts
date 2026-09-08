@@ -11,6 +11,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { config } from './config.ts';
+import { ensureStockAdjustment, verifyFetchedStockAdjustment } from './stock-adjustments.ts';
 import {
   createDb,
   findRecentEmptyWindowCoveringEnd,
@@ -197,6 +198,7 @@ export const planTailWindow = (
 };
 
 const DEFAULT_BACKFILL_DEPENDENCIES = {
+  ensureStockAdjustment,
   fetchStockCandlesWithProvider,
   findRecentEmptyWindowCoveringEnd,
   getIngestionState,
@@ -226,6 +228,7 @@ export const backfillSeries = async (
   const dependencies = { ...DEFAULT_BACKFILL_DEPENDENCIES, ...overrides };
   const state = await dependencies.getIngestionState(db, args.venue, symbol, interval);
   const providerMode = dependencies.getStockProviderMode(symbol, interval);
+  let adjustmentEpoch: number | undefined;
   if (
     state.tailProvider === providerMode &&
     state.unavailableUntil !== null &&
@@ -238,6 +241,7 @@ export const backfillSeries = async (
 
   const fetchSeriesWindow = async (start: number, end: number): Promise<StockCandleFetchResult> => {
     try {
+      adjustmentEpoch = await dependencies.ensureStockAdjustment(db, args.venue, symbol);
       const result = await dependencies.fetchStockCandlesWithProvider(
         symbol,
         interval,
@@ -245,6 +249,13 @@ export const backfillSeries = async (
         end,
         10_000,
         config.fetchTimeoutMs,
+      );
+      await verifyFetchedStockAdjustment(
+        db,
+        args.venue,
+        symbol,
+        adjustmentEpoch,
+        result,
       );
       return {
         ...result,
@@ -283,7 +294,14 @@ export const backfillSeries = async (
       const initialCandles = dedupeAndSort(initialResult.candles);
       if (initialCandles.length > 0) {
         sawCandles = true;
-        total += await dependencies.upsertCandles(db, args.venue, symbol, interval, initialCandles);
+        total += await dependencies.upsertCandles(
+          db,
+          args.venue,
+          symbol,
+          interval,
+          initialCandles,
+          adjustmentEpoch,
+        );
         await dependencies.updateIngestionState(
           db,
           args.venue,
@@ -339,7 +357,14 @@ export const backfillSeries = async (
       const tailCandles = dedupeAndSort(tailResult.candles);
       if (tailCandles.length > 0) {
         sawCandles = true;
-        total += await dependencies.upsertCandles(db, args.venue, symbol, interval, tailCandles);
+        total += await dependencies.upsertCandles(
+          db,
+          args.venue,
+          symbol,
+          interval,
+          tailCandles,
+          adjustmentEpoch,
+        );
         await dependencies.updateIngestionState(
           db,
           args.venue,
@@ -447,7 +472,14 @@ export const backfillSeries = async (
     }
 
     sawCandles = true;
-    const upserted = await dependencies.upsertCandles(db, args.venue, symbol, interval, candles);
+    const upserted = await dependencies.upsertCandles(
+      db,
+      args.venue,
+      symbol,
+      interval,
+      candles,
+      adjustmentEpoch,
+    );
     await dependencies.updateIngestionState(
       db,
       args.venue,

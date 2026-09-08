@@ -8,7 +8,7 @@ import {
   BACKTEST_CREATE_MAX_BODY_BYTES,
   CANDLE_BATCH_MAX_BODY_BYTES,
   CANDLE_BATCH_MAX_SYMBOLS,
-  createServer,
+  createServer as createServerWithAdjustments,
 } from '../src/server.ts';
 import { settledCandleBatchEndTime } from '../src/candle-batch-settlement.ts';
 import {
@@ -23,6 +23,10 @@ import {
   ProScriptScreenValidationError,
   type ProScriptScreenApi,
 } from '../src/proscript-screen.ts';
+
+// Route fixtures isolate HTTP behavior from independently tested adjustment transactions.
+const createServer = (...[db, options]: Parameters<typeof createServerWithAdjustments>) =>
+  createServerWithAdjustments(db, { checkAdjustment: async () => undefined, ...options });
 
 const backtestRun = (): BacktestRunResource => ({
   id: '11111111-1111-4111-8111-111111111111',
@@ -230,6 +234,7 @@ test('nonempty external ingest clears unavailability without changing certified 
         venue: 'stocks',
         symbol: 'aapl',
         interval: '1d',
+        adjustmentEpoch: 0,
         candles: [[1_700_000_000_000, 100, 102, 99, 101, 0]],
       }),
     });

@@ -13,6 +13,8 @@ const uiPreviousMinuteTime = uiTime - 60_000;
 let lakeCalls = 0;
 let lakeRefresh: 'fresh' | 'degraded' = 'fresh';
 let lakePayloadOverride: unknown[] | null = null;
+let lakeAdjustmentEpoch = '0';
+let lakeAdjustmentPending = false;
 globalThis.fetch = (async (input) => {
   const url = new URL(String(input));
   if (url.hostname === 'lake.example.test') {
@@ -35,7 +37,14 @@ globalThis.fetch = (async (input) => {
                 [uiTime, 597, 597, 515, 559, 448_400],
               ]),
       ),
-      { headers: { 'x-market-data-refresh': lakeRefresh }, status: 200 },
+      {
+        headers: {
+          'x-market-data-refresh': lakeRefresh,
+          'x-stock-adjustment-epoch': lakeAdjustmentEpoch,
+          ...(lakeAdjustmentPending ? { 'x-stock-adjustment-pending': 'true' } : {}),
+        },
+        status: lakeAdjustmentPending ? 503 : 200,
+      },
     );
   }
   assert.equal(url.hostname, 'query2.finance.yahoo.com');
@@ -245,6 +254,7 @@ test('a first fresh empty SSE tail clears the persisted and client fallback exac
           type: 'bars',
           symbol: 'UI',
           timeframe: '1d',
+          adjustmentEpoch: 0,
           replaceFrom: 1,
           candles: [],
         },
@@ -393,5 +403,51 @@ test('SSE exposes a structured retryable error when distributed admission is una
   } finally {
     if (originalHeader === undefined) delete process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
     else process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER = originalHeader;
+  }
+});
+
+test('SSE reports a changed epoch with an unchanged tail and forwards pending repairs', async (context) => {
+  const { STOCK_STREAM_POLL_MS } = await import('../lib/stock-stream.ts');
+  context.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: uiTime });
+  const response = await GET(
+    new Request('https://app.example.test/api/stocks/stream?series=UI%7C1d'),
+  );
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  const readPoll = async () => {
+    let body = '';
+    while (!body.includes('"type":"status"') && !body.includes('"type":"error"')) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      body += decoder.decode(chunk.value);
+    }
+    return body
+      .split('\n\n')
+      .filter((event) => event.startsWith('data: '))
+      .map((event) => JSON.parse(event.slice(6)));
+  };
+  try {
+    const first = await readPoll();
+    assert.ok(first.some((message) => message.type === 'status' && message.adjustmentEpoch === 0));
+    await new Promise((resolve) => setImmediate(resolve));
+    lakeAdjustmentEpoch = '1';
+    context.mock.timers.tick(STOCK_STREAM_POLL_MS);
+    const changed = await readPoll();
+    assert.ok(
+      changed.some((message) => message.type === 'status' && message.adjustmentEpoch === 1),
+    );
+    assert.ok(changed.some((message) => message.type === 'bars' && message.adjustmentEpoch === 1));
+    await new Promise((resolve) => setImmediate(resolve));
+    lakeAdjustmentPending = true;
+    context.mock.timers.tick(STOCK_STREAM_POLL_MS);
+    const pending = await readPoll();
+    assert.ok(
+      pending.some((message) => message.type === 'error' && message.adjustmentPending === true),
+    );
+    assert.ok(!pending.some((message) => message.type === 'bars' || message.state === 'live'));
+  } finally {
+    await reader.cancel();
+    lakeAdjustmentPending = false;
+    lakeAdjustmentEpoch = '0';
   }
 });

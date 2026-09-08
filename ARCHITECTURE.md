@@ -1491,9 +1491,10 @@ cached, and because Bybit reports application errors inside an HTTP 200 the cach
 The browser starts IndexedDB and HTTP reads in parallel, so storage can win first paint but can never
 delay a completed network response. The browser snapshot cache is bounded to 24 identities and
 50,000 rows per identity in both its LRU memory layer and IndexedDB, expires after seven days, and is
-keyed by venue, normalized symbol, interval, session, adjustment policy, cache version, and schema
-generation. Browser schema generation 2 retires snapshots from the former SIP split-only
-adjustment policy after the split-and-spin-off history repair. This invalidation matters because
+keyed by venue, normalized symbol, interval, session, adjustment policy, cache version, schema
+generation, and stock adjustment epoch. Browser schema generation 3 retires snapshots
+created before per-symbol epochs (generation 2 retired the former SIP split-only
+adjustment policy). This invalidation matters because
 stock reconnection confirms at most 1,000 bars and preserves older cached history; it can finish
 before the opening HTTP response. A reload must therefore miss the old generation instead of
 retaining an inflated historical prefix outside that confirmed tail.
@@ -1822,18 +1823,49 @@ reason to bypass the canonical lake.
   repair, and persistence. PostgreSQL atomically ranks `alpaca_sip` above
   `yahoo`, `legacy`, and `external`, permits settled same-source restatements,
   and prevents a transient Yahoo fallback from downgrading a settled SIP row.
-- **Corporate-action repair** (`src/repair-candle-adjustments.ts`,
-  `npm run repair-adjustments`) re-fetches existing stock SIP keys after an
-  adjustment-policy correction. It defaults to a dry run across all SIP series;
-  `--symbols=HON` narrows the scope. `--apply --audit-file=PATH` exclusively
-  creates a JSONL audit and fsyncs original/replacement tuples before writes.
-  Keyset pages and bounded time windows avoid truncating sparse targets at the
-  provider's 10,000-bar cap. Only valid, unambiguous SIP tuples at exact stored
-  timestamps qualify. Atomic updates compare the original OHLCV and provider,
-  preserving concurrent corrections and never inserting or deleting history.
-  Existing revision/scanner triggers notify downstream consumers. Missing
-  provider rows, conflicts, and failures remain visible in the summary and
-  produce a nonzero exit. Deploy the corrected provider before applying repair.
+- **Stock split consistency** (`src/stock-adjustments.ts`, migration
+  `029_stock_adjustment_epochs.sql`) stores a per-symbol split signature, effective
+  events, monotonic adjustment epoch, and expiring database lease. Cached stock
+  reads check compact Yahoo event metadata every 15 minutes; ingestion verifies
+  the fetched adjustment basis before writing. Historical pages without complete
+  recent event coverage require a fresh compact event check. The first baseline
+  reconciles persisted history that predates a split, including recently ingested
+  rows; ingestion time does not prove the price basis.
+  A changed event set stages exact, whole OHLCV replacements for every stored
+  interval, using the existing Yahoo/SIP coverage and source-priority rules.
+  Data, original/replacement audit, and the new epoch commit in one transaction.
+  Missing provider keys, degraded responses, concurrent changes, or changed split
+  metadata publish nothing. Work survives a client disconnect and has a ten-minute
+  deadline; staging is capped at 250,000 stored rows per symbol. Unavailable or
+  oversized history remains pending and needs operator reconciliation rather than
+  publishing partial history. Existing candle-revision/scanner triggers announce
+  committed changes.
+  Stock writes capture the epoch before the upstream fetch and lock/check it when
+  persisting, so an old request cannot add stale rows after a repair. External
+  `POST /ingest` producers must supply the observed `adjustmentEpoch` and refetch
+  their batch on a mismatch. Candle responses expose `X-Stock-Adjustment-Epoch`;
+  pending reads return retryable 503 with the epoch and
+  `X-Stock-Adjustment-Pending: true`.
+- **Adjustment-aware chart caches.** The Next stock gateway namespaces in-memory
+  and Redis snapshots by epoch and forwards the epoch through historical/current
+  HTTP and SSE. The chart persists a per-symbol epoch barrier, namespaces IndexedDB
+  snapshots, and replaces all retained history on a basis change. Earlier paging,
+  tail repairs, and delayed HTTP/SSE responses cannot restore an obsolete prefix.
+  Pending-state revisions allow a fresh confirmed same-epoch response to recover
+  from a metadata outage while rejecting requests started before that pending
+  state and display-only bootstrap caches from another gateway replica.
+- **Audited manual adjustment repair** (`src/repair-candle-adjustments.ts`,
+  `npm run repair-adjustments`) covers persisted Yahoo, legacy, external, and SIP
+  stock rows, retaining the same provider precedence as ordinary ingestion.
+  It defaults to dry run; `--symbols=MNST` narrows scope. Applying requires an
+  exclusively created `--audit-file=PATH` with original/replacement tuples fsynced
+  before writes. Keyset pages and bounded provider windows preserve exact keys.
+  Each complete series is updated atomically with its adjustment epoch, using
+  original-value comparisons to reject concurrent edits. Missing keys prevent
+  application; repair never inserts or deletes history. Split metadata, rather
+  than generic price-jump filtering or arithmetic rescaling, drives automatic
+  reconciliation. See `docs/qa/mnst-candle-integrity-2026-09-08.md` for the MNST
+  mixed-basis reproduction, local repair, and browser verification.
 - **Historical daily price residue (2026-09-06 audit).** Correctly keyed interior
   daily rows can still contain old forming-session OHLCV. A fresh 46-symbol audit
   found nine high/low differences in 11,592 matched one-year bars: eight legacy

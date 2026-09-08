@@ -64,10 +64,17 @@ test('snapshot identity normalizes the public symbol and keys every data-contrac
     session: CANDLE_SNAPSHOT_SESSION,
     adjustment: CANDLE_SNAPSHOT_ADJUSTMENT,
     schemaGeneration: CANDLE_SNAPSHOT_SCHEMA_GENERATION,
+    adjustmentEpoch: 0,
   });
 
   const baseKey = candleSnapshotIdentityKey(identity);
   const variants = [
+    createCandleSnapshotIdentity({
+      venue: 'stocks',
+      symbol: 'AAPL',
+      interval: '1m',
+      adjustmentEpoch: 1,
+    }),
     createCandleSnapshotIdentity({ venue: 'indices', symbol: 'AAPL', interval: '1m' }),
     createCandleSnapshotIdentity({ venue: 'stocks', symbol: 'MSFT', interval: '1m' }),
     createCandleSnapshotIdentity({ venue: 'stocks', symbol: 'AAPL', interval: '5m' }),
