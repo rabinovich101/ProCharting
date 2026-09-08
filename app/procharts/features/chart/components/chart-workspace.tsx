@@ -61,7 +61,11 @@ import {
   type SavedReplay,
 } from '@/lib/replay';
 import { parseSymbolExpression } from '@/lib/symbolExpressions';
-import { mergeDrawingSnapshots } from '@/features/chart/lib/drawing-storage';
+import {
+  DRAWING_DELETIONS_STORAGE_KEY,
+  parseDrawingDeletions,
+  reconcileDrawingStorage,
+} from '@/features/chart/lib/drawing-storage';
 import {
   getAssetIconUrl,
 } from '@/lib/assetIcons';
@@ -3059,6 +3063,8 @@ function ChartWorkspaceContent() {
   const drawingsStorageLoadedRef = useRef(false);
   const drawingsStorageSnapshotRef = useRef<ChartDrawing[]>([]);
   const drawingsStorageValueRef = useRef<string | null>(null);
+  const drawingDeletionsValueRef = useRef<string | null>(null);
+  const restoredDrawingIdsRef = useRef(new Set<string>());
 
   useEffect(
     () => () => {
@@ -4995,6 +5001,10 @@ function ChartWorkspaceContent() {
         nextSnapshot.paneSymbols[paneIndex] !== undefined &&
         nextSnapshot.paneSymbols[paneIndex] !== pane.symbol,
     );
+    const currentDrawingIds = new Set(drawingsRef.current.map((drawing) => drawing.id));
+    for (const drawing of nextSnapshot.drawings) {
+      if (!currentDrawingIds.has(drawing.id)) restoredDrawingIdsRef.current.add(drawing.id);
+    }
     drawingsRef.current = nextSnapshot.drawings;
     activeIndicatorsRef.current = nextSnapshot.indicators;
     chartStyleRef.current = nextSnapshot.chartStyle;
@@ -5186,22 +5196,52 @@ function ChartWorkspaceContent() {
     .join(',');
   const syncDrawingStorage = (nextDrawings: ChartDrawing[], persistChanges: boolean) => {
     try {
+      const rawDeletions = window.localStorage.getItem(DRAWING_DELETIONS_STORAGE_KEY);
       const raw = window.localStorage.getItem(CHART_DRAWINGS_STORAGE_KEY);
+      const deletedIds = parseDrawingDeletions(rawDeletions);
       const baseline = drawingsStorageSnapshotRef.current;
+      const storageChanged =
+        raw !== drawingsStorageValueRef.current ||
+        rawDeletions !== drawingDeletionsValueRef.current;
       let stored = baseline;
-      if (raw !== drawingsStorageValueRef.current) {
+      if (storageChanged || restoredDrawingIdsRef.current.size > 0) {
+        // Restore retries must retain merged drawings if clearing their markers failed.
         const parsed: unknown = raw === null ? [] : JSON.parse(raw);
         if (!Array.isArray(parsed)) return;
         stored = sanitizeSavedDrawings(parsed, MAX_DRAWING_STORAGE_PANE_COUNT);
       }
-      const merged = mergeDrawingSnapshots(baseline, nextDrawings, stored);
+      const reconciled = reconcileDrawingStorage(
+        baseline,
+        nextDrawings,
+        stored,
+        deletedIds,
+        restoredDrawingIdsRef.current,
+      );
+      const merged = reconciled.drawings;
       const serialized = JSON.stringify(merged.map(cloneDrawing));
+      const serializedDeletions = JSON.stringify([...reconciled.deletedIds]);
+      const protectedIds = new Set([...deletedIds, ...reconciled.deletedIds]);
+      const protectedDeletions = JSON.stringify([...protectedIds]);
+      let savedDeletions = rawDeletions;
+      if (storageChanged) {
+        // This includes journal-only deletions when another tab's array write failed.
+        clearChartHistoryRef.current();
+      }
+      if (protectedDeletions !== (savedDeletions ?? '[]')) {
+        // Persist observed legacy deletions too, before acknowledging the new baseline.
+        window.localStorage.setItem(DRAWING_DELETIONS_STORAGE_KEY, protectedDeletions);
+        savedDeletions = protectedDeletions;
+        drawingDeletionsValueRef.current = savedDeletions;
+      }
       if (persistChanges && serialized !== raw) {
         window.localStorage.setItem(CHART_DRAWINGS_STORAGE_KEY, serialized);
+        drawingsStorageValueRef.current = serialized;
       }
-      if (stored !== baseline && JSON.stringify(stored) !== JSON.stringify(baseline)) {
-        // History snapshots contain the whole collection and must not undo another tab's deletion.
-        clearChartHistoryRef.current();
+      if (persistChanges && serializedDeletions !== (savedDeletions ?? '[]')) {
+        // Publish restored drawings before other tabs can observe their marker being cleared.
+        window.localStorage.setItem(DRAWING_DELETIONS_STORAGE_KEY, serializedDeletions);
+        savedDeletions = serializedDeletions;
+        drawingDeletionsValueRef.current = savedDeletions;
       }
       if (
         merged.length !== nextDrawings.length ||
@@ -5219,8 +5259,12 @@ function ChartWorkspaceContent() {
         setSelectedDrawingId(null);
         setDrawingTextEditor(null);
       }
-      drawingsStorageSnapshotRef.current = persistChanges ? merged : stored;
+      drawingsStorageSnapshotRef.current = persistChanges
+        ? merged
+        : stored.filter((drawing) => !protectedIds.has(drawing.id));
       drawingsStorageValueRef.current = persistChanges ? serialized : raw;
+      drawingDeletionsValueRef.current = savedDeletions;
+      if (persistChanges) restoredDrawingIdsRef.current.clear();
     } catch {
       // Keep the previous baseline so unavailable storage never acknowledges an unsaved edit.
     }
@@ -6097,14 +6141,22 @@ function ChartWorkspaceContent() {
     let nextDrawings: ChartDrawing[] = [];
 
     try {
+      const rawDeletions = window.localStorage.getItem(DRAWING_DELETIONS_STORAGE_KEY);
       const rawDrawings = window.localStorage.getItem(CHART_DRAWINGS_STORAGE_KEY);
+      const deletedIds = parseDrawingDeletions(rawDeletions);
+      drawingDeletionsValueRef.current = rawDeletions;
       if (rawDrawings !== null) {
-        nextDrawings = sanitizeSavedDrawings(JSON.parse(rawDrawings), MAX_DRAWING_STORAGE_PANE_COUNT);
+        nextDrawings = sanitizeSavedDrawings(
+          JSON.parse(rawDrawings),
+          MAX_DRAWING_STORAGE_PANE_COUNT,
+        ).filter((drawing) => !deletedIds.has(drawing.id));
         drawingsStorageSnapshotRef.current = nextDrawings;
         drawingsStorageValueRef.current = rawDrawings;
       } else {
         const rawLayouts = window.localStorage.getItem(CHART_LAYOUT_STORAGE_KEY);
-        nextDrawings = rawLayouts ? extractLegacyLayoutDrawings(JSON.parse(rawLayouts)) : [];
+        nextDrawings = (rawLayouts ? extractLegacyLayoutDrawings(JSON.parse(rawLayouts)) : []).filter(
+          (drawing) => !deletedIds.has(drawing.id),
+        );
         if (nextDrawings.length > 0) {
           persistDrawingsToStorage(nextDrawings);
         }
@@ -6139,7 +6191,9 @@ function ChartWorkspaceContent() {
       if (
         drawingsStorageLoadedRef.current &&
         event.storageArea === window.localStorage &&
-        (event.key === CHART_DRAWINGS_STORAGE_KEY || event.key === null)
+        (event.key === CHART_DRAWINGS_STORAGE_KEY ||
+          event.key === DRAWING_DELETIONS_STORAGE_KEY ||
+          event.key === null)
       ) {
         // Suspended tabs can receive queued events after a newer value was saved.
         syncDrawingStorage(drawingsRef.current, false);

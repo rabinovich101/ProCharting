@@ -1,5 +1,51 @@
 /** Reconcile browser-local edits without reviving drawings removed by another chart tab. */
 
+/** Deleted IDs survive legacy clients overwriting the drawing array across releases. */
+export const DRAWING_DELETIONS_STORAGE_KEY = 'procharting.drawings.deletedIds.v1';
+
+/**
+ * Read the deletion journal without silently discarding protection on malformed data.
+ * @returns The saved deleted IDs, or an empty set for installations without a journal.
+ * @throws If the journal is not a JSON array of drawing IDs.
+ */
+export const parseDrawingDeletions = (raw: string | null): Set<string> => {
+  const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+  if (!Array.isArray(parsed) || !parsed.every((id) => typeof id === 'string')) {
+    throw new Error('Invalid drawing deletion journal');
+  }
+  return new Set(parsed);
+};
+
+/**
+ * Retain saved deletions until a history action explicitly restores an ID.
+ * @returns Reconciled drawings and the deletion journal to save before the drawing array.
+ */
+export const reconcileDrawingStorage = <Drawing extends { id: string }>(
+  baseline: Drawing[],
+  local: Drawing[],
+  stored: Drawing[],
+  deletedIds: ReadonlySet<string>,
+  restoredIds: ReadonlySet<string>,
+): { drawings: Drawing[]; deletedIds: Set<string> } => {
+  const nextDeletedIds = new Set(deletedIds);
+  const currentIds = new Set(local.map((drawing) => drawing.id));
+  const storedIds = new Set(stored.map((drawing) => drawing.id));
+  for (const drawing of baseline) {
+    if (!currentIds.has(drawing.id) || !storedIds.has(drawing.id)) {
+      nextDeletedIds.add(drawing.id);
+    }
+  }
+  for (const id of restoredIds) {
+    if (currentIds.has(id)) nextDeletedIds.delete(id);
+    else nextDeletedIds.add(id);
+  }
+  const mergeBaseline = baseline.filter((drawing) => !restoredIds.has(drawing.id));
+  const drawings = mergeDrawingSnapshots(mergeBaseline, local, stored).filter(
+    (drawing) => !nextDeletedIds.has(drawing.id),
+  );
+  return { drawings, deletedIds: nextDeletedIds };
+};
+
 /**
  * Apply only changes since this tab's last storage snapshot to the latest collection.
  * A deletion on either side wins over an edit; additions after a saved deletion (undo)

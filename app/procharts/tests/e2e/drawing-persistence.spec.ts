@@ -3,6 +3,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { E2E_BASE_URL, signInAsTestUser } from './support/session';
 
 const DRAWINGS_STORAGE_KEY = 'procharting.drawings';
+const DELETED_DRAWING_IDS_STORAGE_KEY = 'procharting.drawings.deletedIds.v1';
 const DELETED_DRAWING_ID = 'deleted-in-another-tab';
 const FIXTURE_START = Date.UTC(2026, 0, 1);
 const SEEDED_DRAWING = {
@@ -77,6 +78,22 @@ const installAppMocks = async (context: BrowserContext) => {
     (route) => route.fulfill({ json: createMockKlines() }),
   );
   await context.route(
+    (url) => url.pathname === '/api/stocks',
+    (route) => route.fulfill({ json: createMockKlines() }),
+  );
+  await context.route(
+    (url) => url.pathname === '/api/stocks/snapshots',
+    (route) => route.fulfill({ json: { tickers: [] } }),
+  );
+  await context.route(
+    (url) => url.pathname === '/api/asset-details',
+    (route) => route.fulfill({ json: { details: null } }),
+  );
+  await context.route(
+    (url) => url.pathname === '/api/finnhub/profile',
+    (route) => route.fulfill({ json: { profile: null } }),
+  );
+  await context.route(
     (url) => url.pathname === '/api/binance/tickers',
     (route) =>
       route.fulfill({ json: { tickers: [{ symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT' }] } }),
@@ -92,7 +109,29 @@ const readPersistedDrawingIds = (page: Page) =>
     return drawings.map((drawing) => drawing.id);
   }, DRAWINGS_STORAGE_KEY);
 
-const openChart = async (page: Page, diagnostics: string[]) => {
+const installStorageWriteFailure = (page: Page, storageKey: string, storageValue?: string) =>
+  page.evaluate(
+    ({ failedKey, failedValue }) => {
+      const originalSetItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === failedKey && (failedValue === undefined || value === failedValue)) {
+          originalSetItem.call(this, 'e2e.drawing-write-failed', 'true');
+          throw new DOMException('Injected drawing storage failure', 'QuotaExceededError');
+        }
+        originalSetItem.call(this, key, value);
+      };
+      window.addEventListener(
+        'restore-drawing-storage',
+        () => {
+          Storage.prototype.setItem = originalSetItem;
+        },
+        { once: true },
+      );
+    },
+    { failedKey: storageKey, failedValue: storageValue },
+  );
+
+const openChart = async (page: Page, diagnostics: string[], symbol?: string) => {
   const devtools = await page.context().newCDPSession(page);
   await devtools.send('Runtime.enable');
   devtools.on('Runtime.exceptionThrown', ({ exceptionDetails }) => {
@@ -104,7 +143,7 @@ const openChart = async (page: Page, diagnostics: string[]) => {
     }
   });
   await signInAsTestUser(page);
-  await page.goto('/');
+  await page.goto(symbol ? `/?symbol=${encodeURIComponent(symbol)}` : '/');
   await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
     'data-drawings-count',
     '1',
@@ -157,27 +196,42 @@ test.describe('drawing persistence across tabs', () => {
     await installAppMocks(context);
   });
 
-  test('retries a deletion on pagehide after a storage write fails', async ({ page }) => {
+  for (const failedStorageKey of [DRAWINGS_STORAGE_KEY, DELETED_DRAWING_IDS_STORAGE_KEY]) {
+    test(`retries a deletion on pagehide after ${failedStorageKey} write fails`, async ({
+      page,
+    }) => {
+      const diagnostics: string[] = [];
+      await openChart(page, diagnostics);
+      await installStorageWriteFailure(page, failedStorageKey);
+
+      await page.getByRole('button', { name: 'Object tree and data window' }).click();
+      await page.locator('.wb-tree-row.wb-tree-drawing').first().click();
+      await page.getByRole('button', { name: 'Delete drawing', exact: true }).click();
+      await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+        'data-drawings-count',
+        '0',
+      );
+      await expect
+        .poll(() => page.evaluate(() => window.localStorage.getItem('e2e.drawing-write-failed')))
+        .toBe('true');
+      expect(await readPersistedDrawingIds(page)).toEqual([DELETED_DRAWING_ID]);
+      await page.evaluate(() => window.dispatchEvent(new Event('restore-drawing-storage')));
+
+      await page.reload();
+
+      await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+        'data-drawings-count',
+        '0',
+      );
+      await expect.poll(() => readPersistedDrawingIds(page)).toEqual([]);
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
+  test('can undo a deletion after its drawing array write fails', async ({ page }) => {
     const diagnostics: string[] = [];
     await openChart(page, diagnostics);
-    await page.evaluate((storageKey) => {
-      const originalSetItem = Storage.prototype.setItem;
-      Storage.prototype.setItem = function (key, value) {
-        if (key === storageKey) {
-          originalSetItem.call(this, 'e2e.drawing-write-failed', 'true');
-          throw new DOMException('Injected drawing storage failure', 'QuotaExceededError');
-        }
-        originalSetItem.call(this, key, value);
-      };
-      window.addEventListener(
-        'restore-drawing-storage',
-        () => {
-          Storage.prototype.setItem = originalSetItem;
-        },
-        { once: true },
-      );
-    }, DRAWINGS_STORAGE_KEY);
-
+    await installStorageWriteFailure(page, DRAWINGS_STORAGE_KEY);
     await page.getByRole('button', { name: 'Object tree and data window' }).click();
     await page.locator('.wb-tree-row.wb-tree-drawing').first().click();
     await page.getByRole('button', { name: 'Delete drawing', exact: true }).click();
@@ -188,16 +242,135 @@ test.describe('drawing persistence across tabs', () => {
     await expect
       .poll(() => page.evaluate(() => window.localStorage.getItem('e2e.drawing-write-failed')))
       .toBe('true');
-    expect(await readPersistedDrawingIds(page)).toEqual([DELETED_DRAWING_ID]);
-    await page.evaluate(() => window.dispatchEvent(new Event('restore-drawing-storage')));
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (key) => JSON.parse(localStorage.getItem(key) ?? '[]'),
+          DELETED_DRAWING_IDS_STORAGE_KEY,
+        ),
+      )
+      .toEqual([DELETED_DRAWING_ID]);
 
+    await page
+      .getByRole('group', { name: 'Chart history' })
+      .getByRole('button', { name: /^Undo/ })
+      .click();
+    await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+      'data-drawings-count',
+      '1',
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event('restore-drawing-storage')));
     await page.reload();
 
     await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
       'data-drawings-count',
-      '0',
+      '1',
     );
-    await expect.poll(() => readPersistedDrawingIds(page)).toEqual([]);
+    expect(await readPersistedDrawingIds(page)).toEqual([DELETED_DRAWING_ID]);
+    expect(diagnostics).toEqual([]);
+  });
+
+  test('restores the drawing array before clearing its deletion marker on undo', async ({
+    page,
+  }) => {
+    const diagnostics: string[] = [];
+    await openChart(page, diagnostics);
+    await deleteSeededDrawing(page);
+    await page.evaluate(
+      ({ drawingsKey, deletedIdsKey }) => {
+        const originalSetItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (key === deletedIdsKey && value === '[]') {
+            const probeKey = 'e2e.drawings-at-marker-clear';
+            if (window.localStorage.getItem(probeKey) === null) {
+              const drawings: { id: string }[] = JSON.parse(
+                window.localStorage.getItem(drawingsKey) ?? '[]',
+              );
+              originalSetItem.call(this, probeKey, JSON.stringify(drawings.map(({ id }) => id)));
+            }
+          }
+          originalSetItem.call(this, key, value);
+        };
+      },
+      { drawingsKey: DRAWINGS_STORAGE_KEY, deletedIdsKey: DELETED_DRAWING_IDS_STORAGE_KEY },
+    );
+
+    await page
+      .getByRole('group', { name: 'Chart history' })
+      .getByRole('button', { name: /^Undo/ })
+      .click();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          JSON.parse(localStorage.getItem('e2e.drawings-at-marker-clear') ?? 'null'),
+        ),
+      )
+      .toEqual([DELETED_DRAWING_ID]);
+    expect(await readPersistedDrawingIds(page)).toEqual([DELETED_DRAWING_ID]);
+    await page.reload();
+    await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+      'data-drawings-count',
+      '1',
+    );
+    expect(diagnostics).toEqual([]);
+  });
+
+  test('retains a remote addition when retrying an undo whose journal clear failed', async ({
+    page,
+    context,
+  }) => {
+    const diagnostics: string[] = [];
+    await page.addInitScript(() => {
+      window.addEventListener(
+        'storage',
+        (event) => {
+          if (event.key === null || event.key.startsWith('procharting.drawings')) {
+            event.stopImmediatePropagation();
+          }
+        },
+        true,
+      );
+    });
+    await openChart(page, diagnostics);
+    await deleteSeededDrawing(page);
+    const legacyPage = await context.newPage();
+    await legacyPage.route('**/__drawing-storage', (route) =>
+      route.fulfill({
+        body: '<!doctype html><title>Legacy storage writer</title>',
+        contentType: 'text/html',
+      }),
+    );
+    await legacyPage.goto('/__drawing-storage');
+    const newDrawing = { ...SEEDED_DRAWING, id: 'remote-addition-before-undo' };
+    await legacyPage.evaluate(
+      ({ key, drawing }) => window.localStorage.setItem(key, JSON.stringify([drawing])),
+      { key: DRAWINGS_STORAGE_KEY, drawing: newDrawing },
+    );
+    await installStorageWriteFailure(page, DELETED_DRAWING_IDS_STORAGE_KEY, '[]');
+
+    await page
+      .getByRole('group', { name: 'Chart history' })
+      .getByRole('button', { name: /^Undo/ })
+      .click();
+    await expect
+      .poll(() => page.evaluate(() => window.localStorage.getItem('e2e.drawing-write-failed')))
+      .toBe('true');
+    const expectedIds = [DELETED_DRAWING_ID, newDrawing.id].sort();
+    expect((await readPersistedDrawingIds(page)).sort()).toEqual(expectedIds);
+
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('restore-drawing-storage'));
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    await expect
+      .poll(() => readPersistedDrawingIds(page).then((drawingIds) => drawingIds.sort()))
+      .toEqual(expectedIds);
+    await page.reload();
+    await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+      'data-drawings-count',
+      '2',
+    );
+    expect((await readPersistedDrawingIds(page)).sort()).toEqual(expectedIds);
     expect(diagnostics).toEqual([]);
   });
 
@@ -231,6 +404,172 @@ test.describe('drawing persistence across tabs', () => {
     await expect.poll(() => readPersistedDrawingIds(page)).toEqual([]);
     expect(diagnostics).toEqual([]);
   });
+
+  test('synchronizes deletion and undo when only the deletion journal changes', async ({
+    page,
+    context,
+  }) => {
+    const diagnostics: string[] = [];
+    await openChart(page, diagnostics);
+    await createTrendline(page);
+    await expect.poll(() => readPersistedDrawingIds(page)).toHaveLength(2);
+    const originalIds = await readPersistedDrawingIds(page);
+    const undo = page
+      .getByRole('group', { name: 'Chart history' })
+      .getByRole('button', { name: /^Undo/ });
+    await expect(undo).toBeEnabled();
+    await installStorageWriteFailure(page, DRAWINGS_STORAGE_KEY);
+    const legacyPage = await context.newPage();
+    await legacyPage.route('**/__drawing-storage', (route) =>
+      route.fulfill({
+        body: '<!doctype html><title>Storage writer</title>',
+        contentType: 'text/html',
+      }),
+    );
+    await legacyPage.goto('/__drawing-storage');
+
+    // A deletion journal can commit before its drawing array. Both the delete
+    // and a later explicit undo must synchronize without an array event.
+    await legacyPage.evaluate(
+      ({ key, id }) => window.localStorage.setItem(key, JSON.stringify([id])),
+      { key: DELETED_DRAWING_IDS_STORAGE_KEY, id: DELETED_DRAWING_ID },
+    );
+    await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+      'data-drawings-count',
+      '1',
+    );
+    await expect(undo).toBeDisabled();
+    expect(await readPersistedDrawingIds(page)).toEqual(originalIds);
+
+    await legacyPage.evaluate(
+      (key) => window.localStorage.setItem(key, '[]'),
+      DELETED_DRAWING_IDS_STORAGE_KEY,
+    );
+    await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+      'data-drawings-count',
+      '2',
+    );
+    await expect(undo).toBeDisabled();
+    await page.evaluate(() => window.dispatchEvent(new Event('restore-drawing-storage')));
+    await page.reload();
+    await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+      'data-drawings-count',
+      '2',
+    );
+    expect(await readPersistedDrawingIds(page)).toEqual(originalIds);
+    expect(diagnostics).toEqual([]);
+  });
+
+  test('remembers an APP deletion made by an older deployment before another stale write', async ({
+    page,
+    context,
+  }) => {
+    const diagnostics: string[] = [];
+    const legacyPage = await context.newPage();
+    await legacyPage.route('**/__drawing-storage', (route) =>
+      route.fulfill({
+        body: '<!doctype html><title>Legacy storage writer</title>',
+        contentType: 'text/html',
+      }),
+    );
+    await legacyPage.goto('/__drawing-storage');
+    const deletedDrawing = { ...SEEDED_DRAWING, symbol: 'STOCK:APP' };
+    await legacyPage.evaluate(
+      ({ key, drawing }) => window.localStorage.setItem(key, JSON.stringify([drawing])),
+      { key: DRAWINGS_STORAGE_KEY, drawing: deletedDrawing },
+    );
+    await openChart(page, diagnostics, deletedDrawing.symbol);
+
+    await legacyPage.evaluate(
+      (key) => window.localStorage.setItem(key, '[]'),
+      DRAWINGS_STORAGE_KEY,
+    );
+    await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+      'data-drawings-count',
+      '0',
+    );
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (key) => JSON.parse(localStorage.getItem(key) ?? '[]'),
+          DELETED_DRAWING_IDS_STORAGE_KEY,
+        ),
+      )
+      .toEqual([DELETED_DRAWING_ID]);
+    await page.reload();
+    await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+      'data-drawings-count',
+      '0',
+    );
+
+    const newDrawing = { ...deletedDrawing, id: 'created-after-legacy-deletion' };
+    await legacyPage.evaluate(
+      ({ key, drawings }) => window.localStorage.setItem(key, JSON.stringify(drawings)),
+      { key: DRAWINGS_STORAGE_KEY, drawings: [deletedDrawing, newDrawing] },
+    );
+    await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+      'data-drawings-count',
+      '1',
+    );
+    await expect.poll(() => readPersistedDrawingIds(page)).toEqual([newDrawing.id]);
+    expect(diagnostics).toEqual([]);
+  });
+
+  for (const symbol of ['BTCUSDT', 'STOCK:APP']) {
+    for (const overwriteWhileClosed of [false, true]) {
+      test(`keeps ${symbol} drawings deleted after an older deployment writes ${overwriteWhileClosed ? 'during reload' : 'to an open chart'}`, async ({
+        page,
+        context,
+      }) => {
+        const diagnostics: string[] = [];
+        const legacyPage = await context.newPage();
+        await context.route('**/__drawing-storage', (route) =>
+          route.fulfill({
+            body: '<!doctype html><title>Legacy storage writer</title>',
+            contentType: 'text/html',
+          }),
+        );
+        await legacyPage.goto('/__drawing-storage');
+        const deletedDrawing = { ...SEEDED_DRAWING, symbol };
+        await legacyPage.evaluate(
+          ({ key, drawing }) => window.localStorage.setItem(key, JSON.stringify([drawing])),
+          { key: DRAWINGS_STORAGE_KEY, drawing: deletedDrawing },
+        );
+        await openChart(page, diagnostics, symbol);
+        await deleteSeededDrawing(page);
+        await page.reload();
+        await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+          'data-drawings-count',
+          '0',
+        );
+        if (overwriteWhileClosed) await page.goto('/__drawing-storage');
+
+        // A pre-fix bundle only writes its cached drawing array. Its stale item
+        // must stay deleted, while a genuinely new drawing still synchronizes.
+        const newDrawing = { ...deletedDrawing, id: 'created-by-older-deployment' };
+        await legacyPage.evaluate(
+          ({ key, drawings }) => window.localStorage.setItem(key, JSON.stringify(drawings)),
+          { key: DRAWINGS_STORAGE_KEY, drawings: [deletedDrawing, newDrawing] },
+        );
+        if (overwriteWhileClosed) {
+          await page.goto(`/?symbol=${encodeURIComponent(symbol)}`);
+        }
+
+        await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+          'data-drawings-count',
+          '1',
+        );
+        await expect.poll(() => readPersistedDrawingIds(page)).toEqual([newDrawing.id]);
+        await page.reload();
+        await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+          'data-drawings-count',
+          '1',
+        );
+        expect(await readPersistedDrawingIds(page)).toEqual([newDrawing.id]);
+        expect(diagnostics).toEqual([]);
+      });
+    }
+  }
 
   for (const delayStorageEvents of [false, true]) {
     test.describe(

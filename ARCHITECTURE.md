@@ -4988,15 +4988,32 @@ still be deliberately undone. Clean tabs do not rewrite an unchanged collection,
 and the debounce reads the latest drawing ref when it fires. Failed reads/writes
 do not advance the saved baseline.
 
-The browser `storage` event reconciles other tabs' changes with pending local edits.
+`procharting.drawings.deletedIds.v1` separately stores deleted drawing IDs. The
+in-memory baseline alone cannot distinguish an old release's resurrected record
+from a new addition after the deleting tab reloads. Local deletions and observed
+remote deletions therefore update this journal before the array write or baseline
+advance. Hydration, including legacy-layout migration, and every merge exclude
+journaled IDs even when an older client overwrites the entire drawing array.
+Unrelated new drawings still merge normally. Undo/redo explicitly marks restored
+IDs and retains that intent until both writes succeed, including when a prior
+deletion's journal write succeeded but its drawing-array write failed. Deleted
+IDs are not expired merely because the drawing no longer exists in the array.
+Synchronization reads the journal before the array. It writes new deletion markers
+first, publishes the drawing array, then clears markers for explicit restores;
+storage-event reconciliation only adds markers until the array can be saved.
+
+The browser `storage` event watches both drawing keys and reconciles other tabs'
+changes with pending local edits.
 It reads the current value rather than replaying potentially delayed event payloads.
 Refresh/pagehide uses the same reconciliation and updates the local ref and state,
 including when a page later returns from the back/forward cache. External changes
 clear whole-collection undo history and remove selection of deleted drawings, so
 an unrelated undo cannot restore another tab's deletion. Storage remains a plain
-array compatible with existing installations; old app versions must be refreshed
-to participate in reconciliation. These synchronous localStorage writes do not
-provide a transaction across truly simultaneous writers.
+array compatible with existing installations. Updated clients protect journaled
+deletions from legacy writes; old clients themselves require a refresh to read
+the journal. Deletions already overwritten before any updated client observes
+them cannot be inferred retroactively. These synchronous localStorage writes do
+not provide a transaction across truly simultaneous array or journal writers.
 
 
 Every drawing carries the `symbol` it was drawn on, copied from that pane's
