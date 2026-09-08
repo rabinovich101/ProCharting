@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { Minus } from 'lucide-react';
+import { IndicatorPlotStyleMenu } from '@/features/chart/components/indicator-plot-style-menu';
 
 import {
   AUTOMATIC_TREND_LINE_INPUT_LIMITS,
@@ -338,7 +339,24 @@ export function IndicatorSettingsFields({
                     disabled={!enabled}
                     onChange={(event) => row.update(event.target.value)}
                   />
-                  {!row.fill && (
+                  {!row.fill && definition.formula === 'snr' ? (
+                    <IndicatorPlotStyleMenu
+                      label={row.label}
+                      style={settings.lineStyles?.[row.key]}
+                      priceLine={settings.linePriceLines?.[row.key] === true}
+                      disabled={!enabled}
+                      onStyleChange={(style) =>
+                        updateIndicatorSettings(indicator.id, {
+                          lineStyles: { ...settings.lineStyles, [row.key]: style },
+                        })
+                      }
+                      onPriceLineChange={(visible) =>
+                        updateIndicatorSettings(indicator.id, {
+                          linePriceLines: { ...settings.linePriceLines, [row.key]: visible },
+                        })
+                      }
+                    />
+                  ) : !row.fill ? (
                     <button
                       type="button"
                       className="indicator-line-style-button"
@@ -348,7 +366,7 @@ export function IndicatorSettingsFields({
                     >
                       <Minus aria-hidden="true" />
                     </button>
-                  )}
+                  ) : null}
                 </div>
               </div>
             );

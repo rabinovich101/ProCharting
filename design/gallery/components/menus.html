@@ -99,6 +99,60 @@
     <p class="spec-note">The import action appears only while browser layouts are available to copy. Import and Retry sync are commands, so neither has a selected state. Retry sync retries account loading or saving. A failed deletion keeps its saved row and existing Remove action available for another attempt. Failures use the existing muted header-panel-status treatment; the menu stays usable. Header rows retain their existing 32px minimum height, with 52px stacked rows for label and description. Both themes use the same tokens and state grammar.</p>
   </section>
 
+  <section class="spec-section" id="snr-plot-style-menu">
+    <h2>SNR — independent plot style and Price line</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item">
+        <div class="pc-menu pc-plot-style-menu" role="menu" aria-label="SNR plot style">
+          <button class="pc-menu-item" type="button" role="menuitemcheckbox" aria-checked="false"><span class="pc-menu-label">Price line</span><span class="pc-plot-price-switch"></span></button>
+          <hr class="pc-menu-sep" />
+<button class="pc-menu-item" type="button" role="menuitemradio" aria-checked="false"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg><span class="pc-menu-label">Line</span></button>
+<button class="pc-menu-item" type="button" role="menuitemradio" aria-checked="false"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L8 9M15 14L21 5"/></svg><span class="pc-menu-label">Line with breaks</span></button>
+<button class="pc-menu-item" type="button" role="menuitemradio" aria-checked="false"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17H9V11H15V5H21"/></svg><span class="pc-menu-label">Step line</span></button>
+<button class="pc-menu-item" type="button" role="menuitemradio" aria-checked="false"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17H9V11M15 11V5H21"/></svg><span class="pc-menu-label">Step line with breaks</span></button>
+<button class="pc-menu-item" type="button" role="menuitemradio" aria-checked="false"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17H9V11H15V5H21M9 8L12 11L9 14L6 11ZM15 2L18 5L15 8L12 5Z"/></svg><span class="pc-menu-label">Step line with diamonds</span></button>
+<button class="pc-menu-item" type="button" role="menuitemradio" aria-checked="false"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 20V13M10 20V4M15 20V9M20 20V15"/></svg><span class="pc-menu-label">Histogram</span></button>
+<button class="pc-menu-item" type="button" role="menuitemradio" aria-checked="false"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 15H8M5 12V18M9 6H15M12 3V9M16 12H22M19 9V15"/></svg><span class="pc-menu-label">Cross</span></button>
+<button class="pc-menu-item" type="button" role="menuitemradio" aria-checked="false"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5V21H3Z"/></svg><span class="pc-menu-label">Area</span></button>
+<button class="pc-menu-item" type="button" role="menuitemradio" aria-checked="false"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L8 9V21H3ZM15 14L21 5V21H15Z"/></svg><span class="pc-menu-label">Area with breaks</span></button>
+<button class="pc-menu-item" type="button" role="menuitemradio" aria-checked="false"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 20V13H7V20ZM10 20V4H14V20ZM17 20V9H21V20Z"/></svg><span class="pc-menu-label">Columns</span></button>
+<button class="pc-menu-item is-active" type="button" role="menuitemradio" aria-checked="true"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="5" cy="16" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="19" cy="12" r="2"/></svg><span class="pc-menu-label">Circles</span></button>
+        </div>
+        <span class="spec-tag">All eleven styles, Circles selected, Price line off</span>
+      </div>
+      <div class="spec-item">
+        <div class="spec-row"><button class="pc-plot-style-trigger " type="button" aria-label="Circles "><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="5" cy="16" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="19" cy="12" r="2"/></svg></button><button class="pc-plot-style-trigger is-hover" type="button" aria-label="Circles is-hover"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="5" cy="16" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="19" cy="12" r="2"/></svg></button><button class="pc-plot-style-trigger is-active" type="button" aria-label="Circles is-active"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="5" cy="16" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="19" cy="12" r="2"/></svg></button><button class="pc-plot-style-trigger is-focus" type="button" aria-label="Circles is-focus"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="5" cy="16" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="19" cy="12" r="2"/></svg></button><button class="pc-plot-style-trigger is-disabled" type="button" disabled aria-label="Circles is-disabled"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="5" cy="16" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="19" cy="12" r="2"/></svg></button></div>
+        <span class="spec-tag">trigger: rest · hover · expanded · focus · disabled</span>
+        <div class="pc-menu pc-plot-style-menu">
+          <button class="pc-menu-item is-active" type="button"><span class="pc-menu-label">Price line</span><span class="pc-plot-price-switch is-checked"></span></button>
+          <button class="pc-menu-item is-hover" type="button"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17H9V11H15V5H21"/></svg><span class="pc-menu-label">Step line</span></button>
+          <button class="pc-menu-item is-focus" type="button"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5V21H3Z"/></svg><span class="pc-menu-label">Area</span></button>
+        </div>
+        <span class="spec-tag">Price line enabled · hovered style · keyboard focus</span>
+      </div>
+    </div>
+    <p class="spec-note">Each of the six plot rows has these same independent choices. Line is the default. The menu scrolls inside an 8px viewport inset on compact screens.</p>
+  </section>
+
+<script>
+const plotStylePreview = document.querySelector('[aria-label="SNR plot style"]');
+plotStylePreview.addEventListener('click', (event) => {
+  const item = event.target.closest('button');
+  if (!item) return;
+  if (item.getAttribute('role') === 'menuitemradio') {
+    plotStylePreview.querySelectorAll('[role="menuitemradio"]').forEach((option) => {
+      const selected = option === item;
+      option.classList.toggle('is-active', selected);
+      option.setAttribute('aria-checked', String(selected));
+    });
+  } else {
+    const checked = item.getAttribute('aria-checked') !== 'true';
+    item.setAttribute('aria-checked', String(checked));
+    item.classList.toggle('is-active', checked);
+    item.querySelector('.pc-plot-price-switch').classList.toggle('is-checked', checked);
+  }
+});
+</script>
 <script src="../preview.js"></script>
 </body>
 </html>

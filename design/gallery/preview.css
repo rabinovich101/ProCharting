@@ -3968,3 +3968,20 @@ html, body {
 :is(.pc-native-account-action, .pc-native-account-back, .pc-native-account-link):hover, :is(.pc-native-account-action, .pc-native-account-back, .pc-native-account-link):active, .pc-native-account-action.is-hover, .pc-native-account-action.is-active { background: var(--mobile-selected); color: var(--mobile-foreground); }
 :is(.pc-native-account-action, .pc-native-account-back, .pc-native-account-link):focus-visible, .pc-native-account-view input:focus, .pc-native-account-action.is-focus { outline: 2px solid var(--mobile-focus); outline-offset: -2px; }
 :is(.pc-native-account-action, .pc-native-account-back, .pc-native-account-link):disabled, .pc-native-account-action.is-disabled { cursor: default; opacity: var(--mobile-disabled-opacity); }
+
+/* SNR plot-style variant of the existing menu. */
+.pc-plot-style-menu { background: var(--surface-1); width: 256px; min-width: 0; max-height: min(502px, calc(100dvh - 16px)); overflow-y: auto; scrollbar-width: thin; }
+.pc-plot-style-menu .pc-menu-item { flex-shrink: 0; }
+.pc-plot-style-glyph { width: 22px; height: 22px; flex: 0 0 auto; color: var(--text-muted); }
+.pc-plot-style-menu .pc-menu-item.is-active .pc-plot-style-glyph { color: var(--text-strong); }
+.pc-plot-style-menu .pc-menu-item.is-focus,
+.pc-plot-style-menu .pc-menu-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.pc-plot-price-switch { background: var(--border-strong); border: 1px solid var(--border-strong); border-radius: 999px; height: 18px; width: 32px; padding: 1px; display: inline-flex; flex: 0 0 auto; }
+.pc-plot-price-switch::after { content: ''; background: var(--surface-0); border-radius: 50%; height: 14px; width: 14px; }
+.pc-plot-price-switch.is-checked { background: var(--accent); border-color: var(--accent); }
+.pc-plot-price-switch.is-checked::after { transform: translateX(14px); }
+.pc-plot-style-trigger { align-items: center; background: var(--surface-0); border: 1px solid var(--border-subtle); border-radius: 6px; display: inline-flex; height: 35px; width: 35px; justify-content: center; padding: 0; cursor: pointer; }
+.pc-plot-style-trigger:hover, .pc-plot-style-trigger.is-hover { background: var(--surface-2); }
+.pc-plot-style-trigger.is-active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.pc-plot-style-trigger:focus-visible, .pc-plot-style-trigger.is-focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.pc-plot-style-trigger:disabled { opacity: 0.45; cursor: default; }

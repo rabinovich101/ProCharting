@@ -203,6 +203,69 @@ const applyCustomMonthlyFilter = async (page: Page) => {
   await editor.getByRole('button', { name: 'Apply', exact: true }).click();
 };
 
+const SNR_PLOT_ROWS = [
+  { key: 'color', label: 'Resistance Daily' },
+  { key: 'secondaryColor', label: 'Support Daily' },
+  { key: 'tertiaryColor', label: 'Resistance Weekly' },
+  { key: 'quaternaryColor', label: 'Support Weekly' },
+  { key: 'quinaryColor', label: 'Resistance Monthly' },
+  { key: 'senaryColor', label: 'Support Monthly' },
+] as const;
+
+const SNR_PLOT_STYLES = [
+  { value: 'line', label: 'Line' },
+  { value: 'line-breaks', label: 'Line with breaks' },
+  { value: 'step', label: 'Step line' },
+  { value: 'step-breaks', label: 'Step line with breaks' },
+  { value: 'step-diamonds', label: 'Step line with diamonds' },
+  { value: 'histogram', label: 'Histogram' },
+  { value: 'cross', label: 'Cross' },
+  { value: 'area', label: 'Area' },
+  { value: 'area-breaks', label: 'Area with breaks' },
+  { value: 'columns', label: 'Columns' },
+  { value: 'dots', label: 'Circles' },
+] as const;
+
+const storedSnrSettings = (page: Page) =>
+  page.evaluate((key) => {
+    const state = JSON.parse(localStorage.getItem(key) ?? '{}');
+    const active = state.layouts?.find((layout: { id: string }) => layout.id === state.activeId);
+    return active?.indicators?.find(
+      (indicator: { definitionId: string }) => indicator.definitionId === 'sr-multi-timeframe',
+    )?.settings;
+  }, TEST_ACCOUNT_LAYOUT_STORAGE_KEY);
+
+const addSnrToChart = async (page: Page) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Indicators, 2 active', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Indicators, metrics, and strategies' });
+  await picker.getByRole('searchbox', { name: 'Search indicators' }).fill('SNR');
+  await picker.getByRole('menuitemcheckbox', { name: new RegExp(INDICATOR_TITLE) }).click();
+  await picker.getByRole('button', { name: 'Close indicators' }).click();
+  await expect.poll(async () => (await storedSnrSettings(page))?.period).toBe(34);
+};
+
+const openSnrStyleSettings = async (page: Page) => {
+  const legend = page.locator('.indicator-legend-row').filter({
+    has: page.getByRole('button', { name: `Settings for ${INDICATOR_TITLE}`, exact: true }),
+  });
+  await expect(legend.locator('.indicator-legend-value')).toHaveCount(6);
+  await legend.hover();
+  await legend.getByRole('button', { name: `Settings for ${INDICATOR_TITLE}`, exact: true }).click();
+  const settings = page.getByRole('dialog').filter({
+    has: page.getByRole('button', { name: 'Close SNR settings', exact: true }),
+  });
+  await settings.getByRole('tab', { name: 'Style', exact: true }).click();
+  return settings;
+};
+
+const openSnrPlotMenu = async (page: Page, label: string) => {
+  await page.getByRole('button', { name: `${label} line style`, exact: true }).click();
+  const menu = page.getByRole('menu', { name: `${label} plot style`, exact: true });
+  await expect(menu).toBeVisible();
+  return menu;
+};
+
 test('SNR pending scans keep loading until the completed response arrives', async ({ page }) => {
   const { errors } = await installMocks(page);
   let attempts = 0;
@@ -549,3 +612,202 @@ test('SNR hides stale readings when a source refresh fails and restores confirme
     ),
   ).toEqual([]);
 });
+
+test('SNR plot styles expose the video choices and persist independently for all six plots', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const { errors } = await installMocks(page);
+  await addSnrToChart(page);
+  let settings = await openSnrStyleSettings(page);
+  for (const style of SNR_PLOT_STYLES) {
+    const menu = await openSnrPlotMenu(page, 'Resistance Daily');
+    await expect(menu.getByRole('menuitemradio')).toHaveText(
+      SNR_PLOT_STYLES.map((choice) => choice.label),
+    );
+    await expect(menu.getByRole('menuitemcheckbox', { name: 'Price line', exact: true })).toBeVisible();
+    await menu.getByRole('menuitemradio', { name: style.label, exact: true }).click();
+    await expect(menu).toHaveCount(0);
+    const selectedMenu = await openSnrPlotMenu(page, 'Resistance Daily');
+    await expect(
+      selectedMenu.getByRole('menuitemradio', { name: style.label, exact: true }),
+    ).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(settings).toBeVisible();
+  }
+
+  const independentStyles = [
+    SNR_PLOT_STYLES[1],
+    SNR_PLOT_STYLES[3],
+    SNR_PLOT_STYLES[4],
+    SNR_PLOT_STYLES[5],
+    SNR_PLOT_STYLES[8],
+    SNR_PLOT_STYLES[9],
+  ];
+  for (const [index, row] of SNR_PLOT_ROWS.entries()) {
+    const menu = await openSnrPlotMenu(page, row.label);
+    const priceLine = menu.getByRole('menuitemcheckbox', { name: 'Price line', exact: true });
+    await expect(priceLine).not.toBeChecked();
+    if (index % 2 === 0) {
+      await priceLine.click();
+      await expect(priceLine).toBeChecked();
+      await expect(menu).toBeVisible();
+    }
+    await menu
+      .getByRole('menuitemradio', { name: independentStyles[index].label, exact: true })
+      .click();
+  }
+  await settings.getByRole('button', { name: 'Ok', exact: true }).click();
+  const expectedStyles = Object.fromEntries(
+    SNR_PLOT_ROWS.map((row, index) => [row.key, independentStyles[index].value]),
+  );
+  await expect.poll(async () => (await storedSnrSettings(page))?.lineStyles).toEqual(expectedStyles);
+  await expect.poll(async () => (await storedSnrSettings(page))?.linePriceLines).toEqual({
+    color: true,
+    tertiaryColor: true,
+    quinaryColor: true,
+  });
+
+  await page.reload();
+  settings = await openSnrStyleSettings(page);
+  for (const [index, row] of SNR_PLOT_ROWS.entries()) {
+    const menu = await openSnrPlotMenu(page, row.label);
+    await expect(
+      menu.getByRole('menuitemradio', { name: independentStyles[index].label, exact: true }),
+    ).toBeChecked();
+    await expect(menu.getByRole('menuitemcheckbox', { name: 'Price line', exact: true })).toHaveAttribute(
+      'aria-checked',
+      String(index % 2 === 0),
+    );
+    await page.keyboard.press('Escape');
+    await expect(settings).toBeVisible();
+  }
+  expect(errors).toEqual([]);
+});
+
+test('SNR plot style edits respect Cancel and Defaults', async ({ page }) => {
+  const { errors } = await installMocks(page);
+  await addSnrToChart(page);
+  let settings = await openSnrStyleSettings(page);
+  let menu = await openSnrPlotMenu(page, 'Support Monthly');
+  await menu.getByRole('menuitemcheckbox', { name: 'Price line', exact: true }).click();
+  await menu.getByRole('menuitemradio', { name: 'Circles', exact: true }).click();
+  await settings.getByRole('button', { name: 'Ok', exact: true }).click();
+  await expect.poll(async () => (await storedSnrSettings(page))?.lineStyles?.senaryColor).toBe('dots');
+
+  settings = await openSnrStyleSettings(page);
+  menu = await openSnrPlotMenu(page, 'Support Monthly');
+  await menu.getByRole('menuitemcheckbox', { name: 'Price line', exact: true }).click();
+  await menu.getByRole('menuitemradio', { name: 'Area', exact: true }).click();
+  await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect.poll(async () => (await storedSnrSettings(page))?.lineStyles?.senaryColor).toBe('dots');
+  await expect.poll(async () => (await storedSnrSettings(page))?.linePriceLines?.senaryColor).toBe(true);
+
+  settings = await openSnrStyleSettings(page);
+  await settings.getByRole('button', { name: 'Defaults', exact: true }).click();
+  menu = await openSnrPlotMenu(page, 'Support Monthly');
+  await expect(menu.getByRole('menuitemradio', { name: 'Line', exact: true })).toBeChecked();
+  await expect(menu.getByRole('menuitemcheckbox', { name: 'Price line', exact: true })).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  await settings.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect.poll(async () => (await storedSnrSettings(page))?.lineStyles?.senaryColor).toBe('dots');
+
+  settings = await openSnrStyleSettings(page);
+  await settings.getByRole('button', { name: 'Defaults', exact: true }).click();
+  await settings.getByRole('button', { name: 'Ok', exact: true }).click();
+  await expect.poll(async () => (await storedSnrSettings(page))?.lineStyles ?? {}).toEqual({});
+  await expect.poll(async () => (await storedSnrSettings(page))?.linePriceLines ?? {}).toEqual({});
+  await page.reload();
+  await openSnrStyleSettings(page);
+  menu = await openSnrPlotMenu(page, 'Support Monthly');
+  await expect(menu.getByRole('menuitemradio', { name: 'Line', exact: true })).toBeChecked();
+  await expect(menu.getByRole('menuitemcheckbox', { name: 'Price line', exact: true })).not.toBeChecked();
+  expect(errors).toEqual([]);
+});
+
+test('SNR plot menus support keyboard navigation, dismissal, and disabled hidden rows', async ({
+  page,
+}) => {
+  const { errors } = await installMocks(page);
+  await addSnrToChart(page);
+  const settings = await openSnrStyleSettings(page);
+  const trigger = settings.getByRole('button', { name: 'Resistance Daily line style', exact: true });
+  await expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('menu', { name: 'Resistance Daily plot style', exact: true });
+  await expect(menu.getByRole('menuitemradio', { name: 'Line', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitemradio', { name: 'Line with breaks', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(menu.getByRole('menuitemradio', { name: 'Line', exact: true })).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(menu.getByRole('menuitemradio', { name: 'Circles', exact: true })).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(menu.getByRole('menuitemcheckbox', { name: 'Price line', exact: true })).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(menu.getByRole('menuitemcheckbox', { name: 'Price line', exact: true })).toBeChecked();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(menu.getByRole('menuitemradio', { name: 'Circles', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(settings).toBeVisible();
+  await trigger.click();
+  await settings.getByRole('tab', { name: 'Style', exact: true }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(settings).toBeVisible();
+  await settings.getByRole('checkbox', { name: 'Resistance Daily', exact: true }).uncheck();
+  await expect(trigger).toBeDisabled();
+  await expect(settings.getByLabel('Resistance Daily color', { exact: true })).toBeDisabled();
+  await settings.getByRole('checkbox', { name: 'Resistance Daily', exact: true }).check();
+  await expect(trigger).toBeEnabled();
+  await trigger.click();
+  await expect(menu.getByRole('menuitemradio', { name: 'Circles', exact: true })).toBeChecked();
+  await expect(menu.getByRole('menuitemcheckbox', { name: 'Price line', exact: true })).toBeChecked();
+  expect(errors).toEqual([]);
+});
+
+for (const theme of ['dark', 'light'] as const) {
+  for (const viewport of [
+    { label: 'desktop', width: 1280, height: 900 },
+    { label: 'compact', width: 390, height: 844 },
+  ]) {
+    test(`SNR plot style menu fits the ${theme} ${viewport.label} viewport`, async ({ page }) => {
+      const { errors } = await installMocks(page);
+      await addSnrToChart(page);
+      await page.evaluate(
+        ({ key, theme }) => {
+          const state = JSON.parse(localStorage.getItem(key) ?? '{}');
+          for (const layout of state.layouts ?? []) layout.theme = theme;
+          localStorage.setItem(key, JSON.stringify(state));
+        },
+        { key: TEST_ACCOUNT_LAYOUT_STORAGE_KEY, theme },
+      );
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.reload();
+      await expect(page.locator('.chart-terminal')).toHaveAttribute('data-theme', theme);
+      const settings = await openSnrStyleSettings(page);
+      const menu = await openSnrPlotMenu(page, 'Support Monthly');
+      const bounds = await menu.boundingBox();
+      expect(bounds).not.toBeNull();
+      if (!bounds) throw new Error('The SNR plot style menu has no visible bounds.');
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.y).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.height);
+      await expect(menu.getByRole('menuitemradio')).toHaveCount(11);
+      await page.screenshot({
+        path: `test-results/snr-plot-styles/snr-plot-menu-${theme}-${viewport.label}.png`,
+      });
+      await menu.getByRole('menuitemradio', { name: 'Circles', exact: true }).click();
+      await expect(menu).toHaveCount(0);
+      await expect(settings).toBeVisible();
+      expect(errors).toEqual([]);
+    });
+  }
+}

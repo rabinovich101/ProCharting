@@ -426,6 +426,13 @@ components:
     padding: 5px
     gap: 2px
     minWidth: 198px
+  indicator-plot-style-menu:
+    extends: menu
+    backgroundColor: "{colors.surface-1}"
+    width: 256px
+    maxHeight: "min(502px, 100dvh - 16px)"
+    glyphSize: 22px
+    viewportInset: 8px
   menu-item:
     backgroundColor: "transparent"
     textColor: "{colors.text-strong}"
@@ -1680,6 +1687,27 @@ Floating dropdowns and context menus.
 - Right-aligned shortcut hints in `{typography.price-mono}` muted.
 - Section separators: 1px `{colors.border-subtle}` with 4px block margins.
 
+**SNR plot styles** — drawn in `gallery/components/menus.html#snr-plot-style-menu`,
+reviewed against the supplied recording at 27 seconds in both themes. Each existing
+35px style trigger displays its selected 22px glyph. Hover uses surface-2, expanded
+uses accent-soft and a 40% accent border, focus uses a 2px focus-ring, and disabled
+plots retain 45% opacity. The 256px menu inherits the shell and 38px row recipe;
+its background uses surface-1 and height is capped at min(502px, viewport minus 16px) so the complete menu fits
+on desktop and scrolls on compact screens. Anchor 6px below the trigger and clamp
+to an 8px viewport inset, above the dialog's scrolling body.
+
+Price line appears first, with an independent 32×18px pill switch on the right
+(14px surface-0 thumb; border-strong track, accent when checked), then a separator.
+Radio choices follow the video's order: Line, Line with breaks, Step line, Step
+line with breaks, Step line with diamonds, Histogram, Cross, Area, Area with breaks,
+Columns and Circles. Glyphs replace the selected check column; active rows use
+accent-soft, hovered rows surface-2, and keyboard focus an inset 2px focus-ring.
+Line and Price line off remain defaults. Each of the six SNR rows owns its choice.
+Arrow keys/Home/End navigate; selecting a style or Escape closes the menu and
+returns focus to its trigger; toggling Price line keeps it open. Existing
+Ok/Cancel/Defaults save, restore or reset these settings with the color/visibility
+settings. No new design tokens are introduced.
+
 **Manage layouts: browser import and sync recovery** — drawn in
 `gallery/components/menus.html#account-layout-sync`, reusing the menu shell,
 existing `header-menu-row` / `.stacked` dimensions, and `header-panel-status`.
@@ -2176,7 +2204,7 @@ Daily support/resistance green, Weekly yellow, Monthly red. These user-requested
 are editable data colors, like the other indicator plots; they do not change UI accent roles.
 Six existing style color wells control Resistance Daily, Support Daily, Resistance Weekly,
 Support Weekly, Resistance Monthly and Support Monthly independently, matching the reference video.
-No new component recipe or chrome token is introduced.
+The plot-style menu recipe above supplies the same eleven choices and Price line toggle for each row; no new chrome token is introduced.
 
 The scanner separates commands from committed state. Its first lane is stable:
 

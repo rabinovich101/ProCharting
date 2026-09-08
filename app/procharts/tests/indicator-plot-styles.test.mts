@@ -1,0 +1,395 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { drawIndicatorSeriesLine } from '../features/chart/lib/painters/indicators.ts';
+import { priceToChartY, priceToScaleValue } from '../features/chart/lib/price-scale.ts';
+import {
+  INDICATOR_LINE_STYLES,
+  normalizeIndicatorLineStyle,
+  type IndicatorLineSeries,
+} from '../../../packages/scanner-core/src/indicators.ts';
+
+type Point = [number, number];
+type PaintedPath = {
+  points: Point[];
+  color: string;
+  alpha: number;
+  width: number;
+  dash: number[];
+  closed: boolean;
+};
+
+const createCanvasRecorder = () => {
+  let points: Point[] = [];
+  let closed = false;
+  let dash: number[] = [];
+  const strokes: PaintedPath[] = [];
+  const fills: PaintedPath[] = [];
+  const rectangles: number[][] = [];
+  const arcs: number[][] = [];
+  const state: Array<{
+    alpha: number;
+    dash: number[];
+    width: number;
+    fill: string;
+    stroke: string;
+  }> = [];
+  const recorder = {
+    strokeStyle: '#000',
+    fillStyle: '#000',
+    lineWidth: 1,
+    lineJoin: 'miter',
+    globalAlpha: 1,
+    beginPath() {
+      points = [];
+      closed = false;
+    },
+    moveTo(x: number, y: number) {
+      points.push([x, y]);
+    },
+    lineTo(x: number, y: number) {
+      points.push([x, y]);
+    },
+    closePath() {
+      closed = true;
+    },
+    setLineDash(value: number[]) {
+      dash = [...value];
+    },
+    stroke() {
+      strokes.push({
+        points: [...points],
+        color: this.strokeStyle,
+        alpha: this.globalAlpha,
+        width: this.lineWidth,
+        dash: [...dash],
+        closed,
+      });
+    },
+    fill() {
+      fills.push({
+        points: [...points],
+        color: this.fillStyle,
+        alpha: this.globalAlpha,
+        width: this.lineWidth,
+        dash: [...dash],
+        closed,
+      });
+    },
+    fillRect(...rectangle: number[]) {
+      rectangles.push(rectangle);
+    },
+    arc(...arc: number[]) {
+      arcs.push(arc);
+    },
+    save() {
+      state.push({
+        alpha: this.globalAlpha,
+        dash: [...dash],
+        width: this.lineWidth,
+        fill: this.fillStyle,
+        stroke: this.strokeStyle,
+      });
+    },
+    restore() {
+      const previous = state.pop();
+      assert.ok(previous);
+      this.globalAlpha = previous.alpha;
+      this.lineWidth = previous.width;
+      this.fillStyle = previous.fill;
+      this.strokeStyle = previous.stroke;
+      dash = previous.dash;
+    },
+  };
+  return {
+    recorder,
+    context: recorder as unknown as CanvasRenderingContext2D,
+    strokes,
+    fills,
+    rectangles,
+    arcs,
+  };
+};
+
+const paint = (overrides: Partial<IndicatorLineSeries>, endIndex = 4) => {
+  const canvas = createCanvasRecorder();
+  drawIndicatorSeriesLine(
+    canvas.context,
+    { label: 'Support Daily', color: '#4caf50', values: [10, 20, null, 30, 40], ...overrides },
+    0,
+    endIndex,
+    (index) => index * 10,
+    (value) => 100 - value,
+    2,
+  );
+  return canvas;
+};
+
+test('persisted plot styles accept every supported option and safely default malformed values', () => {
+  for (const style of INDICATOR_LINE_STYLES) {
+    assert.equal(normalizeIndicatorLineStyle(style), style);
+  }
+  for (const value of [
+    undefined,
+    null,
+    '',
+    'LINE',
+    'unsupported',
+    1,
+    true,
+    {},
+    ['area'],
+    Symbol('line'),
+  ]) {
+    assert.equal(normalizeIndicatorLineStyle(value), 'line');
+  }
+});
+
+test('line and step styles retain their existing gap and connection behavior', () => {
+  assert.deepEqual(
+    paint({ style: 'line' }).strokes.map((path) => path.points),
+    [
+      [
+        [0, 90],
+        [10, 80],
+      ],
+      [
+        [30, 70],
+        [40, 60],
+      ],
+    ],
+  );
+  assert.deepEqual(paint({ style: 'line', connectNulls: true }).strokes[0]?.points, [
+    [0, 90],
+    [10, 80],
+    [30, 70],
+    [40, 60],
+  ]);
+  assert.deepEqual(paint({ style: 'step', values: [10, 20] }, 1).strokes[0]?.points, [
+    [0, 90],
+    [10, 90],
+    [10, 80],
+  ]);
+});
+
+test('explicit line and step breaks override connectNulls and never bridge missing candles', () => {
+  for (const style of ['line-breaks', 'step-breaks'] as const) {
+    const { strokes } = paint({ style, connectNulls: true });
+    assert.equal(strokes.length, 2);
+    assert.deepEqual(strokes[0]?.points.at(-1), [10, 80]);
+    assert.deepEqual(strokes[1]?.points[0], [30, 70]);
+    if (style === 'step-breaks') assert.deepEqual(strokes[0]?.points[1], [10, 90]);
+  }
+});
+
+test('step line with diamonds draws staircase segments and a closed diamond at each finite value', () => {
+  const { strokes, fills } = paint(
+    { style: 'step-diamonds', values: [10, null, 20], connectNulls: true },
+    2,
+  );
+  assert.deepEqual(strokes[0]?.points, [
+    [0, 90],
+    [20, 90],
+    [20, 80],
+  ]);
+  assert.equal(fills.length, 2);
+  assert.ok(fills.every((path) => path.closed));
+  assert.deepEqual(fills[0]?.points, [
+    [0, 87],
+    [3, 90],
+    [0, 93],
+    [-3, 90],
+  ]);
+  assert.deepEqual(fills[1]?.points, [
+    [20, 77],
+    [23, 80],
+    [20, 83],
+    [17, 80],
+  ]);
+});
+
+test('histogram uses thin bars and columns use candle spacing, both extending to zero', () => {
+  const histogram = paint({ style: 'histogram', values: [10, -5, null], lineWidth: 2 }, 2);
+  const columns = paint({ style: 'columns', values: [10, -5, null], lineWidth: 2 }, 2);
+  assert.deepEqual(histogram.rectangles, [
+    [-1, 90, 2, 10],
+    [9, 100, 2, 5],
+  ]);
+  assert.deepEqual(columns.rectangles, [
+    [-3.5, 90, 7, 10],
+    [6.5, 100, 7, 5],
+  ]);
+  assert.equal(histogram.strokes.length, 0);
+  assert.equal(columns.strokes.length, 0);
+});
+
+test('area fills use a translucent zero baseline, while area breaks split both fill and stroke', () => {
+  const area = paint({ style: 'area' });
+  assert.equal(area.fills.length, 1);
+  assert.deepEqual(area.fills[0]?.points, [
+    [0, 100],
+    [0, 90],
+    [10, 80],
+    [30, 70],
+    [40, 60],
+    [40, 100],
+  ]);
+  assert.equal(area.fills[0]?.alpha, 0.18);
+  assert.equal(area.fills[0]?.closed, true);
+  assert.equal(area.strokes[0]?.alpha, 1);
+  assert.equal(area.recorder.globalAlpha, 1);
+  const broken = paint({ style: 'area-breaks', connectNulls: true });
+  assert.equal(broken.fills.length, 2);
+  assert.equal(broken.strokes.length, 2);
+  assert.deepEqual(broken.fills[0]?.points.at(-1), [10, 100]);
+  assert.deepEqual(broken.fills[1]?.points[0], [30, 100]);
+});
+
+test('circles and cross modes draw individual marks without connecting strokes', () => {
+  const circles = paint({ style: 'dots', values: [10, null, 20] }, 2);
+  assert.equal(circles.arcs.length, 2);
+  assert.equal(circles.fills.length, 2);
+  assert.equal(circles.strokes.length, 0);
+  const crosses = paint({ style: 'cross', values: [10, null, 20] }, 2);
+  assert.equal(crosses.strokes.length, 2);
+  assert.deepEqual(crosses.strokes[0]?.points, [
+    [-3, 90],
+    [3, 90],
+    [0, 87],
+    [0, 93],
+  ]);
+});
+
+test('zero-baseline plots stay finite and visible on normal and inverted logarithmic scales', () => {
+  for (const inverted of [false, true]) {
+    const valueToY = (value: number) =>
+      priceToChartY(
+        priceToScaleValue(value, 'logarithmic', 1),
+        { minPrice: 0, maxPrice: 2 },
+        { left: 0, top: 0, width: 100, height: 100 },
+        inverted,
+      );
+    for (const style of ['histogram', 'columns', 'area', 'area-breaks'] as const) {
+      const canvas = createCanvasRecorder();
+      drawIndicatorSeriesLine(
+        canvas.context,
+        { style, color: '#4caf50', label: 'Support Daily', values: [10, 20] },
+        0,
+        1,
+        (index) => index * 10,
+        valueToY,
+        2,
+      );
+      const baseline = valueToY(Number.MIN_VALUE);
+      assert.ok(inverted ? baseline < valueToY(10) : baseline > valueToY(10));
+      if (style === 'area' || style === 'area-breaks') {
+        assert.equal(canvas.fills.length, 1, style);
+        assert.deepEqual(canvas.fills[0]?.points[0], [0, baseline], style);
+        assert.ok(
+          canvas.fills.every((path) => path.points.flat().every(Number.isFinite)),
+          style,
+        );
+      } else {
+        assert.equal(canvas.rectangles.length, 2, style);
+        assert.ok(
+          canvas.rectangles.every((rectangle) => rectangle.every(Number.isFinite)),
+          style,
+        );
+        const firstBar = canvas.rectangles[0];
+        assert.ok(firstBar);
+        assert.equal(firstBar[1], Math.min(baseline, valueToY(10)), style);
+        assert.equal(firstBar[3], Math.abs(baseline - valueToY(10)), style);
+      }
+    }
+  }
+});
+
+test('price line uses the latest valid value even off viewport, for every plot mode', () => {
+  for (const style of [
+    'line',
+    'line-breaks',
+    'step',
+    'step-breaks',
+    'step-diamonds',
+    'histogram',
+    'columns',
+    'area',
+    'area-breaks',
+    'dots',
+    'cross',
+  ] as const) {
+    const canvas = paint(
+      {
+        style,
+        values: [10, 20, 30, null, Number.NaN],
+        colors: [null, null, '#ff5252'],
+        priceLine: true,
+      },
+      1,
+    );
+    const priceLine = canvas.strokes.at(-1);
+    assert.deepEqual(
+      priceLine?.points,
+      [
+        [0, 70],
+        [10, 70],
+      ],
+      style,
+    );
+    assert.deepEqual(priceLine?.dash, [4, 4], style);
+    assert.equal(priceLine?.color, '#ff5252', style);
+    assert.equal(canvas.recorder.globalAlpha, 1, style);
+    assert.equal(
+      paint({ style }).strokes.some((path) => path.dash.length > 0),
+      false,
+      style,
+    );
+  }
+});
+
+test('hidden and unavailable plots do not produce price lines or canvas artifacts', () => {
+  for (const overrides of [
+    { hidden: true },
+    { values: [null, Number.NaN, Number.POSITIVE_INFINITY] },
+  ]) {
+    const canvas = paint({ ...overrides, priceLine: true });
+    assert.equal(canvas.strokes.length, 0);
+    assert.equal(canvas.fills.length, 0);
+    assert.equal(canvas.rectangles.length, 0);
+    assert.equal(canvas.arcs.length, 0);
+  }
+});
+
+test('color changes and explicit breakBefore markers remain separate paths', () => {
+  const canvas = paint(
+    {
+      style: 'line',
+      values: [10, 20, 30, 40, 50, 60],
+      colors: ['#4caf50', '#4caf50', '#ff5252', '#ff5252', '#ff5252', '#ff5252'],
+      breakBefore: [false, false, false, false, true, false],
+    },
+    5,
+  );
+  assert.equal(canvas.strokes.length, 3);
+  assert.deepEqual(
+    canvas.strokes.map((path) => path.color),
+    ['#4caf50', '#ff5252', '#ff5252'],
+  );
+  assert.deepEqual(
+    canvas.strokes.map((path) => [path.points[0], path.points.at(-1)]),
+    [
+      [
+        [0, 90],
+        [10, 80],
+      ],
+      [
+        [20, 70],
+        [30, 60],
+      ],
+      [
+        [40, 50],
+        [50, 40],
+      ],
+    ],
+  );
+});
