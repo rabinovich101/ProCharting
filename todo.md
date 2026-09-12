@@ -1,3 +1,25 @@
+# Candle rendering flow graph and infographic (2026-09-12)
+
+## Plan
+
+Document the current Next.js chart path using its real endpoint and function names. Keep the existing feature boundaries; this is an explanation of the implementation, with no application behavior changes.
+
+- [x] Read project guidelines and identify the active chart workspace and market-data service.
+- [x] Trace initial requests, response validation, pane state, live updates, and Canvas candle geometry.
+- [x] Create a source-linked report and flow graph, plus a readable infographic.
+- [x] Verify the explanation against the source and inspect the visual with Playwright and browser diagnostics.
+- [x] Add the discovered flow to ARCHITECTURE.md, review, and remove temporary verification artifacts.
+- [x] Commit and push only this task's deliverables.
+- [x] Merge the latest `main`, preserve both task records, rerun checks, and push a conflict-free branch.
+
+## Review
+
+Traced the Next.js chart's active Canvas 2D path, including request sharing, HTTP preflight, browser/server snapshots, the stock lake, live WebSocket/SSE updates, replay, dirty-frame scheduling, and wick/body geometry. Added a source-linked report, a responsive flow graph with SVG/PNG exports, and a generated infographic. No application behavior changed.
+
+The report's 21 pinned source links point to existing files and valid line anchors; the worked candle coordinate example checks out. Playwright inspection passed at 1600px desktop and 390px mobile widths with no horizontal overflow. The SVG has no text outside its bounds. Browser console, CDP Runtime, and CDP Log diagnostics report no errors. SVG capture used CDP after the Playwright screenshot operation timed out. The graph and infographic were visually reviewed, including regular-versus-hollow candle scope. SVG XML and local artifact links pass validation. Temporary QA scripts, screenshots, and logs were removed; final graph/infographic images are deliverables. Merging `main` preserved the weekly-price implementation and both documentation records, and the report now covers the stable Yahoo weekly/monthly period-anchor step; the post-merge checks passed. Delivery branch: `codex/candle-rendering-flow-docs`. Pre-existing unrelated untracked files are outside this task.
+
+---
+
 # Weekly chart price consistency (2026-09-08)
 
 ## Plan

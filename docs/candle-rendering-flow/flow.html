@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>How a candle reaches the canvas · ProCharting</title>
+    <style>
+      :root { color-scheme: light; --ink: #142b44; --muted: #50657a; --line: #cbd8e3; --blue: #245db4; --teal: #087f83; --paper: #f3f7fa; --amber: #966300; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--paper); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; line-height: 1.5; }
+      main { max-width: 1480px; padding: 48px 48px 36px; margin: auto; }
+      header { display: flex; align-items: center; justify-content: space-between; gap: 32px; margin-bottom: 42px; }
+      .eyebrow { margin: 0 0 12px; color: var(--blue); font-size: 13px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+      h1 { max-width: 920px; margin: 0 0 16px; font-size: clamp(32px, 4vw, 54px); line-height: 1.07; font-weight: 720; letter-spacing: -.045em; }
+      .intro { max-width: 850px; margin: 0; font-size: 19px; color: var(--muted); }
+      .hero-candle { flex-shrink: 0; width: 170px; height: 164px; }
+      .stage { position: relative; border: 1px solid var(--line); border-top: 4px solid var(--blue); padding: 28px; background: #fff; }
+      .stage.state { border-top-color: var(--teal); }
+      .stage.pixels { border-top-color: var(--ink); }
+      .stage-head { display: flex; align-items: baseline; gap: 16px; margin-bottom: 24px; }
+      .stage-number { font-size: 15px; font-weight: 750; color: var(--blue); }
+      .state .stage-number { color: var(--teal); }
+      .pixels .stage-number { color: var(--ink); }
+      h2 { margin: 0; font-size: 25px; line-height: 1.2; letter-spacing: -.025em; }
+      .stage-detail { margin-left: auto; color: var(--muted); font-size: 14px; }
+      .track { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 30px; padding: 0; margin: 0; list-style: none; }
+      .node { position: relative; padding: 18px; min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+      .node:not(:last-child)::after { content: "→"; position: absolute; right: -26px; top: 38px; font-size: 25px; color: var(--blue); }
+      .state .node:not(:last-child)::after { color: var(--teal); }
+      .node h3 { font-size: 18px; font-weight: 720; line-height: 1.25; margin: 0 0 10px; }
+      .node p { font-size: 14px; color: var(--muted); margin: 10px 0 0; }
+      code { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+      .code-list { display: block; color: var(--blue); }
+      .state .code-list { color: #086b70; }
+      .endpoint { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+      .endpoint strong { font-size: 12px; display: block; margin-bottom: 3px; }
+      .connector { height: 74px; display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; padding-left: 30px; }
+      .connector::before { content: "↓"; font-size: 29px; color: var(--blue); }
+      .connector code { color: var(--ink); }
+      .feed-label { font-size: 12px; letter-spacing: .05em; font-weight: 750; color: var(--teal); text-transform: uppercase; margin: 24px 0 12px; }
+      .feeds { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
+      .feed { border: 1px dashed #83b6b9; border-radius: 8px; padding: 15px 17px; background: #f2fafa; }
+      .feed.snapshot { border-color: #c6ad78; background: #fffaf0; }
+      .feed h3 { font-size: 15px; margin: 0 0 7px; }
+      .feed p { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+      .feed-target { color: var(--teal); font-size: 12px; font-weight: 650; margin-bottom: 8px; }
+      .snapshot .feed-target { color: var(--amber); }
+      .frame-note { border-left: 3px solid var(--ink); margin: 22px 0 0; padding-left: 14px; font-size: 14px; color: var(--muted); }
+      .frame-note strong { color: var(--ink); }
+      .candle-detail { margin-top: 24px; display: grid; grid-template-columns: 1fr 1.2fr; border-top: 1px solid var(--line); padding-top: 24px; gap: 28px; align-items: center; }
+      .candle-detail h3 { font-size: 20px; margin: 0 0 9px; }
+      .candle-detail p { color: var(--muted); font-size: 14px; margin: 0; }
+      .candle-detail svg { display: block; max-width: 600px; width: 100%; height: auto; }
+      footer { display: flex; gap: 20px; justify-content: space-between; margin-top: 25px; color: var(--muted); font-size: 13px; }
+      footer p { margin: 0; max-width: 800px; }
+      nav { display: flex; gap: 20px; flex-shrink: 0; align-items: flex-start; }
+      a { color: var(--blue); text-underline-offset: 4px; }
+      a:focus-visible { outline: 3px solid var(--blue); outline-offset: 5px; }
+      @media (max-width: 1100px) { main { padding: 32px 24px; } .stage { padding: 22px; } .track { gap: 22px; } .node { padding: 14px; } .node:not(:last-child)::after { right: -21px; font-size: 21px; } .stage-detail { display: none; } .hero-candle { width: 120px; } footer { flex-direction: column; } }
+      @media (max-width: 800px) { main { padding: 30px 18px; } header { margin-bottom: 30px; } .hero-candle { display: none; } .intro { font-size: 17px; } .stage { padding: 21px 17px; } .stage-head { gap: 12px; margin-bottom: 22px; } h2 { font-size: 24px; } .track { grid-template-columns: 1fr; gap: 29px; } .node { padding: 17px; } .node h3 { font-size: 19px; } .node:not(:last-child)::after { content: "↓"; top: auto; bottom: -29px; right: auto; left: calc(50% - 7px); } code { font-size: 13px; } .node p { font-size: 15px; } .connector { height: 66px; padding-left: 18px; } .feeds { grid-template-columns: 1fr; } .feed { padding: 17px; } .feed p { font-size: 14px; } .candle-detail { grid-template-columns: 1fr; gap: 16px; } .candle-detail svg { min-height: 170px; } footer { gap: 16px; } }
+      @media print { body { background: #fff; } main { max-width: none; padding: 12px; } header { margin-bottom: 20px; } h1 { font-size: 34px; } .hero-candle { width: 100px; height: 100px; } .stage { break-inside: avoid; } .connector { height: 45px; } nav { display: none; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <p class="eyebrow">ProCharting / candle rendering flow</p>
+          <h1>How a candle<br />reaches the canvas</h1>
+          <p class="intro">A market API provides prices. Shared pane state holds the bars. The chart turns each visible bar into a wick and a body.</p>
+        </div>
+        <svg class="hero-candle" viewBox="0 0 170 164" aria-hidden="true"><path d="M10 34H162M10 82H162M10 130H162" stroke="#d8e3ec"/><path d="M39 40V144M85 10V138M131 23V115" stroke="#087f83" stroke-width="3"/><rect x="26" y="70" width="26" height="45" fill="#087f83"/><rect x="72" y="35" width="26" height="75" fill="#087f83"/><rect x="118" y="47" width="26" height="42" fill="#245db4"/></svg>
+      </header>
+
+      <section class="stage" aria-labelledby="request-title">
+        <div class="stage-head"><span class="stage-number">01</span><h2 id="request-title">Request the candles</h2><span class="stage-detail">Symbol + timeframe → market response</span></div>
+        <ol class="track">
+          <li class="node"><h3>Choose a market</h3><span class="code-list">Symbol + timeframe</span><p>The selected symbol, venue and interval decide which candle series to load.</p></li>
+          <li class="node"><h3>Open or reload a pane</h3><code class="code-list">openPaneSeries()<br />/ load effect</code><code class="code-list">CandleRequestPool.acquire()</code><p>The request pool shares duplicate candle requests.</p></li>
+          <li class="node"><h3>Fetch market candles</h3><code class="code-list">fetchMarketCandleBatch()<br />↓<br />fetchSingleSymbolCandles()</code><p>The client selects the market API and requests the series.</p></li>
+          <li class="node"><h3>Call the market API</h3><div class="endpoint"><strong>Stocks / Yahoo venues</strong><code class="code-list">/api/stocks</code></div><div class="endpoint"><strong>Crypto</strong><code class="code-list">/api/binance<br />/api/bybit</code></div><p>Derivatives use route variants. The linked report lists the exact endpoints.</p></li>
+        </ol>
+      </section>
+      <div class="connector">The API response enters the common candle pipeline.</div>
+
+      <section class="stage state" aria-labelledby="state-title">
+        <div class="stage-head"><span class="stage-number">02</span><h2 id="state-title">Update the candle state</h2><span class="stage-detail">Normalize → merge → publish</span></div>
+        <ol class="track" start="5">
+          <li class="node"><h3>Validate candle fields</h3><code class="code-list">parseCandles()<br />parseCanonicalCandleFields()</code><p>Validate time and OHLCV fields. Invalid shape or order rejects the batch.</p></li>
+          <li class="node" id="merge"><h3>Merge the series</h3><code class="code-list">mergeOrderedCandleSeries()</code><p>Combine the incoming bars with the candle series in time order.</p></li>
+          <li class="node" id="pane-state"><h3>Publish pane candles</h3><code class="code-list">setChartPanes()<br />chartPanes[].candles</code><p>The pane now owns the candle array used by the chart.</p></li>
+          <li class="node"><h3>Expose visible panes</h3><code class="code-list">displayPanes<br />paneStatesRef</code><p>The canvas renderer reads the current pane data.</p></li>
+        </ol>
+        <p class="feed-label">Other inputs join this same state</p>
+        <div class="feeds">
+          <aside class="feed"><div class="feed-target">↑ Merge + publish pane candles</div><h3>Crypto live updates</h3><code>Exchange WebSocket<br />→ handleCryptoCandle()<br />→ frame batch + merge</code><p>The latest bar can change; a new interval can add a bar.</p></aside>
+          <aside class="feed"><div class="feed-target">↑ Merge / replace pane candles</div><h3>Stock live updates</h3><code>/api/stocks/stream (SSE)<br />→ canonical bars<br />→ merge / replace</code><p>Server-sent events update the same candle state.</p></aside>
+          <aside class="feed snapshot"><div class="feed-target">↑ Publish pane candles</div><h3>Saved candle snapshot</h3><code>Saved candles → pane state</code><p>A display-only preview, confirmed by a later market response. A stock snapshot is not proof of a live connection.</p></aside>
+        </div>
+      </section>
+      <div class="connector">Current visible candle data is ready for a dirty frame.</div>
+
+      <section class="stage pixels" aria-labelledby="pixels-title">
+        <div class="stage-head"><span class="stage-number">03</span><h2 id="pixels-title">Draw the pixels</h2><span class="stage-detail">Visible bars → screen coordinates → Canvas 2D</span></div>
+        <ol class="track" start="9">
+          <li class="node"><h3>Paint a dirty frame</h3><code class="code-list">animate()<br />requestAnimationFrame()</code><p>The render loop checks whether the chart needs repainting.</p></li>
+          <li class="node"><h3>Draw the chart surface</h3><code class="code-list">paintChartSurfaces()<br />↓<br />drawChart()</code><p>Draw the active pane's chart using its current view.</p></li>
+          <li class="node"><h3>Position visible bars</h3><code class="code-list">visible bars<br />xForIndex()<br />priceToY()</code><p>Bar index becomes X. Open, high, low and close become Y coordinates.</p></li>
+          <li class="node"><h3>Paint wick and body</h3><code class="code-list">drawCandleBodies()<br />↓<br />Canvas 2D</code><p><code>stroke()</code> draws the wick.<br /><code>fillRect()</code> draws the body.</p></li>
+        </ol>
+        <p class="frame-note"><strong>First paint:</strong> opening <code>animate()</code> paints immediately. <code>requestAnimationFrame()</code> drives later checks for dirty frames.</p>
+        <div class="candle-detail">
+          <div><h3>One regular filled candle</h3><p>The wick spans high to low. The body spans open to close. This example rises: close is above open. Falling candles reverse those two price positions.</p></div>
+          <svg viewBox="0 0 620 176" role="img" aria-label="A rising candle with high at the top of the wick, close at the top of the body, open at the bottom of the body, and low at the bottom of the wick.">
+            <g fill="none" stroke="#cbd8e3" stroke-dasharray="3 4"><path d="M70 16H437M70 52H437M70 121H437M70 158H437"/></g>
+            <path d="M204 16V158" stroke="#087f83" stroke-width="3"/><rect x="187" y="52" width="34" height="69" fill="#087f83"/>
+            <g font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" fill="#142b44" font-size="15"><text x="457" y="21">High</text><text x="457" y="57">Close</text><text x="457" y="126">Open</text><text x="457" y="163">Low</text></g>
+            <g font-family="SFMono-Regular, Consolas, monospace" fill="#50657a" font-size="12"><text x="252" y="92">fillRect()</text><text x="252" y="39">stroke()</text><text x="95" y="94">X</text></g>
+            <path d="M110 88H169" stroke="#50657a"/><path d="M169 88L164 85M169 88L164 91" stroke="#50657a"/>
+          </svg>
+        </div>
+      </section>
+      <footer><p>Scope: the regular filled-candle path. Live events and saved previews feed pane state before the canvas draws. Other chart styles can use different drawing branches.</p><nav aria-label="Diagram files"><a href="README.md">Source-linked report</a><a href="flow.svg" download>Save SVG</a></nav></footer>
+    </main>
+  </body>
+</html>
