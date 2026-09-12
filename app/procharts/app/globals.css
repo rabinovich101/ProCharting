@@ -12391,7 +12391,12 @@ button.watchlist-advanced-row:hover {
   }
 
   .drawing-tool-menu {
-    max-height: calc(100dvh - var(--chart-topbar-height) - 16px);
+    /* Fixed menus escape the rail's scroll clip; leave room for navigation. */
+    position: fixed;
+    top: calc(var(--chart-topbar-height) + 8px);
+    max-height: calc(
+      100dvh - var(--chart-topbar-height) - 56px - 1px - 16px - env(safe-area-inset-bottom)
+    );
     max-width: calc(100vw - var(--chart-rail-width) - 8px);
   }
 
@@ -12426,6 +12431,13 @@ button.watchlist-advanced-row:hover {
      wider the moment the real chrome mounts. */
   .shell-skeleton-widgetbar {
     display: none;
+  }
+}
+
+@media (max-width: 381px) {
+  .drawing-tool-menu {
+    /* The widest minimum (330px) must also fit beside the 44px rail and 8px gap. */
+    min-width: 0;
   }
 }
 

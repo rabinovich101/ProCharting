@@ -143,6 +143,102 @@ test('the drawing rail is 44px and every tool is reachable', async ({ page }) =>
   expect(reach.lastVisible).toBe(true);
 });
 
+for (const drawingViewport of [
+  { width: 724, height: 948, touch: false },
+  { width: 724, height: 400, touch: false },
+  { width: 393, height: 852, touch: true },
+  { width: 360, height: 640, touch: true },
+  { width: 320, height: 568, touch: true },
+  { width: 1280, height: 948, touch: false },
+]) {
+  test.describe(`drawing tools at ${drawingViewport.width}x${drawingViewport.height}`, () => {
+    test.use({
+      viewport: { width: drawingViewport.width, height: drawingViewport.height },
+      hasTouch: drawingViewport.touch,
+      isMobile: drawingViewport.touch,
+    });
+
+    test('all flyouts are reachable and a selected tool creates a drawing', async ({ page }) => {
+      await installMocks(page);
+      await page.route('https://cdn.jsdelivr.net/gh/jdecked/twemoji@*/assets/svg/*.svg', async (route) => {
+        await route.fulfill({
+          body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>',
+          contentType: 'image/svg+xml',
+          status: 200,
+        });
+      });
+      await signInAsTestUser(page);
+      await page.goto('/');
+      const canvas = page.locator('.chart-canvas').first();
+      await expect(canvas).toBeVisible();
+      const triggers = page.locator('.drawing-tool-rail button[aria-haspopup="menu"]');
+      await expect(triggers).toHaveCount(9);
+      const bottomLimit =
+        (await page.locator('.mobile-navigation').boundingBox())?.y ?? drawingViewport.height;
+      const rightLimit = drawingViewport.width - (bottomLimit < drawingViewport.height ? 8 : 0);
+
+      for (const trigger of await triggers.all()) {
+        await test.step((await trigger.getAttribute('aria-label')) ?? 'Drawing tool menu', async () => {
+          if (drawingViewport.touch) await trigger.tap();
+          else await trigger.click();
+          const menu = page.locator('.drawing-tool-menu');
+          await expect(menu).toBeVisible();
+          const bounds = await boxOf(page, '.drawing-tool-menu');
+          expect(bounds.x).toBeGreaterThanOrEqual(43);
+          expect(bounds.x + bounds.width).toBeLessThanOrEqual(rightLimit);
+          expect(bounds.y).toBeGreaterThanOrEqual(38);
+          expect(bounds.y + bounds.height).toBeLessThanOrEqual(bottomLimit);
+
+          const items = menu.getByRole('menuitemradio');
+          for (const item of [items.first(), items.last()]) {
+            await item.scrollIntoViewIfNeeded();
+            const hitTarget = await item.evaluate((node) => {
+              const box = node.getBoundingClientRect();
+              const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+              return hit !== null && node.contains(hit);
+            });
+            expect(hitTarget).toBe(true);
+            if (drawingViewport.touch) await item.tap({ trial: true });
+            else await item.click({ trial: true });
+          }
+
+          const closeTarget =
+            (await menu.getAttribute('aria-label')) === 'Trend line tools' ? items.last() : trigger;
+          if (drawingViewport.touch) await closeTarget.tap();
+          else await closeTarget.click();
+          await expect(menu).toBeHidden();
+        });
+      }
+
+      if (drawingViewport.height === 400) {
+        const railScrollTop = await page
+          .locator('.drawing-tool-rail')
+          .evaluate((node) => node.scrollTop);
+        expect(railScrollTop).toBeGreaterThan(0);
+      }
+
+      const trendlineTrigger = page.getByRole('button', { name: / drawing tool group$/ }).first();
+      if (drawingViewport.touch) await trendlineTrigger.tap();
+      else await trendlineTrigger.click();
+      const trendline = page.getByRole('menuitemradio', { name: 'Trendline' });
+      if (drawingViewport.touch) await trendline.tap();
+      else await trendline.click();
+      await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+
+      const bounds = await boxOf(page, '.chart-canvas');
+      for (const [xRatio, yRatio] of [
+        [0.3, 0.55],
+        [0.62, 0.75],
+      ]) {
+        const position = { x: bounds.width * xRatio, y: bounds.height * yRatio };
+        if (drawingViewport.touch) await canvas.tap({ position });
+        else await canvas.click({ position });
+      }
+      await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+    });
+  });
+}
+
 test('the right widget bar is not rendered on a phone', async ({ page }) => {
   await openChart(page);
 
