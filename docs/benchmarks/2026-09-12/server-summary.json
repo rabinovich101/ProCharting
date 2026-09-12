@@ -1,0 +1,6098 @@
+{
+  "generated_utc": "2026-09-12T10:35:53.621070+00:00",
+  "method": "Server sample-emission timestamps falling within each browser suite window; p95 uses nearest rank. A suite combines its recorded scenarios. Per-pane browser windows are too short for reliable server percentiles.",
+  "browser_sources": [
+    "browser-candles.jsonl",
+    "browser-final.jsonl",
+    "browser-indicators.jsonl",
+    "browser-indicator-profile.jsonl"
+  ],
+  "overall_scope": "All observed server samples, including tooling pilots and other shared-host work; authoritative browser suite windows are reported separately.",
+  "overall": {
+    "start_utc": "2026-09-12T09:40:47.549925+00:00",
+    "end_utc": "2026-09-12T10:29:58.834842+00:00",
+    "sample_count": 296,
+    "host_cpu_busy_pct": {
+      "count": 294,
+      "min": 9.85,
+      "median": 12.2,
+      "p95": 16.77,
+      "max": 38.33
+    },
+    "host_cpu_iowait_pct": {
+      "count": 294,
+      "min": 0.2,
+      "median": 1.14,
+      "p95": 10.82,
+      "max": 17.18
+    },
+    "host_cpu_steal_pct": {
+      "count": 294,
+      "min": 0.0,
+      "median": 0.0,
+      "p95": 0.03,
+      "max": 0.07
+    },
+    "available_memory_mib": {
+      "count": 296,
+      "min": 12642.027,
+      "median": 12934.09,
+      "p95": 13019.566,
+      "max": 13051.586
+    },
+    "swap_used_mib": {
+      "count": 296,
+      "min": 0.0,
+      "median": 0.0,
+      "p95": 0.0,
+      "max": 0.0
+    },
+    "load_1m": {
+      "count": 296,
+      "min": 0.168,
+      "median": 0.605,
+      "p95": 1.125,
+      "max": 1.292
+    },
+    "collection_ms": {
+      "count": 296,
+      "min": 2106,
+      "median": 2141.5,
+      "p95": 2395,
+      "max": 2519
+    },
+    "host_tcp_connection_max": {
+      "local:3000:ESTAB": 73,
+      "local:3000:LISTEN": 1,
+      "local:3000:TIME-WAIT": 2,
+      "local:3001:ESTAB": 82,
+      "local:3001:LISTEN": 1,
+      "local:3001:TIME-WAIT": 38,
+      "local:5432:LISTEN": 1,
+      "local:6543:LISTEN": 1,
+      "local:8080:LISTEN": 1,
+      "local:8090:LISTEN": 1,
+      "peer:3000:ESTAB": 155,
+      "peer:3000:TIME-WAIT": 98,
+      "peer:3001:ESTAB": 82,
+      "peer:3001:TIME-WAIT": 63,
+      "peer:8080:TIME-WAIT": 2,
+      "peer:8090:TIME-WAIT": 1
+    },
+    "containers": {
+      "market-data-market-data-1": {
+        "cpu_pct_one_core": {
+          "count": 296,
+          "min": 0.05,
+          "median": 0.925,
+          "p95": 12.87,
+          "max": 64.51
+        },
+        "memory_mib": {
+          "count": 296,
+          "min": 50.15,
+          "median": 66.07,
+          "p95": 94.48,
+          "max": 139.7
+        },
+        "memory_first_mib": 65.3,
+        "memory_last_mib": 94.07
+      },
+      "market-data-python-runner-1": {
+        "cpu_pct_one_core": {
+          "count": 296,
+          "min": 0.01,
+          "median": 0.01,
+          "p95": 19.71,
+          "max": 22.04
+        },
+        "memory_mib": {
+          "count": 296,
+          "min": 16.17,
+          "median": 16.17,
+          "p95": 16.2,
+          "max": 26.61
+        },
+        "memory_first_mib": 16.17,
+        "memory_last_mib": 16.17
+      },
+      "procharts-app-blue": {
+        "cpu_pct_one_core": {
+          "count": 296,
+          "min": 0.0,
+          "median": 1.115,
+          "p95": 13.6,
+          "max": 31.18
+        },
+        "memory_mib": {
+          "count": 296,
+          "min": 143.8,
+          "median": 180.2,
+          "p95": 210.1,
+          "max": 244.8
+        },
+        "memory_first_mib": 155.9,
+        "memory_last_mib": 189.1
+      },
+      "realtime-dev.supabase-realtime": {
+        "cpu_pct_one_core": {
+          "count": 296,
+          "min": 0.05,
+          "median": 0.19,
+          "p95": 0.6,
+          "max": 0.71
+        },
+        "memory_mib": {
+          "count": 296,
+          "min": 214.5,
+          "median": 214.6,
+          "p95": 214.6,
+          "max": 214.6
+        },
+        "memory_first_mib": 214.5,
+        "memory_last_mib": 214.6
+      },
+      "scanner-scanner-1": {
+        "cpu_pct_one_core": {
+          "count": 296,
+          "min": 0.0,
+          "median": 0.04,
+          "p95": 11.46,
+          "max": 74.7
+        },
+        "memory_mib": {
+          "count": 296,
+          "min": 54.54,
+          "median": 55.145,
+          "p95": 204.7,
+          "max": 213.3
+        },
+        "memory_first_mib": 54.66,
+        "memory_last_mib": 201.5
+      },
+      "supabase-auth": {
+        "cpu_pct_one_core": {
+          "count": 296,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 2.51,
+          "max": 3.61
+        },
+        "memory_mib": {
+          "count": 296,
+          "min": 10.36,
+          "median": 10.47,
+          "p95": 11.03,
+          "max": 11.09
+        },
+        "memory_first_mib": 10.92,
+        "memory_last_mib": 10.5
+      },
+      "supabase-db": {
+        "cpu_pct_one_core": {
+          "count": 296,
+          "min": 0.14,
+          "median": 1.205,
+          "p95": 23.05,
+          "max": 39.35
+        },
+        "memory_mib": {
+          "count": 296,
+          "min": 310.2,
+          "median": 359.2,
+          "p95": 375.6,
+          "max": 405.5
+        },
+        "memory_first_mib": 371.6,
+        "memory_last_mib": 340.9
+      },
+      "supabase-edge-functions": {
+        "cpu_pct_one_core": {
+          "count": 296,
+          "min": 0.0,
+          "median": 0.01,
+          "p95": 0.02,
+          "max": 0.02
+        },
+        "memory_mib": {
+          "count": 296,
+          "min": 97.98,
+          "median": 97.98,
+          "p95": 97.98,
+          "max": 97.98
+        },
+        "memory_first_mib": 97.98,
+        "memory_last_mib": 97.98
+      },
+      "supabase-imgproxy": {
+        "cpu_pct_one_core": {
+          "count": 296,
+          "min": 0.0,
+          "median": 0.33,
+          "p95": 6.81,
+          "max": 8.41
+        },
+        "memory_mib": {
+          "count": 296,
+          "min": 103.3,
+          "median": 103.4,
+          "p95": 103.4,
+          "max": 105.5
+        },
+        "memory_first_mib": 103.3,
+        "memory_last_mib": 103.5
+      },
+      "supabase-kong": {
+        "cpu_pct_one_core": {
+          "count": 296,
+          "min": 0.16,
+          "median": 0.22,
+          "p95": 14.68,
+          "max": 19.05
+        },
+        "memory_mib": {
+          "count": 296,
+          "min": 317.9,
+          "median": 328.35,
+          "p95": 339.1,
+          "max": 348.8
+        },
+        "memory_first_mib": 317.9,
+        "memory_last_mib": 339.6
+      },
+      "supabase-meta": {
+        "cpu_pct_one_core": {
+          "count": 296,
+          "min": 0.25,
+          "median": 0.37,
+          "p95": 21.09,
+          "max": 23.65
+        },
+        "memory_mib": {
+          "count": 296,
+          "min": 129.3,
+          "median": 129.8,
+          "p95": 130.5,
+          "max": 170.9
+        },
+        "memory_first_mib": 129.7,
+        "memory_last_mib": 129.7
+      },
+      "supabase-pooler": {
+        "cpu_pct_one_core": {
+          "count": 296,
+          "min": 0.03,
+          "median": 0.18,
+          "p95": 3.28,
+          "max": 4.39
+        },
+        "memory_mib": {
+          "count": 296,
+          "min": 204.9,
+          "median": 205.2,
+          "p95": 205.3,
+          "max": 206.6
+        },
+        "memory_first_mib": 205.1,
+        "memory_last_mib": 205.3
+      },
+      "supabase-rest": {
+        "cpu_pct_one_core": {
+          "count": 296,
+          "min": 0.04,
+          "median": 0.07,
+          "p95": 0.09,
+          "max": 3.1
+        },
+        "memory_mib": {
+          "count": 296,
+          "min": 35.86,
+          "median": 36.61,
+          "p95": 36.75,
+          "max": 36.75
+        },
+        "memory_first_mib": 36.16,
+        "memory_last_mib": 35.87
+      },
+      "supabase-storage": {
+        "cpu_pct_one_core": {
+          "count": 296,
+          "min": 0.0,
+          "median": 0.01,
+          "p95": 2.51,
+          "max": 3.07
+        },
+        "memory_mib": {
+          "count": 296,
+          "min": 235.9,
+          "median": 236.2,
+          "p95": 236.4,
+          "max": 236.4
+        },
+        "memory_first_mib": 235.9,
+        "memory_last_mib": 236.4
+      },
+      "supabase-studio": {
+        "cpu_pct_one_core": {
+          "count": 296,
+          "min": 0.0,
+          "median": 0.005,
+          "p95": 11.79,
+          "max": 13.15
+        },
+        "memory_mib": {
+          "count": 296,
+          "min": 280.7,
+          "median": 280.8,
+          "p95": 280.8,
+          "max": 295.6
+        },
+        "memory_first_mib": 280.7,
+        "memory_last_mib": 280.8
+      }
+    },
+    "postgres_counter_window": {
+      "start_utc": "2026-09-12T09:40:47.549925+00:00",
+      "end_utc": "2026-09-12T10:29:49.000154+00:00"
+    },
+    "postgres_deltas": {
+      "xact_commit": 39622,
+      "xact_rollback": 0,
+      "blks_read": 1282725,
+      "blks_hit": 5451211,
+      "tup_returned": 6036920,
+      "tup_fetched": 4711352,
+      "tup_inserted": 21529,
+      "tup_updated": 531852,
+      "temp_bytes": 383260237,
+      "deadlocks": 0
+    },
+    "postgres_counter_reset_detected": false,
+    "postgres_connections": {
+      "count": 99,
+      "min": 28,
+      "median": 28,
+      "p95": 30,
+      "max": 32
+    },
+    "postgres_buffer_hit_pct": 80.951,
+    "log_counts": {
+      "procharts-app-blue": {},
+      "market-data-market-data-1": {
+        "lines": 4172,
+        "timeout": 1
+      },
+      "scanner-scanner-1": {}
+    },
+    "log_http_statuses": {
+      "procharts-app-blue": {},
+      "market-data-market-data-1": {},
+      "scanner-scanner-1": {}
+    }
+  },
+  "browser_suites": {
+    "crypto:ramp": {
+      "browser_start_utc": "2026-09-12T09:54:46.287Z",
+      "browser_end_utc": "2026-09-12T09:56:50.834Z",
+      "browser_scenario_count": 20,
+      "server": {
+        "start_utc": "2026-09-12T09:54:47.553734+00:00",
+        "end_utc": "2026-09-12T09:56:47.548925+00:00",
+        "sample_count": 13,
+        "host_cpu_busy_pct": {
+          "count": 13,
+          "min": 10.76,
+          "median": 11.54,
+          "p95": 17.73,
+          "max": 17.73
+        },
+        "host_cpu_iowait_pct": {
+          "count": 13,
+          "min": 0.2,
+          "median": 0.47,
+          "p95": 3.62,
+          "max": 3.62
+        },
+        "host_cpu_steal_pct": {
+          "count": 13,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.03,
+          "max": 0.03
+        },
+        "available_memory_mib": {
+          "count": 13,
+          "min": 12798.227,
+          "median": 12949.125,
+          "p95": 13007.977,
+          "max": 13007.977
+        },
+        "swap_used_mib": {
+          "count": 13,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "load_1m": {
+          "count": 13,
+          "min": 0.168,
+          "median": 0.279,
+          "p95": 0.431,
+          "max": 0.431
+        },
+        "collection_ms": {
+          "count": 13,
+          "min": 2110,
+          "median": 2147,
+          "p95": 2395,
+          "max": 2395
+        },
+        "host_tcp_connection_max": {
+          "local:3000:ESTAB": 15,
+          "local:3000:LISTEN": 1,
+          "local:3001:ESTAB": 4,
+          "local:3001:LISTEN": 1,
+          "local:3001:TIME-WAIT": 12,
+          "local:5432:LISTEN": 1,
+          "local:6543:LISTEN": 1,
+          "local:8080:LISTEN": 1,
+          "local:8090:LISTEN": 1,
+          "peer:3000:ESTAB": 19,
+          "peer:3000:TIME-WAIT": 11,
+          "peer:3001:ESTAB": 4
+        },
+        "containers": {
+          "market-data-market-data-1": {
+            "cpu_pct_one_core": {
+              "count": 13,
+              "min": 0.07,
+              "median": 0.16,
+              "p95": 11.43,
+              "max": 11.43
+            },
+            "memory_mib": {
+              "count": 13,
+              "min": 66.21,
+              "median": 66.27,
+              "p95": 66.38,
+              "max": 66.38
+            },
+            "memory_first_mib": 66.33,
+            "memory_last_mib": 66.32
+          },
+          "market-data-python-runner-1": {
+            "cpu_pct_one_core": {
+              "count": 13,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 21.82,
+              "max": 21.82
+            },
+            "memory_mib": {
+              "count": 13,
+              "min": 16.17,
+              "median": 16.17,
+              "p95": 26.18,
+              "max": 26.18
+            },
+            "memory_first_mib": 18.9,
+            "memory_last_mib": 16.17
+          },
+          "procharts-app-blue": {
+            "cpu_pct_one_core": {
+              "count": 13,
+              "min": 1.04,
+              "median": 2.32,
+              "p95": 12.38,
+              "max": 12.38
+            },
+            "memory_mib": {
+              "count": 13,
+              "min": 169.4,
+              "median": 179.3,
+              "p95": 179.8,
+              "max": 179.8
+            },
+            "memory_first_mib": 169.4,
+            "memory_last_mib": 179.8
+          },
+          "realtime-dev.supabase-realtime": {
+            "cpu_pct_one_core": {
+              "count": 13,
+              "min": 0.13,
+              "median": 0.15,
+              "p95": 0.19,
+              "max": 0.19
+            },
+            "memory_mib": {
+              "count": 13,
+              "min": 214.5,
+              "median": 214.6,
+              "p95": 214.6,
+              "max": 214.6
+            },
+            "memory_first_mib": 214.5,
+            "memory_last_mib": 214.6
+          },
+          "scanner-scanner-1": {
+            "cpu_pct_one_core": {
+              "count": 13,
+              "min": 0.03,
+              "median": 2.37,
+              "p95": 38.56,
+              "max": 38.56
+            },
+            "memory_mib": {
+              "count": 13,
+              "min": 54.61,
+              "median": 55.02,
+              "p95": 203.3,
+              "max": 203.3
+            },
+            "memory_first_mib": 54.83,
+            "memory_last_mib": 54.61
+          },
+          "supabase-auth": {
+            "cpu_pct_one_core": {
+              "count": 13,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.0,
+              "max": 0.0
+            },
+            "memory_mib": {
+              "count": 13,
+              "min": 10.36,
+              "median": 10.59,
+              "p95": 10.6,
+              "max": 10.6
+            },
+            "memory_first_mib": 10.59,
+            "memory_last_mib": 10.36
+          },
+          "supabase-db": {
+            "cpu_pct_one_core": {
+              "count": 13,
+              "min": 0.26,
+              "median": 3.56,
+              "p95": 39.35,
+              "max": 39.35
+            },
+            "memory_mib": {
+              "count": 13,
+              "min": 340.9,
+              "median": 371.2,
+              "p95": 384.4,
+              "max": 384.4
+            },
+            "memory_first_mib": 340.9,
+            "memory_last_mib": 344.5
+          },
+          "supabase-edge-functions": {
+            "cpu_pct_one_core": {
+              "count": 13,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 0.02,
+              "max": 0.02
+            },
+            "memory_mib": {
+              "count": 13,
+              "min": 97.98,
+              "median": 97.98,
+              "p95": 97.98,
+              "max": 97.98
+            },
+            "memory_first_mib": 97.98,
+            "memory_last_mib": 97.98
+          },
+          "supabase-imgproxy": {
+            "cpu_pct_one_core": {
+              "count": 13,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 6.86,
+              "max": 6.86
+            },
+            "memory_mib": {
+              "count": 13,
+              "min": 103.3,
+              "median": 103.4,
+              "p95": 103.4,
+              "max": 103.4
+            },
+            "memory_first_mib": 103.4,
+            "memory_last_mib": 103.4
+          },
+          "supabase-kong": {
+            "cpu_pct_one_core": {
+              "count": 13,
+              "min": 0.2,
+              "median": 0.22,
+              "p95": 14.86,
+              "max": 14.86
+            },
+            "memory_mib": {
+              "count": 13,
+              "min": 324.3,
+              "median": 324.6,
+              "p95": 331.9,
+              "max": 331.9
+            },
+            "memory_first_mib": 331.9,
+            "memory_last_mib": 324.9
+          },
+          "supabase-meta": {
+            "cpu_pct_one_core": {
+              "count": 13,
+              "min": 0.29,
+              "median": 0.35,
+              "p95": 21.46,
+              "max": 21.46
+            },
+            "memory_mib": {
+              "count": 13,
+              "min": 129.5,
+              "median": 129.9,
+              "p95": 130.2,
+              "max": 130.2
+            },
+            "memory_first_mib": 129.7,
+            "memory_last_mib": 130.1
+          },
+          "supabase-pooler": {
+            "cpu_pct_one_core": {
+              "count": 13,
+              "min": 0.07,
+              "median": 0.12,
+              "p95": 0.28,
+              "max": 0.28
+            },
+            "memory_mib": {
+              "count": 13,
+              "min": 205.2,
+              "median": 205.2,
+              "p95": 205.2,
+              "max": 205.2
+            },
+            "memory_first_mib": 205.2,
+            "memory_last_mib": 205.2
+          },
+          "supabase-rest": {
+            "cpu_pct_one_core": {
+              "count": 13,
+              "min": 0.05,
+              "median": 0.07,
+              "p95": 0.08,
+              "max": 0.08
+            },
+            "memory_mib": {
+              "count": 13,
+              "min": 36.46,
+              "median": 36.46,
+              "p95": 36.46,
+              "max": 36.46
+            },
+            "memory_first_mib": 36.46,
+            "memory_last_mib": 36.46
+          },
+          "supabase-storage": {
+            "cpu_pct_one_core": {
+              "count": 13,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 13,
+              "min": 236.1,
+              "median": 236.1,
+              "p95": 236.1,
+              "max": 236.1
+            },
+            "memory_first_mib": 236.1,
+            "memory_last_mib": 236.1
+          },
+          "supabase-studio": {
+            "cpu_pct_one_core": {
+              "count": 13,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 13,
+              "min": 280.8,
+              "median": 280.8,
+              "p95": 280.8,
+              "max": 280.8
+            },
+            "memory_first_mib": 280.8,
+            "memory_last_mib": 280.8
+          }
+        },
+        "postgres_counter_window": {
+          "start_utc": "2026-09-12T09:54:47.553734+00:00",
+          "end_utc": "2026-09-12T09:56:47.548925+00:00"
+        },
+        "postgres_deltas": {
+          "xact_commit": 1433,
+          "xact_rollback": 0,
+          "blks_read": 55912,
+          "blks_hit": 216589,
+          "tup_returned": 148217,
+          "tup_fetched": 136018,
+          "tup_inserted": 38,
+          "tup_updated": 23005,
+          "temp_bytes": 16663133,
+          "deadlocks": 0
+        },
+        "postgres_counter_reset_detected": false,
+        "postgres_connections": {
+          "count": 5,
+          "min": 28,
+          "median": 28,
+          "p95": 30,
+          "max": 30
+        },
+        "postgres_buffer_hit_pct": 79.482,
+        "log_counts": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {
+            "lines": 189
+          },
+          "scanner-scanner-1": {}
+        },
+        "log_http_statuses": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {},
+          "scanner-scanner-1": {}
+        }
+      }
+    },
+    "crypto:mixed": {
+      "browser_start_utc": "2026-09-12T09:57:58.138Z",
+      "browser_end_utc": "2026-09-12T09:59:45.172Z",
+      "browser_scenario_count": 10,
+      "server": {
+        "start_utc": "2026-09-12T09:58:07.305691+00:00",
+        "end_utc": "2026-09-12T09:59:37.279301+00:00",
+        "sample_count": 10,
+        "host_cpu_busy_pct": {
+          "count": 10,
+          "min": 10.67,
+          "median": 12.21,
+          "p95": 15.46,
+          "max": 15.46
+        },
+        "host_cpu_iowait_pct": {
+          "count": 10,
+          "min": 0.23,
+          "median": 0.77,
+          "p95": 4.88,
+          "max": 4.88
+        },
+        "host_cpu_steal_pct": {
+          "count": 10,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.03,
+          "max": 0.03
+        },
+        "available_memory_mib": {
+          "count": 10,
+          "min": 12827.73,
+          "median": 12977.033,
+          "p95": 13000.984,
+          "max": 13000.984
+        },
+        "swap_used_mib": {
+          "count": 10,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "load_1m": {
+          "count": 10,
+          "min": 0.299,
+          "median": 0.457,
+          "p95": 0.746,
+          "max": 0.746
+        },
+        "collection_ms": {
+          "count": 10,
+          "min": 2112,
+          "median": 2121.0,
+          "p95": 2331,
+          "max": 2331
+        },
+        "host_tcp_connection_max": {
+          "local:3000:ESTAB": 15,
+          "local:3000:LISTEN": 1,
+          "local:3001:ESTAB": 7,
+          "local:3001:LISTEN": 1,
+          "local:3001:TIME-WAIT": 10,
+          "local:5432:LISTEN": 1,
+          "local:6543:LISTEN": 1,
+          "local:8080:LISTEN": 1,
+          "local:8090:LISTEN": 1,
+          "peer:3000:ESTAB": 22,
+          "peer:3000:TIME-WAIT": 6,
+          "peer:3001:ESTAB": 7
+        },
+        "containers": {
+          "market-data-market-data-1": {
+            "cpu_pct_one_core": {
+              "count": 10,
+              "min": 0.05,
+              "median": 0.07,
+              "p95": 10.52,
+              "max": 10.52
+            },
+            "memory_mib": {
+              "count": 10,
+              "min": 66.38,
+              "median": 66.4,
+              "p95": 66.41,
+              "max": 66.41
+            },
+            "memory_first_mib": 66.38,
+            "memory_last_mib": 66.41
+          },
+          "market-data-python-runner-1": {
+            "cpu_pct_one_core": {
+              "count": 10,
+              "min": 0.01,
+              "median": 0.035,
+              "p95": 20.66,
+              "max": 20.66
+            },
+            "memory_mib": {
+              "count": 10,
+              "min": 16.17,
+              "median": 16.17,
+              "p95": 26.12,
+              "max": 26.12
+            },
+            "memory_first_mib": 16.17,
+            "memory_last_mib": 16.17
+          },
+          "procharts-app-blue": {
+            "cpu_pct_one_core": {
+              "count": 10,
+              "min": 0.0,
+              "median": 0.635,
+              "p95": 4.78,
+              "max": 4.78
+            },
+            "memory_mib": {
+              "count": 10,
+              "min": 157.4,
+              "median": 160.6,
+              "p95": 192.3,
+              "max": 192.3
+            },
+            "memory_first_mib": 184.4,
+            "memory_last_mib": 160.6
+          },
+          "realtime-dev.supabase-realtime": {
+            "cpu_pct_one_core": {
+              "count": 10,
+              "min": 0.1,
+              "median": 0.495,
+              "p95": 0.56,
+              "max": 0.56
+            },
+            "memory_mib": {
+              "count": 10,
+              "min": 214.6,
+              "median": 214.6,
+              "p95": 214.6,
+              "max": 214.6
+            },
+            "memory_first_mib": 214.6,
+            "memory_last_mib": 214.6
+          },
+          "scanner-scanner-1": {
+            "cpu_pct_one_core": {
+              "count": 10,
+              "min": 0.04,
+              "median": 8.245,
+              "p95": 11.21,
+              "max": 11.21
+            },
+            "memory_mib": {
+              "count": 10,
+              "min": 54.77,
+              "median": 54.995,
+              "p95": 204.7,
+              "max": 204.7
+            },
+            "memory_first_mib": 54.86,
+            "memory_last_mib": 203.2
+          },
+          "supabase-auth": {
+            "cpu_pct_one_core": {
+              "count": 10,
+              "min": 0.0,
+              "median": 1.185,
+              "p95": 2.53,
+              "max": 2.53
+            },
+            "memory_mib": {
+              "count": 10,
+              "min": 10.53,
+              "median": 10.565,
+              "p95": 10.58,
+              "max": 10.58
+            },
+            "memory_first_mib": 10.54,
+            "memory_last_mib": 10.58
+          },
+          "supabase-db": {
+            "cpu_pct_one_core": {
+              "count": 10,
+              "min": 0.23,
+              "median": 0.315,
+              "p95": 35.78,
+              "max": 35.78
+            },
+            "memory_mib": {
+              "count": 10,
+              "min": 341.0,
+              "median": 342.6,
+              "p95": 371.3,
+              "max": 371.3
+            },
+            "memory_first_mib": 371.3,
+            "memory_last_mib": 371.3
+          },
+          "supabase-edge-functions": {
+            "cpu_pct_one_core": {
+              "count": 10,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 0.02,
+              "max": 0.02
+            },
+            "memory_mib": {
+              "count": 10,
+              "min": 97.98,
+              "median": 97.98,
+              "p95": 97.98,
+              "max": 97.98
+            },
+            "memory_first_mib": 97.98,
+            "memory_last_mib": 97.98
+          },
+          "supabase-imgproxy": {
+            "cpu_pct_one_core": {
+              "count": 10,
+              "min": 0.0,
+              "median": 4.005,
+              "p95": 7.09,
+              "max": 7.09
+            },
+            "memory_mib": {
+              "count": 10,
+              "min": 103.4,
+              "median": 103.4,
+              "p95": 103.4,
+              "max": 103.4
+            },
+            "memory_first_mib": 103.4,
+            "memory_last_mib": 103.4
+          },
+          "supabase-kong": {
+            "cpu_pct_one_core": {
+              "count": 10,
+              "min": 0.19,
+              "median": 0.21,
+              "p95": 14.13,
+              "max": 14.13
+            },
+            "memory_mib": {
+              "count": 10,
+              "min": 325.5,
+              "median": 325.75,
+              "p95": 326.0,
+              "max": 326.0
+            },
+            "memory_first_mib": 325.5,
+            "memory_last_mib": 326.0
+          },
+          "supabase-meta": {
+            "cpu_pct_one_core": {
+              "count": 10,
+              "min": 0.26,
+              "median": 0.36,
+              "p95": 20.33,
+              "max": 20.33
+            },
+            "memory_mib": {
+              "count": 10,
+              "min": 129.5,
+              "median": 129.9,
+              "p95": 130.2,
+              "max": 130.2
+            },
+            "memory_first_mib": 130.0,
+            "memory_last_mib": 130.2
+          },
+          "supabase-pooler": {
+            "cpu_pct_one_core": {
+              "count": 10,
+              "min": 0.1,
+              "median": 0.21,
+              "p95": 0.24,
+              "max": 0.24
+            },
+            "memory_mib": {
+              "count": 10,
+              "min": 205.2,
+              "median": 205.2,
+              "p95": 205.2,
+              "max": 205.2
+            },
+            "memory_first_mib": 205.2,
+            "memory_last_mib": 205.2
+          },
+          "supabase-rest": {
+            "cpu_pct_one_core": {
+              "count": 10,
+              "min": 0.04,
+              "median": 0.075,
+              "p95": 0.09,
+              "max": 0.09
+            },
+            "memory_mib": {
+              "count": 10,
+              "min": 36.61,
+              "median": 36.61,
+              "p95": 36.61,
+              "max": 36.61
+            },
+            "memory_first_mib": 36.61,
+            "memory_last_mib": 36.61
+          },
+          "supabase-storage": {
+            "cpu_pct_one_core": {
+              "count": 10,
+              "min": 0.0,
+              "median": 1.21,
+              "p95": 2.6,
+              "max": 2.6
+            },
+            "memory_mib": {
+              "count": 10,
+              "min": 236.1,
+              "median": 236.1,
+              "p95": 236.1,
+              "max": 236.1
+            },
+            "memory_first_mib": 236.1,
+            "memory_last_mib": 236.1
+          },
+          "supabase-studio": {
+            "cpu_pct_one_core": {
+              "count": 10,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.43,
+              "max": 0.43
+            },
+            "memory_mib": {
+              "count": 10,
+              "min": 280.8,
+              "median": 280.8,
+              "p95": 281.9,
+              "max": 281.9
+            },
+            "memory_first_mib": 281.9,
+            "memory_last_mib": 280.8
+          }
+        },
+        "postgres_counter_window": {
+          "start_utc": "2026-09-12T09:58:17.485420+00:00",
+          "end_utc": "2026-09-12T09:59:17.495261+00:00"
+        },
+        "postgres_deltas": {
+          "xact_commit": 703,
+          "xact_rollback": 0,
+          "blks_read": 27869,
+          "blks_hit": 107552,
+          "tup_returned": 69403,
+          "tup_fetched": 63215,
+          "tup_inserted": 17,
+          "tup_updated": 11503,
+          "temp_bytes": 8331639,
+          "deadlocks": 0
+        },
+        "postgres_counter_reset_detected": false,
+        "postgres_connections": {
+          "count": 3,
+          "min": 28,
+          "median": 28,
+          "p95": 29,
+          "max": 29
+        },
+        "postgres_buffer_hit_pct": 79.42,
+        "log_counts": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {
+            "lines": 107
+          },
+          "scanner-scanner-1": {}
+        },
+        "log_http_statuses": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {},
+          "scanner-scanner-1": {}
+        }
+      }
+    },
+    "stocks:ramp": {
+      "browser_start_utc": "2026-09-12T10:00:29.372Z",
+      "browser_end_utc": "2026-09-12T10:02:59.491Z",
+      "browser_scenario_count": 20,
+      "server": {
+        "start_utc": "2026-09-12T10:00:37.282760+00:00",
+        "end_utc": "2026-09-12T10:02:57.298435+00:00",
+        "sample_count": 15,
+        "host_cpu_busy_pct": {
+          "count": 15,
+          "min": 10.98,
+          "median": 12.45,
+          "p95": 16.71,
+          "max": 16.71
+        },
+        "host_cpu_iowait_pct": {
+          "count": 15,
+          "min": 0.4,
+          "median": 1.37,
+          "p95": 14.36,
+          "max": 14.36
+        },
+        "host_cpu_steal_pct": {
+          "count": 15,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.03,
+          "max": 0.03
+        },
+        "available_memory_mib": {
+          "count": 15,
+          "min": 12842.148,
+          "median": 12964.707,
+          "p95": 12995.113,
+          "max": 12995.113
+        },
+        "swap_used_mib": {
+          "count": 15,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "load_1m": {
+          "count": 15,
+          "min": 0.248,
+          "median": 0.359,
+          "p95": 0.546,
+          "max": 0.546
+        },
+        "collection_ms": {
+          "count": 15,
+          "min": 2111,
+          "median": 2126,
+          "p95": 2359,
+          "max": 2359
+        },
+        "host_tcp_connection_max": {
+          "local:3000:ESTAB": 8,
+          "local:3000:LISTEN": 1,
+          "local:3001:ESTAB": 4,
+          "local:3001:LISTEN": 1,
+          "local:3001:TIME-WAIT": 4,
+          "local:5432:LISTEN": 1,
+          "local:6543:LISTEN": 1,
+          "local:8080:LISTEN": 1,
+          "local:8090:LISTEN": 1,
+          "peer:3000:ESTAB": 12,
+          "peer:3000:TIME-WAIT": 4,
+          "peer:3001:ESTAB": 4
+        },
+        "containers": {
+          "market-data-market-data-1": {
+            "cpu_pct_one_core": {
+              "count": 15,
+              "min": 0.07,
+              "median": 0.22,
+              "p95": 10.53,
+              "max": 10.53
+            },
+            "memory_mib": {
+              "count": 15,
+              "min": 65.27,
+              "median": 65.29,
+              "p95": 66.3,
+              "max": 66.3
+            },
+            "memory_first_mib": 65.27,
+            "memory_last_mib": 66.3
+          },
+          "market-data-python-runner-1": {
+            "cpu_pct_one_core": {
+              "count": 15,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 0.08,
+              "max": 0.08
+            },
+            "memory_mib": {
+              "count": 15,
+              "min": 16.17,
+              "median": 16.17,
+              "p95": 16.17,
+              "max": 16.17
+            },
+            "memory_first_mib": 16.17,
+            "memory_last_mib": 16.17
+          },
+          "procharts-app-blue": {
+            "cpu_pct_one_core": {
+              "count": 15,
+              "min": 0.0,
+              "median": 0.02,
+              "p95": 0.22,
+              "max": 0.22
+            },
+            "memory_mib": {
+              "count": 15,
+              "min": 165.4,
+              "median": 166.4,
+              "p95": 167.3,
+              "max": 167.3
+            },
+            "memory_first_mib": 165.4,
+            "memory_last_mib": 167.3
+          },
+          "realtime-dev.supabase-realtime": {
+            "cpu_pct_one_core": {
+              "count": 15,
+              "min": 0.2,
+              "median": 0.5,
+              "p95": 0.71,
+              "max": 0.71
+            },
+            "memory_mib": {
+              "count": 15,
+              "min": 214.6,
+              "median": 214.6,
+              "p95": 214.6,
+              "max": 214.6
+            },
+            "memory_first_mib": 214.6,
+            "memory_last_mib": 214.6
+          },
+          "scanner-scanner-1": {
+            "cpu_pct_one_core": {
+              "count": 15,
+              "min": 0.0,
+              "median": 0.91,
+              "p95": 11.22,
+              "max": 11.22
+            },
+            "memory_mib": {
+              "count": 15,
+              "min": 54.58,
+              "median": 54.94,
+              "p95": 203.2,
+              "max": 203.2
+            },
+            "memory_first_mib": 55.05,
+            "memory_last_mib": 188.5
+          },
+          "supabase-auth": {
+            "cpu_pct_one_core": {
+              "count": 15,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.0,
+              "max": 0.0
+            },
+            "memory_mib": {
+              "count": 15,
+              "min": 10.4,
+              "median": 10.41,
+              "p95": 10.59,
+              "max": 10.59
+            },
+            "memory_first_mib": 10.59,
+            "memory_last_mib": 10.41
+          },
+          "supabase-db": {
+            "cpu_pct_one_core": {
+              "count": 15,
+              "min": 0.23,
+              "median": 0.41,
+              "p95": 19.65,
+              "max": 19.65
+            },
+            "memory_mib": {
+              "count": 15,
+              "min": 341.1,
+              "median": 371.4,
+              "p95": 384.4,
+              "max": 384.4
+            },
+            "memory_first_mib": 371.4,
+            "memory_last_mib": 341.1
+          },
+          "supabase-edge-functions": {
+            "cpu_pct_one_core": {
+              "count": 15,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 0.02,
+              "max": 0.02
+            },
+            "memory_mib": {
+              "count": 15,
+              "min": 97.98,
+              "median": 97.98,
+              "p95": 97.98,
+              "max": 97.98
+            },
+            "memory_first_mib": 97.98,
+            "memory_last_mib": 97.98
+          },
+          "supabase-imgproxy": {
+            "cpu_pct_one_core": {
+              "count": 15,
+              "min": 0.0,
+              "median": 0.3,
+              "p95": 0.36,
+              "max": 0.36
+            },
+            "memory_mib": {
+              "count": 15,
+              "min": 103.4,
+              "median": 103.4,
+              "p95": 103.4,
+              "max": 103.4
+            },
+            "memory_first_mib": 103.4,
+            "memory_last_mib": 103.4
+          },
+          "supabase-kong": {
+            "cpu_pct_one_core": {
+              "count": 15,
+              "min": 0.18,
+              "median": 0.21,
+              "p95": 14.21,
+              "max": 14.21
+            },
+            "memory_mib": {
+              "count": 15,
+              "min": 326.3,
+              "median": 327.0,
+              "p95": 327.3,
+              "max": 327.3
+            },
+            "memory_first_mib": 326.3,
+            "memory_last_mib": 327.3
+          },
+          "supabase-meta": {
+            "cpu_pct_one_core": {
+              "count": 15,
+              "min": 0.29,
+              "median": 0.36,
+              "p95": 20.99,
+              "max": 20.99
+            },
+            "memory_mib": {
+              "count": 15,
+              "min": 129.5,
+              "median": 129.9,
+              "p95": 170.9,
+              "max": 170.9
+            },
+            "memory_first_mib": 130.0,
+            "memory_last_mib": 129.8
+          },
+          "supabase-pooler": {
+            "cpu_pct_one_core": {
+              "count": 15,
+              "min": 3.2,
+              "median": 3.4,
+              "p95": 4.39,
+              "max": 4.39
+            },
+            "memory_mib": {
+              "count": 15,
+              "min": 205.2,
+              "median": 205.2,
+              "p95": 205.2,
+              "max": 205.2
+            },
+            "memory_first_mib": 205.2,
+            "memory_last_mib": 205.2
+          },
+          "supabase-rest": {
+            "cpu_pct_one_core": {
+              "count": 15,
+              "min": 0.05,
+              "median": 0.07,
+              "p95": 0.08,
+              "max": 0.08
+            },
+            "memory_mib": {
+              "count": 15,
+              "min": 36.61,
+              "median": 36.62,
+              "p95": 36.62,
+              "max": 36.62
+            },
+            "memory_first_mib": 36.61,
+            "memory_last_mib": 36.62
+          },
+          "supabase-storage": {
+            "cpu_pct_one_core": {
+              "count": 15,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 2.58,
+              "max": 2.58
+            },
+            "memory_mib": {
+              "count": 15,
+              "min": 236.1,
+              "median": 236.2,
+              "p95": 236.2,
+              "max": 236.2
+            },
+            "memory_first_mib": 236.1,
+            "memory_last_mib": 236.2
+          },
+          "supabase-studio": {
+            "cpu_pct_one_core": {
+              "count": 15,
+              "min": 0.0,
+              "median": 0.01,
+              "p95": 11.64,
+              "max": 11.64
+            },
+            "memory_mib": {
+              "count": 15,
+              "min": 280.8,
+              "median": 280.8,
+              "p95": 280.8,
+              "max": 280.8
+            },
+            "memory_first_mib": 280.8,
+            "memory_last_mib": 280.8
+          }
+        },
+        "postgres_counter_window": {
+          "start_utc": "2026-09-12T10:00:47.499476+00:00",
+          "end_utc": "2026-09-12T10:02:47.507418+00:00"
+        },
+        "postgres_deltas": {
+          "xact_commit": 1546,
+          "xact_rollback": 0,
+          "blks_read": 55552,
+          "blks_hit": 145246,
+          "tup_returned": 261158,
+          "tup_fetched": 248921,
+          "tup_inserted": 35,
+          "tup_updated": 11790,
+          "temp_bytes": 8331876,
+          "deadlocks": 0
+        },
+        "postgres_counter_reset_detected": false,
+        "postgres_connections": {
+          "count": 5,
+          "min": 28,
+          "median": 28,
+          "p95": 28,
+          "max": 28
+        },
+        "postgres_buffer_hit_pct": 72.334,
+        "log_counts": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {
+            "lines": 206,
+            "timeout": 1
+          },
+          "scanner-scanner-1": {}
+        },
+        "log_http_statuses": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {},
+          "scanner-scanner-1": {}
+        }
+      }
+    },
+    "stocks:mixed": {
+      "browser_start_utc": "2026-09-12T10:03:50.613Z",
+      "browser_end_utc": "2026-09-12T10:05:41.475Z",
+      "browser_scenario_count": 10,
+      "server": {
+        "start_utc": "2026-09-12T10:03:57.312366+00:00",
+        "end_utc": "2026-09-12T10:05:37.303084+00:00",
+        "sample_count": 11,
+        "host_cpu_busy_pct": {
+          "count": 11,
+          "min": 10.92,
+          "median": 12.59,
+          "p95": 27.37,
+          "max": 27.37
+        },
+        "host_cpu_iowait_pct": {
+          "count": 11,
+          "min": 0.34,
+          "median": 0.57,
+          "p95": 4.22,
+          "max": 4.22
+        },
+        "host_cpu_steal_pct": {
+          "count": 11,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.03,
+          "max": 0.03
+        },
+        "available_memory_mib": {
+          "count": 11,
+          "min": 12785.469,
+          "median": 12965.977,
+          "p95": 13038.059,
+          "max": 13038.059
+        },
+        "swap_used_mib": {
+          "count": 11,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "load_1m": {
+          "count": 11,
+          "min": 0.333,
+          "median": 0.44,
+          "p95": 0.583,
+          "max": 0.583
+        },
+        "collection_ms": {
+          "count": 11,
+          "min": 2112,
+          "median": 2135,
+          "p95": 2367,
+          "max": 2367
+        },
+        "host_tcp_connection_max": {
+          "local:3000:ESTAB": 20,
+          "local:3000:LISTEN": 1,
+          "local:3001:ESTAB": 20,
+          "local:3001:LISTEN": 1,
+          "local:3001:TIME-WAIT": 13,
+          "local:5432:LISTEN": 1,
+          "local:6543:LISTEN": 1,
+          "local:8080:LISTEN": 1,
+          "local:8090:LISTEN": 1,
+          "peer:3000:ESTAB": 40,
+          "peer:3000:TIME-WAIT": 14,
+          "peer:3001:ESTAB": 20,
+          "peer:3001:TIME-WAIT": 7
+        },
+        "containers": {
+          "market-data-market-data-1": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.07,
+              "median": 7.71,
+              "p95": 22.55,
+              "max": 22.55
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 55.09,
+              "median": 57.28,
+              "p95": 99.93,
+              "max": 99.93
+            },
+            "memory_first_mib": 99.93,
+            "memory_last_mib": 56.64
+          },
+          "market-data-python-runner-1": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 0.08,
+              "max": 0.08
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 16.17,
+              "median": 16.17,
+              "p95": 16.17,
+              "max": 16.17
+            },
+            "memory_first_mib": 16.17,
+            "memory_last_mib": 16.17
+          },
+          "procharts-app-blue": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.23,
+              "max": 0.23
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 160.4,
+              "median": 164.7,
+              "p95": 195.8,
+              "max": 195.8
+            },
+            "memory_first_mib": 180.3,
+            "memory_last_mib": 165.2
+          },
+          "realtime-dev.supabase-realtime": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.41,
+              "median": 0.47,
+              "p95": 0.66,
+              "max": 0.66
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 214.6,
+              "median": 214.6,
+              "p95": 214.6,
+              "max": 214.6
+            },
+            "memory_first_mib": 214.6,
+            "memory_last_mib": 214.6
+          },
+          "scanner-scanner-1": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 0.01,
+              "p95": 10.69,
+              "max": 10.69
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 54.84,
+              "median": 56.59,
+              "p95": 210.5,
+              "max": 210.5
+            },
+            "memory_first_mib": 210.5,
+            "memory_last_mib": 54.95
+          },
+          "supabase-auth": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.0,
+              "max": 0.0
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 10.41,
+              "median": 10.41,
+              "p95": 10.42,
+              "max": 10.42
+            },
+            "memory_first_mib": 10.41,
+            "memory_last_mib": 10.41
+          },
+          "supabase-db": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.18,
+              "median": 3.66,
+              "p95": 29.39,
+              "max": 29.39
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 310.2,
+              "median": 329.8,
+              "p95": 359.6,
+              "max": 359.6
+            },
+            "memory_first_mib": 342.8,
+            "memory_last_mib": 327.9
+          },
+          "supabase-edge-functions": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 0.01,
+              "p95": 0.02,
+              "max": 0.02
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 97.98,
+              "median": 97.98,
+              "p95": 97.98,
+              "max": 97.98
+            },
+            "memory_first_mib": 97.98,
+            "memory_last_mib": 97.98
+          },
+          "supabase-imgproxy": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 3.48,
+              "p95": 6.88,
+              "max": 6.88
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 103.4,
+              "median": 103.4,
+              "p95": 105.5,
+              "max": 105.5
+            },
+            "memory_first_mib": 103.4,
+            "memory_last_mib": 103.4
+          },
+          "supabase-kong": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.19,
+              "median": 0.2,
+              "p95": 13.86,
+              "max": 13.86
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 327.7,
+              "median": 328.0,
+              "p95": 340.3,
+              "max": 340.3
+            },
+            "memory_first_mib": 327.7,
+            "memory_last_mib": 328.2
+          },
+          "supabase-meta": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.26,
+              "median": 0.36,
+              "p95": 20.88,
+              "max": 20.88
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 129.5,
+              "median": 129.8,
+              "p95": 141.1,
+              "max": 141.1
+            },
+            "memory_first_mib": 129.7,
+            "memory_last_mib": 129.9
+          },
+          "supabase-pooler": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.13,
+              "median": 0.17,
+              "p95": 0.27,
+              "max": 0.27
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 205.0,
+              "median": 205.2,
+              "p95": 205.2,
+              "max": 205.2
+            },
+            "memory_first_mib": 205.2,
+            "memory_last_mib": 205.0
+          },
+          "supabase-rest": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.05,
+              "median": 0.06,
+              "p95": 0.08,
+              "max": 0.08
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 36.62,
+              "median": 36.62,
+              "p95": 36.62,
+              "max": 36.62
+            },
+            "memory_first_mib": 36.62,
+            "memory_last_mib": 36.62
+          },
+          "supabase-storage": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 236.2,
+              "median": 236.2,
+              "p95": 236.2,
+              "max": 236.2
+            },
+            "memory_first_mib": 236.2,
+            "memory_last_mib": 236.2
+          },
+          "supabase-studio": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 0.01,
+              "p95": 12.55,
+              "max": 12.55
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 280.8,
+              "median": 280.8,
+              "p95": 280.8,
+              "max": 280.8
+            },
+            "memory_first_mib": 280.8,
+            "memory_last_mib": 280.8
+          }
+        },
+        "postgres_counter_window": {
+          "start_utc": "2026-09-12T10:04:17.536121+00:00",
+          "end_utc": "2026-09-12T10:05:17.513796+00:00"
+        },
+        "postgres_deltas": {
+          "xact_commit": 710,
+          "xact_rollback": 0,
+          "blks_read": 27741,
+          "blks_hit": 108520,
+          "tup_returned": 70790,
+          "tup_fetched": 64740,
+          "tup_inserted": 17,
+          "tup_updated": 11511,
+          "temp_bytes": 8331876,
+          "deadlocks": 0
+        },
+        "postgres_counter_reset_detected": false,
+        "postgres_connections": {
+          "count": 3,
+          "min": 28,
+          "median": 29,
+          "p95": 30,
+          "max": 30
+        },
+        "postgres_buffer_hit_pct": 79.641,
+        "log_counts": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {
+            "lines": 188
+          },
+          "scanner-scanner-1": {}
+        },
+        "log_http_statuses": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {},
+          "scanner-scanner-1": {}
+        }
+      }
+    },
+    "crypto:unique": {
+      "browser_start_utc": "2026-09-12T10:06:00.881Z",
+      "browser_end_utc": "2026-09-12T10:07:55.796Z",
+      "browser_scenario_count": 10,
+      "server": {
+        "start_utc": "2026-09-12T10:06:07.333149+00:00",
+        "end_utc": "2026-09-12T10:07:47.500541+00:00",
+        "sample_count": 11,
+        "host_cpu_busy_pct": {
+          "count": 11,
+          "min": 11.01,
+          "median": 12.84,
+          "p95": 21.86,
+          "max": 21.86
+        },
+        "host_cpu_iowait_pct": {
+          "count": 11,
+          "min": 0.67,
+          "median": 2.68,
+          "p95": 7.88,
+          "max": 7.88
+        },
+        "host_cpu_steal_pct": {
+          "count": 11,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.03,
+          "max": 0.03
+        },
+        "available_memory_mib": {
+          "count": 11,
+          "min": 12800.07,
+          "median": 12963.387,
+          "p95": 13033.73,
+          "max": 13033.73
+        },
+        "swap_used_mib": {
+          "count": 11,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "load_1m": {
+          "count": 11,
+          "min": 0.497,
+          "median": 0.758,
+          "p95": 1.018,
+          "max": 1.018
+        },
+        "collection_ms": {
+          "count": 11,
+          "min": 2116,
+          "median": 2146,
+          "p95": 2367,
+          "max": 2367
+        },
+        "host_tcp_connection_max": {
+          "local:3000:ESTAB": 20,
+          "local:3000:LISTEN": 1,
+          "local:3001:ESTAB": 18,
+          "local:3001:LISTEN": 1,
+          "local:3001:TIME-WAIT": 21,
+          "local:5432:LISTEN": 1,
+          "local:6543:LISTEN": 1,
+          "local:8080:LISTEN": 1,
+          "local:8090:LISTEN": 1,
+          "peer:3000:ESTAB": 35,
+          "peer:3000:TIME-WAIT": 15,
+          "peer:3001:ESTAB": 18,
+          "peer:3001:TIME-WAIT": 1
+        },
+        "containers": {
+          "market-data-market-data-1": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.05,
+              "median": 0.07,
+              "p95": 0.2,
+              "max": 0.2
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 57.87,
+              "median": 59.37,
+              "p95": 59.78,
+              "max": 59.78
+            },
+            "memory_first_mib": 57.87,
+            "memory_last_mib": 59.78
+          },
+          "market-data-python-runner-1": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 1.89,
+              "max": 1.89
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 16.17,
+              "median": 16.17,
+              "p95": 17.66,
+              "max": 17.66
+            },
+            "memory_first_mib": 16.17,
+            "memory_last_mib": 17.66
+          },
+          "procharts-app-blue": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 0.6,
+              "p95": 19.76,
+              "max": 19.76
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 167.1,
+              "median": 198.9,
+              "p95": 205.2,
+              "max": 205.2
+            },
+            "memory_first_mib": 198.9,
+            "memory_last_mib": 201.1
+          },
+          "realtime-dev.supabase-realtime": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.42,
+              "median": 0.5,
+              "p95": 0.58,
+              "max": 0.58
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 214.6,
+              "median": 214.6,
+              "p95": 214.6,
+              "max": 214.6
+            },
+            "memory_first_mib": 214.6,
+            "memory_last_mib": 214.6
+          },
+          "scanner-scanner-1": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 3.3,
+              "max": 3.3
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 54.75,
+              "median": 55.0,
+              "p95": 206.4,
+              "max": 206.4
+            },
+            "memory_first_mib": 206.4,
+            "memory_last_mib": 55.0
+          },
+          "supabase-auth": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.0,
+              "max": 0.0
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 10.41,
+              "median": 10.41,
+              "p95": 10.42,
+              "max": 10.42
+            },
+            "memory_first_mib": 10.41,
+            "memory_last_mib": 10.41
+          },
+          "supabase-db": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.19,
+              "median": 0.23,
+              "p95": 24.88,
+              "max": 24.88
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 339.4,
+              "median": 341.3,
+              "p95": 354.0,
+              "max": 354.0
+            },
+            "memory_first_mib": 354.0,
+            "memory_last_mib": 339.4
+          },
+          "supabase-edge-functions": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 0.02,
+              "max": 0.02
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 97.98,
+              "median": 97.98,
+              "p95": 97.98,
+              "max": 97.98
+            },
+            "memory_first_mib": 97.98,
+            "memory_last_mib": 97.98
+          },
+          "supabase-imgproxy": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.37,
+              "max": 0.37
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 103.4,
+              "median": 103.4,
+              "p95": 103.4,
+              "max": 103.4
+            },
+            "memory_first_mib": 103.4,
+            "memory_last_mib": 103.4
+          },
+          "supabase-kong": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.19,
+              "median": 0.21,
+              "p95": 14.44,
+              "max": 14.44
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 328.4,
+              "median": 329.5,
+              "p95": 329.8,
+              "max": 329.8
+            },
+            "memory_first_mib": 328.4,
+            "memory_last_mib": 329.8
+          },
+          "supabase-meta": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.31,
+              "median": 0.39,
+              "p95": 20.03,
+              "max": 20.03
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 129.5,
+              "median": 129.9,
+              "p95": 131.6,
+              "max": 131.6
+            },
+            "memory_first_mib": 130.2,
+            "memory_last_mib": 129.6
+          },
+          "supabase-pooler": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.03,
+              "median": 0.12,
+              "p95": 0.15,
+              "max": 0.15
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 205.0,
+              "median": 205.0,
+              "p95": 205.0,
+              "max": 205.0
+            },
+            "memory_first_mib": 205.0,
+            "memory_last_mib": 205.0
+          },
+          "supabase-rest": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.05,
+              "median": 0.08,
+              "p95": 0.09,
+              "max": 0.09
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 36.62,
+              "median": 36.62,
+              "p95": 36.62,
+              "max": 36.62
+            },
+            "memory_first_mib": 36.62,
+            "memory_last_mib": 36.62
+          },
+          "supabase-storage": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 236.2,
+              "median": 236.2,
+              "p95": 236.2,
+              "max": 236.2
+            },
+            "memory_first_mib": 236.2,
+            "memory_last_mib": 236.2
+          },
+          "supabase-studio": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 0.01,
+              "p95": 11.32,
+              "max": 11.32
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 280.8,
+              "median": 280.8,
+              "p95": 280.8,
+              "max": 280.8
+            },
+            "memory_first_mib": 280.8,
+            "memory_last_mib": 280.8
+          }
+        },
+        "postgres_counter_window": {
+          "start_utc": "2026-09-12T10:06:17.492398+00:00",
+          "end_utc": "2026-09-12T10:07:47.500541+00:00"
+        },
+        "postgres_deltas": {
+          "xact_commit": 1103,
+          "xact_rollback": 0,
+          "blks_read": 67,
+          "blks_hit": 102408,
+          "tup_returned": 109984,
+          "tup_fetched": 100948,
+          "tup_inserted": 1,
+          "tup_updated": 11623,
+          "temp_bytes": 8331876,
+          "deadlocks": 0
+        },
+        "postgres_counter_reset_detected": false,
+        "postgres_connections": {
+          "count": 4,
+          "min": 28,
+          "median": 28.5,
+          "p95": 29,
+          "max": 29
+        },
+        "postgres_buffer_hit_pct": 99.935,
+        "log_counts": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {
+            "lines": 147
+          },
+          "scanner-scanner-1": {}
+        },
+        "log_http_statuses": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {},
+          "scanner-scanner-1": {}
+        }
+      }
+    },
+    "stocks:unique": {
+      "browser_start_utc": "2026-09-12T10:08:08.299Z",
+      "browser_end_utc": "2026-09-12T10:09:47.118Z",
+      "browser_scenario_count": 8,
+      "server": {
+        "start_utc": "2026-09-12T10:08:17.693013+00:00",
+        "end_utc": "2026-09-12T10:09:37.329452+00:00",
+        "sample_count": 9,
+        "host_cpu_busy_pct": {
+          "count": 9,
+          "min": 10.13,
+          "median": 12.94,
+          "p95": 38.33,
+          "max": 38.33
+        },
+        "host_cpu_iowait_pct": {
+          "count": 9,
+          "min": 0.3,
+          "median": 3.28,
+          "p95": 12.24,
+          "max": 12.24
+        },
+        "host_cpu_steal_pct": {
+          "count": 9,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.07,
+          "max": 0.07
+        },
+        "available_memory_mib": {
+          "count": 9,
+          "min": 12642.027,
+          "median": 12790.727,
+          "p95": 12984.16,
+          "max": 12984.16
+        },
+        "swap_used_mib": {
+          "count": 9,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "load_1m": {
+          "count": 9,
+          "min": 1.033,
+          "median": 1.235,
+          "p95": 1.292,
+          "max": 1.292
+        },
+        "collection_ms": {
+          "count": 9,
+          "min": 2118,
+          "median": 2133,
+          "p95": 2519,
+          "max": 2519
+        },
+        "host_tcp_connection_max": {
+          "local:3000:ESTAB": 73,
+          "local:3000:LISTEN": 1,
+          "local:3001:ESTAB": 82,
+          "local:3001:LISTEN": 1,
+          "local:3001:TIME-WAIT": 38,
+          "local:5432:LISTEN": 1,
+          "local:6543:LISTEN": 1,
+          "local:8080:LISTEN": 1,
+          "local:8090:LISTEN": 1,
+          "peer:3000:ESTAB": 155,
+          "peer:3000:TIME-WAIT": 98,
+          "peer:3001:ESTAB": 82,
+          "peer:3001:TIME-WAIT": 63
+        },
+        "containers": {
+          "market-data-market-data-1": {
+            "cpu_pct_one_core": {
+              "count": 9,
+              "min": 0.07,
+              "median": 0.22,
+              "p95": 64.51,
+              "max": 64.51
+            },
+            "memory_mib": {
+              "count": 9,
+              "min": 50.15,
+              "median": 57.11,
+              "p95": 139.7,
+              "max": 139.7
+            },
+            "memory_first_mib": 128.3,
+            "memory_last_mib": 60.12
+          },
+          "market-data-python-runner-1": {
+            "cpu_pct_one_core": {
+              "count": 9,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 9,
+              "min": 16.17,
+              "median": 16.17,
+              "p95": 16.17,
+              "max": 16.17
+            },
+            "memory_first_mib": 16.17,
+            "memory_last_mib": 16.17
+          },
+          "procharts-app-blue": {
+            "cpu_pct_one_core": {
+              "count": 9,
+              "min": 0.0,
+              "median": 0.63,
+              "p95": 27.19,
+              "max": 27.19
+            },
+            "memory_mib": {
+              "count": 9,
+              "min": 173.3,
+              "median": 186.4,
+              "p95": 244.8,
+              "max": 244.8
+            },
+            "memory_first_mib": 234.2,
+            "memory_last_mib": 194.9
+          },
+          "realtime-dev.supabase-realtime": {
+            "cpu_pct_one_core": {
+              "count": 9,
+              "min": 0.39,
+              "median": 0.5,
+              "p95": 0.58,
+              "max": 0.58
+            },
+            "memory_mib": {
+              "count": 9,
+              "min": 214.6,
+              "median": 214.6,
+              "p95": 214.6,
+              "max": 214.6
+            },
+            "memory_first_mib": 214.6,
+            "memory_last_mib": 214.6
+          },
+          "scanner-scanner-1": {
+            "cpu_pct_one_core": {
+              "count": 9,
+              "min": 0.0,
+              "median": 8.72,
+              "p95": 12.2,
+              "max": 12.2
+            },
+            "memory_mib": {
+              "count": 9,
+              "min": 55.05,
+              "median": 197.4,
+              "p95": 213.3,
+              "max": 213.3
+            },
+            "memory_first_mib": 197.4,
+            "memory_last_mib": 213.3
+          },
+          "supabase-auth": {
+            "cpu_pct_one_core": {
+              "count": 9,
+              "min": 2.39,
+              "median": 2.47,
+              "p95": 2.88,
+              "max": 2.88
+            },
+            "memory_mib": {
+              "count": 9,
+              "min": 10.41,
+              "median": 10.41,
+              "p95": 10.42,
+              "max": 10.42
+            },
+            "memory_first_mib": 10.41,
+            "memory_last_mib": 10.41
+          },
+          "supabase-db": {
+            "cpu_pct_one_core": {
+              "count": 9,
+              "min": 0.14,
+              "median": 0.18,
+              "p95": 14.19,
+              "max": 14.19
+            },
+            "memory_mib": {
+              "count": 9,
+              "min": 339.7,
+              "median": 366.7,
+              "p95": 371.8,
+              "max": 371.8
+            },
+            "memory_first_mib": 366.7,
+            "memory_last_mib": 371.8
+          },
+          "supabase-edge-functions": {
+            "cpu_pct_one_core": {
+              "count": 9,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 0.02,
+              "max": 0.02
+            },
+            "memory_mib": {
+              "count": 9,
+              "min": 97.98,
+              "median": 97.98,
+              "p95": 97.98,
+              "max": 97.98
+            },
+            "memory_first_mib": 97.98,
+            "memory_last_mib": 97.98
+          },
+          "supabase-imgproxy": {
+            "cpu_pct_one_core": {
+              "count": 9,
+              "min": 0.0,
+              "median": 3.56,
+              "p95": 7.6,
+              "max": 7.6
+            },
+            "memory_mib": {
+              "count": 9,
+              "min": 103.4,
+              "median": 103.4,
+              "p95": 103.4,
+              "max": 103.4
+            },
+            "memory_first_mib": 103.4,
+            "memory_last_mib": 103.4
+          },
+          "supabase-kong": {
+            "cpu_pct_one_core": {
+              "count": 9,
+              "min": 0.2,
+              "median": 0.22,
+              "p95": 14.0,
+              "max": 14.0
+            },
+            "memory_mib": {
+              "count": 9,
+              "min": 329.9,
+              "median": 330.2,
+              "p95": 330.4,
+              "max": 330.4
+            },
+            "memory_first_mib": 329.9,
+            "memory_last_mib": 330.4
+          },
+          "supabase-meta": {
+            "cpu_pct_one_core": {
+              "count": 9,
+              "min": 0.26,
+              "median": 0.37,
+              "p95": 19.1,
+              "max": 19.1
+            },
+            "memory_mib": {
+              "count": 9,
+              "min": 129.6,
+              "median": 129.9,
+              "p95": 130.3,
+              "max": 130.3
+            },
+            "memory_first_mib": 129.9,
+            "memory_last_mib": 129.9
+          },
+          "supabase-pooler": {
+            "cpu_pct_one_core": {
+              "count": 9,
+              "min": 0.13,
+              "median": 0.16,
+              "p95": 0.21,
+              "max": 0.21
+            },
+            "memory_mib": {
+              "count": 9,
+              "min": 204.9,
+              "median": 205.0,
+              "p95": 205.1,
+              "max": 205.1
+            },
+            "memory_first_mib": 205.0,
+            "memory_last_mib": 204.9
+          },
+          "supabase-rest": {
+            "cpu_pct_one_core": {
+              "count": 9,
+              "min": 0.05,
+              "median": 0.08,
+              "p95": 0.11,
+              "max": 0.11
+            },
+            "memory_mib": {
+              "count": 9,
+              "min": 36.63,
+              "median": 36.63,
+              "p95": 36.63,
+              "max": 36.63
+            },
+            "memory_first_mib": 36.63,
+            "memory_last_mib": 36.63
+          },
+          "supabase-storage": {
+            "cpu_pct_one_core": {
+              "count": 9,
+              "min": 2.32,
+              "median": 2.41,
+              "p95": 2.56,
+              "max": 2.56
+            },
+            "memory_mib": {
+              "count": 9,
+              "min": 236.2,
+              "median": 236.2,
+              "p95": 236.2,
+              "max": 236.2
+            },
+            "memory_first_mib": 236.2,
+            "memory_last_mib": 236.2
+          },
+          "supabase-studio": {
+            "cpu_pct_one_core": {
+              "count": 9,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 9,
+              "min": 280.8,
+              "median": 280.8,
+              "p95": 280.8,
+              "max": 280.8
+            },
+            "memory_first_mib": 280.8,
+            "memory_last_mib": 280.8
+          }
+        },
+        "postgres_counter_window": {
+          "start_utc": "2026-09-12T10:08:17.693013+00:00",
+          "end_utc": "2026-09-12T10:09:17.519889+00:00"
+        },
+        "postgres_deltas": {
+          "xact_commit": 971,
+          "xact_rollback": 0,
+          "blks_read": 28022,
+          "blks_hit": 87938,
+          "tup_returned": 282960,
+          "tup_fetched": 139969,
+          "tup_inserted": 3497,
+          "tup_updated": 350,
+          "temp_bytes": 0,
+          "deadlocks": 0
+        },
+        "postgres_counter_reset_detected": false,
+        "postgres_connections": {
+          "count": 3,
+          "min": 28,
+          "median": 29,
+          "p95": 32,
+          "max": 32
+        },
+        "postgres_buffer_hit_pct": 75.835,
+        "log_counts": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {
+            "lines": 300
+          },
+          "scanner-scanner-1": {}
+        },
+        "log_http_statuses": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {},
+          "scanner-scanner-1": {}
+        }
+      }
+    },
+    "stocks:profile": {
+      "browser_start_utc": "2026-09-12T10:10:02.239Z",
+      "browser_end_utc": "2026-09-12T10:10:22.571Z",
+      "browser_scenario_count": 2,
+      "server": {
+        "start_utc": "2026-09-12T10:10:07.309394+00:00",
+        "end_utc": "2026-09-12T10:10:17.516359+00:00",
+        "sample_count": 2,
+        "host_cpu_busy_pct": {
+          "count": 2,
+          "min": 11.74,
+          "median": 12.315,
+          "p95": 12.89,
+          "max": 12.89
+        },
+        "host_cpu_iowait_pct": {
+          "count": 2,
+          "min": 0.37,
+          "median": 0.72,
+          "p95": 1.07,
+          "max": 1.07
+        },
+        "host_cpu_steal_pct": {
+          "count": 2,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "available_memory_mib": {
+          "count": 2,
+          "min": 12914.965,
+          "median": 12919.361,
+          "p95": 12923.758,
+          "max": 12923.758
+        },
+        "swap_used_mib": {
+          "count": 2,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "load_1m": {
+          "count": 2,
+          "min": 0.684,
+          "median": 0.746,
+          "p95": 0.808,
+          "max": 0.808
+        },
+        "collection_ms": {
+          "count": 2,
+          "min": 2134,
+          "median": 2237.5,
+          "p95": 2341,
+          "max": 2341
+        },
+        "host_tcp_connection_max": {
+          "local:3000:ESTAB": 11,
+          "local:3000:LISTEN": 1,
+          "local:3001:ESTAB": 4,
+          "local:3001:LISTEN": 1,
+          "local:3001:TIME-WAIT": 16,
+          "local:5432:LISTEN": 1,
+          "local:6543:LISTEN": 1,
+          "local:8080:LISTEN": 1,
+          "local:8090:LISTEN": 1,
+          "peer:3000:ESTAB": 15,
+          "peer:3000:TIME-WAIT": 57,
+          "peer:3001:ESTAB": 4
+        },
+        "containers": {
+          "market-data-market-data-1": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.25,
+              "median": 0.36,
+              "p95": 0.47,
+              "max": 0.47
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 60.88,
+              "median": 61.32,
+              "p95": 61.76,
+              "max": 61.76
+            },
+            "memory_first_mib": 60.88,
+            "memory_last_mib": 61.76
+          },
+          "market-data-python-runner-1": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.01,
+              "median": 0.04,
+              "p95": 0.07,
+              "max": 0.07
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 16.17,
+              "median": 16.17,
+              "p95": 16.17,
+              "max": 16.17
+            },
+            "memory_first_mib": 16.17,
+            "memory_last_mib": 16.17
+          },
+          "procharts-app-blue": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.66,
+              "median": 5.965,
+              "p95": 11.27,
+              "max": 11.27
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 196.7,
+              "median": 196.85,
+              "p95": 197.0,
+              "max": 197.0
+            },
+            "memory_first_mib": 196.7,
+            "memory_last_mib": 197.0
+          },
+          "realtime-dev.supabase-realtime": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.46,
+              "median": 0.54,
+              "p95": 0.62,
+              "max": 0.62
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 214.6,
+              "median": 214.6,
+              "p95": 214.6,
+              "max": 214.6
+            },
+            "memory_first_mib": 214.6,
+            "memory_last_mib": 214.6
+          },
+          "scanner-scanner-1": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.0,
+              "max": 0.0
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 55.13,
+              "median": 55.18,
+              "p95": 55.23,
+              "max": 55.23
+            },
+            "memory_first_mib": 55.13,
+            "memory_last_mib": 55.23
+          },
+          "supabase-auth": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.0,
+              "max": 0.0
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 10.41,
+              "median": 10.415,
+              "p95": 10.42,
+              "max": 10.42
+            },
+            "memory_first_mib": 10.42,
+            "memory_last_mib": 10.41
+          },
+          "supabase-db": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.17,
+              "median": 7.315,
+              "p95": 14.46,
+              "max": 14.46
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 371.8,
+              "median": 377.95,
+              "p95": 384.1,
+              "max": 384.1
+            },
+            "memory_first_mib": 384.1,
+            "memory_last_mib": 371.8
+          },
+          "supabase-edge-functions": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 97.98,
+              "median": 97.98,
+              "p95": 97.98,
+              "max": 97.98
+            },
+            "memory_first_mib": 97.98,
+            "memory_last_mib": 97.98
+          },
+          "supabase-imgproxy": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.4,
+              "median": 3.555,
+              "p95": 6.71,
+              "max": 6.71
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 103.4,
+              "median": 103.4,
+              "p95": 103.4,
+              "max": 103.4
+            },
+            "memory_first_mib": 103.4,
+            "memory_last_mib": 103.4
+          },
+          "supabase-kong": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.17,
+              "median": 0.205,
+              "p95": 0.24,
+              "max": 0.24
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 330.5,
+              "median": 330.55,
+              "p95": 330.6,
+              "max": 330.6
+            },
+            "memory_first_mib": 330.5,
+            "memory_last_mib": 330.6
+          },
+          "supabase-meta": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 19.18,
+              "median": 19.37,
+              "p95": 19.56,
+              "max": 19.56
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 130.2,
+              "median": 149.75,
+              "p95": 169.3,
+              "max": 169.3
+            },
+            "memory_first_mib": 130.2,
+            "memory_last_mib": 169.3
+          },
+          "supabase-pooler": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.16,
+              "median": 0.16,
+              "p95": 0.16,
+              "max": 0.16
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 204.9,
+              "median": 204.9,
+              "p95": 204.9,
+              "max": 204.9
+            },
+            "memory_first_mib": 204.9,
+            "memory_last_mib": 204.9
+          },
+          "supabase-rest": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.06,
+              "median": 0.06,
+              "p95": 0.06,
+              "max": 0.06
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 36.63,
+              "median": 36.63,
+              "p95": 36.63,
+              "max": 36.63
+            },
+            "memory_first_mib": 36.63,
+            "memory_last_mib": 36.63
+          },
+          "supabase-storage": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.0,
+              "max": 0.0
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 236.2,
+              "median": 236.2,
+              "p95": 236.2,
+              "max": 236.2
+            },
+            "memory_first_mib": 236.2,
+            "memory_last_mib": 236.2
+          },
+          "supabase-studio": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.0,
+              "median": 0.005,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 280.8,
+              "median": 280.8,
+              "p95": 280.8,
+              "max": 280.8
+            },
+            "memory_first_mib": 280.8,
+            "memory_last_mib": 280.8
+          }
+        },
+        "log_counts": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {
+            "lines": 36
+          },
+          "scanner-scanner-1": {}
+        },
+        "log_http_statuses": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {},
+          "scanner-scanner-1": {}
+        }
+      }
+    },
+    "stocks:observe": {
+      "browser_start_utc": "2026-09-12T10:10:45.653Z",
+      "browser_end_utc": "2026-09-12T10:12:03.133Z",
+      "browser_scenario_count": 4,
+      "server": {
+        "start_utc": "2026-09-12T10:10:47.491766+00:00",
+        "end_utc": "2026-09-12T10:11:57.292332+00:00",
+        "sample_count": 8,
+        "host_cpu_busy_pct": {
+          "count": 8,
+          "min": 11.0,
+          "median": 11.81,
+          "p95": 15.2,
+          "max": 15.2
+        },
+        "host_cpu_iowait_pct": {
+          "count": 8,
+          "min": 0.27,
+          "median": 0.99,
+          "p95": 7.42,
+          "max": 7.42
+        },
+        "host_cpu_steal_pct": {
+          "count": 8,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.07,
+          "max": 0.07
+        },
+        "available_memory_mib": {
+          "count": 8,
+          "min": 12769.02,
+          "median": 12904.455,
+          "p95": 12938.328,
+          "max": 12938.328
+        },
+        "swap_used_mib": {
+          "count": 8,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "load_1m": {
+          "count": 8,
+          "min": 0.674,
+          "median": 0.833,
+          "p95": 1.24,
+          "max": 1.24
+        },
+        "collection_ms": {
+          "count": 8,
+          "min": 2110,
+          "median": 2140.0,
+          "p95": 2341,
+          "max": 2341
+        },
+        "host_tcp_connection_max": {
+          "local:3000:ESTAB": 11,
+          "local:3000:LISTEN": 1,
+          "local:3001:ESTAB": 2,
+          "local:3001:LISTEN": 1,
+          "local:3001:TIME-WAIT": 5,
+          "local:5432:LISTEN": 1,
+          "local:6543:LISTEN": 1,
+          "local:8080:LISTEN": 1,
+          "local:8090:LISTEN": 1,
+          "peer:3000:ESTAB": 13,
+          "peer:3000:TIME-WAIT": 57,
+          "peer:3001:ESTAB": 2
+        },
+        "containers": {
+          "market-data-market-data-1": {
+            "cpu_pct_one_core": {
+              "count": 8,
+              "min": 0.12,
+              "median": 0.23,
+              "p95": 10.36,
+              "max": 10.36
+            },
+            "memory_mib": {
+              "count": 8,
+              "min": 61.89,
+              "median": 62.06,
+              "p95": 62.14,
+              "max": 62.14
+            },
+            "memory_first_mib": 61.89,
+            "memory_last_mib": 62.14
+          },
+          "market-data-python-runner-1": {
+            "cpu_pct_one_core": {
+              "count": 8,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 5.59,
+              "max": 5.59
+            },
+            "memory_mib": {
+              "count": 8,
+              "min": 16.17,
+              "median": 16.17,
+              "p95": 16.17,
+              "max": 16.17
+            },
+            "memory_first_mib": 16.17,
+            "memory_last_mib": 16.17
+          },
+          "procharts-app-blue": {
+            "cpu_pct_one_core": {
+              "count": 8,
+              "min": 0.06,
+              "median": 10.61,
+              "p95": 11.25,
+              "max": 11.25
+            },
+            "memory_mib": {
+              "count": 8,
+              "min": 196.9,
+              "median": 197.1,
+              "p95": 200.4,
+              "max": 200.4
+            },
+            "memory_first_mib": 196.9,
+            "memory_last_mib": 200.4
+          },
+          "realtime-dev.supabase-realtime": {
+            "cpu_pct_one_core": {
+              "count": 8,
+              "min": 0.47,
+              "median": 0.525,
+              "p95": 0.64,
+              "max": 0.64
+            },
+            "memory_mib": {
+              "count": 8,
+              "min": 214.6,
+              "median": 214.6,
+              "p95": 214.6,
+              "max": 214.6
+            },
+            "memory_first_mib": 214.6,
+            "memory_last_mib": 214.6
+          },
+          "scanner-scanner-1": {
+            "cpu_pct_one_core": {
+              "count": 8,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 8,
+              "min": 54.94,
+              "median": 55.085,
+              "p95": 204.6,
+              "max": 204.6
+            },
+            "memory_first_mib": 204.6,
+            "memory_last_mib": 55.04
+          },
+          "supabase-auth": {
+            "cpu_pct_one_core": {
+              "count": 8,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.0,
+              "max": 0.0
+            },
+            "memory_mib": {
+              "count": 8,
+              "min": 10.41,
+              "median": 10.41,
+              "p95": 10.41,
+              "max": 10.41
+            },
+            "memory_first_mib": 10.41,
+            "memory_last_mib": 10.41
+          },
+          "supabase-db": {
+            "cpu_pct_one_core": {
+              "count": 8,
+              "min": 0.55,
+              "median": 3.42,
+              "p95": 16.76,
+              "max": 16.76
+            },
+            "memory_mib": {
+              "count": 8,
+              "min": 371.8,
+              "median": 371.9,
+              "p95": 383.7,
+              "max": 383.7
+            },
+            "memory_first_mib": 371.8,
+            "memory_last_mib": 371.9
+          },
+          "supabase-edge-functions": {
+            "cpu_pct_one_core": {
+              "count": 8,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 0.02,
+              "max": 0.02
+            },
+            "memory_mib": {
+              "count": 8,
+              "min": 97.98,
+              "median": 97.98,
+              "p95": 97.98,
+              "max": 97.98
+            },
+            "memory_first_mib": 97.98,
+            "memory_last_mib": 97.98
+          },
+          "supabase-imgproxy": {
+            "cpu_pct_one_core": {
+              "count": 8,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.37,
+              "max": 0.37
+            },
+            "memory_mib": {
+              "count": 8,
+              "min": 103.4,
+              "median": 103.4,
+              "p95": 103.4,
+              "max": 103.4
+            },
+            "memory_first_mib": 103.4,
+            "memory_last_mib": 103.4
+          },
+          "supabase-kong": {
+            "cpu_pct_one_core": {
+              "count": 8,
+              "min": 0.17,
+              "median": 0.18,
+              "p95": 15.12,
+              "max": 15.12
+            },
+            "memory_mib": {
+              "count": 8,
+              "min": 330.9,
+              "median": 331.35,
+              "p95": 331.6,
+              "max": 331.6
+            },
+            "memory_first_mib": 330.9,
+            "memory_last_mib": 331.6
+          },
+          "supabase-meta": {
+            "cpu_pct_one_core": {
+              "count": 8,
+              "min": 0.32,
+              "median": 0.355,
+              "p95": 20.59,
+              "max": 20.59
+            },
+            "memory_mib": {
+              "count": 8,
+              "min": 129.5,
+              "median": 129.85,
+              "p95": 130.2,
+              "max": 130.2
+            },
+            "memory_first_mib": 129.8,
+            "memory_last_mib": 129.7
+          },
+          "supabase-pooler": {
+            "cpu_pct_one_core": {
+              "count": 8,
+              "min": 0.15,
+              "median": 0.19,
+              "p95": 0.26,
+              "max": 0.26
+            },
+            "memory_mib": {
+              "count": 8,
+              "min": 204.9,
+              "median": 204.9,
+              "p95": 205.0,
+              "max": 205.0
+            },
+            "memory_first_mib": 204.9,
+            "memory_last_mib": 205.0
+          },
+          "supabase-rest": {
+            "cpu_pct_one_core": {
+              "count": 8,
+              "min": 0.06,
+              "median": 0.075,
+              "p95": 0.08,
+              "max": 0.08
+            },
+            "memory_mib": {
+              "count": 8,
+              "min": 36.51,
+              "median": 36.57,
+              "p95": 36.63,
+              "max": 36.63
+            },
+            "memory_first_mib": 36.63,
+            "memory_last_mib": 36.51
+          },
+          "supabase-storage": {
+            "cpu_pct_one_core": {
+              "count": 8,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 8,
+              "min": 236.2,
+              "median": 236.2,
+              "p95": 236.2,
+              "max": 236.2
+            },
+            "memory_first_mib": 236.2,
+            "memory_last_mib": 236.2
+          },
+          "supabase-studio": {
+            "cpu_pct_one_core": {
+              "count": 8,
+              "min": 0.0,
+              "median": 6.59,
+              "p95": 12.52,
+              "max": 12.52
+            },
+            "memory_mib": {
+              "count": 8,
+              "min": 280.8,
+              "median": 280.8,
+              "p95": 282.3,
+              "max": 282.3
+            },
+            "memory_first_mib": 280.8,
+            "memory_last_mib": 280.8
+          }
+        },
+        "postgres_counter_window": {
+          "start_utc": "2026-09-12T10:10:47.491766+00:00",
+          "end_utc": "2026-09-12T10:11:47.518146+00:00"
+        },
+        "postgres_deltas": {
+          "xact_commit": 731,
+          "xact_rollback": 0,
+          "blks_read": 27718,
+          "blks_hit": 108216,
+          "tup_returned": 73364,
+          "tup_fetched": 66851,
+          "tup_inserted": 17,
+          "tup_updated": 11520,
+          "temp_bytes": 8331876,
+          "deadlocks": 0
+        },
+        "postgres_counter_reset_detected": false,
+        "postgres_connections": {
+          "count": 3,
+          "min": 28,
+          "median": 28,
+          "p95": 28,
+          "max": 28
+        },
+        "postgres_buffer_hit_pct": 79.609,
+        "log_counts": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {
+            "lines": 107
+          },
+          "scanner-scanner-1": {}
+        },
+        "log_http_statuses": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {},
+          "scanner-scanner-1": {}
+        }
+      }
+    },
+    "crypto:ramp@browser-indicators": {
+      "browser_start_utc": "2026-09-12T10:15:04.711Z",
+      "browser_end_utc": "2026-09-12T10:15:49.902Z",
+      "browser_scenario_count": 6,
+      "server": {
+        "start_utc": "2026-09-12T10:15:07.311610+00:00",
+        "end_utc": "2026-09-12T10:15:47.534382+00:00",
+        "sample_count": 5,
+        "host_cpu_busy_pct": {
+          "count": 5,
+          "min": 10.74,
+          "median": 11.62,
+          "p95": 12.37,
+          "max": 12.37
+        },
+        "host_cpu_iowait_pct": {
+          "count": 5,
+          "min": 0.23,
+          "median": 0.27,
+          "p95": 1.1,
+          "max": 1.1
+        },
+        "host_cpu_steal_pct": {
+          "count": 5,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.03,
+          "max": 0.03
+        },
+        "available_memory_mib": {
+          "count": 5,
+          "min": 12912.344,
+          "median": 12933.406,
+          "p95": 12943.879,
+          "max": 12943.879
+        },
+        "swap_used_mib": {
+          "count": 5,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "load_1m": {
+          "count": 5,
+          "min": 0.55,
+          "median": 0.77,
+          "p95": 0.815,
+          "max": 0.815
+        },
+        "collection_ms": {
+          "count": 5,
+          "min": 2108,
+          "median": 2132,
+          "p95": 2354,
+          "max": 2354
+        },
+        "host_tcp_connection_max": {
+          "local:3000:ESTAB": 6,
+          "local:3000:LISTEN": 1,
+          "local:3001:ESTAB": 6,
+          "local:3001:LISTEN": 1,
+          "local:3001:TIME-WAIT": 4,
+          "local:5432:LISTEN": 1,
+          "local:6543:LISTEN": 1,
+          "local:8080:LISTEN": 1,
+          "local:8090:LISTEN": 1,
+          "peer:3000:ESTAB": 12,
+          "peer:3000:TIME-WAIT": 13,
+          "peer:3001:ESTAB": 6,
+          "peer:3001:TIME-WAIT": 2
+        },
+        "containers": {
+          "market-data-market-data-1": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.08,
+              "median": 0.27,
+              "p95": 0.81,
+              "max": 0.81
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 61.54,
+              "median": 61.77,
+              "p95": 61.78,
+              "max": 61.78
+            },
+            "memory_first_mib": 61.54,
+            "memory_last_mib": 61.78
+          },
+          "market-data-python-runner-1": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 16.17,
+              "median": 16.17,
+              "p95": 16.17,
+              "max": 16.17
+            },
+            "memory_first_mib": 16.17,
+            "memory_last_mib": 16.17
+          },
+          "procharts-app-blue": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.25,
+              "median": 0.3,
+              "p95": 1.5,
+              "max": 1.5
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 197.4,
+              "median": 197.4,
+              "p95": 197.4,
+              "max": 197.4
+            },
+            "memory_first_mib": 197.4,
+            "memory_last_mib": 197.4
+          },
+          "realtime-dev.supabase-realtime": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.45,
+              "median": 0.49,
+              "p95": 0.57,
+              "max": 0.57
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 214.6,
+              "median": 214.6,
+              "p95": 214.6,
+              "max": 214.6
+            },
+            "memory_first_mib": 214.6,
+            "memory_last_mib": 214.6
+          },
+          "scanner-scanner-1": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 19.68,
+              "max": 19.68
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 54.97,
+              "median": 55.16,
+              "p95": 205.6,
+              "max": 205.6
+            },
+            "memory_first_mib": 54.97,
+            "memory_last_mib": 205.6
+          },
+          "supabase-auth": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.0,
+              "max": 0.0
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 10.39,
+              "median": 10.39,
+              "p95": 10.39,
+              "max": 10.39
+            },
+            "memory_first_mib": 10.39,
+            "memory_last_mib": 10.39
+          },
+          "supabase-db": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.15,
+              "median": 0.44,
+              "p95": 37.6,
+              "max": 37.6
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 372.0,
+              "median": 372.0,
+              "p95": 384.1,
+              "max": 384.1
+            },
+            "memory_first_mib": 384.1,
+            "memory_last_mib": 375.6
+          },
+          "supabase-edge-functions": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 97.98,
+              "median": 97.98,
+              "p95": 97.98,
+              "max": 97.98
+            },
+            "memory_first_mib": 97.98,
+            "memory_last_mib": 97.98
+          },
+          "supabase-imgproxy": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.36,
+              "max": 0.36
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 103.4,
+              "median": 103.4,
+              "p95": 103.4,
+              "max": 103.4
+            },
+            "memory_first_mib": 103.4,
+            "memory_last_mib": 103.4
+          },
+          "supabase-kong": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.18,
+              "median": 0.19,
+              "p95": 14.59,
+              "max": 14.59
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 332.9,
+              "median": 333.0,
+              "p95": 333.1,
+              "max": 333.1
+            },
+            "memory_first_mib": 332.9,
+            "memory_last_mib": 333.1
+          },
+          "supabase-meta": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.29,
+              "median": 0.34,
+              "p95": 0.39,
+              "max": 0.39
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 129.5,
+              "median": 129.7,
+              "p95": 130.2,
+              "max": 130.2
+            },
+            "memory_first_mib": 130.1,
+            "memory_last_mib": 129.7
+          },
+          "supabase-pooler": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.17,
+              "median": 0.21,
+              "p95": 0.29,
+              "max": 0.29
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 205.0,
+              "median": 205.0,
+              "p95": 205.0,
+              "max": 205.0
+            },
+            "memory_first_mib": 205.0,
+            "memory_last_mib": 205.0
+          },
+          "supabase-rest": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.06,
+              "median": 0.07,
+              "p95": 0.08,
+              "max": 0.08
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 36.68,
+              "median": 36.68,
+              "p95": 36.68,
+              "max": 36.68
+            },
+            "memory_first_mib": 36.68,
+            "memory_last_mib": 36.68
+          },
+          "supabase-storage": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.0,
+              "max": 0.0
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 236.2,
+              "median": 236.2,
+              "p95": 236.2,
+              "max": 236.2
+            },
+            "memory_first_mib": 236.2,
+            "memory_last_mib": 236.2
+          },
+          "supabase-studio": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 280.8,
+              "median": 280.8,
+              "p95": 280.8,
+              "max": 280.8
+            },
+            "memory_first_mib": 280.8,
+            "memory_last_mib": 280.8
+          }
+        },
+        "postgres_counter_window": {
+          "start_utc": "2026-09-12T10:15:17.516970+00:00",
+          "end_utc": "2026-09-12T10:15:47.534382+00:00"
+        },
+        "postgres_deltas": {
+          "xact_commit": 341,
+          "xact_rollback": 0,
+          "blks_read": 0,
+          "blks_hit": 83201,
+          "tup_returned": 35275,
+          "tup_fetched": 32489,
+          "tup_inserted": 1,
+          "tup_updated": 11378,
+          "temp_bytes": 8331876,
+          "deadlocks": 0
+        },
+        "postgres_counter_reset_detected": false,
+        "postgres_connections": {
+          "count": 2,
+          "min": 28,
+          "median": 29.0,
+          "p95": 30,
+          "max": 30
+        },
+        "postgres_buffer_hit_pct": 100.0,
+        "log_counts": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {
+            "lines": 75
+          },
+          "scanner-scanner-1": {}
+        },
+        "log_http_statuses": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {},
+          "scanner-scanner-1": {}
+        }
+      }
+    },
+    "crypto:ramp@browser-indicator-profile": {
+      "browser_start_utc": "2026-09-12T10:24:18.758Z",
+      "browser_end_utc": "2026-09-12T10:25:05.349Z",
+      "browser_scenario_count": 6,
+      "server": {
+        "start_utc": "2026-09-12T10:24:19.070421+00:00",
+        "end_utc": "2026-09-12T10:24:58.809277+00:00",
+        "sample_count": 5,
+        "host_cpu_busy_pct": {
+          "count": 5,
+          "min": 10.75,
+          "median": 12.69,
+          "p95": 20.15,
+          "max": 20.15
+        },
+        "host_cpu_iowait_pct": {
+          "count": 5,
+          "min": 0.23,
+          "median": 0.47,
+          "p95": 13.49,
+          "max": 13.49
+        },
+        "host_cpu_steal_pct": {
+          "count": 5,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.03,
+          "max": 0.03
+        },
+        "available_memory_mib": {
+          "count": 5,
+          "min": 12737.625,
+          "median": 12916.609,
+          "p95": 12965.324,
+          "max": 12965.324
+        },
+        "swap_used_mib": {
+          "count": 5,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "load_1m": {
+          "count": 5,
+          "min": 0.745,
+          "median": 0.821,
+          "p95": 1.019,
+          "max": 1.019
+        },
+        "collection_ms": {
+          "count": 5,
+          "min": 2145,
+          "median": 2153,
+          "p95": 2416,
+          "max": 2416
+        },
+        "host_tcp_connection_max": {
+          "local:3000:ESTAB": 11,
+          "local:3000:LISTEN": 1,
+          "local:3001:ESTAB": 6,
+          "local:3001:LISTEN": 1,
+          "local:3001:TIME-WAIT": 13,
+          "local:5432:LISTEN": 1,
+          "local:6543:LISTEN": 1,
+          "local:8080:LISTEN": 1,
+          "local:8090:LISTEN": 1,
+          "peer:3000:ESTAB": 17,
+          "peer:3000:TIME-WAIT": 4,
+          "peer:3001:ESTAB": 6,
+          "peer:3001:TIME-WAIT": 6
+        },
+        "containers": {
+          "market-data-market-data-1": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.07,
+              "median": 10.99,
+              "p95": 11.41,
+              "max": 11.41
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 94.47,
+              "median": 94.47,
+              "p95": 94.48,
+              "max": 94.48
+            },
+            "memory_first_mib": 94.48,
+            "memory_last_mib": 94.47
+          },
+          "market-data-python-runner-1": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.01,
+              "median": 0.06,
+              "p95": 0.08,
+              "max": 0.08
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 16.17,
+              "median": 16.17,
+              "p95": 16.17,
+              "max": 16.17
+            },
+            "memory_first_mib": 16.17,
+            "memory_last_mib": 16.17
+          },
+          "procharts-app-blue": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.89,
+              "median": 1.3,
+              "p95": 16.47,
+              "max": 16.47
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 180.9,
+              "median": 193.1,
+              "p95": 195.0,
+              "max": 195.0
+            },
+            "memory_first_mib": 192.7,
+            "memory_last_mib": 180.9
+          },
+          "realtime-dev.supabase-realtime": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.11,
+              "median": 0.17,
+              "p95": 0.19,
+              "max": 0.19
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 214.6,
+              "median": 214.6,
+              "p95": 214.6,
+              "max": 214.6
+            },
+            "memory_first_mib": 214.6,
+            "memory_last_mib": 214.6
+          },
+          "scanner-scanner-1": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.04,
+              "median": 0.05,
+              "p95": 4.93,
+              "max": 4.93
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 57.43,
+              "median": 57.66,
+              "p95": 211.4,
+              "max": 211.4
+            },
+            "memory_first_mib": 70.0,
+            "memory_last_mib": 57.66
+          },
+          "supabase-auth": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 11.02,
+              "median": 11.04,
+              "p95": 11.07,
+              "max": 11.07
+            },
+            "memory_first_mib": 11.02,
+            "memory_last_mib": 11.07
+          },
+          "supabase-db": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.4,
+              "median": 0.66,
+              "p95": 0.82,
+              "max": 0.82
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 340.9,
+              "median": 343.0,
+              "p95": 343.0,
+              "max": 343.0
+            },
+            "memory_first_mib": 343.0,
+            "memory_last_mib": 340.9
+          },
+          "supabase-edge-functions": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 97.98,
+              "median": 97.98,
+              "p95": 97.98,
+              "max": 97.98
+            },
+            "memory_first_mib": 97.98,
+            "memory_last_mib": 97.98
+          },
+          "supabase-imgproxy": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 6.98,
+              "max": 6.98
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 103.4,
+              "median": 103.4,
+              "p95": 103.4,
+              "max": 103.4
+            },
+            "memory_first_mib": 103.4,
+            "memory_last_mib": 103.4
+          },
+          "supabase-kong": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.2,
+              "median": 0.25,
+              "p95": 0.27,
+              "max": 0.27
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 337.3,
+              "median": 337.4,
+              "p95": 337.5,
+              "max": 337.5
+            },
+            "memory_first_mib": 337.3,
+            "memory_last_mib": 337.5
+          },
+          "supabase-meta": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.33,
+              "median": 0.36,
+              "p95": 20.2,
+              "max": 20.2
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 129.7,
+              "median": 129.9,
+              "p95": 155.8,
+              "max": 155.8
+            },
+            "memory_first_mib": 130.2,
+            "memory_last_mib": 129.9
+          },
+          "supabase-pooler": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.15,
+              "median": 0.3,
+              "p95": 0.36,
+              "max": 0.36
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 205.3,
+              "median": 205.3,
+              "p95": 205.3,
+              "max": 205.3
+            },
+            "memory_first_mib": 205.3,
+            "memory_last_mib": 205.3
+          },
+          "supabase-rest": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.06,
+              "median": 0.07,
+              "p95": 0.1,
+              "max": 0.1
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 35.89,
+              "median": 35.89,
+              "p95": 35.89,
+              "max": 35.89
+            },
+            "memory_first_mib": 35.89,
+            "memory_last_mib": 35.89
+          },
+          "supabase-storage": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.0,
+              "median": 0.01,
+              "p95": 0.02,
+              "max": 0.02
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 236.4,
+              "median": 236.4,
+              "p95": 236.4,
+              "max": 236.4
+            },
+            "memory_first_mib": 236.4,
+            "memory_last_mib": 236.4
+          },
+          "supabase-studio": {
+            "cpu_pct_one_core": {
+              "count": 5,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.0,
+              "max": 0.0
+            },
+            "memory_mib": {
+              "count": 5,
+              "min": 280.8,
+              "median": 280.8,
+              "p95": 280.8,
+              "max": 280.8
+            },
+            "memory_first_mib": 280.8,
+            "memory_last_mib": 280.8
+          }
+        },
+        "postgres_counter_window": {
+          "start_utc": "2026-09-12T10:24:19.070421+00:00",
+          "end_utc": "2026-09-12T10:24:49.073830+00:00"
+        },
+        "postgres_deltas": {
+          "xact_commit": 356,
+          "xact_rollback": 0,
+          "blks_read": 2,
+          "blks_hit": 85382,
+          "tup_returned": 47308,
+          "tup_fetched": 44466,
+          "tup_inserted": 3,
+          "tup_updated": 11382,
+          "temp_bytes": 8331876,
+          "deadlocks": 0
+        },
+        "postgres_counter_reset_detected": false,
+        "postgres_connections": {
+          "count": 2,
+          "min": 28,
+          "median": 28.5,
+          "p95": 29,
+          "max": 29
+        },
+        "postgres_buffer_hit_pct": 99.998,
+        "log_counts": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {
+            "lines": 79
+          },
+          "scanner-scanner-1": {}
+        },
+        "log_http_statuses": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {},
+          "scanner-scanner-1": {}
+        }
+      }
+    },
+    "crypto:profile@browser-indicator-profile": {
+      "browser_start_utc": "2026-09-12T10:25:12.174Z",
+      "browser_end_utc": "2026-09-12T10:25:32.909Z",
+      "browser_scenario_count": 2,
+      "server": {
+        "start_utc": "2026-09-12T10:25:19.029535+00:00",
+        "end_utc": "2026-09-12T10:25:28.778169+00:00",
+        "sample_count": 2,
+        "host_cpu_busy_pct": {
+          "count": 2,
+          "min": 12.32,
+          "median": 14.43,
+          "p95": 16.54,
+          "max": 16.54
+        },
+        "host_cpu_iowait_pct": {
+          "count": 2,
+          "min": 0.37,
+          "median": 0.455,
+          "p95": 0.54,
+          "max": 0.54
+        },
+        "host_cpu_steal_pct": {
+          "count": 2,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "available_memory_mib": {
+          "count": 2,
+          "min": 12768.461,
+          "median": 12850.988,
+          "p95": 12933.516,
+          "max": 12933.516
+        },
+        "swap_used_mib": {
+          "count": 2,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "load_1m": {
+          "count": 2,
+          "min": 0.775,
+          "median": 0.802,
+          "p95": 0.829,
+          "max": 0.829
+        },
+        "collection_ms": {
+          "count": 2,
+          "min": 2120,
+          "median": 2245.5,
+          "p95": 2371,
+          "max": 2371
+        },
+        "host_tcp_connection_max": {
+          "local:3000:ESTAB": 10,
+          "local:3000:LISTEN": 1,
+          "local:3001:ESTAB": 2,
+          "local:3001:LISTEN": 1,
+          "local:3001:TIME-WAIT": 3,
+          "local:5432:LISTEN": 1,
+          "local:6543:LISTEN": 1,
+          "local:8080:LISTEN": 1,
+          "local:8090:LISTEN": 1,
+          "peer:3000:ESTAB": 12,
+          "peer:3000:TIME-WAIT": 2,
+          "peer:3001:ESTAB": 2,
+          "peer:3001:TIME-WAIT": 1
+        },
+        "containers": {
+          "market-data-market-data-1": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.08,
+              "median": 0.18,
+              "p95": 0.28,
+              "max": 0.28
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 94.48,
+              "median": 94.48,
+              "p95": 94.48,
+              "max": 94.48
+            },
+            "memory_first_mib": 94.48,
+            "memory_last_mib": 94.48
+          },
+          "market-data-python-runner-1": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 16.17,
+              "median": 16.17,
+              "p95": 16.17,
+              "max": 16.17
+            },
+            "memory_first_mib": 16.17,
+            "memory_last_mib": 16.17
+          },
+          "procharts-app-blue": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 1.13,
+              "median": 1.565,
+              "p95": 2.0,
+              "max": 2.0
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 183.4,
+              "median": 183.8,
+              "p95": 184.2,
+              "max": 184.2
+            },
+            "memory_first_mib": 183.4,
+            "memory_last_mib": 184.2
+          },
+          "realtime-dev.supabase-realtime": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.17,
+              "median": 0.18,
+              "p95": 0.19,
+              "max": 0.19
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 214.6,
+              "median": 214.6,
+              "p95": 214.6,
+              "max": 214.6
+            },
+            "memory_first_mib": 214.6,
+            "memory_last_mib": 214.6
+          },
+          "scanner-scanner-1": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.04,
+              "median": 0.04,
+              "p95": 0.04,
+              "max": 0.04
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 57.85,
+              "median": 131.325,
+              "p95": 204.8,
+              "max": 204.8
+            },
+            "memory_first_mib": 57.85,
+            "memory_last_mib": 204.8
+          },
+          "supabase-auth": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.0,
+              "max": 0.0
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 11.07,
+              "median": 11.07,
+              "p95": 11.07,
+              "max": 11.07
+            },
+            "memory_first_mib": 11.07,
+            "memory_last_mib": 11.07
+          },
+          "supabase-db": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.27,
+              "median": 0.385,
+              "p95": 0.5,
+              "max": 0.5
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 340.9,
+              "median": 341.0,
+              "p95": 341.1,
+              "max": 341.1
+            },
+            "memory_first_mib": 341.1,
+            "memory_last_mib": 340.9
+          },
+          "supabase-edge-functions": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 97.98,
+              "median": 97.98,
+              "p95": 97.98,
+              "max": 97.98
+            },
+            "memory_first_mib": 97.98,
+            "memory_last_mib": 97.98
+          },
+          "supabase-imgproxy": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.0,
+              "median": 0.18,
+              "p95": 0.36,
+              "max": 0.36
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 103.4,
+              "median": 103.4,
+              "p95": 103.4,
+              "max": 103.4
+            },
+            "memory_first_mib": 103.4,
+            "memory_last_mib": 103.4
+          },
+          "supabase-kong": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 1.98,
+              "median": 8.42,
+              "p95": 14.86,
+              "max": 14.86
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 337.7,
+              "median": 338.45,
+              "p95": 339.2,
+              "max": 339.2
+            },
+            "memory_first_mib": 339.2,
+            "memory_last_mib": 337.7
+          },
+          "supabase-meta": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.33,
+              "median": 0.345,
+              "p95": 0.36,
+              "max": 0.36
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 130.1,
+              "median": 130.15,
+              "p95": 130.2,
+              "max": 130.2
+            },
+            "memory_first_mib": 130.1,
+            "memory_last_mib": 130.2
+          },
+          "supabase-pooler": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.15,
+              "median": 0.205,
+              "p95": 0.26,
+              "max": 0.26
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 205.3,
+              "median": 205.3,
+              "p95": 205.3,
+              "max": 205.3
+            },
+            "memory_first_mib": 205.3,
+            "memory_last_mib": 205.3
+          },
+          "supabase-rest": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.07,
+              "median": 0.075,
+              "p95": 0.08,
+              "max": 0.08
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 35.86,
+              "median": 35.86,
+              "p95": 35.86,
+              "max": 35.86
+            },
+            "memory_first_mib": 35.86,
+            "memory_last_mib": 35.86
+          },
+          "supabase-storage": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.01,
+              "median": 0.015,
+              "p95": 0.02,
+              "max": 0.02
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 236.4,
+              "median": 236.4,
+              "p95": 236.4,
+              "max": 236.4
+            },
+            "memory_first_mib": 236.4,
+            "memory_last_mib": 236.4
+          },
+          "supabase-studio": {
+            "cpu_pct_one_core": {
+              "count": 2,
+              "min": 0.01,
+              "median": 4.46,
+              "p95": 8.91,
+              "max": 8.91
+            },
+            "memory_mib": {
+              "count": 2,
+              "min": 280.8,
+              "median": 280.8,
+              "p95": 280.8,
+              "max": 280.8
+            },
+            "memory_first_mib": 280.8,
+            "memory_last_mib": 280.8
+          }
+        },
+        "log_counts": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {
+            "lines": 35
+          },
+          "scanner-scanner-1": {}
+        },
+        "log_http_statuses": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {},
+          "scanner-scanner-1": {}
+        }
+      }
+    }
+  },
+  "before_browser_scenarios": {
+    "start_utc": "2026-09-12T09:40:47.549925+00:00",
+    "end_utc": "2026-09-12T09:54:37.283243+00:00",
+    "sample_count": 84,
+    "host_cpu_busy_pct": {
+      "count": 83,
+      "min": 9.93,
+      "median": 12.04,
+      "p95": 16.25,
+      "max": 17.1
+    },
+    "host_cpu_iowait_pct": {
+      "count": 83,
+      "min": 0.2,
+      "median": 0.87,
+      "p95": 6.76,
+      "max": 12.19
+    },
+    "host_cpu_steal_pct": {
+      "count": 83,
+      "min": 0.0,
+      "median": 0.0,
+      "p95": 0.03,
+      "max": 0.03
+    },
+    "available_memory_mib": {
+      "count": 84,
+      "min": 12818.457,
+      "median": 12981.057,
+      "p95": 13032.434,
+      "max": 13051.586
+    },
+    "swap_used_mib": {
+      "count": 84,
+      "min": 0.0,
+      "median": 0.0,
+      "p95": 0.0,
+      "max": 0.0
+    },
+    "load_1m": {
+      "count": 84,
+      "min": 0.252,
+      "median": 0.543,
+      "p95": 0.956,
+      "max": 1.141
+    },
+    "collection_ms": {
+      "count": 84,
+      "min": 2106,
+      "median": 2134.0,
+      "p95": 2439,
+      "max": 2485
+    },
+    "host_tcp_connection_max": {
+      "local:3000:ESTAB": 15,
+      "local:3000:LISTEN": 1,
+      "local:3000:TIME-WAIT": 2,
+      "local:3001:ESTAB": 14,
+      "local:3001:LISTEN": 1,
+      "local:3001:TIME-WAIT": 12,
+      "local:5432:LISTEN": 1,
+      "local:6543:LISTEN": 1,
+      "local:8080:LISTEN": 1,
+      "local:8090:LISTEN": 1,
+      "peer:3000:ESTAB": 28,
+      "peer:3000:TIME-WAIT": 10,
+      "peer:3001:ESTAB": 14,
+      "peer:3001:TIME-WAIT": 3,
+      "peer:8080:TIME-WAIT": 2,
+      "peer:8090:TIME-WAIT": 1
+    },
+    "containers": {
+      "market-data-market-data-1": {
+        "cpu_pct_one_core": {
+          "count": 84,
+          "min": 0.05,
+          "median": 3.22,
+          "p95": 14.35,
+          "max": 16.06
+        },
+        "memory_mib": {
+          "count": 84,
+          "min": 65.3,
+          "median": 65.68,
+          "p95": 66.24,
+          "max": 78.26
+        },
+        "memory_first_mib": 65.3,
+        "memory_last_mib": 66.2
+      },
+      "market-data-python-runner-1": {
+        "cpu_pct_one_core": {
+          "count": 84,
+          "min": 0.01,
+          "median": 0.01,
+          "p95": 19.71,
+          "max": 22.04
+        },
+        "memory_mib": {
+          "count": 84,
+          "min": 16.17,
+          "median": 16.17,
+          "p95": 16.17,
+          "max": 26.61
+        },
+        "memory_first_mib": 16.17,
+        "memory_last_mib": 16.17
+      },
+      "procharts-app-blue": {
+        "cpu_pct_one_core": {
+          "count": 84,
+          "min": 0.0,
+          "median": 3.39,
+          "p95": 15.08,
+          "max": 19.26
+        },
+        "memory_mib": {
+          "count": 84,
+          "min": 143.8,
+          "median": 159.9,
+          "p95": 166.3,
+          "max": 168.0
+        },
+        "memory_first_mib": 155.9,
+        "memory_last_mib": 168.0
+      },
+      "realtime-dev.supabase-realtime": {
+        "cpu_pct_one_core": {
+          "count": 84,
+          "min": 0.06,
+          "median": 0.12,
+          "p95": 0.21,
+          "max": 0.63
+        },
+        "memory_mib": {
+          "count": 84,
+          "min": 214.5,
+          "median": 214.5,
+          "p95": 214.5,
+          "max": 214.6
+        },
+        "memory_first_mib": 214.5,
+        "memory_last_mib": 214.5
+      },
+      "scanner-scanner-1": {
+        "cpu_pct_one_core": {
+          "count": 84,
+          "min": 0.0,
+          "median": 0.04,
+          "p95": 11.12,
+          "max": 74.7
+        },
+        "memory_mib": {
+          "count": 84,
+          "min": 54.56,
+          "median": 54.915,
+          "p95": 204.4,
+          "max": 204.7
+        },
+        "memory_first_mib": 54.66,
+        "memory_last_mib": 54.73
+      },
+      "supabase-auth": {
+        "cpu_pct_one_core": {
+          "count": 84,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 2.49,
+          "max": 2.61
+        },
+        "memory_mib": {
+          "count": 84,
+          "min": 10.39,
+          "median": 10.47,
+          "p95": 10.98,
+          "max": 11.0
+        },
+        "memory_first_mib": 10.92,
+        "memory_last_mib": 10.56
+      },
+      "supabase-db": {
+        "cpu_pct_one_core": {
+          "count": 84,
+          "min": 0.45,
+          "median": 1.375,
+          "p95": 24.4,
+          "max": 27.99
+        },
+        "memory_mib": {
+          "count": 84,
+          "min": 340.9,
+          "median": 371.6,
+          "p95": 373.3,
+          "max": 383.7
+        },
+        "memory_first_mib": 371.6,
+        "memory_last_mib": 340.9
+      },
+      "supabase-edge-functions": {
+        "cpu_pct_one_core": {
+          "count": 84,
+          "min": 0.0,
+          "median": 0.01,
+          "p95": 0.02,
+          "max": 0.02
+        },
+        "memory_mib": {
+          "count": 84,
+          "min": 97.98,
+          "median": 97.98,
+          "p95": 97.98,
+          "max": 97.98
+        },
+        "memory_first_mib": 97.98,
+        "memory_last_mib": 97.98
+      },
+      "supabase-imgproxy": {
+        "cpu_pct_one_core": {
+          "count": 84,
+          "min": 0.0,
+          "median": 0.32,
+          "p95": 6.71,
+          "max": 8.41
+        },
+        "memory_mib": {
+          "count": 84,
+          "min": 103.3,
+          "median": 103.4,
+          "p95": 103.4,
+          "max": 103.4
+        },
+        "memory_first_mib": 103.3,
+        "memory_last_mib": 103.4
+      },
+      "supabase-kong": {
+        "cpu_pct_one_core": {
+          "count": 84,
+          "min": 0.17,
+          "median": 0.22,
+          "p95": 15.22,
+          "max": 19.05
+        },
+        "memory_mib": {
+          "count": 84,
+          "min": 317.9,
+          "median": 320.15,
+          "p95": 324.2,
+          "max": 336.8
+        },
+        "memory_first_mib": 317.9,
+        "memory_last_mib": 324.2
+      },
+      "supabase-meta": {
+        "cpu_pct_one_core": {
+          "count": 84,
+          "min": 0.29,
+          "median": 0.365,
+          "p95": 21.68,
+          "max": 22.89
+        },
+        "memory_mib": {
+          "count": 84,
+          "min": 129.3,
+          "median": 129.7,
+          "p95": 130.1,
+          "max": 142.9
+        },
+        "memory_first_mib": 129.7,
+        "memory_last_mib": 129.6
+      },
+      "supabase-pooler": {
+        "cpu_pct_one_core": {
+          "count": 84,
+          "min": 0.07,
+          "median": 0.2,
+          "p95": 0.29,
+          "max": 0.34
+        },
+        "memory_mib": {
+          "count": 84,
+          "min": 205.1,
+          "median": 205.2,
+          "p95": 205.2,
+          "max": 205.2
+        },
+        "memory_first_mib": 205.1,
+        "memory_last_mib": 205.2
+      },
+      "supabase-rest": {
+        "cpu_pct_one_core": {
+          "count": 84,
+          "min": 0.05,
+          "median": 0.07,
+          "p95": 0.08,
+          "max": 0.09
+        },
+        "memory_mib": {
+          "count": 84,
+          "min": 36.16,
+          "median": 36.17,
+          "p95": 36.47,
+          "max": 36.47
+        },
+        "memory_first_mib": 36.16,
+        "memory_last_mib": 36.46
+      },
+      "supabase-storage": {
+        "cpu_pct_one_core": {
+          "count": 84,
+          "min": 0.0,
+          "median": 0.01,
+          "p95": 2.53,
+          "max": 2.96
+        },
+        "memory_mib": {
+          "count": 84,
+          "min": 235.9,
+          "median": 236.1,
+          "p95": 236.1,
+          "max": 236.1
+        },
+        "memory_first_mib": 235.9,
+        "memory_last_mib": 236.1
+      },
+      "supabase-studio": {
+        "cpu_pct_one_core": {
+          "count": 84,
+          "min": 0.0,
+          "median": 0.01,
+          "p95": 11.65,
+          "max": 13.15
+        },
+        "memory_mib": {
+          "count": 84,
+          "min": 280.7,
+          "median": 280.7,
+          "p95": 280.8,
+          "max": 281.3
+        },
+        "memory_first_mib": 280.7,
+        "memory_last_mib": 280.8
+      }
+    },
+    "postgres_counter_window": {
+      "start_utc": "2026-09-12T09:40:47.549925+00:00",
+      "end_utc": "2026-09-12T09:54:17.499843+00:00"
+    },
+    "postgres_deltas": {
+      "xact_commit": 10344,
+      "xact_rollback": 0,
+      "blks_read": 365280,
+      "blks_hit": 1430677,
+      "tup_returned": 991106,
+      "tup_fetched": 906976,
+      "tup_inserted": 236,
+      "tup_updated": 150101,
+      "temp_bytes": 108309422,
+      "deadlocks": 0
+    },
+    "postgres_counter_reset_detected": false,
+    "postgres_connections": {
+      "count": 28,
+      "min": 28,
+      "median": 28.0,
+      "p95": 29,
+      "max": 29
+    },
+    "postgres_buffer_hit_pct": 79.661,
+    "log_counts": {
+      "procharts-app-blue": {},
+      "market-data-market-data-1": {
+        "lines": 1038
+      },
+      "scanner-scanner-1": {}
+    },
+    "log_http_statuses": {
+      "procharts-app-blue": {},
+      "market-data-market-data-1": {},
+      "scanner-scanner-1": {}
+    }
+  },
+  "api_suites": {
+    "stocks": {
+      "api_start_utc": "2026-09-12T10:18:27.878Z",
+      "api_end_utc": "2026-09-12T10:20:25.244Z",
+      "completed_requests": 99,
+      "http_statuses": {
+        "200": 99
+      },
+      "server": {
+        "start_utc": "2026-09-12T10:18:37.302154+00:00",
+        "end_utc": "2026-09-12T10:20:17.522290+00:00",
+        "sample_count": 11,
+        "host_cpu_busy_pct": {
+          "count": 11,
+          "min": 12.2,
+          "median": 15.33,
+          "p95": 19.16,
+          "max": 19.16
+        },
+        "host_cpu_iowait_pct": {
+          "count": 11,
+          "min": 0.6,
+          "median": 2.35,
+          "p95": 7.2,
+          "max": 7.2
+        },
+        "host_cpu_steal_pct": {
+          "count": 11,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.07,
+          "max": 0.07
+        },
+        "available_memory_mib": {
+          "count": 11,
+          "min": 12783.117,
+          "median": 12898.941,
+          "p95": 12950.559,
+          "max": 12950.559
+        },
+        "swap_used_mib": {
+          "count": 11,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "load_1m": {
+          "count": 11,
+          "min": 0.415,
+          "median": 0.581,
+          "p95": 0.838,
+          "max": 0.838
+        },
+        "collection_ms": {
+          "count": 11,
+          "min": 2117,
+          "median": 2137,
+          "p95": 2343,
+          "max": 2343
+        },
+        "host_tcp_connection_max": {
+          "local:3000:ESTAB": 2,
+          "local:3000:LISTEN": 1,
+          "local:3001:ESTAB": 2,
+          "local:3001:LISTEN": 1,
+          "local:5432:LISTEN": 1,
+          "local:6543:LISTEN": 1,
+          "local:8080:LISTEN": 1,
+          "local:8090:LISTEN": 1,
+          "peer:3000:ESTAB": 4,
+          "peer:3000:TIME-WAIT": 7,
+          "peer:3001:ESTAB": 2
+        },
+        "containers": {
+          "market-data-market-data-1": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 1.0,
+              "median": 1.36,
+              "p95": 28.65,
+              "max": 28.65
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 72.46,
+              "median": 94.3,
+              "p95": 94.75,
+              "max": 94.75
+            },
+            "memory_first_mib": 72.46,
+            "memory_last_mib": 94.3
+          },
+          "market-data-python-runner-1": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.01,
+              "median": 0.01,
+              "p95": 0.02,
+              "max": 0.02
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 16.17,
+              "median": 16.17,
+              "p95": 16.17,
+              "max": 16.17
+            },
+            "memory_first_mib": 16.17,
+            "memory_last_mib": 16.17
+          },
+          "procharts-app-blue": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.7,
+              "median": 0.86,
+              "p95": 2.73,
+              "max": 2.73
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 185.6,
+              "median": 193.9,
+              "p95": 210.0,
+              "max": 210.0
+            },
+            "memory_first_mib": 185.6,
+            "memory_last_mib": 210.0
+          },
+          "realtime-dev.supabase-realtime": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.06,
+              "median": 0.45,
+              "p95": 0.53,
+              "max": 0.53
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 214.6,
+              "median": 214.6,
+              "p95": 214.6,
+              "max": 214.6
+            },
+            "memory_first_mib": 214.6,
+            "memory_last_mib": 214.6
+          },
+          "scanner-scanner-1": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.03,
+              "median": 8.02,
+              "p95": 11.35,
+              "max": 11.35
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 54.98,
+              "median": 68.45,
+              "p95": 191.6,
+              "max": 191.6
+            },
+            "memory_first_mib": 55.22,
+            "memory_last_mib": 191.6
+          },
+          "supabase-auth": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 2.67,
+              "max": 2.67
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 10.4,
+              "median": 10.42,
+              "p95": 10.99,
+              "max": 10.99
+            },
+            "memory_first_mib": 10.99,
+            "memory_last_mib": 10.42
+          },
+          "supabase-db": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.73,
+              "median": 1.77,
+              "p95": 13.88,
+              "max": 13.88
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 311.6,
+              "median": 343.4,
+              "p95": 372.9,
+              "max": 372.9
+            },
+            "memory_first_mib": 370.2,
+            "memory_last_mib": 329.1
+          },
+          "supabase-edge-functions": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 0.01,
+              "p95": 0.02,
+              "max": 0.02
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 97.98,
+              "median": 97.98,
+              "p95": 97.98,
+              "max": 97.98
+            },
+            "memory_first_mib": 97.98,
+            "memory_last_mib": 97.98
+          },
+          "supabase-imgproxy": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 0.35,
+              "p95": 6.93,
+              "max": 6.93
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 103.4,
+              "median": 103.4,
+              "p95": 103.4,
+              "max": 103.4
+            },
+            "memory_first_mib": 103.4,
+            "memory_last_mib": 103.4
+          },
+          "supabase-kong": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.17,
+              "median": 0.19,
+              "p95": 14.67,
+              "max": 14.67
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 334.3,
+              "median": 334.6,
+              "p95": 334.9,
+              "max": 334.9
+            },
+            "memory_first_mib": 334.3,
+            "memory_last_mib": 334.9
+          },
+          "supabase-meta": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.33,
+              "median": 0.35,
+              "p95": 19.84,
+              "max": 19.84
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 130.2,
+              "median": 130.2,
+              "p95": 148.3,
+              "max": 148.3
+            },
+            "memory_first_mib": 130.7,
+            "memory_last_mib": 130.2
+          },
+          "supabase-pooler": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.07,
+              "median": 0.11,
+              "p95": 0.19,
+              "max": 0.19
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 205.0,
+              "median": 205.0,
+              "p95": 205.0,
+              "max": 205.0
+            },
+            "memory_first_mib": 205.0,
+            "memory_last_mib": 205.0
+          },
+          "supabase-rest": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.05,
+              "median": 0.07,
+              "p95": 0.09,
+              "max": 0.09
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 36.74,
+              "median": 36.74,
+              "p95": 36.74,
+              "max": 36.74
+            },
+            "memory_first_mib": 36.74,
+            "memory_last_mib": 36.74
+          },
+          "supabase-storage": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 2.52,
+              "max": 2.52
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 236.3,
+              "median": 236.3,
+              "p95": 236.3,
+              "max": 236.3
+            },
+            "memory_first_mib": 236.3,
+            "memory_last_mib": 236.3
+          },
+          "supabase-studio": {
+            "cpu_pct_one_core": {
+              "count": 11,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 11,
+              "min": 280.8,
+              "median": 280.8,
+              "p95": 280.8,
+              "max": 280.8
+            },
+            "memory_first_mib": 280.8,
+            "memory_last_mib": 280.8
+          }
+        },
+        "postgres_counter_window": {
+          "start_utc": "2026-09-12T10:18:47.509070+00:00",
+          "end_utc": "2026-09-12T10:20:17.522290+00:00"
+        },
+        "postgres_deltas": {
+          "xact_commit": 1699,
+          "xact_rollback": 0,
+          "blks_read": 55792,
+          "blks_hit": 269705,
+          "tup_returned": 369143,
+          "tup_fetched": 357876,
+          "tup_inserted": 4492,
+          "tup_updated": 23195,
+          "temp_bytes": 16663752,
+          "deadlocks": 0
+        },
+        "postgres_counter_reset_detected": false,
+        "postgres_connections": {
+          "count": 4,
+          "min": 28,
+          "median": 28.5,
+          "p95": 29,
+          "max": 29
+        },
+        "postgres_buffer_hit_pct": 82.859,
+        "log_counts": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {
+            "lines": 315
+          },
+          "scanner-scanner-1": {}
+        },
+        "log_http_statuses": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {},
+          "scanner-scanner-1": {}
+        }
+      }
+    },
+    "crypto": {
+      "api_start_utc": "2026-09-12T10:21:02.050Z",
+      "api_end_utc": "2026-09-12T10:22:07.443Z",
+      "completed_requests": 66,
+      "http_statuses": {
+        "200": 66
+      },
+      "server": {
+        "start_utc": "2026-09-12T10:21:08.807165+00:00",
+        "end_utc": "2026-09-12T10:21:58.788990+00:00",
+        "sample_count": 6,
+        "host_cpu_busy_pct": {
+          "count": 6,
+          "min": 10.57,
+          "median": 12.085,
+          "p95": 16.8,
+          "max": 16.8
+        },
+        "host_cpu_iowait_pct": {
+          "count": 6,
+          "min": 0.54,
+          "median": 0.875,
+          "p95": 2.68,
+          "max": 2.68
+        },
+        "host_cpu_steal_pct": {
+          "count": 6,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "available_memory_mib": {
+          "count": 6,
+          "min": 12744.02,
+          "median": 12906.707,
+          "p95": 12928.141,
+          "max": 12928.141
+        },
+        "swap_used_mib": {
+          "count": 6,
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "load_1m": {
+          "count": 6,
+          "min": 0.428,
+          "median": 0.828,
+          "p95": 1.164,
+          "max": 1.164
+        },
+        "collection_ms": {
+          "count": 6,
+          "min": 2116,
+          "median": 2144.5,
+          "p95": 2347,
+          "max": 2347
+        },
+        "host_tcp_connection_max": {
+          "local:3000:ESTAB": 2,
+          "local:3000:LISTEN": 1,
+          "local:3001:ESTAB": 2,
+          "local:3001:LISTEN": 1,
+          "local:3001:TIME-WAIT": 1,
+          "local:5432:LISTEN": 1,
+          "local:6543:LISTEN": 1,
+          "local:8080:LISTEN": 1,
+          "local:8090:LISTEN": 1,
+          "peer:3000:ESTAB": 4,
+          "peer:3001:ESTAB": 2
+        },
+        "containers": {
+          "market-data-market-data-1": {
+            "cpu_pct_one_core": {
+              "count": 6,
+              "min": 0.39,
+              "median": 8.72,
+              "p95": 10.78,
+              "max": 10.78
+            },
+            "memory_mib": {
+              "count": 6,
+              "min": 94.2,
+              "median": 94.33,
+              "p95": 94.34,
+              "max": 94.34
+            },
+            "memory_first_mib": 94.2,
+            "memory_last_mib": 94.34
+          },
+          "market-data-python-runner-1": {
+            "cpu_pct_one_core": {
+              "count": 6,
+              "min": 0.01,
+              "median": 6.33,
+              "p95": 21.81,
+              "max": 21.81
+            },
+            "memory_mib": {
+              "count": 6,
+              "min": 16.17,
+              "median": 16.17,
+              "p95": 26.6,
+              "max": 26.6
+            },
+            "memory_first_mib": 16.17,
+            "memory_last_mib": 16.17
+          },
+          "procharts-app-blue": {
+            "cpu_pct_one_core": {
+              "count": 6,
+              "min": 0.59,
+              "median": 0.665,
+              "p95": 1.43,
+              "max": 1.43
+            },
+            "memory_mib": {
+              "count": 6,
+              "min": 210.0,
+              "median": 210.75,
+              "p95": 211.8,
+              "max": 211.8
+            },
+            "memory_first_mib": 210.0,
+            "memory_last_mib": 211.8
+          },
+          "realtime-dev.supabase-realtime": {
+            "cpu_pct_one_core": {
+              "count": 6,
+              "min": 0.12,
+              "median": 0.175,
+              "p95": 0.18,
+              "max": 0.18
+            },
+            "memory_mib": {
+              "count": 6,
+              "min": 214.6,
+              "median": 214.6,
+              "p95": 214.6,
+              "max": 214.6
+            },
+            "memory_first_mib": 214.6,
+            "memory_last_mib": 214.6
+          },
+          "scanner-scanner-1": {
+            "cpu_pct_one_core": {
+              "count": 6,
+              "min": 0.0,
+              "median": 0.0,
+              "p95": 14.24,
+              "max": 14.24
+            },
+            "memory_mib": {
+              "count": 6,
+              "min": 54.97,
+              "median": 56.185,
+              "p95": 204.7,
+              "max": 204.7
+            },
+            "memory_first_mib": 57.18,
+            "memory_last_mib": 55.19
+          },
+          "supabase-auth": {
+            "cpu_pct_one_core": {
+              "count": 6,
+              "min": 0.0,
+              "median": 1.255,
+              "p95": 2.55,
+              "max": 2.55
+            },
+            "memory_mib": {
+              "count": 6,
+              "min": 10.47,
+              "median": 10.47,
+              "p95": 10.47,
+              "max": 10.47
+            },
+            "memory_first_mib": 10.47,
+            "memory_last_mib": 10.47
+          },
+          "supabase-db": {
+            "cpu_pct_one_core": {
+              "count": 6,
+              "min": 0.27,
+              "median": 0.665,
+              "p95": 4.93,
+              "max": 4.93
+            },
+            "memory_mib": {
+              "count": 6,
+              "min": 329.2,
+              "median": 341.4,
+              "p95": 342.2,
+              "max": 342.2
+            },
+            "memory_first_mib": 329.2,
+            "memory_last_mib": 340.6
+          },
+          "supabase-edge-functions": {
+            "cpu_pct_one_core": {
+              "count": 6,
+              "min": 0.0,
+              "median": 0.01,
+              "p95": 0.01,
+              "max": 0.01
+            },
+            "memory_mib": {
+              "count": 6,
+              "min": 97.98,
+              "median": 97.98,
+              "p95": 97.98,
+              "max": 97.98
+            },
+            "memory_first_mib": 97.98,
+            "memory_last_mib": 97.98
+          },
+          "supabase-imgproxy": {
+            "cpu_pct_one_core": {
+              "count": 6,
+              "min": 0.0,
+              "median": 0.345,
+              "p95": 0.36,
+              "max": 0.36
+            },
+            "memory_mib": {
+              "count": 6,
+              "min": 103.4,
+              "median": 103.4,
+              "p95": 103.4,
+              "max": 103.4
+            },
+            "memory_first_mib": 103.4,
+            "memory_last_mib": 103.4
+          },
+          "supabase-kong": {
+            "cpu_pct_one_core": {
+              "count": 6,
+              "min": 0.23,
+              "median": 0.64,
+              "p95": 14.49,
+              "max": 14.49
+            },
+            "memory_mib": {
+              "count": 6,
+              "min": 335.1,
+              "median": 335.25,
+              "p95": 335.4,
+              "max": 335.4
+            },
+            "memory_first_mib": 335.1,
+            "memory_last_mib": 335.4
+          },
+          "supabase-meta": {
+            "cpu_pct_one_core": {
+              "count": 6,
+              "min": 0.33,
+              "median": 0.34,
+              "p95": 0.39,
+              "max": 0.39
+            },
+            "memory_mib": {
+              "count": 6,
+              "min": 129.5,
+              "median": 129.95,
+              "p95": 130.2,
+              "max": 130.2
+            },
+            "memory_first_mib": 129.9,
+            "memory_last_mib": 129.6
+          },
+          "supabase-pooler": {
+            "cpu_pct_one_core": {
+              "count": 6,
+              "min": 0.17,
+              "median": 0.24,
+              "p95": 0.41,
+              "max": 0.41
+            },
+            "memory_mib": {
+              "count": 6,
+              "min": 205.0,
+              "median": 205.0,
+              "p95": 205.0,
+              "max": 205.0
+            },
+            "memory_first_mib": 205.0,
+            "memory_last_mib": 205.0
+          },
+          "supabase-rest": {
+            "cpu_pct_one_core": {
+              "count": 6,
+              "min": 0.06,
+              "median": 0.075,
+              "p95": 0.08,
+              "max": 0.08
+            },
+            "memory_mib": {
+              "count": 6,
+              "min": 36.75,
+              "median": 36.75,
+              "p95": 36.75,
+              "max": 36.75
+            },
+            "memory_first_mib": 36.75,
+            "memory_last_mib": 36.75
+          },
+          "supabase-storage": {
+            "cpu_pct_one_core": {
+              "count": 6,
+              "min": 0.02,
+              "median": 2.41,
+              "p95": 2.63,
+              "max": 2.63
+            },
+            "memory_mib": {
+              "count": 6,
+              "min": 236.3,
+              "median": 236.3,
+              "p95": 236.4,
+              "max": 236.4
+            },
+            "memory_first_mib": 236.3,
+            "memory_last_mib": 236.3
+          },
+          "supabase-studio": {
+            "cpu_pct_one_core": {
+              "count": 6,
+              "min": 0.0,
+              "median": 0.005,
+              "p95": 0.02,
+              "max": 0.02
+            },
+            "memory_mib": {
+              "count": 6,
+              "min": 280.8,
+              "median": 280.8,
+              "p95": 280.8,
+              "max": 280.8
+            },
+            "memory_first_mib": 280.8,
+            "memory_last_mib": 280.8
+          }
+        },
+        "postgres_counter_window": {
+          "start_utc": "2026-09-12T10:21:19.000214+00:00",
+          "end_utc": "2026-09-12T10:21:48.998303+00:00"
+        },
+        "postgres_deltas": {
+          "xact_commit": 384,
+          "xact_rollback": 0,
+          "blks_read": 0,
+          "blks_hit": 8132,
+          "tup_returned": 33316,
+          "tup_fetched": 30656,
+          "tup_inserted": 0,
+          "tup_updated": 123,
+          "temp_bytes": 0,
+          "deadlocks": 0
+        },
+        "postgres_counter_reset_detected": false,
+        "postgres_connections": {
+          "count": 2,
+          "min": 28,
+          "median": 28.5,
+          "p95": 29,
+          "max": 29
+        },
+        "postgres_buffer_hit_pct": 100.0,
+        "log_counts": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {
+            "lines": 72
+          },
+          "scanner-scanner-1": {}
+        },
+        "log_http_statuses": {
+          "procharts-app-blue": {},
+          "market-data-market-data-1": {},
+          "scanner-scanner-1": {}
+        }
+      }
+    }
+  },
+  "query_stats_window": {
+    "start_utc": "2026-09-12T09:43:32.039650+00:00",
+    "end_utc": "2026-09-12T10:32:01.481372+00:00",
+    "limit_per_snapshot": 120,
+    "deltas": [
+      {
+        "queryid": "-3449634049990650059",
+        "operation": "INSERT",
+        "relations": [
+          "public.scanner_fundamentals",
+          "set",
+          "unnest"
+        ],
+        "calls": 45,
+        "execution_ms": 24506.086,
+        "mean_ms": 544.58,
+        "rows": 507465,
+        "rows_per_call": 11277.0,
+        "shared_blks_read": 0,
+        "temp_bytes_written": 375275520
+      },
+      {
+        "queryid": "8526475441766500954",
+        "operation": "SELECT",
+        "relations": [
+          "public.market_candles"
+        ],
+        "calls": 6353,
+        "execution_ms": 3622.488,
+        "mean_ms": 0.57,
+        "rows": 345053,
+        "rows_per_call": 54.313,
+        "shared_blks_read": 222,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "-2591756861762265426",
+        "operation": "SELECT",
+        "relations": [
+          "public.market_candles"
+        ],
+        "calls": 844,
+        "execution_ms": 3517.577,
+        "mean_ms": 4.168,
+        "rows": 137154,
+        "rows_per_call": 162.505,
+        "shared_blks_read": 268,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "6386978541979028682",
+        "operation": "INSERT",
+        "relations": [
+          "public.market_candles",
+          "row",
+          "set",
+          "unnest"
+        ],
+        "calls": 3211,
+        "execution_ms": 3124.827,
+        "mean_ms": 0.973,
+        "rows": 20507,
+        "rows_per_call": 6.386,
+        "shared_blks_read": 125,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "3828746010097328001",
+        "operation": "INSERT",
+        "relations": [
+          "public.scanner_metrics",
+          "set",
+          "unnest"
+        ],
+        "calls": 20,
+        "execution_ms": 2535.74,
+        "mean_ms": 126.787,
+        "rows": 20,
+        "rows_per_call": 1.0,
+        "shared_blks_read": 121,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "709987781170055079",
+        "operation": "INSERT",
+        "relations": [
+          "public.market_fetch_windows",
+          "set"
+        ],
+        "calls": 3442,
+        "execution_ms": 1576.616,
+        "mean_ms": 0.458,
+        "rows": 3219,
+        "rows_per_call": 0.935,
+        "shared_blks_read": 21,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "7043189407495627465",
+        "operation": "SELECT",
+        "relations": [
+          "public.market_candles",
+          "unnest"
+        ],
+        "calls": 894,
+        "execution_ms": 795.723,
+        "mean_ms": 0.89,
+        "rows": 0,
+        "rows_per_call": 0.0,
+        "shared_blks_read": 0,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "2832061784630223444",
+        "operation": "DELETE",
+        "relations": [
+          "public.market_candles",
+          "unnest"
+        ],
+        "calls": 894,
+        "execution_ms": 776.35,
+        "mean_ms": 0.868,
+        "rows": 1,
+        "rows_per_call": 0.001,
+        "shared_blks_read": 0,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "-7467209304591924609",
+        "operation": "WITH",
+        "relations": [
+          "lateral",
+          "public.market_candles",
+          "requested",
+          "unnest"
+        ],
+        "calls": 20,
+        "execution_ms": 417.748,
+        "mean_ms": 20.887,
+        "rows": 43472,
+        "rows_per_call": 2173.6,
+        "shared_blks_read": 535,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "-8690854478531253309",
+        "operation": "WITH",
+        "relations": [
+          "information_schema.columns",
+          "pg_catalog.pg_constraint",
+          "pg_catalog.pg_trigger",
+          "run_columns",
+          "run_constraints"
+        ],
+        "calls": 567,
+        "execution_ms": 340.034,
+        "mean_ms": 0.6,
+        "rows": 567,
+        "rows_per_call": 1.0,
+        "shared_blks_read": 0,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "-980252834369407804",
+        "operation": "INSERT",
+        "relations": [
+          "public.market_ingestion_state",
+          "set"
+        ],
+        "calls": 3211,
+        "execution_ms": 266.32,
+        "mean_ms": 0.083,
+        "rows": 3173,
+        "rows_per_call": 0.988,
+        "shared_blks_read": 15,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "-4774199272808007787",
+        "operation": "UPDATE",
+        "relations": [
+          "public.market_fetch_windows"
+        ],
+        "calls": 3218,
+        "execution_ms": 244.944,
+        "mean_ms": 0.076,
+        "rows": 3218,
+        "rows_per_call": 1.0,
+        "shared_blks_read": 1,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "5024535162331277587",
+        "operation": "SELECT",
+        "relations": [
+          "public.market_candles"
+        ],
+        "calls": 3,
+        "execution_ms": 217.059,
+        "mean_ms": 72.353,
+        "rows": 3,
+        "rows_per_call": 1.0,
+        "shared_blks_read": 137,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "-1167407037778035823",
+        "operation": "WITH",
+        "relations": [
+          "public.symbol_directory"
+        ],
+        "calls": 13,
+        "execution_ms": 194.769,
+        "mean_ms": 14.982,
+        "rows": 105,
+        "rows_per_call": 8.077,
+        "shared_blks_read": 11,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "9091617631174264157",
+        "operation": "INSERT",
+        "relations": [
+          "public.market_fetch_windows",
+          "set"
+        ],
+        "calls": 2318,
+        "execution_ms": 178.622,
+        "mean_ms": 0.077,
+        "rows": 2318,
+        "rows_per_call": 1.0,
+        "shared_blks_read": 3,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "-1831853979929071038",
+        "operation": "SELECT",
+        "relations": [
+          "public.symbol_directory"
+        ],
+        "calls": 13,
+        "execution_ms": 104.251,
+        "mean_ms": 8.019,
+        "rows": 13,
+        "rows_per_call": 1.0,
+        "shared_blks_read": 0,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "-925356584315401048",
+        "operation": "SELECT",
+        "relations": [
+          "public.strategy_backtest_runs"
+        ],
+        "calls": 2883,
+        "execution_ms": 83.321,
+        "mean_ms": 0.029,
+        "rows": 0,
+        "rows_per_call": 0.0,
+        "shared_blks_read": 0,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "-6615060762634791449",
+        "operation": "UPDATE",
+        "relations": [
+          "public.scanner_refresh_queue",
+          "skip"
+        ],
+        "calls": 592,
+        "execution_ms": 61.633,
+        "mean_ms": 0.104,
+        "rows": 20,
+        "rows_per_call": 0.034,
+        "shared_blks_read": 0,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "-3220520265199759858",
+        "operation": "UPDATE",
+        "relations": [
+          "public.strategy_backtest_runs"
+        ],
+        "calls": 2883,
+        "execution_ms": 44.04,
+        "mean_ms": 0.015,
+        "rows": 0,
+        "rows_per_call": 0.0,
+        "shared_blks_read": 0,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "5051582710308112770",
+        "operation": "WITH",
+        "relations": [
+          "candidate",
+          "public.strategy_backtest_runs",
+          "skip"
+        ],
+        "calls": 2883,
+        "execution_ms": 37.466,
+        "mean_ms": 0.013,
+        "rows": 0,
+        "rows_per_call": 0.0,
+        "shared_blks_read": 0,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "-4885450087307394556",
+        "operation": "SELECT",
+        "relations": [],
+        "calls": 894,
+        "execution_ms": 4.307,
+        "mean_ms": 0.005,
+        "rows": 894,
+        "rows_per_call": 1.0,
+        "shared_blks_read": 0,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "3338831644908823694",
+        "operation": "INSERT",
+        "relations": [
+          "public.scanner_fundamentals_runs"
+        ],
+        "calls": 45,
+        "execution_ms": 2.737,
+        "mean_ms": 0.061,
+        "rows": 45,
+        "rows_per_call": 1.0,
+        "shared_blks_read": 5,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "4452629657686701433",
+        "operation": "WITH",
+        "relations": [
+          "json_to_record",
+          "pgrst_source"
+        ],
+        "calls": 3,
+        "execution_ms": 2.375,
+        "mean_ms": 0.792,
+        "rows": 3,
+        "rows_per_call": 1.0,
+        "shared_blks_read": 0,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "-2433944737546583118",
+        "operation": "DELETE",
+        "relations": [
+          "public.scanner_refresh_queue"
+        ],
+        "calls": 12,
+        "execution_ms": 0.686,
+        "mean_ms": 0.057,
+        "rows": 20,
+        "rows_per_call": 1.667,
+        "shared_blks_read": 0,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "2328013010178193661",
+        "operation": "WITH",
+        "relations": [
+          "public.strategy_backtest_runs",
+          "skip"
+        ],
+        "calls": 1,
+        "execution_ms": 0.185,
+        "mean_ms": 0.185,
+        "rows": 0,
+        "rows_per_call": 0.0,
+        "shared_blks_read": 17,
+        "temp_bytes_written": 0
+      },
+      {
+        "queryid": "-1894986461582420808",
+        "operation": "UPDATE",
+        "relations": [
+          "public.market_fetch_windows"
+        ],
+        "calls": 1,
+        "execution_ms": 0.083,
+        "mean_ms": 0.083,
+        "rows": 1,
+        "rows_per_call": 1.0,
+        "shared_blks_read": 0,
+        "temp_bytes_written": 0
+      }
+    ]
+  }
+}

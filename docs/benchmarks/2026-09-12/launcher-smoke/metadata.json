@@ -1,0 +1,32 @@
+{
+  "startedUtc": "2026-09-12T10:16:42.906Z",
+  "finishedUtc": "2026-09-12T10:16:58.847Z",
+  "status": "failed",
+  "baseUrl": "https://procharts.thefiscalwire.com",
+  "venue": "stocks",
+  "suites": [
+    "unique"
+  ],
+  "seconds": 3,
+  "marketState": "closed",
+  "health": {
+    "checkedUtc": "2026-09-12T10:16:46.305Z",
+    "httpStatus": 200,
+    "status": "ok",
+    "sha": "0dd93dc0ac1bfeb40c6aaf53227a3687b8e0eb2a",
+    "release": null
+  },
+  "localGitSHA": "160a4074cef716dcf135d705e1aed56e92b3af1a",
+  "runs": [
+    {
+      "venue": "stocks",
+      "suite": "unique",
+      "report": "stocks-unique.jsonl",
+      "startedUtc": "2026-09-12T10:16:46.306Z",
+      "finishedUtc": "2026-09-12T10:16:58.847Z",
+      "exitCode": 1
+    }
+  ],
+  "browserVersion": "151.0.7922.34",
+  "failureStage": "stocks unique benchmark"
+}

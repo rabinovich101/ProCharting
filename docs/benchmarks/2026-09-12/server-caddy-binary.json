@@ -1,0 +1,7 @@
+{
+  "version": "v2.11.4",
+  "url": "https://github.com/caddyserver/caddy/releases/download/v2.11.4/caddy_2.11.4_mac_arm64.tar.gz",
+  "checksum_algorithm": "sha512",
+  "checksum": "3190ae0df98b59ab4b6021556fa35adc3c526a4f3e138776b0eaec8a037cc26121cbbb1ad53453f565551b47d37d5ba4755e2c2c3652256737fe2ce9e53c8ec0",
+  "checksum_verified": true
+}
