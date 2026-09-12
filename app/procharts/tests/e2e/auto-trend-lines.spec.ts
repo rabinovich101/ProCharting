@@ -489,3 +489,59 @@ test('VST daily preserves distinct green supports and separates long from local 
   await page.screenshot({ path: 'test-results/auto-trend-lines/vst-daily-improved.png' });
   expect(errors).toEqual([]);
 });
+
+test('ON keeps one rising support with candle-local ATR tolerance across daily and weekly views', async ({
+  page,
+}, testInfo) => {
+  const devtools = await page.context().newCDPSession(page);
+  const exceptions: string[] = [];
+  devtools.on('Runtime.exceptionThrown', ({ exceptionDetails }) => {
+    exceptions.push(exceptionDetails.exception?.description ?? exceptionDetails.text);
+  });
+  await devtools.send('Runtime.enable');
+  await devtools.send('Performance.enable');
+  const { errors } = await openFrozenStock(page, 'ON', '1d');
+  const canvas = page.locator('canvas.chart-canvas');
+  const values = legendRow(page).locator('.indicator-legend-value');
+
+  for (const interval of ['1d', '1w', '1d'] as const) {
+    if (!(await canvas.getAttribute('aria-label'))?.includes(` ${interval} `)) {
+      await installStockFixture(
+        page,
+        `auto-trend-generalization-2026-09-12/fixtures/ON-${interval}.json`,
+      );
+      await page.getByRole('button', { name: 'Timeframe', exact: true }).click();
+      await page.locator(`#timeframe-menu [data-menu-value="${interval}"]`).click();
+    }
+    await expect(canvas).toHaveAttribute('aria-label', `ON ${interval} chart pane 1`);
+    await page.mouse.move(0, 0);
+    await expect(values).toHaveCount(1);
+    await expect.poll(async () => Number(await values.textContent())).toBeGreaterThan(67);
+    await expect.poll(async () => Number(await values.textContent())).toBeLessThan(74);
+    await expect(canvas).toHaveAttribute('data-e2e-trend-strokes', '{"#089981":1}');
+    if (interval === '1d') {
+      const bounds = await canvas.boundingBox();
+      if (!bounds) throw new Error('The ON chart has no visible canvas.');
+      await page.mouse.move(bounds.x + bounds.width * 0.9, bounds.y + bounds.height * 0.5);
+      for (let step = 0; step < 3; step += 1) {
+        await page.mouse.wheel(0, 300);
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+      }
+      await page.mouse.move(0, 0);
+      await expect(values).toHaveCount(1);
+      await expect(canvas).toHaveAttribute('data-e2e-trend-strokes', '{"#089981":1}');
+    }
+    const [support] = await paintedTrendPaths(page);
+    expect(support.endY).toBeLessThan(support.startY);
+    await page.screenshot({ path: `test-results/auto-trend-lines/on-${interval}.png` });
+  }
+
+  const metrics = await devtools.send('Performance.getMetrics');
+  await testInfo.attach('on-trend-devtools', {
+    body: JSON.stringify({ exceptions, errors, metrics: metrics.metrics }),
+    contentType: 'application/json',
+  });
+  await devtools.detach();
+  expect(exceptions).toEqual([]);
+  expect(errors).toEqual([]);
+});

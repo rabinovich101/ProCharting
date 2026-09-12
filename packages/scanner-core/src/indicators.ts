@@ -1659,6 +1659,7 @@ const AUTO_TRENDLINE_MAX_DETACHMENT_ATR = 12;
 const AUTO_TRENDLINE_MAX_DETACHED_SHARE = 0.25;
 /** Share of both touch sets two candidates must agree on to count as one structure. */
 const AUTO_TRENDLINE_DUPLICATE_TOUCH_SHARE = 0.6;
+const AUTO_TRENDLINE_FAMILY_DEVIATION_ATR = 1.1;
 
 const medianNumber = (values: number[]): number => {
   if (values.length === 0) return 0;
@@ -1781,15 +1782,18 @@ export const calculateAutomaticTrendLines = (
     right: AutomaticTrendLineCandidate,
     start: number,
     end: number,
+    deviationAtr = 1,
+    minimumAgreement = 7,
   ): boolean => {
     // Compare across formation, using volatility at each sample. Today's ATR alone can hide
     // different paths after a volatility spike, or split a single path after volatility falls.
     let nearby = 0;
     for (let sample = 0; sample < 9; sample += 1) {
       const index = Math.round(start + ((end - start) * sample) / 8);
-      if (Math.abs(lineAt(left, index) - lineAt(right, index)) <= atrAt(index)) nearby += 1;
+      if (Math.abs(lineAt(left, index) - lineAt(right, index)) <= atrAt(index) * deviationAtr)
+        nearby += 1;
     }
-    return nearby >= 7;
+    return nearby >= minimumAgreement;
   };
   const pivots = calculatePivotPointsHighLow(candles, pivotBars, pivotBars);
   const anchorsByKind: Record<AutomaticTrendLineKind, Array<{ index: number; price: number }>> = {
@@ -2135,14 +2139,93 @@ export const calculateAutomaticTrendLines = (
     // Candle consensus chooses the representative. Reserve capacity for established paths
     // before adding newly discoverable short/shallow structures; within each group, quality
     // favors relevant recent evidence. Explicit length bounds can select either scale.
-    return retained
-      .sort(
-        (left, right) =>
-          Number(right.established) - Number(left.established) ||
-          right.score - left.score ||
-          right.candleTouches - left.candleTouches,
-      )
-      .slice(0, maxLinesPerSide);
+    const ranked = retained.sort(
+      (left, right) =>
+        Number(right.established) - Number(left.established) ||
+        right.score - left.score ||
+        right.candleTouches - left.candleTouches,
+    );
+    if (ranked.length < 2) return ranked;
+
+    // Alternate fits may miss one another's strict contacts. Compare their shared swings
+    // with each candle's own ATR, without widening discovery or changing an isolated fit.
+    const familyContacts = new Map(
+      retained.map((candidate) => [
+        candidate,
+        contactsByKind[kind]
+          .filter(
+            (contact) =>
+              contact.index >= candidate.firstIndex &&
+              atrValues[contact.index] !== null &&
+              Math.abs(contact.price - lineAt(candidate, contact.index)) <=
+                atrAt(contact.index) * AUTO_TRENDLINE_FAMILY_DEVIATION_ATR,
+          )
+          .map((contact) => contact.index),
+      ]),
+    );
+    const sameFormation = (
+      left: AutomaticTrendLineCandidate,
+      right: AutomaticTrendLineCandidate,
+    ): boolean => {
+      if (Math.sign(left.slope) !== Math.sign(right.slope)) return false;
+      if (Math.min(left.touchSpan, right.touchSpan) < Math.max(left.touchSpan, right.touchSpan) / 2)
+        return false;
+      const leftContacts = familyContacts.get(left) ?? [];
+      const rightContacts = familyContacts.get(right) ?? [];
+      if (leftContacts.length < minTouches || rightContacts.length < minTouches) return false;
+      const start = Math.max(leftContacts[0], rightContacts[0]);
+      const end = Math.min(
+        leftContacts[leftContacts.length - 1],
+        rightContacts[rightContacts.length - 1],
+      );
+      const span = Math.max(
+        leftContacts[leftContacts.length - 1] - leftContacts[0],
+        rightContacts[rightContacts.length - 1] - rightContacts[0],
+      );
+      const shared =
+        (sharedTouchRatio(leftContacts, rightContacts, pivotBars) *
+          Math.max(leftContacts.length, rightContacts.length)) /
+        Math.min(leftContacts.length, rightContacts.length);
+      const sharedStart = leftContacts.find(
+        (index) =>
+          index >= start && rightContacts.some((other) => Math.abs(index - other) <= pivotBars),
+      );
+      return (
+        end - start >= span / 2 &&
+        shared >= AUTO_TRENDLINE_DUPLICATE_TOUCH_SHARE &&
+        sharedStart !== undefined &&
+        geometryAgrees(left, right, sharedStart, end, AUTO_TRENDLINE_FAMILY_DEVIATION_ATR, 9)
+      );
+    };
+    const merged = new Map<AutomaticTrendLineCandidate, AutomaticTrendLineCandidate>();
+    const byOrigin = [...retained].sort((left, right) => {
+      const leftOrigin = candles[left.anchorIndices[0]];
+      const rightOrigin = candles[right.anchorIndices[0]];
+      return kind === 'support'
+        ? leftOrigin.low - rightOrigin.low
+        : rightOrigin.high - leftOrigin.high;
+    });
+    for (const candidate of byOrigin) {
+      if (merged.has(candidate)) continue;
+      const candidateContacts = familyContacts.get(candidate) ?? [];
+      merged.set(candidate, candidate);
+      for (const other of retained) {
+        if (merged.has(other)) continue;
+        const otherContacts = familyContacts.get(other) ?? [];
+        if (candidateContacts.length < otherContacts.length) continue;
+        if (
+          candidateContacts[candidateContacts.length - 1] < otherContacts[otherContacts.length - 1]
+        )
+          continue;
+        if (sameFormation(candidate, other)) merged.set(other, candidate);
+      }
+    }
+    // Consolidation reduces the chosen lines; freed slots must not introduce weaker paths.
+    return [
+      ...new Set(
+        ranked.slice(0, maxLinesPerSide).map((candidate) => merged.get(candidate) ?? candidate),
+      ),
+    ];
   };
 
   return [...selectDistinctCandidates('resistance'), ...selectDistinctCandidates('support')].map(

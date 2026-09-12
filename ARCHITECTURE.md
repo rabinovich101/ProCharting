@@ -3000,6 +3000,18 @@ receive display capacity before newly discoverable short/shallow families; quali
 group. This retains major paths while allowing short structures into available slots. Explicit
 length bounds select the desired scale without changing scanner defaults.
 
+Previously separate families receive a final consolidation pass using confirmed contacts within
+1.1 times ATR14 at each contact candle. The lower support origin or higher resistance origin can
+replace a nearby fit only with at least as many contacts and evidence at least as recent. The
+fits must share direction, comparable strict spans, half of the longer broad contact span, and
+60% of the smaller contact set. All nine geometry samples between their first shared contact and
+overlap end must agree within each sampled candle's own 1.1 ATR. This pass keeps each precise
+representative's anchors and fit, and compares every absorbed family directly with the extreme
+origin. It does not chain through absorbed fits. The original display budget applies before
+mapping to consolidated representatives, so merging duplicates reduces the visible count without
+filling the released slots with weaker paths. Isolated fits, strict touch tolerance, and saved
+settings remain unchanged. Frozen ON daily/weekly fixtures cover the April 2025 origin and the
+daily-to-weekly chart switch alongside the existing AAOI/WDC/VST regressions.
 The strongest configurable number of lines per side is rendered through the existing
 `IndicatorLineSeries` contract: values stay null before the earliest accepted touch and the exact
 line extends only through the latest candle. Resistance uses the indicator's primary colour,
