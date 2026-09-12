@@ -6290,3 +6290,46 @@ final evidence is recorded in the loading review. Temporary local test servers,
 browser traces, screenshots, smoke scripts and deployment logs were cleaned.
 The deployment record is committed and pushed on the task branch; production
 remains the verified release c2d65f0.
+
+
+## Auto TL generalization — WDC daily and weekly (2026-09-12)
+
+- [x] Reproduce the missed WDC weekly support and VST weekly detached resistance; treat the approved WDC/VST daily supports as preservation cases.
+- [x] Improve generic candidate discovery/selection while preserving independent paths and length settings.
+- [x] Add WDC/VST daily/weekly and AAOI regressions; pass the original 119,311 math assertions, 26 focused tests, scanner parity, and six browser cases.
+- [x] Freeze 60 diverse symbols on 1D/1W and run 599 historical contexts plus option/scaling checks; record SMA/EMA 7, 20, 150, 200 regimes and source-quality defects.
+- [x] Record final 1,679 market checks, 12 performance cases, source-quality limits, correction regimes, and updated architecture.
+- [x] Review, commit, push both implementation and correction-result branches, and clean temporary artifacts.
+
+### Review
+
+The shared chart/scanner math now supplements missing steep paths with bounded shallow pivots
+while retaining the full confirmation delay. Default discovery no longer hides a short structure
+simply because older history is loaded. Candle consensus selects one representative per path;
+formation-wide ATR geometry groups redundant fits. Established families retain display capacity
+before short supplements. Length controls and distinct support/channel structures remain intact.
+
+A prolonged separation above 12 local ATR rejects ancient-to-recent coincidences; current relevance
+uses both current and last-touch volatility. WDC weekly now has a rising support near 409.55,
+VST weekly loses the 2017-origin resistance, and AAOI retains its 99.32 support. WDC daily keeps
+445.77 and 385.60 alongside a new short support. VST daily retains its three distinct green paths
+while its original long red family has one representative; a shorter red structure can remain.
+The result is not an exact reproduction of every manually drawn endpoint or previously broken level.
+
+The final source passes 119,311 existing math assertions, 26 focused synthetic/frozen regressions,
+scanner parity, changed-source/script strict TypeScript, and six Playwright scenarios with zero
+runtime, console, HTTP, or unexpected request errors. Full application TypeScript still reports
+the existing missing mdx/types dependency; shared-file ESLint retains ten existing errors outside
+the changed region. No new lint errors were introduced. Broad market/performance evidence and
+source-quality limitations are recorded in docs/benchmarks/auto-trend-generalization-2026-09-12/.
+Only the indicator region was formatted; unrelated source and .env were preserved.
+
+The 12-versus-20 ATR ablation preserves the five approved focus charts but removes two sparse,
+unannotated DIS/ORCL daily supports. Large contact gaps alone remain legal; the report exposes
+remaining questionable geometry rather than claiming every stock is perfect. This branch is
+prepared for review; it has not been deployed to production.
+
+
+Implementation commit e8c2867 and separate correction-result commit 1a8ce13 were pushed.
+Both worktrees were clean after artifact cleanup. Public readiness still reports healthy release
+80c3230a3e21e123ae25842ef26117a942acfb52; this follow-up implementation is not yet live.

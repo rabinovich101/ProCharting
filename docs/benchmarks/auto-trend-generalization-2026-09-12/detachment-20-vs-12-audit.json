@@ -1,0 +1,1807 @@
+{
+  "comparison": "Counterfactual detachment thresholds 20 ATR versus 12 ATR on the same revised algorithm; this is NOT the baseline80c3230 comparison.",
+  "scope": "Independent audit of the full latest captured120 charts. This includes every raw weekly tail; the historical report separately applies conservative complete-week handling to Tuesday-labelled ABBV buckets.",
+  "tradeoff": "55 lines removed (53 resistance,2 support) and35 replacements. Removed unannotated supports include DIS daily96.93 and ORCL daily115.14; these are selectivity tradeoffs, not user-approved preservation cases.",
+  "results": {
+    "charts": 120,
+    "changedCharts": 34,
+    "totalBefore": 461,
+    "totalAfter": 441,
+    "removed": 55,
+    "added": 35,
+    "rows": [
+      {
+        "name": "ABBV-1w",
+        "beforeCount": 5,
+        "afterCount": 5,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 259.93,
+            "slope": 0.30849,
+            "first": 49,
+            "last": 665,
+            "firstDate": "2013-12-10",
+            "lastDate": "2025-09-30",
+            "touches": 4,
+            "candleContacts": 9,
+            "gapShare": 0.64,
+            "medianAtr": 7.21,
+            "maxAtr": 20.95,
+            "shareOver12": 0.259,
+            "shareOver20": 0.008,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 252.05,
+            "slope": 0.29664,
+            "first": 49,
+            "last": 671,
+            "firstDate": "2013-12-10",
+            "lastDate": "2025-11-11",
+            "touches": 4,
+            "candleContacts": 12,
+            "gapShare": 0.635,
+            "medianAtr": 6.52,
+            "maxAtr": 19.93,
+            "shareOver12": 0.205,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "AMD-1d",
+        "beforeCount": 4,
+        "afterCount": 2,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 634.84,
+            "slope": 1.41015,
+            "first": 1131,
+            "last": 1456,
+            "firstDate": "2025-03-26",
+            "lastDate": "2026-07-14",
+            "touches": 4,
+            "candleContacts": 12,
+            "gapShare": 0.905,
+            "medianAtr": 11.75,
+            "maxAtr": 29.2,
+            "shareOver12": 0.497,
+            "shareOver20": 0.172,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 618.8,
+            "slope": 1.54951,
+            "first": 1195,
+            "last": 1462,
+            "firstDate": "2025-06-27",
+            "lastDate": "2026-07-22",
+            "touches": 3,
+            "candleContacts": 20,
+            "gapShare": 0.768,
+            "medianAtr": 6.68,
+            "maxAtr": 25.54,
+            "shareOver12": 0.321,
+            "shareOver20": 0.101,
+            "equivalentAfter": false
+          }
+        ],
+        "added": []
+      },
+      {
+        "name": "AMD-1w",
+        "beforeCount": 1,
+        "afterCount": 0,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 612.93,
+            "slope": 2.82047,
+            "first": 1318,
+            "last": 1489,
+            "firstDate": "2023-03-20",
+            "lastDate": "2026-06-29",
+            "touches": 3,
+            "candleContacts": 5,
+            "gapShare": 0.93,
+            "medianAtr": 9.24,
+            "maxAtr": 27.04,
+            "shareOver12": 0.372,
+            "shareOver20": 0.192,
+            "equivalentAfter": false
+          }
+        ],
+        "added": []
+      },
+      {
+        "name": "AMZN-1w",
+        "beforeCount": 4,
+        "afterCount": 4,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 285.57,
+            "slope": 0.38937,
+            "first": 801,
+            "last": 1494,
+            "firstDate": "2013-04-22",
+            "lastDate": "2026-08-03",
+            "touches": 6,
+            "candleContacts": 26,
+            "gapShare": 0.543,
+            "medianAtr": 8.38,
+            "maxAtr": 39.24,
+            "shareOver12": 0.356,
+            "shareOver20": 0.244,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 299.58,
+            "slope": 1.16794,
+            "first": 1430,
+            "last": 1481,
+            "firstDate": "2025-05-12",
+            "lastDate": "2026-05-04",
+            "touches": 3,
+            "candleContacts": 15,
+            "gapShare": 0.471,
+            "medianAtr": 0.84,
+            "maxAtr": 4.07,
+            "shareOver12": 0,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "BA-1d",
+        "beforeCount": 5,
+        "afterCount": 4,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 240,
+            "slope": -0.04038,
+            "first": 817,
+            "last": 1472,
+            "firstDate": "2023-12-21",
+            "lastDate": "2026-08-05",
+            "touches": 4,
+            "candleContacts": 17,
+            "gapShare": 0.786,
+            "medianAtr": 9.22,
+            "maxAtr": 25.04,
+            "shareOver12": 0.424,
+            "shareOver20": 0.09,
+            "equivalentAfter": false
+          }
+        ],
+        "added": []
+      },
+      {
+        "name": "BRK-B-1w",
+        "beforeCount": 6,
+        "afterCount": 6,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 592.94,
+            "slope": 0.71643,
+            "first": 837,
+            "last": 1428,
+            "firstDate": "2013-12-30",
+            "lastDate": "2025-04-28",
+            "touches": 5,
+            "candleContacts": 10,
+            "gapShare": 0.909,
+            "medianAtr": 12.13,
+            "maxAtr": 24.42,
+            "shareOver12": 0.515,
+            "shareOver20": 0.054,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 591.05,
+            "slope": 0.68982,
+            "first": 774,
+            "last": 1428,
+            "firstDate": "2012-10-15",
+            "lastDate": "2025-04-28",
+            "touches": 3,
+            "candleContacts": 12,
+            "gapShare": 0.928,
+            "medianAtr": 12.55,
+            "maxAtr": 28.02,
+            "shareOver12": 0.542,
+            "shareOver20": 0.121,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 594.68,
+            "slope": 1.04632,
+            "first": 1134,
+            "last": 1394,
+            "firstDate": "2019-09-09",
+            "lastDate": "2024-09-02",
+            "touches": 4,
+            "candleContacts": 16,
+            "gapShare": 0.477,
+            "medianAtr": 4.87,
+            "maxAtr": 9.73,
+            "shareOver12": 0,
+            "shareOver20": 0
+          },
+          {
+            "kind": "resistance",
+            "current": 586.28,
+            "slope": 0.9663,
+            "first": 1267,
+            "last": 1406,
+            "firstDate": "2022-03-28",
+            "lastDate": "2024-11-25",
+            "touches": 3,
+            "candleContacts": 3,
+            "gapShare": 0.914,
+            "medianAtr": 6,
+            "maxAtr": 10.08,
+            "shareOver12": 0,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "CRM-1d",
+        "beforeCount": 2,
+        "afterCount": 1,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 267.12,
+            "slope": -0.2305,
+            "first": 1057,
+            "last": 1494,
+            "firstDate": "2024-12-04",
+            "lastDate": "2026-09-03",
+            "touches": 3,
+            "candleContacts": 6,
+            "gapShare": 0.918,
+            "medianAtr": 9.83,
+            "maxAtr": 17.14,
+            "shareOver12": 0.304,
+            "shareOver20": 0,
+            "equivalentAfter": false
+          }
+        ],
+        "added": []
+      },
+      {
+        "name": "CSCO-1w",
+        "beforeCount": 4,
+        "afterCount": 2,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 123.99,
+            "slope": 0.18,
+            "first": 987,
+            "last": 1495,
+            "firstDate": "2016-11-14",
+            "lastDate": "2026-08-10",
+            "touches": 5,
+            "candleContacts": 33,
+            "gapShare": 0.697,
+            "medianAtr": 9.43,
+            "maxAtr": 34.78,
+            "shareOver12": 0.385,
+            "shareOver20": 0.145,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 134.41,
+            "slope": 0.28854,
+            "first": 1225,
+            "last": 1485,
+            "firstDate": "2021-06-07",
+            "lastDate": "2026-06-01",
+            "touches": 3,
+            "candleContacts": 8,
+            "gapShare": 0.885,
+            "medianAtr": 15.12,
+            "maxAtr": 33.38,
+            "shareOver12": 0.636,
+            "shareOver20": 0.245,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 137.39,
+            "slope": 0.50125,
+            "first": 1330,
+            "last": 1485,
+            "firstDate": "2023-06-12",
+            "lastDate": "2026-06-01",
+            "touches": 3,
+            "candleContacts": 3,
+            "gapShare": 0.929,
+            "medianAtr": 13.25,
+            "maxAtr": 19.98,
+            "shareOver12": 0.628,
+            "shareOver20": 0,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 143.49,
+            "slope": 0.93747,
+            "first": 1410,
+            "last": 1485,
+            "firstDate": "2024-12-23",
+            "lastDate": "2026-06-01",
+            "touches": 3,
+            "candleContacts": 3,
+            "gapShare": 0.907,
+            "medianAtr": 6.75,
+            "maxAtr": 12.38,
+            "shareOver12": 0.013,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "CVX-1d",
+        "beforeCount": 4,
+        "afterCount": 2,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 222.95,
+            "slope": 0.07227,
+            "first": 752,
+            "last": 1385,
+            "firstDate": "2023-09-19",
+            "lastDate": "2026-03-30",
+            "touches": 3,
+            "candleContacts": 6,
+            "gapShare": 0.965,
+            "medianAtr": 11.67,
+            "maxAtr": 27.69,
+            "shareOver12": 0.478,
+            "shareOver20": 0.058,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 226.51,
+            "slope": 0.10354,
+            "first": 894,
+            "last": 1385,
+            "firstDate": "2024-04-12",
+            "lastDate": "2026-03-30",
+            "touches": 3,
+            "candleContacts": 7,
+            "gapShare": 0.957,
+            "medianAtr": 10.05,
+            "maxAtr": 26.79,
+            "shareOver12": 0.404,
+            "shareOver20": 0.047,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 228.94,
+            "slope": 0.12482,
+            "first": 934,
+            "last": 1385,
+            "firstDate": "2024-06-10",
+            "lastDate": "2026-03-30",
+            "touches": 3,
+            "candleContacts": 6,
+            "gapShare": 0.94,
+            "medianAtr": 8.38,
+            "maxAtr": 26.18,
+            "shareOver12": 0.394,
+            "shareOver20": 0.04,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 220.9,
+            "slope": 0.79463,
+            "first": 1443,
+            "last": 1484,
+            "firstDate": "2026-06-23",
+            "lastDate": "2026-08-20",
+            "touches": 3,
+            "candleContacts": 7,
+            "gapShare": 0.439,
+            "medianAtr": 1.1,
+            "maxAtr": 3.48,
+            "shareOver12": 0,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "DE-1d",
+        "beforeCount": 4,
+        "afterCount": 4,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 745.95,
+            "slope": 0.50534,
+            "first": 784,
+            "last": 1357,
+            "firstDate": "2023-11-03",
+            "lastDate": "2026-02-19",
+            "touches": 3,
+            "candleContacts": 7,
+            "gapShare": 0.932,
+            "medianAtr": 7.94,
+            "maxAtr": 21.82,
+            "shareOver12": 0.287,
+            "shareOver20": 0.009,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 772.84,
+            "slope": 0.6947,
+            "first": 928,
+            "last": 1357,
+            "firstDate": "2024-06-03",
+            "lastDate": "2026-02-19",
+            "touches": 5,
+            "candleContacts": 13,
+            "gapShare": 0.555,
+            "medianAtr": 4.32,
+            "maxAtr": 21.09,
+            "shareOver12": 0.188,
+            "shareOver20": 0.007
+          }
+        ]
+      },
+      {
+        "name": "DIS-1d",
+        "beforeCount": 2,
+        "afterCount": 1,
+        "removed": [
+          {
+            "kind": "support",
+            "current": 96.93,
+            "slope": 0.04675,
+            "first": 1139,
+            "last": 1453,
+            "firstDate": "2025-04-07",
+            "lastDate": "2026-07-09",
+            "touches": 3,
+            "candleContacts": 5,
+            "gapShare": 0.771,
+            "medianAtr": 8.85,
+            "maxAtr": 21.74,
+            "shareOver12": 0.317,
+            "shareOver20": 0.032,
+            "equivalentAfter": false
+          }
+        ],
+        "added": []
+      },
+      {
+        "name": "EQIX-1d",
+        "beforeCount": 6,
+        "afterCount": 5,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 1129.03,
+            "slope": 0.31705,
+            "first": 1053,
+            "last": 1430,
+            "firstDate": "2024-11-27",
+            "lastDate": "2026-06-03",
+            "touches": 4,
+            "candleContacts": 12,
+            "gapShare": 0.889,
+            "medianAtr": 7.16,
+            "maxAtr": 22.1,
+            "shareOver12": 0.349,
+            "shareOver20": 0.013,
+            "equivalentAfter": false
+          }
+        ],
+        "added": []
+      },
+      {
+        "name": "FCX-1d",
+        "beforeCount": 6,
+        "afterCount": 6,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 80.82,
+            "slope": 0.05294,
+            "first": 936,
+            "last": 1488,
+            "firstDate": "2024-06-12",
+            "lastDate": "2026-08-26",
+            "touches": 3,
+            "candleContacts": 9,
+            "gapShare": 0.962,
+            "medianAtr": 10.16,
+            "maxAtr": 20.97,
+            "shareOver12": 0.456,
+            "shareOver20": 0.007,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 80.76,
+            "slope": 0.04755,
+            "first": 894,
+            "last": 1488,
+            "firstDate": "2024-04-12",
+            "lastDate": "2026-08-26",
+            "touches": 4,
+            "candleContacts": 10,
+            "gapShare": 0.939,
+            "medianAtr": 10.04,
+            "maxAtr": 22.11,
+            "shareOver12": 0.459,
+            "shareOver20": 0.049,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 77.21,
+            "slope": 0.07308,
+            "first": 1056,
+            "last": 1440,
+            "firstDate": "2024-12-03",
+            "lastDate": "2026-06-17",
+            "touches": 4,
+            "candleContacts": 16,
+            "gapShare": 0.75,
+            "medianAtr": 7.51,
+            "maxAtr": 14.73,
+            "shareOver12": 0.091,
+            "shareOver20": 0
+          },
+          {
+            "kind": "resistance",
+            "current": 82.06,
+            "slope": 0.16583,
+            "first": 1416,
+            "last": 1488,
+            "firstDate": "2026-05-13",
+            "lastDate": "2026-08-26",
+            "touches": 3,
+            "candleContacts": 7,
+            "gapShare": 0.639,
+            "medianAtr": 2.92,
+            "maxAtr": 5.96,
+            "shareOver12": 0,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "GE-1w",
+        "beforeCount": 3,
+        "afterCount": 3,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 374.24,
+            "slope": 1.27941,
+            "first": 1257,
+            "last": 1464,
+            "firstDate": "2022-01-17",
+            "lastDate": "2026-01-05",
+            "touches": 3,
+            "candleContacts": 5,
+            "gapShare": 0.928,
+            "medianAtr": 8.26,
+            "maxAtr": 25,
+            "shareOver12": 0.447,
+            "shareOver20": 0.149,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 389.21,
+            "slope": 1.612,
+            "first": 1454,
+            "last": 1494,
+            "firstDate": "2025-10-27",
+            "lastDate": "2026-08-03",
+            "touches": 4,
+            "candleContacts": 9,
+            "gapShare": 0.375,
+            "medianAtr": 0.81,
+            "maxAtr": 3.04,
+            "shareOver12": 0,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "GOOGL-1w",
+        "beforeCount": 4,
+        "afterCount": 4,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 426.01,
+            "slope": 1.08728,
+            "first": 831,
+            "last": 1135,
+            "firstDate": "2020-07-20",
+            "lastDate": "2026-05-18",
+            "touches": 3,
+            "candleContacts": 14,
+            "gapShare": 0.77,
+            "medianAtr": 11.94,
+            "maxAtr": 18.99,
+            "shareOver12": 0.495,
+            "shareOver20": 0,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 447.71,
+            "slope": 2.89952,
+            "first": 1068,
+            "last": 1135,
+            "firstDate": "2025-02-03",
+            "lastDate": "2026-05-18",
+            "touches": 3,
+            "candleContacts": 6,
+            "gapShare": 0.627,
+            "medianAtr": 3.68,
+            "maxAtr": 7.57,
+            "shareOver12": 0,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "GS-1w",
+        "beforeCount": 4,
+        "afterCount": 4,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 1175.31,
+            "slope": 2.66528,
+            "first": 1070,
+            "last": 1419,
+            "firstDate": "2019-11-04",
+            "lastDate": "2026-07-13",
+            "touches": 3,
+            "candleContacts": 4,
+            "gapShare": 0.96,
+            "medianAtr": 9.45,
+            "maxAtr": 29.32,
+            "shareOver12": 0.38,
+            "shareOver20": 0.177,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 1177.08,
+            "slope": 2.88673,
+            "first": 1141,
+            "last": 1419,
+            "firstDate": "2021-03-15",
+            "lastDate": "2026-07-13",
+            "touches": 3,
+            "candleContacts": 10,
+            "gapShare": 0.899,
+            "medianAtr": 9.97,
+            "maxAtr": 27.36,
+            "shareOver12": 0.398,
+            "shareOver20": 0.179,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 1172.19,
+            "slope": 3.93273,
+            "first": 1208,
+            "last": 1415,
+            "firstDate": "2022-06-27",
+            "lastDate": "2026-06-15",
+            "touches": 3,
+            "candleContacts": 10,
+            "gapShare": 0.889,
+            "medianAtr": 6.96,
+            "maxAtr": 17.33,
+            "shareOver12": 0.226,
+            "shareOver20": 0
+          },
+          {
+            "kind": "resistance",
+            "current": 1096.86,
+            "slope": 4.28228,
+            "first": 1252,
+            "last": 1397,
+            "firstDate": "2023-05-01",
+            "lastDate": "2026-02-09",
+            "touches": 3,
+            "candleContacts": 7,
+            "gapShare": 0.938,
+            "medianAtr": 4.9,
+            "maxAtr": 9.42,
+            "shareOver12": 0,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "IBM-1w",
+        "beforeCount": 6,
+        "afterCount": 5,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 322.83,
+            "slope": 0.42333,
+            "first": 1069,
+            "last": 1490,
+            "firstDate": "2018-06-11",
+            "lastDate": "2026-07-06",
+            "touches": 4,
+            "candleContacts": 19,
+            "gapShare": 0.834,
+            "medianAtr": 9.48,
+            "maxAtr": 24.85,
+            "shareOver12": 0.36,
+            "shareOver20": 0.092,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 308.46,
+            "slope": 0.19526,
+            "first": 831,
+            "last": 1490,
+            "firstDate": "2013-11-18",
+            "lastDate": "2026-07-06",
+            "touches": 4,
+            "candleContacts": 23,
+            "gapShare": 0.851,
+            "medianAtr": 14.03,
+            "maxAtr": 29.07,
+            "shareOver12": 0.567,
+            "shareOver20": 0.206,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 314.77,
+            "slope": 0.29536,
+            "first": 929,
+            "last": 1490,
+            "firstDate": "2015-10-05",
+            "lastDate": "2026-07-06",
+            "touches": 4,
+            "candleContacts": 14,
+            "gapShare": 0.765,
+            "medianAtr": 11.21,
+            "maxAtr": 27.22,
+            "shareOver12": 0.441,
+            "shareOver20": 0.116,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 346.32,
+            "slope": 0.99033,
+            "first": 1304,
+            "last": 1485,
+            "firstDate": "2022-12-12",
+            "lastDate": "2026-06-01",
+            "touches": 4,
+            "candleContacts": 24,
+            "gapShare": 0.613,
+            "medianAtr": 3.53,
+            "maxAtr": 11.8,
+            "shareOver12": 0,
+            "shareOver20": 0
+          },
+          {
+            "kind": "resistance",
+            "current": 305.35,
+            "slope": -0.45455,
+            "first": 1456,
+            "last": 1490,
+            "firstDate": "2025-11-10",
+            "lastDate": "2026-07-06",
+            "touches": 3,
+            "candleContacts": 4,
+            "gapShare": 0.647,
+            "medianAtr": 1.05,
+            "maxAtr": 4.24,
+            "shareOver12": 0,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "INTC-1w",
+        "beforeCount": 1,
+        "afterCount": 1,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 155.14,
+            "slope": 1.27924,
+            "first": 1397,
+            "last": 1489,
+            "firstDate": "2024-09-23",
+            "lastDate": "2026-06-29",
+            "touches": 3,
+            "candleContacts": 6,
+            "gapShare": 0.913,
+            "medianAtr": 13.48,
+            "maxAtr": 27.04,
+            "shareOver12": 0.57,
+            "shareOver20": 0.161,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 168.67,
+            "slope": 2.11288,
+            "first": 1430,
+            "last": 1489,
+            "firstDate": "2025-05-12",
+            "lastDate": "2026-06-29",
+            "touches": 3,
+            "candleContacts": 5,
+            "gapShare": 0.864,
+            "medianAtr": 9.64,
+            "maxAtr": 14.38,
+            "shareOver12": 0.217,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "JNJ-1d",
+        "beforeCount": 5,
+        "afterCount": 4,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 280.01,
+            "slope": 0.22512,
+            "first": 977,
+            "last": 1483,
+            "firstDate": "2024-08-12",
+            "lastDate": "2026-08-19",
+            "touches": 6,
+            "candleContacts": 17,
+            "gapShare": 0.694,
+            "medianAtr": 9.98,
+            "maxAtr": 27.32,
+            "shareOver12": 0.396,
+            "shareOver20": 0.067,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 281,
+            "slope": 0.2833,
+            "first": 1374,
+            "last": 1493,
+            "firstDate": "2026-03-13",
+            "lastDate": "2026-09-02",
+            "touches": 4,
+            "candleContacts": 6,
+            "gapShare": 0.647,
+            "medianAtr": 2.31,
+            "maxAtr": 8.85,
+            "shareOver12": 0,
+            "shareOver20": 0,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 279.83,
+            "slope": 0.20983,
+            "first": 1365,
+            "last": 1483,
+            "firstDate": "2026-03-02",
+            "lastDate": "2026-08-19",
+            "touches": 4,
+            "candleContacts": 5,
+            "gapShare": 0.737,
+            "medianAtr": 3.49,
+            "maxAtr": 9.82,
+            "shareOver12": 0,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "JPM-1w",
+        "beforeCount": 6,
+        "afterCount": 6,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 352.15,
+            "slope": 0.42567,
+            "first": 757,
+            "last": 1464,
+            "firstDate": "2012-06-18",
+            "lastDate": "2026-01-05",
+            "touches": 3,
+            "candleContacts": 10,
+            "gapShare": 0.976,
+            "medianAtr": 13.4,
+            "maxAtr": 28.33,
+            "shareOver12": 0.605,
+            "shareOver20": 0.073,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 352.68,
+            "slope": 0.70756,
+            "first": 1204,
+            "last": 1469,
+            "firstDate": "2021-01-11",
+            "lastDate": "2026-02-09",
+            "touches": 4,
+            "candleContacts": 21,
+            "gapShare": 0.762,
+            "medianAtr": 5.93,
+            "maxAtr": 16.53,
+            "shareOver12": 0.195,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "KO-1d",
+        "beforeCount": 6,
+        "afterCount": 6,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 92.16,
+            "slope": 0.03985,
+            "first": 1003,
+            "last": 1468,
+            "firstDate": "2024-09-18",
+            "lastDate": "2026-07-29",
+            "touches": 3,
+            "candleContacts": 5,
+            "gapShare": 0.978,
+            "medianAtr": 8.85,
+            "maxAtr": 21.61,
+            "shareOver12": 0.29,
+            "shareOver20": 0.006,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 92.27,
+            "slope": 0.13068,
+            "first": 1392,
+            "last": 1452,
+            "firstDate": "2026-04-09",
+            "lastDate": "2026-07-07",
+            "touches": 5,
+            "candleContacts": 12,
+            "gapShare": 0.267,
+            "medianAtr": 1.35,
+            "maxAtr": 3.49,
+            "shareOver12": 0,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "LIN-1w",
+        "beforeCount": 6,
+        "afterCount": 6,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 532.11,
+            "slope": 0.57004,
+            "first": 759,
+            "last": 1480,
+            "firstDate": "2012-07-02",
+            "lastDate": "2026-04-27",
+            "touches": 3,
+            "candleContacts": 11,
+            "gapShare": 0.842,
+            "medianAtr": 7.56,
+            "maxAtr": 39.03,
+            "shareOver12": 0.41,
+            "shareOver20": 0.211,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 561.35,
+            "slope": 0.74604,
+            "first": 913,
+            "last": 1490,
+            "firstDate": "2015-06-15",
+            "lastDate": "2026-07-06",
+            "touches": 4,
+            "candleContacts": 12,
+            "gapShare": 0.789,
+            "medianAtr": 5.93,
+            "maxAtr": 22.27,
+            "shareOver12": 0.22,
+            "shareOver20": 0.016
+          }
+        ]
+      },
+      {
+        "name": "LLY-1w",
+        "beforeCount": 4,
+        "afterCount": 4,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 1275.91,
+            "slope": 2.94032,
+            "first": 1110,
+            "last": 1490,
+            "firstDate": "2019-03-25",
+            "lastDate": "2026-07-06",
+            "touches": 3,
+            "candleContacts": 7,
+            "gapShare": 0.726,
+            "medianAtr": 15.06,
+            "maxAtr": 27.29,
+            "shareOver12": 0.556,
+            "shareOver20": 0.244,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 1328.63,
+            "slope": 3.32802,
+            "first": 1135,
+            "last": 1496,
+            "firstDate": "2019-09-16",
+            "lastDate": "2026-08-17",
+            "touches": 3,
+            "candleContacts": 7,
+            "gapShare": 0.695,
+            "medianAtr": 7.65,
+            "maxAtr": 21.7,
+            "shareOver12": 0.431,
+            "shareOver20": 0.036,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 1447.32,
+            "slope": 4.43733,
+            "first": 1227,
+            "last": 1392,
+            "firstDate": "2021-06-21",
+            "lastDate": "2024-08-19",
+            "touches": 3,
+            "candleContacts": 7,
+            "gapShare": 0.915,
+            "medianAtr": 7.57,
+            "maxAtr": 17.1,
+            "shareOver12": 0.139,
+            "shareOver20": 0
+          },
+          {
+            "kind": "resistance",
+            "current": 1299.81,
+            "slope": 5.59597,
+            "first": 1428,
+            "last": 1490,
+            "firstDate": "2025-04-28",
+            "lastDate": "2026-07-06",
+            "touches": 3,
+            "candleContacts": 12,
+            "gapShare": 0.468,
+            "medianAtr": 2.08,
+            "maxAtr": 4.49,
+            "shareOver12": 0,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "META-1w",
+        "beforeCount": 4,
+        "afterCount": 4,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 884.15,
+            "slope": 1.56965,
+            "first": 304,
+            "last": 691,
+            "firstDate": "2018-03-12",
+            "lastDate": "2025-08-11",
+            "touches": 3,
+            "candleContacts": 5,
+            "gapShare": 0.946,
+            "medianAtr": 7.88,
+            "maxAtr": 33.12,
+            "shareOver12": 0.332,
+            "shareOver20": 0.116,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 898,
+            "slope": 1.81693,
+            "first": 362,
+            "last": 691,
+            "firstDate": "2019-04-22",
+            "lastDate": "2025-08-11",
+            "touches": 3,
+            "candleContacts": 7,
+            "gapShare": 0.918,
+            "medianAtr": 5.1,
+            "maxAtr": 30.66,
+            "shareOver12": 0.27,
+            "shareOver20": 0.109,
+            "equivalentAfter": true
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 891.41,
+            "slope": 1.83534,
+            "first": 343,
+            "last": 696,
+            "firstDate": "2018-12-10",
+            "lastDate": "2025-09-15",
+            "touches": 4,
+            "candleContacts": 19,
+            "gapShare": 0.822,
+            "medianAtr": 4.28,
+            "maxAtr": 29.91,
+            "shareOver12": 0.249,
+            "shareOver20": 0.093
+          },
+          {
+            "kind": "resistance",
+            "current": 667.72,
+            "slope": -2.29521,
+            "first": 691,
+            "last": 739,
+            "firstDate": "2025-08-11",
+            "lastDate": "2026-07-13",
+            "touches": 3,
+            "candleContacts": 7,
+            "gapShare": 0.479,
+            "medianAtr": 1.27,
+            "maxAtr": 3.4,
+            "shareOver12": 0,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "MRK-1d",
+        "beforeCount": 5,
+        "afterCount": 5,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 153.35,
+            "slope": 0.10998,
+            "first": 1041,
+            "last": 1494,
+            "firstDate": "2024-11-11",
+            "lastDate": "2026-09-03",
+            "touches": 3,
+            "candleContacts": 9,
+            "gapShare": 0.936,
+            "medianAtr": 9.77,
+            "maxAtr": 32.06,
+            "shareOver12": 0.346,
+            "shareOver20": 0.126,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 153.85,
+            "slope": 0.20955,
+            "first": 1350,
+            "last": 1494,
+            "firstDate": "2026-02-06",
+            "lastDate": "2026-09-03",
+            "touches": 3,
+            "candleContacts": 12,
+            "gapShare": 0.861,
+            "medianAtr": 4.53,
+            "maxAtr": 9.24,
+            "shareOver12": 0,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "MSFT-1w",
+        "beforeCount": 4,
+        "afterCount": 4,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 600.22,
+            "slope": 1.03344,
+            "first": 975,
+            "last": 1454,
+            "firstDate": "2016-08-22",
+            "lastDate": "2025-10-27",
+            "touches": 3,
+            "candleContacts": 9,
+            "gapShare": 0.566,
+            "medianAtr": 6,
+            "maxAtr": 20.69,
+            "shareOver12": 0.306,
+            "shareOver20": 0.006,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 601.75,
+            "slope": 1.06742,
+            "first": 997,
+            "last": 1454,
+            "firstDate": "2017-01-23",
+            "lastDate": "2025-10-27",
+            "touches": 3,
+            "candleContacts": 8,
+            "gapShare": 0.543,
+            "medianAtr": 5.38,
+            "maxAtr": 14.41,
+            "shareOver12": 0.129,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "NEM-1w",
+        "beforeCount": 4,
+        "afterCount": 2,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 140.45,
+            "slope": 0.17421,
+            "first": 840,
+            "last": 1467,
+            "firstDate": "2014-01-20",
+            "lastDate": "2026-01-26",
+            "touches": 3,
+            "candleContacts": 5,
+            "gapShare": 0.987,
+            "medianAtr": 11.96,
+            "maxAtr": 31.64,
+            "shareOver12": 0.498,
+            "shareOver20": 0.18,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 141.96,
+            "slope": 0.22138,
+            "first": 1016,
+            "last": 1467,
+            "firstDate": "2017-06-05",
+            "lastDate": "2026-01-26",
+            "touches": 6,
+            "candleContacts": 18,
+            "gapShare": 0.632,
+            "medianAtr": 9.58,
+            "maxAtr": 29.82,
+            "shareOver12": 0.356,
+            "shareOver20": 0.19,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 129,
+            "slope": 0.18199,
+            "first": 999,
+            "last": 1477,
+            "firstDate": "2017-02-06",
+            "lastDate": "2026-04-06",
+            "touches": 5,
+            "candleContacts": 14,
+            "gapShare": 0.41,
+            "medianAtr": 9.44,
+            "maxAtr": 26.9,
+            "shareOver12": 0.324,
+            "shareOver20": 0.142,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 176.45,
+            "slope": 1.6568,
+            "first": 1427,
+            "last": 1472,
+            "firstDate": "2025-04-21",
+            "lastDate": "2026-03-02",
+            "touches": 3,
+            "candleContacts": 6,
+            "gapShare": 0.556,
+            "medianAtr": 2.25,
+            "maxAtr": 3.94,
+            "shareOver12": 0,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "NVDA-1w",
+        "beforeCount": 6,
+        "afterCount": 5,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 252.95,
+            "slope": 0.96555,
+            "first": 1210,
+            "last": 1425,
+            "firstDate": "2022-03-28",
+            "lastDate": "2026-05-11",
+            "touches": 4,
+            "candleContacts": 5,
+            "gapShare": 0.54,
+            "medianAtr": 4.69,
+            "maxAtr": 29.02,
+            "shareOver12": 0.37,
+            "shareOver20": 0.162,
+            "equivalentAfter": false
+          }
+        ],
+        "added": []
+      },
+      {
+        "name": "ORCL-1d",
+        "beforeCount": 2,
+        "afterCount": 1,
+        "removed": [
+          {
+            "kind": "support",
+            "current": 115.14,
+            "slope": 0.01988,
+            "first": 775,
+            "last": 1467,
+            "firstDate": "2023-10-20",
+            "lastDate": "2026-07-28",
+            "touches": 3,
+            "candleContacts": 14,
+            "gapShare": 0.921,
+            "medianAtr": 8.18,
+            "maxAtr": 21.96,
+            "shareOver12": 0.26,
+            "shareOver20": 0.038,
+            "equivalentAfter": false
+          }
+        ],
+        "added": []
+      },
+      {
+        "name": "PLTR-1w",
+        "beforeCount": 3,
+        "afterCount": 2,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 258.97,
+            "slope": 1.62413,
+            "first": 164,
+            "last": 273,
+            "firstDate": "2023-11-20",
+            "lastDate": "2025-12-22",
+            "touches": 3,
+            "candleContacts": 11,
+            "gapShare": 0.596,
+            "medianAtr": 5.3,
+            "maxAtr": 20.68,
+            "shareOver12": 0.273,
+            "shareOver20": 0.045,
+            "equivalentAfter": false
+          }
+        ],
+        "added": []
+      },
+      {
+        "name": "SLB-1d",
+        "beforeCount": 4,
+        "afterCount": 3,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 60.4,
+            "slope": 0.03461,
+            "first": 1027,
+            "last": 1492,
+            "firstDate": "2024-10-18",
+            "lastDate": "2026-08-31",
+            "touches": 6,
+            "candleContacts": 23,
+            "gapShare": 0.757,
+            "medianAtr": 6.17,
+            "maxAtr": 20.6,
+            "shareOver12": 0.328,
+            "shareOver20": 0.004,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 60.14,
+            "slope": 0.04766,
+            "first": 1099,
+            "last": 1492,
+            "firstDate": "2025-02-04",
+            "lastDate": "2026-08-31",
+            "touches": 5,
+            "candleContacts": 31,
+            "gapShare": 0.639,
+            "medianAtr": 5.45,
+            "maxAtr": 17.27,
+            "shareOver12": 0.256,
+            "shareOver20": 0,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 57.81,
+            "slope": -0.00468,
+            "first": 761,
+            "last": 1433,
+            "firstDate": "2023-09-28",
+            "lastDate": "2026-06-04",
+            "touches": 3,
+            "candleContacts": 9,
+            "gapShare": 0.961,
+            "medianAtr": 13.78,
+            "maxAtr": 28.52,
+            "shareOver12": 0.574,
+            "shareOver20": 0.22,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 60.87,
+            "slope": 0.0586,
+            "first": 1342,
+            "last": 1492,
+            "firstDate": "2026-01-23",
+            "lastDate": "2026-08-31",
+            "touches": 5,
+            "candleContacts": 23,
+            "gapShare": 0.353,
+            "medianAtr": 1.4,
+            "maxAtr": 9.34,
+            "shareOver12": 0,
+            "shareOver20": 0
+          },
+          {
+            "kind": "resistance",
+            "current": 63.79,
+            "slope": 0.08591,
+            "first": 1160,
+            "last": 1433,
+            "firstDate": "2025-05-02",
+            "lastDate": "2026-06-04",
+            "touches": 6,
+            "candleContacts": 38,
+            "gapShare": 0.63,
+            "medianAtr": 3.12,
+            "maxAtr": 12.13,
+            "shareOver12": 0.004,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "SPY-1w",
+        "beforeCount": 3,
+        "afterCount": 3,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 773.22,
+            "slope": 0.91543,
+            "first": 874,
+            "last": 1485,
+            "firstDate": "2014-09-15",
+            "lastDate": "2026-06-01",
+            "touches": 3,
+            "candleContacts": 5,
+            "gapShare": 0.977,
+            "medianAtr": 10.3,
+            "maxAtr": 28.58,
+            "shareOver12": 0.431,
+            "shareOver20": 0.101,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 774.32,
+            "slope": 0.99409,
+            "first": 926,
+            "last": 1485,
+            "firstDate": "2015-09-14",
+            "lastDate": "2026-06-01",
+            "touches": 3,
+            "candleContacts": 6,
+            "gapShare": 0.986,
+            "medianAtr": 8.73,
+            "maxAtr": 17.77,
+            "shareOver12": 0.275,
+            "shareOver20": 0,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 776.64,
+            "slope": 1.16035,
+            "first": 1069,
+            "last": 1485,
+            "firstDate": "2018-06-11",
+            "lastDate": "2026-06-01",
+            "touches": 3,
+            "candleContacts": 11,
+            "gapShare": 0.964,
+            "medianAtr": 5.13,
+            "maxAtr": 14.93,
+            "shareOver12": 0.06,
+            "shareOver20": 0
+          },
+          {
+            "kind": "resistance",
+            "current": 778.01,
+            "slope": 1.25797,
+            "first": 1115,
+            "last": 1495,
+            "firstDate": "2019-04-29",
+            "lastDate": "2026-08-10",
+            "touches": 3,
+            "candleContacts": 21,
+            "gapShare": 0.6,
+            "medianAtr": 3.49,
+            "maxAtr": 13.82,
+            "shareOver12": 0.024,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "WMT-1w",
+        "beforeCount": 4,
+        "afterCount": 3,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 139.18,
+            "slope": 0.25125,
+            "first": 1063,
+            "last": 1483,
+            "firstDate": "2018-04-30",
+            "lastDate": "2026-05-18",
+            "touches": 3,
+            "candleContacts": 7,
+            "gapShare": 0.929,
+            "medianAtr": 9.06,
+            "maxAtr": 32.22,
+            "shareOver12": 0.458,
+            "shareOver20": 0.188,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 142.8,
+            "slope": 0.27963,
+            "first": 1114,
+            "last": 1470,
+            "firstDate": "2019-04-22",
+            "lastDate": "2026-02-16",
+            "touches": 3,
+            "candleContacts": 7,
+            "gapShare": 0.963,
+            "medianAtr": 12.13,
+            "maxAtr": 31.7,
+            "shareOver12": 0.501,
+            "shareOver20": 0.216,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 139.87,
+            "slope": 0.29453,
+            "first": 1178,
+            "last": 1483,
+            "firstDate": "2020-07-13",
+            "lastDate": "2026-05-18",
+            "touches": 4,
+            "candleContacts": 14,
+            "gapShare": 0.885,
+            "medianAtr": 10.44,
+            "maxAtr": 28.04,
+            "shareOver12": 0.399,
+            "shareOver20": 0.193,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 142.55,
+            "slope": 0.46195,
+            "first": 1291,
+            "last": 1483,
+            "firstDate": "2022-09-12",
+            "lastDate": "2026-05-18",
+            "touches": 4,
+            "candleContacts": 13,
+            "gapShare": 0.594,
+            "medianAtr": 4.17,
+            "maxAtr": 15.19,
+            "shareOver12": 0.114,
+            "shareOver20": 0
+          },
+          {
+            "kind": "resistance",
+            "current": 142.41,
+            "slope": 0.50251,
+            "first": 1314,
+            "last": 1483,
+            "firstDate": "2023-02-20",
+            "lastDate": "2026-05-18",
+            "touches": 3,
+            "candleContacts": 11,
+            "gapShare": 0.55,
+            "medianAtr": 3.44,
+            "maxAtr": 11.85,
+            "shareOver12": 0,
+            "shareOver20": 0
+          }
+        ]
+      },
+      {
+        "name": "XOM-1w",
+        "beforeCount": 4,
+        "afterCount": 4,
+        "removed": [
+          {
+            "kind": "resistance",
+            "current": 166.33,
+            "slope": 0.09742,
+            "first": 836,
+            "last": 1496,
+            "firstDate": "2013-12-23",
+            "lastDate": "2026-08-17",
+            "touches": 5,
+            "candleContacts": 15,
+            "gapShare": 0.92,
+            "medianAtr": 9.1,
+            "maxAtr": 30.59,
+            "shareOver12": 0.399,
+            "shareOver20": 0.162,
+            "equivalentAfter": false
+          },
+          {
+            "kind": "resistance",
+            "current": 181.63,
+            "slope": 0.22717,
+            "first": 1069,
+            "last": 1476,
+            "firstDate": "2018-06-11",
+            "lastDate": "2026-03-30",
+            "touches": 3,
+            "candleContacts": 8,
+            "gapShare": 0.958,
+            "medianAtr": 8.65,
+            "maxAtr": 23.32,
+            "shareOver12": 0.25,
+            "shareOver20": 0.025,
+            "equivalentAfter": false
+          }
+        ],
+        "added": [
+          {
+            "kind": "resistance",
+            "current": 191.72,
+            "slope": 0.6656,
+            "first": 1392,
+            "last": 1476,
+            "firstDate": "2024-08-19",
+            "lastDate": "2026-03-30",
+            "touches": 3,
+            "candleContacts": 5,
+            "gapShare": 0.905,
+            "medianAtr": 5.34,
+            "maxAtr": 9.77,
+            "shareOver12": 0,
+            "shareOver20": 0
+          },
+          {
+            "kind": "resistance",
+            "current": 184.6,
+            "slope": 0.35598,
+            "first": 1277,
+            "last": 1476,
+            "firstDate": "2022-06-06",
+            "lastDate": "2026-03-30",
+            "touches": 5,
+            "candleContacts": 13,
+            "gapShare": 0.769,
+            "medianAtr": 5.13,
+            "maxAtr": 10.82,
+            "shareOver12": 0,
+            "shareOver20": 0
+          }
+        ]
+      }
+    ]
+  }
+}

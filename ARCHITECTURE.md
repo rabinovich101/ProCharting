@@ -2954,67 +2954,51 @@ catalog entries are discarded instead of falling through to the default indicato
 
 ## Automatic Trend Lines
 
-The `auto-trend-lines` catalog entry (formula `auto-trendlines`) is a price overlay backed by
-`calculateAutomaticTrendLines` in `app/procharts/lib/indicators.ts`. It models the strongest
-**currently valid** support and resistance geometry, not a history of every line that once fit and
-not a trading signal. Support candidates come only from confirmed pivot lows and resistance
-candidates only from confirmed pivot highs; the same symmetric `calculatePivotPointsHighLow`
-confirmation window is used on both sides, so an unfinished swing at the right edge never becomes
-an anchor. Geometry uses bar indices rather than timestamps, matching the chart's equal-width bars
-across market closures.
+The `auto-trend-lines` catalog entry (formula `auto-trendlines`) delegates through the chart
+adapter to the pure shared `calculateAutomaticTrendLines` in
+`packages/scanner-core/src/indicators.ts`. The scanner calls the same calculation and defaults.
+It describes currently valid support/resistance geometry, not historical trading signals.
+Lines use bar indices, matching equal-width chart candles across market closures.
 
-Candidate generation is exhaustive and deterministic, but bounded. Every pair among at most 40
-anchor pivots per side proposes an exact line; the cap retains the newest 24 pivots and uniformly
-samples 16 older pivots so current structure does not erase long-duration structure. Consensus is
-still measured against every eligible pivot in the configured lookback. The 750-bar default can
-retain roughly three years of daily market structure, while the UI's 1500-bar maximum and fixed
-anchor cap keep pair validation bounded by `O(2 * 40² * lookback)` regardless of the total loaded
-history. Empty, short, flat-without-pivots, non-finite OHLC, or a candle whose body falls outside
-its high-low range returns no lines instead of forcing a guess or emitting invalid canvas
-coordinates. Prices may be zero or negative, as they can be for futures and spread series; ATR and
-price-relative tolerances use magnitudes and do not impose a positive-price assumption.
-The effective lookback minimum grows with pivot strength and required touch count, guaranteeing
-that the configured window is at least wide enough to hold independently clustered touches plus
-the right-side bars needed to confirm the newest pivot. Pair-span thresholds use the number of
-candles actually available, not the configured 750-bar horizon, so a newly listed instrument is not
-silently held to a spacing requirement for history it does not have.
+Candidate discovery keeps at most 40 full-strength pivots per side: the latest 24 plus 16
+sampled older pivots. A bounded supplement of at most 24 recent shallow pivots catches steep
+trends whose pullbacks never become full-strength extrema. These use
+`max(2, floor(pivotBars / 2))` strength, wait the full configured confirmation delay, and can
+anchor only when slope drift over `pivotBars` exceeds half an ATR at the first anchor.
+A shallow fit is discarded if an existing full-strength fit already covers that path.
+At most 64 anchors per side keep pair generation bounded; no ticker, exchange, or timeframe
+branches enter the math. Invalid OHLC, insufficient data, and flat data without pivots yield
+no forced lines. Scaling, additive rebasing, negative prices, and calendar gaps are supported.
 
-The default confidence floor is three independent touches. Anchors and confirmation are counted at
-different strengths, deliberately: a line's geometry may only be defined by two `pivotBars` pivots,
-but a _contact_ is any local extreme at `max(2, ceil(pivotBars / 2))` — the shallow pullbacks that
-turn on a line without being deep enough to become full pivots. Counting confirmation from the
-anchor-strength pivot set alone was the detector's main source of misses: a line a trader reads as
-three touches routinely scored two, because the swings between its ends were shallow, or because
-the region's own deepest bar undercut the line and the bars actually sitting on it were not pivots.
-Weaker swings can therefore confirm geometry but never define it, so an unfinished swing at the
-right edge still cannot anchor a line. Nearby contacts are clustered by the pivot-strength window so
-one choppy revisit cannot impersonate several confirmations. Touch distance is normalized by 14-bar
-ATR (`ATR tolerance`, default `0.35`) with a price-relative epsilon for zero-range data. This narrow contact tolerance is deliberately separate from the fixed maximum
-price-excursion allowance: changing how closely a pivot must fit cannot silently change what counts
-as a structural break. A candidate must also cover a meaningful span, have a recent touch, remain
-within 1.5 ATR of the correct side of the current close, and project within six ATR of it. Rising,
-falling, and horizontal lines are all allowed; price integrity and consensus, rather than a
-hard-coded slope direction, decide whether the geometry is defensible.
+Full-strength pairs count contacts from `max(2, ceil(pivotBars / 2))` extrema; supplemental
+pairs count the shallow set with the full confirmation delay. Nearby contacts form independent
+clusters. Shallow clusters have bounded total width so a chain of repeated shallow pullbacks
+cannot collapse into one endless cluster. Every candidate needs the configured minimum touches
+(default three). The default minimum confirmed span is `4 * pivotBars`, and anchor spacing is
+`2 * pivotBars`, independent of how much older history is loaded. Explicit minimum/maximum
+length settings constrain first-to-last confirmed touches, excluding the projected tail.
 
-Validation starts at the earliest accepted touch and continues through the latest candle. A wick
-may temporarily pass through the line by at most 1.5 ATR; any deeper excursion invalidates the
-candidate. Smaller body/wick crossings do not become touches and do not erase recovered structure,
-but their frequency and depth accumulate in the integrity penalty, so otherwise equivalent clean
-lines rank above repeatedly crossed ones. Excursion severity and recovery use a fixed 0.35 ATR
-structural band, independent from the configurable pivot-fit tolerance. Recovery is nevertheless
-required: more than `min(5, pivot strength)` consecutive closes beyond that band invalidate the
-line, even when every individual wick remains inside 1.5 ATR. This preserves isolated and separated
-META-like undercuts without allowing a sustained moderate break—or a widened pivot-fit setting—to
-keep stale geometry valid forever. Hard filters establish validity first; surviving candidates are
-ranked by touches, normalized fit, span, recency, wick integrity, and current-price proximity with
-explicit deterministic tie-breaks. Non-maximum suppression is two tests, either of which collapses a
-candidate. The geometric one compares projections both now and halfway back through their shared
-span, retiring equivalent anchor pairs without merging genuinely converging lines. The second
-compares confirmation: candidates agreeing on at least 60% of the smaller touch set, matched within
-`pivotBars`, are one structure however far their projections drift apart early in the window. Pure
-geometry cannot see that case — two pairs fitted through different subsets of the same swings meet
-at the newest touch and fan apart going back, so both sampled projections clear the threshold and
-the pair is drawn over itself, spending the whole per-side budget on one line.
+Contacts use ATR14 with configurable tolerance (default 0.35 ATR). Break rules remain independent
+of that setting: a wick beyond 1.5 ATR invalidates the line, as do more than
+`min(5, pivotBars)` consecutive closes beyond the fixed 0.35 ATR recovery band. Smaller recovered
+excursions reduce integrity. Validation covers every candle from the earliest contact through
+the current bar. A line also fails if more than `max(4 * pivotBars, 25% of confirmed span)` bars
+within that span lie over 12 local ATR away. This rejects ancient-to-recent endpoint coincidences
+without rejecting long contact gaps alone. Projection age cannot exceed the larger of its
+confirmed span or `3 * pivotBars`, also capped by the existing lookback freshness limit.
+Current distance must be within six times the smaller of current and last-touch ATR, preventing
+a recent volatility spike from reviving a stale level.
+
+Valid candidates rank by candle-edge contact count, with quality and deterministic geometry
+tie-breaks. Duplicate families use near-identical projections, symmetric 60% swing agreement
+with half-span overlap, or local-volatility geometry agreement: at least seven of nine samples
+across a shared formation span lie within one ATR, and overlap covers half the longer span.
+Bounded transitive grouping still requires overlap with the winner's evidence, preserving
+independent shelves, converging lines, and later accelerations. One most-supported representative
+survives per family. Families containing a full-strength fit with established pair/span coverage
+receive display capacity before newly discoverable short/shallow families; quality orders each
+group. This retains major paths while allowing short structures into available slots. Explicit
+length bounds select the desired scale without changing scanner defaults.
 
 The strongest configurable number of lines per side is rendered through the existing
 `IndicatorLineSeries` contract: values stay null before the earliest accepted touch and the exact
@@ -4370,31 +4354,23 @@ drawn lines.
 
 ### Auto Trend Lines: how far price is from a sloped line, and the bar it breaks
 
-The shared detector keeps exact confirmed-pivot anchors and a minimum number of independent
-swings, then ranks valid candidates by the number of candle lows/highs within the configured
-ATR contact band. The existing fit/integrity/recency score breaks consensus ties; swing-count
-quality now continues increasing beyond four touches. Touch agreement must cover 60% of both
-candidates' swing sets and at least half of the longer confirmed span. Near-identical geometry
-is also a duplicate. Suppressed candidates can bridge alternative fits of the same contact family;
-every bridged member must overlap both half the winner's longer span and its two-sided swing
-neighborhood. This bounds transitive grouping so separate later structures remain eligible.
-After choosing one representative per family, the existing quality score allocates the per-side
-display budget across those families, allowing a recent local line beside a major historical line.
-Sorted swing-index scans and cached family eligibility keep comparisons bounded.
+The shared detector and its selection/validity rules are documented under **Automatic Trend
+Lines** above. Chart and scanner share the same pure math; custom chart settings do not silently
+change scanner filters.
 
-The chart settings expose `automaticTrendLineMinLength` and `automaticTrendLineMaxLength`, passed
-to `minLengthBars`/`maxLengthBars` in the shared calculation. Both default to zero: automatic minimum
-and no maximum. Positive bounds filter the distance in bars between the first and last confirmed
-touches, inclusively; the projected tail is excluded. A positive maximum below the minimum is raised
-to the minimum. Explicit short spans relax the automatic pair/span thresholds, allowing a fresh
-short structure inside a long search history. They do not crop a long structure into an artificial
-short segment. Lookback remains the search horizon, and independent-touch and break safeguards
-still apply. Old saved layouts use the zero defaults without a migration. The scanner continues to
-use built-in defaults; custom chart length settings do not change scanner filters.
+The chart exposes `automaticTrendLineMinLength` and `automaticTrendLineMaxLength`, mapped to
+`minLengthBars`/`maxLengthBars`. Both default to zero: automatic minimum and no maximum. Positive
+bounds filter first-to-last confirmed touch distance inclusively, excluding projection. A maximum
+below the minimum is raised to it. Bounds filter whole structures rather than cropping an older
+line into an artificial short segment. Lookback remains the separate search horizon. Existing
+saved layouts use zero defaults without migration; the scanner uses built-in defaults.
 
-Reproducible AAOI and eight other stock daily/weekly fixtures, SMA/EMA 7/20/150/200 trend context,
-regime limitations, option/scaling checks, and the screenshot's three-to-one line regression are in
-`docs/benchmarks/auto-trend-consensus-2026-09-12/README.md`.
+Frozen AAOI regressions and the initial nine-stock audit remain under
+`docs/benchmarks/auto-trend-consensus-2026-09-12/`. The broader WDC/VST generalization audit is under
+`docs/benchmarks/auto-trend-generalization-2026-09-12/`, with 60 symbols on daily/weekly charts,
+SMA/EMA 7/20/150/200 regime context, source-quality limitations, and visual checks. These are
+algorithm regressions and diagnostics, not a claim of perfect discretionary-line matching or
+point-in-time investment backtests.
 
 `trendlineResistanceDistance` and `trendlineSupportDistance` extend the same signed-distance
 contract to the chart's `auto-trend-lines` overlay, so a trend-line setup can be screened for
