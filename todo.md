@@ -1,3 +1,26 @@
+# Drawing tools in narrow windows (2026-09-12)
+
+## Plan
+
+Keep the existing chart component boundaries and menu controls. Fix the responsive CSS that clips drawing menus inside the scrollable rail below 768px.
+
+- [x] Inspect the screenshot, drawing rail, mobile CSS, and design contract.
+- [x] Reproduce the clipped menus at the screenshot width with Playwright and DevTools hit testing.
+- [x] Keep drawing menus outside the rail's scroll clip and within the available chart viewport.
+- [x] Verify menu selection, drawing creation, short-window scrolling, touch input, and desktop behavior.
+- [x] Update architecture notes and this review, commit and push task files, and remove test artifacts.
+- [x] Resolve the later merge conflict with `main`, preserve both task records, and recheck the merged chart.
+
+## Review
+
+At 724x948 on production, the trigger opened its menu state but the scrollable 44px rail clipped the absolute menu. DevTools hit testing at a menu item reached the chart canvas. The mobile CSS now uses fixed menu positioning below the command bar, caps height above bottom navigation and the safe area, and relaxes desktop minimum widths below 382px. The menus remain inside the drawing rail's DOM, preserving outside-click handling. No React state, drawing logic, dependencies, or design tokens changed.
+
+Local Playwright and CDP verification at 724x948 confirmed a visible, clickable menu and a rendered trendline after two canvas clicks, with no page or console errors. All 28 Playwright cases passed: 22 existing mobile-shell/drawing-thickness cases and six viewport regressions at 724x948, 724x400, 393x852, 360x640, 320x568, and 1280x948. Each viewport case opens all nine menus, checks first/last-item hit testing and scrolling, selects a tool, and creates a trendline; the 400px-high window also verifies rail scrolling. Phone cases use touch input. Emoji images are mocked to keep menu checks independent of CDN latency.
+
+Design-token parity and scoped ESLint pass (20 existing lint warnings). TypeScript still reports the existing unrelated `mdx-components.tsx` import of missing `mdx/types`; no task files appear in its errors. Review also caught the Magnet menu's 330px minimum width, covered by the 360px regression. Temporary browser artifacts and the local server were removed. The fix is committed and pushed on `codex/chart-capacity-benchmark`; production deployment remains pending.
+
+Merge follow-up: integrated `main` at `1c462c2` for PR #392. The only conflict was the two independent additions at the top of this file; both records are retained. Architecture changes merged automatically, and the drawing CSS and viewport tests remain unchanged. All six drawing viewport cases and 26 automatic-trend regression tests pass after the merge. DevTools at 724px confirms that the fixed menu receives clicks, with no page errors. No production deployment was performed as part of the conflict resolution.
+
 # Auto trend line consensus (2026-09-12)
 
 ## Plan

@@ -6978,6 +6978,15 @@ What the block changes:
   exports `viewport.viewportFit: "cover"`. That same export sets
   `userScalable: false`: the canvas implements its own pan/pinch over
   `touch-action: none`, so browser zoom would fight it rather than add to it.
+- Drawing menus use `position: fixed` below 768px, beside the rail and 8px below
+  the command bar. An absolutely positioned menu inside the scrolling rail is
+  clipped: `overflow-y: auto` also computes horizontal overflow to `auto`.
+  Fixed positioning escapes that clip while retaining the menu DOM inside
+  `drawingToolsRef` for outside-click handling. Menu height clears the 56px
+  navigation row, its 1px border, the safe area, and 8px gaps; widths fit beside
+  the rail, including tool families with larger desktop minimum widths.
+  `tests/e2e/mobile-chart-shell.spec.ts` covers all nine menus at six mouse/touch
+  viewports, including rail/menu scrolling, hit testing, and drawing creation.
 - `.chart-layout-cell` owns the finger-only browser boundary for the chart:
   selection, tap highlight, and the iOS touch callout are disabled across the
   pane while inputs, textareas, and editable drawing content explicitly restore
