@@ -1,5 +1,38 @@
 # ProCharting Architecture
 
+## Stock reliability and chart idle rendering fixes — September 12, 2026
+
+The stock workspace owns one managed EventSource connection. Subscription edits settle for 500 ms
+before opening the latest deduplicated symbol/timeframe set. The connection helper closes a failed
+source before scheduling another: network failures use bounded exponential backoff, while a permanently
+closed source waits 60–66 seconds because native EventSource does not expose the HTTP status or the
+endpoint's `Retry-After: 60` header. The rejection cooldown belongs to the workspace and survives
+subscription replacements. Disposal cancels sockets and retry timers; existing canonical revision,
+deletion, and repair handlers retain ownership of candle reconciliation.
+
+Local Next HTTP adapter tests demonstrate both six-stream concurrency rejection and 60 accepted opens
+per minute with zero remaining leases. Native Chromium leaves an HTTP 429 EventSource permanently
+closed. These observations explain why explicit client recovery is necessary; they do not identify
+which counter caused the historical production rejections. The server admission limits are unchanged.
+
+A cold partial stock request with fewer rows than requested and no reusable snapshot now waits for
+the full refresh already in flight. Recently confirmed snapshots retain immediate preview behavior;
+older snapshots get the existing 1.5-second grace against the full refresh. That age decision uses
+`confirmedAt`, so degraded writes cannot make an old confirmation young. A degraded read that began
+before a newer confirmation cannot overwrite it. HTTP metadata reports returned row count, latest
+candle bucket time, and last known confirmation time/age separately from snapshot storage age. Candle
+bucket time is not quote arrival time, and an unconfirmed fallback remains explicitly unconfirmed.
+
+Oscillator row refs only maintain DOM references. They no longer schedule legend updates on every
+ref attachment, which formed a React render loop; the workspace's existing stack-change effect still
+handles legend layout updates. Price formatting reuses up to 32 Intl.NumberFormat instances, and
+timezone wall-clock parts reuse up to 4,096 exact timezone/timestamp entries. Returned parts are
+copied to preserve caller isolation. The existing workspace-wide canvas invalidation remains; pane
+invalidation and crosshair layers are future measured improvements.
+
+See [fixes and validation](docs/benchmarks/2026-09-12/fixes.md). These are source changes validated
+locally; production deployment and market-hours equity throughput validation are separate steps.
+
 ## Chart capacity measurements — September 12, 2026
 
 The production UI supports up to 16 chart panes. A read-only server audit and headed Playwright/CDP benchmark exercise duplicate series, all 11 timeframes, and distinct symbols for crypto and stocks. Stock measurements on this date are outside market hours; they establish loading, layout, interaction, and relay behavior, but do not establish throughput or freshness under live equity trading. See the [benchmark report and repeatable market-hours procedure](docs/benchmarks/2026-09-12/README.md).
