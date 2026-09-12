@@ -177,6 +177,9 @@ export interface ZonedParts {
   second: number;
 }
 
+// Axis ticks recur across panes and frames. Bound retained instants while sharing their ICU work.
+const zonedPartsCache = new Map<string, ZonedParts>();
+
 /**
  * A stamp's wall-clock fields in `timeZone`. Every branch that used to ask a `Date` for
  * `getUTCHours()`/`getUTCMonth()` asks this instead, so the decision a formatter makes
@@ -184,13 +187,16 @@ export interface ZonedParts {
  * in. Mixing the two is what made the old axis bold the wrong tick for non-UTC viewers.
  */
 export const getZonedParts = (timestamp: number, timeZone: string): ZonedParts => {
+  const key = `${timeZone}:${timestamp}`;
+  const cached = zonedPartsCache.get(key);
+  if (cached) return { ...cached };
   const parts = getZonedFormatter(timeZone).formatToParts(new Date(timestamp));
   const read = (type: Intl.DateTimeFormatPartTypes) => {
     const value = parts.find((entry) => entry.type === type)?.value;
     return value ? Number.parseInt(value, 10) : 0;
   };
 
-  return {
+  const result = {
     year: read('year'),
     month: read('month'),
     day: read('day'),
@@ -199,6 +205,12 @@ export const getZonedParts = (timestamp: number, timeZone: string): ZonedParts =
     minute: read('minute'),
     second: read('second'),
   };
+  if (zonedPartsCache.size >= 4096) {
+    const oldest = zonedPartsCache.keys().next().value;
+    if (oldest !== undefined) zonedPartsCache.delete(oldest);
+  }
+  zonedPartsCache.set(key, result);
+  return { ...result };
 };
 
 /** Milliseconds since the epoch of a wall clock reading, treated as if it were UTC. */

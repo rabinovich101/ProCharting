@@ -561,6 +561,45 @@ test.describe('indicator pane sizes', () => {
     await expect(page.getByLabel('Relative Strength Index pane 1')).toBeVisible();
   });
 
+  test('an idle oscillator settles its legend renders and still responds to pointer input', async ({
+    page,
+  }) => {
+    // All market/session traffic is mocked; no live update can account for repeated renders.
+    await page.route(
+      (url) => url.origin !== E2E_BASE_URL,
+      (route) => route.abort(),
+    );
+    await page.route('**/api/**', (route) => route.fulfill({ status: 404, body: '{}' }));
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await openApp(page, server);
+    await addOscillatorOnlyIndicator(page);
+    await expect(page.getByLabel('Relative Strength Index pane 1')).toBeVisible();
+    const readVersion = () =>
+      page.locator('.chart-stage').getAttribute('data-legend-version').then(Number);
+    const expectSettled = async () => {
+      await expect
+        .poll(
+          async () => {
+            const before = await readVersion();
+            await page.waitForTimeout(400);
+            return (await readVersion()) - before;
+          },
+          { timeout: 5000 },
+        )
+        .toBeLessThanOrEqual(2);
+    };
+    await page.mouse.move(0, 0);
+    await expectSettled();
+    const beforePointer = await readVersion();
+    const chart = page.locator('canvas[aria-label*="chart pane"]').first();
+    const bounds = await chart.boundingBox();
+    if (!bounds) throw new Error('Price canvas has no visible bounds.');
+    await chart.hover({ position: { x: bounds.width * 0.5, y: bounds.height * 0.6 } });
+    await expect.poll(readVersion).toBeGreaterThan(beforePointer);
+    await page.mouse.move(0, 0);
+    await expectSettled();
+  });
+
   test('inputs-only setting does not show a toggle for an empty price legend', async ({ page }) => {
     const server: FakeLayoutServer = { rows: [], upserts: [] };
     await openApp(page, server);
@@ -569,6 +608,146 @@ test.describe('indicator pane sizes', () => {
     await expect(page.locator('.indicator-legend-toggle')).toHaveCount(0);
     await expect(page.getByLabel('Price indicators pane 1')).toHaveCount(0);
     await expect(page.locator('.indicator-legend-row')).toHaveCount(0);
+  });
+
+  test('sixteen mixed-timeframe panes remain idle with Volume and RSI', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(60_000);
+    const intervals = ['1m', '5m', '15m', '30m', '1h', '4h', '8h', '12h', '1d', '1w', '1M'];
+    const minutes = [1, 5, 15, 30, 60, 240, 480, 720, 1440, 10080];
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.route(
+      (url) => url.origin !== E2E_BASE_URL,
+      (route) => route.abort(),
+    );
+    await page.route('**/api/**', (route) => route.fulfill({ status: 404, body: '{}' }));
+    await openApp(page, { rows: [], upserts: [] });
+    await page.route(
+      (url) => url.pathname === '/api/binance',
+      (route) => {
+        const interval = new URL(route.request().url()).searchParams.get('interval') ?? '1m';
+        const step = (minutes[intervals.indexOf(interval)] ?? 1) * 60_000;
+        const bars = createMockKlines().map((bar, index) => [
+          interval === '1M'
+            ? Date.UTC(2026, 8 - (239 - index), 1)
+            : Date.UTC(2026, 8, 7) - (239 - index) * step,
+          ...bar.slice(1),
+        ]);
+        return route.fulfill({ json: bars, headers: { 'X-Candle-Confirmed': 'true' } });
+      },
+    );
+    await page.evaluate(
+      ({ storageKey, timeframes }) => {
+        const saved = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}');
+        const layout = saved.layouts[0];
+        const volume = layout.indicators.find(
+          (indicator: { definitionId: string }) => indicator.definitionId === 'volume',
+        );
+        if (!volume) throw new Error('Volume fixture is missing.');
+        layout.selectedLayoutId = '16-4x4';
+        layout.layoutSync = { ...layout.layoutSync, interval: false, crosshair: true };
+        layout.panes = Array.from({ length: 16 }, (_, index) => ({
+          ...layout.panes[0],
+          timeframe: timeframes[index % timeframes.length],
+        }));
+        layout.indicators = [
+          { ...volume, paneIndex: 0 },
+          {
+            id: 'render-control-rsi',
+            definitionId: 'rsi',
+            visible: true,
+            paneIndex: 0,
+            settings: { period: 14, source: 'close', color: '#7e57c2' },
+          },
+        ];
+        layout.updatedAt = Date.now();
+        window.localStorage.setItem(storageKey, JSON.stringify(saved));
+      },
+      { storageKey: TEST_ACCOUNT_LAYOUT_STORAGE_KEY, timeframes: intervals },
+    );
+    await page.reload();
+    const canvases = page.locator('canvas[aria-label*="chart pane"]');
+    await expect(canvases).toHaveCount(16);
+    await expect(page.getByLabel('Relative Strength Index pane 1')).toBeVisible();
+    await expect
+      .poll(() =>
+        canvases.evaluateAll((nodes) =>
+          nodes.every(
+            (node) => node instanceof HTMLCanvasElement && Number(node.dataset.loadedCandles) > 0,
+          ),
+        ),
+      )
+      .toBe(true);
+    const legends = await page
+      .locator('[aria-label*="OHLC legend pane"]')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')));
+    expect(new Set(legends.map((label) => label?.split(' OHLC')[0])).size).toBe(11);
+    const cdp = await page.context().newCDPSession(page);
+    const runtimeErrors: string[] = [];
+    await cdp.send('Performance.enable');
+    await cdp.send('Runtime.enable');
+    cdp.on('Runtime.exceptionThrown', ({ exceptionDetails }) =>
+      runtimeErrors.push(exceptionDetails.text),
+    );
+    const readMetrics = async () => {
+      const { metrics } = await cdp.send('Performance.getMetrics');
+      const task = metrics.find((metric) => metric.name === 'TaskDuration');
+      if (!task) throw new Error('CDP TaskDuration is unavailable.');
+      return {
+        task: task.value,
+        legend: Number(await page.locator('.chart-stage').getAttribute('data-legend-version')),
+        at: Date.now(),
+      };
+    };
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(800);
+    const beforeIdle = await readMetrics();
+    await page.waitForTimeout(2000);
+    const afterIdle = await readMetrics();
+    if (process.env.PROCHARTS_RENDER_CONTROL_SCREENSHOT) {
+      await page.screenshot({ path: process.env.PROCHARTS_RENDER_CONTROL_SCREENSHOT });
+    }
+    const bounds = await canvases.first().boundingBox();
+    if (!bounds) throw new Error('Price canvas has no visible bounds.');
+    const beforeInteraction = await readMetrics();
+    while (Date.now() - beforeInteraction.at < 2000) {
+      await page.mouse.move(bounds.x + bounds.width * 0.3, bounds.y + bounds.height * 0.6, {
+        steps: 3,
+      });
+      await page.mouse.move(bounds.x + bounds.width * 0.7, bounds.y + bounds.height * 0.6, {
+        steps: 3,
+      });
+      await page.mouse.wheel(0, -30);
+      await page.mouse.wheel(0, 30);
+    }
+    const afterInteraction = await readMetrics();
+    const summarize = (before: typeof beforeIdle, after: typeof beforeIdle) => ({
+      elapsedMs: after.at - before.at,
+      taskSeconds: after.task - before.task,
+      mainThreadBusyPercent: (100000 * (after.task - before.task)) / (after.at - before.at),
+      legendRenders: after.legend - before.legend,
+    });
+    const evidence = {
+      panes: 16,
+      intervals,
+      legends,
+      indicators: 'Volume and RSI on pane 1',
+      viewport: page.viewportSize(),
+      idle: summarize(beforeIdle, afterIdle),
+      interaction: summarize(beforeInteraction, afterInteraction),
+      runtimeErrors,
+    };
+    const body = JSON.stringify(evidence, null, 2);
+    await testInfo.attach('rendering-control', { body, contentType: 'application/json' });
+    if (process.env.PROCHARTS_RENDER_CONTROL_OUTPUT) {
+      const { writeFile } = await import('node:fs/promises');
+      await writeFile(process.env.PROCHARTS_RENDER_CONTROL_OUTPUT, body + '\n');
+    }
+    await cdp.detach();
+    expect(runtimeErrors).toEqual([]);
+    expect(evidence.idle.legendRenders).toBeLessThanOrEqual(2);
+    expect(evidence.interaction.legendRenders).toBeGreaterThan(0);
   });
 
   test('pane hover controls match TradingView and follow visual row order', async ({ page }) => {

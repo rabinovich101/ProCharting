@@ -15375,7 +15375,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         renderReplayDialogs={renderReplayDialogs}
         renderReplayToolbar={renderReplayToolbar}
         renderWidgetbar={renderWidgetbar}
-        requestLegendRender={requestLegendRender}
         resetView={resetView}
         saveProScriptIndicator={saveProScriptIndicator}
         scaleSettingsMenuPlacement={scaleSettingsMenuPlacement}

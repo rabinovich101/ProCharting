@@ -238,7 +238,6 @@ interface ChartStageProps<TPane extends ChartStagePane> {
   renderReplayDialogs: () => ReactNode;
   renderReplayToolbar: () => ReactNode;
   renderWidgetbar: () => ReactNode;
-  requestLegendRender: () => void;
   resetView: (paneIndex?: number) => void;
   saveProScriptIndicator: (program: CompiledProScriptIndicator) => Promise<void>;
   scaleSettingsMenuPlacement: ChartStageFloatingMenuPlacement | null;
@@ -353,7 +352,6 @@ export function ChartStage<TPane extends ChartStagePane>({
   renderReplayDialogs,
   renderReplayToolbar,
   renderWidgetbar,
-  requestLegendRender,
   resetView,
   saveProScriptIndicator,
   scaleSettingsMenuPlacement,
@@ -486,7 +484,6 @@ export function ChartStage<TPane extends ChartStagePane>({
                         const store = (indicatorPaneRowRefs.current[paneIndex] ??= {});
                         if (node) {
                           store[indicator.id] = node;
-                          requestLegendRender();
                         } else {
                           delete store[indicator.id];
                         }
