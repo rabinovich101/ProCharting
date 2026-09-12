@@ -183,6 +183,43 @@ for (const symbol of ['STOCK:APP', 'STOCK:AAPL', 'BTCUSDT']) {
       currentPrice = UPDATED_PRICE;
       await expect
         .poll(() =>
+          page.evaluate(() => {
+            const { weeklyPriceTestStreams } = window as unknown as {
+              weeklyPriceTestStreams: Array<{ readyState: number }>;
+            };
+            return weeklyPriceTestStreams.some((stream) => stream.readyState === 1);
+          }),
+        )
+        .toBe(true);
+      await page.clock.install();
+      const rejectedCount = await page.evaluate(() => {
+        const { weeklyPriceTestStreams } = window as unknown as {
+          weeklyPriceTestStreams: Array<{
+            readyState: number;
+            onerror: ((event: Event) => void) | null;
+          }>;
+        };
+        const stream = weeklyPriceTestStreams.findLast((item) => item.readyState === 1);
+        if (!stream) throw new Error('Expected an active stock stream.');
+        stream.readyState = 2;
+        stream.onerror?.(new Event('error'));
+        return weeklyPriceTestStreams.length;
+      });
+      // HTTP rejection leaves a native EventSource CLOSED. Recovery must create
+      // a replacement with the same subscriptions and resume canonical updates.
+      await page.clock.fastForward(66_001);
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const { weeklyPriceTestStreams } = window as unknown as {
+              weeklyPriceTestStreams: Array<{ readyState: number }>;
+            };
+            return weeklyPriceTestStreams.length;
+          }),
+        )
+        .toBe(rejectedCount + 1);
+      await expect
+        .poll(() =>
           page.evaluate(
             ({ stockSymbol, row }) => {
               const streams = (
