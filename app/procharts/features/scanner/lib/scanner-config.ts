@@ -8,6 +8,7 @@ import {
   SCANNER_TARGET_LENGTHS,
   SCANNER_TARGET_LINES,
   isScannerBreakLevelField,
+  isScannerTrendlineLevelField,
   isScannerMultiTimeframeLevelField,
   isScannerIndicatorField,
   isScannerPercentOperator,
@@ -29,6 +30,7 @@ import {
 } from '@/lib/scanner';
 import type { ScannerTableColumn } from '@/lib/scannerTable';
 import { extremePeriodText, extremeSide } from './scanner-extreme-editor';
+import { hasCustomTrendlineOptions, trendlineOptionDraft } from './scanner-trendline-editor';
 
 const FILTER_LABELS: Record<ScannerFilterField, string> = {
   price: 'Price',
@@ -682,6 +684,8 @@ const filterInputHint = (field: ScannerFilterField) =>
   COMPACT_NUMBER_HINT_FIELDS.has(field) ? COMPACT_NUMBER_INPUT_HINT : undefined;
 
 const OPERATOR_LABELS: Record<ScannerFilterOperator, string> = {
+  near: 'Near line',
+  touches: 'Touching line',
   gt: 'Greater than',
   gte: 'Greater than or equal',
   lt: 'Less than',
@@ -913,6 +917,9 @@ const GROWTH_PRESETS: FilterPreset[] = [
  * bands stop at 5%: beyond that the geometry no longer exists to be measured against.
  */
 const trendlinePresets = (kind: 'resistance' | 'support'): FilterPreset[] => [
+  filterPreset('touching', 'Touching line', 'Latest candle touches a retained line', 'touches', ''),
+  filterPreset('near-1', 'Near line within 1%', 'Either side of the line', 'near', '1'),
+  filterPreset('near-2', 'Near line within 2%', 'Either side of the line', 'near', '2'),
   filterPreset('within-1', 'Within 1% of the line', 'About to test it', 'between', '0', '1'),
   filterPreset('within-2', 'Within 2% of the line', 'Approaching', 'between', '0', '2'),
   filterPreset('within-5', 'Within 5% of the line', 'In range', 'between', '0', '5'),
@@ -1341,13 +1348,13 @@ const STATIC_FILTER_PRESET_SETS: Partial<Record<ScannerFilterField, FilterPreset
   trendlineResistanceDistance: {
     title: 'Distance to the resistance trend line',
     context: 'Auto Trend Lines',
-    manualLabel: 'Manual setup',
+    manualLabel: 'Adjust condition & trend lines',
     presets: trendlinePresets('resistance'),
   },
   trendlineSupportDistance: {
     title: 'Distance to the support trend line',
     context: 'Auto Trend Lines',
-    manualLabel: 'Manual setup',
+    manualLabel: 'Adjust condition & trend lines',
     presets: trendlinePresets('support'),
   },
 };
@@ -1676,12 +1683,20 @@ const pivotBarsSummary = (filter: ScannerFieldFilter) =>
   `${filter.length ?? SCANNER_PIVOT_BARS_DEFAULT}/${filter.length2 ?? SCANNER_PIVOT_BARS_DEFAULT}`;
 
 /** Parameterized levels include their geometry in chips and exported columns. */
+const trendlineParametersSummary = (filter: ScannerFieldFilter): string => {
+  if (!hasCustomTrendlineOptions(filter)) return '';
+  const options = trendlineOptionDraft(filter.trendlineOptions);
+  return `P${options.pivotBars} · ${options.lookbackBars} bars · ${options.minTouches} touches · ${options.maxLinesPerSide} lines · ${options.atrTolerance} ATR · ${options.minLengthBars}–${options.maxLengthBars === '0' ? '∞' : options.maxLengthBars} bars`;
+};
+
 const levelParametersSummary = (filter: ScannerFieldFilter) =>
-  isScannerMultiTimeframeLevelField(filter.field)
-    ? (filter.length ?? SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT)
-    : isScannerBreakLevelField(filter.field)
-      ? pivotBarsSummary(filter)
-      : '';
+  isScannerTrendlineLevelField(filter.field)
+    ? trendlineParametersSummary(filter)
+    : isScannerMultiTimeframeLevelField(filter.field)
+      ? (filter.length ?? SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT)
+      : isScannerBreakLevelField(filter.field)
+        ? pivotBarsSummary(filter)
+        : '';
 
 /** "and higher than 10 bars ago", "and up 2%–5% over 10 bars" — the chip's second half. */
 const slopeSummary = (filter: ScannerFieldFilter): string => {

@@ -115,6 +115,7 @@ import { SCANNER_ASSET_LABELS, type ScannerTableColumn } from '@/lib/scannerTabl
 import type { ScannerIndexId } from '@/lib/scannerIndexes';
 import styles from '../scanner.module.css';
 import { extremeFilterSummary } from '../lib/scanner-extreme-editor';
+import { hasCustomTrendlineOptions, trendlineFilterSummary } from '../lib/scanner-trendline-editor';
 import {
   COMPARABLE_FILTERS,
   CROSS_DIRECTION_LABELS,
@@ -166,6 +167,7 @@ import {
   type ScannerExportFormat,
 } from '../services/scanner-client-service';
 import { ScannerExtremeEditor } from './scanner-extreme-editor';
+import { ScannerTrendlineEditor } from './scanner-trendline-editor';
 import { ScannerHeader } from './ScannerHeader';
 import { ScannerIndexSelector } from './ScannerIndexSelector';
 import { ScannerNotices } from './ScannerNotices';
@@ -697,7 +699,9 @@ function ScannerWorkspace() {
   const openFilterEditor = (field: ScannerFilterField, filterIdentity?: string) => {
     const existing = filterIdentity
       ? activeFieldFilters.find((filter) => scannerFilterIdentity(filter) === filterIdentity)
-      : isScannerMacdDivergenceField(field) || isScannerMultiTimeframeLevelField(field)
+      : isScannerMacdDivergenceField(field) ||
+          isScannerMultiTimeframeLevelField(field) ||
+          isScannerTrendlineLevelField(field)
         ? undefined
         : activeFieldFilters.find((filter) => filter.field === field);
     setEditingField(field);
@@ -707,19 +711,25 @@ function ScannerWorkspace() {
     const fieldOperators = scannerFilterOperatorsFor(field);
     setEditingOperator(
       existing?.operator ??
-        (isScannerCrossField(field)
-          ? 'is'
-          : COMPARABLE_FILTERS.has(field)
-            ? (fieldOperators.includes('gte') ? 'gte' : (fieldOperators[0] ?? 'gt'))
-            : 'is'),
+        (isScannerTrendlineLevelField(field)
+          ? 'near'
+          : isScannerCrossField(field)
+            ? 'is'
+            : COMPARABLE_FILTERS.has(field)
+              ? fieldOperators.includes('gte')
+                ? 'gte'
+                : (fieldOperators[0] ?? 'gt')
+              : 'is'),
     );
     setEditingValue(
       existing?.value ??
-        (isScannerMacdDivergenceField(field)
-          ? 'buy'
-          : isScannerCrossField(field) || isScannerSupertrendField(field)
-            ? 'up'
-            : ''),
+        (isScannerTrendlineLevelField(field)
+          ? '1'
+          : isScannerMacdDivergenceField(field)
+            ? 'buy'
+            : isScannerCrossField(field) || isScannerSupertrendField(field)
+              ? 'up'
+              : ''),
     );
     setEditingValueTo(existing?.valueTo ?? '');
     setPresetSearch('');
@@ -768,7 +778,7 @@ function ScannerWorkspace() {
       setEditingLine('');
       setEditingTimeframe(SCANNER_DEFAULT_INDICATOR_TIMEFRAME);
     } else if (isScannerVolumeLevelField(field) || isScannerTrendlineLevelField(field)) {
-      // Both use their indicator exactly as it ships, so only the timeframe is editable.
+      // Trend-line geometry is edited in its dedicated draft editor.
       setEditingLength('');
       setEditingLength2('');
       setEditingLine('');
@@ -813,6 +823,9 @@ function ScannerWorkspace() {
     // existing custom conditions open directly in the manual editor.
     setEditingManual(
       availablePresets.length === 0 ||
+        (existing !== undefined &&
+          isScannerTrendlineLevelField(field) &&
+          hasCustomTrendlineOptions(existing)) ||
         (Boolean(existing) && !matchingPresetId(existing!, availablePresets)),
     );
   };
@@ -868,7 +881,8 @@ function ScannerWorkspace() {
       if (
         isScannerMacdDivergenceField(editingField) ||
         isScannerExtremeDistanceField(editingField) ||
-        isScannerMultiTimeframeLevelField(editingField)
+        isScannerMultiTimeframeLevelField(editingField) ||
+        isScannerTrendlineLevelField(editingField)
       )
         return true;
       return filter.field !== editingField;
@@ -890,9 +904,10 @@ function ScannerWorkspace() {
     const comparesSeries = comparableIndicator && target !== 'value';
     const value = (overrides?.value ?? editingValue).trim();
     const valueTo = (overrides?.valueTo ?? editingValueTo).trim();
-    // A trend-line cross screens an event, so it carries no typed number.
+    // Trend-line touch and cross events carry no typed number.
     const trendlineCross =
-      isScannerTrendlineLevelField(editingField) && isScannerCrossOperator(operator);
+      isScannerTrendlineLevelField(editingField) &&
+      (isScannerCrossOperator(operator) || operator === 'touches');
     const needsValue =
       operator !== 'missing' &&
       !trendlineCross &&
@@ -965,7 +980,13 @@ function ScannerWorkspace() {
         : isScannerMultiTimeframeLevelField(editingField)
           ? { length: editingLength.trim(), timeframe: editingTimeframe }
           : isScannerVolumeLevelField(editingField) || isScannerTrendlineLevelField(editingField)
-            ? { timeframe: editingTimeframe }
+            ? {
+                timeframe: editingTimeframe,
+                ...(isScannerTrendlineLevelField(editingField) &&
+                editingExistingFilter?.trendlineOptions
+                  ? { trendlineOptions: editingExistingFilter.trendlineOptions }
+                  : {}),
+              }
             : // Change % keeps its historical no-timeframe shape on the default daily interval.
               editingField === 'changePercent' &&
                 editingTimeframe !== SCANNER_DEFAULT_INDICATOR_TIMEFRAME
@@ -1105,6 +1126,14 @@ function ScannerWorkspace() {
   };
 
   const filterSummary = (filter: ScannerFieldFilter) => {
+    if (
+      isScannerTrendlineLevelField(filter.field) &&
+      (filter.operator === 'near' ||
+        filter.operator === 'touches' ||
+        hasCustomTrendlineOptions(filter))
+    ) {
+      return `${FILTER_RAIL_LABELS[filter.field]} · ${trendlineFilterSummary(filter)}`;
+    }
     if (isScannerMacdDivergenceField(filter.field)) {
       const timeframe =
         (filter.timeframe as ScannerIndicatorTimeframe | undefined) ??
@@ -1721,6 +1750,27 @@ function ScannerWorkspace() {
                         );
                       })}
                     </div>
+                  ) : isScannerTrendlineLevelField(editingField) && editingManual ? (
+                    <ScannerTrendlineEditor
+                      key={`${editingFilterIdentity ?? 'new'}:${editingField}`}
+                      filter={{
+                        ...editingExistingFilter,
+                        field: editingField,
+                        operator: editingOperator,
+                        value: editingValue,
+                        valueTo: editingValueTo,
+                        timeframe: editingTimeframe,
+                      }}
+                      onApply={commitFieldFilter}
+                      onRemove={
+                        editingFilterIdentity
+                          ? () => {
+                              removeFieldFilter(editingField, editingFilterIdentity);
+                              closeFilterMenu(true);
+                            }
+                          : undefined
+                      }
+                    />
                   ) : isScannerExtremeDistanceField(editingField) ? (
                     <ScannerExtremeEditor
                       key={`${editingFilterIdentity ?? 'new'}:${editingField}`}

@@ -6391,3 +6391,41 @@ prepared for review; it has not been deployed to production.
 Implementation commit e8c2867 and separate correction-result commit 1a8ce13 were pushed.
 Both worktrees were clean after artifact cleanup. Public readiness still reports healthy release
 80c3230a3e21e123ae25842ef26117a942acfb52; this follow-up implementation is not yet live.
+
+# Adjustable scanner Auto Trend Lines — 2026-09-12
+
+- [x] Compare the scanner's default-only calculation with the chart inputs and trace query/history matching.
+- [x] Draw and review the trend-line editor using the existing scanner design system.
+- [x] Carry all seven chart calculation inputs through validated filters, geometry keys, history requests and saved presets.
+- [x] Add candle-touch and adjustable near-distance conditions with clear summaries and draft editing.
+- [x] Test calculation parity, invalid settings, independent filters, persistence and browser interactions; inspect browser diagnostics.
+- [x] Update architecture and review notes, commit, push and remove temporary verification artifacts.
+
+### Review
+
+The scanner now exposes all seven chart calculation settings through a dedicated draft editor,
+with shared limits, inline validation, reset defaults, and saved-preset persistence. Quick presets
+include Touching line and Near within 1%/2% on either side; existing approach and breakout presets
+retain their meaning. Support/resistance and custom geometries can coexist on each timeframe.
+
+Touch tests the latest requested candle against every retained line on the selected side. Near
+selects against live price from up to eight retained candidates and reports the same distance in
+results, sorting and export. Settings now participate in calculation/cache identities and history
+requests; the maximum chart lookback gets 1,600 candles including warmup. Computed result columns
+use unique filter identities. Existing market coverage budgets and incomplete-history notices remain.
+
+Validation passed: 15 focused core/editor tests, five service refinement tests, existing scanner and
+chart-parity tests, 16 export tests, design-token parity, and scanner-service TypeScript. Four
+Playwright scenarios pass, covering legacy breakout, all settings, preset save/reload, draft cancel,
+coexisting filters, invalid inputs, reset, mobile fit and chart navigation. Screenshots were reviewed
+against the promoted gallery; desktop/mobile browser diagnostics found no runtime exceptions or
+duplicate-key errors. The local-presets fixture deliberately produces account-sync 401s and a
+missing-logo 404; these expected fixture responses are excluded from unexpected-error assertions.
+
+Application TypeScript still reports the pre-existing missing mdx/types dependency. ESLint has no
+new errors; baseline comparison confirms six existing non-null assertion errors in query.ts.
+No unrelated formatting was retained. The feature remains in the existing scanner feature slice,
+with shared numerical contracts in scanner-core; ARCHITECTURE.md and the design system are updated.
+Task changes are committed and pushed on codex/scanner-auto-trendline-settings. Temporary browser
+images, traces and test servers are cleaned. Existing user edits and .env are preserved. This task
+updates the branch; it does not deploy production.

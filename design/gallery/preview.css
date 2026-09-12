@@ -3735,6 +3735,76 @@ html, body {
   opacity: 0.45;
 }
 
+/* ---------- scanner automatic trend-line geometry settings ---------- */
+.pc-scanner-trendline-title {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.pc-scanner-trendline-title > strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pc-scanner-trendline-title > small {
+  color: var(--text-muted);
+  font-size: var(--type-label-dense-size);
+}
+.pc-scanner-trendline-settings {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--space-5);
+}
+.pc-scanner-trendline-settings > summary {
+  align-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--text-strong);
+  cursor: pointer;
+  font-weight: 500;
+  min-height: 30px;
+}
+.pc-scanner-trendline-settings > summary:hover,
+.pc-scanner-trendline-settings > summary.is-hover {
+  background: var(--surface-2);
+}
+.pc-scanner-trendline-settings > summary:focus-visible,
+.pc-scanner-trendline-settings > summary.is-focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.pc-scanner-trendline-status {
+  color: var(--text-muted);
+  float: right;
+  font-size: var(--type-label-dense-size);
+  font-weight: 400;
+}
+.pc-scanner-trendline-grid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  margin: var(--space-4) 0 14px;
+}
+.pc-scanner-trendline-grid input {
+  background: transparent;
+  border: 0;
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: var(--type-body-dense-size);
+  height: 22px;
+  min-width: 0;
+  padding: 0;
+  width: 100%;
+}
+.pc-scanner-trendline-grid input:focus { outline: 0; }
+.pc-scanner-trendline-settings .pc-scanner-filter-option {
+  margin-top: var(--space-4);
+  min-height: 32px;
+}
+.pc-scanner-trendline-summary {
+  color: var(--text-muted);
+  font-size: var(--type-label-dense-size);
+  line-height: 1.35;
+}
+
 /* ---------- mobile account menu and shared sign-in chooser ---------- */
 .pc-account-symbols { height: 0; overflow: hidden; position: absolute; width: 0; }
 .pc-account-stage { max-width: 402px; }

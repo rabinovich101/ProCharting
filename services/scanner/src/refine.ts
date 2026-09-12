@@ -11,6 +11,7 @@ import {
   SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
   scannerSlopeValues,
   scannerTrendlineValues,
+  scannerTrendlineColumn,
   stripScannerLocalFilters,
   type Candle,
   type ScannerIndicatorTimeframe,
@@ -29,9 +30,9 @@ import {
  * The conditions that cannot be precomputed into the snapshot: an average against its own past N
  * bars, and pivot support/resistance. Each has a parameter the filter exposes -- a lookback, a pivot
  * width -- so there is no finite set of values to store and they are rebuilt per scan from candle
- * history. Automatic trend lines are here for a different reason: they expose no parameter, but they
- * are far and away the most expensive geometry in the package, so paying for them only when a scan
- * asks beats paying for them on every symbol of every snapshot refresh (see `metrics.ts`).
+ * history. Automatic trend lines also expose chart settings and are the most expensive geometry
+ * in the package, so they are rebuilt only when requested instead of on every snapshot refresh
+ * (see `metrics.ts`).
  *
  * Supertrend, the MACD pivot divergence and the volume-scored S/R levels deliberately do NOT belong
  * here. They have no filter-facing parameter and are cheap, so they are precomputed into the snapshot
@@ -373,7 +374,10 @@ export const refineScannerRows = async (
           }
           for (const request of trendlineRequests) {
             if (request.timeframe !== timeframe) continue;
-            compute('trendline', () => scannerTrendlineValues(candles, request));
+            compute(
+              scannerTrendlineColumn('trendlineResistanceDistance', timeframe, request.options),
+              () => scannerTrendlineValues(candles, request),
+            );
           }
         }
         return [{ ...row, technicals: { ...row.technicals, ...values } }];

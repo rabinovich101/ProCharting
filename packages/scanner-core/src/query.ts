@@ -1,3 +1,9 @@
+import {
+  AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
+  AUTOMATIC_TREND_LINE_INPUT_LIMITS,
+  normalizeAutomaticTrendLineOptions,
+  type AutomaticTrendLineOptions,
+} from './indicators.ts';
 import { SCANNER_INDEXES, isScannerIndexId, type ScannerIndexId } from './indexes.ts';
 import { SNR_DEFAULT_PERIOD, SNR_TIMEFRAMES } from './multi-timeframe-support-resistance.ts';
 
@@ -1164,6 +1170,8 @@ export const SCANNER_FILTER_OPERATORS = [
   'isNot',
   'contains',
   'missing',
+  'near',
+  'touches',
 ] as const;
 export type ScannerFilterOperator = (typeof SCANNER_FILTER_OPERATORS)[number];
 
@@ -1183,12 +1191,10 @@ export const SCANNER_MOVING_AVERAGE_OPERATORS: readonly ScannerFilterOperator[] 
   'belowPercent',
 ];
 
-/**
- * Conditions an Auto Trend Line filter offers. The numeric band screens how far price sits from
- * the line; the crosses screen the bar price actually goes through it, which the horizontal S/R
- * levels have no equivalent for because their distance already answers "has it broken".
- */
+/** Near screens either side of a line; touch and cross screen the candle interaction. */
 export const SCANNER_TRENDLINE_OPERATORS: readonly ScannerFilterOperator[] = [
+  'near',
+  'touches',
   'gt',
   'gte',
   'lt',
@@ -1393,27 +1399,73 @@ export const SCANNER_DEFAULT_MULTI_TIMEFRAME_LEVEL_COLUMNS = SNR_TIMEFRAMES.flat
   ),
 );
 
+const SCANNER_TRENDLINE_OPTION_KEYS = Object.keys(AUTOMATIC_TREND_LINE_INPUT_LIMITS) as Array<
+  keyof AutomaticTrendLineOptions
+>;
+
+/** Reject malformed settings instead of silently changing a saved or API-submitted scan. */
+export const parseScannerTrendlineOptions = (value: unknown): AutomaticTrendLineOptions | null => {
+  if (value === undefined) return normalizeAutomaticTrendLineOptions({});
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const options = value as Record<string, unknown>;
+  for (const key of Object.keys(options)) {
+    if (!SCANNER_TRENDLINE_OPTION_KEYS.includes(key as keyof AutomaticTrendLineOptions)) return null;
+    const setting = options[key];
+    const limits = AUTOMATIC_TREND_LINE_INPUT_LIMITS[key as keyof AutomaticTrendLineOptions];
+    if (typeof setting !== 'number' || !Number.isFinite(setting)) return null;
+    if (setting < limits.min || setting > limits.max) return null;
+    if (key !== 'atrTolerance' && !Number.isInteger(setting)) return null;
+  }
+  const requested = { ...AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS, ...options };
+  const normalized = normalizeAutomaticTrendLineOptions(requested);
+  return SCANNER_TRENDLINE_OPTION_KEYS.every((key) => requested[key] === normalized[key])
+    ? normalized
+    : null;
+};
+
+/** Equivalent partial settings share keys; defaults keep the original saved-sort identities. */
+const scannerTrendlineOptionsSuffix = (options: Partial<AutomaticTrendLineOptions> = {}): string => {
+  const normalized = normalizeAutomaticTrendLineOptions(options);
+  if (
+    SCANNER_TRENDLINE_OPTION_KEYS.every(
+      (key) => normalized[key] === AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS[key],
+    )
+  ) return '';
+  return `@${SCANNER_TRENDLINE_OPTION_KEYS.map((key) => normalized[key]).join(':')}`;
+};
+
 /** Synthetic key for the nearest Auto Trend Line's price at the last bar. */
 export const scannerTrendlineColumn = (
   field: ScannerTrendlineLevelField,
   timeframe?: string,
+  options?: Partial<AutomaticTrendLineOptions>,
 ): string =>
-  `${field === 'trendlineResistanceDistance' ? 'ATLR' : 'ATLS'}${indicatorTimeframeSuffix(
-    timeframe,
-  )}`;
+  `${field === 'trendlineResistanceDistance' ? 'ATLR' : 'ATLS'}${scannerTrendlineOptionsSuffix(options)}${indicatorTimeframeSuffix(timeframe)}`;
 
-/**
- * Synthetic key for the same line one bar back, held as `close − line` rather than as a level.
- * Only its sign is read, by the cross conditions, and keeping the subtraction on the side that
- * owns both numbers means the evaluator never has to pair a stored level with a stored close.
- */
+/** Previous close minus the same line, used to detect a cross without mixing candle times. */
 export const scannerTrendlinePreviousColumn = (
   field: ScannerTrendlineLevelField,
   timeframe?: string,
+  options?: Partial<AutomaticTrendLineOptions>,
 ): string =>
-  `${field === 'trendlineResistanceDistance' ? 'ATLRX' : 'ATLSX'}${indicatorTimeframeSuffix(
-    timeframe,
-  )}`;
+  `${field === 'trendlineResistanceDistance' ? 'ATLRX' : 'ATLSX'}${scannerTrendlineOptionsSuffix(options)}${indicatorTimeframeSuffix(timeframe)}`;
+
+/** One when the latest timeframe candle intersects any retained line on the selected side. */
+export const scannerTrendlineTouchColumn = (
+  field: ScannerTrendlineLevelField,
+  timeframe?: string,
+  options?: Partial<AutomaticTrendLineOptions>,
+): string =>
+  `${field === 'trendlineResistanceDistance' ? 'ATLRT' : 'ATLST'}${scannerTrendlineOptionsSuffix(options)}${indicatorTimeframeSuffix(timeframe)}`;
+
+/** Retained line candidate used by near scans to choose against the live quote. */
+export const scannerTrendlineCandidateColumn = (
+  field: ScannerTrendlineLevelField,
+  timeframe?: string,
+  options?: Partial<AutomaticTrendLineOptions>,
+  index = 0,
+): string =>
+  `${field === 'trendlineResistanceDistance' ? 'ATLRC' : 'ATLSC'}${index}${scannerTrendlineOptionsSuffix(options)}${indicatorTimeframeSuffix(timeframe)}`;
 
 /** Synthetic keys for the built-in Supertrend's current direction and consecutive-candle age. */
 export type ScannerSupertrendDirectionColumn = `STD${string}`;
@@ -1623,6 +1675,8 @@ export interface ScannerFieldFilter {
   length2?: string;
   /** Indicator timeframe, including Relative Volume. Defaults to 1D. */
   timeframe?: string;
+  /** Auto Trend Lines calculation settings, shared with the chart indicator. */
+  trendlineOptions?: Partial<AutomaticTrendLineOptions>;
   /** Selected output plot for a multi-line source indicator. */
   line?: string;
   /** What a comparable indicator is measured against. Defaults to the typed `value`. */
@@ -1671,6 +1725,7 @@ export interface ScannerMultiTimeframeLevelRequest {
 
 export interface ScannerTrendlineRequest {
   timeframe: ScannerIndicatorTimeframe;
+  options?: AutomaticTrendLineOptions;
 }
 
 export interface ScannerSupertrendRequest {
@@ -1901,9 +1956,13 @@ export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean 
   if (isScannerCrossField(filter.field)) {
     return SCANNER_CROSS_DIRECTIONS.includes(filter.value as ScannerCrossDirection);
   }
-  // A trend-line cross screens an event, so there is no number to type and nothing to wait for.
-  if (isScannerTrendlineLevelField(filter.field) && isScannerCrossOperator(filter.operator)) {
-    return true;
+  if (isScannerTrendlineLevelField(filter.field)) {
+    if (parseScannerTrendlineOptions(filter.trendlineOptions) === null) return false;
+    if (isScannerCrossOperator(filter.operator) || filter.operator === 'touches') return true;
+    if (filter.operator === 'near') {
+      const distance = parseScannerNumber(filter.value);
+      return distance !== null && distance >= 0;
+    }
   }
   if ((filter.target ?? 'value') !== 'value') {
     // Compared against another series: only the percentage bands still need a number.
@@ -2043,15 +2102,18 @@ export const collectScannerMultiTimeframeLevelRequests = (
   return Array.from(requests.values());
 };
 
-/** Auto Trend Lines likewise run on the indicator's own defaults, one geometry per timeframe. */
+/** Rebuild each timeframe and settings combination once, shared by both selected sides. */
 export const collectScannerTrendlineRequests = (
   fieldFilters: readonly ScannerFieldFilter[] = [],
 ): ScannerTrendlineRequest[] => {
-  const requests = new Map<ScannerIndicatorTimeframe, ScannerTrendlineRequest>();
+  const requests = new Map<string, ScannerTrendlineRequest>();
   for (const filter of fieldFilters) {
     if (!isScannerTrendlineLevelField(filter.field) || !isScannerLevelFilterActive(filter)) continue;
     const timeframe = scannerLevelTimeframe(filter);
-    requests.set(timeframe, { timeframe });
+    const options = parseScannerTrendlineOptions(filter.trendlineOptions);
+    if (options === null) continue;
+    const signature = scannerTrendlineOptionsSuffix(options);
+    requests.set(`${timeframe}${signature}`, { timeframe, ...(signature ? { options } : {}) });
   }
   return Array.from(requests.values());
 };
@@ -2133,6 +2195,31 @@ export const resolveScannerMacdDivergenceSignal = (
   return value === 1 ? 'buy' : value === -1 ? 'sell' : undefined;
 };
 
+/** Old rows expose only a base level; newer near scans compare every retained candidate. */
+const nearestScannerTrendlineCandidate = (
+  row: ScannerRow,
+  filter: ScannerFieldFilter,
+): number | undefined => {
+  if (!isScannerTrendlineLevelField(filter.field)) return undefined;
+  const technicals = row.technicals ?? {};
+  const timeframe = scannerLevelTimeframe(filter);
+  let hasCandidates = false;
+  let nearest: number | undefined;
+  for (let index = 0; index < AUTOMATIC_TREND_LINE_INPUT_LIMITS.maxLinesPerSide.max; index += 1) {
+    const key = scannerTrendlineCandidateColumn(filter.field, timeframe, filter.trendlineOptions, index);
+    if (!(key in technicals)) continue;
+    hasCandidates = true;
+    const candidate = technicals[key];
+    if (!Number.isFinite(candidate)) continue;
+    if (nearest === undefined || Math.abs(row.price - candidate) < Math.abs(row.price - nearest)) {
+      nearest = candidate;
+    }
+  }
+  return hasCandidates
+    ? nearest
+    : technicals[scannerTrendlineColumn(filter.field, timeframe, filter.trendlineOptions)];
+};
+
 /**
  * The gap between the last price and the level, as a signed percentage of price. Positive
  * while the break is still ahead — resistance above, support below — and negative once price
@@ -2162,7 +2249,11 @@ export const resolveScannerLevelValue = (
         scannerLevelColumn(filter.field, leftBars, rightBars, scannerLevelTimeframe(filter))
       ];
   } else if (isScannerTrendlineLevelField(filter.field)) {
-    level = row.technicals?.[scannerTrendlineColumn(filter.field, scannerLevelTimeframe(filter))];
+    level = filter.operator === 'near'
+      ? nearestScannerTrendlineCandidate(row, filter)
+      : row.technicals?.[
+          scannerTrendlineColumn(filter.field, scannerLevelTimeframe(filter), filter.trendlineOptions)
+        ];
   } else {
     level = row.technicals?.[scannerVolumeLevelColumn(filter.field, scannerLevelTimeframe(filter))];
   }
@@ -2290,9 +2381,10 @@ const matchesScannerNewExtreme = (row: ScannerRow, filter: ScannerFieldFilter): 
 const matchesScannerTrendlineCross = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
   if (!isScannerTrendlineLevelField(filter.field)) return false;
   const timeframe = scannerLevelTimeframe(filter);
-  const line = row.technicals?.[scannerTrendlineColumn(filter.field, timeframe)];
+  const line =
+    row.technicals?.[scannerTrendlineColumn(filter.field, timeframe, filter.trendlineOptions)];
   const previousDifference =
-    row.technicals?.[scannerTrendlinePreviousColumn(filter.field, timeframe)];
+    row.technicals?.[scannerTrendlinePreviousColumn(filter.field, timeframe, filter.trendlineOptions)];
   if (typeof line !== 'number' || !Number.isFinite(line)) return false;
   if (typeof previousDifference !== 'number' || !Number.isFinite(previousDifference)) return false;
   if (!Number.isFinite(row.price)) return false;
@@ -2388,7 +2480,10 @@ export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
       scannerLevelTimeframe(filter),
     ].join(':');
   }
-  if (isScannerVolumeLevelField(filter.field) || isScannerTrendlineLevelField(filter.field)) {
+  if (isScannerTrendlineLevelField(filter.field)) {
+    return `${filter.field}:${scannerLevelTimeframe(filter)}${scannerTrendlineOptionsSuffix(filter.trendlineOptions)}`;
+  }
+  if (isScannerVolumeLevelField(filter.field)) {
     return [filter.field, scannerLevelTimeframe(filter)].join(':');
   }
   if (filter.field === 'changePercent') {
@@ -2499,6 +2594,18 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
   if (!hasValidShape) return false;
   if (!isScannerSlopedFilter(candidate)) return false;
   const field = candidate.field as ScannerFilterField;
+  if (
+    candidate.trendlineOptions !== undefined &&
+    (!isScannerTrendlineLevelField(field) ||
+      parseScannerTrendlineOptions(candidate.trendlineOptions) === null)
+  ) return false;
+  if (candidate.operator === 'near' || candidate.operator === 'touches') {
+    if (!isScannerTrendlineLevelField(field) || candidate.valueTo !== undefined) return false;
+    if (candidate.operator === 'near' && candidate.value?.trim()) {
+      const distance = parseScannerNumber(candidate.value);
+      if (distance === null || distance < 0) return false;
+    }
+  }
   if (candidate.operator === 'missing' && field !== 'analystRating') return false;
   if (isScannerMacdDivergenceField(field)) {
     if (
@@ -2610,7 +2717,7 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
       return false;
     if (candidate.line !== undefined) return false;
   } else if (isScannerVolumeLevelField(field) || isScannerTrendlineLevelField(field)) {
-    // Both take the indicator exactly as it ships, so a timeframe is the only parameter.
+    // Trend-line geometry lives in its own settings object; neither level uses indicator lengths.
     if (
       candidate.length !== undefined ||
       candidate.length2 !== undefined ||
@@ -2942,6 +3049,11 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
   if (isScannerTrendlineLevelField(filter.field) && isScannerCrossOperator(filter.operator)) {
     return matchesScannerTrendlineCross(row, filter);
   }
+  if (isScannerTrendlineLevelField(filter.field) && filter.operator === 'touches') {
+    return row.technicals?.[
+      scannerTrendlineTouchColumn(filter.field, scannerLevelTimeframe(filter), filter.trendlineOptions)
+    ] === 1;
+  }
   if ((filter.target ?? 'value') !== 'value') return matchesScannerTargetFilter(row, filter);
   if (isScannerConstantCrossField(filter.field) && isScannerCrossOperator(filter.operator)) {
     return matchesScannerConstantCross(row, filter);
@@ -2993,6 +3105,7 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
     }
     return true;
   }
+  if (filter.operator === 'near') return Math.abs(rowValue) <= value;
   if (filter.operator === 'gt') return rowValue > value;
   if (filter.operator === 'gte') return rowValue >= value;
   if (filter.operator === 'lt') return rowValue < value;

@@ -2438,7 +2438,7 @@ test('screens distance to the nearest Auto Trend Line, and the break itself', as
   const editor = page.getByRole('dialog', {
     name: 'Distance to resistance (Auto Trend Lines) % filter',
   });
-  // One tap for the common case: the preset list opens first, geometry is not configurable.
+  // One-tap conditions stay available alongside the adjustable geometry editor.
   await expect(editor.getByRole('button', { name: /Within 2% of the line/ })).toBeVisible();
   await expect(editor.getByRole('textbox', { name: 'Left bars' })).toHaveCount(0);
   await expect(editor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('1D');
@@ -2506,7 +2506,7 @@ test('screens distance to the nearest Auto Trend Line, and the break itself', as
   const manual = page.getByRole('dialog', {
     name: 'Distance to resistance (Auto Trend Lines) % filter',
   });
-  await manual.getByRole('button', { name: 'Manual setup' }).click();
+  await manual.getByRole('button', { name: 'Adjust condition & trend lines' }).click();
   await expect(manual.getByRole('combobox', { name: 'Condition' })).toHaveValue('crossesUp');
   await expect(manual.getByRole('textbox', { name: 'Value', exact: true })).toHaveCount(0);
   await manual.getByRole('combobox', { name: 'Condition' }).selectOption('lt');
@@ -3891,4 +3891,153 @@ test('keeps history gaps separate from a different market candidate limit', asyn
   await expect(page.getByText(limited, { exact: true })).toHaveCount(1);
   await expect(page.getByText(missing, { exact: true })).toHaveCount(1);
   await expect(page.getByText(/109 most-traded|most-traded of 120/)).toHaveCount(0);
+});
+test('adjusts all Auto Trend Line inputs and restores a saved custom scan', async ({
+  page,
+}, testInfo) => {
+  await installMocks(page);
+  const runtimeErrors: string[] = [];
+  page.on('pageerror', (error) => runtimeErrors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error' && /same key|unique.*key/i.test(message.text()))
+      runtimeErrors.push(message.text());
+  });
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send('Runtime.enable');
+  await devtools.send('Log.enable');
+  devtools.on('Runtime.exceptionThrown', (event) => {
+    runtimeErrors.push(event.exceptionDetails.text);
+  });
+  devtools.on('Log.entryAdded', ({ entry }) => {
+    if (
+      entry.level === 'error' &&
+      !entry.url?.endsWith('/missing-asset-logo.svg') &&
+      !entry.url?.includes('/rest/v1/scanner_presets')
+    )
+      runtimeErrors.push(entry.text);
+  });
+  await page.goto('/scanner');
+  await addScannerFilter(page, 'Distance to resistance (Auto Trend Lines) %');
+  const editor = page.getByRole('dialog');
+  await editor.getByRole('button', { name: 'Adjust condition & trend lines' }).click();
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('near');
+  await editor.getByRole('combobox', { name: 'Timeframe', exact: true }).selectOption('1W');
+  await editor.getByRole('textbox', { name: 'Tolerance', exact: true }).fill('1.25');
+  await editor.screenshot({ path: testInfo.outputPath('trendline-near.png') });
+  if (!(await editor.getByRole('textbox', { name: 'Pivot bars', exact: true }).isVisible())) {
+    await editor.locator('summary').filter({ hasText: 'Trend line settings' }).click();
+  }
+  for (const [name, value] of [
+    ['Pivot bars', '6'],
+    ['Lookback bars', '120'],
+    ['Minimum touches', '4'],
+    ['Lines per side', '2'],
+    ['ATR tolerance', '0.5'],
+    ['Minimum length', '10'],
+    ['Maximum length', '100'],
+  ]) {
+    await editor.getByRole('textbox', { name, exact: true }).fill(value);
+  }
+  await editor.screenshot({ path: testInfo.outputPath('trendline-settings.png') });
+  const scanRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return (
+      url.pathname === '/api/scanner' &&
+      url.searchParams.get('filters')?.includes('trendlineOptions') === true
+    );
+  });
+  await editor.getByRole('button', { name: 'Apply', exact: true }).click();
+  const sent = JSON.parse(new URL((await scanRequest).url()).searchParams.get('filters') ?? '[]');
+  expect(sent).toEqual([
+    {
+      field: 'trendlineResistanceDistance',
+      operator: 'near',
+      value: '1.25',
+      timeframe: '1W',
+      trendlineOptions: {
+        pivotBars: 6,
+        lookbackBars: 120,
+        minTouches: 4,
+        maxLinesPerSide: 2,
+        atrTolerance: 0.5,
+        minLengthBars: 10,
+        maxLengthBars: 100,
+      },
+    },
+  ]);
+  const chip = page
+    .getByRole('group', { name: 'Applied filters' })
+    .locator('button[title]')
+    .first();
+  await expect(chip).toContainText('1.25%');
+  await page.getByRole('textbox', { name: 'Preset name' }).fill('Weekly custom trend touch');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Preset saved locally');
+  const presetId = await page.getByRole('combobox', { name: 'Saved scanner presets' }).inputValue();
+  await page.reload();
+  await page.getByRole('combobox', { name: 'Saved scanner presets' }).selectOption(presetId);
+  await chip.click();
+  await expect(editor.getByRole('combobox', { name: 'Condition' })).toHaveValue('near');
+  await expect(editor.getByRole('combobox', { name: 'Timeframe', exact: true })).toHaveValue('1W');
+  await expect(editor.getByRole('textbox', { name: 'Tolerance', exact: true })).toHaveValue('1.25');
+  if (!(await editor.getByRole('textbox', { name: 'Pivot bars', exact: true }).isVisible())) {
+    await editor.locator('summary').filter({ hasText: 'Trend line settings' }).click();
+  }
+  await expect(editor.getByRole('textbox', { name: 'Pivot bars', exact: true })).toHaveValue('6');
+  await expect(editor.getByRole('textbox', { name: 'Maximum length', exact: true })).toHaveValue(
+    '100',
+  );
+  await editor.getByRole('textbox', { name: 'Pivot bars', exact: true }).fill('7');
+  await editor.getByRole('button', { name: 'Close filters' }).click();
+  await chip.click();
+  if (!(await editor.getByRole('textbox', { name: 'Pivot bars', exact: true }).isVisible())) {
+    await editor.locator('summary').filter({ hasText: 'Trend line settings' }).click();
+  }
+  await expect(editor.getByRole('textbox', { name: 'Pivot bars', exact: true })).toHaveValue('6');
+  await editor.getByRole('button', { name: 'Close filters' }).click();
+  await addScannerFilter(page, 'Distance to resistance (Auto Trend Lines) %');
+  await editor.getByRole('button', { name: /Near line within 1%/ }).click();
+  await expect(
+    page.getByRole('group', { name: 'Applied filters' }).locator('button[title]'),
+  ).toHaveCount(2);
+  expect(runtimeErrors).toEqual([]);
+  await devtools.detach();
+});
+
+test('validates Auto Trend Line drafts and keeps the editor within a mobile viewport', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installMocks(page);
+  await page.goto('/scanner');
+  await addScannerFilter(page, 'Distance to support (Auto Trend Lines) %');
+  const editor = page.getByRole('dialog');
+  await editor.getByRole('button', { name: 'Adjust condition & trend lines' }).click();
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('touches');
+  await expect(editor.getByRole('textbox', { name: 'Value', exact: true })).toHaveCount(0);
+  await expect(editor.getByRole('textbox', { name: 'Tolerance', exact: true })).toHaveCount(0);
+  if (!(await editor.getByRole('textbox', { name: 'Pivot bars', exact: true }).isVisible())) {
+    await editor.locator('summary').filter({ hasText: 'Trend line settings' }).click();
+  }
+  await editor.getByRole('textbox', { name: 'Pivot bars', exact: true }).fill('');
+  await expect(editor.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+  await expect(editor.getByRole('textbox', { name: 'Pivot bars', exact: true })).toHaveAttribute(
+    'aria-invalid',
+    'true',
+  );
+  await editor.getByRole('textbox', { name: 'Pivot bars', exact: true }).fill('20');
+  await editor.getByRole('textbox', { name: 'Lookback bars', exact: true }).fill('30');
+  await expect(editor.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+  await editor.getByRole('button', { name: 'Reset defaults' }).click();
+  await expect(editor.getByRole('textbox', { name: 'Lookback bars', exact: true })).toHaveValue(
+    '750',
+  );
+  await expect(editor.getByRole('button', { name: 'Apply', exact: true })).toBeEnabled();
+  await editor.screenshot({ path: testInfo.outputPath('trendline-mobile.png') });
+  const bounds = await editor.boundingBox();
+  expect(bounds!.x).toBeGreaterThanOrEqual(12);
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(378);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await editor.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Applied filters' })).toContainText(/touch/i);
 });

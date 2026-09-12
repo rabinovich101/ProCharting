@@ -1,0 +1,200 @@
+import {
+  AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
+  AUTOMATIC_TREND_LINE_INPUT_LIMITS,
+  getAutomaticTrendLineMinimumLookbackBars,
+  type AutomaticTrendLineOptions,
+} from '../../../../../packages/scanner-core/src/indicators.ts';
+
+import {
+  SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+  SCANNER_INDICATOR_TIMEFRAMES,
+  isScannerCrossOperator,
+  isScannerTrendlineLevelField,
+  parseScannerNumber,
+  type ScannerFieldFilter,
+  type ScannerFilterOperator,
+} from '../../../lib/scanner.ts';
+
+export const TRENDLINE_CONDITIONS = [
+  { value: 'near', label: 'Near line', summary: 'Near' },
+  { value: 'touches', label: 'Touching line', summary: 'Touching' },
+  { value: 'crosses', label: 'Crossing', summary: 'Crossing' },
+  { value: 'crossesUp', label: 'Crossing up', summary: 'Crossing up' },
+  { value: 'crossesDown', label: 'Crossing down', summary: 'Crossing down' },
+  { value: 'gt', label: 'Greater than', summary: '>' },
+  { value: 'gte', label: 'At least', summary: '≥' },
+  { value: 'lt', label: 'Less than', summary: '<' },
+  { value: 'lte', label: 'At most', summary: '≤' },
+  { value: 'eq', label: 'Equal to', summary: '=' },
+  { value: 'between', label: 'Between', summary: 'Between' },
+] as const;
+
+export const TRENDLINE_SETTING_FIELDS = [
+  { key: 'pivotBars', label: 'Pivot bars' },
+  { key: 'lookbackBars', label: 'Lookback bars' },
+  { key: 'minTouches', label: 'Minimum touches' },
+  { key: 'maxLinesPerSide', label: 'Lines per side' },
+  { key: 'atrTolerance', label: 'ATR tolerance' },
+  { key: 'minLengthBars', label: 'Min length (bars)' },
+  { key: 'maxLengthBars', label: 'Max length (bars)' },
+] as const;
+
+export type TrendlineSettingKey = keyof AutomaticTrendLineOptions;
+export type TrendlineOptionDraft = Record<TrendlineSettingKey, string>;
+export type ScannerTrendlineDraft = {
+  field: ScannerFieldFilter['field'];
+  operator: ScannerFilterOperator;
+  timeframe: string;
+  value: string;
+  valueTo: string;
+  options: TrendlineOptionDraft;
+};
+export type TrendlineDraftErrors = Partial<
+  Record<TrendlineSettingKey | 'field' | 'operator' | 'timeframe' | 'value' | 'valueTo', string>
+>;
+
+/** Keep incomplete numeric text local until every setting is valid. */
+export const trendlineOptionDraft = (
+  options: Partial<AutomaticTrendLineOptions> = {},
+): TrendlineOptionDraft => ({
+  pivotBars: String(options.pivotBars ?? AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.pivotBars),
+  lookbackBars: String(options.lookbackBars ?? AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.lookbackBars),
+  minTouches: String(options.minTouches ?? AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.minTouches),
+  maxLinesPerSide: String(
+    options.maxLinesPerSide ?? AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.maxLinesPerSide,
+  ),
+  atrTolerance: String(options.atrTolerance ?? AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.atrTolerance),
+  minLengthBars: String(options.minLengthBars ?? 0),
+  maxLengthBars: String(options.maxLengthBars ?? 0),
+});
+
+/** Restore the saved geometry without clamping it or changing the filter's meaning. */
+export const trendlineDraftFromFilter = (filter: ScannerFieldFilter): ScannerTrendlineDraft => ({
+  field: filter.field,
+  operator: filter.operator,
+  timeframe: filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+  value: filter.value,
+  valueTo: filter.valueTo ?? '',
+  options: trendlineOptionDraft(filter.trendlineOptions),
+});
+
+const parseSettingNumber = (value: string): number | null => {
+  const trimmed = value.trim();
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+const trendlineOptionsFromDraft = (draft: TrendlineOptionDraft): AutomaticTrendLineOptions => ({
+  pivotBars: Number(draft.pivotBars),
+  lookbackBars: Number(draft.lookbackBars),
+  minTouches: Number(draft.minTouches),
+  maxLinesPerSide: Number(draft.maxLinesPerSide),
+  atrTolerance: Number(draft.atrTolerance),
+  minLengthBars: Number(draft.minLengthBars),
+  maxLengthBars: Number(draft.maxLengthBars),
+});
+
+const trendlineGeometryErrors = (draft: TrendlineOptionDraft): TrendlineDraftErrors => {
+  const errors: TrendlineDraftErrors = {};
+  for (const { key, label } of TRENDLINE_SETTING_FIELDS) {
+    const value = parseSettingNumber(draft[key]);
+    const { min, max } = AUTOMATIC_TREND_LINE_INPUT_LIMITS[key];
+    const integer = key !== 'atrTolerance';
+    if (value === null || (integer && !Number.isInteger(value)) || value < min || value > max) {
+      errors[key] =
+        `${label}: enter ${integer ? 'a whole number' : 'a number'} from ${min} to ${max}.`;
+    }
+  }
+  if (!errors.pivotBars && !errors.minTouches && !errors.lookbackBars) {
+    const minimum = getAutomaticTrendLineMinimumLookbackBars(
+      Number(draft.pivotBars),
+      Number(draft.minTouches),
+    );
+    if (Number(draft.lookbackBars) < minimum) {
+      errors.lookbackBars = `Lookback needs at least ${minimum} bars for these pivots and touches.`;
+    }
+  }
+  if (!errors.minLengthBars && !errors.maxLengthBars) {
+    const maximum = Number(draft.maxLengthBars);
+    if (maximum > 0 && maximum < Number(draft.minLengthBars)) {
+      errors.maxLengthBars = 'Maximum length must be at least the minimum, or 0 for no limit.';
+    }
+  }
+  return errors;
+};
+
+/** Invalid drafts return field-specific hints instead of silently changing typed values. */
+export const trendlineDraftErrors = (draft: ScannerTrendlineDraft): TrendlineDraftErrors => {
+  const errors = trendlineGeometryErrors(draft.options);
+  if (!isScannerTrendlineLevelField(draft.field)) errors.field = 'Choose an auto trend line.';
+  if (!TRENDLINE_CONDITIONS.some((condition) => condition.value === draft.operator)) {
+    errors.operator = 'Choose a supported condition.';
+  }
+  if (!SCANNER_INDICATOR_TIMEFRAMES.some((timeframe) => timeframe === draft.timeframe)) {
+    errors.timeframe = 'Choose a supported timeframe.';
+  }
+  if (draft.operator === 'touches' || isScannerCrossOperator(draft.operator)) return errors;
+  const value = parseScannerNumber(draft.value);
+  if (value === null || (draft.operator === 'near' && value < 0)) {
+    errors.value =
+      draft.operator === 'near' ? 'Enter a tolerance of 0% or more.' : 'Enter a percentage.';
+  }
+  if (draft.operator === 'between') {
+    const valueTo = parseScannerNumber(draft.valueTo);
+    if (valueTo === null) errors.valueTo = 'Enter an upper percentage.';
+    else if (value !== null && valueTo < value)
+      errors.valueTo = 'The upper bound must be at least the lower bound.';
+  }
+  return errors;
+};
+
+/** Default geometry stays implicit, keeping existing saved scans compatible. */
+export const hasCustomTrendlineOptions = (filter: ScannerFieldFilter): boolean =>
+  TRENDLINE_SETTING_FIELDS.some(
+    ({ key }) =>
+      (filter.trendlineOptions?.[key] ?? AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS[key]) !==
+      AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS[key],
+  );
+
+/** Returns null until the complete draft can be applied without coercing a setting. */
+export const trendlineFilterFromDraft = (
+  draft: ScannerTrendlineDraft,
+): ScannerFieldFilter | null => {
+  if (Object.keys(trendlineDraftErrors(draft)).length > 0) return null;
+  const filter: ScannerFieldFilter = {
+    field: draft.field,
+    operator: draft.operator,
+    timeframe: draft.timeframe,
+    value:
+      draft.operator === 'touches' || isScannerCrossOperator(draft.operator)
+        ? ''
+        : draft.value.trim(),
+    ...(draft.operator === 'between' ? { valueTo: draft.valueTo.trim() } : {}),
+    trendlineOptions: trendlineOptionsFromDraft(draft.options),
+  };
+  if (!hasCustomTrendlineOptions(filter)) delete filter.trendlineOptions;
+  return filter;
+};
+
+/** The chip keeps the condition visible and marks geometry that can be inspected on reopen. */
+export const trendlineFilterSummary = (filter: ScannerFieldFilter): string => {
+  const condition = TRENDLINE_CONDITIONS.find((option) => option.value === filter.operator);
+  const value = parseScannerNumber(filter.value);
+  const valueTo = parseScannerNumber(filter.valueTo ?? '');
+  const timeframe = filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME;
+  const minutes = Number(timeframe);
+  const interval = /^\d+$/.test(timeframe)
+    ? minutes >= 60
+      ? `${minutes / 60}h`
+      : `${minutes}m`
+    : timeframe;
+  let summary: string = condition?.summary ?? filter.operator;
+  if (filter.operator === 'near') summary = `Near ≤ ${value ?? filter.value}%`;
+  else if (filter.operator === 'between')
+    summary = `${value ?? filter.value}% to ${valueTo ?? filter.valueTo}%`;
+  else if (filter.operator !== 'touches' && !isScannerCrossOperator(filter.operator)) {
+    summary = `${summary} ${value ?? filter.value}%`;
+  }
+  return `${summary} · ${interval}${hasCustomTrendlineOptions(filter) ? ' · Custom settings' : ''}`;
+};

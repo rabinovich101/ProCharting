@@ -500,6 +500,57 @@
 .extremeCustom .extremeError {
   color: var(--red);
 }
+.trendlineSettings {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--space-5);
+}
+.trendlineSettings > summary {
+  align-items: center;
+  border-radius: var(--radius-sm);
+  color: var(--text-strong);
+  cursor: pointer;
+  font-weight: 500;
+  min-height: 30px;
+}
+.trendlineSettings > summary:hover {
+  background: var(--surface-2);
+}
+.trendlineSettings > summary:focus-visible,
+.trendlineReset:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.trendlineStatus {
+  color: var(--text-muted);
+  float: right;
+  font-size: var(--type-label-dense-size);
+  font-weight: 400;
+}
+.trendlineGrid {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  margin: var(--space-4) 0 14px;
+}
+.trendlineGrid input {
+  padding: 0;
+}
+.trendlineReset {
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-strong);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--type-body-dense-size);
+  margin-top: var(--space-4);
+  min-height: 32px;
+  padding: 0 var(--space-4);
+  text-align: left;
+}
+.trendlineReset:hover {
+  background: var(--surface-2);
+}
 .indicatorParameters {
   border-bottom: 1px solid var(--line-soft);
   display: flex;
