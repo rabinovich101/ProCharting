@@ -1,0 +1,39 @@
+{
+  "utc": "2026-09-12T10:34:39.683Z",
+  "before": {
+    "name": "negative-flush-control",
+    "negativeFlush": true,
+    "headerDelayMs": 0,
+    "backendCancelledWithinDeadline": true,
+    "deadlineMs": 800,
+    "cancelDelayMs": 0.946
+  },
+  "after": {
+    "name": "automatic-sse-flush",
+    "negativeFlush": false,
+    "headerDelayMs": 0,
+    "backendCancelledWithinDeadline": true,
+    "deadlineMs": 800,
+    "cancelDelayMs": 0.199
+  },
+  "earlyBefore": {
+    "name": "pending-headers-negative-flush",
+    "negativeFlush": true,
+    "headerDelayMs": 2000,
+    "backendCancelledWithinDeadline": true,
+    "deadlineMs": 800,
+    "cancelDelayMs": 0.379
+  },
+  "earlyAfter": {
+    "name": "pending-headers-automatic-flush",
+    "negativeFlush": false,
+    "headerDelayMs": 2000,
+    "backendCancelledWithinDeadline": true,
+    "deadlineMs": 800,
+    "cancelDelayMs": 0.556
+  },
+  "scope": "Direct loopback Caddy to Node HTTP SSE; excludes Cloudflare and Next.js.",
+  "hypothesis": "Negative flush alone prevents backend cancellation.",
+  "hypothesisReproduced": false,
+  "pendingHeadersHypothesisReproduced": false
+}

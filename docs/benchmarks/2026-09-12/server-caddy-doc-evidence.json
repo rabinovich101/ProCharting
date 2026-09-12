@@ -1,0 +1,6 @@
+{
+  "url": "https://caddyserver.com/docs/caddyfile/directives/reverse_proxy",
+  "excerpts": [
+    ". This closing behaviour can be customized with the stream_timeout and stream_close_delay options. flush_interval is a duration value that adjusts how often Caddy should flush the response buffer to the client. By default, no periodic flushing is done. A negative value (typically -1) suggests &quot;low-latency mode&quot; which disables response buffering completely and flushes immediately after each write to the client, and does not cancel the request to the backend even if the client disconnects early. This option is ignored and responses are flushed immediately to the client if one of the following applies from the response: Content-Type: text/event-stream Content-Length is unknown HTTP/2 on both sides of the proxy, Content-Length is unknown, and Accept-Encoding is either not set or is &quot;identity&quot; request_buffers will cause the"
+  ]
+}

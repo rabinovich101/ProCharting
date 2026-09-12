@@ -1,0 +1,2 @@
+{"kind": "caddy_stream_configuration", "flush_interval": ["-1"], "loopback_bind": true, "trusted_private_proxies": true, "client_header_overwrites": [], "utc": "2026-09-12T10:22:51.083365+00:00"}
+{"kind": "caddy_version", "version": "v2.11.4", "utc": "2026-09-12T10:24:22.603079+00:00"}

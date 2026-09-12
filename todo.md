@@ -1,3 +1,25 @@
+# Chart capacity and architecture benchmark (2026-09-12)
+
+## Plan
+
+Measure the deployed chart through its real UI and market-data paths while observing the production server over read-only SSH. Follow existing feature boundaries and the candle-flow report. Preserve a repeatable stock benchmark for market hours; distinguish weekend stock loading from live crypto throughput. Do not change production configuration or `.env`.
+
+- [x] Read project guidelines, prior performance/candle-flow findings, layout options, and supported timeframes.
+- [x] Establish deployed release, server baseline, isolated authenticated browser, and safe measurement boundaries.
+- [x] Build a reusable Playwright/CDP benchmark with sanitized results and timestamped scenarios.
+- [x] Run 1/2/4/8/12/16-pane ramps, repeated series, mixed timeframes, and distinct symbols for crypto and stocks.
+- [x] Cover all 11 chart timeframes; compare first-observed/subsequent API loading, settled updates, interaction, resizing, and pane removal/reopening.
+- [x] Profile limiting scenarios, correlate server samples, and verify errors, candle visibility, memory, and stream cleanup.
+- [x] Rank evidence-backed architecture improvements and document observability gaps and a market-hours rerun procedure.
+- [x] Update ARCHITECTURE.md and this review, validate benchmark scripts with Playwright/DevTools, remove temporary artifacts, and commit/push task files.
+
+
+## Review
+
+Measured maximum 16-pane layouts for crypto and stocks across all 11 intervals, with read-only server monitoring and isolated 165-request API sweeps. Added reusable browser/API/server tools, sanitized evidence, a stock market-hours launcher, and an evidence-ranked architecture report. Fresh stock configuration reproduced stream admission failures; a stale two-bar stock bootstrap showed that HTTP success and cache age do not establish freshness. Browser profiles identified repeated rendering/formatting work and substantially higher idle work with indicator panes.
+
+A proposed proxy change was withdrawn after actual Caddy cancellation tests failed to establish that cause. No production application/configuration changes were made. Market-hours stock and multi-client capacity remain explicitly unmeasured. Playwright/CDP validation produced 99 browser observations; all 165 isolated API responses passed tuple checks, with partial/freshness limitations recorded separately. Four local Caddy cancellation cases passed. Script syntax, formatting, JSON parsing, local evidence links, credential scanning, and whitespace checks passed. Temporary browser/proxy files and remote monitoring sessions were cleaned up. Delivery branch: `codex/chart-capacity-benchmark`. Existing unrelated untracked files are preserved.
+
 # Candle rendering flow graph and infographic (2026-09-12)
 
 ## Plan
