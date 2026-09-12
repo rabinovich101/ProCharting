@@ -1,5 +1,11 @@
 # ProCharting Architecture
 
+## Candle data to chart pixels — September 2026
+
+The Next.js chart's active candle path lives in `features/chart/components/chart-workspace.tsx`: the load effect shares requests through `CandleRequestPool`, calls `fetchMarketCandleBatch`, validates tuples, and writes pane-local React `chartPanes` state. Browser snapshots can seed an unconfirmed preview. Crypto WebSocket frame batches and the canonical `/api/stocks/stream` SSE relay update the same state; stock snapshot display and live confirmation are separate contracts.
+
+`displayPanes` applies replay before `paneStatesRef` reaches the dirty-frame paint loop. `animate` calls `paintChartSurfaces` only when dirty; `drawChart` uses Canvas 2D, calculates visible indexed bars and scale geometry, then calls `drawCandleBodies` for filled candles. The reusable GPU renderer packages are a separate path. See [the source-linked candle flow report](docs/candle-rendering-flow/README.md), [flow graph](docs/candle-rendering-flow/flow.html), and [infographic](docs/candle-rendering-flow/infographic.png) for endpoint mappings, cache/confirmation branches, live updates, and exact wick/body equations.
+
 ## Layout setup theme inheritance — September 2026
 
 `ChartAccountControls` renders Layout setup with both `header-panel` and
