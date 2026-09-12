@@ -47,6 +47,8 @@ interface StockCandleSnapshotStoreOptions {
 interface StoreSnapshotOptions {
   confirmed: boolean;
   coverageLimit: number;
+  /** When this canonical read began, before any asynchronous provider/cache work. */
+  observedAt?: number;
 }
 
 interface MergeTailOptions {
@@ -346,11 +348,21 @@ export const createStockCandleSnapshotStore = (options: StockCandleSnapshotStore
     confirmed: boolean,
     requireExisting: boolean,
     replaceConfirmedSuffix: boolean,
+    observedAt?: number,
   ): Promise<StockCandleSnapshotEnvelope | null> =>
     update(identity, async () => {
       const key = stockCandleSnapshotKey(identity);
       const existing = await get(identity);
       if (requireExisting && !existing) return null;
+      // A delayed degraded read cannot roll back a confirmation that completed
+      // after it began, including while waiting in this identity's write queue.
+      if (
+        !confirmed &&
+        observedAt !== undefined &&
+        existing?.confirmedAt != null &&
+        observedAt <= existing.confirmedAt
+      )
+        return existing;
 
       const storedAt = now();
       const snapshot: StockCandleSnapshotEnvelope = {
@@ -384,7 +396,9 @@ export const createStockCandleSnapshotStore = (options: StockCandleSnapshotStore
     if (
       !incoming ||
       !Number.isSafeInteger(storeOptions.coverageLimit) ||
-      storeOptions.coverageLimit <= 0
+      storeOptions.coverageLimit <= 0 ||
+      (storeOptions.observedAt !== undefined &&
+        (!Number.isSafeInteger(storeOptions.observedAt) || storeOptions.observedAt <= 0))
     ) {
       return Promise.resolve(null);
     }
@@ -395,6 +409,7 @@ export const createStockCandleSnapshotStore = (options: StockCandleSnapshotStore
       storeOptions.confirmed,
       false,
       true,
+      storeOptions.observedAt,
     );
   };
 

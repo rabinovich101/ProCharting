@@ -45,6 +45,7 @@ const {
   parseCanonicalStockCandleTuples,
   sliceStockCandleSnapshot,
   stockCandleSnapshotKey,
+  stockCandleSnapshotStore,
 } = await import('../lib/stock-candle-snapshot-cache.ts');
 
 test('configured lake outage fails closed without direct-provider OHLCV', async () => {
@@ -802,5 +803,234 @@ test('an aged snapshot still paints when the refresh misses its grace window', a
   } finally {
     mock.timers.reset();
     await new Promise((resolve) => setImmediate(resolve));
+  }
+});
+
+test('a cold partial bootstrap waits for repair instead of completing with two stale bars', async () => {
+  const stale = [
+    [Date.parse('2026-09-08T13:30:00Z'), 490, 500, 480, 490.79, 100],
+    [Date.parse('2026-09-08T14:30:00Z'), 490, 500, 480, 490.79, 100],
+  ];
+  const latestTime = Date.parse('2026-09-11T20:00:00Z');
+  const repaired = Array.from({ length: 300 }, (_, index) => [
+    latestTime - (299 - index) * 3_600_000,
+    490,
+    500,
+    480,
+    495.63,
+    100,
+  ]);
+  let releaseRepair!: (response: Response) => void;
+  const repair = new Promise<Response>((resolve) => {
+    releaseRepair = resolve;
+  });
+  const requests: URL[] = [];
+  const fetchMock = mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    requests.push(url);
+    return url.searchParams.get('partial') === 'true'
+      ? new Response(JSON.stringify(stale), { headers: { 'x-market-data-refresh': 'degraded' } })
+      : repair;
+  });
+  let settled = false;
+  const request = GET(
+    new Request(
+      'https://app.example.test/api/stocks?symbol=COLDPARTIAL&interval=1h&limit=300&partial=true',
+    ),
+  ).then((response) => {
+    settled = true;
+    return response;
+  });
+  try {
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(requests.length, 2, 'partial read and full repair must share the existing path');
+    assert.equal(settled, false, 'two stale rows cannot finish an uncached 300-bar opening load');
+    releaseRepair(
+      new Response(JSON.stringify(repaired), { headers: { 'x-market-data-refresh': 'fresh' } }),
+    );
+    const response = await request;
+    assert.deepEqual(await response.json(), repaired);
+    assert.equal(response.headers.get('x-candle-confirmed'), 'true');
+    assert.equal(response.headers.get('x-candle-last-time-ms'), String(latestTime));
+    assert.equal(response.headers.get('x-candle-bar-count'), '300');
+    assert.ok(Number(response.headers.get('x-candle-confirmed-at-ms')) > 0);
+    assert.ok(Number(response.headers.get('x-candle-confirmed-age-ms')) >= 0);
+  } finally {
+    releaseRepair(
+      new Response(JSON.stringify(repaired), { headers: { 'x-market-data-refresh': 'fresh' } }),
+    );
+    await request;
+    await new Promise((resolve) => setImmediate(resolve));
+    fetchMock.mock.restore();
+  }
+});
+
+test('a recently stored degraded snapshot still waits for its old confirmation to refresh', async () => {
+  const identity = createStockCandleSnapshotIdentity({
+    venue: 'stocks',
+    symbol: 'DEGRADEDAGE',
+    interval: '1w',
+  });
+  const initial = [[Date.parse('2026-09-07T04:00:00Z'), 310, 340, 300, 316.27, 100]];
+  const repaired = [[Date.parse('2026-09-07T04:00:00Z'), 310, 340, 300, 332.27, 200]];
+  const seeded = await stockCandleSnapshotStore.storeSnapshot(identity, initial, {
+    confirmed: true,
+    coverageLimit: 300,
+  });
+  assert.ok(seeded);
+  mock.timers.enable({ apis: ['Date'], now: seeded.storedAt + 60_000 });
+  const snapshotRead = mock.method(stockCandleSnapshotStore, 'get', async () => ({
+    ...seeded,
+    storedAt: Date.now(),
+    confirmedAt: seeded.confirmedAt,
+  }));
+  let releaseRefresh!: (response: Response) => void;
+  pendingLakeResponse = new Promise<Response>((resolve) => {
+    releaseRefresh = resolve;
+  });
+  let request: Promise<Response> | undefined;
+  try {
+    let settled = false;
+    request = GET(
+      new Request('https://app.example.test/api/stocks?symbol=DEGRADEDAGE&interval=1w&limit=300'),
+    ).then((response) => {
+      settled = true;
+      return response;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(settled, false, 'degraded writes must not reset confirmation freshness');
+    releaseRefresh(
+      new Response(JSON.stringify(repaired), { headers: { 'x-market-data-refresh': 'fresh' } }),
+    );
+    assert.deepEqual(await (await request).json(), repaired);
+  } finally {
+    releaseRefresh(
+      new Response(JSON.stringify(repaired), { headers: { 'x-market-data-refresh': 'fresh' } }),
+    );
+    await request;
+    snapshotRead.mock.restore();
+    mock.timers.reset();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+});
+
+test('an aged partial snapshot waits for full refresh rather than its degraded cache-only read', async () => {
+  const identity = createStockCandleSnapshotIdentity({
+    venue: 'stocks',
+    symbol: 'AGEDPARTIAL',
+    interval: '1M',
+  });
+  const old = [[Date.parse('2026-09-01T04:00:00Z'), 310, 340, 300, 309.9, 100]];
+  const fresh = [[Date.parse('2026-09-01T04:00:00Z'), 310, 340, 300, 332.27, 200]];
+  const seeded = await stockCandleSnapshotStore.storeSnapshot(identity, old, {
+    confirmed: true,
+    coverageLimit: 300,
+  });
+  assert.ok(seeded);
+  mock.timers.enable({ apis: ['Date'], now: seeded.storedAt + 60_000 });
+  let releaseRefresh!: (response: Response) => void;
+  const full = new Promise<Response>((resolve) => {
+    releaseRefresh = resolve;
+  });
+  const fetchMock = mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) =>
+    new URL(String(input)).searchParams.get('partial') === 'true'
+      ? new Response(JSON.stringify(old), { headers: { 'x-market-data-refresh': 'degraded' } })
+      : full,
+  );
+  let settled = false;
+  const request = GET(
+    new Request(
+      'https://app.example.test/api/stocks?symbol=AGEDPARTIAL&interval=1M&limit=300&partial=true',
+    ),
+  ).then((response) => {
+    settled = true;
+    return response;
+  });
+  try {
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(
+      settled,
+      false,
+      'the quick partial read is not the refresh the stale grace awaits',
+    );
+    releaseRefresh(
+      new Response(JSON.stringify(fresh), { headers: { 'x-market-data-refresh': 'fresh' } }),
+    );
+    assert.deepEqual(await (await request).json(), fresh);
+  } finally {
+    releaseRefresh(
+      new Response(JSON.stringify(fresh), { headers: { 'x-market-data-refresh': 'fresh' } }),
+    );
+    await request;
+    mock.timers.reset();
+    await new Promise((resolve) => setImmediate(resolve));
+    fetchMock.mock.restore();
+  }
+});
+
+test('a delayed degraded read cannot replace a snapshot confirmed after that read began', async () => {
+  let now = 1_000;
+  const values = new Map<string, unknown>();
+  const store = createStockCandleSnapshotStore({
+    now: () => now,
+    cache: {
+      get: async <Value,>(key: string) => (values.get(key) as Value | undefined) ?? null,
+      set: async (key: string, value: unknown) => {
+        values.set(key, value);
+      },
+    },
+  });
+  const identity = createStockCandleSnapshotIdentity({
+    venue: 'stocks',
+    symbol: 'LATERCONFIRMED',
+    interval: '1M',
+  });
+  const old = [[Date.parse('2026-09-01T04:00:00Z'), 310, 340, 300, 309.9, 100]];
+  const fresh = [[Date.parse('2026-09-01T04:00:00Z'), 310, 340, 300, 332.27, 200]];
+  now = 2_000;
+  const confirmed = await store.storeSnapshot(identity, fresh, {
+    confirmed: true,
+    coverageLimit: 300,
+  });
+  now = 3_000;
+  const result = await store.storeSnapshot(identity, old, {
+    confirmed: false,
+    coverageLimit: 1,
+    observedAt: 1_000,
+  });
+  assert.deepEqual(
+    result,
+    confirmed,
+    'older degraded work cannot change prices or reset cache age',
+  );
+});
+
+test('failed cold repair retains its degraded preview without inventing a zero cache age', async () => {
+  const latestTime = Date.parse('2026-09-08T14:30:00Z');
+  const stale = [[latestTime, 490, 500, 480, 490.79, 100]];
+  let requests = 0;
+  const fetchMock = mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    requests += 1;
+    return new URL(String(input)).searchParams.get('partial') === 'true'
+      ? new Response(JSON.stringify(stale), { headers: { 'x-market-data-refresh': 'degraded' } })
+      : new Response(JSON.stringify({ error: 'unavailable' }), { status: 503 });
+  });
+  try {
+    const response = await GET(
+      new Request(
+        'https://app.example.test/api/stocks?symbol=PARTIALFAIL&interval=1h&limit=300&partial=true',
+      ),
+    );
+    assert.equal(requests, 2, 'one failed full repair is enough; no retry loop');
+    assert.deepEqual(await response.json(), stale);
+    assert.equal(response.headers.get('x-candle-confirmed'), 'false');
+    assert.equal(response.headers.get('x-candle-last-time-ms'), String(latestTime));
+    assert.equal(response.headers.get('x-candle-bar-count'), '1');
+    assert.equal(response.headers.get('x-candle-age-ms'), null);
+    assert.equal(response.headers.get('x-candle-confirmed-at-ms'), null);
+    assert.equal(response.headers.get('x-candle-confirmed-age-ms'), null);
+  } finally {
+    await new Promise((resolve) => setImmediate(resolve));
+    fetchMock.mock.restore();
   }
 });

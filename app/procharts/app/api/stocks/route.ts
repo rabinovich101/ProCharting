@@ -40,6 +40,7 @@ const STALE_SNAPSHOT_REFRESH_GRACE_MS = 1_500;
 interface CurrentStockRefreshResult {
   candles: unknown[];
   refresh: LakeRefreshState;
+  confirmedAt: number | null;
   snapshot: StockCandleSnapshotEnvelope | null;
   persistence: Promise<StockCandleSnapshotEnvelope | null>;
 }
@@ -56,6 +57,7 @@ const refreshCurrentStockSnapshot = (
   if (cached) return cached;
 
   const request = (async () => {
+    const observedAt = Date.now();
     const lakeResult = await fetchLakeCandlesResult({
       venue: identity.venue,
       symbol: identity.symbol,
@@ -74,6 +76,7 @@ const refreshCurrentStockSnapshot = (
       ? stockCandleSnapshotStore.storeSnapshot(identity, candles, {
           confirmed: lakeResult.refresh === 'fresh',
           coverageLimit: lakeResult.refresh === 'fresh' ? limit : Math.min(limit, candles.length),
+          observedAt,
         })
       : Promise.resolve(null);
     // Fresh canonical rows are already validated. Keep the serialized cache update
@@ -82,7 +85,9 @@ const refreshCurrentStockSnapshot = (
     if (lakeResult.refresh !== 'fresh' && persistResult && !snapshot && candles.length > 0) {
       return null;
     }
-    return { candles, refresh: lakeResult.refresh, snapshot, persistence };
+    const confirmedAt =
+      lakeResult.refresh === 'fresh' ? Date.now() : (snapshot?.confirmedAt ?? null);
+    return { candles, refresh: lakeResult.refresh, confirmedAt, snapshot, persistence };
   })();
   setBoundedCacheEntry(currentRefreshes, key, request, SHARED_REFRESH_MAX_ENTRIES);
   const clear = () => {
@@ -94,22 +99,40 @@ const refreshCurrentStockSnapshot = (
   return request;
 };
 
+const lastCandleTimeHeader = (candles: readonly unknown[]): Record<string, string> => {
+  const latest = candles.at(-1);
+  if (!Array.isArray(latest) || !Number.isSafeInteger(latest[0]) || latest[0] <= 0) return {};
+  return { 'X-Candle-Last-Time-Ms': String(latest[0]) };
+};
+
 const candleHeaders = ({
   ageMs,
   cache,
   confirmed,
   refresh,
+  candles,
+  confirmedAt = null,
 }: {
-  ageMs: number;
+  ageMs: number | null;
   cache: 'fresh' | 'stale' | 'miss';
   confirmed: boolean;
   refresh: LakeRefreshState;
+  candles: readonly unknown[];
+  confirmedAt?: number | null;
 }) => ({
   'Cache-Control': 'no-store',
-  'X-Candle-Age-Ms': String(Math.max(0, Math.floor(ageMs))),
+  ...(ageMs === null ? {} : { 'X-Candle-Age-Ms': String(Math.max(0, Math.floor(ageMs))) }),
   'X-Candle-Cache': cache,
   'X-Candle-Confirmed': String(confirmed),
   'X-Market-Data-Refresh': refresh,
+  'X-Candle-Bar-Count': String(candles.length),
+  ...lastCandleTimeHeader(candles),
+  ...(confirmedAt === null
+    ? {}
+    : {
+        'X-Candle-Confirmed-At-Ms': String(confirmedAt),
+        'X-Candle-Confirmed-Age-Ms': String(Math.max(0, Date.now() - confirmedAt)),
+      }),
 });
 
 const staleSnapshotResponse = (snapshot: StockCandleSnapshotEnvelope, limit: number) =>
@@ -119,6 +142,8 @@ const staleSnapshotResponse = (snapshot: StockCandleSnapshotEnvelope, limit: num
       cache: 'stale',
       confirmed: false,
       refresh: 'degraded',
+      candles: sliceStockCandleSnapshot(snapshot, limit),
+      confirmedAt: snapshot.confirmedAt,
     }),
   });
 
@@ -136,10 +161,12 @@ const refreshedResponse = (refreshed: CurrentStockRefreshResult, limit: number) 
       : refreshed.candles;
   return NextResponse.json(candles, {
     headers: candleHeaders({
-      ageMs: 0,
+      ageMs: confirmed ? 0 : refreshed.snapshot ? Date.now() - refreshed.snapshot.storedAt : null,
       cache: confirmed ? 'fresh' : 'miss',
       confirmed,
       refresh: refreshed.refresh,
+      candles,
+      confirmedAt: refreshed.confirmedAt,
     }),
   });
 };
@@ -239,6 +266,7 @@ export async function GET(request: Request) {
           cache: 'miss',
           confirmed: false,
           refresh: 'not-requested',
+          candles: lakeCandles,
         }),
       });
     }
@@ -281,13 +309,16 @@ export async function GET(request: Request) {
   ) {
     // A cached canonical window is displayable immediately, but only the
     // concurrently refreshed lake/SSE tail can confirm it as live.
-    if (Date.now() - cachedSnapshot.storedAt <= SNAPSHOT_IMMEDIATE_MAX_AGE_MS) {
+    if (
+      cachedSnapshot.confirmedAt !== null &&
+      Date.now() - cachedSnapshot.confirmedAt <= SNAPSHOT_IMMEDIATE_MAX_AGE_MS
+    ) {
       return staleSnapshotResponse(cachedSnapshot, limit);
     }
 
     // Too old to stand in for the interval currently forming. Wait briefly on the refresh
     // that is already running; the stale window is still the answer if it does not land.
-    const graced = await refreshWithinGrace(refreshPromise, STALE_SNAPSHOT_REFRESH_GRACE_MS);
+    const graced = await refreshWithinGrace(refreshCompletion, STALE_SNAPSHOT_REFRESH_GRACE_MS);
     request.signal.throwIfAborted();
     if (graced) return refreshedResponse(graced, limit);
     return staleSnapshotResponse(cachedSnapshot, limit);
@@ -297,6 +328,18 @@ export async function GET(request: Request) {
   request.signal.throwIfAborted();
   if (refreshed) {
     const confirmed = refreshed.refresh === 'fresh';
+    // With no reusable snapshot, an undersized cache-only read cannot finish
+    // the opening load. Await the full repair already running in after().
+    if (
+      partialBootstrapRequested &&
+      !cachedSnapshot &&
+      !confirmed &&
+      refreshed.candles.length < limit
+    ) {
+      const repaired = await refreshCompletion;
+      request.signal.throwIfAborted();
+      if (repaired) return refreshedResponse(repaired, limit);
+    }
     if (!confirmationRequested || confirmed || !cachedSnapshot) {
       return refreshedResponse(refreshed, limit);
     }
@@ -310,6 +353,7 @@ export async function GET(request: Request) {
       cache: 'miss',
       confirmed: false,
       refresh: 'degraded',
+      candles: [],
     }),
   });
 }
