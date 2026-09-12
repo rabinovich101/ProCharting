@@ -38,3 +38,5 @@ AAOI is a weekly structural uptrend with a daily tactical decline in the validat
 Implementation worktree: `/Users/olegrabinovich/Documents/ooo/ProCharting-auto-trend-consensus`.
 
 Branch: `codex/auto-trend-consensus-20260912`. This is a source-code delivery; production deployment remains pending.
+
+Implementation commit: `99ced53`. The separate correction result is committed as `43e0a35` on `codex/auto-trend-1w-up-1d-down-20260912`; its calculation was rerun in that worktree and verified to return the same single AAOI support. Both branches are pushed, and task-owned temporary files and processes are cleaned.
