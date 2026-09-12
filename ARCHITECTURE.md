@@ -7356,3 +7356,41 @@ health/readiness SHA through the new Ingress load-balancer address while preserv
 Host/SNI; an optional second gate verifies public DNS after cutover. Rollback reapplies the previous
 manifest revision with its recorded image tag/digests, restoring configuration and policies as
 well as images.
+
+## Adjustable scanner Auto Trend Lines (2026-09-12)
+
+The scanner keeps its existing support/resistance filter fields and shared chart detector.
+`features/scanner/components/scanner-trendline-editor.tsx` owns temporary input state;
+`features/scanner/lib/scanner-trendline-editor.ts` validates drafts and formats summaries.
+This follows the feature-local component/pure-helper split used by the scanner's other editors.
+The parent commits only valid applied filters. Closing discards drafts; presets retain settings.
+
+`ScannerFieldFilter.trendlineOptions` carries the seven chart calculation settings: pivot bars,
+lookback, minimum touches, lines per side, ATR tolerance and minimum/maximum confirmed length.
+The shared chart defaults, limits and minimum-lookback rule define validation. API/preset parsing
+rejects malformed settings instead of silently clamping them. Default settings stay implicit, and
+existing default synthetic columns and saved filter identities remain compatible.
+
+Custom geometry participates in request deduplication, synthetic columns, service value-cache keys,
+filter identities, result sorting and export resolution. History requests allow 1,600 candles:
+the chart's maximum 1,500-bar lookback plus 100 ATR warmup bars. Existing candidate limits and
+incomplete-history coverage notices still apply; custom settings do not imply complete market history.
+
+The `touches` condition tests the latest requested-timeframe candle's high-low range against every
+retained line on the selected side. The `near` condition compares live scanner price with every
+retained line on that side and includes the boundary of the chosen percentage. Up to eight bounded
+candidate-level columns per side let matching, displayed distance, sorting and exports use the same
+nearest live-price line. Legacy rows without candidate columns fall back to their original level.
+Signed numeric comparisons and crossing conditions retain their previous nearest-close-line behavior.
+
+The dedicated editor offers all existing scanner timeframes, progressive geometry settings,
+reset-to-defaults and inline validation. Legacy quick conditions remain available beside Touching
+line and Near presets. Different geometries can coexist on one side/timeframe; result columns use
+the filter identity as their React key and show the calculation parameters to distinguish them.
+The promoted reference is `design/gallery/components/scanner-trendline-editor.html`.
+
+Focused tests cover geometry parity, input limits, touch/near distinctions, live-price line selection,
+cache isolation, sort/preset round-trips and draft validation. Scanner Playwright tests cover all
+seven inputs, local saved presets, cancellation, coexistence and compact viewports, with CDP runtime
+and unexpected-error checks. The pre-existing missing `mdx/types` application type dependency and
+six pre-existing query-file ESLint non-null assertions remain outside this change.

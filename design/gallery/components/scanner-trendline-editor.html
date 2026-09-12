@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Scanner Auto Trend Lines — ProCharting DS</title>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../tokens.css" />
+  <link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header"><div><span class="crumb">Workbench</span><h1>Scanner Auto Trend Lines</h1></div><button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button></header>
+  <section class="spec-section">
+    <h2>Touch, proximity and adjustable chart geometry</h2>
+    <p class="spec-note">A short default editor opens advanced settings on demand. Apply commits the draft; closing preserves the existing condition. Change a condition or expand the settings in either interactive example.</p>
+    <div class="pc-scanner-extreme-gallery"><form class="pc-scanner-filter-panel" role="dialog" aria-label="Auto Trend Lines" data-extreme-editor data-trendline-editor data-side="support" data-static="false" style="position: static">
+  <div class="pc-scanner-filter-panel-head"><button type="button" aria-label="Back to filters">←</button><div class="pc-scanner-trendline-title"><strong>Distance to the support trend line</strong><small>Auto Trend Lines</small></div><button type="button" aria-label="Close filters">×</button></div>
+  <div class="pc-scanner-extreme-body">
+    <label class="pc-scanner-extreme-field"><span>Condition</span><select aria-label="Condition" name="condition"><option value="touch" selected>Touching line</option><option value="near">Near line</option><option value="gt">Greater than</option><option value="gte">At least</option><option value="lt">Less than</option><option value="lte">At most</option><option value="eq">Equal to</option><option value="between">Between</option><option value="crosses">Crossing</option><option value="crosses_above">Crossing up</option><option value="crosses_below">Crossing down</option></select></label>
+    <label class="pc-scanner-extreme-field"><span>Timeframe</span><select aria-label="Timeframe" name="timeframe"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="1D" selected>1 day</option><option value="1W">1 week</option><option value="1M">1 month</option></select></label>
+    <div data-condition-values hidden class="pc-scanner-extreme-range is-single">
+      <label class="pc-scanner-extreme-field"><span data-value-caption>Value</span><div class="pc-scanner-filter-value"><input aria-label="Percentage" name="value" type="number" value="1" step="0.1" min="0" /><span aria-hidden="true">%</span></div></label>
+      <label class="pc-scanner-extreme-field" data-range-end hidden><span>To</span><div class="pc-scanner-filter-value"><input aria-label="To" name="valueTo" type="number" value="3" step="0.1" /><span aria-hidden="true">%</span></div></label>
+    </div>
+    <p class="pc-scanner-extreme-hint" data-condition-hint>The latest candle on this timeframe touches any retained support line with its high–low range.</p>
+    <details class="pc-scanner-trendline-settings">
+      <summary>Trend line settings <span class="pc-scanner-trendline-status" data-settings-status>Defaults</span></summary>
+      <div class="pc-scanner-trendline-grid"><label class="pc-scanner-extreme-field"><span>Pivot bars</span><input aria-label="Pivot bars" name="pivotBars" type="number" min="2" max="20" step="1" value="5" /></label>
+<label class="pc-scanner-extreme-field"><span>Lookback bars</span><input aria-label="Lookback bars" name="lookbackBars" type="number" min="30" max="1500" step="1" value="750" /></label>
+<label class="pc-scanner-extreme-field"><span>Minimum touches</span><input aria-label="Minimum touches" name="minTouches" type="number" min="2" max="8" step="1" value="3" /></label>
+<label class="pc-scanner-extreme-field"><span>Lines per side</span><input aria-label="Lines per side" name="maxLinesPerSide" type="number" min="1" max="8" step="1" value="3" /></label>
+<label class="pc-scanner-extreme-field"><span>ATR tolerance</span><input aria-label="ATR tolerance" name="atrTolerance" type="number" min="0.1" max="3" step="0.05" value="0.35" /></label>
+<label class="pc-scanner-extreme-field"><span>Min length (bars)</span><input aria-label="Minimum length" name="minLengthBars" type="number" min="0" max="1500" step="1" value="0" /></label>
+<label class="pc-scanner-extreme-field"><span>Max length (bars)</span><input aria-label="Maximum length" name="maxLengthBars" type="number" min="0" max="1500" step="1" value="0" /></label></div>
+      <p class="pc-scanner-extreme-hint">0 min length uses automatic sizing. 0 max length means no limit.</p>
+      <button type="button" class="pc-scanner-filter-option" data-reset>Reset defaults</button>
+    </details>
+    <p class="pc-scanner-extreme-error" role="alert" id="default-error" data-error hidden></p>
+    <div class="pc-scanner-extreme-actions"><button type="submit">Apply</button></div>
+  </div>
+</form><form class="pc-scanner-filter-panel" role="dialog" aria-label="Near line with custom settings" data-extreme-editor data-trendline-editor data-side="resistance" data-static="false" style="position: static">
+  <div class="pc-scanner-filter-panel-head"><button type="button" aria-label="Back to filters">←</button><div class="pc-scanner-trendline-title"><strong>Distance to the resistance trend line</strong><small>Auto Trend Lines</small></div><button type="button" aria-label="Close filters">×</button></div>
+  <div class="pc-scanner-extreme-body">
+    <label class="pc-scanner-extreme-field is-focus"><span>Condition</span><select aria-label="Condition" name="condition"><option value="touch">Touching line</option><option value="near" selected>Near line</option><option value="gt">Greater than</option><option value="gte">At least</option><option value="lt">Less than</option><option value="lte">At most</option><option value="eq">Equal to</option><option value="between">Between</option><option value="crosses">Crossing</option><option value="crosses_above">Crossing up</option><option value="crosses_below">Crossing down</option></select></label>
+    <label class="pc-scanner-extreme-field"><span>Timeframe</span><select aria-label="Timeframe" name="timeframe"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="1D">1 day</option><option value="1W" selected>1 week</option><option value="1M">1 month</option></select></label>
+    <div data-condition-values class="pc-scanner-extreme-range is-single">
+      <label class="pc-scanner-extreme-field"><span data-value-caption>Within</span><div class="pc-scanner-filter-value"><input aria-label="Percentage" name="value" type="number" value="1" step="0.1" min="0" /><span aria-hidden="true">%</span></div></label>
+      <label class="pc-scanner-extreme-field" data-range-end hidden><span>To</span><div class="pc-scanner-filter-value"><input aria-label="To" name="valueTo" type="number" value="3" step="0.1" /><span aria-hidden="true">%</span></div></label>
+    </div>
+    <p class="pc-scanner-extreme-hint" data-condition-hint>Live price is within your percentage of any retained resistance line, on either side.</p>
+    <details class="pc-scanner-trendline-settings" open>
+      <summary>Trend line settings <span class="pc-scanner-trendline-status" data-settings-status>Defaults</span></summary>
+      <div class="pc-scanner-trendline-grid"><label class="pc-scanner-extreme-field"><span>Pivot bars</span><input aria-label="Pivot bars" name="pivotBars" type="number" min="2" max="20" step="1" value="5" /></label>
+<label class="pc-scanner-extreme-field"><span>Lookback bars</span><input aria-label="Lookback bars" name="lookbackBars" type="number" min="30" max="1500" step="1" value="750" /></label>
+<label class="pc-scanner-extreme-field"><span>Minimum touches</span><input aria-label="Minimum touches" name="minTouches" type="number" min="2" max="8" step="1" value="3" /></label>
+<label class="pc-scanner-extreme-field"><span>Lines per side</span><input aria-label="Lines per side" name="maxLinesPerSide" type="number" min="1" max="8" step="1" value="3" /></label>
+<label class="pc-scanner-extreme-field"><span>ATR tolerance</span><input aria-label="ATR tolerance" name="atrTolerance" type="number" min="0.1" max="3" step="0.05" value="0.35" /></label>
+<label class="pc-scanner-extreme-field"><span>Min length (bars)</span><input aria-label="Minimum length" name="minLengthBars" type="number" min="0" max="1500" step="1" value="0" /></label>
+<label class="pc-scanner-extreme-field"><span>Max length (bars)</span><input aria-label="Maximum length" name="maxLengthBars" type="number" min="0" max="1500" step="1" value="0" /></label></div>
+      <p class="pc-scanner-extreme-hint">0 min length uses automatic sizing. 0 max length means no limit.</p>
+      <button type="button" class="pc-scanner-filter-option is-hover" data-reset>Reset defaults</button>
+    </details>
+    <p class="pc-scanner-extreme-error" role="alert" id="custom-error" data-error hidden></p>
+    <div class="pc-scanner-extreme-actions"><button type="submit">Apply</button></div>
+  </div>
+</form><form class="pc-scanner-filter-panel" role="dialog" aria-label="Invalid trend-line settings" data-extreme-editor data-trendline-editor data-side="resistance" data-static="true" style="position: static">
+  <div class="pc-scanner-filter-panel-head"><button type="button" aria-label="Back to filters">←</button><div class="pc-scanner-trendline-title"><strong>Distance to the resistance trend line</strong><small>Auto Trend Lines</small></div><button type="button" aria-label="Close filters">×</button></div>
+  <div class="pc-scanner-extreme-body">
+    <label class="pc-scanner-extreme-field"><span>Condition</span><select aria-label="Condition" name="condition"><option value="touch">Touching line</option><option value="near" selected>Near line</option><option value="gt">Greater than</option><option value="gte">At least</option><option value="lt">Less than</option><option value="lte">At most</option><option value="eq">Equal to</option><option value="between">Between</option><option value="crosses">Crossing</option><option value="crosses_above">Crossing up</option><option value="crosses_below">Crossing down</option></select></label>
+    <label class="pc-scanner-extreme-field"><span>Timeframe</span><select aria-label="Timeframe" name="timeframe"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="1D" selected>1 day</option><option value="1W">1 week</option><option value="1M">1 month</option></select></label>
+    <div data-condition-values class="pc-scanner-extreme-range is-single">
+      <label class="pc-scanner-extreme-field"><span data-value-caption>Within</span><div class="pc-scanner-filter-value"><input aria-label="Percentage" name="value" type="number" value="1" step="0.1" min="0" /><span aria-hidden="true">%</span></div></label>
+      <label class="pc-scanner-extreme-field" data-range-end hidden><span>To</span><div class="pc-scanner-filter-value"><input aria-label="To" name="valueTo" type="number" value="3" step="0.1" /><span aria-hidden="true">%</span></div></label>
+    </div>
+    <p class="pc-scanner-extreme-hint" data-condition-hint>Live price is within your percentage of any retained resistance line, on either side.</p>
+    <details class="pc-scanner-trendline-settings" open>
+      <summary class="is-focus">Trend line settings <span class="pc-scanner-trendline-status" data-settings-status>Custom</span></summary>
+      <div class="pc-scanner-trendline-grid"><label class="pc-scanner-extreme-field"><span>Pivot bars</span><input aria-label="Pivot bars" name="pivotBars" type="number" min="2" max="20" step="1" value="20" /></label>
+<label class="pc-scanner-extreme-field is-invalid"><span>Lookback bars</span><input aria-label="Lookback bars" name="lookbackBars" type="number" min="30" max="1500" step="1" value="40" aria-invalid="true" aria-describedby="invalid-error" /></label>
+<label class="pc-scanner-extreme-field"><span>Minimum touches</span><input aria-label="Minimum touches" name="minTouches" type="number" min="2" max="8" step="1" value="8" /></label>
+<label class="pc-scanner-extreme-field"><span>Lines per side</span><input aria-label="Lines per side" name="maxLinesPerSide" type="number" min="1" max="8" step="1" value="3" /></label>
+<label class="pc-scanner-extreme-field"><span>ATR tolerance</span><input aria-label="ATR tolerance" name="atrTolerance" type="number" min="0.1" max="3" step="0.05" value="0.35" /></label>
+<label class="pc-scanner-extreme-field"><span>Min length (bars)</span><input aria-label="Minimum length" name="minLengthBars" type="number" min="0" max="1500" step="1" value="0" /></label>
+<label class="pc-scanner-extreme-field"><span>Max length (bars)</span><input aria-label="Maximum length" name="maxLengthBars" type="number" min="0" max="1500" step="1" value="0" /></label></div>
+      <p class="pc-scanner-extreme-hint">0 min length uses automatic sizing. 0 max length means no limit.</p>
+      <button type="button" class="pc-scanner-filter-option" data-reset>Reset defaults</button>
+    </details>
+    <p class="pc-scanner-extreme-error" role="alert" id="invalid-error" data-error>Lookback bars must be at least 175 for these pivot and touch settings.</p>
+    <div class="pc-scanner-extreme-actions"><button type="submit" class="is-disabled" disabled>Apply</button></div>
+  </div>
+</form></div>
+  </section>
+  <section class="spec-section">
+    <h2>Quick conditions and a clear path to settings</h2>
+    <div class="pc-scanner-filter-panel" role="dialog" aria-label="Auto Trend Lines quick conditions" style="position: static">
+      <div class="pc-scanner-filter-panel-head"><strong>Auto Trend Lines</strong><button type="button" aria-label="Close quick conditions">×</button></div>
+      <button class="pc-scanner-filter-option is-selected" type="button" aria-pressed="true">Touching line <span class="pc-scanner-filter-option-check" aria-hidden="true">✓</span></button>
+      <button class="pc-scanner-filter-option is-hover" type="button">Near line within 1% (either side)</button>
+      <button class="pc-scanner-filter-option" type="button">Near line within 2% (either side)</button>
+      <button class="pc-scanner-filter-option" type="button">Approaching from below</button>
+      <button class="pc-scanner-filter-option" type="button">Approaching from above</button>
+      <button class="pc-scanner-filter-option" type="button">Crossing up</button>
+      <button class="pc-scanner-filter-option" type="button">Crossing down</button>
+      <button class="pc-scanner-filter-option is-focus" type="button" onclick="document.querySelector('[data-trendline-editor]').scrollIntoView({block: 'start'})">Adjust condition &amp; trend lines</button>
+    </div>
+    <p class="spec-note">One-tap conditions retain the existing menu recipe. Filters with custom geometry reopen directly in the editor.</p>
+  </section>
+  <section class="spec-section">
+    <h2>Applied summaries</h2>
+    <div class="pc-scanner-filter-applied">
+      <div class="pc-scanner-filter-chip"><button type="button" data-applied-summary>Auto Trend Lines · 1D · touching line</button><button type="button" aria-label="Remove touching line filter">×</button></div>
+      <div class="pc-scanner-filter-chip is-hover"><button type="button">Auto Trend Lines · 1W · near within 1% · custom settings</button><button type="button" aria-label="Remove near line filter">×</button></div>
+      <div class="pc-scanner-filter-chip is-focus"><button type="button">Auto Trend Lines · 1M · between −2% and 3%</button><button type="button" aria-label="Remove range filter">×</button></div>
+    </div>
+    <p class="spec-note">Touch and Near search all retained lines of the selected support or resistance side. Near applies the same threshold above or below a line. Signed support distance is positive when price is above the line and negative below. Resistance distance is positive when price is below the line and negative above.</p>
+  </section>
+  <script>
+    const defaults = { pivotBars: 5, lookbackBars: 750, minTouches: 3, maxLinesPerSide: 3, atrTolerance: 0.35, minLengthBars: 0, maxLengthBars: 0 };
+    document.querySelectorAll('[data-trendline-editor]').forEach((form) => {
+      if (form.dataset.static === 'true') return;
+      const field = (name) => form.elements.namedItem(name);
+      const update = () => {
+        const condition = field('condition').value;
+        const side = form.dataset.side;
+        const near = condition === 'near';
+        const between = condition === 'between';
+        const touch = condition === 'touch';
+        const value = Number(field('value').value);
+        form.querySelector('[data-condition-values]').hidden = touch;
+        form.querySelector('[data-condition-values]').classList.toggle('is-single', !between);
+        form.querySelector('[data-range-end]').hidden = !between;
+        form.querySelector('[data-value-caption]').textContent = near ? 'Within' : between ? 'From' : 'Value';
+        field('value').min = near ? '0' : '';
+        form.querySelector('[data-condition-hint]').textContent = touch
+          ? 'The latest candle on this timeframe touches any retained ' + side + ' line with its high–low range.'
+          : near ? 'Live price is within your percentage of any retained ' + side + ' line, on either side.'
+          : 'Signed distance from live price to the nearest ' + side + ' line. Positive means price is ' + (side === 'support' ? 'above' : 'below') + ' the line; negative means ' + (side === 'support' ? 'below.' : 'above.');
+        const custom = Object.keys(defaults).some((key) => Number(field(key).value) !== defaults[key]);
+        form.querySelector('[data-settings-status]').textContent = custom ? 'Custom' : 'Defaults';
+        const pivot = Number(field('pivotBars').value);
+        const touches = Number(field('minTouches').value);
+        const minimum = Math.max(30, pivot + 1 + Math.max(pivot * 4, (touches - 1) * (pivot + 2)));
+        field('lookbackBars').min = minimum;
+        let error = '';
+        form.querySelectorAll('input').forEach((input) => {
+          input.closest('.pc-scanner-extreme-field').classList.remove('is-invalid');
+          input.removeAttribute('aria-invalid');
+        });
+        const invalid = [...form.querySelectorAll('.pc-scanner-trendline-grid input')].find((input) => !input.value.trim() || !input.validity.valid);
+        if (invalid) {
+          error = invalid.name === 'lookbackBars' && Number(invalid.value) < minimum ? 'Lookback bars must be at least ' + minimum + ' for these pivot and touch settings.' : 'Enter a valid value for ' + invalid.getAttribute('aria-label') + '.';
+          invalid.closest('.pc-scanner-extreme-field').classList.add('is-invalid');
+          invalid.setAttribute('aria-invalid', 'true');
+        } else if (!touch && (!field('value').value.trim() || !Number.isFinite(value) || (near && value < 0))) error = near ? 'Enter a percentage of zero or more.' : 'Enter a percentage.';
+        else if (between && (!field('valueTo').value.trim() || Number(field('valueTo').value) < value)) error = 'From must be less than or equal to To.';
+        else if (Number(field('maxLengthBars').value) > 0 && Number(field('minLengthBars').value) > Number(field('maxLengthBars').value)) error = 'Max length must be at least Min length, or 0 for no limit.';
+        const errorNode = form.querySelector('[data-error]');
+        errorNode.textContent = error;
+        errorNode.hidden = !error;
+        form.querySelector('[type="submit"]').disabled = Boolean(error);
+        return !error;
+      };
+      form.addEventListener('input', update);
+      form.addEventListener('change', update);
+      form.querySelector('[data-reset]').addEventListener('click', () => {
+        Object.entries(defaults).forEach(([key, value]) => { field(key).value = value; });
+        update();
+      });
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (!update()) return;
+        const timeframe = { '1': '1m', '5': '5m', '15': '15m', '30': '30m', '60': '1h', '120': '2h', '240': '4h', '1D': '1D', '1W': '1W', '1M': '1M' }[field('timeframe').value];
+        const condition = field('condition').value;
+        const custom = form.querySelector('[data-settings-status]').textContent === 'Custom';
+        document.querySelector('[data-applied-summary]').textContent = 'Auto Trend Lines · ' + timeframe + ' · ' + (condition === 'touch' ? 'touching line' : condition === 'near' ? 'near within ' + field('value').value + '%' : field('condition').selectedOptions[0].textContent.toLowerCase() + ' ' + field('value').value + '%') + (custom ? ' · custom settings' : '');
+      });
+      update();
+    });
+  </script>
+  <script src="../preview.js"></script>
+</body>
+</html>

@@ -69,7 +69,7 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
       {columns.map((column, columnIndex) => (
         <td
           className={column.numeric ? styles.numeric : undefined}
-          key={`skeleton:${column.key}:${column.sublabel ?? ''}`}
+          key={column.levelFilterIdentity ?? `skeleton:${column.key}:${column.sublabel ?? ''}`}
         >
           <Skeleton
             variant="text"
@@ -99,7 +99,7 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
                   (column.numeric && isScannerSortKey(column.key) ? column.key : undefined);
                 return sort ? (
                   <SortHeader
-                    key={`${column.key}:${column.sublabel ?? ''}`}
+                    key={column.levelFilterIdentity ?? `${column.key}:${column.sublabel ?? ''}`}
                     label={column.label}
                     sublabel={column.key === 'symbol' ? total.toLocaleString() : column.sublabel}
                     sort={sort}
@@ -110,7 +110,7 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
                 ) : (
                   <th
                     className={column.numeric ? styles.numeric : undefined}
-                    key={`${column.key}:${column.sublabel ?? ''}`}
+                    key={column.levelFilterIdentity ?? `${column.key}:${column.sublabel ?? ''}`}
                   >
                     <span>{column.label}</span>
                     {column.sublabel && <small>{column.sublabel}</small>}
@@ -180,7 +180,7 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
                       <td
                         className={column.numeric ? styles.numeric : undefined}
                         data-tone={getScannerTableValueTone(row, column)}
-                        key={`${column.key}:${column.sublabel ?? ''}`}
+                        key={column.levelFilterIdentity ?? `${column.key}:${column.sublabel ?? ''}`}
                       >
                         {formatScannerTableValue(row, column)}
                       </td>

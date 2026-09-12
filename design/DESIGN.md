@@ -570,6 +570,24 @@ components:
     outline: "2px solid {colors.focus-ring}"
   scanner-extreme-apply-disabled:
     opacity: 0.45
+  scanner-trendline-editor:
+    inherits: scanner-extreme-editor
+    title: "Existing support/resistance distance title; Auto Trend Lines subtitle"
+    order: "Condition / Timeframe / condition value / explanation / Trend line settings / validation / Apply"
+  scanner-trendline-settings:
+    borderTop: "1px solid {colors.border-subtle}"
+    paddingTop: "{spacing.s5}"
+    summaryMinHeight: 30px
+    summaryWeight: 500
+    summaryHoverBackgroundColor: "{colors.surface-2}"
+    summaryFocusOutline: "2px solid {colors.focus-ring}"
+    columns: "two equal columns"
+    gridGap: "{spacing.s4}"
+    gridMargin: "{spacing.s4} 0 14px"
+    inputHeight: 22px
+    inputFont: "{typography.price-mono.fontFamily}"
+    resetHeight: 32px
+    resetRecipe: scanner-filter-option
   modal:
     backgroundColor: "color-mix(in srgb, {colors.surface-1} 97%, #000000)"
     border: "1px solid {colors.border-strong}"
@@ -2222,6 +2240,48 @@ pane with exactly one emphasised metric band. Promote a fourth and the page
 flattens back into the undifferentiated grey it started as.
 
 ### Scanner filter builder (`scanner-filter-deck`, `scanner-filter-chip`, `scanner-filter-panel`)
+
+**Auto Trend Lines** has a dedicated draft editor with the same 340px panel, 48px
+header, 30px Back/Close controls, 14px body padding/gaps, labeled field wells, and
+32px Apply footer as the Custom price-extreme editor. The header retains the
+existing support/resistance distance title, with **Auto Trend Lines** beneath it.
+The reference is
+`scanner-trendline-editor.html`; it was reviewed with Playwright screenshots in
+dark and light themes, including collapsed, expanded, hover, focus, invalid, and
+disabled states.
+
+The quick menu starts with **Touching line**, **Near line within 1% (either side)**,
+and **Near line within 2% (either side)**, followed by the existing approach and
+cross presets. Its manual link reads **Adjust condition & trend lines**. Filters
+with custom geometry reopen directly in the editor; legacy simple filters retain
+the quick menu. The draft editor orders **Condition → Timeframe → condition
+value → explanation → Trend line settings → Apply**. It keeps every existing
+scanner timeframe available. Touching line needs no numeric condition value:
+the latest candle on the selected timeframe must intersect any retained selected-side trend
+line between its high and low. Near line uses a nonnegative **Within** percentage
+of live price, measured to any retained selected-side line on either side. The existing signed
+comparisons, ranges, and crosses remain available. Their explanation preserves
+the current sign convention: support distance is positive when price is above
+the line and negative below; resistance distance is positive when price is below
+the line and negative above.
+
+**Trend line settings** is a native disclosure, initially collapsed, with a
+Defaults/Custom status at the right of its summary. Opening it reveals two equal
+columns with an 8px gap and the chart's seven geometry inputs: **Pivot bars**
+2–20, default 5; **Lookback bars** 30–1500, default 750; **Min touches** 2–8,
+default 3; **Lines per side** 1–8, default 3; **ATR tolerance** 0.1–3, default
+0.35; **Min length bars** 0–1500, default 0 (automatic sizing); **Max length
+bars** 0–1500, default 0 (no limit). Whole-bar fields require integers. The
+minimum lookback is `max(30, pivot + 1 + max(pivot × 4, (touches − 1) ×
+(pivot + 2)))`; a 20-bar pivot with eight touches requires 175 lookback bars.
+Nonzero maximum length cannot be smaller than minimum length. The quiet
+**Reset defaults** action resets geometry without changing the condition or
+timeframe. Invalid drafts keep their entered values, show a specific correction,
+mark the offending field, and disable Apply. Closing or going back discards the
+draft. Applying preserves geometry and condition together in the filter and
+replaces the originating chip. The chip states the timeframe and condition;
+nondefault geometry adds **custom settings**, with the complete values available
+when reopening. No new design tokens are introduced.
 
 **SNR multi-timeframe support and resistance** reuses this editor, its numeric parameter well,
 percentage condition field and applied chip. Its lookback defaults to 34 whole bars (1-500);
