@@ -550,6 +550,13 @@ html, body {
   box-shadow: var(--glow-accent);
 }
 .pc-field { display: grid; gap: 5px; }
+.pc-auto-trend-length-fields { display: flex; flex-direction: column; gap: 8px; padding: 18px 20px 22px; }
+.pc-auto-trend-length-fields > label { align-items: center; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 100px; min-height: 42px; }
+.pc-auto-trend-length-fields > label > span { color: var(--text-strong); font-size: var(--type-input-size); font-weight: var(--type-body-dense-weight); }
+.pc-auto-trend-length-fields input { background: var(--surface-0); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); color: var(--text-strong); font: inherit; font-size: var(--type-input-size); height: 35px; min-width: 0; outline: 0; padding: 0 8px; width: 100px; }
+.pc-auto-trend-length-fields input:focus-visible, .pc-auto-trend-length-fields input.is-focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pc-auto-trend-length-fields input:disabled { opacity: 0.45; }
+.pc-auto-trend-length-fields > p { color: var(--text-muted); font-size: var(--type-control-size); margin: 0; }
 .pc-field > label {
   color: var(--text-muted);
   font-size: var(--type-label-dense-size);

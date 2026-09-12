@@ -1445,8 +1445,10 @@ const automaticTrendLineOptions = {
     'falling pivot highs produce a falling resistance line',
   );
 
-  const multiStructureFixture = makeTrendChannel(145, 0.08).map((candle, index) =>
-    index < 73
+  // Both shelves must remain fresh and have three independent touches. A halfway step in
+  // 145 bars expires the older shelf and only leaves alternative diagonal fits of the new one.
+  const multiStructureFixture = makeTrendChannel(241, 0.08).map((candle, index) =>
+    index < 193
       ? candle
       : {
           ...candle,
@@ -1465,7 +1467,14 @@ const automaticTrendLineOptions = {
     multiStructureOptions,
   );
   assert(
-    uncappedStructures.filter((line) => line.kind === 'support').length >= 2,
+    [96, 100].every((intercept) =>
+      uncappedStructures.some(
+        (line) =>
+          line.kind === 'support' &&
+          Math.abs(line.slope - 0.08) < 1e-8 &&
+          Math.abs(line.intercept - intercept) < 1e-8,
+      ),
+    ),
     'line-cap fixture exposes multiple independently valid support structures',
   );
   const capped = calculateAutomaticTrendLines(multiStructureFixture, {

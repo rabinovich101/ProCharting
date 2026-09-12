@@ -1,0 +1,215 @@
+{
+  "dateConvention": "Daily: America/New_York exchange session calendar date. Weekly: API bucket UTC date.",
+  "handling": "Raw source bars preserved for exact screenshot reproduction. Strictly ascending timestamps do not imply one bar per exchange session. Duplicate sessions also influence raw bar-index geometry, ATR, and moving-average context.",
+  "duplicateSessionGroups": 5,
+  "excessBars": 5,
+  "fixtures": [
+    {
+      "symbol": "AAOI",
+      "interval": "1d",
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:02.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "AAOI",
+      "interval": "1w",
+      "bars": 677,
+      "uniqueSessionDates": 677,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "AAPL",
+      "interval": "1d",
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:01.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "AAPL",
+      "interval": "1w",
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "MSFT",
+      "interval": "1d",
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:01.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "MSFT",
+      "interval": "1w",
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "NVDA",
+      "interval": "1d",
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:00.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "NVDA",
+      "interval": "1w",
+      "bars": 1443,
+      "uniqueSessionDates": 1443,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "PFE",
+      "interval": "1d",
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:01:52.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "PFE",
+      "interval": "1w",
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "TGT",
+      "interval": "1d",
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "TGT",
+      "interval": "1w",
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "KO",
+      "interval": "1d",
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "KO",
+      "interval": "1w",
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "SPY",
+      "interval": "1d",
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "SPY",
+      "interval": "1w",
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "TSLA",
+      "interval": "1d",
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "TSLA",
+      "interval": "1w",
+      "bars": 846,
+      "uniqueSessionDates": 846,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    }
+  ]
+}

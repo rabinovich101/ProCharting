@@ -698,6 +698,8 @@ export const computeIndicatorSeries = (
           minTouches: settings.period3 ?? defaults.period3,
           maxLinesPerSide: settings.period4 ?? defaults.period4,
           atrTolerance: settings.multiplier ?? defaults.multiplier,
+          minLengthBars: settings.automaticTrendLineMinLength ?? defaults.automaticTrendLineMinLength,
+          maxLengthBars: settings.automaticTrendLineMaxLength ?? defaults.automaticTrendLineMaxLength,
         }),
       );
       if (trendLines.length === 0) return { lines: [], noData: true };
@@ -2121,6 +2123,8 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
       period4: AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.maxLinesPerSide,
       multiplier: AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.atrTolerance,
       automaticTrendLineVersion: AUTOMATIC_TREND_LINE_SETTINGS_VERSION,
+      automaticTrendLineMinLength: AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.minLengthBars,
+      automaticTrendLineMaxLength: AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.maxLengthBars,
       color: '#f23645',
       secondaryColor: '#089981',
     },
@@ -3358,8 +3362,14 @@ export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settin
         minTouches: settings.period3 ?? defaults.period3,
         maxLinesPerSide: settings.period4 ?? defaults.period4,
         atrTolerance: settings.multiplier ?? defaults.multiplier,
+        minLengthBars: settings.automaticTrendLineMinLength ?? defaults.automaticTrendLineMinLength,
+        maxLengthBars: settings.automaticTrendLineMaxLength ?? defaults.automaticTrendLineMaxLength,
       });
-      return `${trendLineOptions.pivotBars} ${trendLineOptions.lookbackBars} ${trendLineOptions.minTouches} ${trendLineOptions.maxLinesPerSide} ${trim(trendLineOptions.atrTolerance)} ATR`;
+      const lengthSuffix =
+        trendLineOptions.minLengthBars || trendLineOptions.maxLengthBars
+          ? ` ${trendLineOptions.minLengthBars || 'Auto'}–${trendLineOptions.maxLengthBars || 'Any'} bars`
+          : '';
+      return `${trendLineOptions.pivotBars} ${trendLineOptions.lookbackBars} ${trendLineOptions.minTouches} ${trendLineOptions.maxLinesPerSide} ${trim(trendLineOptions.atrTolerance)} ATR${lengthSuffix}`;
     }
     case 'zigzag':
       return `${trim(percent)}% ${period}`;
@@ -3487,6 +3497,8 @@ const SETTING_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Record<string, s
     period3: 'Minimum touches',
     period4: 'Lines per side',
     multiplier: 'ATR tolerance',
+    automaticTrendLineMinLength: 'Minimum line length',
+    automaticTrendLineMaxLength: 'Maximum line length',
   },
   vwsr: {
     period: 'Pivot lookback bars',

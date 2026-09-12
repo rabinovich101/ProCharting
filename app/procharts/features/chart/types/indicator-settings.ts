@@ -10,13 +10,15 @@
 /** Which tab of the indicator settings dialog is showing. */
 export type IndicatorSettingsTab = 'inputs' | 'style' | 'visibility';
 
-/** The five numeric inputs the automatic trend-line indicator keeps text drafts for. */
+/** Numeric inputs the automatic trend-line indicator keeps text drafts for. */
 export type AutomaticTrendLineInputField =
   | 'period'
   | 'period2'
   | 'period3'
   | 'period4'
-  | 'multiplier';
+  | 'multiplier'
+  | 'automaticTrendLineMinLength'
+  | 'automaticTrendLineMaxLength';
 
 export type IndicatorVisibilityRangeKey =
   | 'seconds'

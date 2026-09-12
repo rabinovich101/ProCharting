@@ -80,6 +80,8 @@ export function IndicatorSettingsFields({
           minTouches: settings.period3 ?? defaults.period3,
           maxLinesPerSide: settings.period4 ?? defaults.period4,
           atrTolerance: settings.multiplier ?? defaults.multiplier,
+          minLengthBars: settings.automaticTrendLineMinLength ?? defaults.automaticTrendLineMinLength,
+          maxLengthBars: settings.automaticTrendLineMaxLength ?? defaults.automaticTrendLineMaxLength,
         })
       : null;
   const periodLimits = automaticTrendLineOptions
@@ -110,6 +112,8 @@ export function IndicatorSettingsFields({
         period3: automaticTrendLineOptions.minTouches,
         period4: automaticTrendLineOptions.maxLinesPerSide,
         multiplier: automaticTrendLineOptions.atrTolerance,
+        automaticTrendLineMinLength: automaticTrendLineOptions.minLengthBars,
+        automaticTrendLineMaxLength: automaticTrendLineOptions.maxLengthBars,
       }
     : null;
   const automaticTrendLineLimits = automaticTrendLineOptions
@@ -119,6 +123,8 @@ export function IndicatorSettingsFields({
         period3: period3Limits,
         period4: period4Limits,
         multiplier: multiplierLimits,
+        automaticTrendLineMinLength: AUTOMATIC_TREND_LINE_INPUT_LIMITS.minLengthBars,
+        automaticTrendLineMaxLength: AUTOMATIC_TREND_LINE_INPUT_LIMITS.maxLengthBars,
       }
     : null;
   const updateAutomaticTrendLineInput = (
@@ -146,6 +152,14 @@ export function IndicatorSettingsFields({
         field === 'period4' ? numericValue : settings.period4 ?? defaults.period4,
       atrTolerance:
         field === 'multiplier' ? numericValue : settings.multiplier ?? defaults.multiplier,
+      minLengthBars:
+        field === 'automaticTrendLineMinLength'
+          ? numericValue
+          : settings.automaticTrendLineMinLength ?? defaults.automaticTrendLineMinLength,
+      maxLengthBars:
+        field === 'automaticTrendLineMaxLength'
+          ? numericValue
+          : settings.automaticTrendLineMaxLength ?? defaults.automaticTrendLineMaxLength,
     });
     const nextSettings = {
       period: nextOptions.pivotBars,
@@ -153,6 +167,8 @@ export function IndicatorSettingsFields({
       period3: nextOptions.minTouches,
       period4: nextOptions.maxLinesPerSide,
       multiplier: nextOptions.atrTolerance,
+      automaticTrendLineMinLength: nextOptions.minLengthBars,
+      automaticTrendLineMaxLength: nextOptions.maxLengthBars,
     };
     updateIndicatorSettings(indicator.id, nextSettings);
 
@@ -163,6 +179,8 @@ export function IndicatorSettingsFields({
         period3: String(nextSettings.period3),
         period4: String(nextSettings.period4),
         multiplier: String(nextSettings.multiplier),
+        automaticTrendLineMinLength: String(nextSettings.automaticTrendLineMinLength),
+        automaticTrendLineMaxLength: String(nextSettings.automaticTrendLineMaxLength),
       });
     }
   };
@@ -707,6 +725,36 @@ export function IndicatorSettingsFields({
             }}
           />
         </label>
+      )}
+      {automaticTrendLineValues && automaticTrendLineLimits && (
+        <>
+          {(['automaticTrendLineMinLength', 'automaticTrendLineMaxLength'] as const).map((field) => (
+            <label key={field}>
+              <span>{settingLabel(field)} (bars)</span>
+              <input
+                aria-label={settingLabel(field)}
+                aria-describedby={`automatic-trend-line-length-note-${indicator.id}`}
+                type="number"
+                min={automaticTrendLineLimits[field].min}
+                max={automaticTrendLineLimits[field].max}
+                step={automaticTrendLineLimits[field].step}
+                value={automaticTrendLineInputDrafts[field] ?? String(automaticTrendLineValues[field])}
+                onChange={(event) => updateAutomaticTrendLineInput(field, event.target.value, false)}
+                onBlur={(event) => updateAutomaticTrendLineInput(field, event.target.value, true)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.currentTarget.blur();
+                }}
+              />
+            </label>
+          ))}
+          <p
+            className="indicator-settings-note"
+            id={`automatic-trend-line-length-note-${indicator.id}`}
+          >
+            Filters the span in bars between the first and last confirmed touches. Minimum 0 uses Auto;
+            maximum 0 allows any length.
+          </p>
+        </>
       )}
       {canEditFast && !canEditMacd && (
         <label>

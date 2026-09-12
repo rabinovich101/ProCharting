@@ -1,0 +1,396 @@
+// Run: node --experimental-strip-types --test tests/automatic-trend-consensus.test.mts
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  calculateAutomaticTrendLines,
+  normalizeAutomaticTrendLineOptions,
+  type AutomaticTrendLine,
+  type Candle,
+} from '../../../packages/scanner-core/src/indicators.ts';
+
+const options = {
+  pivotBars: 5,
+  lookbackBars: 400,
+  minTouches: 3,
+  maxLinesPerSide: 8,
+  atrTolerance: 0.35,
+};
+const day = 86_400_000;
+const start = Date.UTC(2024, 0, 1);
+const spineAt = (index: number) => 20 + 0.22 * index;
+const spineContacts = [40, 100, 160, 270, 300, 330, 360, 390];
+
+// A slow advance is followed by a much more volatile rally and correction. Early
+// lows describe slightly different anchor pairs along the same rising path. The
+// repeated middle lows provide more support than either isolated extreme does.
+const makeOriginFan = (): Candle[] =>
+  Array.from({ length: 400 }, (_unused, index) => {
+    const spine = spineAt(index);
+    let low = spine + 5 * Math.sin((Math.PI * index) / 20) ** 2;
+    if (index >= 180) {
+      low = spine + 10 + 75 * Math.sin((Math.PI * (index - 180)) / 220) ** 2;
+    }
+    if (index > 0 && index <= 180 && index % 20 === 0) {
+      const slopeOffset = index % 60 === 20 ? -0.025 : index % 60 === 40 ? 0 : 0.025;
+      low = 20 + (0.22 + slopeOffset) * index;
+    }
+    if ([270, 300, 330, 360, 390].includes(index)) low = spine;
+    if ([285, 375].includes(index)) low = 20 + 0.195 * index;
+    if ([315, 345].includes(index)) low = 20 + 0.245 * index;
+    const width = index < 180 ? 3 : 12;
+    return {
+      time: start + index * day,
+      open: low + width * 0.55,
+      high: low + width,
+      low,
+      close: low + width * 0.65,
+      volume: 1_000 + index,
+    };
+  });
+
+const transformPrices = (candles: Candle[], scale: number, offset = 0): Candle[] =>
+  candles.map((candle) => ({
+    ...candle,
+    open: candle.open * scale + offset,
+    high: (scale > 0 ? candle.high : candle.low) * scale + offset,
+    low: (scale > 0 ? candle.low : candle.high) * scale + offset,
+    close: candle.close * scale + offset,
+  }));
+
+const lineAt = (line: AutomaticTrendLine, index: number) => line.intercept + line.slope * index;
+
+const majorLines = (lines: AutomaticTrendLine[], kind: 'support' | 'resistance') =>
+  // The recurring early spine ends at 160. A confirmed pivot at 179 marks the
+  // transition into the later rally and may establish a separate newer path.
+  lines.filter((line) => line.kind === kind && line.firstIndex <= 160);
+
+const describe = (lines: AutomaticTrendLine[]) =>
+  JSON.stringify(
+    lines.map(({ kind, slope, intercept, firstIndex, touches }) => ({
+      kind,
+      slope,
+      intercept,
+      firstIndex,
+      touches,
+    })),
+  );
+
+test('one early rising path retains its most independently confirmed support', () => {
+  const candles = makeOriginFan();
+  const supports = majorLines(calculateAutomaticTrendLines(candles, options), 'support');
+  assert.equal(supports.length, 1, describe(supports));
+  const winner = supports[0];
+  const matchedSpineContacts = spineContacts.filter(
+    (index) => Math.abs(lineAt(winner, index) - candles[index].low) <= 0.75,
+  );
+  assert.equal(matchedSpineContacts.length, spineContacts.length);
+  assert.ok(winner.slope > 0, 'the larger rising path remains valid during its late correction');
+});
+
+test('reflection gives the same single winner for a falling resistance path', () => {
+  const candles = transformPrices(makeOriginFan(), -1, 300);
+  const resistances = majorLines(calculateAutomaticTrendLines(candles, options), 'resistance');
+  assert.equal(resistances.length, 1, describe(resistances));
+  assert.ok(resistances[0].slope < 0);
+  for (const index of spineContacts) {
+    assert.ok(Math.abs(lineAt(resistances[0], index) - candles[index].high) <= 0.75);
+  }
+});
+
+test('the line budget changes capacity, not the winning representative of one path', () => {
+  for (const maxLinesPerSide of [1, 2, 3, 8]) {
+    const lines = calculateAutomaticTrendLines(makeOriginFan(), { ...options, maxLinesPerSide });
+    const supports = majorLines(lines, 'support');
+    assert.equal(supports.length, 1, `budget ${maxLinesPerSide}: ${describe(supports)}`);
+    for (const kind of ['support', 'resistance']) {
+      assert.ok(lines.filter((line) => line.kind === kind).length <= maxLinesPerSide);
+    }
+    assert.ok(Math.abs(lineAt(supports[0], 390) - spineAt(390)) <= 0.75);
+  }
+});
+
+test('price units, additive rebasing and calendar gaps preserve the chosen geometry', () => {
+  const candles = makeOriginFan();
+  const expected = calculateAutomaticTrendLines(candles, options);
+  for (const [scale, offset] of [
+    [0.001, 0],
+    [100, 0],
+    [1, -300],
+    [2, 17],
+  ]) {
+    const transformed = transformPrices(candles, scale, offset);
+    const lines = calculateAutomaticTrendLines(transformed, options);
+    assert.equal(lines.length, expected.length);
+    lines.forEach((line, index) => {
+      assert.equal(line.kind, expected[index].kind);
+      assert.deepEqual(line.anchorIndices, expected[index].anchorIndices);
+      assert.equal(line.touches, expected[index].touches);
+      assert.ok(Math.abs(line.slope / scale - expected[index].slope) < 1e-8);
+      assert.ok(Math.abs((line.intercept - offset) / scale - expected[index].intercept) < 1e-8);
+    });
+  }
+  const irregularCalendar = candles.map((candle, index) => ({
+    ...candle,
+    time: start + (index + Math.floor(index / 5) * 2 + (index > 250 ? 30 : 0)) * day,
+  }));
+  assert.deepEqual(calculateAutomaticTrendLines(irregularCalendar, options), expected);
+});
+
+const makeChannel = (count: number, floorAt: (index: number) => number, cycleBars = 12): Candle[] =>
+  Array.from({ length: count }, (_unused, index) => {
+    const close = floorAt(index) + 3 + 3 * Math.sin((Math.PI * 2 * index) / cycleBars);
+    return {
+      time: start + index * day,
+      open: close,
+      high: close + 1,
+      low: close - 1,
+      close,
+      volume: 1_000,
+    };
+  });
+
+test('separate parallel support shelves are preserved', () => {
+  const candles = makeChannel(241, (index) => 100 + 0.08 * index + (index < 193 ? 0 : 5));
+  const supports = calculateAutomaticTrendLines(candles, { ...options, pivotBars: 2 }).filter(
+    (line) => line.kind === 'support',
+  );
+  for (const [offset, sample] of [
+    [0, 45],
+    [5, 225],
+  ]) {
+    assert.ok(
+      supports.some((line) => Math.abs(lineAt(line, sample) - (99 + 0.08 * sample + offset)) < 0.4),
+      `independent shelf ${offset} remains: ${describe(supports)}`,
+    );
+  }
+});
+
+test('a later accelerating support survives beside the older major support', () => {
+  const candles = makeChannel(241, (index) =>
+    index < 193 ? 100 + 0.06 * index : 100 + 0.06 * 193 + 0.18 * (index - 193),
+  );
+  const supports = calculateAutomaticTrendLines(candles, { ...options, pivotBars: 2 }).filter(
+    (line) => line.kind === 'support',
+  );
+  assert.ok(
+    supports.some((line) =>
+      [45, 153].every((index) => Math.abs(lineAt(line, index) - (99 + 0.06 * index)) < 0.8),
+    ),
+    `older support remains: ${describe(supports)}`,
+  );
+  assert.ok(
+    supports.some((line) =>
+      [213, 237].every(
+        (index) => Math.abs(lineAt(line, index) - (99 + 0.06 * 193 + 0.18 * (index - 193))) < 0.8,
+      ),
+    ),
+    `new accelerating support remains: ${describe(supports)}`,
+  );
+});
+
+test('a gap followed by acceleration remains a separate confirmed support path', () => {
+  const candles = makeChannel(
+    241,
+    (index) => 100 + 0.06 * index + (index < 193 ? 0 : 2 + 0.08 * (index - 193)),
+  );
+  const supports = calculateAutomaticTrendLines(candles, { ...options, pivotBars: 2 }).filter(
+    (line) => line.kind === 'support',
+  );
+  assert.ok(
+    supports.some((line) =>
+      [45, 177].every((index) => Math.abs(lineAt(line, index) - (99 + 0.06 * index)) < 0.8),
+    ),
+    `the older support remains: ${describe(supports)}`,
+  );
+  assert.ok(
+    supports.some((line) =>
+      [201, 213, 225, 237].every(
+        (index) =>
+          Math.abs(lineAt(line, index) - (101 + 0.06 * index + 0.08 * (index - 193))) < 0.8,
+      ),
+    ),
+    `four new rising lows remain distinct despite projected earlier intersections: ${describe(supports)}`,
+  );
+});
+
+test('a new parallel shelf remains distinct from diagonal fits through the preceding gap', () => {
+  const candles = makeChannel(241, (index) => 100 + 0.06 * index + (index < 193 ? 0 : 4));
+  const supports = calculateAutomaticTrendLines(candles, { ...options, pivotBars: 2 }).filter(
+    (line) => line.kind === 'support',
+  );
+  assert.ok(
+    supports.some((line) =>
+      [45, 177].every((index) => Math.abs(lineAt(line, index) - (99 + 0.06 * index)) < 0.75),
+    ),
+    `the older shelf remains: ${describe(supports)}`,
+  );
+  assert.ok(
+    supports.some((line) =>
+      [201, 213, 225, 237].every(
+        (index) => Math.abs(lineAt(line, index) - (103 + 0.06 * index)) < 0.75,
+      ),
+    ),
+    `the new shelf retains all four confirmations: ${describe(supports)}`,
+  );
+});
+
+test('sideways ranges keep separate horizontal support and resistance', () => {
+  const lines = calculateAutomaticTrendLines(
+    makeChannel(121, () => 100),
+    {
+      ...options,
+      pivotBars: 2,
+    },
+  );
+  assert.equal(lines.filter((line) => line.kind === 'support').length, 1);
+  assert.equal(lines.filter((line) => line.kind === 'resistance').length, 1);
+  assert.ok(lines.every((line) => Math.abs(line.slope) < 1e-8));
+  assert.ok(lines.every((line) => line.touches >= 8));
+});
+
+test('replay prefixes use confirmed anchors and do not depend on later calls', () => {
+  const history = makeOriginFan();
+  for (const length of [40, 80, 120, 180, 240, 320, 400]) {
+    const prefix = history.slice(0, length);
+    const before = structuredClone(prefix);
+    const result = calculateAutomaticTrendLines(prefix, options);
+    assert.deepEqual(prefix, before, `length ${length} input is unchanged`);
+    for (const line of result) {
+      assert.ok(line.anchorIndices.every((index) => index + options.pivotBars < length));
+      assert.ok(line.lastTouchIndex < length);
+      assert.equal(line.values.length, length);
+      assert.ok(line.values.slice(0, line.firstIndex).every((value) => value === null));
+      assert.ok(line.values.slice(line.firstIndex).every((value) => Number.isFinite(value)));
+    }
+    calculateAutomaticTrendLines(history, options);
+    assert.deepEqual(calculateAutomaticTrendLines(prefix, options), result);
+  }
+});
+
+test('maximum history and option bounds stay deterministic and finite', () => {
+  const candles = makeChannel(1_500, (index) => 100 + 0.01 * index, 80);
+  const bounded = normalizeAutomaticTrendLineOptions({
+    pivotBars: 20,
+    lookbackBars: 1_500,
+    minTouches: 8,
+    maxLinesPerSide: 8,
+    atrTolerance: 3,
+  });
+  const lines = calculateAutomaticTrendLines(candles, bounded);
+  assert.ok(lines.length >= 2 && lines.length <= 16);
+  assert.ok(lines.every((line) => line.touches >= 8));
+  assert.deepEqual(calculateAutomaticTrendLines(candles, bounded), lines);
+  assert.ok(lines.every((line) => Number.isFinite(line.score) && Number.isFinite(line.slope)));
+});
+
+test('omitted length settings retain the automatic defaults', () => {
+  const normalized = normalizeAutomaticTrendLineOptions(options);
+  assert.equal(normalized.minLengthBars, 0);
+  assert.equal(normalized.maxLengthBars, 0);
+  assert.deepEqual(
+    calculateAutomaticTrendLines(makeOriginFan(), options),
+    calculateAutomaticTrendLines(makeOriginFan(), {
+      ...options,
+      minLengthBars: 0,
+      maxLengthBars: 0,
+    }),
+  );
+});
+
+test('length options are bounded and contradictory limits form one feasible interval', () => {
+  const contradictory = normalizeAutomaticTrendLineOptions({
+    ...options,
+    minLengthBars: 100,
+    maxLengthBars: 30,
+  });
+  assert.equal(contradictory.minLengthBars, 100);
+  assert.equal(contradictory.maxLengthBars, 100);
+  const bounded = normalizeAutomaticTrendLineOptions({
+    ...options,
+    minLengthBars: -10,
+    maxLengthBars: 99_999,
+  });
+  assert.equal(bounded.minLengthBars, 0);
+  assert.equal(bounded.maxLengthBars, 1_500);
+});
+
+test('minimum and maximum length independently select long and short valid structures', () => {
+  const candles = makeChannel(241, (index) => 100 + 0.08 * index + (index < 193 ? 0 : 5));
+  const structureOptions = { ...options, pivotBars: 2 };
+  const longLines = calculateAutomaticTrendLines(candles, {
+    ...structureOptions,
+    minLengthBars: 100,
+  });
+  assert.ok(longLines.length > 0);
+  assert.ok(longLines.every((line) => line.lastTouchIndex - line.firstIndex >= 100));
+  assert.ok(
+    longLines.some(
+      (line) => line.kind === 'support' && Math.abs(lineAt(line, 45) - (99 + 0.08 * 45)) < 0.4,
+    ),
+    describe(longLines),
+  );
+  const shortLines = calculateAutomaticTrendLines(candles, {
+    ...structureOptions,
+    maxLengthBars: 60,
+  });
+  assert.ok(shortLines.length > 0);
+  assert.ok(shortLines.every((line) => line.lastTouchIndex - line.firstIndex <= 60));
+  assert.ok(
+    shortLines.some(
+      (line) => line.kind === 'support' && Math.abs(lineAt(line, 225) - (104 + 0.08 * 225)) < 0.4,
+    ),
+    describe(shortLines),
+  );
+});
+
+test('length limits include both endpoints and exclude the projected tail', () => {
+  const candles = makeChannel(241, (index) => 100 + 0.08 * index + (index < 193 ? 0 : 5));
+  for (const length of [36, 180]) {
+    const lines = calculateAutomaticTrendLines(candles, {
+      ...options,
+      pivotBars: 2,
+      minLengthBars: length,
+      maxLengthBars: length,
+    });
+    assert.ok(lines.length > 0, `inclusive length ${length}`);
+    assert.ok(lines.every((line) => line.lastTouchIndex - line.firstIndex === length));
+    assert.ok(
+      lines.some((line) => line.values.length - 1 - line.firstIndex > length),
+      'projection after the last confirmation does not consume the length budget',
+    );
+  }
+});
+
+test('an explicit short minimum or maximum can find a fresh structure in a long lookback', () => {
+  const candles = makeChannel(750, (index) => 100 + 0.03 * index + (index < 724 ? 0 : 5), 8);
+  for (const minLengthBars of [0, 16]) {
+    const lines = calculateAutomaticTrendLines(candles, {
+      ...options,
+      pivotBars: 2,
+      lookbackBars: 750,
+      minLengthBars,
+      maxLengthBars: 16,
+    });
+    const support = lines.find((line) => line.kind === 'support');
+    assert.ok(support, describe(lines));
+    assert.equal(support.firstIndex, 726);
+    assert.equal(support.lastTouchIndex, 742);
+    assert.ok(support.touches >= 3);
+    for (const index of [726, 734, 742]) {
+      assert.ok(Math.abs(lineAt(support, index) - candles[index].low) < 0.4);
+    }
+  }
+});
+
+test('an unavailable requested span returns no forced trend line', () => {
+  const lines = calculateAutomaticTrendLines(
+    makeChannel(121, () => 100),
+    {
+      ...options,
+      minLengthBars: 1_000,
+      maxLengthBars: 1_000,
+    },
+  );
+  assert.deepEqual(lines, []);
+});

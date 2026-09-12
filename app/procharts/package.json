@@ -35,7 +35,7 @@
     "test:mcp-backtester": "node --experimental-strip-types tests/mcp-backtester.test.mts",
     "test:ready": "npx -y tsx --test tests/ready-route.test.mts",
     "test:release-contract": "npx -y tsx --test tests/release-contract.test.mts",
-    "test:indicators": "npx -y tsx tests/indicators.test.mts",
+    "test:indicators": "npx -y tsx tests/indicators.test.mts && node --experimental-strip-types --test tests/automatic-trend-consensus.test.mts",
     "test:snr": "npx -y tsx --test tests/multi-timeframe-support-resistance.test.mts tests/support-resistance-chart.test.mts tests/indicator-plot-styles.test.mts tests/scanner-pending.test.mts",
     "test:timezones": "npx -y tsx --test tests/timezones.test.mts tests/formatting-cache.test.mts",
     "test:lake-candle-batch": "npx -y tsx tests/lake-candle-batch.test.mts",

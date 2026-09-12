@@ -40,7 +40,7 @@ const FIELD_BY_KIND: Record<AutomaticTrendLineKind, ScannerTrendlineLevelField> 
  * The line the trader sees first. The indicator draws up to `maxLinesPerSide` lines on a side;
  * the one price will reach next is the one a break screen is about, so the nearest to the last
  * close wins — the same choice the S/R Vol filter makes among its several ranked levels. Ties
- * fall to the indicator's own ordering, which is already deterministic by score.
+ * fall to the indicator's deterministic family-quality ordering after candle-consensus selection.
  */
 const nearestLine = (
   lines: readonly AutomaticTrendLine[],

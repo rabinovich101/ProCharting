@@ -4370,6 +4370,32 @@ drawn lines.
 
 ### Auto Trend Lines: how far price is from a sloped line, and the bar it breaks
 
+The shared detector keeps exact confirmed-pivot anchors and a minimum number of independent
+swings, then ranks valid candidates by the number of candle lows/highs within the configured
+ATR contact band. The existing fit/integrity/recency score breaks consensus ties; swing-count
+quality now continues increasing beyond four touches. Touch agreement must cover 60% of both
+candidates' swing sets and at least half of the longer confirmed span. Near-identical geometry
+is also a duplicate. Suppressed candidates can bridge alternative fits of the same contact family;
+every bridged member must overlap both half the winner's longer span and its two-sided swing
+neighborhood. This bounds transitive grouping so separate later structures remain eligible.
+After choosing one representative per family, the existing quality score allocates the per-side
+display budget across those families, allowing a recent local line beside a major historical line.
+Sorted swing-index scans and cached family eligibility keep comparisons bounded.
+
+The chart settings expose `automaticTrendLineMinLength` and `automaticTrendLineMaxLength`, passed
+to `minLengthBars`/`maxLengthBars` in the shared calculation. Both default to zero: automatic minimum
+and no maximum. Positive bounds filter the distance in bars between the first and last confirmed
+touches, inclusively; the projected tail is excluded. A positive maximum below the minimum is raised
+to the minimum. Explicit short spans relax the automatic pair/span thresholds, allowing a fresh
+short structure inside a long search history. They do not crop a long structure into an artificial
+short segment. Lookback remains the search horizon, and independent-touch and break safeguards
+still apply. Old saved layouts use the zero defaults without a migration. The scanner continues to
+use built-in defaults; custom chart length settings do not change scanner filters.
+
+Reproducible AAOI and eight other stock daily/weekly fixtures, SMA/EMA 7/20/150/200 trend context,
+regime limitations, option/scaling checks, and the screenshot's three-to-one line regression are in
+`docs/benchmarks/auto-trend-consensus-2026-09-12/README.md`.
+
 `trendlineResistanceDistance` and `trendlineSupportDistance` extend the same signed-distance
 contract to the chart's `auto-trend-lines` overlay, so a trend-line setup can be screened for
 rather than only recognised on a chart already open. Positive means the line is still ahead of
