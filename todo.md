@@ -1,3 +1,38 @@
+# Auto trend line pivot families (2026-09-12)
+
+## Plan
+
+Keep the shared detector and existing chart/scanner boundaries. Group alternate fits of the same trend and select a line anchored at the extreme pivot, using each candle's own ATR for deviation.
+
+- [x] Inspect daily/weekly screenshots and shared candidate selection.
+- [x] Reproduce ON daily duplicates and cover the weekly line with regression tests.
+- [x] Select one representative from the lowest support pivot (highest resistance pivot), favoring contacts within local ATR × 1.1.
+- [x] Verify focused tests, chart/scanner parity, Playwright chart behavior, and DevTools diagnostics.
+- [x] Update architecture and review notes, commit/push task files, and remove temporary artifacts.
+
+## Review
+
+Added a final comparison between already established trend-line families. Contacts and all
+geometry samples use ATR14 at their own candles with a 1.1 multiplier; the lower support origin
+or higher resistance origin wins only with at least as much contact evidence and recency.
+Direct comparisons, direction, span, and overlap checks preserve distinct paths. Consolidation
+reduces the original selected set without filling released slots. Existing precise fits,
+discovery tolerance, settings, and chart/scanner boundaries stay unchanged.
+
+Frozen ON data reproduces the reported daily values 72.67/68.08/63.55. The corrected daily
+chart has one support from the April 2025 low of 31.04 to 68.08; weekly remains 67.96.
+The public API fixtures preserve the source response, including one duplicate daily exchange
+session and `x-candle-confirmed: false`; they are screenshot regressions, not certified market data.
+
+Validation: indicator and shared-indicator suites pass; all 32 trend-line regressions pass,
+including reflected resistance, budgets 1/2/3/8, and a volatility-shock test that detects use of
+latest ATR instead of historical ATR. All seven Playwright tests pass; the ON zoom/timeframe
+test also passes separately after exposing the April origin. Screenshots were visually checked,
+then removed. Browser errors and CDP exceptions are empty. Shared-core TypeScript passes.
+Application TypeScript remains blocked by existing missing `mdx/types`; file lint reports ten
+existing errors before the edited section and none in the change. A 240-call paired benchmark
+measured 8.61 ms median / 9.72 ms p95 versus 8.56 / 9.77 ms at HEAD.
+
 # Drawing tools in narrow windows (2026-09-12)
 
 ## Plan

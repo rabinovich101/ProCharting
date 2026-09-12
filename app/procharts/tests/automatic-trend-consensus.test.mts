@@ -516,7 +516,7 @@ test('a long contact gap alone does not invalidate a resistance path near the tr
 });
 
 const frozenMarketCandles = (
-  name: 'WDC-1w' | 'WDC-1d' | 'AAOI-1d' | 'VST-1w' | 'VST-1d',
+  name: 'WDC-1w' | 'WDC-1d' | 'AAOI-1d' | 'VST-1w' | 'VST-1d' | 'ON-1d' | 'ON-1w',
 ): Candle[] => {
   const fixture = JSON.parse(
     readFileSync(
@@ -538,6 +538,151 @@ const frozenMarketCandles = (
 };
 
 const frozenOptions = { ...options, lookbackBars: 750, maxLinesPerSide: 3 };
+
+test('frozen ON daily support starts at the lowest pivot and covers the recurring rising path once', () => {
+  const candles = frozenMarketCandles('ON-1d');
+  const atrTolerance = 1.1;
+  const atr = averageTrueRangeValues(candles, 14);
+  const supports = calculateAutomaticTrendLines(candles, frozenOptions).filter(
+    (line) => line.kind === 'support' && line.slope > 0,
+  );
+  assert.equal(supports.length, 1, describe(supports));
+  const support = supports[0];
+  assert.equal(support.anchorIndices[0], 1_140, 'the April 2025 low anchors the whole path');
+  assert.ok(Math.abs(lineAt(support, 1_140) - candles[1_140].low) < 1e-8);
+  for (const index of [1_268, 1_288, 1_369, 1_384, 1_485]) {
+    assert.ok(
+      Math.abs(lineAt(support, index) - candles[index].low) <= atr[index]! * atrTolerance,
+      `pivot ${index} remains within its own candle ATR: ${describe(supports)}`,
+    );
+  }
+});
+
+test('reflected ON daily data consolidates falling resistance at the highest origin', () => {
+  const candles = transformPrices(frozenMarketCandles('ON-1d'), -1, 300);
+  const lines = calculateAutomaticTrendLines(candles, frozenOptions);
+  assert.equal(lines.length, 1, describe(lines));
+  const resistance = lines[0];
+  assert.equal(resistance.kind, 'resistance');
+  assert.ok(resistance.slope < 0);
+  assert.equal(resistance.anchorIndices[0], 1_140);
+  assert.ok(Math.abs(lineAt(resistance, 1_140) - candles[1_140].high) < 1e-8);
+  assert.ok(Math.abs(lineAt(resistance, candles.length - 1) - (300 - 68.08006959348113)) < 1e-8);
+});
+
+test('ON line budgets retain the same consolidated path without filling merged display slots', () => {
+  const candles = frozenMarketCandles('ON-1d');
+  const [expected] = calculateAutomaticTrendLines(candles, {
+    ...frozenOptions,
+    maxLinesPerSide: 1,
+  });
+  for (const maxLinesPerSide of [1, 2, 3, 8]) {
+    const lines = calculateAutomaticTrendLines(candles, { ...frozenOptions, maxLinesPerSide });
+    const rising = lines.filter((line) => line.kind === 'support' && line.slope > 0);
+    assert.deepEqual(rising, [expected]);
+    if (maxLinesPerSide <= 3) {
+      assert.equal(lines.length, 1, 'consolidation does not backfill the released slots');
+    } else {
+      assert.ok(
+        lines.some((line) => line.kind === 'support' && line.slope < 0),
+        'a larger requested budget still permits the independent falling support',
+      );
+    }
+  }
+});
+
+test('frozen ON weekly data retains its established rising support from the April 2025 low', () => {
+  const candles = frozenMarketCandles('ON-1w');
+  const supports = calculateAutomaticTrendLines(candles, frozenOptions).filter(
+    (line) => line.kind === 'support' && line.slope > 0,
+  );
+  assert.equal(supports.length, 1, describe(supports));
+  assert.equal(supports[0].anchorIndices[0], 836);
+  assert.ok(Math.abs(lineAt(supports[0], 836) - candles[836].low) < 1e-8);
+  const currentValue = lineAt(supports[0], candles.length - 1);
+  assert.ok(Math.abs(currentValue - 67.96291875839233) < 1e-8, describe(supports));
+});
+
+test('touch deviation uses the ATR at each contact through a change in volatility', () => {
+  const makeVolatilityChange = (wideRangesAtContact: boolean): Candle[] =>
+    Array.from({ length: 105 }, (_unused, index) => {
+      const low =
+        index <= 80
+          ? 100 +
+            6 * Math.sin((Math.PI * (index - 20)) / 30) ** 2 +
+            (index > 65 ? (4 * (index - 65)) / 15 : 0)
+          : 104 + 0.005 * (index - 80);
+      const wideRange = wideRangesAtContact ? index >= 60 && index <= 80 : index >= 90;
+      return {
+        time: start + index * day,
+        open: low + 0.4,
+        high: low + (wideRange ? 10 : 1),
+        low,
+        close: low + 0.6,
+        volume: 1_000,
+      };
+    });
+  const contactOptions = { ...options, pivotBars: 3, lookbackBars: 105, atrTolerance: 1.1 };
+  const candles = makeVolatilityChange(true);
+  const atr = averageTrueRangeValues(candles, 14);
+  const deviation = candles[78].low - 100;
+  assert.ok(deviation < atr[78]! * contactOptions.atrTolerance);
+  assert.ok(deviation > atr[104]! * contactOptions.atrTolerance);
+  assert.ok(deviation > atr[20]! * contactOptions.atrTolerance);
+  const supports = calculateAutomaticTrendLines(candles, contactOptions).filter(
+    (line) => line.kind === 'support',
+  );
+  assert.equal(supports.length, 1, describe(supports));
+  assert.ok(Math.abs(supports[0].slope) < 1e-8);
+  assert.ok(Math.abs(supports[0].intercept - 100) < 1e-8);
+  assert.equal(supports[0].touches, 3);
+
+  const laterVolatility = makeVolatilityChange(false);
+  const laterAtr = averageTrueRangeValues(laterVolatility, 14);
+  assert.ok(deviation > laterAtr[78]! * contactOptions.atrTolerance);
+  assert.ok(deviation < laterAtr[104]! * contactOptions.atrTolerance);
+  assert.deepEqual(
+    calculateAutomaticTrendLines(laterVolatility, contactOptions).filter(
+      (line) => line.kind === 'support',
+    ),
+    [],
+    'later volatility cannot turn an earlier off-line pivot into a valid touch',
+  );
+});
+
+test('a volatility spike in the current candle cannot merge separate historical support paths', () => {
+  const candles = frozenMarketCandles('WDC-1d');
+  const lastIndex = candles.length - 1;
+  const historical = calculateAutomaticTrendLines(candles, frozenOptions).filter(
+    (line) =>
+      line.kind === 'support' && line.slope > 0 && line.lastTouchIndex - line.firstIndex >= 100,
+  );
+  assert.equal(historical.length, 2, describe(historical));
+  const wideCurrentCandle = candles.map((candle, index) =>
+    index === lastIndex ? { ...candle, high: candle.high + 500 } : candle,
+  );
+  const atr = averageTrueRangeValues(candles, 14);
+  const changedAtr = averageTrueRangeValues(wideCurrentCandle, 14);
+  const historicalDifference = Math.abs(
+    lineAt(historical[0], 1_411) - lineAt(historical[1], 1_411),
+  );
+  assert.equal(changedAtr[1_411], atr[1_411]);
+  assert.ok(historicalDifference > atr[1_411]! * 1.1);
+  assert.ok(historicalDifference < changedAtr[lastIndex]! * 1.1);
+  const changed = calculateAutomaticTrendLines(wideCurrentCandle, frozenOptions).filter(
+    (line) => line.kind === 'support',
+  );
+  for (const original of historical) {
+    assert.ok(
+      changed.some(
+        (line) =>
+          Math.abs(line.slope - original.slope) < 1e-8 &&
+          Math.abs(line.intercept - original.intercept) < 1e-8,
+      ),
+      `historical geometry remains separate despite today's wider range: ${describe(changed)}`,
+    );
+  }
+});
 
 test('frozen WDC weekly data exposes the sustained recent advance instead of stale support', () => {
   const candles = frozenMarketCandles('WDC-1w');
