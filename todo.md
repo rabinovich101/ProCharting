@@ -1,3 +1,48 @@
+# Weekly chart price consistency (2026-09-08)
+
+## Plan
+
+Compare 1W with 1D using live chart requests and focused source inspection. Fix
+only the faulty candle data or rendering boundary, following the existing chart
+feature/services layout. Keep daily, intraday and other venues stable. Work in
+an isolated branch because another task is editing the main checkout.
+
+- [x] Read project guidelines and trace weekly provider/candle loading paths.
+- [x] Reproduce the price discrepancy with live API and Playwright/CDP evidence.
+- [x] Add a focused regression that fails before the root-cause fix.
+- [x] Implement the smallest fix and run relevant unit, type and lint checks.
+- [x] Verify daily/weekly switching in Playwright and inspect DevTools diagnostics.
+- [x] Update ARCHITECTURE.md and record review evidence.
+- [x] Commit, push and clean only task-owned test artifacts.
+
+## Review
+
+Completed implementation and verification on 2026-09-12.
+
+- Preserved raw Yahoo weekly/monthly period-start timestamps when their OHLC
+  fields are null. The valid live candle retains its own OHLCV and receives
+  that stable native key. Malformed timestamp anchors are ignored.
+- Existing persistence protections remain unchanged. An earlier native anchor
+  can replace an old moving-key row without triggering the later-key guard.
+- Demonstrated both new period-anchor regressions fail before the fix and pass
+  afterward. Full market-data suite: 303 passed, one host-specific `flock`
+  integration test skipped. Market-data TypeScript build passed.
+- Playwright: APP, AAPL and BTC daily/weekly/daily transitions passed, including
+  stock SSE price changes, candle count, visible price-axis label and OHLC.
+  Chrome DevTools Protocol runtime diagnostics and console assertions were clean;
+  visually inspected the weekly APP screenshot. UI data/auth were local fixtures.
+- Real Yahoo provider read returned APP close 323.9599914550781 for both 1D and
+  1W, with the weekly candle anchored at 2026-09-07T04:00:00Z.
+- Formatting and diff checks passed. Browser spec ESLint passed. Source ESLint
+  has the same four pre-existing findings as HEAD; service `.mts` tests are not
+  included in the repository's typed-lint tsconfigs. No unrelated lint fixes.
+- Updated ARCHITECTURE.md. Kept .env and the user's other checkout untouched.
+  Rebased onto the latest main branch, preserved both task logs, reran all three
+  browser checks successfully, and removed task-owned screenshots, traces, build
+  output and dependency symlinks. Production deployment is outside this branch change.
+
+---
+
 # Deleted drawings returning across app releases (2026-09-08)
 
 ## Plan

@@ -2163,6 +2163,14 @@ supabase-db:5432`). The root `docker-compose.yml` `include:`s it and sets
   exactly matches the quarantined key. Each attempt/provider/result is recorded
   on the preserved quarantine row. Missing or still-invalid provider values
   remain unresolved gaps and are never synthesized.
+  Yahoo may send a null-OHLC row at the native weekly/monthly period start,
+  followed by the current live snapshot at the quote timestamp. Preserve that
+  raw provider timestamp as the period anchor even though the empty row cannot
+  produce a candle. Otherwise each refresh moves the candle key forward and
+  the database's existing period-regression guard rejects subsequent updates,
+  leaving the weekly close stale. OHLCV still comes exclusively from valid
+  provider rows; earlier canonical anchors recover existing moving-key rows
+  without weakening the persistence guard.
 
 ## Scanner Engine (services/scanner)
 
