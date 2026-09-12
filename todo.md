@@ -6299,7 +6299,7 @@ remains the verified release c2d65f0.
 - [x] Add WDC/VST daily/weekly and AAOI regressions; pass the original 119,311 math assertions, 26 focused tests, scanner parity, and six browser cases.
 - [x] Freeze 60 diverse symbols on 1D/1W and run 599 historical contexts plus option/scaling checks; record SMA/EMA 7, 20, 150, 200 regimes and source-quality defects.
 - [x] Record final 1,679 market checks, 12 performance cases, source-quality limits, correction regimes, and updated architecture.
-- [ ] Review, commit, push, and clean temporary artifacts.
+- [x] Review, commit, push both implementation and correction-result branches, and clean temporary artifacts.
 
 ### Review
 
@@ -6328,3 +6328,8 @@ The 12-versus-20 ATR ablation preserves the five approved focus charts but remov
 unannotated DIS/ORCL daily supports. Large contact gaps alone remain legal; the report exposes
 remaining questionable geometry rather than claiming every stock is perfect. This branch is
 prepared for review; it has not been deployed to production.
+
+
+Implementation commit e8c2867 and separate correction-result commit 1a8ce13 were pushed.
+Both worktrees were clean after artifact cleanup. Public readiness still reports healthy release
+80c3230a3e21e123ae25842ef26117a942acfb52; this follow-up implementation is not yet live.
