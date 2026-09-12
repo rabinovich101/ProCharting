@@ -28,6 +28,13 @@ const installMocks = async (page: Page) => {
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
   });
+  page.on('response', (response) => {
+    if (response.status() >= 400) errors.push(`HTTP ${response.status()}: ${response.url()}`);
+  });
+  page.on('requestfailed', (request) => {
+    const reason = request.failure()?.errorText;
+    if (reason !== 'net::ERR_ABORTED') errors.push(`Request failed: ${request.url()} (${reason})`);
+  });
   await signInAsTestUser(page);
   await page.addInitScript(() => {
     class MockWebSocket {
@@ -54,15 +61,24 @@ const installMocks = async (page: Page) => {
     // Candle wicks, grid lines and badges have fewer points and cannot satisfy this assertion.
     const prototype = CanvasRenderingContext2D.prototype;
     const paths = new WeakMap<CanvasRenderingContext2D, number>();
+    const endpoints = new WeakMap<
+      CanvasRenderingContext2D,
+      { startX: number; startY: number; endX: number; endY: number }
+    >();
     const counts = new WeakMap<CanvasRenderingContext2D, Record<string, number>>();
     const originalBeginPath = prototype.beginPath;
     prototype.beginPath = function () {
       paths.set(this, 0);
+      endpoints.delete(this);
       originalBeginPath.call(this);
     };
     const originalLineTo = prototype.lineTo;
     prototype.lineTo = function (x, y) {
       paths.set(this, (paths.get(this) ?? 0) + 1);
+      const endpoint = endpoints.get(this) ?? { startX: x, startY: y, endX: x, endY: y };
+      endpoint.endX = x;
+      endpoint.endY = y;
+      endpoints.set(this, endpoint);
       originalLineTo.call(this, x, y);
     };
     const originalFillRect = prototype.fillRect;
@@ -76,6 +92,7 @@ const installMocks = async (page: Page) => {
       ) {
         counts.set(this, {});
         this.canvas.dataset.e2eTrendStrokes = '{}';
+        this.canvas.dataset.e2eTrendPaths = '[]';
       }
       originalFillRect.call(this, x, y, width, height);
     };
@@ -91,6 +108,9 @@ const installMocks = async (page: Page) => {
         frame[color] = (frame[color] ?? 0) + 1;
         counts.set(this, frame);
         this.canvas.dataset.e2eTrendStrokes = JSON.stringify(frame);
+        const framePaths = JSON.parse(this.canvas.dataset.e2eTrendPaths ?? '[]') as unknown[];
+        framePaths.push({ color, ...endpoints.get(this) });
+        this.canvas.dataset.e2eTrendPaths = JSON.stringify(framePaths);
       }
       Reflect.apply(originalStroke, this, path ? [path] : []);
     };
@@ -290,18 +310,9 @@ test('Auto TL length bounds filter, persist, validate and reset in both themes',
   expect(errors).toEqual([]);
 });
 
-test('AAOI daily keeps the single candle-consensus support from the reported chart', async ({
-  page,
-}) => {
-  const { errors } = await installMocks(page);
+const installStockFixture = async (page: Page, relativeFixture: string) => {
   const fixture = JSON.parse(
-    readFileSync(
-      resolve(
-        __dirname,
-        '../../../../docs/benchmarks/auto-trend-consensus-2026-09-12/fixtures/AAOI-1d.json',
-      ),
-      'utf8',
-    ),
+    readFileSync(resolve(__dirname, '../../../../docs/benchmarks', relativeFixture), 'utf8'),
   ) as { bars: number[][] };
   await page.setViewportSize({ width: 1585, height: 945 });
   await page.addInitScript(() => {
@@ -330,6 +341,14 @@ test('AAOI daily keeps the single candle-consensus support from the reported cha
       json: fixture.bars.filter((bar) => bar[0] <= endTime && bar[0] >= startTime),
     });
   });
+  return fixture;
+};
+
+test('AAOI daily keeps its single consensus support alongside a separate short resistance', async ({
+  page,
+}) => {
+  const { errors } = await installMocks(page);
+  await installStockFixture(page, 'auto-trend-consensus-2026-09-12/fixtures/AAOI-1d.json');
   await page.goto('/?symbol=STOCK%3AAAOI');
   await page.getByRole('button', { name: 'Watchlist, details, and news', exact: true }).click();
   await page.getByRole('button', { name: 'Indicators, 2 active', exact: true }).click();
@@ -337,17 +356,136 @@ test('AAOI daily keeps the single candle-consensus support from the reported cha
   await picker.getByRole('searchbox', { name: 'Search indicators' }).fill('Auto Trend Lines');
   await picker.getByRole('menuitemcheckbox', { name: /^Auto Trend Lines/ }).click();
   await picker.getByRole('button', { name: 'Close indicators' }).click();
-  await expect(legendRow(page).locator('.indicator-legend-value')).toHaveText(['99.32']);
+  // The established support remains exact; a newly eligible 50-bar resistance is independent.
+  await expect(legendRow(page).locator('.indicator-legend-value')).toHaveText(['142.50', '99.32']);
   const canvas = page.locator('canvas.chart-canvas');
-  await expect(canvas).toHaveAttribute('data-e2e-trend-strokes', '{"#089981":1}');
+  await expect(canvas).toHaveAttribute('data-e2e-trend-strokes', '{"#f23645":1,"#089981":1}');
 
   const bounds = await canvas.boundingBox();
   if (!bounds) throw new Error('The AAOI chart has no visible canvas.');
   await page.mouse.move(bounds.x + bounds.width * 0.9, bounds.y + bounds.height * 0.5);
   await page.mouse.wheel(0, 150);
   await page.mouse.move(0, 0);
-  await expect(legendRow(page).locator('.indicator-legend-value')).toHaveText(['99.32']);
-  await expect(canvas).toHaveAttribute('data-e2e-trend-strokes', '{"#089981":1}');
+  await expect(legendRow(page).locator('.indicator-legend-value')).toHaveText(['142.50', '99.32']);
+  await expect(canvas).toHaveAttribute('data-e2e-trend-strokes', '{"#f23645":1,"#089981":1}');
   await page.screenshot({ path: 'test-results/auto-trend-lines/aaoi-improved.png' });
+  expect(errors).toEqual([]);
+});
+
+type PaintedTrendPath = {
+  color: string;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+};
+
+const paintedTrendPaths = async (page: Page): Promise<PaintedTrendPath[]> =>
+  JSON.parse(
+    (await page.locator('canvas.chart-canvas').getAttribute('data-e2e-trend-paths')) ?? '[]',
+  ) as PaintedTrendPath[];
+
+const openFrozenStock = async (page: Page, symbol: string, interval: '1d' | '1w') => {
+  const { errors } = await installMocks(page);
+  const fixture = await installStockFixture(
+    page,
+    `auto-trend-generalization-2026-09-12/fixtures/${symbol}-${interval}.json`,
+  );
+  await page.goto(`/?symbol=STOCK%3A${symbol}`);
+  await page.getByRole('button', { name: 'Watchlist, details, and news', exact: true }).click();
+  if (interval !== '1d') {
+    await page.getByRole('button', { name: 'Timeframe', exact: true }).click();
+    await page.locator(`#timeframe-menu [data-menu-value="${interval}"]`).click();
+  }
+  await expect(page.locator('canvas.chart-canvas')).toHaveAttribute(
+    'aria-label',
+    `${symbol} ${interval} chart pane 1`,
+  );
+  await page.getByRole('button', { name: 'Indicators, 2 active', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Indicators, metrics, and strategies' });
+  await picker.getByRole('searchbox', { name: 'Search indicators' }).fill('Auto Trend Lines');
+  await picker.getByRole('menuitemcheckbox', { name: /^Auto Trend Lines/ }).click();
+  await picker.getByRole('button', { name: 'Close indicators' }).click();
+  await page.evaluate((key) => {
+    const state = JSON.parse(localStorage.getItem(key) ?? '{}');
+    for (const layout of state.layouts ?? []) layout.theme = 'dark';
+    localStorage.setItem(key, JSON.stringify(state));
+  }, TEST_ACCOUNT_LAYOUT_STORAGE_KEY);
+  await page.reload();
+  await expect(page.locator('.chart-terminal')).toHaveAttribute('data-theme', 'dark');
+  await page.mouse.move(0, 0);
+  await expect
+    .poll(async () =>
+      Number(
+        await page
+          .locator('.instrument-legend-field')
+          .filter({ has: page.getByText('C', { exact: true }) })
+          .locator('em')
+          .textContent(),
+      ),
+    )
+    .toBeCloseTo(fixture.bars.at(-1)?.[4] ?? Number.NaN, 2);
+  return { errors };
+};
+
+test('WDC weekly draws the recent rising support shown in the manual reference', async ({
+  page,
+}) => {
+  const { errors } = await openFrozenStock(page, 'WDC', '1w');
+  const values = legendRow(page).locator('.indicator-legend-value');
+  await expect(values).toHaveCount(1);
+  // A recent support must follow the rally into the correction, not the obsolete 21-dollar base.
+  await expect.poll(async () => Number(await values.textContent())).toBeGreaterThan(390);
+  await expect.poll(async () => Number(await values.textContent())).toBeLessThan(435);
+  await expect(page.locator('canvas.chart-canvas')).toHaveAttribute(
+    'data-e2e-trend-strokes',
+    '{"#089981":1}',
+  );
+  const [support] = await paintedTrendPaths(page);
+  expect(support.endY).toBeLessThan(support.startY);
+  await page.screenshot({ path: 'test-results/auto-trend-lines/wdc-weekly-improved.png' });
+  expect(errors).toEqual([]);
+});
+
+test('VST weekly rejects the rising resistance spanning years without candle contact', async ({
+  page,
+}) => {
+  const { errors } = await openFrozenStock(page, 'VST', '1w');
+  await expect.poll(async () => (await paintedTrendPaths(page)).length).toBeGreaterThan(1);
+  const paths = await paintedTrendPaths(page);
+  const resistances = paths.filter((path) => path.color === '#f23645');
+  // Any surviving resistance belongs to the recent decline; the 2017-origin phantom rose.
+  expect(resistances.length).toBeGreaterThan(0);
+  for (const resistance of resistances) expect(resistance.endY).toBeGreaterThan(resistance.startY);
+  expect(paths.filter((path) => path.color === '#089981').length).toBeGreaterThan(0);
+  const values = await legendRow(page).locator('.indicator-legend-value').allTextContents();
+  expect(values.every((value) => Number(value) < 200)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('VST daily preserves distinct green supports and separates long from local resistance', async ({
+  page,
+}) => {
+  const { errors } = await openFrozenStock(page, 'VST', '1d');
+  const canvas = page.locator('canvas.chart-canvas');
+  await expect(canvas).toHaveAttribute('data-e2e-trend-strokes', '{"#f23645":2,"#089981":3}');
+  const bounds = await canvas.boundingBox();
+  if (!bounds) throw new Error('The VST chart has no visible canvas.');
+  await page.mouse.move(bounds.x + bounds.width * 0.9, bounds.y + bounds.height * 0.5);
+  for (let step = 0; step < 3; step += 1) {
+    await page.mouse.wheel(0, 300);
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+  }
+  await page.mouse.move(0, 0);
+  await expect(canvas).toHaveAttribute('data-e2e-trend-strokes', '{"#f23645":2,"#089981":3}');
+  const paths = await paintedTrendPaths(page);
+  const resistances = paths.filter((path) => path.color === '#f23645');
+  for (const resistance of resistances) expect(resistance.endY).toBeGreaterThan(resistance.startY);
+  const spans = resistances.map((path) => path.endX - path.startX).sort((a, b) => a - b);
+  expect(spans[1]).toBeGreaterThan(spans[0] * 1.25);
+  const supports = paths.filter((path) => path.color === '#089981');
+  expect(supports.filter((path) => path.endY < path.startY)).toHaveLength(2);
+  expect(supports.filter((path) => path.endY > path.startY)).toHaveLength(1);
+  await page.screenshot({ path: 'test-results/auto-trend-lines/vst-daily-improved.png' });
   expect(errors).toEqual([]);
 });

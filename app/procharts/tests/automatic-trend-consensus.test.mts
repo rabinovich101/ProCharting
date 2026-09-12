@@ -1,9 +1,12 @@
 // Run: node --experimental-strip-types --test tests/automatic-trend-consensus.test.mts
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
   calculateAutomaticTrendLines,
+  calculatePivotPointsHighLow,
+  averageTrueRangeValues,
   normalizeAutomaticTrendLineOptions,
   type AutomaticTrendLine,
   type Candle,
@@ -393,4 +396,266 @@ test('an unavailable requested span returns no forced trend line', () => {
     },
   );
   assert.deepEqual(lines, []);
+});
+
+test('sustained steep weekly paths can use shallow swings with the full confirmation delay', () => {
+  const rising = makeChannel(180, (index) => 100 + 0.8 * index, 6).map((candle) => ({
+    ...candle,
+    time: start + (candle.time - start) * 7,
+  }));
+  assert.equal(calculatePivotPointsHighLow(rising, 5, 5).lows.length, 0);
+  assert.ok(calculatePivotPointsHighLow(rising, 3, 3).lows.length >= 20);
+
+  for (const [candles, kind] of [
+    [rising, 'support'],
+    [transformPrices(rising, -1, 500), 'resistance'],
+  ] as const) {
+    const lines = calculateAutomaticTrendLines(candles, { ...options, lookbackBars: 750 });
+    const supportOrResistance = lines.find(
+      (line) =>
+        line.kind === kind &&
+        [10, 88, 166].every(
+          (index) =>
+            Math.abs(lineAt(line, index) - candles[index][kind === 'support' ? 'low' : 'high']) <
+            0.5,
+        ),
+    );
+    assert.ok(
+      supportOrResistance,
+      `repeated shallow ${kind} swings remain visible: ${describe(lines)}`,
+    );
+    assert.ok(supportOrResistance.firstIndex <= 10);
+    assert.ok(supportOrResistance.lastTouchIndex >= 166);
+    assert.ok(
+      supportOrResistance.anchorIndices.every(
+        (index) => index + options.pivotBars < candles.length,
+      ),
+      'shallower anchor discovery retains the configured confirmation delay',
+    );
+  }
+});
+
+test('older history does not hide a fresh support path with four confirmed recent swings', () => {
+  for (const count of [253, 757]) {
+    const shift = count - 60;
+    // A fresh advance follows a drop from an unrelated older trading range.
+    // Those older prices never touched the new rising support's projection.
+    const candles = makeChannel(count, (index) =>
+      index < shift ? 150 : 100 + 0.2 * (index - shift),
+    );
+    const recentLows = [count - 52, count - 40, count - 28, count - 16];
+    const strictLows = calculatePivotPointsHighLow(candles, 5, 5).lows;
+    assert.ok(recentLows.every((index) => strictLows.some((pivot) => pivot.index === index)));
+    const lines = calculateAutomaticTrendLines(candles, { ...options, lookbackBars: 750 });
+    assert.ok(
+      lines.some(
+        (line) =>
+          line.kind === 'support' &&
+          recentLows.every((index) => Math.abs(lineAt(line, index) - candles[index].low) < 0.5),
+      ),
+      `the same four-touch recent support remains visible with ${count} bars: ${describe(lines)}`,
+    );
+  }
+});
+
+const makeSeparatedResistance = (separation: number): Candle[] =>
+  Array.from({ length: 800 }, (_unused, index) => {
+    const guide = 1_000 + 0.2 * index;
+    const isContact = [20, 40, 60, 710, 740, 770].includes(index);
+    const high = isContact ? guide : guide - (index < 700 ? separation : 4);
+    return {
+      time: start + index * day * 7,
+      open: high - 4,
+      high,
+      low: high - 6,
+      close: high - 3,
+      volume: 1_000,
+    };
+  });
+
+test('a prolonged extreme price separation cannot connect ancient and recent resistance contacts', () => {
+  const candles = makeSeparatedResistance(900);
+  const atr = averageTrueRangeValues(candles, 14);
+  const farBars = candles.filter(
+    (candle, index) =>
+      index >= 60 && index <= 700 && (1_000 + 0.2 * index - candle.high) / (atr[index] ?? 1) > 20,
+  );
+  assert.ok(
+    farBars.length > 500,
+    'the unsupported middle interval is hundreds of bars beyond 20 ATR',
+  );
+  const lines = calculateAutomaticTrendLines(candles, { ...options, lookbackBars: 1_000 });
+  assert.ok(
+    !lines.some(
+      (line) => line.kind === 'resistance' && line.firstIndex < 100 && line.lastTouchIndex > 700,
+    ),
+    `a currently active line cannot span the detached historical regime: ${describe(lines)}`,
+  );
+});
+
+test('a long contact gap alone does not invalidate a resistance path near the traded price range', () => {
+  const candles = makeSeparatedResistance(36);
+  const atr = averageTrueRangeValues(candles, 14);
+  assert.ok(
+    candles.every(
+      (candle, index) => index < 20 || (1_000 + 0.2 * index - candle.high) / (atr[index] ?? 1) < 20,
+    ),
+    'the equally long gap remains within a moderate ATR distance',
+  );
+  const lines = calculateAutomaticTrendLines(candles, { ...options, lookbackBars: 1_000 });
+  assert.ok(
+    lines.some(
+      (line) =>
+        line.kind === 'resistance' &&
+        line.firstIndex <= 60 &&
+        line.lastTouchIndex >= 770 &&
+        [40, 740, 770].every((index) => Math.abs(lineAt(line, index) - candles[index].high) < 0.5),
+    ),
+    `a long supported path survives when only calendar time separates confirmations: ${describe(lines)}`,
+  );
+});
+
+const frozenMarketCandles = (
+  name: 'WDC-1w' | 'WDC-1d' | 'AAOI-1d' | 'VST-1w' | 'VST-1d',
+): Candle[] => {
+  const fixture = JSON.parse(
+    readFileSync(
+      new URL(
+        `../../../docs/benchmarks/auto-trend-generalization-2026-09-12/fixtures/${name}.json`,
+        import.meta.url,
+      ),
+      'utf8',
+    ),
+  ) as { bars: Array<[number, number, number, number, number, number]> };
+  return fixture.bars.map(([time, open, high, low, close, volume]) => ({
+    time,
+    open,
+    high,
+    low,
+    close,
+    volume,
+  }));
+};
+
+const frozenOptions = { ...options, lookbackBars: 750, maxLinesPerSide: 3 };
+
+test('frozen WDC weekly data exposes the sustained recent advance instead of stale support', () => {
+  const candles = frozenMarketCandles('WDC-1w');
+  const lastIndex = candles.length - 1;
+  const supports = calculateAutomaticTrendLines(candles, frozenOptions).filter(
+    (line) => line.kind === 'support',
+  );
+  assert.ok(
+    supports.some(
+      (line) =>
+        line.slope > 0 &&
+        line.firstIndex <= lastIndex - 40 &&
+        line.lastTouchIndex >= lastIndex - 10 &&
+        Math.abs(lineAt(line, lastIndex) - 409.55) < 30,
+    ),
+    describe(supports),
+  );
+  assert.ok(
+    !supports.some((line) => line.lastTouchIndex < 1_400 && lineAt(line, lastIndex) < 50),
+    'the approximately $21 line last confirmed in 2023 is no longer a current support',
+  );
+});
+
+test('frozen WDC daily data retains established long paths alongside a fresh short support', () => {
+  const candles = frozenMarketCandles('WDC-1d');
+  const lastIndex = candles.length - 1;
+  const supports = calculateAutomaticTrendLines(candles, frozenOptions).filter(
+    (line) => line.kind === 'support',
+  );
+  for (const expected of [445.77, 385.6]) {
+    assert.ok(
+      supports.some(
+        (line) =>
+          line.lastTouchIndex - line.firstIndex >= 100 &&
+          Math.abs(lineAt(line, lastIndex) - expected) < 3,
+      ),
+      `established ${expected} support remains in the default display budget: ${describe(supports)}`,
+    );
+  }
+  assert.ok(
+    supports.some(
+      (line) =>
+        line.lastTouchIndex - line.firstIndex <= 75 &&
+        line.lastTouchIndex >= lastIndex - 10 &&
+        lineAt(line, lastIndex) > 400 &&
+        lineAt(line, lastIndex) < 440,
+    ),
+    `a separate recent support can supplement the established paths: ${describe(supports)}`,
+  );
+});
+
+test('frozen AAOI daily data retains one representative of the original rising support path', () => {
+  const candles = frozenMarketCandles('AAOI-1d');
+  const lines = calculateAutomaticTrendLines(candles, frozenOptions);
+  const originalPath = lines.filter(
+    (line) =>
+      line.kind === 'support' &&
+      line.slope > 0 &&
+      line.firstIndex >= 1_250 &&
+      line.firstIndex <= 1_320 &&
+      line.lastTouchIndex > 1_450,
+  );
+  assert.equal(originalPath.length, 1, describe(lines));
+  assert.ok(Math.abs(lineAt(originalPath[0], candles.length - 1) - 99.32) < 1.5);
+});
+
+test('frozen VST weekly data removes the remote historical resistance and preserves rising supports', () => {
+  const candles = frozenMarketCandles('VST-1w');
+  const lastIndex = candles.length - 1;
+  const lines = calculateAutomaticTrendLines(candles, frozenOptions);
+  assert.ok(
+    !lines.some(
+      (line) => line.kind === 'resistance' && line.firstIndex < 100 && line.lastTouchIndex > 400,
+    ),
+    `the unsupported 2017-to-2025 resistance does not survive: ${describe(lines)}`,
+  );
+  for (const expected of [144.04, 152.06]) {
+    assert.ok(
+      lines.some(
+        (line) =>
+          line.kind === 'support' &&
+          line.slope > 0 &&
+          Math.abs(lineAt(line, lastIndex) - expected) < 2,
+      ),
+      `independent rising support near ${expected} remains: ${describe(lines)}`,
+    );
+  }
+});
+
+test('frozen VST daily data preserves distinct support directions while collapsing the old resistance family', () => {
+  const candles = frozenMarketCandles('VST-1d');
+  const lastIndex = candles.length - 1;
+  const lines = calculateAutomaticTrendLines(candles, frozenOptions);
+  const supports = lines.filter((line) => line.kind === 'support');
+  const nearCurrentSupport = (line: AutomaticTrendLine) =>
+    lineAt(line, lastIndex) >= 130 && lineAt(line, lastIndex) <= 145;
+  assert.ok(
+    supports.some(
+      (line) => nearCurrentSupport(line) && line.slope > 0.08 && line.firstIndex < 1_000,
+    ),
+    `the long rising path remains: ${describe(supports)}`,
+  );
+  assert.ok(
+    supports.some((line) => nearCurrentSupport(line) && Math.abs(line.slope) < 0.06),
+    `the approximately horizontal support remains: ${describe(supports)}`,
+  );
+  assert.ok(
+    supports.some((line) => nearCurrentSupport(line) && line.slope < -0.02),
+    `the separately falling path remains: ${describe(supports)}`,
+  );
+  const oldResistanceFamily = lines.filter(
+    (line) =>
+      line.kind === 'resistance' &&
+      line.firstIndex >= 1_200 &&
+      line.firstIndex <= 1_273 &&
+      line.slope < -0.1 &&
+      lineAt(line, lastIndex) > 140 &&
+      lineAt(line, lastIndex) < 180,
+  );
+  assert.equal(oldResistanceFamily.length, 1, describe(lines));
 });

@@ -1,0 +1,11 @@
+# Validation methodology
+
+Compare default options at 2024-06-28, 2024-12-31, 2025-04-08, 2025-10-31, and 2026-09-11. Each call sees only its historical prefix; Monday-labelled weekly bars are excluded until Friday; differently labelled weekly buckets require a complete seven-day interval conservatively. Cases without 210 bars are omitted rather than fabricating long moving averages. Vendor corrections can be retrospective: these are frozen-source prefix checks, not point-in-time vendor backtests or trading-return tests.
+
+SMA and EMA 7/20/150/200 are computed independently on daily and weekly data. Structural direction uses 150/200 averages; tactical direction uses 7/20. Each average votes on price position outside a 0.5% band and slope outside a 0.25% band; six of eight votes determine up/down, otherwise sideways. Slopes cover 20 daily or 4 weekly bars. These are explicit diagnostic definitions, not universal market labels.
+
+Independent contacts count support wick lows or resistance highs within 0.35 Wilder ATR(14), reporting both raw bars and unique session dates. Eight equal bins cover the first-to-last confirmed touch span. Longest interior gaps record length and maximum/median/P90 absolute wick-edge separation in ATR units. Body contacts may differ from this independent wick audit. A gap alone does not prove invalidity; the user approved sparse VST daily support paths.
+
+Same-side pair audits show shared-span overlap, median/maximum line separation in ATR units, and the proportion within one ATR. Converging current values alone do not imply duplicate paths. Source-quality auditing checks finite OHLCV, monotonic timestamps, valid price ranges, duplicate exchange-session dates, and weekly versus aggregated-daily agreement. Raw data remains intact. Non-Monday weekly labels use a complete seven-day interval for conservative cutoff inclusion; they are not silently relabelled as Monday bars.
+
+The sample contains 60 named instruments chosen for sector and price-behavior variety. It is not randomly sampled, and successful geometric/property checks are not a universal quality score. Full results retain all historical lines, contacts, averages, gaps, pair measurements, provenance, and source hashes.

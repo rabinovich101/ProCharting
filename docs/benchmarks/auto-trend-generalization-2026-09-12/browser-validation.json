@@ -1,0 +1,33 @@
+{
+  "checkedAt": "2026-09-12T13:59:06.109305+00:00",
+  "environment": "Local Playwright Chromium with frozen stock candles and mocked account/API calls; no production mutation",
+  "command": "pnpm exec playwright test tests/e2e/auto-trend-lines.spec.ts",
+  "result": {
+    "passed": 6,
+    "failed": 0,
+    "durationSeconds": 25.1,
+    "uncaughtErrors": 0,
+    "consoleErrors": 0,
+    "httpErrors": 0,
+    "unexpectedRequestFailures": 0
+  },
+  "sourceSha256": "632190e30359c2824ea315045f6b4de45ef1a756ed23655faf8f02bf1cbd867e",
+  "evidence": [
+    "WDC weekly: one rising canvas support at 409.55",
+    "VST weekly: no rising multi-year phantom resistance; surviving resistance slopes downward",
+    "VST daily: two descending resistances with distinct spans, three preserved supports (two rising, one falling)",
+    "AAOI daily: exact 99.32 consensus support and independent 142.50 short resistance",
+    "Daily/weekly/sideways synthetic channels: one canvas line per boundary",
+    "Length settings: filtering, persistence, normalization, cancel and reset in light/dark themes"
+  ],
+  "screenshots": [
+    "wdc-weekly-improved.png",
+    "vst-daily-improved.png"
+  ],
+  "notes": [
+    "Canvas strokes and path direction/span are instrumented, in addition to legend assertions.",
+    "Aborted requests during page navigation are excluded from unexpected request failures.",
+    "Screenshots were visually inspected; the yellow curve is the test layout SMA20.",
+    "Focused e2e ESLint passed."
+  ]
+}
