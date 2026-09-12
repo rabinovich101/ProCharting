@@ -152,6 +152,8 @@ export interface IndicatorSettings {
   histogramPositiveColor?: string;
   histogramNegativeColor?: string;
   automaticTrendLineVersion?: number;
+  automaticTrendLineMinLength?: number;
+  automaticTrendLineMaxLength?: number;
 }
 
 export type IndicatorCategory = 'Volume' | 'Trend' | 'Momentum' | 'Volatility' | 'Fundamental';
@@ -1497,6 +1499,10 @@ export interface AutomaticTrendLineOptions {
   minTouches: number;
   maxLinesPerSide: number;
   atrTolerance: number;
+  /** Confirmed touch span in bars; zero retains the automatic minimum. */
+  minLengthBars?: number;
+  /** Confirmed touch span in bars; zero imposes no maximum. */
+  maxLengthBars?: number;
 }
 
 export const AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS: AutomaticTrendLineOptions = {
@@ -1505,6 +1511,8 @@ export const AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS: AutomaticTrendLineOptions = {
   minTouches: 3,
   maxLinesPerSide: 3,
   atrTolerance: 0.35,
+  minLengthBars: 0,
+  maxLengthBars: 0,
 };
 
 export const AUTOMATIC_TREND_LINE_SETTINGS_VERSION = 3;
@@ -1517,6 +1525,8 @@ export const AUTOMATIC_TREND_LINE_INPUT_LIMITS = {
   minTouches: { min: 2, max: 8 },
   maxLinesPerSide: { min: 1, max: 8 },
   atrTolerance: { min: 0.1, max: 3, step: 0.05 },
+  minLengthBars: { min: 0, max: 1500, step: 1 },
+  maxLengthBars: { min: 0, max: 1500, step: 1 },
 } as const;
 
 export const getAutomaticTrendLineMinimumLookbackBars = (
@@ -1543,9 +1553,24 @@ export const normalizeAutomaticTrendLineOptions = (
     AUTOMATIC_TREND_LINE_INPUT_LIMITS.minTouches.min,
     AUTOMATIC_TREND_LINE_INPUT_LIMITS.minTouches.max,
   );
+  const minLengthBars = sanitizePeriod(
+    options.minLengthBars,
+    0,
+    AUTOMATIC_TREND_LINE_INPUT_LIMITS.minLengthBars.min,
+    AUTOMATIC_TREND_LINE_INPUT_LIMITS.minLengthBars.max,
+  );
+  const requestedMaxLength = sanitizePeriod(
+    options.maxLengthBars,
+    0,
+    AUTOMATIC_TREND_LINE_INPUT_LIMITS.maxLengthBars.min,
+    AUTOMATIC_TREND_LINE_INPUT_LIMITS.maxLengthBars.max,
+  );
+  const maxLengthBars = requestedMaxLength === 0 ? 0 : Math.max(minLengthBars, requestedMaxLength);
 
   return {
     pivotBars,
+    minLengthBars,
+    maxLengthBars,
     lookbackBars: sanitizePeriod(
       options.lookbackBars,
       AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.lookbackBars,
@@ -1615,6 +1640,9 @@ export interface AutomaticTrendLine {
 }
 
 interface AutomaticTrendLineCandidate extends Omit<AutomaticTrendLine, 'values'> {
+  candleTouches: number;
+  shallowPair: boolean;
+  established: boolean;
   currentValue: number;
   medianResidual: number;
   touchSpan: number;
@@ -1627,7 +1655,9 @@ const AUTO_TRENDLINE_RECENT_PIVOTS = 24;
 const AUTO_TRENDLINE_ATR_PERIOD = 14;
 const AUTO_TRENDLINE_RECOVERY_TOLERANCE_ATR = 0.35;
 const AUTO_TRENDLINE_MAX_EXCURSION_ATR = 1.5;
-/** Share of the smaller touch set two candidates must agree on to count as one structure. */
+const AUTO_TRENDLINE_MAX_DETACHMENT_ATR = 12;
+const AUTO_TRENDLINE_MAX_DETACHED_SHARE = 0.25;
+/** Share of both touch sets two candidates must agree on to count as one structure. */
 const AUTO_TRENDLINE_DUPLICATE_TOUCH_SHARE = 0.6;
 
 const medianNumber = (values: number[]): number => {
@@ -1638,9 +1668,8 @@ const medianNumber = (values: number[]): number => {
 };
 
 /**
- * The share of the smaller touch set that the larger one also contains, matching indices within
- * `tolerance` bars. Two anchor pairs that ride the same swings describe one structure however far
- * their projections drift apart early in the window, which is what pure geometry cannot see.
+ * Agreement must cover both touch sets: a short local line sharing a few swings with a long
+ * structure is not necessarily the same path. Chronological contact arrays allow a linear scan.
  */
 const sharedTouchRatio = (
   left: readonly number[],
@@ -1652,10 +1681,12 @@ const sharedTouchRatio = (
   if (smaller.length === 0) return 0;
 
   let shared = 0;
+  let position = 0;
   for (const index of smaller) {
-    if (larger.some((other) => Math.abs(other - index) <= tolerance)) shared += 1;
+    while (position < larger.length && larger[position] < index - tolerance) position += 1;
+    if (position < larger.length && larger[position] <= index + tolerance) shared += 1;
   }
-  return shared / smaller.length;
+  return shared / larger.length;
 };
 
 const boundAutomaticTrendLinePivots = <T extends { index: number }>(pivots: T[]): T[] => {
@@ -1670,7 +1701,8 @@ const boundAutomaticTrendLinePivots = <T extends { index: number }>(pivots: T[])
     const position =
       olderLimit === 1 ? 0 : Math.round((sampleIndex * (older.length - 1)) / (olderLimit - 1));
     const pivot = older[position];
-    if (pivot && sampledOlder[sampledOlder.length - 1]?.index !== pivot.index) sampledOlder.push(pivot);
+    if (pivot && sampledOlder[sampledOlder.length - 1]?.index !== pivot.index)
+      sampledOlder.push(pivot);
   }
 
   return [...sampledOlder, ...recent].sort((a, b) => a.index - b.index);
@@ -1678,17 +1710,34 @@ const boundAutomaticTrendLinePivots = <T extends { index: number }>(pivots: T[])
 
 /**
  * Finds currently valid support and resistance trend lines from confirmed swing pivots.
- * Every bounded pivot pair proposes an exact line; multi-touch consensus, price integrity,
- * recency, span, fit, and current relevance decide which non-duplicate lines survive.
+ * Every bounded pivot pair proposes an exact line. Independent swings and price integrity
+ * establish validity; candle-edge consensus selects one representative per contact family.
  */
 export const calculateAutomaticTrendLines = (
   candles: Candle[],
   options: AutomaticTrendLineOptions,
 ): AutomaticTrendLine[] => {
-  const { pivotBars, lookbackBars, minTouches, maxLinesPerSide, atrTolerance } =
-    normalizeAutomaticTrendLineOptions(options);
+  const {
+    pivotBars,
+    lookbackBars,
+    minTouches,
+    maxLinesPerSide,
+    atrTolerance,
+    minLengthBars = 0,
+    maxLengthBars = 0,
+  } = normalizeAutomaticTrendLineOptions(options);
   const windowBars = Math.min(lookbackBars, candles.length);
-  const minimumPairSpan = Math.max(pivotBars * 2, Math.round(windowBars * 0.04));
+  // Loading older history must not increase the minimum length of a recent structure.
+  const automaticTouchSpan = pivotBars * 4;
+  const minimumTouchSpan = minLengthBars || Math.min(automaticTouchSpan, maxLengthBars || Infinity);
+  const minimumPairSpan = pivotBars * 2;
+  const establishedTouchSpan =
+    minLengthBars ||
+    Math.min(Math.max(automaticTouchSpan, Math.round(windowBars * 0.1)), maxLengthBars || Infinity);
+  const establishedPairSpan = Math.max(
+    minimumPairSpan,
+    Math.min(Math.round(windowBars * 0.04), establishedTouchSpan),
+  );
 
   if (
     candles.length < pivotBars * 2 + minimumPairSpan + 1 ||
@@ -1708,7 +1757,6 @@ export const calculateAutomaticTrendLines = (
 
   const lastIndex = candles.length - 1;
   const lookbackStart = Math.max(0, candles.length - lookbackBars);
-  const minimumTouchSpan = Math.max(pivotBars * 4, Math.round(windowBars * 0.1));
   const maximumTouchAge = Math.max(pivotBars * 3, Math.round(windowBars * 0.25));
   const trueRanges = trueRangeValues(candles);
   const positiveRanges = trueRanges
@@ -1719,12 +1767,30 @@ export const calculateAutomaticTrendLines = (
     Math.abs(candles[lastIndex].close) * 1e-6,
     1e-8,
   );
-  const atrValues = averageTrueRangeValues(candles, Math.min(AUTO_TRENDLINE_ATR_PERIOD, candles.length));
+  const atrValues = averageTrueRangeValues(
+    candles,
+    Math.min(AUTO_TRENDLINE_ATR_PERIOD, candles.length),
+  );
   const atrAt = (index: number): number => Math.max(atrValues[index] ?? fallbackAtr, 1e-8);
   const toleranceAt = (index: number, projectedPrice: number): number =>
     Math.max(atrAt(index) * atrTolerance, Math.abs(projectedPrice) * 1e-6, 1e-8);
   const lineAt = (candidate: { slope: number; intercept: number }, index: number): number =>
     candidate.intercept + candidate.slope * index;
+  const geometryAgrees = (
+    left: AutomaticTrendLineCandidate,
+    right: AutomaticTrendLineCandidate,
+    start: number,
+    end: number,
+  ): boolean => {
+    // Compare across formation, using volatility at each sample. Today's ATR alone can hide
+    // different paths after a volatility spike, or split a single path after volatility falls.
+    let nearby = 0;
+    for (let sample = 0; sample < 9; sample += 1) {
+      const index = Math.round(start + ((end - start) * sample) / 8);
+      if (Math.abs(lineAt(left, index) - lineAt(right, index)) <= atrAt(index)) nearby += 1;
+    }
+    return nearby >= 7;
+  };
   const pivots = calculatePivotPointsHighLow(candles, pivotBars, pivotBars);
   const anchorsByKind: Record<AutomaticTrendLineKind, Array<{ index: number; price: number }>> = {
     resistance: pivots.highs.filter((pivot) => pivot.index >= lookbackStart),
@@ -1733,8 +1799,7 @@ export const calculateAutomaticTrendLines = (
   // Confirmation is counted at half the anchor strength. A hand-drawn line is respected by every
   // swing that turned on it, not only by the ones deep enough to be `pivotBars` pivots: the
   // shallow pullbacks inside a trend are what take a visually three-touch line past the confidence
-  // floor. Anchors keep the strict two-sided pivot set, so a weaker swing can confirm geometry but
-  // never define it.
+  // floor. The additional shallow-anchor pass below only fills paths this strict set cannot find.
   const contactBars = Math.max(2, Math.ceil(pivotBars / 2));
   const contacts = calculatePivotPointsHighLow(candles, contactBars, contactBars);
   const contactsByKind: Record<AutomaticTrendLineKind, Array<{ index: number; price: number }>> = {
@@ -1742,39 +1807,76 @@ export const calculateAutomaticTrendLines = (
     support: contacts.lows.filter((contact) => contact.index >= lookbackStart),
   };
 
+  const shallowBars = Math.max(2, Math.floor(pivotBars / 2));
+  const shallow = calculatePivotPointsHighLow(candles, shallowBars, shallowBars);
+  const shallowByKind = { support: shallow.lows, resistance: shallow.highs };
+  const shallowStart = Math.max(
+    lookbackStart,
+    lastIndex - Math.max(pivotBars * 12, Math.round(windowBars * 0.25)),
+  );
+
   const buildCandidates = (kind: AutomaticTrendLineKind): AutomaticTrendLineCandidate[] => {
     const consensusContacts = contactsByKind[kind];
-    const anchorPivots = boundAutomaticTrendLinePivots(anchorsByKind[kind]);
+    const strongAnchors = boundAutomaticTrendLinePivots(anchorsByKind[kind]);
+    const strongIndices = new Set(strongAnchors.map((pivot) => pivot.index));
+    // Steep trends can have repeated shallow pullbacks without any full-strength pivot. Keep
+    // the full confirmation delay and a bounded recent supplement, rather than lowering the
+    // configured strength for all historical structures.
+    const shallowContacts = shallowByKind[kind].filter(
+      (pivot) => pivot.index >= lookbackStart && pivot.index + pivotBars <= lastIndex,
+    );
+    const extraAnchors = shallowContacts
+      .filter((pivot) => !strongIndices.has(pivot.index) && pivot.index >= shallowStart)
+      .slice(-AUTO_TRENDLINE_RECENT_PIVOTS);
+    const anchorPivots = [...strongAnchors, ...extraAnchors].sort((a, b) => a.index - b.index);
     const candidates: AutomaticTrendLineCandidate[] = [];
 
     for (let firstAnchor = 0; firstAnchor < anchorPivots.length - 1; firstAnchor += 1) {
       const first = anchorPivots[firstAnchor];
 
-      for (let secondAnchor = firstAnchor + 1; secondAnchor < anchorPivots.length; secondAnchor += 1) {
+      for (
+        let secondAnchor = firstAnchor + 1;
+        secondAnchor < anchorPivots.length;
+        secondAnchor += 1
+      ) {
         const second = anchorPivots[secondAnchor];
         if (second.index - first.index < minimumPairSpan) continue;
 
         const slope = (second.price - first.price) / (second.index - first.index);
         const intercept = first.price - slope * first.index;
         const currentValue = intercept + slope * lastIndex;
-        if (!Number.isFinite(slope) || !Number.isFinite(intercept) || !Number.isFinite(currentValue)) {
+        if (
+          !Number.isFinite(slope) ||
+          !Number.isFinite(intercept) ||
+          !Number.isFinite(currentValue)
+        ) {
           continue;
         }
 
+        const shallowPair = !strongIndices.has(first.index) || !strongIndices.has(second.index);
+        // A shallow pivot may define a line only where directional drift is substantial
+        // relative to the anchor's volatility; ordinary ranges use the strict pivot set.
+        if (shallowPair && Math.abs(slope) * pivotBars < atrAt(first.index) * 0.5) continue;
+
         type TouchCluster = {
           endIndex: number;
+          startIndex: number;
           representative: { index: number; residual: number };
         };
         const touchClusters: TouchCluster[] = [];
 
-        consensusContacts.forEach((contact) => {
+        (shallowPair ? shallowContacts : consensusContacts).forEach((contact) => {
           const projected = intercept + slope * contact.index;
           const residual =
             Math.abs(contact.price - projected) / toleranceAt(contact.index, projected);
           if (residual > 1) return;
 
           const previousCluster = touchClusters[touchClusters.length - 1];
-          if (previousCluster && contact.index - previousCluster.endIndex <= pivotBars + 1) {
+          if (
+            previousCluster &&
+            contact.index - (shallowPair ? previousCluster.startIndex : previousCluster.endIndex) <=
+              pivotBars + 1
+          ) {
             previousCluster.endIndex = contact.index;
             if (
               residual < previousCluster.representative.residual ||
@@ -1788,6 +1890,7 @@ export const calculateAutomaticTrendLines = (
 
           touchClusters.push({
             endIndex: contact.index,
+            startIndex: contact.index,
             representative: { index: contact.index, residual },
           });
         });
@@ -1798,10 +1901,17 @@ export const calculateAutomaticTrendLines = (
         const lastTouch = touches[touches.length - 1];
         const touchSpan = lastTouch.index - firstTouch.index;
         const lastTouchAge = lastIndex - lastTouch.index;
-        if (touchSpan < minimumTouchSpan || lastTouchAge > maximumTouchAge) continue;
+        if (
+          touchSpan < minimumTouchSpan ||
+          (maxLengthBars > 0 && touchSpan > maxLengthBars) ||
+          lastTouchAge > Math.min(maximumTouchAge, Math.max(pivotBars * 3, touchSpan))
+        )
+          continue;
 
         let severitySum = 0;
         let evaluatedBars = 0;
+        let candleTouches = 0;
+        let detachedBars = 0;
         let consecutiveCloseExcursions = 0;
         let invalid = false;
         const maximumConsecutiveCloseExcursions = Math.min(5, pivotBars);
@@ -1825,6 +1935,18 @@ export const calculateAutomaticTrendLines = (
           const wickPenetration =
             kind === 'support' ? projected - candle.low : candle.high - projected;
 
+          // A few endpoint contacts cannot validate a line detached from price for much of
+          // its life. Moderate rallies/corrections and long gaps in contacts remain allowed.
+          if (
+            index <= lastTouch.index &&
+            Math.abs(wickPenetration) > AUTO_TRENDLINE_MAX_DETACHMENT_ATR * atr
+          )
+            detachedBars += 1;
+
+          // Independent confirmed swings establish validity; every wick resting on the path
+          // contributes to its consensus, including shallow candles between those swings.
+          if (Math.abs(wickPenetration) <= toleranceAt(index, projected)) candleTouches += 1;
+
           if (wickPenetration > AUTO_TRENDLINE_MAX_EXCURSION_ATR * atr) {
             invalid = true;
             break;
@@ -1843,7 +1965,12 @@ export const calculateAutomaticTrendLines = (
           evaluatedBars += 1;
         }
 
-        if (invalid || evaluatedBars === 0) continue;
+        if (
+          invalid ||
+          evaluatedBars === 0 ||
+          detachedBars > Math.max(pivotBars * 4, touchSpan * AUTO_TRENDLINE_MAX_DETACHED_SHARE)
+        )
+          continue;
 
         const currentClose = candles[lastIndex].close;
         const currentAtr = atrAt(lastIndex);
@@ -1851,7 +1978,7 @@ export const calculateAutomaticTrendLines = (
         if (
           (kind === 'support' && currentValue > currentClose + currentExcursionAllowance) ||
           (kind === 'resistance' && currentValue < currentClose - currentExcursionAllowance) ||
-          Math.abs(currentClose - currentValue) > 6 * currentAtr
+          Math.abs(currentClose - currentValue) > 6 * Math.min(currentAtr, atrAt(lastTouch.index))
         ) {
           continue;
         }
@@ -1859,7 +1986,7 @@ export const calculateAutomaticTrendLines = (
         const medianResidual = medianNumber(touches.map((touch) => touch.residual));
         const softSeverity = severitySum / evaluatedBars;
         const distanceAtr = Math.abs(currentClose - currentValue) / currentAtr;
-        const touchQuality = Math.min(1, touches.length / 4);
+        const touchQuality = touches.length / (touches.length + minTouches);
         const fitQuality = 1 - clampValue(medianResidual, 0, 1);
         const spanQuality = Math.min(1, touchSpan / Math.max(1, windowBars * 0.5));
         const recencyQuality = Math.exp(-lastTouchAge / Math.max(1, windowBars * 0.15));
@@ -1875,6 +2002,12 @@ export const calculateAutomaticTrendLines = (
 
         candidates.push({
           kind,
+          candleTouches,
+          shallowPair,
+          established:
+            !shallowPair &&
+            second.index - first.index >= establishedPairSpan &&
+            touchSpan >= establishedTouchSpan,
           touches: touches.length,
           firstIndex: firstTouch.index,
           lastTouchIndex: lastTouch.index,
@@ -1891,7 +2024,24 @@ export const calculateAutomaticTrendLines = (
       }
     }
 
-    return candidates.sort((left, right) => {
+    // The shallow pass fills missing structures; it must not replace an already valid strict
+    // fit merely by collecting more low-strength contacts from the same region.
+    const strictCandidates = candidates.filter((candidate) => !candidate.shallowPair);
+    const supportedCandidates = candidates.filter(
+      (candidate) =>
+        !candidate.shallowPair ||
+        !strictCandidates.some((existing) => {
+          const start = Math.max(candidate.firstIndex, existing.firstIndex);
+          const end = Math.min(candidate.lastTouchIndex, existing.lastTouchIndex);
+          return (
+            end - start >= Math.min(candidate.touchSpan, existing.touchSpan) * 0.5 &&
+            geometryAgrees(candidate, existing, start, end)
+          );
+        }),
+    );
+    return supportedCandidates.sort((left, right) => {
+      if (right.candleTouches !== left.candleTouches)
+        return right.candleTouches - left.candleTouches;
       const scoreDifference = right.score - left.score;
       if (Math.abs(scoreDifference) > 1e-12) return scoreDifference;
       if (right.touches !== left.touches) return right.touches - left.touches;
@@ -1907,64 +2057,114 @@ export const calculateAutomaticTrendLines = (
     });
   };
 
-  const selectDistinctCandidates = (kind: AutomaticTrendLineKind): AutomaticTrendLineCandidate[] => {
+  const selectDistinctCandidates = (
+    kind: AutomaticTrendLineKind,
+  ): AutomaticTrendLineCandidate[] => {
     const retained: AutomaticTrendLineCandidate[] = [];
     const currentThreshold = Math.max(0.5 * atrAt(lastIndex), 1e-8);
+    const candidates = buildCandidates(kind);
+    const remaining = new Set(candidates);
+    const duplicate = (
+      candidate: AutomaticTrendLineCandidate,
+      existing: AutomaticTrendLineCandidate,
+    ): boolean => {
+      const comparisonSpan = Math.min(
+        Math.floor(windowBars / 2),
+        candidate.touchSpan,
+        existing.touchSpan,
+      );
+      const olderIndex = Math.max(lookbackStart, lastIndex - comparisonSpan);
+      if (
+        Math.abs(candidate.currentValue - existing.currentValue) <= currentThreshold &&
+        Math.abs(lineAt(candidate, olderIndex) - lineAt(existing, olderIndex)) <= currentThreshold
+      ) {
+        return true;
+      }
 
-    for (const candidate of buildCandidates(kind)) {
-      const duplicate = retained.some((existing) => {
-        const comparisonSpan = Math.min(
-          Math.floor(windowBars / 2),
-          candidate.touchSpan,
-          existing.touchSpan,
-        );
-        const olderIndex = Math.max(lookbackStart, lastIndex - comparisonSpan);
-        if (
-          Math.abs(candidate.currentValue - existing.currentValue) <= currentThreshold &&
-          Math.abs(lineAt(candidate, olderIndex) - lineAt(existing, olderIndex)) <= currentThreshold
-        ) {
-          return true;
-        }
+      const sharedStart = Math.max(candidate.firstIndex, existing.firstIndex);
+      const sharedEnd = Math.min(candidate.lastTouchIndex, existing.lastTouchIndex);
+      const sharedLength = sharedEnd - sharedStart;
+      if (
+        sharedLength >= Math.max(candidate.touchSpan, existing.touchSpan) * 0.5 &&
+        geometryAgrees(candidate, existing, sharedStart, sharedEnd)
+      )
+        return true;
 
-        // Geometry alone keeps two anchor pairs that ride the same swings but were fitted through
-        // different ones: they converge at the right edge and fan apart at the left, so the older
-        // sample clears the threshold and both are drawn over each other. Shared confirmation is
-        // the honest test of whether a trader would call them one line.
-        return (
-          sharedTouchRatio(candidate.touchIndices, existing.touchIndices, pivotBars) >=
+      // Geometry alone misses anchor pairs fitted through different swings on the same path.
+      const sharedSpan =
+        Math.min(candidate.lastTouchIndex, existing.lastTouchIndex) -
+        Math.max(candidate.firstIndex, existing.firstIndex);
+      return (
+        sharedSpan >= Math.max(candidate.touchSpan, existing.touchSpan) / 2 &&
+        sharedTouchRatio(candidate.touchIndices, existing.touchIndices, pivotBars) >=
           AUTO_TRENDLINE_DUPLICATE_TOUCH_SHARE
-        );
-      });
+      );
+    };
 
-      if (duplicate) continue;
-      retained.push(candidate);
-      if (retained.length === maxLinesPerSide) break;
+    for (const candidate of candidates) {
+      if (!remaining.delete(candidate)) continue;
+      const family = [candidate];
+      const eligible = new Set(
+        [...remaining].filter((other) => {
+          const sharedSpan =
+            Math.min(candidate.lastTouchIndex, other.lastTouchIndex) -
+            Math.max(candidate.firstIndex, other.firstIndex);
+          return (
+            sharedSpan >= Math.max(candidate.touchSpan, other.touchSpan) / 2 &&
+            sharedTouchRatio(candidate.touchIndices, other.touchIndices, pivotBars * 2) > 0
+          );
+        }),
+      );
+      // A suppressed pair can bridge alternate fits of the winning path. Each member must
+      // overlap a winner's two-sided swing window, so a chain cannot swallow a separate shelf.
+      for (let index = 0; index < family.length; index += 1) {
+        for (const other of index === 0 ? remaining : eligible) {
+          if (!remaining.has(other)) continue;
+          if (!duplicate(family[index], other)) continue;
+          remaining.delete(other);
+          eligible.delete(other);
+          family.push(other);
+        }
+      }
+      retained.push({
+        ...candidate,
+        established: family.some((member) => member.established),
+      });
     }
 
-    return retained;
+    // Candle consensus chooses the representative. Reserve capacity for established paths
+    // before adding newly discoverable short/shallow structures; within each group, quality
+    // favors relevant recent evidence. Explicit length bounds can select either scale.
+    return retained
+      .sort(
+        (left, right) =>
+          Number(right.established) - Number(left.established) ||
+          right.score - left.score ||
+          right.candleTouches - left.candleTouches,
+      )
+      .slice(0, maxLinesPerSide);
   };
 
-  return [
-    ...selectDistinctCandidates('resistance'),
-    ...selectDistinctCandidates('support'),
-  ].map((candidate) => {
-    const values = emptySeries(candles.length);
-    for (let index = candidate.firstIndex; index <= lastIndex; index += 1) {
-      values[index] = lineAt(candidate, index);
-    }
+  return [...selectDistinctCandidates('resistance'), ...selectDistinctCandidates('support')].map(
+    (candidate) => {
+      const values = emptySeries(candles.length);
+      for (let index = candidate.firstIndex; index <= lastIndex; index += 1) {
+        values[index] = lineAt(candidate, index);
+      }
 
-    return {
-      kind: candidate.kind,
-      touches: candidate.touches,
-      firstIndex: candidate.firstIndex,
-      lastTouchIndex: candidate.lastTouchIndex,
-      anchorIndices: candidate.anchorIndices,
-      slope: candidate.slope,
-      intercept: candidate.intercept,
-      score: candidate.score,
-      values,
-    };
-  });
+      return {
+        kind: candidate.kind,
+        touches: candidate.touches,
+        firstIndex: candidate.firstIndex,
+        lastTouchIndex: candidate.lastTouchIndex,
+        anchorIndices: candidate.anchorIndices,
+        slope: candidate.slope,
+        intercept: candidate.intercept,
+        score: candidate.score,
+        values,
+      };
+    },
+  );
 };
 
 export interface VolumeSupportResistanceLevel {

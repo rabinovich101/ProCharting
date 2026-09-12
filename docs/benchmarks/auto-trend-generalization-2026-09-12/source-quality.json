@@ -1,0 +1,1640 @@
+{
+  "dateConvention": "Daily: America/New_York exchange session calendar date. Weekly: API bucket UTC date.",
+  "handling": "Raw source bars preserved for exact screenshot reproduction. Strictly ascending timestamps do not imply one bar per exchange session. Duplicate sessions also influence raw bar-index geometry, ATR, and moving-average context.",
+  "duplicateSessionGroups": 48,
+  "excessBars": 48,
+  "fixtures": [
+    {
+      "symbol": "WDC",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "WDC",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "VST",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "VST",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 519,
+      "uniqueSessionDates": 519,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "AAOI",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:02.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "AAOI",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 677,
+      "uniqueSessionDates": 677,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "AAPL",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:01.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "AAPL",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "MSFT",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:01.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "MSFT",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "NVDA",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:00.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "NVDA",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1443,
+      "uniqueSessionDates": 1443,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "AMZN",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:01.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "AMZN",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "GOOGL",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:01.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "GOOGL",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1152,
+      "uniqueSessionDates": 1152,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "META",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:01.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "META",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 748,
+      "uniqueSessionDates": 748,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "TSLA",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "TSLA",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 846,
+      "uniqueSessionDates": 846,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "AVGO",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:01.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "AVGO",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 893,
+      "uniqueSessionDates": 893,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "MU",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:01.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "MU",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "AMD",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:01.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "AMD",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "INTC",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:01.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "INTC",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "ORCL",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:04:35.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "ORCL",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "PLTR",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1495,
+      "uniqueSessionDates": 1494,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:00.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "PLTR",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 311,
+      "uniqueSessionDates": 311,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "CRM",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:03.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "CRM",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1160,
+      "uniqueSessionDates": 1160,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "ADBE",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:01.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "ADBE",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "CSCO",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:02.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "CSCO",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "IBM",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:02.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "IBM",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "JPM",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:02.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "JPM",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "BAC",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:03.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "BAC",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "GS",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:02.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "GS",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1428,
+      "uniqueSessionDates": 1428,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "BRK-B",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:03:10.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "BRK-B",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "V",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "V",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 965,
+      "uniqueSessionDates": 965,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "XOM",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "XOM",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "CVX",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:03:36.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "CVX",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "SLB",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "SLB",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "LLY",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:04:43.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "LLY",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "UNH",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "UNH",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "JNJ",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:02.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "JNJ",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "MRK",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:03:39.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "MRK",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "PFE",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:01:52.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "PFE",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "ABBV",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:03:28.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "ABBV",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 715,
+      "bars": 715,
+      "uniqueSessionDates": 715,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "WMT",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "WMT",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "COST",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:01.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "COST",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "KO",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "KO",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "PEP",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:00.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "PEP",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "PG",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:04:22.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "PG",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "TGT",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "TGT",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "HD",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:03.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "HD",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "MCD",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:02.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "MCD",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "DIS",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:04:23.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "DIS",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "NKE",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:03.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "NKE",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "CAT",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:03.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "CAT",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "DE",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:02.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "DE",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "GE",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:03.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "GE",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "BA",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:02.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "BA",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "NEE",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:02.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "NEE",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "DUK",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:03.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "DUK",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "SO",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "SO",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "AMT",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:03.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "AMT",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1490,
+      "uniqueSessionDates": 1490,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "PLD",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:03:45.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "PLD",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "EQIX",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:01.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "EQIX",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1362,
+      "uniqueSessionDates": 1362,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "NEM",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:02.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "NEM",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "FCX",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:04:16.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "FCX",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "LIN",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:01.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "LIN",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "SPY",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "SPY",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1500,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "QQQ",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:00.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "QQQ",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1436,
+      "uniqueSessionDates": 1436,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    },
+    {
+      "symbol": "IWM",
+      "interval": "1d",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1500,
+      "uniqueSessionDates": 1499,
+      "duplicateSessionGroups": 1,
+      "excessBars": 1,
+      "duplicateSessions": [
+        {
+          "date": "2026-09-08",
+          "timestamps": [
+            "2026-09-08T13:30:00.000Z",
+            "2026-09-08T20:00:00.000Z"
+          ],
+          "excessBars": 1
+        }
+      ]
+    },
+    {
+      "symbol": "IWM",
+      "interval": "1w",
+      "nonMondayWeeklyBuckets": 0,
+      "bars": 1373,
+      "uniqueSessionDates": 1373,
+      "duplicateSessionGroups": 0,
+      "excessBars": 0,
+      "duplicateSessions": []
+    }
+  ]
+}

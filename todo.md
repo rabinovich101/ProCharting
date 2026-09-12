@@ -9,6 +9,7 @@ Keep the existing chart component boundaries and menu controls. Fix the responsi
 - [x] Keep drawing menus outside the rail's scroll clip and within the available chart viewport.
 - [x] Verify menu selection, drawing creation, short-window scrolling, touch input, and desktop behavior.
 - [x] Update architecture notes and this review, commit and push task files, and remove test artifacts.
+- [x] Resolve the later merge conflict with `main`, preserve both task records, and recheck the merged chart.
 
 ## Review
 
@@ -17,6 +18,31 @@ At 724x948 on production, the trigger opened its menu state but the scrollable 4
 Local Playwright and CDP verification at 724x948 confirmed a visible, clickable menu and a rendered trendline after two canvas clicks, with no page or console errors. All 28 Playwright cases passed: 22 existing mobile-shell/drawing-thickness cases and six viewport regressions at 724x948, 724x400, 393x852, 360x640, 320x568, and 1280x948. Each viewport case opens all nine menus, checks first/last-item hit testing and scrolling, selects a tool, and creates a trendline; the 400px-high window also verifies rail scrolling. Phone cases use touch input. Emoji images are mocked to keep menu checks independent of CDN latency.
 
 Design-token parity and scoped ESLint pass (20 existing lint warnings). TypeScript still reports the existing unrelated `mdx-components.tsx` import of missing `mdx/types`; no task files appear in its errors. Review also caught the Magnet menu's 330px minimum width, covered by the 360px regression. Temporary browser artifacts and the local server were removed. The fix is committed and pushed on `codex/chart-capacity-benchmark`; production deployment remains pending.
+
+Merge follow-up: integrated `main` at `1c462c2` for PR #392. The only conflict was the two independent additions at the top of this file; both records are retained. Architecture changes merged automatically, and the drawing CSS and viewport tests remain unchanged. All six drawing viewport cases and 26 automatic-trend regression tests pass after the merge. DevTools at 724px confirms that the fixed menu receives clicks, with no page errors. No production deployment was performed as part of the conflict resolution.
+
+# Auto trend line consensus (2026-09-12)
+
+## Plan
+
+Improve the shared chart/scanner calculation so competing lines along one price path select the strongest candle consensus. Keep confirmed anchors, break rejection, independent structures, user settings, and deterministic bounded computation. Work in `ProCharting-auto-trend-consensus` on `codex/auto-trend-consensus-20260912`.
+
+- [x] Inspect shared calculation, chart/scanner consumers, existing regression coverage, and project guidelines.
+- [x] Reproduce the AAOI fan and candidate-ranking weakness with historical and synthetic fixtures.
+- [x] Improve path grouping and consensus ranking without suppressing separate market structures.
+- [x] Test mirrored resistance, sideways channels, corrections, gaps, scaling, prefix causality, option limits, and scanner/chart parity.
+- [x] Evaluate daily/weekly market histories with SMA/EMA 7, 20, 150, 200; separate weekly-up/daily-down results when present.
+- [x] Run focused Playwright/DevTools verification, type/lint checks, and bounded performance comparison.
+- [x] Update architecture and review with evidence and limits.
+- [x] Commit, push, create the correction result worktree, and clean task-owned temporary files.
+
+## Review
+
+Implemented candle-consensus representatives, symmetric touch-family grouping with temporal bounds, and quality-based display budgeting. Added persisted minimum/maximum confirmed-touch span settings, automatic defaults, legend context, and UI documentation. AAOI's exact screenshot baseline (99.41/108.42/86.50) becomes one 99.3249 support contacting 31 distinct sessions.
+
+Validation passed: all 119,311 existing indicator assertions, 17 new regression tests, scanner/chart level parity, shared indicator helpers, 288 historical/option/scaling/length cases across nine stocks on daily/weekly bars, 12 bounded performance cases, three focused Auto TL browser scenarios, and four adjacent canvas scenarios. Targeted TypeScript checks and changed app-file lint pass. Full app typecheck still reports the original missing `mdx/types`; shared-source lint has the same ten pre-existing errors and no new findings. The historical report preserves unconfirmed API flags and duplicate-session/source discrepancies. Dense 1,500-bar stress cases average up to 31.455 ms; more thorough grouping adds work compared with baseline.
+
+See `docs/benchmarks/auto-trend-consensus-2026-09-12/README.md` for reproducible data, method, trend context, and limits, and `delivery.md` for controls, previews, verification, and the separate weekly-up/daily-correction result worktree. An exploratory geometry comparison preserved both reference structures in 95/97 previously qualifying cases; this is an improvement to line selection, not a guarantee of every preferred drawing or investment returns. Implementation `99ced53` is pushed on `codex/auto-trend-consensus-20260912`; isolated correction result `43e0a35` is pushed on `codex/auto-trend-1w-up-1d-down-20260912`. Both worktrees were verified, and temporary test builds, dependency links, and screenshots were removed. Production deployment is not part of this branch delivery.
 
 # Chart reliability and rendering fixes (2026-09-12)
 
@@ -6287,3 +6313,46 @@ final evidence is recorded in the loading review. Temporary local test servers,
 browser traces, screenshots, smoke scripts and deployment logs were cleaned.
 The deployment record is committed and pushed on the task branch; production
 remains the verified release c2d65f0.
+
+
+## Auto TL generalization — WDC daily and weekly (2026-09-12)
+
+- [x] Reproduce the missed WDC weekly support and VST weekly detached resistance; treat the approved WDC/VST daily supports as preservation cases.
+- [x] Improve generic candidate discovery/selection while preserving independent paths and length settings.
+- [x] Add WDC/VST daily/weekly and AAOI regressions; pass the original 119,311 math assertions, 26 focused tests, scanner parity, and six browser cases.
+- [x] Freeze 60 diverse symbols on 1D/1W and run 599 historical contexts plus option/scaling checks; record SMA/EMA 7, 20, 150, 200 regimes and source-quality defects.
+- [x] Record final 1,679 market checks, 12 performance cases, source-quality limits, correction regimes, and updated architecture.
+- [x] Review, commit, push both implementation and correction-result branches, and clean temporary artifacts.
+
+### Review
+
+The shared chart/scanner math now supplements missing steep paths with bounded shallow pivots
+while retaining the full confirmation delay. Default discovery no longer hides a short structure
+simply because older history is loaded. Candle consensus selects one representative per path;
+formation-wide ATR geometry groups redundant fits. Established families retain display capacity
+before short supplements. Length controls and distinct support/channel structures remain intact.
+
+A prolonged separation above 12 local ATR rejects ancient-to-recent coincidences; current relevance
+uses both current and last-touch volatility. WDC weekly now has a rising support near 409.55,
+VST weekly loses the 2017-origin resistance, and AAOI retains its 99.32 support. WDC daily keeps
+445.77 and 385.60 alongside a new short support. VST daily retains its three distinct green paths
+while its original long red family has one representative; a shorter red structure can remain.
+The result is not an exact reproduction of every manually drawn endpoint or previously broken level.
+
+The final source passes 119,311 existing math assertions, 26 focused synthetic/frozen regressions,
+scanner parity, changed-source/script strict TypeScript, and six Playwright scenarios with zero
+runtime, console, HTTP, or unexpected request errors. Full application TypeScript still reports
+the existing missing mdx/types dependency; shared-file ESLint retains ten existing errors outside
+the changed region. No new lint errors were introduced. Broad market/performance evidence and
+source-quality limitations are recorded in docs/benchmarks/auto-trend-generalization-2026-09-12/.
+Only the indicator region was formatted; unrelated source and .env were preserved.
+
+The 12-versus-20 ATR ablation preserves the five approved focus charts but removes two sparse,
+unannotated DIS/ORCL daily supports. Large contact gaps alone remain legal; the report exposes
+remaining questionable geometry rather than claiming every stock is perfect. This branch is
+prepared for review; it has not been deployed to production.
+
+
+Implementation commit e8c2867 and separate correction-result commit 1a8ce13 were pushed.
+Both worktrees were clean after artifact cleanup. Public readiness still reports healthy release
+80c3230a3e21e123ae25842ef26117a942acfb52; this follow-up implementation is not yet live.
