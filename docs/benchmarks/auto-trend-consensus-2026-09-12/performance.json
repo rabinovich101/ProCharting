@@ -1,0 +1,204 @@
+{
+  "generatedAt": "2026-09-12T12:43:22.350Z",
+  "baselineRevision": "99fe17b96a179eb5e9ebe5109ecfae8698fdf120",
+  "revisedSourceSha256": "6f70f10db0e0e8688ceb5472e7c046c913001efc3919ddbb2ad7db0f3acd6a58",
+  "runtime": "v22.22.2",
+  "architecture": "arm64",
+  "method": "Deterministic 1500-bar oscillating history, lookback 1500, minTouches 2, maxLinesPerSide 8, automatic lengths. One warmup per version per case, then five timed rounds with alternating order. Times are local diagnostics, not a cross-machine performance guarantee.",
+  "rounds": 5,
+  "caseCount": 12,
+  "cases": [
+    {
+      "pivotBars": 2,
+      "atrTolerance": 0.1,
+      "baseline": {
+        "meanMs": 20.189,
+        "medianMs": 12.055,
+        "maximumMs": 52.88,
+        "lines": 12
+      },
+      "revised": {
+        "meanMs": 26.162,
+        "medianMs": 17.206,
+        "maximumMs": 64.566,
+        "lines": 8
+      }
+    },
+    {
+      "pivotBars": 5,
+      "atrTolerance": 0.1,
+      "baseline": {
+        "meanMs": 12.083,
+        "medianMs": 12.201,
+        "maximumMs": 12.633,
+        "lines": 12
+      },
+      "revised": {
+        "meanMs": 16.143,
+        "medianMs": 16.201,
+        "maximumMs": 16.543,
+        "lines": 8
+      }
+    },
+    {
+      "pivotBars": 20,
+      "atrTolerance": 0.1,
+      "baseline": {
+        "meanMs": 1.44,
+        "medianMs": 1.575,
+        "maximumMs": 1.956,
+        "lines": 2
+      },
+      "revised": {
+        "meanMs": 1.386,
+        "medianMs": 1.836,
+        "maximumMs": 2.378,
+        "lines": 2
+      }
+    },
+    {
+      "pivotBars": 2,
+      "atrTolerance": 0.35,
+      "baseline": {
+        "meanMs": 19.131,
+        "medianMs": 19.152,
+        "maximumMs": 19.631,
+        "lines": 10
+      },
+      "revised": {
+        "meanMs": 25.772,
+        "medianMs": 25.75,
+        "maximumMs": 26.129,
+        "lines": 8
+      }
+    },
+    {
+      "pivotBars": 5,
+      "atrTolerance": 0.35,
+      "baseline": {
+        "meanMs": 18.677,
+        "medianMs": 18.691,
+        "maximumMs": 18.889,
+        "lines": 11
+      },
+      "revised": {
+        "meanMs": 24.714,
+        "medianMs": 24.693,
+        "maximumMs": 25.123,
+        "lines": 10
+      }
+    },
+    {
+      "pivotBars": 20,
+      "atrTolerance": 0.35,
+      "baseline": {
+        "meanMs": 0.3,
+        "medianMs": 0.292,
+        "maximumMs": 0.326,
+        "lines": 2
+      },
+      "revised": {
+        "meanMs": 0.396,
+        "medianMs": 0.384,
+        "maximumMs": 0.52,
+        "lines": 2
+      }
+    },
+    {
+      "pivotBars": 2,
+      "atrTolerance": 1,
+      "baseline": {
+        "meanMs": 22.728,
+        "medianMs": 22.647,
+        "maximumMs": 23.314,
+        "lines": 2
+      },
+      "revised": {
+        "meanMs": 27.942,
+        "medianMs": 27.867,
+        "maximumMs": 28.128,
+        "lines": 6
+      }
+    },
+    {
+      "pivotBars": 5,
+      "atrTolerance": 1,
+      "baseline": {
+        "meanMs": 25.593,
+        "medianMs": 25.883,
+        "maximumMs": 26.026,
+        "lines": 2
+      },
+      "revised": {
+        "meanMs": 30.434,
+        "medianMs": 30.561,
+        "maximumMs": 30.737,
+        "lines": 7
+      }
+    },
+    {
+      "pivotBars": 20,
+      "atrTolerance": 1,
+      "baseline": {
+        "meanMs": 0.295,
+        "medianMs": 0.293,
+        "maximumMs": 0.304,
+        "lines": 0
+      },
+      "revised": {
+        "meanMs": 0.328,
+        "medianMs": 0.299,
+        "maximumMs": 0.459,
+        "lines": 0
+      }
+    },
+    {
+      "pivotBars": 2,
+      "atrTolerance": 3,
+      "baseline": {
+        "meanMs": 22.67,
+        "medianMs": 22.6,
+        "maximumMs": 23.439,
+        "lines": 2
+      },
+      "revised": {
+        "meanMs": 28.039,
+        "medianMs": 27.973,
+        "maximumMs": 28.419,
+        "lines": 3
+      }
+    },
+    {
+      "pivotBars": 5,
+      "atrTolerance": 3,
+      "baseline": {
+        "meanMs": 25.363,
+        "medianMs": 25.74,
+        "maximumMs": 25.913,
+        "lines": 2
+      },
+      "revised": {
+        "meanMs": 31.455,
+        "medianMs": 31.232,
+        "maximumMs": 33.461,
+        "lines": 3
+      }
+    },
+    {
+      "pivotBars": 20,
+      "atrTolerance": 3,
+      "baseline": {
+        "meanMs": 0.194,
+        "medianMs": 0.196,
+        "maximumMs": 0.2,
+        "lines": 0
+      },
+      "revised": {
+        "meanMs": 0.195,
+        "medianMs": 0.194,
+        "maximumMs": 0.202,
+        "lines": 0
+      }
+    }
+  ]
+}

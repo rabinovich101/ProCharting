@@ -104,6 +104,23 @@
     <p class="spec-note">One labelled chip group per filter axis, stacked, 8px apart; the 74px micro-cap label column keeps both groups' chips on a shared left edge. Chips are single-select toggles within a group and compose across groups. Selected = the standard chip-selected fill; there is no separate "all" chip — cleared is the rest state of every chip in the group.</p>
   </section>
 
+  <section class="spec-section" id="auto-trend-line-length">
+    <h2>Auto Trend Lines — confirmed-touch length</h2>
+    <div class="pc-modal" style="width: min(380px, 100%);">
+      <div class="pc-modal-header"><h3>Auto TL · Inputs</h3></div>
+      <div class="pc-auto-trend-length-fields">
+        <label><span>Minimum line length (bars)</span><input aria-label="Minimum line length" type="number" min="0" max="1500" step="1" value="0" /></label>
+        <label><span>Maximum line length (bars)</span><input aria-label="Maximum line length" type="number" min="0" max="1500" step="1" value="0" /></label>
+        <p>Filters the span in bars between the first and last confirmed touches. Minimum 0 uses Auto; maximum 0 allows any length.</p>
+      </div>
+    </div>
+    <div class="pc-auto-trend-length-fields" style="max-width: 380px;">
+      <label><span>Keyboard focus</span><input class="is-focus" type="number" value="50" aria-label="Focused length example" /></label>
+      <label><span>Disabled example</span><input type="number" value="200" disabled aria-label="Disabled length example" /></label>
+    </div>
+    <p class="spec-note">Reuse the existing Inputs rows and note. 0–1500 bars; saved values survive reload and Defaults restores both to 0.</p>
+  </section>
+
 <script src="../preview.js"></script>
 </body>
 </html>

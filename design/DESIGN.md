@@ -449,6 +449,12 @@ components:
     maxHeight: "min(502px, 100dvh - 16px)"
     glyphSize: 22px
     viewportInset: 8px
+  auto-trend-line-length-inputs:
+    extends: "existing indicator settings numeric rows"
+    anatomy: "Minimum line length (bars), Maximum line length (bars), shared explanatory note"
+    range: "0–1500 in steps of 1; minimum 0 = Auto, maximum 0 = Any"
+    measure: "Bars between first and last confirmed touches; excludes projected extension"
+    reference: "gallery/components/dialogs.html#auto-trend-line-length"
   menu-item:
     backgroundColor: "transparent"
     textColor: "{colors.text-strong}"
@@ -2766,6 +2772,12 @@ navigation and account routes are drawn in `gallery/components/account-menu.html
   pinch-zoom. Browser zoom fighting chart zoom is the worst mobile-chart defect.
 
 ## Iteration Guide
+
+Auto Trend Lines length controls reuse the existing Inputs dialog rows and numeric
+inputs, including its focus treatment, without new app CSS or tokens. The two rows
+appear after Lines per side. Their note explains confirmed-touch length and the zero
+defaults. Saved layout settings retain both values; Defaults restores both to zero.
+The Dialogs gallery contains reviewed dark/light, keyboard-focus and disabled examples.
 
 1. One component per iteration. Reference tokens and component names literally
    (`{colors.accent-soft}`, `button-toolbar-active`) — never paraphrase.
