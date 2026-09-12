@@ -10,12 +10,60 @@ Document the current Next.js chart path using its real endpoint and function nam
 - [x] Verify the explanation against the source and inspect the visual with Playwright and browser diagnostics.
 - [x] Add the discovered flow to ARCHITECTURE.md, review, and remove temporary verification artifacts.
 - [x] Commit and push only this task's deliverables.
+- [x] Merge the latest `main`, preserve both task records, rerun checks, and push a conflict-free branch.
 
 ## Review
 
 Traced the Next.js chart's active Canvas 2D path, including request sharing, HTTP preflight, browser/server snapshots, the stock lake, live WebSocket/SSE updates, replay, dirty-frame scheduling, and wick/body geometry. Added a source-linked report, a responsive flow graph with SVG/PNG exports, and a generated infographic. No application behavior changed.
 
-The report's 20 pinned source links point to existing files and valid line anchors; the worked candle coordinate example checks out. Playwright inspection passed at 1600px desktop and 390px mobile widths with no horizontal overflow. The SVG has no text outside its bounds. Browser console, CDP Runtime, and CDP Log diagnostics report no errors. SVG capture used CDP after the Playwright screenshot operation timed out. The graph and infographic were visually reviewed, including regular-versus-hollow candle scope. SVG XML and local artifact links pass validation. Temporary QA scripts, screenshots, and logs were removed; final graph/infographic images are deliverables. Delivery branch: `codex/candle-rendering-flow-docs`. Pre-existing unrelated untracked files are outside this task.
+The report's 21 pinned source links point to existing files and valid line anchors; the worked candle coordinate example checks out. Playwright inspection passed at 1600px desktop and 390px mobile widths with no horizontal overflow. The SVG has no text outside its bounds. Browser console, CDP Runtime, and CDP Log diagnostics report no errors. SVG capture used CDP after the Playwright screenshot operation timed out. The graph and infographic were visually reviewed, including regular-versus-hollow candle scope. SVG XML and local artifact links pass validation. Temporary QA scripts, screenshots, and logs were removed; final graph/infographic images are deliverables. Merging `main` preserved the weekly-price implementation and both documentation records, and the report now covers the stable Yahoo weekly/monthly period-anchor step; the post-merge checks passed. Delivery branch: `codex/candle-rendering-flow-docs`. Pre-existing unrelated untracked files are outside this task.
+
+---
+
+# Weekly chart price consistency (2026-09-08)
+
+## Plan
+
+Compare 1W with 1D using live chart requests and focused source inspection. Fix
+only the faulty candle data or rendering boundary, following the existing chart
+feature/services layout. Keep daily, intraday and other venues stable. Work in
+an isolated branch because another task is editing the main checkout.
+
+- [x] Read project guidelines and trace weekly provider/candle loading paths.
+- [x] Reproduce the price discrepancy with live API and Playwright/CDP evidence.
+- [x] Add a focused regression that fails before the root-cause fix.
+- [x] Implement the smallest fix and run relevant unit, type and lint checks.
+- [x] Verify daily/weekly switching in Playwright and inspect DevTools diagnostics.
+- [x] Update ARCHITECTURE.md and record review evidence.
+- [x] Commit, push and clean only task-owned test artifacts.
+
+## Review
+
+Completed implementation and verification on 2026-09-12.
+
+- Preserved raw Yahoo weekly/monthly period-start timestamps when their OHLC
+  fields are null. The valid live candle retains its own OHLCV and receives
+  that stable native key. Malformed timestamp anchors are ignored.
+- Existing persistence protections remain unchanged. An earlier native anchor
+  can replace an old moving-key row without triggering the later-key guard.
+- Demonstrated both new period-anchor regressions fail before the fix and pass
+  afterward. Full market-data suite: 303 passed, one host-specific `flock`
+  integration test skipped. Market-data TypeScript build passed.
+- Playwright: APP, AAPL and BTC daily/weekly/daily transitions passed, including
+  stock SSE price changes, candle count, visible price-axis label and OHLC.
+  Chrome DevTools Protocol runtime diagnostics and console assertions were clean;
+  visually inspected the weekly APP screenshot. UI data/auth were local fixtures.
+- Real Yahoo provider read returned APP close 323.9599914550781 for both 1D and
+  1W, with the weekly candle anchored at 2026-09-07T04:00:00Z.
+- Formatting and diff checks passed. Browser spec ESLint passed. Source ESLint
+  has the same four pre-existing findings as HEAD; service `.mts` tests are not
+  included in the repository's typed-lint tsconfigs. No unrelated lint fixes.
+- Updated ARCHITECTURE.md. Kept .env and the user's other checkout untouched.
+  Rebased onto the latest main branch, preserved both task logs, reran all three
+  browser checks successfully, and removed task-owned screenshots, traces, build
+  output and dependency symlinks. Production deployment is outside this branch change.
+
+---
 
 # Deleted drawings returning across app releases (2026-09-08)
 

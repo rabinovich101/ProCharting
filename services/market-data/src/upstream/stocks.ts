@@ -1048,6 +1048,7 @@ export const aggregateCandles = (candles: readonly Candle[], intervalMs: number)
 export const canonicalizePeriodCandles = (
   candles: readonly Candle[],
   timeframe: '1w' | '1M',
+  periodAnchors: readonly number[] = [],
 ): Candle[] => {
   // Level 1: last snapshot wins per UTC day (restatements are cumulative).
   const byDay = new Map<number, Candle>();
@@ -1068,6 +1069,16 @@ export const canonicalizePeriodCandles = (
     existing.candle.low = Math.min(existing.candle.low, candle.low);
     existing.candle.close = candle.close;
     existing.candle.volume += candle.volume;
+  }
+
+  // An empty provider row can still identify the native period start. Keep
+  // that key when the only usable row is stamped with the moving quote time.
+  for (const time of periodAnchors) {
+    if (!Number.isSafeInteger(time) || time <= 0 || !Number.isFinite(new Date(time).getTime())) {
+      continue;
+    }
+    const period = byPeriod.get(canonicalPeriodOpen(time, timeframe));
+    if (period) period.time = Math.min(period.time, time);
   }
 
   return [...byPeriod.values()]
@@ -1128,6 +1139,8 @@ const fetchYahooCandles = async (
       (interval === '1w' || interval === '1M' || candle.time <= sourceEnd),
   );
   const aggregationIntervalMs = AGGREGATED_INTERVAL_MS[interval];
+  const timestamps = (payload as { chart?: { result?: { timestamp?: unknown }[] } })?.chart
+    ?.result?.[0]?.timestamp;
   // 1w/1M cannot use the fixed-width aggregator (a week is not floor(t/7d) and
   // a month is not a fixed width), and passing them through untouched is what
   // let Yahoo's live `regularMarketTime` row become a new primary key on every
@@ -1135,7 +1148,15 @@ const fetchYahooCandles = async (
   const canonicalCandles = aggregationIntervalMs
     ? aggregateCandles(candles, aggregationIntervalMs)
     : interval === '1w' || interval === '1M'
-      ? canonicalizePeriodCandles(candles, interval)
+      ? canonicalizePeriodCandles(
+          candles,
+          interval,
+          Array.isArray(timestamps)
+            ? timestamps
+                .filter((time): time is number => typeof time === 'number')
+                .map((time) => time * 1000)
+            : [],
+        )
       : candles;
   return {
     candles: canonicalCandles

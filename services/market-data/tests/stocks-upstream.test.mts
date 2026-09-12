@@ -1926,6 +1926,127 @@ test('months collapse on the calendar, not on a fixed 31-day width', () => {
   );
 });
 
+for (const { interval, anchor, live } of [
+  { interval: '1w' as const, anchor: '2026-09-07T04:00:00Z', live: '2026-09-08T15:30:00Z' },
+  { interval: '1M' as const, anchor: '2026-09-01T04:00:00Z', live: '2026-09-01T15:30:00Z' },
+]) {
+  test(`${interval} keeps a null-OHLC provider anchor while the live price advances`, async () => {
+    const originalFetch = globalThis.fetch;
+    const originalNow = Date.now;
+    const anchorTime = utc(anchor);
+    const liveTime = utc(live);
+    let poll = 0;
+    Date.now = () => liveTime + poll * 60_000;
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          chart: {
+            result: [
+              {
+                timestamp: [anchorTime / 1_000, (liveTime + poll * 60_000) / 1_000],
+                indicators: {
+                  quote: [
+                    {
+                      open: [null, 300],
+                      high: [null, 310 + poll],
+                      low: [null, 295],
+                      close: [null, 305 + poll],
+                      volume: [null, 1_000 + poll],
+                    },
+                  ],
+                },
+              },
+            ],
+            error: null,
+          },
+        }),
+        { status: 200 },
+      )) as typeof fetch;
+    try {
+      for (poll = 0; poll < 2; poll += 1) {
+        const result = await fetchStockCandlesForPersistence(
+          'APP',
+          interval,
+          anchorTime - 4 * 60 * 60_000,
+          Date.now(),
+          8,
+          1_000,
+        );
+        assert.deepEqual(result.candles, [
+          {
+            time: anchorTime,
+            open: 300,
+            high: 310 + poll,
+            low: 295,
+            close: 305 + poll,
+            volume: 1_000 + poll,
+            sourceProvider: 'yahoo',
+          },
+        ]);
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+      Date.now = originalNow;
+    }
+  });
+}
+
+test('a calendar-period fetch ignores malformed timestamps on null-OHLC rows', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const liveTime = utc('2026-09-08T15:30:00Z');
+  Date.now = () => liveTime;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              timestamp: [null, 0, -1, 'invalid', Number.MAX_VALUE, liveTime / 1_000],
+              indicators: {
+                quote: [
+                  {
+                    open: [null, null, null, null, null, 300],
+                    high: [null, null, null, null, null, 310],
+                    low: [null, null, null, null, null, 295],
+                    close: [null, null, null, null, null, 305],
+                    volume: [null, null, null, null, null, 1_000],
+                  },
+                ],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    )) as typeof fetch;
+  try {
+    const result = await fetchStockCandlesForPersistence(
+      'APP',
+      '1w',
+      utc('2026-09-07T00:00:00Z'),
+      liveTime,
+      8,
+      1_000,
+    );
+    assert.deepEqual(result.candles, [
+      {
+        time: liveTime,
+        open: 300,
+        high: 310,
+        low: 295,
+        close: 305,
+        volume: 1_000,
+        sourceProvider: 'yahoo',
+      },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
 test('a calendar-period fetch keeps Yahoo live rows newer than its frozen request cutoff', async () => {
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;

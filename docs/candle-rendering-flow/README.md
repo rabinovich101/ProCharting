@@ -1,6 +1,6 @@
 # How a candle is rendered in ProCharting
 
-Source snapshot: September 12, 2026, commit `c7e1792e95553e481763fa7ac7f7d481852659e3`.
+Source snapshot: September 12, 2026, commit `d7d13b3e88fd45b104fd8a165bede13dd62f97af`.
 
 Your Next.js chart loads and validates candle data, puts it in the pane's candle array, and paints the visible candles with **Canvas 2D**. React manages the data and settings; `drawCandleBodies()` draws the actual wick and body.
 
@@ -92,7 +92,7 @@ flowchart TD
     H --> I["Read canonical rows from PostgreSQL"]
     I --> J{"Missing history / tail needs refresh?"}
     J -->|Yes| K["fetchStockCandlesForPersistence()<br/>Yahoo / Alpaca provider policy"]
-    K --> L["Validate + deduplicate + upsert<br/>then re-read canonical rows"]
+    K --> L["Canonicalize period key, validate,<br/>deduplicate + upsert; then re-read"]
     J -->|No| M["Return oldest-first OHLCV tuples"]
     L --> M
     M --> R["Stock route response"]
@@ -100,6 +100,8 @@ flowchart TD
 ```
 
 Provider selection is server policy, not a browser choice: the lake uses Yahoo's `https://query2.finance.yahoo.com/v8/finance/chart/{symbol}` and, where configured/eligible, Alpaca's `https://data.alpaca.markets/v2/stocks/{symbol}/bars`. Fresh provider rows are persisted before the lake returns the canonical database series. A partial bootstrap may return existing rows early as degraded.
+
+Yahoo has one special weekly/monthly timestamp step before persistence. It can return a null-OHLC row at the native period start and a valid live row stamped with the moving quote time. The empty row never supplies price or volume. Its raw timestamp only anchors the valid candle to the stable weekly/monthly period start; `canonicalizePeriodCandles()` then validates, deduplicates, and orders the usable candle before it is stored and served. This prevents the current weekly or monthly candle from changing identity on every refresh.
 
 For the current window, a snapshot can win the race and paint quickly while refresh/persistence continues. A snapshot older than 30 seconds gets a 1.5-second refresh grace period. A successful fresh refresh carries `X-Candle-Confirmed: true`; a stale snapshot carries `false`.
 
@@ -190,24 +192,24 @@ Links are pinned to the inspected commit, so the explanation remains reviewable 
 
 | Responsibility | Source |
 | --- | --- |
-| Venue-to-API mapping | [symbol-venue.ts](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/features/chart/lib/symbol-venue.ts#L60) |
-| HTTP fetch, preflight, tuple parser, ratio branch | [market-data.ts](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/features/chart/services/market-data.ts#L26) |
-| Strict field validation | [candle-validation.ts](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/features/chart/lib/candle-validation.ts#L20) |
-| Request sharing and cancellation | [candle-request-pool.ts](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/features/chart/lib/candle-request-pool.ts#L25) |
-| Stock API, snapshot/refresh race | [stocks/route.ts](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/app/api/stocks/route.ts#L195) |
-| Lake HTTP bridge | [lib/market-data.ts](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/lib/market-data.ts#L212) |
-| Database read, provider gap fill, persisted canonical result | [gapfill.ts](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/services/market-data/src/gapfill.ts#L277) |
-| Provider URLs and policy | [upstream/stocks.ts](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/services/market-data/src/upstream/stocks.ts#L16) |
-| State, settled horizon, replay display seam | [chart-workspace.tsx](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/features/chart/components/chart-workspace.tsx#L3079) |
-| Snapshot seed and initial load | [openPaneSeries](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/features/chart/components/chart-workspace.tsx#L6423), [load effect](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/features/chart/components/chart-workspace.tsx#L7720) |
-| Crypto transport and client handler | [crypto-websocket-coordinator.ts](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/features/chart/lib/crypto-websocket-coordinator.ts#L117), [handleCryptoCandle](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/features/chart/components/chart-workspace.tsx#L8720) |
-| Stock server stream and client receiver | [stream/route.ts](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/app/api/stocks/stream/route.ts#L52), [EventSource receiver](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/features/chart/components/chart-workspace.tsx#L9215) |
-| Canvas setup, visibility, geometry and style dispatch | [drawChart](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/features/chart/components/chart-workspace.tsx#L12562) |
-| Dirty-frame scheduler | [paintChartSurfaces / animate](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/features/chart/components/chart-workspace.tsx#L13172) |
-| Wick, body, hollow-mode drawing | [painters/candles.ts](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/features/chart/lib/painters/candles.ts#L37) |
-| Price-to-y conversion | [price-scale.ts](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/features/chart/lib/price-scale.ts#L26) |
-| Initial load size and default spacing | [bar-density.ts](https://github.com/rabinovich101/ProCharting/blob/c7e1792e95553e481763fa7ac7f7d481852659e3/app/procharts/features/chart/lib/bar-density.ts#L23) |
+| Venue-to-API mapping | [symbol-venue.ts](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/features/chart/lib/symbol-venue.ts#L60) |
+| HTTP fetch, preflight, tuple parser, ratio branch | [market-data.ts](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/features/chart/services/market-data.ts#L26) |
+| Strict field validation | [candle-validation.ts](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/features/chart/lib/candle-validation.ts#L20) |
+| Request sharing and cancellation | [candle-request-pool.ts](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/features/chart/lib/candle-request-pool.ts#L25) |
+| Stock API, snapshot/refresh race | [stocks/route.ts](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/app/api/stocks/route.ts#L195) |
+| Lake HTTP bridge | [lib/market-data.ts](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/lib/market-data.ts#L212) |
+| Database read, provider gap fill, persisted canonical result | [gapfill.ts](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/services/market-data/src/gapfill.ts#L277) |
+| Provider URLs, policy, and weekly/monthly anchors | [provider URLs](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/services/market-data/src/upstream/stocks.ts#L16), [period canonicalization](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/services/market-data/src/upstream/stocks.ts#L1048) |
+| State, settled horizon, replay display seam | [chart-workspace.tsx](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/features/chart/components/chart-workspace.tsx#L3079) |
+| Snapshot seed and initial load | [openPaneSeries](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/features/chart/components/chart-workspace.tsx#L6423), [load effect](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/features/chart/components/chart-workspace.tsx#L7720) |
+| Crypto transport and client handler | [crypto-websocket-coordinator.ts](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/features/chart/lib/crypto-websocket-coordinator.ts#L117), [handleCryptoCandle](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/features/chart/components/chart-workspace.tsx#L8720) |
+| Stock server stream and client receiver | [stream/route.ts](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/app/api/stocks/stream/route.ts#L52), [EventSource receiver](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/features/chart/components/chart-workspace.tsx#L9215) |
+| Canvas setup, visibility, geometry and style dispatch | [drawChart](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/features/chart/components/chart-workspace.tsx#L12562) |
+| Dirty-frame scheduler | [paintChartSurfaces / animate](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/features/chart/components/chart-workspace.tsx#L13172) |
+| Wick, body, hollow-mode drawing | [painters/candles.ts](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/features/chart/lib/painters/candles.ts#L37) |
+| Price-to-y conversion | [price-scale.ts](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/features/chart/lib/price-scale.ts#L26) |
+| Initial load size and default spacing | [bar-density.ts](https://github.com/rabinovich101/ProCharting/blob/d7d13b3e88fd45b104fd8a165bede13dd62f97af/app/procharts/features/chart/lib/bar-density.ts#L23) |
 
 ## Verification
 
-The function/endpoint names and branches were traced using CodeGraph and focused source inspection. All 20 source links were checked for existing files and valid line anchors, and the worked coordinate example was verified. The graph passed Playwright inspection at desktop/mobile widths with no horizontal overflow; SVG text bounds, browser console, CDP Runtime and CDP Log checks passed. Both graph formats and the infographic were visually reviewed. Application behavior is unchanged.
+The function/endpoint names and branches were traced using CodeGraph and focused source inspection. All 21 source links were checked for existing files and valid line anchors, and the worked coordinate example was verified. The graph passed Playwright inspection at desktop/mobile widths with no horizontal overflow; SVG text bounds, browser console, CDP Runtime and CDP Log checks passed. Both graph formats and the infographic were visually reviewed. Application behavior is unchanged.
