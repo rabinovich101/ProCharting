@@ -70,27 +70,40 @@ export const getPriceDecimals = (symbol: string | null | undefined, value: numbe
   return decimals;
 };
 
-export const formatPrice = (price: number, decimals?: number) => {
-  if (!Number.isFinite(price)) return '-';
-  const fractionDigits = decimals ?? 2;
-  return price.toLocaleString(undefined, {
+const priceFormatters = new Map<number, Intl.NumberFormat>();
+
+const getPriceFormatter = (fractionDigits: number) => {
+  const cached = priceFormatters.get(fractionDigits);
+  if (cached) return cached;
+  const formatter = new Intl.NumberFormat(undefined, {
     minimumFractionDigits: fractionDigits,
     maximumFractionDigits: fractionDigits,
   });
+  if (priceFormatters.size >= 32) {
+    const oldest = priceFormatters.keys().next().value;
+    if (oldest !== undefined) priceFormatters.delete(oldest);
+  }
+  priceFormatters.set(fractionDigits, formatter);
+  return formatter;
+};
+
+export const formatPrice = (price: number, decimals?: number) => {
+  if (!Number.isFinite(price)) return '-';
+  return getPriceFormatter(decimals ?? 2).format(price);
 };
 
 export const formatPriceScaleValue = (
   value: number,
   mode: PriceScaleMode,
   basePrice: number,
-  decimals?: number
+  decimals?: number,
 ) => {
   if (!Number.isFinite(value)) return '-';
   if (mode === 'percent') {
-    return `${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+    return `${formatPrice(value)}%`;
   }
   if (mode === 'indexed-to-100') {
-    return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return formatPrice(value);
   }
 
   const price = mode === 'logarithmic' ? scaleValueToPrice(value, mode, basePrice) : value;

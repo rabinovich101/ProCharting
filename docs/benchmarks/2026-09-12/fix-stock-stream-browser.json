@@ -1,0 +1,113 @@
+{
+  "browser": "151.0.7922.34",
+  "constants": {
+    "CONNECTING": 0,
+    "OPEN": 1,
+    "CLOSED": 2
+  },
+  "native": {
+    "requestsBeforeRecreation": {
+      "limited": 1,
+      "dropped": 2,
+      "managed": 0,
+      "managedDispose": 0,
+      "managedShared": 0
+    },
+    "beforeRecreation": {
+      "events": [
+        {
+          "name": "limited",
+          "type": "error",
+          "readyState": 2,
+          "elapsedMs": 3.800000011920929
+        },
+        {
+          "name": "dropped",
+          "type": "open",
+          "readyState": 1,
+          "elapsedMs": 4.5
+        },
+        {
+          "name": "dropped",
+          "type": "message",
+          "readyState": 1,
+          "elapsedMs": 4.800000011920929
+        },
+        {
+          "name": "dropped",
+          "type": "error",
+          "readyState": 0,
+          "elapsedMs": 56.30000001192093
+        },
+        {
+          "name": "dropped",
+          "type": "open",
+          "readyState": 1,
+          "elapsedMs": 157.89999997615814
+        },
+        {
+          "name": "dropped",
+          "type": "message",
+          "readyState": 1,
+          "elapsedMs": 158
+        }
+      ],
+      "states": {
+        "limited": 2,
+        "dropped": 1
+      },
+      "observedMs": 5209
+    },
+    "requestsAfterRecreation": {
+      "limited": 2,
+      "dropped": 2,
+      "managed": 0,
+      "managedDispose": 0,
+      "managedShared": 0
+    },
+    "afterRecreation": {
+      "readyState": 1,
+      "events": [
+        {
+          "name": "replacement",
+          "type": "open",
+          "readyState": 1,
+          "elapsedMs": 5217
+        },
+        {
+          "name": "replacement",
+          "type": "message",
+          "readyState": 1,
+          "elapsedMs": 5217.199999988079
+        }
+      ]
+    }
+  },
+  "actualHelper": {
+    "recovery": {
+      "retryDelayMs": 65137,
+      "events": [
+        {
+          "name": "recovery",
+          "type": "error",
+          "time": 1789171201500
+        },
+        {
+          "name": "recovery",
+          "type": "message",
+          "time": 1789171267500
+        }
+      ]
+    },
+    "managedRequests": 2,
+    "disposeRequests": 1,
+    "subscriptionEdits": 32,
+    "emittedEditUrls": ["/managed-edit?revision=31"],
+    "sharedCooldown": {
+      "retryDelayMs": 63963,
+      "finalUrl": "/managed-shared?revision=final",
+      "requests": 2,
+      "emittedUrls": ["/managed-shared?revision=old", "/managed-shared?revision=final"]
+    }
+  }
+}

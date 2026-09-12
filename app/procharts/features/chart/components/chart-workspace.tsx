@@ -83,6 +83,7 @@ import {
   stockCandleRevision,
   stockSeriesKey,
 } from '@/lib/stock-stream';
+import { connectStockStream } from '@/features/chart/lib/stock-stream-connection';
 import {
   ASSET_DETAIL_STANDARDS,
   getAssetTypeForVenue,
@@ -2986,7 +2987,7 @@ function ChartWorkspaceContent() {
   const cryptoCandleFlushFrameRef = useRef<number | undefined>(undefined);
   // Yahoo Finance has no supported public stock WebSocket for this app, so the
   // browser consumes the server-side polling relay instead (see app/api/stocks/stream).
-  const stockEventSourceRef = useRef<EventSource | null>(null);
+  const stockStreamRetryRef = useRef({ retryAfter: 0 });
   const legacyStockBarBySymbolRef = useRef<Map<string, Candle>>(new Map());
   const controlRackRef = useRef<HTMLDivElement>(null);
   const drawingToolsRef = useRef<HTMLDivElement>(null);
@@ -8903,8 +8904,6 @@ function ChartWorkspaceContent() {
       paneSymbolBySeriesKey.set(seriesKey, pane.symbol);
     }
     const nextSeriesKeys = Array.from(nextSeriesByKey.keys()).sort();
-    stockEventSourceRef.current?.close();
-    stockEventSourceRef.current = null;
     legacyStockBarBySymbolRef.current.clear();
 
     if (nextSeriesKeys.length === 0) {
@@ -9212,8 +9211,6 @@ function ChartWorkspaceContent() {
     // `series` selects canonical per-timeframe rows on the new relay. `symbols`
     // lets this same client survive a rolling deployment against the old relay.
     const streamParams = createStockStreamSearchParams(Array.from(nextSeriesByKey.values()));
-    const es = new EventSource(`${STOCK_STREAM_ENDPOINT}?${streamParams}`);
-    stockEventSourceRef.current = es;
 
     const handleOnline = () => reconcileAllStockSeries();
     const handleVisibilityChange = () => {
@@ -9222,7 +9219,7 @@ function ChartWorkspaceContent() {
     window.addEventListener('online', handleOnline);
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
-    es.onerror = () => {
+    const handleStreamError = () => {
       for (const repair of [...repairs.values()]) {
         repair.controller.abort();
         failStockRepair(repair);
@@ -9252,7 +9249,7 @@ function ChartWorkspaceContent() {
       });
     };
 
-    es.onmessage = (event) => {
+    const handleStreamMessage = (event: MessageEvent<string>) => {
       let payload: {
         type?: string;
         state?: 'live' | 'degraded';
@@ -9574,15 +9571,19 @@ function ChartWorkspaceContent() {
         return panesChanged ? next : previous;
       });
     };
+    const connection = connectStockStream({
+      url: `${STOCK_STREAM_ENDPOINT}?${streamParams}`,
+      onMessage: handleStreamMessage,
+      onError: handleStreamError,
+      retryState: stockStreamRetryRef.current,
+    });
+
     return () => {
       disposed = true;
       window.removeEventListener('online', handleOnline);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       repairs.abortAll();
-      es.close();
-      if (stockEventSourceRef.current === es) {
-        stockEventSourceRef.current = null;
-      }
+      connection.close();
     };
   }, [stockSeriesRequestKey]);
 
@@ -15374,7 +15375,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         renderReplayDialogs={renderReplayDialogs}
         renderReplayToolbar={renderReplayToolbar}
         renderWidgetbar={renderWidgetbar}
-        requestLegendRender={requestLegendRender}
         resetView={resetView}
         saveProScriptIndicator={saveProScriptIndicator}
         scaleSettingsMenuPlacement={scaleSettingsMenuPlacement}

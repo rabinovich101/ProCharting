@@ -1,0 +1,66 @@
+{
+  "nextVersion": "15.4.5",
+  "elapsedMs": 516.9757500000001,
+  "port": 64933,
+  "backendCalls": 99,
+  "concurrency": {
+    "attempts": 8,
+    "acquired": 7,
+    "released": 7,
+    "active": 0,
+    "maxActive": 6,
+    "denials": [
+      {
+        "status": "denied",
+        "active": 6,
+        "acquired": 6
+      }
+    ],
+    "maxObservedReleaseLatencyMs": 2.21220900000003
+  },
+  "sequentialReopens": {
+    "attempts": 65,
+    "acquired": 60,
+    "released": 60,
+    "active": 0,
+    "maxActive": 1,
+    "denials": [
+      {
+        "status": "denied",
+        "active": 0,
+        "acquired": 60
+      },
+      {
+        "status": "denied",
+        "active": 0,
+        "acquired": 60
+      },
+      {
+        "status": "denied",
+        "active": 0,
+        "acquired": 60
+      },
+      {
+        "status": "denied",
+        "active": 0,
+        "acquired": 60
+      },
+      {
+        "status": "denied",
+        "active": 0,
+        "acquired": 60
+      }
+    ],
+    "maxObservedReleaseLatencyMs": 1.8262920000000804
+  },
+  "rapidReplacements": {
+    "attempts": 32,
+    "acquired": 32,
+    "released": 32,
+    "active": 0,
+    "maxActive": 1,
+    "denials": [],
+    "maxObservedReleaseLatencyMs": 0.6262499999999136
+  },
+  "limitation": "Local real Next adapters and route; excludes Caddy and full Next application bootstrap. Production 429 cause remains unclassified."
+}

@@ -1,3 +1,26 @@
+# Chart reliability and rendering fixes (2026-09-12)
+
+## Plan
+
+Use the completed production benchmark as the baseline. Reproduce each failure locally, preserve the existing chart feature/services boundaries, and fix the smallest responsible layer. Keep source authority, revision handling, DST, and price precision intact. Preserve unrelated untracked files and do not change `.env`.
+
+- [x] Review benchmark evidence, deployed source contracts, project guidelines, and relevant performance guidance.
+- [x] Reproduce rapid stock subscription changes and transient stream rejection; distinguish admission pressure from permanent client failure.
+- [x] Fix stock stream lifecycle/retry behavior without weakening admission limits; add focused regressions and verify the final subscription set.
+- [x] Reproduce stale/undersized stock bootstrap behavior; fix coverage/freshness/reconciliation contracts and protect fast valid previews.
+- [x] Reproduce indicator-related continuous idle work; fix invalidation/formatting causes with bounded caches and stable React inputs.
+- [x] Run relevant unit/integration/type/lint checks and Playwright/CDP scenarios; compare the same workloads before and after where valid.
+- [x] Update ARCHITECTURE.md and add a fix review with measured results, remaining market-hours limits, and any deployment requirement.
+- [x] Commit each issue separately, push the fixes, and remove task-owned temporary files and processes.
+
+## Review
+
+Implemented three focused fixes and pushed their separate commits: stock coverage/freshness (`d62f5c4`), managed stream recovery/subscription settling (`7447f4a`), and oscillator idle rendering/bounded formatter caches (`a9fcaf8`). The stream cooldown survives subscription edits; server admission limits remain intact. Five new stock regressions fail against baseline and pass with the fix. The original indicator regression reproduced 45 idle legend updates in 400 ms.
+
+Validation: 153 unit/integration tests passed, with one optional real-Redis integration skipped; seven Playwright scenarios and local native-EventSource/Next HTTP probes passed. TypeScript and scoped ESLint passed (existing warnings retained). All 16 panes and 11 intervals loaded in the controlled dev fixture; idle legend updates were zero, with 3.46% main-thread occupancy. Interaction remained costly at 79.99%, so workspace-wide paint invalidation is documented as further work, not claimed resolved. Stock APP/AAPL recovery and daily/weekly price rendering passed DevTools runtime/console checks; crypto switching also passed.
+
+Updated ARCHITECTURE.md and docs/benchmarks/2026-09-12/fixes.md with contracts, evidence, rerun commands, and limitations. Production deployment and market-hours equity throughput validation remain pending. No production settings, `.env`, or unrelated user files were changed.
+
 # Chart capacity and architecture benchmark (2026-09-12)
 
 ## Plan

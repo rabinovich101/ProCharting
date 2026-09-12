@@ -1,0 +1,40 @@
+{
+  "panes": 16,
+  "intervals": ["1m", "5m", "15m", "30m", "1h", "4h", "8h", "12h", "1d", "1w", "1M"],
+  "legends": [
+    "BTC/USDT 1m OHLC legend pane 1",
+    "BTC/USDT 5m OHLC legend pane 2",
+    "BTC/USDT 15m OHLC legend pane 3",
+    "BTC/USDT 30m OHLC legend pane 4",
+    "BTC/USDT 1H OHLC legend pane 5",
+    "BTC/USDT 4H OHLC legend pane 6",
+    "BTC/USDT 8H OHLC legend pane 7",
+    "BTC/USDT 12H OHLC legend pane 8",
+    "BTC/USDT 1D OHLC legend pane 9",
+    "BTC/USDT 1W OHLC legend pane 10",
+    "BTC/USDT 1M OHLC legend pane 11",
+    "BTC/USDT 1m OHLC legend pane 12",
+    "BTC/USDT 5m OHLC legend pane 13",
+    "BTC/USDT 15m OHLC legend pane 14",
+    "BTC/USDT 30m OHLC legend pane 15",
+    "BTC/USDT 1H OHLC legend pane 16"
+  ],
+  "indicators": "Volume and RSI on pane 1",
+  "viewport": {
+    "width": 1920,
+    "height": 1080
+  },
+  "idle": {
+    "elapsedMs": 2013,
+    "taskSeconds": 0.069687,
+    "mainThreadBusyPercent": 3.4618479880774964,
+    "legendRenders": 0
+  },
+  "interaction": {
+    "elapsedMs": 2264,
+    "taskSeconds": 1.81087,
+    "mainThreadBusyPercent": 79.98542402826855,
+    "legendRenders": 58
+  },
+  "runtimeErrors": []
+}
