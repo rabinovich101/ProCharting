@@ -2962,13 +2962,13 @@ Lines use bar indices, matching equal-width chart candles across market closures
 
 Candidate discovery keeps at most 40 full-strength pivots per side: the latest 24 plus 16
 sampled older pivots, plus the current move's origin if sampling omitted it. A bounded supplement
-of at most 24 recent shallow pivots catches steep trends whose pullbacks never become
-full-strength extrema. These use `max(2, floor(pivotBars / 2))` strength, wait the full configured
-confirmation delay, and can anchor only when slope drift over `pivotBars` exceeds half an ATR at
-the first anchor. A shallow fit is discarded if an existing full-strength fit already covers that
-path, except when it starts at the current move's origin. At most 65 anchors per side keep pair
-generation bounded; no ticker or exchange branches enter the math, and bar interval only selects
-the major-pivot window below. Invalid OHLC, insufficient data, and flat data without pivots yield
+of at most 24 recent shallow pivots catches steep
+trends whose pullbacks never become full-strength extrema. These use
+`max(2, floor(pivotBars / 2))` strength, wait the full configured confirmation delay, and can
+anchor only when slope drift over `pivotBars` exceeds half an ATR at the first anchor.
+A shallow fit is discarded if an existing full-strength fit already covers that path, except
+when it starts at the current move's origin. At most 65 anchors per side keep pair generation
+bounded. Invalid OHLC, insufficient data, and flat data without pivots yield
 no forced lines. Scaling, additive rebasing, negative prices, and calendar gaps are supported.
 
 Move origins use the same confirmed high/low pivot calculation as the Pivot Points High Low
@@ -2994,7 +2994,8 @@ move origin may recover a larger historical break once the latest close returns 
 on the valid side. No more than 10% of its evaluated candles may pierce the fixed wick recovery
 band; the ordinary touch, distance, freshness, and detachment checks still apply. This allows a
 temporary break without accepting a line repeatedly drawn through price. Validation covers every
-candle from the earliest contact through the current bar. A line also fails if more than `max(4 * pivotBars, 25% of confirmed span)` bars
+candle from the earliest contact through
+the current bar. A line also fails if more than `max(4 * pivotBars, 25% of confirmed span)` bars
 within that span lie over 12 local ATR away. This rejects ancient-to-recent endpoint coincidences
 without rejecting long contact gaps alone. Projection age cannot exceed the larger of its
 confirmed span or `3 * pivotBars`, also capped by the existing lookback freshness limit.
