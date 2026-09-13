@@ -1529,6 +1529,15 @@ export const AUTOMATIC_TREND_LINE_INPUT_LIMITS = {
   maxLengthBars: { min: 0, max: 1500, step: 1 },
 } as const;
 
+/**
+ * Lookback ceiling on a chart: every bar one pane can hold (the chart's
+ * `MAX_CANDLE_SERIES_LENGTH`), so a series scrolled back through years of history goes under the
+ * study whole. `AUTOMATIC_TREND_LINE_INPUT_LIMITS.lookbackBars.max` stays the scanner's bound —
+ * a scan reads `lookbackBars` of history for every candidate against a flat per-symbol cost
+ * budget measured on that window, where the chart computes once over a series already in memory.
+ */
+export const AUTOMATIC_TREND_LINE_CHART_MAX_LOOKBACK_BARS = 50_000;
+
 export const getAutomaticTrendLineMinimumLookbackBars = (
   pivotBars: number,
   minTouches: number,
@@ -1540,6 +1549,7 @@ export const getAutomaticTrendLineMinimumLookbackBars = (
 
 export const normalizeAutomaticTrendLineOptions = (
   options: Partial<AutomaticTrendLineOptions>,
+  maxLookbackBars: number = AUTOMATIC_TREND_LINE_INPUT_LIMITS.lookbackBars.max,
 ): AutomaticTrendLineOptions => {
   const pivotBars = sanitizePeriod(
     options.pivotBars,
@@ -1575,7 +1585,7 @@ export const normalizeAutomaticTrendLineOptions = (
       options.lookbackBars,
       AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.lookbackBars,
       getAutomaticTrendLineMinimumLookbackBars(pivotBars, minTouches),
-      AUTOMATIC_TREND_LINE_INPUT_LIMITS.lookbackBars.max,
+      maxLookbackBars,
     ),
     minTouches,
     maxLinesPerSide: sanitizePeriod(
@@ -1754,7 +1764,9 @@ export const calculateAutomaticTrendLines = (
     atrTolerance,
     minLengthBars = 0,
     maxLengthBars = 0,
-  } = normalizeAutomaticTrendLineOptions(options);
+    // This pass fills in unset options; the caller's surface already applied its own lookback
+    // ceiling, so it takes the widest one rather than cutting a chart-sized window back down.
+  } = normalizeAutomaticTrendLineOptions(options, AUTOMATIC_TREND_LINE_CHART_MAX_LOOKBACK_BARS);
   const windowBars = Math.min(lookbackBars, candles.length);
   // Loading older history must not increase the minimum length of a recent structure.
   const automaticTouchSpan = pivotBars * 4;

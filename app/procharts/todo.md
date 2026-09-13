@@ -205,3 +205,63 @@ Measured live against a running chart, before and after, at the same viewport:
 - [x] `pnpm test:e2e signed-out-auth mobile-chart-shell` — 33 passed / 12 failed, and a
       stashed baseline run gives the **identical 12 failures by name**. No new failures.
 - [x] `tsc --noEmit` and `next lint` clean on every touched file.
+
+# Auto Trend Lines: lookback over every chart bar
+
+Reported: the indicator's lookback maximum is 1500; make it cover all chart bars.
+
+## Root cause
+
+`normalizeAutomaticTrendLineOptions` clamped `lookbackBars` to
+`AUTOMATIC_TREND_LINE_INPUT_LIMITS.lookbackBars.max` (1500) for every caller. The chart and the
+scanner share that normalizer, so the chart could not scan more of the series it already holds,
+while the scanner's bound cannot simply be raised with it: a scan reads `lookbackBars` of history
+for every candidate against a flat per-symbol cost budget (`COST_PER_SYMBOL_MS.trendline`)
+measured on the 1500-bar window.
+
+## Plan
+
+- [x] Add `AUTOMATIC_TREND_LINE_CHART_MAX_LOOKBACK_BARS` (50 000, the pane's
+      `MAX_CANDLE_SERIES_LENGTH`) to `packages/scanner-core/src/indicators.ts`
+- [x] Give `normalizeAutomaticTrendLineOptions` a `maxLookbackBars` parameter defaulting to the
+      existing 1500 bound, so the scanner and its saved-scan parsing are untouched
+- [x] Pass the chart ceiling from the chart's compute and legend paths
+      (`app/procharts/lib/indicators.ts`)
+- [x] Pass it from the settings dialog and use it as the `Lookback bars` field maximum
+      (`features/chart/components/indicator-settings-fields.tsx`)
+- [x] Widen the calculator's own defensive re-normalize so a chart-sized window is not cut back
+- [x] Update the legend bound assertion in `tests/indicators.test.mts` to the new ceiling and
+      cover a lookback past the scanner bound
+
+## Review
+
+`lookbackBars` on the chart now accepts up to 50 000 bars — every bar one pane can hold — while
+the scanner keeps its 1500-bar bound. The window still resolves to
+`min(lookbackBars, candles.length)`, so the study reads exactly the history the pane has loaded
+and grows as the trader scrolls back; no extra candles are fetched.
+
+Files changed:
+
+- `packages/scanner-core/src/indicators.ts` — new chart ceiling constant; `maxLookbackBars`
+  parameter on the normalizer; the calculator's re-normalize takes the widest ceiling.
+- `app/procharts/lib/indicators.ts` — re-export the constant; chart compute and legend paths pass
+  it.
+- `app/procharts/features/chart/components/indicator-settings-fields.tsx` — field maximum and both
+  normalizer calls use it.
+- `app/procharts/tests/indicators.test.mts` — legend bound assertion updated; new assertion that a
+  9000-bar lookback survives on the chart.
+- `ARCHITECTURE.md` — documents the per-surface lookback ceiling.
+
+### Verification
+
+- Cost measured before committing to 50 000: 1500 bars 78–112 ms, 10 000 bars 61–130 ms,
+  50 000 bars 196–532 ms (default and worst-case settings, smooth and random-walk series).
+- `tests/indicators.test.mts` (119 320 checks), `automatic-trend-consensus`,
+  `automatic-trend-origin`, `shared-indicators`, `scanner`, `scanner-extreme-options`,
+  `scanner-trendline-options`, `scanner-trendline-editor`, `scanner-export` — all pass.
+- `tsc -p app/procharts/tsconfig.json --noEmit` clean; eslint reports only the 10 pre-existing
+  errors in `packages/scanner-core/src/indicators.ts` (identical on a stashed tree).
+- Playwright against the running app: the dialog offers `max="50000"`, accepts and persists 50 000
+  and 9000 across a reload, clamps 60 000 to 50 000, and both trend lines still draw.
+  `auto-trend-lines.spec.ts -g "length bounds"` passes every functional assertion; its only
+  failure is the sandbox blocking external logo CDNs (`net::ERR_TUNNEL_CONNECTION_FAILED`).

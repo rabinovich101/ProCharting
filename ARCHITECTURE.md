@@ -3040,6 +3040,13 @@ line extends only through the latest candle. Resistance uses the indicator's pri
 support its secondary colour, while `R3` / `S4` labels and line width expose confirmation count.
 The shared trend-line option normalizer owns the calculator, legend, dialog, and persisted-input
 bounds, so the UI cannot describe or save a value different from the one used in computation.
+Its lookback ceiling is per surface: the chart passes
+`AUTOMATIC_TREND_LINE_CHART_MAX_LOOKBACK_BARS` (50 000, the pane's `MAX_CANDLE_SERIES_LENGTH`), so
+a series scrolled back through years of history goes under the study whole and the window is
+bounded only by the bars actually loaded. `AUTOMATIC_TREND_LINE_INPUT_LIMITS.lookbackBars.max`
+(1500) stays the normalizer default and therefore the scanner's bound, because a scan reads
+`lookbackBars` of history for every candidate against a flat per-symbol cost budget measured on
+that window, where the chart computes once over a series already in memory.
 Saved settings carry a trend-line algorithm version, and each promotion is gated on the version that
 introduced it rather than on "older than current" — a blanket check would re-run every earlier
 promotion on the next bump and overwrite a value the user has since chosen deliberately. Version 2

@@ -41,6 +41,7 @@ import {
   getIndicatorSettingLabel,
   migrateActiveIndicatorSettings,
   migrateAutomaticTrendLineSettings,
+  AUTOMATIC_TREND_LINE_CHART_MAX_LOOKBACK_BARS,
   AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
   AUTOMATIC_TREND_LINE_SETTINGS_VERSION,
   normalizeAutomaticTrendLineOptions,
@@ -1875,12 +1876,17 @@ const automaticTrendLineOptions = {
     getIndicatorLegendSuffix(definition, {
       ...definition.defaults,
       period: -10,
-      period2: 9000,
+      period2: AUTOMATIC_TREND_LINE_CHART_MAX_LOOKBACK_BARS + 1000,
       period3: 99,
       period4: -5,
       multiplier: 99,
-    }) === '2 1500 8 1 3 ATR',
+    }) === `2 ${AUTOMATIC_TREND_LINE_CHART_MAX_LOOKBACK_BARS} 8 1 3 ATR`,
     'legend reports the exact bounded values used by the calculator',
+  );
+  assert(
+    getIndicatorLegendSuffix(definition, { ...definition.defaults, period2: 9000 }) ===
+      '5 9000 3 3 0.35 ATR',
+    'a lookback past the scanner bound is kept on the chart',
   );
 }
 
