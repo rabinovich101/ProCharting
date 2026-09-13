@@ -25,20 +25,14 @@ import {
   clearScannerMultiTimeframeLevelCache,
   loadScannerMultiTimeframeLevelValues,
 } from './multi-timeframe-levels.ts';
-import { trendlineSetKey } from './trendline-settings.ts';
 
 /**
  * The conditions that cannot be precomputed into the snapshot: an average against its own past N
  * bars, and pivot support/resistance. Each has a parameter the filter exposes -- a lookback, a pivot
  * width -- so there is no finite set of values to store and they are rebuilt per scan from candle
- * history.
- *
- * Automatic trend lines expose settings too, but they are no longer rebuilt here: the snapshot
- * maintains the settings sets scans register (`trendline-settings.ts`), which is what lets that
- * filter reach the whole universe instead of the few hundred symbols the budget below can afford
- * -- at 4.7ms per symbol on the shipped 750-bar lookback, a full pass is a minute of work. What
- * still arrives here is a set whose lookback is wider than the snapshot accepts; it is capped, and
- * the caller is told so.
+ * history. Automatic trend lines also expose chart settings and are the most expensive geometry
+ * in the package, so they are rebuilt only when requested instead of on every snapshot refresh
+ * (see `metrics.ts`).
  *
  * Supertrend, the MACD pivot divergence and the volume-scored S/R levels deliberately do NOT belong
  * here. They have no filter-facing parameter and are cheap, so they are precomputed into the snapshot
@@ -146,12 +140,6 @@ export interface RefineOptions {
    * which the per-symbol CPU figures say nothing about.
    */
   maxCandidates: number;
-  /**
-   * Trend-line settings signatures the snapshot already carries. Their requests are dropped here:
-   * evaluating them again would read history for values the row already has, and would put the
-   * whole scan back under the candidate cap those columns exist to escape.
-   */
-  snapshotTrendlineSignatures?: readonly string[];
 }
 
 /**
@@ -206,11 +194,7 @@ export const refineScannerRows = async (
   const multiTimeframeRequests = allMultiTimeframeRequests.filter(
     (request) => request.period !== Number(SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT),
   );
-  const snapshotSignatures = new Set(options.snapshotTrendlineSignatures ?? []);
-  const trendlineRequests = collectScannerTrendlineRequests(query.fieldFilters).filter((request) => {
-    const interval = SCANNER_TIMEFRAME_TO_INTERVAL[request.timeframe];
-    return interval === undefined || !snapshotSignatures.has(trendlineSetKey(interval, request.options));
-  });
+  const trendlineRequests = collectScannerTrendlineRequests(query.fieldFilters);
   if (
     slopeRequests.length === 0 &&
     levelRequests.length === 0 &&

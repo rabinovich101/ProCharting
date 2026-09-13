@@ -211,29 +211,3 @@ test('the export ceiling is the configured one, not a hardcoded constant', async
     'a strict scan refuses above the configured ceiling rather than under-reporting',
   );
 });
-
-test('a settings set the snapshot carries is not rebuilt here, so nothing about it is capped', async () => {
-  const rows = Array.from({ length: 900 }, (_unused, index) =>
-    row(`S${index}`, 1_000_000 - index),
-  );
-  const result = await refineScannerRows(fakeDb(800), rows, trendlineQuery(), {
-    ...OPTIONS,
-    snapshotTrendlineSignatures: ['1d'],
-  });
-  assert.equal(candleReads, 0, 'the row already carries the values');
-  assert.deepEqual(result.warnings, []);
-  assert.equal(result.coverage.complete, true);
-  assert.equal(result.rows.length, 900);
-});
-
-test('a set the snapshot does not carry still arrives here', async () => {
-  const rows = Array.from({ length: 900 }, (_unused, index) =>
-    row(`S${index}`, 1_000_000 - index),
-  );
-  const result = await refineScannerRows(fakeDb(800), rows, trendlineQuery(), {
-    ...OPTIONS,
-    snapshotTrendlineSignatures: ['1d@5:1500:3:3:0.35:0:0'],
-  });
-  assert.ok(candleReads > 0);
-  assert.equal(result.coverage.complete, false);
-});
