@@ -66,6 +66,9 @@ const COST_PER_SYMBOL_MS = {
   trendline: 3.3,
 } as const;
 
+/** The history `COST_PER_SYMBOL_MS.trendline` was measured on. */
+const TRENDLINE_COST_REFERENCE_BARS = 1_000;
+
 /**
  * How long one interactive scan may spend rebuilding conditions. This is single-threaded work on the
  * request path, so it is a latency budget the user feels directly, not a throughput figure.
@@ -77,6 +80,12 @@ const DEFAULT_INTERACTIVE_BUDGET_MS = 1_500;
  * symbols is worse than useless -- it looks like a complete answer with almost nothing in it.
  */
 const MIN_INTERACTIVE_SYMBOLS = 200;
+
+/**
+ * Candles one history batch may hold per concurrency slot: the 100 symbols this used to batch
+ * unconditionally, times the default trend-line window of 850 bars.
+ */
+const BATCH_CANDLE_BUDGET = 85_000;
 
 const SYMBOL_PATTERN = /^[A-Z][A-Z0-9.]{0,9}$/;
 const VALUE_CACHE_MAX_ENTRIES = 20_000;
@@ -256,13 +265,24 @@ export const refineScannerRows = async (
     );
   }
 
+  // Trend-line cost follows the history each request asks for: past its reference window the
+  // geometry is linear in bars, so a 50 000-bar lookback costs about fifty times the measured
+  // figure. Charging it flat would let one such condition spend a minute on the request path.
+  // Requests at or under the reference window are charged exactly as they were.
+  const trendlineCostMs = trendlineRequests.reduce(
+    (total, request) =>
+      total +
+      COST_PER_SYMBOL_MS.trendline *
+        Math.max(1, requiredTrendlineBars([request]) / TRENDLINE_COST_REFERENCE_BARS),
+    0,
+  );
   // What this query costs per symbol, from the conditions it actually named. A slope scan and a
   // trend-line scan are not the same request wearing different filters, and budgeting them the same
   // way is what made the old flat cap wrong in both directions at once.
   const costPerSymbolMs =
     (slopeRequests.length > 0 ? COST_PER_SYMBOL_MS.slope : 0) +
     levelRequests.length * COST_PER_SYMBOL_MS.level +
-    trendlineRequests.length * COST_PER_SYMBOL_MS.trendline;
+    trendlineCostMs;
 
   const limit = interactiveBudget(costPerSymbolMs, options.maxCandidates);
   // SNR must screen the entire eligible universe, including the least-traded names.
@@ -299,8 +319,18 @@ export const refineScannerRows = async (
     options,
   );
   const output: ScannerRow[] = [];
+  // One batch holds `symbols × bars` candles per concurrency slot, so the batch shrinks as the
+  // requested history grows: 100 symbols at the default trend-line window, fewer past it. A
+  // 50 000-bar lookback on a minute timeframe would otherwise hold millions of candles at once.
+  const widestHistoryBars = Math.max(0, ...[...timeframes.values()].map((spec) => spec.bars ?? 0));
   // Complete SNR histories are released after each bounded batch, never retained for the universe.
-  const historyBatchSize = multiTimeframeRequests.length > 0 ? 10 : 100;
+  const historyBatchSize =
+    multiTimeframeRequests.length > 0
+      ? 10
+      : Math.max(
+          1,
+          Math.min(100, Math.floor(BATCH_CANDLE_BUDGET / Math.max(1, widestHistoryBars))),
+        );
   for (const resolvedBatch of chunksOf(
     resolved,
     historyBatchSize * Math.max(1, options.concurrency),

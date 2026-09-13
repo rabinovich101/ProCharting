@@ -1521,22 +1521,16 @@ const AUTOMATIC_TREND_LINE_LEGACY_DEFAULT_LINES_PER_SIDE = 2;
 
 export const AUTOMATIC_TREND_LINE_INPUT_LIMITS = {
   pivotBars: { min: 2, max: 20 },
-  lookbackBars: { min: 30, max: 1500 },
+  // Every bar a chart pane can hold (`MAX_CANDLE_SERIES_LENGTH`). The window resolves to
+  // `min(lookbackBars, candles.length)`, so this bounds the request, not the work: the study
+  // reads the history it is actually given.
+  lookbackBars: { min: 30, max: 50_000 },
   minTouches: { min: 2, max: 8 },
   maxLinesPerSide: { min: 1, max: 8 },
   atrTolerance: { min: 0.1, max: 3, step: 0.05 },
   minLengthBars: { min: 0, max: 1500, step: 1 },
   maxLengthBars: { min: 0, max: 1500, step: 1 },
 } as const;
-
-/**
- * Lookback ceiling on a chart: every bar one pane can hold (the chart's
- * `MAX_CANDLE_SERIES_LENGTH`), so a series scrolled back through years of history goes under the
- * study whole. `AUTOMATIC_TREND_LINE_INPUT_LIMITS.lookbackBars.max` stays the scanner's bound —
- * a scan reads `lookbackBars` of history for every candidate against a flat per-symbol cost
- * budget measured on that window, where the chart computes once over a series already in memory.
- */
-export const AUTOMATIC_TREND_LINE_CHART_MAX_LOOKBACK_BARS = 50_000;
 
 export const getAutomaticTrendLineMinimumLookbackBars = (
   pivotBars: number,
@@ -1549,7 +1543,6 @@ export const getAutomaticTrendLineMinimumLookbackBars = (
 
 export const normalizeAutomaticTrendLineOptions = (
   options: Partial<AutomaticTrendLineOptions>,
-  maxLookbackBars: number = AUTOMATIC_TREND_LINE_INPUT_LIMITS.lookbackBars.max,
 ): AutomaticTrendLineOptions => {
   const pivotBars = sanitizePeriod(
     options.pivotBars,
@@ -1585,7 +1578,7 @@ export const normalizeAutomaticTrendLineOptions = (
       options.lookbackBars,
       AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS.lookbackBars,
       getAutomaticTrendLineMinimumLookbackBars(pivotBars, minTouches),
-      maxLookbackBars,
+      AUTOMATIC_TREND_LINE_INPUT_LIMITS.lookbackBars.max,
     ),
     minTouches,
     maxLinesPerSide: sanitizePeriod(
@@ -1764,9 +1757,7 @@ export const calculateAutomaticTrendLines = (
     atrTolerance,
     minLengthBars = 0,
     maxLengthBars = 0,
-    // This pass fills in unset options; the caller's surface already applied its own lookback
-    // ceiling, so it takes the widest one rather than cutting a chart-sized window back down.
-  } = normalizeAutomaticTrendLineOptions(options, AUTOMATIC_TREND_LINE_CHART_MAX_LOOKBACK_BARS);
+  } = normalizeAutomaticTrendLineOptions(options);
   const windowBars = Math.min(lookbackBars, candles.length);
   // Loading older history must not increase the minimum length of a recent structure.
   const automaticTouchSpan = pivotBars * 4;

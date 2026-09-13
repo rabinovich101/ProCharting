@@ -265,3 +265,64 @@ Files changed:
   and 9000 across a reload, clamps 60 000 to 50 000, and both trend lines still draw.
   `auto-trend-lines.spec.ts -g "length bounds"` passes every functional assertion; its only
   failure is the sandbox blocking external logo CDNs (`net::ERR_TUNNEL_CONNECTION_FAILED`).
+
+# Auto Trend Lines: the scanner takes the same bound
+
+Follow-up: raise the scanner's lookback from 1500 to the same maximum as the chart.
+
+## Plan
+
+- [x] `AUTOMATIC_TREND_LINE_INPUT_LIMITS.lookbackBars.max` → 50 000 for both surfaces
+- [x] Drop the per-surface ceiling added in the previous commit: no `maxLookbackBars` parameter,
+      no `AUTOMATIC_TREND_LINE_CHART_MAX_LOOKBACK_BARS`, chart call sites back to one argument
+- [x] Scale the scanner's trend-line cost estimate with the history each request reads, so the
+      1.5 s latency budget stays true past the window it was measured on
+- [x] Size the history batch by the same request, so one batch cannot hold millions of candles
+- [x] Tests: raised bounds in `indicators.test.mts` and `scanner-trendline-editor.test.mts`; two
+      new `services/scanner/tests/refine.test.mts` cases for the cost and batch scaling
+
+## Review
+
+One shared bound again: `lookbackBars` accepts 30–50 000 on the chart and in the scanner. The
+normalizer has no per-surface parameter, so the diff against the pre-change tree is the limit
+itself plus the two scanner budgets that the raise makes necessary.
+
+Files changed:
+
+- `packages/scanner-core/src/indicators.ts` — `lookbackBars.max` is 50 000; the per-surface
+  parameter and chart constant are gone.
+- `services/scanner/src/refine.ts` — `COST_PER_SYMBOL_MS.trendline` is charged per requested bar
+  (`requiredTrendlineBars / TRENDLINE_COST_REFERENCE_BARS`, never below 1); `historyBatchSize` is
+  `BATCH_CANDLE_BUDGET / widest requested bars`, clamped 1–100.
+- `app/procharts/lib/indicators.ts`, `features/chart/components/indicator-settings-fields.tsx` —
+  reverted to their pre-change form.
+- `app/procharts/tests/indicators.test.mts`, `tests/scanner-trendline-editor.test.mts`,
+  `services/scanner/tests/refine.test.mts` — bounds and new coverage.
+- `ARCHITECTURE.md` — one shared bound; the candidate budget and history batching sections.
+
+Scanner behaviour by requested lookback (1D, cost model and batch math):
+
+| lookback | bars read | cost/symbol | candidates resolved | symbols/batch |
+|---|---|---|---|---|
+| 750 (default) | 850 | 3.3 ms | 454 | 100 |
+| 1500 | 1600 | 5.3 ms | 284 | 53 |
+| 5000 | 5100 | 16.8 ms | 200 (floor) | 16 |
+| 50 000 | 50 100 | 165 ms | 200 (floor) | 1 |
+
+Every scan at or under a 900-bar lookback is charged and batched exactly as before.
+
+### Verification
+
+- Measured per-symbol geometry cost against bars read: 850 → 11-39 ms, 5100 → 24 ms,
+  10 100 → 50 ms, 20 100 → 92 ms, 50 100 → 222 ms. Linear past ~5 000 bars, which is what the
+  cost estimate now assumes.
+- `app/procharts` full suite (`npm test`) and `services/scanner` suite (172 pass, 2 pre-existing
+  skips) green; both typecheck clean; eslint reports only the 10 pre-existing
+  `packages/scanner-core/src/indicators.ts` errors.
+- Playwright: `scanner.spec.ts -g "Auto Trend Line"` — 3 passed. Against the running app, the
+  chart dialog offers `max="50000"` and clamps 60 000; the scanner editor accepts 50 000, marks
+  50 001 invalid with Apply disabled, and applies a 20 000-bar geometry (its result column reads
+  `P5 · 20000 bars · 3 touches`).
+- Remaining factor, unchanged by this work: `MIN_INTERACTIVE_SYMBOLS` (200) is a floor the latency
+  budget cannot shrink past, so a max-lookback scan still spends 200 symbols' worth of geometry on
+  the request path — seconds, bounded by the history the lake actually holds for that timeframe.

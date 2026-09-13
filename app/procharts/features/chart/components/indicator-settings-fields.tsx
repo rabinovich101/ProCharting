@@ -3,7 +3,6 @@ import { Minus } from 'lucide-react';
 import { IndicatorPlotStyleMenu } from '@/features/chart/components/indicator-plot-style-menu';
 
 import {
-  AUTOMATIC_TREND_LINE_CHART_MAX_LOOKBACK_BARS,
   AUTOMATIC_TREND_LINE_INPUT_LIMITS,
   INDICATOR_MA_TYPE_OPTIONS,
   INDICATOR_SMOOTHING_OPTIONS,
@@ -75,20 +74,15 @@ export function IndicatorSettingsFields({
   const defaults = definition.defaults;
   const automaticTrendLineOptions =
     definition.formula === 'auto-trendlines'
-      ? normalizeAutomaticTrendLineOptions(
-          {
-            pivotBars: settings.period ?? defaults.period,
-            lookbackBars: settings.period2 ?? defaults.period2,
-            minTouches: settings.period3 ?? defaults.period3,
-            maxLinesPerSide: settings.period4 ?? defaults.period4,
-            atrTolerance: settings.multiplier ?? defaults.multiplier,
-            minLengthBars:
-              settings.automaticTrendLineMinLength ?? defaults.automaticTrendLineMinLength,
-            maxLengthBars:
-              settings.automaticTrendLineMaxLength ?? defaults.automaticTrendLineMaxLength,
-          },
-          AUTOMATIC_TREND_LINE_CHART_MAX_LOOKBACK_BARS,
-        )
+      ? normalizeAutomaticTrendLineOptions({
+          pivotBars: settings.period ?? defaults.period,
+          lookbackBars: settings.period2 ?? defaults.period2,
+          minTouches: settings.period3 ?? defaults.period3,
+          maxLinesPerSide: settings.period4 ?? defaults.period4,
+          atrTolerance: settings.multiplier ?? defaults.multiplier,
+          minLengthBars: settings.automaticTrendLineMinLength ?? defaults.automaticTrendLineMinLength,
+          maxLengthBars: settings.automaticTrendLineMaxLength ?? defaults.automaticTrendLineMaxLength,
+        })
       : null;
   const periodLimits = automaticTrendLineOptions
     ? AUTOMATIC_TREND_LINE_INPUT_LIMITS.pivotBars
@@ -100,7 +94,6 @@ export function IndicatorSettingsFields({
           automaticTrendLineOptions.pivotBars,
           automaticTrendLineOptions.minTouches,
         ),
-        max: AUTOMATIC_TREND_LINE_CHART_MAX_LOOKBACK_BARS,
       }
     : { min: 1, max: 500 };
   const period3Limits = automaticTrendLineOptions
@@ -151,26 +144,23 @@ export function IndicatorSettingsFields({
       return;
     }
 
-    const nextOptions = normalizeAutomaticTrendLineOptions(
-      {
-        pivotBars: field === 'period' ? numericValue : settings.period ?? defaults.period,
-        lookbackBars: field === 'period2' ? numericValue : settings.period2 ?? defaults.period2,
-        minTouches: field === 'period3' ? numericValue : settings.period3 ?? defaults.period3,
-        maxLinesPerSide:
-          field === 'period4' ? numericValue : settings.period4 ?? defaults.period4,
-        atrTolerance:
-          field === 'multiplier' ? numericValue : settings.multiplier ?? defaults.multiplier,
-        minLengthBars:
-          field === 'automaticTrendLineMinLength'
-            ? numericValue
-            : settings.automaticTrendLineMinLength ?? defaults.automaticTrendLineMinLength,
-        maxLengthBars:
-          field === 'automaticTrendLineMaxLength'
-            ? numericValue
-            : settings.automaticTrendLineMaxLength ?? defaults.automaticTrendLineMaxLength,
-      },
-      AUTOMATIC_TREND_LINE_CHART_MAX_LOOKBACK_BARS,
-    );
+    const nextOptions = normalizeAutomaticTrendLineOptions({
+      pivotBars: field === 'period' ? numericValue : settings.period ?? defaults.period,
+      lookbackBars: field === 'period2' ? numericValue : settings.period2 ?? defaults.period2,
+      minTouches: field === 'period3' ? numericValue : settings.period3 ?? defaults.period3,
+      maxLinesPerSide:
+        field === 'period4' ? numericValue : settings.period4 ?? defaults.period4,
+      atrTolerance:
+        field === 'multiplier' ? numericValue : settings.multiplier ?? defaults.multiplier,
+      minLengthBars:
+        field === 'automaticTrendLineMinLength'
+          ? numericValue
+          : settings.automaticTrendLineMinLength ?? defaults.automaticTrendLineMinLength,
+      maxLengthBars:
+        field === 'automaticTrendLineMaxLength'
+          ? numericValue
+          : settings.automaticTrendLineMaxLength ?? defaults.automaticTrendLineMaxLength,
+    });
     const nextSettings = {
       period: nextOptions.pivotBars,
       period2: nextOptions.lookbackBars,

@@ -41,8 +41,8 @@ import {
   getIndicatorSettingLabel,
   migrateActiveIndicatorSettings,
   migrateAutomaticTrendLineSettings,
-  AUTOMATIC_TREND_LINE_CHART_MAX_LOOKBACK_BARS,
   AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
+  AUTOMATIC_TREND_LINE_INPUT_LIMITS,
   AUTOMATIC_TREND_LINE_SETTINGS_VERSION,
   normalizeAutomaticTrendLineOptions,
   type Candle,
@@ -1170,8 +1170,9 @@ const automaticTrendLineOptions = {
     `lookback expands to the shortest feasible eight-touch window, got ${normalized.lookbackBars}`,
   );
   assert(
-    normalizeAutomaticTrendLineOptions({ lookbackBars: 99_999 }).lookbackBars === 1500,
-    'trend-line history remains bounded at 1500 bars',
+    normalizeAutomaticTrendLineOptions({ lookbackBars: 99_999 }).lookbackBars ===
+      AUTOMATIC_TREND_LINE_INPUT_LIMITS.lookbackBars.max,
+    'trend-line history remains bounded at every bar a chart pane can hold',
   );
 
   const migratedLegacyDefaults = migrateAutomaticTrendLineSettings({ period2: 250 });
@@ -1876,17 +1877,17 @@ const automaticTrendLineOptions = {
     getIndicatorLegendSuffix(definition, {
       ...definition.defaults,
       period: -10,
-      period2: AUTOMATIC_TREND_LINE_CHART_MAX_LOOKBACK_BARS + 1000,
+      period2: AUTOMATIC_TREND_LINE_INPUT_LIMITS.lookbackBars.max + 1000,
       period3: 99,
       period4: -5,
       multiplier: 99,
-    }) === `2 ${AUTOMATIC_TREND_LINE_CHART_MAX_LOOKBACK_BARS} 8 1 3 ATR`,
+    }) === `2 ${AUTOMATIC_TREND_LINE_INPUT_LIMITS.lookbackBars.max} 8 1 3 ATR`,
     'legend reports the exact bounded values used by the calculator',
   );
   assert(
     getIndicatorLegendSuffix(definition, { ...definition.defaults, period2: 9000 }) ===
       '5 9000 3 3 0.35 ATR',
-    'a lookback past the scanner bound is kept on the chart',
+    'a lookback past the former 1500-bar bound is kept',
   );
 }
 
