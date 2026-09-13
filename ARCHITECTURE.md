@@ -7523,3 +7523,36 @@ from-scratch rebuild of the same series exactly. Both settings sets coexist on o
 distinct suffixed keys; a 4,000-bar request registers nothing and stays on the per-scan path.
 Browser verification drove the scanner UI end to end: the fill notice renders in the informational
 bar rather than the Partial search banner, and clears to "All results loaded".
+
+## Scanner readiness is not a maintenance wait (2026-09-13)
+
+A VM deploy failed with `container scanner-scanner-1 is unhealthy`, and the automatic rollback to
+the previous release failed the same way on an image that had been serving. The scanner's own logs
+showed it starting normally and reaching `acquired worker leadership`; the container was reported
+unhealthy at 32 seconds.
+
+`/health` answers 503 `leadership: waiting` until `workerLeadershipReady` is set, and that flag was
+set last in `onLeadershipStart`. Two unbounded waits sat in front of it. `pg_advisory_lock` blocks
+until the outgoing container's session ends, which is its whole graceful shutdown (20s), and the
+stale-series sweep then groups the entire candle lake — a parallel sequential scan measured at 36ms
+over 233,145 local rows, against a production lake two orders of magnitude larger. The compose
+healthcheck had `interval: 5s`, `timeout: 3s`, `retries: 5` and **no `start_period`**, so probing
+began immediately and the container was condemned at roughly 25–30 seconds. `docker compose up
+--wait` treats the first `unhealthy` as terminal and does not wait for recovery, so a process that
+became healthy seconds later still failed the release — and failed the rollback identically,
+because the code path is the same in both images.
+
+Readiness means this process owns the workers and can answer scans. It does not mean maintenance
+has finished: the sweep only adds rows to a queue the worker is already draining.
+`worker-activation.ts` owns the order — start workers, publish readiness, then sweep — and the
+sweep stays awaited inside the callback rather than detached, because `ScannerWorkerLeader` starts
+its heartbeat only once that callback settles and both run on the one advisory-lock session; a
+detached multi-second scan would queue ahead of a heartbeat that times out in three seconds, and a
+missed heartbeat reads as lost leadership. The compose healthcheck also gains `start_period: 90s`,
+so lock handover from an outgoing container cannot spend the retry budget.
+
+Verified locally: the log order is now `listening` then `acquired worker leadership`, with the
+sweep behind it, where the failing deploy logged the sweep first. A second instance started against
+a held lock reports `leadership: waiting` and flips to `acquired` within three seconds of the
+holder exiting — the deploy's own handover, and the reason the start period is measured against the
+20-second shutdown budget rather than the probe interval.
