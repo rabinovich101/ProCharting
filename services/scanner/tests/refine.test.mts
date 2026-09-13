@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 
 import {
+  AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
+  AUTOMATIC_TREND_LINE_INPUT_LIMITS,
   DEFAULT_SCANNER_FILTERS,
   type ScannerQuery,
   type ScannerRow,
@@ -44,12 +46,15 @@ const candleRows = (symbols: readonly string[], bars: number) =>
   );
 
 let candleReads: number;
+/** Symbols per candle read: one batch holds this many series in memory at once. */
+let candleReadSizes: number[];
 
 const fakeDb = (bars = 400) =>
   ({
     query: async (_text: string, params: unknown[] = []) => {
       candleReads += 1;
       const symbols = params[1] as string[];
+      candleReadSizes.push(symbols.length);
       return { rows: candleRows(symbols, bars) };
     },
   }) as never;
@@ -83,9 +88,28 @@ const trendlineQuery = () =>
     ] as never,
   });
 
+/** The same geometry over the whole chart window: far more history per symbol. */
+const deepTrendlineQuery = () =>
+  query({
+    fieldFilters: [
+      {
+        field: 'trendlineSupportDistance',
+        operator: 'between',
+        value: '-5',
+        valueTo: '5',
+        timeframe: '1D',
+        trendlineOptions: {
+          ...AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
+          lookbackBars: AUTOMATIC_TREND_LINE_INPUT_LIMITS.lookbackBars.max,
+        },
+      },
+    ] as never,
+  });
+
 beforeEach(() => {
   clearScannerRefineCache();
   candleReads = 0;
+  candleReadSizes = [];
 });
 
 test('a query naming no rebuilt condition reports complete coverage and reads no history', async () => {
@@ -128,6 +152,37 @@ test('an expensive condition is truncated, and says so with both numbers', async
   assert.ok(
     warning.includes(result.coverage.evaluated.toLocaleString('en-US')) && warning.includes('1,500'),
     'and carries how many were searched out of how many there were',
+  );
+});
+
+test('a deeper lookback costs more per symbol, so fewer candidates are resolved', async () => {
+  // The cost is the history each request reads, not the number of conditions: charging the
+  // maximum lookback the same as the default window would spend a minute on the request path.
+  const rows = Array.from({ length: 1_500 }, (_unused, index) => row(`S${index}`, 1_000_000 - index));
+  const shallow = await refineScannerRows(fakeDb(800), rows, trendlineQuery(), OPTIONS);
+  clearScannerRefineCache();
+  const deep = await refineScannerRows(fakeDb(800), rows, deepTrendlineQuery(), OPTIONS);
+
+  assert.ok(
+    deep.coverage.evaluated < shallow.coverage.evaluated,
+    'the deeper window exhausts the latency budget sooner',
+  );
+  assert.equal(deep.coverage.complete, false);
+});
+
+test('history batches shrink as the requested lookback grows', async () => {
+  const rows = Array.from({ length: 600 }, (_unused, index) => row(`S${index}`, 1_000_000 - index));
+  await refineScannerRows(fakeDb(10), rows, trendlineQuery(), OPTIONS);
+  const defaultWindow = Math.max(...candleReadSizes);
+  clearScannerRefineCache();
+  candleReadSizes = [];
+  await refineScannerRows(fakeDb(10), rows, deepTrendlineQuery(), OPTIONS);
+  const wholeChart = Math.max(...candleReadSizes);
+
+  assert.equal(defaultWindow, 100, 'the default window still batches 100 symbols per read');
+  assert.ok(
+    wholeChart < defaultWindow,
+    `a 50,000-bar window batches fewer symbols, got ${wholeChart}`,
   );
 });
 

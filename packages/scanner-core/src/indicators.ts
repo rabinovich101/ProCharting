@@ -1521,7 +1521,10 @@ const AUTOMATIC_TREND_LINE_LEGACY_DEFAULT_LINES_PER_SIDE = 2;
 
 export const AUTOMATIC_TREND_LINE_INPUT_LIMITS = {
   pivotBars: { min: 2, max: 20 },
-  lookbackBars: { min: 30, max: 1500 },
+  // Every bar a chart pane can hold (`MAX_CANDLE_SERIES_LENGTH`). The window resolves to
+  // `min(lookbackBars, candles.length)`, so this bounds the request, not the work: the study
+  // reads the history it is actually given.
+  lookbackBars: { min: 30, max: 50_000 },
   minTouches: { min: 2, max: 8 },
   maxLinesPerSide: { min: 1, max: 8 },
   atrTolerance: { min: 0.1, max: 3, step: 0.05 },

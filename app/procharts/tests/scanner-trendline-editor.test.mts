@@ -46,7 +46,7 @@ test('incomplete and out-of-range geometry stays invalid without changing typed 
     ['pivotBars', ''],
     ['pivotBars', '2.5'],
     ['pivotBars', '21'],
-    ['lookbackBars', '1501'],
+    ['lookbackBars', '50001'],
     ['minTouches', '9'],
     ['maxLinesPerSide', '0'],
     ['atrTolerance', '.'],

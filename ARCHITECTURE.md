@@ -2484,6 +2484,21 @@ count**. `refine.ts` sums the measured cost of the conditions a query actually n
 `SCANNER_REFINE_MAX_CANDIDATES` ceiling (2,000) that bounds the candle read itself. A slope or pivot
 scan is therefore still limited by the candidate ceiling; a trend-line scan resolves a few hundred.
 
+The trend-line term is charged per requested bar, not per condition: past the 1,000-bar window it
+was measured on, the geometry is linear in bars, so `refine.ts` scales `COST_PER_SYMBOL_MS.trendline`
+by `requiredTrendlineBars(request) / TRENDLINE_COST_REFERENCE_BARS`, never below 1. A request at or
+under that window costs exactly what it did; the 50 000-bar maximum costs ~50× and resolves down to
+the 200-symbol floor. Charging it flat would have let one such condition hold the request path for
+close to a minute. The floor is still a floor: 200 symbols of very deep history is the one case the
+latency budget cannot shrink further.
+
+History is read in batches sized by the same request. One batch holds `symbols × bars` candles per
+concurrency slot, so `historyBatchSize` is `BATCH_CANDLE_BUDGET` (85,000 candles — the 100 symbols
+it used to batch unconditionally, times the 850-bar default window) divided by the widest requested
+bar count, clamped to 1–100. The default window still batches 100 symbols per read; a 50 000-bar
+lookback batches one. Without that, a deep lookback on a minute timeframe would hold millions of
+candles at once.
+
 The previous design was a single flat 600 for all of them, inherited from `SCANNER_MAX_SLOPE_SYMBOLS`
 — a budget for *per-symbol Alpaca HTTP requests*, from before the path read local Postgres in batched
 lateral joins. It was wrong in both directions at once: it hid ~85% of the market from a slope scan
@@ -3040,6 +3055,13 @@ line extends only through the latest candle. Resistance uses the indicator's pri
 support its secondary colour, while `R3` / `S4` labels and line width expose confirmation count.
 The shared trend-line option normalizer owns the calculator, legend, dialog, and persisted-input
 bounds, so the UI cannot describe or save a value different from the one used in computation.
+`AUTOMATIC_TREND_LINE_INPUT_LIMITS.lookbackBars.max` is 50 000 — every bar a chart pane can hold
+(`MAX_CANDLE_SERIES_LENGTH`) — for the chart and the scanner alike. The window resolves to
+`min(lookbackBars, candles.length)`, so the bound sizes the request and the loaded series sizes the
+work: on the chart the study reads the bars the pane has, growing as the trader scrolls back, and
+no extra candles are fetched for it. The scanner reads `lookbackBars + 100` bars per candidate from
+the lake, so its two budgets scale with the request instead of assuming the default window — see
+_The candidate budget_.
 Saved settings carry a trend-line algorithm version, and each promotion is gated on the version that
 introduced it rather than on "older than current" — a blanket check would re-run every earlier
 promotion on the next bump and overwrite a value the user has since chosen deliberately. Version 2
@@ -7394,9 +7416,12 @@ rejects malformed settings instead of silently clamping them. Default settings s
 existing default synthetic columns and saved filter identities remain compatible.
 
 Custom geometry participates in request deduplication, synthetic columns, service value-cache keys,
-filter identities, result sorting and export resolution. History requests allow 1,600 candles:
-the chart's maximum 1,500-bar lookback plus 100 ATR warmup bars. Existing candidate limits and
-incomplete-history coverage notices still apply; custom settings do not imply complete market history.
+filter identities, result sorting and export resolution. History requests allow the requested
+lookback plus 100 ATR warmup bars, up to 50,100 candles at the shared 50,000-bar maximum. The
+latency budget and the history batch size both scale with that request — see _The candidate budget_
+— so a deep lookback costs candidate coverage rather than request-path time or memory. Existing
+candidate limits and incomplete-history coverage notices still apply; custom settings do not imply
+complete market history.
 
 The `touches` condition tests the latest requested-timeframe candle's high-low range against every
 retained line on the selected side. The `near` condition compares live scanner price with every
