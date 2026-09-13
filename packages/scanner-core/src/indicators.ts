@@ -1641,6 +1641,8 @@ export interface AutomaticTrendLine {
 
 interface AutomaticTrendLineCandidate extends Omit<AutomaticTrendLine, 'values'> {
   candleTouches: number;
+  /** Price is making a contact with this line at the last candle. */
+  live: boolean;
   shallowPair: boolean;
   moveOrigin: boolean;
   established: boolean;
@@ -1663,6 +1665,14 @@ const AUTO_TRENDLINE_MAX_RECOVERED_BREAK_SHARE = 0.1;
 /** Share of both touch sets two candidates must agree on to count as one structure. */
 const AUTO_TRENDLINE_DUPLICATE_TOUCH_SHARE = 0.6;
 const AUTO_TRENDLINE_FAMILY_DEVIATION_ATR = 1.1;
+/** Candles price must be holding the line for a contact still in progress to count as a visit. */
+const AUTO_TRENDLINE_LIVE_VISIT_BARS = 3;
+/**
+ * Share of the contact tolerance a visit still in progress may use. No pivot confirms it, and the
+ * band widens with volatility, so a bar that is merely inside a blown-out band is not evidence of
+ * anything. Requiring it well inside keeps the rule to price that is genuinely on the line.
+ */
+const AUTO_TRENDLINE_LIVE_VISIT_BAND = 0.5;
 
 const medianNumber = (values: number[]): number => {
   if (values.length === 0) return 0;
@@ -1931,6 +1941,49 @@ export const calculateAutomaticTrendLines = (
           });
         });
 
+        // The newest visit can never be a confirmed pivot: the bars that would confirm it have
+        // not formed yet. On a weekly chart that costs a line the very contact price is making,
+        // while the same structure on a daily chart has bars to spare and keeps it -- which is
+        // why the two timeframes disagreed. Only a contact the last candle is still making
+        // counts, so this adds what a reader can see happening, never a guess about a swing.
+        const confirmedTouches = touchClusters.length;
+        const lastCluster = touchClusters[touchClusters.length - 1];
+        const lastProjected = intercept + slope * lastIndex;
+        const lastPenetration =
+          kind === 'support'
+            ? lastProjected - candles[lastIndex].low
+            : candles[lastIndex].high - lastProjected;
+        const lastTolerance = toleranceAt(lastIndex, lastProjected);
+        const live = Math.abs(lastPenetration) <= lastTolerance * AUTO_TRENDLINE_LIVE_VISIT_BAND;
+        if (lastCluster && live) {
+          let visitStart = lastIndex;
+          while (visitStart > lastCluster.endIndex + 1) {
+            const previous = visitStart - 1;
+            const projected = intercept + slope * previous;
+            const penetration =
+              kind === 'support'
+                ? projected - candles[previous].low
+                : candles[previous].high - projected;
+            if (Math.abs(penetration) > toleranceAt(previous, projected)) break;
+            visitStart = previous;
+          }
+          if (
+            visitStart - lastCluster.endIndex > pivotBars + 1 &&
+            lastIndex - visitStart + 1 >= AUTO_TRENDLINE_LIVE_VISIT_BARS
+          ) {
+            touchClusters.push({
+              endIndex: lastIndex,
+              startIndex: visitStart,
+              // Every fit of one path must date this visit identically, or two of them would
+              // stop recognising each other as the same structure.
+              representative: {
+                index: lastIndex,
+                residual: Math.abs(lastPenetration) / lastTolerance,
+              },
+            });
+          }
+        }
+
         if (touchClusters.length < minTouches) continue;
         const touches = touchClusters.map((cluster) => cluster.representative);
         const firstTouch = touches[0];
@@ -2052,6 +2105,7 @@ export const calculateAutomaticTrendLines = (
         candidates.push({
           kind,
           candleTouches,
+          live,
           shallowPair,
           moveOrigin,
           established:
@@ -2069,7 +2123,10 @@ export const calculateAutomaticTrendLines = (
           medianResidual,
           touchSpan,
           softSeverity,
-          touchIndices: touches.map((touch) => touch.index),
+          // Duplicate and family detection compares confirmed swings only: an in-progress visit
+          // starts wherever each fit first reached the line, and letting that differ would stop
+          // two fits of one path recognising each other.
+          touchIndices: touches.slice(0, confirmedTouches).map((touch) => touch.index),
         });
       }
     }
@@ -2177,8 +2234,15 @@ export const calculateAutomaticTrendLines = (
           family.push(other);
         }
       }
+      // Alternate fits of one path are one structure, and which of them is drawn is the whole
+      // question a reader sees. Candle edges alone answer it with the count a line collects by
+      // riding price, which favours a steep fit through a region price has since left over the
+      // boundary price is on now. A contact in progress settles that between fits of one path,
+      // while leaving the choice between different paths to their own evidence.
+      const representative =
+        family.find((member) => member.live && member.touches >= candidate.touches) ?? candidate;
       retained.push({
-        ...candidate,
+        ...representative,
         established: family.some((member) => member.established),
       });
     }

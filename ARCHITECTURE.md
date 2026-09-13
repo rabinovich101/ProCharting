@@ -7416,3 +7416,34 @@ cache isolation, sort/preset round-trips and draft validation. Scanner Playwrigh
 seven inputs, local saved presets, cancellation, coexistence and compact viewports, with CDP runtime
 and unexpected-error checks. The pre-existing missing `mdx/types` application type dependency and
 six pre-existing query-file ESLint non-null assertions remain outside this change.
+
+## Auto trend lines: the contact still in progress (2026-09-13)
+
+A contact counts only once a pivot confirms it, which needs `contactBars` candles after the
+contact. The newest contact therefore never counts, and on a weekly chart that removes the very
+contact price is making: the same structure on a daily chart has five times the bars and keeps it.
+AVGO showed the gap — 1D drew the support price was resting on while 1W drew a steeper fit through
+a region price had already left.
+
+`calculateAutomaticTrendLines` now appends one unconfirmed touch cluster when the last candle is
+itself contacting the line. It is deliberately narrow: the candle must sit within
+`AUTO_TRENDLINE_LIVE_VISIT_BAND` (half) of the contact tolerance rather than merely inside a band
+that volatility has widened, price must have been holding the line for `AUTO_TRENDLINE_LIVE_VISIT_BARS`
+candles, and the visit must start more than a pivot width past the last confirmed contact. Nothing
+else changes: the confirmation delay, the tolerance, the integrity checks and the scoring stand.
+The cluster is dated at the last index so alternate fits of one path date it identically, and
+`touchIndices` keeps only confirmed clusters so duplicate and family detection still compares
+confirmed swings.
+
+Candle-edge consensus then decides which fit of a family is drawn, and that count rewards a line
+for riding price — the steepest fit through a region collects the most edges. A candidate now
+carries `live`, and a family is represented by a live member with at least as many touches as the
+seed, falling back to the seed. The touch requirement is what keeps a currently-touched minor fit
+from displacing a longer structure; the preference applies inside one family only, so the choice
+between different paths still rests on their own evidence.
+
+Measured over the frozen 60-instrument corpus on both timeframes: 699 to 698 displayed lines, the
+same 18 empty contexts and 201 of 244 contexts unchanged. AVGO weekly moves from 390.54 to 358.45,
+matching its own daily value of 357.37. AAOI daily moves from 99.32 to 103.89, the fit its last
+low of 104.08 rests on. Every other frozen expectation — ON daily and weekly, WDC daily and weekly,
+VST daily and weekly — is unchanged.
