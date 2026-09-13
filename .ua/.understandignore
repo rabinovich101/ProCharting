@@ -1,0 +1,51 @@
+# .understandignore — patterns for files/dirs to exclude from analysis
+# Syntax: same as .gitignore (globs, # comments, ! negation, trailing / for dirs)
+# Built-in defaults already exclude: node_modules/, .git/, dist/, build/, *.lock, *.min.js
+
+# --- Generated output from other tooling (no architectural value) ---
+graphify-out/
+.codegraph/
+.serena/
+.ruff_cache/
+.claude/
+.cache/
+.cursor/
+.playwright-mcp/
+
+# --- Secrets / local env (must never enter the graph) ---
+.env
+.env.local
+.env.*.local
+client_secret*.json
+
+# --- Build + editor artifacts ---
+*.tsbuildinfo
+.tsbuildinfo
+.DS_Store
+*.swp
+*.swo
+npm-debug.log*
+pnpm-debug.log*
+app/procharts/package-lock.json
+app/procharts/public/_pagefind/
+infra/kubernetes/overlays/.render.*/
+benchmark-results/
+.nyc_output/
+
+# --- Static binary assets (images, cursors, fonts) ---
+app/procharts/public/
+*.png
+*.cur
+*.ico
+*.woff
+*.woff2
+
+# --- Ad-hoc backtest result dumps (data only, not code) ---
+app/mcp-adaptive-swing-2026/
+app/mcp-backtest-2026-07/
+
+# --- Captured benchmark evidence dumps (generated measurements, not source) ---
+# Methodology/findings .md files are kept; only the raw data dumps are excluded.
+docs/benchmarks/**/*.jsonl
+docs/benchmarks/**/*.json
+docs/qa/**/*.jsonl
