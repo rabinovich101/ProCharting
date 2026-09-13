@@ -1072,6 +1072,62 @@ const computeById = (definitionId: string, settings: Record<string, unknown> = {
 
 // ---------- automatic trend lines ----------
 
+{
+  // The earlier cycle peaked higher, but the current decline starts at bar 100.
+  // The later local line has fewer edge contacts and must not displace that origin.
+  const swingHighs: Array<[number, number]> = [
+    [0, 110], [20, 160], [60, 60], [100, 140], [120, 100], [140, 126],
+    [160, 80], [180, 105], [200, 70], [220, 94], [240, 55], [260, 80],
+    [280, 45], [300, 67], [320, 35], [340, 40],
+  ];
+  const fallingFixture: Candle[] = Array.from({ length: 341 }, (_unused, index) => {
+    const nextSwingIndex = Math.max(1, swingHighs.findIndex(([bar]) => bar >= index));
+    const [fromIndex, fromHigh] = swingHighs[nextSwingIndex - 1];
+    const [toIndex, toHigh] = swingHighs[nextSwingIndex];
+    const high = fromHigh + ((toHigh - fromHigh) * (index - fromIndex)) / (toIndex - fromIndex);
+    return {
+      time: Date.UTC(2024, 0, 1) + index * 86_400_000,
+      open: high - 2,
+      high,
+      low: high - 3,
+      close: high - 2,
+      volume: 1_000,
+    };
+  });
+  for (const kind of ['resistance', 'support'] as const) {
+    const fixture = kind === 'resistance' ? fallingFixture : fallingFixture.map((candle) => ({
+      ...candle,
+      open: 300 - candle.open,
+      high: 300 - candle.low,
+      low: 300 - candle.high,
+      close: 300 - candle.close,
+    }));
+    const lines = calculateAutomaticTrendLines(fixture, {
+      pivotBars: 5,
+      lookbackBars: 750,
+      minTouches: 3,
+      maxLinesPerSide: 1,
+      atrTolerance: 0.35,
+    });
+    const line = lines.find((candidate) => candidate.kind === kind);
+    assert(line !== undefined, `${kind}: the current move has a confirmed trend line`);
+    if (!line) continue;
+    const pivotPrice = kind === 'resistance' ? fixture[100].high : fixture[100].low;
+    assert(
+      line.firstIndex === 100 && line.anchorIndices[0] === 100,
+      `${kind}: the move-origin pivot wins over a later local line and an older cycle extreme`,
+    );
+    assert(
+      close(line.intercept + line.slope * 100, pivotPrice),
+      `${kind}: the trend line starts exactly at the move-origin candle wick`,
+    );
+    assert(
+      line.touches >= 4,
+      `${kind}: the origin line retains more edge contacts than the three-touch local line`,
+    );
+  }
+}
+
 const makeTrendChannel = (count: number, slope: number, scale = 1): Candle[] => {
   const start = Date.UTC(2024, 0, 1);
 

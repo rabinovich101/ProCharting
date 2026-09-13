@@ -1642,6 +1642,7 @@ export interface AutomaticTrendLine {
 interface AutomaticTrendLineCandidate extends Omit<AutomaticTrendLine, 'values'> {
   candleTouches: number;
   shallowPair: boolean;
+  moveOrigin: boolean;
   established: boolean;
   currentValue: number;
   medianResidual: number;
@@ -1657,6 +1658,8 @@ const AUTO_TRENDLINE_RECOVERY_TOLERANCE_ATR = 0.35;
 const AUTO_TRENDLINE_MAX_EXCURSION_ATR = 1.5;
 const AUTO_TRENDLINE_MAX_DETACHMENT_ATR = 12;
 const AUTO_TRENDLINE_MAX_DETACHED_SHARE = 0.25;
+/** A recovered trend must remain a price boundary for most of its history. */
+const AUTO_TRENDLINE_MAX_RECOVERED_BREAK_SHARE = 0.1;
 /** Share of both touch sets two candidates must agree on to count as one structure. */
 const AUTO_TRENDLINE_DUPLICATE_TOUCH_SHARE = 0.6;
 const AUTO_TRENDLINE_FAMILY_DEVIATION_ATR = 1.1;
@@ -1707,6 +1710,21 @@ const boundAutomaticTrendLinePivots = <T extends { index: number }>(pivots: T[])
   }
 
   return [...sampledOlder, ...recent].sort((a, b) => a.index - b.index);
+};
+
+/** Finds the extreme starting the latest sequence of lower highs or higher lows. */
+const findTrendMoveOrigin = (
+  pivots: ReadonlyArray<{ index: number; price: number }>,
+  kind: AutomaticTrendLineKind,
+): number => {
+  let origin = pivots[pivots.length - 1];
+  if (!origin) return -1;
+  for (let index = pivots.length - 2; index >= 0; index -= 1) {
+    const previous = pivots[index];
+    if (kind === 'resistance' ? previous.price < origin.price : previous.price > origin.price) break;
+    origin = previous;
+  }
+  return origin.index;
 };
 
 /**
@@ -1796,6 +1814,13 @@ export const calculateAutomaticTrendLines = (
     return nearby >= minimumAgreement;
   };
   const pivots = calculatePivotPointsHighLow(candles, pivotBars, pivotBars);
+  // Coarser daily pivots expose the weekly-scale move while keeping anchors on actual wicks.
+  const majorPivotBars = pivotBars * (inferIntervalMs(candles) < 7 * DAY_MS ? 5 : 1);
+  const majorPivots = calculatePivotPointsHighLow(candles, majorPivotBars, majorPivotBars);
+  const moveOriginsByKind = {
+    resistance: findTrendMoveOrigin(majorPivots.highs, 'resistance'),
+    support: findTrendMoveOrigin(majorPivots.lows, 'support'),
+  };
   const anchorsByKind: Record<AutomaticTrendLineKind, Array<{ index: number; price: number }>> = {
     resistance: pivots.highs.filter((pivot) => pivot.index >= lookbackStart),
     support: pivots.lows.filter((pivot) => pivot.index >= lookbackStart),
@@ -1822,6 +1847,10 @@ export const calculateAutomaticTrendLines = (
   const buildCandidates = (kind: AutomaticTrendLineKind): AutomaticTrendLineCandidate[] => {
     const consensusContacts = contactsByKind[kind];
     const strongAnchors = boundAutomaticTrendLinePivots(anchorsByKind[kind]);
+    const origin = anchorsByKind[kind].find((pivot) => pivot.index === moveOriginsByKind[kind]);
+    // Keep the move's actual extreme even when historical sampling would skip it.
+    if (origin && !strongAnchors.some((pivot) => pivot.index === origin.index))
+      strongAnchors.push(origin);
     const strongIndices = new Set(strongAnchors.map((pivot) => pivot.index));
     // Steep trends can have repeated shallow pullbacks without any full-strength pivot. Keep
     // the full confirmation delay and a bounded recent supplement, rather than lowering the
@@ -1858,6 +1887,9 @@ export const calculateAutomaticTrendLines = (
         }
 
         const shallowPair = !strongIndices.has(first.index) || !strongIndices.has(second.index);
+        const moveOrigin =
+          moveOriginsByKind[kind] === first.index &&
+          (kind === 'resistance' ? slope < 0 : slope > 0);
         // A shallow pivot may define a line only where directional drift is substantial
         // relative to the anchor's volatility; ordinary ranges use the strict pivot set.
         if (shallowPair && Math.abs(slope) * pivotBars < atrAt(first.index) * 0.5) continue;
@@ -1917,6 +1949,9 @@ export const calculateAutomaticTrendLines = (
         let candleTouches = 0;
         let detachedBars = 0;
         let consecutiveCloseExcursions = 0;
+        let recovered = false;
+        let hadBreak = false;
+        let breachedBars = 0;
         let invalid = false;
         const maximumConsecutiveCloseExcursions = Math.min(5, pivotBars);
 
@@ -1938,6 +1973,7 @@ export const calculateAutomaticTrendLines = (
             kind === 'support' ? projected - candle.close : candle.close - projected;
           const wickPenetration =
             kind === 'support' ? projected - candle.low : candle.high - projected;
+          recovered = closePenetration <= recoveryTolerance;
 
           // A few endpoint contacts cannot validate a line detached from price for much of
           // its life. Moderate rallies/corrections and long gaps in contacts remain allowed.
@@ -1952,18 +1988,25 @@ export const calculateAutomaticTrendLines = (
           if (Math.abs(wickPenetration) <= toleranceAt(index, projected)) candleTouches += 1;
 
           if (wickPenetration > AUTO_TRENDLINE_MAX_EXCURSION_ATR * atr) {
-            invalid = true;
-            break;
+            hadBreak = true;
+            if (!moveOrigin) {
+              invalid = true;
+              break;
+            }
           }
 
           consecutiveCloseExcursions =
             closePenetration > recoveryTolerance ? consecutiveCloseExcursions + 1 : 0;
           if (consecutiveCloseExcursions > maximumConsecutiveCloseExcursions) {
-            invalid = true;
-            break;
+            hadBreak = true;
+            if (!moveOrigin) {
+              invalid = true;
+              break;
+            }
           }
 
           if (wickPenetration > recoveryTolerance) {
+            breachedBars += 1;
             severitySum += clampValue((wickPenetration - recoveryTolerance) / atr, 0, 1);
           }
           evaluatedBars += 1;
@@ -1971,6 +2014,8 @@ export const calculateAutomaticTrendLines = (
 
         if (
           invalid ||
+          (hadBreak && !recovered) ||
+          (hadBreak && breachedBars > evaluatedBars * AUTO_TRENDLINE_MAX_RECOVERED_BREAK_SHARE) ||
           evaluatedBars === 0 ||
           detachedBars > Math.max(pivotBars * 4, touchSpan * AUTO_TRENDLINE_MAX_DETACHED_SHARE)
         )
@@ -2008,8 +2053,9 @@ export const calculateAutomaticTrendLines = (
           kind,
           candleTouches,
           shallowPair,
+          moveOrigin,
           established:
-            !shallowPair &&
+            (!shallowPair || moveOrigin) &&
             second.index - first.index >= establishedPairSpan &&
             touchSpan >= establishedTouchSpan,
           touches: touches.length,
@@ -2033,6 +2079,7 @@ export const calculateAutomaticTrendLines = (
     const strictCandidates = candidates.filter((candidate) => !candidate.shallowPair);
     const supportedCandidates = candidates.filter(
       (candidate) =>
+        candidate.moveOrigin ||
         !candidate.shallowPair ||
         !strictCandidates.some((existing) => {
           const start = Math.max(candidate.firstIndex, existing.firstIndex);
@@ -2146,6 +2193,20 @@ export const calculateAutomaticTrendLines = (
         right.candleTouches - left.candleTouches,
     );
     if (ranked.length < 2) return ranked;
+    // Prefer the move origin only when both swing and candle-edge evidence support the change.
+    let primary = ranked[0];
+    for (const candidate of ranked) {
+      if (
+        candidate.moveOrigin &&
+        Number(candidate.established) >= Number(primary.established) &&
+        candidate.touches >= primary.touches &&
+        candidate.touchSpan >= primary.touchSpan &&
+        candidate.candleTouches > primary.candleTouches
+      )
+        primary = candidate;
+    }
+    ranked.splice(ranked.indexOf(primary), 1);
+    ranked.unshift(primary);
 
     // Alternate fits may miss one another's strict contacts. Compare their shared swings
     // with each candle's own ATR, without widening discovery or changing an isolated fit.

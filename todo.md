@@ -6429,3 +6429,55 @@ with shared numerical contracts in scanner-core; ARCHITECTURE.md and the design 
 Task changes are committed and pushed on codex/scanner-auto-trendline-settings. Temporary browser
 images, traces and test servers are cleaned. Existing user edits and .env are preserved. This task
 updates the branch; it does not deploy production.
+# Auto Trend Line move origins — 2026-09-12
+
+- [x] Reproduce the ADBE daily/weekly pivot-origin mismatch and inspect edge contacts.
+- [x] Keep significant move pivots available and select the valid line with the most edge touches.
+- [x] Add mirrored high/low regressions and verify existing chart/scanner cases.
+- [x] Check daily/weekly rendering with Playwright and browser diagnostics.
+- [x] Update architecture and review notes, commit, push, and clean task artifacts.
+
+## Review
+
+`calculateAutomaticTrendLines` now identifies the origin of the current move from a coarser
+confirmed pivot set: five times the configured pivot strength on subweekly bars, the configured
+strength on weekly and longer bars. Walking back through the latest lower-high sequence gives the
+highest origin, higher lows give the lowest origin. That pivot is kept as an anchor when historical
+sampling would drop it, so the anchor cap moves from 64 to 65 per side. A descending resistance or
+ascending support anchored there may survive one historical break once the latest close is back
+inside the fixed 0.35 ATR recovery band and no more than 10% of its evaluated candles pierce that
+band. Ranking prefers an origin fit only when it has more candle-edge contacts and no fewer swing
+touches, no shorter confirmed span, and no weaker establishment than the current leader. No ticker,
+exchange, or timeframe branch was added, and settings, tolerances, and the chart/scanner boundary
+are unchanged.
+
+ADBE daily and weekly resistance now begins on the February 2024 high of 638.25 instead of the
+2021 peak of 699.54, projecting 252.38 daily and 251.93 weekly.
+
+Validation: 119,319 indicator checks pass; 39 shared trend-line regressions pass, including the
+seven new ADBE origin cases (daily, mirrored support, 0.01x/10x scaling, a still-open break that
+must not restore the line, the stale August weekly fixture, the September weekly recovery, and
+duplicate-session independence) and the two mirrored synthetic origin cases in the indicator suite.
+Scanner trend-line options/editor (15) and the shared indicator catalog pass. All eight Auto TL
+Playwright cases pass, including a new ADBE case that adds Pivot Points High Low and compares the
+painted resistance start with the 638.25 label on daily and weekly: start x matches the label to
+0.01 px and start y sits exactly the label's seven-pixel offset below it, on the wick. CDP reported
+no exceptions and no page or console errors.
+
+A 122-fixture paired comparison at default and screenshot settings reports no cap violations and no
+fixture losing a line: 21 of 122 default cases and 13 of 122 screenshot cases change geometry, with
+nine and six gaining lines and none losing any. The seven replaced geometries are nearby alternate
+fits with the same or more touches. Median calculation time moves from 2.975 ms to 3.183 ms
+(defaults) and 4.373 ms to 4.637 ms (screenshot), about 7% slower for the extra pivot pass.
+
+Shared-core TypeScript passes with `--strict`. The application typecheck still reports only the
+pre-existing missing `mdx/types` in `mdx-components.tsx`. `packages/scanner-core/src/indicators.ts`
+keeps its ten pre-existing lint errors, all before the edited section, with none in the change; the
+`.mts` test files are outside the app tsconfig, so typed linting cannot parse them, as with the
+existing `automatic-trend-consensus.test.mts`. The e2e spec lints clean.
+
+Frozen ADBE fixtures are screenshot regressions, not certified market data: the daily snapshot
+contains two rows for September 8, and the weekly snapshot ends before the September recovery, so
+the recovered weekly cases aggregate deduplicated daily sessions to Monday UTC. Temporary
+benchmark scripts, logs, and Playwright screenshots were removed after verification. This updates
+the branch; it does not deploy production.
