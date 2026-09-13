@@ -2961,14 +2961,22 @@ It describes currently valid support/resistance geometry, not historical trading
 Lines use bar indices, matching equal-width chart candles across market closures.
 
 Candidate discovery keeps at most 40 full-strength pivots per side: the latest 24 plus 16
-sampled older pivots. A bounded supplement of at most 24 recent shallow pivots catches steep
+sampled older pivots, plus the current move's origin if sampling omitted it. A bounded supplement
+of at most 24 recent shallow pivots catches steep
 trends whose pullbacks never become full-strength extrema. These use
 `max(2, floor(pivotBars / 2))` strength, wait the full configured confirmation delay, and can
 anchor only when slope drift over `pivotBars` exceeds half an ATR at the first anchor.
-A shallow fit is discarded if an existing full-strength fit already covers that path.
-At most 64 anchors per side keep pair generation bounded; no ticker, exchange, or timeframe
-branches enter the math. Invalid OHLC, insufficient data, and flat data without pivots yield
+A shallow fit is discarded if an existing full-strength fit already covers that path, except
+when it starts at the current move's origin. At most 65 anchors per side keep pair generation
+bounded. Invalid OHLC, insufficient data, and flat data without pivots yield
 no forced lines. Scaling, additive rebasing, negative prices, and calendar gaps are supported.
+
+Move origins use the same confirmed high/low pivot calculation as the Pivot Points High Low
+indicator. On subweekly bars, five times the configured pivot strength identifies larger swings;
+weekly and longer bars use the configured strength. This is a coarser pivot window, not a separate
+weekly data request. Walking back through the latest lower-high sequence identifies its highest
+origin; higher lows identify the lowest origin. The origin must remain inside the requested
+lookback and the precise line still passes through actual chart-candle wicks.
 
 Full-strength pairs count contacts from `max(2, ceil(pivotBars / 2))` extrema; supplemental
 pairs count the shallow set with the full confirmation delay. Nearby contacts form independent
@@ -2981,7 +2989,12 @@ length settings constrain first-to-last confirmed touches, excluding the project
 Contacts use ATR14 with configurable tolerance (default 0.35 ATR). Break rules remain independent
 of that setting: a wick beyond 1.5 ATR invalidates the line, as do more than
 `min(5, pivotBars)` consecutive closes beyond the fixed 0.35 ATR recovery band. Smaller recovered
-excursions reduce integrity. Validation covers every candle from the earliest contact through
+excursions reduce integrity. A descending resistance or ascending support anchored at the current
+move origin may recover a larger historical break once the latest close returns within that band
+on the valid side. No more than 10% of its evaluated candles may pierce the fixed wick recovery
+band; the ordinary touch, distance, freshness, and detachment checks still apply. This allows a
+temporary break without accepting a line repeatedly drawn through price. Validation covers every
+candle from the earliest contact through
 the current bar. A line also fails if more than `max(4 * pivotBars, 25% of confirmed span)` bars
 within that span lie over 12 local ATR away. This rejects ancient-to-recent endpoint coincidences
 without rejecting long contact gaps alone. Projection age cannot exceed the larger of its
@@ -2996,8 +3009,12 @@ across a shared formation span lie within one ATR, and overlap covers half the l
 Bounded transitive grouping still requires overlap with the winner's evidence, preserving
 independent shelves, converging lines, and later accelerations. One most-supported representative
 survives per family. Families containing a full-strength fit with established pair/span coverage
-receive display capacity before newly discoverable short/shallow families; quality orders each
-group. This retains major paths while allowing short structures into available slots. Explicit
+receive display capacity before newly discoverable short/shallow families; a move-origin fit can
+also establish the path using a confirmed shallow second anchor. Quality orders each group.
+An origin-based line can become the primary line only if it has more candle-edge contacts, at
+least as many independent swing touches, at least the same confirmed span, and no weaker
+establishment than the leading line. Other independent families keep their quality ranking.
+This retains major paths while allowing short structures into available slots. Explicit
 length bounds select the desired scale without changing scanner defaults.
 
 Previously separate families receive a final consolidation pass using confirmed contacts within
@@ -3012,6 +3029,11 @@ mapping to consolidated representatives, so merging duplicates reduces the visib
 filling the released slots with weaker paths. Isolated fits, strict touch tolerance, and saved
 settings remain unchanged. Frozen ON daily/weekly fixtures cover the April 2025 origin and the
 daily-to-weekly chart switch alongside the existing AAOI/WDC/VST regressions.
+ADBE regressions cover the February 2024 high at 638.25, mirrored support, scaling, and recovered
+versus still-open breaks. Its frozen weekly fixture ends before the September recovery, so the
+recovered weekly test aggregates the complete daily fixture after deduplicating trading dates.
+Playwright compares the rendered trend-line start with the Pivot Points High Low label on both
+daily and weekly charts. The shared calculator keeps scanner geometry consistent with the chart.
 The strongest configurable number of lines per side is rendered through the existing
 `IndicatorLineSeries` contract: values stay null before the earliest accepted touch and the exact
 line extends only through the latest candle. Resistance uses the indicator's primary colour,

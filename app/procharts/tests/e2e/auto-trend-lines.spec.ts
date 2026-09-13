@@ -72,6 +72,11 @@ const installMocks = async (page: Page) => {
       endpoints.delete(this);
       originalBeginPath.call(this);
     };
+    const originalMoveTo = prototype.moveTo;
+    prototype.moveTo = function (x, y) {
+      endpoints.set(this, { startX: x, startY: y, endX: x, endY: y });
+      originalMoveTo.call(this, x, y);
+    };
     const originalLineTo = prototype.lineTo;
     prototype.lineTo = function (x, y) {
       paths.set(this, (paths.get(this) ?? 0) + 1);
@@ -93,6 +98,7 @@ const installMocks = async (page: Page) => {
         counts.set(this, {});
         this.canvas.dataset.e2eTrendStrokes = '{}';
         this.canvas.dataset.e2eTrendPaths = '[]';
+        this.canvas.dataset.e2ePivotLabels = '{}';
       }
       originalFillRect.call(this, x, y, width, height);
     };
@@ -425,7 +431,7 @@ const openFrozenStock = async (page: Page, symbol: string, interval: '1d' | '1w'
       ),
     )
     .toBeCloseTo(fixture.bars.at(-1)?.[4] ?? Number.NaN, 2);
-  return { errors };
+  return { errors, fixture };
 };
 
 test('WDC weekly draws the recent rising support shown in the manual reference', async ({
@@ -539,6 +545,133 @@ test('ON keeps one rising support with candle-local ATR tolerance across daily a
   const metrics = await devtools.send('Performance.getMetrics');
   await testInfo.attach('on-trend-devtools', {
     body: JSON.stringify({ exceptions, errors, metrics: metrics.metrics }),
+    contentType: 'application/json',
+  });
+  await devtools.detach();
+  expect(exceptions).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('ADBE daily and weekly resistance starts at the major pivot high', async ({
+  page,
+}, testInfo) => {
+  const devtools = await page.context().newCDPSession(page);
+  const exceptions: string[] = [];
+  devtools.on('Runtime.exceptionThrown', ({ exceptionDetails }) => {
+    exceptions.push(exceptionDetails.exception?.description ?? exceptionDetails.text);
+  });
+  await devtools.send('Runtime.enable');
+  await devtools.send('Performance.enable');
+  await page.addInitScript(() => {
+    const prototype = CanvasRenderingContext2D.prototype;
+    const originalFillText = prototype.fillText;
+    prototype.fillText = function (text, x, y, maxWidth) {
+      if (
+        this.canvas.classList.contains('chart-canvas') &&
+        this.textAlign === 'center' &&
+        ['#f23645', '#089981'].includes(String(this.fillStyle)) &&
+        /^\d+\.\d+$/.test(text)
+      ) {
+        const labels = JSON.parse(this.canvas.dataset.e2ePivotLabels ?? '{}');
+        labels[text] = { x, y };
+        this.canvas.dataset.e2ePivotLabels = JSON.stringify(labels);
+      }
+      Reflect.apply(
+        originalFillText,
+        this,
+        maxWidth === undefined ? [text, x, y] : [text, x, y, maxWidth],
+      );
+    };
+  });
+  const { errors, fixture } = await openFrozenStock(page, 'ADBE', '1d');
+  // The stored weekly fixture ends August 31; aggregate daily bars to include the September recovery.
+  const weeklyBars = new Map<number, number[]>();
+  const sessions = new Set<number>();
+  for (const [time, open, high, low, close, volume] of fixture.bars) {
+    const date = new Date(time);
+    const session = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+    // The snapshot contains a second September 8 row with an off-session timestamp.
+    if (sessions.has(session)) continue;
+    sessions.add(session);
+    const week = session - ((date.getUTCDay() + 6) % 7) * 86_400_000;
+    const candle = weeklyBars.get(week);
+    if (candle) {
+      candle[2] = Math.max(candle[2], high);
+      candle[3] = Math.min(candle[3], low);
+      candle[4] = close;
+      candle[5] += volume;
+    } else {
+      weeklyBars.set(week, [week, open, high, low, close, volume]);
+    }
+  }
+  const settings = await openSettings(page);
+  await settings.getByLabel('Pivot strength', { exact: true }).fill('9');
+  await settings.getByLabel('Lookback bars', { exact: true }).fill('1500');
+  await settings.getByLabel('Lines per side', { exact: true }).fill('2');
+  await settings.getByRole('button', { name: 'Ok', exact: true }).click();
+  await page.getByRole('button', { name: 'Indicators, 3 active', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Indicators, metrics, and strategies' });
+  await picker.getByRole('searchbox', { name: 'Search indicators' }).fill('Pivot Points High Low');
+  await picker.getByRole('menuitemcheckbox', { name: /^Pivot Points High Low/ }).click();
+  await picker.getByRole('button', { name: 'Close indicators' }).click();
+  const canvas = page.locator('canvas.chart-canvas');
+  const observations = [];
+
+  for (const interval of ['1d', '1w'] as const) {
+    if (interval === '1w') {
+      await page.route('**/api/stocks?**', async (route) => {
+        const url = new URL(route.request().url());
+        const endTime = Number(url.searchParams.get('endTime') ?? Infinity);
+        const startTime = Number(url.searchParams.get('startTime') ?? 0);
+        await route.fulfill({
+          json: [...weeklyBars.values()].filter((bar) => bar[0] <= endTime && bar[0] >= startTime),
+        });
+      });
+      await page.getByRole('button', { name: 'Timeframe', exact: true }).click();
+      await page.locator('#timeframe-menu [data-menu-value="1w"]').click();
+    }
+    await expect(canvas).toHaveAttribute('aria-label', `ADBE ${interval} chart pane 1`);
+    const bounds = await canvas.boundingBox();
+    if (!bounds) throw new Error('The ADBE chart has no visible canvas.');
+    await page.mouse.move(bounds.x + bounds.width * 0.9, bounds.y + bounds.height * 0.5);
+    for (let step = 0; step < (interval === '1d' ? 4 : 1); step += 1) {
+      await page.mouse.wheel(0, 300);
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+    }
+    await page.mouse.move(0, 0);
+    await expect.poll(async () => (await paintedTrendPaths(page)).length).toBeGreaterThan(0);
+    const paths = await paintedTrendPaths(page);
+    const pivots = JSON.parse((await canvas.getAttribute('data-e2e-pivot-labels')) ?? '{}') as Record<
+      string,
+      { x: number; y: number }
+    >;
+    const peak = pivots['638.25'];
+    expect(peak).toBeDefined();
+    const resistance = paths.find(
+      (path) => path.color === '#f23645' && Math.abs(path.startX - peak.x) < 2,
+    );
+    if (!resistance) throw new Error('ADBE resistance does not start at the 638.25 pivot high.');
+    // Pivot labels sit seven pixels above the wick; the trend must begin on the wick itself.
+    expect(Math.abs(resistance.startY - peak.y - 7)).toBeLessThan(2);
+    expect(resistance.endY).toBeGreaterThan(resistance.startY);
+    observations.push({
+      interval,
+      values: await legendRow(page).locator('.indicator-legend-value').allTextContents(),
+      paths,
+      pivots,
+    });
+    await page.screenshot({ path: `test-results/auto-trend-lines/adbe-${interval}-pivots.png` });
+  }
+  const metrics = await devtools.send('Performance.getMetrics');
+  await testInfo.attach('adbe-trend-devtools', {
+    body: JSON.stringify({
+      weeklySource:
+        'Monday-UTC OHLCV aggregation of session-deduplicated frozen ADBE-1d.json through 2026-09-11',
+      observations,
+      exceptions,
+      errors,
+      metrics: metrics.metrics,
+    }),
     contentType: 'application/json',
   });
   await devtools.detach();
