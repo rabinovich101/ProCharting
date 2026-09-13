@@ -2965,7 +2965,13 @@ sampled older pivots, plus the current move's origin if sampling omitted it. A b
 of at most 24 recent shallow pivots catches steep
 trends whose pullbacks never become full-strength extrema. These use
 `max(2, floor(pivotBars / 2))` strength, wait the full configured confirmation delay, and can
-anchor only when slope drift over `pivotBars` exceeds half an ATR at the first anchor.
+anchor only when slope drift across the anchor pair exceeds half an ATR at the first anchor. The
+drift floor spans the pair rather than one `pivotBars` window because a trend covers the same
+ground on every timeframe while a lower one spreads it over proportionally more bars and a bar's
+range shrinks only with the square root of that; a per-window floor is therefore about 2.2 times
+harder on daily bars than on weekly ones for the same structure. A shallow pair that clears the
+pair-wide floor but not the per-window one is admitted only if its price record shows no break at
+all — the recovered-break tolerance below does not apply to it.
 A shallow fit is discarded if an existing full-strength fit already covers that path, except
 when it starts at the current move's origin. At most 65 anchors per side keep pair generation
 bounded. Invalid OHLC, insufficient data, and flat data without pivots yield
