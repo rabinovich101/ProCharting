@@ -65,6 +65,7 @@ import { formatCompact } from '@/features/chart/lib/number-format';
 import { getFibRenderModel } from '@/features/chart/lib/painters/fib-model';
 import { getPatternRenderModel } from '@/features/chart/lib/painters/pattern-model';
 import { isDailyPlusTimeframe } from '@/features/chart/lib/timeframes';
+import type { LineProbeSegment } from '@/features/chart/lib/line-probe';
 import {
   TEXT_DRAWING_CARD_BORDER,
   getTextDrawingRenderModel,
@@ -120,13 +121,19 @@ export interface DrawingSurfacePaintEnv {
   timeframe: string;
   drawingPriceLabels: Array<{ y: number; price: number; color: string; selected: boolean }>;
   drawingTimeLabels: Array<{ x: number; time: number; color: string }>;
+  /**
+   * Also hand back the straight lines these drawings painted, for the hovered-line value probe.
+   * Off by default: the probe only needs them while the pointer idles over the plot, and the
+   * geometry is re-derived, not free.
+   */
+  collectProbeSegments?: boolean;
 }
 
 // Paints every drawing that belongs to one surface — the price pane
 // (surfaceId null) or a separate indicator sub-pane (surfaceId = indicator id).
 // Extracted verbatim from drawChart so the price chart and the indicator panes
 // share a single painter for all drawing tools.
-export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv) => {
+export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSegment[] => {
   const {
     ctx,
     paneIndex,
@@ -149,6 +156,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv) => {
     timeframe,
     drawingPriceLabels,
     drawingTimeLabels,
+    collectProbeSegments = false,
   } = env;
   const logicalIndexForDrawingAnchor = (anchor: ChartDrawingAnchor) =>
     getDrawingAnchorLogicalIndex(anchor, candles, intervalMs);
@@ -1820,4 +1828,40 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv) => {
       true
     );
   }
+
+  if (!collectProbeSegments) return [];
+
+  // Every straight line these drawings put on the surface, in the same screen space they were
+  // stroked in. Fib levels and pattern legs come from their own models because
+  // `getDrawingRenderedSegments` deliberately returns nothing for them. Vertical lines are left
+  // in: the probe drops them itself, since it is the thing that knows a column has no value.
+  const probeSegments: LineProbeSegment[] = [];
+  visiblePaneDrawings.forEach((drawing) => {
+    const points = drawing.anchors.map(pointForDrawingAnchor);
+    if (points.length < getRequiredDrawingAnchorCount(drawing.kind)) return;
+
+    // The drawing's own colour at full strength, not its stroke colour: the probe is a
+    // highlight, and a line set to 30% opacity still deserves a legible dot.
+    const color = drawing.color;
+    if (isFibDrawingTool(drawing.kind)) {
+      getFibRenderModel(drawing, points, chartArea).lines.forEach((line) => {
+        probeSegments.push({ start: line.start, end: line.end, color: line.color });
+      });
+      return;
+    }
+    if (isPatternDrawingTool(drawing.kind)) {
+      getPatternRenderModel(drawing, points, chartArea).lines.forEach((line) => {
+        probeSegments.push({ start: line.start, end: line.end, color: line.color });
+      });
+      return;
+    }
+
+    getDrawingRenderedSegments(drawing, points, chartArea).forEach((segment) => {
+      if (segment.muted) return;
+
+      probeSegments.push({ start: segment.start, end: segment.end, color });
+    });
+  });
+
+  return probeSegments;
 };

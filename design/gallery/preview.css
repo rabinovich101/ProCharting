@@ -4111,3 +4111,15 @@ html, body {
 .pc-plot-style-trigger.is-active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 .pc-plot-style-trigger:focus-visible, .pc-plot-style-trigger.is-focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .pc-plot-style-trigger:disabled { opacity: 0.45; cursor: default; }
+
+/* Hovered-line value probe — the dot the pointer puts on a line, in the hovered
+ * candle's column, and the chip naming the value the line carries there.
+ * Floating chrome inside the plot: it rounds and lifts, and every colour is either
+ * the plot ground or the line's own. --probe-line is set per example. */
+.pc-probe-stage { background: var(--surface-0); border: 1px solid var(--border-subtle); font-family: var(--font-ui); height: 190px; position: relative; overflow: hidden; width: 340px; --probe-line: var(--accent); }
+.pc-probe-columns { background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--border-subtle) 55%, transparent) 0 1px, transparent 1px 28px); inset: 0; position: absolute; }
+.pc-probe-line { background: var(--probe-line); height: 2px; left: 0; position: absolute; right: 0; transform-origin: left center; }
+.pc-probe-column { background: color-mix(in srgb, var(--probe-line) 30%, transparent); bottom: 0; position: absolute; top: 0; width: 1px; }
+.pc-probe-dot { background: var(--probe-line); border: 2px solid var(--surface-0); border-radius: 50%; height: 11px; position: absolute; transform: translate(-50%, -50%); width: 11px; }
+.pc-probe-chip { align-items: center; background: color-mix(in srgb, var(--surface-0) 92%, transparent); border: 1px solid color-mix(in srgb, var(--probe-line) 72%, transparent); border-radius: var(--radius-xs); box-shadow: 0 1px 6px color-mix(in srgb, var(--surface-0) 55%, transparent); color: var(--text-strong); display: inline-flex; font-size: 11px; font-weight: 400; height: 18px; line-height: 1; padding: 0 6px; position: absolute; transform: translateY(-50%); white-space: nowrap; }
+.pc-probe-chip.is-flipped { transform: translate(-100%, -50%); }

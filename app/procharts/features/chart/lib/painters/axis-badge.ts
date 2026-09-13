@@ -48,7 +48,7 @@ const digitCentreCache = new Map<string, number>();
  * has a comma below the baseline and `78790` does not, so measuring the real string
  * would bounce the value up and down as the price ticks.
  */
-const getDigitCentreOffset = (ctx: CanvasRenderingContext2D) => {
+export const getDigitCentreOffset = (ctx: CanvasRenderingContext2D) => {
   const cached = digitCentreCache.get(ctx.font);
   if (cached !== undefined) return cached;
 

@@ -2224,6 +2224,40 @@ of day to show: it is stamped at the session open, so a clock there reported `16
 bar covering the whole of Friday, and disagreed with the date-only tick it was covering.
 Intraday keeps `Sep 5, 16:30` — there the clock *is* the bar.
 
+### Hovered-line value probe (`probe-dot`, `probe-chip`)
+
+> Drawn in `gallery/components/line-probe.html`.
+
+Every line on the plot answers the pointer with the value it carries at the bar being
+hovered: user drawings (trend line, ray, extended line, horizontal line and ray, channels,
+fib levels, pattern legs) and indicator plots alike, on the price pane and on indicator
+sub-panes.
+
+**The dot is in the candle's column, never under the pointer.** A 7px core of the line's
+own colour inside a 2px ring of the plot ground (`{colors.surface-0}`), placed where the
+line crosses the hovered bar's column. Reading it off the pointer's own x would answer a
+price between two bars, which is not a price the chart has. One dot at a time: the probe
+follows the bar the crosshair is on.
+
+**The value is read back through the surface's scale, not interpolated between anchors.**
+A trend line is stroked straight in screen space, so on a logarithmic or percent scale its
+value at a bar is whatever the axis would read at that y. Interpolating the two anchor
+prices would label a different line than the one being pointed at.
+
+**The chip is floating chrome, so it rounds and lifts.** 18px tall, `{radii.xs}`, plot
+ground at 92% with a 1px hairline of the line's colour at 72%, ink `{colors.text-strong}`,
+value at 11px/400 with 6px of side padding, on a 6px shadow. It sits 9px clear of the dot
+so it never covers the value it labels, and flips to the dot's left rather than being
+clamped once it would cross the price scale.
+
+**The type matches the price scale, not the 12px/700 chrome rule.** The chip is a number
+and it reads beside axis ticks; matching the ticks is what keeps a value from appearing to
+change as the eye moves between them.
+
+**Absent while something else owns the pointer** — a drawing tool armed, a drawing or the
+chart being dragged, the pointer off the plot. Vertical lines never answer it: a bar column
+of a vertical line has no single value to name.
+
 ## Workbench — full-page surfaces
 
 > Drawn in `gallery/components/workbench.html`, `data-table.html`, `metrics.html`,

@@ -1,3 +1,61 @@
+# Hovered line value probe (2026-09-13)
+
+## Goal
+
+Hovering any line on the chart puts a small dot on that line inside the hovered candle's
+column, labelled with the value the line carries at that bar. Covers user drawings
+(trend line, ray, extended line, horizontal line/ray, channels, fib levels, pattern legs)
+and indicator plot lines, on the price pane and on indicator sub-panes.
+
+Read as: one dot at a time, snapped to the candle column under the pointer -- not a dot on
+every bar at once.
+
+## Plan
+
+- [x] `features/chart/lib/line-probe.ts`: segment/column geometry, indicator-line segment collection.
+- [x] `features/chart/lib/painters/line-probe.ts`: the dot + value label.
+- [x] `paintDrawingsOnSurface` returns the line segments it painted when asked.
+- [x] Price pane: collect overlay indicator segments, merge, probe, paint inside the plot clip.
+- [x] Indicator sub-pane canvas: same, in the pane's value space.
+- [x] Suppress while a drawing tool is armed, during a drag, and off the plot area.
+- [x] Design: gallery page + DESIGN.md entry for the probe dot/label.
+- [x] Unit tests for the geometry.
+- [x] Browser verification in both themes.
+
+## Review
+
+`line-probe.ts` holds the geometry and `painters/line-probe.ts` the paint; neither knows
+about React, candles or prices. `paintDrawingsOnSurface` gained one optional flag and a
+return value, so the probe reuses the painter's own anchor projection rather than a second
+copy of it; fib levels and pattern legs come from their render models, which
+`getDrawingRenderedSegments` deliberately skips.
+
+The probe is computed at paint time out of `paneHoverStatesRef`, not stored as hover state.
+A pointer move already marks the chart dirty, so reading it in the frame keeps the dot
+consistent with the geometry that frame was drawn with, and adds no React work.
+
+The value is the line's y read back through the surface's own scale, never an interpolation
+of the anchor prices: trend lines are stroked straight in screen space, so on a logarithmic
+or percent scale the two disagree. Vertical segments are refused — a bar column of a
+vertical line has no single value. Indicator plots answer only in styles that stroke a
+connected path; histogram, columns, dots and cross are per-bar marks, and `breakBefore` and
+null values are honoured so the probe never answers where no stroke exists.
+
+One `tests/tsconfig.json` was added (`jsx: react-jsx`) because the drawing modules reach
+`drawing-tool-catalog.tsx` through `drawing-tools`, which tsx could not transform under the
+app's `jsx: preserve`. That was why no test had ever imported the drawing geometry.
+
+Verified against live BTCUSDT 1D on a local dev server, in both themes, with an in-page
+magnifier: trend line (`68,351.82`), horizontal line (`71,808.36`, matching its own axis
+badge), the SMA 20 price overlay (`64,104.22`, matching the legend's `64.1K`), and the RSI
+14 sub-pane (`47.66`, matching the pane legend's `47.66`). 12 new geometry tests pass; SNR
+(37), indicators (39), drawing storage (17) and chart alerts are unchanged; typecheck and
+lint are clean.
+
+Not covered: shape outlines (rectangle, triangle, circle) and `computed.segments`
+divergence connectors do not answer the probe. They are closed figures and point-to-point
+annotations rather than lines carrying a value per bar.
+
 # Auto Trend Line full-universe scan, restored and made deployable (2026-09-13)
 
 ## Problem

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Hovered-line value probe — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Hovered-line value probe</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section">
+    <h2>probe-dot — 7px core, 2px ground ring, in the hovered candle's column</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-probe-stage">
+          <div class="pc-probe-columns"></div>
+          <span class="pc-probe-line" style="top: 62%; transform: rotate(-9deg)"></span>
+          <span class="pc-probe-column" style="left: 141px"></span>
+          <span class="pc-probe-dot" style="left: 141px; top: 50%"></span>
+          <span class="pc-probe-chip" style="left: 150px; top: 50%">78,745.33</span>
+        </div>
+        <span class="spec-tag">trend line — the dot is in the column, not under the pointer</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-probe-stage" style="--probe-line: var(--chart-bear)">
+          <div class="pc-probe-columns"></div>
+          <span class="pc-probe-line" style="top: 44%"></span>
+          <span class="pc-probe-column" style="left: 85px"></span>
+          <span class="pc-probe-dot" style="left: 85px; top: 44%"></span>
+          <span class="pc-probe-chip" style="left: 94px; top: 44%">76,000.00</span>
+        </div>
+        <span class="spec-tag">horizontal line — same chip, the line's own colour on the hairline</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-probe-stage" style="--probe-line: var(--chart-bull)">
+          <div class="pc-probe-columns"></div>
+          <span class="pc-probe-line" style="top: 55%; transform: rotate(6deg)"></span>
+          <span class="pc-probe-column" style="left: 309px"></span>
+          <span class="pc-probe-dot" style="left: 309px; top: 52%"></span>
+          <span class="pc-probe-chip is-flipped" style="left: 300px; top: 52%">79,310.44</span>
+        </div>
+        <span class="spec-tag">near the scale — the chip flips left rather than covering the line it labels</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      The dot is 7px of the line's colour inside a 2px ring of the plot ground
+      (<code>--surface-0</code>), so it separates from the line it sits on whatever colour that
+      line is. Its x is always a candle column: the probe reads the line where the hovered bar
+      is, never where the pointer happens to be between bars.
+    </p>
+  </section>
+
+  <section class="spec-section">
+    <h2>probe-chip — 18px, <code>--radius-xs</code>, plot ground at 92%, line-coloured hairline</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-probe-stage" style="height: 92px">
+          <span class="pc-probe-chip" style="left: 24px; top: 50%">78,745.33</span>
+        </div>
+        <span class="spec-tag">rest — Rubik 11px/400, ink <code>--text-strong</code>, 6px side padding</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-probe-stage" style="height: 92px; --probe-line: var(--chart-bear)">
+          <span class="pc-probe-chip" style="left: 24px; top: 50%">62.41</span>
+        </div>
+        <span class="spec-tag">indicator pane — the pane's value, formatted by that pane's own scale</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      Floating chrome, so it rounds (<code>--radius-xs</code>) and lifts on a 6px shadow — the
+      only rounded chrome inside the plot besides the drawing handles. It sits 9px clear of the
+      dot so it never covers the value it labels, and flips to the dot's left rather than being
+      clamped once it would cross the price scale. The type matches the price scale
+      (Rubik 11px/400), not the 12px/700 chrome rule: the chip is a number, and it reads next
+      to axis ticks.
+    </p>
+  </section>
+
+  <section class="spec-section">
+    <h2>When it is absent</h2>
+    <p class="spec-note">
+      No probe while a drawing tool is armed, while a drawing or the chart is being dragged, or
+      when the pointer is off the plot — the probe is a reading affordance, and those states are
+      already saying something else. Vertical lines never answer it: a column of a vertical line
+      has no single value to name.
+    </p>
+  </section>
+
+  <script src="../preview.js"></script>
+</body>
+</html>
