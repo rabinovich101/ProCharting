@@ -8,24 +8,36 @@ import {
   scannerMultiTimeframeLevelColumn,
   stripScannerLocalFilters,
   SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
+  collectScannerTrendlineRequests,
   collectScannerVolumeLevelRequests,
   isScannerExtremeField,
   isScannerPrecomputedExtremePeriod,
   scannerExtremePeriodOf,
+  requiredTrendlineBars,
   scannerMacdDivergenceColumn,
   scannerSupertrendAgeColumn,
   scannerSupertrendDirectionColumn,
   scannerSupertrendTimeframes,
+  scannerTrendlineColumns,
+  scannerTrendlineReadyColumn,
   scannerVolumeLevelColumn,
+  normalizeAutomaticTrendLineOptions,
+  type AutomaticTrendLineOptions,
   type ScannerQuery,
   type ScannerRow,
+  type ScannerTrendlineRequest,
 } from '../../../packages/scanner-core/src/index.ts';
 
 import { selectFundamentalsFreshness, type Db, type DbQueryExecutor } from './db.ts';
-import { SCANNER_TIMEFRAME_TO_INTERVAL, type Venue } from './intervals.ts';
+import { SCANNER_TIMEFRAME_TO_INTERVAL, type Interval, type Venue } from './intervals.ts';
 import { refineScannerRows, type RefineCoverage } from './refine.ts';
 import { clearScannerCustomExtremeCache, enrichScannerCustomExtremes } from './price-extremes.ts';
 import { loadScannerBaseRows, loadScannerTechnicals } from './rows.ts';
+import {
+  enqueueTrendlineSweep,
+  registerTrendlineSettingSets,
+  trendlineSetKey,
+} from './trendline-settings.ts';
 
 export class ScanValidationError extends Error {}
 export class ScanUnavailableError extends Error {}
@@ -44,6 +56,12 @@ export interface ScanOptions {
   refineConcurrency: number;
   refineMaxCandidates: number;
   refinePendingAfterMs?: number;
+  /** Auto Trend Line settings sets one venue/interval may keep in the snapshot at once. */
+  trendlineMaxSets: number;
+  /** How long an unused settings set stays in the snapshot before it stops being refreshed. */
+  trendlineSettingsTtlMs: number;
+  /** The widest history a settings set may ask the snapshot for; past it the set stays per-scan. */
+  trendlineSnapshotMaxBars: number;
 }
 
 export interface ScanCoverage {
@@ -208,6 +226,67 @@ const collectPrecomputedVolumeLevelColumns = (
 };
 
 /**
+ * The Auto Trend Line settings sets this scan can be answered from the snapshot.
+ *
+ * Two things disqualify a set. An interval the snapshot does not maintain has no row to carry the
+ * values, and a lookback wider than the snapshot's bar cap would cost the refresh worker more per
+ * symbol than a whole sweep can afford -- 50,000 bars is about 300ms each. Both fall back to the
+ * per-scan path, which caps the candidates and says so.
+ */
+const snapshotTrendlineRequests = (
+  fieldFilters: ScannerQuery['fieldFilters'],
+  options: Pick<ScanOptions, 'maintainedIntervals' | 'trendlineSnapshotMaxBars'>,
+): ScannerTrendlineRequest[] =>
+  collectScannerTrendlineRequests(fieldFilters).filter((request) => {
+    const interval = SCANNER_TIMEFRAME_TO_INTERVAL[request.timeframe];
+    return (
+      interval !== undefined &&
+      options.maintainedIntervals.includes(interval) &&
+      requiredTrendlineBars([request]) <= options.trendlineSnapshotMaxBars
+    );
+  });
+
+/**
+ * Registers the settings sets this scan reads, and returns the ones the snapshot will carry.
+ *
+ * The write is on the read path on purpose: a person discovers settings by trying them, and the
+ * alternative is asking them to declare a set somewhere before a scan can use it. A set already
+ * registered costs one touch, which is also what keeps it ahead of the eviction line. A set the
+ * registry could not keep is simply absent from the answer, and its condition stays per-scan.
+ */
+const registerScanTrendlineSettings = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  requests: readonly ScannerTrendlineRequest[],
+  options: Pick<ScanOptions, 'trendlineMaxSets' | 'trendlineSettingsTtlMs'>,
+): Promise<ScannerTrendlineRequest[]> => {
+  const byInterval = new Map<Interval, AutomaticTrendLineOptions[]>();
+  for (const request of requests) {
+    const interval = SCANNER_TIMEFRAME_TO_INTERVAL[request.timeframe];
+    if (interval === undefined) continue;
+    const group = byInterval.get(interval) ?? [];
+    group.push(normalizeAutomaticTrendLineOptions(request.options ?? {}));
+    byInterval.set(interval, group);
+  }
+  const served = new Set<string>();
+  for (const [interval, sets] of byInterval) {
+    const { registered, active } = await registerTrendlineSettingSets(db, venue, interval, sets, {
+      maxSets: options.trendlineMaxSets,
+      idleTtlMs: options.trendlineSettingsTtlMs,
+    });
+    for (const signature of active) served.add(`${interval}${signature}`);
+    // A set nothing has computed yet has to reach every series, not only the ones whose candles
+    // happen to move next. On a closed market that difference is the whole universe. Repeated
+    // sweeps cost no more than one: the refresh queue is keyed by the series, so it coalesces.
+    if (registered.length > 0) await enqueueTrendlineSweep(db, venue, interval);
+  }
+  return requests.filter((request) => {
+    const interval = SCANNER_TIMEFRAME_TO_INTERVAL[request.timeframe];
+    return interval !== undefined && served.has(trendlineSetKey(interval, request.options));
+  });
+};
+
+/**
  * Runs one scan entirely against local data.
  *
  * Filtering, sorting and pagination are `applyScannerQuery` -- the same function the app has always
@@ -258,10 +337,16 @@ export const runScan = async (
     warnings.push(message);
   }
 
-  // Supertrend, the MACD pivot divergence and the volume-scored S/R levels live in the snapshot, so
-  // they are fetched as ordinary technical columns rather than rebuilt per scan.
-  // `collectScannerIndicatorColumns` does not know about them -- they are not indicator fields -- so
-  // their columns are added here.
+  // Supertrend, the MACD pivot divergence, the volume-scored S/R levels and the Auto Trend Lines
+  // live in the snapshot, so they are fetched as ordinary technical columns rather than rebuilt per
+  // scan. `collectScannerIndicatorColumns` does not know about them -- they are not indicator
+  // fields -- so their columns are added here.
+  const trendlineRequests = await registerScanTrendlineSettings(
+    db,
+    options.venue,
+    snapshotTrendlineRequests(query.fieldFilters, options),
+    options,
+  );
   const columns = [
     ...collectScannerIndicatorColumns(query.fieldFilters),
     ...collectScannerMacdDivergenceRequests(query.fieldFilters).map((request) =>
@@ -269,6 +354,7 @@ export const runScan = async (
     ),
     ...collectPrecomputedSupertrendColumns(query.fieldFilters),
     ...collectPrecomputedVolumeLevelColumns(query.fieldFilters),
+    ...trendlineRequests.flatMap((request) => scannerTrendlineColumns(request)),
   ];
   const technicals = await loadScannerTechnicals(
     db,
@@ -307,13 +393,16 @@ export const runScan = async (
   const defaultSnrRequests = collectScannerMultiTimeframeLevelRequests(query.fieldFilters).filter(
     (request) => request.period === Number(SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT),
   );
+  // The rows every other condition already keeps. Both the SNR and the trend-line coverage counts
+  // are about these, so the pass runs at most once.
+  let strippedCandidates: ScannerRow[] | undefined;
+  const candidatesWithoutLocalFilters = (): ScannerRow[] =>
+    (strippedCandidates ??= filterScannerRows(rows, {
+      ...query,
+      fieldFilters: stripScannerLocalFilters(query.fieldFilters),
+    }));
   const defaultSnrCandidates =
-    defaultSnrRequests.length === 0
-      ? []
-      : filterScannerRows(rows, {
-          ...query,
-          fieldFilters: stripScannerLocalFilters(query.fieldFilters),
-        });
+    defaultSnrRequests.length === 0 ? [] : candidatesWithoutLocalFilters();
   const defaultSnrMissing = defaultSnrCandidates.filter((row) =>
     defaultSnrRequests.some((request) =>
       ['srMultiTimeframeResistanceDistance', 'srMultiTimeframeSupportDistance'].some((field) => {
@@ -333,6 +422,30 @@ export const runScan = async (
   };
   if (defaultSnrMissing > 0) {
     const message = `SNR levels are still being calculated for ${defaultSnrMissing} of ${defaultSnrCandidates.length} candidates. Results are incomplete until the snapshot refresh finishes.`;
+    if (options.strict) throw new ScanUnavailableError(message);
+    warnings.push(message);
+  }
+
+  // Trend-line values reach a row through the snapshot, so a row can be waiting for its first
+  // computation -- on a newly registered settings set, every row is. The ready marker is what
+  // separates that from a stock the geometry searched and found no line on: without it a filling
+  // sweep would read as "no matches" instead of "not searched yet".
+  const trendlineCandidates = trendlineRequests.length === 0 ? [] : candidatesWithoutLocalFilters();
+  const trendlinePending = trendlineCandidates.filter((row) =>
+    trendlineRequests.some(
+      (request) =>
+        !Number.isFinite(
+          row.technicals?.[scannerTrendlineReadyColumn(request.timeframe, request.options)],
+        ),
+    ),
+  ).length;
+  const trendlineCoverage: RefineCoverage = {
+    candidates: trendlineCandidates.length,
+    evaluated: trendlineCandidates.length - trendlinePending,
+    complete: trendlinePending === 0,
+  };
+  if (trendlinePending > 0) {
+    const message = `Auto trend lines are being calculated for ${trendlinePending} of ${trendlineCandidates.length} candidates. Results are incomplete until the snapshot refresh finishes.`;
     if (options.strict) throw new ScanUnavailableError(message);
     warnings.push(message);
   }
@@ -357,6 +470,10 @@ export const runScan = async (
     complete: options.strict,
     maxCandidates: options.refineMaxCandidates,
     pendingAfterMs: options.refinePendingAfterMs,
+    snapshotTrendlineSignatures: trendlineRequests.flatMap((request) => {
+      const interval = SCANNER_TIMEFRAME_TO_INTERVAL[request.timeframe];
+      return interval === undefined ? [] : [trendlineSetKey(interval, request.options)];
+    }),
   });
   warnings.push(...refined.warnings);
 
@@ -389,11 +506,16 @@ export const runScan = async (
       localSeries: {
         ...(refined.coverage.candidates > 0
           ? refined.coverage
-          : defaultSnrCoverage.candidates > 0
-            ? defaultSnrCoverage
-            : extremes.coverage),
+          : trendlineCoverage.candidates > 0
+            ? trendlineCoverage
+            : defaultSnrCoverage.candidates > 0
+              ? defaultSnrCoverage
+              : extremes.coverage),
         complete:
-          refined.coverage.complete && extremes.coverage.complete && defaultSnrCoverage.complete,
+          refined.coverage.complete &&
+          extremes.coverage.complete &&
+          defaultSnrCoverage.complete &&
+          trendlineCoverage.complete,
       },
     },
   };

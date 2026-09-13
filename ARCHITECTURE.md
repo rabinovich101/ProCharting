@@ -7479,3 +7479,47 @@ same 18 empty contexts and 201 of 244 contexts unchanged. AVGO weekly moves from
 matching its own daily value of 357.37. AAOI daily moves from 99.32 to 103.89, the fit its last
 low of 104.08 rests on. Every other frozen expectation — ON daily and weekly, WDC daily and weekly,
 VST daily and weekly — is unchanged.
+
+## Auto trend lines reach every stock (2026-09-13)
+
+Auto Trend Line conditions were rebuilt per request in `services/scanner/src/refine.ts`, under a
+1.5-second CPU budget divided by the measured per-symbol cost. That cost scales with the requested
+lookback — 4.72 ms/symbol at the shipped 750 bars and 10.44 ms at 1500, measured on the frozen
+61-symbol daily corpus — so a scan reported "evaluated on the 284 most-traded of 12,956 candidates"
+and the figure moved with the settings. No request-path budget reaches the universe: a full pass at
+those settings is 61–135 seconds of single-threaded work plus a candle read proportional to it.
+The candidate order is traded value, which biases the market rather than sampling it.
+
+Trend lines therefore join Supertrend, the MACD pivot divergence and the volume-scored S/R levels
+in the snapshot. They differ from those three in exposing settings, so the snapshot holds the sets
+scans ask for rather than one value: `public.scanner_trendline_settings` (migration 031) records a
+`(venue, interval, signature, options)` set, `runScan` registers what its filters name, and the
+refresh worker computes every registered set for each series it touches. The signature is
+`scannerTrendlineOptionsSuffix()` — empty for shipped defaults — which is already part of the stored
+column key, so a registry row names exactly the keys it produces and default-settings scans keep the
+bare `ATLR`/`ATLS` columns and saved filter identities they had.
+
+Three bounds keep the worker's per-series cost finite. `SCANNER_TRENDLINE_MAX_SETS` (4) caps active
+sets per venue/interval, evicting least recently used; `SCANNER_TRENDLINE_SETTINGS_TTL_MS` (7 days)
+drops sets nothing scans with; `SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS` (2,000) refuses a lookback whose
+sweep would cost hours — the chart's 50,000-bar maximum is ~300 ms/symbol — and leaves it on the
+per-scan path with its existing candidate cap and notice. A newly registered set re-queues every
+series of its interval from `scanner_metrics`, because on a closed market the series whose candles
+move next is no series at all. The worker reads the widest history any registered set needs and each
+set computes from its own `requiredTrendlineBars` slice, so a stored value is identical to the one a
+per-scan rebuild produced.
+
+`scannerTrendlineValues` writes a ready marker (`ATLOK<signature>`) whenever the geometry ran, lines
+or none. A stock with no valid trend line and a stock the sweep has not reached both store no level,
+and without the marker a filling set would read as "no matches" instead of "not searched yet".
+`runScan` counts candidates missing the marker and discloses fill progress; strict exports and jobs
+refuse while filling, as they do for SNR. The truncation warning no longer applies to trend lines at
+all.
+
+Verified against the local lake (57 daily symbols, 118,005 candles): a custom 1500-bar set reported
+0 of 51 candidates on registration, then 51 of 51 complete with 31 matches once the sweep drained,
+with no partial-search notice at any point. All 486 stored values across 46 symbols matched a
+from-scratch rebuild of the same series exactly. Both settings sets coexist on one row under
+distinct suffixed keys; a 4,000-bar request registers nothing and stays on the per-scan path.
+Browser verification drove the scanner UI end to end: the fill notice renders in the informational
+bar rather than the Partial search banner, and clears to "All results loaded".

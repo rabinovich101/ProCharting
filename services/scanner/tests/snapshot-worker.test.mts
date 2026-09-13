@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { SCANNER_ALGO_VERSION } from '../../../packages/scanner-core/src/index.ts';
+import {
+  AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
+  SCANNER_ALGO_VERSION,
+} from '../../../packages/scanner-core/src/index.ts';
 import { drainSnapshotQueue } from '../src/snapshot-worker.ts';
+import { clearTrendlineSettingsCache } from '../src/trendline-settings.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -28,7 +32,12 @@ interface Recorded {
   tailLimits: Array<number | null>;
 }
 
-const fakeDb = (queue: Array<{ venue: string; symbol: string; interval: string }>, bars: Record<string, number>) => {
+const fakeDb = (
+  queue: Array<{ venue: string; symbol: string; interval: string }>,
+  bars: Record<string, number>,
+  trendlineSets: Array<{ signature: string; options: Record<string, number> }> = [],
+) => {
+  clearTrendlineSettingsCache();
   const recorded: Recorded = {
     claims: 0,
     upserted: [],
@@ -50,6 +59,9 @@ const fakeDb = (queue: Array<{ venue: string; symbol: string; interval: string }
         return { rows: claimed, rowCount: claimed.length };
       }
       if (text.includes('market_candle_revisions')) return { rows: [{ revision: 42 }] };
+      if (text.includes('from public.scanner_trendline_settings')) {
+        return { rows: trendlineSets, rowCount: trendlineSets.length };
+      }
       if (text.includes('max(high) as high')) {
         recorded.extremeIntervals.push(String(params[2]));
         return { rows: (params[1] as string[]).map((symbol) => ({ symbol, high: 999, low: 3 })) };
@@ -230,4 +242,38 @@ test('a first-day listing receives OHLC and SNR without invented history-depende
   assert.equal(values.SMA50, undefined);
   assert.equal(values.change, undefined);
   assert.equal(values.change_abs, undefined);
+});
+
+test('every registered trend-line settings set is computed for the series being refreshed', async () => {
+  const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1d' }], { AAPL: 300 }, [
+    { signature: '', options: { ...AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS } },
+    { signature: '@7:750:3:3:0.35:0:0', options: { ...AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS, pivotBars: 7 } },
+  ]);
+  await drainSnapshotQueue(db as never, OPTIONS);
+  const [row] = db.recorded.upserted;
+  const values = row.values as Record<string, number>;
+  // The marker, not a level: a ramp has no trend line to find, and the scan has to be able to tell
+  // that apart from a series the snapshot has not reached yet.
+  assert.equal(values.ATLOK, 1);
+  assert.equal(values['ATLOK@7:750:3:3:0.35:0:0'], 1);
+});
+
+test('an unregistered settings set costs the refresh nothing', async () => {
+  const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1d' }], { AAPL: 300 });
+  await drainSnapshotQueue(db as never, OPTIONS);
+  const values = db.recorded.upserted[0].values as Record<string, number>;
+  assert.equal(
+    Object.keys(values).some((key) => key.startsWith('ATL')),
+    false,
+  );
+});
+
+test('a set whose lookback outruns the snapshot window widens the history read', async () => {
+  const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1h' }], { AAPL: 300 }, [
+    { signature: '@5:1500:3:3:0.35:0:0', options: { ...AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS, lookbackBars: 1_500 } },
+  ]);
+  await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1h'] });
+  // 1,500 lookback plus the ATR warmup. Reading only the snapshot's own 1,000 would silently
+  // compute a different geometry from the one a per-scan rebuild produced.
+  assert.deepEqual(db.recorded.tailLimits, [1_600]);
 });
