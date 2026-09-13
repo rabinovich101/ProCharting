@@ -419,6 +419,13 @@ import {
   drawSteppedOrMarkerLine,
 } from '@/features/chart/lib/painters/series';
 import { paintDrawingsOnSurface } from '@/features/chart/lib/painters/drawings';
+import {
+  collectIndicatorGuideLines,
+  collectIndicatorLineSegments,
+  collectIndicatorSegmentLines,
+  probeLineSegments,
+} from '@/features/chart/lib/line-probe';
+import { drawLineProbe } from '@/features/chart/lib/painters/line-probe';
 import { clipToPlotArea, isVerticalPlotStrokeVisible } from '@/features/chart/lib/plot-geometry';
 import { getFibRenderModel, hitTestFibRenderModel } from '@/features/chart/lib/painters/fib-model';
 import {
@@ -5545,7 +5552,22 @@ function ChartWorkspaceContent() {
 
     // Drawings that live on this indicator pane render above the plots, inside
     // the same plot clip — mirroring the price pane painter.
-    paintDrawingsOnSurface({
+    const probePointer = getLineProbePointer(paneIndex, indicator.id);
+    const probeColumnIndex = probePointer ? getLineProbeColumnIndex(probePointer.x, chartArea, viewRange) : null;
+    const probeIndicatorSegments =
+      probeColumnIndex === null
+        ? []
+        : [
+            ...collectIndicatorLineSegments(computed.lines, probeColumnIndex, xForIndex, valueToY),
+            // The pane's own straight lines: divergence connectors, and the 30/70-style bands,
+            // which are horizontal lines of this indicator exactly like a drawn one.
+            ...collectIndicatorSegmentLines(computed.segments, xForIndex, valueToY),
+            // `palette.text`, not the faint `gridStrong` these are stroked in: like a drawing's
+            // own colour, the probe takes a legible highlight, not the line's own alpha.
+            ...collectIndicatorGuideLines(computed.guideLines, chartArea, valueToY, palette.text),
+          ];
+
+    const drawingProbeSegments = paintDrawingsOnSurface({
       ctx,
       paneIndex,
       surfaceId: indicator.id,
@@ -5567,7 +5589,29 @@ function ChartWorkspaceContent() {
       timeframe,
       drawingPriceLabels: indicatorDrawingValueLabels,
       drawingTimeLabels: indicatorDrawingTimeLabels,
+      collectProbeSegments: probePointer !== null,
     });
+
+    if (probePointer && probeColumnIndex !== null) {
+      const probe = probeLineSegments(
+        [...drawingProbeSegments, ...probeIndicatorSegments],
+        probePointer,
+        xForIndex(probeColumnIndex),
+        { spanPadding: candleSpacing / 2 }
+      );
+      if (probe) {
+        drawLineProbe({
+          ctx,
+          probe,
+          // This pane's value scale is linear, so the inverse of `valueToY` is the whole story.
+          label: formatIndicatorNumber(
+            maxValue - ((probe.y - chartArea.top) / Math.max(1, chartArea.height)) * valueRange
+          ),
+          chartArea,
+          palette,
+        });
+      }
+    }
     ctx.restore();
 
     const definition = getIndicatorDefinition(indicator.definitionId);
@@ -10380,6 +10424,38 @@ function ChartWorkspaceContent() {
     return null;
   };
 
+  /**
+   * Where the hovered-line value probe should read a surface, or null when nothing should be
+   * probed: a drawing tool is armed, a drag owns the pointer, or the pointer is not resting on
+   * this surface's plot. Read at paint time so the dot always agrees with the frame it lands in.
+   */
+  const getLineProbePointer = (paneIndex: number, indicatorId: string | null) => {
+    if (activeDrawingTool) return null;
+    if (drawingDragRef.current.mode !== 'none') return null;
+    if (dragStateRef.current.mode !== 'none') return null;
+
+    const hoverState = paneHoverStatesRef.current[paneIndex];
+    if (!hoverState || hoverState.pointerArea !== 'plot') return null;
+    if ((hoverState.indicatorId ?? null) !== indicatorId) return null;
+    if (hoverState.pointerX === null || hoverState.pointerY === null) return null;
+
+    return { x: hoverState.pointerX, y: hoverState.pointerY };
+  };
+
+  /**
+   * The bar column the probe reads, in the surface's own geometry. Same rule as the crosshair
+   * snap, including past the last candle: a ray extended into the future is still a line with a
+   * value in every column it crosses.
+   */
+  const getLineProbeColumnIndex = (pointerX: number, chartArea: ChartCanvasArea, viewRange: ViewRange) => {
+    const rawIndex =
+      viewRange.startIndex +
+      clamp((pointerX - chartArea.left) / Math.max(1, chartArea.width), 0, 1) * viewRange.candlesPerView;
+    const firstColumn = Math.floor(viewRange.startIndex);
+
+    return clamp(Math.floor(rawIndex), firstColumn, Math.max(firstColumn, Math.ceil(viewRange.endIndex) - 1));
+  };
+
   const updatePaneHoverAtPoint = (
     paneIndex: number,
     x: number,
@@ -13106,7 +13182,26 @@ function ChartWorkspaceContent() {
 
     drawPriceReferenceLines(chromeEnv);
 
-    paintDrawingsOnSurface({
+    const probePointer = getLineProbePointer(paneIndex, null);
+    const probeColumnIndex = probePointer ? getLineProbeColumnIndex(probePointer.x, chartArea, viewRange) : null;
+    // Overlay indicator plots are lines on this surface too, so they answer the probe alongside
+    // the drawings. Skipped for the non-standard styles, which do not paint them.
+    const probeIndicatorSegments =
+      probeColumnIndex === null || isNonStandardChartStyle
+        ? []
+        : visiblePriceIndicators.flatMap((indicator) => {
+            const computed = activeIndicatorSeries[indicator.id];
+            if (!computed) return [];
+
+            return [
+              ...collectIndicatorLineSegments(computed.lines, probeColumnIndex, xForIndex, priceToY),
+              // Overlays stroke their connectors on this surface too. Guide lines are not
+              // painted on the price pane, so there are none here to answer.
+              ...collectIndicatorSegmentLines(computed.segments, xForIndex, priceToY),
+            ];
+          });
+
+    const drawingProbeSegments = paintDrawingsOnSurface({
       ctx,
       paneIndex,
       surfaceId: null,
@@ -13128,7 +13223,39 @@ function ChartWorkspaceContent() {
       timeframe: pane.timeframe,
       drawingPriceLabels,
       drawingTimeLabels,
+      collectProbeSegments: probePointer !== null,
     });
+
+    if (probePointer && probeColumnIndex !== null) {
+      const probe = probeLineSegments(
+        [...drawingProbeSegments, ...probeIndicatorSegments],
+        probePointer,
+        xForIndex(probeColumnIndex),
+        // Half a bar of slack: pointing at the last pixel of a line must still read its
+        // endpoint, not blank out because the column sits just past it.
+        { spanPadding: candleSpacing / 2 }
+      );
+      if (probe) {
+        drawLineProbe({
+          ctx,
+          probe,
+          // The line's y read back through this pane's own scale, so a log or percent scale
+          // labels what the axis would label there.
+          label: formatPriceForScale(
+            scaleValueToPrice(
+              chartYToPrice(probe.y, activePriceRange, chartArea, invertPriceScale),
+              priceScaleMode,
+              priceScaleBase
+            ),
+            priceScaleMode,
+            priceScaleBase,
+            priceDecimals
+          ),
+          chartArea,
+          palette,
+        });
+      }
+    }
     ctx.restore();
 
     const paintedBadgeBands = drawPriceAxisLabels(chromeEnv);

@@ -1,3 +1,124 @@
+# Hovered line value probe: landed and extended to every line (2026-09-14)
+
+## Problem
+
+The feature did not work in the app because it had never been merged. Its only commit,
+`7083110`, sat alone on `feat/hovered-line-value-probe`, four commits behind `main`, and
+nothing on `main` contained `features/chart/lib/line-probe.ts`.
+
+The code itself was sound: cherry-picked onto `main` it conflicted only in `todo.md`,
+typechecked, passed its 12 geometry tests, and answered on the first hover in the browser.
+The earlier session's screenshots had looked dead because a hidden Browser pane freezes the
+chart's rAF paint loop, not because the probe was broken.
+
+Three kinds of line still did not answer, and all three are named in the request:
+indicator connectors (`computed.segments` -- the trend lines a divergence plot draws),
+indicator guide lines (`computed.guideLines` -- RSI's 30/70, MACD's zero), and the straight
+edges of shape drawings, including `arrow` and `arrow-marker`, which are plain lines the
+tool catalog happens to class as shapes.
+
+## Plan
+
+- [x] Find the previous session's work and restore it onto `main`.
+- [x] Prove the restored code works in the browser rather than trusting the old notes.
+- [x] `collectIndicatorSegmentLines`: take `computed.segments` whole, so a connector answers
+      in every column it spans.
+- [x] `collectIndicatorGuideLines`: full-width horizontals from `computed.guideLines`.
+- [x] `getShapeProbeOutline`: the straight edges of shape drawings.
+- [x] Wire all three into the price pane and the indicator sub-pane.
+- [x] Unit tests for the new collectors.
+- [x] Verify each case in the browser, in both themes.
+
+## Review
+
+`line-probe.ts` gained two collectors beside `collectIndicatorLineSegments`. They differ in
+shape for a reason: a plot line is sampled at the hovered bar because it is a per-bar series,
+while a connector is one straight line across many columns, so it is taken whole and read at
+whatever column the pointer is in. Guide lines are horizontal by construction, so they carry
+the same value everywhere they cross.
+
+Guide lines are painted only on indicator sub-panes, so only that surface collects them; the
+price pane collects connectors alone. The probe colours a guide line with `palette.text`
+rather than the `palette.gridStrong` it is stroked in -- that token is a 0.2-alpha grid
+colour, and a dot painted in it is invisible. This follows the rule the drawing branch
+already used: the probe is a highlight and takes a legible colour, not the line's own alpha.
+
+`getShapeProbeOutline` sits in the drawings painter next to the fib and pattern branches,
+because `getDrawingRenderedSegments` returns nothing for shapes -- they are hit-tested as
+areas. It lists only straight edges. Circle, ellipse, arc and curve are excluded on purpose:
+they cross a bar column at two heights, so no single value belongs to that column. Vertical
+edges are left in the list and dropped by the probe itself, which is the piece that knows a
+column of a vertical line has no value.
+
+Verified on a local dev server against live BTCUSDT 1D, signed in, in both themes, by
+dispatching pointer moves at points computed to lie on each collected segment and reading
+back the painted probe: trend line, horizontal line (`68,000.00`), ray, rectangle edge
+(`60,535.57`), arrow (`65,267.87`), SMA and Auto Trend Lines overlays, the RSI pane's plot
+lines, its 30/50/70 guide lines (`50.00`) and a MACD divergence connector (0.9px from the
+pointer). 16 line-probe tests pass, up from 12; drawing storage (17), indicators (39), SNR
+(37) and chart alerts (22) are unchanged; typecheck and lint are clean.
+
+Not covered, deliberately: circle, ellipse, arc, curve and double-curve outlines, for the
+two-values-per-column reason above.
+
+# Hovered line value probe (2026-09-13)
+
+## Goal
+
+Hovering any line on the chart puts a small dot on that line inside the hovered candle's
+column, labelled with the value the line carries at that bar. Covers user drawings
+(trend line, ray, extended line, horizontal line/ray, channels, fib levels, pattern legs)
+and indicator plot lines, on the price pane and on indicator sub-panes.
+
+Read as: one dot at a time, snapped to the candle column under the pointer -- not a dot on
+every bar at once.
+
+## Plan
+
+- [x] `features/chart/lib/line-probe.ts`: segment/column geometry, indicator-line segment collection.
+- [x] `features/chart/lib/painters/line-probe.ts`: the dot + value label.
+- [x] `paintDrawingsOnSurface` returns the line segments it painted when asked.
+- [x] Price pane: collect overlay indicator segments, merge, probe, paint inside the plot clip.
+- [x] Indicator sub-pane canvas: same, in the pane's value space.
+- [x] Suppress while a drawing tool is armed, during a drag, and off the plot area.
+- [x] Design: gallery page + DESIGN.md entry for the probe dot/label.
+- [x] Unit tests for the geometry.
+- [x] Browser verification in both themes.
+
+## Review
+
+`line-probe.ts` holds the geometry and `painters/line-probe.ts` the paint; neither knows
+about React, candles or prices. `paintDrawingsOnSurface` gained one optional flag and a
+return value, so the probe reuses the painter's own anchor projection rather than a second
+copy of it; fib levels and pattern legs come from their render models, which
+`getDrawingRenderedSegments` deliberately skips.
+
+The probe is computed at paint time out of `paneHoverStatesRef`, not stored as hover state.
+A pointer move already marks the chart dirty, so reading it in the frame keeps the dot
+consistent with the geometry that frame was drawn with, and adds no React work.
+
+The value is the line's y read back through the surface's own scale, never an interpolation
+of the anchor prices: trend lines are stroked straight in screen space, so on a logarithmic
+or percent scale the two disagree. Vertical segments are refused — a bar column of a
+vertical line has no single value. Indicator plots answer only in styles that stroke a
+connected path; histogram, columns, dots and cross are per-bar marks, and `breakBefore` and
+null values are honoured so the probe never answers where no stroke exists.
+
+One `tests/tsconfig.json` was added (`jsx: react-jsx`) because the drawing modules reach
+`drawing-tool-catalog.tsx` through `drawing-tools`, which tsx could not transform under the
+app's `jsx: preserve`. That was why no test had ever imported the drawing geometry.
+
+Verified against live BTCUSDT 1D on a local dev server, in both themes, with an in-page
+magnifier: trend line (`68,351.82`), horizontal line (`71,808.36`, matching its own axis
+badge), the SMA 20 price overlay (`64,104.22`, matching the legend's `64.1K`), and the RSI
+14 sub-pane (`47.66`, matching the pane legend's `47.66`). 12 new geometry tests pass; SNR
+(37), indicators (39), drawing storage (17) and chart alerts are unchanged; typecheck and
+lint are clean.
+
+Not covered: shape outlines (rectangle, triangle, circle) and `computed.segments`
+divergence connectors do not answer the probe. They are closed figures and point-to-point
+annotations rather than lines carrying a value per bar.
+
 # Auto Trend Line full-universe scan, restored and made deployable (2026-09-13)
 
 ## Problem

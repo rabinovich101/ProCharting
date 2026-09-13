@@ -65,6 +65,8 @@ import { formatCompact } from '@/features/chart/lib/number-format';
 import { getFibRenderModel } from '@/features/chart/lib/painters/fib-model';
 import { getPatternRenderModel } from '@/features/chart/lib/painters/pattern-model';
 import { isDailyPlusTimeframe } from '@/features/chart/lib/timeframes';
+import type { LineProbeSegment } from '@/features/chart/lib/line-probe';
+import type { DrawingToolId } from '@/features/chart/types/drawing-tools';
 import {
   TEXT_DRAWING_CARD_BORDER,
   getTextDrawingRenderModel,
@@ -120,13 +122,66 @@ export interface DrawingSurfacePaintEnv {
   timeframe: string;
   drawingPriceLabels: Array<{ y: number; price: number; color: string; selected: boolean }>;
   drawingTimeLabels: Array<{ x: number; time: number; color: string }>;
+  /**
+   * Also hand back the straight lines these drawings painted, for the hovered-line value probe.
+   * Off by default: the probe only needs them while the pointer idles over the plot, and the
+   * geometry is re-derived, not free.
+   */
+  collectProbeSegments?: boolean;
 }
+
+type ProbePoint = { x: number; y: number };
+
+/**
+ * The straight edges of a shape drawing, as pairs to stroke between.
+ *
+ * `getDrawingRenderedSegments` returns nothing for shapes because they are hit-tested as areas,
+ * but a shape's edges are still lines the user drew, and a straight one carries a single value
+ * in each bar column. Only the straight-edged shapes are listed: a circle, ellipse, arc or curve
+ * crosses a column at two heights, so no one value belongs to that column. Vertical edges are
+ * kept -- the probe drops them itself, as the piece that knows a column has no value.
+ */
+const getShapeProbeOutline = (
+  kind: DrawingToolId,
+  points: ProbePoint[]
+): Array<[ProbePoint, ProbePoint]> => {
+  const [first, second, third] = points;
+  if (!first) return [];
+
+  const chain = (corners: ReadonlyArray<ProbePoint>, close: boolean): Array<[ProbePoint, ProbePoint]> => {
+    const edges: Array<[ProbePoint, ProbePoint]> = [];
+    corners.forEach((corner, index) => {
+      const next = corners[index + 1];
+      if (next) edges.push([corner, next]);
+    });
+    const last = corners[corners.length - 1];
+    if (close && last && corners.length > 2) edges.push([last, corners[0]!]);
+
+    return edges;
+  };
+
+  // Straight one-segment shapes: an arrow is a trend line wearing an arrowhead.
+  if (kind === 'arrow' || kind === 'arrow-marker') return second ? [[first, second]] : [];
+  if (kind === 'rectangle') return second ? chain(getRectangleCorners(first, second), true) : [];
+  if (kind === 'rotated-rectangle') {
+    return third ? chain(getRotatedRectangleCorners(first, second!, third), true) : [];
+  }
+  if (kind === 'triangle') return third ? chain([first, second!, third], true) : [];
+  if (kind === 'polyline') {
+    return arePolylinePointsClosed(points)
+      ? chain(points.slice(0, -1), true)
+      : chain(points, false);
+  }
+  if (kind === 'path') return chain(points, false);
+
+  return [];
+};
 
 // Paints every drawing that belongs to one surface — the price pane
 // (surfaceId null) or a separate indicator sub-pane (surfaceId = indicator id).
 // Extracted verbatim from drawChart so the price chart and the indicator panes
 // share a single painter for all drawing tools.
-export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv) => {
+export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSegment[] => {
   const {
     ctx,
     paneIndex,
@@ -149,6 +204,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv) => {
     timeframe,
     drawingPriceLabels,
     drawingTimeLabels,
+    collectProbeSegments = false,
   } = env;
   const logicalIndexForDrawingAnchor = (anchor: ChartDrawingAnchor) =>
     getDrawingAnchorLogicalIndex(anchor, candles, intervalMs);
@@ -1820,4 +1876,47 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv) => {
       true
     );
   }
+
+  if (!collectProbeSegments) return [];
+
+  // Every straight line these drawings put on the surface, in the same screen space they were
+  // stroked in. Fib levels and pattern legs come from their own models because
+  // `getDrawingRenderedSegments` deliberately returns nothing for them. Vertical lines are left
+  // in: the probe drops them itself, since it is the thing that knows a column has no value.
+  const probeSegments: LineProbeSegment[] = [];
+  visiblePaneDrawings.forEach((drawing) => {
+    const points = drawing.anchors.map(pointForDrawingAnchor);
+    if (points.length < getRequiredDrawingAnchorCount(drawing.kind)) return;
+
+    // The drawing's own colour at full strength, not its stroke colour: the probe is a
+    // highlight, and a line set to 30% opacity still deserves a legible dot.
+    const color = drawing.color;
+    if (isFibDrawingTool(drawing.kind)) {
+      getFibRenderModel(drawing, points, chartArea).lines.forEach((line) => {
+        probeSegments.push({ start: line.start, end: line.end, color: line.color });
+      });
+      return;
+    }
+    if (isPatternDrawingTool(drawing.kind)) {
+      getPatternRenderModel(drawing, points, chartArea).lines.forEach((line) => {
+        probeSegments.push({ start: line.start, end: line.end, color: line.color });
+      });
+      return;
+    }
+
+    if (isShapeDrawingTool(drawing.kind)) {
+      getShapeProbeOutline(drawing.kind, points).forEach(([from, to]) => {
+        probeSegments.push({ start: from, end: to, color });
+      });
+      return;
+    }
+
+    getDrawingRenderedSegments(drawing, points, chartArea).forEach((segment) => {
+      if (segment.muted) return;
+
+      probeSegments.push({ start: segment.start, end: segment.end, color });
+    });
+  });
+
+  return probeSegments;
 };

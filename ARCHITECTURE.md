@@ -1,5 +1,59 @@
 # ProCharting Architecture
 
+## Hovered-line value probe — September 13-14, 2026
+
+Hovering any line on a chart surface puts a dot on that line inside the hovered candle's
+column and a chip naming the value the line carries there. It covers user drawings — lines,
+rays, channels, fib levels, pattern legs and the straight edges of shapes — and indicator
+plots, connectors and guide lines, on the price pane and on indicator sub-panes.
+
+`features/chart/lib/line-probe.ts` is the geometry: `getSegmentYAtX` reads a segment at a
+bar column (rejecting vertical segments, which have no single value in a column, and
+clamping inside `spanPadding` so a column just past a line's endpoint still reads the
+endpoint), `probeLineSegments` picks the nearest segment within pointer tolerance, and
+`collectIndicatorLineSegments` turns an `IndicatorComputedSeries` line into the two
+segments around one bar. Per-bar mark styles — histogram, columns, dots, cross — are not
+lines and are excluded; `breakBefore` and null values are honoured so the probe never
+answers where no stroke was drawn.
+
+`features/chart/lib/painters/line-probe.ts` paints it. It names no colours of its own: the
+ring and chip panel are `palette.canvasBottom`, the ink is `palette.textBright`, the
+hairline is the line's own colour. The spec is `design/DESIGN.md` → "Hovered-line value
+probe" and `design/gallery/components/line-probe.html`.
+
+An indicator's own straight lines answer too, not only its per-bar series.
+`collectIndicatorSegmentLines` takes `computed.segments` whole — the connectors a divergence
+plot strokes between two pivots are trend lines spanning many columns, so they are collected
+as one segment rather than per hovered bar — and `collectIndicatorGuideLines` turns
+`computed.guideLines` into full-width horizontals, so RSI's 30/70 bands and MACD's zero read
+like any horizontal line the user could have drawn. Guide lines are painted only on
+indicator sub-panes, so only that surface collects them, and the probe takes `palette.text`
+rather than the faint `palette.gridStrong` they are stroked in: like a drawing's own colour,
+the probe is a highlight and does not inherit the line's alpha.
+
+`paintDrawingsOnSurface` returns the straight lines it painted when `collectProbeSegments`
+is set, so the probe reuses the painter's own projection instead of re-deriving it. Fib
+levels and pattern legs come from `getFibRenderModel`/`getPatternRenderModel`, which
+`getDrawingRenderedSegments` deliberately does not cover. Shapes are not covered by it
+either — they are hit-tested as areas — so `getShapeProbeOutline` lists their straight
+edges: arrow and arrow-marker (a trend line wearing an arrowhead), the rectangle, rotated
+rectangle and triangle outlines, and polyline/path chains. Circle, ellipse, arc and curve
+are left out on purpose: they cross a bar column at two heights, so no single value belongs
+to that column.
+
+`ChartWorkspace` owns the decision and the value read. `getLineProbePointer` suppresses the
+probe while a drawing tool is armed, while a drawing or the chart is being dragged, and off
+the plot; `getLineProbeColumnIndex` snaps to the bar column with the crosshair's own rule,
+including columns past the last candle so an extended ray still answers. Both call sites
+paint the probe inside the plot clip, after the drawings. The price pane converts the
+probe's y back through `chartYToPrice` + `scaleValueToPrice` and formats with
+`formatPriceForScale`, so logarithmic, percent and indexed scales label what the axis would
+label; an indicator sub-pane inverts its own linear `valueToY`.
+
+The probe is computed at paint time from `paneHoverStatesRef`, not stored in hover state: a
+pointer move already marks the chart dirty, and reading it in the frame guarantees the dot
+agrees with the geometry that frame was drawn with.
+
 ## Stock reliability and chart idle rendering fixes — September 12, 2026
 
 The stock workspace owns one managed EventSource connection. Subscription edits settle for 500 ms
