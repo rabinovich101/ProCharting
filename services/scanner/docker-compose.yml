@@ -23,12 +23,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
-      # Workers are single-writer: this process publishes readiness only once it holds the
-      # PostgreSQL advisory lock, and the outgoing container keeps that lock for the whole of its
-      # graceful shutdown (20s). Without a start period those seconds spend the retry budget above
-      # and `docker compose up --wait` calls a container unhealthy that is merely waiting its turn
-      # -- which failed a deploy, and then failed the rollback it attempted, on healthy images.
-      start_period: 90s
     logging:
       driver: json-file
       options:

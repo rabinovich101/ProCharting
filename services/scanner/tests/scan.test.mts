@@ -4,7 +4,6 @@ import { beforeEach, test } from 'node:test';
 import {
   DEFAULT_SCANNER_FILTERS,
   SCANNER_ALGO_VERSION,
-  scannerTrendlineSnapshotValues,
   type ScannerQuery,
 } from '../../../packages/scanner-core/src/index.ts';
 import {
@@ -13,7 +12,6 @@ import {
   ScanUnavailableError,
   ScanValidationError,
 } from '../src/scan.ts';
-import { clearTrendlineSettingsCache } from '../src/trendline-settings.ts';
 
 const OPTIONS = {
   venue: 'stocks' as const,
@@ -23,9 +21,6 @@ const OPTIONS = {
   maxRows: 25_000,
   refineConcurrency: 4,
   refineMaxCandidates: 2_000,
-  trendlineMaxSets: 4,
-  trendlineSettingsTtlMs: 7 * 24 * 3_600_000,
-  trendlineSnapshotMaxBars: 2_000,
 };
 
 const query = (overrides: Partial<ScannerQuery> = {}): ScannerQuery => ({
@@ -38,12 +33,6 @@ const query = (overrides: Partial<ScannerQuery> = {}): ScannerQuery => ({
 interface FakeState {
   /** Every dynamic-technicals read the scan issued, as [sql, params]. */
   technicalReads: Array<[string, unknown[]]>;
-  /** symbol -> column -> value, served back through the dynamic-technicals projection. */
-  technicals: Record<string, Record<string, number>>;
-  /** Statements the scan wrote, so registration and sweeps can be asserted. */
-  writes: Array<[string, unknown[]]>;
-  /** Trend-line settings sets the registry holds, as the scan's own writes left them. */
-  registry: Array<{ signature: string; options: Record<string, number> }>;
   metricsWatermark: string | null;
   metricsCount: number;
   fundamentalsWatermark: string | null;
@@ -87,33 +76,7 @@ const fakeDb = (state: FakeState) =>
     query: async (text: string, params: unknown[] = []) => {
       if (text.includes('from public.scanner_metrics') && text.includes(' as "c0"')) {
         state.technicalReads.push([text, params]);
-        // The projection binds one key per column as $4, $5, ... and aliases them c0, c1, ...
-        const keys = params.slice(3).map(String);
-        return {
-          rows: Object.entries(state.technicals).map(([symbol, values]) => ({
-            symbol,
-            ...Object.fromEntries(keys.map((key, index) => [`c${index}`, values[key] ?? null])),
-          })),
-        };
-      }
-      if (text.includes('select signature, options')) {
-        return { rows: state.registry, rowCount: state.registry.length };
-      }
-      if (
-        text.includes('public.scanner_trendline_settings') ||
-        text.includes('insert into public.scanner_refresh_queue')
-      ) {
-        state.writes.push([text, params]);
-        if (!text.includes('insert into public.scanner_trendline_settings')) {
-          return { rows: [], rowCount: 0 };
-        }
-        // The registry is what decides which sets the snapshot carries, so the fake has to hold
-        // them: a scan reads back what registration left behind, not what it asked for.
-        state.registry.push({
-          signature: String(params[2]),
-          options: JSON.parse(String(params[3])),
-        });
-        return { rows: [{ inserted: true }], rowCount: 1 };
+        return { rows: [] };
       }
       if (text.includes('metrics_watermark')) {
         const result = {
@@ -160,12 +123,8 @@ let state: FakeState;
 
 beforeEach(() => {
   clearScannerRowCache();
-  clearTrendlineSettingsCache();
   state = {
     technicalReads: [],
-    technicals: {},
-    writes: [],
-    registry: [],
     metricsWatermark: '2026-01-01T00:00:00.000Z',
     metricsCount: 2,
     fundamentalsWatermark: '2026-01-01T00:00:00.000Z',
@@ -666,137 +625,4 @@ test('SNR service exports refuse missing snapshot levels instead of returning an
     complete: false,
   });
   await assert.rejects(() => runScan(db, snr, { ...OPTIONS, strict: true }), ScanUnavailableError);
-});
-
-const trendlineQuery = (trendlineOptions?: Record<string, number>) =>
-  query({
-    fieldFilters: [
-      {
-        field: 'trendlineResistanceDistance',
-        operator: 'near',
-        value: '5',
-        timeframe: '1D',
-        ...(trendlineOptions ? { trendlineOptions } : {}),
-      },
-    ],
-  });
-
-test('a trend-line scan reads the snapshot rather than rebuilding geometry per request', async () => {
-  state.technicals = {
-    AAPL: { ATLOK: 1, ATLR: 101 },
-    MSFT: { ATLOK: 1, ATLR: 104 },
-  };
-  const result = await runScan(fakeDb(state), trendlineQuery(), OPTIONS);
-  const [[, params]] = state.technicalReads;
-  const columns = params.slice(3).map(String);
-  assert.ok(columns.includes('ATLR'), 'the level itself');
-  assert.ok(columns.includes('ATLRC0'), 'the retained candidates a near scan chooses between');
-  assert.ok(columns.includes('ATLOK'), 'the marker separating "searched" from "not yet searched"');
-  // Nothing about the answer is capped, so the coverage block must not claim it is.
-  assert.deepEqual(result.warnings, []);
-  assert.equal(result.coverage.localSeries.complete, true);
-  assert.equal(result.coverage.localSeries.candidates, 2);
-});
-
-test('the settings a scan names are registered, and a new set sweeps its interval', async () => {
-  state.technicals = { AAPL: { ATLOK: 1 }, MSFT: { ATLOK: 1 } };
-  await runScan(fakeDb(state), trendlineQuery(), OPTIONS);
-  const register = state.writes.find(([text]) =>
-    text.includes('insert into public.scanner_trendline_settings'),
-  );
-  assert.ok(register);
-  assert.deepEqual(register[1].slice(0, 3), ['stocks', '1d', '']);
-  assert.ok(
-    state.writes.some(([text]) => text.includes('insert into public.scanner_refresh_queue')),
-    'a set with no values anywhere has to reach every series, not only the ones that move next',
-  );
-});
-
-test('a filling settings set reports progress instead of quietly matching nobody', async () => {
-  state.technicals = { AAPL: { ATLOK: 1, ATLR: 101 } };
-  const result = await runScan(fakeDb(state), trendlineQuery(), OPTIONS);
-  assert.ok(
-    result.warnings.some((warning) =>
-      warning.includes('Auto trend lines are being calculated for 1 of 2 candidates'),
-    ),
-  );
-  assert.equal(result.coverage.localSeries.complete, false);
-  assert.equal(result.coverage.localSeries.evaluated, 1);
-  await assert.rejects(
-    () => runScan(fakeDb(state), trendlineQuery(), { ...OPTIONS, strict: true }),
-    /Auto trend lines are being calculated/,
-  );
-});
-
-test('a stock the geometry found no line on is complete, not pending', async () => {
-  // Both rows carry the marker and neither carries a level: the scan searched them and there was
-  // nothing there. Reading that as "still calculating" would never clear.
-  state.technicals = { AAPL: { ATLOK: 1 }, MSFT: { ATLOK: 1 } };
-  const result = await runScan(fakeDb(state), trendlineQuery(), OPTIONS);
-  assert.deepEqual(result.warnings, []);
-  assert.equal(result.total, 0);
-});
-
-test('a lookback wider than the snapshot accepts stays on the per-scan path', async () => {
-  const wide = trendlineQuery({
-    pivotBars: 5,
-    lookbackBars: 4_000,
-    minTouches: 3,
-    maxLinesPerSide: 3,
-    atrTolerance: 0.35,
-    minLengthBars: 0,
-    maxLengthBars: 0,
-  });
-  await runScan(fakeDb(state), wide, OPTIONS);
-  assert.equal(
-    state.writes.some(([text]) => text.includes('scanner_trendline_settings')),
-    false,
-    'one 300ms-per-symbol set would cost the refresh queue an hour per interval',
-  );
-  const columns = state.technicalReads.flatMap(([, params]) => params.slice(3).map(String));
-  assert.equal(
-    columns.some((column) => column.startsWith('ATL')),
-    false,
-  );
-});
-
-/** A steady downtrend with regular swings: enough structure for the geometry to retain lines. */
-const trendingCandles = () =>
-  Array.from({ length: 300 }, (_unused, index) => {
-    const close = 200 - index * 0.25 + Math.sin((index / 11) * Math.PI * 2) * 6;
-    return {
-      time: Date.UTC(2024, 0, 1) + index * 86_400_000,
-      open: close,
-      high: close + 0.5,
-      low: close - 0.5,
-      close,
-      volume: 1_000,
-    };
-  });
-
-test('what the refresh worker writes is what the scan reads back', async () => {
-  // The writer's own output, not handcrafted keys: a column named differently on the two sides
-  // would leave every stock looking as though it had no trend line.
-  const written = scannerTrendlineSnapshotValues(trendingCandles(), [{}]);
-  assert.ok(written.ATLR, 'the fixture has to produce a line for this to prove anything');
-  state.technicals = { AAPL: written, MSFT: written };
-  state.baseRows = state.baseRows.map((row) => ({ ...row, close: written.ATLR }));
-
-  const result = await runScan(fakeDb(state), trendlineQuery(), OPTIONS);
-  assert.deepEqual(result.warnings, []);
-  assert.equal(result.total, 2, 'both rows sit on the resistance line the worker stored');
-  assert.equal(result.coverage.localSeries.complete, true);
-});
-
-test('a weekly trend-line condition reads the weekly snapshot row', async () => {
-  const weekly = query({
-    fieldFilters: [
-      { field: 'trendlineResistanceDistance', operator: 'near', value: '5', timeframe: '1W' },
-    ],
-  });
-  state.technicals = { AAPL: { ATLOK: 1 }, MSFT: { ATLOK: 1 } };
-  await runScan(fakeDb(state), weekly, { ...OPTIONS, maintainedIntervals: ['1d', '1w'] });
-  const [[, params]] = state.technicalReads;
-  assert.equal(params[1], '1w', 'the interval carries the timeframe; the stored key stays bare');
-  assert.deepEqual(params.slice(3).filter((key) => String(key).startsWith('ATLOK')), ['ATLOK']);
 });

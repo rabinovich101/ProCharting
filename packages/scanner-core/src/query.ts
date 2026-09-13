@@ -1424,9 +1424,7 @@ export const parseScannerTrendlineOptions = (value: unknown): AutomaticTrendLine
 };
 
 /** Equivalent partial settings share keys; defaults keep the original saved-sort identities. */
-export const scannerTrendlineOptionsSuffix = (
-  options: Partial<AutomaticTrendLineOptions> = {},
-): string => {
+const scannerTrendlineOptionsSuffix = (options: Partial<AutomaticTrendLineOptions> = {}): string => {
   const normalized = normalizeAutomaticTrendLineOptions(options);
   if (
     SCANNER_TRENDLINE_OPTION_KEYS.every(
@@ -1459,19 +1457,6 @@ export const scannerTrendlineTouchColumn = (
   options?: Partial<AutomaticTrendLineOptions>,
 ): string =>
   `${field === 'trendlineResistanceDistance' ? 'ATLRT' : 'ATLST'}${scannerTrendlineOptionsSuffix(options)}${indicatorTimeframeSuffix(timeframe)}`;
-
-/**
- * Marks a series as having been through the trend-line maths for one settings set.
- *
- * A stock with no valid trend line and a stock the snapshot has not reached yet both store no
- * level, so without this the scan cannot tell "searched, nothing there" from "not searched". The
- * marker is written whenever the geometry ran, lines or no lines, which is what lets a scan report
- * fill progress honestly instead of quietly under-matching.
- */
-export const scannerTrendlineReadyColumn = (
-  timeframe?: string,
-  options?: Partial<AutomaticTrendLineOptions>,
-): string => `ATLOK${scannerTrendlineOptionsSuffix(options)}${indicatorTimeframeSuffix(timeframe)}`;
 
 /** Retained line candidate used by near scans to choose against the live quote. */
 export const scannerTrendlineCandidateColumn = (
