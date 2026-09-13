@@ -1,0 +1,144 @@
+PHASE WARNINGS (accumulated)
+
+[Phase 0.5 / setup]
+- Plugin @understand-anything/core was not built on first use; installed + built it.
+- UPSTREAM PLUGIN BUG (patched locally): packages/core/src/languages/configs/typescript.ts
+  registered only [".ts", ".tsx"]. All 111 .mts files in this repo (the entire
+  app/procharts + services test suite, plus scripts/verify-oscillator-parity.mts)
+  therefore received NO tree-sitter grammar: zero imports, zero symbols, and
+  content-only fingerprints. Patched extensions to [".ts",".tsx",".mts",".cts"]
+  and rebuilt core. Backup at typescript.ts.ua-bak. Import edges recovered:
+  1158 -> 1357 (+199); files with imports 358 -> 456 (+98).
+  NOTE: this patch lives in the plugin cache and will be lost on plugin upgrade.
+
+[Phase 1 - scan]
+- filesScanned=846, filteredByIgnore=221, complexity=very-large
+- .mts/.cts language relabelled from "mts" to "typescript" in scan-result.json.
+
+[Phase 1.5 - batching]
+- community size 55 > max 35 - split via alphabetical chunking - modularity may decrease
+- community size 59 > max 35 - split via alphabetical chunking - modularity may decrease
+- community size 36 > max 35 - split via alphabetical chunking - modularity may decrease
+- community size 114 > max 35 - split via alphabetical chunking - modularity may decrease
+- community size 39 > max 35 - split via alphabetical chunking - modularity may decrease
+- community size 37 > max 35 - split via alphabetical chunking - modularity may decrease
+- merged 108 small batches (129 files) into 6 misc batches - singletons and orphans consolidated
+- neighborMap for app/procharts/features/chart/components/chart-workspace.tsx has
+  high 1-hop degree 108 - exceeds soft cap of 50 - kept top 50 (42 dropped by degree sort)
+
+[Phase 2 - environment]
+- No bare `python` on PATH (only python3 3.14.3). SKILL.md documents
+  `python <SKILL_DIR>/merge-batch-graphs.py` — must be invoked as python3.
+
+[Phase 2 - rate limit interruption]
+- Session usage limit (HTTP 429) killed 9 of 12 in-flight file-analyzer agents.
+- Batches that completed and verified full file coverage: 1, 2, 4, 5, 9, 10.
+- Batch 3 wrote only part-1 (6 of 31 files) before dying -> stale partial DELETED
+  and batch requeued. Coverage is verified per batch before acceptance, not by
+  file presence, precisely because of this failure mode.
+- Batches 6, 7, 8, 11, 12 died before writing anything; requeued.
+- Concurrency reduced from 10 to 4 after the limit hit: with 10 in flight a single
+  429 wasted ~9 agents' worth of near-complete work.
+
+[Phase 2 - checker caveat]
+- check-coverage.mjs reports IN-FLIGHT batches as INCOMPLETE because analyzers were
+  instructed to write parts incrementally (interruption resilience). Only treat a
+  batch as genuinely incomplete after its completion notification has arrived.
+
+[Phase 2 - edge vocabulary discrepancy]
+- SKILL.md's reference lists 26 edge types, but agents/file-analyzer.md permits only:
+  code: contains, imports, calls, inherits, implements, exports, depends_on, tested_by
+  non-code: configures, documents, deploys, migrates, triggers, defines_schema,
+            serves, provisions, routes, related, depends_on
+  Types such as middleware, validates, reads_from, writes_to, transforms,
+  subscribes, publishes, similar_to are NOT emittable by the file-analyzer.
+- Early dispatch prompts (batches 3, 4, 8) asked for middleware/validates/reads_from.
+  Audited all written output: ZERO out-of-vocab edges were emitted — agents correctly
+  followed their own spec and substituted calls/depends_on. No corruption.
+- Later dispatch prompts corrected to request only the permitted vocabulary.
+
+[Phase 2 - second rate limit + partial salvage]
+- Session limit hit again; batches 11,12,13,14 killed. 11 and 13 had written part-1
+  with internally consistent content (imports emitted == imports owed by covered files).
+- Instead of discarding, dispatched "completion" agents scoped to ONLY the missing
+  files, writing part-2. Saved re-analysis of 27 files.
+- check-coverage.mjs extended with duplicate-node-id detection and per-batch imports
+  parity, specifically to catch double-counting this salvage strategy could cause.
+
+[Phase 2 - third rate limit]
+- Session limit hit again; batches 16,17,18,19 killed. Batch 16 had written parts 1-5
+  (12/19 files, imports 34/34 consistent) -> completion agent dispatched for the 7
+  remaining files as part-6. Batches 17,18,19 wrote nothing; requeued fresh.
+- Running tally of windows consumed: 3. Verified batches after window 3 start: 15/60.
+
+[Phase 2 - fourth rate limit]
+- Batches 21, 24, 25 killed; 24 and 25 had already written complete output (accepted).
+- Batch 21 wrote part-1 (7/9 files, imports 16/16 consistent); completion agent
+  dispatched for the 2 remaining large files (indicators.ts, query.ts) as part-2.
+- Windows consumed: 4. Verified batches at window-5 start: 24/60.
+
+[Phase 1 REDONE - repo moved during analysis]
+- The repo HEAD advanced mid-run: scan captured a44af49, HEAD is now b5bce42.
+- A re-scan found 19 tracked files added since (0 removed) - the entire
+  "feat(watchlists): sync native and website account libraries" feature plus
+  migration 028_user_watchlists.sql and its test.
+- Detected because a batch-36 analyzer noticed the mobile README referenced
+  028_user_watchlists.sql, which was absent from the scan.
+- Remediation: re-ran scan-project.mjs (865 files) and extract-import-map.mjs over
+  the full set (1397 edges, up from 1357); rewrote scan-result.json to the union;
+  appended supplementary batches 61 (mobile, 8 files) and 62 (web+infra, 11 files).
+  totalBatches 60 -> 62, totalFiles 846 -> 865.
+
+[Phase 2 - known extractor defect]
+- The bundled SQL parser mis-reports table names for `create table public.<name>`,
+  returning "public" (and "if" for `create table if not exists`). Batch 34 recovered
+  the 23 real table names by reading the migrations directly; batch 62 was warned.
+
+[Phase 2 - fifth rate limit]
+- Batches 61, 62 killed before writing; requeued. Windows consumed: 5.
+
+[Scope boundary - files excluded by the scanner's BUILT-IN defaults]
+Beyond my .understandignore, scan-project.mjs's hardcoded defaults excluded ~19 more
+tracked paths. Confirmed absent from the graph:
+  - dotfile configs: .eslintrc.json, .prettierrc, .gitignore(s), .gitattributes,
+    .cursor/rules/codegraph.mdc, app/{procharts,mobile}/.eslintrc.cjs
+  - LICENSE files (root + 7 packages/*)
+  - docs/ai-dev-os (git submodule; ls-files reports one opaque entry, not its
+    13 in-force rule files). docs/guidelines.md exists to point at those files,
+    so that pointer relationship is unrepresented in the graph.
+This is a deliberate tool default, not a bug. Noted because docs/guidelines.md names
+.prettierrc / .eslintrc.json as authoritative and batch 42 had to drop those edges.
+
+[Phase 2 - third extractor gap]
+- extract-structure.mjs has no parser for fileCategory `markup`: batches 40 and 41
+  (28 design-gallery HTML artboards) came back scriptCompleted:true but
+  filesAnalyzed:0 with every file in filesSkipped. Both analyzers compensated by
+  reading the artboards directly, so coverage is intact.
+- Running list of plugin defects found this run: (1) .mts/.cts had no TS grammar
+  [patched], (2) SQL parser mis-reads `create table public.<name>` as "public"
+  [worked around], (3) no markup/HTML parser [worked around].
+
+[Phase 2 - cross-batch node-type risk to verify]
+- Batch 47 (k8s production overlay) emitted 7 edges to base manifests using
+  service:infra/kubernetes/base/{app,market-data,scanner}.yaml and
+  config:.../base/kustomization.yaml, guessed because batch 46 had not yet written.
+  VERIFY after batch 46 completes; if 46 used resource: for those, the edges will be
+  dropped as dangling by merge-batch-graphs.py.
+
+[Phase 2 - fourth extractor gap]
+- tree-sitter shell pass misses subshell-form function definitions `name() ( ... )`
+  (only brace form `name() { ... }` is found). Batch 50 hit this on deploy-vm.sh:
+  refresh_caddy_backend_config() and apply_caddy_backend() are load-bearing cutover
+  primitives with no function: node. Behavior folded into caller summaries instead.
+
+[Phase 3 - FIFTH plugin defect: merge script .mts blind spot]
+- merge-batch-graphs.py `_JS_TS_EXTS` omitted .mts/.cts, so is_test_path() returned
+  False for every *.test.mts file. All `production.ts -> foo.test.mts` edges were
+  therefore classified prod<->prod and DROPPED.
+- Impact before fix: 325 of ~348 tested_by edges dropped; only 23 survived (all
+  .spec.ts / test_*.py). This repo's unit suite is 121 .mts files.
+- Patched _JS_TS_EXTS to include .mts/.cts (backup: merge-batch-graphs.py.ua-bak)
+  and re-ran merge: tested_by 23 -> 248, total edges 7263 -> 7505, drops 325 -> 100.
+- Same root cause as defect #1 (typescript language config). The .mts blind spot
+  runs through the whole plugin; both patches live in the plugin cache and will be
+  lost on plugin upgrade.
