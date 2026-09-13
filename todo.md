@@ -1,3 +1,90 @@
+# Auto Trend Line full-universe scan, restored and made deployable (2026-09-13)
+
+## Problem
+
+Scanning with the Auto Trend Line indicator answered "Partial search -- these conditions were
+evaluated on the 284 most-traded of 12,956 candidates", with a different number every time. PR #401
+fixed that by precomputing trend lines into the snapshot, but #404 reverted it after a VM deploy
+failed. The revert deploy then succeeded, so the work has to come back with the deploy fixed.
+
+Reading the two failed runs separates three things:
+
+- Run 34767613208 (#401): `container scanner-scanner-1 is unhealthy`, and the automatic rollback to
+  sha-1d90d66 -- an image that had been serving -- failed identically. Startup path, not the
+  release. a0d0554 (#402) is the fix, and run 34769015077 confirms it: Healthy in 5s, not 32.
+- Run 34769015077 (#402): the scanner passed, and the failure moved to the app slot's readiness
+  gate -- one `curl /api/stocks?symbol=AAPL` returning 502 eighteen seconds after the container
+  started, with `/api/ready` reporting market-data, scanner and supabase all ok. That probe is the
+  only gate step taken once instead of retried.
+- Run 34771130012 (#404, the revert): passed. Same code, same probe -- the 502 is a race, not a
+  property of the release.
+
+## Plan
+
+- [x] Restore 859e417 and a0d0554 by reverting c73191f; confirm the tree matches sha-a31a1be.
+- [x] Retry the app slot's candle probe (`gate_stock_candles`) instead of failing the deploy on one
+      502; cover both a transient failure recovering and a slot that never serves candles.
+- [x] Review the restored feature for defects rather than re-shipping it as-is.
+- [x] Fix: a one-candle daily series was never marked searched, holding coverage open forever.
+- [x] Fix: a settings row whose stored options drifted was repaired but never swept for.
+- [x] Run the scanner in Docker against the local lake and prove the compose health gate passes.
+- [x] Prove snapshot values equal a from-scratch per-scan rebuild.
+- [x] Drive the scanner UI in the browser at the reported settings (lookbackBars 1500).
+- [x] Update ARCHITECTURE.md.
+
+## Review
+
+**Restored (c859dc1).** `git revert --no-commit c73191f`. Trend lines are precomputed per registered
+settings set again, and scanner readiness is published before the stale-series sweep.
+
+**Deploy gate (7fe345d).** `gate_app_container` probes `/api/ready` up to 60 times and then probed
+`/api/stocks` exactly once. That read reaches past the app into Redis, the lake and Postgres, and
+`app/procharts/app/api/stocks/route.ts` returns 502 precisely when there is no cached snapshot and
+the lake answers something other than `fresh` -- the state a slot recreated seconds ago is in.
+`gate_stock_candles` gives it five attempts five seconds apart; `probe_stock_candles` keeps its
+per-read diagnostic but no longer declares the deploy failed on its own. Both call sites (pre-cutover
+gate and post-cutover public probe) use it. Two new cases in `scripts/tests/deploy-vm.test.sh`: a
+`stock_flaky` curl stub whose first N reads fail proves recovery on attempt 3, and an always-failing
+one proves the gate still rejects.
+
+**Two defects found reviewing the restored code (b808697).** Both would have shown the user a
+message rather than a clean scan:
+
+1. `scannerTrendlineValues` returned an empty record before writing the ready marker. The snapshot
+   worker deliberately keeps a row for a daily series of one candle, and a line needs two points, so
+   that row could never be marked -- one stock listed yesterday would hold `complete` false for a
+   scan over the whole universe and make strict exports refuse, permanently. The marker is now
+   written before any candle is read: one bar is a conclusive "no line".
+2. `registerTrendlineSettingSets` decided what was new from the insert's `xmax`. A row present but
+   unreadable -- stored `options` no longer deriving its own signature, which a change to the
+   shipped defaults causes -- conflicts on insert yet has no values anywhere, so it was repaired and
+   never swept for. Registration now compares against the signatures the registry can actually
+   serve, read fresh, and the conflict rewrites `options`. Skipped rows are logged.
+
+**Verification.** Scanner tests 199/199 (3 skipped: they need a real PostgreSQL). App suite green
+except `tests/candle-response-authority.test.mts`, which fails identically on stashed changes
+(`Cannot find module 'client-only'`, a local node_modules gap). `deploy-vm.test.sh` green.
+
+Against the local lake through the real container (`docker compose up --wait` reported Healthy, log
+order `listening` then `acquired worker leadership` then the sweep):
+
+| step | result |
+| --- | --- |
+| first scan at lookbackBars 1500 | `Auto trend lines are being calculated for 51 of 51 candidates`, no partial-search notice |
+| after the sweep drained | 51 of 51 evaluated, `complete: true`, warnings `[]` |
+| snapshot vs from-scratch rebuild | 51 symbols, 516 values, **0 mismatches** |
+| single-candle stock seeded | `ATLOK@5:1500:...` written, universe 52, still `complete: true` |
+| lookbackBars 3000 (over the 2,000-bar cap) | registers nothing, stays on the per-scan path |
+| browser, `/scanner`, same settings | 44 of 44 results, "All results loaded", no Partial search banner |
+| browser, a brand-new settings set | fill notice, then complete with 38 matches on the next poll |
+
+**Not addressed.** A lookback wider than `SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS` (2,000 bars, so
+1,900 lookback plus warmup) still falls to the per-scan path and can still report a partial search.
+That is the documented cost boundary -- the chart's 50,000-bar maximum is ~300 ms/symbol, an hour
+per sweep of one interval -- not an oversight. Raising it wants a measurement, not a bigger number.
+
+---
+
 # Scanner deploy: readiness waited on maintenance (2026-09-13)
 
 ## Problem

@@ -5308,6 +5308,16 @@ never reaches the VM**. `scripts/deploy-vm.sh` then, in order:
    empty data, and error JSON stop the candidate before app cutover. The public
    cutover probe repeats these reads. Shared services may already have changed; deployment failure now restores the
    captured prior release through the guarded recovery path described below.
+   That candle read is **retried** (`gate_stock_candles`,
+   `PROCHARTS_CANDLE_PROBE_ATTEMPTS` five attempts,
+   `PROCHARTS_CANDLE_PROBE_RETRY_DELAY_SECONDS` apart) rather than taken once.
+   It is the only gate step that reaches past the app into Redis, the lake and
+   Postgres, so it is the one that fails for reasons which clear on their own: a
+   slot recreated seconds ago holds no warm snapshot for the symbol, and
+   `app/procharts/app/api/stocks/route.ts` answers 502 exactly then — no cached
+   snapshot plus a lake answer that is not `fresh`. Run 34769015077 lost a good
+   release and its rollback to a single such 502 eighteen seconds after the
+   container started, with `/api/ready` reporting every dependency ok.
 8. Renders and syntax-checks a candidate `infra/proxy/Caddyfile.tmpl`, preserves
    the exact old file through the complete public gate, and runs `caddy reload`.
    Caddy's reload is graceful: in-flight requests finish against the old
@@ -7510,19 +7520,34 @@ set computes from its own `requiredTrendlineBars` slice, so a stored value is id
 per-scan rebuild produced.
 
 `scannerTrendlineValues` writes a ready marker (`ATLOK<signature>`) whenever the geometry ran, lines
-or none. A stock with no valid trend line and a stock the sweep has not reached both store no level,
-and without the marker a filling set would read as "no matches" instead of "not searched yet".
+or none — including a series too short to hold a line at all. A stock with no valid trend line and a
+stock the sweep has not reached both store no level, and without the marker a filling set would read
+as "no matches" instead of "not searched yet". The short-series case has to be marked for the same
+reason: the worker deliberately keeps a row for a daily series of one candle, a line needs two
+points, and an unmarked row of that kind would hold `complete` false for a scan over the entire
+universe and make strict exports refuse — permanently, on the strength of one stock listed
+yesterday.
 `runScan` counts candidates missing the marker and discloses fill progress; strict exports and jobs
 refuse while filling, as they do for SNR. The truncation warning no longer applies to trend lines at
 all.
 
-Verified against the local lake (57 daily symbols, 118,005 candles): a custom 1500-bar set reported
-0 of 51 candidates on registration, then 51 of 51 complete with 31 matches once the sweep drained,
-with no partial-search notice at any point. All 486 stored values across 46 symbols matched a
-from-scratch rebuild of the same series exactly. Both settings sets coexist on one row under
-distinct suffixed keys; a 4,000-bar request registers nothing and stays on the per-scan path.
-Browser verification drove the scanner UI end to end: the fill notice renders in the informational
-bar rather than the Partial search banner, and clears to "All results loaded".
+Registration decides what is new by comparing against the signatures the registry can actually
+**serve**, read fresh, rather than by whether the insert conflicted. The two differ in one case that
+matters: a row present but unreadable — its stored `options` no longer deriving its own signature,
+which a change to the shipped defaults is enough to cause — has never had a value computed under its
+keys, yet an insert naming it conflicts. Counting that as already-registered would sweep for nothing
+and leave every scan reporting itself mid-calculation until the idle prune. The conflict also
+rewrites `options`, so the row becomes readable again instead of being skipped for a week, and
+skipped rows are logged rather than vanishing.
+
+Verified against the local lake: a custom 1500-bar set reported 0 of 51 candidates on registration,
+then 51 of 51 complete once the sweep drained, with no partial-search notice at any point. All 516
+stored values across 51 symbols matched a from-scratch rebuild of the same series exactly. A stock
+seeded with a single daily candle is marked searched and does not hold the scan's coverage open. A
+3,000-bar request registers nothing and stays on the per-scan path. Browser verification drove the
+scanner UI end to end at those settings: 44 of 44 results and "All results loaded", no Partial
+search banner; a freshly registered set showed the fill notice and cleared to complete on the next
+poll.
 
 ## Scanner readiness is not a maintenance wait (2026-09-13)
 
