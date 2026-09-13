@@ -56,7 +56,14 @@ export const clearTrendlineSettingsCache = (): void => {
   cache.clear();
 };
 
-/** Rejects a row whose stored settings no longer parse, rather than computing something else. */
+/**
+ * Rejects a row whose stored settings no longer parse, rather than computing something else.
+ *
+ * The signature has to be re-derived and compared rather than trusted, because it is what the
+ * stored column keys are built from: a row whose `options` drifted from its own signature would
+ * otherwise have the worker write one geometry under another one's keys. Registration repairs such
+ * a row on its next use, and until then the condition falls back to the per-scan path.
+ */
 const parseRow = (raw: Record<string, unknown>): TrendlineSettingSet | null => {
   const options = parseScannerTrendlineOptions(raw.options);
   if (options === null) return null;
@@ -68,10 +75,11 @@ export const loadTrendlineSettingSets = async (
   db: DbQueryExecutor,
   venue: Venue,
   interval: Interval,
+  { bypassCache = false }: { bypassCache?: boolean } = {},
 ): Promise<TrendlineSettingSet[]> => {
   const key = cacheKey(venue, interval);
   const cached = cache.get(key);
-  if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.sets;
+  if (!bypassCache && cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.sets;
 
   const result = await db.query(
     `select signature, options
@@ -80,9 +88,16 @@ export const loadTrendlineSettingSets = async (
       order by last_used_at desc`,
     [venue, interval],
   );
-  const sets = (result.rows as Array<Record<string, unknown>>)
-    .map(parseRow)
-    .filter((set): set is TrendlineSettingSet => set !== null);
+  const rows = result.rows as Array<Record<string, unknown>>;
+  const sets = rows.map(parseRow).filter((set): set is TrendlineSettingSet => set !== null);
+  if (sets.length < rows.length) {
+    // Silence here would read downstream as "the snapshot has not caught up yet" forever, which is
+    // the one thing the ready marker exists to rule out. Say it instead.
+    console.warn(
+      `[scanner] ${rows.length - sets.length} trend-line settings row(s) for ${venue}/${interval} ` +
+        'do not match their stored signature and were skipped; the next scan naming them repairs them.',
+    );
+  }
   cache.set(key, { at: Date.now(), sets });
   return sets;
 };
@@ -121,8 +136,15 @@ export interface TrendlineRegistration {
 /**
  * Records that a scan asked for these settings, and reports which are new and which survived.
  *
- * A new set has no values anywhere, so its caller sweeps the interval. An already-registered set
- * is only touched, which is what keeps it ahead of the eviction line while anyone is using it.
+ * A set nothing was serving before this call has no values anywhere, so its caller sweeps the
+ * interval. An already-served set is only touched, which is what keeps it ahead of the eviction
+ * line while anyone is using it.
+ *
+ * "Served before" is read from the registry rather than from whether the insert conflicted,
+ * because those differ in one case that matters: a row present but unreadable -- its stored
+ * `options` no longer deriving its own signature -- has never had a value computed for it, yet an
+ * insert naming it conflicts. Counting it as already-registered would repair the row and then
+ * never sweep for it, leaving every scan reporting itself perpetually mid-calculation.
  *
  * `active` matters because one query can name more distinct geometries than the cap allows. A set
  * evicted by its own registration would otherwise be swept for and then reported as forever
@@ -136,18 +158,28 @@ export const registerTrendlineSettingSets = async (
   options: TrendlineSettingsOptions,
 ): Promise<TrendlineRegistration> => {
   if (sets.length === 0) return { registered: [], active: [] };
-  const registered: string[] = [];
+  const served = new Set(
+    (await loadTrendlineSettingSets(db, venue, interval, { bypassCache: true })).map(
+      (entry) => entry.signature,
+    ),
+  );
+  const named: string[] = [];
   for (const set of sets) {
     const normalized = normalizeAutomaticTrendLineOptions(set);
     const signature = scannerTrendlineOptionsSuffix(normalized);
-    const result = await db.query(
+    named.push(signature);
+    // `options` is rewritten on conflict so a row that drifted from its signature -- the shipped
+    // defaults changing is enough to do it -- becomes readable again instead of staying skipped
+    // until the idle prune removes it a week later. The signature is a total function of the
+    // settings, so on a healthy row this writes back what is already there.
+    await db.query(
       `insert into public.scanner_trendline_settings (venue, interval, signature, options)
        values ($1, $2, $3, $4::jsonb)
-       on conflict (venue, interval, signature) do update set last_used_at = clock_timestamp()
-       returning (xmax = 0) as inserted`,
+       on conflict (venue, interval, signature) do update set
+         last_used_at = clock_timestamp(),
+         options = excluded.options`,
       [venue, interval, signature, JSON.stringify(normalized)],
     );
-    if ((result.rows[0] as { inserted?: boolean } | undefined)?.inserted) registered.push(signature);
   }
 
   // Both bounds in one statement so a set cannot survive the cap by being pruned in between. The
@@ -173,5 +205,10 @@ export const registerTrendlineSettingSets = async (
   const active = (await loadTrendlineSettingSets(db, venue, interval)).map(
     (entry) => entry.signature,
   );
-  return { registered: registered.filter((signature) => active.includes(signature)), active };
+  return {
+    registered: named.filter(
+      (signature) => active.includes(signature) && !served.has(signature),
+    ),
+    active,
+  };
 };

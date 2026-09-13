@@ -81,14 +81,20 @@ export const scannerTrendlineValues = (
   request: ScannerTrendlineRequest,
 ): Record<string, number> => {
   const lastIndex = candles.length - 1;
-  if (lastIndex < 1) return {};
   const options = normalizeAutomaticTrendLineOptions(request.options ?? {});
-  const lines = calculateAutomaticTrendLines(candles, options);
-  // Written before the lines are read, so a series the maths found nothing on is still marked
-  // searched. A scan reads absence as "not computed yet", which is only true when it is.
+  // Written before any candle is read, so every series this function was handed comes back marked
+  // searched. A scan reads absence as "not computed yet", which must only ever be true when it is.
+  //
+  // The short-series case is the one that makes the ordering matter. A stock listed yesterday has
+  // a single daily bar, the snapshot writes a row for it anyway, and a line needs two points -- so
+  // returning nothing here would leave that row unmarked forever and every scan on the whole
+  // universe would report itself incomplete because of it. One bar is a conclusive "no line", not
+  // an unfinished computation.
   const values: Record<string, number> = {
     [scannerTrendlineReadyColumn(request.timeframe, options)]: 1,
   };
+  if (lastIndex < 1) return values;
+  const lines = calculateAutomaticTrendLines(candles, options);
   if (lines.length === 0) return values;
 
   const lastClose = candles[lastIndex].close;

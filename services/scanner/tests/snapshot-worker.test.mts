@@ -258,6 +258,20 @@ test('every registered trend-line settings set is computed for the series being 
   assert.equal(values['ATLOK@7:750:3:3:0.35:0:0'], 1);
 });
 
+test('a series too short to hold a line is still marked searched', async () => {
+  // A stock listed yesterday has one daily bar, and the worker deliberately writes a row for it
+  // rather than dropping it. A line needs two points, so the geometry can only ever answer "none"
+  // here -- and if that answer went unmarked, the row would read as pending forever and every scan
+  // over the whole universe would report itself incomplete because of this one stock.
+  const db = fakeDb([{ venue: 'stocks', symbol: 'NEWCO', interval: '1d' }], { NEWCO: 1 }, [
+    { signature: '', options: { ...AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS } },
+  ]);
+  await drainSnapshotQueue(db as never, OPTIONS);
+  assert.deepEqual(db.recorded.deleted, [], 'a single-bar daily series keeps its row');
+  const values = db.recorded.upserted[0].values as Record<string, number>;
+  assert.equal(values.ATLOK, 1);
+});
+
 test('an unregistered settings set costs the refresh nothing', async () => {
   const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1d' }], { AAPL: 300 });
   await drainSnapshotQueue(db as never, OPTIONS);
