@@ -299,7 +299,10 @@ test('Auto TL length bounds filter, persist, validate and reset in both themes',
   settings = await openSettings(page);
   await settings.getByLabel('Maximum line length', { exact: true }).fill('9999');
   await settings.getByLabel('Maximum line length', { exact: true }).press('Tab');
-  await expect(settings.getByLabel('Maximum line length', { exact: true })).toHaveValue('1500');
+  await expect(settings.getByLabel('Maximum line length', { exact: true })).toHaveValue('9999');
+  await settings.getByLabel('Maximum line length', { exact: true }).fill('60000');
+  await settings.getByLabel('Maximum line length', { exact: true }).press('Tab');
+  await expect(settings.getByLabel('Maximum line length', { exact: true })).toHaveValue('50000');
   await settings.getByLabel('Minimum line length', { exact: true }).fill('-1');
   await settings.getByLabel('Minimum line length', { exact: true }).press('Tab');
   await expect(settings.getByLabel('Minimum line length', { exact: true })).toHaveValue('0');

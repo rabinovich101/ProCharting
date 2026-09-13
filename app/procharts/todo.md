@@ -326,3 +326,49 @@ Every scan at or under a 900-bar lookback is charged and batched exactly as befo
 - Remaining factor, unchanged by this work: `MIN_INTERACTIVE_SYMBOLS` (200) is a floor the latency
   budget cannot shrink past, so a max-lookback scan still spends 200 symbols' worth of geometry on
   the request path — seconds, bounded by the history the lake actually holds for that timeframe.
+
+# Auto Trend Lines: the length bounds take the same ceiling
+
+Reported: "Maximum line length (bars) 1500 even if i change i want be able to increase it to max
+candles in a chart."
+
+## Plan
+
+- [x] Name the shared ceiling once: `AUTOMATIC_TREND_LINE_MAX_BARS` (50 000, the pane's
+      `MAX_CANDLE_SERIES_LENGTH`)
+- [x] `minLengthBars` and `maxLengthBars` take it, alongside `lookbackBars`
+- [x] Update the bound assertions in `automatic-trend-consensus.test.mts` and the dialog clamp in
+      `auto-trend-lines.spec.ts`
+
+## Review
+
+All three settings measured in bars — lookback, minimum length, maximum length — now share one
+ceiling of 50 000, on the chart and in the scanner. `maxLengthBars` is what the report named;
+`minLengthBars` came with it because the two are the ends of one span filter, and leaving the
+minimum at 1500 would have made a long span expressible only from one side.
+
+Zero still means what it did: minimum 0 uses Auto, maximum 0 allows any length. Contradictory
+limits still collapse to one feasible interval (`maxLengthBars = max(minLengthBars, requested)`),
+and a length bound longer than the loaded series simply retains no lines, as before.
+
+Files changed:
+
+- `packages/scanner-core/src/indicators.ts` — `AUTOMATIC_TREND_LINE_MAX_BARS` replaces the three
+  separate literals in `AUTOMATIC_TREND_LINE_INPUT_LIMITS`.
+- `app/procharts/tests/automatic-trend-consensus.test.mts` — the bounded-length assertion reads the
+  limit instead of 1500.
+- `app/procharts/tests/e2e/auto-trend-lines.spec.ts` — 9999 is now kept; 60 000 clamps to 50 000.
+- `ARCHITECTURE.md` — the ceiling covers all three bar settings.
+
+### Verification
+
+- `app/procharts` full suite green (`npm test`, exit 0); `services/scanner` 172 pass, 0 fail, 2
+  pre-existing skips. Typecheck clean; eslint unchanged at the 10 pre-existing
+  `packages/scanner-core/src/indicators.ts` errors.
+- The scanner's generic limit loop in `scanner-trendline-options.test.mts` covers `minLengthBars`
+  and `maxLengthBars` at `limit.max + 1` and `limit.min - 1`, so the raised bound is enforced on the
+  saved-scan parse path too.
+- Playwright `auto-trend-lines.spec.ts -g "length bounds"`: every functional assertion passes,
+  including the dialog keeping 9999 and clamping 60 000 to 50 000. Its only failure remains the
+  sandbox blocking external logo CDNs (`net::ERR_TUNNEL_CONNECTION_FAILED`) at the closing
+  `expect(errors).toEqual([])`.

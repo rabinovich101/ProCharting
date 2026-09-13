@@ -1519,17 +1519,22 @@ export const AUTOMATIC_TREND_LINE_SETTINGS_VERSION = 3;
 const AUTOMATIC_TREND_LINE_LEGACY_DEFAULT_LOOKBACK = 250;
 const AUTOMATIC_TREND_LINE_LEGACY_DEFAULT_LINES_PER_SIDE = 2;
 
+/**
+ * Every bar a chart pane can hold (`MAX_CANDLE_SERIES_LENGTH`), which bounds all three settings
+ * measured in bars. The search window resolves to `min(lookbackBars, candles.length)` and a length
+ * bound filters spans inside it, so this bounds the request, not the work: the study reads the
+ * history it is actually given.
+ */
+const AUTOMATIC_TREND_LINE_MAX_BARS = 50_000;
+
 export const AUTOMATIC_TREND_LINE_INPUT_LIMITS = {
   pivotBars: { min: 2, max: 20 },
-  // Every bar a chart pane can hold (`MAX_CANDLE_SERIES_LENGTH`). The window resolves to
-  // `min(lookbackBars, candles.length)`, so this bounds the request, not the work: the study
-  // reads the history it is actually given.
-  lookbackBars: { min: 30, max: 50_000 },
+  lookbackBars: { min: 30, max: AUTOMATIC_TREND_LINE_MAX_BARS },
   minTouches: { min: 2, max: 8 },
   maxLinesPerSide: { min: 1, max: 8 },
   atrTolerance: { min: 0.1, max: 3, step: 0.05 },
-  minLengthBars: { min: 0, max: 1500, step: 1 },
-  maxLengthBars: { min: 0, max: 1500, step: 1 },
+  minLengthBars: { min: 0, max: AUTOMATIC_TREND_LINE_MAX_BARS, step: 1 },
+  maxLengthBars: { min: 0, max: AUTOMATIC_TREND_LINE_MAX_BARS, step: 1 },
 } as const;
 
 export const getAutomaticTrendLineMinimumLookbackBars = (
