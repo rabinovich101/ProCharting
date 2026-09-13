@@ -1,3 +1,55 @@
+# Scanner deploy: readiness waited on maintenance (2026-09-13)
+
+## Problem
+
+`bash scripts/deploy-vm.sh` failed with `container scanner-scanner-1 is unhealthy`, and the
+automatic rollback to sha-1d90d66 failed identically on an image that had been serving. Both
+containers logged `listening`, then the stale-series sweep, then `acquired worker leadership` --
+and were condemned at 32 seconds.
+
+Not the trend-line change: the rollback image contains none of it and fails the same way.
+
+`/health` answers 503 `leadership: waiting` until `workerLeadershipReady`, which was set last.
+In front of it sat `pg_advisory_lock` (held by the outgoing container for its whole 20s graceful
+shutdown) and a sweep that groups the entire candle lake. The healthcheck had no `start_period`,
+so `interval: 5s` x `retries: 5` condemned the container at ~25-30s, and `docker compose up
+--wait` treats the first `unhealthy` as terminal.
+
+## Plan
+
+- [x] Reproduce the 503: a non-leader answers `leadership: waiting` instantly, not a timeout.
+- [x] Rule out pool starvation -- the probe returns in 10ms, so it is not waiting on a connection.
+- [x] Measure the sweep: parallel seq scan, 36ms over 233,145 local rows, unbounded in production.
+- [x] `worker-activation.ts` owns the order: start workers, publish readiness, then sweep.
+- [x] Keep the sweep awaited, or it races the heartbeat on the one advisory-lock session.
+- [x] `start_period: 90s` on the scanner healthcheck, measured against the 20s shutdown budget.
+- [x] Regression tests for the ordering, the settle contract, sweep failure and revoked leadership.
+- [x] ARCHITECTURE.md and review notes.
+
+## Review
+
+The deploy log contained its own diagnosis: the sweep line printed before the leadership line, and
+the rollback reproduced it. Readiness was gated behind two waits that have nothing to do with
+whether the process can answer a scan -- lock handover from the container being replaced, and a
+full-lake `group by` that grows every day. The failure was therefore a race the deploy had been
+winning by a few seconds and finally lost, on any image.
+
+The fix inverts the order and leaves the sweep exactly where it was in every other respect: still
+under the worker lock, still awaited inside `onLeadershipStart`. Awaited matters and is the one
+non-obvious constraint -- `ScannerWorkerLeader` starts its heartbeat only after that callback
+settles, and both use the single advisory-lock session, so detaching the sweep would queue a
+multi-second scan ahead of a heartbeat with a 3s timeout and cost the process its leadership. The
+test suite pins that: activation must not settle while the sweep is in flight.
+
+`start_period: 90s` is defence in depth for the part the ordering cannot fix. Handover waits on the
+outgoing container's graceful shutdown, so no code change makes the incoming container the leader
+sooner; the probe simply must not spend its retries while a container waits its turn.
+
+Verified locally by clearing the leaked advisory locks, restarting, and reading the log order
+(`listening` then `acquired worker leadership`), then by running two instances: the second reports
+`waiting` while the first holds the lock and flips to `acquired` within three seconds of it
+exiting.
+
 # Auto trend lines see every stock (2026-09-13)
 
 ## Problem
