@@ -6530,3 +6530,57 @@ contains two rows for September 8, and the weekly snapshot ends before the Septe
 the recovered weekly cases aggregate deduplicated daily sessions to Monday UTC. Temporary
 benchmark scripts, logs, and Playwright screenshots were removed after verification. This updates
 the branch; it does not deploy production.
+
+# Auto Trend Line shallow-pivot drift floor — SMCI daily support (2026-09-13)
+
+- [x] Reproduce the missing SMCI daily support against live 1D/1W candles at the reported settings.
+- [x] Instrument every rejection site and identify which gate drops the daily-scale structure.
+- [x] Replace the per-pivot-window drift floor with a pair-wide floor plus an unbroken-line proof.
+- [x] Re-scope the two ON budget assertions that counted both sides instead of the side under test.
+- [x] Sweep 40 symbols x 2 timeframes x 2 setting sets for losses, and check the chart in a browser.
+- [x] Update review notes, commit, push, and clean task artifacts.
+
+## Review
+
+SMCI drew a resistance and no support on 1D while 1W drew both, at `Auto TL 9 1500 3 2 0.35 ATR
+Auto-1500 bars`. The daily's only rising support since the March 2026 low pairs a confirmed pivot
+with a half-strength one, so it met `shallowPair`, and the drift floor there asked the line to rise
+half an anchor ATR within one `pivotBars` window. A trend covers the same ground on every
+timeframe, but the daily spreads it over five times the bars while a bar's range shrinks only with
+the square root of five, so that floor is about 2.2x harder on 1D than on 1W for one structure. The
+SMCI candidates cleared 0.63 of a required 1.16 and were dropped before any evidence was counted.
+
+`calculateAutomaticTrendLines` now applies the same 0.5 ATR floor across the anchor pair rather
+than across one pivot window, which is the flat-range guard the floor was for. A pair that clears
+the pair-wide floor but not the per-window one is marked `gentleDrift` and must additionally never
+have been broken: the ordinary recovered-break tolerance does not apply to it. Slope is a proxy for
+evidence; an unbroken price record is the evidence itself. No new constant, no setting change, and
+no timeframe branch.
+
+SMCI 1D now draws a three-touch support from 2026-03-30 to 2026-07-29 projecting 28.71, next to the
+unchanged 47.79 resistance. SMCI 1W is byte-identical: 48.26 and 27.60.
+
+The long 2023-2024 structure the weekly draws still cannot appear on the daily, and should not: the
+2026-03-23 gap put price 4.41 below that line, which is 1.9 daily ATR and a break, against 1.1
+weekly ATR and a wick. The same dip measured in a smaller unit. `pivotBars` 9 also means nine days
+on 1D and nine weeks on 1W, so the two charts are asking for different structural scales at
+identical settings; on 1D the pristine code already drew this support at `pivotBars` 6 or lower.
+
+Validation: 119,319 indicator checks and all 39 shared trend-line regressions pass, including the
+seven ADBE origin cases and the PM restatement fixture. Scanner trend lines (15), S/R levels (37),
+scanner (45), supertrend, MACD pivot divergence, scanner export, lake candle batch, MCP backtester
+and the backtester service all pass. `packages/scanner-core` typechecks.
+
+A paired sweep over 40 symbols x 1D/1W x default and reported settings (160 charts) reports no
+chart losing a line: 108 identical, 39 gaining a line, 13 changing to a nearby alternate fit, total
+lines 423 to 469, charts with no line at all 14 to 13. Calculation time is unchanged within noise.
+
+Two assertions in `automatic-trend-consensus.test.mts` counted every line on the ON fixture while
+testing one side. The change adds a five-touch falling resistance from 2026-07-06 that price has
+just broken above, which is unrelated to the support consolidation both cases are about, so each
+count is now taken on its side. The rising support they pin is unchanged at 68.08 from 2025-04-08.
+
+Verified in the browser on a local dev server against live SMCI candles: the 1D legend reads
+`Auto TL 9 1500 3 2 0.35 ATR Auto-1500 bars 47.79 28.71` with both lines painted, and the 1W legend
+reads `48.26 27.60` exactly as reported. Temporary fixtures, probes, the market-data stub and the
+`MARKET_DATA_URL` override were removed after verification.

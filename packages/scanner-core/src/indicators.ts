@@ -1905,7 +1905,15 @@ export const calculateAutomaticTrendLines = (
           (kind === 'resistance' ? slope < 0 : slope > 0);
         // A shallow pivot may define a line only where directional drift is substantial
         // relative to the anchor's volatility; ordinary ranges use the strict pivot set.
-        if (shallowPair && Math.abs(slope) * pivotBars < atrAt(first.index) * 0.5) continue;
+        // Drift over one pivot window is the wrong yardstick on its own, because a trend
+        // covers the same ground on every timeframe while the lower one spreads it over
+        // proportionally more bars and a bar's range shrinks only with the square root of
+        // that -- which is how a daily chart loses the rising support its own weekly draws.
+        // So the floor applies across the pair, and a line that drifts too gently to clear
+        // the per-window bar has to earn it below instead, by never having been broken.
+        const driftFloor = atrAt(first.index) * 0.5;
+        if (shallowPair && Math.abs(slope) * (second.index - first.index) < driftFloor) continue;
+        const gentleDrift = shallowPair && Math.abs(slope) * pivotBars < driftFloor;
 
         type TouchCluster = {
           endIndex: number;
@@ -2070,6 +2078,11 @@ export const calculateAutomaticTrendLines = (
 
         if (
           invalid ||
+          // The price record is what a gently drifting shallow pair has instead of slope. A
+          // break it recovered from would be tolerated on a line two confirmed pivots
+          // proposed; here it is the whole difference between a boundary price respected and
+          // one of the many near-flat paths this pivot set can always fit through a swing.
+          (gentleDrift && hadBreak) ||
           (hadBreak && !recovered) ||
           (hadBreak && breachedBars > evaluatedBars * AUTO_TRENDLINE_MAX_RECOVERED_BREAK_SHARE) ||
           evaluatedBars === 0 ||

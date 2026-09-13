@@ -561,9 +561,11 @@ test('frozen ON daily support starts at the lowest pivot and covers the recurrin
 test('reflected ON daily data consolidates falling resistance at the highest origin', () => {
   const candles = transformPrices(frozenMarketCandles('ON-1d'), -1, 300);
   const lines = calculateAutomaticTrendLines(candles, frozenOptions);
-  assert.equal(lines.length, 1, describe(lines));
-  const resistance = lines[0];
-  assert.equal(resistance.kind, 'resistance');
+  // Counted on the resistance side alone. The subject is consolidation of the falling path,
+  // and the opposite side carries an unrelated structure of its own.
+  const falling = lines.filter((line) => line.kind === 'resistance');
+  assert.equal(falling.length, 1, describe(lines));
+  const resistance = falling[0];
   assert.ok(resistance.slope < 0);
   assert.equal(resistance.anchorIndices[0], 1_140);
   assert.ok(Math.abs(lineAt(resistance, 1_140) - candles[1_140].high) < 1e-8);
@@ -572,16 +574,22 @@ test('reflected ON daily data consolidates falling resistance at the highest ori
 
 test('ON line budgets retain the same consolidated path without filling merged display slots', () => {
   const candles = frozenMarketCandles('ON-1d');
-  const [expected] = calculateAutomaticTrendLines(candles, {
+  const expected = calculateAutomaticTrendLines(candles, {
     ...frozenOptions,
     maxLinesPerSide: 1,
-  });
+  }).find((line) => line.kind === 'support' && line.slope > 0);
+  assert.ok(expected);
   for (const maxLinesPerSide of [1, 2, 3, 8]) {
     const lines = calculateAutomaticTrendLines(candles, { ...frozenOptions, maxLinesPerSide });
     const rising = lines.filter((line) => line.kind === 'support' && line.slope > 0);
     assert.deepEqual(rising, [expected]);
     if (maxLinesPerSide <= 3) {
-      assert.equal(lines.length, 1, 'consolidation does not backfill the released slots');
+      // The released slots are the support side's own; the resistance side is not the subject.
+      assert.equal(
+        lines.filter((line) => line.kind === 'support').length,
+        1,
+        'consolidation does not backfill the released slots',
+      );
     } else {
       assert.ok(
         lines.some((line) => line.kind === 'support' && line.slope < 0),
