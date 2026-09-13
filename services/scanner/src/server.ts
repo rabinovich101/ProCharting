@@ -28,6 +28,9 @@ export interface ServerOptions {
   maxBodyBytes: number;
   refineConcurrency: number;
   refineMaxCandidates: number;
+  trendlineMaxSets: number;
+  trendlineSettingsTtlMs: number;
+  trendlineSnapshotMaxBars: number;
   refinePendingAfterMs?: number;
   symbolDirectoryMaxLimit: number;
   symbolClassificationMaxSymbols: number;
@@ -142,6 +145,9 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
         refineConcurrency: options.refineConcurrency,
         refineMaxCandidates: options.refineMaxCandidates,
         refinePendingAfterMs: options.refinePendingAfterMs ?? 8_000,
+        trendlineMaxSets: options.trendlineMaxSets,
+        trendlineSettingsTtlMs: options.trendlineSettingsTtlMs,
+        trendlineSnapshotMaxBars: options.trendlineSnapshotMaxBars,
       };
       const result = await runScan(db, query, scanOptions);
       return json(res, 200, { algoVersion: SCANNER_ALGO_VERSION, ...result });

@@ -1,3 +1,82 @@
+# Auto trend lines see every stock (2026-09-13)
+
+## Problem
+
+A trend-line scan reported `Partial search - These conditions were evaluated on the 284
+most-traded of 12,956 candidates`. The number moves because it is derived, not sampled:
+`refine.ts` rebuilds trend lines on the request path under a 1.5s CPU budget and divides that
+budget by the measured per-symbol cost, which scales with the lookback the filter asks for.
+
+Measured on the frozen 61-symbol daily corpus (M3 Max):
+
+| lookback | bars | ms/symbol | symbols the budget buys | full universe |
+| -------- | ---- | --------- | ----------------------- | ------------- |
+| 750 (default) | 850 | 4.72 | 454 | 61s |
+| 1500 (reported) | 1600 | 10.44 | 284 | 135s |
+
+284 is exactly `floor(1500 / (3.3 x 1600/1000))`. No request-path budget reaches 12,956
+candidates, so the cap cannot be raised -- the work has to leave the request path.
+
+## Plan
+
+Trend lines join Supertrend, the MACD pivot divergence and the volume-scored S/R levels in the
+snapshot, where a filter reaches the whole universe. They differ from those three in exposing
+settings, so the snapshot cannot hold every parameterization: it holds the ones scans actually
+ask for, registered in a small table and dropped when unused.
+
+- [x] Migration 031: `scanner_trendline_settings` (venue, interval, signature, options, usage).
+- [x] `scannerTrendlineValues` writes a ready marker, so "computed, no line" is distinguishable
+      from "not computed yet"; export the column set a scan must read for one settings set.
+- [x] `trendline-settings.ts`: register/touch a set, LRU cap per venue+interval, idle prune,
+      full re-enqueue on a newly registered set.
+- [x] Snapshot worker computes every registered set for the series it refreshes, reading the
+      history the widest set needs.
+- [x] `runScan` registers the sets its filters name, reads their columns from the snapshot, and
+      reports fill progress instead of truncation; strict callers refuse while filling.
+- [x] `refine.ts` keeps trend lines only for sets past the snapshot bar cap.
+- [x] Tests: settings registry, worker, scan coverage, refine skip, existing suites.
+- [x] ARCHITECTURE.md, browser verification, review notes.
+
+## Review
+
+Trend lines were the only snapshot-worthy condition still rebuilt per request, and the reason was
+cost, not principle: they expose seven settings, so there is no single value to store. The fix is
+to store the settings sets scans actually ask for. `public.scanner_trendline_settings` records a
+`(venue, interval, signature, options)` row, `runScan` registers what its filters name, and the
+refresh worker computes every registered set alongside the base metrics. The signature is already
+half the stored column key (`ATLR@5:1500:3:3:0.35:0:0`), so a registry row names exactly the keys
+it writes, and a default-settings scan keeps the bare `ATLR` columns and saved filter identities it
+had.
+
+Four bounds keep this from becoming an unbounded multiplier on every refresh: four active sets per
+venue/interval evicted least-recently-used, a seven-day idle prune, a 2,000-bar ceiling past which a
+set stays on the per-scan path (the chart allows 50,000 bars, about 300ms per symbol -- an hour per
+sweep), and a full interval re-queue only when a set is genuinely new.
+
+The subtle part was distinguishing "searched, no line" from "not searched yet". Both store no level,
+so a filling sweep would have read as "no matches" -- the same silent under-report the cap produced,
+with a different cause. `scannerTrendlineValues` now writes `ATLOK<signature>` whenever the geometry
+ran, and the scan counts candidates missing it to disclose fill progress. Strict exports refuse while
+filling, matching SNR.
+
+Measured, not assumed. The cap's 284 is exactly `floor(1500 / (3.3 x 1600/1000))`, which is how the
+1500-bar lookback was identified from the reported number alone. Snapshot parity was checked against
+the local lake by rebuilding all 46 filled symbols from their own candles: 486 values, zero
+mismatches. End to end, a fresh custom set reported 0 of 51 candidates, then 51 of 51 with 31 matches
+once the sweep drained -- no partial-search notice at any point, and the browser showed the fill
+notice in the informational bar and then "All results loaded".
+
+The registry SQL is covered against a real PostgreSQL rather than a fake, because three of its rules
+belong to the database: `xmax = 0` separating an insert from a touch, the LRU cap as a subquery inside
+its own DELETE, and `do nothing` leaving queued work in place. `clock_timestamp()` rather than `now()`
+for `last_used_at`, or two sets registered in one transaction would share a timestamp and evict
+arbitrarily.
+
+Not done, deliberately: no `SCANNER_ALGO_VERSION` bump. The trend-line keys are additive and the
+registry drives their own sweep, so the version stamp -- which exists to re-enrich every row -- would
+only add a rebuild the sweep already performs. A first scan after deploy discloses its fill and
+clears.
+
 # Auto trend line: the contact still in progress (2026-09-13)
 
 ## Plan
