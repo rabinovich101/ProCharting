@@ -89,4 +89,21 @@ export const config = {
   // bounds that work before any of it starts.
   refineMaxCandidates: intFromEnv(process.env.SCANNER_REFINE_MAX_CANDIDATES, 2_000),
   refineConcurrency: intFromEnv(process.env.SCANNER_REFINE_CONCURRENCY, 4),
+
+  // Auto trend lines are precomputed per registered settings set, so each active set adds its own
+  // per-series cost to every refresh: about 4.7ms at the shipped 750-bar lookback and 10.4ms at
+  // 1500, against ~2.9ms for all the base metrics together. Four sets per venue/interval is what
+  // one person editing a filter actually cycles through, and it bounds that multiplier.
+  trendlineMaxSets: intFromEnv(process.env.SCANNER_TRENDLINE_MAX_SETS, 4),
+  // A set nobody has scanned with for a week stops being refreshed. Long enough that a saved scan
+  // run weekly still finds its values waiting.
+  trendlineSettingsTtlMs: intFromEnv(
+    process.env.SCANNER_TRENDLINE_SETTINGS_TTL_MS,
+    7 * 24 * 3_600_000,
+  ),
+  // The widest history a set may ask the snapshot for. The chart allows a 50,000-bar lookback,
+  // which is ~300ms per symbol -- an hour of worker time per sweep of one interval. Past this the
+  // set stays on the per-scan path, where it is capped and says so, rather than taking the refresh
+  // queue down with it. 2,000 bars is eight years of daily history.
+  trendlineSnapshotMaxBars: intFromEnv(process.env.SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS, 2_000),
 };

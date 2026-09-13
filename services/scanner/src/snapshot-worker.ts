@@ -1,6 +1,8 @@
 import {
   SCANNER_ALGO_VERSION,
+  requiredTrendlineBars,
   scannerDefaultMultiTimeframeLevelValues,
+  scannerTrendlineSnapshotValues,
 } from '../../../packages/scanner-core/src/index.ts';
 
 import {
@@ -19,6 +21,7 @@ import {
 import { CancellableSleep } from './cancellable-sleep.ts';
 import type { Interval, Venue } from './intervals.ts';
 import { computeSeriesMetrics, type SeriesMetrics } from './metrics.ts';
+import { loadTrendlineSettingSets, type TrendlineSettingSet } from './trendline-settings.ts';
 
 export interface SnapshotWorkerOptions {
   intervals: readonly string[];
@@ -90,8 +93,12 @@ export const drainSnapshotQueue = async (
   }
 
   const revisions = new Map<string, number>();
+  // Trend-line settings are read once per group, not per series: the registry is small and the
+  // answer is the same for every symbol of one venue/interval.
+  const trendlineSets = new Map<string, TrendlineSettingSet[]>();
   for (const [id, group] of groups) {
     revisions.set(id, await selectCandleRevision(db, group.venue, group.interval));
+    trendlineSets.set(id, await loadTrendlineSettingSets(db, group.venue, group.interval));
   }
 
   const done: SeriesKey[] = [];
@@ -108,6 +115,14 @@ export const drainSnapshotQueue = async (
       symbol,
       interval: unit.interval,
     }));
+    const sets = trendlineSets.get(groupKey(unit.venue, unit.interval)) ?? [];
+    // A trend-line set with a longer lookback than the snapshot's own window needs more history
+    // than the base metrics do. Reading the widest requirement once keeps a stored value identical
+    // to the one a per-scan rebuild produced from the same candles.
+    const bars = Math.max(
+      options.bars,
+      ...sets.map((set) => requiredTrendlineBars([{ timeframe: '1D', options: set.options }])),
+    );
     try {
       // Price-extreme filters always read daily base rows. Aggregating the unused intraday
       // histories on every refresh adds a full-history read to the hottest queue entries.
@@ -117,7 +132,7 @@ export const drainSnapshotQueue = async (
           unit.venue,
           unit.symbols,
           unit.interval,
-          unit.interval === '1d' ? null : options.bars,
+          unit.interval === '1d' ? null : bars,
         ),
         unit.interval === '1d'
           ? selectCandleExtremes(db, unit.venue, unit.symbols, unit.interval)
@@ -159,6 +174,16 @@ export const drainSnapshotQueue = async (
         if (unit.interval === '1d') {
           Object.assign(metrics.values, scannerDefaultMultiTimeframeLevelValues(entry.candles));
         }
+        // Auto trend lines, for every settings set a scan has registered. They live here rather
+        // than in `computeSeriesMetrics` because each set reads its own window out of the tail
+        // above, which is wider than the one the base metrics are computed from.
+        Object.assign(
+          metrics.values,
+          scannerTrendlineSnapshotValues(
+            entry.candles,
+            sets.map((set) => set.options),
+          ),
+        );
         rows.push({
           ...key,
           asOf: metrics.asOf,

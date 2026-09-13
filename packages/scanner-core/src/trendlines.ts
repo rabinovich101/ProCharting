@@ -3,12 +3,14 @@ import {
   calculateAutomaticTrendLines,
   type AutomaticTrendLine,
   type AutomaticTrendLineKind,
+  type AutomaticTrendLineOptions,
   type Candle,
 } from './indicators.ts';
 import {
   scannerTrendlineColumn,
   scannerTrendlineCandidateColumn,
   scannerTrendlinePreviousColumn,
+  scannerTrendlineReadyColumn,
   scannerTrendlineTouchColumn,
   type ScannerTrendlineLevelField,
   type ScannerTrendlineRequest,
@@ -79,14 +81,24 @@ export const scannerTrendlineValues = (
   request: ScannerTrendlineRequest,
 ): Record<string, number> => {
   const lastIndex = candles.length - 1;
-  if (lastIndex < 1) return {};
   const options = normalizeAutomaticTrendLineOptions(request.options ?? {});
+  // Written before any candle is read, so every series this function was handed comes back marked
+  // searched. A scan reads absence as "not computed yet", which must only ever be true when it is.
+  //
+  // The short-series case is the one that makes the ordering matter. A stock listed yesterday has
+  // a single daily bar, the snapshot writes a row for it anyway, and a line needs two points -- so
+  // returning nothing here would leave that row unmarked forever and every scan on the whole
+  // universe would report itself incomplete because of it. One bar is a conclusive "no line", not
+  // an unfinished computation.
+  const values: Record<string, number> = {
+    [scannerTrendlineReadyColumn(request.timeframe, options)]: 1,
+  };
+  if (lastIndex < 1) return values;
   const lines = calculateAutomaticTrendLines(candles, options);
-  if (lines.length === 0) return {};
+  if (lines.length === 0) return values;
 
   const lastClose = candles[lastIndex].close;
   const previousClose = candles[lastIndex - 1].close;
-  const values: Record<string, number> = {};
 
   for (const kind of ['resistance', 'support'] as const) {
     const line = nearestLine(lines, kind, lastIndex, lastClose);
@@ -123,5 +135,55 @@ export const scannerTrendlineValues = (
       previousClose - previousLevel;
   }
 
+  return values;
+};
+
+/**
+ * Every column one trend-line settings set puts on a row, in the app's own key space.
+ *
+ * The scan names these when it reads the snapshot, so the list has to stay the exact set
+ * `scannerTrendlineValues` writes: the nearest line and its previous-bar difference per side, the
+ * candle-touch flag, one candidate per retained line, and the ready marker.
+ */
+export const scannerTrendlineColumns = (request: ScannerTrendlineRequest): string[] => {
+  const options = normalizeAutomaticTrendLineOptions(request.options ?? {});
+  const { timeframe } = request;
+  const columns = [scannerTrendlineReadyColumn(timeframe, options)];
+  for (const field of Object.values(FIELD_BY_KIND)) {
+    columns.push(
+      scannerTrendlineColumn(field, timeframe, options),
+      scannerTrendlinePreviousColumn(field, timeframe, options),
+      scannerTrendlineTouchColumn(field, timeframe, options),
+    );
+    for (let index = 0; index < options.maxLinesPerSide; index += 1) {
+      columns.push(scannerTrendlineCandidateColumn(field, timeframe, options, index));
+    }
+  }
+  return columns;
+};
+
+/**
+ * The trend-line values a snapshot row carries, for every settings set the snapshot maintains.
+ *
+ * Each set reads exactly the history its own lookback asks for, out of the longest tail the
+ * caller loaded, so a stored value is identical to the one a per-scan rebuild produced from the
+ * same candles. Keys are written without a timeframe suffix because the row's interval is the
+ * timeframe, which is the same convention Supertrend and the MACD divergence follow.
+ */
+export const scannerTrendlineSnapshotValues = (
+  candles: Candle[],
+  sets: readonly Partial<AutomaticTrendLineOptions>[],
+): Record<string, number> => {
+  const values: Record<string, number> = {};
+  for (const set of sets) {
+    const request: ScannerTrendlineRequest = {
+      timeframe: '1D',
+      options: normalizeAutomaticTrendLineOptions(set),
+    };
+    Object.assign(
+      values,
+      scannerTrendlineValues(candles.slice(-requiredTrendlineBars([request])), request),
+    );
+  }
   return values;
 };

@@ -1,3 +1,221 @@
+# Auto Trend Line full-universe scan, restored and made deployable (2026-09-13)
+
+## Problem
+
+Scanning with the Auto Trend Line indicator answered "Partial search -- these conditions were
+evaluated on the 284 most-traded of 12,956 candidates", with a different number every time. PR #401
+fixed that by precomputing trend lines into the snapshot, but #404 reverted it after a VM deploy
+failed. The revert deploy then succeeded, so the work has to come back with the deploy fixed.
+
+Reading the two failed runs separates three things:
+
+- Run 34767613208 (#401): `container scanner-scanner-1 is unhealthy`, and the automatic rollback to
+  sha-1d90d66 -- an image that had been serving -- failed identically. Startup path, not the
+  release. a0d0554 (#402) is the fix, and run 34769015077 confirms it: Healthy in 5s, not 32.
+- Run 34769015077 (#402): the scanner passed, and the failure moved to the app slot's readiness
+  gate -- one `curl /api/stocks?symbol=AAPL` returning 502 eighteen seconds after the container
+  started, with `/api/ready` reporting market-data, scanner and supabase all ok. That probe is the
+  only gate step taken once instead of retried.
+- Run 34771130012 (#404, the revert): passed. Same code, same probe -- the 502 is a race, not a
+  property of the release.
+
+## Plan
+
+- [x] Restore 859e417 and a0d0554 by reverting c73191f; confirm the tree matches sha-a31a1be.
+- [x] Retry the app slot's candle probe (`gate_stock_candles`) instead of failing the deploy on one
+      502; cover both a transient failure recovering and a slot that never serves candles.
+- [x] Review the restored feature for defects rather than re-shipping it as-is.
+- [x] Fix: a one-candle daily series was never marked searched, holding coverage open forever.
+- [x] Fix: a settings row whose stored options drifted was repaired but never swept for.
+- [x] Run the scanner in Docker against the local lake and prove the compose health gate passes.
+- [x] Prove snapshot values equal a from-scratch per-scan rebuild.
+- [x] Drive the scanner UI in the browser at the reported settings (lookbackBars 1500).
+- [x] Update ARCHITECTURE.md.
+
+## Review
+
+**Restored (c859dc1).** `git revert --no-commit c73191f`. Trend lines are precomputed per registered
+settings set again, and scanner readiness is published before the stale-series sweep.
+
+**Deploy gate (7fe345d).** `gate_app_container` probes `/api/ready` up to 60 times and then probed
+`/api/stocks` exactly once. That read reaches past the app into Redis, the lake and Postgres, and
+`app/procharts/app/api/stocks/route.ts` returns 502 precisely when there is no cached snapshot and
+the lake answers something other than `fresh` -- the state a slot recreated seconds ago is in.
+`gate_stock_candles` gives it five attempts five seconds apart; `probe_stock_candles` keeps its
+per-read diagnostic but no longer declares the deploy failed on its own. Both call sites (pre-cutover
+gate and post-cutover public probe) use it. Two new cases in `scripts/tests/deploy-vm.test.sh`: a
+`stock_flaky` curl stub whose first N reads fail proves recovery on attempt 3, and an always-failing
+one proves the gate still rejects.
+
+**Two defects found reviewing the restored code (b808697).** Both would have shown the user a
+message rather than a clean scan:
+
+1. `scannerTrendlineValues` returned an empty record before writing the ready marker. The snapshot
+   worker deliberately keeps a row for a daily series of one candle, and a line needs two points, so
+   that row could never be marked -- one stock listed yesterday would hold `complete` false for a
+   scan over the whole universe and make strict exports refuse, permanently. The marker is now
+   written before any candle is read: one bar is a conclusive "no line".
+2. `registerTrendlineSettingSets` decided what was new from the insert's `xmax`. A row present but
+   unreadable -- stored `options` no longer deriving its own signature, which a change to the
+   shipped defaults causes -- conflicts on insert yet has no values anywhere, so it was repaired and
+   never swept for. Registration now compares against the signatures the registry can actually
+   serve, read fresh, and the conflict rewrites `options`. Skipped rows are logged.
+
+**Verification.** Scanner tests 199/199 (3 skipped: they need a real PostgreSQL). App suite green
+except `tests/candle-response-authority.test.mts`, which fails identically on stashed changes
+(`Cannot find module 'client-only'`, a local node_modules gap). `deploy-vm.test.sh` green.
+
+Against the local lake through the real container (`docker compose up --wait` reported Healthy, log
+order `listening` then `acquired worker leadership` then the sweep):
+
+| step | result |
+| --- | --- |
+| first scan at lookbackBars 1500 | `Auto trend lines are being calculated for 51 of 51 candidates`, no partial-search notice |
+| after the sweep drained | 51 of 51 evaluated, `complete: true`, warnings `[]` |
+| snapshot vs from-scratch rebuild | 51 symbols, 516 values, **0 mismatches** |
+| single-candle stock seeded | `ATLOK@5:1500:...` written, universe 52, still `complete: true` |
+| lookbackBars 3000 (over the 2,000-bar cap) | registers nothing, stays on the per-scan path |
+| browser, `/scanner`, same settings | 44 of 44 results, "All results loaded", no Partial search banner |
+| browser, a brand-new settings set | fill notice, then complete with 38 matches on the next poll |
+
+**Not addressed.** A lookback wider than `SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS` (2,000 bars, so
+1,900 lookback plus warmup) still falls to the per-scan path and can still report a partial search.
+That is the documented cost boundary -- the chart's 50,000-bar maximum is ~300 ms/symbol, an hour
+per sweep of one interval -- not an oversight. Raising it wants a measurement, not a bigger number.
+
+---
+
+# Scanner deploy: readiness waited on maintenance (2026-09-13)
+
+## Problem
+
+`bash scripts/deploy-vm.sh` failed with `container scanner-scanner-1 is unhealthy`, and the
+automatic rollback to sha-1d90d66 failed identically on an image that had been serving. Both
+containers logged `listening`, then the stale-series sweep, then `acquired worker leadership` --
+and were condemned at 32 seconds.
+
+Not the trend-line change: the rollback image contains none of it and fails the same way.
+
+`/health` answers 503 `leadership: waiting` until `workerLeadershipReady`, which was set last.
+In front of it sat `pg_advisory_lock` (held by the outgoing container for its whole 20s graceful
+shutdown) and a sweep that groups the entire candle lake. The healthcheck had no `start_period`,
+so `interval: 5s` x `retries: 5` condemned the container at ~25-30s, and `docker compose up
+--wait` treats the first `unhealthy` as terminal.
+
+## Plan
+
+- [x] Reproduce the 503: a non-leader answers `leadership: waiting` instantly, not a timeout.
+- [x] Rule out pool starvation -- the probe returns in 10ms, so it is not waiting on a connection.
+- [x] Measure the sweep: parallel seq scan, 36ms over 233,145 local rows, unbounded in production.
+- [x] `worker-activation.ts` owns the order: start workers, publish readiness, then sweep.
+- [x] Keep the sweep awaited, or it races the heartbeat on the one advisory-lock session.
+- [x] `start_period: 90s` on the scanner healthcheck, measured against the 20s shutdown budget.
+- [x] Regression tests for the ordering, the settle contract, sweep failure and revoked leadership.
+- [x] ARCHITECTURE.md and review notes.
+
+## Review
+
+The deploy log contained its own diagnosis: the sweep line printed before the leadership line, and
+the rollback reproduced it. Readiness was gated behind two waits that have nothing to do with
+whether the process can answer a scan -- lock handover from the container being replaced, and a
+full-lake `group by` that grows every day. The failure was therefore a race the deploy had been
+winning by a few seconds and finally lost, on any image.
+
+The fix inverts the order and leaves the sweep exactly where it was in every other respect: still
+under the worker lock, still awaited inside `onLeadershipStart`. Awaited matters and is the one
+non-obvious constraint -- `ScannerWorkerLeader` starts its heartbeat only after that callback
+settles, and both use the single advisory-lock session, so detaching the sweep would queue a
+multi-second scan ahead of a heartbeat with a 3s timeout and cost the process its leadership. The
+test suite pins that: activation must not settle while the sweep is in flight.
+
+`start_period: 90s` is defence in depth for the part the ordering cannot fix. Handover waits on the
+outgoing container's graceful shutdown, so no code change makes the incoming container the leader
+sooner; the probe simply must not spend its retries while a container waits its turn.
+
+Verified locally by clearing the leaked advisory locks, restarting, and reading the log order
+(`listening` then `acquired worker leadership`), then by running two instances: the second reports
+`waiting` while the first holds the lock and flips to `acquired` within three seconds of it
+exiting.
+
+# Auto trend lines see every stock (2026-09-13)
+
+## Problem
+
+A trend-line scan reported `Partial search - These conditions were evaluated on the 284
+most-traded of 12,956 candidates`. The number moves because it is derived, not sampled:
+`refine.ts` rebuilds trend lines on the request path under a 1.5s CPU budget and divides that
+budget by the measured per-symbol cost, which scales with the lookback the filter asks for.
+
+Measured on the frozen 61-symbol daily corpus (M3 Max):
+
+| lookback | bars | ms/symbol | symbols the budget buys | full universe |
+| -------- | ---- | --------- | ----------------------- | ------------- |
+| 750 (default) | 850 | 4.72 | 454 | 61s |
+| 1500 (reported) | 1600 | 10.44 | 284 | 135s |
+
+284 is exactly `floor(1500 / (3.3 x 1600/1000))`. No request-path budget reaches 12,956
+candidates, so the cap cannot be raised -- the work has to leave the request path.
+
+## Plan
+
+Trend lines join Supertrend, the MACD pivot divergence and the volume-scored S/R levels in the
+snapshot, where a filter reaches the whole universe. They differ from those three in exposing
+settings, so the snapshot cannot hold every parameterization: it holds the ones scans actually
+ask for, registered in a small table and dropped when unused.
+
+- [x] Migration 031: `scanner_trendline_settings` (venue, interval, signature, options, usage).
+- [x] `scannerTrendlineValues` writes a ready marker, so "computed, no line" is distinguishable
+      from "not computed yet"; export the column set a scan must read for one settings set.
+- [x] `trendline-settings.ts`: register/touch a set, LRU cap per venue+interval, idle prune,
+      full re-enqueue on a newly registered set.
+- [x] Snapshot worker computes every registered set for the series it refreshes, reading the
+      history the widest set needs.
+- [x] `runScan` registers the sets its filters name, reads their columns from the snapshot, and
+      reports fill progress instead of truncation; strict callers refuse while filling.
+- [x] `refine.ts` keeps trend lines only for sets past the snapshot bar cap.
+- [x] Tests: settings registry, worker, scan coverage, refine skip, existing suites.
+- [x] ARCHITECTURE.md, browser verification, review notes.
+
+## Review
+
+Trend lines were the only snapshot-worthy condition still rebuilt per request, and the reason was
+cost, not principle: they expose seven settings, so there is no single value to store. The fix is
+to store the settings sets scans actually ask for. `public.scanner_trendline_settings` records a
+`(venue, interval, signature, options)` row, `runScan` registers what its filters name, and the
+refresh worker computes every registered set alongside the base metrics. The signature is already
+half the stored column key (`ATLR@5:1500:3:3:0.35:0:0`), so a registry row names exactly the keys
+it writes, and a default-settings scan keeps the bare `ATLR` columns and saved filter identities it
+had.
+
+Four bounds keep this from becoming an unbounded multiplier on every refresh: four active sets per
+venue/interval evicted least-recently-used, a seven-day idle prune, a 2,000-bar ceiling past which a
+set stays on the per-scan path (the chart allows 50,000 bars, about 300ms per symbol -- an hour per
+sweep), and a full interval re-queue only when a set is genuinely new.
+
+The subtle part was distinguishing "searched, no line" from "not searched yet". Both store no level,
+so a filling sweep would have read as "no matches" -- the same silent under-report the cap produced,
+with a different cause. `scannerTrendlineValues` now writes `ATLOK<signature>` whenever the geometry
+ran, and the scan counts candidates missing it to disclose fill progress. Strict exports refuse while
+filling, matching SNR.
+
+Measured, not assumed. The cap's 284 is exactly `floor(1500 / (3.3 x 1600/1000))`, which is how the
+1500-bar lookback was identified from the reported number alone. Snapshot parity was checked against
+the local lake by rebuilding all 46 filled symbols from their own candles: 486 values, zero
+mismatches. End to end, a fresh custom set reported 0 of 51 candidates, then 51 of 51 with 31 matches
+once the sweep drained -- no partial-search notice at any point, and the browser showed the fill
+notice in the informational bar and then "All results loaded".
+
+The registry SQL is covered against a real PostgreSQL rather than a fake, because three of its rules
+belong to the database: `xmax = 0` separating an insert from a touch, the LRU cap as a subquery inside
+its own DELETE, and `do nothing` leaving queued work in place. `clock_timestamp()` rather than `now()`
+for `last_used_at`, or two sets registered in one transaction would share a timestamp and evict
+arbitrarily.
+
+Not done, deliberately: no `SCANNER_ALGO_VERSION` bump. The trend-line keys are additive and the
+registry drives their own sweep, so the version stamp -- which exists to re-enrich every row -- would
+only add a rebuild the sweep already performs. A first scan after deploy discloses its fill and
+clears.
+
 # Auto trend line: the contact still in progress (2026-09-13)
 
 ## Plan

@@ -188,6 +188,16 @@ if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == late_stock_failure &&
   # Both initial public series passed; the post-drain stock read now times out.
   ((checks > 2)) && exit 28
 fi
+# A cold slot answers the candle route 502 for a few seconds and 200 after that.
+# `DEPLOY_TEST_STOCK_FLAKY_FAILURES` counts how many of the first reads fail, so a
+# gate that retries reaches the healthy answer and one that does not cannot.
+if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == stock_flaky && "$url" == *"/api/stocks?"* ]]; then
+  attempts=0
+  [[ -f "${DEPLOY_TEST_STOCK_ATTEMPT_FILE:-}" ]] && attempts="$(cat "$DEPLOY_TEST_STOCK_ATTEMPT_FILE")"
+  attempts=$((attempts + 1))
+  printf '%s\n' "$attempts" > "$DEPLOY_TEST_STOCK_ATTEMPT_FILE"
+  ((attempts <= ${DEPLOY_TEST_STOCK_FLAKY_FAILURES:-1})) && exit 22
+fi
 if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == empty_public &&
   "$url" == http://127.0.0.1:3000/* &&
   "$*" == *"--header Host: procharts.thefiscalwire.com"* ]]; then
@@ -263,6 +273,8 @@ export PROCHARTS_MARKET_DATA_BUILD_RETRY_DELAY_SECONDS=0
 export PROCHARTS_APP_PULL_RETRY_DELAY_SECONDS=0
 export PROCHARTS_MARKET_DATA_HEALTH_ATTEMPTS=1
 export PROCHARTS_HEALTH_RETRY_DELAY_SECONDS=0
+export PROCHARTS_CANDLE_PROBE_RETRY_DELAY_SECONDS=0
+export DEPLOY_TEST_STOCK_ATTEMPT_FILE="$TEST_ROOT/stock-attempts"
 export DEPLOY_TEST_EXPECTED_TOTAL
 DEPLOY_TEST_EXPECTED_TOTAL="$(sed -nE 's/^# US-listed symbols \(Yahoo-normalized\), ([0-9]+) total$/\1/p' "$REPO_ROOT/services/market-data/symbols/us-stocks.txt" | head -n 1)"
 export DEPLOY_TEST_EXPECTED_HASH
@@ -754,6 +766,24 @@ if DEPLOY_TEST_CURL_MODE=stock_pending gate_app_container blue sha-abc123; then
   echo "Expected stock adjustment-pending responses to stop the candidate before cutover." >&2
   exit 1
 fi
+
+# A cold slot's first candle read can 502 and the next one succeed. Failing the
+# gate on the first try rolls back a good release, so the probe is retried and
+# only a slot that never serves candles is rejected.
+: > "$DEPLOY_TEST_STOCK_ATTEMPT_FILE"
+if ! DEPLOY_TEST_CURL_MODE=stock_flaky DEPLOY_TEST_STOCK_FLAKY_FAILURES=2 \
+  gate_app_container blue sha-abc123; then
+  echo "Expected a slot whose first candle reads fail to still pass once they recover." >&2
+  exit 1
+fi
+
+: > "$DEPLOY_TEST_STOCK_ATTEMPT_FILE"
+if DEPLOY_TEST_CURL_MODE=stock_flaky DEPLOY_TEST_STOCK_FLAKY_FAILURES=999 \
+  gate_app_container blue sha-abc123; then
+  echo "Expected a slot that never serves candles to fail the gate." >&2
+  exit 1
+fi
+: > "$DEPLOY_TEST_STOCK_ATTEMPT_FILE"
 
 # --- unchanged-component reuse ------------------------------------------------
 # The property every one of these protects: a recreate is skipped only when the

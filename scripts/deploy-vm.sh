@@ -52,6 +52,12 @@ MARKET_DATA_BUILD_ATTEMPTS="${PROCHARTS_MARKET_DATA_BUILD_ATTEMPTS:-3}"
 MARKET_DATA_BUILD_RETRY_DELAY_SECONDS="${PROCHARTS_MARKET_DATA_BUILD_RETRY_DELAY_SECONDS:-5}"
 MARKET_DATA_HEALTH_ATTEMPTS="${PROCHARTS_MARKET_DATA_HEALTH_ATTEMPTS:-15}"
 HEALTH_RETRY_DELAY_SECONDS="${PROCHARTS_HEALTH_RETRY_DELAY_SECONDS:-1}"
+# The candle probe reaches past the app into the lake, Redis and Postgres, so it
+# is the one gate step that fails for reasons which clear on their own. Its own
+# retry budget, longer-spaced than the health delay above, because what it waits
+# on is a cold slot warming rather than a process finishing its boot.
+CANDLE_PROBE_ATTEMPTS="${PROCHARTS_CANDLE_PROBE_ATTEMPTS:-5}"
+CANDLE_PROBE_RETRY_DELAY_SECONDS="${PROCHARTS_CANDLE_PROBE_RETRY_DELAY_SECONDS:-5}"
 SCANNER_COMPOSE="$ROOT_DIR/services/scanner/docker-compose.yml"
 # Same one-knob arrangement as the lake: compose publishes 127.0.0.1:$SCANNER_PORT and the app's
 # SCANNER_URL points at it.
@@ -552,7 +558,7 @@ gate_app_container() {
         streak=$((streak + 1))
         if ((streak >= APP_READY_CONSECUTIVE)); then
           if ! market_data_deploy_disabled && [[ -n "${MARKET_DATA_URL:-}" ]]; then
-            probe_stock_candles "http://127.0.0.1:${port}" || return 1
+            gate_stock_candles "http://127.0.0.1:${port}" || return 1
           fi
           echo "Slot $slot passed readiness ${streak}x at 127.0.0.1:${port}."
           return 0
@@ -1351,10 +1357,39 @@ probe_stock_candles() {
           } catch { process.exit(1); }
         });
       '; then
-      echo "ERROR: stock candle read failed at ${origin} (${series})." >&2
+      echo "Stock candle read failed at ${origin} (${series})." >&2
       return 1
     fi
   done
+}
+
+# One 502 from the candle route says nothing about the release. The route answers
+# from Redis or from the lake, and on a slot recreated seconds ago it has neither
+# a warm snapshot for the symbol nor, if the lake was just recreated too, a lake
+# that has finished answering its own first reads -- so it returns 502 once and
+# 200 a few seconds later. Failing the gate on the first try therefore rolls back
+# a good image, which is exactly what happened on 2026-09-13 (run 34769015077):
+# the slot reported /api/ready ok with every dependency ok, and the single
+# unretried AAPL read behind it took the deploy and its rollback down.
+#
+# Every other gate step already retries. This gives that one the same treatment,
+# and only a slot that cannot serve candles across the whole budget fails.
+gate_stock_candles() {
+  local origin="$1" attempt
+  for ((attempt = 1; attempt <= CANDLE_PROBE_ATTEMPTS; attempt += 1)); do
+    if probe_stock_candles "$origin"; then
+      if ((attempt > 1)); then
+        echo "Stock candle reads recovered at ${origin} on attempt ${attempt}."
+      fi
+      return 0
+    fi
+    if ((attempt < CANDLE_PROBE_ATTEMPTS)); then
+      sleep "$CANDLE_PROBE_RETRY_DELAY_SECONDS"
+    fi
+  done
+
+  echo "ERROR: stock candle reads never succeeded at ${origin} in ${CANDLE_PROBE_ATTEMPTS} attempts." >&2
+  return 1
 }
 
 probe_deployed_app() {
@@ -1363,7 +1398,7 @@ probe_deployed_app() {
     curl -fsS --max-time 10 --header "Host: ${CADDY_PUBLIC_HOST}" \
       "http://${HOST}:${PORT}/api/backtester/universe?q=&offset=0&limit=1" |
       validate_universe_payload || return 1
-    probe_stock_candles "http://${HOST}:${PORT}" || return 1
+    gate_stock_candles "http://${HOST}:${PORT}" || return 1
   fi
 }
 

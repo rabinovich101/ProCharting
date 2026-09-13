@@ -276,10 +276,12 @@ test('history covers maximum chart lookback plus ATR warmup and insufficient his
     ]),
     1600,
   );
-  assert.deepEqual(
-    scannerTrendlineValues(makeCandles(1), { timeframe: '1D', options: custom }),
-    {},
-  );
+  // Too short for a line, so no level is produced and nothing can match -- but the series was
+  // searched, and the marker has to say so. Left unmarked, a snapshot row for a stock listed
+  // yesterday reads as "still calculating" forever and holds the whole scan's coverage open.
+  assert.deepEqual(scannerTrendlineValues(makeCandles(1), { timeframe: '1D', options: custom }), {
+    'ATLOK@9:500:2:3:0.8:80:400': 1,
+  });
   assert.equal(matchesScannerFieldFilter(row(), filter({ operator: 'touches', value: '' })), false);
 });
 
