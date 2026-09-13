@@ -17,6 +17,7 @@ import { createServer } from './server.ts';
 import { SnapshotWorker } from './snapshot-worker.ts';
 import { SymbolClassificationWorker } from './symbol-classification-worker.ts';
 import { SymbolDirectoryWorker } from './symbol-directory-worker.ts';
+import { activateScannerWorkers } from './worker-activation.ts';
 
 if (!config.databaseUrl) {
   console.error('[scanner] DATABASE_URL is required.');
@@ -71,6 +72,9 @@ const server = createServer(db, {
   maxBodyBytes: config.scanMaxBodyBytes,
   refineConcurrency: config.refineConcurrency,
   refineMaxCandidates: config.refineMaxCandidates,
+  trendlineMaxSets: config.trendlineMaxSets,
+  trendlineSettingsTtlMs: config.trendlineSettingsTtlMs,
+  trendlineSnapshotMaxBars: config.trendlineSnapshotMaxBars,
   symbolDirectoryMaxLimit: config.symbolDirectoryMaxLimit,
   symbolClassificationMaxSymbols: config.symbolClassificationMaxSymbols,
   isReady: workersEnabled ? (): boolean => workerLeadershipReady : undefined,
@@ -90,33 +94,33 @@ const workerLeader = workersEnabled
       connect: async (): Promise<AdvisoryLockClient> => (await db.connect()) as AdvisoryLockClient,
       heartbeatIntervalMs: config.leaderHeartbeatIntervalMs,
       heartbeatTimeoutMs: config.leaderHeartbeatTimeoutMs,
-      onLeadershipStart: async (signal, lockClient): Promise<void> => {
-        // Rebuild older rows in place so compatible snapshots keep serving the whole universe.
-        // Keep the sweep under the worker lock so duplicate pods share one activation boundary.
-        if (config.snapshotWorkerEnabled) {
-          try {
-            const queued = await enqueueStaleSeries(
-              lockClient,
-              config.snapshotIntervals,
-              SCANNER_ALGO_VERSION,
-            );
+      // Order matters here, and `worker-activation.ts` owns it: readiness is published before the
+      // stale-series sweep, which rebuilds older rows in place and grows with the candle lake.
+      // The sweep stays under the worker lock so duplicate pods share one activation boundary.
+      onLeadershipStart: async (signal, lockClient): Promise<void> =>
+        activateScannerWorkers({
+          aborted: () => signal.aborted,
+          startWorkers: () => {
+            if (config.snapshotWorkerEnabled) snapshotWorker.start();
+            if (config.fundamentalsWorkerEnabled) fundamentalsWorker.start();
+            if (config.symbolDirectoryWorkerEnabled) symbolDirectoryWorker.start();
+            if (config.symbolClassificationWorkerEnabled) symbolClassificationWorker.start();
+          },
+          markReady: () => {
+            workerLeadershipReady = true;
+            console.log('[scanner] acquired worker leadership');
+          },
+          sweepStaleSeries: () =>
+            config.snapshotWorkerEnabled
+              ? enqueueStaleSeries(lockClient, config.snapshotIntervals, SCANNER_ALGO_VERSION)
+              : Promise.resolve(0),
+          onSwept: (queued) => {
             if (queued > 0) {
               console.log(`[scanner] queued ${queued} series with no current snapshot row`);
             }
-          } catch (error) {
-            // The queue may already contain the work. Provider and queue loops can still serve and
-            // recover, so preserve the existing non-fatal sweep semantics while retaining the lock.
-            console.error('[scanner] stale-series sweep failed:', error);
-          }
-        }
-        if (signal.aborted) return;
-        if (config.snapshotWorkerEnabled) snapshotWorker.start();
-        if (config.fundamentalsWorkerEnabled) fundamentalsWorker.start();
-        if (config.symbolDirectoryWorkerEnabled) symbolDirectoryWorker.start();
-        if (config.symbolClassificationWorkerEnabled) symbolClassificationWorker.start();
-        workerLeadershipReady = true;
-        console.log('[scanner] acquired worker leadership');
-      },
+          },
+          onSweepFailed: (error) => console.error('[scanner] stale-series sweep failed:', error),
+        }),
       onLeadershipEnd: async (): Promise<void> => {
         workerLeadershipReady = false;
         await stopWorkers();
