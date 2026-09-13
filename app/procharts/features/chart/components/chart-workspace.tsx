@@ -419,7 +419,12 @@ import {
   drawSteppedOrMarkerLine,
 } from '@/features/chart/lib/painters/series';
 import { paintDrawingsOnSurface } from '@/features/chart/lib/painters/drawings';
-import { collectIndicatorLineSegments, probeLineSegments } from '@/features/chart/lib/line-probe';
+import {
+  collectIndicatorGuideLines,
+  collectIndicatorLineSegments,
+  collectIndicatorSegmentLines,
+  probeLineSegments,
+} from '@/features/chart/lib/line-probe';
 import { drawLineProbe } from '@/features/chart/lib/painters/line-probe';
 import { clipToPlotArea, isVerticalPlotStrokeVisible } from '@/features/chart/lib/plot-geometry';
 import { getFibRenderModel, hitTestFibRenderModel } from '@/features/chart/lib/painters/fib-model';
@@ -5552,7 +5557,15 @@ function ChartWorkspaceContent() {
     const probeIndicatorSegments =
       probeColumnIndex === null
         ? []
-        : collectIndicatorLineSegments(computed.lines, probeColumnIndex, xForIndex, valueToY);
+        : [
+            ...collectIndicatorLineSegments(computed.lines, probeColumnIndex, xForIndex, valueToY),
+            // The pane's own straight lines: divergence connectors, and the 30/70-style bands,
+            // which are horizontal lines of this indicator exactly like a drawn one.
+            ...collectIndicatorSegmentLines(computed.segments, xForIndex, valueToY),
+            // `palette.text`, not the faint `gridStrong` these are stroked in: like a drawing's
+            // own colour, the probe takes a legible highlight, not the line's own alpha.
+            ...collectIndicatorGuideLines(computed.guideLines, chartArea, valueToY, palette.text),
+          ];
 
     const drawingProbeSegments = paintDrawingsOnSurface({
       ctx,
@@ -13178,9 +13191,14 @@ function ChartWorkspaceContent() {
         ? []
         : visiblePriceIndicators.flatMap((indicator) => {
             const computed = activeIndicatorSeries[indicator.id];
-            return computed
-              ? collectIndicatorLineSegments(computed.lines, probeColumnIndex, xForIndex, priceToY)
-              : [];
+            if (!computed) return [];
+
+            return [
+              ...collectIndicatorLineSegments(computed.lines, probeColumnIndex, xForIndex, priceToY),
+              // Overlays stroke their connectors on this surface too. Guide lines are not
+              // painted on the price pane, so there are none here to answer.
+              ...collectIndicatorSegmentLines(computed.segments, xForIndex, priceToY),
+            ];
           });
 
     const drawingProbeSegments = paintDrawingsOnSurface({

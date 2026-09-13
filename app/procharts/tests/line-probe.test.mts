@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  collectIndicatorGuideLines,
   collectIndicatorLineSegments,
+  collectIndicatorSegmentLines,
   getSegmentYAtX,
   probeLineSegments,
 } from '../features/chart/lib/line-probe.ts';
@@ -124,4 +126,49 @@ test('collectIndicatorLineSegments takes the per-bar colour when the series has 
 
   assert.equal(segments.length, 2);
   segments.forEach((collected) => assert.equal(collected.color, '#00ff00'));
+});
+
+test('collectIndicatorSegmentLines projects a connector across every column it spans', () => {
+  const segments = collectIndicatorSegmentLines(
+    [{ fromIndex: 1, fromValue: 20, toIndex: 3, toValue: 40, color: '#26a69a' }],
+    xForIndex,
+    valueToY
+  );
+
+  assert.equal(segments.length, 1);
+  assert.deepEqual(segments[0]!.start, { x: 10, y: 180 });
+  assert.deepEqual(segments[0]!.end, { x: 30, y: 160 });
+  assert.equal(segments[0]!.color, '#26a69a');
+  // The whole point of taking these whole: a column between the pivots still reads a value.
+  assert.equal(getSegmentYAtX(segments[0]!, 20), 170);
+});
+
+test('collectIndicatorSegmentLines drops a connector with an unplottable value', () => {
+  assert.deepEqual(
+    collectIndicatorSegmentLines(
+      [{ fromIndex: 1, fromValue: Number.NaN, toIndex: 3, toValue: 40, color: '#26a69a' }],
+      xForIndex,
+      valueToY
+    ),
+    []
+  );
+  assert.deepEqual(collectIndicatorSegmentLines(undefined, xForIndex, valueToY), []);
+});
+
+test('collectIndicatorGuideLines spans the plot at the guide value', () => {
+  const chartArea = { left: 12, top: 0, width: 300, height: 200 };
+  const segments = collectIndicatorGuideLines([{ value: 30 }, { value: 70 }], chartArea, valueToY, '#888888');
+
+  assert.equal(segments.length, 2);
+  assert.deepEqual(segments[0]!.start, { x: 12, y: 170 });
+  assert.deepEqual(segments[0]!.end, { x: 312, y: 170 });
+  assert.equal(segments[0]!.color, '#888888');
+  // Horizontal, so every column it covers carries the same value.
+  assert.equal(getSegmentYAtX(segments[1]!, 200), getSegmentYAtX(segments[1]!, 20));
+});
+
+test('collectIndicatorGuideLines drops a guide the scale cannot place', () => {
+  const chartArea = { left: 0, top: 0, width: 100, height: 100 };
+  assert.deepEqual(collectIndicatorGuideLines([{ value: Number.NaN }], chartArea, valueToY, '#888'), []);
+  assert.deepEqual(collectIndicatorGuideLines(undefined, chartArea, valueToY, '#888'), []);
 });

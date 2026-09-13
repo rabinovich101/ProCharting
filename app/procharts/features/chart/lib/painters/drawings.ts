@@ -66,6 +66,7 @@ import { getFibRenderModel } from '@/features/chart/lib/painters/fib-model';
 import { getPatternRenderModel } from '@/features/chart/lib/painters/pattern-model';
 import { isDailyPlusTimeframe } from '@/features/chart/lib/timeframes';
 import type { LineProbeSegment } from '@/features/chart/lib/line-probe';
+import type { DrawingToolId } from '@/features/chart/types/drawing-tools';
 import {
   TEXT_DRAWING_CARD_BORDER,
   getTextDrawingRenderModel,
@@ -128,6 +129,53 @@ export interface DrawingSurfacePaintEnv {
    */
   collectProbeSegments?: boolean;
 }
+
+type ProbePoint = { x: number; y: number };
+
+/**
+ * The straight edges of a shape drawing, as pairs to stroke between.
+ *
+ * `getDrawingRenderedSegments` returns nothing for shapes because they are hit-tested as areas,
+ * but a shape's edges are still lines the user drew, and a straight one carries a single value
+ * in each bar column. Only the straight-edged shapes are listed: a circle, ellipse, arc or curve
+ * crosses a column at two heights, so no one value belongs to that column. Vertical edges are
+ * kept -- the probe drops them itself, as the piece that knows a column has no value.
+ */
+const getShapeProbeOutline = (
+  kind: DrawingToolId,
+  points: ProbePoint[]
+): Array<[ProbePoint, ProbePoint]> => {
+  const [first, second, third] = points;
+  if (!first) return [];
+
+  const chain = (corners: ReadonlyArray<ProbePoint>, close: boolean): Array<[ProbePoint, ProbePoint]> => {
+    const edges: Array<[ProbePoint, ProbePoint]> = [];
+    corners.forEach((corner, index) => {
+      const next = corners[index + 1];
+      if (next) edges.push([corner, next]);
+    });
+    const last = corners[corners.length - 1];
+    if (close && last && corners.length > 2) edges.push([last, corners[0]!]);
+
+    return edges;
+  };
+
+  // Straight one-segment shapes: an arrow is a trend line wearing an arrowhead.
+  if (kind === 'arrow' || kind === 'arrow-marker') return second ? [[first, second]] : [];
+  if (kind === 'rectangle') return second ? chain(getRectangleCorners(first, second), true) : [];
+  if (kind === 'rotated-rectangle') {
+    return third ? chain(getRotatedRectangleCorners(first, second!, third), true) : [];
+  }
+  if (kind === 'triangle') return third ? chain([first, second!, third], true) : [];
+  if (kind === 'polyline') {
+    return arePolylinePointsClosed(points)
+      ? chain(points.slice(0, -1), true)
+      : chain(points, false);
+  }
+  if (kind === 'path') return chain(points, false);
+
+  return [];
+};
 
 // Paints every drawing that belongs to one surface — the price pane
 // (surfaceId null) or a separate indicator sub-pane (surfaceId = indicator id).
@@ -1852,6 +1900,13 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     if (isPatternDrawingTool(drawing.kind)) {
       getPatternRenderModel(drawing, points, chartArea).lines.forEach((line) => {
         probeSegments.push({ start: line.start, end: line.end, color: line.color });
+      });
+      return;
+    }
+
+    if (isShapeDrawingTool(drawing.kind)) {
+      getShapeProbeOutline(drawing.kind, points).forEach(([from, to]) => {
+        probeSegments.push({ start: from, end: to, color });
       });
       return;
     }

@@ -11,7 +11,8 @@
  */
 import { getDistanceToSegment } from '@/features/chart/lib/drawing-geometry';
 import { clamp } from '@/features/chart/lib/math';
-import type { IndicatorLineSeries } from '@/lib/indicators';
+import type { ChartCanvasArea } from '@/features/chart/types/rendering';
+import type { IndicatorLineSeries, IndicatorSegment } from '@/lib/indicators';
 
 export interface LineProbeSegment {
   start: { x: number; y: number };
@@ -140,4 +141,61 @@ export const collectIndicatorLineSegments = (
   });
 
   return segments;
+};
+
+/**
+ * An indicator's own straight lines -- the connectors a divergence plot strokes between two
+ * pivots. They are trend lines drawn by an indicator rather than a per-bar series, so they are
+ * collected whole instead of per hovered bar: one segment spans many columns and carries a
+ * value in each of them.
+ */
+export const collectIndicatorSegmentLines = (
+  segments: readonly IndicatorSegment[] | undefined,
+  xForIndex: (index: number) => number,
+  valueToY: (value: number) => number
+): LineProbeSegment[] => {
+  if (!segments) return [];
+
+  const probeSegments: LineProbeSegment[] = [];
+  segments.forEach((segment) => {
+    const fromY = valueToY(segment.fromValue);
+    const toY = valueToY(segment.toValue);
+    if (!Number.isFinite(fromY) || !Number.isFinite(toY)) return;
+
+    probeSegments.push({
+      start: { x: xForIndex(segment.fromIndex), y: fromY },
+      end: { x: xForIndex(segment.toIndex), y: toY },
+      color: segment.color,
+    });
+  });
+
+  return probeSegments;
+};
+
+/**
+ * A pane's guide lines -- RSI's 30/70 bands, MACD's zero. They are horizontal lines spanning the
+ * whole plot, so they carry the same value in every column; the probe answers them like any
+ * other horizontal line the user could have drawn themselves.
+ */
+export const collectIndicatorGuideLines = (
+  guideLines: ReadonlyArray<{ value: number }> | undefined,
+  chartArea: ChartCanvasArea,
+  valueToY: (value: number) => number,
+  color: string
+): LineProbeSegment[] => {
+  if (!guideLines) return [];
+
+  const probeSegments: LineProbeSegment[] = [];
+  guideLines.forEach((guide) => {
+    const y = valueToY(guide.value);
+    if (!Number.isFinite(y)) return;
+
+    probeSegments.push({
+      start: { x: chartArea.left, y },
+      end: { x: chartArea.left + chartArea.width, y },
+      color,
+    });
+  });
+
+  return probeSegments;
 };
