@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
+  AUTOMATIC_TREND_LINE_INPUT_LIMITS,
   calculateAutomaticTrendLines,
   calculatePivotPointsHighLow,
   averageTrueRangeValues,
@@ -315,7 +316,7 @@ test('length options are bounded and contradictory limits form one feasible inte
     maxLengthBars: 99_999,
   });
   assert.equal(bounded.minLengthBars, 0);
-  assert.equal(bounded.maxLengthBars, 1_500);
+  assert.equal(bounded.maxLengthBars, AUTOMATIC_TREND_LINE_INPUT_LIMITS.maxLengthBars.max);
 });
 
 test('minimum and maximum length independently select long and short valid structures', () => {

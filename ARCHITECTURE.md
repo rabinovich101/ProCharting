@@ -3055,11 +3055,12 @@ line extends only through the latest candle. Resistance uses the indicator's pri
 support its secondary colour, while `R3` / `S4` labels and line width expose confirmation count.
 The shared trend-line option normalizer owns the calculator, legend, dialog, and persisted-input
 bounds, so the UI cannot describe or save a value different from the one used in computation.
-`AUTOMATIC_TREND_LINE_INPUT_LIMITS.lookbackBars.max` is 50 000 — every bar a chart pane can hold
-(`MAX_CANDLE_SERIES_LENGTH`) — for the chart and the scanner alike. The window resolves to
-`min(lookbackBars, candles.length)`, so the bound sizes the request and the loaded series sizes the
-work: on the chart the study reads the bars the pane has, growing as the trader scrolls back, and
-no extra candles are fetched for it. The scanner reads `lookbackBars + 100` bars per candidate from
+`AUTOMATIC_TREND_LINE_MAX_BARS` is 50 000 — every bar a chart pane can hold
+(`MAX_CANDLE_SERIES_LENGTH`) — and bounds all three settings measured in bars (`lookbackBars`,
+`minLengthBars`, `maxLengthBars`) on the chart and in the scanner alike. The window resolves to
+`min(lookbackBars, candles.length)` and the length bounds filter spans inside it, so the bound
+sizes the request and the loaded series sizes the work: on the chart the study reads the bars the
+pane has, growing as the trader scrolls back, and no extra candles are fetched for it. The scanner reads `lookbackBars + 100` bars per candidate from
 the lake, so its two budgets scale with the request instead of assuming the default window — see
 _The candidate budget_.
 Saved settings carry a trend-line algorithm version, and each promotion is gated on the version that
