@@ -1,3 +1,52 @@
+# Auto trend line: the contact still in progress (2026-09-13)
+
+## Plan
+
+Keep the shared detector and the chart/scanner boundary. Let the contact the last candle is making
+count, and let it decide which fit of one path is drawn.
+
+- [x] Reproduce the reported AVGO weekly line from the frozen fixture and measure why 1D differs.
+- [x] Rule out touch-separation rules: no bar or ATR threshold separates the reported line from an
+      approved fixture whose touches sit 10 bars and 1.5 ATR apart.
+- [x] Count one unconfirmed visit when the last candle is holding the line, well inside tolerance.
+- [x] Represent a family by a live member with no fewer touches than the seed.
+- [x] Verify the frozen corpus, all three indicator suites, scanner suites, types and the browser.
+- [x] Update architecture and review notes.
+
+## Review
+
+The newest contact can never be a confirmed pivot, because the candles that would confirm it have
+not formed. On a daily chart that costs nothing; on a weekly one it removes the contact price is
+making right now. AVGO was exactly that: 1D drew the support price sits on, 1W drew a steeper fit
+through a region price had already left. Candle-edge consensus then preferred the steeper fit,
+because a line that rides price collects more edges than one it bounces off.
+
+Two changes, both in `calculateAutomaticTrendLines`. One unconfirmed touch cluster is appended when
+the last candle contacts the line — within half the contact tolerance, holding for three candles,
+starting more than a pivot width past the last confirmed contact. And a family is represented by a
+live member with at least as many touches as the seed. The confirmation delay, tolerance, integrity
+checks and scoring are untouched, and `touchIndices` still carries confirmed clusters only so
+duplicate detection compares confirmed swings.
+
+Measured first, not guessed. A 14-bar separation rule was built and rejected: it fixes AVGO and
+empties 56 of 244 contexts. An ATR departure rule was built and rejected: WDC weekly needs 2.0 ATR
+while AVGO needs more than 2.38. The approved wick-sweep fixture has touches 10 bars and 1.5 ATR
+apart, which is indistinguishable from the AVGO line's 11 bars and 2.38 ATR — no separation
+threshold can tell them apart, so separation is the wrong discriminator. What differs is that price
+is on one line and has left the other.
+
+Results on the frozen 60-instrument corpus, both timeframes: 699 to 698 lines, 18 empty contexts
+unchanged, 201 of 244 contexts identical. AVGO weekly 390.54 to 358.45, against its own daily
+357.37 — the two timeframes now agree, and the value matches the line drawn by hand. AAOI daily
+99.32 to 103.89, the fit its last low of 104.08 rests on; its test expectation is updated with that
+reason. ON daily/weekly, WDC daily/weekly and VST daily/weekly are unchanged.
+
+Validation: 32/32 trend-line consensus, 7/7 origin, 119319/119319 indicator checks, 15/15 scanner
+trend-line, 37/37 SNR, scanner and shared-indicator suites pass; shared-core TypeScript passes. The
+chart was driven in the browser with the indicator active and painted its lines with no runtime
+error — the 502/401/DNS console entries are the scanner service and Supabase not running locally.
+`tests/indicators.test.mts` needs `tsx`, not bare `node`, as its npm script already specifies.
+
 # Auto trend line pivot families (2026-09-12)
 
 ## Plan

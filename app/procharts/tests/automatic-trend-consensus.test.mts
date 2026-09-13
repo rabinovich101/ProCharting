@@ -746,7 +746,9 @@ test('frozen AAOI daily data retains one representative of the original rising s
       line.lastTouchIndex > 1_450,
   );
   assert.equal(originalPath.length, 1, describe(lines));
-  assert.ok(Math.abs(lineAt(originalPath[0], candles.length - 1) - 99.32) < 1.5);
+  // 103.89 and 99.32 are two fits of that path. The retained one is the fit the last candle is
+  // still contacting -- its low of 104.08 rests on it, while price left 99.32 behind.
+  assert.ok(Math.abs(lineAt(originalPath[0], candles.length - 1) - 103.89) < 1.5);
 });
 
 test('frozen VST weekly data removes the remote historical resistance and preserves rising supports', () => {
