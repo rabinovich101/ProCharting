@@ -234,6 +234,8 @@ interface ChartStageProps<TPane extends ChartStagePane> {
   renderContentToolDialog: () => ReactNode;
   renderDrawingTextEditor: (paneIndex: number, surfaceId?: string | null) => ReactNode;
   renderDrawingToolRail: () => ReactNode;
+  mobileRailOpen: boolean;
+  toggleMobileRail: () => void;
   renderPaneOverlays: (paneIndex: number, attachLegendRef: boolean) => ReactNode;
   renderReplayDialogs: () => ReactNode;
   renderReplayToolbar: () => ReactNode;
@@ -348,6 +350,8 @@ export function ChartStage<TPane extends ChartStagePane>({
   renderContentToolDialog,
   renderDrawingTextEditor,
   renderDrawingToolRail,
+  mobileRailOpen,
+  toggleMobileRail,
   renderPaneOverlays,
   renderReplayDialogs,
   renderReplayToolbar,
@@ -391,11 +395,33 @@ export function ChartStage<TPane extends ChartStagePane>({
       <section
         className="chart-stage"
         data-has-drawing-rail="true"
+        data-mobile-rail={mobileRailOpen ? 'open' : 'closed'}
         data-layout-count={selectedLayout.count}
         data-layout-id={selectedLayout.id}
         data-legend-version={legendRenderVersion}
       >
         {renderDrawingToolRail()}
+        {/* Phone only. All the rail leaves on screen when it is closed, which is
+            every load — the chart keeps the other 44px (design/DESIGN.md). */}
+        <button
+          type="button"
+          className="mobile-rail-tab"
+          aria-label={mobileRailOpen ? 'Hide drawing tools' : 'Show drawing tools'}
+          aria-expanded={mobileRailOpen}
+          aria-controls="drawing-tool-rail"
+          onClick={toggleMobileRail}
+        >
+          <svg viewBox="0 0 8 16" width={8} height={16} aria-hidden="true" focusable="false">
+            <path
+              d={mobileRailOpen ? 'M5.5 3 2 8l3.5 5' : 'M2.5 3 6 8l-3.5 5'}
+              fill="none"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={1.6}
+            />
+          </svg>
+        </button>
         <div
           className="chart-layout-grid"
           style={{

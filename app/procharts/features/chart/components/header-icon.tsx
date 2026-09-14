@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 export type HeaderIconName =
+  | 'menu'
   | 'indicators'
   | 'templates'
   | 'alert'
@@ -15,6 +16,13 @@ export type HeaderIconName =
   | 'snapshot';
 
 export const HEADER_ICON_PATHS: Record<HeaderIconName, ReactNode> = {
+  menu: (
+    <>
+      <path d="M3 5.5h14" />
+      <path d="M3 10h14" />
+      <path d="M3 14.5h14" />
+    </>
+  ),
   indicators: (
     <>
       <path d="M3 13.4c1.8 0 2.2-7 4.4-7 2.5 0 2.3 7 4.9 7 2 0 2.5-5 4.7-5" />

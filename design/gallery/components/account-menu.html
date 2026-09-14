@@ -51,15 +51,30 @@
   </section>
 
   <section class="spec-section">
-    <h2>Mobile shell · five destinations, Menu always reachable</h2>
-    <nav class="pc-account-nav" aria-label="Mobile navigation">
-      <button class="pc-account-nav-item" type="button"><svg><use href="#account-list" /></svg><span>Watchlist</span></button>
-      <button class="pc-account-nav-item is-active" type="button" aria-current="page"><svg><use href="#account-chart" /></svg><span>Chart</span></button>
-      <button class="pc-account-nav-item" type="button"><svg><use href="#account-explore" /></svg><span>Explore</span></button>
-      <button class="pc-account-nav-item" type="button"><svg><use href="#account-community" /></svg><span>Community</span></button>
-      <button class="pc-account-nav-item" type="button"><svg><use href="#account-menu" /></svg><span>Menu</span></button>
-    </nav>
-    <p class="spec-note">56px content height plus env(safe-area-inset-bottom). Five equal columns. Existing destinations retain their current availability.</p>
+    <h2>Mobile shell · the destinations live in the menu</h2>
+    <div class="pc-account-stage">
+      <div class="pc-account-screen pc-account-screen-short" aria-label="Menu">
+        <header class="pc-account-header"><button class="pc-account-back" type="button"><svg><use href="#account-back" /></svg>Back</button></header>
+        <div class="pc-account-menu-body">
+          <p class="pc-account-group">Go to</p>
+          <button class="pc-account-row" type="button"><svg><use href="#account-list" /></svg>Watchlist<span class="pc-account-chevron" aria-hidden="true">›</span></button>
+          <button class="pc-account-row" type="button" aria-current="page"><svg><use href="#account-chart" /></svg>Chart</button>
+          <button class="pc-account-row" type="button"><svg><use href="#account-explore" /></svg>Explore<span class="pc-account-chevron" aria-hidden="true">›</span></button>
+          <button class="pc-account-row" type="button"><svg><use href="#account-community" /></svg>Community<span class="pc-account-chevron" aria-hidden="true">›</span></button>
+          <hr class="pc-account-separator" />
+          <p class="pc-account-group">Account</p>
+          <button class="pc-account-row" type="button"><svg><use href="#account-settings" /></svg>Chart settings<span class="pc-account-chevron" aria-hidden="true">›</span></button>
+          <button class="pc-account-row" type="button"><svg><use href="#account-help" /></svg>Help center<span class="pc-account-chevron" aria-hidden="true">›</span></button>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">
+      There is no bottom navigation at phone width — the ☰ at the left end of the command row opens
+      this surface, and the chart keeps the 56px + safe area the bar used to hold. The destination
+      the chart is already showing carries <code>aria-current="page"</code> and wears the selected
+      grammar at rest; the others are ordinary rows. Availability is unchanged: a guest choosing a
+      gated destination still lands on sign-in.
+    </p>
   </section>
 
   <section class="spec-section">
@@ -79,7 +94,7 @@
   </section>
 
   <section class="spec-section">
-    <h2>Action states · shared by provider, back, navigation, and menu rows</h2>
+    <h2>Action states · shared by provider, back, and menu rows</h2>
     <div class="pc-account-states">
       <div><button class="pc-account-provider" type="button"><svg><use href="#account-email" /></svg>Email</button><span class="spec-tag">rest</span></div>
       <div><button class="pc-account-provider is-hover" type="button"><svg><use href="#account-email" /></svg>Email</button><span class="spec-tag">hover · surface-2</span></div>

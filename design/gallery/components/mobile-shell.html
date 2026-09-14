@@ -20,28 +20,44 @@
   </header>
 
   <section class="spec-section">
-    <h2>The shell — 393px wide, one bar, one rail, the rest is chart</h2>
+    <h2>The shell — 393px wide, one scrolling row, the rest is chart</h2>
     <div class="spec-stage">
       <div class="two-up">
         <div>
           <div class="pc-mshell">
-            <div class="pc-mshell-bar">
-              <button class="pc-mshell-symbol" type="button">
-                <span class="pc-mshell-badge">C</span>
-                <span class="pc-mshell-ticker">COST</span>
-                <span aria-hidden="true">▾</span>
-              </button>
-              <span class="pc-dot live" aria-hidden="true"></span>
-              <button class="pc-mshell-cmd" type="button">1D</button>
-              <button class="pc-mshell-cmd" type="button" aria-label="Chart style">▮</button>
-              <button class="pc-mshell-cmd" type="button" aria-label="Indicators">ƒ</button>
-              <span class="pc-mshell-spacer"></span>
-              <span class="pc-mshell-auth">
-                <button class="pc-mshell-login" type="button">Log in</button>
-                <button class="pc-mshell-signup" type="button">Sign up</button>
-              </span>
+            <div class="pc-mshell-bar" data-scroll-start="false" data-scroll-end="true">
+              <div class="pc-mshell-row">
+                <button class="pc-mshell-menu" type="button" aria-label="Menu">☰</button>
+                <button class="pc-mshell-symbol" type="button">
+                  <span class="pc-mshell-badge">C</span>
+                  <span class="pc-mshell-ticker">COST</span>
+                  <span aria-hidden="true">▾</span>
+                </button>
+                <span class="pc-dot live" aria-hidden="true"></span>
+                <button class="pc-mshell-cmd" type="button">1D</button>
+                <button class="pc-mshell-cmd" type="button" aria-label="Chart style">▮</button>
+                <button class="pc-mshell-cmd" type="button" aria-label="Indicators">ƒ</button>
+                <button class="pc-mshell-cmd" type="button" aria-label="Alert">🔔</button>
+                <button class="pc-mshell-cmd" type="button" aria-label="Bar replay">⏵</button>
+                <button class="pc-mshell-cmd" type="button" aria-label="Undo">↶</button>
+                <button class="pc-mshell-cmd" type="button" aria-label="Redo">↷</button>
+                <span class="pc-mshell-auth is-guest">
+                  <button class="pc-mshell-login" type="button">Log in</button>
+                  <button class="pc-mshell-signup" type="button">Sign up</button>
+                </span>
+              </div>
             </div>
-            <div class="pc-mshell-body">
+            <div class="pc-mshell-body" data-rail="closed">
+              <div class="pc-mshell-chart">
+                <div class="pc-mshell-legend">
+                  <strong>Costco Wholesale Cor…</strong>
+                  <span>971.40 +23.66 (+2.50%)</span>
+                </div>
+                <div class="pc-mshell-plot"></div>
+                <div class="pc-mshell-axis is-price">1 040.00</div>
+                <div class="pc-mshell-axis is-time"><span>2024</span><span>2025</span><span>2026</span></div>
+              </div>
+              <button class="pc-mshell-rail-tab" type="button" aria-label="Show drawing tools" aria-expanded="false">›</button>
               <div class="pc-mshell-rail">
                 <button type="button" aria-label="Cursor">✛</button>
                 <button type="button" class="is-active" aria-label="Trend line">╱</button>
@@ -59,40 +75,43 @@
                 <button type="button" aria-label="Hide">◉</button>
                 <button type="button" aria-label="Remove">🗑</button>
               </div>
-              <div class="pc-mshell-chart">
-                <div class="pc-mshell-legend">
-                  <strong>Costco Wholesale Cor…</strong>
-                  <span>971.40 +23.66 (+2.50%)</span>
-                </div>
-                <div class="pc-mshell-plot"></div>
-                <div class="pc-mshell-axis is-price">1 040.00</div>
-                <div class="pc-mshell-axis is-time"><span>2024</span><span>2025</span><span>2026</span></div>
-              </div>
             </div>
           </div>
-          <p class="measure">bar 38px · rail 44px · chart = 100dvh − 38px, 100vw − 44px</p>
-          <p class="frame-note">signed out · dark</p>
+          <p class="measure">bar 38px · rail closed · chart = 100dvh − 38px, the whole width</p>
+          <p class="frame-note">default · signed out · dark</p>
         </div>
 
         <div>
           <div class="pc-mshell">
-            <div class="pc-mshell-bar">
-              <button class="pc-mshell-symbol" type="button">
-                <span class="pc-mshell-badge">B</span>
-                <span class="pc-mshell-ticker">BTCUSDT</span>
-                <span aria-hidden="true">▾</span>
-              </button>
-              <span class="pc-dot live" aria-hidden="true"></span>
-              <button class="pc-mshell-cmd is-active" type="button">4h</button>
-              <button class="pc-mshell-cmd" type="button" aria-label="Chart style">▮</button>
-              <button class="pc-mshell-cmd" type="button" aria-label="Indicators">ƒ</button>
-              <button class="pc-mshell-cmd" type="button" aria-label="Alert">🔔</button>
-              <span class="pc-mshell-spacer"></span>
-              <span class="pc-mshell-auth">
-                <button class="pc-mshell-account" type="button">trader@example.com</button>
-              </span>
+            <div class="pc-mshell-bar" data-scroll-start="true" data-scroll-end="true">
+              <div class="pc-mshell-row">
+                <button class="pc-mshell-menu is-active" type="button" aria-label="Menu">☰</button>
+                <button class="pc-mshell-cmd" type="button" aria-label="Indicators">ƒ</button>
+                <button class="pc-mshell-cmd" type="button" aria-label="Alert">🔔</button>
+                <button class="pc-mshell-cmd is-active" type="button" aria-label="Bar replay">⏵</button>
+                <button class="pc-mshell-cmd" type="button" aria-label="Undo">↶</button>
+                <button class="pc-mshell-cmd" type="button" aria-label="Redo">↷</button>
+                <button class="pc-mshell-cmd" type="button" aria-label="Layout setup">▦</button>
+                <button class="pc-mshell-cmd" type="button" aria-label="Save">⭳</button>
+                <button class="pc-mshell-cmd" type="button" aria-label="Settings">⚙</button>
+                <button class="pc-mshell-cmd" type="button" aria-label="Fullscreen">⛶</button>
+                <button class="pc-mshell-cmd" type="button" aria-label="Snapshot">⎙</button>
+                <span class="pc-mshell-auth">
+                  <button class="pc-mshell-account" type="button">trader@example.com</button>
+                </span>
+              </div>
             </div>
-            <div class="pc-mshell-body">
+            <div class="pc-mshell-body" data-rail="open">
+              <div class="pc-mshell-chart">
+                <div class="pc-mshell-legend">
+                  <strong>BTC / TetherUS · 4h</strong>
+                  <span>64 210.5 −412.0 (−0.64%)</span>
+                </div>
+                <div class="pc-mshell-plot"></div>
+                <div class="pc-mshell-axis is-price">64 500.0</div>
+                <div class="pc-mshell-axis is-time"><span>08:00</span><span>16:00</span><span>00:00</span></div>
+              </div>
+              <button class="pc-mshell-rail-tab" type="button" aria-label="Hide drawing tools" aria-expanded="true">‹</button>
               <div class="pc-mshell-rail">
                 <button type="button" class="is-hover" aria-label="Cursor">✛</button>
                 <button type="button" aria-label="Trend line">╱</button>
@@ -110,26 +129,44 @@
                 <button type="button" aria-label="Hide">◉</button>
                 <button type="button" aria-label="Remove">🗑</button>
               </div>
-              <div class="pc-mshell-chart">
-                <div class="pc-mshell-legend">
-                  <strong>BTC / TetherUS · 4h</strong>
-                  <span>64 210.5 −412.0 (−0.64%)</span>
-                </div>
-                <div class="pc-mshell-plot"></div>
-                <div class="pc-mshell-axis is-price">64 500.0</div>
-                <div class="pc-mshell-axis is-time"><span>08:00</span><span>16:00</span><span>00:00</span></div>
-              </div>
             </div>
           </div>
-          <p class="measure">signed in: the account button replaces the two auth pills — Save, layouts, Trade and Publish stay hidden</p>
-          <p class="frame-note">signed in · same frame</p>
+          <p class="measure">row swiped right: the menu holds its place, the fade marks what is still off-screen</p>
+          <p class="frame-note">signed in · rail open over the chart · same frame</p>
         </div>
       </div>
       <p class="spec-note">
         The shell is <code>100dvh</code>, never <code>100vh</code> — mobile Safari's <code>vh</code> is
         the URL-bar-expanded viewport, which pushes the last ~60px of chart under the browser chrome.
         <code>overflow: hidden</code> on the shell and <code>overscroll-behavior: none</code> keep the
-        gesture on the canvas instead of the document.
+        gesture on the canvas instead of the document. There is no bottom navigation: its four
+        destinations are rows in the menu the ☰ opens, which is 56px + safe area returned to the chart.
+      </p>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>The row scrolls — and the two ends do not</h2>
+    <div class="spec-stage">
+      <div class="pc-mshell" style="height: auto;">
+        <div class="pc-mshell-bar" data-scroll-start="false" data-scroll-end="true">
+          <div class="pc-mshell-row">
+            <button class="pc-mshell-menu" type="button" aria-label="Menu">☰</button>
+            <button class="pc-mshell-cmd" type="button">1D</button>
+            <button class="pc-mshell-cmd" type="button" aria-label="Chart style">▮</button>
+            <button class="pc-mshell-cmd" type="button" aria-label="Indicators">ƒ</button>
+            <span class="pc-mshell-auth is-guest"><button class="pc-mshell-account" type="button">trader@…</button></span>
+          </div>
+        </div>
+      </div>
+      <p class="spec-note">
+        <code>data-scroll-start</code> / <code>data-scroll-end</code> are written onto the bar by the
+        row's own scroll handler and are the only thing that shows a fade. At rest against the left
+        edge the symbol sits in clear ink; once it has scrolled under the menu, the 12px gradient
+        says so. The menu is <code>position: sticky; left: 0</code> and carries the bar's fill, so
+        commands pass underneath it. On the right only the guest's Log in / Sign up is pinned — it is
+        narrow, and it must never need a swipe; the signed-in cluster is some 700px of commands and
+        scrolls with the rest, its account actions being in the menu as well.
       </p>
     </div>
   </section>
@@ -139,17 +176,63 @@
     <div class="spec-stage">
       <div class="pc-mshell" style="height: auto;">
         <div class="pc-mshell-bar">
-          <button class="pc-mshell-cmd" type="button">rest</button>
-          <button class="pc-mshell-cmd is-hover" type="button">hover</button>
-          <button class="pc-mshell-cmd is-active" type="button">active</button>
-          <button class="pc-mshell-cmd is-focus" type="button">focus</button>
-          <button class="pc-mshell-cmd is-disabled" type="button">disabled</button>
+          <div class="pc-mshell-row">
+            <button class="pc-mshell-cmd" type="button">rest</button>
+            <button class="pc-mshell-cmd is-hover" type="button">hover</button>
+            <button class="pc-mshell-cmd is-active" type="button">active</button>
+            <button class="pc-mshell-cmd is-focus" type="button">focus</button>
+            <button class="pc-mshell-cmd is-disabled" type="button">disabled</button>
+          </div>
         </div>
       </div>
       <p class="spec-note">
         rest = quiet · hover = <code>--surface-2</code> · selected = <code>--accent-soft</code> ·
         focus = <code>--focus-ring</code> · disabled = 45%. Mobile drops <em>elements</em> (labels,
-        the widget bar, the second header cluster), never density: nothing grows, nothing re-tints.
+        the widget bar, the bottom navigation), never density: nothing grows, nothing re-tints.
+      </p>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>Menu button states — 32px square, pinned left</h2>
+    <div class="spec-stage">
+      <div class="pc-mshell" style="height: auto;">
+        <div class="pc-mshell-bar">
+          <div class="pc-mshell-row">
+            <button class="pc-mshell-menu" type="button" aria-label="Menu">☰</button>
+            <button class="pc-mshell-menu is-hover" type="button" aria-label="Menu">☰</button>
+            <button class="pc-mshell-menu is-active" type="button" aria-label="Menu">☰</button>
+            <button class="pc-mshell-menu is-focus" type="button" aria-label="Menu">☰</button>
+          </div>
+        </div>
+      </div>
+      <p class="spec-note">rest · hover · open (<code>--accent-soft</code>, the menu is a toggle) · keyboard focus.</p>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>Rail tab — 14 × 48, the only thing the rail leaves on screen</h2>
+    <div class="spec-stage">
+      <div style="display: flex; gap: 40px; align-items: center;">
+        <div style="position: relative; background: var(--surface-0); border: 1px solid var(--border-subtle); height: 120px; width: 120px;">
+          <button class="pc-mshell-rail-tab" type="button" aria-label="Show drawing tools">›</button>
+        </div>
+        <div style="position: relative; background: var(--surface-0); border: 1px solid var(--border-subtle); height: 120px; width: 120px;">
+          <button class="pc-mshell-rail-tab is-hover" type="button" aria-label="Show drawing tools">›</button>
+        </div>
+        <div style="position: relative; background: var(--surface-0); border: 1px solid var(--border-subtle); height: 120px; width: 120px;">
+          <button class="pc-mshell-rail-tab is-active" type="button" aria-label="Hide drawing tools">‹</button>
+        </div>
+        <div style="position: relative; background: var(--surface-0); border: 1px solid var(--border-subtle); height: 120px; width: 120px;">
+          <button class="pc-mshell-rail-tab is-focus" type="button" aria-label="Show drawing tools">›</button>
+        </div>
+      </div>
+      <p class="spec-note">
+        rest · hover · open · keyboard focus. The rail is <strong>closed on every load</strong> —
+        the canvas is the reason the page exists, and the tools are one tap away. Open, the rail
+        keeps its 44px width and 38px rows but floats <em>over</em> the chart with
+        <code>--shadow-menu</code> instead of taking a column, so the plot never reflows and a
+        drawing started with the rail open stays where it was drawn when it closes.
       </p>
     </div>
   </section>
@@ -157,7 +240,7 @@
   <section class="spec-section">
     <h2>Rail states — 44 × 38 hit area</h2>
     <div class="spec-stage">
-      <div class="pc-mshell-rail" style="border: 1px solid var(--border-subtle); flex-direction: row; height: 46px; width: max-content;">
+      <div class="pc-mshell-rail" style="border: 1px solid var(--border-subtle); flex-direction: row; height: 46px; position: static; width: max-content;">
         <button type="button">✛</button>
         <button type="button" class="is-hover">╱</button>
         <button type="button" class="is-active">☰</button>

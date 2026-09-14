@@ -3261,6 +3261,7 @@ html, body {
 /* The bar: 38px, one row, never wraps. Docked chrome — square and flat. */
 .pc-mshell-bar {
   align-items: center;
+  position: relative;
   background: color-mix(in srgb, var(--surface-1) 96%, #000000);
   border-bottom: 1px solid var(--border-subtle);
   box-shadow: 0 1px 0 color-mix(in srgb, var(--accent) 12%, transparent);
@@ -3345,8 +3346,14 @@ html, body {
   flex: 0 0 auto;
   gap: var(--space-2);
   margin-left: auto;
+}
+
+/* Log in / Sign up is narrow enough to pin, and must never need a swipe. The
+ * signed-in cluster is not: it scrolls, and its actions are in the menu too. */
+.pc-mshell-auth.is-guest {
   position: sticky;
   right: 0;
+  z-index: 4;
 }
 
 .pc-mshell-auth > button {
@@ -3472,6 +3479,144 @@ html, body {
 
 .pc-mshell-axis.is-price { right: var(--space-3); text-align: right; top: 44px; }
 .pc-mshell-axis.is-time { bottom: var(--space-2); left: var(--space-3); right: 52px; display: flex; justify-content: space-between; }
+
+/* --- Phone revision (2026-09-14) -----------------------------------------
+ * Three costs the chart was paying disappear: the `...` overflow (the row now
+ * carries every command and scrolls), the bottom navigation (its destinations
+ * moved into the menu) and the permanent rail (a tab opens it over the chart).
+ * The row, not the bar, is the scroller — a sticky end sticks to its scrollport,
+ * so the pinned menu and account must share the element that scrolls.
+ * ------------------------------------------------------------------------ */
+
+.pc-mshell-row {
+  align-items: center;
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--space-1);
+  height: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  /* A control reached by keyboard must not land under a pinned end. */
+  scroll-padding-inline: 32px 44px;
+  scrollbar-width: none;
+}
+
+.pc-mshell-row::-webkit-scrollbar { display: none; }
+
+/* Nothing shrinks inside a scroller — a shrinking child squeezes itself to fit
+ * and the row never overflows, so it never scrolls and the labels go illegible. */
+.pc-mshell-row > * { flex: 0 0 auto; }
+
+/* Pinned left: the one control that must never be swiped away. 38px wide and the
+ * full row height, the same target the alert command carries. */
+.pc-mshell-menu {
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-1) 96%, #000000);
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  display: flex;
+  flex: 0 0 auto;
+  height: 100%;
+  justify-content: center;
+  left: 0;
+  position: sticky;
+  width: 38px;
+  z-index: 2;
+}
+
+.pc-mshell-menu:hover,
+.pc-mshell-menu.is-hover { background: var(--surface-2); color: var(--text-strong); }
+.pc-mshell-menu.is-active { background: var(--accent-soft); color: var(--text-strong); }
+.pc-mshell-menu.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); }
+
+/* The fade marks exactly where pinned chrome stops and the scrolling row begins,
+ * and only while that direction still has something to reach. No arrow buttons:
+ * they would cost more width than they reveal on a 393px screen. */
+.pc-mshell-menu::after,
+.pc-mshell-bar::after,
+.pc-mshell-auth.is-guest::before {
+  content: '';
+  bottom: 0;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  transition: opacity var(--motion-fast);
+  width: 12px;
+  z-index: 3;
+}
+
+.pc-mshell-menu::after {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--surface-1) 96%, #000000), transparent);
+  right: -12px;
+}
+
+.pc-mshell-bar::after {
+  background: linear-gradient(270deg, color-mix(in srgb, var(--surface-1) 96%, #000000), transparent);
+  right: 0;
+}
+
+.pc-mshell-auth.is-guest::before {
+  background: linear-gradient(270deg, color-mix(in srgb, var(--surface-1) 96%, #000000), transparent);
+  left: -12px;
+}
+
+.pc-mshell-bar[data-scroll-start='true'] .pc-mshell-menu::after,
+.pc-mshell-bar[data-scroll-end='true']::after,
+.pc-mshell-bar[data-scroll-end='true'] .pc-mshell-auth.is-guest::before { opacity: 1; }
+
+/* The rail floats over the chart instead of taking a column from it, so the
+ * canvas is the full width whether the tools are open or closed. */
+.pc-mshell-body {
+  display: block;
+  grid-template-columns: none;
+  position: relative;
+}
+
+.pc-mshell-body > .pc-mshell-rail {
+  bottom: 0;
+  left: 0;
+  position: absolute;
+  top: 0;
+  transition: transform var(--motion-ui);
+  width: var(--chart-rail-width);
+  z-index: 42;
+}
+
+.pc-mshell-body[data-rail='open'] > .pc-mshell-rail { box-shadow: var(--shadow-menu); }
+.pc-mshell-body[data-rail='closed'] > .pc-mshell-rail { transform: translateX(-100%); }
+
+.pc-mshell-body > .pc-mshell-chart { height: 100%; }
+
+/* 14px of edge: enough to hit with a thumb, narrow enough to forget. */
+.pc-mshell-rail-tab {
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-1) 94%, var(--surface-0));
+  border: 1px solid var(--border-subtle);
+  border-left: 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  color: var(--text-muted);
+  display: flex;
+  height: 48px;
+  justify-content: center;
+  left: 0;
+  padding: 0;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  transition: left var(--motion-ui);
+  width: 14px;
+  z-index: 43;
+}
+
+.pc-mshell-body[data-rail='open'] > .pc-mshell-rail-tab { left: var(--chart-rail-width); }
+
+.pc-mshell-rail-tab:hover,
+.pc-mshell-rail-tab.is-hover { background: var(--surface-2); color: var(--text-strong); }
+.pc-mshell-rail-tab.is-active { background: var(--accent-soft); color: var(--text-strong); }
+.pc-mshell-rail-tab.is-focus { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 
 /* ==========================================================================
  * Price-axis badges (DESIGN.md § Price-axis badges)
@@ -3821,7 +3966,6 @@ html, body {
 .pc-account-back,
 .pc-account-provider,
 .pc-account-row,
-.pc-account-nav-item,
 .pc-account-link {
   border: 1px solid transparent;
   color: var(--text-strong);
@@ -3844,7 +3988,7 @@ html, body {
 .pc-account-back svg,
 .pc-account-provider svg,
 .pc-account-row svg,
-.pc-account-nav-item svg {
+.pc-account-destination svg {
   fill: none;
   flex: 0 0 auto;
   height: 22px;
@@ -3873,24 +4017,26 @@ html, body {
 .pc-account-divider::after { background: var(--border-subtle); content: ''; flex: 1; height: 1px; }
 .pc-account-footer { align-items: center; border-top: 1px solid var(--border-subtle); display: flex; flex: 0 0 auto; flex-wrap: wrap; font-size: var(--type-caption-size); gap: var(--space-2); justify-content: center; line-height: var(--type-caption-leading); min-height: calc(64px + env(safe-area-inset-bottom)); padding: var(--space-4) var(--space-7) calc(var(--space-4) + env(safe-area-inset-bottom)); }
 .pc-account-link { background: transparent; border-radius: var(--radius-xs); color: var(--accent); font-size: inherit; min-height: 44px; padding: 0 var(--space-2); }
-.pc-account-nav { background: var(--surface-1); border-top: 1px solid var(--border-subtle); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 402px; padding: 0 max(var(--space-2), env(safe-area-inset-right)) env(safe-area-inset-bottom) max(var(--space-2), env(safe-area-inset-left)); }
-.pc-account-nav-item { align-items: center; background: transparent; border-radius: var(--radius-xs); color: var(--text-muted); display: flex; flex-direction: column; font-size: var(--type-label-dense-size); font-weight: var(--type-label-dense-weight); gap: var(--space-2); justify-content: center; line-height: var(--type-label-dense-leading); min-height: 56px; min-width: 0; padding: var(--space-2) 0; }
 .pc-account-menu-body { padding: var(--space-9) var(--space-7); }
 .pc-account-identity { align-items: center; display: flex; gap: var(--space-6); margin-bottom: var(--space-9); }
 .pc-account-avatar { align-items: center; background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: var(--radius-circle); display: flex; flex: 0 0 auto; height: 44px; justify-content: center; width: 44px; }
 .pc-account-identity p { color: var(--text-muted); font-size: var(--type-caption-size); line-height: var(--type-caption-leading); margin: var(--space-2) 0 0; }
 .pc-account-row { background: transparent; min-height: 48px; padding: 0 var(--space-6); text-align: left; width: 100%; }
 .pc-account-chevron { color: var(--text-muted); margin-left: auto; }
+.pc-account-row[aria-current='page'] { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--text-strong); }
+.pc-account-group { color: var(--text-muted); font-size: var(--type-micro-cap-size); font-weight: var(--type-label-dense-weight); letter-spacing: 0.06em; margin: 0 0 var(--space-4); padding: 0 var(--space-6); text-transform: uppercase; }
+.pc-account-group + .pc-account-row { margin-top: 0; }
+.pc-account-separator { background: var(--border-subtle); border: 0; height: 1px; margin: var(--space-7) 0; }
 .pc-account-error { color: var(--negative); font-size: var(--type-caption-size); line-height: var(--type-caption-leading); margin: var(--space-7) 0 0; }
 .pc-account-states { display: grid; gap: var(--space-7); grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link):hover,
-:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link).is-hover { background: var(--surface-2); color: var(--text-strong); }
-:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link):active,
-:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link).is-active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--text-strong); }
-:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link):focus-visible,
-:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link).is-focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link):disabled,
-:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-nav-item, .pc-account-link).is-disabled { cursor: default; opacity: 0.45; }
+:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-link):hover,
+:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-link).is-hover { background: var(--surface-2); color: var(--text-strong); }
+:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-link):active,
+:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-link).is-active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--text-strong); }
+:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-link):focus-visible,
+:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-link).is-focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-link):disabled,
+:is(.pc-account-back, .pc-account-provider, .pc-account-row, .pc-account-link).is-disabled { cursor: default; opacity: 0.45; }
 
 /* Native watchlist — video-referenced, mobile-only visual language. */
 .pc-native-watchlist {
