@@ -7754,3 +7754,93 @@ never runs a scan, so a future scanner-latency regression would pass it exactly 
 worth closing separately. The 60 s staleness window could not be observed end to end locally
 because a 51-row reload finishes in ~10 ms — its timing is pinned by the unit tests, which gate the
 reload open.
+
+# 2026-09-14 — Deploy gate runs a real scan (follow-up)
+
+**Why.** The entry above closed with "the deploy gate still never runs a scan, so a future
+scanner-latency regression would pass it exactly as this one did; worth closing separately." This
+closes it. The v8 bump shipped with a green "Deploy VM" and `/api/ready` reporting
+`{"name":"scanner","status":"ok"}` for the whole half hour `/api/scanner` was answering 502,
+because the scanner dependency probe asks the engine's `/health` — leadership and DB connectivity —
+and never what a scan costs.
+
+**Change.** `gate_app_container` now also runs `gate_scanner_scan`, modelled on
+`gate_stock_candles`: `GET /api/scanner?assets=stocks&limit=20` must return 200 carrying a nonempty
+page of rows with a symbol and a finite price. `probe_scanner_scan` is three-valued — 0 in budget,
+1 errored, 2 slow — so `PROCHARTS_SCANNER_PROBE_BUDGET_SECONDS` (12) and
+`PROCHARTS_SCANNER_PROBE_CEILING_SECONDS` (20, the app's own `SCANNER_TIMEOUT_MS` abort) split the
+failure: between them the engine is serving too slowly, past the ceiling it is the outage. An
+algo-version bump degrades latency legitimately until its rebuild drains — PR #419 shortened that
+window without closing it — so the ladder is longer and wider-spaced than the candle one
+(`PROCHARTS_SCANNER_PROBE_ATTEMPTS` 6, `PROCHARTS_SCANNER_PROBE_RETRY_DELAY_SECONDS` 10) and a
+release is refused only when no attempt lands a good scan. The message says which verdict it was,
+because "slow" and "never answered" have different next moves.
+
+**Where it runs, and where it doesn't.** Pre-cutover only, on the idle slot. `probe_deployed_app`
+is re-run on every cutover attempt and again after the drain, so a scan behind its own retry ladder
+would multiply through both; refusing the candidate before the flip also leaves the old container
+serving, so there is nothing to roll back.
+
+**Review.** `scripts/deploy-vm.sh` (+ the four knobs, `probe_scanner_scan`, `gate_scanner_scan`,
+`validate_scanner_probe_config` wired into `main` beside `validate_cutover_health_config`, and the
+call in `gate_app_container`); `scripts/tests/deploy-vm.test.sh` (+ `scanner_flaky` and
+`scanner_slow` stub modes alongside `stock_flaky`, plus `scanner_down` / `scanner_pending` /
+`scanner_pending_rows` / `scanner_empty` / `scanner_malformed`, and 9 assertions);
+`ARCHITECTURE.md`. Suite green (35 s). The tests are not vacuous: six mutations of the
+implementation were each confirmed to fail it — gate not wired into `gate_app_container`, slow scan
+treated as healthy, status line unchecked, rows unvalidated, retry ladder removed, and the
+slow/erroring verdicts collapsed into one message.
+
+**Not done, and why.** The budget is a fixed wall-clock threshold, not a comparison against the
+release being replaced, so it cannot catch a regression from 2 s to 10 s — only one that crosses
+into the range where users start timing out. A trend check would need per-release latency history
+the VM does not keep. The gate also proves nothing about crypto or index venues, which take a
+different path through `executeScannerQuery`; `assets=stocks` is the venue the incident hit and the
+one the engine actually serves from the lake.
+
+# 2026-09-14 — Make the scanner's cache refresh incremental
+
+**Follows the brownout fix (PR #419), which removed the blocking but not the re-read.** Every cache
+miss still re-read all ~13k rows, which is the floor under the whole problem: it is why a miss cost
+~4 s, why a rebuild hurt, and why the scanner is a poor horizontal-scaling candidate.
+
+**Change.** `patchBaseRows` reads only the rows stamped at or after the held watermark and merges
+them into the set in hand, instead of re-reading the universe. `loadScannerBaseRows` takes an
+optional `since`, and now also returns `upgradingSymbols` — `upgrading` counts the whole universe,
+so a delta that saw two rows cannot recompute it; the set is carried forward and adjusted per
+returned symbol.
+
+**Why it is safe.** The patch returns `null` — full read — whenever the merged set cannot be
+*proved* equal to the snapshot: the fundamentals or queue stamp moved (both rewrite what a joined
+row says without touching `metrics.updated_at`), the delta came back empty, or the row count
+disagrees. A count below the held set is a delete, which an `updated_at` read can never reveal, and
+that is short-circuited before any query since a merge can only add or replace. The bound is
+`>=`, not `>`: `updated_at` is microsecond-resolution and a worker batch shares one transaction
+timestamp, so an exclusive bound would drop a row written in the same batch as the one that set the
+stamp. Because a patched set is provable rather than stale, `strict` scans take it too — exports
+get the speedup without giving up certification.
+
+**Review.** `services/scanner/src/rows.ts` (`since` param, `upgradingSymbols`);
+`services/scanner/src/scan.ts` (`patchBaseRows`, `metricsWatermark`/`metricsCount` on the
+watermark, `upgradingSymbols` on the entry); `services/scanner/tests/scan.test.mts` (+3 tests, a
+`deltaLoads` counter, and the fake DB now honours the `since` bound); `ARCHITECTURE.md`.
+`tsc --noEmit` clean; 216 tests, 212 pass, 0 fail. The two behavioural tests were confirmed to fail
+with the patch path disabled.
+
+**Measured, not assumed.** On a 13k-row table shaped like production: the delta is an
+`Index Scan using ..._watermark_idx` with `updated_at` as an **Index Cond**, 60 rows, 3 buffers,
+0.034 ms — against a 13,000-row `Seq Scan`, 200 buffers, 2.181 ms. Against the real local lake the
+service served a rewritten row through the patch (`close` 230.36 → 777.77) with the universe intact
+at 51, proving the SQL, the merge and the count check end to end.
+
+**Fixture change, called out because it alters existing tests.** Five sites moved
+`state.metricsWatermark` without touching the rows' own `updated_at` — a state the worker cannot
+produce, and one the old code could not notice because it never read `updated_at`. They now go
+through `advanceSnapshot(state, stamp)`, which moves both. No assertion was weakened.
+
+**Not done.** The planner check used a synthetic table whose `values` document holds two keys, not
+production's ~96 — it establishes the index is chosen and the row count collapses, not the true
+wire-and-parse saving, which is larger. A fundamentals refresh still forces a full read; it is rare,
+but the same delta treatment would fit if it ever stops being rare. The scanner HPA in
+`infra/kubernetes/base/availability.yaml` (min 2 / max 6 on CPU) is still a landmine for a k8s
+cutover — this change makes replicas cheaper but does not dedupe a reload across pods.

@@ -2558,6 +2558,24 @@ cost ~4s idle and exceeded the app's 20s `SCANNER_TIMEOUT_MS`, which returned 50
 rows is the same trade `scannerCompatibleAlgoVersions` already makes: an older row still answers,
 it simply lacks what the newest version had not computed yet.
 
+The re-read behind that window is incremental. `patchBaseRows` reads only the rows stamped at or
+after the held watermark and merges them into the set already in hand, riding
+`scanner_metrics_watermark_idx (venue, interval, updated_at desc)`. Measured on a 13k-row table
+shaped like production, one worker batch is an index scan of 60 rows touching 3 buffers (0.03 ms)
+against a 13,000-row sequential scan touching 200 (2.2 ms) -- and the gap is wider in practice,
+because the full read also transfers and parses ~13k `values` documents into Node, which is what
+actually cost the seconds.
+
+The bound is inclusive: `updated_at` has microsecond resolution and a worker batch shares one
+transaction timestamp, so an exclusive bound would drop a row written in the same batch as the one
+that set the stamp. The patch falls back to a full read whenever the merged set cannot be *proved*
+equal to the snapshot -- when the fundamentals or queue stamp moved (those rewrite what a joined row
+says without touching `metrics.updated_at`), when the delta comes back empty, or when the row count
+disagrees. A count smaller than the held set is a delete, which no `updated_at` read can ever
+reveal; that case is caught before any query is issued, since a merge can only add or replace.
+`upgrading` is carried as a set of symbols rather than a count, because a delta sees only part of
+the universe and the figure has to describe all of it.
+
 ### The refresh worker
 
 Triggers on `market_candles` enqueue the exact series a candle write touched; the worker drains that
@@ -5563,6 +5581,30 @@ never reaches the VM**. `scripts/deploy-vm.sh` then, in order:
    snapshot plus a lake answer that is not `fresh`. Run 34769015077 lost a good
    release and its rollback to a single such 502 eighteen seconds after the
    container started, with `/api/ready` reporting every dependency ok.
+   With the scanner engine enabled, the slot must also serve a real scan --
+   `/api/scanner?assets=stocks&limit=20`, returning a nonempty page of rows with
+   a symbol and a finite price (`gate_scanner_scan`). This is the one gate step
+   that measures cost rather than liveness. `/api/ready`'s scanner dependency
+   asks only the engine's `/health`, which reports leadership and database
+   connectivity, so a scan that has become too expensive to serve passes it: on
+   2026-09-14 the scanner-v8 algo bump shipped with a green "Deploy VM" and
+   `{"name":"scanner","status":"ok"}` throughout while `/api/scanner` answered
+   502 for half an hour. The scan must return 200 within
+   `PROCHARTS_SCANNER_PROBE_BUDGET_SECONDS` (12s), under the app's own
+   `SCANNER_TIMEOUT_MS` abort (20s, `app/procharts/lib/scanner-service.ts`),
+   which is also the probe's `PROCHARTS_SCANNER_PROBE_CEILING_SECONDS`. The two
+   thresholds split the failure in half: between them the scan is **slow**,
+   beyond the ceiling -- or refused, 202 "still building", or malformed -- it
+   **errored**, and the gate says which, because a slow engine is a release that
+   would have worked on a quiet one. An algo-version bump degrades scan latency
+   until its rebuild drains (PR #419 shortened that window without closing it),
+   so the ladder is longer and wider-spaced than the candle one --
+   `PROCHARTS_SCANNER_PROBE_ATTEMPTS` six attempts,
+   `PROCHARTS_SCANNER_PROBE_RETRY_DELAY_SECONDS` apart -- and only a slot that
+   never serves one good scan is refused. The scan runs here and not in the
+   public cutover probe, which is re-run on every cutover attempt and again
+   after the drain; refusing the candidate before the flip leaves the old
+   container serving, so there is nothing to roll back.
 8. Renders and syntax-checks a candidate `infra/proxy/Caddyfile.tmpl`, preserves
    the exact old file through the complete public gate, and runs `caddy reload`.
    Caddy's reload is graceful: in-flight requests finish against the old
