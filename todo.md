@@ -7714,3 +7714,43 @@ moved in #415, the scanner's did not). ESLint reports non-null assertions in `qu
 sine cycle so the monthly tier has a level on both sides to pin; the values are never asserted
 there, only the keys. No design-gallery entry was added: no new element or token, the select and
 column reuse the existing filter-panel and table styles.
+
+# 2026-09-14 — Stop an algo-version rebuild browning out the scanner
+
+**Reported as** "my scanner don't work". Reproduced against production: `/api/scanner` alternating
+200s at 7-14 s with 502s at exactly 20.5 s, on every query including `assets=crypto`.
+
+**Root cause.** Not the S/R Vol release, whose contents were correct. `loadBaseRowsCached`
+(`services/scanner/src/scan.ts`) keyed the whole-universe row cache on `readWatermark`, which
+includes `max(updated_at) from scanner_metrics`. The v8 bump (PR #418) enqueued all ~13k symbols;
+the snapshot worker then wrote rows continuously, so that maximum moved between virtually every
+request, the cache hit rate fell to ~zero, and **every** scan re-read all 12,983 rows — full
+`values` JSONB, the fundamentals join and the correlated `missing_snapshots` subquery. That read
+costs ~4 s idle and exceeded the app's 20 s `SCANNER_TIMEOUT_MS`
+(`app/procharts/lib/scanner-service.ts`) under the rebuild's own write load. `/api/ready` stayed
+green throughout because its scanner probe never runs a scan.
+
+**Change.** The cache identity is split. The metrics stamp alone may be answered from rows already
+held, for up to `BASE_ROWS_MAX_STALE_MS` (60 s), while one re-read runs behind them; concurrent
+scans ride that in-flight read (`inFlightBaseRows`) instead of opening their own. The fundamentals
+refresh, the queue state and the row counts still invalidate on the spot — they decide which rows
+exist and whether the set is complete — and a `strict` scan (export, complete-series) is never
+handed held rows at all.
+
+**Review.** `services/scanner/src/scan.ts` (+ the split in `readWatermark`, `rowSetWatermark` and
+`loadedAt` on the cache entry, `inFlightBaseRows`, `strict` threaded from the one call site);
+`services/scanner/tests/scan.test.mts` (+2 tests and a `holdBaseLoad` gate on the fake DB);
+`ARCHITECTURE.md`. `tsc --noEmit` clean; 213 tests, 209 pass, 0 fail. Both new tests were confirmed
+to fail with the staleness branch disabled, so they are not vacuous. Real data: the service ran
+against the local lake (51 daily rows, v8) under a loop rewriting `scanner_metrics.updated_at`
+continuously — 12 consecutive scans returned 200 with the correct universe, and a `strict` scan
+issued immediately after a row write returned that write, confirming exports stay exact.
+
+**Not done, and why.** The fix removes the *blocking*, not the re-read: a background reload still
+runs continuously through a rebuild, so DB load during one is unchanged. The first scan after a
+restart and every strict/export scan still pay the full read. The base read itself is untouched —
+it remains ~13k rows of JSONB, which is the real floor and a larger change. The deploy gate still
+never runs a scan, so a future scanner-latency regression would pass it exactly as this one did;
+worth closing separately. The 60 s staleness window could not be observed end to end locally
+because a 51-row reload finishes in ~10 ms — its timing is pinned by the unit tests, which gate the
+reload open.
