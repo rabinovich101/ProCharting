@@ -101,6 +101,11 @@ export const config = {
     process.env.SCANNER_TRENDLINE_SETTINGS_TTL_MS,
     7 * 24 * 3_600_000,
   ),
+  // How long a claimed sweep suppresses the next claim for the same settings set. It has to exceed
+  // a real full-interval sweep -- a scan run while one is draining sees pending rows and must not
+  // read that as a lost sweep -- and it is the longest a set can stay dark once one truly is lost.
+  // Measured against the US universe a sweep is one to two minutes, so this is a small multiple.
+  trendlineSweepRetryMs: intFromEnv(process.env.SCANNER_TRENDLINE_SWEEP_RETRY_MS, 5 * 60_000),
   // The widest history a set may ask the snapshot for. The chart allows a 50,000-bar lookback,
   // which is ~300ms per symbol -- an hour of worker time per sweep of one interval. Past this the
   // set stays on the per-scan path, where it is capped and says so, rather than taking the refresh

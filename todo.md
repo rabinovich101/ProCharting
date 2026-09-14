@@ -7106,3 +7106,65 @@ in that spec pass, as do the 31 in drawing-persistence, drawing-thickness, drawi
 undo-redo and fib-extension, and 40 of 42 in chart-context-menu, bar-replay, dismiss-layer,
 auto-trend-lines and indicator-pane-sizes — the two auto-trend-line failures reproduce unchanged on
 the baseline. Playwright artifacts and the scratch harness were removed after verification.
+
+## Scanner support filters: a settings set could go permanently dark (2026-09-14)
+
+- [x] Reproduce "works once, then stops" for `Distance to support (Auto Trend Lines) %`
+- [x] Find the root cause and check whether it also explains `Distance to support (S/R Vol) %`
+- [x] Make the sweep a durable claim instead of a one-shot side effect (migration 032, `swept_at`)
+- [x] Stop the refresh queue's completion from deleting a request raised during the claim
+- [x] Regression tests against real PostgreSQL for both rules
+- [x] Verify end to end: service API, then the scanner UI in the browser
+- [x] Update ARCHITECTURE.md
+
+### Review
+
+**The bug.** An Auto Trend Line settings set could become permanently dark. The registry row in
+`scanner_trendline_settings` is durable; the full-interval sweep that fills its values is not, and
+the sweep was fired only from the scan whose registration inserted the row. Every scan after that
+saw the row, concluded the snapshot carried the set, and never swept. `refine.ts` drops a request
+whose signature the snapshot claims to carry, so there was no per-scan fallback either — the filter
+returned zero rows with "Auto trend lines are being calculated" on every scan, forever. Reproduced
+locally: a registry row with no values answered 0 of 51 candidates five times running, with nothing
+in the system able to repair it.
+
+Three ordinary events lost the one sweep: a restart between the registry insert and the enqueue; a
+worker lease (the queue row survives a claim, so `do nothing` recorded the request nowhere and
+`completeRefresh` then deleted the row with it); and the drain loop's five-second settings cache
+writing a batch without the new keys, which deletes them because `scanner_metrics.values` is
+replaced wholesale.
+
+`Distance to support (S/R Vol) %` has no registry and was never broken on its own — measured 49 of
+51 locally across repeated scans. It goes dark *alongside* a dark trend-line filter, because one
+condition matching nobody zeroes the whole scan: the combined scan returned 0 rows before the fix
+and 31 after. That is why both filters looked broken together.
+
+**The fix.**
+
+- Migration 032 adds `scanner_trendline_settings.swept_at`. `claimTrendlineSweep` stamps and returns
+  a signature in one statement, so of two concurrent scans exactly one sweeps. `runScan` calls it
+  with the sets whose ready marker is missing from rows it just read, so the trigger is the observed
+  state of the snapshot rather than the age of a registry row. A lost sweep is re-claimed after
+  `SCANNER_TRENDLINE_SWEEP_RETRY_MS` (5 min); a set the snapshot carries everywhere never sweeps.
+- Repairing a drifted `options` clears `swept_at`, because the values under those keys came from the
+  other geometry.
+- `claimRefreshBatch` now returns `enqueued_at` and `completeRefresh` deletes only when it still
+  matches. This was never trend-line specific: every producer re-raises a request by moving
+  `enqueued_at` on the leased row, so the unguarded delete also meant a candle arriving while its
+  series was being snapshotted was never snapshotted.
+- `enqueueTrendlineSweep` moves `enqueued_at` on leased rows only, so waiting work keeps its queue
+  position and a filter edit cannot reorder the backlog.
+
+**Verification.** 205 scanner tests pass, including two Postgres suites that pin the completion
+guard, the claim's exclusivity under a real race, and the lease-surviving conflict action — rules
+the database enforces, which no fake can prove. Against the local lake the previously-permanent dark
+state healed on the first scan and held at 33 of 51; the combined S/R Vol + trend-line scan returned
+31. Browser verification drove the scanner UI at custom settings (`P7 · 750 bars · 3 touches`) seeded
+into the dark state: "No assets match" with the fill notice, then 35 of 35 results with real values
+in both the `Trend % to S` and `Vol % to S` columns. Disposable test databases, the dev servers and
+the scratch logs were removed afterwards.
+
+**Not done, and why.** Production could not be inspected — SSH to the VM still fails at the
+destination (`ooo@10.10.10.85: Permission denied (publickey,password)`), so whether prod currently
+holds dark registry rows is unverified. The fix repairs them automatically on the next scan that
+names them, so no manual cleanup is needed either way.

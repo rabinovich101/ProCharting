@@ -6,6 +6,7 @@ import {
   normalizeAutomaticTrendLineOptions,
 } from '../../../packages/scanner-core/src/index.ts';
 import {
+  claimTrendlineSweep,
   clearTrendlineSettingsCache,
   enqueueTrendlineSweep,
   loadTrendlineSettingSets,
@@ -19,6 +20,8 @@ interface Recorded {
   rows: Array<Record<string, unknown>>;
   /** What it holds once the upsert and the prune have run. Defaults to `rows`. */
   rowsAfter?: Array<Record<string, unknown>>;
+  /** Signatures the sweep claim hands back, i.e. the ones whose `swept_at` was null or stale. */
+  claimable?: Array<{ signature: string }>;
   pruned: boolean;
 }
 
@@ -42,6 +45,9 @@ const fakeDb = (recorded: Recorded) =>
       if (text.includes('insert into public.scanner_trendline_settings')) {
         return { rows: [], rowCount: 1 };
       }
+      if (text.includes('update public.scanner_trendline_settings')) {
+        return { rows: recorded.claimable ?? [], rowCount: (recorded.claimable ?? []).length };
+      }
       return { rows: [], rowCount: 3 };
     },
   }) as never;
@@ -63,7 +69,7 @@ test('the shipped defaults key on the interval alone, so saved scans keep their 
   );
 });
 
-test('a set the registry has never seen is reported so its caller can sweep the interval', async () => {
+test('a set a scan names is registered under the settings the worker will read back', async () => {
   const recorded = recorder();
   recorded.rows = [];
   recorded.rowsAfter = [
@@ -72,14 +78,13 @@ test('a set the registry has never seen is reported so its caller can sweep the 
       options: normalizeAutomaticTrendLineOptions({ lookbackBars: 1_500 }),
     },
   ];
-  const { registered, active } = await registerTrendlineSettingSets(
+  const { active } = await registerTrendlineSettingSets(
     fakeDb(recorded),
     'stocks',
     '1d',
     [normalizeAutomaticTrendLineOptions({ lookbackBars: 1_500 })],
     SETTINGS,
   );
-  assert.deepEqual(registered, ['@5:1500:3:3:0.35:0:0']);
   assert.deepEqual(active, ['@5:1500:3:3:0.35:0:0']);
   const insert = recorded.sql.find(([text]) =>
     text.includes('insert into public.scanner_trendline_settings'),
@@ -94,21 +99,20 @@ test('a set the registry has never seen is reported so its caller can sweep the 
   );
 });
 
-test('a row whose stored settings no longer parse is repaired and swept for, not merely touched', async () => {
+test('a repaired row drops its sweep stamp, so the wrong geometry is not left under its keys', async () => {
   const recorded = recorder();
-  // Present, so the insert conflicts -- but unreadable, so no value has ever been computed under
-  // its keys. Treating the conflict as "already registered" would repair the row and never sweep,
-  // and every scan naming it would report itself mid-calculation forever.
+  // Present, so the insert conflicts -- but unreadable, so whatever the worker wrote under this
+  // signature came from settings that are not the ones the signature names. Repairing `options`
+  // without clearing `swept_at` would leave those values in place and never recompute them.
   recorded.rows = [{ signature: '', options: { pivotBars: 'broken' } }];
   recorded.rowsAfter = [{ signature: '', options: { ...AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS } }];
-  const { registered, active } = await registerTrendlineSettingSets(
+  const { active } = await registerTrendlineSettingSets(
     fakeDb(recorded),
     'stocks',
     '1d',
     [normalizeAutomaticTrendLineOptions({})],
     SETTINGS,
   );
-  assert.deepEqual(registered, ['']);
   assert.deepEqual(active, ['']);
   const insert = recorded.sql.find(([text]) =>
     text.includes('insert into public.scanner_trendline_settings'),
@@ -119,36 +123,65 @@ test('a row whose stored settings no longer parse is repaired and swept for, not
     /options = excluded\.options/,
     'a drifted row stays unreadable until the idle prune unless the conflict rewrites it',
   );
-});
-
-test('a set already registered is only touched, so nothing sweeps the universe again', async () => {
-  const recorded = recorder();
-  recorded.rows = [{ signature: '', options: { ...AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS } }];
-  const { registered, active } = await registerTrendlineSettingSets(
-    fakeDb(recorded),
-    'stocks',
-    '1d',
-    [normalizeAutomaticTrendLineOptions({})],
-    SETTINGS,
+  assert.match(
+    insert[0],
+    /swept_at = case\s+when stored\.options is distinct from excluded\.options then null/,
+    'repairing the settings without invalidating the sweep keeps the wrong values forever',
   );
-  assert.deepEqual(registered, []);
-  assert.deepEqual(active, ['']);
 });
 
-test('a set evicted by its own registration is never swept for, and never reported as served', async () => {
+test('a set evicted by its own registration is never reported as served', async () => {
   const recorded = recorder();
   // The prune kept a different set: one query can name more geometries than the cap allows, and
   // sweeping for a set the registry did not keep would leave it pending forever.
   recorded.rows = [{ signature: '', options: { ...AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS } }];
-  const { registered, active } = await registerTrendlineSettingSets(
+  const { active } = await registerTrendlineSettingSets(
     fakeDb(recorded),
     'stocks',
     '1d',
     [normalizeAutomaticTrendLineOptions({ pivotBars: 9 })],
     { maxSets: 1, idleTtlMs: 60_000 },
   );
-  assert.deepEqual(registered, []);
   assert.deepEqual(active, ['']);
+});
+
+test('the sweep claim is the statement that decides, so concurrent scans cannot both sweep', async () => {
+  const recorded = recorder();
+  recorded.claimable = [{ signature: '@9:750:3:3:0.35:0:0' }];
+  const claimed = await claimTrendlineSweep(
+    fakeDb(recorded),
+    'stocks',
+    '1d',
+    ['', '@9:750:3:3:0.35:0:0'],
+    300_000,
+  );
+  assert.deepEqual(claimed, ['@9:750:3:3:0.35:0:0'], 'only the unswept set is handed back');
+  const [[text, params]] = recorded.sql;
+  assert.match(text, /update public\.scanner_trendline_settings/);
+  assert.match(
+    text,
+    /set swept_at = clock_timestamp\(\)/,
+    'stamping in the deciding statement is what makes the claim exclusive',
+  );
+  assert.match(text, /swept_at is null/);
+  assert.match(text, /returning signature/);
+  assert.deepEqual(params, ['stocks', '1d', ['', '@9:750:3:3:0.35:0:0'], 300]);
+});
+
+test('a set whose sweep is still within the retry window is not swept again', async () => {
+  const recorded = recorder();
+  recorded.claimable = [];
+  assert.deepEqual(
+    await claimTrendlineSweep(fakeDb(recorded), 'stocks', '1d', [''], 300_000),
+    [],
+    'a sweep already draining must not be re-enqueued by every page of the same scan',
+  );
+});
+
+test('claiming nothing touches the registry at all', async () => {
+  const recorded = recorder();
+  assert.deepEqual(await claimTrendlineSweep(fakeDb(recorded), 'stocks', '1d', [], 300_000), []);
+  assert.deepEqual(recorded.sql, []);
 });
 
 test('every registration bounds the registry by both use and age', async () => {
@@ -225,13 +258,17 @@ test('registry reads are cached, and a registration publishes immediately', asyn
   );
 });
 
-test('the sweep re-queues one interval from the snapshot, without reordering waiting work', async () => {
+test('the sweep re-queues one interval from the snapshot, and outlives a worker lease', async () => {
   const recorded = recorder();
   const queued = await enqueueTrendlineSweep(fakeDb(recorded), 'stocks', '1d');
   assert.equal(queued, 3);
   const [[text, params]] = recorded.sql;
   assert.match(text, /insert into public\.scanner_refresh_queue/);
   assert.match(text, /from public\.scanner_metrics/);
-  assert.match(text, /do nothing/);
+  // A held row's queue entry is deleted by the completion of the claim that holds it. Recording
+  // this request as a move of `enqueued_at` is what `completeRefresh` matches on, so the series is
+  // recomputed after the lease instead of silently never gaining the new set's values.
+  assert.match(text, /do update set enqueued_at = clock_timestamp\(\)/);
+  assert.match(text, /where queue\.locked_until > now\(\)/);
   assert.deepEqual(params, ['stocks', '1d']);
 });

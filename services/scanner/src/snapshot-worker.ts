@@ -14,6 +14,7 @@ import {
   selectCandleExtremes,
   selectCandleTails,
   upsertSnapshotRows,
+  type ClaimedSeries,
   type Db,
   type SeriesKey,
   type SnapshotRow,
@@ -84,11 +85,11 @@ export const drainSnapshotQueue = async (
 
   // One revision read per venue/interval, taken before the candles are read. Stamping the row with
   // the revision it was computed *from* is what lets a later restatement be detected as newer.
-  const groups = new Map<string, { venue: Venue; interval: Interval; symbols: string[] }>();
+  const groups = new Map<string, { venue: Venue; interval: Interval; series: ClaimedSeries[] }>();
   for (const key of claimed) {
     const id = groupKey(key.venue, key.interval);
-    const group = groups.get(id) ?? { venue: key.venue, interval: key.interval, symbols: [] };
-    group.symbols.push(key.symbol);
+    const group = groups.get(id) ?? { venue: key.venue, interval: key.interval, series: [] };
+    group.series.push(key);
     groups.set(id, group);
   }
 
@@ -101,20 +102,17 @@ export const drainSnapshotQueue = async (
     trendlineSets.set(id, await loadTrendlineSettingSets(db, group.venue, group.interval));
   }
 
-  const done: SeriesKey[] = [];
+  const done: ClaimedSeries[] = [];
   const gone: SeriesKey[] = [];
   const failures = new Map<string, { keys: SeriesKey[]; error: string }>();
 
   const units = [...groups.values()].flatMap((group) =>
-    chunksOf(group.symbols, 50).map((symbols) => ({ ...group, symbols })),
+    chunksOf(group.series, 50).map((series) => ({ ...group, series })),
   );
 
   await mapConcurrent(units, options.concurrency, async (unit) => {
-    const keys = unit.symbols.map((symbol) => ({
-      venue: unit.venue,
-      symbol,
-      interval: unit.interval,
-    }));
+    const keys = unit.series;
+    const symbols = unit.series.map((entry) => entry.symbol);
     const sets = trendlineSets.get(groupKey(unit.venue, unit.interval)) ?? [];
     // A trend-line set with a longer lookback than the snapshot's own window needs more history
     // than the base metrics do. Reading the widest requirement once keeps a stored value identical
@@ -127,15 +125,9 @@ export const drainSnapshotQueue = async (
       // Price-extreme filters always read daily base rows. Aggregating the unused intraday
       // histories on every refresh adds a full-history read to the hottest queue entries.
       const [series, allTime] = await Promise.all([
-        selectCandleTails(
-          db,
-          unit.venue,
-          unit.symbols,
-          unit.interval,
-          unit.interval === '1d' ? null : bars,
-        ),
+        selectCandleTails(db, unit.venue, symbols, unit.interval, unit.interval === '1d' ? null : bars),
         unit.interval === '1d'
-          ? selectCandleExtremes(db, unit.venue, unit.symbols, unit.interval)
+          ? selectCandleExtremes(db, unit.venue, symbols, unit.interval)
           : undefined,
       ]);
       const rows: SnapshotRow[] = [];
@@ -208,7 +200,7 @@ export const drainSnapshotQueue = async (
       done.push(...keys);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'snapshot batch failed';
-      failures.set(`${unit.venue}|${unit.interval}|${unit.symbols[0] ?? ''}`, { keys, error: message });
+      failures.set(`${unit.venue}|${unit.interval}|${symbols[0] ?? ''}`, { keys, error: message });
       summary.failed += keys.length;
     }
   });

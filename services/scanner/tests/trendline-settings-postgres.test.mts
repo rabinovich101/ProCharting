@@ -5,6 +5,7 @@ import pg from 'pg';
 
 import { normalizeAutomaticTrendLineOptions } from '../../../packages/scanner-core/src/index.ts';
 import {
+  claimTrendlineSweep,
   clearTrendlineSettingsCache,
   enqueueTrendlineSweep,
   loadTrendlineSettingSets,
@@ -12,18 +13,19 @@ import {
 } from '../src/trendline-settings.ts';
 
 const databaseUrl = process.env.SCANNER_TRENDLINE_TEST_DATABASE_URL;
-const MIGRATION = new URL(
+const MIGRATIONS = [
   '../../../infra/supabase/migrations/031_scanner_trendline_settings.sql',
-  import.meta.url,
-);
+  '../../../infra/supabase/migrations/032_scanner_trendline_sweep_state.sql',
+].map((path) => new URL(path, import.meta.url));
 
 const set = (overrides: Record<string, number> = {}) => normalizeAutomaticTrendLineOptions(overrides);
 
 /**
- * The registry against a real PostgreSQL, because three of its rules are the database's and not
- * the module's: `xmax = 0` telling an insert from a touch, the LRU cap expressed as a subquery
- * inside its own DELETE, and `do nothing` leaving queued work where it already was. A fake that
- * returns whatever the code expects proves none of them.
+ * The registry against a real PostgreSQL, because its rules are the database's and not the
+ * module's: the sweep claim's stamp-and-return being one atomic statement, the LRU cap expressed
+ * as a subquery inside its own DELETE, and the conflict action that leaves waiting work in place
+ * while still recording a request against a row a worker is holding. A fake that returns whatever
+ * the code expects proves none of them.
  *
  * Runs against an empty, disposable database; all fixture DDL and rows are rolled back.
  */
@@ -38,7 +40,7 @@ test('PostgreSQL keeps the trend-line registry bounded and reports new sets exac
       "select to_regclass('public.scanner_trendline_settings') as existing",
     );
     assert.equal(existing.rows[0].existing, null, 'Use an empty disposable database');
-    await db.query(await readFile(MIGRATION, 'utf8'));
+    for (const migration of MIGRATIONS) await db.query(await readFile(migration, 'utf8'));
     await db.query(`create table public.scanner_refresh_queue (
       venue text not null, symbol text not null, interval text not null,
       enqueued_at timestamptz not null default now(), attempts integer not null default 0,
@@ -53,11 +55,31 @@ test('PostgreSQL keeps the trend-line registry bounded and reports new sets exac
     const settings = { maxSets: 2, idleTtlMs: 7 * 24 * 3_600_000 };
     clearTrendlineSettingsCache();
 
-    // A first registration is new; the same set again is only a touch, so nothing sweeps twice.
+    // Registration only ever reports what the registry kept; the sweep is claimed separately.
     const first = await registerTrendlineSettingSets(db, 'stocks', '1d', [set()], settings);
-    assert.deepEqual(first, { registered: [''], active: [''] });
+    assert.deepEqual(first, { active: [''] });
     const second = await registerTrendlineSettingSets(db, 'stocks', '1d', [set()], settings);
-    assert.deepEqual(second, { registered: [], active: [''] });
+    assert.deepEqual(second, { active: [''] });
+
+    // The claim is one statement, so of two callers racing for the same set exactly one sweeps.
+    const [claimedFirst, claimedSecond] = await Promise.all([
+      claimTrendlineSweep(db, 'stocks', '1d', [''], 300_000),
+      claimTrendlineSweep(db, 'stocks', '1d', [''], 300_000),
+    ]);
+    assert.deepEqual([claimedFirst, claimedSecond].flat(), ['']);
+    assert.deepEqual(
+      await claimTrendlineSweep(db, 'stocks', '1d', [''], 300_000),
+      [],
+      'a sweep inside the retry window must not be re-enqueued by every page of every scan',
+    );
+    // A sweep that was claimed but did not reach the whole interval is the case the old registry
+    // could not express: the row existed, so nothing swept again and the set stayed dark for good.
+    // Past the retry window the claim is available again, and the repair is automatic.
+    assert.deepEqual(
+      await claimTrendlineSweep(db, 'stocks', '1d', [''], 0),
+      [''],
+      'a lost sweep has to be re-claimable or the set is dark until somebody notices',
+    );
 
     // Past the cap the least recently used set goes, and the one just registered stays.
     await registerTrendlineSettingSets(db, 'stocks', '1d', [set({ lookbackBars: 1_500 })], settings);
@@ -83,7 +105,11 @@ test('PostgreSQL keeps the trend-line registry bounded and reports new sets exac
       maxSets: 1,
     });
     assert.deepEqual(evicted.active, ['@9:750:3:3:0.35:0:0']);
-    assert.deepEqual(evicted.registered, ['@9:750:3:3:0.35:0:0']);
+    assert.deepEqual(
+      await claimTrendlineSweep(db, 'stocks', '1M', [''], 300_000),
+      [],
+      'a set the cap dropped has no row left to stamp, so nothing sweeps the interval for it',
+    );
 
     // Idle sets stop costing the worker anything.
     await db.query(
@@ -96,6 +122,20 @@ test('PostgreSQL keeps the trend-line registry bounded and reports new sets exac
     assert.deepEqual(
       (await loadTrendlineSettingSets(db, 'stocks', '1d')).map((entry) => entry.signature),
       ['@5:1500:3:3:0.35:0:0'],
+    );
+
+    // A repair that actually moves the settings invalidates whatever was computed under this
+    // signature's keys, because the worker wrote the other geometry there.
+    await db.query(
+      `update public.scanner_trendline_settings
+          set swept_at = clock_timestamp(), options = options || '{"pivotBars": 9}'::jsonb
+        where interval = '1d' and signature = '@5:1500:3:3:0.35:0:0'`,
+    );
+    await registerTrendlineSettingSets(db, 'stocks', '1d', [set({ lookbackBars: 1_500 })], settings);
+    assert.deepEqual(
+      await claimTrendlineSweep(db, 'stocks', '1d', ['@5:1500:3:3:0.35:0:0'], 300_000),
+      ['@5:1500:3:3:0.35:0:0'],
+      'repairing the settings without invalidating the sweep serves the wrong geometry forever',
     );
 
     // Settings survive the jsonb round trip as numbers, not as strings the worker would reject.
@@ -124,6 +164,25 @@ test('PostgreSQL keeps the trend-line registry bounded and reports new sets exac
       new Date(queued.rows[0].enqueued_at).getUTCFullYear(),
       2020,
       'work already waiting must keep its place in the queue',
+    );
+
+    // A series a worker is holding is the one row the sweep must move. Its queue entry is deleted
+    // by the completion of that claim, so leaving the entry untouched would drop this request with
+    // it -- and that series would never gain the new set's values.
+    await db.query(
+      `update public.scanner_refresh_queue
+          set locked_until = now() + interval '2 minutes'
+        where interval = '1d' and symbol = 'AAPL'`,
+    );
+    assert.equal(await enqueueTrendlineSweep(db, 'stocks', '1d'), 1, 'only the held row moves');
+    const held = await db.query(
+      `select enqueued_at from public.scanner_refresh_queue
+        where interval = '1d' and symbol = 'AAPL'`,
+    );
+    assert.notEqual(
+      new Date(held.rows[0].enqueued_at).getUTCFullYear(),
+      2020,
+      'a held row keeping its stamp lets its own completion delete this request',
     );
   } finally {
     await db.query('rollback').catch(() => {});

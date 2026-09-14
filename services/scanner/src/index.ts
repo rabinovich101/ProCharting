@@ -74,6 +74,7 @@ const server = createServer(db, {
   refineMaxCandidates: config.refineMaxCandidates,
   trendlineMaxSets: config.trendlineMaxSets,
   trendlineSettingsTtlMs: config.trendlineSettingsTtlMs,
+  trendlineSweepRetryMs: config.trendlineSweepRetryMs,
   trendlineSnapshotMaxBars: config.trendlineSnapshotMaxBars,
   symbolDirectoryMaxLimit: config.symbolDirectoryMaxLimit,
   symbolClassificationMaxSymbols: config.symbolClassificationMaxSymbols,
