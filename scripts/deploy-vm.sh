@@ -67,6 +67,19 @@ SCANNER_BUILD_RETRY_DELAY_SECONDS="${PROCHARTS_SCANNER_BUILD_RETRY_DELAY_SECONDS
 APP_PULL_ATTEMPTS="${PROCHARTS_APP_PULL_ATTEMPTS:-3}"
 APP_PULL_RETRY_DELAY_SECONDS="${PROCHARTS_APP_PULL_RETRY_DELAY_SECONDS:-5}"
 SCANNER_HEALTH_ATTEMPTS="${PROCHARTS_SCANNER_HEALTH_ATTEMPTS:-15}"
+# The scanner scan probe. Unlike every other gate step, what it watches for is
+# cost rather than death: the engine's /health answers leadership and DB
+# connectivity, so a scan that has become too expensive to serve passes it. The
+# budget is the line under the app's own abort -- `SCANNER_TIMEOUT_MS`, 20s in
+# `app/procharts/lib/scanner-service.ts` -- past which the user gets a 502, and
+# the ceiling is that abort itself. Between them is "slow"; beyond it is the
+# outage. The attempt ladder is longer and wider-spaced than the candle one
+# because an algo-version bump legitimately degrades scan latency until the
+# rebuild drains, and that must not cost a good release its cutover.
+SCANNER_PROBE_ATTEMPTS="${PROCHARTS_SCANNER_PROBE_ATTEMPTS:-6}"
+SCANNER_PROBE_RETRY_DELAY_SECONDS="${PROCHARTS_SCANNER_PROBE_RETRY_DELAY_SECONDS:-10}"
+SCANNER_PROBE_BUDGET_SECONDS="${PROCHARTS_SCANNER_PROBE_BUDGET_SECONDS:-12}"
+SCANNER_PROBE_CEILING_SECONDS="${PROCHARTS_SCANNER_PROBE_CEILING_SECONDS:-20}"
 
 configure_caddy_public_host() {
   CADDY_PUBLIC_HOST="${PROCHARTS_PUBLIC_HOST:-procharts.thefiscalwire.com}"
@@ -559,6 +572,14 @@ gate_app_container() {
         if ((streak >= APP_READY_CONSECUTIVE)); then
           if ! market_data_deploy_disabled && [[ -n "${MARKET_DATA_URL:-}" ]]; then
             gate_stock_candles "http://127.0.0.1:${port}" || return 1
+          fi
+          # The scan runs here and not in probe_deployed_app: the public probe is
+          # re-run on every cutover attempt and again after the drain, and a full
+          # scan behind its own retry ladder would multiply through both. Refusing
+          # the candidate before the flip is also the cheaper failure -- the old
+          # container is still live, so there is nothing to roll back.
+          if ! scanner_deploy_disabled && [[ -n "${SCANNER_URL:-}" ]]; then
+            gate_scanner_scan "http://127.0.0.1:${port}" || return 1
           fi
           echo "Slot $slot passed readiness ${streak}x at 127.0.0.1:${port}."
           return 0
@@ -1392,6 +1413,112 @@ gate_stock_candles() {
   return 1
 }
 
+# The scanner gate, and the one blind spot the candle gate does not cover.
+# `/api/ready`'s scanner dependency asks the engine's own `/health`, which
+# reports leadership and database connectivity and nothing at all about what a
+# scan costs. So on 2026-09-14 the scanner-v8 algo bump (PR #418) shipped with a
+# green "Deploy VM" and `{"name":"scanner","status":"ok"}` throughout, while
+# `/api/scanner` answered 502 -- the app's own 20s abort -- for half an hour.
+# This runs the query the scanner page actually runs and holds it to a budget
+# under that abort, so a release that would time out on users cannot reach
+# cutover.
+#
+# Exit codes are three-valued on purpose: a scan that answers late is a
+# different fact from a scan that does not answer, and only the caller can say
+# what to do about it.
+#   0  200 inside the budget
+#   1  errored: refused, non-200 (202 "still building" included), malformed, or
+#      past the abort ceiling, which is the shape the incident took
+#   2  slow: a real 200, just later than the budget
+probe_scanner_scan() {
+  local origin="$1" started elapsed
+  started=$SECONDS
+  if ! curl -fsS --include --max-time "$SCANNER_PROBE_CEILING_SECONDS" \
+    --header "Host: ${CADDY_PUBLIC_HOST}" \
+    "${origin}/api/scanner?assets=stocks&limit=20" | node -e '
+      let data = "";
+      process.stdin.on("data", (chunk) => data += chunk).on("end", () => {
+        try {
+          const boundary = data.indexOf("\r\n\r\n");
+          // 202 is the engine still building a condition this scan needs. It is
+          // not an answer, and `curl -f` rejects only 4xx and 5xx, so the status
+          // line has to be read rather than inferred from the exit code.
+          if (boundary < 0 || !/^HTTP\/[\d.]+ 200\b/.test(data)) process.exit(1);
+          const payload = JSON.parse(data.slice(boundary + 4));
+          if (!Array.isArray(payload.rows) || payload.rows.length === 0) process.exit(1);
+          if (typeof payload.total !== "number" || payload.total < payload.rows.length) process.exit(1);
+          if (!payload.rows.every((row) =>
+            row && typeof row.symbol === "string" && row.symbol.length > 0 &&
+            Number.isFinite(row.price)
+          )) process.exit(1);
+        } catch { process.exit(1); }
+      });
+    '; then
+    elapsed=$((SECONDS - started))
+    echo "Scanner scan failed at ${origin} after ${elapsed}s (abort ceiling ${SCANNER_PROBE_CEILING_SECONDS}s)." >&2
+    return 1
+  fi
+
+  elapsed=$((SECONDS - started))
+  if ((elapsed > SCANNER_PROBE_BUDGET_SECONDS)); then
+    echo "Scanner scan answered at ${origin} in ${elapsed}s, over the ${SCANNER_PROBE_BUDGET_SECONDS}s budget." >&2
+    return 2
+  fi
+}
+
+# An algo-version bump makes scans legitimately expensive until the rebuild
+# drains -- PR #419 shortened that window without closing it -- so a single slow
+# scan says nothing about the release. The ladder rides that out, and a release
+# is refused only when the whole budget passes without one good scan.
+#
+# Which failure it was survives into the message. "Slow" means the engine is
+# serving and the release would have worked on a quiet engine, so the operator's
+# next move is to wait out the rebuild or widen the budget; "never succeeded"
+# means the scan path is broken and waiting will not fix it.
+gate_scanner_scan() {
+  local origin="$1" attempt status slow_only=1
+  for ((attempt = 1; attempt <= SCANNER_PROBE_ATTEMPTS; attempt += 1)); do
+    status=0
+    probe_scanner_scan "$origin" || status=$?
+    if ((status == 0)); then
+      if ((attempt > 1)); then
+        echo "Scanner scans recovered at ${origin} on attempt ${attempt}."
+      fi
+      return 0
+    fi
+    ((status == 2)) || slow_only=0
+    if ((attempt < SCANNER_PROBE_ATTEMPTS)); then
+      sleep "$SCANNER_PROBE_RETRY_DELAY_SECONDS"
+    fi
+  done
+
+  if ((slow_only == 1)); then
+    echo "ERROR: scanner scans at ${origin} answered, but none finished inside the ${SCANNER_PROBE_BUDGET_SECONDS}s budget in ${SCANNER_PROBE_ATTEMPTS} attempts. The engine is serving too slowly for the app's ${SCANNER_PROBE_CEILING_SECONDS}s abort; if a snapshot rebuild is still draining, retry the deploy or raise PROCHARTS_SCANNER_PROBE_BUDGET_SECONDS." >&2
+  else
+    echo "ERROR: scanner scans never succeeded at ${origin} in ${SCANNER_PROBE_ATTEMPTS} attempts." >&2
+  fi
+  return 1
+}
+
+validate_scanner_probe_config() {
+  if [[ ! "$SCANNER_PROBE_ATTEMPTS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "ERROR: PROCHARTS_SCANNER_PROBE_ATTEMPTS must be a positive integer." >&2
+    return 1
+  fi
+  if [[ ! "$SCANNER_PROBE_RETRY_DELAY_SECONDS" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: PROCHARTS_SCANNER_PROBE_RETRY_DELAY_SECONDS must be a nonnegative integer." >&2
+    return 1
+  fi
+  # A budget at or above the ceiling would make the slow verdict unreachable and
+  # the gate blind to exactly the latency it exists to catch.
+  if [[ ! "$SCANNER_PROBE_BUDGET_SECONDS" =~ ^[1-9][0-9]*$ ||
+    ! "$SCANNER_PROBE_CEILING_SECONDS" =~ ^[1-9][0-9]*$ ]] ||
+    ((SCANNER_PROBE_BUDGET_SECONDS >= SCANNER_PROBE_CEILING_SECONDS)); then
+    echo "ERROR: the scanner probe budget and abort ceiling must be positive integers, with the budget below the ceiling." >&2
+    return 1
+  fi
+}
+
 probe_deployed_app() {
   probe_caddy_public_route || return 1
   if ! market_data_deploy_disabled && [[ -n "${MARKET_DATA_URL:-}" ]]; then
@@ -1511,6 +1638,7 @@ fi
 # the env file remains supported deliberately.
 configure_caddy_public_host || exit 1
 validate_cutover_health_config || exit 1
+validate_scanner_probe_config || exit 1
 
 ensure_market_data_url_env
 ensure_scanner_url_env

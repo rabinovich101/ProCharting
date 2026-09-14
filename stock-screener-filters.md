@@ -1,0 +1,438 @@
+# TradingView Stock Screener — Filter Options Reference
+
+Source: [TradingView Stock Screener](https://www.tradingview.com/screener/) and official help articles  
+Last reviewed: September 2026
+
+This file lists the **filter groups and options** available on the **Stocks** scanner / screener page.  
+Add a filter with the **+** button (or `Shift + F`). Many filters also appear as default chips on the top bar.
+
+> TradingView exposes **hundreds of metrics**. The same field can often be used as a **filter** and as a **table column**. Technical indicators can be customized (length, timeframe, source, condition). Fundamental fields often have period selectors: **TTM, quarterly, semiannual, annual** (IFRS/GAAP).
+
+---
+
+## How filters work on the page
+
+### Top bar (always present)
+
+| Control | What it does |
+|---|---|
+| **Market** (e.g. US) | Region / country. Multi-select is available. Optional **Primary listing** (crown) to hide secondary listings. |
+| **Watchlist** | Limit scan to a saved or flagged watchlist. |
+| **Index** | Limit to constituents of an index (S&P 500, Nasdaq 100, Russell 2000, DAX, etc.). |
+| **+ Add filter** | Opens the full catalog, grouped by category. Search by name. |
+| Filter chips | Click a chip to set operator and value (Over / Under / Between / Equal / Not empty, presets, or Manual setup). |
+
+### Operators (typical)
+
+- Greater / Greater or equal  
+- Less / Less or equal  
+- Equal / Not equal  
+- Between / Not between  
+- In list / Not in list (enums: sector, exchange, rating…)  
+- Empty / Not empty  
+- Crosses / Crosses above / Crosses below (technicals)  
+- Has / Has none of (multi-value fields such as type specs)
+
+### Default chips on the Stocks page
+
+These are shown by default and can be removed or customized:
+
+- Price  
+- Chg %  
+- Mkt cap  
+- P/E  
+- EPS dil growth  
+- Div yield %  
+- Sector  
+- Analyst rating  
+- Perf %  
+- Revenue growth  
+- PEG  
+- ROE  
+- Beta  
+- Recent earnings date  
+- Upcoming earnings date  
+
+---
+
+## 1. Security info
+
+Key listing and identity fields.
+
+| Filter | Notes |
+|---|---|
+| Symbol / Name / Description | Text match |
+| Type | Stock, fund, etc. |
+| Type specs | Common, preferred, ADR / depositary receipt, REIT, ETF (usually excluded on stock screener), etc. |
+| Primary listing | Yes / No |
+| Country | Listing / issuer country |
+| Market | Regional market group |
+| Exchange | NYSE, NASDAQ, AMEX, LSE, TASE, etc. |
+| Sector | Electronic technology, Finance, Health technology, Retail trade, … |
+| Industry | Finer industry than sector |
+| Index membership | S&P 500, Nasdaq 100, Dow 30, Russell 2000, etc. |
+| Issuer | Parent / issuer name |
+| Currency | Trading currency |
+| ISIN | Column more often than filter |
+| Target price | Analyst consensus target |
+| Target price performance % | Distance from current price to target |
+| Analyst rating | Strong buy / Buy / Neutral / Sell / Strong sell |
+| Number of analysts | Coverage count |
+| IPO date | Listing / IPO date |
+| Shariah compliant | Where available |
+
+---
+
+## 2. Market data
+
+Price, volume, liquidity, risk, and session metrics.
+
+### Price and range
+
+- Price (last / close)  
+- Open, High, Low  
+- VWAP  
+- Change (absolute)  
+- Change %  
+- Change from open (abs / %)  
+- Gap % / Gap up / Gap down (abs / %)  
+- 52-week high / 52-week low  
+- Distance from 52-week high / low (%)  
+- All-time high / all-time low  
+- High.All / Low.All  
+
+### Volume and activity
+
+- Volume  
+- Average volume (various lookbacks, e.g. 10d / 30d / 90d)  
+- Relative volume (e.g. Rel Vol 10d)  
+- Volume change (abs / %)  
+- Turnover / Value traded (price × volume)  
+- Number of trades (where available)  
+
+### Extended hours
+
+- Premarket price  
+- Premarket change (abs / %)  
+- Premarket change from open  
+- Premarket volume  
+- Post-market price  
+- Post-market change (abs / %)  
+- Post-market volume  
+
+### Risk / stats
+
+- Beta  
+- Volatility (various windows)  
+- Average true range (ATR)  
+- Shares outstanding / float  
+- Float %  
+- Short interest / Days to cover (where available)  
+
+---
+
+## 3. Technicals
+
+Studies, signals, oscillators, bands, volume studies, and candlestick patterns.  
+Many support **timeframe** (1m, 5m, 15m, 30m, 1h, 2h, 4h, 1D, 1W, 1M) and **Manual setup**.
+
+### Moving averages and crossovers
+
+- SMA (common lengths: 5, 10, 20, 30, 50, 100, 200)  
+- EMA (same common lengths)  
+- Price vs SMA / EMA (above / below)  
+- MA cross (e.g. SMA 50 crosses SMA 200 — golden/death cross)  
+- EMA / SMA slope or rising/falling (where exposed)  
+- Hull MA, VWMA, and other built-in MAs when listed  
+
+### Oscillators
+
+- RSI  
+- Stochastic  
+- Stochastic RSI  
+- CCI  
+- Momentum  
+- Williams %R  
+- Ultimate Oscillator  
+- Awesome Oscillator  
+- ROC (Rate of Change)  
+- Connors RSI (if listed)  
+
+### MACD and trend tools
+
+- MACD line  
+- MACD signal  
+- MACD histogram  
+- MACD cross (line vs signal)  
+- ADX / +DI / −DI  
+- Aroon Up / Aroon Down  
+- Parabolic SAR  
+- Ichimoku (Tenkan, Kijun, Cloud, Span A/B)  
+- Supertrend (if listed)  
+
+### Volatility bands
+
+- Bollinger Bands (upper / basis / lower, %B, bandwidth)  
+- Keltner Channels (upper / basis / lower)  
+- Donchian Channels  
+- Squeeze setups (BB inside KC — via custom conditions)  
+
+### Volume indicators
+
+- On-Balance Volume (OBV)  
+- Money Flow Index (MFI)  
+- Chaikin Money Flow / Chaikin Oscillator  
+- Accumulation / Distribution  
+- Volume Oscillator  
+- VWAP (also under market data)  
+
+### Ratings and patterns
+
+- Technical Rating (aggregate: Strong buy → Strong sell)  
+- Oscillators rating  
+- Moving averages rating  
+- Candlestick patterns (engulfing, hammer, doji, morning/evening star, harami, etc.)  
+- Pivot points (Classic / Fibonacci / Camarilla / Woodie — S/R levels)  
+
+---
+
+## 4. Financials (statements)
+
+P&L, balance sheet, cash flow, and per-share lines.  
+Pick a **period**: TTM, quarterly, semiannual, annual.
+
+### Income statement
+
+- Revenue / Total revenue  
+- Cost of goods / Cost of revenue  
+- Gross profit  
+- Operating income / EBIT  
+- EBITDA  
+- Pretax income  
+- Net income  
+- Diluted EPS / Basic EPS  
+- Research & development  
+- SG&A  
+- Interest expense  
+- Unusual items  
+
+### Balance sheet
+
+- Total assets  
+- Current assets  
+- Cash and equivalents  
+- Total receivables / Inventory  
+- Total liabilities  
+- Current liabilities  
+- Total debt / Long-term debt / Short-term debt  
+- Total equity / Shareholders’ equity  
+- Retained earnings  
+- Goodwill / Intangibles  
+
+### Cash flow
+
+- Operating cash flow  
+- Investing cash flow  
+- Financing cash flow  
+- Free cash flow (FCF)  
+- Capital expenditures (Capex)  
+- Dividends paid  
+- Share issuance / repurchase  
+- Depreciation & amortization  
+- Change in working capital  
+
+### Per share
+
+- EPS (diluted / basic)  
+- Book value per share  
+- Tangible book value per share  
+- Revenue per share  
+- FCF per share  
+- Cash per share  
+- Dividend per share  
+
+---
+
+## 5. Dividends
+
+| Filter | Notes |
+|---|---|
+| Dividend yield % (TTM / current / indicated / forward) | Income screen |
+| Dividend per share | Amount |
+| Payout ratio | Sustainability |
+| Dividend frequency | Annual / quarterly / monthly / special |
+| Ex-dividend date | Date filter |
+| Pay date | Date filter |
+| Consecutive years of dividends / growth | Streak |
+| Dividend growth (annual YoY, multi-year) | DPS growth |
+| Special dividend | Yes / amount / date |
+| Cash dividend coverage | Coverage of DPS by earnings or FCF |
+
+---
+
+## 6. Valuation
+
+Relative multiples and size.
+
+- Market capitalization  
+- Enterprise value (EV)  
+- Price / Earnings (P/E) — TTM, forward  
+- Price / Sales (P/S)  
+- Price / Book (P/B)  
+- Price / Cash  
+- Price / FCF  
+- Price / Tangible book  
+- PEG (P/E to growth)  
+- EV / EBITDA  
+- EV / EBIT  
+- EV / Sales  
+- EV / FCF  
+- Earnings yield  
+- FCF yield  
+- Forward P/E, forward EV/EBITDA, forward EV/Sales, forward P/S, forward P/B  
+- Price to target (see Security info)  
+
+---
+
+## 7. Growth
+
+Rates of change. Typical variants: **Quarterly QoQ**, **Quarterly YoY**, **Annual YoY**, **TTM YoY**.
+
+- Revenue growth  
+- Gross profit growth  
+- EBITDA growth  
+- Operating income growth  
+- Net income growth  
+- Diluted EPS growth  
+- Free cash flow growth  
+- Total assets growth  
+- Equity growth  
+- Dividend per share growth  
+- Capex growth  
+- EPS estimates / next-year growth (also under Forecasts)  
+
+---
+
+## 8. Margins and ratios (profitability & leverage)
+
+### Margins
+
+- Gross margin  
+- Operating margin  
+- Pretax margin  
+- Net margin / Profit margin  
+- EBITDA margin  
+- FCF margin  
+
+### Returns
+
+- ROE (Return on equity)  
+- ROA (Return on assets)  
+- ROIC (Return on invested capital)  
+- ROCE  
+- Return on tangible equity  
+
+### Leverage and liquidity
+
+- Current ratio  
+- Quick ratio  
+- Cash ratio  
+- Debt / Equity  
+- Debt / Assets  
+- Net debt / EBITDA  
+- Interest coverage  
+- Asset turnover  
+- Inventory turnover  
+- Receivables turnover  
+
+---
+
+## 9. Forecasts / estimates
+
+Forward-looking consensus data.
+
+- EPS estimate (current / next quarter, current / next year)  
+- EPS surprise (last report)  
+- Revenue estimate  
+- Revenue surprise  
+- Forward P/E, PEG, EV/EBITDA, EV/Sales  
+- Number of estimates  
+- Estimate revision (up / down)  
+- Long-term growth estimate  
+- Analyst rating / target (overlaps Security info)  
+- Recent earnings date  
+- Upcoming earnings date  
+
+---
+
+## 10. Performance
+
+Multi-horizon returns (also usable as filters).
+
+- Performance: 1 day, 1 week, 1 month, 3 month, 6 month, YTD, 1 year, 5 year, all-time  
+- Performance vs sector / vs index (where listed)  
+- Relative strength vs benchmark (if exposed)  
+
+---
+
+## Popular screens (preset filter packs)
+
+Opened from **All stocks → Open screen…**. Names can change; typical packs include:
+
+- Most capitalized  
+- Volume leaders  
+- Top gainers / Top losers  
+- All-time high / All-time low  
+- Unusual volume  
+- Overbought / Oversold  
+- Strong buy / Strong sell (technical or analyst)  
+- High dividend  
+- Undervalued (low multiples)  
+- High growth  
+- Pre-market gainers / losers / most active / gappers  
+- Post-market gainers / losers / most active  
+
+You can save your own screen after setting filters.
+
+---
+
+## Column sets (not filters, but on the same page)
+
+Switch these tabs under the filter bar. Each set is a preset of columns; you can still add any field as a filter.
+
+1. **Overview** — price, change, volume, rel vol, mkt cap, P/E, EPS, growth, yield, sector, rating  
+2. **Performance** — multi-horizon returns  
+3. **Technicals** — ratings, oscillators, MAs, signals  
+4. **Extended hours** — pre/post market  
+5. **Forecasts** — estimates and forward ratios  
+6. **Valuation** — multiples and size  
+7. **Dividends** — yield, payout, dates, growth  
+8. **Profitability** — margins and returns  
+9. **Income statement**  
+10. **Balance sheet**  
+11. **Cash flow**  
+12. **Per share**  
+
+Also: **Table view** vs **Chart view**, auto-refresh (10s / 1m / off), financials currency (USD, EUR, ILS, …).
+
+---
+
+## Settings that affect what you see
+
+- **Primary listing** on/off  
+- **Multi-market** selection  
+- **Watchlist** or **Index** as universe  
+- **Financials currency** conversion  
+- **Show logos / description / type / currency**  
+- Hide filter bar for more table space  
+
+---
+
+## Notes and limits
+
+- Not every field exists for every country or small listing; empty values can be filtered with **Not empty**.  
+- Technical parameters (RSI length, MA period, BB/KC lengths, timeframe) are under **Manual setup** on the chip.  
+- The **Pine Screener** is a separate product: it filters by plots/alerts of a Pine script over a watchlist or index, not by this fundamental catalog.  
+- Official category list from TradingView help: Security info, Market data, Technicals, Financials, Dividends, Valuation, Growth, Margins and ratios.
+
+For the live catalog, open [tradingview.com/screener](https://www.tradingview.com/screener/), click **+**, and search. New metrics are added periodically (growth pack, extra ratios, target price, ISIN, capex growth, etc.).

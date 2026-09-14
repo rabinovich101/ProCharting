@@ -9,7 +9,7 @@ Simplicity in Fixes: Make all fixes and code changes as simple as humanly possib
 after you finnish ALWAYS test with camoufox or Playwright and devtools (if it's mobile app test with xcodebuildmcp )your changes.
 always update ARCHITECTURE.md file when current architecture is changed or you find something new.
 Only modify code directly related to the task. Don't refactor, reformat, or 'improve' unrelated code.
-commit , push ,clean
+commit , push , merge, clean
 clean playwright images or what ever you use as you Finnish
-ssh details for the server in .env file
+ssh details for the server in .env file ssh-add ~/.ssh/id_ed25519
 any changeon this file without my permission is prohibited.
