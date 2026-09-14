@@ -1,6 +1,8 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
+  useState,
   type Dispatch,
   type ReactNode,
   type RefObject,
@@ -82,8 +84,6 @@ interface IndicatorLegendProps {
 interface PriceLegendStackProps {
   paneIndex: number;
   collapsed: boolean;
-  instrumentLegendLineVisible: boolean;
-  primaryChartLogoVisible: boolean;
   /** Drives re-measurement: adding a row past the cap does not resize the stack itself. */
   rowCount: number;
   setAutoCollapsed: (collapsed: boolean) => void;
@@ -100,8 +100,6 @@ interface PriceLegendStackProps {
 function PriceLegendStack({
   paneIndex,
   collapsed,
-  instrumentLegendLineVisible,
-  primaryChartLogoVisible,
   rowCount,
   setAutoCollapsed,
   children,
@@ -119,6 +117,8 @@ function PriceLegendStack({
     measure();
 
     // The pane, not the stack: past the cap the stack's own box stops changing size.
+    // The stack too, though: its cap moves with the instrument legend's measured height,
+    // and a legend that wraps shrinks the cap without the pane changing size at all.
     const pane = stack.parentElement;
     if (!pane || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
@@ -136,11 +136,60 @@ function PriceLegendStack({
       className="indicator-legend-overlay indicator-legend-overlay-price"
       data-visual-pane="price"
       data-collapsed={collapsed}
-      data-instrument-legend-line={instrumentLegendLineVisible ? 'visible' : 'hidden'}
-      data-chart-logo={primaryChartLogoVisible ? 'visible' : 'hidden'}
       aria-hidden={collapsed}
       aria-label={`Price indicators pane ${paneIndex + 1}`}
     >
+      {children}
+    </div>
+  );
+}
+
+interface IndicatorMorePanelProps {
+  label: string;
+  placement: 'above' | 'below';
+  children: ReactNode;
+}
+
+/**
+ * A legend row's action menu, positioned in viewport coordinates against its row.
+ *
+ * It cannot be positioned against the row in the ordinary way: the price stack is a
+ * scroll container (`overflow-y: auto`), which clips an absolutely positioned descendant
+ * at its own edge — so the menu of every row past the middle of a stack opened into
+ * nothing at all. `position: fixed` escapes that clip; the row stays its DOM parent, so
+ * the outside-click dismissal that looks for `.indicator-legend-overlay` still sees it.
+ */
+function IndicatorMorePanel({ label, placement, children }: IndicatorMorePanelProps) {
+  const [node, setNode] = useState<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    const row = node?.parentElement;
+    if (!node || !row) return;
+
+    const place = () => {
+      const rowRect = row.getBoundingClientRect();
+      const { offsetHeight: height, offsetWidth: width } = node;
+      const above = placement === 'above' || rowRect.bottom + 6 + height > window.innerHeight - 4;
+      // Right-aligned with its row, which is what the absolute `right: 0` used to mean.
+      const left = Math.min(Math.max(4, rowRect.right - width), window.innerWidth - width - 4);
+      node.style.left = `${Math.round(left)}px`;
+      node.style.top = `${Math.round(
+        above ? Math.max(4, rowRect.top - 6 - height) : rowRect.bottom + 6,
+      )}px`;
+    };
+
+    place();
+    window.addEventListener('resize', place);
+    // Capture: a scroll inside the legend stack never reaches `window` by bubbling.
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [node, placement]);
+
+  return (
+    <div ref={setNode} className="indicator-more-panel" role="menu" aria-label={label}>
       {children}
     </div>
   );
@@ -150,7 +199,8 @@ function PriceLegendStack({
  * One pane's indicator legend: the price-pane stack under the OHLC line, plus a portalled
  * legend inside each visible oscillator row so it sits at that row's top-left like
  * TradingView. Each row carries the title/inputs/values TradingView shows and the four
- * hover actions (hide, settings, remove, more).
+ * hover actions (hide, settings, remove, more) — of which a touch pointer keeps only
+ * `more`, the other three moving into its panel (design/DESIGN.md § Legends).
  *
  * Its pane-local collapsed state comes from `PaneOverlays`. `setMoreTarget`/`setSettingsTarget`
  * and the six indicator mutators still come down as props, so row interactions re-render
@@ -272,31 +322,47 @@ export function IndicatorLegend({
         data-settings-placement={settingsPlacement}
       >
         <div className="indicator-legend-main">
-          {showLegendTitle && (
-            <span className="indicator-legend-title">
-              {chartSettings.showIndicatorLegendTitles ? legendParts.title : ''}
-              {chartSettings.showIndicatorLegendInputs && legendParts.inputs !== ''
-                ? `${chartSettings.showIndicatorLegendTitles ? ' ' : ''}${legendParts.inputs}`
-                : ''}
-            </span>
-          )}
-          {chartSettings.showIndicatorLegend &&
-            // Keyed by position, not label: an indicator may legitimately repeat a label
-            // across its plots (two S/R levels can rate the same score).
-            indicatorValues.map((item, valueIndex) => (
+          {/* `display: contents` on a hover pointer, so the desktop row is laid out exactly
+              as it was. On a touch pointer it becomes the row's only elastic part, and the
+              title/values ellipsize inside it rather than pushing the action off the plot
+              (design/DESIGN.md § Legends). */}
+          <span className="indicator-legend-content">
+            {showLegendTitle && (
               <span
-                key={`${paneIndex}-${indicator.id}-${valueIndex}`}
-                className="indicator-legend-value"
-                style={{ color: item.color }}
+                className="indicator-legend-title"
+                // Phone width drops the inputs, but not when they are the whole title:
+                // a row configured for inputs only would otherwise render nameless.
+                data-inputs-only={!chartSettings.showIndicatorLegendTitles}
               >
-                {formatIndicatorNumber(item.value)}
+                {chartSettings.showIndicatorLegendTitles ? legendParts.title : ''}
+                {chartSettings.showIndicatorLegendInputs && legendParts.inputs !== '' ? (
+                  <span className="indicator-legend-inputs">
+                    {`${chartSettings.showIndicatorLegendTitles ? ' ' : ''}${legendParts.inputs}`}
+                  </span>
+                ) : (
+                  ''
+                )}
               </span>
-            ))}
+            )}
+            {chartSettings.showIndicatorLegend &&
+              // Keyed by position, not label: an indicator may legitimately repeat a label
+              // across its plots (two S/R levels can rate the same score).
+              indicatorValues.map((item, valueIndex) => (
+                <span
+                  key={`${paneIndex}-${indicator.id}-${valueIndex}`}
+                  className="indicator-legend-value"
+                  style={{ color: item.color }}
+                >
+                  {formatIndicatorNumber(item.value)}
+                </span>
+              ))}
+          </span>
           {interactive && (
             <span className="indicator-legend-actions">
               <button
                 type="button"
                 className="legend-action-button"
+                data-legend-action="visibility"
                 aria-label={`${indicator.visible ? 'Hide' : 'Show'} ${indicatorDisplayName}`}
                 title={indicator.visible ? 'Hide' : 'Show'}
                 onClick={() => toggleIndicatorVisibility(indicator.id)}
@@ -310,6 +376,7 @@ export function IndicatorLegend({
               <button
                 type="button"
                 className="legend-action-button"
+                data-legend-action="settings"
                 ref={(node) => {
                   indicatorSettingsTriggerRefs.current[indicator.id] = node;
                 }}
@@ -322,6 +389,7 @@ export function IndicatorLegend({
               <button
                 type="button"
                 className="legend-action-button"
+                data-legend-action="remove"
                 aria-label={`Remove ${indicatorDisplayName}`}
                 title="Remove"
                 onClick={() => removeIndicator(indicator.id)}
@@ -331,6 +399,7 @@ export function IndicatorLegend({
               <button
                 type="button"
                 className="legend-action-button"
+                data-legend-action="more"
                 aria-label={`More actions for ${indicatorDisplayName}`}
                 title="More"
                 onClick={() => {
@@ -351,11 +420,47 @@ export function IndicatorLegend({
         {interactive &&
           moreTarget?.indicatorId === indicator.id &&
           moreTarget.paneIndex === paneIndex && (
-            <div
-              className="indicator-more-panel"
-              role="menu"
-              aria-label={`${indicatorDisplayName} actions`}
+            <IndicatorMorePanel
+              label={`${indicatorDisplayName} actions`}
+              placement={settingsPlacement}
             >
+              {/* A touch pointer has no hover, so the row's inline hide/settings/remove
+                  buttons are never revealed there and live here instead. `display: none`
+                  on a hover pointer keeps them out of the a11y tree as well, so a mouse
+                  never sees the same action twice (design/DESIGN.md § Legends). */}
+              <button
+                type="button"
+                role="menuitem"
+                data-touch-only="true"
+                onClick={() => {
+                  openIndicatorSettings(indicator, paneIndex);
+                  setMoreTarget(null);
+                }}
+              >
+                Settings
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-touch-only="true"
+                onClick={() => {
+                  toggleIndicatorVisibility(indicator.id);
+                  setMoreTarget(null);
+                }}
+              >
+                {indicator.visible ? 'Hide' : 'Show'}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-touch-only="true"
+                onClick={() => {
+                  removeIndicator(indicator.id);
+                  setMoreTarget(null);
+                }}
+              >
+                Remove
+              </button>
               {!indicator.proScript && (
                 <button
                   type="button"
@@ -389,7 +494,7 @@ export function IndicatorLegend({
               >
                 Move down
               </button>
-            </div>
+            </IndicatorMorePanel>
           )}
       </div>
     );
@@ -468,14 +573,8 @@ export function IndicatorLegend({
       )
     : null;
 
-  // Keep the price-pane indicator legend just below whatever the instrument
-  // legend occupies: OHLC line (~24px) plus the optional primary-pane logo (~36px).
-  const instrumentLegendLineVisible =
-    chartSettings.showSymbolTitle ||
-    chartSettings.showStatusLine ||
-    chartSettings.showVolumeValue ||
-    chartSettings.showLastDayChange;
-  const primaryChartLogoVisible = paneIndex === 0 && chartSettings.showChartLogo;
+  // The stack sits below whatever the instrument legend occupies; `InstrumentLegend`
+  // publishes that height as `--indicator-legend-top` from its own measurement.
 
   return (
     <div
@@ -488,8 +587,6 @@ export function IndicatorLegend({
         <PriceLegendStack
           paneIndex={paneIndex}
           collapsed={indicatorLegendCollapsed}
-          instrumentLegendLineVisible={instrumentLegendLineVisible}
-          primaryChartLogoVisible={primaryChartLogoVisible}
           rowCount={priceLegendRows.filter((row) => row !== null).length}
           setAutoCollapsed={setIndicatorLegendAutoCollapsed}
         >

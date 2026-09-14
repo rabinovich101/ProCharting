@@ -7321,3 +7321,79 @@ it would be brittle, and the key-set pin gets most of the value for a fraction o
 trend-line level/cross/touch/candidate keys are excluded from the pin for the same reason — they are
 geometry tuned against `npm run test:indicators`, and pinning them here would be an accidental
 second gate on that tuning.
+
+---
+
+# Indicator legend on touch: one reachable action, and a row that fits the plot (2026-09-14)
+
+## Ask
+
+From a phone screenshot: the indicator legend's titles run so long that the settings and
+eye buttons cannot be pressed. Design the indicator view differently for mobile, and test
+that it fits tablet-sized screens too.
+
+## Diagnosis
+
+Reproduced at 393x852 with a touch pointer, seeded with the screenshot's stack (Vol, BB,
+SMA 150, EMA Cross, Auto TL, S/R Vol, MACD). Two defects, and neither is phone-only:
+
+- **`(hover: none)` is every phone *and* every tablet.** The four row actions are revealed
+  by `:hover`/`:focus-within` on a `div`, so on a touch pointer they are not smaller — they
+  do not exist. Measured `opacity: 0` on every row at 393, 768, 834 and 1024px. The 1024px
+  iPad had exactly the same unreachable cluster with nothing else looking wrong.
+- **A row that cannot shrink walks off the plot.** Values are `flex: 0 0 auto` and the
+  overlay was clamped to `100vw`, so the S/R Vol row measured 459px on a 393px phone — 91px
+  past the plot, under the price scale — and its actions went with it. At 768px, with the
+  widget bar open, the plot is ~360px and the same row measured 515px.
+- Two more surfaced while fixing those: the action panel is absolutely positioned inside a
+  scroll container (`overflow-y: auto`), so it was **clipped away for every row past the
+  middle of the stack** — on desktop as well; and `--indicator-legend-top` was six
+  breakpoint constants estimating the height of a status line that wraps, so a clamped
+  (therefore wrapping) OHLC line put the stack on top of its own values.
+
+## Changes
+
+- [x] Drawn first in `design/gallery/components/legends.html` + `preview.css`, promoted to
+      `design/DESIGN.md` (`legend-row-touch`, `legend-row-touch-open`).
+- [x] `@media (hover: none)`: one 28px `⋯` per row, always visible, `accent-soft` while its
+      panel is open; Settings / Hide / Remove move into that panel behind
+      `data-touch-only="true"`. Row grows to 32px — the target plus its insets.
+- [x] `.indicator-legend-content` wraps title+values: `display: contents` on a hover
+      pointer (zero desktop change), a shrinkable block on a touch one, so the run
+      ellipsizes and the action never leaves the plot.
+- [x] Both legends clamp to the plot, not the viewport:
+      `min(760px, calc(100% - var(--chart-price-axis-width) - 16px))`, plus
+      `max-width: 100%` on the row, which is what actually stops a `flex-start` row.
+- [x] ≤767px drops `.indicator-legend-inputs` from the title (`Auto TL 5 750 3 3 0.35 ATR`
+      → `Auto TL`), unless the inputs are the whole title. Tablets keep them.
+- [x] `IndicatorMorePanel` positions the panel in viewport coordinates (`position: fixed`,
+      recomputed on resize and captured scroll). It stays a DOM child of its row, so the
+      outside-click dismissal is unchanged.
+- [x] `InstrumentLegend` publishes its measured height as `--indicator-legend-top`; the six
+      breakpoint constants and the two data attributes that fed them are gone.
+
+## Review
+
+**Verified at 393 / 768 / 834 / 1024px with a touch pointer and at 1440px with a mouse.**
+Every row ends inside the plot (worst case now −12px), every row has one 28×28 action, the
+panel opens on screen and *hit-tests* (`elementFromPoint`, because `toBeVisible()` passes on
+a box an ancestor has clipped away — which is exactly how it used to vanish), and Hide from
+the panel flips the row. Desktop is unchanged where it matters: `display: contents`,
+22px rows, `1px 4px 1px 5px`, gap 5px, actions at `opacity: 0` until hover, four buttons on
+hover, and a menu of only the original four entries.
+
+**Coverage.** Eight new cases in `mobile-chart-shell.spec.ts` (two per viewport, four
+viewports) and one in `indicator-pane-sizes.spec.ts` for the hover pointer. All nine were
+confirmed to fail against HEAD without the fix.
+
+**Regression.** `indicator-pane-sizes` (20), `mobile-chart-shell` (56), `dismiss-layer`,
+`custom-indicators`, `macd-divergence`, `chart-context-menu`, `snr-multi-timeframe`,
+`undo-redo` all green. The two `auto-trend-lines` failures (AAOI consensus support, ON
+rising support) reproduce identically at HEAD with these changes reverted — they are the
+branch's, not this work's. `test:design-token-parity` passes; no new colour literals.
+
+**One idea dropped.** Adding the stack to its own `ResizeObserver` (so a status line that
+wraps after mount re-triggers the fit decision) made an open action panel grow the stack's
+scroll height and auto-collapse the whole legend mid-tap. The observer still watches the
+pane only; the stale-cap case stays open and is narrow — it needs a wrap with no pane
+resize.

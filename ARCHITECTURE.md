@@ -1151,6 +1151,33 @@ actions (hide, settings, remove, more), and "More actions" adds favorite,
 duplicate and the two move arrows, whose enabled state comes from the row's
 index inside its _visual_ group.
 
+**On a touch pointer the row is a different shape** (`@media (hover: none)`, so phones
+and tablets alike). A hover-revealed cluster is unreachable there — none of the four
+buttons could be produced by a finger at any width — so the row keeps only `more`, at
+28px, and Settings / Hide / Remove render into its panel instead, behind
+`data-touch-only="true"` (`display: none` on a hover pointer, which also keeps them out
+of a mouse's a11y tree). The title/value run is wrapped in `.indicator-legend-content`,
+which is `display: contents` on a hover pointer — zero layout change for a mouse — and a
+shrinkable block on a touch one, so a row that cannot fit ellipsizes instead of pushing
+its action off the plot. Phone width (≤767px) also drops `.indicator-legend-inputs` from
+the title, unless the inputs *are* the title (`data-inputs-only`).
+
+`IndicatorMorePanel` positions that panel in **viewport** coordinates against its row
+(`position: fixed`, `left`/`top` written in a layout effect, recomputed on resize and on
+any ancestor scroll captured at `window`). It cannot be positioned the ordinary way: the
+price stack is a scroll container, which clips absolutely positioned descendants at its
+own edge, so the menu of every row past the middle of a stack opened into nothing. The
+panel stays a DOM child of its row, so the outside-click dismissal that looks for
+`.indicator-legend-overlay` still recognises it.
+
+Both legends are clamped to the **plot**, not the viewport:
+`max-width: min(760px, calc(100% - var(--chart-price-axis-width, 64px) - 16px))`, with
+`max-width: 100%` on the row itself, because the stack is `align-items: flex-start` and a
+row is otherwise sized by its own content and walks straight through that cap. A viewport
+ruler is wrong wherever the price scale, the widget bar or the rail sits between the two —
+a seven-level S/R row ran 91px past a 393px phone's plot and under the price scale, taking
+its actions off-screen with it.
+
 `components/indicator-legend-collapse-context.tsx` is provided once by each
 `PaneOverlays` instance and consumed only by the instrument and indicator legends.
 The primary brand row registers a stable host beside the logo; `IndicatorLegend`
@@ -1163,9 +1190,13 @@ only the price-pane legend stack; oscillator panes and all plotted series are un
 The state is deliberately session-local display state rather than part of a saved
 chart layout, and it has two sources: the chevron, and the stack's own fit measurement.
 
-The price stack is capped by the pane it sits in — `max-height: calc(100% - var(--indicator-legend-top) - 16px)`
+The price stack is capped by the pane it sits in — `max-height: calc(100% - var(--indicator-legend-top, 8px) - 16px)`
 against `.indicator-legend-layer`, which tracks the price pane row exactly — where the
-custom property carries the four offsets the OHLC line and brand badge impose. A constant
+custom property is **published by `InstrumentLegend` from its own measured height** (a
+`ResizeObserver` on the overlay writing `--indicator-legend-top` onto the pane row, plus
+an 8px gutter). It replaced six breakpoint constants that estimated the height of a box
+that wraps: a long symbol, a pre-market quote or a narrow pane costs the status line a
+second line, and the stack landed on top of the OHLC values. A constant
 cap cannot work here: the previous `min(38vh, 188px)` clipped the seventh of ~29px rows in
 half on panes tall enough for eighteen. `PriceLegendStack` then measures `scrollHeight`
 against `clientHeight` through a `ResizeObserver` on the pane and reports overflow as an

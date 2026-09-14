@@ -1,4 +1,5 @@
 import { expect, test, type CDPSession, type Locator, type Page } from '@playwright/test';
+import { TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
 import { signInAsTestUser } from './support/session';
 
 /**
@@ -298,6 +299,176 @@ for (const drawingViewport of [
         else await canvas.click({ position });
       }
       await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+    });
+  });
+}
+
+/**
+ * Seven price studies, three of them with long parameter strings and one with seven
+ * plotted levels — the stack from the bug report, which ran off the right of the phone
+ * and under the price scale.
+ */
+const seedIndicatorStack = async (page: Page) => {
+  await installMocks(page);
+  // Keep the layout sync hermetic: unrouted, the browser client's `/rest/v1/*` calls fall
+  // through the app's Supabase proxy and the local default layout never lands.
+  await page.route(
+    (url) => url.pathname === '/rest/v1/chart_layouts',
+    async (route) => {
+      await route.fulfill({ body: '[]', contentType: 'application/json', status: 200 });
+    },
+  );
+  await signInAsTestUser(page);
+  await page.goto('/');
+  await expect(page.locator('canvas').first()).toBeVisible();
+  await expect
+    .poll(async () =>
+      page.evaluate((storageKey) => {
+        const stored = window.localStorage.getItem(storageKey);
+        return stored === null ? 0 : (JSON.parse(stored).layouts?.length ?? 0);
+      }, TEST_ACCOUNT_LAYOUT_STORAGE_KEY),
+    )
+    .toBeGreaterThan(0);
+
+  await page.evaluate((storageKey) => {
+    const stored = JSON.parse(
+      window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}',
+    );
+    const layout = stored.layouts[0];
+    const volume = layout.indicators.find(
+      (indicator: { definitionId: string }) => indicator.definitionId === 'volume',
+    );
+    layout.indicators = [
+      ...(volume ? [volume] : []),
+      { id: 'bb-seed', definitionId: 'bb', visible: true, settings: {} },
+      { id: 'sma-seed', definitionId: 'sma', visible: true, settings: { period: 150, source: 'close' } },
+      { id: 'emacross-seed', definitionId: 'ema-cross', visible: true, settings: {} },
+      { id: 'atl-seed', definitionId: 'auto-trend-lines', visible: true, settings: {} },
+      { id: 'srvol-seed', definitionId: 'sr-volume', visible: true, settings: {} },
+      { id: 'macd-seed', definitionId: 'macd', visible: true, settings: {} },
+    ];
+    layout.updatedAt = Date.now();
+    window.localStorage.setItem(
+      storageKey,
+      JSON.stringify({ layouts: stored.layouts, activeId: stored.activeId }),
+    );
+  }, TEST_ACCOUNT_LAYOUT_STORAGE_KEY);
+  await page.reload();
+  await expect(page.locator('.indicator-legend-row').first()).toBeVisible();
+};
+
+/**
+ * The indicator legend on a touch pointer (design/DESIGN.md § Legends). Every one of
+ * these pins a way the old hover-only row failed a finger: its four actions were
+ * revealed by a hover that a touch pointer never produces, so none of them could be
+ * reached at any size; and a row of values that cannot shrink walked through the plot,
+ * under the price scale and off the screen, taking those actions with it.
+ *
+ * Tablets are here because `(hover: none)` is not a phone-width query — an iPad had
+ * exactly the same unreachable cluster at 1024px, where nothing else looked wrong.
+ */
+for (const legendViewport of [
+  { width: 393, height: 852, phone: true },
+  { width: 768, height: 1024, phone: false },
+  { width: 834, height: 1112, phone: false },
+  { width: 1024, height: 768, phone: false },
+]) {
+  test.describe(`touch indicator legend at ${legendViewport.width}x${legendViewport.height}`, () => {
+    test.use({
+      viewport: { width: legendViewport.width, height: legendViewport.height },
+      hasTouch: true,
+      isMobile: legendViewport.width < 800,
+    });
+
+    test('every row stays on the plot and keeps one reachable action', async ({ page }) => {
+      await seedIndicatorStack(page);
+
+      const layout = await page.evaluate(() => {
+        const cell = document.querySelector<HTMLElement>('.chart-layout-cell')!;
+        const axis = parseFloat(getComputedStyle(cell).getPropertyValue('--chart-price-axis-width'));
+        const plotRight = cell.getBoundingClientRect().right - axis;
+        const instrument = document.querySelector<HTMLElement>('.instrument-legend-overlay');
+        const firstRow = document.querySelector<HTMLElement>(
+          '.indicator-legend-overlay-price .indicator-legend-row',
+        );
+        return {
+          hoverNone: window.matchMedia('(hover: none)').matches,
+          instrumentBottom: instrument?.getBoundingClientRect().bottom ?? 0,
+          firstRowTop: firstRow?.getBoundingClientRect().top ?? 0,
+          rows: Array.from(document.querySelectorAll<HTMLElement>('.indicator-legend-row')).map((row) => {
+            const main = row.querySelector<HTMLElement>('.indicator-legend-main')!;
+            const more = row.querySelector<HTMLElement>('[data-legend-action="more"]')!;
+            const inputs = row.querySelector<HTMLElement>('.indicator-legend-inputs');
+            const moreRect = more.getBoundingClientRect();
+            return {
+              title: row.querySelector('.indicator-legend-title')?.textContent ?? '',
+              overflow: main.getBoundingClientRect().right - plotRight,
+              moreWidth: Math.round(moreRect.width),
+              moreHeight: Math.round(moreRect.height),
+              visibleActions: Array.from(row.querySelectorAll<HTMLElement>('.legend-action-button'))
+                .filter((button) => getComputedStyle(button).display !== 'none').length,
+              inputsShown: inputs === null ? null : getComputedStyle(inputs).display !== 'none',
+            };
+          }),
+        };
+      });
+
+      expect(layout.hoverNone).toBe(true);
+      expect(layout.rows.length).toBeGreaterThanOrEqual(6);
+      // The stack starts below the status line even when a narrow pane wraps it.
+      expect(layout.firstRowTop).toBeGreaterThanOrEqual(layout.instrumentBottom);
+
+      for (const row of layout.rows) {
+        expect(row.overflow, `${row.title} runs past the plot`).toBeLessThanOrEqual(0);
+        // One action, not four: the other three are in its panel.
+        expect(row.visibleActions, `${row.title} inline actions`).toBe(1);
+        expect(row.moreWidth).toBe(28);
+        expect(row.moreHeight).toBe(28);
+        // Parameters are dropped at phone width and kept from a tablet up.
+        if (row.inputsShown !== null) expect(row.inputsShown).toBe(!legendViewport.phone);
+      }
+    });
+
+    test('the row menu opens on screen and carries the actions the hover cluster held', async ({ page }) => {
+      await seedIndicatorStack(page);
+
+      // The sixth row of seven: low enough in the stack that an absolutely positioned
+      // menu was clipped away by the stack's own `overflow-y: auto`.
+      const row = page.locator('.indicator-legend-row').filter({ hasText: 'S/R Vol' }).first();
+      await row.getByRole('button', { name: /More actions/ }).tap();
+
+      const menu = row.getByRole('menu');
+      await expect(menu).toBeVisible();
+      expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual([
+        'Settings',
+        'Hide',
+        'Remove',
+        'Add to favorites',
+        'Duplicate',
+        'Move up',
+        'Move down',
+      ]);
+
+      // `toBeVisible` passes on a box an ancestor's overflow has clipped away, which is
+      // exactly how this menu used to vanish. Hit-test the middle of it instead.
+      const painted = await menu.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          onScreen:
+            rect.top >= 0 &&
+            rect.left >= 0 &&
+            rect.bottom <= window.innerHeight &&
+            rect.right <= window.innerWidth,
+          hit: element.contains(
+            document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2),
+          ),
+        };
+      });
+      expect(painted.onScreen).toBe(true);
+      expect(painted.hit).toBe(true);
+
+      await menu.getByRole('menuitem', { name: 'Hide' }).tap();
+      await expect(row).toHaveAttribute('data-visible', 'false');
     });
   });
 }

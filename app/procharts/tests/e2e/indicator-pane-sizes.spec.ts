@@ -439,6 +439,72 @@ const openApp = async (page: Page, server: FakeLayoutServer) => {
 };
 
 test.describe('indicator pane sizes', () => {
+  /**
+   * The desktop half of the touch legend work (design/DESIGN.md § Legends): a hover
+   * pointer must keep the compact row and all four inline actions, and its menu must be
+   * painted rather than clipped away by the stack's own `overflow-y: auto` — which is
+   * what swallowed the menu of every row past the middle of a tall stack.
+   */
+  test('a hover pointer keeps the four inline actions and an unclipped menu', async ({ page }) => {
+    const server: FakeLayoutServer = { rows: [], upserts: [] };
+    await openApp(page, server);
+    await addPriceIndicators(page, 9);
+
+    const geometry = await page.evaluate(() => {
+      const main = document.querySelector<HTMLElement>('.indicator-legend-main')!;
+      const style = getComputedStyle(main);
+      return {
+        hoverNone: window.matchMedia('(hover: none)').matches,
+        // Layout-transparent on a mouse, so the row is laid out as it always was.
+        contentDisplay: getComputedStyle(
+          document.querySelector<HTMLElement>('.indicator-legend-content')!,
+        ).display,
+        minHeight: style.minHeight,
+        padding: style.padding,
+        gap: style.gap,
+        actionsAtRest: getComputedStyle(
+          document.querySelector<HTMLElement>('.indicator-legend-actions')!,
+        ).opacity,
+      };
+    });
+    expect(geometry.hoverNone).toBe(false);
+    expect(geometry.contentDisplay).toBe('contents');
+    expect(geometry.minHeight).toBe('22px');
+    expect(geometry.padding).toBe('1px 4px 1px 5px');
+    expect(geometry.gap).toBe('5px');
+    expect(geometry.actionsAtRest).toBe('0');
+
+    // The eighth of nine rows: low enough that an absolutely positioned menu fell
+    // outside the stack's box.
+    const row = page.locator('#price-indicator-legend-0 .indicator-legend-row').nth(7);
+    await row.hover();
+    expect(
+      await row
+        .locator('.legend-action-button')
+        .evaluateAll((buttons) =>
+          buttons.filter((button) => getComputedStyle(button).display !== 'none').length,
+        ),
+    ).toBe(4);
+
+    await row.getByRole('button', { name: /More actions/ }).click();
+    const menu = row.getByRole('menu');
+    await expect(menu).toBeVisible();
+    // The touch-only entries stay out of a mouse's menu — and out of its a11y tree.
+    expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual([
+      'Add to favorites',
+      'Duplicate',
+      'Move up',
+      'Move down',
+    ]);
+    const painted = await menu.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return element.contains(
+        document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2),
+      );
+    });
+    expect(painted).toBe(true);
+  });
+
   test('nine price indicators stay fully visible and collapse beside the logo', async ({ page }) => {
     const server: FakeLayoutServer = { rows: [], upserts: [] };
     await openApp(page, server);

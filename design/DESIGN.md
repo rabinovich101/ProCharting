@@ -624,6 +624,18 @@ components:
     typography: "{typography.label-dense}"
     rounded: "{rounded.sm}"
     padding: 3px 6px
+  legend-row-touch:
+    minHeight: 32px
+    padding: 2px 4px 2px 7px
+    gap: 6px
+    maxWidth: "pane width minus the price scale"
+    contentOverflow: ellipsis
+    actionSize: 28px
+    actionPlacement: trailing
+    actions: "⋯ only; hide / settings / remove move into its panel"
+  legend-row-touch-open:
+    backgroundColor: "{colors.accent-soft}"
+    textColor: "{colors.text-strong}"
   session-glyph:
     size: 12px
     dotSize: 8px
@@ -1947,6 +1959,23 @@ Floating readouts pinned top-left of panes (58px from left in-app).
   (`{colors.positive}`/`{colors.negative}`).
 - Hover reveals icon micro-buttons (eye, settings, ⋯) as 20px `{rounded.xs}`
   ghosts.
+
+**On a touch pointer the row carries one always-visible action.** `(hover: none)` is
+every phone and every tablet, and there a hover-revealed cluster is not a smaller
+affordance — it is no affordance at all: the eye, settings, remove and ⋯ buttons could
+never be reached by a finger on any screen size. Under that query the row keeps a single
+28px `⋯` at its trailing edge, `{colors.accent-soft}` while its panel is open, and
+**Settings**, **Hide/Show** and **Remove** join Duplicate / Move up / Move down / favorites
+inside that panel — so nothing the hover cluster held costs more than two taps. The row
+grows to 32px — exactly the 28px target plus its insets — to carry it.
+
+**A row is clamped to the plot and ellipsizes; it never runs under the price scale.** Only
+the content zone (title + values) is elastic — the action never shrinks and never scrolls
+away. Values that do not fit end in an ellipsis and are read in full in the Data Window;
+a row that pushes past the plot takes its actions off-screen with it, which is the defect
+this replaces. At phone width (≤767px) the inputs also drop out of the title —
+`Auto TL 5 750 3 3 0.35 ATR` becomes `Auto TL` — the same trade the command bar makes when
+its labels drop to glyphs. Tablets keep them.
 
 **The indicator stack fits its pane, or it minimizes.** Rows stack at a 29px pitch under
 the status line and are bounded by the pane they sit in, never by a fixed height — a
