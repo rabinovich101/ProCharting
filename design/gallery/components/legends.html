@@ -50,6 +50,13 @@
     background: color-mix(in srgb, var(--surface-1) 82%, transparent);
     border-color: color-mix(in srgb, var(--border-subtle) 58%, transparent);
   }
+  /* Plot edge: the touch rows are clamped to it, the way the app clamps them to the
+     pane minus the price scale. */
+  .touch-demo { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .touch-demo .pane { align-content: start; gap: 3px; grid-template-columns: minmax(0, 1fr); max-width: 100%; width: 330px; }
+  .pane-plot { border-right: 2px solid color-mix(in srgb, var(--text-muted) 45%, transparent); overflow: hidden; position: relative; }
+  .touch-panel { margin-left: 24px; position: relative; z-index: 1; }
+  .touch-wrong { max-width: none; width: max-content; }
   .stack-clipped { position: relative; }
   .stack-clipped::after {
     background: color-mix(in srgb, var(--negative) 14%, transparent);
@@ -147,6 +154,53 @@
           an explicit click outranks the automatic choice from then on.</p>
       </div>
     </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>touch pointer — one action a finger can actually reach</h2>
+    <div class="touch-demo">
+      <div>
+        <div class="pane pane-plot">
+          <div class="pc-legend is-touch ghost">
+            <span class="pc-legend-content"><span class="sym">SMA</span><span class="src">150 close</span><span class="val" style="color: var(--accent-pink);">143.32</span></span>
+            <button class="pc-icon-btn pc-legend-more" type="button" aria-label="Actions for SMA">⋯</button>
+          </div>
+          <div class="pc-legend is-touch ghost">
+            <span class="pc-legend-content"><span class="sym">S/R Vol</span><span class="val" style="color: var(--negative);">134.39</span><span class="val" style="color: var(--negative);">128.39</span><span class="val" style="color: var(--positive);">125.13</span><span class="val" style="color: var(--positive);">121.29</span><span class="val" style="color: var(--positive);">116.14</span><span class="val" style="color: var(--positive);">110.08</span><span class="val" style="color: var(--positive);">107.42</span></span>
+            <button class="pc-icon-btn pc-legend-more" type="button" aria-label="Actions for S/R Vol">⋯</button>
+          </div>
+          <div class="pc-legend is-touch ghost">
+            <span class="pc-legend-content"><span class="sym">Auto TL</span><span class="val" style="color: var(--negative);">139.09</span><span class="val" style="color: var(--positive);">122.86</span></span>
+            <button class="pc-icon-btn pc-legend-more is-active" type="button" aria-label="Actions for Auto TL">⋯</button>
+          </div>
+          <div class="pc-menu touch-panel">
+            <button class="pc-menu-item" type="button">Settings</button>
+            <button class="pc-menu-item" type="button">Hide</button>
+            <button class="pc-menu-item is-danger" type="button">Remove</button>
+            <button class="pc-menu-item" type="button">Add to favorites</button>
+            <button class="pc-menu-item" type="button">Duplicate</button>
+            <button class="pc-menu-item" type="button">Move up</button>
+            <button class="pc-menu-item is-disabled" type="button">Move down</button>
+          </div>
+        </div>
+        <p class="spec-note">The trailing ⋯ is <strong>always</strong> visible: a touch pointer has no hover, so a
+          hover-revealed cluster is not a smaller affordance — it is no affordance. 28px target, <code>accent-soft</code>
+          while its panel is open. Hide, Settings and Remove join the panel there, so nothing the hover cluster held
+          costs more than two taps.</p>
+      </div>
+      <div>
+        <div class="pane pane-plot">
+          <div class="pc-legend is-touch ghost touch-wrong">
+            <span class="pc-legend-content" style="overflow: visible;"><span class="sym">S/R Vol</span><span class="src">300 10 0.5%</span><span class="val" style="color: var(--negative);">134.39</span><span class="val" style="color: var(--negative);">128.39</span><span class="val" style="color: var(--positive);">125.13</span><span class="val" style="color: var(--positive);">121.29</span><span class="val" style="color: var(--positive);">116.14</span></span>
+          </div>
+        </div>
+        <p class="spec-note"><strong>Wrong.</strong> Values that cannot shrink push the row through the plot and under the
+          price scale, and the actions that follow them land off-screen entirely. The row is clamped to the plot, the
+          content zone is the only elastic part, and what does not fit ends in an ellipsis — the full set is in the Data Window.</p>
+      </div>
+    </div>
+    <p class="spec-note">At phone width (≤767px) the inputs drop out of the title — <code>Auto TL 5 750 3 3 0.35 ATR</code>
+      becomes <code>Auto TL</code> — the same trade the command bar makes when its labels drop to glyphs. Tablets keep them.</p>
   </section>
 
 <script src="../preview.js"></script>

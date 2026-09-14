@@ -753,6 +753,32 @@ html, body {
 .pc-legend .up { color: var(--positive); }
 .pc-legend .down { color: var(--negative); }
 
+/* Touch pointer: the four hover icons never appear on a finger, so the row keeps ONE
+   28px action at its trailing edge and the rest move into its panel. The content zone
+   is the only thing that shrinks — it ellipsizes at the plot edge instead of running
+   under the price scale. */
+.pc-legend.is-touch {
+  gap: 6px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 2px 4px 2px 7px;
+}
+.pc-legend-content {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pc-legend-content > * + * { margin-left: 6px; }
+.pc-legend-more {
+  flex: 0 0 auto;
+  height: 28px;
+  width: 28px;
+}
+.pc-legend-more.is-active { background: var(--accent-soft); color: var(--text-strong); }
+
 /* ---------- market session ---------- */
 
 .pc-session {

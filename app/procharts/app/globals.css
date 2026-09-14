@@ -3920,7 +3920,9 @@ button.watchlist-advanced-row:hover {
   gap: 4px;
   left: 4px;
   line-height: 1.4;
-  max-width: min(850px, calc(100vw - 82px));
+  /* The plot, not the viewport: the price scale, the widget bar and the rail all sit
+     between the two, and a legend measured against `100vw` runs underneath them. */
+  max-width: min(850px, calc(100% - var(--chart-price-axis-width, 64px) - 16px));
   pointer-events: auto;
   position: absolute;
   top: 4px;
@@ -4365,7 +4367,7 @@ button.watchlist-advanced-row:hover {
   flex-direction: column;
   gap: 3px;
   left: 8px;
-  max-width: min(760px, calc(100vw - 82px));
+  max-width: min(760px, calc(100% - var(--chart-price-axis-width, 64px) - 16px));
   pointer-events: auto;
   position: absolute;
   top: 64px;
@@ -4381,13 +4383,14 @@ button.watchlist-advanced-row:hover {
 .indicator-legend-overlay-price {
   /* The stack is capped by the pane it sits in, never by a constant: a fixed cap
      clipped the 7th row in half on a pane tall enough for eighteen. When even the
-     pane is too short, `IndicatorLegend` collapses the stack by default instead. */
-  --indicator-legend-top: 8px;
-  max-height: calc(100% - var(--indicator-legend-top) - 16px);
+     pane is too short, `IndicatorLegend` collapses the stack by default instead.
+     `--indicator-legend-top` is published by `InstrumentLegend` from its own measured
+     height; the 8px fallback is a pane with no status line and no logo. */
+  max-height: calc(100% - var(--indicator-legend-top, 8px) - 16px);
   overflow-y: auto;
   padding-right: 4px;
   scrollbar-width: none;
-  top: var(--indicator-legend-top);
+  top: var(--indicator-legend-top, 8px);
 }
 
 .indicator-legend-overlay-price::-webkit-scrollbar {
@@ -4401,23 +4404,15 @@ button.watchlist-advanced-row:hover {
   visibility: hidden;
 }
 
-.indicator-legend-overlay-price[data-instrument-legend-line='visible'] {
-  --indicator-legend-top: 28px;
-}
-
-.indicator-legend-overlay-price[data-chart-logo='visible'] {
-  --indicator-legend-top: 44px;
-}
-
-.indicator-legend-overlay-price[data-instrument-legend-line='visible'][data-chart-logo='visible'] {
-  --indicator-legend-top: 66px;
-}
-
 .indicator-legend-row {
   color: var(--text-strong);
   font-family: var(--font-ui);
   font-size: var(--type-control-size);
   font-weight: var(--type-body-dense-strong-weight);
+  /* The stack is `align-items: flex-start`, so without this a row is sized by its own
+     content and walks straight through the overlay's max-width — under the price scale,
+     taking its actions off the plot with it. */
+  max-width: 100%;
   position: relative;
 }
 
@@ -4443,6 +4438,13 @@ button.watchlist-advanced-row:hover {
 .chart-terminal[data-theme="light"] .indicator-legend-main {
   background: transparent;
   box-shadow: none;
+}
+
+/* Layout-transparent by default, so a hover pointer's row is laid out exactly as it was
+   before the wrapper existed. A touch pointer turns it into the row's only elastic part
+   (see the `hover: none` block below). */
+.indicator-legend-content {
+  display: contents;
 }
 
 .indicator-legend-row:hover .indicator-legend-main,
@@ -4746,7 +4748,6 @@ button.watchlist-advanced-row:hover {
   border-radius: 8px;
   box-shadow: 0 14px 42px rgba(0, 0, 0, 0.34);
   color: var(--text-strong);
-  margin-top: 4px;
   padding: 10px;
 }
 
@@ -5079,15 +5080,10 @@ button.watchlist-advanced-row:hover {
   display: grid;
   gap: 2px;
   min-width: 132px;
-  position: absolute;
-  right: 0;
-  top: calc(100% + 2px);
+  /* Fixed, with `left`/`top` written by `IndicatorMorePanel`: the price stack scrolls,
+     and a scroll container clips its absolutely positioned descendants. */
+  position: fixed;
   z-index: 2;
-}
-
-.indicator-legend-row[data-settings-placement="above"] .indicator-more-panel {
-  bottom: calc(100% + 2px);
-  top: auto;
 }
 
 .indicator-more-panel button {
@@ -5111,6 +5107,12 @@ button.watchlist-advanced-row:hover {
   color: var(--text-muted);
   cursor: default;
   opacity: 0.55;
+}
+
+/* `display: none`, not `visibility`: a mouse must not meet Settings/Hide/Remove twice,
+   in the row and again in the panel — and a hidden entry leaves the a11y tree too. */
+.indicator-more-panel button[data-touch-only="true"] {
+  display: none;
 }
 
 .chart-stage {
@@ -7322,6 +7324,63 @@ button.watchlist-advanced-row:hover {
     pointer-events: auto;
     transform: translate(-50%, 0);
   }
+
+  /* ---- The legend row a finger can reach (design/DESIGN.md § Legends) --------------
+   * Phones and tablets alike: a hover-revealed action cluster is not a smaller
+   * affordance here, it is no affordance at all — none of the four buttons could ever
+   * be reached. The row keeps ONE always-visible action and the rest move into its
+   * panel, and only the content zone shrinks, so the action never leaves the plot.
+   * ------------------------------------------------------------------------------ */
+  .indicator-legend-content {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Block layout, so the whole line ellipsizes as one string; `gap` does not reach it. */
+  .indicator-legend-content > * + * {
+    margin-left: 6px;
+  }
+
+  .indicator-legend-title {
+    display: inline;
+    overflow: visible;
+  }
+
+  /* 32px is exactly the 28px action plus its 2px insets: the row is sized by the target
+     it carries, not padded past it. */
+  .indicator-legend-main {
+    gap: 6px;
+    min-height: 32px;
+    padding: 2px 4px 2px 7px;
+  }
+
+  .indicator-legend-actions {
+    max-width: none;
+    opacity: 1;
+    overflow: visible;
+    pointer-events: auto;
+  }
+
+  .indicator-legend-actions .legend-action-button:not([data-legend-action="more"]) {
+    display: none;
+  }
+
+  .legend-action-button[data-legend-action="more"] {
+    height: 28px;
+    width: 28px;
+  }
+
+  .indicator-legend-row[data-more-open="true"] .legend-action-button[data-legend-action="more"] {
+    background: var(--accent-soft);
+    color: var(--text-strong);
+  }
+
+  .indicator-more-panel button[data-touch-only="true"] {
+    display: block;
+  }
 }
 
 @media (max-width: 520px) {
@@ -7333,14 +7392,6 @@ button.watchlist-advanced-row:hover {
 
   .chart-brand-badge::after {
     inset-inline: 6px;
-  }
-
-  .indicator-legend-overlay-price[data-instrument-legend-line='visible'] {
-    --indicator-legend-top: 52px;
-  }
-
-  .indicator-legend-overlay-price[data-instrument-legend-line='visible'][data-chart-logo='visible'] {
-    --indicator-legend-top: 88px;
   }
 
   .chart-scale-settings {
@@ -7981,34 +8032,18 @@ button.watchlist-advanced-row:hover {
 
   .instrument-legend-overlay {
     font-size: var(--type-control-size);
-    max-width: calc(100vw - var(--chart-rail-width) - 8px);
   }
 
   .instrument-legend-title {
     font-size: var(--type-input-size);
   }
 
-  .indicator-legend-overlay {
-    max-width: calc(100vw - var(--chart-rail-width) - 8px);
-  }
-
   .indicator-legend-row {
     font-size: var(--type-micro-cap-size);
   }
 
-  .indicator-legend-main {
-    gap: 7px;
-    min-height: 31px;
-    padding: 4px 5px 4px 7px;
-  }
-
   .indicator-legend-value {
     font-size: var(--type-micro-cap-size);
-  }
-
-  .legend-action-button {
-    height: 24px;
-    width: 24px;
   }
 
   .indicator-settings-dialog-body {
@@ -8094,11 +8129,6 @@ button.watchlist-advanced-row:hover {
 
 }
 
-@media (max-width: 380px) {
-  .indicator-legend-overlay-price[data-instrument-legend-line='visible'][data-chart-logo='visible'] {
-    --indicator-legend-top: 112px;
-  }
-}
 
 /* Professional admin panel shell */
 .admin-shell {
@@ -12577,9 +12607,10 @@ button.watchlist-advanced-row:hover {
     max-width: calc(100vw - var(--chart-rail-width) - 8px);
   }
 
-  .instrument-legend-overlay,
-  .indicator-legend-overlay {
-    max-width: calc(100vw - 8px);
+  /* Parameters are a desktop luxury — on a 393px row they cost the values their space.
+     The same trade the command bar makes when its labels drop to glyphs. */
+  .indicator-legend-title:not([data-inputs-only="true"]) .indicator-legend-inputs {
+    display: none;
   }
 
   /* Only the guest cluster is pinned: Log in / Sign up must never need a swipe,

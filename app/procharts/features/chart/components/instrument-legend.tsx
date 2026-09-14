@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Check, Settings } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
@@ -85,6 +86,39 @@ export function InstrumentLegend({
   setLegendMenu,
 }: InstrumentLegendProps) {
   const { setToggleHost } = useIndicatorLegendCollapse();
+  // A callback ref rather than `useRef`: the legend returns null on a pane with no candle
+  // yet, and this has to re-run when the box actually appears.
+  const [overlayNode, setOverlayNode] = useState<HTMLDivElement | null>(null);
+
+  /**
+   * Publishes the legend's measured height so the indicator stack can sit directly below
+   * it. It replaces six breakpoint constants that estimated the height of a box which
+   * wraps: a long symbol, a pre-market quote or a narrow pane costs it a second line, and
+   * the stack used to land on top of the OHLC values.
+   */
+  useEffect(() => {
+    const host = overlayNode?.parentElement;
+    if (!overlayNode || !host) return;
+
+    const publish = () => {
+      // 4px above the legend, 4px below it — the same gutter the legend keeps from the
+      // pane's top edge.
+      const next = `${Math.round(overlayNode.getBoundingClientRect().height) + 8}px`;
+      if (host.style.getPropertyValue('--indicator-legend-top') !== next) {
+        host.style.setProperty('--indicator-legend-top', next);
+      }
+    };
+    publish();
+
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(publish);
+    observer.observe(overlayNode);
+    return () => {
+      observer.disconnect();
+      host.style.removeProperty('--indicator-legend-top');
+    };
+  }, [overlayNode]);
+
   const {
     pane,
     legendCandle,
@@ -127,6 +161,7 @@ export function InstrumentLegend({
 
   return (
     <div
+      ref={setOverlayNode}
       className="instrument-legend-overlay"
       aria-label={`${symbolLabel} ${timeframeLabel} OHLC legend pane ${paneIndex + 1}`}
       onContextMenu={(event) => {
