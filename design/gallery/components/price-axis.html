@@ -142,6 +142,151 @@
     </p>
   </section>
 
+  <section class="spec-section" id="price-line">
+    <h2>price-line — the rule at the last price (dotted, 1&ndash;4px, auto or custom colour)</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-axis-stage" style="width: 220px">
+          <div class="pc-axis-plot"><span class="pc-axis-line"></span></div>
+          <div class="pc-axis-scale"><span class="pc-axis-badge is-bull" style="top: 50%">78,745.33</span></div>
+        </div>
+        <span class="spec-tag">1px &mdash; the default</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-axis-stage" style="width: 220px">
+          <div class="pc-axis-plot"><span class="pc-axis-line" style="--pc-price-line-width: 2px"></span></div>
+          <div class="pc-axis-scale"><span class="pc-axis-badge is-bull" style="top: 50%">78,745.33</span></div>
+        </div>
+        <span class="spec-tag">2px</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-axis-stage" style="width: 220px">
+          <div class="pc-axis-plot"><span class="pc-axis-line" style="--pc-price-line-width: 3px"></span></div>
+          <div class="pc-axis-scale"><span class="pc-axis-badge is-bull" style="top: 50%">78,745.33</span></div>
+        </div>
+        <span class="spec-tag">3px</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-axis-stage" style="width: 220px">
+          <div class="pc-axis-plot"><span class="pc-axis-line" style="--pc-price-line-width: 4px"></span></div>
+          <div class="pc-axis-scale"><span class="pc-axis-badge is-bull" style="top: 50%">78,745.33</span></div>
+        </div>
+        <span class="spec-tag">4px &mdash; still dots, because the gap scales with the stroke</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      Four thicknesses, 1&ndash;4px, default 1 &mdash; the same ladder TradingView offers.
+      The dot rhythm is <code>[w &times; 1.5, w &times; 3]</code>, so it is unchanged at 1px
+      and still reads as dots at 4px instead of collapsing into dashes. The stroke lands on
+      the pixel grid &mdash; odd widths at <code>round(y) + 0.5</code>, even widths at
+      <code>round(y)</code> &mdash; without which 1px and 2px render as the same soft smear
+      and the control looks broken.
+    </p>
+
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-axis-stage" style="width: 220px">
+          <div class="pc-axis-plot"><span class="pc-axis-line"></span></div>
+          <div class="pc-axis-scale"><span class="pc-axis-badge is-bull" style="top: 50%">78,745.33</span></div>
+        </div>
+        <span class="spec-tag">follow candle &middot; up &mdash; <code>--chart-bull</code></span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-axis-stage" style="width: 220px">
+          <div class="pc-axis-plot"><span class="pc-axis-line is-bear"></span></div>
+          <div class="pc-axis-scale"><span class="pc-axis-badge is-bear" style="top: 50%">78,102.10</span></div>
+        </div>
+        <span class="spec-tag">follow candle &middot; down &mdash; <code>--chart-bear</code></span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-axis-stage" style="width: 220px">
+          <div class="pc-axis-plot"><span class="pc-axis-line is-custom" style="--pc-price-line-width: 2px"></span></div>
+          <div class="pc-axis-scale"><span class="pc-axis-badge is-bear" style="top: 50%">78,102.10</span></div>
+        </div>
+        <span class="spec-tag">custom colour &mdash; the badge keeps <code>--chart-bear</code></span>
+      </div>
+    </div>
+    <p class="spec-note">
+      A custom colour claims the <em>line</em> only. The price-scale badge stays on
+      <code>--chart-bull</code> / <code>--chart-bear</code>: a badge is a label, and a label
+      that stopped answering &ldquo;is this bar up or down?&rdquo; would cost more than the
+      override buys. The line is free to be recoloured precisely because the badge is not.
+    </p>
+  </section>
+
+  <section class="spec-section" id="price-line-settings">
+    <h2>The rows that shape it &mdash; Settings &rsaquo; Scales and lines</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div>
+          <label class="pc-settings-row"><input type="checkbox" checked /><span>Price line</span></label>
+          <div class="pc-settings-row is-split">
+            <span>Price line color</span>
+            <span class="pc-settings-controls">
+              <select class="pc-settings-select"><option>Follow candle</option><option>Custom</option></select>
+              <span class="pc-settings-swatch is-bull"></span>
+            </span>
+          </div>
+          <div class="pc-settings-row is-split">
+            <span>Price line thickness</span>
+            <select class="pc-settings-select"><option>1px</option><option>2px</option><option>3px</option><option>4px</option></select>
+          </div>
+        </div>
+        <span class="spec-tag">rest &mdash; on <code>Follow candle</code> the swatch shows the colour auto resolves to</span>
+      </div>
+
+      <div class="spec-item">
+        <div>
+          <label class="pc-settings-row"><input type="checkbox" checked /><span>Price line</span></label>
+          <div class="pc-settings-row is-split">
+            <span>Price line color</span>
+            <span class="pc-settings-controls">
+              <select class="pc-settings-select"><option>Custom</option></select>
+              <span class="pc-settings-swatch is-custom"></span>
+            </span>
+          </div>
+          <div class="pc-settings-row is-split">
+            <span>Price line thickness</span>
+            <select class="pc-settings-select is-focus"><option>2px</option></select>
+          </div>
+        </div>
+        <span class="spec-tag">custom colour picked &middot; thickness focused &mdash; <code>--accent</code> edge + <code>--accent-soft</code> glow</span>
+      </div>
+
+      <div class="spec-item">
+        <div>
+          <label class="pc-settings-row is-disabled"><input type="checkbox" checked disabled /><span>Price line</span></label>
+          <div class="pc-settings-row is-split is-disabled">
+            <span>Price line color</span>
+            <span class="pc-settings-controls">
+              <select class="pc-settings-select" disabled><option>Follow candle</option></select>
+              <span class="pc-settings-swatch is-bull"></span>
+            </span>
+          </div>
+          <div class="pc-settings-row is-split is-disabled">
+            <span>Price line thickness</span>
+            <select class="pc-settings-select" disabled><option>1px</option></select>
+          </div>
+        </div>
+        <span class="spec-tag">disabled &mdash; 45% opacity, when <em>Current price display</em> is off</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      Both rows hang off the <code>Price line</code> checkbox and share its master gate:
+      turning <em>Current price display (all panes)</em> off disables all three together,
+      because a colour and a thickness for a line nobody is painting are not choices.
+      <strong>The swatch is never disabled by the mode.</strong> On <code>Follow candle</code>
+      it shows the colour auto currently resolves to, and picking from it flips the mode to
+      <code>Custom</code> &mdash; choosing a colour <em>is</em> choosing custom, so making the
+      user say so twice would be a toll. <code>Follow candle</code> is then the way back.
+    </p>
+  </section>
+
   <section class="spec-section">
     <h2>Compact — 13px value below 520px of canvas; the band does not shrink</h2>
     <div class="spec-row">

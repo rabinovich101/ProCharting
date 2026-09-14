@@ -193,13 +193,24 @@ export const drawPriceReferenceLines = ({
     priceScaleAppearance.showLastPriceLine &&
     currentPriceInside
   ) {
-    ctx.strokeStyle = currentPriceColor;
-    ctx.setLineDash([1.5, 3]);
+    const lineWidth = priceScaleAppearance.lastPriceLineWidth;
+    // An odd stroke straddles its y, so it only lands on whole device pixels from a
+    // half-pixel centre; an even one spreads evenly from a whole pixel. Without this
+    // the 1px default renders as a two-row half-intensity smear and reads the same as
+    // 2px, which makes the thickness setting look like it does nothing.
+    const alignedY =
+      lineWidth % 2 === 1 ? Math.round(currentPriceY) + 0.5 : Math.round(currentPriceY);
+    ctx.save();
+    ctx.strokeStyle = priceScaleAppearance.lastPriceLineColor ?? currentPriceColor;
+    ctx.lineWidth = lineWidth;
+    // The gap scales with the stroke. At a fixed [1.5, 3] a 4px line stops reading as
+    // dots and becomes a dashed rule — which is the crosshair's grammar on this canvas.
+    ctx.setLineDash([lineWidth * 1.5, lineWidth * 3]);
     ctx.beginPath();
-    ctx.moveTo(chartArea.left, currentPriceY);
-    ctx.lineTo(chartArea.left + chartArea.width, currentPriceY);
+    ctx.moveTo(chartArea.left, alignedY);
+    ctx.lineTo(chartArea.left + chartArea.width, alignedY);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.restore();
   }
   if (priceScaleAppearance.showPreviousCloseLine) {
     drawPriceReferenceLine(previousSessionCloseY, palette.text, [5, 4], 0.72);

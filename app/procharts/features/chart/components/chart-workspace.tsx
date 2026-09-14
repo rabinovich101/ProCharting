@@ -124,7 +124,7 @@ import {
   type ChartLayoutOption,
   type LayoutSyncKey,
 } from '@/features/chart/lib/chart-layout-options';
-import { PRICE_SCALE_MODE_OPTIONS } from '@/features/chart/data/price-scale-options';
+import { LAST_PRICE_LINE_WIDTHS, PRICE_SCALE_MODE_OPTIONS } from '@/features/chart/data/price-scale-options';
 import {
   DRAWING_TIMEFRAME_VALUES,
   TIMEFRAME_OPTIONS,
@@ -1000,6 +1000,9 @@ const DEFAULT_PRICE_SCALE_APPEARANCE: PriceScaleAppearance = {
   showLastPriceLine: true,
   showPreviousCloseLine: false,
   showHighLowLines: false,
+  // Null follows the last bar's direction, which is what the line has always done.
+  lastPriceLineColor: null,
+  lastPriceLineWidth: 1,
 };
 const createPriceScaleAppearance = (
   value?: Partial<PriceScaleAppearance>
@@ -1041,6 +1044,17 @@ const createPriceScaleAppearance = (
     typeof value?.showHighLowLines === 'boolean'
       ? value.showHighLowLines
       : DEFAULT_PRICE_SCALE_APPEARANCE.showHighLowLines,
+  lastPriceLineColor:
+    typeof value?.lastPriceLineColor === 'string' && value.lastPriceLineColor.trim() !== ''
+      ? value.lastPriceLineColor
+      : DEFAULT_PRICE_SCALE_APPEARANCE.lastPriceLineColor,
+  // Clamped rather than trusted: the width reaches the canvas as `ctx.lineWidth`, where a
+  // persisted 0 or NaN from an older layout would erase the line instead of thinning it.
+  lastPriceLineWidth:
+    typeof value?.lastPriceLineWidth === 'number' &&
+    LAST_PRICE_LINE_WIDTHS.includes(value.lastPriceLineWidth)
+      ? value.lastPriceLineWidth
+      : DEFAULT_PRICE_SCALE_APPEARANCE.lastPriceLineWidth,
 });
 const CURSOR_TOOL_CANVAS_CURSORS: Record<CursorToolId, string> = {
   cross: 'crosshair',
@@ -9895,6 +9909,29 @@ function ChartWorkspaceContent() {
     }));
   };
 
+  /**
+   * The non-boolean half of `priceScaleAppearance` — the last-price line's colour and
+   * thickness. Separate from `setPriceScaleAppearanceValue` because that one is typed to
+   * the boolean toggles, and widening it would let a checkbox write a colour.
+   */
+  const setLastPriceLineStyle = (
+    paneIndex: number,
+    patch: Partial<Pick<PriceScaleAppearance, 'lastPriceLineColor' | 'lastPriceLineWidth'>>
+  ) => {
+    const pane = livePaneStatesRef.current[paneIndex];
+    if (!pane) return;
+    const unchanged = (Object.keys(patch) as Array<keyof typeof patch>).every(
+      (key) => pane.priceScaleAppearance[key] === patch[key]
+    );
+    if (unchanged) return;
+    recordChartHistory('change chart settings');
+    setActivePaneIndex(paneIndex);
+    updatePaneState(paneIndex, (current) => ({
+      ...current,
+      priceScaleAppearance: { ...current.priceScaleAppearance, ...patch },
+    }));
+  };
+
   const movePriceScale = (paneIndex: number) => {
     if (!livePaneStatesRef.current[paneIndex]) return;
     recordChartHistory('change chart settings');
@@ -15711,6 +15748,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               activePane={activePane}
               activePaneIndex={activePaneIndex}
               setPriceScaleAppearanceValue={setPriceScaleAppearanceValue}
+              setLastPriceLineStyle={setLastPriceLineStyle}
               closeHeaderOverlays={closeHeaderOverlays}
             />
           )}

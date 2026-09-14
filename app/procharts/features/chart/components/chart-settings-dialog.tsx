@@ -12,6 +12,8 @@ import type {
 
 import { buildChartTimezoneOptions } from '../lib/timezones';
 import { CHART_STYLE_OPTIONS } from '../data/chart-style-options';
+import { LAST_PRICE_LINE_WIDTHS } from '../data/price-scale-options';
+import { PALETTES } from '../lib/palettes';
 
 const SETTINGS_TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: 'symbol', label: 'Symbol' },
@@ -50,6 +52,10 @@ interface ChartSettingsDialogProps {
     key: PriceScaleAppearanceToggle,
     checked: boolean,
   ) => void;
+  setLastPriceLineStyle: (
+    paneIndex: number,
+    patch: Partial<Pick<PriceScaleAppearance, 'lastPriceLineColor' | 'lastPriceLineWidth'>>,
+  ) => void;
   closeHeaderOverlays: () => void;
 }
 
@@ -79,6 +85,7 @@ export function ChartSettingsDialog({
   activePane,
   activePaneIndex,
   setPriceScaleAppearanceValue,
+  setLastPriceLineStyle,
   closeHeaderOverlays,
 }: ChartSettingsDialogProps) {
   // Offsets are read when the dialog mounts rather than at module load, so a tab left open
@@ -87,6 +94,21 @@ export function ChartSettingsDialog({
     () => buildChartTimezoneOptions(Date.now(), exchangeTimeZone),
     [exchangeTimeZone],
   );
+
+  // The colour and thickness rows hang off the Price line checkbox, which itself hangs off
+  // the all-panes master. They disable rather than disappear, and say which switch would
+  // bring them back — hiding them would make a toggle look like it deleted a feature.
+  const { lastPriceLineColor, showLastPriceLine } = activePane.priceScaleAppearance;
+  const priceLineEnabled = chartSettings.showCurrentPriceLine && showLastPriceLine;
+  const priceLineNote = !chartSettings.showCurrentPriceLine
+    ? 'current-price-display-master-note'
+    : !showLastPriceLine
+      ? 'price-line-style-note'
+      : undefined;
+  // `null` means "follow the candle". The well still has to show *a* colour, and the bull
+  // green is the one the line wears on an up bar — identical in both themes, so the swatch
+  // does not change meaning when the canvas does.
+  const resolvedLastPriceLineColor = lastPriceLineColor ?? PALETTES[theme].green;
 
   return (
     <div className="header-modal-backdrop" onMouseDown={closeHeaderOverlays}>
@@ -268,6 +290,9 @@ export function ChartSettingsDialog({
                 <span id="current-price-countdown-note" className="sr-only">
                   Enable Symbol last price label to show the countdown.
                 </span>
+                <span id="price-line-style-note" className="sr-only">
+                  Enable Price line to set its color and thickness.
+                </span>
                 <label className="setting-row">
                   <input
                     type="checkbox"
@@ -323,6 +348,66 @@ export function ChartSettingsDialog({
                     }
                   />
                   <span>Price line</span>
+                </label>
+                <label className="setting-row static-setting" data-disabled={!priceLineEnabled}>
+                  <span>Price line color</span>
+                  <span className="setting-inline-controls">
+                    <select
+                      className="setting-select"
+                      aria-label="Price line color mode"
+                      disabled={!priceLineEnabled}
+                      aria-describedby={priceLineNote}
+                      value={lastPriceLineColor === null ? 'auto' : 'custom'}
+                      onChange={(event) =>
+                        setLastPriceLineStyle(activePaneIndex, {
+                          lastPriceLineColor:
+                            event.target.value === 'auto' ? null : resolvedLastPriceLineColor,
+                        })
+                      }
+                    >
+                      <option value="auto">Follow candle</option>
+                      <option value="custom">Custom</option>
+                    </select>
+                    {/* Never disabled by the mode: picking a colour IS choosing custom, so
+                        the well flips the select rather than demanding it first. */}
+                    <span className="setting-color-swatch">
+                      <input
+                        type="color"
+                        aria-label="Price line color"
+                        disabled={!priceLineEnabled}
+                        value={resolvedLastPriceLineColor}
+                        onChange={(event) =>
+                          setLastPriceLineStyle(activePaneIndex, {
+                            lastPriceLineColor: event.target.value,
+                          })
+                        }
+                      />
+                      <span
+                        style={{ backgroundColor: resolvedLastPriceLineColor }}
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </span>
+                </label>
+                <label className="setting-row static-setting" data-disabled={!priceLineEnabled}>
+                  <span>Price line thickness</span>
+                  <select
+                    className="setting-select"
+                    disabled={!priceLineEnabled}
+                    aria-describedby={priceLineNote}
+                    value={activePane.priceScaleAppearance.lastPriceLineWidth}
+                    onChange={(event) =>
+                      setLastPriceLineStyle(activePaneIndex, {
+                        lastPriceLineWidth: Number(event.target.value),
+                      })
+                    }
+                  >
+                    {LAST_PRICE_LINE_WIDTHS.map((width) => (
+                      <option key={width} value={width}>
+                        {width}px
+                      </option>
+                    ))}
+                  </select>
                 </label>
                 <label className="setting-row">
                   <input

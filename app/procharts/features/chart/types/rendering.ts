@@ -44,10 +44,22 @@ export interface PriceScaleAppearance {
   showLastPriceLine: boolean;
   showPreviousCloseLine: boolean;
   showHighLowLines: boolean;
+  /** The last-price line's stroke. `null` follows the last bar's direction (bull/bear). */
+  lastPriceLineColor: string | null;
+  /** 1–4, matching TradingView's thickness ladder. */
+  lastPriceLineWidth: number;
 }
 
-/** Every `PriceScaleAppearance` flag the settings dialog can toggle (all but `position`). */
-export type PriceScaleAppearanceToggle = Exclude<keyof PriceScaleAppearance, 'position'>;
+/**
+ * Every boolean `PriceScaleAppearance` flag the settings dialog can toggle. `position`
+ * and the last-price line's colour/width are excluded because they are not booleans —
+ * the toggle helpers flip these keys blind, so a non-boolean key here would type-check
+ * its way into writing `!'#089981'`.
+ */
+export type PriceScaleAppearanceToggle = Exclude<
+  keyof PriceScaleAppearance,
+  'position' | 'lastPriceLineColor' | 'lastPriceLineWidth'
+>;
 
 export interface Palette {
   canvasTop: string;

@@ -715,6 +715,33 @@ components:
     typography: "14px/400 desktop, 13px/400 compact"
     paddingInline: 8px
     omittedWhen: "its y falls inside a painted badge band"
+  price-line:
+    strokeWidth: "1px (default) · 2 · 3 · 4"
+    strokeColor: "{colors.chart-bull} / {colors.chart-bear} by the last bar's direction, or a user colour"
+    dash: "[w × 1.5, w × 3] — the gap scales with the stroke"
+    pixelSnap: "odd widths at round(y) + 0.5, even widths at round(y)"
+  settings-row:
+    minHeight: 34px
+    gap: 9px
+    typography: "{typography.body-dense}"
+    labelColor: "{colors.text-strong}"
+  settings-row-disabled:
+    opacity: 0.45
+  settings-select:
+    backgroundColor: "{colors.surface-0}"
+    border: "1px solid {colors.border-strong}"
+    rounded: "{rounded.md}"
+    minHeight: 32px
+    paddingInline: 9px
+    typography: "{typography.input}"
+  settings-select-focus:
+    borderColor: "{colors.accent}"
+    boxShadow: "0 0 0 3px {colors.accent-soft}"
+  settings-swatch:
+    size: 24px
+    rounded: "{rounded.xs}"
+    border: "1px solid {colors.surface-1}"
+    boxShadow: "0 0 0 1px {colors.border-strong}"
   price-flash:
     padding: 2px 4px
     margin: -2px -4px
@@ -2276,6 +2303,60 @@ badges on one axis cannot describe the same bar differently. A daily bar has no 
 of day to show: it is stamped at the session open, so a clock there reported `16:30` for a
 bar covering the whole of Friday, and disagreed with the date-only tick it was covering.
 Intraday keeps `Sep 5, 16:30` — there the clock *is* the bar.
+
+### The last-price line (`price-line`)
+
+> Drawn in `gallery/components/price-axis.html#price-line`.
+
+The dotted rule that runs the width of the plot at the last traded price. It is the
+badge's other half — the badge says the number, the line says where the number is —
+and it is adjustable in three ways: **on/off, colour, thickness**.
+
+**Thickness is 1, 2, 3 or 4px, default 1**, the ladder TradingView offers. The dot
+rhythm is `[w × 1.5, w × 3]` rather than a fixed pair: at a fixed `[1.5, 3]` a 4px
+stroke stops reading as dots and becomes a dashed line, which is the crosshair's
+grammar and already means something else on this canvas.
+
+**The stroke lands on the pixel grid** — odd widths at `round(y) + 0.5`, even widths
+at `round(y)`, the convention the grid already follows. This is not polish: stroked at
+a raw fractional `y` a 1px line renders as a two-row half-intensity smear, so 1px and
+2px look the same and a thickness control that changes nothing looks broken.
+
+**Colour follows the candle unless the user says otherwise.** On the default,
+`Follow candle`, the line takes `{colors.chart-bull}` when the last bar closed at or
+above its open and `{colors.chart-bear}` below — so the line answers "up or down?"
+for free, the way the badge does. A custom colour claims **the line only**: the
+price-scale badge keeps `{colors.chart-bull}` / `{colors.chart-bear}` per
+§ Price-axis badges. A badge is a label, and a label that stopped reporting direction
+would cost more than the override buys; the line can be recoloured precisely because
+the badge cannot.
+
+The setting is **per pane**, like every other `priceScaleAppearance` value, and rides
+the layout with them.
+
+### Settings rows (`settings-row`, `settings-select`, `settings-swatch`)
+
+> Drawn in `gallery/components/price-axis.html#price-line-settings`.
+
+The row grammar inside the Settings dialog: a 34px line with its label left and its
+control flush right, `{typography.body-dense}` on `{colors.text-strong}`. A control
+is a native `<select>` or a colour well — native on purpose, so the platform's own
+keyboard, type-ahead and colour picker come along.
+
+- `settings-select` is the `text-input` skin at 32px: `{colors.surface-0}` on a
+  `{colors.border-strong}` hairline at `{rounded.md}`, focus at `{colors.accent}`
+  with the `{colors.accent-soft}` ring.
+- `settings-swatch` is a 24px `{rounded.xs}` well whose 1px border is the surface it
+  sits on and whose outer 1px ring is `{colors.border-strong}` — so it reads as a
+  colour sample, not as a button.
+- **Dependent rows disable, they do not disappear.** A row gated by a master toggle
+  drops to 45% opacity and keeps its value visible, with an `aria-describedby` note
+  naming the toggle that would re-enable it. Hiding it would make the master toggle
+  look like it deleted a feature.
+- **A colour well is never disabled by its own mode select.** Picking a colour *is*
+  choosing the custom mode, so the well stays live and the pick flips the select;
+  the select's default option is then the way back. Making the user say "custom"
+  before they are allowed to choose a colour is a toll on the common path.
 
 ### Hovered-line value probe (`probe-dot`, `probe-chip`)
 

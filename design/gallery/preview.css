@@ -3670,18 +3670,30 @@ html, body {
   position: relative;
 }
 
-/* The dashed live-price rule. Its centre is the alignment contract: the badge's
- * value row must be optically centred on THIS line, not merely boxed around it. */
+/* The dotted live-price rule. Its centre is the alignment contract: the badge's
+ * value row must be optically centred on THIS line, not merely boxed around it.
+ * `--pc-price-line-width` is the thickness setting; the dot rhythm scales with it,
+ * so 4px reads as dots rather than as dashes. */
 .pc-axis-line {
-  border-top: 1px dashed var(--chart-bull);
+  --pc-price-line-width: 1px;
+  --pc-price-line-color: var(--chart-bull);
+  background: repeating-linear-gradient(
+    90deg,
+    var(--pc-price-line-color) 0 calc(var(--pc-price-line-width) * 1.5),
+    transparent calc(var(--pc-price-line-width) * 1.5) calc(var(--pc-price-line-width) * 4.5)
+  );
+  height: var(--pc-price-line-width);
   left: 0;
   position: absolute;
   right: 0;
   top: 50%;
 }
 
-.pc-axis-line.is-bear { border-top-color: var(--chart-bear); }
-.pc-axis-line.is-neutral { border-top-color: var(--text-muted); }
+.pc-axis-line.is-bear { --pc-price-line-color: var(--chart-bear); }
+.pc-axis-line.is-neutral { --pc-price-line-color: var(--text-muted); }
+/* A user-chosen override. Drawn with --accent only because a custom colour has no
+ * token of its own — the shipping control writes whatever hex the user picked. */
+.pc-axis-line.is-custom { --pc-price-line-color: var(--accent); }
 
 .pc-axis-scale {
   border-left: 1px solid var(--border-subtle);
@@ -4298,3 +4310,66 @@ html, body {
 @keyframes pc-probe-arrive { from { opacity: 0; transform: translate(-50%, -50%) scale(0.4); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
 .pc-probe-chip { align-items: center; background: color-mix(in srgb, var(--surface-0) 92%, transparent); border: 1px solid color-mix(in srgb, var(--probe-line) 72%, transparent); border-radius: var(--radius-xs); box-shadow: 0 1px 6px color-mix(in srgb, var(--surface-0) 55%, transparent); color: var(--text-strong); display: inline-flex; font-size: 11px; font-weight: 400; height: 18px; line-height: 1; padding: 0 6px; position: absolute; transform: translateY(-50%); white-space: nowrap; }
 .pc-probe-chip.is-flipped { transform: translate(-100%, -50%); }
+
+/* ===========================================================================
+ * Settings dialog row (`settings-row`, `settings-select`, `settings-swatch`)
+ * ---------------------------------------------------------------------------
+ * The row grammar behind Settings › Scales and lines. A label on the left, its
+ * control flush right. Parity rule: heights and the select skin here must equal
+ * `.setting-row` / `.setting-select` in app/procharts/app/globals.css.
+ * ======================================================================== */
+
+.pc-settings-row {
+  align-items: center;
+  color: var(--text-strong);
+  display: flex;
+  font-family: var(--font-ui);
+  font-size: var(--type-body-dense-size);
+  font-weight: var(--type-body-dense-weight);
+  gap: 9px;
+  line-height: var(--type-body-dense-leading);
+  min-height: 34px;
+  /* The Settings dialog's content column, so the drawn row is the shipped row's width. */
+  width: 370px;
+}
+
+.pc-settings-row.is-split { justify-content: space-between; }
+.pc-settings-row.is-disabled { opacity: 0.45; }
+.pc-settings-row input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
+
+.pc-settings-controls { align-items: center; display: flex; gap: 8px; }
+
+.pc-settings-select {
+  background: var(--surface-0);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-strong);
+  font-family: inherit;
+  font-size: var(--type-input-size);
+  font-weight: var(--type-input-weight);
+  min-height: 32px;
+  outline: 0;
+  padding: 0 9px;
+}
+
+.pc-settings-select:focus-visible,
+.pc-settings-select.is-focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* The colour well. Its ring is the surface it sits on, so the swatch reads as a
+ * colour sample rather than as a button — the same treatment the drawing colour
+ * picker uses, restated in tokens. */
+.pc-settings-swatch {
+  border: 1px solid var(--surface-1);
+  border-radius: var(--radius-xs);
+  box-shadow: 0 0 0 1px var(--border-strong);
+  display: block;
+  height: 24px;
+  width: 24px;
+}
+
+.pc-settings-swatch.is-bull { background: var(--chart-bull); }
+.pc-settings-swatch.is-bear { background: var(--chart-bear); }
+.pc-settings-swatch.is-custom { background: var(--accent); }

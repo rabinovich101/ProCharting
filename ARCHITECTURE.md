@@ -3873,6 +3873,36 @@ badge geometry is published as `data-price-scale-badge-height`,
 `data-price-scale-last-price-height`, `data-price-scale-last-price-top` and
 `data-price-scale-axis-font-size` so parity is assertable from the DOM.
 
+### The last-price line is colour- and thickness-adjustable
+
+`PriceScaleAppearance` carries `lastPriceLineColor: string | null` and
+`lastPriceLineWidth: number` beside the existing `showLastPriceLine` toggle, so the
+dotted rule at the last trade answers all three of TradingView's adjustments — on/off,
+colour, thickness — per pane. `null` colour means "follow the candle", which is the
+shipped default and keeps the line on `palette.green` / `palette.red` by the last bar's
+own direction. A custom colour claims the line only: the price-axis badge stays on the
+bull/bear pair, because a badge that stopped reporting direction costs more than the
+override buys.
+
+Two details in `drawPriceReferenceLines` make the thickness real rather than nominal.
+The dash is `[w * 1.5, w * 3]` instead of a fixed `[1.5, 3]` — identical at the 1px
+default, and still dots rather than dashes at 4px, where a fixed gap would collide with
+the crosshair's dashed grammar. And the stroke is snapped to the pixel grid the way
+`drawChartGrid` already snaps: odd widths at `round(y) + 0.5`, even widths at
+`round(y)`. Without the snap a 1px stroke at a raw fractional `y` spreads over two
+device rows at half intensity and reads the same as 2px, which makes the setting look
+inert. Measured on the shipped canvas at dpr 2: 1px lights exactly 2 device rows, 2px
+lights 4, 4px lights 8, every row at full intensity.
+
+The dialog rows live in the existing `Scales and lines` tab under the `Price line`
+checkbox and disable with it (and with the all-panes master) rather than disappearing,
+each naming the switch that would bring it back through `aria-describedby`. The colour
+well is never disabled by its own mode select: picking a colour flips the select to
+`Custom`, and `Follow candle` is the way back. `LAST_PRICE_LINE_WIDTHS` in
+`features/chart/data/price-scale-options.ts` is the single ladder both the dialog and
+`createPriceScaleAppearance`'s clamp read, so an out-of-range persisted width falls back
+to 1 instead of reaching `ctx.lineWidth` and erasing the line.
+
 Price-overlay indicators never create price-scale badges. Their latest values remain in the chart legend, while their strokes, fills, visibility, settings, and automatic-range contribution remain unchanged. This invariant is enforced once in the main price-axis renderer for every built-in and custom indicator, rather than through per-indicator or per-line exceptions.
 
 `Countdown to bar close` defaults **off**, matching TradingView. The timer is drawn as a subtext line under the last-price badge, growing it from 22px to 36px; leaving it on by default put an unexplained `H:MM:SS` on the price line. Because `createSavedPaneSnapshot` persists the whole `priceScaleAppearance`, every layout saved under the old default carries `showCountdown: true` and would keep drawing the timer regardless — so `stripLegacySavedCountdownPreference()` deletes that key from stored layouts once, guarded by `procharting.migrations.countdownDefaultOff`, letting those panes fall back to the current default. The migration never runs twice, so a deliberate re-enable saved afterwards persists normally. The migration runs against `localStorage`, which every layout passes through — a signed-in account copy is merged into that same store on load, so it is still complete coverage.
