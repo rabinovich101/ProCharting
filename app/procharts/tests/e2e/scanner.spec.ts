@@ -101,10 +101,20 @@ const rows = [
       'SRS@15:15': 199.5,
       'SRR@5:5': 220.5,
       'SRR@15:15|1W': 214.2,
-      // Nearest levels drawn by S/R Vol's built-in defaults.
+      // Nearest levels drawn by S/R Vol's built-in defaults on each tier, with their scores:
+      // the daily tier under the bare keys, the weekly and monthly tiers under `@W` and `@M`.
       SRVR: 214.2,
+      'SRVR.score': 4,
       SRVS: 201.6,
-      'SRVR|1W': 216.3,
+      'SRVS.score': 6,
+      'SRVR@W': 216.3,
+      'SRVR.score@W': 7,
+      'SRVS@W': 199.5,
+      'SRVS.score@W': 9,
+      'SRVR@M': 231,
+      'SRVR.score@M': 8,
+      'SRVS@M': 189,
+      'SRVS.score@M': 10,
       // Nearest Auto Trend Lines: a resistance 5% above the close that price is still under,
       // and a support 5% below it. The `…X` companions are the previous bar's close − line.
       ATLR: 220.5,
@@ -202,8 +212,11 @@ const rows = [
       // Already 1% through its resistance, and 10% clear of support.
       'SRR@15:15': 178.2,
       'SRS@15:15': 162,
+      // A listing too young for a weekly or monthly level carries only the daily tier.
       SRVR: 176.4,
+      'SRVR.score': 3,
       SRVS: 171,
+      'SRVS.score': 5,
       // Through its resistance trend line by 1%, and it was under it on the previous bar —
       // the breakout the cross conditions are for.
       ATLR: 178.2,
@@ -2379,7 +2392,9 @@ test('screens the first Supertrend candle and an all-timeframe alignment', async
   await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
 });
 
-test('screens distance to the nearest default S/R Vol level', async ({ page }) => {
+test('screens distance to the nearest default S/R Vol level, ranked by timeframe strength', async ({
+  page,
+}) => {
   await installMocks(page);
   await page.goto('/scanner');
 
@@ -2387,9 +2402,18 @@ test('screens distance to the nearest default S/R Vol level', async ({ page }) =
   const editor = page.getByRole('dialog', {
     name: 'Distance to resistance (S/R Vol) % filter',
   });
-  await expect(editor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('1D');
+  // The chip's one parameter is a strength floor over the daily, weekly and monthly tiers.
+  const strength = editor.getByRole('combobox', { name: 'Level strength' });
+  await expect(strength).toHaveValue('1D');
+  await expect(strength.locator('option')).toHaveText([
+    'Any level (daily, weekly, monthly)',
+    'Weekly or monthly levels',
+    'Monthly levels only',
+  ]);
+  await expect(editor.getByRole('combobox', { name: 'Timeframe' })).toHaveCount(0);
   await expect(editor.getByRole('textbox', { name: 'Left bars' })).toHaveCount(0);
   await expect(editor.getByText('built-in S/R Vol defaults')).toBeVisible();
+  await expect(editor.getByText('a monthly level outranks a weekly one')).toBeVisible();
   await editor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
   await editor.getByRole('textbox', { name: 'From', exact: true }).fill('0');
   await editor.getByRole('textbox', { name: 'To', exact: true }).fill('3');
@@ -2413,20 +2437,75 @@ test('screens distance to the nearest default S/R Vol level', async ({ page }) =
     },
   ]);
 
-  await expect(page.getByRole('button', { name: 'Vol % to R 1D 0–3' })).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: 'Vol % to R 1D' })).toBeVisible();
+  // At the default floor the nearest level of any tier counts: Apple's daily one, 2% up, D4.
+  await expect(page.getByRole('button', { name: 'Vol % to R 1D+ 0–3' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Vol % to R 1D+' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Level strength 1D+' })).toBeVisible();
   await expect(page.getByRole('cell', { name: '+2.00%' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'D4', exact: true })).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Vol % to R 1D 0–3' }).click();
+  // Raising the floor to weekly ignores the daily level, so the distance is to the weekly one.
+  await page.getByRole('button', { name: 'Vol % to R 1D+ 0–3' }).click();
+  const weekly = page.getByRole('dialog', {
+    name: 'Distance to resistance (S/R Vol) % filter',
+  });
+  await weekly.getByRole('combobox', { name: 'Level strength' }).selectOption('1W');
+  await expect(weekly.getByText('daily ones are ignored')).toBeVisible();
+  await weekly.getByRole('textbox', { name: 'To', exact: true }).fill('4');
+  const weeklyRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      timeframe?: string;
+    }>;
+    return filters.some((filter) => filter.timeframe === '1W');
+  });
+  await weekly.getByRole('button', { name: 'Apply' }).click();
+  expect(
+    JSON.parse(new URL((await weeklyRequest).url()).searchParams.get('filters') ?? '[]'),
+  ).toEqual([
+    {
+      field: 'srVolumeResistanceDistance',
+      operator: 'between',
+      value: '0',
+      valueTo: '4',
+      timeframe: '1W',
+    },
+  ]);
+  await expect(page.getByRole('button', { name: 'Vol % to R 1W+ 0–4' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Level strength 1W+' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '+3.00%' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'W7', exact: true })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+
+  // Monthly only: Apple's monthly resistance is 10% away, and NVIDIA has no monthly level at all.
+  await page.getByRole('button', { name: 'Vol % to R 1W+ 0–4' }).click();
+  const monthly = page.getByRole('dialog', {
+    name: 'Distance to resistance (S/R Vol) % filter',
+  });
+  await monthly.getByRole('combobox', { name: 'Level strength' }).selectOption('1M');
+  await monthly.getByRole('textbox', { name: 'From', exact: true }).fill('-3');
+  await monthly.getByRole('textbox', { name: 'To', exact: true }).fill('12');
+  await monthly.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByRole('button', { name: 'Vol % to R 1M -3–12' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '+10.00%' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'M8', exact: true })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  // Back at the default floor, a break screen still finds the name through its daily level.
+  await page.getByRole('button', { name: 'Vol % to R 1M -3–12' }).click();
   const broken = page.getByRole('dialog', {
     name: 'Distance to resistance (S/R Vol) % filter',
   });
+  await broken.getByRole('combobox', { name: 'Level strength' }).selectOption('1D');
   await broken.getByRole('textbox', { name: 'From', exact: true }).fill('-3');
   await broken.getByRole('textbox', { name: 'To', exact: true }).fill('0');
   await broken.getByRole('button', { name: 'Apply' }).click();
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'D3', exact: true })).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toHaveCount(0);
 });
 

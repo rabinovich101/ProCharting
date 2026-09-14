@@ -505,17 +505,21 @@ const volumeSupportQuery = (from: string, to: string) =>
 
 test('a volume-scored S/R filter is served from the snapshot, not from candle history', async () => {
   const db = withTechnicals(state, {
-    AAPL: { SRVS: 99.5 },
-    MSFT: { SRVS: 99.5 },
+    AAPL: { 'SRVS@W': 99.5, 'SRVS.score@W': 7 },
+    MSFT: { 'SRVS@W': 99.5, 'SRVS.score@W': 5 },
   });
   const result = await runScan(db, volumeSupportQuery('-1', '1'), WEEKLY_OPTIONS);
 
   const projected = state.technicalReads.flatMap(([, params]) => params.slice(3) as string[]);
-  assert.ok(projected.includes('SRVS'), 'the support level is projected as a snapshot column');
+  // A weekly floor reads the weekly and monthly tiers, level and score, and never the daily one.
+  for (const column of ['SRVS@W', 'SRVS.score@W', 'SRVS@M', 'SRVR@M']) {
+    assert.ok(projected.includes(column), `${column} is projected as a snapshot column`);
+  }
+  assert.ok(!projected.includes('SRVS'), 'the daily tier is below the floor and is not read');
   assert.deepEqual(
     state.technicalReads.map(([, params]) => params[1]),
-    ['1w'],
-    'and is read from the weekly snapshot row the filter named, not the daily one',
+    ['1d'],
+    'and every tier is read from the daily snapshot row, where all three are derived',
   );
   assert.equal(
     result.coverage.localSeries.complete,
@@ -540,8 +544,8 @@ test('a thinly traded name is not hidden by the traded-value ordering', async ()
   state.metricsCount = 2;
   const db = withTechnicals(state, {
     // Only the illiquid name sits within 1% of its support level.
-    MEGA: { SRVS: 80 },
-    TINY: { SRVS: 99.5 },
+    MEGA: { 'SRVS@W': 80 },
+    TINY: { 'SRVS@W': 99.5 },
   });
 
   const result = await runScan(db, volumeSupportQuery('-1', '1'), WEEKLY_OPTIONS);

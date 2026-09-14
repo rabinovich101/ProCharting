@@ -24,13 +24,16 @@ import {
   scannerTrendlineColumn,
   scannerTrendlinePreviousColumn,
   scannerVolumeLevelColumn,
+  scannerVolumeLevelScoreColumn,
 } from '../lib/scanner';
 import {
   requiredLevelBars,
   requiredVolumeLevelBars,
   scannerLevelValues,
+  scannerVolumeLevelSnapshotValues,
   scannerVolumeLevelValues,
 } from '../lib/scannerLevels';
+import { aggregateSupportResistanceCandles } from '../../../packages/scanner-core/src/multi-timeframe-support-resistance.ts';
 import { requiredTrendlineBars, scannerTrendlineValues } from '../lib/scannerTrendlines';
 
 /** The same seeded walk the indicator tests use, so both suites argue over the same shapes. */
@@ -112,8 +115,9 @@ for (const [leftBars, rightBars] of [
   }
 }
 
-// --- S/R Vol parity: nearest level on each side from the built-in defaults -----------------
+// --- S/R Vol parity: nearest level on each side from the built-in defaults, per tier -------
 
+/** The nearest drawn level on each side, and the score its label carries (`R7·` is a 7). */
 const chartVolumeLevels = (candles: Candle[]) => {
   const computed = computeIndicatorSeries(
     {
@@ -130,40 +134,76 @@ const chartVolumeLevels = (candles: Candle[]) => {
     }
     return undefined;
   };
-  const prices = (side: 'R' | 'S') =>
+  const levels = (side: 'R' | 'S') =>
     computed.lines
       .filter((line) => line.label.startsWith(side))
-      .map((line) => finalValue(line.values))
-      .filter((value): value is number => value !== undefined);
-  const resistances = prices('R');
-  const supports = prices('S');
-  return {
-    resistance: resistances.length > 0 ? Math.min(...resistances) : undefined,
-    support: supports.length > 0 ? Math.max(...supports) : undefined,
-  };
+      .map((line) => ({
+        price: finalValue(line.values),
+        score: Number(line.label.match(/^[RS](\d+)/)?.[1]),
+      }))
+      .filter((level): level is { price: number; score: number } => level.price !== undefined);
+  const nearest = (side: 'R' | 'S') =>
+    levels(side).reduce<{ price: number; score: number } | undefined>(
+      (closest, level) =>
+        closest === undefined ||
+        (side === 'R' ? level.price < closest.price : level.price > closest.price)
+          ? level
+          : closest,
+      undefined,
+    );
+  return { resistance: nearest('R'), support: nearest('S') };
 };
 
-for (const count of [450, 700]) {
-  const candles = makeCandles(count, 314 + count);
-  const scanner = scannerVolumeLevelValues(candles, { timeframe: '1D' });
-  const chart = chartVolumeLevels(candles);
-  assert.equal(
-    scanner[scannerVolumeLevelColumn('srVolumeResistanceDistance')],
-    chart.resistance,
-    `nearest S/R Vol resistance matches the chart over ${count} bars`,
-  );
-  assert.equal(
-    scanner[scannerVolumeLevelColumn('srVolumeSupportDistance')],
-    chart.support,
-    `nearest S/R Vol support matches the chart over ${count} bars`,
-  );
+// Each tier's level set is exactly what the chart draws on that timeframe: the daily bars, or
+// the same history aggregated to weeks and months. 450 days is too young for any monthly level
+// (the indicator needs 22 monthly bars), so that tier must be absent rather than invented.
+for (const count of [450, 700, 1500]) {
+  const daily = makeCandles(count, 314 + count);
+  const snapshot = scannerVolumeLevelSnapshotValues(daily);
+  for (const tier of ['1D', '1W', '1M'] as const) {
+    const chart = chartVolumeLevels(aggregateSupportResistanceCandles(daily, tier));
+    const where = `on ${tier} over ${count} daily bars`;
+    assert.equal(
+      snapshot[scannerVolumeLevelColumn('srVolumeResistanceDistance', tier)],
+      chart.resistance?.price,
+      `nearest S/R Vol resistance matches the chart ${where}`,
+    );
+    assert.equal(
+      snapshot[scannerVolumeLevelScoreColumn('srVolumeResistanceDistance', tier)],
+      chart.resistance?.score,
+      `its score matches the chart's label ${where}`,
+    );
+    assert.equal(
+      snapshot[scannerVolumeLevelColumn('srVolumeSupportDistance', tier)],
+      chart.support?.price,
+      `nearest S/R Vol support matches the chart ${where}`,
+    );
+    assert.equal(
+      snapshot[scannerVolumeLevelScoreColumn('srVolumeSupportDistance', tier)],
+      chart.support?.score,
+      `its score matches the chart's label ${where}`,
+    );
+  }
+  if (count === 450) {
+    assert.ok(
+      Object.keys(snapshot).every((key) => !key.endsWith('@M')),
+      'a history too short for a monthly pivot yields no monthly tier',
+    );
+  }
+  if (count === 1500) {
+    assert.ok(
+      Object.keys(snapshot).some((key) => key.endsWith('@M')),
+      'a long history yields a monthly tier',
+    );
+  }
 }
 
 const weeklyVolumeCandles = makeCandles(450, 901);
 const weeklyVolume = scannerVolumeLevelValues(weeklyVolumeCandles, { timeframe: '1W' });
 assert.ok(
-  Object.keys(weeklyVolume).every((key) => key.endsWith('|1W')),
-  'S/R Vol values remain isolated by timeframe',
+  Object.keys(weeklyVolume).length > 0 &&
+    Object.keys(weeklyVolume).every((key) => key.endsWith('@W')),
+  'S/R Vol values remain isolated by tier',
 );
 assert.equal(requiredVolumeLevelBars([]), 0);
 assert.equal(requiredVolumeLevelBars([{ timeframe: '1D' }]), 400);

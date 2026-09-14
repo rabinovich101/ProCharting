@@ -94,11 +94,14 @@ export type ScannerSortKey = (typeof SCANNER_SORT_KEYS)[number];
 export type ScannerChangePercentColumn = `change|${string}`;
 /** Parameterized level sorts reconnect to the exact active filter that resolves the cell value. */
 export type ScannerLevelSort = `level:${string}`;
+/** The strength column of an S/R Vol chip sorts by the tier and score of the level it found. */
+export type ScannerLevelStrengthSort = `levelStrength:${string}`;
 export type ScannerSort =
   | ScannerSortKey
   | ScannerChangePercentColumn
   | ScannerSupertrendAgeColumn
-  | ScannerLevelSort;
+  | ScannerLevelSort
+  | ScannerLevelStrengthSort;
 export type ScannerSortDirection = 'asc' | 'desc';
 
 const SCANNER_SORT_KEYS_COVER_ALL_NUMERIC_FIELDS: Exclude<
@@ -1280,6 +1283,53 @@ export const SCANNER_VOLUME_LEVEL_FIELDS = [
 ] as const;
 export type ScannerVolumeLevelField = (typeof SCANNER_VOLUME_LEVEL_FIELDS)[number];
 
+/**
+ * The strength tiers of the S/R Vol levels, weakest first. A level is as strong as the
+ * timeframe that drew it -- a monthly level outranks any weekly one, a weekly level any daily
+ * one -- and only inside a tier does the indicator's own 1-10 score order them. All three tiers
+ * are derived from the daily history, so every stock the snapshot describes has all three.
+ */
+export const SCANNER_VOLUME_LEVEL_TIERS = SNR_TIMEFRAMES;
+export type ScannerVolumeLevelTier = (typeof SCANNER_VOLUME_LEVEL_TIERS)[number];
+export const SCANNER_DEFAULT_VOLUME_LEVEL_TIER: ScannerVolumeLevelTier = '1D';
+export const isScannerVolumeLevelTier = (value: unknown): value is ScannerVolumeLevelTier =>
+  (SCANNER_VOLUME_LEVEL_TIERS as readonly unknown[]).includes(value);
+
+/**
+ * The minimum tier a filter reads. The chip's `timeframe` is the floor, not an exact bar
+ * size: `1D` sees every level, `1W` the weekly and monthly ones, `1M` only the monthly ones,
+ * so raising it screens for stocks sitting at their stronger levels.
+ */
+export const scannerVolumeLevelTier = (filter: ScannerFieldFilter): ScannerVolumeLevelTier =>
+  isScannerVolumeLevelTier(filter.timeframe) ? filter.timeframe : SCANNER_DEFAULT_VOLUME_LEVEL_TIER;
+
+/** The tiers a filter at this floor reads, strongest first so a tie goes to the stronger level. */
+export const scannerVolumeLevelTiersFrom = (
+  tier: ScannerVolumeLevelTier,
+): ScannerVolumeLevelTier[] =>
+  SCANNER_VOLUME_LEVEL_TIERS.slice(SCANNER_VOLUME_LEVEL_TIERS.indexOf(tier)).reverse();
+
+/**
+ * One number that sorts by tier first and score second: `1xx` daily, `2xx` weekly, `3xx`
+ * monthly, the last two digits the level's own 1-10 score. `M8` is 308 and outranks `W10`, 210.
+ */
+export const scannerVolumeLevelStrength = (tier: ScannerVolumeLevelTier, score: number): number =>
+  (SCANNER_VOLUME_LEVEL_TIERS.indexOf(tier) + 1) * 100 + score;
+
+export const SCANNER_VOLUME_LEVEL_TIER_INITIALS: Record<ScannerVolumeLevelTier, string> = {
+  '1D': 'D',
+  '1W': 'W',
+  '1M': 'M',
+};
+
+/** `308` reads as `M8`; a value no tier produced reads as nothing. */
+export const formatScannerVolumeLevelStrength = (strength: number): string | undefined => {
+  const tier = SCANNER_VOLUME_LEVEL_TIERS[Math.floor(strength / 100) - 1];
+  const score = strength % 100;
+  if (!tier || !Number.isInteger(score) || score < 1 || score > 10) return undefined;
+  return `${SCANNER_VOLUME_LEVEL_TIER_INITIALS[tier]}${score}`;
+};
+
 export const SCANNER_MULTI_TIMEFRAME_LEVEL_FIELDS = [
   'srMultiTimeframeResistanceDistance',
   'srMultiTimeframeSupportDistance',
@@ -1376,14 +1426,48 @@ export const scannerLevelColumn = (
     rightBars || SCANNER_PIVOT_BARS_DEFAULT
   }${indicatorTimeframeSuffix(timeframe)}`;
 
-/** Synthetic keys for the nearest default S/R Vol levels drawn on one timeframe. */
+/**
+ * All three tiers live in the daily snapshot row, so the tier rides an `@` suffix of its own
+ * rather than the `|1W` interval suffix, which would send the read to the weekly row instead.
+ * The daily tier keeps the bare key every stored row already carries.
+ */
+const volumeLevelTierSuffix = (
+  tier: ScannerVolumeLevelTier = SCANNER_DEFAULT_VOLUME_LEVEL_TIER,
+): string =>
+  tier === SCANNER_DEFAULT_VOLUME_LEVEL_TIER ? '' : `@${SCANNER_VOLUME_LEVEL_TIER_INITIALS[tier]}`;
+
+/** Synthetic key for the nearest default S/R Vol level one tier draws on one side. */
 export const scannerVolumeLevelColumn = (
   field: ScannerVolumeLevelField,
-  timeframe?: string,
+  tier?: ScannerVolumeLevelTier,
 ): string =>
-  `${field === 'srVolumeResistanceDistance' ? 'SRVR' : 'SRVS'}${indicatorTimeframeSuffix(
-    timeframe,
-  )}`;
+  `${field === 'srVolumeResistanceDistance' ? 'SRVR' : 'SRVS'}${volumeLevelTierSuffix(tier)}`;
+
+/** The 1-10 score of that same level, so the strength of what a screen found can be shown. */
+export const scannerVolumeLevelScoreColumn = (
+  field: ScannerVolumeLevelField,
+  tier?: ScannerVolumeLevelTier,
+): string =>
+  `${field === 'srVolumeResistanceDistance' ? 'SRVR' : 'SRVS'}.score${volumeLevelTierSuffix(tier)}`;
+
+/** Every snapshot key a filter at this floor may read: both sides, level and score, per tier. */
+export const scannerVolumeLevelColumns = (tier: ScannerVolumeLevelTier): string[] =>
+  scannerVolumeLevelTiersFrom(tier).flatMap((candidate) =>
+    SCANNER_VOLUME_LEVEL_FIELDS.flatMap((field) => [
+      scannerVolumeLevelColumn(field, candidate),
+      scannerVolumeLevelScoreColumn(field, candidate),
+    ]),
+  );
+
+/** Table and export column carrying the strength (`M8`) of the level a distance chip measured. */
+export type ScannerVolumeLevelStrengthColumn = `${ScannerVolumeLevelField}:strength`;
+export const scannerVolumeLevelStrengthColumn = (
+  field: ScannerVolumeLevelField,
+): ScannerVolumeLevelStrengthColumn => `${field}:strength`;
+export const scannerVolumeLevelStrengthField = (
+  column: string,
+): ScannerVolumeLevelField | undefined =>
+  SCANNER_VOLUME_LEVEL_FIELDS.find((field) => scannerVolumeLevelStrengthColumn(field) === column);
 
 /** Both retained event levels share the chart calculation and the existing distance contract. */
 export const scannerMultiTimeframeLevelColumn = (
@@ -1729,8 +1813,9 @@ export interface ScannerLevelRequest {
   timeframe: ScannerIndicatorTimeframe;
 }
 
+/** The minimum tier a query reads; the snapshot carries every tier, so this only sizes the read. */
 export interface ScannerVolumeLevelRequest {
-  timeframe: ScannerIndicatorTimeframe;
+  timeframe: ScannerVolumeLevelTier;
 }
 
 export interface ScannerMultiTimeframeLevelRequest {
@@ -2085,14 +2170,14 @@ export const collectScannerLevelRequests = (
   return Array.from(requests.values());
 };
 
-/** S/R Vol uses the chart's shared defaults, so only its timeframe distinguishes a request. */
+/** S/R Vol uses the chart's shared defaults, so only its tier floor distinguishes a request. */
 export const collectScannerVolumeLevelRequests = (
   fieldFilters: readonly ScannerFieldFilter[] = [],
 ): ScannerVolumeLevelRequest[] => {
-  const requests = new Map<ScannerIndicatorTimeframe, ScannerVolumeLevelRequest>();
+  const requests = new Map<ScannerVolumeLevelTier, ScannerVolumeLevelRequest>();
   for (const filter of fieldFilters) {
     if (!isScannerVolumeLevelField(filter.field) || !isScannerLevelFilterActive(filter)) continue;
-    const timeframe = scannerLevelTimeframe(filter);
+    const timeframe = scannerVolumeLevelTier(filter);
     requests.set(timeframe, { timeframe });
   }
   return Array.from(requests.values());
@@ -2270,7 +2355,7 @@ export const resolveScannerLevelValue = (
           scannerTrendlineColumn(filter.field, scannerLevelTimeframe(filter), filter.trendlineOptions)
         ];
   } else {
-    level = row.technicals?.[scannerVolumeLevelColumn(filter.field, scannerLevelTimeframe(filter))];
+    level = resolveScannerVolumeLevel(row, filter)?.price;
   }
   if (typeof level !== 'number' || !Number.isFinite(level)) return undefined;
   if (!Number.isFinite(row.price) || row.price <= 0) return undefined;
@@ -2278,6 +2363,53 @@ export const resolveScannerLevelValue = (
     ? level - row.price
     : row.price - level;
   return (distance / row.price) * 100;
+};
+
+export interface ScannerVolumeLevel {
+  price: number;
+  tier: ScannerVolumeLevelTier;
+  /** The indicator's 1-10 rating of the level on its own timeframe, when the row carries it. */
+  score?: number;
+}
+
+/**
+ * The nearest S/R Vol level on the chip's side among the tiers at or above its floor.
+ *
+ * Nearest, not strongest: the chip measures how far price is from the next level in its way,
+ * and the floor is what decides how strong that level had to be to count. Tiers are visited
+ * strongest first, so two tiers quoting the same price resolve to the stronger one. A tier the
+ * row lacks -- a listing too young to print a monthly pivot -- simply does not compete.
+ */
+export const resolveScannerVolumeLevel = (
+  row: ScannerRow,
+  filter: ScannerFieldFilter,
+): ScannerVolumeLevel | undefined => {
+  if (!isScannerVolumeLevelField(filter.field)) return undefined;
+  const resistance = isScannerResistanceLevelField(filter.field);
+  let nearest: ScannerVolumeLevel | undefined;
+  for (const tier of scannerVolumeLevelTiersFrom(scannerVolumeLevelTier(filter))) {
+    const price = row.technicals?.[scannerVolumeLevelColumn(filter.field, tier)];
+    if (typeof price !== 'number' || !Number.isFinite(price)) continue;
+    if (nearest && (resistance ? price >= nearest.price : price <= nearest.price)) continue;
+    const score = row.technicals?.[scannerVolumeLevelScoreColumn(filter.field, tier)];
+    nearest = {
+      price,
+      tier,
+      ...(typeof score === 'number' && Number.isFinite(score) ? { score } : {}),
+    };
+  }
+  return nearest;
+};
+
+/** The strength (`308` for `M8`) of the level the chip measured, for the table and its sort. */
+export const resolveScannerVolumeLevelStrength = (
+  row: ScannerRow,
+  filter: ScannerFieldFilter,
+): number | undefined => {
+  const level = resolveScannerVolumeLevel(row, filter);
+  return level?.score === undefined
+    ? undefined
+    : scannerVolumeLevelStrength(level.tier, level.score);
 };
 
 /**
@@ -2499,7 +2631,7 @@ export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
     return `${filter.field}:${scannerLevelTimeframe(filter)}${scannerTrendlineOptionsSuffix(filter.trendlineOptions)}`;
   }
   if (isScannerVolumeLevelField(filter.field)) {
-    return [filter.field, scannerLevelTimeframe(filter)].join(':');
+    return [filter.field, scannerVolumeLevelTier(filter)].join(':');
   }
   if (filter.field === 'changePercent') {
     // A daily chip and a weekly chip are different conditions; the timeframe keeps them apart.
@@ -2551,6 +2683,29 @@ export const scannerSortLevelFilter = (
   );
 };
 
+const SCANNER_LEVEL_STRENGTH_SORT_PREFIX = 'levelStrength:';
+
+/** Sort key of the strength column an S/R Vol chip adds beside its distance. */
+export const scannerVolumeLevelStrengthSort = (
+  filter: ScannerFieldFilter,
+): ScannerLevelStrengthSort =>
+  `${SCANNER_LEVEL_STRENGTH_SORT_PREFIX}${scannerFilterIdentity(filter)}`;
+
+/** Reconnects a strength sort key to the active S/R Vol chip whose level it rates. */
+export const scannerSortVolumeLevelStrengthFilter = (
+  sort: string,
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+): ScannerFieldFilter | undefined => {
+  if (!sort.startsWith(SCANNER_LEVEL_STRENGTH_SORT_PREFIX)) return undefined;
+  const identity = sort.slice(SCANNER_LEVEL_STRENGTH_SORT_PREFIX.length);
+  return fieldFilters.find(
+    (filter) =>
+      isScannerVolumeLevelField(filter.field) &&
+      isScannerLevelFilterActive(filter) &&
+      scannerFilterIdentity(filter) === identity,
+  );
+};
+
 /** Runtime boundary shared by URL parsing, saved presets, and the scanner service. */
 export const isScannerSort = (
   value: unknown,
@@ -2581,7 +2736,10 @@ export const isScannerSort = (
   ) {
     return true;
   }
-  return scannerSortLevelFilter(value, fieldFilters) !== undefined;
+  return (
+    scannerSortLevelFilter(value, fieldFilters) !== undefined ||
+    scannerSortVolumeLevelStrengthFilter(value, fieldFilters) !== undefined
+  );
 };
 
 /** Drops a computed sort when its column-producing filter was removed or edited. */
@@ -2739,10 +2897,13 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
       candidate.line !== undefined
     )
       return false;
-    if (
-      candidate.timeframe !== undefined &&
-      !SCANNER_INDICATOR_TIMEFRAMES.includes(candidate.timeframe as ScannerIndicatorTimeframe)
-    )
+    // The S/R Vol timeframe is a strength floor over the three tiers the snapshot derives from
+    // daily bars; an intraday value names a tier nothing computes, so it is refused outright
+    // rather than silently read as daily.
+    const timeframes: readonly string[] = isScannerVolumeLevelField(field)
+      ? SCANNER_VOLUME_LEVEL_TIERS
+      : SCANNER_INDICATOR_TIMEFRAMES;
+    if (candidate.timeframe !== undefined && !timeframes.includes(candidate.timeframe))
       return false;
   } else if (isScannerExtremeDistanceField(field)) {
     // The window is a parameter, not a timeframe. These are wall-clock windows, so the scan's
@@ -3183,14 +3344,17 @@ export const createScannerSortValueResolver = (
   const sortChangeColumn = scannerSortChangePercentColumn(sort);
   const sortSupertrendTimeframe = scannerSortSupertrendAgeTimeframe(sort);
   const sortLevelFilter = scannerSortLevelFilter(sort, fieldFilters);
+  const sortStrengthFilter = scannerSortVolumeLevelStrengthFilter(sort, fieldFilters);
   return (row: ScannerRow) =>
     sortLevelFilter
       ? resolveScannerLevelValue(row, sortLevelFilter)
-      : sortSupertrendTimeframe
-        ? resolveScannerSupertrendAge(row, sortSupertrendTimeframe)
-        : sortChangeColumn
-          ? row.technicals?.[sortChangeColumn]
-          : row[sort as ScannerSortKey];
+      : sortStrengthFilter
+        ? resolveScannerVolumeLevelStrength(row, sortStrengthFilter)
+        : sortSupertrendTimeframe
+          ? resolveScannerSupertrendAge(row, sortSupertrendTimeframe)
+          : sortChangeColumn
+            ? row.technicals?.[sortChangeColumn]
+            : row[sort as ScannerSortKey];
 };
 
 export const applyScannerQuery = (

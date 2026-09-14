@@ -6,5 +6,6 @@ export {
   requiredLevelBars,
   requiredVolumeLevelBars,
   scannerLevelValues,
+  scannerVolumeLevelSnapshotValues,
   scannerVolumeLevelValues,
 } from '../../../packages/scanner-core/src/levels.ts';

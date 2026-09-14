@@ -69,6 +69,12 @@ import {
   isScannerSupertrendField,
   isScannerTrendlineLevelField,
   isScannerVolumeLevelField,
+  resolveScannerVolumeLevelStrength,
+  scannerVolumeLevelStrengthColumn,
+  scannerVolumeLevelStrengthSort,
+  scannerVolumeLevelTier,
+  SCANNER_VOLUME_LEVEL_TIERS,
+  type ScannerVolumeLevelTier,
   normalizeScannerSort,
   parseScannerNumber,
   parseScannerMultiTimeframePeriod,
@@ -127,6 +133,8 @@ import {
   INDICATOR_SHORT_LABELS,
   INDICATOR_TIMEFRAME_LABELS,
   INDICATOR_TIMEFRAME_SUMMARIES,
+  VOLUME_LEVEL_TIER_LABELS,
+  VOLUME_LEVEL_TIER_SUMMARIES,
   MACD_DIVERGENCE_HINTS,
   MACD_DIVERGENCE_SIGNAL_LABELS,
   PRICE_TARGETS,
@@ -1221,7 +1229,9 @@ function ScannerWorkspace() {
       return [
         label,
         levelParametersSummary(filter),
-        INDICATOR_TIMEFRAME_SUMMARIES[scannerLevelTimeframe(filter)],
+        isScannerVolumeLevelField(filter.field)
+          ? VOLUME_LEVEL_TIER_SUMMARIES[scannerVolumeLevelTier(filter)]
+          : INDICATOR_TIMEFRAME_SUMMARIES[scannerLevelTimeframe(filter)],
         suffix,
       ]
         .filter(Boolean)
@@ -1251,21 +1261,37 @@ function ScannerWorkspace() {
   const tableColumns = useMemo(() => {
     const levelColumns: ScannerTableColumn[] = activeFieldFilters
       .filter(isScannerLevelFilterActive)
-      .map((filter) => ({
-        key: filter.field as ScannerLevelField,
-        label: FILTER_RAIL_LABELS[filter.field] ?? FILTER_LABELS[filter.field],
-        sublabel: [
-          levelParametersSummary(filter),
-          INDICATOR_TIMEFRAME_SUMMARIES[scannerLevelTimeframe(filter)],
-        ]
-          .filter(Boolean)
-          .join(' '),
-        format: 'percent' as const,
-        numeric: true,
-        sort: scannerLevelSort(filter),
-        levelFilterIdentity: scannerFilterIdentity(filter),
-        resolve: (row: ScannerRow) => resolveScannerLevelValue(row, filter),
-      }));
+      .flatMap((filter): ScannerTableColumn[] => {
+        const timeframe = isScannerVolumeLevelField(filter.field)
+          ? VOLUME_LEVEL_TIER_SUMMARIES[scannerVolumeLevelTier(filter)]
+          : INDICATOR_TIMEFRAME_SUMMARIES[scannerLevelTimeframe(filter)];
+        const distance: ScannerTableColumn = {
+          key: filter.field as ScannerLevelField,
+          label: FILTER_RAIL_LABELS[filter.field] ?? FILTER_LABELS[filter.field],
+          sublabel: [levelParametersSummary(filter), timeframe].filter(Boolean).join(' '),
+          format: 'percent' as const,
+          numeric: true,
+          sort: scannerLevelSort(filter),
+          levelFilterIdentity: scannerFilterIdentity(filter),
+          resolve: (row: ScannerRow) => resolveScannerLevelValue(row, filter),
+        };
+        if (!isScannerVolumeLevelField(filter.field)) return [distance];
+        // An S/R Vol distance says how far the level is; this says how strong it is, so a
+        // screen for "at a level" can be ordered by the levels worth acting on.
+        return [
+          distance,
+          {
+            key: scannerVolumeLevelStrengthColumn(filter.field),
+            label: 'Level strength',
+            sublabel: timeframe,
+            format: 'levelStrength' as const,
+            numeric: true,
+            sort: scannerVolumeLevelStrengthSort(filter),
+            levelFilterIdentity: scannerFilterIdentity(filter),
+            resolve: (row: ScannerRow) => resolveScannerVolumeLevelStrength(row, filter),
+          },
+        ];
+      });
     const requestedSupertrendTimeframes = new Set(
       activeFieldFilters
         .filter(
@@ -2014,17 +2040,17 @@ function ScannerWorkspace() {
                       {isScannerVolumeLevelField(editingField) && (
                         <div className={styles.indicatorParameters} aria-label="S/R Vol parameters">
                           <label className={styles.parameterField}>
-                            <span>Timeframe</span>
+                            <span>Level strength</span>
                             <select
-                              aria-label="Timeframe"
+                              aria-label="Level strength"
                               value={editingTimeframe}
                               onChange={(event) =>
-                                setEditingTimeframe(event.target.value as ScannerIndicatorTimeframe)
+                                setEditingTimeframe(event.target.value as ScannerVolumeLevelTier)
                               }
                             >
-                              {SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => (
-                                <option key={timeframe} value={timeframe}>
-                                  {INDICATOR_TIMEFRAME_LABELS[timeframe]}
+                              {SCANNER_VOLUME_LEVEL_TIERS.map((tier) => (
+                                <option key={tier} value={tier}>
+                                  {VOLUME_LEVEL_TIER_LABELS[tier]}
                                 </option>
                               ))}
                             </select>
@@ -2546,10 +2572,18 @@ function ScannerWorkspace() {
                               {isScannerResistanceLevelField(editingField)
                                 ? 'resistance above'
                                 : 'support below'}{' '}
-                              the last bar, rebuilt from{' '}
-                              {INDICATOR_TIMEFRAME_SUMMARIES[editingTimeframe]} OHLCV bars with the
-                              built-in S/R Vol defaults. Positive means the level is still ahead;
-                              negative means price already crossed it.
+                              the last bar. Levels are drawn on daily, weekly and monthly bars with
+                              the built-in S/R Vol defaults and ranked by strength: a monthly level
+                              outranks a weekly one, a weekly level a daily one, and inside a
+                              timeframe the indicator&apos;s own 1-10 score decides.{' '}
+                              {editingTimeframe === '1M'
+                                ? 'Only monthly levels count here.'
+                                : editingTimeframe === '1W'
+                                  ? 'Weekly and monthly levels count here; daily ones are ignored.'
+                                  : 'Every level counts here; raise the strength to keep only the stronger ones.'}{' '}
+                              Positive means the level is still ahead; negative means price already
+                              crossed it. The results show each match&apos;s level strength, M8
+                              being a monthly level rated 8.
                             </p>
                           )}
                           {isScannerTrendlineLevelField(editingField) && (

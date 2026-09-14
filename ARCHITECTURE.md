@@ -2567,9 +2567,11 @@ cached against the exact series they came from — symbol, timeframe, bar count 
 a repeated scan or the next page recomputes nothing.
 
 Supertrend (`STD`/`STA`), the MACD pivot divergence (`MPD`) and the volume-scored S/R levels
-(`SRVS`/`SRVR`) deliberately do **not** live here. Their periods are fixed constants with no
-filter-facing parameter, so they are precomputed into the snapshot under the exact keys the matchers
-read and reach the whole universe. This was not a performance tidy-up. Evaluated per scan they were
+(`SRVS`/`SRVR`, with their weekly and monthly tiers) deliberately do **not** live here. Their periods
+are fixed constants with no filter-facing parameter, so they are precomputed into the snapshot under
+the exact keys the matchers read and reach the whole universe. The first two are computed in
+`computeSeriesMetrics` from the row's own interval; the S/R Vol tiers sit beside the default SNR
+levels in the snapshot worker, because all three are derived from the complete daily history. This was not a performance tidy-up. Evaluated per scan they were
 subject to the candidate cap, which is ordered by traded value — and that cap does not sample the
 market, it biases it. A bullish divergence lives in beaten-down, thinly traded names, so "MACD
 Divergence buy" returned nothing across the whole market while "sell" returned matches. Volume-scored
@@ -4583,7 +4585,7 @@ than the chart's Yahoo feed (which starts ~5 years back), so the scanner can con
 pivot the monthly chart has no room to draw — AAPL's 182.94 is a real bar high in both, but
 only Alpaca carries the 15 months to its left that confirm it.
 
-### S/R Vol levels: nearest volume-ranked support and resistance
+### S/R Vol levels: nearest volume-ranked support and resistance, ranked by timeframe
 
 `srVolumeResistanceDistance` and `srVolumeSupportDistance` apply the same signed-distance
 contract to the chart's `sr-volume` indicator: positive while the nearest drawn resistance is
@@ -4597,17 +4599,47 @@ The calculation is local because TradingView has no scanner column for these lev
 catalog and scanner share `VOLUME_SUPPORT_RESISTANCE_DEFAULTS` (10-bar pivots, eight levels,
 minimum score 1, 300-bar window, 0.5% merge distance, 30% Fibonacci confirmation), so changing a
 computational default cannot move one surface without the other. The scanner intentionally exposes
-timeframe only: the compact filter uses the built-in indicator as shipped rather than introducing
-six more scanner-only parameter fields. Values ride under `SRVR` / `SRVS`, with the usual suffix
-for non-daily series (`SRVR|1W`), and cost no TradingView dynamic-column budget.
+no indicator parameter: the compact filter uses the built-in indicator as shipped rather than
+introducing six more scanner-only parameter fields.
 
-Each requested timeframe fetches 400 complete Alpaca candles: the 300-bar scoring window plus 100
-earlier bars so Wilder ATR is settled at the start of that window. S/R Vol joins the same
-`resolveScannerLocalSeries` pass as slopes and S/R Breaks, sharing candidate narrowing, cache,
-timeframe grouping, background warming, export preflight, retries, and cancellation. The parity
-cases in `tests/scanner-levels.test.mts` run identical seeded OHLCV through the scanner resolver and
-`computeIndicatorSeries('sr-volume')`, then assert the nearest resistance/support match the chart's
-drawn lines.
+**Three strength tiers, one row.** A level is as strong as the timeframe that drew it: a monthly
+level outranks any weekly one and a weekly level any daily one, and only inside a tier does the
+indicator's own 1-10 score order them. That is the ranking traders apply by hand, and it is what the
+published practice on level strength agrees on (touches, volume at the level, the timeframe it
+appears on, confluence). The snapshot worker runs the unchanged indicator three times per stock on
+the complete daily history: on the daily bars, and on their weekly and monthly aggregation through
+`aggregateSupportResistanceCandles`, the SNR filter's own path. Deriving the higher tiers from daily
+bars rather than reading the lake's native weekly and monthly series is deliberate, for the reason
+the default SNR levels do it: those series cover a fraction of the universe, and a strength screen
+that only sees the stocks with native weekly bars is not screening the market. Each tier's level set
+is exactly what the chart draws on that timeframe from the same bars; the one way the two can
+differ is history, since the monthly chart's provider feed starts later than the lake does.
+
+The chip's `timeframe` is the **strength floor**, not a bar size: `1D` reads all three tiers, `1W`
+the weekly and monthly ones, `1M` only the monthly ones, and the distance is measured to the nearest
+level on the chip's side among the tiers at or above the floor (`resolveScannerVolumeLevel`, tiers
+visited strongest first so a tie resolves to the stronger one). Nearest, not strongest, because the
+chip asks how far the next level in price's way is; raising the floor is how a screen asks for that
+level to be a strong one. A saved `1W` chip therefore now sees monthly levels too, and an intraday
+timeframe is refused at validation because no such tier exists. Every tier rides the daily row:
+`SRVR` / `SRVS` are the daily tier (the bare keys every stored row already carried), `SRVR@W` /
+`SRVS@W` and `SRVR@M` / `SRVS@M` the others, and `SRVR.score`, `SRVR.score@W`, ... the matched
+level's 1-10 score. The `@` tier suffix is not the `|1W` interval suffix on purpose:
+`parseTechnicalColumn` would send that read to the weekly snapshot row. `scannerVolumeLevelColumns`
+projects both sides, level and score, for every tier a floor reads, so a weekly floor still costs
+one read of the daily row. The tiers were added under `scanner-v8` with v7 compatible, so during the
+rollout an old row answers a default chip from its daily tier alone and a weekly or monthly floor
+matches it only once the worker has re-stamped it.
+
+The results table carries the strength beside the distance: each S/R Vol chip adds a `Level
+strength` column reading `M8`, `W6`, `D9` (tier initial and score), sortable through
+`levelStrength:<identity>` on the same resolver, encoded as `tier x 100 + score` so a sort orders
+tier first and score second. The parity cases in `tests/scanner-levels.test.mts` run identical
+seeded OHLCV through `scannerVolumeLevelSnapshotValues` and `computeIndicatorSeries('sr-volume')` on
+each tier's aggregation, and assert the nearest resistance and support and their scores match the
+chart's drawn lines, including a history too young to print any monthly level. Verified on the
+local lake on 2026-09-14: six stocks, three tiers each, every stored level and score identical to
+the chart indicator run on the same candles.
 
 ### Auto Trend Lines: how far price is from a sloped line, and the bar it breaks
 
@@ -4632,7 +4664,7 @@ point-in-time investment backtests.
 `trendlineResistanceDistance` and `trendlineSupportDistance` extend the same signed-distance
 contract to the chart's `auto-trend-lines` overlay, so a trend-line setup can be screened for
 rather than only recognised on a chart already open. Positive means the line is still ahead of
-price, negative that price is through it. Like S/R Vol the scanner exposes **timeframe only** and
+price, negative that price is through it. Like S/R Vol the scanner exposes **no geometry** and
 runs `calculateAutomaticTrendLines` on `AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS` exactly as the chart
 ships them, so the filter always quotes the line a default chart draws and one geometry serves every
 chip on a timeframe. The one place the two diverge is a broken structure: the chart keeps it on

@@ -1,15 +1,20 @@
 import {
   SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_MAX_SUPERTREND_AGE,
+  SCANNER_VOLUME_LEVEL_FIELDS,
   collectScannerSupertrendRequests,
+  formatScannerVolumeLevelStrength,
   isScannerLevelField,
   resolveScannerLevelValue,
   resolveScannerSupertrendAge,
   resolveScannerSupertrendDirection,
+  resolveScannerVolumeLevelStrength,
   scannerChangePercentColumn,
   scannerFilterIdentity,
   scannerSupertrendAgeColumn,
   scannerSupertrendDirectionColumn,
+  scannerVolumeLevelStrengthColumn,
+  scannerVolumeLevelStrengthField,
   type ScannerAssetGroup,
   type ScannerChangePercentColumn,
   type ScannerFieldFilter,
@@ -17,6 +22,7 @@ import {
   type ScannerRow,
   type ScannerSort,
   type ScannerSupertrendColumn,
+  type ScannerVolumeLevelStrengthColumn,
 } from '@/lib/scanner';
 
 export const SCANNER_ASSET_LABELS: Record<ScannerAssetGroup, string> = {
@@ -31,6 +37,7 @@ export const SCANNER_TABLE_VALUE_FORMATS = [
   'change',
   'compact',
   'compactCurrency',
+  'levelStrength',
   'percent',
   'price',
   'ratio',
@@ -42,7 +49,12 @@ export const SCANNER_TABLE_VALUE_FORMATS = [
 export type ScannerTableValueFormat = (typeof SCANNER_TABLE_VALUE_FORMATS)[number];
 
 export interface ScannerTableColumn {
-  key: keyof ScannerRow | ScannerLevelField | ScannerSupertrendColumn | ScannerChangePercentColumn;
+  key:
+    | keyof ScannerRow
+    | ScannerLevelField
+    | ScannerVolumeLevelStrengthColumn
+    | ScannerSupertrendColumn
+    | ScannerChangePercentColumn;
   label: string;
   sublabel?: string;
   format: ScannerTableValueFormat;
@@ -247,6 +259,13 @@ for (const timeframe of SCANNER_INDICATOR_TIMEFRAMES) {
   });
 }
 
+// The strength column an S/R Vol chip adds beside its distance is reconnected to that chip the
+// way the distance column is, through the filter identity, because the tier floor it reads is
+// the chip's own.
+for (const field of SCANNER_VOLUME_LEVEL_FIELDS) {
+  exportColumnKeys.add(scannerVolumeLevelStrengthColumn(field));
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -330,6 +349,7 @@ export const formatScannerTableValue = (row: ScannerRow, column: ScannerTableCol
       ? `${SCANNER_MAX_SUPERTREND_AGE}+`
       : Math.trunc(value).toLocaleString('en-US');
   }
+  if (column.format === 'levelStrength') return formatScannerVolumeLevelStrength(value) ?? '—';
   return value.toLocaleString('en-US', { maximumFractionDigits: 2 });
 };
 
@@ -414,6 +434,18 @@ export const parseScannerExportColumns = (
       if (!filter || filter.field !== key) return null;
       column.levelFilterIdentity = entry.levelFilterIdentity;
       column.resolve = (row) => resolveScannerLevelValue(row, filter);
+    }
+
+    const strengthField = scannerVolumeLevelStrengthField(key);
+    if (strengthField) {
+      if (typeof entry.levelFilterIdentity !== 'string' || entry.format !== 'levelStrength') {
+        return null;
+      }
+      const filter = filtersByIdentity.get(entry.levelFilterIdentity);
+      if (!filter || filter.field !== strengthField) return null;
+      column.format = 'levelStrength';
+      column.levelFilterIdentity = entry.levelFilterIdentity;
+      column.resolve = (row) => resolveScannerVolumeLevelStrength(row, filter);
     }
 
     columns.push(column);

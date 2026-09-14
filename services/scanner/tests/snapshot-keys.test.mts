@@ -6,6 +6,7 @@ import {
   SCANNER_ALGO_VERSION,
   scannerDefaultMultiTimeframeLevelValues,
   scannerTrendlineSnapshotValues,
+  scannerVolumeLevelSnapshotValues,
   type Candle,
 } from '../../../packages/scanner-core/src/index.ts';
 import { computeSeriesMetrics } from '../src/metrics.ts';
@@ -23,7 +24,8 @@ import { AAPL_DAILY_BARS } from './fixtures/aapl-daily.ts';
  *    re-enqueued and never gains the new key. On a closed market that reaches no symbol at all, and
  *    the filter reading it returns zero rows with nothing logged anywhere.
  *  - The volume-scored S/R levels moved into the snapshot, adding `SRVS`/`SRVR` for the same
- *    reason and with the same result.
+ *    reason and with the same result. Their weekly and monthly tiers (`SRVS@W`, `SRVS@M`) and
+ *    scores (`SRVS.score`) were added under a bump, which is what this list is for.
  *  - An Auto Trend Line settings set lost its sweep and stayed dark for good (fixed 2026-09-14).
  *
  * The first two are what this test catches, and it catches them at the only moment anyone is
@@ -37,7 +39,7 @@ const SNAPSHOT_KEYS = {
    * The version the list below was captured at. A key set that changed without this changing is a
    * rollout that reaches no existing row; see `packages/scanner-core/src/version.ts`.
    */
-  version: 'scanner-v7',
+  version: 'scanner-v8',
   keys: [
   'ADX', 'ADX+DI', 'ADX+DI[1]', 'ADX-DI', 'ADX-DI[1]', 'ADX[1]', 'ATLOK', 'ATR', 'ATR[1]',
   'BB.basis', 'BB.basis[1]', 'BB.basis_50', 'BB.basis_50[1]', 'BB.lower', 'BB.lower[1]',
@@ -68,7 +70,9 @@ const SNAPSHOT_KEYS = {
   'SMA300[1]', 'SMA30[1]', 'SMA34', 'SMA34[1]', 'SMA3[1]', 'SMA40', 'SMA40[1]', 'SMA5', 'SMA50',
   'SMA50[1]', 'SMA55', 'SMA55[1]', 'SMA5[1]', 'SMA6', 'SMA60', 'SMA60[1]', 'SMA6[1]', 'SMA7',
   'SMA75', 'SMA75[1]', 'SMA7[1]', 'SMA8', 'SMA89', 'SMA89[1]', 'SMA8[1]', 'SMA9', 'SMA9[1]',
-  'SNRR@34', 'SNRR@34|1M', 'SNRR@34|1W', 'SNRS@34', 'SNRS@34|1M', 'SNRS@34|1W', 'SRVR', 'SRVS',
+  'SNRR@34', 'SNRR@34|1M', 'SNRR@34|1W', 'SNRS@34', 'SNRS@34|1M', 'SNRS@34|1W', 'SRVR',
+  'SRVR.score', 'SRVR.score@M', 'SRVR.score@W', 'SRVR@M', 'SRVR@W', 'SRVS', 'SRVS.score',
+  'SRVS.score@M', 'SRVS.score@W', 'SRVS@M', 'SRVS@W',
   'STA', 'STD', 'Stoch.D', 'Stoch.D[1]', 'Stoch.D_14_1_3', 'Stoch.D_14_1_3[1]', 'Stoch.D_5_3_3',
   'Stoch.D_5_3_3[1]', 'Stoch.D_6_3_3', 'Stoch.D_6_3_3[1]', 'Stoch.D_8_3_3', 'Stoch.D_8_3_3[1]',
   'Stoch.K', 'Stoch.K[1]', 'Stoch.K_14_1_3', 'Stoch.K_14_1_3[1]', 'Stoch.K_5_3_3',
@@ -84,14 +88,17 @@ const SNAPSHOT_KEYS = {
  * A long, deterministic series, because a key is only written when there is enough history to
  * compute it -- the deepest window here is 300 bars and the extremes span a year. Real bars are
  * tiled with a slow drift rather than invented, so pivots, ranges and volumes stay well formed and
- * every conditional key is actually reached. The values are never asserted; only which keys exist.
+ * every conditional key is actually reached. The drift is one full cycle, up and back down, so
+ * the last close sits inside the range of the years before it: the monthly S/R Vol tier is only
+ * written on a side that has a level there, and a series ending at its own high has no monthly
+ * resistance to write. The values are never asserted; only which keys exist.
  */
 const DAY = 86_400_000;
 
 const syntheticDailySeries = (bars: number): Candle[] =>
   Array.from({ length: bars }, (_, index) => {
     const bar = AAPL_DAILY_BARS[index % AAPL_DAILY_BARS.length];
-    const drift = 1 + (index - bars / 2) / (bars * 3.33);
+    const drift = 1 + 0.2 * Math.sin((index / bars) * Math.PI * 2);
     return {
       time: AAPL_DAILY_BARS[0][0] + index * DAY,
       open: bar[1] * drift,
@@ -117,6 +124,7 @@ const snapshotRowKeys = (candles: Candle[]): string[] => {
   const written = {
     ...metrics.values,
     ...scannerDefaultMultiTimeframeLevelValues(candles),
+    ...scannerVolumeLevelSnapshotValues(candles),
     ...scannerTrendlineSnapshotValues(candles, [AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS]),
   };
   return [

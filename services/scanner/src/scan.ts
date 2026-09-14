@@ -21,7 +21,7 @@ import {
   scannerTrendlineColumns,
   scannerTrendlineOptionsSuffix,
   scannerTrendlineReadyColumn,
-  scannerVolumeLevelColumn,
+  scannerVolumeLevelColumns,
   normalizeAutomaticTrendLineOptions,
   type AutomaticTrendLineOptions,
   type ScannerQuery,
@@ -215,16 +215,15 @@ const collectPrecomputedSupertrendColumns = (
 };
 
 /**
- * The volume-scored S/R columns one query needs. Both sides ride on every request because the
- * snapshot computes them in one pass, and asking for the one the filter names costs the same read.
+ * The volume-scored S/R columns one query needs: every tier at or above the chip's floor, both
+ * sides, level and score. They all live in the daily row, so a weekly floor still costs one read.
  */
 const collectPrecomputedVolumeLevelColumns = (
   fieldFilters: ScannerQuery['fieldFilters'],
 ): string[] => {
   const columns = new Set<string>();
   for (const request of collectScannerVolumeLevelRequests(fieldFilters)) {
-    columns.add(scannerVolumeLevelColumn('srVolumeSupportDistance', request.timeframe));
-    columns.add(scannerVolumeLevelColumn('srVolumeResistanceDistance', request.timeframe));
+    for (const column of scannerVolumeLevelColumns(request.timeframe)) columns.add(column);
   }
   return [...columns];
 };
