@@ -23,6 +23,10 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 120_000,
     env: {
+      // Its own build directory, so an e2e run and a dev server on another port stop
+      // overwriting each other's manifests in `.next`. Set here rather than only in
+      // `pretest:e2e` so a bare `playwright test` gets it too.
+      NEXT_DIST_DIR: '.next-e2e',
       NEXT_PUBLIC_SUPABASE_ANON_KEY: '',
       // Give the browser a real GoTrue client so specs can hand it a session and
       // clear the account walls (`AuthGate`, the guest timeframe/indicator locks).

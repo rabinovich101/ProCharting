@@ -17,6 +17,8 @@
 
 # next.js
 /.next/
+# The e2e flow's own build directory, so it cannot clobber a running dev server's.
+/.next-e2e/
 /out/
 
 # production
