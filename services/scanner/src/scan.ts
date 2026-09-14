@@ -19,6 +19,7 @@ import {
   scannerSupertrendDirectionColumn,
   scannerSupertrendTimeframes,
   scannerTrendlineColumns,
+  scannerTrendlineOptionsSuffix,
   scannerTrendlineReadyColumn,
   scannerVolumeLevelColumn,
   normalizeAutomaticTrendLineOptions,
@@ -34,6 +35,7 @@ import { refineScannerRows, type RefineCoverage } from './refine.ts';
 import { clearScannerCustomExtremeCache, enrichScannerCustomExtremes } from './price-extremes.ts';
 import { loadScannerBaseRows, loadScannerTechnicals } from './rows.ts';
 import {
+  claimTrendlineSweep,
   enqueueTrendlineSweep,
   registerTrendlineSettingSets,
   trendlineSetKey,
@@ -60,6 +62,8 @@ export interface ScanOptions {
   trendlineMaxSets: number;
   /** How long an unused settings set stays in the snapshot before it stops being refreshed. */
   trendlineSettingsTtlMs: number;
+  /** How long a claimed trend-line sweep suppresses the next claim for the same settings set. */
+  trendlineSweepRetryMs: number;
   /** The widest history a settings set may ask the snapshot for; past it the set stays per-scan. */
   trendlineSnapshotMaxBars: number;
 }
@@ -270,20 +274,47 @@ const registerScanTrendlineSettings = async (
   }
   const served = new Set<string>();
   for (const [interval, sets] of byInterval) {
-    const { registered, active } = await registerTrendlineSettingSets(db, venue, interval, sets, {
+    const { active } = await registerTrendlineSettingSets(db, venue, interval, sets, {
       maxSets: options.trendlineMaxSets,
       idleTtlMs: options.trendlineSettingsTtlMs,
     });
     for (const signature of active) served.add(`${interval}${signature}`);
-    // A set nothing has computed yet has to reach every series, not only the ones whose candles
-    // happen to move next. On a closed market that difference is the whole universe. Repeated
-    // sweeps cost no more than one: the refresh queue is keyed by the series, so it coalesces.
-    if (registered.length > 0) await enqueueTrendlineSweep(db, venue, interval);
   }
   return requests.filter((request) => {
     const interval = SCANNER_TIMEFRAME_TO_INTERVAL[request.timeframe];
     return interval !== undefined && served.has(trendlineSetKey(interval, request.options));
   });
+};
+
+/**
+ * Asks for a full-interval sweep of the settings sets this scan found values missing for.
+ *
+ * A set nothing has computed yet has to reach every series, not only the ones whose candles happen
+ * to move next -- on a closed market that difference is the whole universe. The trigger is the
+ * snapshot's own state rather than the registry row being new, which is what makes it self-healing:
+ * a sweep lost to a restart, to a worker lease, or to the drain loop's settings cache leaves rows
+ * without the ready marker, and the next scan that sees them asks again. `claimTrendlineSweep`
+ * bounds how often that can happen, and the enqueue itself coalesces on the queue's primary key,
+ * so a sweep already draining absorbs a repeat at no cost.
+ */
+const sweepPendingTrendlineSettings = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  requests: readonly ScannerTrendlineRequest[],
+  retryMs: number,
+): Promise<void> => {
+  const byInterval = new Map<Interval, Set<string>>();
+  for (const request of requests) {
+    const interval = SCANNER_TIMEFRAME_TO_INTERVAL[request.timeframe];
+    if (interval === undefined) continue;
+    const signatures = byInterval.get(interval) ?? new Set<string>();
+    signatures.add(scannerTrendlineOptionsSuffix(request.options ?? {}));
+    byInterval.set(interval, signatures);
+  }
+  for (const [interval, signatures] of byInterval) {
+    const claimed = await claimTrendlineSweep(db, venue, interval, [...signatures], retryMs);
+    if (claimed.length > 0) await enqueueTrendlineSweep(db, venue, interval);
+  }
 };
 
 /**
@@ -431,14 +462,31 @@ export const runScan = async (
   // separates that from a stock the geometry searched and found no line on: without it a filling
   // sweep would read as "no matches" instead of "not searched yet".
   const trendlineCandidates = trendlineRequests.length === 0 ? [] : candidatesWithoutLocalFilters();
+  const unreadyTrendlineRequests = trendlineRequests.filter((request) =>
+    trendlineCandidates.some(
+      (row) =>
+        !Number.isFinite(
+          row.technicals?.[scannerTrendlineReadyColumn(request.timeframe, request.options)],
+        ),
+    ),
+  );
   const trendlinePending = trendlineCandidates.filter((row) =>
-    trendlineRequests.some(
+    unreadyTrendlineRequests.some(
       (request) =>
         !Number.isFinite(
           row.technicals?.[scannerTrendlineReadyColumn(request.timeframe, request.options)],
         ),
     ),
   ).length;
+  // Rows without the marker are the only evidence that a set's sweep has not reached the whole
+  // interval, so they are what asks for the next one. This is the self-healing half of the
+  // registry: the sweep is claimed from observed state, never from the registry row being new.
+  await sweepPendingTrendlineSettings(
+    db,
+    options.venue,
+    unreadyTrendlineRequests,
+    options.trendlineSweepRetryMs,
+  );
   const trendlineCoverage: RefineCoverage = {
     candidates: trendlineCandidates.length,
     evaluated: trendlineCandidates.length - trendlinePending,

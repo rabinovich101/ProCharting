@@ -48,6 +48,29 @@ export interface SeriesKey {
 }
 
 /**
+ * A claimed series, carrying the queue generation it was claimed at.
+ *
+ * The queue entry is the request to recompute a series, and it is re-raised while a worker holds
+ * the lease: the ingestion trigger does it on every new candle, `enqueueStaleSeries` on a version
+ * rollout, `enqueueTrendlineSweep` on a new settings set. Each moves `enqueued_at`. Completing the
+ * claim by deleting the row regardless would throw those requests away along with the one that was
+ * actually served -- a candle that landed mid-snapshot would never be snapshotted, and a settings
+ * set would stay dark for exactly the series a worker happened to be holding. Matching the stamp on
+ * delete is what keeps a re-raised request in the queue.
+ */
+export interface ClaimedSeries extends SeriesKey {
+  /** `enqueued_at` as it stood at the claim, in the exact text form the delete compares against. */
+  enqueuedAt: string;
+}
+
+/**
+ * One rendering of `enqueued_at` used by both the claim and the completion, so the two can never
+ * disagree about a value. Explicitly UTC and explicitly microsecond, because `timestamptz::text`
+ * renders in the session's time zone and a round trip through it would depend on that setting.
+ */
+const QUEUE_STAMP = `to_char(queue.enqueued_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+/**
  * Claims a batch of dirty series. `for update skip locked` is what lets more than one worker (or
  * more than one replica) drain the same queue without coordinating: a row another worker is already
  * holding is stepped over rather than waited on.
@@ -60,7 +83,7 @@ export const claimRefreshBatch = async (
   intervals: readonly string[],
   limit: number,
   leaseMs: number,
-): Promise<SeriesKey[]> => {
+): Promise<ClaimedSeries[]> => {
   const result = await db.query(
     `update public.scanner_refresh_queue as queue
         set locked_until = now() + make_interval(secs => $3::double precision),
@@ -77,22 +100,35 @@ export const claimRefreshBatch = async (
       where queue.venue = claimed.venue
         and queue.symbol = claimed.symbol
         and queue.interval = claimed.interval
-      returning queue.venue, queue.symbol, queue.interval`,
+      returning queue.venue, queue.symbol, queue.interval, ${QUEUE_STAMP} as "enqueuedAt"`,
     [intervals, limit, leaseMs / 1_000],
   );
-  return result.rows as SeriesKey[];
+  return result.rows as ClaimedSeries[];
 };
 
-/** A series whose snapshot is current is off the queue entirely. */
-export const completeRefresh = async (db: DbQueryExecutor, keys: readonly SeriesKey[]): Promise<void> => {
-  if (keys.length === 0) return;
+/**
+ * A series whose snapshot is current is off the queue entirely -- unless its request was re-raised
+ * while the claim was held, in which case the row stays and is claimed again. See `ClaimedSeries`.
+ */
+export const completeRefresh = async (
+  db: DbQueryExecutor,
+  claimed: readonly ClaimedSeries[],
+): Promise<void> => {
+  if (claimed.length === 0) return;
   await db.query(
     `delete from public.scanner_refresh_queue as queue
-      using unnest($1::text[], $2::text[], $3::text[]) as done(venue, symbol, interval)
+      using unnest($1::text[], $2::text[], $3::text[], $4::text[])
+              as done(venue, symbol, interval, enqueued_at)
       where queue.venue = done.venue
         and queue.symbol = done.symbol
-        and queue.interval = done.interval`,
-    [keys.map((k) => k.venue), keys.map((k) => k.symbol), keys.map((k) => k.interval)],
+        and queue.interval = done.interval
+        and ${QUEUE_STAMP} = done.enqueued_at`,
+    [
+      claimed.map((k) => k.venue),
+      claimed.map((k) => k.symbol),
+      claimed.map((k) => k.interval),
+      claimed.map((k) => k.enqueuedAt),
+    ],
   );
 };
 

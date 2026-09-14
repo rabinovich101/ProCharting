@@ -25,6 +25,7 @@ const OPTIONS = {
   refineMaxCandidates: 2_000,
   trendlineMaxSets: 4,
   trendlineSettingsTtlMs: 7 * 24 * 3_600_000,
+  trendlineSweepRetryMs: 5 * 60_000,
   trendlineSnapshotMaxBars: 2_000,
 };
 
@@ -44,6 +45,8 @@ interface FakeState {
   writes: Array<[string, unknown[]]>;
   /** Trend-line settings sets the registry holds, as the scan's own writes left them. */
   registry: Array<{ signature: string; options: Record<string, number> }>;
+  /** Signatures whose sweep has already been claimed, i.e. whose `swept_at` is set. */
+  swept: Set<string>;
   metricsWatermark: string | null;
   metricsCount: number;
   fundamentalsWatermark: string | null;
@@ -104,6 +107,15 @@ const fakeDb = (state: FakeState) =>
         text.includes('insert into public.scanner_refresh_queue')
       ) {
         state.writes.push([text, params]);
+        // The sweep claim, which is what decides whether an interval is re-queued. Modelled as the
+        // statement is: a signature is handed back exactly once, because claiming stamps it.
+        if (text.includes('update public.scanner_trendline_settings')) {
+          const claimed = (params[2] as string[]).filter(
+            (signature) => !state.swept.has(signature),
+          );
+          for (const signature of claimed) state.swept.add(signature);
+          return { rows: claimed.map((signature) => ({ signature })), rowCount: claimed.length };
+        }
         if (!text.includes('insert into public.scanner_trendline_settings')) {
           return { rows: [], rowCount: 0 };
         }
@@ -166,6 +178,7 @@ beforeEach(() => {
     technicals: {},
     writes: [],
     registry: [],
+    swept: new Set(),
     metricsWatermark: '2026-01-01T00:00:00.000Z',
     metricsCount: 2,
     fundamentalsWatermark: '2026-01-01T00:00:00.000Z',
@@ -698,8 +711,9 @@ test('a trend-line scan reads the snapshot rather than rebuilding geometry per r
   assert.equal(result.coverage.localSeries.candidates, 2);
 });
 
-test('the settings a scan names are registered, and a new set sweeps its interval', async () => {
-  state.technicals = { AAPL: { ATLOK: 1 }, MSFT: { ATLOK: 1 } };
+test('the settings a scan names are registered, and a set with no values sweeps its interval', async () => {
+  // No ready marker anywhere: nothing has computed this set for any series.
+  state.technicals = {};
   await runScan(fakeDb(state), trendlineQuery(), OPTIONS);
   const register = state.writes.find(([text]) =>
     text.includes('insert into public.scanner_trendline_settings'),
@@ -709,6 +723,41 @@ test('the settings a scan names are registered, and a new set sweeps its interva
   assert.ok(
     state.writes.some(([text]) => text.includes('insert into public.scanner_refresh_queue')),
     'a set with no values anywhere has to reach every series, not only the ones that move next',
+  );
+});
+
+test('a set whose sweep was lost is swept again, because the registry row is not the evidence', async () => {
+  // The registry row already exists and has been swept for once -- the state every scan after the
+  // first one sees. Rows are still missing the marker, which is the only evidence that the sweep
+  // did not finish the interval: a restart between the two statements, a worker lease swallowing
+  // the enqueue, the drain loop's five-second settings cache. Deriving the sweep from "is this row
+  // new" answered no here, and the set stayed dark for good.
+  state.registry = [{ signature: '', options: {} }];
+  state.technicals = { AAPL: { ATLOK: 1, ATLS: 99 } };
+  const first = await runScan(fakeDb(state), trendlineQuery(), OPTIONS);
+  assert.equal(first.coverage.localSeries.complete, false, 'MSFT never got the set');
+  assert.ok(
+    state.writes.some(([text]) => text.includes('insert into public.scanner_refresh_queue')),
+    'the snapshot still missing values is what has to ask for the next sweep',
+  );
+
+  // ...and the claim is exclusive, so the next page of the same scan does not sweep again.
+  state.writes = [];
+  await runScan(fakeDb(state), trendlineQuery(), OPTIONS);
+  assert.equal(
+    state.writes.some(([text]) => text.includes('insert into public.scanner_refresh_queue')),
+    false,
+    'every page of every scan re-queueing the universe would drown the refresh worker',
+  );
+});
+
+test('a set the snapshot already carries everywhere never sweeps again', async () => {
+  state.technicals = { AAPL: { ATLOK: 1 }, MSFT: { ATLOK: 1 } };
+  await runScan(fakeDb(state), trendlineQuery(), OPTIONS);
+  assert.equal(
+    state.writes.some(([text]) => text.includes('insert into public.scanner_refresh_queue')),
+    false,
+    'complete coverage is the signal to stop, not a reason to re-queue the interval',
   );
 });
 

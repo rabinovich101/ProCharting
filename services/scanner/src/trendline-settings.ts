@@ -107,8 +107,16 @@ export const loadTrendlineSettingSets = async (
  *
  * Driven from `scanner_metrics` rather than the candle lake: it already holds exactly one row per
  * series the scanner can answer for, and a series the lake has but the snapshot does not is
- * `enqueueStaleSeries`'s job. `do nothing` leaves work already waiting in its existing position
- * instead of pushing it to the back of the queue.
+ * `enqueueStaleSeries`'s job. A row already waiting keeps its place in the queue rather than being
+ * pushed to the back -- it is going to be recomputed regardless, and reordering it would starve
+ * the oldest work every time somebody edits a filter.
+ *
+ * A row a worker is *holding* is the one exception, and the reason the conflict action is not a
+ * plain `do nothing`. Its queue entry survives the claim, so `do nothing` would record this sweep's
+ * request nowhere, and `completeRefresh` would then delete the row together with it -- leaving
+ * exactly the series a worker happened to be mid-way through permanently without the new set's
+ * values. Moving `enqueued_at` is what `completeRefresh` matches on, so the request outlives the
+ * claim and the series is recomputed once the lease ends.
  */
 export const enqueueTrendlineSweep = async (
   db: DbQueryExecutor,
@@ -116,35 +124,33 @@ export const enqueueTrendlineSweep = async (
   interval: Interval,
 ): Promise<number> => {
   const result = await db.query(
-    `insert into public.scanner_refresh_queue (venue, symbol, interval)
+    `insert into public.scanner_refresh_queue as queue (venue, symbol, interval)
      select venue, symbol, interval
        from public.scanner_metrics
       where venue = $1 and interval = $2
-     on conflict (venue, symbol, interval) do nothing`,
+     on conflict (venue, symbol, interval) do update set enqueued_at = clock_timestamp()
+      where queue.locked_until > now()`,
     [venue, interval],
   );
   return result.rowCount ?? 0;
 };
 
 export interface TrendlineRegistration {
-  /** Signatures nothing had computed before this call, so their caller has to sweep. */
-  registered: string[];
   /** Signatures the registry still holds afterwards -- the ones the snapshot will carry. */
   active: string[];
 }
 
 /**
- * Records that a scan asked for these settings, and reports which are new and which survived.
+ * Records that a scan asked for these settings, and reports which survived the cap.
  *
- * A set nothing was serving before this call has no values anywhere, so its caller sweeps the
- * interval. An already-served set is only touched, which is what keeps it ahead of the eviction
- * line while anyone is using it.
- *
- * "Served before" is read from the registry rather than from whether the insert conflicted,
- * because those differ in one case that matters: a row present but unreadable -- its stored
- * `options` no longer deriving its own signature -- has never had a value computed for it, yet an
- * insert naming it conflicts. Counting it as already-registered would repair the row and then
- * never sweep for it, leaving every scan reporting itself perpetually mid-calculation.
+ * Registration no longer decides whether to sweep. It used to, by comparing the registry before
+ * and after the insert, and that comparison is only ever right once: it answers "is this row new",
+ * when the question that matters is "does the snapshot actually hold this set's values". Those
+ * differ whenever a sweep was enqueued but did not finish the interval -- a restart between the
+ * two statements, a worker lease swallowing the enqueue, the drain loop's settings cache writing a
+ * batch without the new keys. The row existed, so no later scan ever swept again, and the set
+ * stayed dark for good. `claimTrendlineSweep` asks the real question instead, from the state of the
+ * snapshot the scan just read.
  *
  * `active` matters because one query can name more distinct geometries than the cap allows. A set
  * evicted by its own registration would otherwise be swept for and then reported as forever
@@ -157,27 +163,28 @@ export const registerTrendlineSettingSets = async (
   sets: readonly AutomaticTrendLineOptions[],
   options: TrendlineSettingsOptions,
 ): Promise<TrendlineRegistration> => {
-  if (sets.length === 0) return { registered: [], active: [] };
-  const served = new Set(
-    (await loadTrendlineSettingSets(db, venue, interval, { bypassCache: true })).map(
-      (entry) => entry.signature,
-    ),
-  );
-  const named: string[] = [];
+  if (sets.length === 0) return { active: [] };
   for (const set of sets) {
     const normalized = normalizeAutomaticTrendLineOptions(set);
     const signature = scannerTrendlineOptionsSuffix(normalized);
-    named.push(signature);
     // `options` is rewritten on conflict so a row that drifted from its signature -- the shipped
     // defaults changing is enough to do it -- becomes readable again instead of staying skipped
     // until the idle prune removes it a week later. The signature is a total function of the
     // settings, so on a healthy row this writes back what is already there.
+    //
+    // A drift that actually moved the settings also invalidates whatever was computed under this
+    // signature's keys: the worker wrote the drifted geometry there. Clearing `swept_at` is what
+    // marks those values for recomputation rather than leaving the wrong ones in place.
     await db.query(
-      `insert into public.scanner_trendline_settings (venue, interval, signature, options)
+      `insert into public.scanner_trendline_settings as stored (venue, interval, signature, options)
        values ($1, $2, $3, $4::jsonb)
        on conflict (venue, interval, signature) do update set
          last_used_at = clock_timestamp(),
-         options = excluded.options`,
+         options = excluded.options,
+         swept_at = case
+           when stored.options is distinct from excluded.options then null
+           else stored.swept_at
+         end`,
       [venue, interval, signature, JSON.stringify(normalized)],
     );
   }
@@ -202,13 +209,44 @@ export const registerTrendlineSettingSets = async (
     [venue, interval, options.idleTtlMs / 1_000, Math.max(1, options.maxSets)],
   );
   cache.delete(cacheKey(venue, interval));
-  const active = (await loadTrendlineSettingSets(db, venue, interval)).map(
-    (entry) => entry.signature,
-  );
   return {
-    registered: named.filter(
-      (signature) => active.includes(signature) && !served.has(signature),
-    ),
-    active,
+    active: (await loadTrendlineSettingSets(db, venue, interval)).map((entry) => entry.signature),
   };
+};
+
+/**
+ * Claims the right to sweep one settings set, so exactly one caller does it.
+ *
+ * Called when a scan has just seen rows that are missing this set's values: either it has never
+ * been computed, or a sweep for it was lost. Stamping `swept_at` in the same statement that
+ * decides is what keeps concurrent scans -- and the many pages of one scan -- from each enqueueing
+ * a full-interval sweep for the same set.
+ *
+ * `retryMs` is how long a claim suppresses the next one, so it has to exceed a real sweep: the
+ * queue drains the whole universe symbol by symbol, and a scan run while that is in progress must
+ * see pending rows without concluding the sweep was lost. Too long only delays the repair; too
+ * short costs a redundant insert over `scanner_metrics`, which conflicts away to nothing.
+ */
+export const claimTrendlineSweep = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  interval: Interval,
+  signatures: readonly string[],
+  retryMs: number,
+): Promise<string[]> => {
+  if (signatures.length === 0) return [];
+  const result = await db.query(
+    `update public.scanner_trendline_settings
+        set swept_at = clock_timestamp()
+      where venue = $1
+        and interval = $2
+        and signature = any($3::text[])
+        and (
+          swept_at is null
+          or swept_at < clock_timestamp() - make_interval(secs => $4::double precision)
+        )
+      returning signature`,
+    [venue, interval, [...signatures], Math.max(0, retryMs) / 1_000],
+  );
+  return (result.rows as Array<{ signature: string }>).map((row) => String(row.signature));
 };

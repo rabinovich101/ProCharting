@@ -30,6 +30,7 @@ export interface ServerOptions {
   refineMaxCandidates: number;
   trendlineMaxSets: number;
   trendlineSettingsTtlMs: number;
+  trendlineSweepRetryMs: number;
   trendlineSnapshotMaxBars: number;
   refinePendingAfterMs?: number;
   symbolDirectoryMaxLimit: number;
@@ -147,6 +148,7 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
         refinePendingAfterMs: options.refinePendingAfterMs ?? 8_000,
         trendlineMaxSets: options.trendlineMaxSets,
         trendlineSettingsTtlMs: options.trendlineSettingsTtlMs,
+        trendlineSweepRetryMs: options.trendlineSweepRetryMs,
         trendlineSnapshotMaxBars: options.trendlineSnapshotMaxBars,
       };
       const result = await runScan(db, query, scanOptions);

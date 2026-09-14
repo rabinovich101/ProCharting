@@ -7662,14 +7662,10 @@ yesterday.
 refuse while filling, as they do for SNR. The truncation warning no longer applies to trend lines at
 all.
 
-Registration decides what is new by comparing against the signatures the registry can actually
-**serve**, read fresh, rather than by whether the insert conflicted. The two differ in one case that
-matters: a row present but unreadable — its stored `options` no longer deriving its own signature,
-which a change to the shipped defaults is enough to cause — has never had a value computed under its
-keys, yet an insert naming it conflicts. Counting that as already-registered would sweep for nothing
-and leave every scan reporting itself mid-calculation until the idle prune. The conflict also
-rewrites `options`, so the row becomes readable again instead of being skipped for a week, and
-skipped rows are logged rather than vanishing.
+Registration does not decide whether to sweep, and the attempts to make it do so are what the next
+section is about. The conflict rewrites `options`, so a row whose stored settings no longer derive
+their own signature — a change to the shipped defaults is enough to cause it — becomes readable
+again instead of being skipped for a week, and skipped rows are logged rather than vanishing.
 
 Verified against the local lake: a custom 1500-bar set reported 0 of 51 candidates on registration,
 then 51 of 51 complete once the sweep drained, with no partial-search notice at any point. All 516
@@ -7679,6 +7675,53 @@ seeded with a single daily candle is marked searched and does not hold the scan'
 scanner UI end to end at those settings: 44 of 44 results and "All results loaded", no Partial
 search banner; a freshly registered set showed the fill notice and cleared to complete on the next
 poll.
+
+## A trend-line sweep is a claim, not a side effect (2026-09-14)
+
+A settings set could go permanently dark. The registry row is durable and the sweep that fills it is
+not, and the sweep was fired from the one scan whose registration inserted the row — so any scan
+after that saw the row, concluded the snapshot carried the set, and never swept again. `refine.ts`
+drops a request whose signature the snapshot claims to carry, so there was no per-scan fallback
+either. The filter then returned **zero rows with "Auto trend lines are being calculated" forever**,
+for every scan, on a set that had worked the first time. Reproduced against the local lake: a
+registry row with no values anywhere answered 0 of 51 candidates on five consecutive scans, and
+nothing in the system would ever have repaired it.
+
+Three ordinary events lost that one sweep. A restart between the registry insert and the enqueue.
+A worker lease: `claimRefreshBatch` leases a queue row in place, so `enqueueTrendlineSweep`'s
+`do nothing` recorded the request nowhere and `completeRefresh` then deleted the row, taking it with
+it — the series a worker happened to be holding never gained the set. And the drain loop's
+five-second settings cache, which writes a batch of rows without the new keys; `scanner_metrics.values`
+is replaced wholesale on every refresh, so that is a deletion, not an omission.
+
+`swept_at` (migration 032) replaces the inference with a claim. `claimTrendlineSweep` stamps and
+returns a signature in one statement — so of two scans racing, exactly one sweeps — and `runScan`
+calls it with the sets whose ready marker is missing from rows it just read. The trigger is the
+observed state of the snapshot, never the age of a registry row, which makes the repair automatic:
+a lost sweep leaves rows unmarked, the next scan past `SCANNER_TRENDLINE_SWEEP_RETRY_MS` (5 min,
+comfortably longer than a real sweep) claims it again, and a set the snapshot already carries
+everywhere never sweeps at all. Repairing a drifted `options` clears the stamp too, because the
+values stored under those keys came from the other geometry.
+
+The queue's own completion rule was the other half, and it was never specific to trend lines.
+`claimRefreshBatch` leases rather than deletes, and every producer re-raises a request by moving
+`enqueued_at` on exactly the leased row — the ingestion trigger on each new candle, `enqueueStaleSeries`
+on a version rollout, `enqueueTrendlineSweep` on a new set. Deleting on completion regardless threw
+all of them away: **a candle that arrived while its series was being snapshotted was never
+snapshotted**, until the next candle for that series happened to land outside a claim. The claim now
+carries `enqueued_at` and `completeRefresh` deletes only when it still matches, so a request raised
+during a claim survives it. `enqueueTrendlineSweep` moves `enqueued_at` on leased rows only, leaving
+waiting work in its existing queue position rather than letting a filter edit reorder the backlog.
+
+Verified end to end. With the fix, the state that answered 0 rows on five consecutive scans healed
+on the first scan and held at 33 of 51 thereafter; a scan combining the S/R Vol and Auto Trend Line
+support filters, which the dark set had been zeroing, returned 31. Browser verification drove the
+scanner UI at custom settings (`P7 · 750 bars · 3 touches`) seeded into the permanently-dark state:
+"No assets match" with the fill notice, then 35 of 35 results with real values in both the
+`Trend % to S` and `Vol % to S` columns and no banner. `tests/refresh-queue-postgres.test.mts` and
+`tests/trendline-settings-postgres.test.mts` pin the completion guard, the claim's exclusivity under
+a real race, and the lease-surviving conflict action against PostgreSQL, because all three are rules
+the database enforces and no fake can prove.
 
 ## Scanner readiness is not a maintenance wait (2026-09-13)
 
