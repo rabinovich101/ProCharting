@@ -3095,16 +3095,22 @@ without rejecting long contact gaps alone. Projection age cannot exceed the larg
 confirmed span or `3 * pivotBars`, also capped by the existing lookback freshness limit.
 Current distance must be within six times the smaller of current and last-touch ATR, preventing
 a recent volatility spike from reviving a stale level; a broken line is measured against current
-ATR alone, because the gap to it is the size of the move that broke it.
+ATR alone, because the gap to it is the size of the move that broke it. A line beyond that is not
+rejected outright but marked out of reach: it is never drawn on its own, and only the channel-rail
+pass below can bring it back.
 
 A break that lands after the last touch does not delete the structure. The line held for
 everything it was fitted to and price then left it, which is the most informative thing on the
 chart for a while, so it is kept for `4 * pivotBars` bars past the break that is still in force,
-marked `broken` with its `breakIndex`, and drawn dashed and one weight lighter while still
-extending to the latest candle. The break in force is the first of the run price has not closed
-back from: recovery clears it, so a path price has been on the wrong side of for months ages out
-instead of renewing itself every bar. A break at or before the last touch still means the fit was
-never a boundary and is rejected as before. Broken candidates rank behind every line still
+marked `broken` with its `breakIndex`, and drawn like any other line, still extending to the
+latest candle: price standing on the far side of it is what says it broke. The break in force is
+the first of the run price has not closed back from: recovery clears it, so a path price has been
+on the wrong side of for months ages out instead of renewing itself every bar. A break at or
+before the last touch still means the fit was never a boundary and is rejected as before. A
+broken line is judged over the life it had before the break in force: the bars before it must
+pass the same recovered-break share a holding line must, so a path anchored at the move's origin
+that spent weeks under price cannot be rejected while it holds and accepted the bar it breaks.
+Without that rule PLTR's August 2026 rally line first appeared on the chart the day it broke. Broken candidates rank behind every line still
 holding, so they take only slots no valid line wanted; they never represent a family that
 contains a holding fit, and consolidation never replaces a holding line with a broken one. The
 scanner filters them out entirely — a break screen asks which level is in force now.
@@ -3120,6 +3126,19 @@ opposite side's contacts inside the span, with rail width drifting no more than 
 Without this floor `maxLinesPerSide` is a quota to fill rather than a cap: when a real structure
 breaks, its slots go to whatever geometry is left. A boundary with no direction is a horizontal
 level, and the volume S/R study already draws those.
+
+Lines within reach are selected per side exactly as described below. Afterwards, an out-of-reach
+line is drawn as a **channel rail** when it runs parallel to a line the opposite side drew: the two
+share at least half the longer touch span, rail width drifts no more than 3 ATR across the shared
+stretch, the widest width across it is at most 1.5 times the narrowest (a wedge on a volatile
+chart reads as parallel in ATR alone), and the rail is within 6 current ATR plus the channel's
+end width of the last close. When price leaves a channel through one rail, the other is not a
+level price failed at, only one it is now far from, and it is what a reader needs on the chart to
+see the channel that just broke — on PLTR daily the descending channel's lower rails sit 9-11 ATR
+under the August 2026 breakout. Rails fill only the slots the near lines left free and are
+selected among themselves, so they never change which near line is drawn. A rail whose partner
+is broken carries the partner's `breakIndex`: a channel breaks as one structure, both rails age
+out together, and the scanner ignores both.
 
 Valid candidates rank by candle-edge contact count, with quality and deterministic geometry
 tie-breaks. The quality score weights independent touches 0.22, fit 0.15, span 0.22, candle edges

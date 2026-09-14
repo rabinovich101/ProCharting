@@ -110,8 +110,8 @@ const installMocks = async (page: Page) => {
         (paths.get(this) ?? 0) > 20 &&
         ['#089981', '#f23645'].includes(color)
       ) {
-        // A broken structure is drawn dashed, so the dash is part of what the chart is saying and
-        // has to be countable separately from a boundary still in force.
+        // No trend line is dashed, broken or not. A dashed stroke is keyed apart so a return to
+        // the old dashed style cannot pass as the same count.
         const dashed = this.getLineDash().length > 0;
         const key = dashed ? `${color} dashed` : color;
         const frame = counts.get(this) ?? {};
@@ -357,7 +357,7 @@ const installStockFixture = async (page: Page, relativeFixture: string) => {
   return fixture;
 };
 
-test('AAOI daily keeps its single consensus support alongside a separate short resistance', async ({
+test('AAOI daily keeps its consensus support, the short resistance, and the channel rail under it', async ({
   page,
 }) => {
   const { errors } = await installMocks(page);
@@ -369,25 +369,29 @@ test('AAOI daily keeps its single consensus support alongside a separate short r
   await picker.getByRole('searchbox', { name: 'Search indicators' }).fill('Auto Trend Lines');
   await picker.getByRole('menuitemcheckbox', { name: /^Auto Trend Lines/ }).click();
   await picker.getByRole('button', { name: 'Close indicators' }).click();
-  // The established support remains exact; a newly eligible 50-bar resistance is independent.
-  await expect(legendRow(page).locator('.indicator-legend-value')).toHaveText(['142.50', '99.32']);
+  // The established support remains exact and the 60-bar falling resistance is independent. The
+  // third line is that resistance's channel partner: the lower rail of the May-July decline,
+  // eight ATR under price and drawn only because the rail price is pressed against is drawn.
+  const values = ['113.62', '103.89', '19.56'];
+  const strokes = '{"#f23645":1,"#089981":2}';
+  await expect(legendRow(page).locator('.indicator-legend-value')).toHaveText(values);
   const canvas = page.locator('canvas.chart-canvas');
-  await expect(canvas).toHaveAttribute('data-e2e-trend-strokes', '{"#f23645":1,"#089981":1}');
+  await expect(canvas).toHaveAttribute('data-e2e-trend-strokes', strokes);
 
   const bounds = await canvas.boundingBox();
   if (!bounds) throw new Error('The AAOI chart has no visible canvas.');
   await page.mouse.move(bounds.x + bounds.width * 0.9, bounds.y + bounds.height * 0.5);
   await page.mouse.wheel(0, 150);
   await page.mouse.move(0, 0);
-  await expect(legendRow(page).locator('.indicator-legend-value')).toHaveText(['142.50', '99.32']);
-  await expect(canvas).toHaveAttribute('data-e2e-trend-strokes', '{"#f23645":1,"#089981":1}');
+  await expect(legendRow(page).locator('.indicator-legend-value')).toHaveText(values);
+  await expect(canvas).toHaveAttribute('data-e2e-trend-strokes', strokes);
   await page.screenshot({ path: 'test-results/auto-trend-lines/aaoi-improved.png' });
   expect(errors).toEqual([]);
 });
 
 type PaintedTrendPath = {
   color: string;
-  /** Broken structures are drawn dashed; a level still in force never is. */
+  /** No trend line is dashed; the recorder keys a dashed stroke apart so one cannot pass unseen. */
   dashed: boolean;
   startX: number;
   startY: number;
@@ -483,9 +487,9 @@ test('VST daily preserves distinct green supports and separates long from local 
 }) => {
   const { errors } = await openFrozenStock(page, 'VST', '1d');
   const canvas = page.locator('canvas.chart-canvas');
-  // The third red stroke is the six-week ceiling price cleared on September 3, kept dashed as the
-  // structure that was just given up rather than as a level still in force.
-  const strokes = '{"#f23645":2,"#f23645 dashed":1,"#089981":3}';
+  // The third red stroke is the six-week ceiling price cleared on September 3, kept as the
+  // structure that was just given up and drawn like every other line.
+  const strokes = '{"#f23645":3,"#089981":3}';
   await expect(canvas).toHaveAttribute('data-e2e-trend-strokes', strokes);
   const bounds = await canvas.boundingBox();
   if (!bounds) throw new Error('The VST chart has no visible canvas.');
@@ -497,10 +501,11 @@ test('VST daily preserves distinct green supports and separates long from local 
   await page.mouse.move(0, 0);
   await expect(canvas).toHaveAttribute('data-e2e-trend-strokes', strokes);
   const paths = await paintedTrendPaths(page);
-  const resistances = paths.filter((path) => path.color === '#f23645' && !path.dashed);
+  const resistances = paths.filter((path) => path.color === '#f23645');
+  expect(resistances).toHaveLength(3);
   for (const resistance of resistances) expect(resistance.endY).toBeGreaterThan(resistance.startY);
   const spans = resistances.map((path) => path.endX - path.startX).sort((a, b) => a - b);
-  expect(spans[1]).toBeGreaterThan(spans[0] * 1.25);
+  expect(spans[2]).toBeGreaterThan(spans[0] * 1.25);
   const supports = paths.filter((path) => path.color === '#089981');
   expect(supports.filter((path) => path.endY < path.startY)).toHaveLength(2);
   expect(supports.filter((path) => path.endY > path.startY)).toHaveLength(1);
