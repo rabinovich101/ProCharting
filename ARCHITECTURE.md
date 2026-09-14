@@ -18,8 +18,23 @@ answers where no stroke was drawn.
 
 `features/chart/lib/painters/line-probe.ts` paints it. It names no colours of its own: the
 ring and chip panel are `palette.canvasBottom`, the ink is `palette.textBright`, the
-hairline is the line's own colour. The spec is `design/DESIGN.md` → "Hovered-line value
-probe" and `design/gallery/components/line-probe.html`.
+hairline is the line's own colour. It names no size of its own either —
+`LINE_PROBE_DOT_RADIUS` is `DRAWING_HANDLE_RADIUS / 2`, because a selected drawing shows a
+handle at each anchor and both marks can sit on one line at once; the handle is a grab
+target and the probe a read-out, so the read-out is the quieter of the pair by construction
+rather than by a number that could drift from it. The chip's gap is derived from the dot and
+ring for the same reason. The spec is `design/DESIGN.md` → "Hovered-line value probe" and
+`design/gallery/components/line-probe.html`.
+
+The dot arrives rather than blinking on: over `LINE_PROBE_TRANSITION_MS` the painter fades
+the whole mark and grows the dot from 40% to full size on an ease-out cubic, so the movement
+is mostly over within 40ms. `getLineProbeProgress` owns the clock in a ref keyed
+`paneIndex:indicatorId` — paint-time state, because a transition that re-rendered React every
+frame would cost more than the dot it draws. It starts when a surface goes from no dot to a
+dot and restarts on a differently coloured line, so sliding along one line does not re-fade
+it; it is consulted even when nothing is hovered, which is what forgets the clock so the next
+hover animates again. While the transition is in flight it calls `markChartDirty` itself:
+the pointer has stopped, so nothing else would ask for the next frame.
 
 An indicator's own straight lines answer too, not only its per-bar series.
 `collectIndicatorSegmentLines` takes `computed.segments` whole — the connectors a divergence

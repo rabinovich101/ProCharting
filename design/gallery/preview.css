@@ -4120,6 +4120,9 @@ html, body {
 .pc-probe-columns { background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--border-subtle) 55%, transparent) 0 1px, transparent 1px 28px); inset: 0; position: absolute; }
 .pc-probe-line { background: var(--probe-line); height: 2px; left: 0; position: absolute; right: 0; transform-origin: left center; }
 .pc-probe-column { background: color-mix(in srgb, var(--probe-line) 30%, transparent); bottom: 0; position: absolute; top: 0; width: 1px; }
-.pc-probe-dot { background: var(--probe-line); border: 2px solid var(--surface-0); border-radius: 50%; height: 11px; position: absolute; transform: translate(-50%, -50%); width: 11px; }
+.pc-probe-dot { background: var(--probe-line); border: 1px solid var(--surface-0); border-radius: 50%; height: 6.5px; position: absolute; transform: translate(-50%, -50%); width: 6.5px; }
+.pc-probe-handle { background: var(--surface-0); border: 1.6px solid var(--accent); border-radius: 50%; height: 10.6px; position: absolute; transform: translate(-50%, -50%); width: 10.6px; }
+.pc-probe-dot.is-arriving { animation: pc-probe-arrive 120ms cubic-bezier(0.22, 0.61, 0.36, 1) infinite alternate; }
+@keyframes pc-probe-arrive { from { opacity: 0; transform: translate(-50%, -50%) scale(0.4); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
 .pc-probe-chip { align-items: center; background: color-mix(in srgb, var(--surface-0) 92%, transparent); border: 1px solid color-mix(in srgb, var(--probe-line) 72%, transparent); border-radius: var(--radius-xs); box-shadow: 0 1px 6px color-mix(in srgb, var(--surface-0) 55%, transparent); color: var(--text-strong); display: inline-flex; font-size: 11px; font-weight: 400; height: 18px; line-height: 1; padding: 0 6px; position: absolute; transform: translateY(-50%); white-space: nowrap; }
 .pc-probe-chip.is-flipped { transform: translate(-100%, -50%); }
