@@ -12396,11 +12396,18 @@ button.watchlist-advanced-row:hover {
     gap: 2px;
     height: calc(var(--chart-topbar-height) - 1px);
     overflow-x: auto;
+    /* Sideways is the only axis the row travels on. `overflow-x: auto` alone
+       makes the other axis a scrollport too, and a single overflowing pixel
+       there is enough for iOS to rubber-band a vertical drag by a whole row —
+       the commands slide off the bar and spring back. Closing the axis and
+       naming the only gesture the row takes leaves nothing to drag up or down. */
+    overflow-y: hidden;
     overscroll-behavior-x: contain;
     /* Nothing focused by keyboard may land under a pinned end: the 38px menu on
        the left, and on the right the guest's Log in / Sign up when it is there. */
     scroll-padding-inline: 38px 140px;
     scrollbar-width: none;
+    touch-action: pan-x;
   }
 
   .top-command-bar::-webkit-scrollbar {
@@ -12491,6 +12498,14 @@ button.watchlist-advanced-row:hover {
     min-width: 38px;
     padding-inline: 0;
     width: 38px;
+  }
+
+  /* Undo and redo are the one pair still sized to the bar (38px) rather than to
+     the row inside it (37px), so centring them left half a pixel hanging over
+     each end — the overflow that made the row draggable vertically. They keep
+     the tallest target the row allows, which is now the row itself. */
+  .chart-history-control {
+    height: calc(var(--chart-topbar-height) - 1px);
   }
 
   /* A dropdown inside a scroller is clipped by it — `overflow-x: auto` makes the
