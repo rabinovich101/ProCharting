@@ -487,7 +487,8 @@ test.describe('indicator pane sizes', () => {
     ).toBe(4);
 
     await row.getByRole('button', { name: /More actions/ }).click();
-    const menu = row.getByRole('menu');
+    // Not `row.getByRole`: the menu is portalled to the chart root, away from its row.
+    const menu = page.getByRole('menu', { name: /actions$/ });
     await expect(menu).toBeVisible();
     // The touch-only entries stay out of a mouse's menu — and out of its a11y tree.
     expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual([

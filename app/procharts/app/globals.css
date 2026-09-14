@@ -5139,9 +5139,17 @@ button.watchlist-advanced-row:hover {
   gap: 2px;
   min-width: 132px;
   /* Fixed, with `left`/`top` written by `IndicatorMorePanel`: the price stack scrolls,
-     and a scroll container clips its absolutely positioned descendants. */
+     and a scroll container clips its absolutely positioned descendants. Portalled to
+     `.chart-terminal` and sat at the same floating-menu tier as `.legend-context-menu`,
+     because the pane divider is `z-index: 24` and used to slice a menu that reached past
+     the price pane in half. */
   position: fixed;
-  z-index: 2;
+  z-index: 95;
+}
+
+/* Positioned by a layout effect, so it must not paint at 0,0 for a frame first. */
+.indicator-more-panel:not([data-placed="true"]) {
+  visibility: hidden;
 }
 
 .indicator-more-panel button {

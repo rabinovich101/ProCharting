@@ -347,6 +347,9 @@ const seedIndicatorStack = async (page: Page) => {
       { id: 'srvol-seed', definitionId: 'sr-volume', visible: true, settings: {} },
       { id: 'macd-seed', definitionId: 'macd', visible: true, settings: {} },
     ];
+    // A tall oscillator pane, so the price pane ends well above the bottom of the screen
+    // and a menu opened on the last row has to reach across the pane divider.
+    for (const paneState of layout.panes ?? []) paneState.paneStackPercents = [55, 45];
     layout.updatedAt = Date.now();
     window.localStorage.setItem(
       storageKey,
@@ -437,7 +440,8 @@ for (const legendViewport of [
       const row = page.locator('.indicator-legend-row').filter({ hasText: 'S/R Vol' }).first();
       await row.getByRole('button', { name: /More actions/ }).tap();
 
-      const menu = row.getByRole('menu');
+      // Not `row.getByRole`: the menu is portalled to the chart root, away from its row.
+      const menu = page.getByRole('menu', { name: /actions$/ });
       await expect(menu).toBeVisible();
       expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual([
         'Settings',
@@ -449,29 +453,81 @@ for (const legendViewport of [
         'Move down',
       ]);
 
-      // `toBeVisible` passes on a box an ancestor's overflow has clipped away, which is
-      // exactly how this menu used to vanish. Hit-test the middle of it instead.
+      // `toBeVisible` passes on a box an ancestor's overflow has clipped away, and a
+      // centre-only hit test passes on a menu with a hole punched through it — the pane
+      // divider (`z-index: 24`) used to slice one that reached past the price pane. Sample
+      // the whole height, and check the divider's own band explicitly.
       const painted = await menu.evaluate((element) => {
         const rect = element.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const samples = Array.from({ length: 9 }, (_unused, index) => {
+          const y = rect.top + 4 + ((rect.height - 8) * index) / 8;
+          return element.contains(document.elementFromPoint(x, y));
+        });
+        const divider = document.querySelector('.chart-pane-resize-handle')?.getBoundingClientRect();
+        const crossesDivider =
+          divider !== undefined && divider.top > rect.top && divider.bottom < rect.bottom;
         return {
           onScreen:
             rect.top >= 0 &&
             rect.left >= 0 &&
             rect.bottom <= window.innerHeight &&
             rect.right <= window.innerWidth,
-          hit: element.contains(
-            document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2),
-          ),
+          covered: samples.filter((hit) => !hit).length,
+          crossesDivider,
+          overDivider: crossesDivider
+            ? element.contains(
+                document.elementFromPoint(x, divider!.top + divider!.height / 2),
+              )
+            : null,
         };
       });
       expect(painted.onScreen).toBe(true);
-      expect(painted.hit).toBe(true);
+      expect(painted.covered, 'something paints over the menu').toBe(0);
+      // Whether the menu reaches past the price pane is geometry; that it survives the
+      // crossing is not. `menu clears the pane divider` below pins the crossing itself.
+      if (painted.crossesDivider) {
+        expect(painted.overDivider, 'the pane divider paints through the menu').toBe(true);
+      }
 
       await menu.getByRole('menuitem', { name: 'Hide' }).tap();
       await expect(row).toHaveAttribute('data-visible', 'false');
     });
   });
 }
+
+test.describe('legend menu across the pane divider', () => {
+  test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+
+  /**
+   * The phone case exactly: a MACD pane takes nearly half the screen, so a menu opened on
+   * the last legend row has to reach past the price pane. The divider between panes is
+   * `z-index: 24` and the legend layer is `12`, so it used to slice the menu in half —
+   * the user saw "Move down" cut through. A centre-only hit test does not catch that.
+   */
+  test('the menu clears the pane divider instead of being sliced by it', async ({ page }) => {
+    await seedIndicatorStack(page);
+
+    const row = page.locator('.indicator-legend-row').filter({ hasText: 'S/R Vol' }).first();
+    await row.getByRole('button', { name: /More actions/ }).tap();
+    const menu = page.getByRole('menu', { name: /actions$/ });
+    await expect(menu).toBeVisible();
+
+    const geometry = await menu.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      const divider = document.querySelector('.chart-pane-resize-handle')!.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      return {
+        crosses: divider.top > rect.top && divider.bottom < rect.bottom,
+        overDivider: element.contains(document.elementFromPoint(x, divider.top + divider.height / 2)),
+        belowDivider: element.contains(document.elementFromPoint(x, divider.bottom + 6)),
+      };
+    });
+    expect(geometry.crosses, 'the fixture no longer exercises the crossing').toBe(true);
+    expect(geometry.overDivider).toBe(true);
+    expect(geometry.belowDivider).toBe(true);
+  });
+});
 
 test('the right widget bar is not rendered on a phone', async ({ page }) => {
   await openChart(page);
