@@ -81,6 +81,7 @@ const FUNDAMENTAL_FIELDS = [
   'sharesOutstanding',
   'employees',
   'peRatio',
+  'pegRatio',
   'priceToBook',
   'priceToSales',
   'priceToFreeCashFlow',

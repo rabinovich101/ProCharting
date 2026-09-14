@@ -38,11 +38,11 @@ Counted filter-for-filter against the dialog. A TradingView filter with a parame
 | Financials — income statement | 22 | 4 | 18 | 18% |
 | Financials — cash flow | 10 | 0 | 10 | 0% |
 | Financials — balance sheet | 15 | 0 | 15 | 0% |
-| Valuation | 24 | 8 | 16 | 33% |
+| Valuation | 24 | 9 | 15 | 38% |
 | Growth | 9 | 4 | 5 | 44% |
 | Margins | 69 | 10 | 59 | 14% |
 | Dividends | 8 | 3 | 5 | 38% |
-| **Total** | **261** | **76** | **185** | **29%** |
+| **Total** | **261** | **77** | **184** | **30%** |
 
 A 🟡 row counts as *have* (shipped but narrower); a 🟢 row counts as *missing* (derivable, but not
 a filter today).
@@ -310,7 +310,7 @@ We hold only their derivatives: `debtToEquity`, `currentRatio`, `quickRatio`, `p
 
 ---
 
-## 5. Valuation — 8 of 24
+## 5. Valuation — 9 of 24
 
 | TradingView filter | Status | Ours / blocker |
 |---|---|---|
@@ -322,7 +322,7 @@ We hold only their derivatives: `debtToEquity`, `currentRatio`, `quickRatio`, `p
 | Price to earnings ratio | ✅ | `peRatio` |
 | Price to free cash flow ratio | ✅ | `priceToFreeCashFlow` |
 | Price to sales ratio | ✅ | `priceToSales` |
-| **Price to earning to growth (PEG)** | 🟢 | `peRatio / epsGrowth` — **both already on the row.** A TradingView default chip, and pure arithmetic for us. |
+| **Price to earning to growth (PEG)** | ✅ | `pegRatio` from `price_earnings_growth_ttm`, with TradingView's seven preset bands. **Not** `peRatio / epsGrowth` — that denominator is a different growth series and drifts ~1–3% (see [`stock-screener-filters.md`](stock-screener-filters.md)). |
 | Earnings yield % | 🟢 | `1 / peRatio` |
 | EV to EBIT ratio | 🔵 | |
 | EV to free cash flow | 🔵 | |
@@ -491,7 +491,8 @@ absent from the live filter dialog.
 
 ### Tier 1 — 🟢 already on the row (catalog entry + arithmetic)
 
-1. **PEG** — `peRatio / epsGrowth`. A TradingView default chip.
+1. ~~**PEG**~~ — **done 2026-09-14.** Not derivable after all: shipped as `pegRatio` by fetching
+   TradingView's own `price_earnings_growth_ttm`, one column wider on `FUNDAMENTAL_COLUMNS`.
 2. **Earnings yield %** — `1 / peRatio`
 3. **Book value per share** — `price / priceToBook`
 4. **Revenue per share** — `price / priceToSales`

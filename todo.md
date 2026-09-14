@@ -7878,3 +7878,52 @@ before the fix — a 3x screenshot of `.chart-topbar` diffs to an empty bbox.
 
 **Not done.** Only Chromium can be driven here, so the iOS rubber-band itself is not
 reproduced — the fix removes its precondition (the scrollable axis) rather than the bounce.
+
+# 2026-09-14 — PEG, the one TradingView Valuation filter we were missing
+
+**Task.** Pick a single filter from `tradingview-stock-screener-gap.md` that the scanner does not
+have and ship it exactly as TradingView ships it. Picked **Price to earning to growth (PEG)** —
+Tier 1, item 1 of that document's shortlist, and a default chip on TradingView's own Stocks page.
+
+**The document's prescription was wrong.** It marks PEG 🟢 "derivable — `peRatio / epsGrowth`,
+both already on the row, pure arithmetic." Measured against the live endpoint, that division does
+not reproduce TradingView's number: AAPL 1.1681 vs 38.33 / 32.61 = 1.1755, NVDA 0.2205 vs
+26.85 / 125.15 = 0.2146, MSFT 0.8754 vs 28.21 / 31.55 = 0.8941. The denominator is a different
+growth series, and the stored PEG does not move when the live P/E does. `america/metainfo` has
+exactly one matching column, `price_earnings_growth_ttm`, so the filter is 🔵 (one column), not 🟢.
+Fetching it is the only way the two agree to the digit.
+
+**Ground truth**, captured from the live screener rather than assumed: the dialog lists it under
+**Valuation** as "Price to earning to growth"; the chip reads **PEG**, subtitled *Trailing 12
+months*, with seven presets — Above 3 (Extremely high), 2 to 3 (Very high), 1.5 to 2 (High),
+1 to 1.5 (Moderate), 0.5 to 1 (Low), 0 to 0.5 (Very low), Below 0 (Negative) — then Manual setup;
+and the Valuation column set carries a **PEG / TTM** column directly after P/E.
+
+**Review.**
+- `services/scanner/src/tradingview.ts` — `price_earnings_growth_ttm` on `FUNDAMENTAL_COLUMNS`,
+  mapped to `pegRatio` in `NUMERIC_FIELDS`.
+- `services/scanner/src/fundamentals-worker.ts` — `FUNDAMENTALS_SOURCE_VERSION` → v2, which is
+  what that constant is for ("a column change is visible in the run history"). Nothing reads it
+  back, so no rebuild and **no `SCANNER_ALGO_VERSION` bump**: `values` is replaced wholesale for
+  the universe on the next refresh.
+- `services/scanner/src/rows.ts` — `pegRatio` on `FUNDAMENTAL_FIELDS`.
+- `packages/scanner-core/src/query.ts` — `pegRatio` on `SCANNER_SORT_KEYS`,
+  `SCANNER_FILTER_FIELDS`, `SCANNER_NUMERIC_FILTER_FIELDS`, and `ScannerRow`.
+- `app/procharts/features/scanner/lib/scanner-config.ts` — catalog label, Valuation group entry
+  after `peRatio`, `PEG` chip label, `x` unit, the seven presets, and the Valuation column.
+- `app/procharts/lib/scannerTable.ts` — export key and `ratio` format.
+- `app/procharts/tests/e2e/scanner-peg.spec.ts` (new) — catalog entry, all seven presets with
+  their descriptions, filtering, chip label, and the Valuation column.
+- `stock-screener-filters.md`, `tradingview-stock-screener-gap.md` — PEG recorded as shipped, with
+  the correction above; Valuation 8 → 9 of 24.
+
+**Verified.** `normalizeFundamentalsPayload` against a real `america/scan` returns NVDA 0.2205,
+AAPL 1.1681, MSFT 0.8754, GOOGL 0.1518, MU 0.0317, BRK.B 0.3535 — identical to the numbers
+TradingView's own Valuation tab renders. The new e2e spec passes; `services/scanner` 212/212,
+`test:scanner` 45/45, `test:scanner-export` 17/17; both `tsc --noEmit` clean.
+
+**Found, not fixed.** `tradingview-stock-screener-gap.md`'s Technicals row (15 of 39) is stale:
+Stochastic, Stochastic RSI, MFI, CCI and DMI all shipped on 2026-09-06, the day after the document
+was written, and are still listed 🔵 missing. Its header counts (102 field ids, 95 visible) are
+stale for the same reason — `SCANNER_FILTER_FIELDS` now holds 112. Re-auditing the whole document
+was out of scope here.

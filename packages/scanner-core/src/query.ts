@@ -44,6 +44,7 @@ export const SCANNER_SORT_KEYS = [
   'sharesOutstanding',
   'employees',
   'peRatio',
+  'pegRatio',
   'priceToBook',
   'priceToSales',
   'priceToFreeCashFlow',
@@ -158,6 +159,7 @@ export const SCANNER_FILTER_FIELDS = [
   'sharesOutstanding',
   'employees',
   'peRatio',
+  'pegRatio',
   'priceToBook',
   'priceToSales',
   'priceToFreeCashFlow',
@@ -1641,6 +1643,7 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'sharesOutstanding',
   'employees',
   'peRatio',
+  'pegRatio',
   'priceToBook',
   'priceToSales',
   'priceToFreeCashFlow',
@@ -1876,6 +1879,7 @@ export interface ScannerRow {
   sharesOutstanding?: number;
   employees?: number;
   peRatio?: number;
+  pegRatio?: number;
   priceToBook?: number;
   priceToSales?: number;
   priceToFreeCashFlow?: number;

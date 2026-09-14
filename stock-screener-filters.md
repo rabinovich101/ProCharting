@@ -282,7 +282,7 @@ Relative multiples and size.
 - Price / Cash  
 - Price / FCF  
 - Price / Tangible book  
-- PEG (P/E to growth)  
+- **Price to earning to growth (PEG)** — ✅ shipped in ProCharting as `pegRatio`  
 - EV / EBITDA  
 - EV / EBIT  
 - EV / Sales  
@@ -291,6 +291,34 @@ Relative multiples and size.
 - FCF yield  
 - Forward P/E, forward EV/EBITDA, forward EV/Sales, forward P/S, forward P/B  
 - Price to target (see Security info)  
+
+### Price to earning to growth (PEG) — verified 2026-09-14
+
+Captured from the live **+ Add filter** dialog and chip on `tradingview.com/screener/`, and from
+`scanner.tradingview.com/america/scan`.
+
+| TradingView | Value |
+|---|---|
+| Category | Valuation |
+| Filter name | Price to earning to growth |
+| Chip label | PEG |
+| Chip context | Trailing 12 months |
+| API column | `price_earnings_growth_ttm` |
+| Column set | Valuation, labelled **PEG** / **TTM**, directly after P/E |
+
+Chip presets, in order: **Above 3** (Extremely high) · **2 to 3** (Very high) · **1.5 to 2** (High) ·
+**1 to 1.5** (Moderate) · **0.5 to 1** (Low) · **0 to 0.5** (Very low) · **Below 0** (Negative),
+then Manual setup.
+
+> It is **not** `peRatio / epsGrowth`. TradingView's denominator is a different growth series, and
+> the stored PEG does not move with the live P/E: AAPL 1.1681 against 38.33 / 32.61 = 1.1755,
+> NVDA 0.2205 against 26.85 / 125.15 = 0.2146. ProCharting fetches the column itself, so the two
+> agree to the digit — NVDA 0.22, AAPL 1.17, MSFT 0.88, GOOGL 0.15, MU 0.03.
+
+**ProCharting:** `pegRatio` — filterable, sortable, exportable, in the Valuation catalog group and
+the Valuation column set, with the seven presets above.
+`FUNDAMENTALS_SOURCE_VERSION` moved to `tradingview-fundamentals-v2`; the value lands for the whole
+universe on the next fundamentals refresh, with no `SCANNER_ALGO_VERSION` bump.
 
 ---
 
