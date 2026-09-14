@@ -302,6 +302,7 @@ const sweepPendingTrendlineSettings = async (
   venue: Venue,
   requests: readonly ScannerTrendlineRequest[],
   retryMs: number,
+  pending: { missing: number; candidates: number },
 ): Promise<void> => {
   const byInterval = new Map<Interval, Set<string>>();
   for (const request of requests) {
@@ -313,7 +314,17 @@ const sweepPendingTrendlineSettings = async (
   }
   for (const [interval, signatures] of byInterval) {
     const claimed = await claimTrendlineSweep(db, venue, interval, [...signatures], retryMs);
-    if (claimed.length > 0) await enqueueTrendlineSweep(db, venue, interval);
+    if (claimed.length === 0) continue;
+    await enqueueTrendlineSweep(db, venue, interval);
+    // The repair is silent otherwise, and a silent repair teaches nobody anything: a set that
+    // appears here again and again is a sweep being lost rather than a set filling up, which is
+    // the regression this whole mechanism exists to survive. `/coverage` carries the authoritative
+    // figure per set; this is the breadcrumb that says when to go and look.
+    console.warn(
+      `[scanner] claimed a trend-line sweep for ${venue}/${interval} ` +
+        `${claimed.map((signature) => signature || '(defaults)').join(', ')}: ` +
+        `${pending.missing} of ${pending.candidates} candidates are missing its values`,
+    );
   }
 };
 
@@ -486,6 +497,7 @@ export const runScan = async (
     options.venue,
     unreadyTrendlineRequests,
     options.trendlineSweepRetryMs,
+    { missing: trendlinePending, candidates: trendlineCandidates.length },
   );
   const trendlineCoverage: RefineCoverage = {
     candidates: trendlineCandidates.length,

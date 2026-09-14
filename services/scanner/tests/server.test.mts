@@ -332,6 +332,14 @@ test('custom SNR returns 202 while computing and polling consumes the same compl
   }
 });
 
+test('coverage reports what each registered trend-line set actually reached', async () => {
+  // The snapshot can be complete and current and a filter still match nobody, because the key it
+  // reads was never written. `coverage` cannot see that; `trendlines` is the per-set answer.
+  const body = (await (await fetch(`${base}/coverage?venue=stocks`)).json()) as Record<string, any>;
+  assert.ok(Array.isArray(body.coverage));
+  assert.ok(Array.isArray(body.trendlines), 'a filter matching nobody must be a number somewhere');
+});
+
 test('coverage rejects an unknown venue', async () => {
   assert.equal((await fetch(`${base}/coverage?venue=crypto`)).status, 400);
   assert.equal((await fetch(`${base}/coverage?venue=stocks`)).status, 200);

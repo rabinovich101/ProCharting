@@ -10,6 +10,7 @@ import {
   enqueueTrendlineSweep,
   loadTrendlineSettingSets,
   registerTrendlineSettingSets,
+  selectTrendlineSweepCoverage,
 } from '../src/trendline-settings.ts';
 
 const databaseUrl = process.env.SCANNER_TRENDLINE_TEST_DATABASE_URL;
@@ -49,6 +50,7 @@ test('PostgreSQL keeps the trend-line registry bounded and reports new sets exac
     )`);
     await db.query(`create table public.scanner_metrics (
       venue text not null, symbol text not null, interval text not null,
+      values jsonb not null default '{}'::jsonb,
       primary key (venue, symbol, interval)
     )`);
 
@@ -183,6 +185,39 @@ test('PostgreSQL keeps the trend-line registry bounded and reports new sets exac
       new Date(held.rows[0].enqueued_at).getUTCFullYear(),
       2020,
       'a held row keeping its stamp lets its own completion delete this request',
+    );
+    // What each registered set has actually reached in the snapshot. This is the number that
+    // separates "the sweep is still draining" from "this filter will match nobody forever", and
+    // before it existed the only way to tell them apart was for somebody to notice an empty screen.
+    await db.query(
+      `update public.scanner_metrics
+          set values = '{"ATLOK": 1}'::jsonb
+        where interval = '1d' and symbol = 'AAPL'`,
+    );
+    await registerTrendlineSettingSets(db, 'stocks', '1d', [set()], settings);
+    const coverage = await selectTrendlineSweepCoverage(db, 'stocks');
+    const defaults = coverage.find(
+      (entry) => entry.interval === '1d' && entry.signature === '',
+    );
+    assert.ok(defaults, 'the shipped defaults are registered on 1d');
+    assert.equal(defaults.readable, true);
+    assert.equal(defaults.symbols, 2, 'AAPL and MSFT both hold a 1d snapshot row');
+    assert.equal(defaults.missing, 1, 'MSFT carries no ready marker for this set');
+
+    // A row whose stored settings no longer derive its signature names no keys at all, so counting
+    // it against the keys it claims would invent a number. It is reported as unreadable instead.
+    await db.query(
+      `insert into public.scanner_trendline_settings (venue, interval, signature, options)
+       values ('stocks', '1w', '@5:750:3:3:0.35:0:0', '{"pivotBars": 5}'::jsonb)`,
+    );
+    clearTrendlineSettingsCache();
+    const drifted = (await selectTrendlineSweepCoverage(db, 'stocks')).find(
+      (entry) => entry.interval === '1w' && entry.signature === '@5:750:3:3:0.35:0:0',
+    );
+    assert.ok(drifted);
+    assert.deepEqual(
+      { readable: drifted.readable, symbols: drifted.symbols, missing: drifted.missing },
+      { readable: false, symbols: 0, missing: 0 },
     );
   } finally {
     await db.query('rollback').catch(() => {});

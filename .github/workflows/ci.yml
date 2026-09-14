@@ -211,6 +211,37 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 15
 
+    # Four of the scanner's suites assert rules PostgreSQL enforces rather than the module does --
+    # the sweep claim's stamp-and-return under a real race, the refresh queue's completion matching
+    # the generation it claimed, `for update skip locked`, and the window functions behind the price
+    # extremes and SNR levels. They skip themselves when their database URL is unset, so without a
+    # server here they were green by omission: the regression tests for a bug that reached
+    # production never ran on the change that could reintroduce it.
+    services:
+      postgres:
+        # The major version Supabase serves in production, so a behaviour difference in CI would be
+        # a behaviour difference on the box these rules actually run on.
+        image: postgres:15-alpine
+        env:
+          POSTGRES_PASSWORD: scanner-ci
+        ports:
+        - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # One database each. Every suite builds its own fixture schema in `public` inside a
+      # transaction it rolls back, and they overlap -- two create `public.market_candles`, two
+      # create `public.scanner_refresh_queue` -- so sharing a database would have them block and
+      # fail each other, the test runner being file-concurrent.
+      SCANNER_TRENDLINE_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_trendline_test
+      SCANNER_QUEUE_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_queue_test
+      SCANNER_EXTREMES_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_extremes_test
+      SCANNER_SNR_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_snr_test
+
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -224,6 +255,25 @@ jobs:
     - name: Install scanner dependencies
       working-directory: services/scanner
       run: npm ci
+
+    # `docker exec` rather than a client on the runner: the service container already has psql,
+    # and connecting over its local socket as the superuser needs no password handling.
+    #
+    # The roles come first and are cluster-wide. The suites apply real migration files, and those
+    # end in the `revoke ... from anon` / `grant ... to service_role` block every table in this
+    # schema carries -- which a stock PostgreSQL image has never heard of. Creating them is what
+    # makes the migration run here the same statements it runs against Supabase, grants included,
+    # rather than a trimmed copy that could drift from the file it is meant to be testing.
+    - name: Create the Supabase roles and the disposable test databases
+      run: |
+        for role in anon authenticated service_role; do
+          docker exec "${{ job.services.postgres.id }}" \
+            psql -U postgres -c "create role $role nologin"
+        done
+        for database in scanner_trendline_test scanner_queue_test scanner_extremes_test scanner_snr_test; do
+          docker exec "${{ job.services.postgres.id }}" \
+            psql -U postgres -c "create database $database"
+        done
 
     - name: Test and build scanner
       working-directory: services/scanner

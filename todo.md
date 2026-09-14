@@ -7168,3 +7168,54 @@ the scratch logs were removed afterwards.
 destination (`ooo@10.10.10.85: Permission denied (publickey,password)`), so whether prod currently
 holds dark registry rows is unverified. The fix repairs them automatically on the next scan that
 names them, so no manual cleanup is needed either way.
+
+## Checks against the "valid filter, matches nobody" class (2026-09-14)
+
+- [x] Give the scanner CI job a PostgreSQL service so the four suites stop skipping
+- [x] Report per-registered-trend-line-set coverage on `/coverage`
+- [x] Log every claimed sweep, so a repair is not silent
+- [x] Pin the snapshot writer's key set to `SCANNER_ALGO_VERSION`
+- [x] Verify each check fails when it should
+- [x] Update ARCHITECTURE.md
+
+### Review
+
+Three scanner incidents have shared one shape — a filter that is valid, well-formed, and matches
+nobody, with no error anywhere — and all three were found by a user noticing an empty screen. These
+four checks cover that shape at the diff and in production.
+
+**CI now runs the PostgreSQL suites.** The `scanner` job had no database, so all four
+`*-postgres.test.mts` suites skipped themselves: the green check on PR #410 never ran the two
+suites that prove the rules that bug was about. A `postgres:15-alpine` service plus four databases
+— one per suite, because two build `public.market_candles` and two build
+`public.scanner_refresh_queue` in a rolled-back transaction and the runner is file-concurrent.
+`215 pass / 0 skipped` where it was `205 / 2`.
+
+**`/coverage` gained a `trendlines` block**: `{interval, signature, sweptAt, readable, symbols,
+missing}` per registered set. `missing > 0` on a set swept longer ago than one sweep takes is a
+defect, not a transient. The ready marker comes from `scannerTrendlineReadyColumn`, not from
+concatenating `ATLOK` in SQL — a checker that re-derives the rule it checks can agree with a broken
+writer. Drifted rows are reported `readable: false` rather than counted against keys they do not
+own.
+
+**A claimed sweep is logged** with venue, interval, signature and the missing count. A set that
+appears there repeatedly is a sweep being lost, not a set filling up.
+
+**`tests/snapshot-keys.test.mts` pins the writer's key set to the algo version.** 1,200
+deterministic bars (real fixture bars tiled with a drift, since a key is only written when there is
+history to compute it), asserted against a literal 278-key list carrying the version it was
+captured at. Adding a key means editing that list, and editing it beside the version stamp is the
+pairing that was forgotten twice. It also asserts `BASE_TECHNICAL_COLUMNS` ⊆ what the writer emits —
+that one caught a real reader/writer mismatch the moment it was written.
+
+**Each check was verified to fail when it should.** A bogus key added to `computeSeriesMetrics` made
+the golden test name it and quote the bump rule; a set seeded into the permanently-dark state
+reported `missing: 51/51` with an hour-old `sweptAt`, logged exactly one claim, drained to
+`missing: 0/51`, returned 28 rows, and logged no second claim while healthy.
+
+**Deliberately not built.** A matrix constructing a matching filter per `SCANNER_FILTER_FIELDS`
+entry and asserting a non-empty scan: some fields legitimately match nobody on a small fixture, so
+it would be brittle, and the key-set pin gets most of the value for a fraction of the work. The
+trend-line level/cross/touch/candidate keys are excluded from the pin for the same reason — they are
+geometry tuned against `npm run test:indicators`, and pinning them here would be an accidental
+second gate on that tuning.

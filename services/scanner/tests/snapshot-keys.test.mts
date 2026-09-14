@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import {
+  AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
+  SCANNER_ALGO_VERSION,
+  scannerDefaultMultiTimeframeLevelValues,
+  scannerTrendlineSnapshotValues,
+  type Candle,
+} from '../../../packages/scanner-core/src/index.ts';
+import { computeSeriesMetrics } from '../src/metrics.ts';
+import { BASE_TECHNICAL_COLUMNS } from '../src/rows.ts';
+import { AAPL_DAILY_BARS } from './fixtures/aapl-daily.ts';
+
+/**
+ * The keys a snapshot row carries, pinned to the algo version that produced them.
+ *
+ * This exists because of a failure mode with no error in it: a filter that is valid, well-formed,
+ * and matches nobody. It has happened three times, and only one of those was a formula bug.
+ *
+ *  - A metric key was added without bumping `SCANNER_ALGO_VERSION` (PR #361). `enqueueStaleSeries`
+ *    matches rows on the *exact* writer version, so a row already stamped current is never
+ *    re-enqueued and never gains the new key. On a closed market that reaches no symbol at all, and
+ *    the filter reading it returns zero rows with nothing logged anywhere.
+ *  - The volume-scored S/R levels moved into the snapshot, adding `SRVS`/`SRVR` for the same
+ *    reason and with the same result.
+ *  - An Auto Trend Line settings set lost its sweep and stayed dark for good (fixed 2026-09-14).
+ *
+ * The first two are what this test catches, and it catches them at the only moment anyone is
+ * looking: the diff. Changing the writer's key set means changing this list, and the version stamp
+ * below means changing it in the same commit as a version bump -- which is the thing that was
+ * forgotten. The third is registry-shaped and cannot be a static list; `/coverage` reports
+ * `missing` per registered settings set instead.
+ */
+const SNAPSHOT_KEYS = {
+  /**
+   * The version the list below was captured at. A key set that changed without this changing is a
+   * rollout that reaches no existing row; see `packages/scanner-core/src/version.ts`.
+   */
+  version: 'scanner-v7',
+  keys: [
+  'ADX', 'ADX+DI', 'ADX+DI[1]', 'ADX-DI', 'ADX-DI[1]', 'ADX[1]', 'ATLOK', 'ATR', 'ATR[1]',
+  'BB.basis', 'BB.basis[1]', 'BB.basis_50', 'BB.basis_50[1]', 'BB.lower', 'BB.lower[1]',
+  'BB.lower_50', 'BB.lower_50[1]', 'BB.upper', 'BB.upper[1]', 'BB.upper_50', 'BB.upper_50[1]',
+  'CCI20', 'CCI20[1]', 'DonchCh20.Lower', 'DonchCh20.Lower[1]', 'DonchCh20.Middle',
+  'DonchCh20.Middle[1]', 'DonchCh20.Upper', 'DonchCh20.Upper[1]', 'EMA10', 'EMA100',
+  'EMA100[1]', 'EMA10[1]', 'EMA12', 'EMA120', 'EMA120[1]', 'EMA12[1]', 'EMA13', 'EMA13[1]',
+  'EMA14', 'EMA144', 'EMA144[1]', 'EMA14[1]', 'EMA15', 'EMA150', 'EMA150[1]', 'EMA15[1]',
+  'EMA2', 'EMA20', 'EMA200', 'EMA200[1]', 'EMA20[1]', 'EMA21', 'EMA21[1]', 'EMA25', 'EMA250',
+  'EMA250[1]', 'EMA25[1]', 'EMA26', 'EMA26[1]', 'EMA2[1]', 'EMA3', 'EMA30', 'EMA300',
+  'EMA300[1]', 'EMA30[1]', 'EMA34', 'EMA34[1]', 'EMA3[1]', 'EMA40', 'EMA40[1]', 'EMA5', 'EMA50',
+  'EMA50[1]', 'EMA55', 'EMA55[1]', 'EMA5[1]', 'EMA6', 'EMA60', 'EMA60[1]', 'EMA6[1]', 'EMA7',
+  'EMA75', 'EMA75[1]', 'EMA7[1]', 'EMA8', 'EMA89', 'EMA89[1]', 'EMA8[1]', 'EMA9', 'EMA9[1]',
+  'High.1M', 'High.3M', 'High.52W', 'High.6M', 'High.All', 'HullMA20', 'HullMA200', 'HullMA200[1]',
+  'HullMA20[1]', 'HullMA9', 'HullMA9[1]', 'Ichimoku.BLine', 'Ichimoku.BLine[1]',
+  'Ichimoku.CLine', 'Ichimoku.CLine[1]', 'Ichimoku.Lead1', 'Ichimoku.Lead1[1]',
+  'Ichimoku.Lead2', 'Ichimoku.Lead2[1]', 'KltChnl.basis', 'KltChnl.basis[1]', 'KltChnl.lower',
+  'KltChnl.lower[1]', 'KltChnl.upper', 'KltChnl.upper[1]', 'Low.1M', 'Low.3M', 'Low.52W',
+  'Low.6M', 'Low.All', 'MACD.hist', 'MACD.hist[1]', 'MACD.macd', 'MACD.macd[1]', 'MACD.signal',
+  'MACD.signal[1]', 'MPD', 'MoneyFlow', 'MoneyFlow[1]', 'P.SAR', 'P.SAR[1]', 'Perf.1M',
+  'Perf.3M', 'Perf.6M', 'Perf.W', 'Perf.Y', 'Perf.YTD', 'RSI', 'RSI10', 'RSI10[1]', 'RSI2',
+  'RSI20', 'RSI20[1]', 'RSI21', 'RSI21[1]', 'RSI2[1]', 'RSI3', 'RSI30', 'RSI30[1]', 'RSI3[1]',
+  'RSI4', 'RSI4[1]', 'RSI5', 'RSI5[1]', 'RSI7', 'RSI7[1]', 'RSI9', 'RSI9[1]', 'RSI[1]', 'SMA10',
+  'SMA100', 'SMA100[1]', 'SMA10[1]', 'SMA12', 'SMA120', 'SMA120[1]', 'SMA12[1]', 'SMA13',
+  'SMA13[1]', 'SMA14', 'SMA144', 'SMA144[1]', 'SMA14[1]', 'SMA15', 'SMA150', 'SMA150[1]',
+  'SMA15[1]', 'SMA2', 'SMA20', 'SMA200', 'SMA200[1]', 'SMA20[1]', 'SMA21', 'SMA21[1]', 'SMA25',
+  'SMA250', 'SMA250[1]', 'SMA25[1]', 'SMA26', 'SMA26[1]', 'SMA2[1]', 'SMA3', 'SMA30', 'SMA300',
+  'SMA300[1]', 'SMA30[1]', 'SMA34', 'SMA34[1]', 'SMA3[1]', 'SMA40', 'SMA40[1]', 'SMA5', 'SMA50',
+  'SMA50[1]', 'SMA55', 'SMA55[1]', 'SMA5[1]', 'SMA6', 'SMA60', 'SMA60[1]', 'SMA6[1]', 'SMA7',
+  'SMA75', 'SMA75[1]', 'SMA7[1]', 'SMA8', 'SMA89', 'SMA89[1]', 'SMA8[1]', 'SMA9', 'SMA9[1]',
+  'SNRR@34', 'SNRR@34|1M', 'SNRR@34|1W', 'SNRS@34', 'SNRS@34|1M', 'SNRS@34|1W', 'SRVR', 'SRVS',
+  'STA', 'STD', 'Stoch.D', 'Stoch.D[1]', 'Stoch.D_14_1_3', 'Stoch.D_14_1_3[1]', 'Stoch.D_5_3_3',
+  'Stoch.D_5_3_3[1]', 'Stoch.D_6_3_3', 'Stoch.D_6_3_3[1]', 'Stoch.D_8_3_3', 'Stoch.D_8_3_3[1]',
+  'Stoch.K', 'Stoch.K[1]', 'Stoch.K_14_1_3', 'Stoch.K_14_1_3[1]', 'Stoch.K_5_3_3',
+  'Stoch.K_5_3_3[1]', 'Stoch.K_6_3_3', 'Stoch.K_6_3_3[1]', 'Stoch.K_8_3_3', 'Stoch.K_8_3_3[1]',
+  'Stoch.RSI.D', 'Stoch.RSI.D[1]', 'Stoch.RSI.K', 'Stoch.RSI.K[1]', 'VWAP', 'VWAP[1]', 'VWMA',
+  'VWMA[1]', 'Volatility.D', 'average_volume_10d_calc', 'average_volume_30d_calc', 'change',
+  'change_abs', 'change_from_open', 'close', 'close[1]', 'gap', 'high', 'high[1]', 'low',
+  'low[1]', 'open', 'open[1]', 'relative_volume_10d_calc', 'volume', 'volume[1]'
+  ],
+} as const;
+
+/**
+ * A long, deterministic series, because a key is only written when there is enough history to
+ * compute it -- the deepest window here is 300 bars and the extremes span a year. Real bars are
+ * tiled with a slow drift rather than invented, so pivots, ranges and volumes stay well formed and
+ * every conditional key is actually reached. The values are never asserted; only which keys exist.
+ */
+const DAY = 86_400_000;
+
+const syntheticDailySeries = (bars: number): Candle[] =>
+  Array.from({ length: bars }, (_, index) => {
+    const bar = AAPL_DAILY_BARS[index % AAPL_DAILY_BARS.length];
+    const drift = 1 + (index - bars / 2) / (bars * 3.33);
+    return {
+      time: AAPL_DAILY_BARS[0][0] + index * DAY,
+      open: bar[1] * drift,
+      high: bar[2] * drift,
+      low: bar[3] * drift,
+      close: bar[4] * drift,
+      volume: bar[5],
+    };
+  });
+
+/**
+ * Every key one snapshot row carries, composed exactly as `drainSnapshotQueue` composes it: the
+ * base metrics, the six default SNR levels, and the trend lines of each registered settings set.
+ * Previous-bar values are named the way a filter names them (`SMA50[1]`), because that is the key
+ * space `parseTechnicalColumn` resolves against `previous_values`.
+ */
+const snapshotRowKeys = (candles: Candle[]): string[] => {
+  const metrics = computeSeriesMetrics(candles, {
+    high: Math.max(...candles.map((candle) => candle.high)),
+    low: Math.min(...candles.map((candle) => candle.low)),
+  });
+  assert.ok(metrics, 'the synthetic series must be long enough to describe');
+  const written = {
+    ...metrics.values,
+    ...scannerDefaultMultiTimeframeLevelValues(candles),
+    ...scannerTrendlineSnapshotValues(candles, [AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS]),
+  };
+  return [
+    ...Object.keys(written),
+    ...Object.keys(metrics.previousValues).map((key) => `${key}[1]`),
+  ].sort();
+};
+
+/**
+ * The trend-line level, cross, touch and candidate keys are deliberately not pinned: whether a
+ * line exists on a given series is geometry the maths is tuned against its own benchmarks
+ * (`npm run test:indicators`), and pinning it here would make this a second, accidental gate on
+ * that tuning. `ATLOK`, the ready marker, is unconditional and is pinned -- it is written whenever
+ * the geometry ran at all, which is the part that must not silently stop.
+ */
+const GEOMETRY_CONDITIONAL = /^ATL(?!OK$)/;
+
+test('the snapshot writer emits exactly the pinned key set', () => {
+  const keys = snapshotRowKeys(syntheticDailySeries(1_200)).filter(
+    (key) => !GEOMETRY_CONDITIONAL.test(key),
+  );
+  assert.deepEqual(
+    keys,
+    [...SNAPSHOT_KEYS.keys],
+    'The snapshot writer\'s key set changed. If that was intended, bump SCANNER_ALGO_VERSION, ' +
+      'list the previous version in scannerCompatibleAlgoVersions, and update SNAPSHOT_KEYS here ' +
+      '(both the list and the version). Without the bump, enqueueStaleSeries never re-enqueues a ' +
+      'row already stamped current, so no existing symbol ever gains the key and every filter ' +
+      'reading it matches nobody, with no error anywhere.',
+  );
+});
+
+test('a key-set change is carried by a version bump, in the same commit', () => {
+  assert.equal(
+    SCANNER_ALGO_VERSION,
+    SNAPSHOT_KEYS.version,
+    'SCANNER_ALGO_VERSION moved without SNAPSHOT_KEYS.version following it. Re-capture the key ' +
+      'set above against the new version so the two can never drift apart -- that pairing is the ' +
+      'whole mechanism, and it is what was missing when a shipped filter matched nobody.',
+  );
+});
+
+test('every column read on every row is a column the writer actually writes', () => {
+  // `BASE_TECHNICAL_COLUMNS` is read for all rows regardless of the query, so a name in it that
+  // the writer does not emit is not a slow rollout -- it is a column that is empty forever.
+  const written = new Set(snapshotRowKeys(syntheticDailySeries(1_200)));
+  const unwritten = BASE_TECHNICAL_COLUMNS.filter((column) => !written.has(column));
+  assert.deepEqual(
+    unwritten,
+    [],
+    'These columns are read off every snapshot row but nothing writes them, so the filters and ' +
+      'table cells reading them are permanently empty.',
+  );
+});

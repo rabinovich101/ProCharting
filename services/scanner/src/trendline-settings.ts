@@ -2,6 +2,8 @@ import {
   normalizeAutomaticTrendLineOptions,
   parseScannerTrendlineOptions,
   scannerTrendlineOptionsSuffix,
+  scannerTrendlineReadyColumn,
+  SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
   type AutomaticTrendLineOptions,
 } from '../../../packages/scanner-core/src/index.ts';
 
@@ -249,4 +251,91 @@ export const claimTrendlineSweep = async (
     [venue, interval, [...signatures], Math.max(0, retryMs) / 1_000],
   );
   return (result.rows as Array<{ signature: string }>).map((row) => String(row.signature));
+};
+
+export interface TrendlineSweepCoverage {
+  interval: string;
+  signature: string;
+  /** Null when no sweep has ever been claimed for this set. */
+  sweptAt: string | null;
+  /** False when the stored `options` no longer derive the signature, so the set names no keys. */
+  readable: boolean;
+  /** Snapshot rows the set's venue/interval holds. */
+  symbols: number;
+  /** How many of those do not carry the set's ready marker, so a scan cannot see them. */
+  missing: number;
+}
+
+/**
+ * What each registered settings set has actually reached in the snapshot.
+ *
+ * The failure this exists to make visible has no error in it. A registry row says the snapshot
+ * carries a set; `refine.ts` therefore stops rebuilding it per scan; and if the values are not
+ * there, the filter is valid, well-formed, and matches nobody. That has now happened three times
+ * for three different reasons -- an unbumped writer version, a condition moved into the snapshot,
+ * a sweep lost to a worker lease -- and each time the only evidence was somebody noticing a screen
+ * was empty. `missing` is that evidence as a number: zero is the only healthy value for a set
+ * whose `sweptAt` is older than one sweep.
+ *
+ * The marker is built by `scannerTrendlineReadyColumn`, the same function the writer builds it
+ * with, rather than by concatenating `ATLOK` here -- a checker that re-derives the rule it is
+ * checking can agree with a broken writer.
+ */
+export const selectTrendlineSweepCoverage = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+): Promise<TrendlineSweepCoverage[]> => {
+  const registry = await db.query(
+    `select interval, signature, options, swept_at::text as swept_at
+       from public.scanner_trendline_settings
+      where venue = $1
+      order by interval, signature`,
+    [venue],
+  );
+  const rows = registry.rows as Array<Record<string, unknown>>;
+  if (rows.length === 0) return [];
+
+  const sets = rows.map((raw) => {
+    const set = parseRow(raw);
+    return {
+      interval: String(raw.interval),
+      signature: String(raw.signature ?? ''),
+      sweptAt: raw.swept_at === null || raw.swept_at === undefined ? null : String(raw.swept_at),
+      readable: set !== null,
+      // The snapshot writes these keys without a timeframe suffix -- the row's interval is the
+      // timeframe -- which is why every set is read at the default one.
+      readyColumn:
+        set === null
+          ? null
+          : scannerTrendlineReadyColumn(SCANNER_DEFAULT_INDICATOR_TIMEFRAME, set.options),
+    };
+  });
+  const readable = sets.filter(
+    (set): set is typeof set & { readyColumn: string } => set.readyColumn !== null,
+  );
+  const counts = new Map<string, { symbols: number; missing: number }>();
+  if (readable.length > 0) {
+    const result = await db.query(
+      `select wanted.interval,
+              wanted.ready_column,
+              count(*)::int as symbols,
+              count(*) filter (where not (metrics.values ? wanted.ready_column))::int as missing
+         from unnest($2::text[], $3::text[]) as wanted(interval, ready_column)
+         join public.scanner_metrics as metrics
+           on metrics.venue = $1 and metrics.interval = wanted.interval
+        group by wanted.interval, wanted.ready_column`,
+      [venue, readable.map((set) => set.interval), readable.map((set) => set.readyColumn)],
+    );
+    for (const raw of result.rows as Array<Record<string, unknown>>) {
+      counts.set(`${String(raw.interval)}|${String(raw.ready_column)}`, {
+        symbols: Number(raw.symbols ?? 0),
+        missing: Number(raw.missing ?? 0),
+      });
+    }
+  }
+
+  return sets.map(({ readyColumn, ...set }) => {
+    const counted = readyColumn === null ? undefined : counts.get(`${set.interval}|${readyColumn}`);
+    return { ...set, symbols: counted?.symbols ?? 0, missing: counted?.missing ?? 0 };
+  });
 };
