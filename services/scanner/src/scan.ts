@@ -102,6 +102,10 @@ interface BaseRowsCacheEntry {
   upgrading: number;
   missing: number;
   rowSetWatermark: string;
+  /** The raw metrics stamp this set was read at -- the lower bound of the next delta read. */
+  metricsWatermark: string | null;
+  /** Which symbols are behind the current algo version, so a delta read can adjust the count. */
+  upgradingSymbols: Set<string>;
   loadedAt: number;
 }
 
@@ -141,6 +145,9 @@ interface SnapshotWatermark {
    * stamp they can never be answered from rows read before they moved.
    */
   rowSetWatermark: string;
+  metricsWatermark: string | null;
+  /** `scanner_metrics` alone, which is what a patched row set must be provably equal to. */
+  metricsCount: number;
   count: number;
 }
 
@@ -178,6 +185,11 @@ const readWatermark = async (
   return {
     watermark: [row.metrics_watermark, rowSetWatermark].map(stamp).join('|'),
     rowSetWatermark,
+    metricsWatermark:
+      row.metrics_watermark === null || row.metrics_watermark === undefined
+        ? null
+        : String(row.metrics_watermark),
+    metricsCount: Number(row.metrics_count ?? 0),
     // Counts are part of the identity because a delete moves the row set without moving either
     // maximum timestamp.
     count: Number(row.metrics_count ?? 0) + Number(row.fundamentals_count ?? 0),
@@ -190,15 +202,83 @@ const readWatermark = async (
  * one extra reload later -- the error that is safe. Stamping it afterwards would let rows that
  * missed a write pass as current.
  */
+/**
+ * Reads only the rows written since the held stamp and patches them into the set already in hand.
+ *
+ * A rebuild rewrites the universe one batch at a time, and re-reading all ~13k rows for each of
+ * those batches is what made the snapshot's own progress expensive enough to time the app out.
+ * The delta rides `scanner_metrics_watermark_idx (venue, interval, updated_at desc)`, so a batch
+ * costs an index range scan and the JSONB of the rows that actually moved.
+ *
+ * Returns `null` -- meaning "fall back to the full read" -- whenever the patched set cannot be
+ * *proved* equal to the snapshot. That is the whole safety argument, so each case is explicit.
+ */
+const patchBaseRows = async (
+  db: Db,
+  venue: Venue,
+  cached: BaseRowsCacheEntry,
+  current: SnapshotWatermark,
+): Promise<BaseRowsCacheEntry | null> => {
+  // No boundary to read from.
+  if (cached.metricsWatermark === null) return null;
+  // A fundamentals refresh or a queue change rewrites what the joined row says without touching
+  // `metrics.updated_at`, so those rows would never appear in a delta keyed on it.
+  if (cached.rowSetWatermark !== current.rowSetWatermark) return null;
+  // A merge only adds or replaces, so it can never shrink the set. A smaller snapshot is a delete
+  // and no delta can reconcile it -- caught here so that case costs no query at all.
+  if (current.metricsCount < cached.rows.length) return null;
+  const delta = await loadScannerBaseRows(db, venue, SCANNER_ALGO_VERSION, cached.metricsWatermark);
+  // Nothing newer after all; let the caller re-read rather than restamp on an empty read.
+  if (delta.rows.length === 0) return null;
+
+  const merged = new Map(cached.rows.map((row) => [row.symbol, row]));
+  for (const row of delta.rows) merged.set(row.symbol, row);
+  // A delete never appears in an `updated_at >` read, so the row count is the only thing that can
+  // catch one. Disagreement means the held set describes a universe that no longer exists.
+  if (merged.size !== current.metricsCount) return null;
+
+  // `upgrading` counts the whole universe, and a delta saw only part of it -- so the set is carried
+  // forward and each returned symbol is added or cleared by the version this read found it at.
+  const upgradingSymbols = new Set(cached.upgradingSymbols);
+  const behind = new Set(delta.upgradingSymbols);
+  for (const row of delta.rows) {
+    if (behind.has(row.symbol)) upgradingSymbols.add(row.symbol);
+    else upgradingSymbols.delete(row.symbol);
+  }
+
+  return {
+    watermark: current.watermark,
+    rowSetWatermark: current.rowSetWatermark,
+    metricsWatermark: current.metricsWatermark,
+    count: current.count,
+    rows: [...merged.values()],
+    asOf:
+      delta.asOf !== null && (cached.asOf === null || delta.asOf > cached.asOf)
+        ? delta.asOf
+        : cached.asOf,
+    upgrading: upgradingSymbols.size,
+    upgradingSymbols,
+    // Row-independent in the query: the queue count is the same scalar on a delta and a full read.
+    missing: delta.missing,
+    loadedAt: Date.now(),
+  };
+};
+
 const refreshBaseRows = (
   db: Db,
   venue: Venue,
   key: string,
   current: SnapshotWatermark,
+  cached?: BaseRowsCacheEntry,
 ): Promise<BaseRowsCacheEntry> => {
   const existing = inFlightBaseRows.get(key);
   if (existing) return existing;
   const work = (async (): Promise<BaseRowsCacheEntry> => {
+    const patched = cached ? await patchBaseRows(db, venue, cached, current) : null;
+    if (patched) {
+      baseRowsCache.set(key, patched);
+      return patched;
+    }
     const loaded = await loadScannerBaseRows(db, venue, SCANNER_ALGO_VERSION);
     const entry: BaseRowsCacheEntry = {
       watermark: current.watermark,
@@ -206,8 +286,10 @@ const refreshBaseRows = (
       rows: loaded.rows,
       asOf: loaded.asOf,
       upgrading: loaded.upgrading,
+      upgradingSymbols: new Set(loaded.upgradingSymbols),
       missing: loaded.missing,
       rowSetWatermark: current.rowSetWatermark,
+      metricsWatermark: current.metricsWatermark,
       loadedAt: Date.now(),
     };
     baseRowsCache.set(key, entry);
@@ -249,10 +331,10 @@ const loadBaseRowsCached = async (
   const onlyMetricsMoved =
     cached.rowSetWatermark === current.rowSetWatermark && cached.count === current.count;
   if (!strict && onlyMetricsMoved && Date.now() - cached.loadedAt < BASE_ROWS_MAX_STALE_MS) {
-    void refreshBaseRows(db, venue, key, current);
+    void refreshBaseRows(db, venue, key, current, cached);
     return cached;
   }
-  return refreshBaseRows(db, venue, key, current);
+  return refreshBaseRows(db, venue, key, current, cached);
 };
 
 /** Only for tests and for a deliberate operator reset; a scan never needs to clear its own cache. */

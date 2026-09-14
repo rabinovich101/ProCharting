@@ -130,6 +130,12 @@ export interface BaseRowsResult {
   rows: ScannerRow[];
   /** Older rows in this exact result whose price extremes were withheld during rollout. */
   upgrading: number;
+  /**
+   * Which of those rows they were. A delta read sees only the symbols that moved, so the caller
+   * cannot recount the universe from `upgrading` alone -- it carries the set forward and adds or
+   * removes the symbols this read actually returned.
+   */
+  upgradingSymbols: string[];
   /** Daily queued series with no compatible snapshot, counted in the same database snapshot. */
   missing: number;
   /** Highest `updated_at` across the snapshot, used as the cache watermark. */
@@ -144,10 +150,22 @@ export interface BaseRowsResult {
  * simply absent, which is what the filters already treat as "does not match" for those fields.
  * Dropping it instead would let a fundamentals outage silently shrink the technical universe.
  */
+/**
+ * `since` narrows the read to the rows written at or after that stamp, for the incremental refresh in
+ * `scan.ts`. It rides `scanner_metrics_watermark_idx (venue, interval, updated_at desc)`, so a
+ * rebuild's batch costs an index range scan instead of the whole universe. The projection, the
+ * joins and the queue count are deliberately identical either way: a delta row must map to exactly
+ * the row a full read would have produced, or the merged set would disagree with itself.
+ *
+ * The bound is inclusive on purpose. `updated_at` has microsecond resolution and a worker batch
+ * shares one transaction timestamp, so an exclusive bound would silently drop a row written in the
+ * same batch as the one that set the stamp. Re-reading the boundary rows is the cheap side.
+ */
 export const loadScannerBaseRows = async (
   db: DbQueryExecutor,
   venue: Venue,
   algoVersion: string,
+  since?: string | null,
 ): Promise<BaseRowsResult> => {
   const interval = SCANNER_TIMEFRAME_TO_INTERVAL[SCANNER_DEFAULT_INDICATOR_TIMEFRAME] ?? '1d';
   const result = await db.query(
@@ -186,21 +204,29 @@ export const loadScannerBaseRows = async (
               on fundamentals.symbol = metrics.symbol
       where metrics.venue = $1
         and metrics.interval = $2
-        and metrics.algo_version = any($3::text[])`,
-    [venue, interval, scannerCompatibleAlgoVersions(algoVersion)],
+        and metrics.algo_version = any($3::text[])${
+          since ? '\n        and metrics.updated_at >= $4::timestamptz' : ''
+        }`,
+    since
+      ? [venue, interval, scannerCompatibleAlgoVersions(algoVersion), since]
+      : [venue, interval, scannerCompatibleAlgoVersions(algoVersion)],
   );
 
   let watermark: string | null = null;
   let asOf: number | null = null;
   let upgrading = 0;
+  const upgradingSymbols: string[] = [];
   const first = result.rows[0] as { missing_snapshots?: number } | undefined;
   const missing = Number(first?.missing_snapshots ?? 0);
   const assetGroup = venue === 'indices' ? 'indices' : 'stocks';
   const idPrefix = venue === 'indices' ? 'INDEX:' : 'STOCK:';
 
   const rows = (result.rows as Array<Record<string, unknown>>).map((raw): ScannerRow => {
-    if (raw.algo_version !== algoVersion) upgrading += 1;
     const symbol = String(raw.symbol);
+    if (raw.algo_version !== algoVersion) {
+      upgrading += 1;
+      upgradingSymbols.push(symbol);
+    }
     const metricValues = (raw.metric_values ?? {}) as Record<string, unknown>;
     const fundamentalValues = (raw.fundamental_values ?? {}) as Record<string, unknown>;
     const price = finite(raw.close) ?? 0;
@@ -274,7 +300,7 @@ export const loadScannerBaseRows = async (
     return Object.assign(row, optional);
   });
 
-  return { rows, watermark, asOf, upgrading, missing };
+  return { rows, watermark, asOf, upgrading, upgradingSymbols, missing };
 };
 
 /** A dynamic technical column decomposed into where its value actually lives. */

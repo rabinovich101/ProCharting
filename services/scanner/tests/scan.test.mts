@@ -54,6 +54,8 @@ interface FakeState {
   fundamentalsAgeMs: number | null;
   baseRows: Array<Record<string, unknown>>;
   baseLoads: number;
+  /** Base reads that carried a `since` bound, i.e. took the incremental path. */
+  deltaLoads: number;
   missingSnapshots: number;
   refreshCount: number;
   refreshWatermark: string | null;
@@ -61,6 +63,12 @@ interface FakeState {
   /** Holds the universe re-read open, so a test can observe what a scan does while one runs. */
   holdBaseLoad?: Promise<void>;
 }
+
+/** Moves the snapshot forward the way the worker does: the stamp and the rows together. */
+const advanceSnapshot = (state: FakeState, stamp: string): void => {
+  state.metricsWatermark = stamp;
+  state.baseRows = state.baseRows.map((row) => ({ ...row, updated_at: stamp }));
+};
 
 const baseRow = (symbol: string, overrides: Record<string, unknown> = {}) => ({
   symbol,
@@ -150,8 +158,16 @@ const fakeDb = (state: FakeState) =>
       if (text.includes('scanner_fundamentals as fundamentals')) {
         state.baseLoads += 1;
         if (state.holdBaseLoad) await state.holdBaseLoad;
+        // The service bounds the incremental read with $4; the bound is inclusive there, so it is
+        // inclusive here too or the fake would flatter a delta the real query cannot produce.
+        const since = params[3] === undefined ? null : String(params[3]);
+        if (since !== null) state.deltaLoads += 1;
+        const selected =
+          since === null
+            ? state.baseRows
+            : state.baseRows.filter((row) => String(row.updated_at) >= since);
         return {
-          rows: state.baseRows.map((row) => ({ ...row, missing_snapshots: state.missingSnapshots })),
+          rows: selected.map((row) => ({ ...row, missing_snapshots: state.missingSnapshots })),
         };
       }
       if (text.includes('last_status')) {
@@ -189,6 +205,7 @@ beforeEach(() => {
     fundamentalsAgeMs: 1_000,
     baseRows: [baseRow('AAPL'), baseRow('MSFT', { quote_volume: 50_000 })],
     baseLoads: 0,
+    deltaLoads: 0,
     missingSnapshots: 0,
     refreshCount: 0,
     refreshWatermark: null,
@@ -267,7 +284,7 @@ test('the last upgrade cannot mark an older cached high/low result complete', as
       algo_version: SCANNER_ALGO_VERSION,
       metric_values: { 'High.52W': 101 },
     }));
-    state.metricsWatermark = '2026-01-02T00:00:00.000Z';
+    advanceSnapshot(state, '2026-01-02T00:00:00.000Z');
   };
   const highs = query({ fieldFilters: [{ field: 'newHigh', operator: 'is', value: '52W' }] });
   await assert.rejects(
@@ -306,7 +323,7 @@ test('the base row set is cached until the snapshot or the fundamentals move', a
   // The UI re-runs the whole query for every page, so paging must not re-read the universe.
   assert.equal(state.baseLoads, 1);
 
-  state.metricsWatermark = '2026-01-02T00:00:00.000Z';
+  advanceSnapshot(state, '2026-01-02T00:00:00.000Z');
   await runScan(db, query(), OPTIONS);
   assert.equal(state.baseLoads, 2);
 
@@ -341,7 +358,7 @@ test('a rebuild is answered from the rows already held rather than waiting for t
   state.holdBaseLoad = new Promise<void>((resolve) => {
     release = () => resolve();
   });
-  state.metricsWatermark = '2026-01-02T00:00:00.000Z';
+  advanceSnapshot(state, '2026-01-02T00:00:00.000Z');
 
   // Released in `finally`: a held gate that outlives a failure would hang every test after it.
   try {
@@ -350,7 +367,7 @@ test('a rebuild is answered from the rows already held rather than waiting for t
     assert.equal(state.baseLoads, 2, 'and started exactly one');
 
     // A second scan while that one is still running must ride it, not open another.
-    state.metricsWatermark = '2026-01-03T00:00:00.000Z';
+    advanceSnapshot(state, '2026-01-03T00:00:00.000Z');
     const alsoDuring = await runScan(db, query(), OPTIONS);
     assert.equal(alsoDuring.total, 2);
     assert.equal(state.baseLoads, 2, 'the in-flight re-read is shared, never duplicated');
@@ -364,10 +381,74 @@ test('a strict scan during a rebuild re-reads instead of answering from held row
   const db = fakeDb(state);
   await runScan(db, query(), OPTIONS);
   assert.equal(state.baseLoads, 1);
-  state.metricsWatermark = '2026-01-02T00:00:00.000Z';
+  advanceSnapshot(state, '2026-01-02T00:00:00.000Z');
   // An export refuses a set it cannot certify, so it must never be handed rows read before the
   // snapshot moved -- it pays the re-read that the interactive scan above is spared.
   await runScan(db, query(), { ...OPTIONS, strict: true });
+  assert.equal(state.baseLoads, 2);
+});
+
+test('a rebuild patches the held rows instead of re-reading the universe', async () => {
+  const db = fakeDb(state);
+  await runScan(db, query(), OPTIONS);
+  assert.equal(state.baseLoads, 1);
+  assert.equal(state.deltaLoads, 0);
+
+  // One symbol is rewritten, the way the worker rewrites a batch during a version bump.
+  state.baseRows = state.baseRows.map((row) =>
+    row.symbol === 'MSFT' ? { ...row, close: 555, updated_at: '2026-01-02T00:00:00.000Z' } : row,
+  );
+  state.metricsWatermark = '2026-01-02T00:00:00.000Z';
+
+  // strict, so the refresh is awaited rather than left running behind the held rows.
+  const after = await runScan(db, query(), { ...OPTIONS, strict: true });
+  assert.equal(state.deltaLoads, 1, 'the refresh read the delta');
+  assert.equal(state.baseLoads - state.deltaLoads, 1, 'and never re-read the universe');
+  assert.equal(after.total, 2);
+  assert.equal(
+    after.rows.find((row) => row.symbol === 'MSFT')?.price,
+    555,
+    'the rewritten row is the one served',
+  );
+  assert.ok(
+    after.rows.find((row) => row.symbol === 'AAPL'),
+    'and the row the delta never returned survived the patch',
+  );
+});
+
+test('a patch reports the upgrading count of the universe, not of the delta', async () => {
+  state.baseRows = state.baseRows.map((row) => ({ ...row, algo_version: 'scanner-v4' }));
+  const db = fakeDb(state);
+  const highs = query({ fieldFilters: [{ field: 'newHigh', operator: 'is', value: '52W' }] });
+  const before = await runScan(db, highs, OPTIONS);
+  assert.ok(before.warnings.some((warning) => warning.includes('for 2 symbols')));
+
+  // Half the universe is rebuilt. The delta returns that one row; the count has to describe both.
+  state.baseRows = state.baseRows.map((row) =>
+    row.symbol === 'MSFT'
+      ? { ...row, algo_version: SCANNER_ALGO_VERSION, updated_at: '2026-01-02T00:00:00.000Z' }
+      : row,
+  );
+  state.metricsWatermark = '2026-01-02T00:00:00.000Z';
+
+  // Reading it off the delta alone would say 0 and call the rebuild finished; keeping the held
+  // count would say 2 and never let it finish. Only carrying the set forward gives 1.
+  await assert.rejects(
+    () => runScan(db, highs, { ...OPTIONS, strict: true }),
+    /calculated for 1 symbols/,
+  );
+  assert.equal(state.deltaLoads, 1);
+});
+
+test('a deletion falls back to a full read without paying for a delta first', async () => {
+  const db = fakeDb(state);
+  await runScan(db, query(), OPTIONS);
+  state.baseRows = [baseRow('AAPL')];
+  state.metricsCount = 1;
+  const result = await runScan(db, query(), OPTIONS);
+  assert.equal(result.total, 1);
+  // A merge cannot shrink a set, so this is provable without reading anything.
+  assert.equal(state.deltaLoads, 0);
   assert.equal(state.baseLoads, 2);
 });
 
