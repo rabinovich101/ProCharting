@@ -198,6 +198,26 @@ if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == stock_flaky && "$url" == *"/api/sto
   printf '%s\n' "$attempts" > "$DEPLOY_TEST_STOCK_ATTEMPT_FILE"
   ((attempts <= ${DEPLOY_TEST_STOCK_FLAKY_FAILURES:-1})) && exit 22
 fi
+# The scanner mirror of stock_flaky: a scan that errors for the first few reads
+# and then answers. `DEPLOY_TEST_SCANNER_FLAKY_FAILURES` counts the failures.
+if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == scanner_flaky && "$url" == *"/api/scanner?"* ]]; then
+  attempts=0
+  [[ -f "${DEPLOY_TEST_SCANNER_ATTEMPT_FILE:-}" ]] && attempts="$(cat "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE")"
+  attempts=$((attempts + 1))
+  printf '%s\n' "$attempts" > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
+  ((attempts <= ${DEPLOY_TEST_SCANNER_FLAKY_FAILURES:-1})) && exit 22
+fi
+# A scan that answers correctly, just too slowly -- what an algo-version rebuild
+# does to the engine. `DEPLOY_TEST_SCANNER_SLOW_RESPONSES` is how many of the
+# first reads drag before the engine comes back up to speed.
+if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == scanner_slow && "$url" == *"/api/scanner?"* ]]; then
+  attempts=0
+  [[ -f "${DEPLOY_TEST_SCANNER_ATTEMPT_FILE:-}" ]] && attempts="$(cat "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE")"
+  attempts=$((attempts + 1))
+  printf '%s\n' "$attempts" > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
+  ((attempts <= ${DEPLOY_TEST_SCANNER_SLOW_RESPONSES:-999})) &&
+    sleep "${DEPLOY_TEST_SCANNER_SLOW_SECONDS:-2}"
+fi
 if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == empty_public &&
   "$url" == http://127.0.0.1:3000/* &&
   "$*" == *"--header Host: procharts.thefiscalwire.com"* ]]; then
@@ -232,6 +252,22 @@ case "${DEPLOY_TEST_CURL_MODE:-healthy}:$url" in
   stock_error_body:*/api/stocks\?*) printf 'HTTP/1.1 200 OK\r\nX-Candle-Confirmed: true\r\n\r\n{"error":"Stock history is being adjusted."}\n' ;;
   stock_unconfirmed:*/api/stocks\?*) printf 'HTTP/1.1 200 OK\r\nX-Candle-Confirmed: false\r\nX-Market-Data-Refresh: degraded\r\n\r\n[[1700000000000,100,102,99,101,1000]]\n' ;;
   *:*/api/stocks\?*) printf 'HTTP/1.1 200 OK\r\nX-Candle-Confirmed: true\r\n\r\n[[1700000000000,100,102,99,101,1000]]\n' ;;
+  scanner_down:*/api/scanner\?*) exit 22 ;;
+  scanner_pending:*/api/scanner\?*)
+    printf 'HTTP/1.1 202 Accepted\r\nRetry-After: 2\r\n\r\n{"status":"pending","message":"Custom SNR levels are being calculated."}\n'
+    ;;
+  # A 202 whose body would pass every content check: the status line is the only
+  # thing that can reject it, so this is what proves the status line is read.
+  scanner_pending_rows:*/api/scanner\?*)
+    printf 'HTTP/1.1 202 Accepted\r\n\r\n{"rows":[{"symbol":"AAPL","price":231.4}],"total":1}\n'
+    ;;
+  scanner_empty:*/api/scanner\?*) printf 'HTTP/1.1 200 OK\r\n\r\n{"rows":[],"total":0}\n' ;;
+  scanner_malformed:*/api/scanner\?*)
+    printf 'HTTP/1.1 200 OK\r\n\r\n{"rows":[{"symbol":"AAPL"}],"total":1}\n'
+    ;;
+  *:*/api/scanner\?*)
+    printf 'HTTP/1.1 200 OK\r\n\r\n{"rows":[{"symbol":"AAPL","price":231.4}],"total":1,"offset":0,"limit":20,"updatedAt":1700000000000,"warnings":[]}\n'
+    ;;
   not_ready:*/api/ready) exit 22 ;;
   *:*/api/ready) printf '{"status":"ready"}\n' ;;
   wrong_sha:*/api/health) printf '{"status":"ok","sha":"someoneelse"}\n' ;;
@@ -274,7 +310,9 @@ export PROCHARTS_APP_PULL_RETRY_DELAY_SECONDS=0
 export PROCHARTS_MARKET_DATA_HEALTH_ATTEMPTS=1
 export PROCHARTS_HEALTH_RETRY_DELAY_SECONDS=0
 export PROCHARTS_CANDLE_PROBE_RETRY_DELAY_SECONDS=0
+export PROCHARTS_SCANNER_PROBE_RETRY_DELAY_SECONDS=0
 export DEPLOY_TEST_STOCK_ATTEMPT_FILE="$TEST_ROOT/stock-attempts"
+export DEPLOY_TEST_SCANNER_ATTEMPT_FILE="$TEST_ROOT/scanner-attempts"
 export DEPLOY_TEST_EXPECTED_TOTAL
 DEPLOY_TEST_EXPECTED_TOTAL="$(sed -nE 's/^# US-listed symbols \(Yahoo-normalized\), ([0-9]+) total$/\1/p' "$REPO_ROOT/services/market-data/symbols/us-stocks.txt" | head -n 1)"
 export DEPLOY_TEST_EXPECTED_HASH
@@ -767,6 +805,8 @@ if DEPLOY_TEST_CURL_MODE=stock_pending gate_app_container blue sha-abc123; then
   exit 1
 fi
 
+SCANNER_URL="http://127.0.0.1:8090"
+
 # A cold slot's first candle read can 502 and the next one succeed. Failing the
 # gate on the first try rolls back a good release, so the probe is retried and
 # only a slot that never serves candles is rejected.
@@ -784,6 +824,120 @@ if DEPLOY_TEST_CURL_MODE=stock_flaky DEPLOY_TEST_STOCK_FLAKY_FAILURES=999 \
   exit 1
 fi
 : > "$DEPLOY_TEST_STOCK_ATTEMPT_FILE"
+
+# --- scanner scan gate --------------------------------------------------------
+# /api/ready's scanner dependency only asks the engine's /health, so a scan that
+# has become too expensive to serve passes it. On 2026-09-14 the scanner-v8 algo
+# bump shipped with a green deploy while /api/scanner answered 502 for half an
+# hour. The gate now runs the real query behind a latency budget.
+
+: > "$DEPLOY_TEST_LOG"
+: > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
+if ! gate_app_container blue sha-abc123; then
+  echo "Expected a healthy slot to pass the scanner gate." >&2
+  exit 1
+fi
+assert_log_contains "/api/scanner?assets=stocks&limit=20"
+
+# The config is load-bearing: a budget at or above the app's own abort makes the
+# slow verdict unreachable and the gate blind to the latency it exists to catch.
+for scanner_config in \
+  "SCANNER_PROBE_ATTEMPTS=0" \
+  "SCANNER_PROBE_RETRY_DELAY_SECONDS=-1" \
+  "SCANNER_PROBE_BUDGET_SECONDS=20" \
+  "SCANNER_PROBE_BUDGET_SECONDS=abc" \
+  "SCANNER_PROBE_CEILING_SECONDS=0"; do
+  if ( export "$scanner_config"; validate_scanner_probe_config ) 2>/dev/null; then
+    echo "Expected an invalid scanner probe setting ($scanner_config) to fail closed." >&2
+    exit 1
+  fi
+done
+validate_scanner_probe_config
+
+# Everything that is not a served scan stops the candidate before cutover: a 502
+# from the route, the 202 the engine returns while it is still building a
+# condition (which curl -f does not reject), an empty page, and a row the table
+# could not render.
+for scanner_failure in scanner_down scanner_pending scanner_pending_rows scanner_empty \
+  scanner_malformed; do
+  : > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
+  if ( SCANNER_PROBE_ATTEMPTS=1
+    DEPLOY_TEST_CURL_MODE="$scanner_failure" gate_app_container blue sha-abc123
+  ) 2>/dev/null; then
+    echo "Expected an unserved scanner scan ($scanner_failure) to stop the candidate." >&2
+    exit 1
+  fi
+done
+
+# The same shape as the candle probe: a scan that errors on the first reads and
+# then answers must not cost a good release its cutover.
+: > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
+if ! DEPLOY_TEST_CURL_MODE=scanner_flaky DEPLOY_TEST_SCANNER_FLAKY_FAILURES=2 \
+  gate_app_container blue sha-abc123; then
+  echo "Expected a slot whose first scans fail to still pass once they recover." >&2
+  exit 1
+fi
+
+: > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
+scanner_error_output="$(
+  DEPLOY_TEST_CURL_MODE=scanner_flaky DEPLOY_TEST_SCANNER_FLAKY_FAILURES=999 \
+    gate_app_container blue sha-abc123 2>&1 || true
+)"
+if [[ "$scanner_error_output" != *"scanner scans never succeeded"* ]]; then
+  echo "Expected a slot that never serves scans to fail the gate as an error." >&2
+  exit 1
+fi
+
+# An algo-version rebuild degrades scan latency without breaking the scan, and
+# the ladder has to ride that out rather than refuse a working release.
+: > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
+if ! (
+  SCANNER_PROBE_ATTEMPTS=3 SCANNER_PROBE_BUDGET_SECONDS=1 \
+    DEPLOY_TEST_CURL_MODE=scanner_slow DEPLOY_TEST_SCANNER_SLOW_RESPONSES=1 \
+    DEPLOY_TEST_SCANNER_SLOW_SECONDS=2 \
+    gate_scanner_scan "http://127.0.0.1:3001"
+); then
+  echo "Expected a scan that is slow once and then prompt to pass the gate." >&2
+  exit 1
+fi
+
+# When it never comes back under budget the release is still refused -- but as a
+# latency verdict, not a dead engine, because the two have different fixes.
+: > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
+scanner_slow_output="$(
+  SCANNER_PROBE_ATTEMPTS=2 SCANNER_PROBE_BUDGET_SECONDS=1 \
+    DEPLOY_TEST_CURL_MODE=scanner_slow DEPLOY_TEST_SCANNER_SLOW_SECONDS=2 \
+    gate_scanner_scan "http://127.0.0.1:3001" 2>&1 || true
+)"
+if [[ "$scanner_slow_output" != *"none finished inside the 1s budget"* ]]; then
+  echo "Expected a permanently slow scanner to fail as a latency verdict." >&2
+  exit 1
+fi
+if [[ "$scanner_slow_output" == *"never succeeded"* ]]; then
+  echo "A slow-but-serving scanner was reported as an erroring one." >&2
+  exit 1
+fi
+
+# The gate is skipped, not failed, where the scanner is not part of the release.
+: > "$DEPLOY_TEST_LOG"
+if ! ( unset SCANNER_URL; gate_app_container blue sha-abc123 ); then
+  echo "Expected a release without SCANNER_URL to skip the scanner gate." >&2
+  exit 1
+fi
+if grep -Fq "/api/scanner?" "$DEPLOY_TEST_LOG"; then
+  echo "The scanner gate ran for a release with no scanner wired in." >&2
+  exit 1
+fi
+: > "$DEPLOY_TEST_LOG"
+if ! PROCHARTS_SCANNER_DEPLOY=off gate_app_container blue sha-abc123; then
+  echo "Expected a disabled scanner deployment to skip the scanner gate." >&2
+  exit 1
+fi
+if grep -Fq "/api/scanner?" "$DEPLOY_TEST_LOG"; then
+  echo "The scanner gate ran with the scanner deployment turned off." >&2
+  exit 1
+fi
+: > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
 
 # --- unchanged-component reuse ------------------------------------------------
 # The property every one of these protects: a recreate is skipped only when the
