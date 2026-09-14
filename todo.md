@@ -7397,3 +7397,86 @@ wraps after mount re-triggers the fit decision) made an open action panel grow t
 scroll height and auto-collapse the whole legend mid-tap. The observer still watches the
 pane only; the stale-cap case stays open and is narrow — it needs a wrap with no pane
 resize.
+
+# Adjustable last-price line — colour, thickness, on/off (2026-09-14)
+
+The dotted rule that runs across the plot at the last trade shipped with a fixed look
+(1px, `[1.5, 3]`, coloured by the last bar's direction) and only an on/off switch. Add the
+two missing adjustments, through the design flow.
+
+## Design (stages 1–4)
+
+- [x] Propose — `design/proposals/price-line-style.md`, with the reference measured live
+      off TradingView's own `color-with-thickness-select` (4 thicknesses, 1–4px, default 1).
+- [x] Draw — `design/gallery/components/price-axis.html#price-line`: the ladder at 1/2/3/4px,
+      follow-candle up/down, a custom colour, and the three settings rows at rest, focused
+      and disabled. Both themes.
+- [x] Recipes — `.pc-axis-line` restated as the shipped dash rhythm (a repeating gradient,
+      not CSS `dotted`, which is a different rhythm), plus `.pc-settings-row` /
+      `.pc-settings-select` / `.pc-settings-swatch`. Card linked from the gallery index.
+- [x] Review — Playwright screenshots of both sections in both themes.
+- [x] Promote — `DESIGN.md`: `price-line`, `settings-row`, `settings-select`,
+      `settings-swatch` in the frontmatter; prose for the line and for the row grammar.
+      No new tokens.
+
+## Implementation (stage 5)
+
+- [x] `PriceScaleAppearance` gains `lastPriceLineColor: string | null` and
+      `lastPriceLineWidth: number`; `PriceScaleAppearanceToggle` excludes both, so a
+      checkbox helper cannot flip a colour.
+- [x] `LAST_PRICE_LINE_WIDTHS` in `data/price-scale-options.ts` — one ladder for the
+      picker and for the persisted-value clamp.
+- [x] Defaults (`null` / `1`) and normalisation in `createPriceScaleAppearance`.
+- [x] `setLastPriceLineStyle` in `ChartWorkspace`, separate from the boolean setter, and
+      recorded in chart history.
+- [x] `drawPriceReferenceLines`: colour override, `ctx.lineWidth`, dash scaled to
+      `[w * 1.5, w * 3]`, stroke snapped to the pixel grid.
+- [x] Two rows in Settings › Scales and lines, gated by `Price line` and by the all-panes
+      master, each naming its gate through `aria-describedby`.
+- [x] `.setting-inline-controls`, `.setting-color-swatch` and the `data-disabled` row
+      state in `globals.css`, tokens only.
+
+## Verify (stage 6)
+
+- [x] App ↔ gallery parity, both themes.
+- [x] Canvas pixel probe for the dash rhythm and the snap.
+- [x] Behaviour: colour, thickness, both gates, undo.
+- [x] `ARCHITECTURE.md` updated; proposal deleted.
+
+## Review
+
+**What shipped.** `Price line color` (`Follow candle` / `Custom` + a colour well) and
+`Price line thickness` (1–4px) sit under the existing `Price line` checkbox in Settings ›
+Scales and lines, per pane, persisted through the layout snapshot and undoable.
+
+**Parity, measured not eyeballed.** The select and the swatch match the gallery exactly in
+both themes — fill, 1px border colour, 8px radius, 32px height, 14px/500 ink; 24px well,
+4px radius, surface hairline inside a `--border-strong` ring. Row height 34px, label
+13px/400/1.43. The only computed difference left is `border: 0px solid` vs `0px none`,
+which is the app's reset naming a style on a zero-width border — the same nothing.
+
+**The thickness had to be made real.** A fixed `[1.5, 3]` dash stops reading as dots once
+the stroke is 3–4px, and — the bigger problem — the line stroked at a raw fractional `y`,
+so 1px spread over two device rows at half intensity and looked identical to 2px. Both are
+fixed, and measured on the shipped canvas at dpr 2: 1px lights exactly 2 device rows, 2px
+lights 4, 4px lights 8, every row at full intensity; dash runs come back 3/6, 6/12 and
+12/24 device px, which is `w × 1.5` on and `w × 3` off at every step.
+
+**One thing deliberately left alone.** A custom colour does not touch the price-scale
+badge. `DESIGN.md` § Price-axis badges specs that fill as `chart-bull` / `chart-bear`, and
+the badge is the one element that answers "is this bar up or down?" at a glance. Recolouring
+it with the line would have traded a real signal for a cosmetic one.
+
+**Two calls worth naming.** The colour well is never disabled by its own mode select —
+picking a colour *is* choosing custom, so the well flips the select rather than demanding
+the user say so first. And the dependent rows disable rather than disappear, each naming the
+switch that would bring it back; hiding them would make the master toggle look like it
+removed the feature.
+
+**Regression.** `chart-layout-controller` / `-storage` / `-presentation` (21),
+`chart-workspace-store`, `chart-history`, `chart-layout-sync`, `design-token-parity` all
+green; `tsc --noEmit` clean. The grep gate finds no new colour literal in either stylesheet.
+`npm test` has one failure, `candle-response-authority`, which is `Cannot find module
+'client-only'` — that package is in the pnpm store but not linked into `node_modules`, it is
+undeclared in `package.json`, and nothing this change touches imports it. Pre-existing
+install state, not this work.

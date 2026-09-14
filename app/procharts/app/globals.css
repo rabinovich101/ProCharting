@@ -1794,6 +1794,64 @@ button.watchlist-advanced-row:hover {
   justify-content: space-between;
 }
 
+/* A settings row carrying more than one control — the price line's colour mode and its
+   colour well. */
+.setting-inline-controls {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+/* `.setting-select`'s 60% cap resolves against its flex parent, which here is the
+   shrink-to-fit control group rather than the row — that clamp truncates "Follow candle"
+   to "Follow ca". Inside a control group the select sizes to its own content. */
+.setting-inline-controls .setting-select {
+  max-width: none;
+}
+
+/* The colour well. Its inner hairline is the surface it sits on and its outer ring is the
+   chrome edge, so it reads as a colour sample rather than as a button. The native input
+   carries the picker and stays clickable across the whole 24px; only its chrome is hidden. */
+.setting-color-swatch {
+  cursor: pointer;
+  display: inline-flex;
+  height: 24px;
+  position: relative;
+  width: 24px;
+}
+
+.setting-color-swatch input {
+  cursor: inherit;
+  inset: 0;
+  opacity: 0;
+  position: absolute;
+  width: 100%;
+}
+
+.setting-color-swatch span {
+  border: 1px solid var(--surface-1);
+  border-radius: var(--radius-xs);
+  box-shadow: 0 0 0 1px var(--border-strong);
+  display: block;
+  height: 100%;
+  width: 100%;
+}
+
+.setting-color-swatch input:focus-visible + span {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* Dependent rows disable, they do not disappear: the value stays readable so the master
+   toggle does not look like it removed the feature. A checkbox row dims through the
+   browser's own disabled control, but a row of selects needs the state said out loud. */
+.setting-row[data-disabled='true'] {
+  opacity: 0.45;
+}
+
+.setting-row[data-disabled='true'] .setting-color-swatch {
+  cursor: default;
+}
+
 .setting-row.static-setting small,
 .selected-broker-status {
   color: var(--text-muted);
