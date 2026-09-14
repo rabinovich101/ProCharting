@@ -258,8 +258,18 @@ jobs:
 
     # `docker exec` rather than a client on the runner: the service container already has psql,
     # and connecting over its local socket as the superuser needs no password handling.
-    - name: Create the disposable test databases
+    #
+    # The roles come first and are cluster-wide. The suites apply real migration files, and those
+    # end in the `revoke ... from anon` / `grant ... to service_role` block every table in this
+    # schema carries -- which a stock PostgreSQL image has never heard of. Creating them is what
+    # makes the migration run here the same statements it runs against Supabase, grants included,
+    # rather than a trimmed copy that could drift from the file it is meant to be testing.
+    - name: Create the Supabase roles and the disposable test databases
       run: |
+        for role in anon authenticated service_role; do
+          docker exec "${{ job.services.postgres.id }}" \
+            psql -U postgres -c "create role $role nologin"
+        done
         for database in scanner_trendline_test scanner_queue_test scanner_extremes_test scanner_snr_test; do
           docker exec "${{ job.services.postgres.id }}" \
             psql -U postgres -c "create database $database"
