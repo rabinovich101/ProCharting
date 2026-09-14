@@ -713,6 +713,73 @@ test('trusted finger taps still place drawing anchors', async ({ page }) => {
   await browserSession.detach();
 });
 
+test('a trusted finger drag draws the line instead of panning the chart', async ({ page }) => {
+  await openChart(page);
+
+  const canvas = page.locator('.chart-canvas').first();
+  await page.getByRole('button', { name: 'Trendline drawing tool group' }).click();
+  await page
+    .getByRole('menu', { name: 'Trend line tools' })
+    .getByRole('menuitemradio', { name: 'Trendline' })
+    .click();
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+
+  const box = (await canvas.boundingBox())!;
+  const viewStart = await canvas.getAttribute('data-view-start');
+  const at = (xRatio: number, yRatio: number) => ({
+    clientX: box.x + box.width * xRatio,
+    clientY: box.y + box.height * yRatio,
+    identifier: 0,
+  });
+
+  // A drag is the gesture a finger actually makes, and it is the one the compatibility
+  // mouse events never survive: `touchmove` suppresses them, so before the touch path
+  // knew about the rail this panned the chart and drew nothing.
+  const browserSession = await page.context().newCDPSession(page);
+  await dispatchTrustedTouch(browserSession, 'touchStart', [at(0.3, 0.35)]);
+  for (const step of [0.4, 0.5, 0.62] as const) {
+    await dispatchTrustedTouch(browserSession, 'touchMove', [at(step, step)]);
+  }
+  await expect(canvas).toHaveAttribute('data-touch-gesture', 'drawing');
+  await dispatchTrustedTouch(browserSession, 'touchEnd', []);
+
+  await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+  expect(await canvas.getAttribute('data-view-start')).toBe(viewStart);
+  await browserSession.detach();
+});
+
+test('two fingers still pinch while a drawing tool is armed', async ({ page }) => {
+  await openChart(page);
+
+  const canvas = page.locator('.chart-canvas').first();
+  await page.getByRole('button', { name: 'Trendline drawing tool group' }).click();
+  await page
+    .getByRole('menu', { name: 'Trend line tools' })
+    .getByRole('menuitemradio', { name: 'Trendline' })
+    .click();
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+
+  const box = (await canvas.boundingBox())!;
+  const at = (identifier: number, xRatio: number, yRatio: number) => ({
+    clientX: box.x + box.width * xRatio,
+    clientY: box.y + box.height * yRatio,
+    identifier,
+  });
+  const candlesPerView = await canvas.getAttribute('data-view-candles-per-view');
+
+  const browserSession = await page.context().newCDPSession(page);
+  await dispatchTrustedTouch(browserSession, 'touchStart', [at(0, 0.4, 0.4), at(1, 0.6, 0.6)]);
+  await dispatchTrustedTouch(browserSession, 'touchMove', [at(0, 0.25, 0.25), at(1, 0.75, 0.75)]);
+  await dispatchTrustedTouch(browserSession, 'touchEnd', []);
+
+  // Zoom has to stay reachable mid-drawing, and the spread must not leave an anchor behind.
+  await expect
+    .poll(() => canvas.getAttribute('data-view-candles-per-view'))
+    .not.toBe(candlesPerView);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+  await browserSession.detach();
+});
+
 test('the chart owns a phone hold instead of native text selection', async ({ page }) => {
   await openChart(page);
 

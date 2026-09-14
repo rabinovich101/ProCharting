@@ -7136,6 +7136,44 @@ What the block changes:
   suppresses the desktop chart context menu and compatibility hover tail during
   a phone gesture without changing normal desktop mouse or finger drawing taps.
 
+#### Finger drawing (the rail's modes on touch)
+
+Every left-rail mode — an armed drawing tool, a drawing already in progress, the eraser,
+the marquee zoom, the replay bar picker — is implemented once, in `handleMouseDown` /
+`handleMouseMove` / `handleMouseUp`. The touch handlers used to know nothing about any of
+them, so a one-finger gesture on the plot always became a pan. Tapping still half-worked
+by accident: a tap emits compatibility mouse events, so tap-then-tap reached
+`handleMouseDown` and placed anchors. A *drag* does not — `touchmove` suppresses the
+compatibility tail — so the gesture a finger actually makes panned the chart and drew
+nothing.
+
+`handleTouchStart` now routes a one-finger touch on the plot into the mouse pipeline
+whenever `isTouchDrawingMode()` holds, and the gesture stays there (`data-touch-gesture="drawing"`)
+until it lifts. It is a replay, not a second implementation: `replayTouchAsMouse` builds a
+`ChartPointerMouseEvent` — the named subset of `React.MouseEvent` those handlers actually
+read — from the `Touch`, so all 80 tools, the magnet, and the history entries behave
+identically to the desktop.
+
+Three details make the replay faithful:
+
+- **The compatibility tail is now suppressed on the way down as well as the way across.**
+  `touchDrawingReplayRef` is set only while a replay runs; `isTouchDrawingReplayTail()`
+  closes `handleMouseDown` to the mouse events the same tap emits afterwards, which would
+  otherwise place a second anchor on top of the one the touch just placed. A tap that did
+  *not* draw never sets the ref, so tap-to-select is unchanged.
+- **A drag commits its anchor on release.** With a mouse the model is click, click; a
+  finger that travelled past `CHART_TOUCH_MOVE_TOLERANCE_PX` gets `handleMouseDown` replayed
+  at the release point, so drag-to-draw and tap-tap both work. Tools that own the whole
+  drag — measure, freehand, marquee zoom — already hold their own state and are skipped.
+- **Two fingers still pinch.** The pinch branches run first and call
+  `endTouchDrawingGesture()`, which releases the stroke through `handleMouseUp` rather than
+  leaving a freehand path pending while the camera moves. Zoom stays reachable mid-drawing.
+
+Only `area === 'plot'` is intercepted; the scales and the time axis keep the touch pan/pinch
+model untouched. `tests/e2e/mobile-chart-shell.spec.ts` pins both directions: a trusted
+finger drag draws without panning, and a trusted two-finger spread zooms without leaving an
+anchor behind.
+
 #### Mobile navigation and account access
 
 `features/chart/components/mobile-navigation.tsx` renders Watchlist, Chart,
