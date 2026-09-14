@@ -167,6 +167,51 @@ test('the command bar is one 38px row that scrolls instead of hiding commands', 
   await expect(page.locator('.chart-topbar')).toHaveAttribute('data-scroll-start', 'true');
 });
 
+test('the command bar travels sideways only, never up or down', async ({ page }) => {
+  // Undo and redo are the commands that used to overhang the row, and they are
+  // only in the bar with an account.
+  await installMocks(page);
+  await signInAsTestUser(page);
+  await page.goto('/');
+  await expect(page.locator('canvas').first()).toBeVisible();
+
+  // A row with even one pixel of vertical overflow is a vertical scroller, and
+  // iOS rubber-bands that into a whole row's worth of travel on a finger drag.
+  const row = await page.evaluate(() => {
+    const node = document.querySelector<HTMLElement>('.top-command-bar')!;
+    const style = getComputedStyle(node);
+    return {
+      clientHeight: node.clientHeight,
+      overflowY: style.overflowY,
+      scrollHeight: node.scrollHeight,
+      touchAction: style.touchAction,
+    };
+  });
+  expect(row.scrollHeight).toBeLessThanOrEqual(row.clientHeight);
+  expect(row.overflowY).toBe('hidden');
+  expect(row.touchAction).toBe('pan-x');
+
+  // And the drag itself moves nothing: the pinned menu stays where it rests.
+  const browserSession = await page.context().newCDPSession(page);
+  const menu = page.getByRole('button', { name: 'Menu', exact: true });
+  const resting = (await menu.boundingBox())!;
+  const x = resting.x + resting.width / 2;
+  const y = resting.y + resting.height / 2;
+  await dispatchTrustedTouch(browserSession, 'touchStart', [{ clientX: x, clientY: y, identifier: 0 }]);
+  for (const offset of [12, 24, 40]) {
+    await dispatchTrustedTouch(browserSession, 'touchMove', [
+      { clientX: x, clientY: y + offset, identifier: 0 },
+    ]);
+  }
+  await dispatchTrustedTouch(browserSession, 'touchEnd', [
+    { clientX: x, clientY: y + 40, identifier: 0 },
+  ]);
+
+  expect(await page.evaluate(() => document.querySelector<HTMLElement>('.top-command-bar')!.scrollTop)).toBe(0);
+  const after = (await menu.boundingBox())!;
+  expect(Math.abs(after.y - resting.y)).toBeLessThanOrEqual(1);
+});
+
 test('the rail is closed until its tab is tapped, and then 44px over the chart', async ({
   page,
 }) => {

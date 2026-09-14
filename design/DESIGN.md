@@ -2988,6 +2988,12 @@ replaced the bottom navigation is drawn in `gallery/components/account-menu.html
   hiding it. A wrapped command bar is a defect — every row it grows costs the chart the
   same height. Nothing inside the row may shrink (`flex: 0 0 auto`): a shrinking control
   squeezes itself to fit, the row stops overflowing, and the scroll never happens.
+- **Sideways is the row's only axis.** The row is the bar minus its hairline, so no
+  command in it may be taller than that — a 38px control centred in the 37px row
+  overhangs by half a pixel at each end, and `overflow-x: auto` makes the other axis a
+  scrollport too, which iOS then rubber-bands a whole row's worth on a vertical drag.
+  The row is `overflow-y: hidden` and `touch-action: pan-x`, so a finger can only take
+  it sideways.
 - **The menu does not scroll, and neither does Log in / Sign up.** The menu is
   `sticky; left: 0`, carrying the bar's own fill so commands pass beneath it. On the right
   only the *guest* cluster is pinned: it is two pills wide and the sign-up path must never

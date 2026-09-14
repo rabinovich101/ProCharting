@@ -7844,3 +7844,37 @@ wire-and-parse saving, which is larger. A fundamentals refresh still forces a fu
 but the same delta treatment would fit if it ever stops being rare. The scanner HPA in
 `infra/kubernetes/base/availability.yaml` (min 2 / max 6 on CPU) is still a landmine for a k8s
 cutover — this change makes replicas cheaper but does not dedupe a reload across pods.
+
+# 2026-09-14 — The phone command bar can be dragged up and down
+
+**Reported.** A screen recording on iPhone: a finger drag moves the top command bar
+vertically, the commands slide off the 38px bar and spring back.
+
+**Root cause.** `.chart-history-control` (undo / redo) is `height: 38px` — the height of the
+whole bar, hairline included — while the row it sits in is `calc(var(--chart-topbar-height) -
+1px)` = 37px. Centred, it overhangs half a pixel at each end, so `.top-command-bar` measured
+`scrollHeight: 38` against `clientHeight: 37`. The row is `overflow-x: auto` for the sideways
+swipe, and that makes the *other* axis a scrollport too; one overflowing pixel is all iOS needs
+to rubber-band a vertical drag by a whole row. A sweep of every element on the phone chart
+found this row was the only vertically scrollable chrome on the page — nothing else moves.
+
+**Fix.** `app/procharts/app/globals.css`, inside the existing `@media (max-width: 767px)`
+block: undo/redo take the row's height instead of the bar's (width untouched, so the row's
+horizontal metrics do not move), and `.top-command-bar` gets `overflow-y: hidden` plus
+`touch-action: pan-x` so a later stray pixel cannot re-open the gesture.
+
+**Review.** `app/procharts/app/globals.css` (two rules in the mobile block);
+`app/procharts/tests/e2e/mobile-chart-shell.spec.ts` (+1 test, "the command bar travels
+sideways only, never up or down": asserts `scrollHeight <= clientHeight`, `overflow-y`,
+`touch-action`, and that a trusted vertical CDP touch drag leaves `scrollTop` at 0 and the
+pinned menu where it rested); `design/DESIGN.md` (§ Responsive Behavior — "Sideways is the
+row's only axis").
+
+**Verified.** The new test fails on the pre-fix CSS (`scrollHeight` 38 > `clientHeight` 37) and
+passes after. Full `mobile-chart-shell.spec.ts`: 37/37. `test:design-token-parity` clean. A
+trusted horizontal CDP drag still scrolls the row (`scrollLeft` 0 → 657) and a vertical one
+moves nothing (`scrollTop` 0, document unmoved). The rendered bar is pixel-identical to
+before the fix — a 3x screenshot of `.chart-topbar` diffs to an empty bbox.
+
+**Not done.** Only Chromium can be driven here, so the iOS rubber-band itself is not
+reproduced — the fix removes its precondition (the scrollable axis) rather than the bounce.
