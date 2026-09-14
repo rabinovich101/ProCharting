@@ -58,6 +58,8 @@ interface FakeState {
   refreshCount: number;
   refreshWatermark: string | null;
   afterWatermarkRead?: () => void;
+  /** Holds the universe re-read open, so a test can observe what a scan does while one runs. */
+  holdBaseLoad?: Promise<void>;
 }
 
 const baseRow = (symbol: string, overrides: Record<string, unknown> = {}) => ({
@@ -147,6 +149,7 @@ const fakeDb = (state: FakeState) =>
       }
       if (text.includes('scanner_fundamentals as fundamentals')) {
         state.baseLoads += 1;
+        if (state.holdBaseLoad) await state.holdBaseLoad;
         return {
           rows: state.baseRows.map((row) => ({ ...row, missing_snapshots: state.missingSnapshots })),
         };
@@ -321,6 +324,51 @@ test('a deletion invalidates the cache even though no timestamp moved', async ()
   const result = await runScan(db, query(), OPTIONS);
   assert.equal(state.baseLoads, 2);
   assert.equal(result.total, 1);
+});
+
+// Bounded: if the staleness path regresses, the first scan blocks on the held re-read forever.
+// Without the timeout that hangs the whole file instead of naming the test that broke.
+test('a rebuild is answered from the rows already held rather than waiting for the re-read', { timeout: 5_000 }, async () => {
+  const db = fakeDb(state);
+  await runScan(db, query(), OPTIONS);
+  assert.equal(state.baseLoads, 1);
+
+  // What an algo-version bump looks like from here: the worker rewrites every row, so the metrics
+  // stamp is new on each request while the row set and the queue are untouched. Hold the re-read
+  // open the way the real one is -- it reads the whole universe and took 4s to past 20s in
+  // production on 2026-09-14, which is what timed the app out on a release that was correct.
+  let release = (): void => {};
+  state.holdBaseLoad = new Promise<void>((resolve) => {
+    release = () => resolve();
+  });
+  state.metricsWatermark = '2026-01-02T00:00:00.000Z';
+
+  // Released in `finally`: a held gate that outlives a failure would hang every test after it.
+  try {
+    const during = await runScan(db, query(), OPTIONS);
+    assert.equal(during.total, 2, 'answered without waiting for the re-read');
+    assert.equal(state.baseLoads, 2, 'and started exactly one');
+
+    // A second scan while that one is still running must ride it, not open another.
+    state.metricsWatermark = '2026-01-03T00:00:00.000Z';
+    const alsoDuring = await runScan(db, query(), OPTIONS);
+    assert.equal(alsoDuring.total, 2);
+    assert.equal(state.baseLoads, 2, 'the in-flight re-read is shared, never duplicated');
+  } finally {
+    release();
+    state.holdBaseLoad = undefined;
+  }
+});
+
+test('a strict scan during a rebuild re-reads instead of answering from held rows', async () => {
+  const db = fakeDb(state);
+  await runScan(db, query(), OPTIONS);
+  assert.equal(state.baseLoads, 1);
+  state.metricsWatermark = '2026-01-02T00:00:00.000Z';
+  // An export refuses a set it cannot certify, so it must never be handed rows read before the
+  // snapshot moved -- it pays the re-read that the interactive scan above is spared.
+  await runScan(db, query(), { ...OPTIONS, strict: true });
+  assert.equal(state.baseLoads, 2);
 });
 
 test('filters, sorting and paging come from the app own evaluator', async () => {

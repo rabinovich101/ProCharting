@@ -101,6 +101,8 @@ interface BaseRowsCacheEntry {
   count: number;
   upgrading: number;
   missing: number;
+  rowSetWatermark: string;
+  loadedAt: number;
 }
 
 /**
@@ -111,8 +113,34 @@ interface BaseRowsCacheEntry {
  */
 const baseRowsCache = new Map<string, BaseRowsCacheEntry>();
 
+/**
+ * How long a scan may be answered from rows the snapshot has already moved past.
+ *
+ * This exists for the algo-version bump. A bump enqueues the whole universe, the snapshot worker
+ * then writes `scanner_metrics` continuously, and `readWatermark` therefore reports a new identity
+ * on essentially every request -- so the cache above hits nothing for the length of the rebuild and
+ * every scan pays a full universe read of ~13k rows. Measured in production on 2026-09-14 that read
+ * costs ~4s idle and exceeds the app's 20s client timeout under the rebuild's own write load, which
+ * took `/api/scanner` down for half an hour on a release whose contents were correct.
+ *
+ * Answering from the rows already held is the same trade `scannerCompatibleAlgoVersions` makes for
+ * correctness: a row that predates the newest version still answers, it simply lacks what that
+ * version had not computed yet. Here it is a few seconds old instead, and the `updatedAt` the
+ * response already carries reports exactly how old.
+ */
+const BASE_ROWS_MAX_STALE_MS = 60_000;
+
+/** One reload at a time per venue; every other scan meanwhile reads the rows it is replacing. */
+const inFlightBaseRows = new Map<string, Promise<BaseRowsCacheEntry>>();
+
 interface SnapshotWatermark {
   watermark: string | null;
+  /**
+   * Everything in the identity except the metrics stamp: the fundamentals refresh and the queue
+   * state. These decide *which* rows exist and whether the set is complete, so unlike the metrics
+   * stamp they can never be answered from rows read before they moved.
+   */
+  rowSetWatermark: string;
   count: number;
 }
 
@@ -144,20 +172,68 @@ const readWatermark = async (
   );
   const row = (result.rows[0] ?? {}) as Record<string, unknown>;
   const stamp = (value: unknown): string => (value === null || value === undefined ? '-' : String(value));
+  const rowSetWatermark = [row.fundamentals_watermark, row.refresh_watermark, row.refresh_count]
+    .map(stamp)
+    .join('|');
   return {
-    watermark: [
-      row.metrics_watermark,
-      row.fundamentals_watermark,
-      row.refresh_watermark,
-      row.refresh_count,
-    ].map(stamp).join('|'),
+    watermark: [row.metrics_watermark, rowSetWatermark].map(stamp).join('|'),
+    rowSetWatermark,
     // Counts are part of the identity because a delete moves the row set without moving either
     // maximum timestamp.
     count: Number(row.metrics_count ?? 0) + Number(row.fundamentals_count ?? 0),
   };
 };
 
-const loadBaseRowsCached = async (db: Db, venue: Venue): Promise<BaseRowsCacheEntry> => {
+/**
+ * The entry is stamped with the watermark read *before* the rows, never after. A snapshot that
+ * moves during the read therefore leaves the entry looking older than the rows in it, which costs
+ * one extra reload later -- the error that is safe. Stamping it afterwards would let rows that
+ * missed a write pass as current.
+ */
+const refreshBaseRows = (
+  db: Db,
+  venue: Venue,
+  key: string,
+  current: SnapshotWatermark,
+): Promise<BaseRowsCacheEntry> => {
+  const existing = inFlightBaseRows.get(key);
+  if (existing) return existing;
+  const work = (async (): Promise<BaseRowsCacheEntry> => {
+    const loaded = await loadScannerBaseRows(db, venue, SCANNER_ALGO_VERSION);
+    const entry: BaseRowsCacheEntry = {
+      watermark: current.watermark,
+      count: current.count,
+      rows: loaded.rows,
+      asOf: loaded.asOf,
+      upgrading: loaded.upgrading,
+      missing: loaded.missing,
+      rowSetWatermark: current.rowSetWatermark,
+      loadedAt: Date.now(),
+    };
+    baseRowsCache.set(key, entry);
+    return entry;
+  })();
+  inFlightBaseRows.set(key, work);
+  // A settled promise must not stay in the slot, or the next stale read can never start a reload.
+  // The `catch` also marks `work` handled for the callers that leave it running in the background.
+  void work
+    .catch(() => {})
+    .finally(() => {
+      if (inFlightBaseRows.get(key) === work) inFlightBaseRows.delete(key);
+    });
+  return work;
+};
+
+/**
+ * `strict` is an export or a complete-series scan: it refuses a set it cannot certify, so it must
+ * read the snapshot as it is now. An interactive scan reports the same shortfall as a warning and
+ * is the one the rebuild brownout actually hurts, so only it may answer from held rows.
+ */
+const loadBaseRowsCached = async (
+  db: Db,
+  venue: Venue,
+  strict: boolean,
+): Promise<BaseRowsCacheEntry> => {
   const key = `${venue}|${SCANNER_ALGO_VERSION}`;
   const interval = SCANNER_TIMEFRAME_TO_INTERVAL['1D'] ?? '1d';
   const current = await readWatermark(db, venue, interval);
@@ -165,22 +241,24 @@ const loadBaseRowsCached = async (db: Db, venue: Venue): Promise<BaseRowsCacheEn
   if (cached && cached.watermark === current.watermark && cached.count === current.count) {
     return cached;
   }
-  const loaded = await loadScannerBaseRows(db, venue, SCANNER_ALGO_VERSION);
-  const entry: BaseRowsCacheEntry = {
-    watermark: current.watermark,
-    count: current.count,
-    rows: loaded.rows,
-    asOf: loaded.asOf,
-    upgrading: loaded.upgrading,
-    missing: loaded.missing,
-  };
-  baseRowsCache.set(key, entry);
-  return entry;
+  // Nothing to fall back on -- the first scan after a start has to wait for the read.
+  if (!cached) return refreshBaseRows(db, venue, key, current);
+  // Only the metrics stamp may be answered from rows read before it moved. A fundamentals refresh,
+  // a deletion or a queue change decides which rows exist and whether the set is complete, and
+  // reporting those from an older read is the defect the cache identity was widened to prevent.
+  const onlyMetricsMoved =
+    cached.rowSetWatermark === current.rowSetWatermark && cached.count === current.count;
+  if (!strict && onlyMetricsMoved && Date.now() - cached.loadedAt < BASE_ROWS_MAX_STALE_MS) {
+    void refreshBaseRows(db, venue, key, current);
+    return cached;
+  }
+  return refreshBaseRows(db, venue, key, current);
 };
 
 /** Only for tests and for a deliberate operator reset; a scan never needs to clear its own cache. */
 export const clearScannerRowCache = (): void => {
   baseRowsCache.clear();
+  inFlightBaseRows.clear();
   clearScannerCustomExtremeCache();
 };
 
@@ -352,7 +430,7 @@ export const runScan = async (
   }
 
   const warnings: string[] = [];
-  const base = await loadBaseRowsCached(db, options.venue);
+  const base = await loadBaseRowsCached(db, options.venue, options.strict === true);
   if (base.rows.length === 0) {
     throw new ScanUnavailableError(
       'The scanner snapshot is empty. The market-data lake has no settled candles for this venue yet.',

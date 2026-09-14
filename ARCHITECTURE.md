@@ -2541,6 +2541,23 @@ refresh changes what a scan should return even when no candle moved, and a delet
 without moving either timestamp. This matters because the scanner UI pages a hundred rows at a time
 and re-runs the entire query for every page.
 
+That identity is deliberately split in two. The metrics stamp alone may be answered from rows read
+before it moved, for up to `BASE_ROWS_MAX_STALE_MS` (60s), while one re-read runs behind them and
+every other scan meanwhile rides that same in-flight read rather than opening its own. Everything
+else in the identity -- the fundamentals refresh, the queue state and the row counts -- still
+invalidates on the spot, because those decide *which* rows exist and whether the set is complete,
+and a `strict` scan (an export, or a complete-series request) is never handed held rows at all:
+it refuses a set it cannot certify, so it always re-reads.
+
+The split exists because of the algo-version bump. A bump enqueues the whole universe, the snapshot
+worker then rewrites `scanner_metrics` continuously, and the watermark therefore reported a new
+identity on essentially every request -- so the cache hit rate fell to zero for the length of the
+rebuild and every scan paid a full ~13k-row read. Measured in production on 2026-09-14 that read
+cost ~4s idle and exceeded the app's 20s `SCANNER_TIMEOUT_MS`, which returned 502 from
+`/api/scanner` for half an hour after a release whose contents were correct. Holding the previous
+rows is the same trade `scannerCompatibleAlgoVersions` already makes: an older row still answers,
+it simply lacks what the newest version had not computed yet.
+
 ### The refresh worker
 
 Triggers on `market_candles` enqueue the exact series a candle write touched; the worker drains that
