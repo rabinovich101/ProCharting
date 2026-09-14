@@ -1,3 +1,105 @@
+# Auto Trend Lines: independent touches, channel corroboration, broken structures (2026-09-14)
+
+## Ask
+
+PLTR 1D drew three resistance lines, two of them rising out of the bottom of a falling
+market, none of them part of a channel. A sloped line that has no parallel partner says
+nothing — a horizontal level would be more honest, but this study is about trend. Prefer
+lines that touch many candle edges (lows for support, highs for resistance) and that last
+longer.
+
+## Diagnosis
+
+The same study drew the user's hand-drawn channel on 2026-07-31: resistance -0.411 through
+207.52 / 187.28 / 138.90, support -0.265 and -0.356, rail width drifting 0.5-1.35 ATR. The
+2026-08-11..14 gap cleared the upper rail by ~7 ATR; validity is all-or-nothing, so every
+line died at once and 2026-08-14 drew nothing. `maxLinesPerSide` is a quota with no absolute
+floor, so the slots refilled with the only geometry left:
+
+- +0.238 and -0.060 are two-point lines: two touches 12 and 18 bars apart (one swing) plus
+  one 109 / 151 bars away. Cluster merging uses a fixed `pivotBars + 1`, so a 12-bar gap
+  counts as two independent events on a 121-bar line.
+- +0.401 has three real touches but no opposite side; a rising resistance over falling lows
+  flees price upward and can never be broken, so the integrity test validates it for free.
+- Price comes within 1 ATR of the three lines in 2/8, 4/8, 3/8 of their own span. The July
+  channel lines: 6/8, 7/8, 6/8.
+
+## Plan
+
+- [x] Touch independence: merge contacts closer than
+      `max(pivotBars + 1, min(15% of touch span, 3 * pivotBars))` and require `minTouches`
+      independent ones. The cap is what keeps a run of separate swings on a long line separate.
+- [x] Span coverage: count the eighths of a line's span where a wick comes within 1 ATR.
+- [x] Channel corroboration: Theil-Sen slope of the opposite side's contacts inside the span;
+      corroborated when the rail width drifts <= 3 ATR across it.
+- [x] Admission floor, scoped to lines that flee price (drift >= 1 ATR away across the span):
+      admitted on `minTouches + 2` independent contacts, or >= 5/8 span coverage, or
+      corroboration. A falling resistance or rising support is pressed against price, so not
+      being broken is already evidence and nothing is required of it.
+- [x] Score: add a candle-edge term, make span log-scaled, re-weight toward edges and duration.
+- [x] Broken structures: keep a line whose break came after its last touch and within
+      `4 * pivotBars` bars, marked broken, ranked behind every valid line, never the
+      representative of a family that holds, never a consolidation target for a holding line.
+- [x] Surface `broken` on `AutomaticTrendLine`; chart draws it dashed and still extended;
+      scanner filters ignore it.
+- [x] `npm run test:indicators` (39/39), `test:scanner-trendlines`, `test:shared-indicators`,
+      `test:scanner`, `test:snr`, e2e `auto-trend-lines.spec.ts`.
+- [x] Re-sweep the 60-symbol x 1D/1W benchmark set and report what each rule actually costs.
+- [x] Verify PLTR 1D visually against the reference screenshot; update `ARCHITECTURE.md`;
+      review section here.
+
+## Review
+
+**The reported chart reproduces exactly**, from the frozen `PLTR-1d` fixture at 2026-09-11 and
+the reported settings (9 / 15000 / 3 / 3 / 0.40): resistance +0.238, +0.401 and -0.060, no
+support. Running the same code as of 2026-07-31 draws the channel the user hand-drew in blue --
+resistance -0.411 through 207.52 / 187.28 / 138.90, support -0.265 and -0.356, rail width
+drifting 0.5-1.35 ATR. The August 11-14 gap cleared the upper rail by ~7 ATR, every line died at
+once, 2026-08-14 drew nothing at all, and the slots then refilled with the only geometry left.
+There were six surviving candidates in total, so nothing better existed to promote: the fix had
+to be refusing to draw, not re-ranking.
+
+**Three defects, one per line.** +0.238 and -0.060 were two-point lines: two of their three
+touches sat 12 and 18 bars apart (one swing) with the third 109 and 151 bars away, because
+clustering merged only within a fixed `pivotBars + 1`. +0.401 had three real touches and no
+opposite side -- and a rising resistance over falling lows can never be broken, because it runs
+away from price upward, so the integrity test validated it for free. All three were within 1 ATR
+of price in 2/8, 4/8 and 3/8 of their own span; the July channel lines managed 6/8, 7/8 and 6/8.
+
+**The floor is scoped to lines that flee price**, which is the asymmetry the report described.
+Requiring corroboration of everything removed 82% of lines across the benchmark set and emptied
+most charts. Requiring it only where not being broken proves nothing costs almost nothing and
+still removes every line complained about. This is also what keeps VST's three-year rising
+support and WDC's rising supports untouched: they are pressed against price and break when they
+fail.
+
+**Broken structures are kept for `4 * pivotBars` bars, dashed.** Scaling that window to the
+line's own span kept a ten-month path on screen for a quarter after its break; recency is recency
+in swing terms. The break in force is the first of the run price has not closed back from, so a
+path price has been on the wrong side of for months ages out instead of renewing itself. Three
+ordering rules follow from "a broken line never takes a slot from one still holding": it ranks
+last, it cannot be the move-origin promotion, it cannot represent a family that contains a
+holding fit, and consolidation cannot replace a holding line with one.
+
+**Cost, measured over 60 symbols x 1D/1W, both settings sets** (`before -> after` lines):
+at the reported settings 175 -> 189 on 1D and 165 -> 184 on 1W, of which 43 and 41 are broken;
+charts with no lines at all fell from 4 to 2 and from 8 to 3. At defaults, 247 -> 251 on 1D and
+239 -> 223 on 1W. Charts do not go dark -- the composition changes. Runaway lines on 1D fell from
+78 to 60, and ten charts (HD, IBM, IWM, NEM, NKE, NVDA, ON, ORCL, PFE, PLTR) lost every one.
+
+**PLTR 1D now draws two lines**: the descending channel top from the 2025-11-03 peak, dashed,
+broken 2026-08-04, and the August rally's rising support, dashed, broken 2026-09-09.
+
+**Tests.** `test:indicators` is 39/39 after re-pinning five expectations that encoded the old
+policy, each with the reasoning in place: the stale-support test now asserts the line ends as a
+*valid boundary* rather than vanishing; two ADBE origin tests assert the breakout keeps the path
+only as broken; WDC's 445.77 pin moved to 438.97 because the same path now carries a fifth
+contact over 188 bars; VST weekly loses the second rising fit that reached three contacts only by
+counting two lows eight weeks apart on a ninety-week path. `auto-trend-lines.spec.ts` went from
+**6 failing on HEAD to 2**, and both survivors (AAOI, ON) were verified failing on HEAD with the
+sources stashed -- stale pins that predate this work. VST daily's expectation was updated for the
+new dashed stroke, and the spec's canvas recorder now counts dashed strokes under their own key.
+
 # Phone shell: one scrollable command row, a menu, and a rail that hides (2026-09-14)
 
 ## Ask

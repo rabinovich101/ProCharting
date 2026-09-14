@@ -705,11 +705,18 @@ export const computeIndicatorSeries = (
       if (trendLines.length === 0) return { lines: [], noData: true };
 
       return {
+        // A broken structure is drawn dashed and one weight lighter: price has left it, so it is
+        // on the chart as what was just given up, never as a level still in force.
         lines: trendLines.map((trendLine) => ({
           label: `${trendLine.kind === 'resistance' ? 'R' : 'S'}${trendLine.touches}`,
           color: trendLine.kind === 'resistance' ? color : secondaryColor,
           values: trendLine.values,
-          lineWidth: trendLine.touches >= 4 ? 3 : trendLine.touches >= 3 ? 2 : 1,
+          dashed: trendLine.broken,
+          lineWidth: Math.max(
+            1,
+            (trendLine.touches >= 4 ? 3 : trendLine.touches >= 3 ? 2 : 1) -
+              (trendLine.broken ? 1 : 0),
+          ),
         })),
       };
     }

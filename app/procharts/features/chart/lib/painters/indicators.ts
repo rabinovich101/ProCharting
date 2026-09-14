@@ -221,6 +221,8 @@ export const drawIndicatorSeriesLine = (
           ctx.restore();
         }
       }
+      ctx.save();
+      if (line.dashed) ctx.setLineDash([5, 4]);
       ctx.strokeStyle = pathColor;
       ctx.lineWidth = lineWidth;
       ctx.lineJoin = 'round';
@@ -230,6 +232,7 @@ export const drawIndicatorSeriesLine = (
         else ctx.lineTo(point.x, point.y);
       });
       ctx.stroke();
+      ctx.restore();
     }
     pathColor = null;
     pathPoints = [];

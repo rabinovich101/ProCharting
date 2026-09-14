@@ -1561,8 +1561,14 @@ const automaticTrendLineOptions = {
   }
   const afterBreak = calculateAutomaticTrendLines(broken, automaticTrendLineOptions);
   assert(
-    afterBreak.every((line) => line.kind !== 'support'),
-    'consecutive closes materially through support invalidate the stale line',
+    afterBreak.every((line) => line.kind !== 'support' || line.broken),
+    'consecutive closes materially through support end the line as a valid boundary',
+  );
+  assert(
+    afterBreak
+      .filter((line) => line.kind === 'support')
+      .every((line) => line.breakIndex !== null && line.breakIndex > line.lastTouchIndex),
+    'a retained support records the break, after the last touch it held',
   );
 
   const computed = computeIndicatorSeries(

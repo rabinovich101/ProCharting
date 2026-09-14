@@ -216,6 +216,8 @@ export interface IndicatorLineSeries {
   lineWidth?: number;
   /** Extend the latest available value across the visible plot. */
   priceLine?: boolean;
+  /** Draw the stroke dashed: the series is history rather than a level in force. */
+  dashed?: boolean;
   colors?: Array<string | null>;
   connectNulls?: boolean;
   /** Break the stroke before this index, so no segment joins it to the previous point. */
@@ -1645,10 +1647,23 @@ export interface AutomaticTrendLine {
   intercept: number;
   score: number;
   values: Array<number | null>;
+  /**
+   * Price has left the line behind. The structure was intact through every touch and was
+   * broken afterwards, recently enough to still describe what price just did, so it stays on
+   * the chart as history rather than vanishing the moment it matters most. Nothing that reads
+   * these lines as a current boundary -- a scan, an alert -- may count a broken one.
+   */
+  broken: boolean;
+  /** The bar that broke it, or null while it holds. */
+  breakIndex: number | null;
 }
 
 interface AutomaticTrendLineCandidate extends Omit<AutomaticTrendLine, 'values'> {
   candleTouches: number;
+  /** Eighths of the touch span in which a wick came within one ATR of the line. */
+  coveredBins: number;
+  /** Contacts left after merging those close enough together to be one swing. */
+  independentTouches: number;
   /** Price is making a contact with this line at the last candle. */
   live: boolean;
   shallowPair: boolean;
@@ -1675,6 +1690,41 @@ const AUTO_TRENDLINE_DUPLICATE_TOUCH_SHARE = 0.6;
 const AUTO_TRENDLINE_FAMILY_DEVIATION_ATR = 1.1;
 /** Candles price must be holding the line for a contact still in progress to count as a visit. */
 const AUTO_TRENDLINE_LIVE_VISIT_BARS = 3;
+/**
+ * Share of a line's own touch span within which two contacts describe one event. `pivotBars`
+ * alone is an absolute bar count, so on a long line two swings a fortnight apart pass as
+ * independent confirmation and any two points become a three-touch line. Independence has to be
+ * read at the scale of the structure being confirmed as well as at the scale of a swing.
+ */
+const AUTO_TRENDLINE_INDEPENDENT_TOUCH_SHARE = 0.15;
+/**
+ * ...and capped there, because the span alone would call a run of genuinely separate swings one
+ * event purely for sitting on a long line. Three pivot windows apart is three swings by any
+ * reading, however much history the line covers.
+ */
+const AUTO_TRENDLINE_INDEPENDENT_TOUCH_PIVOTS = 3;
+/** Eighths of its span a line must have visited to stand without a matching opposite rail. */
+const AUTO_TRENDLINE_MIN_COVERED_BINS = 5;
+/** Independent contacts past `minTouches` that stand on their own, whatever the shape around them. */
+const AUTO_TRENDLINE_SELF_EVIDENT_TOUCHES = 2;
+/**
+ * Drift away from price, in ATR across the span, past which a line is fleeing rather than sloping.
+ * Below it the path is level enough that its direction is not what is holding price back.
+ */
+const AUTO_TRENDLINE_FLIGHT_ATR = 1;
+/**
+ * Rail-width drift, in ATR across the shared span, within which the opposite side is still
+ * describing the same channel. A resistance that rises while the lows fall is not a boundary of
+ * anything: it runs away from price, which is exactly why nothing ever breaks it.
+ */
+const AUTO_TRENDLINE_CHANNEL_DRIFT_ATR = 3;
+/**
+ * How long a broken structure stays on the chart, in pivot windows. Scaling this to the line's
+ * own span would keep a long structure long after its break stopped being the news -- a
+ * ten-month path would hold its exit on screen for a quarter. Recent is recent in swing terms,
+ * so it is the same `pivotBars * 4` that sets the shortest span worth drawing at all.
+ */
+const AUTO_TRENDLINE_BROKEN_AGE_PIVOTS = 4;
 /**
  * Share of the contact tolerance a visit still in progress may use. No pivot confirms it, and the
  * band widens with volatility, so a bar that is merely inside a blown-out band is not evidence of
@@ -2013,6 +2063,25 @@ export const calculateAutomaticTrendLines = (
         )
           continue;
 
+        // Independence read at the scale of the structure. Two contacts inside a small share of
+        // the line's own span are one swing however deep each pivot is, and a line confirmed by
+        // one swing plus one distant point is a line through two points: it fits anything.
+        const independentSpacing = Math.max(
+          pivotBars + 1,
+          Math.min(
+            Math.round(touchSpan * AUTO_TRENDLINE_INDEPENDENT_TOUCH_SHARE),
+            pivotBars * AUTO_TRENDLINE_INDEPENDENT_TOUCH_PIVOTS,
+          ),
+        );
+        let independentTouches = 1;
+        let lastIndependentIndex = firstTouch.index;
+        for (const touch of touches) {
+          if (touch.index - lastIndependentIndex <= independentSpacing) continue;
+          independentTouches += 1;
+          lastIndependentIndex = touch.index;
+        }
+        if (independentTouches < minTouches) continue;
+
         let severitySum = 0;
         let evaluatedBars = 0;
         let candleTouches = 0;
@@ -2022,10 +2091,13 @@ export const calculateAutomaticTrendLines = (
         let hadBreak = false;
         let breachedBars = 0;
         let invalid = false;
+        let breakIndex: number | null = null;
+        const coveredBins = new Set<number>();
         const maximumConsecutiveCloseExcursions = Math.min(5, pivotBars);
 
         for (let index = firstTouch.index; index <= lastIndex; index += 1) {
           const candle = candles[index];
+          let brokeAt: number | null = null;
           const projected = intercept + slope * index;
           if (!Number.isFinite(projected)) {
             invalid = true;
@@ -2056,10 +2128,19 @@ export const calculateAutomaticTrendLines = (
           // contributes to its consensus, including shallow candles between those swings.
           if (Math.abs(wickPenetration) <= toleranceAt(index, projected)) candleTouches += 1;
 
+          // Where the line has actually governed price. Touch counting says how often price came
+          // back; this says whether it kept coming back across the whole life of the line, which
+          // is what separates a boundary from two coincidences with a void between them.
+          if (index <= lastTouch.index && Math.abs(wickPenetration) <= atr)
+            coveredBins.add(
+              Math.min(7, Math.floor(((index - firstTouch.index) / Math.max(1, touchSpan)) * 8)),
+            );
+
           if (wickPenetration > AUTO_TRENDLINE_MAX_EXCURSION_ATR * atr) {
             hadBreak = true;
+            brokeAt = index;
             if (!moveOrigin) {
-              invalid = true;
+              breakIndex = index;
               break;
             }
           }
@@ -2068,8 +2149,9 @@ export const calculateAutomaticTrendLines = (
             closePenetration > recoveryTolerance ? consecutiveCloseExcursions + 1 : 0;
           if (consecutiveCloseExcursions > maximumConsecutiveCloseExcursions) {
             hadBreak = true;
+            brokeAt ??= index - consecutiveCloseExcursions + 1;
             if (!moveOrigin) {
-              invalid = true;
+              breakIndex = index - consecutiveCloseExcursions + 1;
               break;
             }
           }
@@ -2078,8 +2160,29 @@ export const calculateAutomaticTrendLines = (
             breachedBars += 1;
             severitySum += clampValue((wickPenetration - recoveryTolerance) / atr, 0, 1);
           }
+
+          // Which break is still in force. A path anchored at the move's origin is allowed to
+          // trade through itself and come back, so its early breaks are not what the reader is
+          // being shown; the one that matters is the first of the run price has not closed back
+          // from. Clearing it on recovery is what keeps the age window below meaning "recently",
+          // rather than "price has been on the wrong side for months and every bar is a break".
+          if (recovered) breakIndex = null;
+          else if (brokeAt !== null && breakIndex === null) breakIndex = brokeAt;
           evaluatedBars += 1;
         }
+
+        // A break that comes after the last touch is the structure's history, not a reason it
+        // never existed: it held for everything it was fitted to, and then price left it. That
+        // exit is the most informative thing on the chart for a while, so the line stays while
+        // it is still recent. A break at or before the last touch means the fit was never a
+        // boundary, and is rejected exactly as before.
+        if (
+          breakIndex !== null &&
+          (breakIndex <= lastTouch.index ||
+            lastIndex - breakIndex > pivotBars * AUTO_TRENDLINE_BROKEN_AGE_PIVOTS)
+        )
+          continue;
+        const broken = breakIndex !== null;
 
         if (
           invalid ||
@@ -2088,8 +2191,12 @@ export const calculateAutomaticTrendLines = (
           // proposed; here it is the whole difference between a boundary price respected and
           // one of the many near-flat paths this pivot set can always fit through a swing.
           (gentleDrift && hadBreak) ||
-          (hadBreak && !recovered) ||
-          (hadBreak && breachedBars > evaluatedBars * AUTO_TRENDLINE_MAX_RECOVERED_BREAK_SHARE) ||
+          // Recovery only has to be shown by a line still claiming to be a boundary. A broken
+          // one claims the opposite, and its integrity is judged over the life it did have.
+          (!broken && hadBreak && !recovered) ||
+          (!broken &&
+            hadBreak &&
+            breachedBars > evaluatedBars * AUTO_TRENDLINE_MAX_RECOVERED_BREAK_SHARE) ||
           evaluatedBars === 0 ||
           detachedBars > Math.max(pivotBars * 4, touchSpan * AUTO_TRENDLINE_MAX_DETACHED_SHARE)
         )
@@ -2098,10 +2205,21 @@ export const calculateAutomaticTrendLines = (
         const currentClose = candles[lastIndex].close;
         const currentAtr = atrAt(lastIndex);
         const currentExcursionAllowance = AUTO_TRENDLINE_MAX_EXCURSION_ATR * currentAtr;
+        // Price standing on the wrong side of a line is what being broken means, so only an
+        // unbroken line is held to it. Both are still held to the distance bound: a path price
+        // cannot reach from here describes nothing a reader is about to trade.
         if (
-          (kind === 'support' && currentValue > currentClose + currentExcursionAllowance) ||
-          (kind === 'resistance' && currentValue < currentClose - currentExcursionAllowance) ||
-          Math.abs(currentClose - currentValue) > 6 * Math.min(currentAtr, atrAt(lastTouch.index))
+          (!broken &&
+            ((kind === 'support' && currentValue > currentClose + currentExcursionAllowance) ||
+              (kind === 'resistance' &&
+                currentValue < currentClose - currentExcursionAllowance))) ||
+          // A line still claiming to be a boundary is measured against the quieter of the two
+          // volatility regimes, so a calm structure cannot borrow a distance today's noise would
+          // excuse. A broken one is read at today's volatility instead: the gap to it is the
+          // size of the move that broke it, and only today's ATR says whether that gap is still
+          // one a reader can see on the same screen as the price.
+          Math.abs(currentClose - currentValue) >
+            6 * (broken ? currentAtr : Math.min(currentAtr, atrAt(lastTouch.index)))
         ) {
           continue;
         }
@@ -2111,21 +2229,39 @@ export const calculateAutomaticTrendLines = (
         const distanceAtr = Math.abs(currentClose - currentValue) / currentAtr;
         const touchQuality = touches.length / (touches.length + minTouches);
         const fitQuality = 1 - clampValue(medianResidual, 0, 1);
-        const spanQuality = Math.min(1, touchSpan / Math.max(1, windowBars * 0.5));
+        // Duration on a log scale. Linear against half the window, everything a reader actually
+        // looks at scores the same near zero once the window is long: at a 15000-bar lookback a
+        // 121-bar line and a 169-bar line were 0.16 and 0.23 apart from nothing. What separates
+        // structures is how many times longer one is than the shortest line worth drawing.
+        const spanQuality = clampValue(
+          Math.log(Math.max(1, touchSpan / Math.max(1, minimumTouchSpan))) /
+            Math.log(Math.max(2, (windowBars * 0.5) / Math.max(1, minimumTouchSpan))),
+          0,
+          1,
+        );
+        // Candle edges resting on the path -- lows for support, highs for resistance. The count
+        // a reader makes when they decide a line is real, and the reason a longer line that
+        // price keeps returning to outranks a short one fitted through two swings.
+        const edgeQuality = clampValue(candleTouches / (minTouches * 4), 0, 1);
         const recencyQuality = Math.exp(-lastTouchAge / Math.max(1, windowBars * 0.15));
         const integrityQuality = Math.exp(-20 * softSeverity);
         const proximityQuality = Math.exp(-Math.max(0, distanceAtr - 0.5) / 2.5);
         const score =
-          0.3 * touchQuality +
-          0.2 * fitQuality +
-          0.15 * spanQuality +
-          0.15 * recencyQuality +
-          0.15 * integrityQuality +
-          0.05 * proximityQuality;
+          0.22 * touchQuality +
+          0.15 * fitQuality +
+          0.22 * spanQuality +
+          0.15 * edgeQuality +
+          0.1 * recencyQuality +
+          0.13 * integrityQuality +
+          0.03 * proximityQuality;
 
         candidates.push({
           kind,
           candleTouches,
+          coveredBins: coveredBins.size,
+          independentTouches,
+          broken,
+          breakIndex,
           live,
           shallowPair,
           moveOrigin,
@@ -2186,12 +2322,75 @@ export const calculateAutomaticTrendLines = (
     });
   };
 
+  const candidatesByKind: Record<AutomaticTrendLineKind, AutomaticTrendLineCandidate[]> = {
+    resistance: buildCandidates('resistance'),
+    support: buildCandidates('support'),
+  };
+
+  /**
+   * The slope the opposite side is drawing over the same stretch: a Theil-Sen median of the
+   * pairwise slopes between its contacts, so one spike inside the span cannot rotate the answer
+   * the way a least-squares fit would.
+   */
+  const oppositeSlope = (candidate: AutomaticTrendLineCandidate): number | null => {
+    const contacts = boundAutomaticTrendLinePivots(
+      contactsByKind[candidate.kind === 'resistance' ? 'support' : 'resistance'].filter(
+        (contact) =>
+          contact.index >= candidate.firstIndex && contact.index <= candidate.lastTouchIndex,
+      ),
+    );
+    const slopes: number[] = [];
+    for (let left = 0; left < contacts.length; left += 1) {
+      for (let right = left + 1; right < contacts.length; right += 1) {
+        const run = contacts[right].index - contacts[left].index;
+        if (run > 0) slopes.push((contacts[right].price - contacts[left].price) / run);
+      }
+    }
+    return slopes.length === 0 ? null : medianNumber(slopes);
+  };
+
+  /**
+   * Every gate above proves a line by what did not happen to it: price never got through. That
+   * proof is only worth something for a path price can reach. A resistance that rises, or a
+   * support that falls, retreats from the very candles it claims to cap or hold, so it survives
+   * the integrity test by being irrelevant, and there is nothing further up this function that
+   * can ever reject it. Without a floor here `maxLinesPerSide` is a quota to fill rather than a
+   * cap: when the real structure breaks, its slots go to whatever geometry is left over.
+   *
+   * So a fleeing line has to show what the others get for free -- that it governed price across
+   * its own span, or that it is one rail of a channel the other side is drawing too. A path that
+   * shows neither is not a boundary with a direction; a horizontal level is the honest form of
+   * that, and the volume S/R study already draws those.
+   */
+  const admitted = (candidate: AutomaticTrendLineCandidate): boolean => {
+    const flight =
+      ((candidate.kind === 'resistance' ? candidate.slope : -candidate.slope) *
+        candidate.touchSpan) /
+      atrAt(candidate.lastTouchIndex);
+    // A falling resistance or a rising support is pressed against price and breaks when it fails,
+    // so not being broken is real evidence. So is a path level enough that its slope is not what
+    // price is respecting.
+    if (flight < AUTO_TRENDLINE_FLIGHT_ATR) return true;
+    // Enough separate swings turned on it that nothing else has to vouch for the line. The floor
+    // is about three-contact fits, where two anchors and one coincidence are the whole case.
+    if (candidate.independentTouches >= minTouches + AUTO_TRENDLINE_SELF_EVIDENT_TOUCHES)
+      return true;
+    if (candidate.coveredBins >= AUTO_TRENDLINE_MIN_COVERED_BINS) return true;
+    const opposite = oppositeSlope(candidate);
+    if (opposite === null) return false;
+    return (
+      (Math.abs(candidate.slope - opposite) * candidate.touchSpan) /
+        atrAt(candidate.lastTouchIndex) <=
+      AUTO_TRENDLINE_CHANNEL_DRIFT_ATR
+    );
+  };
+
   const selectDistinctCandidates = (
     kind: AutomaticTrendLineKind,
   ): AutomaticTrendLineCandidate[] => {
     const retained: AutomaticTrendLineCandidate[] = [];
     const currentThreshold = Math.max(0.5 * atrAt(lastIndex), 1e-8);
-    const candidates = buildCandidates(kind);
+    const candidates = candidatesByKind[kind];
     const remaining = new Set(candidates);
     const duplicate = (
       candidate: AutomaticTrendLineCandidate,
@@ -2260,8 +2459,14 @@ export const calculateAutomaticTrendLines = (
       // riding price, which favours a steep fit through a region price has since left over the
       // boundary price is on now. A contact in progress settles that between fits of one path,
       // while leaving the choice between different paths to their own evidence.
+      // ...and among fits of one path, whether price is still respecting it is the thing the
+      // reader most needs the drawn line to answer, so a fit price has already left cannot speak
+      // for a path other fits show intact.
+      const holding = family.filter((member) => !member.broken);
+      const pool = holding.length > 0 ? holding : family;
+      const seed = pool.includes(candidate) ? candidate : pool[0];
       const representative =
-        family.find((member) => member.live && member.touches >= candidate.touches) ?? candidate;
+        pool.find((member) => member.live && member.touches >= seed.touches) ?? seed;
       retained.push({
         ...representative,
         established: family.some((member) => member.established),
@@ -2270,18 +2475,25 @@ export const calculateAutomaticTrendLines = (
 
     // Candle consensus chooses the representative. Reserve capacity for established paths
     // before adding newly discoverable short/shallow structures; within each group, quality
-    // favors relevant recent evidence. Explicit length bounds can select either scale.
-    const ranked = retained.sort(
+    // favors relevant recent evidence. Explicit length bounds can select either scale. A broken
+    // structure never takes a slot from a line still holding: it is what price just left.
+    const admissible = retained.filter(admitted);
+    const ranked = admissible.sort(
       (left, right) =>
+        Number(left.broken) - Number(right.broken) ||
         Number(right.established) - Number(left.established) ||
         right.score - left.score ||
         right.candleTouches - left.candleTouches,
     );
     if (ranked.length < 2) return ranked;
     // Prefer the move origin only when both swing and candle-edge evidence support the change.
+    // Within one validity class: promoting a broken path over a line price is still respecting
+    // would undo the ordering above, which is the whole guarantee that a structure price has
+    // left never takes a slot from one it has not.
     let primary = ranked[0];
     for (const candidate of ranked) {
       if (
+        candidate.broken === primary.broken &&
         candidate.moveOrigin &&
         Number(candidate.established) >= Number(primary.established) &&
         candidate.touches >= primary.touches &&
@@ -2296,7 +2508,7 @@ export const calculateAutomaticTrendLines = (
     // Alternate fits may miss one another's strict contacts. Compare their shared swings
     // with each candle's own ATR, without widening discovery or changing an isolated fit.
     const familyContacts = new Map(
-      retained.map((candidate) => [
+      admissible.map((candidate) => [
         candidate,
         contactsByKind[kind]
           .filter(
@@ -2313,6 +2525,10 @@ export const calculateAutomaticTrendLines = (
       left: AutomaticTrendLineCandidate,
       right: AutomaticTrendLineCandidate,
     ): boolean => {
+      // Consolidation replaces one drawn line with another, so it must never hand a reader a
+      // path price has left in place of one it is still respecting. Whatever their geometry, a
+      // broken fit and a holding fit are not answering the same question.
+      if (left.broken !== right.broken) return false;
       if (Math.sign(left.slope) !== Math.sign(right.slope)) return false;
       if (Math.min(left.touchSpan, right.touchSpan) < Math.max(left.touchSpan, right.touchSpan) / 2)
         return false;
@@ -2344,7 +2560,7 @@ export const calculateAutomaticTrendLines = (
       );
     };
     const merged = new Map<AutomaticTrendLineCandidate, AutomaticTrendLineCandidate>();
-    const byOrigin = [...retained].sort((left, right) => {
+    const byOrigin = [...admissible].sort((left, right) => {
       const leftOrigin = candles[left.anchorIndices[0]];
       const rightOrigin = candles[right.anchorIndices[0]];
       return kind === 'support'
@@ -2355,7 +2571,7 @@ export const calculateAutomaticTrendLines = (
       if (merged.has(candidate)) continue;
       const candidateContacts = familyContacts.get(candidate) ?? [];
       merged.set(candidate, candidate);
-      for (const other of retained) {
+      for (const other of admissible) {
         if (merged.has(other)) continue;
         const otherContacts = familyContacts.get(other) ?? [];
         if (candidateContacts.length < otherContacts.length) continue;
@@ -2391,6 +2607,8 @@ export const calculateAutomaticTrendLines = (
         intercept: candidate.intercept,
         score: candidate.score,
         values,
+        broken: candidate.broken,
+        breakIndex: candidate.breakIndex,
       };
     },
   );
