@@ -6966,3 +6966,56 @@ Verified in the browser on a local dev server against live SMCI candles: the 1D 
 `Auto TL 9 1500 3 2 0.35 ATR Auto-1500 bars 47.79 28.71` with both lines painted, and the 1W legend
 reads `48.26 27.60` exactly as reported. Temporary fixtures, probes, the market-data stub and the
 `MARKET_DATA_URL` override were removed after verification.
+
+# Left drawing rail does not draw on a phone (2026-09-14)
+
+- [x] Reproduce a one-finger drag on the plot at 375px with a tool armed.
+- [x] Find why the touch path never reaches the drawing code.
+- [x] Route the rail's modes into the mouse pipeline instead of duplicating them.
+- [x] Keep pan, pinch, long-press crosshair and the compatibility-mouse tail intact.
+- [x] Pin both directions in `tests/e2e/mobile-chart-shell.spec.ts` and confirm the new case fails on the baseline.
+- [x] Update ARCHITECTURE.md, commit, push, clean task artifacts.
+
+## Review
+
+`handleTouchStart` / `handleTouchMove` / `handleTouchEnd` knew nothing about `activeDrawingTool`,
+`pendingDrawing`, `railZoomActive`, the eraser, or the replay picker. Every one of those modes is
+implemented once, in `handleMouseDown` / `handleMouseMove` / `handleMouseUp`, so a one-finger touch
+on the plot always became a pan no matter what the rail had armed.
+
+Tapping half-worked by accident and hid the bug: a tap emits compatibility mouse events, so
+tap-then-tap reached `handleMouseDown` and placed two anchors — which is exactly what
+`trusted finger taps still place drawing anchors` asserts, and why the suite was green. A drag does
+not: `touchmove` suppresses the compatibility tail. The gesture a finger actually makes panned the
+chart and drew nothing, which is what was reported.
+
+The touch handlers now replay themselves through the mouse handlers when `isTouchDrawingMode()`
+holds and the touch is on the plot, rather than growing a second copy of the drawing logic.
+`replayTouchAsMouse` builds a `ChartPointerMouseEvent` — the named `Pick` of `React.MouseEvent`
+those handlers actually read — from the `Touch`, so all 80 tools, the magnet, and the history
+entries behave as on the desktop. Three details make it faithful:
+
+- `touchDrawingReplayRef` is set only while a replay runs. `isTouchDrawingReplayTail()` then closes
+  `handleMouseDown` to the compatibility mouse events the same tap emits afterwards, which would
+  otherwise place a second anchor on top of the one the touch just placed. A tap that did not draw
+  never sets the ref, so tap-to-select is untouched.
+- A finger that travelled past `CHART_TOUCH_MOVE_TOLERANCE_PX` gets `handleMouseDown` replayed at
+  the release point, so drag-to-draw and tap-tap both work. Measure, freehand and the marquee zoom
+  own their whole drag already and are skipped. A double tap passes `detail: 2`, which is the only
+  way to finish a polyline without a `dblclick`.
+- The pinch branches run first and call `endTouchDrawingGesture()`, releasing the stroke through
+  `handleMouseUp` instead of leaving a freehand path pending while the camera moves.
+
+Only `area === 'plot'` is intercepted; the price scale and time axis keep the touch model unchanged.
+
+Verified at 375x812: trendline by drag and by tap-tap, horizontal line by one tap, brush, measure,
+polyline finished by double tap, eraser by tap, and the rail's marquee zoom by drag — all commit,
+and none of them pans the chart. With nothing armed, pan and pinch are byte-identical.
+
+`tests/e2e/mobile-chart-shell.spec.ts` gains `a trusted finger drag draws the line instead of
+panning the chart`, which fails on the baseline with `data-touch-gesture="pan"` and
+`data-drawings-count="0"`, and `two fingers still pinch while a drawing tool is armed`. All 27 tests
+in that spec pass, as do the 31 in drawing-persistence, drawing-thickness, drawing-timeframe-anchors,
+undo-redo and fib-extension, and 40 of 42 in chart-context-menu, bar-replay, dismiss-layer,
+auto-trend-lines and indicator-pane-sizes — the two auto-trend-line failures reproduce unchanged on
+the baseline. Playwright artifacts and the scratch harness were removed after verification.

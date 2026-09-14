@@ -650,7 +650,7 @@ const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
 ]);
 type FeedStatus = 'connecting' | 'live' | 'degraded' | 'offline';
 type ChartDragMode = 'none' | 'chart-pan' | 'price-scale';
-type ChartTouchGestureMode = 'none' | 'pan' | 'pinch' | 'crosshair';
+type ChartTouchGestureMode = 'none' | 'pan' | 'pinch' | 'crosshair' | 'drawing';
 interface ChartDragState {
   mode: ChartDragMode;
   paneIndex: number;
@@ -660,6 +660,24 @@ interface ChartDragState {
   startPriceRange: PriceRange | null;
   anchorPrice: number;
 }
+
+/**
+ * Everything `handleMouseDown` and `handleMouseMove` read off their event. Naming the
+ * subset is what lets a touch gesture replay itself through them: `React.MouseEvent`
+ * is assignable to this, and a synthesized touch point can be built to match it
+ * without casting away the rest of the synthetic-event surface.
+ */
+type ChartPointerMouseEvent = Pick<
+  React.MouseEvent<HTMLCanvasElement>,
+  | 'button'
+  | 'clientX'
+  | 'clientY'
+  | 'ctrlKey'
+  | 'currentTarget'
+  | 'detail'
+  | 'metaKey'
+  | 'preventDefault'
+>;
 
 interface ChartTouchPoint {
   x: number;
@@ -1038,6 +1056,8 @@ const CHART_TOUCH_LONG_PRESS_MS = 333;
 const CHART_TOUCH_MOVE_TOLERANCE_PX = 5;
 const CHART_TOUCH_MIN_PINCH_DISTANCE_PX = 24;
 const CHART_TOUCH_COMPAT_MOUSE_GRACE_MS = 750;
+const CHART_TOUCH_DOUBLE_TAP_MS = 300;
+const CHART_TOUCH_DOUBLE_TAP_SLOP_PX = 24;
 const DRAWING_MAGNET_MODE_STORAGE_KEY = 'procharting.drawingMagnetMode';
 const DRAWING_MAGNET_WEAK_TOLERANCE_PX = 18;
 const isEditableKeyboardTarget = (target: EventTarget | null) => {
@@ -3044,6 +3064,15 @@ function ChartWorkspaceContent() {
   const touchGestureRef = useRef<ChartTouchGestureState>(createTouchGestureState());
   const touchCrosshairTrackingRef = useRef<ChartTouchCrosshairState | null>(null);
   const touchLongPressTimerRef = useRef<number | null>(null);
+  /**
+   * `active` while a touch gesture is replaying itself through the mouse handlers, so
+   * their compatibility-mouse guard lets the replay past. `endedAt` closes the door
+   * behind it: the mouse events a real tap emits afterwards must not place a second
+   * anchor on top of the one the touch already placed.
+   */
+  const touchDrawingReplayRef = useRef({ active: false, endedAt: Number.NEGATIVE_INFINITY });
+  /** Last drawing tap, so a double tap can finish a polyline the way a double click does. */
+  const touchDrawingTapRef = useRef({ at: Number.NEGATIVE_INFINITY, x: 0, y: 0 });
   const drawingDragRef = useRef<DrawingDragState>(createDrawingDragState());
   const freehandDrawingRef = useRef<FreehandDrawingState | null>(null);
   const measureDrawingDragRef = useRef<MeasureDrawingDragState | null>(null);
@@ -11512,9 +11541,14 @@ function ChartWorkspaceContent() {
 
   const handleMouseDown = (
     paneIndex: number,
-    event: React.MouseEvent<HTMLCanvasElement>,
+    event: ChartPointerMouseEvent,
     surface: IndicatorSurfaceTarget | null = null
   ) => {
+    // A touch that drew has already run this handler through `replayTouchAsMouse`. The
+    // compatibility mouse events the browser emits after that tap would otherwise place
+    // a second anchor at the same point.
+    if (isTouchDrawingReplayTail()) return;
+
     const isMacControlClick =
       event.button === 0 &&
       event.ctrlKey &&
@@ -11992,13 +12026,14 @@ function ChartWorkspaceContent() {
 
   const handleMouseMove = (
     paneIndex: number,
-    event: React.MouseEvent<HTMLCanvasElement>,
+    event: ChartPointerMouseEvent,
     surface: IndicatorSurfaceTarget | null = null
   ) => {
     // Mobile browsers may emit compatibility mouse events after touchend. Ignore
     // that short synthetic tail so a tap that dismissed the pinned crosshair
-    // cannot immediately recreate it through the desktop hover path.
-    if (isRecentCanvasTouch(event.currentTarget)) return;
+    // cannot immediately recreate it through the desktop hover path. A drawing
+    // gesture replaying itself is not that tail — it is the gesture itself.
+    if (!touchDrawingReplayRef.current.active && isRecentCanvasTouch(event.currentTarget)) return;
 
     const pane = paneStatesRef.current[paneIndex];
     if (!pane) return;
@@ -12288,6 +12323,65 @@ function ChartWorkspaceContent() {
     );
   };
 
+  const isTouchDrawingReplayTail = () =>
+    !touchDrawingReplayRef.current.active &&
+    performance.now() - touchDrawingReplayRef.current.endedAt < CHART_TOUCH_COMPAT_MOUSE_GRACE_MS;
+
+  /**
+   * The left rail's modes. Every one of them is implemented in the mouse pipeline only, so
+   * without this a one-finger touch in any of them panned the chart instead of drawing.
+   */
+  const isTouchDrawingMode = () =>
+    Boolean(activeDrawingTool) ||
+    pendingDrawingRef.current !== null ||
+    railZoomActive ||
+    cursorTool === 'eraser' ||
+    Boolean(replayRef.current?.picking);
+
+  const createTouchMouseEvent = (
+    canvas: HTMLCanvasElement,
+    touch: { clientX: number; clientY: number },
+    detail: number
+  ): ChartPointerMouseEvent => ({
+    button: 0,
+    clientX: touch.clientX,
+    clientY: touch.clientY,
+    // No touch gesture carries the magnet override; the rail's own mode still applies.
+    ctrlKey: false,
+    metaKey: false,
+    currentTarget: canvas,
+    detail,
+    preventDefault: () => {},
+  });
+
+  /**
+   * Runs one of the mouse handlers as this touch. The flag is what distinguishes the replay
+   * from the compatibility mouse events that follow the same tap — those stay suppressed.
+   */
+  const replayTouchAsMouse = (
+    run: (event: ChartPointerMouseEvent) => void,
+    canvas: HTMLCanvasElement,
+    touch: { clientX: number; clientY: number },
+    detail = 1
+  ) => {
+    touchDrawingReplayRef.current = { active: true, endedAt: Number.NEGATIVE_INFINITY };
+    try {
+      run(createTouchMouseEvent(canvas, touch, detail));
+    } finally {
+      touchDrawingReplayRef.current = { active: false, endedAt: performance.now() };
+    }
+  };
+
+  /**
+   * Releases whatever the drawing gesture was holding. Freehand and measure commit here, the
+   * same as on mouse-up; a second finger landing mid-stroke ends the stroke rather than
+   * leaving it pending while the pinch takes over.
+   */
+  const endTouchDrawingGesture = () => {
+    if (touchGestureRef.current.mode !== 'drawing') return;
+    handleMouseUp();
+  };
+
   const setCanvasTouchState = (
     canvas: HTMLCanvasElement,
     mode: ChartTouchGestureMode,
@@ -12437,6 +12531,9 @@ function ChartWorkspaceContent() {
       const midpoint = getTouchMidpoint(firstPoint, points[1]);
       if (!isChartNavigationArea(getPointerArea(paneIndex, midpoint.x, midpoint.y))) return;
 
+      // A second finger ends the stroke and hands the gesture to pinch, so zoom stays
+      // reachable while a tool is armed.
+      endTouchDrawingGesture();
       const currentGesture = touchGestureRef.current;
       const startViewRange =
         currentGesture.mode === 'pan' && currentGesture.paneIndex === paneIndex
@@ -12450,6 +12547,42 @@ function ChartWorkspaceContent() {
     }
 
     const area = getPointerArea(paneIndex, firstPoint.x, firstPoint.y);
+
+    // Every rail mode is implemented in the mouse pipeline, so replay the touch there
+    // rather than panning. The plot only: a drag on either scale still scales it, armed
+    // or not, and two fingers still reach the pinch branch above.
+    if (area === 'plot' && isTouchDrawingMode()) {
+      const touch = event.touches[0];
+      if (!touch) return;
+
+      const now = performance.now();
+      const lastTap = touchDrawingTapRef.current;
+      // Touch has no `dblclick`, and without one a polyline could never be finished.
+      const isDoubleTap =
+        now - lastTap.at < CHART_TOUCH_DOUBLE_TAP_MS &&
+        Math.hypot(firstPoint.x - lastTap.x, firstPoint.y - lastTap.y) <=
+          CHART_TOUCH_DOUBLE_TAP_SLOP_PX;
+      touchDrawingTapRef.current = { at: now, x: firstPoint.x, y: firstPoint.y };
+
+      clearTrackedTouchCrosshair();
+      touchGestureRef.current = {
+        ...createTouchGestureState(paneIndex),
+        mode: 'drawing',
+        startX: firstPoint.x,
+        startY: firstPoint.y,
+        startViewRange: pane.viewRange,
+      };
+      setCanvasTouchState(event.currentTarget, 'drawing', true);
+      replayTouchAsMouse(
+        (mouseEvent) => handleMouseDown(paneIndex, mouseEvent),
+        event.currentTarget,
+        touch,
+        isDoubleTap ? 2 : 1
+      );
+      updatePaneHoverAtPoint(paneIndex, firstPoint.x, firstPoint.y, area, event.currentTarget);
+      return;
+    }
+
     if (!isChartNavigationArea(area)) return;
 
     const tracking = touchCrosshairTrackingRef.current;
@@ -12483,6 +12616,7 @@ function ChartWorkspaceContent() {
 
     if (points.length >= 2 && points[1]) {
       cancelTouchLongPress();
+      endTouchDrawingGesture();
       const midpoint = getTouchMidpoint(firstPoint, points[1]);
       const area = getPointerArea(paneIndex, midpoint.x, midpoint.y);
       if (!isChartNavigationArea(area) && gesture.mode !== 'pinch') return;
@@ -12556,6 +12690,24 @@ function ChartWorkspaceContent() {
       };
       updatePaneHoverAtPoint(paneIndex, midpoint.x, midpoint.y, area === 'outside' ? 'plot' : area, event.currentTarget);
       setCanvasTouchState(event.currentTarget, 'pinch', true);
+      return;
+    }
+
+    if (gesture.mode === 'drawing' && gesture.paneIndex === paneIndex) {
+      const touch = event.touches[0];
+      if (!touch) return;
+      const drawingTravel =
+        Math.abs(firstPoint.x - gesture.startX) + Math.abs(firstPoint.y - gesture.startY);
+      touchGestureRef.current = {
+        ...gesture,
+        hasMoved: gesture.hasMoved || drawingTravel >= CHART_TOUCH_MOVE_TOLERANCE_PX,
+      };
+      replayTouchAsMouse(
+        (mouseEvent) => handleMouseMove(paneIndex, mouseEvent),
+        event.currentTarget,
+        touch
+      );
+      setCanvasTouchState(event.currentTarget, 'drawing', true);
       return;
     }
 
@@ -12638,6 +12790,35 @@ function ChartWorkspaceContent() {
     const points = getCanvasTouchPoints(event);
     const firstPoint = points[0];
 
+    const drawingGesture = touchGestureRef.current;
+    if (drawingGesture.mode === 'drawing') {
+      const releasedTouch = event.changedTouches[0];
+      // A finger that travelled drew a shape rather than tapping, so commit the anchor it
+      // released on — the closing click of the mouse flow. Tools that own the whole drag
+      // (measure, freehand, marquee zoom) already hold their own state and must not get one.
+      if (
+        drawingGesture.hasMoved &&
+        releasedTouch &&
+        pendingDrawingRef.current !== null &&
+        freehandDrawingRef.current === null &&
+        measureDrawingDragRef.current === null &&
+        railZoomDragRef.current === null
+      ) {
+        replayTouchAsMouse(
+          (mouseEvent) => handleMouseDown(paneIndex, mouseEvent),
+          event.currentTarget,
+          releasedTouch
+        );
+      }
+      endTouchDrawingGesture();
+      endTouchGesture(paneIndex);
+      setCanvasTouchState(event.currentTarget, 'none', false);
+      event.currentTarget.dataset.pointerArea = 'outside';
+      event.currentTarget.dataset.drawingHoverTarget = 'none';
+      event.currentTarget.style.cursor = getCanvasCursorForState('none', 'outside');
+      return;
+    }
+
     if (pane?.candles.length && firstPoint) {
       const gesture = touchGestureRef.current;
       const startViewRange =
@@ -12670,6 +12851,7 @@ function ChartWorkspaceContent() {
 
   const handleTouchCancel = (paneIndex: number, event: React.TouchEvent<HTMLCanvasElement>) => {
     cancelTouchLongPress();
+    endTouchDrawingGesture();
     touchCrosshairTrackingRef.current = null;
     endTouchGesture(paneIndex);
     resetPaneHoverState(paneIndex);
