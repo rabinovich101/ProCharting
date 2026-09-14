@@ -16,6 +16,7 @@ import {
   collectScannerTrendlineRequests,
   collectScannerVolumeLevelRequests,
   createScannerSortValueResolver,
+  formatScannerVolumeLevelStrength,
   hasActiveScannerIndicatorFilters,
   isScannerFieldFilter,
   isScannerFieldFilterActive,
@@ -23,6 +24,7 @@ import {
   isScannerLevelFilterActive,
   matchesScannerFieldFilter,
   isScannerSlopeFilterActive,
+  isScannerSort,
   isUsdEquivalentQuote,
   normalizeScannerFieldFilters,
   normalizeScannerSort,
@@ -31,6 +33,8 @@ import {
   parseScannerSearchParams,
   resolveScannerExtremeDistance,
   resolveScannerLevelValue,
+  resolveScannerVolumeLevel,
+  resolveScannerVolumeLevelStrength,
   scannerChangePercentColumn,
   scannerFilterIdentity,
   scannerFilterOperatorsFor,
@@ -48,6 +52,10 @@ import {
   scannerTrendlineColumn,
   scannerTrendlinePreviousColumn,
   scannerVolumeLevelColumn,
+  scannerVolumeLevelColumns,
+  scannerVolumeLevelScoreColumn,
+  scannerVolumeLevelStrength,
+  scannerVolumeLevelStrengthSort,
   scannerSlopeColumn,
   stripScannerLocalFilters,
   stripScannerSlopes,
@@ -2142,12 +2150,28 @@ assert.deepEqual(
   [nearResistance],
 );
 
-// --- S/R Vol levels: nearest volume-scored level on either side --------------------------
+// --- S/R Vol levels: nearest volume-scored level on either side, ranked by timeframe ------
+// All three tiers ride the daily row: the bare keys are the daily levels, `@W` and `@M` the
+// weekly and monthly ones aggregated from the same history, each beside the score it was rated.
 const volumeLevelRows: ScannerRow[] = [
   {
     ...rows[0]!,
-    technicals: { SRVR: 214.2, SRVS: 201.6, 'SRVR|1W': 216.3 },
+    technicals: {
+      SRVR: 214.2,
+      'SRVR.score': 4,
+      SRVS: 201.6,
+      'SRVS.score': 6,
+      'SRVR@W': 216.3,
+      'SRVR.score@W': 7,
+      'SRVS@W': 199.5,
+      'SRVS.score@W': 9,
+      'SRVR@M': 231,
+      'SRVR.score@M': 8,
+      'SRVS@M': 189,
+      'SRVS.score@M': 10,
+    },
   },
+  // A listing too young for a weekly or monthly level carries only the daily tier.
   { ...rows[2]!, technicals: { SRVR: 176.4, SRVS: 171 } },
 ];
 const nearVolumeResistance = {
@@ -2156,10 +2180,28 @@ const nearVolumeResistance = {
   value: '0',
   valueTo: '3',
 } as const;
+const nearVolumeSupport = { ...nearVolumeResistance, field: 'srVolumeSupportDistance' } as const;
 assert.equal(scannerVolumeLevelColumn('srVolumeResistanceDistance'), 'SRVR');
 assert.equal(scannerVolumeLevelColumn('srVolumeSupportDistance'), 'SRVS');
-assert.equal(scannerVolumeLevelColumn('srVolumeResistanceDistance', '1W'), 'SRVR|1W');
+assert.equal(scannerVolumeLevelColumn('srVolumeResistanceDistance', '1D'), 'SRVR');
+assert.equal(scannerVolumeLevelColumn('srVolumeResistanceDistance', '1W'), 'SRVR@W');
+assert.equal(scannerVolumeLevelColumn('srVolumeSupportDistance', '1M'), 'SRVS@M');
+assert.equal(scannerVolumeLevelScoreColumn('srVolumeResistanceDistance'), 'SRVR.score');
+assert.equal(scannerVolumeLevelScoreColumn('srVolumeSupportDistance', '1M'), 'SRVS.score@M');
+// A weekly floor reads the weekly and monthly tiers, strongest first, never the daily one.
+assert.deepEqual(scannerVolumeLevelColumns('1W'), [
+  'SRVR@M',
+  'SRVR.score@M',
+  'SRVS@M',
+  'SRVS.score@M',
+  'SRVR@W',
+  'SRVR.score@W',
+  'SRVS@W',
+  'SRVS.score@W',
+]);
+assert.equal(scannerVolumeLevelColumns('1D').length, 12);
 assert.equal(isScannerLevelFilterActive(nearVolumeResistance), true);
+// The default floor sees every tier, so the nearest level is the nearest of all three.
 assertDistance(
   resolveScannerLevelValue(volumeLevelRows[0]!, nearVolumeResistance),
   2,
@@ -2171,12 +2213,60 @@ assertDistance(
   'NVDA through S/R Vol resistance',
 );
 assertDistance(
-  resolveScannerLevelValue(volumeLevelRows[0]!, {
-    ...nearVolumeResistance,
-    field: 'srVolumeSupportDistance',
-  }),
+  resolveScannerLevelValue(volumeLevelRows[0]!, nearVolumeSupport),
   4,
   'AAPL to S/R Vol support',
+);
+assert.deepEqual(
+  resolveScannerVolumeLevel(volumeLevelRows[0]!, nearVolumeResistance),
+  { price: 214.2, tier: '1D', score: 4 },
+  'the level a default chip measured is the daily one, with its own score',
+);
+// Raising the floor ignores the weaker tiers, so the nearest level moves out to a stronger one.
+assertDistance(
+  resolveScannerLevelValue(volumeLevelRows[0]!, { ...nearVolumeResistance, timeframe: '1W' }),
+  3,
+  'AAPL to its nearest weekly-or-monthly S/R Vol resistance',
+);
+assert.deepEqual(
+  resolveScannerVolumeLevel(volumeLevelRows[0]!, { ...nearVolumeSupport, timeframe: '1W' }),
+  { price: 199.5, tier: '1W', score: 9 },
+);
+assertDistance(
+  resolveScannerLevelValue(volumeLevelRows[0]!, { ...nearVolumeSupport, timeframe: '1M' }),
+  10,
+  'AAPL to its nearest monthly S/R Vol support',
+);
+assert.equal(
+  resolveScannerLevelValue(volumeLevelRows[1]!, { ...nearVolumeResistance, timeframe: '1W' }),
+  undefined,
+  'a row without a weekly or monthly level is no match at a weekly floor, not a daily match',
+);
+// Strength sorts tier first and score second: M8 (308) beats W10 (210) beats D4 (104).
+assert.equal(scannerVolumeLevelStrength('1M', 8), 308);
+assert.equal(scannerVolumeLevelStrength('1W', 10), 210);
+assert.equal(formatScannerVolumeLevelStrength(308), 'M8');
+assert.equal(formatScannerVolumeLevelStrength(210), 'W10');
+assert.equal(formatScannerVolumeLevelStrength(104), 'D4');
+assert.equal(formatScannerVolumeLevelStrength(400), undefined);
+assert.equal(formatScannerVolumeLevelStrength(100), undefined);
+assert.equal(resolveScannerVolumeLevelStrength(volumeLevelRows[0]!, nearVolumeResistance), 104);
+assert.equal(
+  resolveScannerVolumeLevelStrength(volumeLevelRows[0]!, { ...nearVolumeSupport, timeframe: '1M' }),
+  310,
+);
+assert.equal(
+  resolveScannerVolumeLevelStrength(volumeLevelRows[1]!, nearVolumeResistance),
+  undefined,
+  'a row from before the scores were stored has a level but no strength',
+);
+// Two tiers quoting the same price resolve to the stronger tier.
+assert.deepEqual(
+  resolveScannerVolumeLevel(
+    { ...rows[0]!, technicals: { SRVS: 200, 'SRVS.score': 3, 'SRVS@M': 200, 'SRVS.score@M': 5 } },
+    nearVolumeSupport,
+  ),
+  { price: 200, tier: '1M', score: 5 },
 );
 assert.deepEqual(
   applyScannerQuery(volumeLevelRows, {
@@ -2184,6 +2274,40 @@ assert.deepEqual(
     fieldFilters: [nearVolumeResistance],
   }).rows.map((row) => row.symbol),
   ['AAPL'],
+);
+assert.deepEqual(
+  applyScannerQuery(volumeLevelRows, {
+    ...defaults,
+    fieldFilters: [{ ...nearVolumeResistance, valueTo: '4', timeframe: '1W' }],
+  }).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+assert.deepEqual(
+  applyScannerQuery(volumeLevelRows, {
+    ...defaults,
+    fieldFilters: [{ ...nearVolumeResistance, valueTo: '4', timeframe: '1M' }],
+  }).rows.map((row) => row.symbol),
+  [],
+  'the monthly resistance is 10% away, so a monthly floor finds nothing within 4%',
+);
+// The strength column sorts through the same resolver the level distance does.
+const strengthSort = scannerVolumeLevelStrengthSort(nearVolumeResistance);
+assert.equal(strengthSort, 'levelStrength:srVolumeResistanceDistance:1D');
+assert.equal(isScannerSort(strengthSort, [nearVolumeResistance]), true);
+assert.equal(isScannerSort(strengthSort, []), false, 'no chip, no strength column to sort by');
+assert.equal(
+  createScannerSortValueResolver(strengthSort, [nearVolumeResistance])(volumeLevelRows[0]!),
+  104,
+);
+assert.deepEqual(
+  applyScannerQuery(volumeLevelRows, {
+    ...defaults,
+    sort: strengthSort,
+    direction: 'desc',
+    fieldFilters: [{ ...nearVolumeResistance, value: '-3' }],
+  }).rows.map((row) => row.symbol),
+  ['AAPL', 'NVDA'],
+  'a row without a stored score sorts after every rated level',
 );
 assert.deepEqual(
   collectScannerVolumeLevelRequests([
@@ -2211,6 +2335,8 @@ assert.equal(
 assert.equal(isScannerFieldFilter(nearVolumeResistance), true);
 assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, timeframe: '1M' }), true);
 assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, timeframe: '3' }), false);
+// The timeframe is a strength floor over tiers derived from daily bars; there is no hourly tier.
+assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, timeframe: '60' }), false);
 assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, length: '10' }), false);
 assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, length2: '8' }), false);
 assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, line: 'upper' }), false);

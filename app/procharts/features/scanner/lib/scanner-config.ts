@@ -27,6 +27,7 @@ import {
   type ScannerMacdDivergenceSignal,
   type ScannerMovingAverageField,
   type ScannerTableView,
+  type ScannerVolumeLevelTier,
 } from '@/lib/scanner';
 import type { ScannerTableColumn } from '@/lib/scannerTable';
 import { extremePeriodText, extremeSide } from './scanner-extreme-editor';
@@ -1789,6 +1790,22 @@ const INDICATOR_TIMEFRAME_SUMMARIES: Record<ScannerIndicatorTimeframe, string> =
 };
 
 /**
+ * The S/R Vol chip's timeframe is a strength floor: the levels of that timeframe and every
+ * stronger one. The labels say so, because "1 week" alone reads as "weekly bars only".
+ */
+const VOLUME_LEVEL_TIER_LABELS: Record<ScannerVolumeLevelTier, string> = {
+  '1D': 'Any level (daily, weekly, monthly)',
+  '1W': 'Weekly or monthly levels',
+  '1M': 'Monthly levels only',
+};
+
+const VOLUME_LEVEL_TIER_SUMMARIES: Record<ScannerVolumeLevelTier, string> = {
+  '1D': '1D+',
+  '1W': '1W+',
+  '1M': '1M',
+};
+
+/**
  * A field is found by its own name and by the conditions it offers. That second half is what
  * makes typing "52" reach New high: the window is the condition's name, and the reference
  * screener lists it that way round -- "52 weeks", captioned "New high".
@@ -1814,6 +1831,8 @@ export {
   INDICATOR_SHORT_LABELS,
   INDICATOR_TIMEFRAME_LABELS,
   INDICATOR_TIMEFRAME_SUMMARIES,
+  VOLUME_LEVEL_TIER_LABELS,
+  VOLUME_LEVEL_TIER_SUMMARIES,
   EXTREME_PERIOD_LABELS,
   newExtremeFieldForDistance,
   extremePeriodLabel,

@@ -3,6 +3,7 @@ import {
   requiredTrendlineBars,
   scannerDefaultMultiTimeframeLevelValues,
   scannerTrendlineSnapshotValues,
+  scannerVolumeLevelSnapshotValues,
 } from '../../../packages/scanner-core/src/index.ts';
 
 import {
@@ -165,6 +166,9 @@ export const drainSnapshotQueue = async (
         }
         if (unit.interval === '1d') {
           Object.assign(metrics.values, scannerDefaultMultiTimeframeLevelValues(entry.candles));
+          // The S/R Vol tiers read the same complete daily tail: the weekly and monthly level
+          // sets are aggregated from it, and a monthly pivot needs years the base window lacks.
+          Object.assign(metrics.values, scannerVolumeLevelSnapshotValues(entry.candles));
         }
         // Auto trend lines, for every settings set a scan has registered. They live here rather
         // than in `computeSeriesMetrics` because each set reads its own window out of the tail

@@ -7613,3 +7613,104 @@ from it.
 
 **Regression.** `indicator-pane-sizes`, `dismiss-layer`, `chart-context-menu` (28) and
 `mobile-chart-shell`, `custom-indicators`, `undo-redo` (49) all green.
+
+---
+
+# S/R Vol levels ranked by timeframe strength (2026-09-14)
+
+## Ask
+
+Improve `Distance to support (S/R Vol) %` (and its resistance twin): order the levels by
+strength across timeframes, monthly stronger than weekly, weekly stronger than daily. Keep
+pivot highs/lows and volume as the evidence. Goal: screen for stocks sitting at their
+strongest levels.
+
+## Research
+
+Published practice agrees on four strength factors: the number of tests, the volume traded
+at the level, the timeframe the level appears on (weekly beats hourly), and confluence of
+independent methods or timeframes ([TradersPost](https://blog.traderspost.io/article/support-resistance-trading-automation),
+[Alchemy Markets](https://alchemymarkets.com/education/guides/support-and-resistance/),
+[Ticker Daily](https://tickerdaily.com/learn/technical-analysis/support-resistance)).
+The existing `calculateVolumeSupportResistance` already scores touches, turnover, rejection
+and recency 1-10 per timeframe. What it lacks is the timeframe axis, so the plan adds it as
+the primary key and keeps the 1-10 score as the secondary one.
+
+## Design
+
+- Three tiers, all derived from the daily candle lake so every stock is covered: 1D on the
+  daily bars, 1W and 1M on `aggregateSupportResistanceCandles` (the SNR filter's own path).
+  Each tier runs the unchanged indicator with the shared defaults, so a tier's level set is
+  exactly what the chart draws on that timeframe.
+- Strength order: tier first (1M > 1W > 1D), then the level's own 1-10 score.
+- The filter's `timeframe` becomes the **minimum tier**: `1D` reads all three tiers, `1W`
+  weekly and monthly, `1M` monthly only. The distance is measured to the nearest level on
+  the chosen side among those tiers, so a saved `1W` chip now also sees monthly levels.
+- Snapshot keys on the daily row: `SRVS`/`SRVR` (daily tier, unchanged meaning),
+  `SRVS@W`/`SRVR@W`, `SRVS@M`/`SRVR@M`, plus `SRVS.score`, `SRVS.score@W`, ... for the
+  matched level's 1-10 score. Additive, so `SCANNER_ALGO_VERSION` goes to `scanner-v8` with
+  v7 compatible.
+- The table gains a `Level strength` column per S/R Vol chip (`M8`, `W6`, `D9`), sortable,
+  so results can be ordered by the strength of the level they sit at.
+
+## Checklist
+
+- [x] scanner-core: tier keys, score keys, min-tier resolver, strength sort, validation
+- [x] scanner-core: `scannerVolumeLevelSnapshotValues(daily)` computing all three tiers
+- [x] services/scanner: compute in the daily snapshot row, project the tier columns, v8
+- [x] app: editor "Level strength" selector, chip/column summaries, strength column, export
+- [x] tests: parity per tier vs the chart indicator, union resolution, snapshot keys, scan
+      projection, export reconnection, e2e
+- [x] docs: ARCHITECTURE.md, memory
+- [x] verify: unit suites, typecheck, lint, local snapshot worker on the local lake,
+      Playwright
+
+## Review
+
+**What changed.** `packages/scanner-core/src/query.ts` gains the tier vocabulary
+(`SCANNER_VOLUME_LEVEL_TIERS`, `scannerVolumeLevelTier`, `scannerVolumeLevelTiersFrom`), the
+tier and score column names (`SRVS@W`, `SRVS.score@M`), the min-tier resolver
+`resolveScannerVolumeLevel` (strongest tier first, so a tie goes to the stronger level), the
+strength number `tier x 100 + score` with its `M8` formatter, and the `levelStrength:<identity>`
+sort. `levels.ts` writes the score beside each nearest level and adds
+`scannerVolumeLevelSnapshotValues(daily)`, which runs the unchanged indicator on the daily bars
+and on their weekly and monthly aggregation. The service computes it in the snapshot worker next
+to the default SNR levels (it left `computeSeriesMetrics`, whose non-daily rows no longer carry
+`SRVS`), projects every tier a floor reads from the daily row, and stamps `scanner-v8` with v7
+compatible. The app's editor replaces the S/R Vol "Timeframe" select with "Level strength"
+(any / weekly or monthly / monthly only), the chip and column read `1D+` / `1W+` / `1M`, and each
+S/R Vol chip adds a sortable `Level strength` column, reconnected on export through the chip
+identity like the distance column. Table cell keys now include the column key, since two columns
+share one identity.
+
+**Semantics worth knowing.** The chip's timeframe became a floor: a saved `1W` chip now also sees
+monthly levels, and an intraday timeframe on this field is refused at validation (no such tier is
+computed; production had no intraday coverage anyway). The default chip is unchanged in meaning
+during the rollout: a v7 row still answers it from `SRVS`, and only gains the weekly and monthly
+tiers once re-stamped. Cross-timeframe confluence was researched and left out of the score on
+purpose: the score must stay the chart's own 1-10 so a tier is exactly what the chart draws, and
+the floor already expresses "monthly or stronger". A min-score control was also left out: applied
+after the fact it would not reproduce a chart run with that minimum, because the cap and the side
+alternation run after the threshold.
+
+**Verification.** Unit: `test:scanner` (45), `test:scanner-export` (17, one new case),
+`test:scanner-trendlines` (15), `test:snr` (37), Supertrend and MACD parity, all green;
+`services/scanner` 207 pass. The parity suite asserts, per tier over 450 / 700 / 1500 daily bars,
+that the snapshot's nearest level and score equal the chart's drawn line and label on the same
+aggregation, and that 450 days yields no monthly tier. `pnpm typecheck` clean. Real data: the
+service ran against the local lake, re-stamped all 51 daily rows to v8 in under 20 s, and for
+AAPL, NVDA, TSLA, INTC, NKE and CSCO every stored level and score on all three tiers equals
+`computeIndicatorSeries('sr-volume')` run on the same candles (36 of 36). Playwright: the rewritten
+`scanner.spec.ts` case drives the floor through all three settings and checks the request, chip,
+headers, distance and strength cells; passes.
+
+**Pre-existing, not touched.** `test:scanner-levels` fails after the S/R Vol block on "nearest
+resistance trend line matches the chart over 300 bars, seed 1234"; it fails identically on
+`origin/main` with the S/R Vol block removed, so it predates this work (the chart's trend lines
+moved in #415, the scanner's did not). ESLint reports non-null assertions in `query.ts` and the
+`Object.assign` return in `scannerDefaultMultiTimeframeLevelValues`, both outside this change.
+
+**Not done.** The snapshot-keys synthetic series drift changed from a linear ramp to one full
+sine cycle so the monthly tier has a level on both sides to pin; the values are never asserted
+there, only the keys. No design-gallery entry was added: no new element or token, the select and
+column reuse the existing filter-panel and table styles.

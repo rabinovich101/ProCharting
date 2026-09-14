@@ -5,8 +5,10 @@ import {
   type Candle,
 } from './indicators.ts';
 import {
+  SCANNER_VOLUME_LEVEL_TIERS,
   scannerLevelColumn,
   scannerVolumeLevelColumn,
+  scannerVolumeLevelScoreColumn,
   scannerMultiTimeframeLevelColumn,
   type ScannerLevelRequest,
   type ScannerVolumeLevelRequest,
@@ -86,7 +88,12 @@ export const scannerLevelValues = (
   return values;
 };
 
-/** The nearest default S/R Vol level on either side, from exactly the levels the chart draws. */
+/**
+ * The nearest default S/R Vol level on either side of one tier, from exactly the levels the
+ * chart draws on that timeframe, and the 1-10 score the indicator rated it. The candles are the
+ * tier's own bars: daily for `1D`, and the weekly or monthly aggregation of the same daily
+ * history for the other two, which is what the chart shows on those timeframes.
+ */
 export const scannerVolumeLevelValues = (
   candles: Candle[],
   request: ScannerVolumeLevelRequest,
@@ -100,26 +107,51 @@ export const scannerVolumeLevelValues = (
     lookbackBars: defaults.lookbackBars,
     fibWeight: defaults.fibWeightPercent / 100,
   });
-  const resistance = levels
-    .filter((level) => level.kind === 'resistance')
-    .reduce<
-      number | undefined
-    >((nearest, level) => (nearest === undefined || level.price < nearest ? level.price : nearest), undefined);
-  const support = levels
-    .filter((level) => level.kind === 'support')
-    .reduce<
-      number | undefined
-    >((nearest, level) => (nearest === undefined || level.price > nearest ? level.price : nearest), undefined);
+  const nearest = (kind: 'resistance' | 'support'): (typeof levels)[number] | undefined =>
+    levels
+      .filter((level) => level.kind === kind)
+      .reduce<
+        (typeof levels)[number] | undefined
+      >((closest, level) => (closest === undefined || (kind === 'resistance' ? level.price < closest.price : level.price > closest.price) ? level : closest), undefined);
 
   const values: Record<string, number> = {};
+  const resistance = nearest('resistance');
   if (resistance !== undefined) {
-    values[scannerVolumeLevelColumn('srVolumeResistanceDistance', request.timeframe)] = resistance;
+    values[scannerVolumeLevelColumn('srVolumeResistanceDistance', request.timeframe)] =
+      resistance.price;
+    values[scannerVolumeLevelScoreColumn('srVolumeResistanceDistance', request.timeframe)] =
+      resistance.score;
   }
+  const support = nearest('support');
   if (support !== undefined) {
-    values[scannerVolumeLevelColumn('srVolumeSupportDistance', request.timeframe)] = support;
+    values[scannerVolumeLevelColumn('srVolumeSupportDistance', request.timeframe)] = support.price;
+    values[scannerVolumeLevelScoreColumn('srVolumeSupportDistance', request.timeframe)] =
+      support.score;
   }
   return values;
 };
+
+/**
+ * All three S/R Vol tiers for the daily snapshot row.
+ *
+ * The weekly and monthly tiers are aggregated from the daily history rather than read from the
+ * lake's own weekly and monthly series, for the reason the default SNR levels are: those series
+ * cover a fraction of the universe, and a strength screen that only sees the stocks with native
+ * weekly bars is not screening the market. Pass the complete daily history: a monthly level set
+ * needs many years to have any confirmed 10-bar pivot at all, and the indicator bounds its own
+ * window to the last 300 bars of each tier.
+ */
+export const scannerVolumeLevelSnapshotValues = (daily: Candle[]): Record<string, number> =>
+  SCANNER_VOLUME_LEVEL_TIERS.reduce<Record<string, number>>(
+    (values, tier) =>
+      Object.assign(
+        values,
+        scannerVolumeLevelValues(aggregateSupportResistanceCandles(daily, tier), {
+          timeframe: tier,
+        }),
+      ),
+    {},
+  );
 
 /** Latest Pine valuewhen levels, evaluated on the complete available source-timeframe history. */
 export const scannerMultiTimeframeLevelValues = (

@@ -42,7 +42,7 @@ const row: ScannerRow = {
   low: 205,
   volume: 50_000_000,
   quoteVolume: 10_500_000_000,
-  technicals: { 'SRR@15:15': 212.1, SRVR: 214.2 },
+  technicals: { 'SRR@15:15': 212.1, SRVR: 214.2, 'SRVR.score': 4, 'SRVR@M': 231, 'SRVR.score@M': 8 },
 };
 
 const visibleColumns: ScannerTableColumn[] = [
@@ -135,6 +135,47 @@ test('reconnects a serialized S/R Vol column to its timeframe-specific filter', 
   );
   assert.ok(columns);
   assert.equal(formatScannerTableValue(row, columns[0]), '+2.00%');
+});
+
+test('reconnects a serialized S/R Vol strength column to its chip and its tier floor', () => {
+  const filter: ScannerFieldFilter = {
+    field: 'srVolumeResistanceDistance',
+    operator: 'between',
+    value: '0',
+    valueTo: '3',
+    timeframe: '1D',
+  };
+  const serialized = {
+    key: 'srVolumeResistanceDistance:strength',
+    label: 'Level strength',
+    sublabel: '1D+',
+    format: 'levelStrength',
+    levelFilterIdentity: scannerFilterIdentity(filter),
+  };
+  const columns = parseScannerExportColumns([serialized], [filter]);
+  assert.ok(columns);
+  assert.equal(columns[0].format, 'levelStrength');
+  assert.equal(formatScannerTableValue(row, columns[0]), 'D4');
+
+  // The same column beside a monthly chip rates the monthly level instead.
+  const monthly: ScannerFieldFilter = { ...filter, timeframe: '1M' };
+  const monthlyColumns = parseScannerExportColumns(
+    [{ ...serialized, sublabel: '1M', levelFilterIdentity: scannerFilterIdentity(monthly) }],
+    [monthly],
+  );
+  assert.ok(monthlyColumns);
+  assert.equal(formatScannerTableValue(row, monthlyColumns[0]), 'M8');
+
+  // It is refused without the chip it belongs to, and under any other format.
+  assert.equal(parseScannerExportColumns([serialized], []), null);
+  assert.equal(parseScannerExportColumns([{ ...serialized, format: 'percent' }], [filter]), null);
+  assert.equal(
+    parseScannerExportColumns(
+      [{ ...serialized, levelFilterIdentity: scannerFilterIdentity(monthly) }],
+      [filter],
+    ),
+    null,
+  );
 });
 
 test('reconnects Supertrend evidence columns and preserves their display semantics', async () => {
