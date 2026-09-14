@@ -1,3 +1,46 @@
+# Probe dot: sized off the anchor handle, and given an arrival (2026-09-14)
+
+## Ask
+
+The dot should appear in a transition rather than blinking on, and it should be 50% smaller
+than the two handles a trend line shows at each end when it is drawn.
+
+## Plan
+
+- [x] Size the dot from `DRAWING_HANDLE_RADIUS` instead of its own literal.
+- [x] Scale the ring and the chip gap with it, so the mark stays proportionate.
+- [x] Fade the whole mark in and grow the dot, on an ease-out curve.
+- [x] Keep frames coming while the transition runs, and forget the clock when nothing is hovered.
+- [x] Redraw the gallery and update `design/DESIGN.md` before the app code ships.
+- [x] Measure both in the browser rather than eyeballing.
+
+## Review
+
+`LINE_PROBE_DOT_RADIUS` is now `DRAWING_HANDLE_RADIUS / 2` -- 2.25 against the handle's 4.5 --
+rather than a literal that could drift from it. The ring halves to 1px with it, and `LABEL_GAP`
+is derived from dot + ring + 3.5 so the chip keeps the same clearance it had at the old size.
+The relationship is the point: the handle is a grab target and the probe is a read-out, and
+both can sit on the same line at once, so the read-out has to be the quieter mark.
+
+The arrival is 120ms of ease-out cubic: the whole mark takes one `globalAlpha` and the dot
+scales 0.4 -> 1. One alpha over both, because fading the dot while the chip popped reads as two
+things arriving rather than one. `getLineProbeProgress` keeps the clock in a ref keyed
+`paneIndex:indicatorId` -- paint-time state, since a transition re-rendering React sixty times a
+second would cost more than the dot. It restarts only on a differently coloured line, so sliding
+along one line does not re-fade it, and it is consulted even when nothing is hovered, which is
+what forgets the clock so returning to a line animates again. While progress < 1 it calls
+`markChartDirty` itself: the pointer has stopped, so nothing else would ask for the next frame.
+
+Measured in the browser, not eyeballed. Sampling the chip's box luminance every frame from the
+moment the pointer lands on a line gave 47.7% / 72.4% / 91.8% / 99.2% faded at 21 / 41 / 67 /
+94ms, against 43.9 / 71.5 / 91.4 / 99.0 predicted by `1 - (1 - t)^3` over 120ms, settling at
+108ms. A vertical scan through each mark read the dot at half the handle. Both themes checked.
+
+`design/gallery/components/line-probe.html` gained a handle-versus-dot row and a looping
+arrival, and `design/DESIGN.md` records both; the token parity test confirms all 2012 `var()`
+references still resolve. 16 line-probe tests, drawing storage (17) and indicators (39)
+unchanged; typecheck and lint clean.
+
 # Hovered line value probe: landed and extended to every line (2026-09-14)
 
 ## Problem

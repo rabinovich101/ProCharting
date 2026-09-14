@@ -425,7 +425,8 @@ import {
   collectIndicatorSegmentLines,
   probeLineSegments,
 } from '@/features/chart/lib/line-probe';
-import { drawLineProbe } from '@/features/chart/lib/painters/line-probe';
+import type { LineProbeHit } from '@/features/chart/lib/line-probe';
+import { LINE_PROBE_TRANSITION_MS, drawLineProbe } from '@/features/chart/lib/painters/line-probe';
 import { clipToPlotArea, isVerticalPlotStrokeVisible } from '@/features/chart/lib/plot-geometry';
 import { getFibRenderModel, hitTestFibRenderModel } from '@/features/chart/lib/painters/fib-model';
 import {
@@ -2979,6 +2980,11 @@ function ChartWorkspaceContent() {
    * Anything that repaints without either of those must call markChartDirty() itself —
    * see the countdown tick in the loop.
    */
+  /**
+   * Per-surface arrival clock for the hovered-line value probe, keyed `paneIndex:indicatorId`.
+   * See `getLineProbeProgress`.
+   */
+  const lineProbeTransitionsRef = useRef<Map<string, { color: string; startedAt: number }>>(new Map());
   const chartDirtyRef = useRef(true);
   const markChartDirty = () => {
     chartDirtyRef.current = true;
@@ -5592,13 +5598,18 @@ function ChartWorkspaceContent() {
       collectProbeSegments: probePointer !== null,
     });
 
-    if (probePointer && probeColumnIndex !== null) {
-      const probe = probeLineSegments(
-        [...drawingProbeSegments, ...probeIndicatorSegments],
-        probePointer,
-        xForIndex(probeColumnIndex),
-        { spanPadding: candleSpacing / 2 }
-      );
+    {
+      // Same as the price pane: consulted even when nothing is hovered, so the clock resets.
+      const probe =
+        probePointer && probeColumnIndex !== null
+          ? probeLineSegments(
+              [...drawingProbeSegments, ...probeIndicatorSegments],
+              probePointer,
+              xForIndex(probeColumnIndex),
+              { spanPadding: candleSpacing / 2 }
+            )
+          : null;
+      const probeProgress = getLineProbeProgress(`${paneIndex}:${indicator.id}`, probe);
       if (probe) {
         drawLineProbe({
           ctx,
@@ -5609,6 +5620,7 @@ function ChartWorkspaceContent() {
           ),
           chartArea,
           palette,
+          progress: probeProgress,
         });
       }
     }
@@ -10443,6 +10455,38 @@ function ChartWorkspaceContent() {
   };
 
   /**
+   * How far into its arrival the probe dot is on one surface, 0 to 1.
+   *
+   * The clock starts when a surface goes from showing no dot to showing one, and restarts when
+   * the dot moves to a differently coloured line, so sliding along the same line does not keep
+   * re-fading it. A surface with nothing to show forgets its clock, so the next hover animates
+   * again.
+   *
+   * Kept in a ref rather than state: this runs inside the paint, and a transition that re-rendered
+   * React sixty times a second would cost far more than the dot it draws.
+   */
+  const getLineProbeProgress = (surfaceKey: string, probe: LineProbeHit | null) => {
+    const transitions = lineProbeTransitionsRef.current;
+    if (!probe) {
+      transitions.delete(surfaceKey);
+      return 0;
+    }
+
+    const now = Date.now();
+    const current = transitions.get(surfaceKey);
+    const continuing = current !== undefined && current.color === probe.color;
+    const startedAt = continuing ? current.startedAt : now;
+    if (!continuing) transitions.set(surfaceKey, { color: probe.color, startedAt });
+
+    const progress = clamp((now - startedAt) / LINE_PROBE_TRANSITION_MS, 0, 1);
+    // Nothing else will ask for the next frame: the pointer has stopped, so no move marks the
+    // chart dirty. The transition has to keep itself running until it lands.
+    if (progress < 1) markChartDirty();
+
+    return progress;
+  };
+
+  /**
    * The bar column the probe reads, in the surface's own geometry. Same rule as the crosshair
    * snap, including past the last candle: a ray extended into the future is still a line with a
    * value in every column it crosses.
@@ -13226,15 +13270,21 @@ function ChartWorkspaceContent() {
       collectProbeSegments: probePointer !== null,
     });
 
-    if (probePointer && probeColumnIndex !== null) {
-      const probe = probeLineSegments(
-        [...drawingProbeSegments, ...probeIndicatorSegments],
-        probePointer,
-        xForIndex(probeColumnIndex),
-        // Half a bar of slack: pointing at the last pixel of a line must still read its
-        // endpoint, not blank out because the column sits just past it.
-        { spanPadding: candleSpacing / 2 }
-      );
+    {
+      // Always consulted, even with no pointer on this plot: that is what forgets the arrival
+      // clock, so coming back to the same line fades in again instead of resuming finished.
+      const probe =
+        probePointer && probeColumnIndex !== null
+          ? probeLineSegments(
+              [...drawingProbeSegments, ...probeIndicatorSegments],
+              probePointer,
+              xForIndex(probeColumnIndex),
+              // Half a bar of slack: pointing at the last pixel of a line must still read its
+              // endpoint, not blank out because the column sits just past it.
+              { spanPadding: candleSpacing / 2 }
+            )
+          : null;
+      const probeProgress = getLineProbeProgress(`${paneIndex}:`, probe);
       if (probe) {
         drawLineProbe({
           ctx,
@@ -13253,6 +13303,7 @@ function ChartWorkspaceContent() {
           ),
           chartArea,
           palette,
+          progress: probeProgress,
         });
       }
     }

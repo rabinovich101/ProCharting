@@ -8,20 +8,30 @@
  */
 import { getCanvasFont, getUiFontStack } from '@/features/chart/lib/canvas-text';
 import { hexToRgba } from '@/features/chart/lib/color';
+import { DRAWING_HANDLE_RADIUS } from '@/features/chart/lib/drawing-tools';
 import { clamp } from '@/features/chart/lib/math';
 import { getDigitCentreOffset } from '@/features/chart/lib/painters/axis-badge';
 import { PRICE_SCALE_FONT_WEIGHT } from '@/features/chart/lib/price-axis';
 import type { LineProbeHit } from '@/features/chart/lib/line-probe';
 import type { ChartCanvasArea, Palette } from '@/features/chart/types/rendering';
 
-export const LINE_PROBE_DOT_RADIUS = 3.5;
-export const LINE_PROBE_RING_WIDTH = 2;
+/**
+ * Half the anchor handle a drawing shows at each end when it is selected. The probe is a
+ * read-out, not a grab target, so it has to read as the smaller of the two marks even when
+ * both sit on the same line.
+ */
+export const LINE_PROBE_DOT_RADIUS = DRAWING_HANDLE_RADIUS / 2;
+export const LINE_PROBE_RING_WIDTH = 1;
+/** How long the dot takes to appear. Long enough to read as a fade, short enough to feel live. */
+export const LINE_PROBE_TRANSITION_MS = 120;
+/** The fraction of full size the dot starts at, so it grows into place rather than blinking on. */
+const TRANSITION_START_SCALE = 0.4;
 const LABEL_FONT_SIZE = 11;
 const LABEL_HEIGHT = 18;
 const LABEL_RADIUS = 4;
 const LABEL_PADDING_X = 6;
 /** Clear of the dot and its ring, so the chip never sits on the value it labels. */
-const LABEL_GAP = 9;
+const LABEL_GAP = LINE_PROBE_DOT_RADIUS + LINE_PROBE_RING_WIDTH + 3.5;
 const LABEL_MAX_WIDTH = 140;
 const EDGE_INSET = 4;
 
@@ -32,14 +42,26 @@ export interface LineProbePaintEnv {
   label: string;
   chartArea: ChartCanvasArea;
   palette: Palette;
+  /**
+   * 0 at the moment the dot appears, 1 once it has finished arriving. The caller owns the
+   * clock, because only it knows when this surface last had no probe to show.
+   */
+  progress: number;
 }
 
-export const drawLineProbe = ({ ctx, probe, label, chartArea, palette }: LineProbePaintEnv) => {
+export const drawLineProbe = ({ ctx, probe, label, chartArea, palette, progress }: LineProbePaintEnv) => {
   const right = chartArea.left + chartArea.width;
   const bottom = chartArea.top + chartArea.height;
   if (probe.x < chartArea.left || probe.x > right || probe.y < chartArea.top || probe.y > bottom) return;
 
+  // Ease-out: the dot covers most of the distance immediately, so the pointer never feels
+  // like it is waiting for the read-out.
+  const eased = 1 - (1 - clamp(progress, 0, 1)) ** 3;
+
   ctx.save();
+  // One alpha over the whole mark. Fading the dot while the chip popped would read as two
+  // separate things arriving rather than one.
+  ctx.globalAlpha = eased;
   ctx.font = getCanvasFont(LABEL_FONT_SIZE, getUiFontStack(), PRICE_SCALE_FONT_WEIGHT);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
@@ -78,7 +100,13 @@ export const drawLineProbe = ({ ctx, probe, label, chartArea, palette }: LinePro
   // The dot last: it is the thing being pointed at, and the ring reads only over a background
   // the chip has already finished painting.
   ctx.beginPath();
-  ctx.arc(probe.x, probe.y, LINE_PROBE_DOT_RADIUS, 0, Math.PI * 2);
+  ctx.arc(
+    probe.x,
+    probe.y,
+    LINE_PROBE_DOT_RADIUS * (TRANSITION_START_SCALE + (1 - TRANSITION_START_SCALE) * eased),
+    0,
+    Math.PI * 2
+  );
   ctx.fillStyle = probe.color;
   ctx.fill();
   ctx.lineWidth = LINE_PROBE_RING_WIDTH;

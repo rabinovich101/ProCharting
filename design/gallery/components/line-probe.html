@@ -15,7 +15,7 @@
   </header>
 
   <section class="spec-section">
-    <h2>probe-dot — 7px core, 2px ground ring, in the hovered candle's column</h2>
+    <h2>probe-dot — 4.5px core, 1px ground ring, in the hovered candle's column</h2>
     <div class="spec-row">
       <div class="spec-item">
         <div class="pc-probe-stage">
@@ -51,10 +51,66 @@
       </div>
     </div>
     <p class="spec-note">
-      The dot is 7px of the line's colour inside a 2px ring of the plot ground
+      The dot is 4.5px of the line's colour inside a 1px ring of the plot ground
       (<code>--surface-0</code>), so it separates from the line it sits on whatever colour that
       line is. Its x is always a candle column: the probe reads the line where the hovered bar
       is, never where the pointer happens to be between bars.
+    </p>
+  </section>
+
+  <section class="spec-section">
+    <h2>probe-dot against the drawing handle — half the radius</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-probe-stage">
+          <div class="pc-probe-columns"></div>
+          <span class="pc-probe-line" style="top: 52%; transform: rotate(-9deg)"></span>
+          <span class="pc-probe-handle" style="left: 40px; top: 61%"></span>
+          <span class="pc-probe-handle" style="left: 300px; top: 40%"></span>
+          <span class="pc-probe-column" style="left: 170px"></span>
+          <span class="pc-probe-dot" style="left: 170px; top: 50%"></span>
+        </div>
+        <span class="spec-tag">a selected trend line — 9px handles at each end, a 4.5px dot between them</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-probe-stage">
+          <div class="pc-probe-columns"></div>
+          <span class="pc-probe-line" style="top: 50%"></span>
+          <span class="pc-probe-handle" style="left: 120px; top: 50%"></span>
+          <span class="pc-probe-dot" style="left: 200px; top: 50%"></span>
+        </div>
+        <span class="spec-tag">side by side — the read-out is the quieter mark, never the grab target</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      A selected drawing shows a handle at each anchor, and both marks can sit on the same line
+      at once. The handle is something to grab; the dot is something to read. So the dot is
+      sized at exactly half the handle's radius rather than to a number of its own — change the
+      handle and the dot follows it.
+    </p>
+  </section>
+
+  <section class="spec-section">
+    <h2>the dot arrives — 120ms, ease-out</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-probe-stage">
+          <div class="pc-probe-columns"></div>
+          <span class="pc-probe-line" style="top: 50%; transform: rotate(-6deg)"></span>
+          <span class="pc-probe-column" style="left: 170px"></span>
+          <span class="pc-probe-dot is-arriving" style="left: 170px; top: 47%"></span>
+        </div>
+        <span class="spec-tag">looping the arrival — opacity 0 to 1, scale 0.4 to 1</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      The whole mark — dot and chip together — fades in over 120ms while the dot grows from 40%
+      to full size. The curve is ease-out, so most of the movement is over inside 40ms and the
+      pointer never feels like it is waiting for the number. Fading the dot while the chip
+      popped would read as two things arriving rather than one. The clock starts when a surface
+      goes from showing no dot to showing one, and restarts on a differently coloured line, so
+      sliding along a single line keeps the dot settled.
     </p>
   </section>
 
