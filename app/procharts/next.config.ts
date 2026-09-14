@@ -13,6 +13,13 @@ const MONOREPO_ROOT = path.join(__dirname, "..", "..");
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["dejavu-fonts-ttf", "pdfkit"],
+  // Every Next process started in this project writes to one build directory, so a dev
+  // server and an e2e run cannot coexist: `pretest:e2e` builds over `.next` and wipes the
+  // running dev server's manifests (`ENOENT .next/server/pages/_app/build-manifest.json`),
+  // and the e2e dev server then fights it for the same files. The e2e flow sets
+  // `NEXT_DIST_DIR=.next-e2e` and leaves `.next` to whoever is developing. Production never
+  // sets it — the Dockerfile and `setup-vm-caddy.sh` read `.next` paths directly.
+  distDir: process.env.NEXT_DIST_DIR ?? ".next",
   // Ship a self-contained server bundle so the production image carries only the
   // traced runtime instead of a full `node_modules`, and so the VM never has to
   // run `npm ci` to boot a release.

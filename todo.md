@@ -7560,3 +7560,56 @@ green; `tsc --noEmit` clean. The grep gate finds no new colour literal in either
 'client-only'` — that package is in the pnpm store but not linked into `node_modules`, it is
 undeclared in `package.json`, and nothing this change touches imports it. Pre-existing
 install state, not this work.
+
+---
+
+# Legend menu sliced by the pane divider (2026-09-14, follow-up)
+
+## Ask
+
+From a phone screenshot of the shipped legend: the action menu is cut through — "Move down"
+is sliced in half where the price pane ends.
+
+## Diagnosis
+
+Reproduced at 430x780 with a 55/45 price/oscillator split: the menu opens on the last
+legend row, reaches past the price pane, and a band of it is painted over. Ruled out one
+candidate at a time — hiding the oscillator pane row did not help, `overflow: visible` on
+the price pane did not help, `z-index: 2147483647` on the menu did not help. Hiding
+`.chart-pane-resize-handle` restored it whole.
+
+The divider between panes is `z-index: 24`. `.indicator-legend-layer` is `z-index: 12`
+**and creates a stacking context**, so the menu nested inside it can never outrank the
+divider no matter what z-index it carries — its own value only orders it against its
+siblings inside the layer. `position: fixed` escapes the scroll container's clip, which is
+what the first fix needed, but it does not escape the stacking order.
+
+Both previous hit-tests passed while this was broken: the menu's centre was above the
+divider, and the hole was below it.
+
+## Changes
+
+- [x] `IndicatorMorePanel` portals to `.chart-terminal` (never `document.body` — the token
+      variables it paints with are declared on `.chart-terminal`, and there it rendered as
+      text with no surface), at `z-index: 95`, beside `.legend-context-menu`.
+- [x] It anchors to its row through a state-backed callback ref, and stays
+      `visibility: hidden` until `data-placed`, so it never paints at 0,0 for a frame.
+- [x] Placement clamps to the chart shell's own box rather than `window.innerHeight` — the
+      shell is `100dvh` and a mobile browser's `innerHeight` counts the strip its own
+      chrome sits on.
+- [x] The outside-pointerdown dismissal allows `.indicator-more-panel` explicitly; without
+      it a pointerdown on a menu item closed the menu before the click landed.
+
+## Review
+
+**The hit test now samples the menu's whole height** (9 points) instead of its centre, so a
+hole punched anywhere fails it. A dedicated case at 393x852 pins the crossing itself: the
+fixture asserts the menu *does* reach past the divider, then that the divider's own band and
+the strip below it both belong to the menu. Confirmed to fail with the tier put back to
+`z-index: 2` (`overDivider: false`).
+
+Both e2e specs now locate the menu at the page, not inside the row — it is portalled away
+from it.
+
+**Regression.** `indicator-pane-sizes`, `dismiss-layer`, `chart-context-menu` (28) and
+`mobile-chart-shell`, `custom-indicators`, `undo-redo` (49) all green.

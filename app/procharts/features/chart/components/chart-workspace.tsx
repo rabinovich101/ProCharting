@@ -7610,6 +7610,9 @@ function ChartWorkspaceContent() {
       if (
         !indicatorLegendRef.current?.contains(target) &&
         !targetElement?.closest('.indicator-legend-overlay') &&
+        // Portalled to the chart root, so it is no longer inside the legend overlay —
+        // without this a pointerdown on one of its items closes the menu before the click.
+        !targetElement?.closest('.indicator-more-panel') &&
         !targetElement?.closest('.indicator-settings-dialog') &&
         !targetElement?.closest('.indicator-settings-backdrop')
       ) {

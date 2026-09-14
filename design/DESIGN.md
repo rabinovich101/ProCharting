@@ -1994,7 +1994,10 @@ never be reached by a finger on any screen size. Under that query the row keeps 
 28px `⋯` at its trailing edge, `{colors.accent-soft}` while its panel is open, and
 **Settings**, **Hide/Show** and **Remove** join Duplicate / Move up / Move down / favorites
 inside that panel — so nothing the hover cluster held costs more than two taps. The row
-grows to 32px — exactly the 28px target plus its insets — to carry it.
+grows to 32px — exactly the 28px target plus its insets — to carry it. **The panel floats
+above the chart's own chrome**, at the same tier as the legend's right-click menu: a menu
+that stops at the pane it was opened from is not a menu, and the pane divider sliced a hole
+through the middle of the first one that tried.
 
 **A row is clamped to the plot and ellipsizes; it never runs under the price scale.** Only
 the content zone (title + values) is elastic — the action never shrinks and never scrolls

@@ -145,37 +145,52 @@ function PriceLegendStack({
 }
 
 interface IndicatorMorePanelProps {
+  /** The row the menu belongs to; it is the anchor, and the portal leaves it behind. */
+  anchor: HTMLDivElement | null;
   label: string;
   placement: 'above' | 'below';
   children: ReactNode;
 }
 
 /**
- * A legend row's action menu, positioned in viewport coordinates against its row.
+ * A legend row's action menu: portalled to the chart root and positioned in viewport
+ * coordinates against its row.
  *
- * It cannot be positioned against the row in the ordinary way: the price stack is a
- * scroll container (`overflow-y: auto`), which clips an absolutely positioned descendant
- * at its own edge — so the menu of every row past the middle of a stack opened into
- * nothing at all. `position: fixed` escapes that clip; the row stays its DOM parent, so
- * the outside-click dismissal that looks for `.indicator-legend-overlay` still sees it.
+ * It cannot live inside the row. The price stack is a scroll container, which clips an
+ * absolutely positioned descendant at its own edge — so the menu of every row past the
+ * middle of a stack opened into nothing. `position: fixed` escapes that clip but not the
+ * stacking order: `.indicator-legend-layer` is `z-index: 12` and creates a stacking
+ * context, while the pane divider beside it is `z-index: 24`, so a menu long enough to
+ * reach past the price pane was sliced in half by the divider. Portalling to
+ * `.chart-terminal` puts it beside `.legend-context-menu` at the floating-menu tier, which
+ * is where a menu belongs; the token variables it needs are declared there too, so it must
+ * not go to `document.body`.
  */
-function IndicatorMorePanel({ label, placement, children }: IndicatorMorePanelProps) {
+function IndicatorMorePanel({ anchor, label, placement, children }: IndicatorMorePanelProps) {
   const [node, setNode] = useState<HTMLDivElement | null>(null);
 
   useLayoutEffect(() => {
-    const row = node?.parentElement;
-    if (!node || !row) return;
+    if (!node || !anchor) return;
 
     const place = () => {
-      const rowRect = row.getBoundingClientRect();
+      const rowRect = anchor.getBoundingClientRect();
       const { offsetHeight: height, offsetWidth: width } = node;
-      const above = placement === 'above' || rowRect.bottom + 6 + height > window.innerHeight - 4;
+      // The shell's own box, not `innerHeight`: the chart is `100dvh`, and a mobile
+      // browser's `innerHeight` counts the strip its own chrome is sitting on.
+      const shell = node.offsetParent?.getBoundingClientRect() ?? {
+        top: 0,
+        bottom: window.innerHeight,
+        left: 0,
+        right: window.innerWidth,
+      };
+      const above = placement === 'above' || rowRect.bottom + 6 + height > shell.bottom - 4;
       // Right-aligned with its row, which is what the absolute `right: 0` used to mean.
-      const left = Math.min(Math.max(4, rowRect.right - width), window.innerWidth - width - 4);
+      const left = Math.min(Math.max(shell.left + 4, rowRect.right - width), shell.right - width - 4);
       node.style.left = `${Math.round(left)}px`;
       node.style.top = `${Math.round(
-        above ? Math.max(4, rowRect.top - 6 - height) : rowRect.bottom + 6,
+        above ? Math.max(shell.top + 4, rowRect.top - 6 - height) : rowRect.bottom + 6,
       )}px`;
+      node.dataset.placed = 'true';
     };
 
     place();
@@ -186,12 +201,13 @@ function IndicatorMorePanel({ label, placement, children }: IndicatorMorePanelPr
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
-  }, [node, placement]);
+  }, [node, anchor, placement]);
 
-  return (
+  return createPortal(
     <div ref={setNode} className="indicator-more-panel" role="menu" aria-label={label}>
       {children}
-    </div>
+    </div>,
+    document.querySelector('.chart-terminal') ?? document.body,
   );
 }
 
@@ -243,6 +259,9 @@ export function IndicatorLegend({
     toggle: toggleIndicatorLegendCollapsed,
     toggleHost: indicatorLegendToggleHost,
   } = useIndicatorLegendCollapse();
+  // The row the open menu hangs off. A state-backed callback ref rather than `useRef`
+  // because the menu is portalled away and has to re-position once the row is mounted.
+  const [moreAnchorRow, setMoreAnchorRow] = useState<HTMLDivElement | null>(null);
   const { pane, legendIndex, legendCandle } = getPaneLegendSnapshot(paneIndex);
   const activeIndicatorSeries = paneIndicatorSeries[paneIndex] ?? {};
   const paneIndicators = getIndicatorsForPane(paneIndex);
@@ -312,13 +331,16 @@ export function IndicatorLegend({
       (chartSettings.showIndicatorLegendInputs && legendParts.inputs !== '');
     if (!showLegendTitle && !chartSettings.showIndicatorLegend) return null;
 
+    const moreOpen = moreTarget?.indicatorId === indicator.id && moreTarget.paneIndex === paneIndex;
+
     return (
       <div
         key={`${paneIndex}-${indicator.id}`}
+        ref={moreOpen ? setMoreAnchorRow : undefined}
         className="indicator-legend-row"
         data-visible={indicator.visible}
         data-settings-open={settingsTarget?.indicatorId === indicator.id && settingsTarget.paneIndex === paneIndex}
-        data-more-open={moreTarget?.indicatorId === indicator.id && moreTarget.paneIndex === paneIndex}
+        data-more-open={moreOpen}
         data-settings-placement={settingsPlacement}
       >
         <div className="indicator-legend-main">
@@ -417,10 +439,9 @@ export function IndicatorLegend({
           )}
         </div>
 
-        {interactive &&
-          moreTarget?.indicatorId === indicator.id &&
-          moreTarget.paneIndex === paneIndex && (
+        {interactive && moreOpen && (
             <IndicatorMorePanel
+              anchor={moreAnchorRow}
               label={`${indicatorDisplayName} actions`}
               placement={settingsPlacement}
             >

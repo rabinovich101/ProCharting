@@ -1162,13 +1162,23 @@ shrinkable block on a touch one, so a row that cannot fit ellipsizes instead of 
 its action off the plot. Phone width (≤767px) also drops `.indicator-legend-inputs` from
 the title, unless the inputs *are* the title (`data-inputs-only`).
 
-`IndicatorMorePanel` positions that panel in **viewport** coordinates against its row
-(`position: fixed`, `left`/`top` written in a layout effect, recomputed on resize and on
-any ancestor scroll captured at `window`). It cannot be positioned the ordinary way: the
-price stack is a scroll container, which clips absolutely positioned descendants at its
-own edge, so the menu of every row past the middle of a stack opened into nothing. The
-panel stays a DOM child of its row, so the outside-click dismissal that looks for
-`.indicator-legend-overlay` still recognises it.
+`IndicatorMorePanel` **portals that panel to `.chart-terminal`** and positions it in
+viewport coordinates against its row (`position: fixed`, `left`/`top` written in a layout
+effect, recomputed on resize and on any ancestor scroll captured at `window`; it stays
+`visibility: hidden` until `data-placed` so it never paints at 0,0 for a frame). Two
+reasons it cannot stay in the row. The price stack is a scroll container, which clips
+absolutely positioned descendants at its own edge, so the menu of every row past the
+middle of a stack opened into nothing. And `position: fixed` escapes that clip but not the
+stacking order: `.indicator-legend-layer` is `z-index: 12` **and creates a stacking
+context**, while `.chart-pane-resize-handle` beside it is `z-index: 24`, so a menu long
+enough to reach past the price pane was sliced in half by the pane divider — a hole
+punched through its middle, which a centre-only hit test does not see. At the chart root
+it sits beside `.legend-context-menu` at `z-index: 95`, the floating-menu tier. The portal
+target must be inside `.chart-terminal`: the token variables the panel paints with are
+declared there, and at `document.body` it renders as text with no surface. Because it is
+no longer inside `.indicator-legend-overlay`, the outside-pointerdown dismissal in
+`ChartWorkspace` allows `.indicator-more-panel` explicitly — without that, a pointerdown on
+a menu item closes the menu before its click lands.
 
 Both legends are clamped to the **plot**, not the viewport:
 `max-width: min(760px, calc(100% - var(--chart-price-axis-width, 64px) - 16px))`, with
