@@ -1,3 +1,83 @@
+# Auto Trend Lines: a channel keeps both rails, and a broken line must have been drawable (2026-09-14)
+
+## Ask
+
+PLTR 1D after #412: the descending channel's top is drawn dashed -- it should be a regular red
+line. The support drawn is a steep green line up the August rally that catches no trend. The
+study exists to catch the trend from pivots; done right, it should show channels.
+
+## Diagnosis
+
+Replayed from the frozen `PLTR-1d` fixture at the reported settings (9 / 15000 / 3 / 3 / 0.40):
+resistance -0.306 (207.52 -> 163.70, broken 2026-08-04, now 141.64) and support +1.454
+(106.37 -> 168.90, broken 2026-09-09, now 186.35) -- the two legend values in the screenshot.
+
+- The dashes are the "broken" style #412 added. The user reads the line as the trend it is.
+- The green line was never drawn while it held. It is a move-origin fit, allowed to trade
+  through itself, and from 2026-07-08 to 2026-08-11 price sat under it (43% of its life
+  breached the recovery band; the limit is 10%). That check was skipped for broken lines, so
+  the line first appeared on the chart the day it broke.
+- The channel's lower rails (-0.265 / -0.170 / -0.356, drawn through July) are 9-11 ATR under
+  price since the August gap and the six-ATR distance bound removed them, leaving the top rail
+  alone. The rails are still the structure the chart is about; they were only far, not broken.
+
+## Plan
+
+- [x] Judge a broken line over the life it had before the break in force: snapshot the
+      recovered-break record while `breakIndex` is null and apply the 10% share to it.
+- [x] Turn the distance bound into a `distant` flag; select near lines per side exactly as
+      before, then add channel rails: an out-of-reach line parallel to a drawn opposite line
+      (>= half-span overlap, <= 3 ATR drift, widest width <= 1.5x narrowest, within 6 ATR +
+      channel width of price). Rails fill free slots only and are selected among themselves.
+- [x] A rail whose partner is broken carries the partner's `breakIndex`; the scanner ignores it.
+- [x] Chart: draw every trend line solid, width by touches; no broken style.
+- [x] `tests/automatic-trend-channel-rails.test.mts` on the frozen PLTR fixture plus a synthetic
+      channel; register it under `test:indicators`.
+- [x] `test:indicators` 119321 checks + 39/39 + 5/5, `test:scanner-trendlines` 15/15,
+      `test:shared-indicators`, `test:scanner` 45/45, `test:snr` 37/37, typecheck.
+- [x] Sweep the 122 generalization + 18 consensus fixtures, both settings sets, before vs after.
+- [x] `auto-trend-lines.spec.ts` re-pinned for solid strokes and the AAOI rail: 7/8, the ON
+      failure is a stale pin that fails identically on `origin/main` sources and is untouched here.
+- [x] Verify PLTR 1D in the browser against the reference screenshots (worktree dev server on
+      the production candle proxy, Playwright screenshot + Browser pane).
+- [x] `ARCHITECTURE.md`; review here.
+
+## Review
+
+**The report reproduces exactly** and now draws, as of 2026-09-11: resistance -0.306 (broken
+2026-08-04) and supports -0.265 / -0.170 / -0.356, the channel the user hand-drew, all carrying
+the top rail's break. The same code drew the channel holding on 2026-07-31 and kept both rails
+through 2026-08-14 / 08-28 / 09-04; there is no longer a state in which the top is shown without
+the bottom, or a rising line appears the day it breaks.
+
+**A broken line is one that would have been drawn the bar before.** The integrity loop keeps a
+snapshot of `hadBreak` / `breachedBars` / `evaluatedBars` taken while no break is in force; a
+broken candidate is held to the 10% recovered-breach share over that record. Non-origin fits stop
+at their first break, so only move-origin lines are affected -- the class the green line was in.
+
+**Channel rails are additive.** The first attempt re-ran selection on near lines plus rails and
+changed which near line won on 8% of charts (a far strict fit suppressed a near shallow one, and
+rails re-seeded families). Rails now take only the slots near lines left free and are selected
+among themselves, so the near result is byte-identical to before. Two bounds came from the sweep:
+AAOI's rail projected to -3.86 because a 47 -> 83 wide wedge passed the 3-ATR drift test on a
+10-ATR chart, hence the 1.5x width ratio; and reach is the near rail's 6 ATR plus the channel's
+end width, which is what "on the same screen as price" means for a rail.
+
+**In the browser** (real PLTR history through the production proxy, the user's settings typed
+into the Auto Trend Lines dialog) the legend reads `Auto TL 9 15000 3 3 0.4 ATR 141.64 94.36
+104.47 86.80` -- the same four lines the headless replay produces -- every stroke solid: the
+descending channel top from the 2025-11-03 peak and the three lower rails. `test:indicators`
+119321 checks + 44/44, `test:scanner-trendlines` 15/15, `test:scanner` 45/45, `test:snr` 37/37,
+typecheck clean apart from the pre-existing `mdx/types` miss.
+
+**Sweep, 122 generalization fixtures** (`before -> after`): defaults 474 -> 503 lines, broken
+51 -> 49, dark charts 4 -> 4; reported settings 373 -> 400, broken 84 -> 86, dark 5 -> 6. Every
+line lost is either a broken line that had not been drawable before its break (30 across both
+sets, PLTR's green among them) or a family representative that changed once such a line stopped
+seeding its family (V, TGT, CAT: same path, different anchors, or an established line taking
+the slot a junk line had displaced). Every line gained is a rail. Consensus fixtures: 79 -> 84
+and 57 -> 56, the same two mechanisms. Timing 1.84 s -> 1.95 s over the set.
+
 # Auto Trend Lines: independent touches, channel corroboration, broken structures (2026-09-14)
 
 ## Ask

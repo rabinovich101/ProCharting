@@ -1666,6 +1666,12 @@ interface AutomaticTrendLineCandidate extends Omit<AutomaticTrendLine, 'values'>
   independentTouches: number;
   /** Price is making a contact with this line at the last candle. */
   live: boolean;
+  /**
+   * Farther from the last close than the distance bound allows. Drawn only as one rail of a
+   * channel whose other rail is drawn: price left it behind together with the rail it broke, so
+   * it is still part of the structure the chart is showing.
+   */
+  distant: boolean;
   shallowPair: boolean;
   moveOrigin: boolean;
   established: boolean;
@@ -1718,6 +1724,17 @@ const AUTO_TRENDLINE_FLIGHT_ATR = 1;
  * anything: it runs away from price, which is exactly why nothing ever breaks it.
  */
 const AUTO_TRENDLINE_CHANNEL_DRIFT_ATR = 3;
+/**
+ * Widest-to-narrowest ratio of a channel's width across the shared span of its two rails. Drift
+ * in ATR alone reads a broadening wedge on a volatile chart as parallel; a width that grows or
+ * shrinks by half across the span is not a channel whatever it measures in ATR.
+ */
+const AUTO_TRENDLINE_CHANNEL_WIDTH_RATIO = 1.5;
+/**
+ * How far from the last close a line may be, in ATR, and still be one a reader can see on the
+ * same screen as the price. A channel rail is allowed the channel's own width on top of it.
+ */
+const AUTO_TRENDLINE_REACH_ATR = 6;
 /**
  * How long a broken structure stays on the chart, in pivot windows. Scaling this to the line's
  * own span would keep a long structure long after its break stopped being the news -- a
@@ -1880,6 +1897,25 @@ export const calculateAutomaticTrendLines = (
         nearby += 1;
     }
     return nearby >= minimumAgreement;
+  };
+  const compareCandidates = (
+    left: AutomaticTrendLineCandidate,
+    right: AutomaticTrendLineCandidate,
+  ): number => {
+    if (right.candleTouches !== left.candleTouches)
+      return right.candleTouches - left.candleTouches;
+    const scoreDifference = right.score - left.score;
+    if (Math.abs(scoreDifference) > 1e-12) return scoreDifference;
+    if (right.touches !== left.touches) return right.touches - left.touches;
+
+    const residualDifference = left.medianResidual - right.medianResidual;
+    if (Math.abs(residualDifference) > 1e-12) return residualDifference;
+    return (
+      right.touchSpan - left.touchSpan ||
+      right.lastTouchIndex - left.lastTouchIndex ||
+      right.anchorIndices[1] - left.anchorIndices[1] ||
+      left.anchorIndices[0] - right.anchorIndices[0]
+    );
   };
   const pivots = calculatePivotPointsHighLow(candles, pivotBars, pivotBars);
   // Coarser daily pivots expose the weekly-scale move while keeping anchors on actual wicks.
@@ -2094,10 +2130,13 @@ export const calculateAutomaticTrendLines = (
         let breakIndex: number | null = null;
         const coveredBins = new Set<number>();
         const maximumConsecutiveCloseExcursions = Math.min(5, pivotBars);
+        // The record of the line while it was still a boundary: every bar before the break in force.
+        let held = { hadBreak: false, breachedBars: 0, evaluatedBars: 0 };
 
         for (let index = firstTouch.index; index <= lastIndex; index += 1) {
           const candle = candles[index];
           let brokeAt: number | null = null;
+          if (breakIndex === null) held = { hadBreak, breachedBars, evaluatedBars };
           const projected = intercept + slope * index;
           if (!Number.isFinite(projected)) {
             invalid = true;
@@ -2183,6 +2222,12 @@ export const calculateAutomaticTrendLines = (
         )
           continue;
         const broken = breakIndex !== null;
+        // A broken line is judged over the life it had before the break: the line price left
+        // must be one that would have been drawn the bar before. A path anchored at the move's
+        // origin may trade through itself, so read over its whole life it is rejected while it
+        // holds for spending weeks under price and accepted the moment it breaks -- a support
+        // that first appears as broken describes nothing price ever respected.
+        const life = broken ? held : { hadBreak, breachedBars, evaluatedBars };
 
         if (
           invalid ||
@@ -2191,12 +2236,10 @@ export const calculateAutomaticTrendLines = (
           // proposed; here it is the whole difference between a boundary price respected and
           // one of the many near-flat paths this pivot set can always fit through a swing.
           (gentleDrift && hadBreak) ||
-          // Recovery only has to be shown by a line still claiming to be a boundary. A broken
-          // one claims the opposite, and its integrity is judged over the life it did have.
+          // Recovery only has to be shown by a line still claiming to be a boundary.
           (!broken && hadBreak && !recovered) ||
-          (!broken &&
-            hadBreak &&
-            breachedBars > evaluatedBars * AUTO_TRENDLINE_MAX_RECOVERED_BREAK_SHARE) ||
+          (life.hadBreak &&
+            life.breachedBars > life.evaluatedBars * AUTO_TRENDLINE_MAX_RECOVERED_BREAK_SHARE) ||
           evaluatedBars === 0 ||
           detachedBars > Math.max(pivotBars * 4, touchSpan * AUTO_TRENDLINE_MAX_DETACHED_SHARE)
         )
@@ -2209,20 +2252,23 @@ export const calculateAutomaticTrendLines = (
         // unbroken line is held to it. Both are still held to the distance bound: a path price
         // cannot reach from here describes nothing a reader is about to trade.
         if (
-          (!broken &&
-            ((kind === 'support' && currentValue > currentClose + currentExcursionAllowance) ||
-              (kind === 'resistance' &&
-                currentValue < currentClose - currentExcursionAllowance))) ||
-          // A line still claiming to be a boundary is measured against the quieter of the two
-          // volatility regimes, so a calm structure cannot borrow a distance today's noise would
-          // excuse. A broken one is read at today's volatility instead: the gap to it is the
-          // size of the move that broke it, and only today's ATR says whether that gap is still
-          // one a reader can see on the same screen as the price.
-          Math.abs(currentClose - currentValue) >
-            6 * (broken ? currentAtr : Math.min(currentAtr, atrAt(lastTouch.index)))
+          !broken &&
+          ((kind === 'support' && currentValue > currentClose + currentExcursionAllowance) ||
+            (kind === 'resistance' && currentValue < currentClose - currentExcursionAllowance))
         ) {
           continue;
         }
+        // A line still claiming to be a boundary is measured against the quieter of the two
+        // volatility regimes, so a calm structure cannot borrow a distance today's noise would
+        // excuse. A broken one is read at today's volatility instead: the gap to it is the
+        // size of the move that broke it, and only today's ATR says whether that gap is still
+        // one a reader can see on the same screen as the price. A path beyond that is not
+        // rejected here: it may be the far rail of a channel whose near rail is drawn, which
+        // only the selection below can tell once both sides are known.
+        const distant =
+          Math.abs(currentClose - currentValue) >
+          AUTO_TRENDLINE_REACH_ATR *
+            (broken ? currentAtr : Math.min(currentAtr, atrAt(lastTouch.index)));
 
         const medianResidual = medianNumber(touches.map((touch) => touch.residual));
         const softSeverity = severitySum / evaluatedBars;
@@ -2263,6 +2309,7 @@ export const calculateAutomaticTrendLines = (
           broken,
           breakIndex,
           live,
+          distant,
           shallowPair,
           moveOrigin,
           established:
@@ -2291,11 +2338,14 @@ export const calculateAutomaticTrendLines = (
     // The shallow pass fills missing structures; it must not replace an already valid strict
     // fit merely by collecting more low-strength contacts from the same region.
     const strictCandidates = candidates.filter((candidate) => !candidate.shallowPair);
+    // ...within the same reach: a far strict fit is not what a near shallow fit is competing with,
+    // since only the lines within reach are ever weighed against each other.
     const supportedCandidates = candidates.filter(
       (candidate) =>
         candidate.moveOrigin ||
         !candidate.shallowPair ||
         !strictCandidates.some((existing) => {
+          if (existing.distant !== candidate.distant) return false;
           const start = Math.max(candidate.firstIndex, existing.firstIndex);
           const end = Math.min(candidate.lastTouchIndex, existing.lastTouchIndex);
           return (
@@ -2304,22 +2354,7 @@ export const calculateAutomaticTrendLines = (
           );
         }),
     );
-    return supportedCandidates.sort((left, right) => {
-      if (right.candleTouches !== left.candleTouches)
-        return right.candleTouches - left.candleTouches;
-      const scoreDifference = right.score - left.score;
-      if (Math.abs(scoreDifference) > 1e-12) return scoreDifference;
-      if (right.touches !== left.touches) return right.touches - left.touches;
-
-      const residualDifference = left.medianResidual - right.medianResidual;
-      if (Math.abs(residualDifference) > 1e-12) return residualDifference;
-      return (
-        right.touchSpan - left.touchSpan ||
-        right.lastTouchIndex - left.lastTouchIndex ||
-        right.anchorIndices[1] - left.anchorIndices[1] ||
-        left.anchorIndices[0] - right.anchorIndices[0]
-      );
-    });
+    return supportedCandidates.sort(compareCandidates);
   };
 
   const candidatesByKind: Record<AutomaticTrendLineKind, AutomaticTrendLineCandidate[]> = {
@@ -2387,10 +2422,10 @@ export const calculateAutomaticTrendLines = (
 
   const selectDistinctCandidates = (
     kind: AutomaticTrendLineKind,
+    candidates: AutomaticTrendLineCandidate[],
   ): AutomaticTrendLineCandidate[] => {
     const retained: AutomaticTrendLineCandidate[] = [];
     const currentThreshold = Math.max(0.5 * atrAt(lastIndex), 1e-8);
-    const candidates = candidatesByKind[kind];
     const remaining = new Set(candidates);
     const duplicate = (
       candidate: AutomaticTrendLineCandidate,
@@ -2590,7 +2625,86 @@ export const calculateAutomaticTrendLines = (
     ];
   };
 
-  return [...selectDistinctCandidates('resistance'), ...selectDistinctCandidates('support')].map(
+  const nearByKind: Record<AutomaticTrendLineKind, AutomaticTrendLineCandidate[]> = {
+    resistance: candidatesByKind.resistance.filter((candidate) => !candidate.distant),
+    support: candidatesByKind.support.filter((candidate) => !candidate.distant),
+  };
+  const drawnNearByKind: Record<AutomaticTrendLineKind, AutomaticTrendLineCandidate[]> = {
+    resistance: selectDistinctCandidates('resistance', nearByKind.resistance),
+    support: selectDistinctCandidates('support', nearByKind.support),
+  };
+
+  /**
+   * The drawn rail on the other side that this line runs parallel to: over at least half the
+   * longer span, with rail width drifting no more than the channel bound across the shared
+   * stretch. A channel is one structure. When price leaves it through one rail, the other is
+   * not a level price failed at, only one it is now far from -- and it is what the reader
+   * needs on the chart to see the channel that just broke, so the distance bound that keeps a
+   * stale level from reviving does not apply to it while its partner is drawn.
+   */
+  const channelRail = (
+    candidate: AutomaticTrendLineCandidate,
+    rails: readonly AutomaticTrendLineCandidate[],
+  ): AutomaticTrendLineCandidate | null => {
+    for (const rail of rails) {
+      const start = Math.max(candidate.firstIndex, rail.firstIndex);
+      const end = Math.min(candidate.lastTouchIndex, rail.lastTouchIndex);
+      const shared = end - start;
+      if (shared < Math.max(candidate.touchSpan, rail.touchSpan) * 0.5) continue;
+      if (
+        (Math.abs(candidate.slope - rail.slope) * shared) / atrAt(end) >
+        AUTO_TRENDLINE_CHANNEL_DRIFT_ATR
+      )
+        continue;
+      const widthAtStart = Math.abs(lineAt(rail, start) - lineAt(candidate, start));
+      const widthAtEnd = Math.abs(lineAt(rail, end) - lineAt(candidate, end));
+      if (
+        Math.max(widthAtStart, widthAtEnd) >
+        Math.min(widthAtStart, widthAtEnd) * AUTO_TRENDLINE_CHANNEL_WIDTH_RATIO
+      )
+        continue;
+      // Within reach of the near rail: its own distance budget plus the channel's width. The
+      // near rail is read at today's volatility, so the far one is too.
+      if (
+        Math.abs(candles[lastIndex].close - candidate.currentValue) >
+        AUTO_TRENDLINE_REACH_ATR * atrAt(lastIndex) + widthAtEnd
+      )
+        continue;
+      return rail;
+    }
+    return null;
+  };
+
+  /**
+   * Rails only fill the slots the near lines left free, and are selected among themselves: the
+   * lines within reach are the chart's answer already, and letting a far rail into their
+   * families would change which of them is drawn.
+   */
+  const selectWithChannelRails = (kind: AutomaticTrendLineKind): AutomaticTrendLineCandidate[] => {
+    const drawn = drawnNearByKind[kind];
+    if (drawn.length >= maxLinesPerSide) return drawn;
+    const drawnOpposite = drawnNearByKind[kind === 'resistance' ? 'support' : 'resistance'];
+    const rails = candidatesByKind[kind].flatMap((candidate) => {
+      if (!candidate.distant) return [];
+      const rail = channelRail(candidate, drawnOpposite);
+      if (!rail) return [];
+      // A channel breaks as one structure: the rail price left behind carries the break of
+      // the rail price went through, so both age out together and neither is a boundary a
+      // scan may count as still in force.
+      return [
+        candidate.broken || !rail.broken
+          ? candidate
+          : { ...candidate, broken: true, breakIndex: rail.breakIndex },
+      ];
+    });
+    if (rails.length === 0) return drawn;
+    return [
+      ...drawn,
+      ...selectDistinctCandidates(kind, rails).slice(0, maxLinesPerSide - drawn.length),
+    ];
+  };
+
+  return [...selectWithChannelRails('resistance'), ...selectWithChannelRails('support')].map(
     (candidate) => {
       const values = emptySeries(candles.length);
       for (let index = candidate.firstIndex; index <= lastIndex; index += 1) {
