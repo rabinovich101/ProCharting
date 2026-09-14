@@ -7076,7 +7076,7 @@ Grep gate for this subsystem, alongside the color one:
 
 The chart page has one alternate frame, and viewport selection still lives entirely in
 `app/procharts/app/globals.css` — no component calls `matchMedia` or branches its tree on
-width. The transient mobile-drawer flag records an explicit command-palette or bottom-navigation
+width. The transient mobile-drawer flag records an explicit menu or command-palette
 action, not the viewport; CSS decides whether that page is a desktop panel or drawer. Two frame tokens on `.chart-terminal`
 carry it: `--chart-topbar-height` (38px at every width — the *whole* bar,
 hairline included) and `--chart-rail-width` (52px, redeclared 44px in the mobile
@@ -7098,23 +7098,43 @@ What the block changes:
   rule keeps a `100vh` line first as the fallback, and adds
   `overscroll-behavior: none` so a drag on the canvas cannot become a
   pull-to-refresh.
-- `.chart-stage` drops to two grid tracks and `.wb-container` is hidden by default.
-  A widget action chosen through **More chart actions** sets
-  `data-mobile-drawer-open="true"`; the same page tree then spans the stage, is inset by
-  the drawing rail, hides its desktop resizer/rail, and gains a labeled 42px drawer header
-  with a 44px Close control. Focus moves to Close when the drawer opens; Escape or Close
-  returns focus to **More chart actions**. A persisted desktop selection alone never opens
-  the drawer.
-- The command bar is one nowrap 37px row inside the 38px frame. Labels drop to
-  glyphs (chart style, indicators, the exchange under the ticker) until the row
-  fits at 320px. At `≤1200px`, secondary commands move behind the always-reachable
-  More trigger; nested panels selected there are re-homed to fixed viewport positions.
-  The bar never wraps or scrolls.
-- `.header-right-cluster` is `position: sticky; right: 0` over the bar's own fill,
-  so Log in / Sign up — or the account button — can never be pushed off the edge.
-  Related: the `≤1200px` block hides the cluster's *children except*
-  `.mobile-more-command` and `.tv-account-button`, keeping every hidden action reachable
-  while preserving direct account access.
+- `.chart-stage` drops to a **single** grid track and `.wb-container` is hidden by
+  default. The drawing rail leaves the grid: it is absolutely positioned, translated
+  fully off the left edge, and slides back over the canvas when
+  `data-mobile-rail="open"` — so the plot has the whole width in both states and never
+  reflows when the tools appear. `mobileRailOpen` in `chart-workspace.tsx` is the only
+  state behind it, deliberately not persisted: every load starts with the full canvas.
+  A 14 × 48 `.mobile-rail-tab` inside the stage is what the rail leaves on screen, riding
+  the rail's right edge when open.
+  A widget destination chosen from the menu sets `data-mobile-drawer-open="true"`; the
+  same page tree then spans the stage, hides its desktop resizer/rail, and gains a labeled
+  42px drawer header with a 44px Close control. Focus moves to Close when the drawer opens;
+  Escape or Close returns focus to the menu button. A persisted desktop selection alone
+  never opens the drawer.
+- The command bar is one nowrap 37px row inside the 38px frame, and **the row itself is
+  the scroller** (`overflow-x: auto`, children `flex: 0 0 auto` — a shrinking child would
+  squeeze itself to fit and the row would never overflow). Labels still drop to glyphs;
+  what still does not fit is swiped to. The `≤1200px` compact block that hides secondary
+  commands behind **More chart actions** is scoped `(min-width: 768px)`, so at phone width
+  nothing is hidden and `.mobile-more-command` is `display: none`. Because
+  `overflow-x: auto` makes the other axis a scrollport too, every panel anchored in the row
+  (`.header-panel`, `.toolbar-menu`) is lifted to `position: fixed` with 10px insets — the
+  same treatment the rail's flyouts already had.
+- Two things do not scroll with the row: `.mobile-menu-command`, pinned
+  `sticky; left: 0`, and — for guests only — `.signed-out-auth-cluster`, pinned
+  `sticky; right: 0` so Log in / Sign up never needs a swipe. The signed-in
+  `.header-right-cluster` is some 700px wide; pinning it blanketed the row, so it scrolls
+  and its account actions live in the menu as well. A scroll listener on the row writes
+  `data-scroll-start` / `data-scroll-end` onto `.chart-topbar` (not the row — a fade
+  anchored inside the scroller would scroll away from the edge it marks), and those drive
+  12px gradient pseudo-elements on the pinned menu, the bar's right edge, and the guest
+  cluster.
+- **There is no bottom navigation.** `MobileNavigation` is gone; Watchlist, Chart, Explore
+  and Community are rows in `AccountMenu` under a **Go to** group, above the account rows,
+  with the current destination marked `aria-current="page"`. That menu is now the single
+  phone navigation surface for guests and signed-in users alike — a guest sees Log in and
+  Sign up rows where a signed-in user sees identity and Log out — and the chart keeps the
+  56px plus safe area the bar used to hold.
 - The rail scrolls vertically and pads its bottom with
   `env(safe-area-inset-bottom)`, which resolves only because `app/layout.tsx`
   exports `viewport.viewportFit: "cover"`. That same export sets
@@ -7124,9 +7144,9 @@ What the block changes:
   the command bar. An absolutely positioned menu inside the scrolling rail is
   clipped: `overflow-y: auto` also computes horizontal overflow to `auto`.
   Fixed positioning escapes that clip while retaining the menu DOM inside
-  `drawingToolsRef` for outside-click handling. Menu height clears the 56px
-  navigation row, its 1px border, the safe area, and 8px gaps; widths fit beside
-  the rail, including tool families with larger desktop minimum widths.
+  `drawingToolsRef` for outside-click handling. Menu height clears the safe area and 8px
+  gaps — nothing sits below the chart any more; widths fit beside the rail, including
+  tool families with larger desktop minimum widths.
   `tests/e2e/mobile-chart-shell.spec.ts` covers all nine menus at six mouse/touch
   viewports, including rail/menu scrolling, hit testing, and drawing creation.
 - `.chart-layout-cell` owns the finger-only browser boundary for the chart:
@@ -7176,20 +7196,22 @@ anchor behind.
 
 #### Mobile navigation and account access
 
-`features/chart/components/mobile-navigation.tsx` renders Watchlist, Chart,
-Explore, Community, and Menu. CSS shows this navigation only at <=767px as a
-separate flex row: 56px controls, bottom safe-area padding, and a top hairline.
-The chart receives the remaining viewport height. Watchlist and Community reuse
-the existing widget destinations, including their current availability; Explore
-uses `/scanner`. `ChartWorkspace` records the initiating More or navigation button
-in `mobileWidgetReturnFocusRef` so closing a drawer returns focus to that control.
+There is no bottom navigation bar. The phone's single navigation surface is the lazily
+loaded `features/chart/components/account-menu.tsx`, opened by `.mobile-menu-command` —
+the ☰ pinned to the left end of the command row, rendered at every width but shown only
+at ≤767px. `MOBILE_DESTINATIONS` in that module (Watchlist, Chart, Explore, Community) is
+what the bottom bar used to hold; the menu renders it as `.account-row`s under a **Go to**
+group with `aria-current="page"` on the destination already showing. Watchlist and
+Community reuse the existing widget destinations, including their current availability;
+Explore uses `/scanner`. `ChartWorkspace` records the menu button in
+`mobileWidgetReturnFocusRef` so closing a drawer returns focus to it.
 
-The Menu flag is transient state in `ChartWorkspace`. Signed-in users receive the
-lazily loaded `features/chart/components/account-menu.tsx`: a native modal dialog
-with account identity, Chart settings, Help center, and Log out. Native modality
-makes the chart inert; explicit Tab wrapping and unmount cleanup keep keyboard
-focus in the menu and restore the initiating control. Guests receive the existing
-`features/auth/components/AuthDialog.tsx` with `presentation="menu"`; its welcome
+The Menu flag is transient state in `ChartWorkspace`, and the same dialog serves both
+audiences: a native modal with the destinations, Chart settings and Help center, then
+account identity and Log out for a signed-in user, or Log in and Sign up rows for a guest.
+Native modality makes the chart inert; explicit Tab wrapping and unmount cleanup keep
+keyboard focus in the menu and restore the initiating control. The guest rows open the
+existing `features/auth/components/AuthDialog.tsx` with `presentation="menu"`; its welcome
 chooser offers the supported Google and GitHub providers, then Email and Sign up.
 Email, registration, and recovery use the same form logic as the website dialog,
 including its existing focus isolation and restoration.
@@ -7198,17 +7220,19 @@ Both presentations reuse the Supabase browser singleton, the same-origin auth
 gateway, callbacks, and account database. This interface adds no database or
 configuration changes. A successful sign-in closes Menu on an identity transition;
 repeated `SIGNED_IN` events on window focus keep an already-open account menu open.
-Successful logout with Menu open reveals the guest chooser. Logout failures follow
+Successful logout with Menu open swaps the account rows for the guest's Log in / Sign up. Logout failures follow
 the shared client's actual session state: a retained session keeps the account
 menu and error visible. Supabase SDK 2.114 can remove the persisted local session
-even when server logout returns 503; that state shows the guest chooser with
+even when server logout returns 503; that state shows the guest rows with
 "You are logged out on this device. Other sessions could not be signed out."
 The interface never restores removed tokens or maintains parallel authentication.
 An in-flight guard prevents duplicate logout requests.
 
 `app/procharts/tests/e2e/mobile-chart-shell.spec.ts` pins the default frame at 393×852 —
-no document scroll, a ≤40px bar that does not overflow, a 44px rail whose last
-tool is reachable, a hidden widget bar, a canvas equal to the remainder, both auth
+no document scroll, a ≤40px bar whose row scrolls sideways with the menu staying pinned,
+a rail that is off-screen until its tab is tapped and then 44px over an unchanged canvas,
+no bottom navigation and a menu that carries its destinations, a hidden widget bar, a
+canvas equal to the whole remainder, both auth
 buttons on screen, a viewport-contained menu, a working touch pan, trusted
 off-center multi-step pinch input with midpoint anchoring and a 10-bar close-up,
 immediate reversal after zoom-limit overshoot, continuous pinch-to-pan handoff,

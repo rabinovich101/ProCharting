@@ -5,10 +5,12 @@ import { signInAsTestUser } from './support/session';
  * The phone form of the chart page (design/DESIGN.md § Responsive Behavior).
  *
  * Every assertion here pins a number the shell was built to hit: the document
- * never scrolls, the command bar is one 38px row, the rail is 44px, the widget
- * bar is gone, and the canvas takes literally everything else. They are cheap
- * checks that catch the expensive regression — chrome that grows a second row
- * or a third column silently steals the chart's only screen.
+ * never scrolls, the command bar is one 38px row that scrolls sideways rather
+ * than hiding anything, the rail is closed until its tab is tapped, the widget
+ * bar and the bottom navigation are gone, and the canvas takes literally
+ * everything else. They are cheap checks that catch the expensive regression —
+ * chrome that grows a second row or a second column silently steals the chart's
+ * only screen.
  */
 
 const VIEWPORT = { width: 393, height: 852 };
@@ -61,6 +63,21 @@ const openChart = async (page: Page) => {
   await expect(page.locator('canvas').first()).toBeVisible();
 };
 
+/**
+ * The rail is closed on every load at phone width, so anything that needs a tool
+ * opens it first. Above 767px the tab is not rendered and this is a no-op.
+ */
+const openDrawingRail = async (page: Page) => {
+  const tab = page.getByRole('button', { name: 'Show drawing tools' });
+  if (!(await tab.isVisible())) return;
+  await tab.click();
+  await expect(page.locator('.chart-stage')).toHaveAttribute('data-mobile-rail', 'open');
+  // It slides in over 160ms, so callers measure a resting rail, not a moving one.
+  await expect
+    .poll(async () => (await page.locator('.drawing-tool-rail').boundingBox())?.x)
+    .toBe(0);
+};
+
 /** The bar's height is the chart's rent: whatever it takes, the canvas loses. */
 const boxOf = async (page: Page, selector: string) => {
   const box = await page.locator(selector).first().boundingBox();
@@ -110,27 +127,72 @@ test('the shell is exactly the viewport and never scrolls', async ({ page }) => 
   expect(Math.abs(metrics.terminalHeight - metrics.innerHeight)).toBeLessThanOrEqual(1);
 });
 
-test('the command bar is one 38px row that fits without scrolling', async ({ page }) => {
+test('the command bar is one 38px row that scrolls instead of hiding commands', async ({
+  page,
+}) => {
   await openChart(page);
 
   const bar = await boxOf(page, '.chart-topbar');
   expect(bar.height).toBeLessThanOrEqual(40);
 
-  // scrollWidth > clientWidth means the row overflowed — i.e. a control fell off
-  // the edge, which is how a wrapped/clipped bar shows up before anyone sees it.
+  // The row is allowed to overflow — that is the point — but only sideways. A
+  // second row is what actually costs the chart height, so the bar's height is
+  // the assertion, not the row's width.
   const row = await page.evaluate(() => {
-    const node = document.querySelector('.top-command-bar')!;
-    return { scrollWidth: node.scrollWidth, clientWidth: node.clientWidth };
+    const node = document.querySelector<HTMLElement>('.top-command-bar')!;
+    return {
+      scrollWidth: node.scrollWidth,
+      clientWidth: node.clientWidth,
+      height: node.getBoundingClientRect().height,
+      overflowX: getComputedStyle(node).overflowX,
+    };
   });
-  expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+  expect(row.overflowX).toBe('auto');
+  expect(row.height).toBeLessThanOrEqual(38);
+
+  // Nothing may be hidden behind an overflow button at this width.
+  await expect(page.locator('.mobile-more-command')).toBeHidden();
+
+  // The menu is pinned: it stays on screen with the row scrolled to either end.
+  const menu = page.getByRole('button', { name: 'Menu', exact: true });
+  const restingX = (await menu.boundingBox())!.x;
+  await page.evaluate(() => {
+    const node = document.querySelector<HTMLElement>('.top-command-bar')!;
+    node.scrollLeft = node.scrollWidth;
+  });
+  await expect
+    .poll(async () => (await menu.boundingBox())!.x)
+    .toBeLessThanOrEqual(restingX + 1);
+  await expect(page.locator('.chart-topbar')).toHaveAttribute('data-scroll-start', 'true');
 });
 
-test('the drawing rail is 44px and every tool is reachable', async ({ page }) => {
+test('the rail is closed until its tab is tapped, and then 44px over the chart', async ({
+  page,
+}) => {
   await openChart(page);
+
+  // Closed on load: the whole rail is off the left edge, and the canvas is not
+  // inset by it — the chart owns the full width in both states.
+  const stage = page.locator('.chart-stage');
+  await expect(stage).toHaveAttribute('data-mobile-rail', 'closed');
+  const closedRail = await boxOf(page, '.drawing-tool-rail');
+  expect(closedRail.x + closedRail.width).toBeLessThanOrEqual(0);
+  const canvasClosed = await boxOf(page, '.chart-canvas');
+  expect(Math.abs(canvasClosed.width - VIEWPORT.width)).toBeLessThanOrEqual(2);
+
+  const tab = await boxOf(page, '.mobile-rail-tab');
+  expect(tab.width).toBeLessThanOrEqual(16);
+  expect(tab.x).toBe(0);
+
+  await openDrawingRail(page);
 
   const rail = await boxOf(page, '.drawing-tool-rail');
   expect(rail.width).toBe(44);
   expect(rail.x).toBe(0);
+
+  // Opening it does not reflow the plot: the rail floats over the canvas.
+  const canvasOpen = await boxOf(page, '.chart-canvas');
+  expect(Math.abs(canvasOpen.width - canvasClosed.width)).toBeLessThanOrEqual(1);
 
   const reach = await page.evaluate(() => {
     const node = document.querySelector<HTMLElement>('.drawing-tool-rail')!;
@@ -171,11 +233,12 @@ for (const drawingViewport of [
       await page.goto('/');
       const canvas = page.locator('.chart-canvas').first();
       await expect(canvas).toBeVisible();
+      await openDrawingRail(page);
       const triggers = page.locator('.drawing-tool-rail button[aria-haspopup="menu"]');
       await expect(triggers).toHaveCount(9);
-      const bottomLimit =
-        (await page.locator('.mobile-navigation').boundingBox())?.y ?? drawingViewport.height;
-      const rightLimit = drawingViewport.width - (bottomLimit < drawingViewport.height ? 8 : 0);
+      // Nothing sits under the chart any more, so the floor is the viewport.
+      const bottomLimit = drawingViewport.height;
+      const rightLimit = drawingViewport.width;
 
       for (const trigger of await triggers.all()) {
         await test.step((await trigger.getAttribute('aria-label')) ?? 'Drawing tool menu', async () => {
@@ -244,10 +307,11 @@ test('the right widget bar is not rendered on a phone', async ({ page }) => {
 
   await expect(page.locator('.wb-container')).toBeHidden();
 
+  // One track, not two: the rail overlays the chart rather than taking a column.
   const columns = await page.evaluate(
     () => getComputedStyle(document.querySelector('.chart-stage')!).gridTemplateColumns
   );
-  expect(columns.split(' ')).toHaveLength(2);
+  expect(columns.split(' ')).toHaveLength(1);
 });
 
 test('the canvas takes every pixel the chrome does not', async ({ page }) => {
@@ -255,39 +319,48 @@ test('the canvas takes every pixel the chrome does not', async ({ page }) => {
 
   const bar = await boxOf(page, '.chart-topbar');
   const canvas = await boxOf(page, '.chart-canvas');
-
-  expect(Math.abs(canvas.width - (VIEWPORT.width - 44))).toBeLessThanOrEqual(2);
-  const navigation = await boxOf(page, '.mobile-navigation');
   const stage = await boxOf(page, '.chart-stage');
-  const availableHeight = VIEWPORT.height - bar.height - navigation.height;
+
+  // The bar is the only chrome left: no rail column, no bottom navigation.
+  expect(Math.abs(canvas.width - VIEWPORT.width)).toBeLessThanOrEqual(2);
+  const availableHeight = VIEWPORT.height - bar.height;
   expect(Math.abs(canvas.height - availableHeight)).toBeLessThanOrEqual(2);
   expect(Math.abs(stage.height - availableHeight)).toBeLessThanOrEqual(2);
-  expect(Math.abs(stage.y + stage.height - navigation.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(stage.y + stage.height - VIEWPORT.height)).toBeLessThanOrEqual(1);
   expect(Math.abs(canvas.y - bar.height)).toBeLessThanOrEqual(1);
 });
 
-test('bottom navigation keeps all five destinations and Menu reachable', async ({ page }) => {
+test('the menu carries the destinations the bottom bar used to', async ({ page }) => {
   await openChart(page);
-  const navigation = page.getByRole('navigation', { name: 'Main navigation' });
-  await expect(navigation).toBeVisible();
-  await expect(navigation.getByRole('button')).toHaveCount(5);
-  for (const name of ['Watchlist', 'Chart', 'Explore', 'Community', 'Menu']) {
-    const destination = navigation.getByRole('button', { name, exact: true });
+
+  await expect(page.locator('.mobile-navigation')).toHaveCount(0);
+
+  const trigger = page.getByRole('button', { name: 'Menu', exact: true });
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+
+  const menu = page.getByRole('dialog', { name: 'Menu', exact: true });
+  await expect(menu).toBeVisible();
+  for (const name of ['Watchlist', 'Chart', 'Explore', 'Community']) {
+    const destination = menu.getByRole('button', { name, exact: true });
     await expect(destination).toBeVisible();
     const box = (await destination.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(VIEWPORT.width);
-    expect(box.y + box.height).toBeLessThanOrEqual(VIEWPORT.height);
   }
+  // The chart is what the reader is looking at, so it is the marked row.
+  await expect(menu.getByRole('button', { name: 'Chart', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  // A guest can still reach sign-in from here.
+  await expect(menu.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
+  await expect(menu.getByRole('button', { name: 'Sign up', exact: true })).toBeVisible();
 
-  const menu = navigation.getByRole('button', { name: 'Menu', exact: true });
-  await menu.click();
-  const chooser = page.getByRole('dialog', { name: 'Log in', exact: true });
-  await expect(chooser).toBeVisible();
-  await chooser.getByRole('button', { name: 'Back', exact: true }).click();
-  await expect(chooser).toBeHidden();
-  await expect(menu).toBeFocused();
+  await menu.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
 });
 
 test('signed out, both auth buttons stay on screen and tappable', async ({ page }) => {
@@ -302,16 +375,26 @@ test('signed out, both auth buttons stay on screen and tappable', async ({ page 
   }
 });
 
-test('signed in, the account button survives the compact header', async ({ page }) => {
+test('signed in, every command is in the row and the account ends it', async ({ page }) => {
   await installMocks(page);
   await signInAsTestUser(page);
   await page.goto('/');
   await expect(page.locator('canvas').first()).toBeVisible();
 
+  // The triggers the compact breakpoint hides behind More are all present here.
+  for (const name of ['Bar replay', 'Undo', 'Redo', 'Layout setup', 'Settings', 'Take a snapshot']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeAttached();
+  }
+
   const account = page.locator('.tv-account-button');
+  await page.evaluate(() => {
+    const node = document.querySelector<HTMLElement>('.top-command-bar')!;
+    node.scrollLeft = node.scrollWidth;
+  });
   await expect(account).toBeVisible();
   const box = (await account.boundingBox())!;
-  expect(box.x + box.width).toBeLessThanOrEqual(VIEWPORT.width);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(VIEWPORT.width + 1);
 });
 
 test('an open header menu stays inside the viewport', async ({ page }) => {
@@ -687,6 +770,7 @@ test('trusted finger taps still place drawing anchors', async ({ page }) => {
   await openChart(page);
 
   const canvas = page.locator('.chart-canvas').first();
+  await openDrawingRail(page);
   await page.getByRole('button', { name: 'Trendline drawing tool group' }).click();
   await page
     .getByRole('menu', { name: 'Trend line tools' })
@@ -717,6 +801,7 @@ test('a trusted finger drag draws the line instead of panning the chart', async 
   await openChart(page);
 
   const canvas = page.locator('.chart-canvas').first();
+  await openDrawingRail(page);
   await page.getByRole('button', { name: 'Trendline drawing tool group' }).click();
   await page
     .getByRole('menu', { name: 'Trend line tools' })
@@ -752,6 +837,7 @@ test('two fingers still pinch while a drawing tool is armed', async ({ page }) =
   await openChart(page);
 
   const canvas = page.locator('.chart-canvas').first();
+  await openDrawingRail(page);
   await page.getByRole('button', { name: 'Trendline drawing tool group' }).click();
   await page
     .getByRole('menu', { name: 'Trend line tools' })

@@ -157,13 +157,15 @@ const installMarketMocks = async (page: Page) => {
   });
 };
 
-const menuButton = (page: Page) =>
-  page
-    .getByRole('navigation', { name: 'Main navigation' })
-    .getByRole('button', { name: 'Menu', exact: true });
+/** The ☰ at the left end of the command row — the phone's only navigation entry. */
+const menuButton = (page: Page) => page.getByRole('button', { name: 'Menu', exact: true });
 
+/** Menu first, then its Log in row: the chooser is one row inside the menu now. */
 const openGuestMenu = async (page: Page) => {
   await menuButton(page).click();
+  const menu = page.getByRole('dialog', { name: 'Menu', exact: true });
+  await expect(menu).toBeVisible();
+  await menu.getByRole('button', { name: 'Log in', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Log in', exact: true });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -209,11 +211,14 @@ test('logs in from the guest chooser, persists the shared session, and stays log
 
   await page.reload();
   await menuButton(page).click();
-  const account = page.getByRole('dialog', { name: 'Account menu', exact: true });
+  const account = page.getByRole('dialog', { name: 'Menu', exact: true });
   await expect(account).toBeVisible();
   await account.getByRole('button', { name: 'Log out', exact: true }).click();
-  await expect(account).toBeHidden();
-  await expect(page.getByRole('dialog', { name: 'Log in', exact: true })).toBeVisible();
+  // The menu is the navigation surface either way, so logging out swaps the
+  // account rows for Log in / Sign up instead of closing it.
+  await expect(account).toBeVisible();
+  await expect(account.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
+  await expect(account.getByRole('button', { name: 'Log out', exact: true })).toBeHidden();
   expect(requests.filter(({ pathname }) => pathname === '/auth/v1/logout')).toEqual([
     expect.objectContaining({
       authorization: `Bearer ${buildTestSession().access_token}`,
@@ -224,7 +229,7 @@ test('logs in from the guest chooser, persists the shared session, and stays log
   await page.reload();
   const signedOutMenu = await openGuestMenu(page);
   await expect(signedOutMenu.getByRole('button', { name: 'Email', exact: true })).toBeVisible();
-  await expect(page.getByRole('dialog', { name: 'Account menu', exact: true })).toBeHidden();
+  await expect(page.getByRole('dialog', { name: 'Menu', exact: true })).toBeHidden();
   expect(requests.filter(({ pathname }) => pathname === '/auth/v1/token')).toHaveLength(1);
 });
 
@@ -235,15 +240,15 @@ test('reports failed remote logout while keeping the device signed out after rel
   await page.goto('/');
   await logInThroughMenu(page);
   await menuButton(page).click();
-  const account = page.getByRole('dialog', { name: 'Account menu', exact: true });
+  const account = page.getByRole('dialog', { name: 'Menu', exact: true });
   await account.getByRole('button', { name: 'Log out', exact: true }).click();
-  await expect(account).toBeHidden();
-  const chooser = page.getByRole('dialog', { name: 'Log in', exact: true });
-  await expect(chooser).toBeVisible();
-  await expect(chooser.getByRole('alert')).toHaveText(
+  // The failure is reported where the action was taken — the menu stays open on
+  // its guest rows and carries the notice.
+  await expect(account).toBeVisible();
+  await expect(account.getByRole('alert')).toHaveText(
     'You are logged out on this device. Other sessions could not be signed out.',
   );
-  await expect(chooser.getByRole('button', { name: 'Email', exact: true })).toBeEnabled();
+  await expect(account.getByRole('button', { name: 'Log in', exact: true })).toBeEnabled();
   expect(requests.filter(({ pathname }) => pathname === '/auth/v1/logout')).toHaveLength(1);
 
   await page.reload();
@@ -319,13 +324,11 @@ test('menu fills the phone in both themes and preserves keyboard, signup, and re
     await page.reload();
     await expect(page.locator('.chart-terminal')).toHaveAttribute('data-theme', theme);
 
-    const navigation = page.getByRole('navigation', { name: 'Main navigation' });
-    await expect(navigation.getByRole('button')).toHaveCount(5);
-    const navigationBox = await navigation.boundingBox();
-    expect(navigationBox).not.toBeNull();
-    expect(navigationBox!.x).toBeGreaterThanOrEqual(0);
-    expect(navigationBox!.x + navigationBox!.width).toBeLessThanOrEqual(VIEWPORT.width);
-    expect(navigationBox!.y + navigationBox!.height).toBeLessThanOrEqual(VIEWPORT.height);
+    const trigger = menuButton(page);
+    const triggerBox = await trigger.boundingBox();
+    expect(triggerBox).not.toBeNull();
+    expect(triggerBox!.x).toBeGreaterThanOrEqual(0);
+    expect(triggerBox!.y + triggerBox!.height).toBeLessThanOrEqual(VIEWPORT.height);
 
     const chooser = await openGuestMenu(page);
     await expect.poll(() => chooser.boundingBox()).toEqual({ x: 0, y: 0, ...VIEWPORT });
@@ -367,7 +370,7 @@ test('menu fills the phone in both themes and preserves keyboard, signup, and re
 
     await logInThroughMenu(page);
     await menuButton(page).click();
-    const account = page.getByRole('dialog', { name: 'Account menu', exact: true });
+    const account = page.getByRole('dialog', { name: 'Menu', exact: true });
     await expect(account).toBeVisible();
     await expect(page.locator('.chart-terminal')).toHaveAttribute('data-theme', theme);
     await expect.poll(() => account.boundingBox()).toEqual({ x: 0, y: 0, ...VIEWPORT });
@@ -383,8 +386,8 @@ test('menu fills the phone in both themes and preserves keyboard, signup, and re
 
     await menuButton(page).click();
     await account.getByRole('button', { name: 'Log out', exact: true }).click();
-    await expect(chooser).toBeVisible();
-    await chooser.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(account.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
+    await account.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(menuButton(page)).toBeFocused();
   }
 

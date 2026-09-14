@@ -601,7 +601,7 @@ import {
 } from '../data/icon-data';
 import { AuthenticatedChartCommands } from './authenticated-chart-commands';
 import { ChartAccountControls } from './chart-account-controls';
-import { MobileNavigation, type MobileDestination } from './mobile-navigation';
+import { HeaderIcon } from './header-icon';
 import { ChartPrimaryControls } from './chart-primary-controls';
 import { ChartStage } from './chart-stage';
 import { QuickSearchPanel, SymbolSearchPanel } from './symbol-search-panel';
@@ -636,6 +636,8 @@ import {
   type WidgetbarObjectTreeTab,
 } from './widgetbar-object-tree';
 import { focusMenuItem, type MenuKey } from './toolbar-dropdown';
+
+import type { MobileDestination } from './account-menu';
 
 const AccountMenu = dynamic(() => import('./account-menu').then((module) => module.AccountMenu), {
   ssr: false,
@@ -3249,7 +3251,11 @@ function ChartWorkspaceContent() {
   widgetbarPageRef.current = widgetbarPage;
   const [mobileWidgetDrawerOpen, setMobileWidgetDrawerOpen] = useState(false);
   const mobileMoreActionsButtonRef = useRef<HTMLButtonElement>(null);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
   const mobileWidgetReturnFocusRef = useRef<HTMLButtonElement>(null);
+  /* Closed on every load: the canvas is the reason the page exists, and the tab
+     is one tap away (design/DESIGN.md § The mobile chart shell). */
+  const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const setWidgetbarPage = useCallback(
     (update: StateUpdate<WidgetbarPageId | null>) => {
       const nextPage =
@@ -4009,6 +4015,9 @@ function ChartWorkspaceContent() {
   );
   const [legendMenu, setLegendMenu] = useState<{ paneIndex: number; x: number; y: number } | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
+  /* Sign-in reached from the phone menu keeps the full-screen chooser the menu
+     itself uses; reached from the command row it stays the centred dialog. */
+  const [authPresentation, setAuthPresentation] = useState<'dialog' | 'menu'>('dialog');
   const [authActionLabel, setAuthActionLabel] = useState('');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [signOutPending, setSignOutPending] = useState(false);
@@ -4029,6 +4038,37 @@ function ChartWorkspaceContent() {
     },
   });
   const isAuthenticated = authUser !== null;
+
+  /* At phone width the command row scrolls, and the 12px fade at each pinned end
+     is the only thing that says so. It is read off the row's own scroll position
+     rather than guessed, and observed so a wider ticker or a new command updates
+     it (design/DESIGN.md § The mobile chart shell). */
+  useEffect(() => {
+    const row = controlRackRef.current;
+    if (!row) return;
+
+    // Written on the bar, not the row: the row is the scroller, so a fade anchored
+    // inside it would scroll away from the edge it is meant to mark.
+    const bar = row.parentElement;
+    const sync = () => {
+      if (!bar) return;
+      const remaining = row.scrollWidth - row.clientWidth - row.scrollLeft;
+      bar.dataset.scrollStart = row.scrollLeft > 1 ? 'true' : 'false';
+      bar.dataset.scrollEnd = remaining > 1 ? 'true' : 'false';
+    };
+
+    sync();
+    row.addEventListener('scroll', sync, { passive: true });
+    const observer = new ResizeObserver(sync);
+    observer.observe(row);
+    for (const child of Array.from(row.children)) observer.observe(child);
+
+    return () => {
+      row.removeEventListener('scroll', sync);
+      observer.disconnect();
+    };
+  }, [isAuthenticated]);
+
   const hasAuthenticatedSession = () =>
     authUser !== null && authSessionRef.current?.user.id === authUser.id;
   const authUserLabel = authUser?.email ?? 'Account';
@@ -13712,8 +13752,9 @@ function ChartWorkspaceContent() {
     setActiveDrawingToolbarMenu(null);
     setDrawingToolbarStatus('');
   };
-  const openAuthPanel = (mode: AuthMode, actionLabel = '') => {
+  const openAuthPanel = (mode: AuthMode, actionLabel = '', presentation: 'dialog' | 'menu' = 'dialog') => {
     setAccountMenuOpen(false);
+    setAuthPresentation(presentation);
     setOpenMenu(null);
     setHeaderPanel(null);
     setQuickSearchQuery('');
@@ -13945,11 +13986,11 @@ function ChartWorkspaceContent() {
     setOpenMenu(null);
     setHeaderPanel('quickSearch');
   };
-  const navigateMobile = (destination: MobileDestination, trigger: HTMLButtonElement) => {
+  /** The menu is the phone's only navigation surface, so choosing a row closes it. */
+  const navigateMobile = (destination: MobileDestination) => {
     closeHeaderOverlays();
     setSignOutError('');
-    setAccountMenuOpen(destination === 'menu');
-    if (destination === 'menu') return;
+    setAccountMenuOpen(false);
     if (destination === 'chart') {
       setWidgetbarPage(null);
       setStrategyLabOpen(false);
@@ -13963,9 +14004,14 @@ function ChartWorkspaceContent() {
       window.location.assign('/scanner');
       return;
     }
-    mobileWidgetReturnFocusRef.current = trigger;
+    mobileWidgetReturnFocusRef.current = mobileMenuButtonRef.current;
     setWidgetbarPage(destination);
     setMobileWidgetDrawerOpen(true);
+  };
+  const openMobileMenu = () => {
+    closeHeaderOverlays();
+    setSignOutError('');
+    setAccountMenuOpen(true);
   };
   const persistSavedChartLayouts = (layouts: SavedChartLayout[]) => {
     layoutPersistence.controller.replaceLayouts(layouts);
@@ -15405,6 +15451,21 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     <main className="chart-terminal" data-theme={theme}>
       <header className="chart-topbar" aria-label="Chart command bar">
         <div ref={controlRackRef} className="top-command-bar" aria-label="Chart controls">
+          {/* Phone only, and pinned to the left end of the row it opens the menu for:
+              destinations, account and sign-in, all of which used to cost a bottom bar. */}
+          <button
+            ref={mobileMenuButtonRef}
+            type="button"
+            className="tool-toggle icon-tool mobile-menu-command"
+            aria-label="Menu"
+            title="Menu"
+            aria-haspopup="dialog"
+            aria-expanded={accountMenuOpen}
+            data-active={accountMenuOpen}
+            onClick={openMobileMenu}
+          >
+            <HeaderIcon name="menu" />
+          </button>
           <ChartPrimaryControls
             headerPanel={headerPanel}
             openSymbolSearch={openSymbolSearch}
@@ -15532,6 +15593,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
           {authMode && (
             <AuthDialog
               mode={authMode}
+              presentation={authPresentation}
               actionLabel={authActionLabel}
               onClose={closeHeaderOverlays}
               onTrackingIntent={(event) => {
@@ -15540,29 +15602,27 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             />
           )}
       {accountMenuOpen ? (
-        isAuthenticated ? (
-          <AccountMenu
-            userLabel={authUserLabel}
-            signOutPending={signOutPending}
-            signOutError={signOutError}
-            onClose={() => setAccountMenuOpen(false)}
-            onSettings={() => {
-              setAccountMenuOpen(false);
-              toggleHeaderPanel('settings');
-            }}
-            onSignOut={handleSignOut}
-          />
-        ) : (
-          <AuthDialog
-            mode="login"
-            presentation="menu"
-            notice={signOutError}
-            onClose={() => setAccountMenuOpen(false)}
-            onTrackingIntent={(event) => {
-              pendingAuthTrackingEventRef.current = event;
-            }}
-          />
-        )
+        <AccountMenu
+          isAuthenticated={isAuthenticated}
+          userLabel={authUserLabel}
+          activeDestination={
+            mobileWidgetDrawerOpen && widgetbarPage === 'watchlist'
+              ? 'watchlist'
+              : mobileWidgetDrawerOpen && widgetbarPage === 'community'
+                ? 'community'
+                : 'chart'
+          }
+          signOutPending={signOutPending}
+          signOutError={signOutError}
+          onNavigate={navigateMobile}
+          onClose={() => setAccountMenuOpen(false)}
+          onSettings={() => {
+            setAccountMenuOpen(false);
+            toggleHeaderPanel('settings');
+          }}
+          onSignOut={handleSignOut}
+          onAuth={(mode) => openAuthPanel(mode, '', 'menu')}
+        />
       ) : null}
           {watchlistNameDialog && (
             <WatchlistNameDialog
@@ -15731,6 +15791,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         renderContentToolDialog={renderContentToolDialog}
         renderDrawingTextEditor={renderDrawingTextEditor}
         renderDrawingToolRail={renderDrawingToolRail}
+        mobileRailOpen={mobileRailOpen}
+        toggleMobileRail={() => setMobileRailOpen((open) => !open)}
         renderPaneOverlays={renderPaneOverlays}
         renderReplayDialogs={renderReplayDialogs}
         renderReplayToolbar={renderReplayToolbar}
@@ -15766,18 +15828,6 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         togglePriceToBarRatioLock={togglePriceToBarRatioLock}
         toggleScalePriceChartOnly={toggleScalePriceChartOnly}
         zoomPaneView={zoomPaneView}
-      />
-      <MobileNavigation
-        activeDestination={
-          accountMenuOpen
-            ? 'menu'
-            : mobileWidgetDrawerOpen && widgetbarPage === 'watchlist'
-              ? 'watchlist'
-              : mobileWidgetDrawerOpen && widgetbarPage === 'community'
-                ? 'community'
-                : 'chart'
-        }
-        onNavigate={navigateMobile}
       />
       <ChartAlertToast toast={chartAlertToast} onDismiss={dismissChartAlertToast} />
     </main>

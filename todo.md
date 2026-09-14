@@ -1,3 +1,90 @@
+# Phone shell: one scrollable command row, a menu, and a rail that hides (2026-09-14)
+
+## Ask
+
+At phone resolution: put every command in the top row instead of hiding it behind the
+`•••`, and let the row be swiped left and right. Put the menu button at the left end of
+that row. Move the bottom navigation (Watchlist, Explore, Community, Chart) into that
+menu and drop the bottom bar. Remove the drawing rail by default — leave a small tab
+sticking out of the left edge that opens it. Mission: more screen for the chart.
+
+## Plan
+
+- [x] Propose the change in `design/proposals/mobile-shell-space.md`.
+- [x] Draw it in `design/gallery/components/mobile-shell.html` + `design/gallery/preview.css`:
+      menu button, scrolling command strip with edge fades, rail tab (closed and open),
+      no bottom navigation, the menu sheet carrying the destinations.
+- [x] Promote the spec into `design/DESIGN.md` (frontmatter + § Responsive Behavior).
+- [x] App: menu button at the left of `.top-command-bar`, phone only, opens the menu.
+- [x] App: stop collapsing commands into `•••` at phone width; scroll the row instead,
+      with the menu pinned left and the guest's Log in / Sign up pinned right.
+- [x] App: destinations move into the menu for both guests and signed-in users; the
+      bottom navigation is gone.
+- [x] App: the rail is closed by default on a phone; a tab opens it over the chart, so
+      the canvas keeps the full width either way.
+- [x] Re-point `tests/e2e/mobile-chart-shell.spec.ts` and `account-menu.spec.ts` at the new shell.
+- [x] Verify in the browser at 393x852 / 360x640 / 320x568, both themes, guest and signed in.
+- [x] Token parity, lint, typecheck; update `ARCHITECTURE.md`; review section here.
+
+## Review
+
+Three costs the chart was paying at phone width are gone, and the canvas took all of it:
+the bottom navigation (56px + safe area of height), the drawing rail's 44px column, and
+the `•••` that hid two thirds of the commands one tap deeper. The chart is now `100vw`
+wide and `100dvh - 38px` tall, and the only chrome over it is a 14px tab.
+
+**The row scrolls; nothing hides.** The `@media (max-width: 1200px)` block that collapsed
+secondary commands behind **More chart actions** is now scoped `(min-width: 768px)`, so
+that behaviour is Compact-only. Below 768px every trigger — replay, undo/redo, layout,
+save, quick search, settings, fullscreen, snapshot, trade, publish, account — is in the
+row and the row is the scroller. The row, not the bar, has to be the scroller, because a
+`sticky` end sticks to its own scrollport and nothing else. Two rules make it actually
+scroll rather than compress: `flex: 0 0 auto` on every child but `.header-spacer` (a
+shrinking child squeezes itself to fit and the row never overflows), and lifting every
+panel anchored in the row to `position: fixed` — `overflow-x: auto` makes the other axis a
+scrollport too, so an absolutely positioned dropdown would be clipped inside a 37px strip.
+
+**Only what must be pinned is pinned.** The ☰ is `sticky; left: 0`. The first attempt
+pinned `.header-right-cluster` as well, which is what the old rule did — at ~700px wide it
+stuck to the right edge and blanketed the row, so the phone opened on Trade/Publish with
+the symbol nowhere in sight. Now only the guest cluster (two pills) is pinned, because the
+sign-up path must never need a swipe; signed in, the cluster scrolls and its account
+actions are in the menu too. A scroll listener writes `data-scroll-start`/`data-scroll-end`
+onto `.chart-topbar` — not the row, since a fade anchored inside the scroller scrolls away
+from the edge it marks — and those drive 12px gradients on the pinned menu, the bar's right
+edge, and the guest cluster. No arrow buttons: on a 393px screen they cost more width than
+they reveal.
+
+**The rail is an overlay, not a column.** `.chart-stage` drops to one track and the rail is
+absolutely positioned, translated fully off the left edge, sliding back over the canvas on
+`data-mobile-rail="open"`. The plot therefore does not reflow when the tools appear, so a
+drawing stays where it was drawn when the rail closes. `mobileRailOpen` is not persisted:
+every load starts with the full canvas. The one trap here cost a test run — `will-change:
+transform` on the rail makes it the containing block for its own `position: fixed` flyouts,
+and unlike a transform, `transform: none` does not take that back, so all nine menus opened
+38px low for the life of the page. Removing it fixed all five drawing-tool viewports.
+
+**The menu is the only navigation surface.** `MobileNavigation` is deleted; its four
+destinations are `.account-row`s in `AccountMenu` under a **Go to** group, with
+`aria-current="page"` on the one already showing. The same dialog now serves guests, who
+get Log in and Sign up rows where a signed-in user gets identity and Log out — so logging
+out swaps the rows instead of closing the menu, and a failed remote logout reports itself
+there rather than in a chooser. Sign-in reached from the menu keeps the full-screen
+`presentation="menu"` chooser it always had; reached from the command row it stays the
+centred dialog.
+
+Design first, as the flow requires: drawn in `design/gallery/components/mobile-shell.html`
+and `account-menu.html`, promoted into `design/DESIGN.md`, then implemented. Two values
+changed during implementation and were corrected in the design first — the menu button is
+38 × row height (matching the alert command beside it, not a 32px square), and the right
+end is pinned for guests only.
+
+Verified: `mobile-chart-shell.spec.ts` 27/27 and `account-menu.spec.ts` 4/4 pass, including
+all nine drawing flyouts at six viewports from 320×568 up. Token parity reports all 2025
+bare `var()` references declared; lint is clean of new errors; typecheck is clean apart from
+the pre-existing `mdx/types` miss. Checked by hand at 393×852, 360×640, 320×568 and 900×700
+(Compact keeps its `•••` and its rail column), signed in and signed out, both themes.
+
 # Probe dot: sized off the anchor handle, and given an arrival (2026-09-14)
 
 ## Ask

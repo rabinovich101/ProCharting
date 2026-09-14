@@ -187,7 +187,13 @@ export function DrawingToolRail({
   const magnetModeLabel = DRAWING_MAGNET_MODE_LABELS[drawingMagnetMode];
 
   return (
-    <div className="drawing-tool-rail" role="toolbar" aria-label="Drawing tools" ref={drawingToolsRef}>
+    <div
+      className="drawing-tool-rail"
+      id="drawing-tool-rail"
+      role="toolbar"
+      aria-label="Drawing tools"
+      ref={drawingToolsRef}
+    >
       <div className="drawing-tool-group">
         <div className="drawing-cursor-control">
           <button

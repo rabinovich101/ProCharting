@@ -1115,17 +1115,37 @@ components:
     height: 100dvh
     overflow: hidden
     overscrollBehavior: none
-    grid: "bar {frame.topbar-height} / rail {frame.rail-width-mobile} + chart / navigation 56px + safe-area"
+    grid: "bar {frame.topbar-height} / chart (full width; the rail overlays it)"
     widgetBar: hidden
+    bottomNavigation: none
   mobile-shell-bar:
     height: "{frame.topbar-height}"
-    padding: "{spacing.s2} max({spacing.s3}, env(safe-area-inset-right)) {spacing.s2} max({spacing.s3}, env(safe-area-inset-left))"
+    padding: "0 max({spacing.s3}, env(safe-area-inset-right)) 0 max({spacing.s3}, env(safe-area-inset-left))"
     flexWrap: nowrap
+    overflowX: auto
+    scrollPaddingInline: "32px 44px"
+    scrollbarWidth: none
+    childFlex: "0 0 auto"
     gap: "{spacing.s1}"
     controlMinWidth: 32px
     controlPadding: "0 {spacing.s2}"
+  mobile-shell-menu:
+    position: "sticky left"
+    size: "38 x full row height"
+    rounded: "{rounded.sm}"
+    backgroundColor: "color-mix(in srgb, {colors.surface-1} 96%, #000000)"
+    textColor: "{colors.text-muted}"
+    iconSize: 19px
+  mobile-shell-menu-open:
+    fill: "{colors.accent-soft}"
+    ink: "{colors.text-strong}"
+  mobile-shell-bar-fade:
+    width: 12px
+    fill: "linear-gradient to transparent from color-mix(in srgb, {colors.surface-1} 96%, #000000)"
+    anchors: "left fade on the pinned menu; right fade on the bar, and on the guest cluster when it is pinned"
+    shownWhen: "data-scroll-start / data-scroll-end, written onto the bar"
   mobile-shell-auth:
-    position: "sticky right"
+    position: "sticky right for the guest cluster only; the signed-in cluster scrolls"
     backgroundColor: "color-mix(in srgb, {colors.surface-1} 96%, #000000)"
     typography: "{typography.label-dense}"
     minHeight: 30px
@@ -1134,24 +1154,28 @@ components:
   mobile-shell-rail:
     width: "{frame.rail-width-mobile}"
     button: "44 x 38"
+    default: closed
+    position: "absolute over the chart, left 0"
+    shadow: "{shadow.menu}"
     overflowY: auto
     padding: "{spacing.s2} 0 calc({spacing.s2} + env(safe-area-inset-bottom))"
-  account-mobile-nav:
-    breakpoint: "<=767px"
-    backgroundColor: "{colors.surface-1}"
-    borderTop: "1px solid {colors.border-subtle}"
-    columns: "repeat(5, minmax(0, 1fr))"
-    minHeight: "56px + env(safe-area-inset-bottom)"
-    destinations: "Watchlist, Chart, Explore, Community, Menu"
-  account-mobile-nav-item:
-    backgroundColor: transparent
+  mobile-shell-rail-tab:
+    size: "14 x 48"
+    position: "absolute, left 0 (closed) / {frame.rail-width-mobile} (open), vertically centered"
+    backgroundColor: "color-mix(in srgb, {colors.surface-1} 94%, {colors.surface-0})"
+    border: "1px solid {colors.border-subtle}; no left edge"
+    rounded: "0 {rounded.sm} {rounded.sm} 0"
     textColor: "{colors.text-muted}"
-    typography: "{typography.label-dense}"
-    rounded: "{rounded.xs}"
-    border: "1px solid transparent"
-    minHeight: 56px
+  mobile-shell-rail-tab-open:
+    fill: "{colors.accent-soft}"
+    ink: "{colors.text-strong}"
+  account-menu-destination:
+    element: "{components.account-row}"
+    group: "Go to / Account, {typography.micro-cap} uppercase headings"
+    destinations: "Watchlist, Chart, Explore, Community"
+    current: "aria-current=page wears {colors.accent-soft} + 40% accent hairline at rest"
     iconSize: 22px
-    gap: "{spacing.s2}"
+    minHeight: 48px
   account-surface:
     backgroundColor: "{colors.surface-0}"
     textColor: "{colors.text-strong}"
@@ -2816,51 +2840,67 @@ mono values on `{typography.price-mono}` / `{typography.mono-dense}`, the SQL ed
 | Compact | 768–1200px | Primary chart controls remain direct; secondary chart and widget actions move into **More chart actions** beside the account button |
 | Mobile | ≤ 767px | The mobile chart shell below |
 
-At Compact and Mobile widths, **More chart actions** opens the existing searchable command
-palette. It is the responsive home for replay, undo/redo, layout/save, settings, fullscreen,
-snapshot, trade, publish, and widget destinations; hiding a desktop trigger must never make its
-action unreachable.
+At Compact width, **More chart actions** opens the existing searchable command palette. It is
+the responsive home for replay, undo/redo, layout/save, settings, fullscreen, snapshot, trade,
+publish, and widget destinations; hiding a desktop trigger must never make its action
+unreachable. **At Mobile width there is no overflow button** — every one of those triggers is
+present in the command row and the row scrolls instead. A phone has one job on this page, and
+burying its controls a tap deeper to save a row that the row does not need is the wrong trade.
 
 ### The mobile chart shell (`mobile-shell`)
 
-The chart region is drawn in `gallery/components/mobile-shell.html`; its bottom
-navigation and account routes are drawn in `gallery/components/account-menu.html`.
+The chart region is drawn in `gallery/components/mobile-shell.html`; the menu that
+replaced the bottom navigation is drawn in `gallery/components/account-menu.html`.
 
 ```
 ┌───────────────────────────────────────┐
-│ [◎ COST ▾] ● 1D ▮ ƒ             More │  38px, one row
-├────┬──────────────────────────────────┤
-│ ▮  │                                  │
-│ ▮  │            chart                 │  remaining height
-│ ▮  │                                  │
-├────┴──────────────────────────────────┤
-│ Watchlist  Chart  Explore Community Menu│ 56px + safe area
+│ ☰ [◎ COST ▾] ● 1D ▮ ƒ ⏵ ↶ ▦ ⚙ … [acct]│  38px, one row — and it scrolls
+├───────────────────────────────────────┤
+│▌                                      │
+│▌                chart                 │  everything else
+│▌                                      │
 └───────────────────────────────────────┘
-  44px drawing rail
+  14px rail tab; the 44px rail slides over the chart
 ```
 
 - **The shell is `100dvh` and `overflow: hidden`.** Never `100vh` — mobile Safari
   resolves `vh` against the URL-bar-expanded viewport, so `100vh` buries the last
   ~60px of chart under the browser chrome. `overscroll-behavior: none` keeps a drag
   on the canvas from becoming a pull-to-refresh. The document does not scroll; the
-  chart does. The bottom navigation reserves 56px plus its safe area and top
-  hairline as a separate flex row, leaving the chart the remaining height.
-- **The bar keeps its 38px and its single row.** It never wraps and never scrolls:
-  labels drop to glyphs (`chart style`, `indicators`, the exchange under the ticker)
-  until the row fits. A wrapped command bar is a defect — every row it grows costs
-  the chart the same height.
-- **The rail stays a rail** at 44px with 38px rows, scrolling vertically when the
-  tool groups exceed the height and padding its bottom by
-  `env(safe-area-inset-bottom)`. It does not become a sheet: the reference product
-  keeps the drawing tools one tap away, and a sheet costs a tap plus an occlusion.
-- **The right widget rail is hidden by default.** Choosing a widget destination from
-  **More chart actions** or the bottom navigation opens that page as a contained drawer over the chart, inset by the
-  drawing rail and capped above the bottom navigation. The drawer has its own label and Close control;
+  chart does. Below the 38px bar, every remaining pixel of height and width belongs
+  to the canvas.
+- **The bar keeps its 38px and its single row — and that row scrolls.** It never
+  wraps: labels drop to glyphs (`chart style`, `indicators`, the exchange under the
+  ticker), and whatever still does not fit is reached by swiping the row rather than by
+  hiding it. A wrapped command bar is a defect — every row it grows costs the chart the
+  same height. Nothing inside the row may shrink (`flex: 0 0 auto`): a shrinking control
+  squeezes itself to fit, the row stops overflowing, and the scroll never happens.
+- **The menu does not scroll, and neither does Log in / Sign up.** The menu is
+  `sticky; left: 0`, carrying the bar's own fill so commands pass beneath it. On the right
+  only the *guest* cluster is pinned: it is two pills wide and the sign-up path must never
+  need a swipe. The signed-in cluster is some 700px of commands — pinning it would blanket
+  the row — so it scrolls, and its account actions are in the menu as well. A 12px fade
+  marks whichever edge still has something past it; the affordance is the fade, not a pair
+  of arrow buttons, which would cost more width than they reveal.
+- **The rail is closed on every load**, and a 14 × 48 tab on the left edge of the chart
+  opens it. Open, it keeps its 44px width and 38px rows but floats *over* the canvas with
+  `{shadow.menu}` instead of taking a column, so the plot never reflows and a drawing
+  stays where it was drawn when the rail closes. It still does not become a sheet: a
+  sheet costs a tap plus an occlusion, while the tab costs 14px and no tap at all to
+  read past.
+- **There is no bottom navigation.** Watchlist, Chart, Explore and Community are rows in
+  the menu the ☰ opens, grouped under **Go to** above the account rows, with the chart's
+  current destination marked `aria-current="page"`. That returns 56px plus the safe area
+  to the chart, which is the point of the shell.
+- **The right widget rail is hidden by default.** Choosing a widget destination from the
+  menu opens that page as a contained drawer over the chart, running to the bottom of the
+  shell now that nothing sits below it. The drawer has its own label and Close control;
   closing it restores the full chart. A persisted desktop widget selection does not open the
   drawer automatically on a phone.
-- **Menu provides the mobile account entry.** Guests can open sign-in or create
-  an account there; signed-in users can open account actions and log out. The
-  existing compact and desktop account controls keep their current behavior.
+- **The menu is the mobile account entry too.** Guests can open sign-in or create an
+  account there; signed-in users can open account actions and log out. The existing
+  compact and desktop account controls keep their current behavior, and a guest choosing
+  a gated destination still lands on sign-in exactly as before.
 - **Chart command menus stay anchored dropdowns**, clamped to the viewport
   (`position: fixed; top: calc({frame.topbar-height} + 8px)`, insets of 10px, height
   capped against `100dvh`). Not bottom sheets: the trigger stays visible, and the
@@ -2870,8 +2910,9 @@ navigation and account routes are drawn in `gallery/components/account-menu.html
 ### Touch & density
 - Interactive rows never shrink below 30px, inside a 38px bar; icon-only buttons
   keep a ≥32px wide hit area, and rail buttons are 44 × 38.
-- Density is preserved on mobile — the system drops *labels* and direct secondary triggers rather
-  than adding padding or growing type; the actions remain available through More.
+- Density is preserved on mobile — the system drops *labels*, not controls, and never adds
+  padding or grows type. At Compact width the secondary triggers move into More; at phone
+  width they stay in the row and the row scrolls.
 - The canvas owns touch: `touch-action: none` on the chart, and the page is
   published with `user-scalable=no`, because the chart implements its own pan and
   pinch-zoom. Browser zoom fighting chart zoom is the worst mobile-chart defect.

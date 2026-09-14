@@ -608,7 +608,9 @@ summary {
   min-width: 0;
 }
 
-.mobile-more-command {
+.mobile-more-command,
+.mobile-menu-command,
+.mobile-rail-tab {
   display: none;
 }
 
@@ -7707,7 +7709,9 @@ button.watchlist-advanced-row:hover {
   padding: 0 14px;
 }
 
-@media (max-width: 1200px) {
+/* Compact only. Below 768px nothing is hidden: the row carries every command and
+   scrolls instead (design/DESIGN.md § Responsive Behavior). */
+@media (min-width: 768px) and (max-width: 1200px) {
   .desktop-header-command:not(.mobile-alert-command) {
     display: none;
   }
@@ -12288,11 +12292,96 @@ button.watchlist-advanced-row:hover {
   }
 
   /* One row that fits — never a grid that wraps. Every row the bar grows costs
-     the chart exactly that much height, so labels drop to glyphs instead. */
+     the chart exactly that much height, so labels drop to glyphs instead. What
+     still does not fit is swiped to, not hidden: the row itself is the scroller,
+     because a pinned end sticks to its own scrollport and nothing else. */
   .top-command-bar {
     flex-wrap: nowrap;
     gap: 2px;
     height: calc(var(--chart-topbar-height) - 1px);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    /* Nothing focused by keyboard may land under a pinned end: the 38px menu on
+       the left, and on the right the guest's Log in / Sign up when it is there. */
+    scroll-padding-inline: 38px 140px;
+    scrollbar-width: none;
+  }
+
+  .top-command-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* A shrinking child squeezes itself to fit, the row stops overflowing, and the
+     scroll never happens. The spacer is the one exception — it is what pushes the
+     account cluster right while the row is still shorter than the bar. */
+  .top-command-bar > *:not(.header-spacer) {
+    flex: 0 0 auto;
+  }
+
+  /* The menu is the one command that must never be swiped away, so it is pinned
+     and carries the bar's own fill for the row to pass beneath it. */
+  .tool-toggle.mobile-menu-command {
+    background: color-mix(in srgb, var(--surface-1) 96%, #000000);
+    display: inline-flex;
+    left: 0;
+    position: sticky;
+    z-index: 2;
+  }
+
+  /* The fade marks exactly where the pinned chrome stops and the scrolling row
+     begins, and only while that direction still has something left to reach.
+     Arrow buttons would cost more width than they reveal on a 393px screen. */
+  .mobile-menu-command::after,
+  .chart-topbar::after,
+  .signed-out-auth-cluster::before {
+    bottom: 0;
+    content: '';
+    opacity: 0;
+    pointer-events: none;
+    position: absolute;
+    top: 0;
+    transition: opacity 120ms ease;
+    width: 12px;
+    z-index: 3;
+  }
+
+  /* Rides the pinned menu, so it is always at the boundary it describes. */
+  .mobile-menu-command::after {
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--surface-1) 96%, #000000),
+      transparent
+    );
+    right: -12px;
+  }
+
+  .chart-topbar::after {
+    background: linear-gradient(
+      270deg,
+      color-mix(in srgb, var(--surface-1) 96%, #000000),
+      transparent
+    );
+    right: 0;
+  }
+
+  .signed-out-auth-cluster::before {
+    background: linear-gradient(
+      270deg,
+      color-mix(in srgb, var(--surface-1) 96%, #000000),
+      transparent
+    );
+    left: -12px;
+  }
+
+  .chart-topbar[data-scroll-start='true'] .mobile-menu-command::after,
+  .chart-topbar[data-scroll-end='true']::after,
+  .chart-topbar[data-scroll-end='true'] .signed-out-auth-cluster::before {
+    opacity: 1;
+  }
+
+  /* Everything it used to hide is in the row now. */
+  .tool-toggle.mobile-more-command {
+    display: none;
   }
 
   /* The alert entry keeps the largest target the 38px frame allows — it fills the
@@ -12300,16 +12389,103 @@ button.watchlist-advanced-row:hover {
      and every pixel the bar gains, the chart loses. Above 767px the bar has the
      padding to carry the full 44px, and does. */
   .tool-toggle.mobile-alert-command,
-  .tool-toggle.mobile-more-command {
+  .tool-toggle.mobile-menu-command {
     height: calc(var(--chart-topbar-height) - 1px);
     min-height: 0;
     min-width: 38px;
+    padding-inline: 0;
     width: 38px;
   }
 
-  /* Two tracks, not three — the widget bar's column does not exist here. */
+  /* A dropdown inside a scroller is clipped by it — `overflow-x: auto` makes the
+     other axis a scrollport too — so every panel anchored in the row is lifted to
+     the viewport, as the rail's flyouts already are. */
+  .top-command-bar .header-panel,
+  .top-command-bar .toolbar-menu {
+    left: 10px;
+    max-height: calc(100dvh - var(--chart-topbar-height) - 20px);
+    min-width: 0;
+    overflow-y: auto;
+    position: fixed;
+    right: 10px;
+    top: calc(var(--chart-topbar-height) + 8px);
+    width: auto;
+  }
+
+  /* One track: the rail floats over the chart instead of taking a column from it,
+     so the canvas is the full width whether the tools are open or closed. */
   .chart-stage[data-has-drawing-rail="true"] {
-    grid-template-columns: var(--chart-rail-width) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chart-stage[data-has-drawing-rail="true"] .chart-layout-grid,
+  .chart-stage[data-has-drawing-rail="true"] .replay-bar {
+    grid-column: 1;
+  }
+
+  .chart-stage[data-has-drawing-rail="true"] .drawing-tool-rail {
+    bottom: 0;
+    left: 0;
+    position: absolute;
+    top: 0;
+    transform: translateX(-100%);
+    transition: transform 160ms ease;
+    width: var(--chart-rail-width);
+  }
+
+  .chart-stage[data-mobile-rail="open"] .drawing-tool-rail {
+    box-shadow: var(--shadow-menu);
+    transform: none;
+  }
+
+  /* 14px of edge: enough for a thumb, narrow enough to forget. It is all the rail
+     leaves on screen, and the chart keeps every other pixel. */
+  .mobile-rail-tab {
+    align-items: center;
+    background: color-mix(in srgb, var(--surface-1) 94%, var(--surface-0));
+    border: 1px solid var(--border-subtle);
+    border-left: 0;
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    color: var(--text-muted);
+    display: flex;
+    height: 48px;
+    justify-content: center;
+    left: 0;
+    padding: 0;
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    transition:
+      left 160ms ease,
+      background 160ms ease,
+      color 160ms ease;
+    width: 14px;
+    z-index: 43;
+  }
+
+  .chart-stage[data-mobile-rail="open"] .mobile-rail-tab {
+    background: var(--accent-soft);
+    color: var(--text-strong);
+    left: var(--chart-rail-width);
+  }
+
+  .mobile-rail-tab:hover {
+    background: var(--surface-2);
+    color: var(--text-strong);
+  }
+
+  .mobile-rail-tab:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--focus-ring);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .chart-stage[data-has-drawing-rail="true"] .drawing-tool-rail,
+    .mobile-rail-tab,
+    .mobile-menu-command::after,
+    .chart-topbar::after,
+    .signed-out-auth-cluster::before {
+      transition: none;
+    }
   }
 
   .wb-container {
@@ -12332,7 +12508,7 @@ button.watchlist-advanced-row:hover {
   .chart-stage[data-has-drawing-rail='true']
     .wb-container[data-wb-open='true'][data-mobile-drawer-open='true'] {
     grid-column: 1 / -1;
-    left: var(--chart-rail-width);
+    left: 0;
   }
 
   .wb-container[data-wb-open='true'] .wb-abs {
@@ -12391,26 +12567,31 @@ button.watchlist-advanced-row:hover {
   }
 
   .drawing-tool-menu {
-    /* Fixed menus escape the rail's scroll clip; leave room for navigation. */
+    /* Fixed menus escape the rail's scroll clip. Nothing sits below the chart
+       any more, so the only floor is the safe area. */
     position: fixed;
     top: calc(var(--chart-topbar-height) + 8px);
     max-height: calc(
-      100dvh - var(--chart-topbar-height) - 56px - 1px - 16px - env(safe-area-inset-bottom)
+      100dvh - var(--chart-topbar-height) - 1px - 16px - env(safe-area-inset-bottom)
     );
     max-width: calc(100vw - var(--chart-rail-width) - 8px);
   }
 
   .instrument-legend-overlay,
   .indicator-legend-overlay {
-    max-width: calc(100vw - var(--chart-rail-width) - 8px);
+    max-width: calc(100vw - 8px);
   }
 
-  /* Pinned to the edge with the bar's own fill, so a long symbol can never push
-     Log in / Sign up — or the account button — off the row. */
-  .header-right-cluster {
+  /* Only the guest cluster is pinned: Log in / Sign up must never need a swipe,
+     and it is narrow enough to pin without blanketing the row. The signed-in
+     cluster is ~700px of commands — it scrolls with everything else, and its
+     account actions are in the menu as well. It paints above the right fade so
+     the fade reads as the boundary of the scroll, not a wash over the pills. */
+  .header-right-cluster.signed-out-auth-cluster {
     background: color-mix(in srgb, var(--surface-1) 96%, #000000);
     position: sticky;
     right: 0;
+    z-index: 4;
   }
 
   .tv-account-button {
@@ -12426,11 +12607,16 @@ button.watchlist-advanced-row:hover {
     padding: 0 8px;
   }
 
-  /* The widget bar is a drawer on mobile, so the shell must not reserve a column
-     for it — otherwise the loading frame is the wrong shape and the plot jumps
-     wider the moment the real chrome mounts. */
-  .shell-skeleton-widgetbar {
+  /* The widget bar is a drawer on mobile and the rail is an overlay, so the shell
+     must not reserve a column for either — otherwise the loading frame is the
+     wrong shape and the plot jumps wider the moment the real chrome mounts. */
+  .shell-skeleton-widgetbar,
+  .shell-skeleton-rail {
     display: none;
+  }
+
+  .shell-skeleton-stage {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -12541,16 +12727,6 @@ button.watchlist-advanced-row:hover {
 }
 
 /* Mobile account access: design/gallery/components/account-menu.html. */
-.mobile-navigation {
-  background: var(--surface-1);
-  border-top: 1px solid var(--border-subtle);
-  display: none;
-  flex: 0 0 auto;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  padding: 0 max(var(--space-2), env(safe-area-inset-right)) env(safe-area-inset-bottom)
-    max(var(--space-2), env(safe-area-inset-left));
-}
-
 .account-menu,
 .auth-dialog[data-presentation='menu'] {
   background: var(--surface-0);
@@ -12579,7 +12755,6 @@ button.watchlist-advanced-row:hover {
 
 .account-back,
 .account-row,
-.account-nav-item,
 .account-link,
 .auth-dialog[data-presentation='menu'] .auth-provider-button {
   border: 1px solid transparent;
@@ -12611,7 +12786,6 @@ button.watchlist-advanced-row:hover {
 }
 .account-back svg,
 .account-row svg,
-.account-nav-item svg,
 .account-email-option svg {
   flex: 0 0 auto;
 }
@@ -12734,25 +12908,24 @@ button.watchlist-advanced-row:hover {
   justify-content: center;
 }
 
-.account-nav-item {
-  align-items: center;
-  background: transparent;
-  border-radius: var(--radius-xs);
-  color: var(--text-muted);
-  display: flex;
-  flex-direction: column;
-  font-size: var(--type-label-dense-size);
-  font-weight: var(--type-label-dense-weight);
-  gap: var(--space-2);
-  justify-content: center;
-  line-height: var(--type-label-dense-leading);
-  min-height: 56px;
-  min-width: 0;
-  padding: var(--space-2) 0;
-}
-
 .account-menu-body {
   padding: var(--space-9) var(--space-7);
+}
+/* The destinations the bottom bar used to hold, grouped above the account rows. */
+.account-group {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-label-dense-weight);
+  letter-spacing: 0.06em;
+  margin: 0 0 var(--space-4);
+  padding: 0 var(--space-6);
+  text-transform: uppercase;
+}
+.account-separator {
+  background: var(--border-subtle);
+  border: 0;
+  height: 1px;
+  margin: var(--space-7) 0;
 }
 .account-identity {
   align-items: center;
@@ -12798,33 +12971,30 @@ button.watchlist-advanced-row:hover {
   margin: var(--space-7) 0 0;
 }
 
-:is(.account-back, .account-row, .account-nav-item, .account-link):hover,
+:is(.account-back, .account-row, .account-link):hover,
 .auth-dialog[data-presentation='menu'] .auth-provider-button:hover {
   background: var(--surface-2);
   color: var(--text-strong);
 }
-:is(.account-back, .account-row, .account-nav-item, .account-link):active,
-.account-nav-item[aria-current='page'],
+:is(.account-back, .account-row, .account-link):active,
+.account-row[aria-current='page'],
 .auth-dialog[data-presentation='menu'] .auth-provider-button:active {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 40%, transparent);
   color: var(--text-strong);
 }
-:is(.account-back, .account-row, .account-nav-item, .account-link):focus-visible,
+:is(.account-back, .account-row, .account-link):focus-visible,
 .auth-dialog[data-presentation='menu'] .auth-provider-button:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
-:is(.account-back, .account-row, .account-nav-item, .account-link):disabled,
+:is(.account-back, .account-row, .account-link):disabled,
 .auth-dialog[data-presentation='menu'] .auth-provider-button:disabled {
   cursor: default;
   opacity: 0.45;
 }
 
 @media (max-width: 767px) {
-  .mobile-navigation {
-    display: grid;
-  }
   .auth-dialog-backdrop[data-presentation='menu'] {
     padding: 0;
   }
