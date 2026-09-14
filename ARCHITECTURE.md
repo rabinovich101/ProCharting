@@ -3072,7 +3072,11 @@ Full-strength pairs count contacts from `max(2, ceil(pivotBars / 2))` extrema; s
 pairs count the shallow set with the full confirmation delay. Nearby contacts form independent
 clusters. Shallow clusters have bounded total width so a chain of repeated shallow pullbacks
 cannot collapse into one endless cluster. Every candidate needs the configured minimum touches
-(default three). The default minimum confirmed span is `4 * pivotBars`, and anchor spacing is
+(default three), and those touches must be independent at the scale of the line itself: contacts
+closer together than `max(pivotBars + 1, min(15% of the touch span, 3 * pivotBars))` count once.
+`pivotBars` alone is an absolute bar count, so on a long line two peaks of one consolidation pass
+as separate confirmations and any two points become a three-touch line; the cap keeps a run of
+genuinely separate swings from collapsing merely for sitting on a long path. The default minimum confirmed span is `4 * pivotBars`, and anchor spacing is
 `2 * pivotBars`, independent of how much older history is loaded. Explicit minimum/maximum
 length settings constrain first-to-last confirmed touches, excluding the projected tail.
 
@@ -3090,10 +3094,40 @@ within that span lie over 12 local ATR away. This rejects ancient-to-recent endp
 without rejecting long contact gaps alone. Projection age cannot exceed the larger of its
 confirmed span or `3 * pivotBars`, also capped by the existing lookback freshness limit.
 Current distance must be within six times the smaller of current and last-touch ATR, preventing
-a recent volatility spike from reviving a stale level.
+a recent volatility spike from reviving a stale level; a broken line is measured against current
+ATR alone, because the gap to it is the size of the move that broke it.
+
+A break that lands after the last touch does not delete the structure. The line held for
+everything it was fitted to and price then left it, which is the most informative thing on the
+chart for a while, so it is kept for `4 * pivotBars` bars past the break that is still in force,
+marked `broken` with its `breakIndex`, and drawn dashed and one weight lighter while still
+extending to the latest candle. The break in force is the first of the run price has not closed
+back from: recovery clears it, so a path price has been on the wrong side of for months ages out
+instead of renewing itself every bar. A break at or before the last touch still means the fit was
+never a boundary and is rejected as before. Broken candidates rank behind every line still
+holding, so they take only slots no valid line wanted; they never represent a family that
+contains a holding fit, and consolidation never replaces a holding line with a broken one. The
+scanner filters them out entirely — a break screen asks which level is in force now.
+
+Every gate above proves a line by what did not happen to it, which is only evidence for a path
+price can reach. A resistance that rises, or a support that falls, retreats from the candles it
+claims to cap or hold: it survives the integrity tests by being irrelevant, and nothing else in
+the calculation can reject it. Such a line — one whose drift away from price reaches one ATR
+across its span — is admitted only if it shows what the others get for free: `minTouches + 2`
+independent contacts, or contact within one ATR in at least five of the eight equal bins of its
+own span, or an opposite side drawing the same channel (the Theil-Sen median slope of the
+opposite side's contacts inside the span, with rail width drifting no more than 3 ATR across it).
+Without this floor `maxLinesPerSide` is a quota to fill rather than a cap: when a real structure
+breaks, its slots go to whatever geometry is left. A boundary with no direction is a horizontal
+level, and the volume S/R study already draws those.
 
 Valid candidates rank by candle-edge contact count, with quality and deterministic geometry
-tie-breaks. Duplicate families use near-identical projections, symmetric 60% swing agreement
+tie-breaks. The quality score weights independent touches 0.22, fit 0.15, span 0.22, candle edges
+0.15, recency 0.10, integrity 0.13 and proximity 0.03. Span is logarithmic against the shortest
+line worth drawing rather than linear against half the window: at a long lookback every structure
+a reader actually looks at scored near zero, so duration stopped separating them at all.
+
+Duplicate families use near-identical projections, symmetric 60% swing agreement
 with half-span overlap, or local-volatility geometry agreement: at least seven of nine samples
 across a shared formation span lie within one ATR, and overlap covers half the longer span.
 Bounded transitive grouping still requires overlap with the winner's evidence, preserving
@@ -3150,9 +3184,10 @@ The dialog keeps incomplete keyboard input as a local string draft; valid values
 live, while blur, Enter, or Ok clamps the final value and synchronizes any dependent lookback bound.
 Nothing new is persisted or drawn by the canvas layer—generic active-indicator settings, layout
 serialization, autoscaling, legends, and line rendering already cover the feature. Because the
-output describes validity at the latest candle, a broken or displaced line may disappear on the
-next computation; consumers must not interpret the back-projected visual segment as a historical
-signal that was knowable before its confirming touches occurred. The scanner consumes this
+output describes validity at the latest candle, a displaced line may disappear on the next
+computation and a broken one ages out of its retention window; consumers must not interpret the
+back-projected visual segment as a historical signal that was knowable before its confirming
+touches occurred. The scanner consumes this
 calculator headlessly for its `trendlineResistanceDistance` / `trendlineSupportDistance` filters —
 see _Auto Trend Lines: how far price is from a sloped line_ under the scanner — which is why that
 "currently valid only" contract is also what bounds how stale a break the scanner can find.
@@ -4510,8 +4545,10 @@ rather than only recognised on a chart already open. Positive means the line is 
 price, negative that price is through it. Like S/R Vol the scanner exposes **timeframe only** and
 runs `calculateAutomaticTrendLines` on `AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS` exactly as the chart
 ships them, so the filter always quotes the line a default chart draws and one geometry serves every
-chip on a timeframe. The indicator can draw several lines per side; the scanner measures the one
-**nearest the last close** — nearest in absolute terms, because unlike a horizontal level a still
+chip on a timeframe. The one place the two diverge is a broken structure: the chart keeps it on
+screen dashed because the exit is what a reader is looking at, and the scanner drops it before any
+column is written, because a break screen is asking which level is in force now. The indicator can
+draw several lines per side; the scanner measures the one **nearest the last close** — nearest in absolute terms, because unlike a horizontal level a still
 valid trend line may sit on either side of price after a fresh break.
 
 These are the first level fields to take `crosses`, `crossesUp` and `crossesDown`, because a

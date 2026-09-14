@@ -673,10 +673,10 @@ test('a volatility spike in the current candle cannot merge separate historical 
   const atr = averageTrueRangeValues(candles, 14);
   const changedAtr = averageTrueRangeValues(wideCurrentCandle, 14);
   const historicalDifference = Math.abs(
-    lineAt(historical[0], 1_411) - lineAt(historical[1], 1_411),
+    lineAt(historical[0], 1_490) - lineAt(historical[1], 1_490),
   );
-  assert.equal(changedAtr[1_411], atr[1_411]);
-  assert.ok(historicalDifference > atr[1_411]! * 1.1);
+  assert.equal(changedAtr[1_490], atr[1_490]);
+  assert.ok(historicalDifference > atr[1_490]! * 1.1);
   assert.ok(historicalDifference < changedAtr[lastIndex]! * 1.1);
   const changed = calculateAutomaticTrendLines(wideCurrentCandle, frozenOptions).filter(
     (line) => line.kind === 'support',
@@ -721,7 +721,9 @@ test('frozen WDC daily data retains established long paths alongside a fresh sho
   const supports = calculateAutomaticTrendLines(candles, frozenOptions).filter(
     (line) => line.kind === 'support',
   );
-  for (const expected of [445.77, 385.6]) {
+  // The upper path now carries its September 3 touch: five contacts over 188 bars rather than
+  // four over 180, which moves the projection it draws today.
+  for (const expected of [438.97, 385.6]) {
     assert.ok(
       supports.some(
         (line) =>
@@ -770,17 +772,23 @@ test('frozen VST weekly data removes the remote historical resistance and preser
     ),
     `the unsupported 2017-to-2025 resistance does not survive: ${describe(lines)}`,
   );
-  for (const expected of [144.04, 152.06]) {
-    assert.ok(
-      lines.some(
-        (line) =>
-          line.kind === 'support' &&
-          line.slope > 0 &&
-          Math.abs(lineAt(line, lastIndex) - expected) < 2,
-      ),
-      `independent rising support near ${expected} remains: ${describe(lines)}`,
-    );
-  }
+  assert.ok(
+    lines.some(
+      (line) =>
+        line.kind === 'support' && line.slope > 0 && Math.abs(lineAt(line, lastIndex) - 144.04) < 2,
+    ),
+    `independent rising support near 144.04 remains: ${describe(lines)}`,
+  );
+  // The second rising fit through the same region reached three contacts only by counting two
+  // lows eight weeks apart on a ninety-week path as separate confirmations. Independence is read
+  // against the span a line claims, so that fit is a two-point line and is no longer drawn.
+  assert.ok(
+    !lines.some(
+      (line) =>
+        line.kind === 'support' && line.slope > 0 && Math.abs(lineAt(line, lastIndex) - 152.06) < 2,
+    ),
+    `the weaker parallel fit does not survive as a separate path: ${describe(lines)}`,
+  );
 });
 
 test('frozen VST daily data preserves distinct support directions while collapsing the old resistance family', () => {

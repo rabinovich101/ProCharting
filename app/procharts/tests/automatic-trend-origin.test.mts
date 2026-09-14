@@ -126,11 +126,17 @@ test('price scaling preserves the ADBE origin, anchor pair, and touches', () => 
   }
 });
 
-test('a still-open daily breakout cannot restore the old move-origin resistance', () => {
+// A still-open breakout leaves the old move-origin path on the chart as what price broke, never
+// as a boundary it is still respecting. Both fixtures sit above it, so every fit from the origin
+// has to carry its break.
+test('a still-open daily breakout keeps the old move-origin resistance only as broken', () => {
   const beforeReturn = daily.filter((bar) => bar.time < Date.UTC(2026, 8, 4));
   assert.equal(beforeReturn.at(-1)?.close, 285.75);
   const lines = calculateAutomaticTrendLines(beforeReturn, options);
-  assert.ok(lines.every((line) => line.kind !== 'resistance' || line.firstIndex !== originIndex));
+  const fromOrigin = lines.filter(
+    (line) => line.kind === 'resistance' && line.firstIndex === originIndex,
+  );
+  assert.ok(fromOrigin.every((line) => line.broken && line.breakIndex! > line.lastTouchIndex));
 });
 
 test('the stale August weekly fixture is still above the move-origin resistance', () => {
@@ -139,7 +145,10 @@ test('the stale August weekly fixture is still above the move-origin resistance'
   assert.ok(weeklyOrigin >= 0);
   assert.ok(Math.abs(weekly.at(-1)!.close - 287.02) < 0.01);
   const lines = calculateAutomaticTrendLines(weekly, options);
-  assert.ok(lines.every((line) => line.kind !== 'resistance' || line.firstIndex !== weeklyOrigin));
+  const fromOrigin = lines.filter(
+    (line) => line.kind === 'resistance' && line.firstIndex === weeklyOrigin,
+  );
+  assert.ok(fromOrigin.every((line) => line.broken && line.breakIndex! > line.lastTouchIndex));
 });
 
 test('weekly bars including the September return retain the same major pivot high', () => {

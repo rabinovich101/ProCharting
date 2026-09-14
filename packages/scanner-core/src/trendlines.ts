@@ -94,7 +94,10 @@ export const scannerTrendlineValues = (
     [scannerTrendlineReadyColumn(request.timeframe, options)]: 1,
   };
   if (lastIndex < 1) return values;
-  const lines = calculateAutomaticTrendLines(candles, options);
+  // The chart keeps a recently broken structure on screen, dashed, because the exit is what a
+  // reader is looking at. A scan is asking the opposite question -- which level is in force now --
+  // so a break screen must never fire on a path price has already left.
+  const lines = calculateAutomaticTrendLines(candles, options).filter((line) => !line.broken);
   if (lines.length === 0) return values;
 
   const lastClose = candles[lastIndex].close;
