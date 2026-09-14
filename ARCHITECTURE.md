@@ -7723,6 +7723,59 @@ scanner UI at custom settings (`P7 · 750 bars · 3 touches`) seeded into the pe
 a real race, and the lease-surviving conflict action against PostgreSQL, because all three are rules
 the database enforces and no fake can prove.
 
+## A filter matching nobody is now a number (2026-09-14)
+
+Three scanner incidents have shared one shape: a filter that is valid, well-formed, and matches
+nobody, with no error anywhere. A metric key added without bumping `SCANNER_ALGO_VERSION` (PR #361)
+— `enqueueStaleSeries` matches rows on the *exact* writer version, so no existing row ever gains
+the key. The volume-scored S/R levels moving into the snapshot, for the same reason. And a
+trend-line settings set whose sweep was lost (above). Each time the only evidence was somebody
+noticing an empty screen, so each was found by a user rather than by the system.
+
+Four checks now cover that shape, at the two moments something can be noticed — the diff and
+production.
+
+**CI runs the PostgreSQL suites.** The `scanner` job had no database, so all four
+`*-postgres.test.mts` suites skipped themselves: the green check on PR #410 never ran the two
+suites proving the rules that bug was about. The job now carries a `postgres:15-alpine` service —
+the major version Supabase serves — and four databases, one per suite, because two of them build
+`public.market_candles` and two build `public.scanner_refresh_queue` inside a rolled-back
+transaction and the test runner is file-concurrent. `212 pass / 0 skipped` where it was `205 / 2`.
+
+**`/coverage` reports each registered trend-line set.** `coverage` answers how much of the market
+the snapshot describes; every row can be present and current and a filter still see nothing.
+`trendlines` answers the other question per set: `{interval, signature, sweptAt, readable, symbols,
+missing}`. **`missing` above zero on a set whose `sweptAt` is older than one sweep (one to two
+minutes for the US universe; `SCANNER_TRENDLINE_SWEEP_RETRY_MS` defaults to five) is a defect, not
+a transient.** The ready marker is built with `scannerTrendlineReadyColumn`, the function the
+writer builds it with, rather than by concatenating `ATLOK` in SQL — a checker that re-derives the
+rule it is checking can agree with a broken writer. A row whose stored `options` no longer derive
+its signature names no keys at all and is reported `readable: false` rather than counted against
+keys it does not own.
+
+**A claimed sweep says so.** `runScan` logs the venue, interval, signature and the missing count
+whenever `claimTrendlineSweep` hands one back. The repair is otherwise silent, and a silent repair
+teaches nobody anything: a set appearing in that log repeatedly is a sweep being lost rather than a
+set filling up.
+
+**The writer's key set is pinned to the algo version.** `tests/snapshot-keys.test.mts` runs the
+writer over 1,200 deterministic bars — real fixture bars tiled with a drift, because a key is only
+written when there is enough history to compute it — and asserts the resulting key set against a
+literal list carrying the version it was captured at. Changing the keys means changing that list,
+and changing the list in the same commit as the version stamp is exactly the pairing that was
+forgotten twice. It also asserts that every column in `BASE_TECHNICAL_COLUMNS`, read off every row
+regardless of query, is a column the writer emits: a name there that nothing writes is not a slow
+rollout, it is a column empty forever. Verified by adding a key to the writer and watching the test
+name it and quote the bump rule. The trend-line level, cross, touch and candidate keys are
+deliberately excluded — whether a line exists on a given series is geometry tuned against its own
+benchmarks (`npm run test:indicators`), and pinning it here would make this an accidental second
+gate on that tuning. `ATLOK`, the unconditional ready marker, is pinned.
+
+Verified end to end against the dev lake: a set seeded into the permanently-dark state reported
+`missing: 51/51` with a `sweptAt` an hour old, one claim was logged, the sweep drained, `missing`
+went to `0/51`, the scan returned 28 rows, and no second claim was logged while the set stayed
+healthy.
+
 ## Scanner readiness is not a maintenance wait (2026-09-13)
 
 A VM deploy failed with `container scanner-scanner-1 is unhealthy`, and the automatic rollback to

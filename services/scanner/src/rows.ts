@@ -56,7 +56,7 @@ const BASE_METRIC_FIELDS: ReadonlyArray<readonly [keyof ScannerRow, string]> = [
  * columns the upstream universe scan always returned, so a filter naming one of them needs no
  * dynamic fetch -- exactly as `BASE_INDICATOR_COLUMN_PROPS` assumes on the app side.
  */
-const BASE_TECHNICAL_COLUMNS: readonly string[] = [
+export const BASE_TECHNICAL_COLUMNS: readonly string[] = [
   ...SCANNER_DEFAULT_MULTI_TIMEFRAME_LEVEL_COLUMNS,
   'SMA20',
   'SMA50',
