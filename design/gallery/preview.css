@@ -4731,3 +4731,150 @@ html, body {
 .pc-native-chart-sheet-price { font-size: var(--mobile-badge-size); font-variant-numeric: tabular-nums; font-weight: 500; margin: 0; }
 .pc-native-chart-sheet-detail { color: var(--mobile-muted); font-size: var(--mobile-detail-size); margin: 0 0 16px; }
 .pc-native-chart-sheet-note { color: var(--mobile-muted); font-size: var(--mobile-caption-size); line-height: 18px; margin: 20px 0; }
+
+/* ── Native app · Symbol page, Chart tab and chart sheets (2026-09-15 recording) ──────────
+ * Light is the shipping appearance. Chips, tiles and pills all round on --mobile-chip-radius.
+ * The plot's grid, axis labels, candles and crosshair reuse the .pc-native-chart-* rules. */
+.pc-native-symbol,
+.pc-native-symbol-chart {
+  background: var(--mobile-background);
+  color: var(--mobile-foreground);
+  display: flex;
+  flex-direction: column;
+  font-family: var(--mobile-font-family);
+  height: 100dvh;
+  overflow: hidden;
+  padding-top: max(12px, env(safe-area-inset-top));
+}
+.pc-native-symbol *, .pc-native-symbol-chart *, .pc-native-symbol-sheet *, .pc-native-symbol-states * { box-sizing: border-box; }
+.pc-native-symbol button, .pc-native-symbol-chart button, .pc-native-symbol-sheet button, .pc-native-symbol-states button { border: 0; cursor: pointer; font-family: inherit; }
+.pc-native-symbol button:focus-visible, .pc-native-symbol-chart button:focus-visible, .pc-native-symbol-sheet button:focus-visible, .pc-native-symbol-states button:focus-visible,
+.pc-native-symbol .is-focus, .pc-native-symbol-sheet .is-focus, .pc-native-symbol-states .is-focus { outline: 2px solid var(--mobile-focus); outline-offset: -2px; }
+.pc-native-symbol button:disabled, .pc-native-symbol-chart button:disabled, .pc-native-symbol-sheet button:disabled, .pc-native-symbol-states button:disabled,
+.pc-native-symbol .is-disabled, .pc-native-symbol-sheet .is-disabled, .pc-native-symbol-states .is-disabled { cursor: default; opacity: var(--mobile-disabled-opacity); }
+.pc-native-symbol-glyph { height: var(--mobile-icon-size); width: var(--mobile-icon-size); }
+.pc-native-symbol-glyph.is-small { height: 18px; width: 18px; }
+.pc-native-symbol-topbar { align-items: center; display: flex; flex: 0 0 var(--mobile-topbar-height); justify-content: space-between; padding: 0 6px; }
+.pc-native-symbol-back { align-items: center; background: var(--mobile-background); border-radius: var(--mobile-chip-radius); color: var(--mobile-icon); display: inline-flex; font-size: var(--mobile-detail-size); gap: 2px; min-height: var(--mobile-touch-size); padding: 0 4px; }
+.pc-native-symbol-action { align-items: center; background: var(--mobile-background); border-radius: var(--mobile-chip-radius); color: var(--mobile-icon); display: inline-flex; flex: 0 0 auto; height: var(--mobile-touch-size); justify-content: center; width: var(--mobile-touch-size); }
+.pc-native-symbol-back:hover, .pc-native-symbol-back.is-hover, .pc-native-symbol-action:hover, .pc-native-symbol-action.is-hover { background: var(--mobile-selected); }
+/* Identity: the watchlist row's badge, then the long name over the ticker line. */
+.pc-native-symbol-identity { align-items: center; display: flex; flex-shrink: 0; gap: var(--mobile-item-gap); padding: 0 var(--mobile-content-inset) 8px; }
+.pc-native-symbol-badge { align-items: center; border-radius: var(--mobile-radius-pill); color: var(--mobile-badge-ink); display: flex; flex: 0 0 var(--mobile-badge-size); font-size: var(--mobile-badge-medium-size); font-weight: 600; height: var(--mobile-badge-size); justify-content: center; width: var(--mobile-badge-size); }
+.pc-native-symbol-badge[data-color="red"] { background: var(--mobile-badge-red); }
+.pc-native-symbol-badge[data-color="cyan"] { background: var(--mobile-badge-cyan); }
+.pc-native-symbol-badge[data-color="teal"] { background: var(--mobile-badge-teal); }
+.pc-native-symbol-badge[data-color="blue"] { background: var(--mobile-badge-blue); }
+.pc-native-symbol-badge[data-color="green"] { background: var(--mobile-badge-green); }
+.pc-native-symbol-badge[data-color="black"] { background: var(--mobile-badge-black); }
+.pc-native-symbol-badge[data-color="orange"] { background: var(--mobile-badge-orange); }
+.pc-native-symbol-badge[data-color="purple"] { background: var(--mobile-badge-purple); }
+.pc-native-symbol-badge[data-color="pale"] { background: var(--mobile-badge-pale); color: var(--mobile-badge-black); }
+.pc-native-symbol-names { flex: 1; min-width: 0; }
+.pc-native-symbol-name { font-size: var(--mobile-label-size); font-weight: 600; line-height: 24px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-native-symbol-listing { align-items: center; color: var(--mobile-muted); display: flex; font-size: var(--mobile-detail-size); gap: 6px; line-height: 20px; margin: 0; }
+.pc-native-symbol-session { background: var(--mobile-muted); border-radius: var(--mobile-radius-pill); display: inline-block; height: 8px; width: 8px; }
+.pc-native-symbol-session.is-open { background: var(--mobile-positive); }
+/* Hero quote: the price is the QUOTE; the range line is the drawn series and says so. */
+.pc-native-symbol-quote { flex-shrink: 0; padding: 0 var(--mobile-content-inset) 4px; }
+.pc-native-symbol-price { align-items: baseline; display: flex; font-size: var(--mobile-chart-price-size); font-variant-numeric: tabular-nums; font-weight: 600; gap: 4px; line-height: 38px; margin: 0; }
+.pc-native-symbol-unit { color: var(--mobile-muted); font-size: var(--mobile-detail-size); font-weight: 600; }
+.pc-native-symbol-change { align-items: baseline; display: flex; font-size: var(--mobile-label-size); font-variant-numeric: tabular-nums; font-weight: 600; gap: 4px; line-height: 24px; margin: 0; }
+.pc-native-symbol-range-return { align-items: baseline; display: flex; font-size: var(--mobile-detail-size); font-variant-numeric: tabular-nums; font-weight: 500; gap: 4px; line-height: 20px; margin: 0; }
+.pc-native-symbol-suffix { color: var(--mobile-muted); font-size: var(--mobile-detail-size); font-weight: 400; }
+.pc-native-symbol-change.is-positive, .pc-native-symbol-range-return.is-positive, .pc-native-symbol-legend-value.is-positive, .pc-native-symbol-tooltip .is-positive { color: var(--mobile-positive); }
+.pc-native-symbol-change.is-negative, .pc-native-symbol-range-return.is-negative, .pc-native-symbol-legend-value.is-negative, .pc-native-symbol-tooltip .is-negative { color: var(--mobile-negative); }
+.pc-native-symbol-change.is-muted, .pc-native-symbol-legend-value.is-muted { color: var(--mobile-muted); }
+/* Plot: full-bleed, measured by the renderer. */
+.pc-native-symbol-plot { flex: 1; min-height: 0; position: relative; }
+.pc-native-symbol-plot svg { display: block; height: 100%; width: 100%; }
+.pc-native-symbol-line { fill: none; stroke-linejoin: round; stroke-width: 1.5; }
+.pc-native-symbol-line.is-up, .pc-native-symbol-last-rule.is-up { stroke: var(--mobile-positive); }
+.pc-native-symbol-line.is-down, .pc-native-symbol-last-rule.is-down { stroke: var(--mobile-negative); }
+.pc-native-symbol-area { fill-opacity: 0.12; stroke: none; }
+.pc-native-symbol-area.is-up { fill: var(--mobile-positive); }
+.pc-native-symbol-area.is-down { fill: var(--mobile-negative); }
+.pc-native-symbol-reference { stroke: var(--mobile-muted); stroke-dasharray: 4 4; stroke-width: 1; }
+.pc-native-symbol-last-rule { stroke-dasharray: 1 3; stroke-width: 1; }
+.pc-native-symbol-tag.is-up { fill: var(--mobile-positive); }
+.pc-native-symbol-tag.is-down { fill: var(--mobile-negative); }
+.pc-native-symbol-tag-label { fill: var(--mobile-background); font-family: var(--mobile-font-family); font-size: var(--mobile-caption-size); font-variant-numeric: tabular-nums; font-weight: 600; }
+.pc-native-symbol-style { align-items: center; background: var(--mobile-background); border: 1px solid var(--mobile-divider); border-radius: var(--mobile-radius-pill); bottom: calc(var(--mobile-chart-axis-height) + 8px); color: var(--mobile-icon); display: inline-flex; height: var(--mobile-touch-size); justify-content: center; position: absolute; right: var(--mobile-content-inset); width: var(--mobile-touch-size); }
+.pc-native-symbol-style:hover { background: var(--mobile-selected); }
+.pc-native-symbol-tooltip { background: var(--mobile-background); border: 1px solid var(--mobile-divider); border-radius: 8px; font-size: var(--mobile-caption-size); font-variant-numeric: tabular-nums; left: var(--mobile-content-inset); line-height: 16px; padding: 6px 8px; position: absolute; top: 8px; }
+.pc-native-symbol-tooltip.is-right { left: auto; right: var(--mobile-content-inset); }
+.pc-native-symbol-tooltip p { display: flex; gap: 4px; margin: 0; }
+.pc-native-symbol-tooltip p span { color: var(--mobile-muted); }
+.pc-native-symbol-tooltip p b { font-weight: 500; margin-right: 6px; }
+.pc-native-symbol-tooltip-time { color: var(--mobile-muted); }
+/* Range row: the timeframe pill recipe at chip radius, then the expand target. */
+.pc-native-symbol-ranges { align-items: center; display: flex; flex: 0 0 var(--mobile-tabs-height); gap: 2px; overflow-x: auto; padding: 0 6px 0 var(--mobile-content-inset); scrollbar-width: none; }
+.pc-native-symbol-ranges::-webkit-scrollbar { display: none; }
+.pc-native-symbol-ranges .is-expand { margin-left: auto; }
+.pc-native-symbol-range { background: var(--mobile-background); border-radius: var(--mobile-chip-radius); color: var(--mobile-muted); flex: 0 0 auto; font-size: var(--mobile-detail-size); font-weight: 600; min-height: 36px; padding: 0 9px; }
+.pc-native-symbol-range.is-active, .pc-native-symbol-range.is-hover, .pc-native-symbol-range:hover { background: var(--mobile-selected); color: var(--mobile-foreground); }
+.pc-native-symbol-ranges.is-specimen { flex: 0 0 auto; flex-wrap: wrap; padding: 0; row-gap: 8px; }
+/* Chart tab: legend over the plot, toolbar under it. */
+.pc-native-symbol-plot.is-full { flex: 1; }
+.pc-native-symbol-legend { left: 8px; pointer-events: none; position: absolute; top: 8px; }
+.pc-native-symbol-legend p { margin: 0; }
+.pc-native-symbol-legend-title { font-size: var(--mobile-group-size); font-weight: 600; line-height: 20px; }
+.pc-native-symbol-legend-title span { color: var(--mobile-muted); }
+.pc-native-symbol-legend-value { font-size: var(--mobile-group-size); font-variant-numeric: tabular-nums; font-weight: 500; line-height: 20px; }
+.pc-native-symbol-toolbar { align-items: center; border-top: 1px solid var(--mobile-divider); display: flex; flex: 0 0 var(--mobile-tabs-height); gap: 2px; padding: 0 4px; }
+.pc-native-symbol-toolbar-space { flex: 1; }
+.pc-native-symbol-tool { background: var(--mobile-background); border-radius: var(--mobile-chip-radius); color: var(--mobile-foreground); font-size: var(--mobile-label-size); font-weight: 500; min-height: var(--mobile-touch-size); padding: 0 12px; }
+.pc-native-symbol-tool.is-symbol { font-weight: 600; }
+.pc-native-symbol-tool:hover, .pc-native-symbol-tool.is-hover { background: var(--mobile-selected); }
+.pc-native-symbol-toolbar.is-specimen { flex: 0 0 auto; flex-wrap: wrap; }
+.pc-native-symbol-chart.is-fullscreen .pc-native-symbol-toolbar { padding-bottom: max(0px, calc(env(safe-area-inset-bottom) - 8px)); }
+/* Bottom bar: the watchlist recipe. */
+.pc-native-symbol-bottom { background: var(--mobile-background); border-top: 1px solid var(--mobile-divider); display: grid; flex-shrink: 0; grid-template-columns: repeat(5, 1fr); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+.pc-native-symbol-destination { align-items: center; background: var(--mobile-background); color: var(--mobile-icon); display: flex; flex-direction: column; font-size: var(--mobile-caption-size); gap: 2px; justify-content: center; min-height: var(--mobile-bottom-bar-height); padding: 4px 0; }
+.pc-native-symbol-destination.is-active { font-weight: 600; }
+.pc-native-symbol-destination svg { height: var(--mobile-icon-size); width: var(--mobile-icon-size); }
+/* Sheets. */
+.pc-native-symbol-scrim { align-items: flex-end; background: var(--mobile-scrim); display: flex; inset: 0; position: fixed; z-index: 10; }
+.pc-native-symbol-sheet { background: var(--mobile-background); border-radius: var(--mobile-sheet-radius) var(--mobile-sheet-radius) 0 0; color: var(--mobile-foreground); display: flex; flex-direction: column; font-family: var(--mobile-font-family); max-height: 80%; overflow-y: auto; padding: 0 var(--mobile-content-inset) max(var(--mobile-content-inset), env(safe-area-inset-bottom)); width: 100%; }
+.pc-native-symbol-sheet.is-full { border-radius: 0; height: 100%; max-height: none; padding-top: max(12px, env(safe-area-inset-top)); }
+.pc-native-symbol-handle { background: var(--mobile-divider); border-radius: 2px; display: block; flex-shrink: 0; height: 4px; margin: 8px auto 0; width: 36px; }
+.pc-native-symbol-sheet header { align-items: center; display: flex; flex-shrink: 0; justify-content: space-between; min-height: 52px; }
+.pc-native-symbol-sheet h2 { font-size: 20px; font-weight: 600; margin: 0; }
+.pc-native-symbol-sheet-heading { padding-top: 16px; }
+.pc-native-symbol-caption { color: var(--mobile-muted); font-size: var(--mobile-caption-size); font-weight: 600; letter-spacing: 0.4px; margin: 16px 0 8px; text-transform: uppercase; }
+.pc-native-symbol-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.pc-native-symbol-chips.is-scroll { flex-wrap: nowrap; margin: 0 calc(-1 * var(--mobile-content-inset)); overflow-x: auto; padding: 0 var(--mobile-content-inset); scrollbar-width: none; }
+.pc-native-symbol-chips.is-scroll::-webkit-scrollbar { display: none; }
+.pc-native-symbol-chip { background: var(--mobile-selected); border-radius: var(--mobile-chip-radius); color: var(--mobile-foreground); flex: 0 0 auto; font-size: var(--mobile-detail-size); font-weight: 600; min-height: var(--mobile-touch-size); min-width: var(--mobile-touch-size); padding: 0 14px; }
+.pc-native-symbol-chip:hover, .pc-native-symbol-chip.is-hover { background: var(--mobile-divider); }
+.pc-native-symbol-chip.is-active { background: var(--mobile-icon); color: var(--mobile-background); }
+.pc-native-symbol-tiles { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pc-native-symbol-tile { align-items: center; background: var(--mobile-selected); border-radius: var(--mobile-chip-radius); color: var(--mobile-foreground); display: flex; flex-direction: column; font-size: var(--mobile-caption-size); font-weight: 500; gap: 8px; justify-content: center; min-height: 84px; padding: 8px; text-align: center; }
+.pc-native-symbol-tile svg { height: var(--mobile-icon-size); width: var(--mobile-icon-size); }
+.pc-native-symbol-tile:hover, .pc-native-symbol-tile.is-hover { background: var(--mobile-divider); }
+.pc-native-symbol-tile.is-active { background: var(--mobile-icon); color: var(--mobile-background); }
+/* Search sheet. */
+.pc-native-symbol-search-bar { align-items: center; display: flex; flex-shrink: 0; gap: 4px; min-height: var(--mobile-topbar-height); }
+.pc-native-symbol-search-field { align-items: center; background: var(--mobile-selected); border-radius: 10px; color: var(--mobile-muted); display: flex; flex: 1; gap: 8px; min-height: var(--mobile-touch-size); min-width: 0; padding-left: 12px; }
+.pc-native-symbol-search-field input { background: transparent; border: 0; color: var(--mobile-foreground); flex: 1; font-family: inherit; font-size: var(--mobile-detail-size); min-width: 0; outline: none; padding: 10px 10px 10px 0; }
+.pc-native-symbol-search-field input::placeholder { color: var(--mobile-muted); }
+.pc-native-symbol-text-action { background: var(--mobile-background); border-radius: var(--mobile-chip-radius); color: var(--mobile-foreground); font-size: var(--mobile-detail-size); font-weight: 600; min-height: var(--mobile-touch-size); padding: 0 8px; }
+.pc-native-symbol-text-action:hover { background: var(--mobile-selected); }
+.pc-native-symbol-tabs { align-items: center; display: flex; flex: 0 0 var(--mobile-tabs-height); gap: 10px; margin: 0 calc(-1 * var(--mobile-content-inset)); overflow-x: auto; padding: 0 var(--mobile-content-inset); scrollbar-width: none; }
+.pc-native-symbol-tab { background: var(--mobile-background); border-radius: var(--mobile-tab-radius); color: var(--mobile-muted); flex: 0 0 auto; font-size: var(--mobile-tab-label-size); font-weight: 600; min-height: 36px; padding: 0 13px; }
+.pc-native-symbol-tab.is-active, .pc-native-symbol-tab:hover { background: var(--mobile-selected); color: var(--mobile-foreground); }
+.pc-native-symbol-results { flex: 1; min-height: 0; overflow-y: auto; }
+.pc-native-symbol-result { align-items: center; background: var(--mobile-background); border-bottom: 1px solid var(--mobile-divider); color: var(--mobile-foreground); display: flex; gap: var(--mobile-item-gap); min-height: var(--mobile-row-height); padding: 8px 0; text-align: left; width: 100%; }
+.pc-native-symbol-result:hover { background: var(--mobile-selected); }
+.pc-native-symbol-result-copy { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.pc-native-symbol-result-symbol { font-size: var(--mobile-label-size); font-weight: 500; line-height: 24px; }
+.pc-native-symbol-result-name { color: var(--mobile-muted); font-size: var(--mobile-detail-size); line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-native-symbol-result-venue { align-items: flex-end; display: flex; flex-direction: column; flex-shrink: 0; font-size: var(--mobile-detail-size); line-height: 20px; }
+.pc-native-symbol-result-venue span + span { color: var(--mobile-muted); font-size: var(--mobile-caption-size); line-height: 16px; }
+.pc-native-symbol-results-message { color: var(--mobile-muted); font-size: var(--mobile-detail-size); margin: 0; padding: 40px var(--mobile-content-inset); text-align: center; }
+/* States panel. */
+.pc-native-symbol-states { background: var(--mobile-background); color: var(--mobile-foreground); font-family: var(--mobile-font-family); padding: var(--mobile-content-inset); }
+.pc-native-symbol-states h2 { font-size: var(--mobile-label-size); margin: 20px 0 8px; }
+.pc-native-symbol-states > p { color: var(--mobile-muted); font-size: var(--mobile-detail-size); }
+.pc-native-symbol-specimen { border: 1px solid var(--mobile-divider); height: 180px; margin-bottom: var(--mobile-item-gap); position: relative; }
+.pc-native-symbol-specimen svg { display: block; height: 100%; width: 100%; }

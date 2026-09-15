@@ -35,6 +35,11 @@ app/mobile/
     api/               validated backend quote adapter
     lib/               quote lifecycle, search and ordering logic
     types/             native Watchlist contracts
+  features/chart/
+    api/               candle history and symbol search adapters
+    lib/               ranges and intervals, plot geometry, quote presentation, search and quote hooks
+    components/        symbol page, Chart tab, plot, range row, interval/search/tools sheets
+    types/             candles, ranges, intervals, layout shapes
   tests/               meaningful behavior and browser smoke checks
 ```
 
@@ -55,6 +60,21 @@ controller and keeps Watchlist mounted beneath the full-screen native modal.
 - Refresh and pull-to-refresh share that loop. Failed refreshes preserve values as stale; first-load failures show unavailable placeholders. Open sheets derive their selected symbol from current quote state.
 - Received timestamps describe receipt only. The backend does not expose market timestamps/cache age; the app explicitly warns prices may be delayed and does not promise tick realtime.
 - `metro.config.cjs` permits only GET on the two quote paths for same-origin web preview. Native bypasses this proxy. Exported web hosting must reverse-proxy those paths.
+- A row opens the **symbol page** (`features/chart/components/symbol-screen.tsx`): identity,
+  the hero quote with its unit and a labelled range return, a plot with the previous close ruled
+  and a scrub crosshair, and the range row `1D 5D 1M 3M YTD 1Y 5Y All`. Ranges resolve per venue
+  in `lib/timeframes.ts` — a stock's day is 78 five-minute bars, a pair's 288; YTD counts days
+  since 1 January.
+- The **Chart tab** (`chart-screen.tsx`) is live from the start and opens the last charted
+  symbol or the collection's first row. Its toolbar opens the interval sheet (the eleven
+  intervals both endpoints accept, plus the date ranges), symbol search and the chart-tools
+  sheet (chart type, symbol details); fullscreen hides the bottom bar.
+- Symbol search reads `/api/symbols/search` for stocks and indices and filters the Binance
+  catalog from `/api/binance/tickers` on the device. A result the collection already carries
+  charts that row; any other is quoted by `lib/use-symbol-quote.ts` on the collection's cadence.
+  Adding a searched symbol to a watchlist is not offered; the native app has no membership editing.
+- The layout follows the user-provided 2026-09-15 recording; see `design/DESIGN.md`
+  "Native app symbol page, Chart tab and chart sheets".
 
 ## Integration boundary
 
@@ -66,9 +86,8 @@ Account watchlists share the website database through the pure saved-watchlists
 contract and owner-scoped reads. The website migrates its legacy browser library
 once; mobile loads only the authenticated account document and refreshes on
 foreground, manual refresh and a 15-second active interval. See ARCHITECTURE.md
-for migration and account-isolation details. Symbol catalog search/add/remove,
-charts, Explore, Community, push notifications and store distribution remain
-future integration steps.
+for migration and account-isolation details. Watchlist membership editing (adding a searched symbol), Explore, Community, push
+notifications and store distribution remain future integration steps.
 Local iPhone development signing uses the Personal Team in the ignored
 generated iOS project. Sorting and native tab selection remain local presentation preferences.
 No `.env` file is changed.

@@ -8,6 +8,9 @@ const quotePaths = new Set([
   // Chart history; the same upstream, one symbol and interval at a time.
   '/api/stocks',
   '/api/binance',
+  // Symbol search: the website's directory lookup and the Binance spot catalog.
+  '/api/symbols/search',
+  '/api/binance/tickers',
 ]);
 const publicGetPaths = new Set([...quotePaths, '/api/auth/config']);
 const authMethods = new Map([

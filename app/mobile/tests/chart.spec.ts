@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 
-const HISTORY = /\/api\/stocks\?/;
+const HISTORY = /\/api\/(stocks|binance)\?/;
 
 function dailyCandles(count: number, start = 200): number[][] {
   return Array.from({ length: count }, (_entry, index) => {
@@ -36,78 +36,162 @@ async function stubQuotes(page: Page): Promise<void> {
   await page.route('**/api/binance/ticker24?**', (route) =>
     route.fulfill({ json: { tickers: [] } }),
   );
+  await page.route('**/api/symbols/search?**', (route) =>
+    route.fulfill({
+      json: {
+        results: [
+          { symbol: 'BABA', name: 'Alibaba Group Holding Limited', exchange: 'NYSE', kind: 'stock' },
+          { symbol: 'SHOP', name: 'Shopify Inc.', exchange: 'NASDAQ', kind: 'stock' },
+          { symbol: '^GSPC', name: 'S&P 500', exchange: 'SNP', kind: 'index' },
+        ],
+        source: 'directory',
+      },
+    }),
+  );
+  await page.route('**/api/binance/tickers', (route) =>
+    route.fulfill({
+      json: {
+        tickers: [
+          { symbol: 'BABYUSDT', base: 'BABY', quote: 'USDT' },
+          { symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT' },
+        ],
+      },
+    }),
+  );
+}
+
+async function openSymbol(page: Page): Promise<void> {
+  await page.goto('/');
+  await page.getByRole('button', { name: /^AAPL,/ }).click();
+  await expect(page.getByTestId('symbol-screen')).toBeVisible();
 }
 
 async function openChart(page: Page): Promise<void> {
-  await page.goto('/');
-  await page.getByRole('button', { name: /^AAPL,/ }).click();
+  await openSymbol(page);
+  await page.getByTestId('symbol-expand').click();
   await expect(page.getByTestId('chart-screen')).toBeVisible();
 }
 
 test.beforeEach(({ page }) => stubQuotes(page));
 
-test('a tapped ticker opens its chart and draws candles', async ({ page }) => {
+test('a tapped ticker opens its symbol page: quote, range return, previous close and candles', async ({
+  page,
+}) => {
   const requests: URL[] = [];
   await page.route(HISTORY, (route) => {
     requests.push(new URL(route.request().url()));
     return route.fulfill({ json: dailyCandles(66) });
   });
-  await openChart(page);
+  await openSymbol(page);
 
-  const screen = page.getByTestId('chart-screen');
-  await expect(page.getByTestId('chart-title')).toHaveText('AAPL');
-  await expect(screen.getByText('Apple Inc.')).toBeVisible();
-  await expect(page.getByTestId('chart-price')).toHaveText('212.34');
-  // 3M of daily candles is the opening timeframe.
+  const screen = page.getByTestId('symbol-screen');
+  await expect(page.getByTestId('symbol-name')).toHaveText('Apple Inc.');
+  await expect(page.getByTestId('symbol-ticker')).toHaveText('AAPL');
+  await expect(screen.getByText('Stock', { exact: true })).toBeVisible();
+  await expect(screen.getByRole('img', { name: 'Market closed' })).toBeVisible();
+  await expect(page.getByTestId('symbol-price')).toHaveText('212.34');
+  await expect(screen.getByText('USD', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('symbol-change')).toHaveText(/1\.25.*0\.59%/);
+  await expect(screen.getByText('today', { exact: true })).toBeVisible();
+  // 3M of daily candles is the opening range, 66 bars for a stock.
   expect(requests).toHaveLength(1);
   expect(requests[0]?.searchParams.get('symbol')).toBe('AAPL');
   expect(requests[0]?.searchParams.get('interval')).toBe('1d');
   expect(requests[0]?.searchParams.get('limit')).toBe('66');
+  // The range return is the drawn series: first open 200 to last close 266.
+  await expect(page.getByTestId('symbol-range-return')).toHaveText('+66.00 +33.00%');
+  await expect(screen.getByText('past 3 months', { exact: true })).toBeVisible();
 
-  const chart = page.getByTestId('candle-chart');
+  const chart = page.getByTestId('symbol-chart');
   await expect(chart).toBeVisible();
   await expect(page.getByTestId('chart-message')).toHaveCount(0);
-  // One body and one wick per candle, plus five grid lines and nine axis labels.
+  // One body and one wick per candle, five grid lines, the previous-close rule (213.59
+  // sits inside 198..268), and nine axis labels.
   await expect(chart.locator('svg rect')).toHaveCount(66);
-  await expect(chart.locator('svg line')).toHaveCount(66 + 5);
+  await expect(chart.locator('svg line')).toHaveCount(66 + 5 + 1);
   await expect(chart.locator('svg text')).toHaveCount(9);
+  await expect(page.getByRole('radio', { name: '3M' })).toHaveAttribute('aria-checked', 'true');
 });
 
-test('every timeframe asks for its own interval and redraws', async ({ page }) => {
+test('every range asks for its own interval and bar count', async ({ page }) => {
   const requests: URL[] = [];
   await page.route(HISTORY, (route) => {
     requests.push(new URL(route.request().url()));
     return route.fulfill({ json: dailyCandles(12) });
   });
-  await openChart(page);
-  await expect(page.getByTestId('candle-chart').locator('svg rect')).toHaveCount(12);
+  await openSymbol(page);
+  await expect(page.getByTestId('symbol-chart').locator('svg rect')).toHaveCount(12);
 
   const expected = [
-    ['1D', '5m', '96'],
-    ['1W', '30m', '120'],
-    ['1M', '1d', '24'],
+    ['1D', '5m', '78'],
+    ['5D', '30m', '65'],
+    ['1M', '1d', '22'],
     ['1Y', '1d', '252'],
     ['5Y', '1w', '260'],
+    ['All', '1M', '240'],
   ] as const;
   for (const [id, interval, limit] of expected) {
-    await page.getByRole('tab', { name: id, exact: true }).click();
-    await expect
-      .poll(() => requests.at(-1)?.searchParams.get('interval'))
-      .toBe(interval);
+    await page.getByRole('radio', { name: id, exact: true }).click();
+    await expect.poll(() => requests.at(-1)?.searchParams.get('interval')).toBe(interval);
     expect(requests.at(-1)?.searchParams.get('limit')).toBe(limit);
-    await expect(page.getByRole('tab', { name: id, exact: true })).toHaveAttribute(
-      'aria-selected',
+    await expect(page.getByRole('radio', { name: id, exact: true })).toHaveAttribute(
+      'aria-checked',
       'true',
     );
   }
-  await expect(page.getByTestId('candle-chart').locator('svg rect')).toHaveCount(12);
+  // 1D has nothing to say beyond the quote; the range line leaves.
+  await page.getByRole('radio', { name: '1D', exact: true }).click();
+  await expect(page.getByTestId('symbol-range-return')).toHaveCount(0);
+  await page.getByRole('radio', { name: 'YTD', exact: true }).click();
+  await expect.poll(() => requests.at(-1)?.searchParams.get('interval')).toBe('1d');
+  expect(Number(requests.at(-1)?.searchParams.get('limit'))).toBeGreaterThan(1);
+  await expect(page.getByTestId('symbol-chart').locator('svg rect')).toHaveCount(12);
+});
+
+test('the style toggle swaps candles for an area chart and back', async ({ page }) => {
+  await page.route(HISTORY, (route) => route.fulfill({ json: dailyCandles(20) }));
+  await openSymbol(page);
+  const chart = page.getByTestId('symbol-chart');
+  await expect(chart.locator('svg rect')).toHaveCount(20);
+  await page.getByRole('button', { name: 'Show area chart' }).click();
+  // The fill and the close line; no bodies.
+  await expect(chart.locator('svg path')).toHaveCount(2);
+  await expect(chart.locator('svg rect')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show candles' }).click();
+  await expect(chart.locator('svg rect')).toHaveCount(20);
+  await expect(chart.locator('svg path')).toHaveCount(0);
+});
+
+test('scrubbing the plot reads the bar under the finger and lets go with it', async ({ page }) => {
+  await page.route(HISTORY, (route) => route.fulfill({ json: dailyCandles(10) }));
+  await openSymbol(page);
+  const chart = page.getByTestId('symbol-chart');
+  await expect(chart.locator('svg rect')).toHaveCount(10);
+  const box = await chart.boundingBox();
+  if (!box) throw new Error('plot not laid out');
+  // The plot starts after the 56px gutter; the last column is the last bar (open 209).
+  await page.mouse.move(box.x + box.width - 4, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 6, box.y + box.height / 2);
+  const tooltip = page.getByTestId('chart-tooltip');
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toContainText('209.00');
+  await expect(tooltip).toContainText('210.00');
+  await expect(tooltip).toContainText('+1.00 +0.48%');
+  await expect(tooltip).toContainText(/\d{1,2} [A-Z][a-z]{2} 20\d{2}/);
+  // Ten wicks, five grid lines and the crosshair; the previous close (213.59) is outside
+  // this range, so there is no rule for it.
+  await expect(chart.locator('svg line')).toHaveCount(10 + 5 + 1);
+  await page.mouse.up();
+  await expect(tooltip).toHaveCount(0);
 });
 
 test('an empty history says so instead of drawing an empty plot', async ({ page }) => {
   await page.route(HISTORY, (route) => route.fulfill({ json: [] }));
-  await openChart(page);
+  await openSymbol(page);
   await expect(page.getByTestId('chart-message')).toHaveText('No price history for this timeframe.');
-  await expect(page.getByTestId('candle-chart').locator('svg')).toHaveCount(0);
+  await expect(page.getByTestId('symbol-chart').locator('svg')).toHaveCount(0);
+  await expect(page.getByTestId('symbol-range-return')).toHaveCount(0);
 });
 
 test('a failed history offers a retry that redraws once it succeeds', async ({ page }) => {
@@ -118,64 +202,222 @@ test('a failed history offers a retry that redraws once it succeeds', async ({ p
       ? route.fulfill({ status: 502, json: { error: 'Market data is temporarily unavailable.' } })
       : route.fulfill({ json: dailyCandles(20) });
   });
-  await openChart(page);
+  await openSymbol(page);
   await expect(page.getByTestId('chart-message')).toHaveText('Chart unavailable.');
-
   await page.getByTestId('chart-retry').click();
   await expect(page.getByTestId('chart-message')).toHaveCount(0);
-  await expect(page.getByTestId('candle-chart').locator('svg rect')).toHaveCount(20);
+  await expect(page.getByTestId('symbol-chart').locator('svg rect')).toHaveCount(20);
 });
 
-test('back returns to the watchlist and the Chart tab reopens the last symbol', async ({
+test('the Chart tab draws the full plot with its legend, last-price tag and toolbar', async ({
   page,
 }) => {
-  await page.route(HISTORY, (route) => route.fulfill({ json: dailyCandles(30) }));
-  await page.goto('/');
+  const requests: URL[] = [];
+  await page.route(HISTORY, (route) => {
+    requests.push(new URL(route.request().url()));
+    return route.fulfill({ json: dailyCandles(30) });
+  });
+  await openChart(page);
+  await expect.poll(() => requests.at(-1)?.searchParams.get('limit')).toBe('150');
+  expect(requests.at(-1)?.searchParams.get('interval')).toBe('1d');
 
-  // Chart is unavailable until a symbol has been opened.
-  await expect(page.getByRole('tab', { name: 'Chart, coming later' })).toBeVisible();
+  const screen = page.getByTestId('chart-screen');
+  await expect(page.getByTestId('chart-legend-title')).toHaveText('AAPL · 1D');
+  await expect(page.getByTestId('chart-legend-value')).toHaveText(/212\.34.*1\.25.*0\.59%/);
+  await expect(page.getByTestId('chart-symbol')).toHaveText('AAPL');
+  await expect(page.getByTestId('chart-interval')).toHaveText('1D');
+  await expect(screen.getByRole('tab', { name: 'Chart', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  const chart = screen.getByTestId('candle-chart');
+  // Thirty bodies plus the last-price tag; wicks, grid and the dotted last-price rule.
+  await expect(chart.locator('svg rect')).toHaveCount(30 + 1);
+  await expect(chart.locator('svg line')).toHaveCount(30 + 5 + 1);
+  await expect(chart.locator('svg text').last()).toHaveText(/\d{1,2} [A-Z][a-z]{2}/);
+  await expect(chart.locator('svg text')).toHaveCount(9 + 1);
+});
 
-  await page.getByRole('button', { name: /^AAPL,/ }).click();
-  await expect(page.getByTestId('chart-screen')).toBeVisible();
+test('the interval sheet changes the interval, or a date range, and the toolbar follows', async ({
+  page,
+}) => {
+  const requests: URL[] = [];
+  await page.route(HISTORY, (route) => {
+    requests.push(new URL(route.request().url()));
+    return route.fulfill({ json: dailyCandles(12) });
+  });
+  await openChart(page);
+  await page.getByTestId('chart-interval').click();
+  const sheet = page.getByTestId('interval-sheet');
+  await expect(sheet).toBeVisible();
+  for (const title of ['Minutes', 'Hours', 'Days']) {
+    await expect(sheet.getByRole('heading', { name: title })).toBeVisible();
+  }
+  await sheet.getByRole('radiogroup', { name: 'Hours' }).getByRole('radio', { name: '4H' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(() => requests.at(-1)?.searchParams.get('interval')).toBe('4h');
+  expect(requests.at(-1)?.searchParams.get('limit')).toBe('150');
+  await expect(page.getByTestId('chart-interval')).toHaveText('4H');
+  await expect(page.getByTestId('chart-legend-title')).toHaveText('AAPL · 4H');
+
+  await page.getByTestId('chart-interval').click();
   await expect(
-    page.getByTestId('chart-screen').getByRole('tab', { name: 'Chart', exact: true }),
-  ).toHaveAttribute('aria-selected', 'true');
+    page.getByTestId('interval-sheet').getByRole('radio', { name: '4H' }),
+  ).toHaveAttribute('aria-checked', 'true');
+  await page
+    .getByTestId('interval-sheet')
+    .getByRole('radiogroup', { name: 'Date range' })
+    .getByRole('radio', { name: '1M' })
+    .click();
+  await expect.poll(() => requests.at(-1)?.searchParams.get('interval')).toBe('1d');
+  expect(requests.at(-1)?.searchParams.get('limit')).toBe('22');
+  await expect(page.getByTestId('chart-interval')).toHaveText('1D');
+});
 
-  await page.getByTestId('chart-back').click();
-  await expect(page.getByTestId('watchlist-screen')).toBeVisible();
+test('chart tools switch the chart type and reach the quote details', async ({ page }) => {
+  await page.route(HISTORY, (route) => route.fulfill({ json: dailyCandles(15) }));
+  await openChart(page);
+  const chart = page.getByTestId('chart-screen').getByTestId('candle-chart');
+  await expect(chart.locator('svg rect')).toHaveCount(15 + 1);
+
+  await page.getByTestId('chart-tools').click();
+  const tools = page.getByTestId('chart-tools-sheet');
+  await expect(tools).toBeVisible();
+  await expect(tools.getByRole('radio', { name: 'Candles' })).toHaveAttribute('aria-checked', 'true');
+  await tools.getByRole('radio', { name: 'Line' }).click();
+  await expect(tools).toHaveCount(0);
+  // The close line, and only the tag is left of the rectangles.
+  await expect(chart.locator('svg path')).toHaveCount(1);
+  await expect(chart.locator('svg rect')).toHaveCount(1);
+
+  await page.getByTestId('chart-tools').click();
+  await page.getByTestId('chart-tools-sheet').getByRole('radio', { name: 'Area' }).click();
+  await expect(chart.locator('svg path')).toHaveCount(2);
+
+  await page.getByTestId('chart-tools').click();
+  await page.getByTestId('chart-tools-details').click();
+  await expect(page.getByText('Yahoo Finance via ProCharting')).toBeVisible();
+  await page.getByRole('button', { name: 'Close quote details' }).click();
+  await expect(page.getByText('Yahoo Finance via ProCharting')).toHaveCount(0);
+});
+
+test('searching charts a symbol the watchlist does not carry, and quotes it', async ({ page }) => {
+  const history: URL[] = [];
+  const snapshots: string[] = [];
+  await page.route(HISTORY, (route) => {
+    history.push(new URL(route.request().url()));
+    return route.fulfill({ json: dailyCandles(8) });
+  });
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/stocks/snapshots') snapshots.push(url.searchParams.get('symbols') ?? '');
+  });
+  await openChart(page);
+  await page.getByTestId('chart-symbol').click();
+  const sheet = page.getByTestId('symbol-search-sheet');
+  await expect(sheet).toBeVisible();
+  await expect(page.getByTestId('search-message')).toHaveText('Type a symbol or company name.');
+
+  await page.getByTestId('symbol-search-input').fill('bab');
+  await expect(sheet.getByRole('button', { name: /^BABA, Alibaba/ })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: /^GSPC, S&P 500/ })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: /^BABYUSDT, BABY \/ USDT, Binance/ })).toBeVisible();
+  await sheet.getByRole('tab', { name: 'Crypto' }).click();
+  await expect(sheet.getByRole('button', { name: /^BABA, Alibaba/ })).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: /^BABYUSDT/ })).toBeVisible();
+  await sheet.getByRole('tab', { name: 'Stocks' }).click();
+  await expect(sheet.getByRole('button', { name: /^BABYUSDT/ })).toHaveCount(0);
+
+  // BABA is a watchlist row already: picking it charts that row, with its live quote.
+  await sheet.getByRole('button', { name: /^BABA, Alibaba/ }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId('chart-symbol')).toHaveText('BABA');
+  await expect(page.getByTestId('chart-legend-title')).toHaveText('BABA · 1D');
+  await expect.poll(() => history.at(-1)?.searchParams.get('symbol')).toBe('BABA');
+  expect(snapshots.some((symbols) => symbols === 'BABA')).toBe(false);
+  await expect(page.getByTestId('chart-legend-value')).toHaveText(/212\.34/);
+
+  // SHOP is not: it is quoted on its own, and its details name the search result.
+  await page.getByTestId('chart-symbol').click();
+  await page.getByTestId('symbol-search-input').fill('shop');
+  await page.getByTestId('symbol-search-sheet').getByRole('button', { name: /^SHOP, Shopify/ }).click();
+  await expect(page.getByTestId('chart-legend-title')).toHaveText('SHOP · 1D');
+  await expect.poll(() => history.at(-1)?.searchParams.get('symbol')).toBe('SHOP');
+  await expect.poll(() => snapshots.some((symbols) => symbols === 'SHOP')).toBe(true);
+  await expect(page.getByTestId('chart-legend-value')).toHaveText(/212\.34/);
+  await page.getByTestId('chart-tools').click();
+  await page.getByTestId('chart-tools-details').click();
+  await expect(page.getByText('Shopify Inc.')).toBeVisible();
+  await page.getByRole('button', { name: 'Close quote details' }).click();
+  // Back on the watchlist, the Chart cell reopens the searched symbol.
+  await page.getByTestId('chart-screen').getByRole('tab', { name: 'Watchlist', exact: true }).click();
+  await page.getByTestId('watchlist-screen').getByRole('tab', { name: 'Chart', exact: true }).click();
+  await expect(page.getByTestId('chart-legend-title')).toHaveText('SHOP · 1D');
+});
+
+test('fullscreen hides the bottom bar and keeps the toolbar', async ({ page }) => {
+  await page.route(HISTORY, (route) => route.fulfill({ json: dailyCandles(8) }));
+  await openChart(page);
+  const screen = page.getByTestId('chart-screen');
+  await expect(screen.getByRole('tab', { name: 'Watchlist', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Fullscreen' }).click();
+  await expect(screen.getByRole('tab', { name: 'Watchlist', exact: true })).toHaveCount(0);
+  await expect(page.getByTestId('chart-interval')).toBeVisible();
+  await page.getByRole('button', { name: 'Exit fullscreen' }).click();
+  await expect(screen.getByRole('tab', { name: 'Watchlist', exact: true })).toBeVisible();
+});
+
+test('the Chart cell is live from the start, and always reopens the last charted symbol', async ({
+  page,
+}) => {
+  await page.route(HISTORY, (route) => route.fulfill({ json: dailyCandles(8) }));
+  await page.goto('/');
+  const watchlist = page.getByTestId('watchlist-screen');
+  await expect(watchlist.getByRole('tab', { name: 'Chart, coming later' })).toHaveCount(0);
+  // Nothing charted yet: the first row of the collection opens.
+  await watchlist.getByRole('tab', { name: 'Chart', exact: true }).click();
+  await expect(page.getByTestId('chart-screen')).toBeVisible();
+  await expect(page.getByTestId('chart-legend-title')).toHaveText('SPX · 1D');
+  await page.getByTestId('chart-screen').getByRole('tab', { name: 'Watchlist', exact: true }).click();
   await expect(page.getByTestId('chart-screen')).toHaveCount(0);
 
-  // The watchlist's Chart cell is live now, and reopens the symbol last charted.
-  const watchlistChartTab = page
-    .getByTestId('watchlist-screen')
-    .getByRole('tab', { name: 'Chart', exact: true });
+  await page.getByRole('button', { name: /^AAPL,/ }).click();
+  await expect(page.getByTestId('symbol-screen')).toBeVisible();
   await expect(
-    page.getByTestId('watchlist-screen').getByRole('tab', { name: 'Chart, coming later' }),
-  ).toHaveCount(0);
-  await watchlistChartTab.click();
+    page.getByTestId('symbol-screen').getByRole('tab', { name: 'Watchlist', exact: true }),
+  ).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('symbol-screen').getByRole('tab', { name: 'Chart', exact: true }).click();
   await expect(page.getByTestId('chart-screen')).toBeVisible();
-  await expect(page.getByTestId('chart-title')).toHaveText('AAPL');
+  await expect(page.getByTestId('chart-legend-title')).toHaveText('AAPL · 1D');
+  await page.getByTestId('chart-screen').getByRole('tab', { name: 'Watchlist', exact: true }).click();
+  await expect(page.getByTestId('watchlist-screen')).toBeVisible();
+  await watchlist.getByRole('tab', { name: 'Chart', exact: true }).click();
+  await expect(page.getByTestId('chart-legend-title')).toHaveText('AAPL · 1D');
 });
 
 for (const width of [320, 402, 430]) {
-  test(`the chart fits ${width}px without overflowing the document`, async ({ page }) => {
+  test(`the symbol page and the Chart tab fit ${width}px without overflowing`, async ({ page }) => {
     await page.route(HISTORY, (route) => route.fulfill({ json: dailyCandles(66) }));
     await page.setViewportSize({ width, height: 874 });
-    await openChart(page);
-    await expect(page.getByTestId('candle-chart').locator('svg')).toBeVisible();
+    await openSymbol(page);
+    await expect(page.getByTestId('symbol-chart').locator('svg')).toBeVisible();
+    const overflow = () =>
+      page.evaluate(() => ({
+        x: document.documentElement.scrollWidth > window.innerWidth,
+        y: document.documentElement.scrollHeight > window.innerHeight,
+      }));
+    await expect.poll(overflow).toEqual({ x: false, y: false });
+    // Rounded, because device-pixel scaling reports the 44 as 43.99997.
+    for (const id of ['symbol-back', 'symbol-details', 'symbol-expand']) {
+      const box = await page.getByTestId(id).boundingBox();
+      expect(Math.round(box?.height ?? 0)).toBeGreaterThanOrEqual(44);
+    }
+    await expect(page.getByRole('radio', { name: 'All', exact: true })).toBeVisible();
 
-    await expect
-      .poll(() =>
-        page.evaluate(() => ({
-          x: document.documentElement.scrollWidth > window.innerWidth,
-          y: document.documentElement.scrollHeight > window.innerHeight,
-        })),
-      )
-      .toEqual({ x: false, y: false });
-
-    // The back and overflow controls keep a 44px target at every width. Rounded, because
-    // device-pixel scaling reports the 44 as 43.99997.
-    for (const id of ['chart-back', 'chart-details']) {
+    await page.getByTestId('symbol-expand').click();
+    await expect(page.getByTestId('chart-screen').getByTestId('candle-chart').locator('svg')).toBeVisible();
+    await expect.poll(overflow).toEqual({ x: false, y: false });
+    for (const id of ['chart-symbol', 'chart-interval', 'chart-tools', 'chart-fullscreen']) {
       const box = await page.getByTestId(id).boundingBox();
       expect(Math.round(box?.height ?? 0)).toBeGreaterThanOrEqual(44);
     }

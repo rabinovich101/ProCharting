@@ -3,14 +3,16 @@ import test from 'node:test';
 import {
   axisDecimals,
   buildChartLayout,
+  candleIndexAt,
   formatAxisPrice,
+  formatBarTime,
 } from '../features/chart/lib/chart-geometry.ts';
-import { DEFAULT_TIMEFRAME, TIMEFRAMES, findTimeframe } from '../features/chart/lib/timeframes.ts';
+import { resolveRange } from '../features/chart/lib/timeframes.ts';
 import type { Candle } from '../features/chart/types/chart.ts';
 
 const DAY = 86_400_000;
-const daily = findTimeframe('3M');
-const intraday = findTimeframe('1D');
+const daily = resolveRange('3M', 'stocks');
+const intraday = resolveRange('1D', 'stocks');
 
 function series(closes: readonly number[]): Candle[] {
   return closes.map((close, index) => ({
@@ -129,17 +131,69 @@ test('intraday timeframes label a clock, the rest a date', () => {
   assert.match(date.timeTicks[0]?.label ?? '', /^\d{1,2} [A-Z][a-z]{2}$/);
 });
 
-test('every timeframe is an interval both history endpoints accept', () => {
-  const supported = new Set(['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w']);
-  assert.equal(TIMEFRAMES.length, 6);
-  assert.deepEqual(
-    TIMEFRAMES.map((timeframe) => timeframe.id),
-    ['1D', '1W', '1M', '3M', '1Y', '5Y'],
-  );
-  for (const timeframe of TIMEFRAMES) {
-    assert.ok(supported.has(timeframe.interval), `${timeframe.id} uses ${timeframe.interval}`);
-    assert.ok(timeframe.limit > 0 && timeframe.limit <= 1000);
-  }
-  assert.equal(findTimeframe(DEFAULT_TIMEFRAME).id, '3M');
-  assert.throws(() => findTimeframe('2D' as never), /Unknown chart timeframe/);
+test('a left axis moves the plot right by the gutter and its labels to the inset', () => {
+  const right = buildChartLayout(series([10, 12, 11, 14]), options);
+  const left = buildChartLayout(series([10, 12, 11, 14]), { ...options, axisSide: 'left' });
+  assert.ok(right && left);
+  assert.equal(right.plotLeft, 0);
+  assert.equal(right.axisLabelX, right.plotWidth + 8);
+  assert.equal(left.plotLeft, 56);
+  assert.equal(left.axisLabelX, 16);
+  assert.equal(left.plotWidth, right.plotWidth);
+  assert.equal(left.candles[0]?.centre, 56 + (right.candles[0]?.centre ?? 0));
+  for (const tick of left.timeTicks) assert.ok(tick.x >= 56);
+});
+
+test('line and area paths follow the closes and take the range direction', () => {
+  const candles = series([10, 12, 11, 14]);
+  const plain = buildChartLayout(candles, options);
+  const line = buildChartLayout(candles, { ...options, style: 'line' });
+  const area = buildChartLayout(candles, { ...options, style: 'area' });
+  assert.ok(plain && line && area);
+  assert.equal(plain.linePath, '');
+  assert.equal(plain.areaPath, '');
+  assert.match(line.linePath, /^M[\d.]+,[\d.]+( L[\d.]+,[\d.]+){3}$/);
+  assert.equal(line.areaPath, '');
+  assert.ok(area.areaPath.startsWith('M') && area.areaPath.endsWith(' Z'));
+  assert.equal(area.linePath, line.linePath);
+  assert.equal(line.direction, 'up');
+  const falling = buildChartLayout(series([14, 12, 11, 10]), { ...options, style: 'line' });
+  assert.equal(falling?.direction, 'down');
+});
+
+test('the previous close is ruled only when it falls inside the drawn range', () => {
+  const candles = series([100, 104, 102]);
+  const inside = buildChartLayout(candles, { ...options, reference: 101 });
+  const above = buildChartLayout(candles, { ...options, reference: 250 });
+  const none = buildChartLayout(candles, { ...options, reference: null });
+  assert.ok(inside && above && none);
+  assert.ok(inside.reference && inside.reference.y % 1 === 0.5);
+  assert.equal(above.reference, null);
+  assert.equal(none.reference, null);
+});
+
+test('the last-price tag sits on a right axis only and names the last close', () => {
+  const candles = series([10, 12, 11.5]);
+  const right = buildChartLayout(candles, { ...options, lastPrice: true });
+  const left = buildChartLayout(candles, { ...options, lastPrice: true, axisSide: 'left' });
+  assert.ok(right && left);
+  // Axis precision: a two-point span reads to three decimals.
+  assert.equal(right.lastPrice?.label, '11.500');
+  assert.equal(right.lastPrice?.direction, 'down');
+  assert.equal(left.lastPrice, null);
+  assert.equal(buildChartLayout(candles, options)?.lastPrice, null);
+});
+
+test('a finger anywhere maps to a candle, clamped at both edges', () => {
+  const layout = buildChartLayout(series([1, 2, 3, 4]), { ...options, axisSide: 'left' });
+  assert.ok(layout);
+  assert.equal(candleIndexAt(layout, -20), 0);
+  assert.equal(candleIndexAt(layout, 56 + layout.pitch * 2.5), 2);
+  assert.equal(candleIndexAt(layout, 9_999), 3);
+});
+
+test('the scrub timestamp reads a clock intraday and a year otherwise', () => {
+  const time = Date.UTC(2026, 8, 9, 20, 30);
+  assert.match(formatBarTime(time, true), /^\d{1,2} [A-Z][a-z]{2} at \d{2}:\d{2}$/);
+  assert.match(formatBarTime(time, false), /^\d{1,2} [A-Z][a-z]{2} 2026$/);
 });

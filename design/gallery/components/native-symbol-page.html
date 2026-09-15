@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Native symbol page — ProCharting design reference</title>
+  <link rel="stylesheet" href="../../tokens.css" />
+  <link rel="stylesheet" href="../preview.css" />
+  <style>html, body { margin: 0; padding: 0; } [hidden] { display: none !important; }</style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="ns-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="ns-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></symbol>
+    <symbol id="ns-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="ns-collapse" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="ns-candles" viewBox="0 0 24 24"><path d="M7 3v3M7 18v3M17 3v6M17 15v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M5 6h4v12H5zM15 9h4v6h-4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="ns-line" viewBox="0 0 24 24"><path d="M3 17l5-6 4 4 5-8 4 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="ns-area" viewBox="0 0 24 24"><path d="M3 17l5-6 4 4 5-8 4 5v5H3z" fill="currentColor" opacity=".22"/><path d="M3 17l5-6 4 4 5-8 4 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="ns-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m16 16 5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="ns-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="ns-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 11v6M12 7.5v.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="ns-swap" viewBox="0 0 24 24"><path d="M7 16V4m0 0L3 8m4-4 4 4M17 8v12m0 0 4-4m-4 4-4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="ns-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="ns-watchlist" viewBox="0 0 24 24"><path d="M4 2h16v21l-8-4-8 4Z" fill="currentColor"/><path d="M7 7h10M7 11h10M7 15h10" stroke="var(--mobile-background)" stroke-width="1.4"/></symbol>
+    <symbol id="ns-chart" viewBox="0 0 24 24"><path d="M4 4v16h16M7 14l4-6 4 4 5-9" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+    <symbol id="ns-explore" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m16 7-3 6-6 4 4-7Z" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+    <symbol id="ns-community" viewBox="0 0 24 24"><circle cx="9" cy="7" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="18" cy="8" r="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M2 21v-4a7 7 0 0 1 14 0v4ZM17 14a5 5 0 0 1 6 5v2h-4" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+    <symbol id="ns-menu" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+  </svg>
+
+  <!-- View 1: the symbol page a watchlist row opens. -->
+  <main class="pc-native-symbol" data-view="overview" id="overview">
+    <header class="pc-native-symbol-topbar">
+      <button class="pc-native-symbol-back" type="button" aria-label="Back to watchlist"><svg class="pc-native-symbol-glyph"><use href="#ns-back"/></svg><span>Back</span></button>
+      <button class="pc-native-symbol-action" type="button" aria-label="Quote details"><svg class="pc-native-symbol-glyph"><use href="#ns-more"/></svg></button>
+    </header>
+    <section class="pc-native-symbol-identity">
+      <span class="pc-native-symbol-badge" data-color="orange" aria-hidden="true">B</span>
+      <div class="pc-native-symbol-names">
+        <h1 class="pc-native-symbol-name">Alibaba Group Holding Limited</h1>
+        <p class="pc-native-symbol-listing"><span>BABA</span><span class="pc-native-symbol-dot" aria-hidden="true">·</span><span>Stock</span><span class="pc-native-symbol-session is-open" role="img" aria-label="Market open"></span></p>
+      </div>
+    </section>
+    <section class="pc-native-symbol-quote">
+      <p class="pc-native-symbol-price"><span id="ov-price">109.74</span><span class="pc-native-symbol-unit">USD</span></p>
+      <p class="pc-native-symbol-change is-positive"><span>+0.51 +0.47%</span><span class="pc-native-symbol-suffix">today</span></p>
+      <p class="pc-native-symbol-range-return is-negative" id="ov-range-return"><span>−16.07 −12.77%</span><span class="pc-native-symbol-suffix">past month</span></p>
+    </section>
+    <div class="pc-native-symbol-plot" id="ov-plot">
+      <svg id="ov-canvas" role="img" aria-label="Price chart for BABA, 1M, daily candles"></svg>
+      <div class="pc-native-symbol-tooltip" id="ov-tooltip" hidden>
+        <p><span>O</span><b>110.18</b><span>H</span><b>110.18</b></p>
+        <p><span>L</span><b>109.40</b><span>C</span><b>109.42</b></p>
+        <p class="is-negative">−0.73 −0.66%</p>
+        <p class="pc-native-symbol-tooltip-time">9 Sep at 20:30</p>
+      </div>
+      <button class="pc-native-symbol-style" id="ov-style" type="button" aria-label="Show area chart"><svg class="pc-native-symbol-glyph"><use href="#ns-area"/></svg></button>
+    </div>
+    <nav class="pc-native-symbol-ranges" id="ov-ranges" aria-label="Chart range"></nav>
+    <nav class="pc-native-symbol-bottom" aria-label="Primary navigation">
+      <button class="pc-native-symbol-destination is-active" type="button" aria-current="page"><svg><use href="#ns-watchlist"/></svg><span>Watchlist</span></button>
+      <button class="pc-native-symbol-destination" type="button"><svg><use href="#ns-chart"/></svg><span>Chart</span></button>
+      <button class="pc-native-symbol-destination" disabled type="button" aria-label="Explore, coming later"><svg><use href="#ns-explore"/></svg><span>Explore</span></button>
+      <button class="pc-native-symbol-destination" disabled type="button" aria-label="Community, coming later"><svg><use href="#ns-community"/></svg><span>Community</span></button>
+      <button class="pc-native-symbol-destination" type="button"><svg><use href="#ns-menu"/></svg><span>Menu</span></button>
+    </nav>
+  </main>
+
+  <!-- View 2: the Chart tab (also the fullscreen and sheet backdrops). -->
+  <main class="pc-native-symbol-chart" data-view="chart" id="chart" hidden>
+    <div class="pc-native-symbol-plot is-full" id="ch-plot">
+      <svg id="ch-canvas" role="img" aria-label="Price chart for BABA, 1D candles"></svg>
+      <div class="pc-native-symbol-legend" id="ch-legend">
+        <p class="pc-native-symbol-legend-title">BABA <span>·</span> 1D</p>
+        <p class="pc-native-symbol-legend-value is-positive">109.73 +0.50 (+0.46%)</p>
+      </div>
+    </div>
+    <div class="pc-native-symbol-toolbar" role="toolbar" aria-label="Chart controls">
+      <button class="pc-native-symbol-tool is-symbol" type="button" aria-label="Change symbol">BABA</button>
+      <button class="pc-native-symbol-tool is-interval" type="button" aria-label="Interval, 1D">1D</button>
+      <span class="pc-native-symbol-toolbar-space"></span>
+      <button class="pc-native-symbol-action" type="button" aria-label="Chart tools"><svg class="pc-native-symbol-glyph"><use href="#ns-more"/></svg></button>
+      <button class="pc-native-symbol-action" id="ch-fullscreen" type="button" aria-label="Fullscreen"><svg class="pc-native-symbol-glyph"><use href="#ns-expand"/></svg></button>
+    </div>
+    <nav class="pc-native-symbol-bottom" id="ch-bottom" aria-label="Primary navigation">
+      <button class="pc-native-symbol-destination" type="button"><svg><use href="#ns-watchlist"/></svg><span>Watchlist</span></button>
+      <button class="pc-native-symbol-destination is-active" type="button" aria-current="page"><svg><use href="#ns-chart"/></svg><span>Chart</span></button>
+      <button class="pc-native-symbol-destination" disabled type="button" aria-label="Explore, coming later"><svg><use href="#ns-explore"/></svg><span>Explore</span></button>
+      <button class="pc-native-symbol-destination" disabled type="button" aria-label="Community, coming later"><svg><use href="#ns-community"/></svg><span>Community</span></button>
+      <button class="pc-native-symbol-destination" type="button"><svg><use href="#ns-menu"/></svg><span>Menu</span></button>
+    </nav>
+  </main>
+
+  <!-- Sheet: date range + interval. -->
+  <div class="pc-native-symbol-scrim" data-view="interval" id="interval" hidden>
+    <section class="pc-native-symbol-sheet" role="dialog" aria-modal="true" aria-labelledby="interval-title">
+      <span class="pc-native-symbol-handle" aria-hidden="true"></span>
+      <header><h2 id="interval-title">Date range</h2><button class="pc-native-symbol-action" type="button" aria-label="Close"><svg class="pc-native-symbol-glyph"><use href="#ns-close"/></svg></button></header>
+      <div class="pc-native-symbol-chips is-scroll" role="radiogroup" aria-label="Date range">
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">1D</button>
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">5D</button>
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">1M</button>
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">3M</button>
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">YTD</button>
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">1Y</button>
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">5Y</button>
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">All</button>
+      </div>
+      <h2 class="pc-native-symbol-sheet-heading">Interval</h2>
+      <p class="pc-native-symbol-caption">Minutes</p>
+      <div class="pc-native-symbol-chips" role="radiogroup" aria-label="Minutes">
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">1m</button>
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">5m</button>
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">15m</button>
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">30m</button>
+      </div>
+      <p class="pc-native-symbol-caption">Hours</p>
+      <div class="pc-native-symbol-chips" role="radiogroup" aria-label="Hours">
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">1H</button>
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">4H</button>
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">8H</button>
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">12H</button>
+      </div>
+      <p class="pc-native-symbol-caption">Days</p>
+      <div class="pc-native-symbol-chips" role="radiogroup" aria-label="Days">
+        <button class="pc-native-symbol-chip is-active" role="radio" aria-checked="true" type="button">1D</button>
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">1W</button>
+        <button class="pc-native-symbol-chip" role="radio" aria-checked="false" type="button">1M</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Sheet: symbol search. -->
+  <div class="pc-native-symbol-scrim is-full" data-view="search" id="search" hidden>
+    <section class="pc-native-symbol-sheet is-full" role="dialog" aria-modal="true" aria-label="Search symbol">
+      <div class="pc-native-symbol-search-bar">
+        <label class="pc-native-symbol-search-field"><svg class="pc-native-symbol-glyph is-small"><use href="#ns-search"/></svg><input type="search" placeholder="Search symbol or name" aria-label="Search symbol or name" value="baba" /></label>
+        <button class="pc-native-symbol-text-action" type="button">Close</button>
+      </div>
+      <nav class="pc-native-symbol-tabs" aria-label="Search markets">
+        <button class="pc-native-symbol-tab is-active" type="button" aria-current="page">All</button>
+        <button class="pc-native-symbol-tab" type="button">Stocks</button>
+        <button class="pc-native-symbol-tab" type="button">Crypto</button>
+      </nav>
+      <div class="pc-native-symbol-results" id="search-results"></div>
+    </section>
+  </div>
+
+  <!-- Sheet: chart tools (the recording's Analysis hub, holding what the app has). -->
+  <div class="pc-native-symbol-scrim" data-view="more" id="more" hidden>
+    <section class="pc-native-symbol-sheet" role="dialog" aria-modal="true" aria-labelledby="more-title">
+      <span class="pc-native-symbol-handle" aria-hidden="true"></span>
+      <header><h2 id="more-title">Chart tools</h2><button class="pc-native-symbol-action" type="button" aria-label="Close"><svg class="pc-native-symbol-glyph"><use href="#ns-close"/></svg></button></header>
+      <p class="pc-native-symbol-caption">Chart type</p>
+      <div class="pc-native-symbol-tiles" role="radiogroup" aria-label="Chart type">
+        <button class="pc-native-symbol-tile is-active" role="radio" aria-checked="true" type="button"><svg><use href="#ns-candles"/></svg><span>Candles</span></button>
+        <button class="pc-native-symbol-tile" role="radio" aria-checked="false" type="button"><svg><use href="#ns-line"/></svg><span>Line</span></button>
+        <button class="pc-native-symbol-tile" role="radio" aria-checked="false" type="button"><svg><use href="#ns-area"/></svg><span>Area</span></button>
+      </div>
+      <p class="pc-native-symbol-caption">Symbol</p>
+      <div class="pc-native-symbol-tiles">
+        <button class="pc-native-symbol-tile" type="button"><svg><use href="#ns-info"/></svg><span>Symbol details</span></button>
+        <button class="pc-native-symbol-tile" type="button"><svg><use href="#ns-swap"/></svg><span>Change symbol</span></button>
+        <button class="pc-native-symbol-tile" type="button"><svg><use href="#ns-clock"/></svg><span>Interval</span></button>
+      </div>
+    </section>
+  </div>
+
+  <section class="pc-native-symbol-states" id="states" hidden>
+    <h2>Symbol page states</h2>
+    <p>Design samples only: every price, change and timestamp is illustrative and generated from a fixed seed. Light is the shipping appearance; dark is a future theme reference.</p>
+
+    <h2>Range row chips</h2>
+    <div class="pc-native-symbol-ranges is-specimen">
+      <button class="pc-native-symbol-range" type="button">Rest</button>
+      <button class="pc-native-symbol-range is-hover" type="button">Hover</button>
+      <button class="pc-native-symbol-range is-active" type="button">Selected</button>
+      <button class="pc-native-symbol-range is-focus" type="button">Focus</button>
+      <button class="pc-native-symbol-range is-disabled" type="button" disabled>Disabled</button>
+    </div>
+
+    <h2>Sheet chips</h2>
+    <div class="pc-native-symbol-chips">
+      <button class="pc-native-symbol-chip" type="button">Rest</button>
+      <button class="pc-native-symbol-chip is-hover" type="button">Hover</button>
+      <button class="pc-native-symbol-chip is-active" type="button">Selected</button>
+      <button class="pc-native-symbol-chip is-focus" type="button">Focus</button>
+      <button class="pc-native-symbol-chip is-disabled" type="button" disabled>Disabled</button>
+    </div>
+
+    <h2>Tiles</h2>
+    <div class="pc-native-symbol-tiles">
+      <button class="pc-native-symbol-tile" type="button"><svg><use href="#ns-line"/></svg><span>Rest</span></button>
+      <button class="pc-native-symbol-tile is-hover" type="button"><svg><use href="#ns-line"/></svg><span>Hover</span></button>
+      <button class="pc-native-symbol-tile is-active" type="button"><svg><use href="#ns-line"/></svg><span>Selected</span></button>
+      <button class="pc-native-symbol-tile is-focus" type="button"><svg><use href="#ns-line"/></svg><span>Focus</span></button>
+      <button class="pc-native-symbol-tile is-disabled" type="button" disabled><svg><use href="#ns-line"/></svg><span>Disabled</span></button>
+    </div>
+
+    <h2>Toolbar</h2>
+    <div class="pc-native-symbol-toolbar is-specimen">
+      <button class="pc-native-symbol-tool is-symbol" type="button">BABA</button>
+      <button class="pc-native-symbol-tool is-interval" type="button">1D</button>
+      <button class="pc-native-symbol-tool is-hover" type="button">Hover</button>
+      <button class="pc-native-symbol-tool is-focus" type="button">Focus</button>
+      <button class="pc-native-symbol-action" type="button" aria-label="Chart tools"><svg class="pc-native-symbol-glyph"><use href="#ns-more"/></svg></button>
+      <button class="pc-native-symbol-action" type="button" aria-label="Exit fullscreen"><svg class="pc-native-symbol-glyph"><use href="#ns-collapse"/></svg></button>
+    </div>
+
+    <h2>Plot styles</h2>
+    <div class="pc-native-symbol-specimen"><svg id="sp-candles"></svg></div>
+    <div class="pc-native-symbol-specimen"><svg id="sp-line"></svg></div>
+    <div class="pc-native-symbol-specimen"><svg id="sp-area"></svg></div>
+    <p>Line and area take the direction of the drawn range: teal when the last close is above the first open, red below. The area fill is that color at 12% opacity.</p>
+
+    <h2>Search list states</h2>
+    <p class="pc-native-symbol-results-message">Type a symbol or company name.</p>
+    <p class="pc-native-symbol-results-message">Searching…</p>
+    <p class="pc-native-symbol-results-message">No symbols found.</p>
+    <p class="pc-native-symbol-results-message">Search unavailable. Check your connection and try again.</p>
+
+    <h2>Quote lines</h2>
+    <p class="pc-native-symbol-change is-positive"><span>+0.51 +0.47%</span><span class="pc-native-symbol-suffix">today</span></p>
+    <p class="pc-native-symbol-change is-negative"><span>−2.16 −2.69%</span><span class="pc-native-symbol-suffix">24h</span></p>
+    <p class="pc-native-symbol-change is-muted"><span>Unavailable</span></p>
+    <button type="button" id="theme-toggle">Toggle theme</button>
+  </section>
+
+  <script>
+    const RANGES = [
+      { id: '1D', interval: '5m', bars: 78, step: 5 * 60e3, suffix: null },
+      { id: '5D', interval: '30m', bars: 65, step: 30 * 60e3, suffix: 'past 5 days' },
+      { id: '1M', interval: '1d', bars: 22, step: 864e5, suffix: 'past month' },
+      { id: '3M', interval: '1d', bars: 66, step: 864e5, suffix: 'past 3 months' },
+      { id: 'YTD', interval: '1d', bars: 178, step: 864e5, suffix: 'year to date' },
+      { id: '1Y', interval: '1d', bars: 252, step: 864e5, suffix: 'past year' },
+      { id: '5Y', interval: '1w', bars: 260, step: 6048e5, suffix: 'past 5 years' },
+      { id: 'All', interval: '1M', bars: 240, step: 2592e6, suffix: 'all time' },
+    ];
+
+    /* Deterministic sample series so screenshots are byte-stable across runs. */
+    function sampleCandles(count, step, seed, start = 128) {
+      let state = seed;
+      const random = () => {
+        state = (state * 1103515245 + 12345) % 2147483648;
+        return state / 2147483648;
+      };
+      const candles = [];
+      let close = start;
+      const origin = Date.UTC(2026, 8, 15) - count * step;
+      for (let index = 0; index < count; index += 1) {
+        const open = close;
+        const drift = (random() - 0.52) * open * 0.02;
+        close = Math.max(1, open + drift);
+        const high = Math.max(open, close) * (1 + random() * 0.008);
+        const low = Math.min(open, close) * (1 - random() * 0.008);
+        candles.push([origin + index * step, open, high, low, close]);
+      }
+      return candles;
+    }
+
+    /*
+     * The reference geometry for both plots. The native renderer mirrors this exactly:
+     * axisSide puts the 56px price gutter left (symbol page) or right (Chart tab); style is
+     * candles | line | area; reference draws the dashed previous-close rule; lastPrice adds
+     * the direction-filled tag on a right axis; crosshair is a candle index or null.
+     */
+    function drawChart(svg, candles, options) {
+      const width = options.width;
+      const height = options.height;
+      const axisWidth = options.axisWidth;
+      const axisHeight = options.axisHeight;
+      const topPad = 8;
+      const plotWidth = Math.max(0, width - axisWidth);
+      const plotLeft = options.axisSide === 'left' ? axisWidth : 0;
+      const plotHeight = Math.max(0, height - axisHeight - topPad);
+      svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+      if (candles.length === 0 || plotWidth <= 0 || plotHeight <= 0) {
+        svg.innerHTML = '';
+        return null;
+      }
+
+      let low = Infinity;
+      let high = -Infinity;
+      for (const candle of candles) {
+        if (candle[3] < low) low = candle[3];
+        if (candle[2] > high) high = candle[2];
+      }
+      const span = high - low || Math.abs(high) * 0.02 || 1;
+      const padded = span * 0.04;
+      const min = low - padded;
+      const max = high + padded;
+      const y = (value) => topPad + ((max - value) / (max - min)) * plotHeight;
+      /* Axis precision follows the visible range so labels fit the 56px gutter. */
+      const decimals = span >= 1000 ? 0 : span >= 100 ? 1 : span >= 10 ? 2 : span >= 1 ? 3 : 4;
+
+      const parts = [];
+      const TICKS = 5;
+      for (let index = 0; index < TICKS; index += 1) {
+        const value = max - ((max - min) / (TICKS - 1)) * index;
+        const lineY = Math.round(y(value)) + 0.5;
+        parts.push(`<line class="pc-native-chart-grid" x1="${plotLeft}" y1="${lineY}" x2="${plotLeft + plotWidth}" y2="${lineY}"/>`);
+        const labelX = options.axisSide === 'left' ? 16 : plotWidth + 8;
+        parts.push(`<text class="pc-native-chart-axis-label" x="${labelX}" y="${lineY + 4}">${options.formatPrice(value, decimals)}</text>`);
+      }
+
+      const pitch = plotWidth / candles.length;
+      const body = Math.max(1, pitch * 0.7);
+      const centreOf = (index) => plotLeft + pitch * (index + 0.5);
+      const first = candles[0];
+      const last = candles[candles.length - 1];
+      const direction = last[4] < first[1] ? 'down' : 'up';
+
+      if (options.style === 'candles') {
+        for (let index = 0; index < candles.length; index += 1) {
+          const [, open, candleHigh, candleLow, close] = candles[index];
+          const centre = centreOf(index);
+          const klass = close < open ? 'pc-native-chart-candle-down' : 'pc-native-chart-candle-up';
+          const top = y(Math.max(open, close));
+          const bottom = y(Math.min(open, close));
+          parts.push(`<line class="${klass}" x1="${centre.toFixed(2)}" y1="${y(candleHigh).toFixed(2)}" x2="${centre.toFixed(2)}" y2="${y(candleLow).toFixed(2)}"/>`);
+          parts.push(`<rect class="${klass}" x="${(centre - body / 2).toFixed(2)}" y="${top.toFixed(2)}" width="${body.toFixed(2)}" height="${Math.max(1, bottom - top).toFixed(2)}"/>`);
+        }
+      } else {
+        const points = candles.map((candle, index) => `${centreOf(index).toFixed(2)},${y(candle[4]).toFixed(2)}`);
+        const klass = direction === 'down' ? 'is-down' : 'is-up';
+        if (options.style === 'area') {
+          const floor = (topPad + plotHeight).toFixed(2);
+          parts.push(`<path class="pc-native-symbol-area ${klass}" d="M${centreOf(0).toFixed(2)},${floor} L${points.join(' L')} L${centreOf(candles.length - 1).toFixed(2)},${floor} Z"/>`);
+        }
+        parts.push(`<polyline class="pc-native-symbol-line ${klass}" points="${points.join(' ')}"/>`);
+      }
+
+      if (typeof options.reference === 'number' && options.reference >= min && options.reference <= max) {
+        const refY = Math.round(y(options.reference)) + 0.5;
+        parts.push(`<line class="pc-native-symbol-reference" x1="${plotLeft}" y1="${refY}" x2="${plotLeft + plotWidth}" y2="${refY}"/>`);
+      }
+
+      if (options.lastPrice && options.axisSide === 'right') {
+        const tagY = y(last[4]);
+        const klass = last[4] < last[1] ? 'is-down' : 'is-up';
+        parts.push(`<line class="pc-native-symbol-last-rule ${klass}" x1="0" y1="${tagY.toFixed(2)}" x2="${plotWidth}" y2="${tagY.toFixed(2)}"/>`);
+        parts.push(`<rect class="pc-native-symbol-tag ${klass}" x="${plotWidth + 2}" y="${(tagY - 9).toFixed(2)}" width="${axisWidth - 4}" height="18" rx="3"/>`);
+        parts.push(`<text class="pc-native-symbol-tag-label" text-anchor="middle" x="${plotWidth + axisWidth / 2}" y="${(tagY + 4).toFixed(2)}">${options.formatPrice(last[4], decimals)}</text>`);
+      }
+
+      if (typeof options.crosshair === 'number' && candles[options.crosshair]) {
+        const x = centreOf(options.crosshair).toFixed(2);
+        parts.push(`<line class="pc-native-chart-crosshair" x1="${x}" y1="${topPad}" x2="${x}" y2="${topPad + plotHeight}"/>`);
+      }
+
+      const LABELS = 4;
+      for (let index = 0; index < LABELS; index += 1) {
+        const at = Math.floor((candles.length - 1) * (index / (LABELS - 1)));
+        const anchor = index === 0 ? 'start' : index === LABELS - 1 ? 'end' : 'middle';
+        const x = Math.min(plotLeft + plotWidth, Math.max(plotLeft, centreOf(at)));
+        parts.push(`<text class="pc-native-chart-axis-label" text-anchor="${anchor}" x="${x.toFixed(1)}" y="${height - 6}">${options.formatTime(candles[at][0])}</text>`);
+      }
+      svg.innerHTML = parts.join('');
+      return { direction, first, last };
+    }
+
+    const query = new URLSearchParams(location.search);
+    document.documentElement.dataset.theme = query.get('theme') === 'dark' ? 'dark' : 'light';
+    const view = query.get('view') || 'overview';
+    const statesOpen = query.get('states') === '1';
+    const style = ['candles', 'line', 'area'].includes(query.get('style')) ? query.get('style') : 'candles';
+    const state = { range: RANGES.some((entry) => entry.id === query.get('range')) ? query.get('range') : '1M', style };
+
+    document.getElementById('states').hidden = !statesOpen;
+    document.getElementById('overview').hidden = statesOpen || view !== 'overview';
+    document.getElementById('chart').hidden = statesOpen || view === 'overview';
+    document.getElementById('chart').classList.toggle('is-fullscreen', view === 'fullscreen');
+    document.getElementById('ch-bottom').hidden = view === 'fullscreen';
+    if (view === 'fullscreen') document.getElementById('ch-fullscreen').innerHTML = '<svg class="pc-native-symbol-glyph"><use href="#ns-collapse"/></svg>';
+    for (const id of ['interval', 'search', 'more']) document.getElementById(id).hidden = statesOpen || view !== id;
+
+    const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const formatPrice = (value, decimals) => value.toFixed(decimals);
+    const formatTime = (ms, intraday) => {
+      const date = new Date(ms);
+      return intraday
+        ? `${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}`
+        : `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
+    };
+    const readSize = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+    const size = (plot, fallbackHeight) => {
+      const rect = plot.getBoundingClientRect();
+      return { width: Math.round(rect.width) || 402, height: Math.round(rect.height) || fallbackHeight };
+    };
+
+    function renderOverview() {
+      const range = RANGES.find((entry) => entry.id === state.range);
+      const candles = sampleCandles(range.bars, range.step, 20260915);
+      const plot = document.getElementById('ov-plot');
+      const drawn = drawChart(document.getElementById('ov-canvas'), candles, {
+        ...size(plot, 420),
+        axisWidth: readSize('--mobile-chart-axis-width'),
+        axisHeight: readSize('--mobile-chart-axis-height'),
+        axisSide: 'left',
+        style: state.style,
+        reference: 109.23,
+        lastPrice: false,
+        crosshair: query.get('scrub') === '1' ? Math.floor(candles.length * 0.72) : null,
+        formatPrice,
+        formatTime: (ms) => formatTime(ms, range.step < 864e5),
+      });
+      document.getElementById('ov-tooltip').hidden = query.get('scrub') !== '1';
+      document.getElementById('ov-canvas').setAttribute('aria-label', `Price chart for BABA, ${range.id}, ${range.interval} candles`);
+      const styleButton = document.getElementById('ov-style');
+      styleButton.innerHTML = `<svg class="pc-native-symbol-glyph"><use href="#${state.style === 'candles' ? 'ns-area' : 'ns-candles'}"/></svg>`;
+      styleButton.setAttribute('aria-label', state.style === 'candles' ? 'Show area chart' : 'Show candles');
+      const returnLine = document.getElementById('ov-range-return');
+      if (drawn && range.suffix) {
+        const delta = drawn.last[4] - drawn.first[1];
+        const pct = (delta / drawn.first[1]) * 100;
+        returnLine.hidden = false;
+        returnLine.className = `pc-native-symbol-range-return ${delta < 0 ? 'is-negative' : 'is-positive'}`;
+        const sign = delta < 0 ? '−' : '+';
+        returnLine.innerHTML = `<span>${sign}${Math.abs(delta).toFixed(2)} ${sign}${Math.abs(pct).toFixed(2)}%</span><span class="pc-native-symbol-suffix">${range.suffix}</span>`;
+      } else returnLine.hidden = true;
+    }
+
+    function renderChart() {
+      const candles = sampleCandles(150, 864e5, 20260916, 96);
+      const plot = document.getElementById('ch-plot');
+      drawChart(document.getElementById('ch-canvas'), candles, {
+        ...size(plot, 620),
+        axisWidth: readSize('--mobile-chart-axis-width'),
+        axisHeight: readSize('--mobile-chart-axis-height'),
+        axisSide: 'right',
+        style: state.style,
+        reference: null,
+        lastPrice: true,
+        crosshair: null,
+        formatPrice,
+        formatTime: (ms) => formatTime(ms, false),
+      });
+    }
+
+    function renderSpecimens() {
+      for (const specimen of ['candles', 'line', 'area']) {
+        const svg = document.getElementById(`sp-${specimen}`);
+        const rect = svg.parentElement.getBoundingClientRect();
+        drawChart(svg, sampleCandles(60, 864e5, 20260917), {
+          width: Math.round(rect.width) || 370,
+          height: Math.round(rect.height) || 180,
+          axisWidth: readSize('--mobile-chart-axis-width'),
+          axisHeight: readSize('--mobile-chart-axis-height'),
+          axisSide: specimen === 'candles' ? 'left' : 'right',
+          style: specimen,
+          reference: specimen === 'candles' ? 127 : null,
+          lastPrice: specimen !== 'candles',
+          crosshair: specimen === 'line' ? 40 : null,
+          formatPrice,
+          formatTime: (ms) => formatTime(ms, false),
+        });
+      }
+    }
+
+    const ranges = document.getElementById('ov-ranges');
+    ranges.innerHTML = RANGES.map(
+      (range) => `<button class="pc-native-symbol-range${range.id === state.range ? ' is-active' : ''}" type="button" role="radio" aria-checked="${range.id === state.range}" data-range="${range.id}">${range.id}</button>`,
+    ).join('') + '<button class="pc-native-symbol-action is-expand" type="button" aria-label="Open full chart"><svg class="pc-native-symbol-glyph"><use href="#ns-expand"/></svg></button>';
+    ranges.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-range]');
+      if (!button) return;
+      state.range = button.dataset.range;
+      for (const node of ranges.querySelectorAll('[data-range]')) {
+        const active = node.dataset.range === state.range;
+        node.classList.toggle('is-active', active);
+        node.setAttribute('aria-checked', String(active));
+      }
+      renderOverview();
+    });
+    document.getElementById('ov-style').addEventListener('click', () => {
+      state.style = state.style === 'candles' ? 'area' : 'candles';
+      renderOverview();
+    });
+
+    const results = [
+      ['BABA', 'Alibaba Group Holding Limited', 'NYSE', 'Stock', 'orange'],
+      ['BABAF', 'Alibaba Group Holding Limited', 'OTC', 'Stock', 'orange'],
+      ['BABC', 'Corgi BABA 2x Daily ETF', 'CBOE', 'Stock', 'black'],
+      ['BABX', 'GraniteShares 2x Long BABA Daily ETF', 'NASDAQ', 'Stock', 'black'],
+      ['BABYUSDT', 'BABY / TetherUS', 'Binance', 'Crypto', 'purple'],
+      ['BABYBTC', 'BABY / Bitcoin', 'Binance', 'Crypto', 'purple'],
+    ];
+    document.getElementById('search-results').innerHTML = results.map(
+      ([symbol, name, exchange, kind, color]) =>
+        `<button class="pc-native-symbol-result" type="button"><span class="pc-native-symbol-badge" data-color="${color}" aria-hidden="true">${symbol[0]}</span><span class="pc-native-symbol-result-copy"><span class="pc-native-symbol-result-symbol">${symbol}</span><span class="pc-native-symbol-result-name">${name}</span></span><span class="pc-native-symbol-result-venue"><span>${exchange}</span><span>${kind}</span></span></button>`,
+    ).join('');
+
+    document.getElementById('theme-toggle')?.addEventListener('click', () => {
+      const root = document.documentElement;
+      root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    });
+
+    if (statesOpen) renderSpecimens();
+    else if (view === 'overview') renderOverview();
+    else renderChart();
+    window.addEventListener('resize', () => {
+      if (statesOpen) renderSpecimens();
+      else if (view === 'overview') renderOverview();
+      else renderChart();
+    });
+  </script>
+</body>
+</html>

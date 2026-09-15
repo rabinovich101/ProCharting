@@ -10,8 +10,13 @@ export function Sheet({
   visible,
   onSheetClose,
   children,
+  variant = 'sheet',
+  header,
+  scroll = true,
+  testID,
 }: SheetProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
+  const full = variant === 'full';
   return (
     <Modal
       visible={visible}
@@ -23,24 +28,43 @@ export function Sheet({
       <View style={styles.overlay}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onSheetClose} accessible={false} />
         <View
+          testID={testID}
           accessibilityViewIsModal
-          style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, layout.inset) }]}
+          accessibilityLabel={header ? title : undefined}
+          style={[
+            styles.sheet,
+            full && styles.full,
+            {
+              paddingTop: full ? Math.max(insets.top, 12) : 0,
+              paddingBottom: Math.max(insets.bottom, layout.inset),
+            },
+          ]}
         >
-          <View style={styles.handle} />
-          <View style={styles.header}>
-            <Text accessibilityRole="header" style={styles.title}>
-              {title}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={closeLabel}
-              onPress={onSheetClose}
-              style={styles.close}
-            >
-              <Icon name="close" />
-            </Pressable>
-          </View>
-          <ScrollView bounces={false}>{children}</ScrollView>
+          {full ? null : <View style={styles.handle} />}
+          {header !== undefined ? (
+            header
+          ) : (
+            <View style={styles.header}>
+              <Text accessibilityRole="header" style={styles.title}>
+                {title}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={closeLabel}
+                onPress={onSheetClose}
+                style={({ pressed }) => [styles.close, pressed && styles.pressed]}
+              >
+                <Icon name="close" />
+              </Pressable>
+            </View>
+          )}
+          {scroll ? (
+            <ScrollView bounces={false} keyboardShouldPersistTaps="handled">
+              {children}
+            </ScrollView>
+          ) : (
+            <View style={styles.content}>{children}</View>
+          )}
         </View>
       </View>
     </Modal>
@@ -59,6 +83,8 @@ const styles = StyleSheet.create({
     borderTopRightRadius: layout.sheetRadius,
     paddingHorizontal: layout.inset,
   },
+  full: { flex: 1, maxHeight: '100%', maxWidth: undefined, borderTopLeftRadius: 0, borderTopRightRadius: 0 },
+  content: { flex: 1, minHeight: 0 },
   handle: {
     width: 36,
     height: 4,
@@ -68,16 +94,18 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   header: {
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 8,
   },
-  title: { fontSize: typography.label, fontWeight: '600', color: colors.foreground },
+  title: { fontSize: typography.sheetTitle, fontWeight: '600', color: colors.foreground },
   close: {
     width: layout.touch,
     height: layout.touch,
+    borderRadius: layout.chipRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  pressed: { backgroundColor: colors.selected },
 });

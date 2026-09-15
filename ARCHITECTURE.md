@@ -289,35 +289,53 @@ Native quote text occupies its whole allocated column with right alignment and n
 height. Fixed price/change line heights made iOS auto-fit shrink BTC to approximately 4px
 when a loading placeholder became a price; natural line measurement fixes that transition.
 
-### Chart screen (September 2026)
+### Symbol page, Chart tab and chart sheets (September 2026)
 
-Tapping a watchlist row opens a full-screen native chart instead of the quote-detail
-sheet; that sheet moved behind the chart header's overflow control, which keeps the
-quote's provenance reachable. The bottom bar's **Chart** cell becomes available once a
-symbol has been charted and reopens the last one.
+Tapping a watchlist row opens a full-screen **symbol page** laid out after the
+2026-09-15 recording of TradingView's iOS app; only features the project already had
+were carried across (no trade, news, drawings, indicators or alerts). The page keeps
+the 48px header with Back and the overflow control that opens the quote-details
+sheet, then the row's badge beside the full name and a `SYMBOL · kind` line with a
+session dot, the 32px quote with its unit and a labelled range return, a plot, and
+the range row `1D 5D 1M 3M YTD 1Y 5Y All` ending in an expand control. The expand
+control and the bottom bar's **Chart** cell open the **Chart tab**: the plot to every
+edge with a legend, a last-price tag on the axis, and a 52px toolbar whose symbol
+opens search, whose interval opens the interval sheet, and whose `⋯` opens the
+chart-tools sheet (chart type, symbol details, change symbol, interval); fullscreen
+hides the bottom bar. The Chart cell is live from the start and opens the last
+charted symbol or the collection's first row. Both screens render inside one modal
+over the watchlist, which owns the route (`symbol` | `chart` | closed) and the
+charted symbol.
 
-`features/chart/` is split so that everything decidable without a device is pure:
-`lib/chart-geometry.ts` turns candles into the exact shapes drawn — grid ticks on half
-pixels, bodies at 70% of the column pitch with a 1px floor, a 4% padded price range and
-a symmetric fallback for a flat series — and is unit-tested without rendering.
-`components/candle-chart.tsx` measures itself with `onLayout` and draws those shapes with
-`react-native-svg`; it clips, because the canvas is sized from the previous frame's
-measurement and is briefly too wide after a rotation. `api/chart-api.ts` reads
-`/api/stocks` and `/api/binance`, accepting the stocks lake's numeric tuples and Binance's
-string OHLC, dropping any candle whose fields are missing or nonsensical rather than
-drawing it at zero. Venue and symbol resolution is shared with quotes through
-`getQuoteRequest`, so a row and its chart can never disagree about a symbol.
+`features/chart/` is split so that everything decidable without a device is pure.
+`lib/timeframes.ts` resolves a range or an interval to one history request: ranges
+carry bar counts per venue — a stock's day is 78 five-minute bars, a pair's is 288 —
+and YTD counts days since 1 January; the eleven sheet intervals are exactly the set
+`/api/stocks` and `/api/binance` both accept, so ticks, seconds and ranges are not
+offered. `lib/chart-geometry.ts` turns candles into the shapes drawn — grid ticks on
+half pixels, bodies at 70% of the column pitch with a 1px floor, a 4% padded range,
+a left or right gutter, close polyline and area paths, the previous-close rule and
+the last-price tag — and `candleIndexAt` maps a finger to a column; all unit-tested.
+`components/candle-chart.tsx` measures itself, draws with `react-native-svg`, and
+owns the scrub gesture through the responder system, reporting the bar to the Chart
+tab's legend or showing it in the symbol page's tooltip card. `lib/quote-presentation.ts`
+derives the unit (`USD`, or a pair's quote asset), the change suffix (`today`, or `24h`
+for Binance's rolling change), the previous close and the range return. The header
+numbers stay the quote; the range return is the one derived figure and is labelled
+for the range it measures.
 
-The chart screen renders from the live collection rather than a snapshot taken at tap
-time, so a 30-second quote refresh reaches the header while the chart is open. Its price
-and change are the quote, not the drawn series: a period return computed from the visible
-candles would be a different number under the same label, and wrong on a partial first
-bar. Timeframes are 1D/1W/1M/3M/1Y/5Y, resolving to intervals both venues accept; a
-switch keeps the previous candles at 45% opacity instead of blanking the plot. Axis price
-precision follows the visible range and omits grouping separators, because six figures of
-an index and two decimals of a penny stock share one 56px gutter. The design spec is
-`design/DESIGN.md` "Native app chart screen"; the gallery page
-`design/gallery/components/native-chart-screen.html` carries the reference geometry.
+Symbol search (`api/search-api.ts`, `lib/use-symbol-search.ts`) reads the website's
+`/api/symbols/search` for stocks and indices and filters the Binance spot catalog from
+`/api/binance/tickers` on the device, one catalog per app session. A result the active
+collection already carries — matched through `getQuoteRequest`, so `^GSPC` finds the
+SPX row — charts that row; any other becomes a metadata-only asset with explicit
+venue routing, quoted by `lib/use-symbol-quote.ts` on the collection's 30-second
+cadence. Adding a searched symbol to a watchlist is not offered because the native
+app has no membership editing. Metro's preview proxy allowlists the two search GETs
+beside the quote and history paths. The design spec is `design/DESIGN.md` "Native
+app symbol page, Chart tab and chart sheets"; the gallery page
+`design/gallery/components/native-symbol-page.html` carries the reference geometry
+for both plots.
 
 The Expo web preview uses an allowlisted Metro proxy because the deployed API has
 no browser CORS allowance: quote and candle requests remain GET-only, while account requests
