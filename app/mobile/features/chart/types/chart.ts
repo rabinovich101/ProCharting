@@ -43,6 +43,12 @@ export type ChartSelection = { kind: 'interval'; id: IntervalId } | { kind: 'ran
 
 export type ChartStatus = 'loading' | 'ready' | 'empty' | 'error';
 
+/** The Chart tab's window onto the loaded series: first visible index and column count. */
+export type ChartViewport = { start: number; count: number };
+
+/** How the time axis is labelled: a clock intraday, a day within a year, months beyond it. */
+export type TimeLabelMode = 'clock' | 'day' | 'month';
+
 export type CandleDirection = 'up' | 'down';
 
 export type CandleShape = {
@@ -69,6 +75,8 @@ export type ChartLayout = {
   pitch: number;
   /** Start-anchored x of every price label. */
   axisLabelX: number;
+  /** Columns the plot is divided into; more than the drawn candles when panned past the end. */
+  columns: number;
   candles: CandleShape[];
   priceTicks: PriceTick[];
   timeTicks: TimeTick[];
@@ -78,5 +86,6 @@ export type ChartLayout = {
   areaPath: string;
   /** The previous-close rule, when the quote supplies one inside the drawn range. */
   reference: { y: number } | null;
-  lastPrice: { y: number; label: string; direction: CandleDirection } | null;
+  /** The series' last close: its rule when inside the range, its tag clamped to the axis. */
+  lastPrice: { y: number; label: string; direction: CandleDirection; inRange: boolean } | null;
 };

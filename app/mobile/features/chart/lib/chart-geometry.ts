@@ -6,6 +6,7 @@ import type {
   ChartLayout,
   ChartStyle,
   PriceTick,
+  TimeLabelMode,
   TimeTick,
   Timeframe,
 } from '../types/chart';
@@ -22,6 +23,11 @@ const RANGE_PAD_RATIO = 0.04;
 /** Price labels sit at the content inset on a left axis and 8px off the plot on a right one. */
 const LEFT_LABEL_INSET = 16;
 const RIGHT_LABEL_INSET = 8;
+/** Past this many days on screen, "18 Apr" no longer says which year; months and years do. */
+const MONTH_LABEL_SPAN_DAYS = 400;
+const DAY_MS = 86_400_000;
+/** Half the last-price tag's height; the tag clamps to the axis by this much. */
+const TAG_HALF_HEIGHT = 9;
 
 /**
  * Axis labels live in a fixed 56px gutter, so precision follows the visible range
@@ -48,6 +54,7 @@ const clockFormatter = new Intl.DateTimeFormat('en-US', {
 });
 const dateFormatter = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short' });
 const yearFormatter = new Intl.DateTimeFormat('en-US', { year: 'numeric' });
+const monthFormatter = new Intl.DateTimeFormat('en-US', { month: 'short' });
 
 function dayMonth(date: Date): string {
   const parts = dateFormatter.formatToParts(date);
@@ -61,9 +68,21 @@ function dayMonth(date: Date): string {
  * reads "Mar 29" or "29 Mar", and an axis whose label order moves with the device is an
  * axis whose label width moves with it too. Day-then-month is what the gallery draws.
  */
-export function formatAxisTime(time: number, intraday: boolean): string {
+export function formatAxisTime(time: number, mode: TimeLabelMode | boolean): string {
   const date = new Date(time);
-  return intraday ? clockFormatter.format(date) : dayMonth(date);
+  const resolved: TimeLabelMode = mode === true ? 'clock' : mode === false ? 'day' : mode;
+  if (resolved === 'clock') return clockFormatter.format(date);
+  if (resolved === 'month') return `${monthFormatter.format(date)} ${yearFormatter.format(date)}`;
+  return dayMonth(date);
+}
+
+/** Which label the visible span needs: the clock intraday, days inside a year, months past it. */
+export function timeLabelMode(candles: readonly Candle[], intraday: boolean): TimeLabelMode {
+  if (intraday) return 'clock';
+  const first = candles[0];
+  const last = candles[candles.length - 1];
+  if (!first || !last) return 'day';
+  return (last.time - first.time) / DAY_MS > MONTH_LABEL_SPAN_DAYS ? 'month' : 'day';
 }
 
 /** The scrub tooltip's timestamp: "9 Sep at 20:30" intraday, "9 Sep 2026" otherwise. */
@@ -86,6 +105,10 @@ export type ChartLayoutOptions = {
   reference?: number | null;
   /** The Chart tab's last-close tag; only a right axis has room for it. */
   lastPrice?: boolean;
+  /** The series' last close when the drawn candles are a window onto a longer series. */
+  lastClose?: number;
+  /** Columns to divide the plot into; defaults to the candle count. */
+  columns?: number;
 };
 
 /**
@@ -126,7 +149,8 @@ export function buildChartLayout(
     priceTicks.push({ y: Math.round(y(value)) + 0.5, label: formatAxisPrice(value, decimals) });
   }
 
-  const pitch = plotWidth / candles.length;
+  const columns = Math.max(candles.length, Math.round(options.columns ?? candles.length));
+  const pitch = plotWidth / columns;
   const bodyWidth = Math.max(1, pitch * BODY_RATIO);
   const centreOf = (index: number): number => plotLeft + pitch * (index + 0.5);
   const shapes: CandleShape[] = candles.map((candle, index) => {
@@ -168,15 +192,20 @@ export function buildChartLayout(
       ? { y: Math.round(y(options.reference)) + 0.5 }
       : null;
 
-  const lastPrice =
-    options.lastPrice && axisSide === 'right' && last
-      ? {
-          y: y(last.close),
-          label: formatAxisPrice(last.close, decimals),
-          direction: last.close < last.open ? ('down' as const) : ('up' as const),
-        }
-      : null;
+  let lastPrice: ChartLayout['lastPrice'] = null;
+  if (options.lastPrice && axisSide === 'right' && last) {
+    const close = options.lastClose ?? last.close;
+    const reference = options.lastClose === undefined ? last.open : last.close;
+    const inRange = close >= min && close <= max;
+    lastPrice = {
+      y: Math.min(TOP_PAD + plotHeight - TAG_HALF_HEIGHT, Math.max(TOP_PAD + TAG_HALF_HEIGHT, y(close))),
+      label: formatAxisPrice(close, decimals),
+      direction: close < reference ? 'down' : 'up',
+      inRange,
+    };
+  }
 
+  const mode = timeLabelMode(candles, options.timeframe.intraday);
   const timeTicks: TimeTick[] = [];
   for (let index = 0; index < TIME_TICKS; index += 1) {
     const at = Math.floor((candles.length - 1) * (index / (TIME_TICKS - 1)));
@@ -184,7 +213,7 @@ export function buildChartLayout(
     if (!candle) continue;
     timeTicks.push({
       x: Math.min(plotLeft + plotWidth, Math.max(plotLeft, centreOf(at))),
-      label: formatAxisTime(candle.time, options.timeframe.intraday),
+      label: formatAxisTime(candle.time, mode),
       anchor: index === 0 ? 'start' : index === TIME_TICKS - 1 ? 'end' : 'middle',
     });
   }
@@ -196,6 +225,7 @@ export function buildChartLayout(
     topPad: TOP_PAD,
     pitch,
     axisLabelX: axisSide === 'left' ? LEFT_LABEL_INSET : plotWidth + RIGHT_LABEL_INSET,
+    columns,
     candles: shapes,
     priceTicks,
     timeTicks,
@@ -216,4 +246,10 @@ export function candleIndexAt(layout: ChartLayout, x: number): number {
   if (count === 0) return 0;
   const column = Math.floor((x - layout.plotLeft) / layout.pitch);
   return Math.min(count - 1, Math.max(0, column));
+}
+
+/** Where a finger sits across the plot, 0 at the left edge to 1 at the right, clamped. */
+export function plotFraction(layout: ChartLayout, x: number): number {
+  if (layout.plotWidth <= 0) return 0;
+  return Math.min(1, Math.max(0, (x - layout.plotLeft) / layout.plotWidth));
 }

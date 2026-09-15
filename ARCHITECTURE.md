@@ -317,8 +317,18 @@ half pixels, bodies at 70% of the column pitch with a 1px floor, a 4% padded ran
 a left or right gutter, close polyline and area paths, the previous-close rule and
 the last-price tag — and `candleIndexAt` maps a finger to a column; all unit-tested.
 `components/candle-chart.tsx` measures itself, draws with `react-native-svg`, and
-owns the scrub gesture through the responder system, reporting the bar to the Chart
-tab's legend or showing it in the symbol page's tooltip card. `lib/quote-presentation.ts`
+owns the gestures through the responder system. It has two interactions: `scrub`
+(the symbol page) turns any drag into the crosshair, shown in a tooltip card; `navigate`
+(the Chart tab) keeps a `ChartViewport` — a `{start, count}` window over the 500 loaded
+bars, opening on the newest 150 — that one finger pans and two fingers pinch around
+their focal column, while a finger held 350ms without moving becomes the crosshair and
+reads the bar into the legend. The window math is pure in `lib/chart-viewport.ts`
+(clamped to the series on the left, allowed past the last bar on the right with five
+bars kept, ten bars to the whole series on a pinch) and the geometry takes `columns`
+and `lastClose` so a window past the end keeps its pitch and the last-price tag stays
+on the axis, clamped, with its rule drawn only while the price is inside the range.
+Past 400 days on screen the time axis labels months and years. Older history beyond
+the 500 loaded bars is not paged in yet. `lib/quote-presentation.ts`
 derives the unit (`USD`, or a pair's quote asset), the change suffix (`today`, or `24h`
 for Binance's rolling change), the previous close and the range return. The header
 numbers stay the quote; the range return is the one derived figure and is labelled

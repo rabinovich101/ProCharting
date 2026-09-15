@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   CHART_BARS,
   CHART_INTERVALS,
+  CHART_VISIBLE_BARS,
   CHART_RANGES,
   DEFAULT_INTERVAL,
   DEFAULT_RANGE,
@@ -58,6 +59,12 @@ test('year to date counts calendar days for a pair and trading days for a stock'
   assert.equal(resolveRange('YTD', 'stocks', now).limit, 41);
   // New Year's Day itself still asks for two bars, so the plot can draw.
   assert.equal(yearToDateBars('binance', Date.UTC(2026, 0, 1, 1)), 2);
+});
+
+test('the Chart tab loads more than it shows, so there is history to pan into', () => {
+  assert.equal(CHART_BARS, 500);
+  assert.equal(CHART_VISIBLE_BARS, 150);
+  assert.ok(CHART_VISIBLE_BARS < CHART_BARS && CHART_BARS <= 1000);
 });
 
 test('an interval asks for the Chart tab bar count under its endpoint name', () => {

@@ -8901,3 +8901,70 @@ the bottom over 5-6 rows — filled triangles pointing up, at the crossover bars
 Not covered: the anchor for an oscillator study is untested against a real oscillator
 pane's autoscale. A shape whose series is an oscillator value near the pane edge may sit
 partly outside the visible band.
+# 2026-09-15 — Mobile Chart tab: pan, pinch and long-press, as the recording moves the chart
+
+Follow-up to #437. The user: "check again the video how i moving the chart with my fingers.
+i need it able to move the chart". Frames 30–40s of the recording drag the Chart tab through
+history, run past the last bar into empty space, and pinch out until the axis reads years.
+Our Chart tab only scrubbed.
+
+## Checklist
+
+- [x] `lib/chart-viewport.ts`: pure window math — opening window, pan with right-side
+      overscroll (five bars kept), pinch around the focal column (10 bars … the series)
+- [x] `lib/chart-geometry.ts`: `columns` (pitch from the window, not the drawn bars),
+      `lastClose` (tag clamped to the axis, rule only in range), month-year labels past 400 days
+- [x] `candle-chart.tsx`: `interaction="navigate"` — hold → crosshair, drag → pan, two
+      fingers → pinch; the symbol page keeps drag-to-scrub
+- [x] `timeframes.ts`: load 500 bars, show 150
+- [x] Gallery `?view=chart&bars=500` + DESIGN.md gestures/time-axis promotion
+- [x] Unit tests (viewport, geometry, timeframes); Playwright: mouse pan, CDP two-finger pinch,
+      long-press legend readout
+- [x] iOS Release build still runs; ARCHITECTURE.md, README, docs synced
+- [x] Commit, push, PR, merge, clean
+
+## Review
+
+**What moves now.** The Chart tab loads 500 bars and opens on the newest 150. One finger
+drags the window — right for older bars, left past the last bar into empty space with five
+bars kept, exactly the recording's over-scroll — and two fingers pinch it around their
+focal column between ten bars and everything loaded. A finger held 350ms without moving
+becomes the crosshair and reads the bar into the legend, so a press reads and a drag moves,
+never both. Panned away from the end the last-price tag stays on the axis, clamped, with
+its dotted rule only while the price is inside the range; past 400 days on screen the axis
+reads *Apr 2024* instead of *18 Apr*. The symbol page keeps drag-to-scrub; its range row is
+how that plot moves.
+
+**Shape of the change.** Window math is pure in `chart-viewport.ts` (`initialViewport`,
+`panViewport`, `pinchViewport`, `clampViewport` with an `overscroll` flag only the pan
+sets); the geometry takes `columns` (pitch from the window, not the drawn bars) and
+`lastClose`; the chart component grew an `interaction` prop and a small gesture state
+machine — hold → pan | scrub, two touches → pinch — over the responder system, with
+`onResponderStart` catching the second finger.
+
+**Found on the way.**
+- On the web the browser's own pinch-zoom takes two fingers before the responder sees
+  them and rescales the page under the gesture; the plot now carries `touch-action: none`
+  (a web style react-native-web forwards but React Native's types do not know).
+- The responder is granted on the first finger only; the second arrives through
+  `onResponderStart`, which is where the pinch's real starting spread comes from.
+- A pinch that could overscroll pushed the whole series off the right edge when zooming
+  out near the end; overscroll is a pan affordance now, a pinch keeps the last bar on screen.
+- The gesture start had waited on `measureInWindow`; a move arriving first was dropped.
+  Both the scrub and the pinch start synchronously now and the origin is measured on layout.
+- The screens slide in, so a plot box read the instant it exists still moves; the gesture
+  specs wait for two equal reads (`settledBox`) before aiming a press. That was the
+  intermittent "no tooltip" failure.
+
+**Verified.** `pnpm typecheck`, `pnpm lint`, 107 node tests (10 new), 40 Playwright specs
+(3 new: mouse pan with over-scroll, CDP two-finger pinch in and out with the month axis,
+long-press legend readout) — the four gesture specs also run 4× each without a failure.
+Gallery `?view=chart&bars=500` draws the month-year axis with no console errors.
+iOS 26 simulator, Release build against production: the Chart tab opens on the newest 150
+of 500 daily BABA bars (Feb–Sep) with the 109.34 tag — reached by temporarily booting into
+the route and reverted before commit. No tap path exists on this machine, so the finger
+gestures themselves are proven on the web build (Playwright mouse pan, CDP two-finger
+pinch, long press) and by the pure viewport tests, not on the simulator.
+
+**Not done.** Older history beyond the 500 loaded bars is not paged in when the window
+reaches the first bar; a double-tap reset is not offered.

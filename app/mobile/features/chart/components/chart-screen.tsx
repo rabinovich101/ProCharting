@@ -10,7 +10,12 @@ import { quoteStatusLabel } from '../../watchlist/lib/quote-status';
 import { formatChange, formatPercent, formatPrice } from '../../watchlist/lib/watchlist-selectors';
 import type { WatchlistAsset } from '../../watchlist/types/watchlist';
 import type { SymbolSearchResult } from '../api/search-api';
-import { DEFAULT_INTERVAL, resolveSelection, selectionIntervalLabel } from '../lib/timeframes';
+import {
+  CHART_VISIBLE_BARS,
+  DEFAULT_INTERVAL,
+  resolveSelection,
+  selectionIntervalLabel,
+} from '../lib/timeframes';
 import { useCandles } from '../lib/use-candles';
 import type { Candle, ChartSelection, ChartStyle } from '../types/chart';
 import { CandleChart } from './candle-chart';
@@ -91,6 +96,8 @@ export function ChartScreen({
           axisSide="right"
           decimals={asset.decimals}
           showLastPrice
+          interaction="navigate"
+          visibleBars={CHART_VISIBLE_BARS}
           onScrub={handleScrub}
         />
         <View style={styles.legend} pointerEvents="none">

@@ -49,8 +49,10 @@ export const INTERVAL_GROUPS: readonly { title: string; ids: readonly IntervalId
 
 export const DEFAULT_INTERVAL: IntervalId = '1D';
 
-/** Bars the Chart tab asks for at any interval: about 2.3px a column on a 402px phone. */
-export const CHART_BARS = 150;
+/** Bars the Chart tab loads at any interval; panning and pinching move a window over them. */
+export const CHART_BARS = 500;
+/** The window the Chart tab opens with: about 2.3px a column on a 402px phone. */
+export const CHART_VISIBLE_BARS = 150;
 
 const WEEKDAYS_PER_YEAR = 261;
 const TRADING_DAYS_PER_YEAR = 252;
