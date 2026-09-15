@@ -2738,6 +2738,20 @@ export interface VolumeSupportResistanceLevel {
   fibConfluence: number;
   firstIndex: number;
   lastIndex: number;
+  /**
+   * The band's share of every dollar traded in the window. Unlike `score`'s turnover term this is
+   * an absolute fraction rather than a ratio to the busiest level here, so it is comparable
+   * between symbols and between timeframes -- which is what the zone layer ranks on.
+   */
+  volumeShare: number;
+  /** Share of the window's bars that entered the band at all. */
+  occupancy: number;
+  /** Bars since the band was last visited. */
+  restBars: number;
+  /** Closes straight through the band per touch. A zone price slices through is not a level. */
+  failureRate: number;
+  /** The most decisive departure from the band after a touch, in ATR. */
+  rejection: number;
 }
 
 export interface VolumeSupportResistanceOptions {
@@ -3073,10 +3087,23 @@ export const calculateVolumeSupportResistance = (
     let previousTouch = -Infinity;
     let firstVisit = -1;
     let lastVisit = -1;
+    let barsInBand = 0;
+    let closesThrough = 0;
 
     for (let index = 0; index < barCount; index += 1) {
       const candle = window[index];
+      // A close on each side of the band on consecutive bars is price cutting straight through it.
+      if (index > 0) {
+        const previousClose = window[index - 1].close;
+        if (
+          (previousClose < bandBottom && candle.close > bandTop) ||
+          (previousClose > bandTop && candle.close < bandBottom)
+        ) {
+          closesThrough += 1;
+        }
+      }
       if (candle.high < bandBottom || candle.low > bandTop) continue;
+      barsInBand += 1;
 
       // Turnover that actually traded inside the band, prorated by how much of the bar's range
       // overlaps it, so one wide-range bar cannot donate its full volume to every level it spans.
@@ -3122,8 +3149,17 @@ export const calculateVolumeSupportResistance = (
       fibConfluence,
       firstVisit,
       lastVisit,
+      barsInBand,
+      closesThrough,
     };
   });
+
+  // Denominator for the absolute volume share. Bar turnover is priced at the bar's midpoint so a
+  // level's share is not inflated simply by sitting high on a chart that has trended a long way.
+  const windowTurnover = window.reduce(
+    (total, candle) => total + barTurnover(candle, (candle.high + candle.low) / 2),
+    0,
+  );
 
   const maxTurnover = measured.reduce((peak, level) => Math.max(peak, level.turnover), 0);
   const floorScore = clampValue(Math.round(minScore), 1, 10);
@@ -3154,6 +3190,11 @@ export const calculateVolumeSupportResistance = (
         fibConfluence: level.fibConfluence,
         firstIndex: offset + level.firstVisit,
         lastIndex,
+        rejection: level.rejection,
+        volumeShare: windowTurnover > 0 ? level.turnover / windowTurnover : 0,
+        occupancy: barCount > 0 ? level.barsInBand / barCount : 0,
+        restBars: barCount - 1 - level.lastVisit,
+        failureRate: level.touches > 0 ? level.closesThrough / level.touches : 0,
       };
     })
     .filter((level) => level.score >= floorScore)

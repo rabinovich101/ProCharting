@@ -5,15 +5,25 @@ import {
   type Candle,
 } from './indicators.ts';
 import {
+  SCANNER_VOLUME_LEVEL_FIELDS,
   SCANNER_VOLUME_LEVEL_TIERS,
   scannerLevelColumn,
   scannerVolumeLevelColumn,
   scannerVolumeLevelScoreColumn,
+  scannerVolumeLevelTierMask,
+  scannerVolumeZoneColumn,
+  scannerVolumeZoneScoreColumn,
+  scannerVolumeZoneTierColumn,
   scannerMultiTimeframeLevelColumn,
   type ScannerLevelRequest,
   type ScannerVolumeLevelRequest,
   type ScannerMultiTimeframeLevelRequest,
 } from './query.ts';
+import {
+  VOLUME_SR_ZONE_DEFAULTS,
+  calculateVolumeSupportResistanceZones,
+  strongestVolumeZone,
+} from './volume-support-resistance-zones.ts';
 import {
   aggregateSupportResistanceCandles,
   calculateSupportResistanceSeries,
@@ -152,6 +162,38 @@ export const scannerVolumeLevelSnapshotValues = (daily: Candle[]): Record<string
       ),
     {},
   );
+
+/**
+ * The strongest S/R Vol zone on each side, and how strong it is.
+ *
+ * One level set for the whole symbol rather than one per timeframe: the three tiers are merged
+ * into shared zones, so a chip's answer no longer moves when its timeframe does. Pass the
+ * complete daily history -- the monthly aggregation needs years of it before it can confirm
+ * anything, and the engine bounds its own window from there.
+ */
+export const scannerVolumeZoneSnapshotValues = (daily: Candle[]): Record<string, number> => {
+  const zones = calculateVolumeSupportResistanceZones(daily, {
+    pivotBars: VOLUME_SR_ZONE_DEFAULTS.pivotBars,
+    mergePercent: VOLUME_SR_ZONE_DEFAULTS.mergePercent,
+    maxLevels: VOLUME_SR_ZONE_DEFAULTS.maxLevels,
+    minScore: VOLUME_SR_ZONE_DEFAULTS.minScore,
+    lookbackBars: VOLUME_SR_ZONE_DEFAULTS.lookbackBars,
+    fibWeight: VOLUME_SR_ZONE_DEFAULTS.fibWeightPercent / 100,
+    zoneMergePercent: VOLUME_SR_ZONE_DEFAULTS.zoneMergePercent,
+  });
+  const values: Record<string, number> = {};
+  for (const field of SCANNER_VOLUME_LEVEL_FIELDS) {
+    const zone = strongestVolumeZone(
+      zones,
+      field === 'srVolumeResistanceDistance' ? 'resistance' : 'support',
+    );
+    if (!zone) continue;
+    values[scannerVolumeZoneColumn(field)] = zone.price;
+    values[scannerVolumeZoneScoreColumn(field)] = zone.score;
+    values[scannerVolumeZoneTierColumn(field)] = scannerVolumeLevelTierMask(zone.tiers);
+  }
+  return values;
+};
 
 /** Latest Pine valuewhen levels, evaluated on the complete available source-timeframe history. */
 export const scannerMultiTimeframeLevelValues = (

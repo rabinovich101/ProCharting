@@ -73,7 +73,9 @@ import {
   scannerVolumeLevelStrengthColumn,
   scannerVolumeLevelStrengthSort,
   scannerVolumeLevelTier,
-  SCANNER_VOLUME_LEVEL_TIERS,
+  SCANNER_VOLUME_LEVEL_STRENGTH_DEFAULT,
+  SCANNER_VOLUME_LEVEL_STRENGTHS,
+  scannerVolumeLevelStrengthFloor,
   type ScannerVolumeLevelTier,
   normalizeScannerSort,
   parseScannerNumber,
@@ -133,8 +135,7 @@ import {
   INDICATOR_SHORT_LABELS,
   INDICATOR_TIMEFRAME_LABELS,
   INDICATOR_TIMEFRAME_SUMMARIES,
-  VOLUME_LEVEL_TIER_LABELS,
-  VOLUME_LEVEL_TIER_SUMMARIES,
+  VOLUME_LEVEL_STRENGTH_LABELS,
   MACD_DIVERGENCE_HINTS,
   MACD_DIVERGENCE_SIGNAL_LABELS,
   PRICE_TARGETS,
@@ -150,6 +151,7 @@ import {
   filterInputUnit,
   matchingPresetId,
   levelParametersSummary,
+  volumeLevelStrengthSummary,
   movingAveragePresets,
   operatorLabel,
   percentSummary,
@@ -237,6 +239,10 @@ function ScannerWorkspace() {
   const [editingLine, setEditingLine] = useState('');
   const [editingTimeframe, setEditingTimeframe] = useState<ScannerIndicatorTimeframe>(
     SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+  );
+  /** The lowest S/R Vol zone strength the chip accepts, 1-10. */
+  const [editingMinStrength, setEditingMinStrength] = useState(
+    String(SCANNER_VOLUME_LEVEL_STRENGTH_DEFAULT),
   );
   const [editingTarget, setEditingTarget] = useState<ScannerFilterTarget>('value');
   const [editingTargetLength, setEditingTargetLength] = useState('');
@@ -794,6 +800,14 @@ function ScannerWorkspace() {
         (existing?.timeframe as ScannerIndicatorTimeframe | undefined) ??
           SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
       );
+      // A chip saved against the old tier floor reopens on the strength that floor stood for.
+      setEditingMinStrength(
+        String(
+          existing && isScannerVolumeLevelField(field)
+            ? scannerVolumeLevelStrengthFloor(existing)
+            : SCANNER_VOLUME_LEVEL_STRENGTH_DEFAULT,
+        ),
+      );
     } else {
       setEditingLength('');
       setEditingLength2('');
@@ -987,11 +1001,14 @@ function ScannerWorkspace() {
         ? { length: editingLength, length2: editingLength2, timeframe: editingTimeframe }
         : isScannerMultiTimeframeLevelField(editingField)
           ? { length: editingLength.trim(), timeframe: editingTimeframe }
-          : isScannerVolumeLevelField(editingField) || isScannerTrendlineLevelField(editingField)
+          : isScannerVolumeLevelField(editingField)
+            ? // A zone is derived from all three timeframes at once, so the chip has no
+              // timeframe left to carry -- only how strong a zone it will accept.
+              { minStrength: editingMinStrength }
+            : isScannerTrendlineLevelField(editingField)
             ? {
                 timeframe: editingTimeframe,
-                ...(isScannerTrendlineLevelField(editingField) &&
-                editingExistingFilter?.trendlineOptions
+                ...(editingExistingFilter?.trendlineOptions
                   ? { trendlineOptions: editingExistingFilter.trendlineOptions }
                   : {}),
               }
@@ -1230,7 +1247,7 @@ function ScannerWorkspace() {
         label,
         levelParametersSummary(filter),
         isScannerVolumeLevelField(filter.field)
-          ? VOLUME_LEVEL_TIER_SUMMARIES[scannerVolumeLevelTier(filter)]
+          ? volumeLevelStrengthSummary(filter)
           : INDICATOR_TIMEFRAME_SUMMARIES[scannerLevelTimeframe(filter)],
         suffix,
       ]
@@ -1263,7 +1280,7 @@ function ScannerWorkspace() {
       .filter(isScannerLevelFilterActive)
       .flatMap((filter): ScannerTableColumn[] => {
         const timeframe = isScannerVolumeLevelField(filter.field)
-          ? VOLUME_LEVEL_TIER_SUMMARIES[scannerVolumeLevelTier(filter)]
+          ? volumeLevelStrengthSummary(filter)
           : INDICATOR_TIMEFRAME_SUMMARIES[scannerLevelTimeframe(filter)];
         const distance: ScannerTableColumn = {
           key: filter.field as ScannerLevelField,
@@ -2040,17 +2057,15 @@ function ScannerWorkspace() {
                       {isScannerVolumeLevelField(editingField) && (
                         <div className={styles.indicatorParameters} aria-label="S/R Vol parameters">
                           <label className={styles.parameterField}>
-                            <span>Level strength</span>
+                            <span>Min strength</span>
                             <select
-                              aria-label="Level strength"
-                              value={editingTimeframe}
-                              onChange={(event) =>
-                                setEditingTimeframe(event.target.value as ScannerVolumeLevelTier)
-                              }
+                              aria-label="Min strength"
+                              value={editingMinStrength}
+                              onChange={(event) => setEditingMinStrength(event.target.value)}
                             >
-                              {SCANNER_VOLUME_LEVEL_TIERS.map((tier) => (
-                                <option key={tier} value={tier}>
-                                  {VOLUME_LEVEL_TIER_LABELS[tier]}
+                              {SCANNER_VOLUME_LEVEL_STRENGTHS.map((strength: number) => (
+                                <option key={strength} value={String(strength)}>
+                                  {VOLUME_LEVEL_STRENGTH_LABELS[strength]}
                                 </option>
                               ))}
                             </select>
@@ -2568,22 +2583,26 @@ function ScannerWorkspace() {
                           )}
                           {isScannerVolumeLevelField(editingField) && (
                             <p className={styles.numericHint}>
-                              Distance from the last price to the nearest volume-scored{' '}
+                              Distance from the last price to the <strong>strongest</strong>{' '}
+                              volume-scored{' '}
                               {isScannerResistanceLevelField(editingField)
                                 ? 'resistance above'
                                 : 'support below'}{' '}
-                              the last bar. Levels are drawn on daily, weekly and monthly bars with
-                              the built-in S/R Vol defaults and ranked by strength: a monthly level
-                              outranks a weekly one, a weekly level a daily one, and inside a
-                              timeframe the indicator&apos;s own 1-10 score decides.{' '}
-                              {editingTimeframe === '1M'
-                                ? 'Only monthly levels count here.'
-                                : editingTimeframe === '1W'
-                                  ? 'Weekly and monthly levels count here; daily ones are ignored.'
-                                  : 'Every level counts here; raise the strength to keep only the stronger ones.'}{' '}
-                              Positive means the level is still ahead; negative means price already
-                              crossed it. The results show each match&apos;s level strength, M8
-                              being a monthly level rated 8.
+                              the last bar — not the nearest one. Daily, weekly and monthly levels
+                              are all derived from the same daily history and merged into one set
+                              of zones, so the answer does not change with the timeframe you are
+                              looking at, and each zone is rated 1-10 on one scale across the whole
+                              market.{' '}
+                              {Number(editingMinStrength) <= SCANNER_VOLUME_LEVEL_STRENGTH_DEFAULT
+                                ? 'Every zone counts here; raise the minimum strength to screen out the weak ones.'
+                                : `Symbols whose strongest ${
+                                    isScannerResistanceLevelField(editingField)
+                                      ? 'resistance'
+                                      : 'support'
+                                  } rates below ${editingMinStrength} are excluded.`}{' '}
+                              Positive means the zone is still ahead; negative means price already
+                              crossed it. The results show each match&apos;s strength, 8 DWM being
+                              a zone rated 8 that all three timeframes found.
                             </p>
                           )}
                           {isScannerTrendlineLevelField(editingField) && (

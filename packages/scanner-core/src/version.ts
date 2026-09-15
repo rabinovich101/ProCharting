@@ -16,14 +16,25 @@
  * nobody. The bump is what asks the worker to enrich every row, and listing the previous version
  * as compatible is what keeps the universe answering from the old rows while it does.
  */
-export const SCANNER_ALGO_VERSION = 'scanner-v8';
+export const SCANNER_ALGO_VERSION = 'scanner-v9';
 
 /**
- * V4/V5 add or correct price extremes, V6 adds oscillator keys, V7 adds default SNR levels, and
- * V8 adds the weekly and monthly S/R Vol tiers and their scores. A reader can serve
- * an older row throughout the rebuild -- it simply lacks whatever that version had not computed yet.
+ * V4/V5 add or correct price extremes, V6 adds oscillator keys, V7 adds default SNR levels, V8
+ * adds the weekly and monthly S/R Vol tiers and their scores, and V9 adds the merged S/R Vol
+ * zones that replace them. A reader can serve an older row throughout the rebuild -- it simply
+ * lacks whatever that version had not computed yet.
  */
 export const scannerCompatibleAlgoVersions = (algoVersion: string): readonly string[] => {
+  if (algoVersion === 'scanner-v9')
+    return [
+      'scanner-v9',
+      'scanner-v8',
+      'scanner-v7',
+      'scanner-v6',
+      'scanner-v5',
+      'scanner-v4',
+      'scanner-v3',
+    ];
   if (algoVersion === 'scanner-v8')
     return ['scanner-v8', 'scanner-v7', 'scanner-v6', 'scanner-v5', 'scanner-v4', 'scanner-v3'];
   if (algoVersion === 'scanner-v7')
@@ -43,6 +54,7 @@ export const scannerCompatibleAlgoVersions = (algoVersion: string): readonly str
  * rebuild does not require -- only rows predating the correction have to be held back.
  */
 export const SCANNER_ACCURATE_EXTREME_VERSIONS: readonly string[] = [
+  'scanner-v9',
   'scanner-v8',
   'scanner-v7',
   'scanner-v6',

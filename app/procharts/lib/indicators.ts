@@ -167,7 +167,6 @@ import {
   calculateSupertrendSeries,
   calculateTwapValues,
   calculateVolatilityStopSeries,
-  calculateVolumeSupportResistance,
   calculateVwapValues,
   calculateZigZagSeries,
   changeValues,
@@ -207,6 +206,11 @@ import {
   calculateMultiTimeframeSupportResistance,
   type SupportResistanceTimeframe,
 } from '../../../packages/scanner-core/src/multi-timeframe-support-resistance.ts';
+import {
+  VOLUME_SR_ZONE_DEFAULTS,
+  VOLUME_SR_ZONE_TIER_INITIALS,
+  calculateVolumeSupportResistanceZones,
+} from '../../../packages/scanner-core/src/volume-support-resistance-zones.ts';
 import { runProScriptIndicator } from './strategy';
 
 export interface IndicatorSeriesContext {
@@ -773,8 +777,15 @@ export const computeIndicatorSeries = (
       };
     }
 
+    // Anchored to the daily history, never to the chart's own bars: every window this indicator
+    // measures is counted in bars, so a 300-bar lookback is twelve days on 1h and 5.7 years on
+    // 1w, and the two timeframes agreed on only 23% of their levels. The zones below are the
+    // same prices on every timeframe.
     case 'vwsr': {
-      const levels = calculateVolumeSupportResistance(candles, {
+      const daily = context?.supportResistanceSources?.['1D'];
+      if (!daily || daily.length === 0) return { lines: [], noData: true };
+
+      const zones = calculateVolumeSupportResistanceZones(daily, {
         pivotBars: period,
         mergePercent: percent,
         maxLevels: period2,
@@ -782,40 +793,52 @@ export const computeIndicatorSeries = (
         lookbackBars: period4,
         // Dialled as a percentage in the settings; 0 turns Fibonacci confirmation off.
         fibWeight: sanitizeFloat(settings.multiplier, defaults.multiplier ?? 30, 0, 100) / 100,
+        zoneMergePercent: VOLUME_SR_ZONE_DEFAULTS.zoneMergePercent,
       });
-      if (levels.length === 0) return { lines: [], noData: true };
+      if (zones.length === 0) return { lines: [], noData: true };
 
       const lines: IndicatorLineSeries[] = [];
       const markers: IndicatorMarker[] = [];
+      // Zones are timed in daily bars, so the chart resolves each one to its own first bar at or
+      // after that instant. A zone older than the loaded chart history starts at the left edge.
+      const firstIndexAtOrAfter = (time: number): number => {
+        const found = candles.findIndex((candle) => candle.time >= time);
+        return found < 0 ? candles.length : found;
+      };
 
-      levels.forEach((level) => {
-        const levelColor = level.kind === 'resistance' ? color : secondaryColor;
-        const initial = level.kind === 'resistance' ? 'R' : 'S';
-        // A trailing dot marks a level Fibonacci independently agrees with.
-        const confirmed = level.fibConfluence >= SR_FIB_CONFIRMED ? '·' : '';
-        // A level is never drawn before the swing that formed it.
+      zones.forEach((zone) => {
+        const zoneColor = zone.kind === 'resistance' ? color : secondaryColor;
+        const initial = zone.kind === 'resistance' ? 'R' : 'S';
+        // A trailing dot marks a zone Fibonacci independently agrees with.
+        const confirmed = zone.fibConfluence >= SR_FIB_CONFIRMED ? '·' : '';
+        // Which timeframes independently found it, which is what the score's confluence lift
+        // rewards and the only part of the rating a trader cannot read off the line's position.
+        const tiers = zone.tiers.map((tier) => VOLUME_SR_ZONE_TIER_INITIALS[tier]).join('');
+        const start = firstIndexAtOrAfter(zone.firstTime);
+        if (start >= candles.length) return;
+        // A zone is never drawn before the structure that formed it.
         const values: Series = emptySeries(candles.length);
-        for (let index = level.firstIndex; index < candles.length; index += 1) {
-          values[index] = level.price;
+        for (let index = start; index < candles.length; index += 1) {
+          values[index] = zone.price;
         }
 
         lines.push({
-          label: `${initial}${level.score}${confirmed}`,
-          color: levelColor,
+          label: `${initial}${zone.score}${confirmed} ${tiers}`,
+          color: zoneColor,
           values,
-          lineWidth: level.score >= 8 ? 3 : level.score >= 5 ? 2 : 1,
+          lineWidth: zone.score >= 8 ? 3 : zone.score >= 5 ? 2 : 1,
         });
         markers.push({
-          index: level.lastIndex,
-          price: level.price,
+          index: Math.max(start, Math.min(firstIndexAtOrAfter(zone.lastTime), candles.length - 1)),
+          price: zone.price,
           shape: 'label',
-          color: levelColor,
-          text: `${initial} ${level.score}${confirmed}`,
-          position: level.kind === 'resistance' ? 'above' : 'below',
+          color: zoneColor,
+          text: `${initial} ${zone.score}${confirmed} ${tiers}`,
+          position: zone.kind === 'resistance' ? 'above' : 'below',
         });
       });
 
-      return { lines, markers };
+      return lines.length === 0 ? { lines: [], noData: true } : { lines, markers };
     }
 
     // Faithful port of LuxAlgo "Support and Resistance Levels with Breaks" (Pine v4).
@@ -2892,7 +2915,8 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     id: 'sr-volume',
     name: 'Support & Resistance (Volume)',
     shortName: 'S/R Vol',
-    description: 'Volume-scored support and resistance rated 1-10, confirmed by Fibonacci',
+    description:
+      'Daily, weekly and monthly volume zones merged into one set, rated 1-10 on every timeframe',
     category: 'Trend',
     pane: 'price',
     formula: 'vwsr',
@@ -3504,9 +3528,9 @@ const SETTING_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Record<string, s
   },
   vwsr: {
     period: 'Pivot lookback bars',
-    period2: 'Max levels',
-    period3: 'Min score',
-    period4: 'History bars',
+    period2: 'Max zones',
+    period3: 'Min strength',
+    period4: 'History bars per timeframe',
     percent: 'Merge distance %',
     multiplier: 'Fib confirmation %',
   },

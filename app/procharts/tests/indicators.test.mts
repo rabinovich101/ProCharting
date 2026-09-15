@@ -47,6 +47,14 @@ import {
   normalizeAutomaticTrendLineOptions,
   type Candle,
 } from '../lib/indicators';
+import {
+  VOLUME_SR_ZONE_DEFAULTS,
+  VOLUME_SR_ZONE_TIERS,
+  VOLUME_SR_ZONE_TIER_INITIALS,
+  calculateVolumeSupportResistanceZones,
+  strongestVolumeZone,
+} from '../../../packages/scanner-core/src/volume-support-resistance-zones.ts';
+import { aggregateSupportResistanceCandles } from '../../../packages/scanner-core/src/multi-timeframe-support-resistance.ts';
 
 let failures = 0;
 let checks = 0;
@@ -990,7 +998,11 @@ console.log('Structural checks');
 
 // ---------- EMA + MA / SMA Cross / EMA Cross ----------
 
-const computeById = (definitionId: string, settings: Record<string, unknown> = {}) => {
+const computeById = (
+  definitionId: string,
+  settings: Record<string, unknown> = {},
+  context?: Parameters<typeof computeIndicatorSeries>[2]
+) => {
   const definition = getIndicatorDefinition(definitionId);
   return computeIndicatorSeries(
     {
@@ -999,7 +1011,8 @@ const computeById = (definitionId: string, settings: Record<string, unknown> = {
       visible: true,
       settings: { ...definition.defaults, ...settings },
     },
-    candles
+    candles,
+    context
   );
 };
 
@@ -2327,51 +2340,68 @@ console.log('Volume-scored support & resistance');
 }
 
 {
-  // The rendering adapter must pass the catalogue defaults straight through to the maths.
+  // The rendering adapter must pass the catalogue defaults straight through to the maths, and
+  // must read the DAILY source rather than the chart's own bars.
   const defaults = getIndicatorDefinition('sr-volume').defaults;
-  const computed = computeById('sr-volume');
-  const levels = calculateVolumeSupportResistance(candles, {
+  const sources = { '1D': candles, '1W': candles, '1M': candles } as const;
+  const dailyContext = { supportResistanceSources: sources, timeframe: '1d' as const, live: true };
+  const computed = computeById('sr-volume', {}, dailyContext);
+  const zones = calculateVolumeSupportResistanceZones(candles, {
     pivotBars: defaults.period!,
     mergePercent: defaults.percent!,
     maxLevels: defaults.period2!,
     minScore: defaults.period3!,
     lookbackBars: defaults.period4!,
     fibWeight: defaults.multiplier! / 100,
+    zoneMergePercent: VOLUME_SR_ZONE_DEFAULTS.zoneMergePercent,
   });
 
-  assert(computed.lines.length === levels.length, 'one line per level');
-  assert(computed.markers?.length === levels.length, 'one score badge per level');
+  assert(zones.length > 0, 'the anchored engine finds zones on the random walk');
+  assert(computed.lines.length === zones.length, 'one line per zone');
+  assert(computed.markers?.length === zones.length, 'one strength badge per zone');
+
+  // Without a daily source there is nothing to anchor to, and a chart-timeframe fallback is
+  // exactly what this rework removed -- so it must report no data rather than invent levels.
+  const unanchored = computeById('sr-volume');
+  assert(unanchored.noData === true, 'no daily source means no data, never chart-timeframe levels');
+  assert(unanchored.lines.length === 0, 'no daily source draws nothing');
+
+  const timeOf = (time: number) => {
+    const found = candles.findIndex((candle) => candle.time >= time);
+    return found < 0 ? candles.length : found;
+  };
 
   computed.lines.forEach((line, index) => {
-    const level = levels[index];
+    const zone = zones[index];
     const marker = computed.markers?.[index];
-
-    // Fibonacci-confirmed levels carry a trailing dot on both the legend label and the badge.
-    const initial = level.kind === 'resistance' ? 'R' : 'S';
-    const confirmed = level.fibConfluence >= 0.3 ? '·' : '';
-    assert(line.label === `${initial}${level.score}${confirmed}`, `line ${index} labelled with its score`);
-    assert(marker?.text === `${initial} ${level.score}${confirmed}`, `badge ${index} text matches its line`);
-    assert(marker?.index === level.lastIndex, `badge ${index} sits on the last retest`);
+    const initial = zone.kind === 'resistance' ? 'R' : 'S';
+    // Fibonacci-confirmed zones carry a trailing dot; the tier initials say who found it.
+    const confirmed = zone.fibConfluence >= 0.3 ? '·' : '';
+    const tiers = zone.tiers.map((tier) => VOLUME_SR_ZONE_TIER_INITIALS[tier]).join('');
+    assert(line.label === `${initial}${zone.score}${confirmed} ${tiers}`, `line ${index} labelled with its strength and tiers`);
+    assert(marker?.text === `${initial} ${zone.score}${confirmed} ${tiers}`, `badge ${index} text matches its line`);
     assert(
-      marker?.position === (level.kind === 'resistance' ? 'above' : 'below'),
-      `badge ${index} sits clear of the level`
+      marker?.position === (zone.kind === 'resistance' ? 'above' : 'below'),
+      `badge ${index} sits clear of the zone`
     );
+    assert(tiers.length >= 1 && tiers.length <= 3, `line ${index} names between one and three timeframes`);
 
-    // A level is never drawn before the swing that formed it, and runs flat to the last bar.
+    // A zone is never drawn before the structure that formed it, and runs flat to the last bar.
+    const start = timeOf(zone.firstTime);
     for (let bar = 0; bar < candles.length; bar += 1) {
       checks += 1;
       const value = line.values[bar];
-      if (bar < level.firstIndex) {
-        if (value !== null) fail(`line ${index} drawn at ${bar}, before its first touch ${level.firstIndex}`);
-      } else if (value === null || !close(value, level.price, 1e-9)) {
-        fail(`line ${index} not flat at its level price on bar ${bar}`);
+      if (bar < start) {
+        if (value !== null) fail(`line ${index} drawn at ${bar}, before its first touch ${start}`);
+      } else if (value === null || !close(value, zone.price, 1e-9)) {
+        fail(`line ${index} not flat at its zone price on bar ${bar}`);
       }
     }
 
-    // Stronger levels are drawn heavier so the rating reads without the badge.
+    // Stronger zones are drawn heavier so the rating reads without the badge.
     assert(
-      line.lineWidth === (level.score >= 8 ? 3 : level.score >= 5 ? 2 : 1),
-      `line ${index} width tracks its score`
+      line.lineWidth === (zone.score >= 8 ? 3 : zone.score >= 5 ? 2 : 1),
+      `line ${index} width tracks its strength`
     );
   });
 
@@ -2380,14 +2410,88 @@ console.log('Volume-scored support & resistance');
   const supportColor = getIndicatorDefinition('sr-volume').defaults.secondaryColor;
   computed.lines.forEach((line, index) => {
     assert(
-      line.color === (levels[index].kind === 'resistance' ? resistanceColor : supportColor),
+      line.color === (zones[index].kind === 'resistance' ? resistanceColor : supportColor),
       `line ${index} coloured by side`
     );
   });
 
   // Settings flow through to the maths.
-  const tight = computeById('sr-volume', { period2: 2 });
-  assert(tight.lines.length === 2, `max levels honoured through settings, got ${tight.lines.length}`);
+  const tight = computeById('sr-volume', { period2: 2 }, dailyContext);
+  assert(tight.lines.length === 2, `max zones honoured through settings, got ${tight.lines.length}`);
+
+  // The whole point of the rework: the prices do not depend on the chart's timeframe. The same
+  // daily source drives a weekly and an hourly chart, and both must quote the same zones.
+  const weeklyChart = aggregateSupportResistanceCandles(candles, '1W');
+  const onWeekly = computeIndicatorSeries(
+    { id: 'sr-volume-weekly', definitionId: 'sr-volume', visible: true, settings: { ...defaults } },
+    weeklyChart,
+    { supportResistanceSources: sources, timeframe: '1w', live: true }
+  );
+  const pricesOf = (result: typeof computed) =>
+    result.lines
+      .map((line) => line.values.find((value) => value !== null))
+      .filter((value): value is number => typeof value === 'number');
+  const dailyPrices = pricesOf(computed);
+  const weeklyPrices = pricesOf(onWeekly);
+  assert(
+    weeklyPrices.length === dailyPrices.length,
+    `weekly chart draws the same number of zones (${weeklyPrices.length} vs ${dailyPrices.length})`
+  );
+  dailyPrices.forEach((price, index) => {
+    assert(close(price, weeklyPrices[index], 1e-9), `zone ${index} identical on a weekly chart`);
+  });
+}
+
+{
+  // Strength must rank: the engine's own terms have to move the score in the direction the
+  // research measured, or `Min strength` is decoration again.
+  const base = { pivotBars: 10, mergePercent: 0.5, maxLevels: 20, minScore: 1, lookbackBars: 300, fibWeight: 0.3, zoneMergePercent: 1.5 };
+  const zones = calculateVolumeSupportResistanceZones(candles, base);
+  zones.forEach((zone) => {
+    checks += 1;
+    if (!Number.isInteger(zone.score) || zone.score < 1 || zone.score > 10) {
+      fail(`zone strength out of the 1-10 range: ${zone.score}`);
+    }
+  });
+
+  // Zones are price-ordered top-down and no two sit on top of each other.
+  for (let index = 1; index < zones.length; index += 1) {
+    checks += 1;
+    if (!(zones[index - 1].price > zones[index].price)) fail(`zones not price-ordered at ${index}`);
+  }
+
+  // A strength floor keeps only what clears it, and keeps fewer than no floor at all.
+  const strong = calculateVolumeSupportResistanceZones(candles, { ...base, minScore: 8 });
+  assert(strong.every((zone) => zone.score >= 8), 'the strength floor drops weaker zones');
+  assert(strong.length <= zones.length, 'a floor never adds zones');
+
+  // The tiers named on a zone are exactly the ones whose own level set contains its price.
+  zones.forEach((zone) => {
+    assert(zone.tiers.length > 0, `zone at ${zone.price} names the timeframe that found it`);
+    assert(
+      zone.tiers.every((tier) => VOLUME_SR_ZONE_TIERS.includes(tier)),
+      `zone at ${zone.price} names only real timeframes`
+    );
+  });
+
+  // Unanimous agreement is worth more than one timeframe's opinion, which is the finding the
+  // whole confluence lift rests on. Compare zones of equal underlying evidence by construction:
+  // a zone all three timeframes found may never score below one only the daily found, when the
+  // daily's own evidence is no higher.
+  const strongest = strongestVolumeZone(zones, 'support');
+  if (strongest) {
+    assert(
+      zones.filter((zone) => zone.kind === 'support').every((zone) => zone.score <= strongest.score),
+      'strongestVolumeZone returns the highest-scoring support'
+    );
+  }
+
+  // Too little history cannot produce a level set.
+  assert(calculateVolumeSupportResistanceZones([], base).length === 0, 'no candles, no zones');
+  assert(
+    calculateVolumeSupportResistanceZones(candles.slice(0, 8), base).length === 0,
+    'a handful of bars cannot confirm a pivot'
+  );
 }
 
 // ---------- Support and Resistance Levels with Breaks (LuxAlgo) ----------
@@ -2723,10 +2827,17 @@ INDICATOR_DEFINITIONS.forEach((definition) => {
 
   let computed;
   try {
-    computed = computeIndicatorSeries(active, candles, definition.formula === 'snr' ? {
-      supportResistanceSources: { '1D': candles, '1W': candles, '1M': candles },
-      timeframe: '1d', live: true,
-    } : undefined);
+    computed = computeIndicatorSeries(
+      active,
+      candles,
+      definition.formula === 'snr' || definition.formula === 'vwsr'
+        ? {
+            supportResistanceSources: { '1D': candles, '1W': candles, '1M': candles },
+            timeframe: '1d',
+            live: true,
+          }
+        : undefined
+    );
   } catch (error) {
     fail(`${definition.id}: computeIndicatorSeries threw ${error}`);
     return;

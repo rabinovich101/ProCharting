@@ -1311,12 +1311,32 @@ export const scannerVolumeLevelTiersFrom = (
 ): ScannerVolumeLevelTier[] =>
   SCANNER_VOLUME_LEVEL_TIERS.slice(SCANNER_VOLUME_LEVEL_TIERS.indexOf(tier)).reverse();
 
+/** Bit per timeframe, so the set that confirms a zone survives as one number in the snapshot. */
+export const SCANNER_VOLUME_LEVEL_TIER_BITS: Record<ScannerVolumeLevelTier, number> = {
+  '1D': 1,
+  '1W': 2,
+  '1M': 4,
+};
+
+export const scannerVolumeLevelTierMask = (tiers: readonly ScannerVolumeLevelTier[]): number =>
+  tiers.reduce((mask, tier) => mask | SCANNER_VOLUME_LEVEL_TIER_BITS[tier], 0);
+
+export const scannerVolumeLevelTiersFromMask = (mask: number): ScannerVolumeLevelTier[] =>
+  SCANNER_VOLUME_LEVEL_TIERS.filter((tier) => (mask & SCANNER_VOLUME_LEVEL_TIER_BITS[tier]) !== 0);
+
 /**
- * One number that sorts by tier first and score second: `1xx` daily, `2xx` weekly, `3xx`
- * monthly, the last two digits the level's own 1-10 score. `M8` is 308 and outranks `W10`, 210.
+ * One number that sorts by strength first and the confirming timeframes second: `score * 100`
+ * plus the tier mask, so `807` is a zone scoring 8 that all three timeframes found.
+ *
+ * Score first, deliberately. The tier used to lead -- `M8` outranked `W10` -- on the assumption
+ * that a monthly level is stronger than a weekly one. Measured, it is not: a monthly-only zone
+ * held 65.1% against 65.8% for a daily-only one. Only unanimity predicted anything, and that is
+ * already priced into the score, so the mask is a tie-break and a label, not a rank.
  */
-export const scannerVolumeLevelStrength = (tier: ScannerVolumeLevelTier, score: number): number =>
-  (SCANNER_VOLUME_LEVEL_TIERS.indexOf(tier) + 1) * 100 + score;
+export const scannerVolumeLevelStrength = (
+  tiers: readonly ScannerVolumeLevelTier[],
+  score: number,
+): number => score * 100 + scannerVolumeLevelTierMask(tiers);
 
 export const SCANNER_VOLUME_LEVEL_TIER_INITIALS: Record<ScannerVolumeLevelTier, string> = {
   '1D': 'D',
@@ -1324,12 +1344,67 @@ export const SCANNER_VOLUME_LEVEL_TIER_INITIALS: Record<ScannerVolumeLevelTier, 
   '1M': 'M',
 };
 
-/** `308` reads as `M8`; a value no tier produced reads as nothing. */
+/**
+ * The lowest strength a chip accepts, 1-10 on the zone engine's fixed market-wide scale.
+ *
+ * It qualifies the row rather than choosing the level: the filter always measures to the
+ * strongest zone on its side, and this decides whether that zone is strong enough to screen on.
+ */
+export const SCANNER_VOLUME_LEVEL_STRENGTH_DEFAULT = 1;
+export const SCANNER_VOLUME_LEVEL_STRENGTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
+
+export const isScannerVolumeLevelStrength = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  (SCANNER_VOLUME_LEVEL_STRENGTHS as readonly number[]).includes(Number(value));
+
+/**
+ * Chips saved before the zone rework carry a tier floor instead. The tiers are gone -- all three
+ * timeframes now merge into one level set -- so the nearest surviving meaning is how selective
+ * the chip was asking to be, and an unreadable value screens nothing out.
+ */
+const LEGACY_TIER_STRENGTH: Record<ScannerVolumeLevelTier, number> = { '1D': 1, '1W': 5, '1M': 8 };
+
+export const scannerVolumeLevelStrengthFloor = (filter: ScannerFieldFilter): number => {
+  const parsed = Number(filter.minStrength);
+  if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 10) return parsed;
+  if (filter.minStrength !== undefined) return SCANNER_VOLUME_LEVEL_STRENGTH_DEFAULT;
+  return isScannerVolumeLevelTier(filter.timeframe)
+    ? LEGACY_TIER_STRENGTH[filter.timeframe]
+    : SCANNER_VOLUME_LEVEL_STRENGTH_DEFAULT;
+};
+
+/**
+ * Synthetic key for the strongest S/R Vol zone on one side, and for its 1-10 strength.
+ *
+ * Deliberately carries no tier suffix. A zone is derived from the daily, weekly and monthly
+ * aggregations of one daily history at once, so unlike the `SRVS@W` keys it replaces there is
+ * no timeframe for the key to name -- which is the whole point: the answer no longer depends on
+ * what timeframe the caller is looking at.
+ */
+export const scannerVolumeZoneColumn = (field: ScannerVolumeLevelField): string =>
+  field === 'srVolumeResistanceDistance' ? 'SRVZR' : 'SRVZS';
+
+export const scannerVolumeZoneScoreColumn = (field: ScannerVolumeLevelField): string =>
+  `${scannerVolumeZoneColumn(field)}.score`;
+
+/** Bitmask of the timeframes that found the zone, so the table can show which ones agreed. */
+export const scannerVolumeZoneTierColumn = (field: ScannerVolumeLevelField): string =>
+  `${scannerVolumeZoneColumn(field)}.tiers`;
+
+/** Every zone key a scan may read. Both sides, price, strength and confirming timeframes. */
+export const scannerVolumeZoneColumns = (): string[] =>
+  SCANNER_VOLUME_LEVEL_FIELDS.flatMap((field) => [
+    scannerVolumeZoneColumn(field),
+    scannerVolumeZoneScoreColumn(field),
+    scannerVolumeZoneTierColumn(field),
+  ]);
+
+/** `807` reads as `8 DWM`; a value no zone produced reads as nothing. */
 export const formatScannerVolumeLevelStrength = (strength: number): string | undefined => {
-  const tier = SCANNER_VOLUME_LEVEL_TIERS[Math.floor(strength / 100) - 1];
-  const score = strength % 100;
-  if (!tier || !Number.isInteger(score) || score < 1 || score > 10) return undefined;
-  return `${SCANNER_VOLUME_LEVEL_TIER_INITIALS[tier]}${score}`;
+  const score = Math.floor(strength / 100);
+  const tiers = scannerVolumeLevelTiersFromMask(strength % 100);
+  if (!Number.isInteger(score) || score < 1 || score > 10 || tiers.length === 0) return undefined;
+  return `${score} ${tiers.map((tier) => SCANNER_VOLUME_LEVEL_TIER_INITIALS[tier]).join('')}`;
 };
 
 export const SCANNER_MULTI_TIMEFRAME_LEVEL_FIELDS = [
@@ -1777,6 +1852,8 @@ export interface ScannerFieldFilter {
   length2?: string;
   /** Indicator timeframe, including Relative Volume. Defaults to 1D. */
   timeframe?: string;
+  /** Lowest S/R Vol zone strength a row may answer with, 1-10. Defaults to 1. */
+  minStrength?: string;
   /** Auto Trend Lines calculation settings, shared with the chart indicator. */
   trendlineOptions?: Partial<AutomaticTrendLineOptions>;
   /** Selected output plot for a multi-line source indicator. */
@@ -2174,18 +2251,18 @@ export const collectScannerLevelRequests = (
   return Array.from(requests.values());
 };
 
-/** S/R Vol uses the chart's shared defaults, so only its tier floor distinguishes a request. */
+/**
+ * S/R Vol reads the chart's shared defaults and one merged level set, so every active chip asks
+ * for the same work however its strength floor is set.
+ */
 export const collectScannerVolumeLevelRequests = (
   fieldFilters: readonly ScannerFieldFilter[] = [],
-): ScannerVolumeLevelRequest[] => {
-  const requests = new Map<ScannerVolumeLevelTier, ScannerVolumeLevelRequest>();
-  for (const filter of fieldFilters) {
-    if (!isScannerVolumeLevelField(filter.field) || !isScannerLevelFilterActive(filter)) continue;
-    const timeframe = scannerVolumeLevelTier(filter);
-    requests.set(timeframe, { timeframe });
-  }
-  return Array.from(requests.values());
-};
+): ScannerVolumeLevelRequest[] =>
+  fieldFilters.some(
+    (filter) => isScannerVolumeLevelField(filter.field) && isScannerLevelFilterActive(filter),
+  )
+    ? [{ timeframe: SCANNER_DEFAULT_VOLUME_LEVEL_TIER }]
+    : [];
 
 /** One shared calculation per lookback and source timeframe, regardless of the selected side. */
 export const collectScannerMultiTimeframeLevelRequests = (
@@ -2371,37 +2448,59 @@ export const resolveScannerLevelValue = (
 
 export interface ScannerVolumeLevel {
   price: number;
-  tier: ScannerVolumeLevelTier;
-  /** The indicator's 1-10 rating of the level on its own timeframe, when the row carries it. */
+  /** The timeframes that independently found this zone; a legacy row names the one tier it read. */
+  tiers: ScannerVolumeLevelTier[];
+  /** The 1-10 strength of the zone, when the row carries it. */
   score?: number;
 }
 
 /**
- * The nearest S/R Vol level on the chip's side among the tiers at or above its floor.
+ * The strongest S/R Vol zone on the chip's side, or nothing when it does not clear the floor.
  *
- * Nearest, not strongest: the chip measures how far price is from the next level in its way,
- * and the floor is what decides how strong that level had to be to count. Tiers are visited
- * strongest first, so two tiers quoting the same price resolve to the stronger one. A tier the
- * row lacks -- a listing too young to print a monthly pivot -- simply does not compete.
+ * Strongest, not nearest. The nearest level is whatever price happens to be drifting toward,
+ * and the old score could not tell a strong one from a weak one -- measured over 11 symbols it
+ * ranked outcomes at AUC 0.498, a coin flip. The zone strength does rank (0.58), so the useful
+ * question is how far price is from the level actually worth acting on.
+ *
+ * Rows written before the zone rework carry only the per-tier keys, so the tiers answer while a
+ * version rebuild is still enriching the universe. Those rows quote the nearest level of the
+ * strongest tier they have, which is the best the old snapshot can say.
  */
 export const resolveScannerVolumeLevel = (
   row: ScannerRow,
   filter: ScannerFieldFilter,
 ): ScannerVolumeLevel | undefined => {
   if (!isScannerVolumeLevelField(filter.field)) return undefined;
+  const floor = scannerVolumeLevelStrengthFloor(filter);
+  const zonePrice = row.technicals?.[scannerVolumeZoneColumn(filter.field)];
+  if (typeof zonePrice === 'number' && Number.isFinite(zonePrice)) {
+    const zoneScore = row.technicals?.[scannerVolumeZoneScoreColumn(filter.field)];
+    const score = typeof zoneScore === 'number' && Number.isFinite(zoneScore) ? zoneScore : undefined;
+    if (score !== undefined && score < floor) return undefined;
+    const mask = row.technicals?.[scannerVolumeZoneTierColumn(filter.field)];
+    return {
+      price: zonePrice,
+      tiers: typeof mask === 'number' ? scannerVolumeLevelTiersFromMask(mask) : [],
+      ...(score === undefined ? {} : { score }),
+    };
+  }
+
   const resistance = isScannerResistanceLevelField(filter.field);
   let nearest: ScannerVolumeLevel | undefined;
-  for (const tier of scannerVolumeLevelTiersFrom(scannerVolumeLevelTier(filter))) {
+  for (const tier of scannerVolumeLevelTiersFrom(SCANNER_DEFAULT_VOLUME_LEVEL_TIER)) {
     const price = row.technicals?.[scannerVolumeLevelColumn(filter.field, tier)];
     if (typeof price !== 'number' || !Number.isFinite(price)) continue;
     if (nearest && (resistance ? price >= nearest.price : price <= nearest.price)) continue;
     const score = row.technicals?.[scannerVolumeLevelScoreColumn(filter.field, tier)];
     nearest = {
       price,
-      tier,
+      tiers: [tier],
       ...(typeof score === 'number' && Number.isFinite(score) ? { score } : {}),
     };
   }
+  // A legacy row's per-tier score is on the old, unrankable scale, so a floor above the default
+  // cannot be honoured from it. Withholding the row is the honest answer until it is rewritten.
+  if (nearest && floor > SCANNER_VOLUME_LEVEL_STRENGTH_DEFAULT) return undefined;
   return nearest;
 };
 
@@ -2411,9 +2510,9 @@ export const resolveScannerVolumeLevelStrength = (
   filter: ScannerFieldFilter,
 ): number | undefined => {
   const level = resolveScannerVolumeLevel(row, filter);
-  return level?.score === undefined
+  return level?.score === undefined || level.tiers.length === 0
     ? undefined
-    : scannerVolumeLevelStrength(level.tier, level.score);
+    : scannerVolumeLevelStrength(level.tiers, level.score);
 };
 
 /**
@@ -2635,7 +2734,7 @@ export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
     return `${filter.field}:${scannerLevelTimeframe(filter)}${scannerTrendlineOptionsSuffix(filter.trendlineOptions)}`;
   }
   if (isScannerVolumeLevelField(filter.field)) {
-    return [filter.field, scannerVolumeLevelTier(filter)].join(':');
+    return [filter.field, scannerVolumeLevelStrengthFloor(filter)].join(':');
   }
   if (filter.field === 'changePercent') {
     // A daily chip and a weekly chip are different conditions; the timeframe keeps them apart.
@@ -2776,6 +2875,12 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
     (!isScannerTrendlineLevelField(field) ||
       parseScannerTrendlineOptions(candidate.trendlineOptions) === null)
   ) return false;
+  // Only the S/R Vol fields are rated, so only they may carry a strength floor.
+  if (
+    candidate.minStrength !== undefined &&
+    !(isScannerVolumeLevelField(field) && isScannerVolumeLevelStrength(candidate.minStrength))
+  )
+    return false;
   if (candidate.operator === 'near' || candidate.operator === 'touches') {
     if (!isScannerTrendlineLevelField(field) || candidate.valueTo !== undefined) return false;
     if (candidate.operator === 'near' && candidate.value?.trim()) {
@@ -2901,9 +3006,9 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
       candidate.line !== undefined
     )
       return false;
-    // The S/R Vol timeframe is a strength floor over the three tiers the snapshot derives from
-    // daily bars; an intraday value names a tier nothing computes, so it is refused outright
-    // rather than silently read as daily.
+    // An S/R Vol zone is derived from all three timeframes at once, so the chip has no timeframe
+    // of its own any more. The tier values stay valid because saved chips carry them and
+    // `scannerVolumeLevelStrengthFloor` still reads one as the strength floor it stood for.
     const timeframes: readonly string[] = isScannerVolumeLevelField(field)
       ? SCANNER_VOLUME_LEVEL_TIERS
       : SCANNER_INDICATOR_TIMEFRAMES;
