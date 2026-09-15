@@ -3914,6 +3914,50 @@ button.watchlist-advanced-row:hover {
   fill: #fbc02d;
 }
 
+/* script-row-edit (DESIGN.md -> Code editor -> The community row's language).
+   Unlike the favourite star above it, this never hides until hover: editing what
+   the whole community sees is not a whim you discover by pointing at a row, and
+   on a touch pointer a hover-revealed control cannot be reached at all. */
+/* Held open on the rows that do not carry a pencil, so the language reads down
+   the list as one column instead of stepping in and out by 28px per row. */
+.indicator-edit-slot {
+  flex: 0 0 auto;
+  width: 28px;
+}
+
+.indicator-edit-toggle {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+  justify-content: center;
+  outline: 0;
+  padding: 0;
+  width: 28px;
+}
+
+.indicator-edit-toggle svg {
+  fill: none;
+  height: 15px;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  width: 15px;
+}
+
+.indicator-edit-toggle:hover {
+  background: var(--surface-2);
+  color: var(--text-strong);
+}
+
+.indicator-edit-toggle:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+  color: var(--text-strong);
+}
+
 .indicator-group-label {
   margin-top: 11px;
 }

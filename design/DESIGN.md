@@ -1067,6 +1067,33 @@ components:
     typography: "{typography.micro-cap} size, sentence case, {typography.mono-dense} family"
     minHeight: 24px
     padding: "0 {spacing.s5} 0 {spacing.s6}"
+  code-editor-name:
+    labelTypography: "{typography.micro-cap}, {colors.text-muted}, uppercase, Rubik"
+    valueTypography: "{typography.mono-dense} family, {colors.text-strong}, 600"
+    gap: "{spacing.s3}"
+    overflow: "ellipsis — one line, never wraps the footer"
+    note: "read out of the source on every keystroke; the footer's leading slot"
+  code-editor-name-unset:
+    valueTextColor: "{colors.text-muted}"
+    valueFontWeight: inherit
+  script-row-kind:
+    textColor: "{colors.text-muted}"
+    typography: "{typography.label-dense} size, {typography.mono-dense} family"
+    note: "the language the author wrote in, never the language it is stored as"
+  script-row-edit-slot:
+    width: 28px
+    note: "held open on rows without a pencil, so the language stays a column"
+  script-row-edit:
+    width: 28px
+    rounded: "{rounded.md}"
+    textColor: "{colors.text-muted}"
+    icon: "15px, 1.4 stroke, fill none"
+    opacity: "1 — owner-only, never hover-revealed"
+  script-row-edit-hover:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-strong}"
+  script-row-edit-focus:
+    boxShadow: "inset 0 0 0 2px {colors.focus-ring}"
   menu-eyebrow:
     textColor: "{colors.text-muted}"
     typography: "{typography.micro-cap}"
@@ -2864,6 +2891,64 @@ between is already committed, and there is nothing in it to read. That is not a
 contradiction of the frozen-source exception above: the exception exists because
 13px of mono at 45% is unreadable, and applies to *text you must read*, not to a
 control you might click.
+
+#### The name readout (`code-editor-name`)
+
+> Drawn in `gallery/components/code-editor.html`.
+
+A buffer that will be **published into a shared library carries a name**, and that
+name is written *in the source* — `indicator "EMA ribbon"`, or
+`indicator("EMA ribbon")` in the Python dialect — never in a field beside the
+editor. Two names for one study is one too many: a field would have to win or lose
+against the declaration on every save, and either answer is a surprise.
+
+So the footer's leading slot reads the declaration back: **`PUBLISHES AS` ·
+*the name***. It updates on every keystroke, which is the whole point — the author
+finds out what the community will call the study while they can still change it,
+rather than by publishing and reading the row.
+
+**The label is chrome, the name is a value.** Rubik micro-cap in
+`{colors.text-muted}` against `{typography.mono-dense}` in `{colors.text-strong}` —
+the same split the head makes between "Language" and `ProScript`. It is one line
+and ellipsises; the footer is 24px and a two-line footer is a different component.
+
+**Unset is muted, not negative.** A buffer nobody has named yet is not an error, it
+is unfinished; the readout says `name this with indicator "…"` in the muted ink and
+stops there. When it *becomes* an error — at publish — the diagnostic strip says so,
+against the line that is missing. A footer that turns red while someone is still
+typing line 1 is a footer people learn to stop reading.
+
+This slot replaces a static per-language sentence that used to sit there ("AST-only
+sandbox", "Statements run from top to bottom"). Both facts are already carried by
+the dialog's badge and by the syntax guide beside the editor; the name was carried
+nowhere.
+
+#### The community row's language (`script-row-kind`, `script-row-edit`)
+
+> Drawn in `gallery/components/menus.html`.
+
+A published study is a menu row plus two things a built-in indicator has no use for.
+
+**The trailing slot names the language the author wrote in** — `ProScript` or
+`Python` — not the language the row is stored as. Every study is lowered to ProScript
+before it is saved, so a row that labelled a Python study `ProScript` was letting the
+storage format leak through the one surface that is about *authorship*, which is
+exactly the thing a reader cannot check for themselves.
+
+**The pencil belongs to the rows you published, and it is always visible.** The
+favourite star on a built-in row hides until hover because a favourite is a whim you
+can discover by pointing at the row; editing what the whole community sees is not a
+whim, and on a touch screen a hover-only control does not exist at all — the same
+reason the indicator legend keeps one always-visible action under `(hover: none)`.
+It sits **outside** the row button: the row
+adds the study to the chart, and a control that does something else may never be
+nested inside the control that does. Its 28px slot is **held open on every row**;
+without that the language label steps in and out by 28px from row to row and stops
+reading as a column.
+
+**The unset readout names the line to type**, in the dialect the buffer is in —
+`name it: indicator "Name"` or `name it: indicator("Name")`. A readout that only
+says a name is missing makes the reader go and find out how to supply one.
 
 ### States (`skeleton`, `empty-state`, `error-banner`, `route-error`, `notice-warn`, `pager`)
 

@@ -14,7 +14,10 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronLeft, ChevronRight, Minus, Plus, RotateCcw, Settings } from 'lucide-react';
-import type { PublishIndicatorRequest } from '@/lib/sharedIndicators';
+import type {
+  PublishIndicatorRequest,
+  SharedProScriptIndicator,
+} from '@/lib/sharedIndicators';
 import type { ActiveIndicator } from '@/lib/indicators';
 import {
   PRICE_PANE_STACK_ID,
@@ -215,6 +218,8 @@ interface ChartStageProps<TPane extends ChartStagePane> {
   handleTouchMove: (paneIndex: number, event: ReactTouchEvent<HTMLCanvasElement>) => void;
   handleTouchStart: (paneIndex: number, event: ReactTouchEvent<HTMLCanvasElement>) => void;
   indicatorEditorOpen: boolean;
+  /** The published study the editor is rewriting; null when publishing a new one. */
+  editingProScriptIndicator: SharedProScriptIndicator | null;
   indicatorPaneRowRefs: RefObject<Record<string, HTMLDivElement | null>[]>;
   indicatorPaneStackRefs: RefObject<(HTMLDivElement | null)[]>;
   legendRenderVersion: number;
@@ -331,6 +336,7 @@ export function ChartStage<TPane extends ChartStagePane>({
   handleTouchMove,
   handleTouchStart,
   indicatorEditorOpen,
+  editingProScriptIndicator,
   indicatorPaneRowRefs,
   indicatorPaneStackRefs,
   legendRenderVersion,
@@ -1329,7 +1335,11 @@ export function ChartStage<TPane extends ChartStagePane>({
     prop would download the chunk for every visitor whether or not they ever open it. */}
       {indicatorEditorOpen && (
         <IndicatorEditorDialog
+          // Remount per target: the buffers are seeded from what is being edited,
+          // and a seeded initial state must not be carried across targets.
+          key={editingProScriptIndicator?.id ?? 'new-indicator'}
           open={indicatorEditorOpen}
+          editing={editingProScriptIndicator}
           onClose={closeIndicatorEditor}
           onSave={saveProScriptIndicator}
         />

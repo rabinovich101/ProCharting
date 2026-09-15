@@ -9,8 +9,9 @@ export const SHARED_PROSCRIPT_INDICATOR_LIMIT = 100;
 /**
  * The language the author wrote in, not the language that is stored.
  *
- * A published indicator is always ProScript: `python` means "lower this first".
- * The distinction lives only on the publish request.
+ * A published indicator is always stored as ProScript: `python` means "lower this
+ * first". The distinction is kept on the row so the picker can say what a study
+ * was written in and the editor can reopen it in that dialect.
  */
 export type IndicatorLanguage = 'proscript' | 'python';
 
@@ -27,9 +28,17 @@ export interface PublishIndicatorRequest {
 export interface SharedProScriptIndicator {
   id: string;
   title: string;
+  /** Always ProScript: what every reader compiles and the chart draws. */
   source: string;
+  /** The dialect the author wrote in -- authorship, not storage format. */
+  language: IndicatorLanguage;
+  /** What the author typed. Equal to `source` for a ProScript study. */
+  authoredSource: string;
   pane: ProScriptIndicatorPane;
   createdAt: number;
+  updatedAt: number;
+  /** True when the signed-in reader published it, so only they may edit it. */
+  mine: boolean;
 }
 
 const readCreatedAt = (value: unknown): number | null => {
@@ -54,14 +63,25 @@ export const parseSharedProScriptIndicator = (value: unknown): SharedProScriptIn
     return null;
   }
 
+  const language = isIndicatorLanguage(record.language) ? record.language : 'proscript';
+  const authored = record.authoredSource ?? record.authored_source;
+  // A Python row without the Python is a row that cannot say what it claims: the
+  // picker would label it Python and the editor would open ProScript underneath
+  // that label. Drop it the way any other malformed record is dropped.
+  if (language === 'python' && (typeof authored !== 'string' || !authored.trim())) return null;
+
   try {
     const program = compileProScriptIndicator(record.source);
     return {
       id: record.id,
       title: program.title,
       source: program.source,
+      language,
+      authoredSource: language === 'python' ? (authored as string) : program.source,
       pane: program.pane,
       createdAt,
+      updatedAt: readCreatedAt(record.updatedAt ?? record.updated_at) ?? createdAt,
+      mine: record.mine === true,
     };
   } catch {
     return null;
@@ -102,10 +122,15 @@ const getResponseError = (payload: unknown, fallback: string): string =>
 
 export const fetchSharedProScriptIndicators = async (
   request: typeof fetch = fetch,
+  accessToken?: string | null,
 ): Promise<SharedProScriptIndicator[]> => {
+  // The catalog itself is public; the bearer only decides which rows come back
+  // marked `mine`, so an expired token costs the edit pencils and nothing else.
   const response = await request('/api/indicators', {
     cache: 'no-store',
-    headers: { Accept: 'application/json' },
+    headers: accessToken
+      ? { Accept: 'application/json', Authorization: `Bearer ${accessToken}` }
+      : { Accept: 'application/json' },
   });
   const payload = await readResponsePayload(response);
   if (!response.ok) {
@@ -117,24 +142,25 @@ export const fetchSharedProScriptIndicators = async (
   return parseSharedProScriptIndicators(payload);
 };
 
-export const publishSharedProScriptIndicator = async (
+const sendIndicatorProgram = async (
+  url: string,
+  method: 'POST' | 'PATCH',
   program: PublishIndicatorRequest,
   accessToken: string,
-  request: typeof fetch = fetch,
+  request: typeof fetch,
+  failure: string,
 ): Promise<SharedProScriptIndicator> => {
-  const response = await request('/api/indicators', {
+  const response = await request(url, {
     body: JSON.stringify({ language: program.language, source: program.source }),
     headers: {
       Accept: 'application/json',
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
     },
-    method: 'POST',
+    method,
   });
   const payload = await readResponsePayload(response);
-  if (!response.ok) {
-    throw new Error(getResponseError(payload, 'The indicator could not be published.'));
-  }
+  if (!response.ok) throw new Error(getResponseError(payload, failure));
 
   const indicator = parseSharedProScriptIndicator(
     payload && typeof payload === 'object' ? (payload as Record<string, unknown>).indicator : null,
@@ -142,3 +168,39 @@ export const publishSharedProScriptIndicator = async (
   if (!indicator) throw new Error('The indicator service returned an invalid record.');
   return indicator;
 };
+
+export const publishSharedProScriptIndicator = async (
+  program: PublishIndicatorRequest,
+  accessToken: string,
+  request: typeof fetch = fetch,
+): Promise<SharedProScriptIndicator> =>
+  sendIndicatorProgram(
+    '/api/indicators',
+    'POST',
+    program,
+    accessToken,
+    request,
+    'The indicator could not be published.',
+  );
+
+/**
+ * Rewrite a published indicator in place.
+ *
+ * The row is the library entry everyone reads, so an edit updates it rather than
+ * forking a second copy -- which is why the route takes the owner's bearer and
+ * nobody else's.
+ */
+export const updateSharedProScriptIndicator = async (
+  id: string,
+  program: PublishIndicatorRequest,
+  accessToken: string,
+  request: typeof fetch = fetch,
+): Promise<SharedProScriptIndicator> =>
+  sendIndicatorProgram(
+    `/api/indicators/${encodeURIComponent(id)}`,
+    'PATCH',
+    program,
+    accessToken,
+    request,
+    'The indicator could not be saved.',
+  );

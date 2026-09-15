@@ -32,6 +32,7 @@ import {
 import {
   fetchSharedProScriptIndicators,
   publishSharedProScriptIndicator,
+  updateSharedProScriptIndicator,
   type PublishIndicatorRequest,
   type SharedProScriptIndicator,
 } from '@/lib/sharedIndicators';
@@ -3882,6 +3883,9 @@ function ChartWorkspaceContent() {
   >('loading');
   const sharedIndicatorRequestIdRef = useRef(0);
   const [indicatorEditorOpen, setIndicatorEditorOpen] = useState(false);
+  // The published study the editor is rewriting; null means it is publishing a new one.
+  const [editingProScriptIndicator, setEditingProScriptIndicator] =
+    useState<SharedProScriptIndicator | null>(null);
   const [indicatorPaneSizesByPane, setIndicatorPaneSizesByPane] = useState<Record<number, ChartPaneStackSize[]>>({});
   const [pricePaneRowIndexByPane, setPricePaneRowIndexByPane] = useState<Record<number, number>>({});
   const [collapsedPaneRowIdsByPane, setCollapsedPaneRowIdsByPane] = useState<
@@ -6399,7 +6403,12 @@ function ChartWorkspaceContent() {
     setSharedIndicatorCatalogStatus('loading');
 
     try {
-      const indicators = await fetchSharedProScriptIndicators();
+      // The bearer is optional here: it only decides which rows come back marked
+      // `mine`, which is what puts an edit control on the reader's own studies.
+      const indicators = await fetchSharedProScriptIndicators(
+        fetch,
+        authSessionRef.current?.access_token ?? null,
+      );
       if (sharedIndicatorRequestIdRef.current !== requestId) return;
       setSavedProScriptIndicators(indicators);
       setSharedIndicatorCatalogStatus('ready');
@@ -6410,11 +6419,13 @@ function ChartWorkspaceContent() {
   }, []);
 
   useEffect(() => {
+    // Re-read on a sign-in or sign-out as well as on mount: the catalog is the same
+    // either way, but which rows are the reader's own is not.
     void refreshSharedProScriptIndicators();
     return () => {
       sharedIndicatorRequestIdRef.current += 1;
     };
-  }, [refreshSharedProScriptIndicators]);
+  }, [authUser?.id, refreshSharedProScriptIndicators]);
 
   useEffect(() => {
     try {
@@ -7232,6 +7243,7 @@ function ChartWorkspaceContent() {
 
   const closeIndicatorEditor = () => {
     setIndicatorEditorOpen(false);
+    setEditingProScriptIndicator(null);
     window.requestAnimationFrame(() => {
       document.querySelector<HTMLButtonElement>('[aria-controls="indicators-menu"]')?.focus();
     });
@@ -7243,6 +7255,19 @@ function ChartWorkspaceContent() {
       openAuthPanel('signup', 'publish community indicators');
       return;
     }
+    setEditingProScriptIndicator(null);
+    setIndicatorEditorOpen(true);
+  };
+
+  // Only offered on rows the reader published -- and the route checks ownership
+  // again, because a control the browser chose not to draw is not a guard.
+  const editProScriptIndicator = (script: SharedProScriptIndicator) => {
+    setOpenMenu(null);
+    if (!hasAuthenticatedSession()) {
+      openAuthPanel('signup', 'publish community indicators');
+      return;
+    }
+    setEditingProScriptIndicator(script);
     setIndicatorEditorOpen(true);
   };
 
@@ -7251,6 +7276,41 @@ function ChartWorkspaceContent() {
       authSessionRef.current ?? (supabase ? (await supabase.auth.getSession()).data.session : null);
     if (!currentSession?.access_token) {
       throw new Error('Log in again to publish this indicator.');
+    }
+
+    const editing = editingProScriptIndicator;
+    if (editing) {
+      const script = await updateSharedProScriptIndicator(
+        editing.id,
+        program,
+        currentSession.access_token,
+      );
+      if (!hasAuthenticatedSession()) return;
+
+      setSavedProScriptIndicators((current) =>
+        current.map((candidate) => (candidate.id === script.id ? script : candidate)),
+      );
+      setSharedIndicatorCatalogStatus('ready');
+      // Every chart instance carries a snapshot of the source it was added with, so
+      // an edit that did not reach them would leave the chart drawing the old study
+      // under the new name. The pane can move too -- an overlay can become an
+      // oscillator -- and the layout reads that back off the snapshot.
+      setAndPersistActiveIndicators((current) =>
+        current.map((indicator) =>
+          indicator.proScript?.scriptId === script.id
+            ? {
+                ...indicator,
+                proScript: {
+                  scriptId: script.id,
+                  title: script.title,
+                  source: script.source,
+                  pane: script.pane,
+                },
+              }
+            : indicator,
+        ),
+      );
+      return;
     }
 
     const script = await publishSharedProScriptIndicator(program, currentSession.access_token);
@@ -15535,6 +15595,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             sharedIndicatorCatalogStatus={sharedIndicatorCatalogStatus}
             openIndicatorEditor={openIndicatorEditor}
             addSavedProScriptIndicator={addSavedProScriptIndicator}
+            editProScriptIndicator={editProScriptIndicator}
             refreshSharedProScriptIndicators={refreshSharedProScriptIndicators}
           />
 
@@ -15818,6 +15879,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         handleTouchMove={handleTouchMove}
         handleTouchStart={handleTouchStart}
         indicatorEditorOpen={indicatorEditorOpen}
+        editingProScriptIndicator={editingProScriptIndicator}
         indicatorPaneRowRefs={indicatorPaneRowRefs}
         indicatorPaneStackRefs={indicatorPaneStackRefs}
         legendRenderVersion={legendRenderVersion}

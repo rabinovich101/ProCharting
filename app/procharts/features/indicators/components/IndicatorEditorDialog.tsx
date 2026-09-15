@@ -13,8 +13,13 @@ import {
   ProScriptError,
   compileProScriptIndicator,
 } from '@/lib/strategy';
-import type { IndicatorLanguage, PublishIndicatorRequest } from '@/lib/sharedIndicators';
+import type {
+  IndicatorLanguage,
+  PublishIndicatorRequest,
+  SharedProScriptIndicator,
+} from '@/lib/sharedIndicators';
 import { useDismissLayer } from '@/lib/useDismissLayer';
+import { readIndicatorName } from '../indicatorName';
 import {
   DEFAULT_PYTHON_INDICATOR_SOURCE,
   PROSCRIPT_INDICATOR_SYNTAX,
@@ -25,6 +30,12 @@ import styles from './IndicatorEditorDialog.module.css';
 
 interface IndicatorEditorDialogProps {
   open: boolean;
+  /**
+   * The published study being rewritten, or null when publishing a new one. An
+   * edit opens in the dialect it was written in, holding what its author typed --
+   * not the lowered ProScript the library stores.
+   */
+  editing?: SharedProScriptIndicator | null;
   onClose: () => void;
   onSave: (program: PublishIndicatorRequest) => Promise<void>;
 }
@@ -34,12 +45,22 @@ const DEFAULT_SOURCES: Record<IndicatorLanguage, string> = {
   python: DEFAULT_PYTHON_INDICATOR_SOURCE,
 };
 
+const openingSources = (
+  editing: SharedProScriptIndicator | null | undefined,
+): Record<IndicatorLanguage, string> =>
+  editing ? { ...DEFAULT_SOURCES, [editing.language]: editing.authoredSource } : DEFAULT_SOURCES;
+
 const LANGUAGE_LABELS: Record<IndicatorLanguage, string> = {
   proscript: 'ProScript',
   python: 'Python Beta',
 };
 
-export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditorDialogProps) {
+export function IndicatorEditorDialog({
+  open,
+  editing = null,
+  onClose,
+  onSave,
+}: IndicatorEditorDialogProps) {
   const titleId = useId();
   const sourceId = useId();
   const sourceHintId = useId();
@@ -53,11 +74,16 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
   const publishingRef = useRef(false);
   // One buffer per language, so switching back does not throw away what was
   // written -- the two dialects share nothing a converter could carry across.
-  const [sources, setSources] = useState<Record<IndicatorLanguage, string>>(DEFAULT_SOURCES);
-  const [language, setLanguage] = useState<IndicatorLanguage>('proscript');
+  const [sources, setSources] = useState<Record<IndicatorLanguage, string>>(() =>
+    openingSources(editing),
+  );
+  const [language, setLanguage] = useState<IndicatorLanguage>(editing?.language ?? 'proscript');
   const [compilerError, setCompilerError] = useState<string | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const source = sources[language];
+  // Display only: the compiler is the authority on the name, and it runs at publish.
+  const indicatorName = readIndicatorName(source);
+  const title = editing ? 'Edit indicator' : 'Publish indicator';
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -140,7 +166,7 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
     setIsPublishing(true);
     try {
       await onSave({ language, source });
-      setSources(DEFAULT_SOURCES);
+      setSources(openingSources(editing));
       onClose();
     } catch (error) {
       setCompilerError(
@@ -150,7 +176,7 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
       publishingRef.current = false;
       setIsPublishing(false);
     }
-  }, [language, onClose, onSave, source]);
+  }, [editing, language, onClose, onSave, source]);
 
   const handleSourceChange = (nextSource: string) => {
     setSources((current) => ({ ...current, [language]: nextSource }));
@@ -169,8 +195,10 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
     }
   };
 
+  // Publishing, this throws the buffer away for the worked example. Editing, the
+  // example is not what the author wants back -- what they published is.
   const restoreExample = () => {
-    handleSourceChange(DEFAULT_SOURCES[language]);
+    handleSourceChange(openingSources(editing)[language]);
     textareaRef.current?.focus();
   };
 
@@ -195,18 +223,20 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
           <div className={styles.heading}>
             <div className={styles.titleRow}>
               <h2 className={styles.title} id={titleId}>
-                Publish indicator
+                {title}
               </h2>
               <span className={styles.badge}>
                 {language === 'python' ? 'Python beta · AST-only' : 'ProScript v1'}
               </span>
             </div>
             <p className={styles.subtitle}>
-              Publish a chart study for everyone, then add it to this chart.
+              {editing
+                ? 'Rewrite the study everyone sees. The charts using it follow.'
+                : 'Publish a chart study for everyone, then add it to this chart.'}
             </p>
           </div>
           <button
-            aria-label="Close Publish indicator dialog"
+            aria-label={`Close ${title} dialog`}
             className={styles.closeButton}
             disabled={isPublishing}
             onClick={onClose}
@@ -260,13 +290,24 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
                 {compilerError}
               </div>
             )}
+            {/* code-editor-name (DESIGN.md -> Code editor -> The name readout). The
+                declaration is the only place a study is named, so the footer reads it
+                back while it can still be changed. */}
             <div className={styles.editorHint} id={sourceHintId}>
-              <span>
-                {language === 'python'
-                  ? 'AST-only sandbox · lowered to ProScript'
-                  : 'Statements run from top to bottom.'}
+              <span
+                className={`${styles.nameReadout}${indicatorName ? '' : ` ${styles.nameReadoutUnset}`}`}
+              >
+                <em>Publishes as</em>
+                <b>
+                  {indicatorName ??
+                    (language === 'python'
+                      ? 'name it: indicator("Name")'
+                      : 'name it: indicator "Name"')}
+                </b>
               </span>
-              <span>Ctrl/⌘ Enter to publish</span>
+              <span className={styles.hintShortcut}>
+                Ctrl/⌘ Enter to {editing ? 'save' : 'publish'}
+              </span>
             </div>
           </section>
 
@@ -309,7 +350,7 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
             onClick={restoreExample}
             type="button"
           >
-            Restore example
+            {editing ? 'Revert to published' : 'Restore example'}
           </button>
           <div className={styles.actionGroup}>
             <button
@@ -329,7 +370,13 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
               }}
               type="button"
             >
-              {isPublishing ? 'Publishing…' : 'Publish and add to chart'}
+              {isPublishing
+                ? editing
+                  ? 'Saving…'
+                  : 'Publishing…'
+                : editing
+                  ? 'Save changes'
+                  : 'Publish and add to chart'}
             </button>
           </div>
         </footer>

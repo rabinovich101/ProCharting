@@ -294,6 +294,45 @@
   padding: 5px 12px 5px 15px;
 }
 
+/* code-editor-name: the label is chrome (Rubik micro-cap, muted), the name is a
+   value read out of the source on every keystroke, so it is mono and strong.
+   Unset stays muted -- an unnamed buffer is unfinished, not wrong, and the
+   compiler strip is what says so at publish. */
+.nameReadout {
+  align-items: baseline;
+  display: inline-flex;
+  gap: var(--space-3, 6px);
+  min-width: 0;
+}
+
+.nameReadout em {
+  color: var(--text-muted, #bdb8c0);
+  flex: 0 0 auto;
+  font-family: var(--dialog-font);
+  font-size: var(--type-micro-cap-size);
+  font-style: normal;
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  text-transform: uppercase;
+}
+
+.nameReadout b {
+  color: var(--text-strong, #fffaff);
+  font-weight: var(--type-body-dense-strong-weight);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nameReadoutUnset b {
+  color: var(--text-muted, #bdb8c0);
+  font-weight: inherit;
+}
+
+.hintShortcut {
+  flex: 0 0 auto;
+}
+
 .guide {
   background: color-mix(in srgb, var(--surface-2, #271d3e) 55%, var(--surface-1, #1f1633));
   min-height: 0;
@@ -541,6 +580,12 @@
     align-items: flex-start;
     flex-direction: column;
     gap: 2px;
+  }
+
+  /* The keyboard shortcut is the one thing in this row the footer can lose: the
+     accent button says the same thing, and the name is said nowhere else. */
+  .hintShortcut {
+    display: none;
   }
 
   .editorHeader {

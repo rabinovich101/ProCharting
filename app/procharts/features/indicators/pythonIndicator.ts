@@ -23,7 +23,11 @@ export interface IndicatorSyntaxEntry {
 }
 
 export const PROSCRIPT_INDICATOR_SYNTAX: readonly IndicatorSyntaxEntry[] = [
-  { label: 'Indicator declaration', lines: ['indicator "Momentum"'] },
+  {
+    label: 'Name — this line names it',
+    lines: ['indicator "Momentum"'],
+    note: 'The only place a study is named. It is what the community library lists and what the chart legend shows; the footer under the editor reads it back as you type.',
+  },
   {
     label: 'Chart placement',
     lines: ['overlay = true', 'overlay = false'],
@@ -43,9 +47,9 @@ export const PYTHON_INDICATOR_SYNTAX: readonly IndicatorSyntaxEntry[] = [
     note: 'Only indicator, plot, sma, ema, rsi, rma, highest, lowest, atr, percentile, crossover and crossunder.',
   },
   {
-    label: 'Indicator declaration',
+    label: 'Name — this line names it',
     lines: ['indicator("Momentum", overlay=False)'],
-    note: 'True draws on price; false opens an oscillator pane.',
+    note: 'The first argument is the only place a study is named — the community library lists it and the chart legend shows it. overlay=True draws on price; False opens an oscillator pane.',
   },
   {
     label: 'Series',
