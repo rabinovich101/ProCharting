@@ -14,6 +14,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronLeft, ChevronRight, Minus, Plus, RotateCcw, Settings } from 'lucide-react';
+import { DeleteIndicatorDialog } from '@/features/indicators/components/DeleteIndicatorDialog';
 import type {
   PublishIndicatorRequest,
   SharedProScriptIndicator,
@@ -73,6 +74,7 @@ const IndicatorEditorDialog = dynamic(
     ),
   { ssr: false, loading: DockSkeleton },
 );
+
 
 const CHART_NAVIGATION_ZOOM_FACTOR = 0.8;
 const TOUCH_CONTEXT_MENU_GRACE_MS = 750;
@@ -220,6 +222,10 @@ interface ChartStageProps<TPane extends ChartStagePane> {
   indicatorEditorOpen: boolean;
   /** The published study the editor is rewriting; null when publishing a new one. */
   editingProScriptIndicator: SharedProScriptIndicator | null;
+  /** The published study awaiting its delete confirmation; null while none is. */
+  deletingProScriptIndicator: SharedProScriptIndicator | null;
+  cancelProScriptIndicatorDelete: () => void;
+  confirmProScriptIndicatorDelete: () => Promise<void>;
   indicatorPaneRowRefs: RefObject<Record<string, HTMLDivElement | null>[]>;
   indicatorPaneStackRefs: RefObject<(HTMLDivElement | null)[]>;
   legendRenderVersion: number;
@@ -337,6 +343,9 @@ export function ChartStage<TPane extends ChartStagePane>({
   handleTouchStart,
   indicatorEditorOpen,
   editingProScriptIndicator,
+  deletingProScriptIndicator,
+  cancelProScriptIndicatorDelete,
+  confirmProScriptIndicatorDelete,
   indicatorPaneRowRefs,
   indicatorPaneStackRefs,
   legendRenderVersion,
@@ -1342,6 +1351,15 @@ export function ChartStage<TPane extends ChartStagePane>({
           editing={editingProScriptIndicator}
           onClose={closeIndicatorEditor}
           onSave={saveProScriptIndicator}
+        />
+      )}
+      {/* Statically imported, unlike the editor: this is a title, a paragraph and
+    two buttons, so a separate chunk would cost more round trip than it saves. */}
+      {deletingProScriptIndicator && (
+        <DeleteIndicatorDialog
+          indicator={deletingProScriptIndicator}
+          onCancel={cancelProScriptIndicatorDelete}
+          onConfirm={confirmProScriptIndicatorDelete}
         />
       )}
       {strategyLabOpen && (

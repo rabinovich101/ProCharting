@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { ChartNoAxesCombined, Pencil, Plus } from 'lucide-react';
+import { ChartNoAxesCombined, Pencil, Plus, Trash2 } from 'lucide-react';
 
 import { Skeleton } from '@/components/ui/skeleton';
 
@@ -22,6 +22,17 @@ const SCRIPT_LANGUAGE_KINDS: Record<IndicatorLanguage, string> = {
   python: 'Python',
 };
 
+const SCRIPT_DATE_FORMAT = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short' });
+
+/**
+ * When one of your own studies last changed — the thing that tells two of them
+ * apart in a list where every row is yours and every row says "Community".
+ */
+const formatScriptStamp = (script: SharedProScriptIndicator): string =>
+  script.updatedAt > script.createdAt
+    ? `edited ${SCRIPT_DATE_FORMAT.format(script.updatedAt)}`
+    : `published ${SCRIPT_DATE_FORMAT.format(script.createdAt)}`;
+
 // Built once. `localeCompare` constructs a collator per call, and this sorts ~92 names.
 const NAME_COLLATOR = new Intl.Collator('en');
 
@@ -39,13 +50,23 @@ export interface IndicatorsDropdownProps {
   onAddProScriptIndicator: (script: SharedProScriptIndicator) => void;
   /** Offered only for `script.mine` rows; the route refuses anything else. */
   onEditProScriptIndicator: (script: SharedProScriptIndicator) => void;
+  /** Same ownership rule as editing, and the caller confirms before it runs. */
+  onDeleteProScriptIndicator: (script: SharedProScriptIndicator) => void;
   onRefreshProScriptIndicators: () => void;
   /** Account-only for signed-out visitors: the trigger prompts instead of opening. */
   locked?: boolean;
   onLocked?: () => void;
 }
 
-export type IndicatorPickerCategory = 'Favorites' | 'Community' | 'Technicals' | 'Fundamentals';
+export type IndicatorPickerCategory =
+  | 'Favorites'
+  | 'My scripts'
+  | 'Community'
+  | 'Technicals'
+  | 'Fundamentals';
+
+/** The two rail categories that list published studies rather than built-ins. */
+const SCRIPT_CATEGORIES: readonly IndicatorPickerCategory[] = ['My scripts', 'Community'];
 
 export function IndicatorsDropdown({
   count,
@@ -60,6 +81,7 @@ export function IndicatorsDropdown({
   onCreateIndicator,
   onAddProScriptIndicator,
   onEditProScriptIndicator,
+  onDeleteProScriptIndicator,
   onRefreshProScriptIndicators,
   locked = false,
   onLocked,
@@ -77,7 +99,7 @@ export function IndicatorsDropdown({
   // chart re-renders as the pointer crosses bars. That is ~92 definitions filtered plus
   // ~600 localeCompare collations, discarded unread. Gate it on isOpen and memoize.
   const options = useMemo(() => {
-    if (!isOpen || category === 'Community') return [];
+    if (!isOpen || SCRIPT_CATEGORIES.includes(category)) return [];
 
     const matches = INDICATOR_DEFINITIONS.filter((definition) => {
       const matchesCategory =
@@ -107,15 +129,18 @@ export function IndicatorsDropdown({
     options.length === 0 &&
     (category === 'Technicals' || category === 'Fundamentals');
 
+  const isScriptCategory = SCRIPT_CATEGORIES.includes(category);
+
   const proScriptOptions = useMemo(
     () =>
-      isOpen && category === 'Community'
+      isOpen && SCRIPT_CATEGORIES.includes(category)
         ? savedProScriptIndicators.filter(
             (script) =>
-              normalizedQuery.length === 0 ||
-              script.title.toLowerCase().includes(normalizedQuery) ||
-              script.source.toLowerCase().includes(normalizedQuery) ||
-              script.authoredSource.toLowerCase().includes(normalizedQuery)
+              (category !== 'My scripts' || script.mine) &&
+              (normalizedQuery.length === 0 ||
+                script.title.toLowerCase().includes(normalizedQuery) ||
+                script.source.toLowerCase().includes(normalizedQuery) ||
+                script.authoredSource.toLowerCase().includes(normalizedQuery))
           )
         : [],
     [category, isOpen, normalizedQuery, savedProScriptIndicators]
@@ -300,6 +325,18 @@ export function IndicatorsDropdown({
               <button
                 type="button"
                 className="indicator-category-button"
+                data-active={category === 'My scripts'}
+                aria-pressed={category === 'My scripts'}
+                onClick={() => setCategory('My scripts')}
+              >
+                <svg className="category-glyph" viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M7.2 6.4 4 10l3.2 3.6M12.8 6.4 16 10l-3.2 3.6" />
+                </svg>
+                My scripts
+              </button>
+              <button
+                type="button"
+                className="indicator-category-button"
                 data-active={category === 'Community'}
                 aria-pressed={category === 'Community'}
                 onClick={() => setCategory('Community')}
@@ -335,14 +372,18 @@ export function IndicatorsDropdown({
                 <span>Patterns</span>
               </div>
               <span className="indicator-results-label">
-                {category === 'Community' ? 'Community script name' : 'Script name'}
+                {category === 'Community'
+                  ? 'Community script name'
+                  : category === 'My scripts'
+                    ? 'Your published scripts'
+                    : 'Script name'}
               </span>
               {/* Fetching is not the same as empty. The catalog used to borrow the
                   empty state's card and swap its wording, which put "No community
                   indicators yet" one render away from a list that was about to
                   arrive; rows in the list's own geometry say it plainly
                   (design/DESIGN.md § States). */}
-              {category === 'Community' &&
+              {isScriptCategory &&
                 proScriptOptions.length === 0 &&
                 sharedCatalogStatus === 'loading' && (
                   <div className="indicator-rows-skeleton" aria-busy="true">
@@ -354,7 +395,7 @@ export function IndicatorsDropdown({
                     </span>
                   </div>
                 )}
-              {category === 'Community' &&
+              {isScriptCategory &&
                 proScriptOptions.length === 0 &&
                 sharedCatalogStatus !== 'loading' && (
                 <div className="indicator-favorites-empty indicator-scripts-empty">
@@ -362,16 +403,22 @@ export function IndicatorsDropdown({
                   <strong>
                     {sharedCatalogStatus === 'error'
                       ? 'Community library unavailable'
-                      : normalizedQuery.length === 0
-                        ? 'No community indicators yet'
-                        : 'No community indicators match your search'}
+                      : normalizedQuery.length > 0
+                        ? category === 'My scripts'
+                          ? 'None of your scripts match your search'
+                          : 'No community indicators match your search'
+                        : category === 'My scripts'
+                          ? 'You have not published anything yet'
+                          : 'No community indicators yet'}
                   </strong>
                   <small>
                     {sharedCatalogStatus === 'error'
                       ? 'Open Indicators again to retry the shared catalog.'
-                      : normalizedQuery.length === 0
-                        ? 'Publish an indicator in ProScript or Python for everyone to use.'
-                        : 'Try another search or publish a new indicator.'}
+                      : normalizedQuery.length > 0
+                        ? 'Try another search or publish a new indicator.'
+                        : category === 'My scripts'
+                          ? 'A study you publish shows up here, with the controls to rewrite it or take it down.'
+                          : 'Publish an indicator in ProScript or Python for everyone to use.'}
                   </small>
                   <button type="button" onClick={onCreateIndicator}>
                     Publish an indicator
@@ -417,10 +464,17 @@ export function IndicatorsDropdown({
                       <span className="menu-item-copy">
                         <strong>{script.title}</strong>
                         <small>
-                          Community · {SCRIPT_LANGUAGE_LABELS[script.language]} ·{' '}
+                          {/* "Community ·" is true of every row in My scripts, so it
+                              says nothing there; the space goes to when it changed. */}
+                          {category === 'My scripts' ? '' : 'Community · '}
+                          {SCRIPT_LANGUAGE_LABELS[script.language]} ·{' '}
                           {script.pane === 'price' ? 'Price overlay' : 'Separate pane'}
+                          {category === 'My scripts' && ` · ${formatScriptStamp(script)}`}
                         </small>
                       </span>
+                      {category === 'Community' && script.mine && (
+                        <span className="indicator-mine">Yours</span>
+                      )}
                       <span className="indicator-kind">
                         {SCRIPT_LANGUAGE_KINDS[script.language]}
                       </span>
@@ -430,18 +484,32 @@ export function IndicatorsDropdown({
                         touch pointer a hover-only control does not exist at all. The
                         slot is held open on every row so the language stays a column. */}
                     {script.mine ? (
-                      <button
-                        type="button"
-                        className="indicator-edit-toggle"
-                        aria-label={`Edit ${script.title}`}
-                        title="Edit this indicator"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onEditProScriptIndicator(script);
-                        }}
-                      >
-                        <Pencil aria-hidden="true" />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="indicator-edit-toggle"
+                          aria-label={`Edit ${script.title}`}
+                          title="Edit this indicator"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onEditProScriptIndicator(script);
+                          }}
+                        >
+                          <Pencil aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="indicator-edit-toggle indicator-delete-toggle"
+                          aria-label={`Delete ${script.title}`}
+                          title="Delete this indicator"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onDeleteProScriptIndicator(script);
+                          }}
+                        >
+                          <Trash2 aria-hidden="true" />
+                        </button>
+                      </>
                     ) : (
                       <span className="indicator-edit-slot" aria-hidden="true" />
                     )}

@@ -8778,3 +8778,81 @@ the watchlist lacks" charts SHOP.
 
 **Not done.** Adding a searched symbol to a watchlist (no native membership editing yet);
 dark theme stays a design reference; `expo install --check` and `pnpm export` were not run.
+# Where do I edit mine, and a delete (2026-09-15)
+
+## Ask
+
+> i still not see how where i can edit even after you apply this. and you need apply a delete as
+> well
+
+## What was actually wrong
+
+The edit feature shipped and was live — prod `/api/indicators` was already returning
+`language`/`authoredSource`, and `bd88151` (deployed) contains `2854459` (#431). What was missing
+was a *place*: the pencil sat on the reader's own rows inside **Community**, a list of everybody's
+studies, with nothing to say which rows were theirs. Finding it meant noticing that two rows in a
+long list had an extra button. That is a discoverability bug, not a missing feature, and the fix is
+a category rather than a louder icon.
+
+## Checklist
+
+### Design (mandatory flow)
+- [x] Draw `My scripts` rows (with the edit stamp and the empty state) in `gallery/menus.html`.
+- [x] Draw the Community `Yours` pill and the trash in the same section.
+- [x] Draw the destructive confirm + a new `button-danger` in `gallery/dialogs.html`.
+- [x] Promote all of it into `design/DESIGN.md` before touching app CSS.
+
+### Data + API
+- [x] Migration `034_proscript_indicators_delete.sql`: `grant delete` (and only delete).
+- [x] `DELETE /api/indicators/[id]`, owner-only, sharing `authorizeOwnerWrite()` with PATCH.
+
+### UI
+- [x] `My scripts` rail category: the reader's own studies, stamped with when they last changed.
+- [x] `Yours` pill on Community rows the reader published.
+- [x] Trash beside the pencil, `row-action` grammar, with a confirm dialog.
+- [x] Deleting drops the study from the catalog and from the author's own charts.
+
+### Verify
+- [x] Migration applied and re-applied against a scratch Postgres; grants asserted.
+- [x] `npm test`, `custom-indicators.spec.ts` (7/7, new My-scripts + delete test).
+- [x] Screenshots of both lists, the confirm, dark/light/390px, against the gallery.
+- [x] `ARCHITECTURE.md`, `/docs/indicators`, Review below.
+
+## Review
+
+**The find, not the feature.** Nothing about the edit path was broken: production was already
+serving `language` and `authoredSource`, and the deployed sha contained the merge. The pencil was
+simply unfindable, because ownership was rendered as a *property of two rows inside a list of
+everyone's studies* rather than as a place to go. So Personal gained a second category next to
+Favorites — **My scripts** — listing only `mine` rows, with the pencil and the trash on each and an
+empty state that says what publishing will do. Community keeps the same controls and marks those
+rows with a `Yours` pill, so the two lists agree without the reader having to hunt.
+
+**Delete.** `DELETE /api/indicators/[id]` is owner-only and shares `authorizeOwnerWrite()` with
+PATCH: bearer proven and `creator_user_id` checked *before* the body is read, and "not yours"
+answers exactly like "gone". The row is deleted rather than flagged — a soft delete would have to be
+filtered out of every read, and the only thing it buys (undo) is not on offer, so all it would leave
+is a hidden row still holding the source hash and still blocking that study from ever being
+published again. Migration 034 grants the service role `delete` and nothing else.
+
+**The confirm.** Taking a published study down is irreversible *and* reaches other people, which is
+the bar a confirm has to clear here (a watchlist row gets none). So it names the study and states
+all three consequences, including the one the server cannot reach: anyone who already added it keeps
+their own copy, because a chart carries a snapshot of the source. That needed a new
+`button-danger` — `button-primary`'s geometry with the counter-accent fill — so a destructive yes
+and a constructive yes are never the same colour in the same corner of the same shell.
+
+**Two things the tests did not cover and the browser did.**
+- `next/dynamic` never resolved the confirm dialog's chunk in the e2e dev server: the state was set
+  and the component sat in its loading state forever, with no console error and no failed request.
+  A static import renders it immediately, and for a title, a paragraph and two buttons a separate
+  chunk was never worth a round trip anyway. The editor dialog stays dynamic.
+- Opening the confirm closes the picker, and it has to: `lib/useDismissLayer` hands the
+  outside-pointer to *every* layer by design, and this dialog renders outside the control rack. The
+  first attempt swallowed `mousedown` to keep the list alive underneath and lost to `pointerdown`;
+  the second gave up and matched the editor dialog, which closes the picker too.
+
+**Worth knowing.** The e2e mock returns `mine` directly, so it exercises the UI but not
+`toIndicatorRecord()` + `readViewerUserId()`. If a published row ever shows without the `Yours` pill
+for its own author, suspect `creator_user_id` on that row (the column is `on delete set null`)
+before suspecting the client.

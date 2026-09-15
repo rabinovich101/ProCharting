@@ -513,6 +513,14 @@ components:
     outlineOffset: -2px
   chart-history-control-disabled:
     opacity: 0.5
+  button-danger:
+    backgroundColor: "{colors.negative}"
+    textColor: "{colors.surface-0} — #ffffff in the light theme"
+    rounded: "{rounded.md}"
+    height: 32px
+    padding: "0 14px"
+    hoverBackgroundColor: "color-mix(in srgb, {colors.negative} 92%, {colors.surface-0})"
+    note: "the commit on a destructive confirm; never more than one per surface"
   button-primary:
     backgroundColor: "{colors.accent}"
     textColor: "{colors.accent-contrast}"
@@ -1163,8 +1171,18 @@ components:
     typography: "{typography.label-dense} size, {typography.mono-dense} family"
     note: "the language the author wrote in, never the language it is stored as"
   script-row-edit-slot:
-    width: 28px
-    note: "held open on rows without a pencil, so the language stays a column"
+    width: 56px
+    note: "held open on rows without owner controls, so the language stays a column"
+  script-row-mine:
+    backgroundColor: "{colors.accent-soft}"
+    border: "1px solid color-mix(in srgb, {colors.accent} 40%, transparent)"
+    textColor: "{colors.accent}"
+    rounded: "{rounded.pill}"
+    typography: "{typography.micro-cap}"
+    padding: "1px 7px"
+  script-row-delete-hover:
+    backgroundColor: "{colors.surface-3}"
+    textColor: "{colors.negative}"
   script-row-edit:
     width: 28px
     rounded: "{rounded.md}"
@@ -1946,6 +1964,15 @@ command bar.
 - Lime fill, `{colors.accent-contrast}` ink, `{rounded.md}`, 32px, `0 14px`.
 - Hover: 92% lime mix (slightly deeper); pressed: translateY(0.5px), no shadow.
 
+**`button-danger`** — the commit on a **destructive confirm**, and nowhere else.
+`button-primary`'s geometry with the counter-accent fill: `{colors.negative}`,
+`{colors.surface-0}` ink (white in the light theme), `{rounded.md}`, 32px,
+`0 14px`; hover 92% negative mix. It exists so a yes that destroys something and a
+yes that builds something are never the same colour in the same corner of the same
+shell — a lime button in the footer's commit slot is answered by muscle memory. The
+one-commit-per-surface rule still holds: it *replaces* `button-primary` there, and
+`button-ghost` keeps the cancel.
+
 **`button-ghost`** — secondary dialog action. Transparent fill,
 `{colors.border-strong}` hairline, muted ink; hover lifts ink + border to accent.
 
@@ -2329,6 +2356,21 @@ Two rules keep it a pulse rather than a strobe:
   Ink `{colors.text-muted}` at rest, `{colors.surface-3}` fill with
   `{colors.negative}` ink on hover — the counter-accent is the system's only
   "this destroys something" signal. Focus is `{colors.focus-ring}`, as everywhere.
+
+#### The destructive confirm
+
+> Drawn in `gallery/components/dialogs.html`.
+
+**A confirm earns a dialog only when the action is irreversible *and* reaches other
+people.** Removing a symbol from a watchlist gets none — it is yours and you can put
+it back, and a product that asks "are you sure" about everything teaches people to
+click through the one question that mattered. Taking a published study out of a
+shared library is neither reversible nor private, so it stops the reader.
+
+The dialog **names the thing in its title** and **states the consequences in full**
+in the body — who loses it, what survives, and that it cannot be undone — rather
+than compressing that into "are you sure?". The footer is `button-ghost` +
+`button-danger`.
 
 ### Chart alerts (`chart-alert-*`)
 
@@ -3027,6 +3069,20 @@ adds the study to the chart, and a control that does something else may never be
 nested inside the control that does. Its 28px slot is **held open on every row**;
 without that the language label steps in and out by 28px from row to row and stops
 reading as a column.
+
+**A row you published is marked, and it is also somewhere.** The Community list
+carries a `Yours` pill (`{colors.accent-soft}` + 40% accent hairline, the selected
+grammar) on your own rows, because in a list of everybody's studies the only other
+way to tell yours apart is to notice it has extra buttons. And ownership gets its
+own rail category — **My scripts**, beside Favorites under Personal — because
+*where do I edit mine* should be answered by a place, not by spotting a control.
+That list drops the `Community ·` prefix, which is true of every row in it and
+therefore says nothing, and spends the line on when the study last changed.
+
+**The trash follows the `row-action` grammar** (§ Right widget bar): muted at rest,
+`{colors.negative}` ink on `{colors.surface-3}` on hover. At rest the row is not
+dangerous and is not painted as though it were; the counter-accent is spent at the
+moment the pointer is on the control that destroys something.
 
 **The unset readout names the line to type**, in the dialect the buffer is in —
 `name it: indicator "Name"` or `name it: indicator("Name")`. A readout that only

@@ -31,6 +31,7 @@ import {
 } from '@/lib/indicators';
 import {
   fetchSharedProScriptIndicators,
+  deleteSharedProScriptIndicator,
   publishSharedProScriptIndicator,
   updateSharedProScriptIndicator,
   type PublishIndicatorRequest,
@@ -3886,6 +3887,9 @@ function ChartWorkspaceContent() {
   // The published study the editor is rewriting; null means it is publishing a new one.
   const [editingProScriptIndicator, setEditingProScriptIndicator] =
     useState<SharedProScriptIndicator | null>(null);
+  // The published study awaiting a delete confirmation; null while none is pending.
+  const [deletingProScriptIndicator, setDeletingProScriptIndicator] =
+    useState<SharedProScriptIndicator | null>(null);
   const [indicatorPaneSizesByPane, setIndicatorPaneSizesByPane] = useState<Record<number, ChartPaneStackSize[]>>({});
   const [pricePaneRowIndexByPane, setPricePaneRowIndexByPane] = useState<Record<number, number>>({});
   const [collapsedPaneRowIdsByPane, setCollapsedPaneRowIdsByPane] = useState<
@@ -7269,6 +7273,46 @@ function ChartWorkspaceContent() {
     }
     setEditingProScriptIndicator(script);
     setIndicatorEditorOpen(true);
+  };
+
+  // The picker closes behind the confirm, exactly as it does behind the editor.
+  // The shared dismiss stack hands the outside-pointer to every layer on purpose
+  // (lib/useDismissLayer), so a dialog rendered outside the control rack dismisses
+  // the menu whatever this handler does -- doing it explicitly keeps the two
+  // dialogs behaving alike instead of one of them fighting the grammar.
+  const requestProScriptIndicatorDelete = (script: SharedProScriptIndicator) => {
+    setOpenMenu(null);
+    if (!hasAuthenticatedSession()) {
+      openAuthPanel('signup', 'publish community indicators');
+      return;
+    }
+    setDeletingProScriptIndicator(script);
+  };
+
+  const confirmProScriptIndicatorDelete = async () => {
+    const script = deletingProScriptIndicator;
+    if (!script) return;
+
+    const currentSession =
+      authSessionRef.current ?? (supabase ? (await supabase.auth.getSession()).data.session : null);
+    if (!currentSession?.access_token) {
+      throw new Error('Log in again to delete this indicator.');
+    }
+
+    await deleteSharedProScriptIndicator(script.id, currentSession.access_token);
+    if (!hasAuthenticatedSession()) return;
+
+    setSavedProScriptIndicators((current) =>
+      current.filter((candidate) => candidate.id !== script.id),
+    );
+    // The study is gone from the library, so the author's own charts stop drawing
+    // it too. Everyone else keeps the copy their chart already holds -- the server
+    // cannot reach those, and the confirm dialog says so.
+    setAndPersistActiveIndicators((current) =>
+      current.filter((indicator) => indicator.proScript?.scriptId !== script.id),
+    );
+    recordChartHistory(`remove ${script.title}`);
+    setDeletingProScriptIndicator(null);
   };
 
   const saveProScriptIndicator = async (program: PublishIndicatorRequest) => {
@@ -15596,6 +15640,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             openIndicatorEditor={openIndicatorEditor}
             addSavedProScriptIndicator={addSavedProScriptIndicator}
             editProScriptIndicator={editProScriptIndicator}
+            deleteProScriptIndicator={requestProScriptIndicatorDelete}
             refreshSharedProScriptIndicators={refreshSharedProScriptIndicators}
           />
 
@@ -15880,6 +15925,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         handleTouchStart={handleTouchStart}
         indicatorEditorOpen={indicatorEditorOpen}
         editingProScriptIndicator={editingProScriptIndicator}
+        deletingProScriptIndicator={deletingProScriptIndicator}
+        cancelProScriptIndicatorDelete={() => setDeletingProScriptIndicator(null)}
+        confirmProScriptIndicatorDelete={confirmProScriptIndicatorDelete}
         indicatorPaneRowRefs={indicatorPaneRowRefs}
         indicatorPaneStackRefs={indicatorPaneStackRefs}
         legendRenderVersion={legendRenderVersion}

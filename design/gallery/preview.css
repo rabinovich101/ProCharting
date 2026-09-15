@@ -169,6 +169,7 @@ html, body {
 .pc-btn-toolbar.is-locked.is-hover > .pc-lock { color: var(--accent); }
 
 .pc-btn-primary,
+.pc-btn-danger,
 .pc-btn-ghost {
   align-items: center;
   border-radius: var(--radius-md);
@@ -195,6 +196,21 @@ html, body {
   background: color-mix(in srgb, var(--accent) 92%, var(--surface-0));
 }
 .pc-btn-primary:active { transform: translateY(0.5px); }
+/* button-danger: button-primary's geometry with the counter-accent fill. It exists
+   so a confirm that destroys something cannot be answered by muscle memory aimed at
+   a lime "yes" -- the two commits do not share a colour. One per surface, and only
+   where the action is irreversible. */
+.pc-btn-danger {
+  background: var(--negative);
+  border: 1px solid transparent;
+  color: var(--surface-0);
+}
+[data-theme="light"] .pc-btn-danger { color: #ffffff; }
+.pc-btn-danger:hover,
+.pc-btn-danger.is-hover {
+  background: color-mix(in srgb, var(--negative) 92%, var(--surface-0));
+}
+.pc-btn-danger:active { transform: translateY(0.5px); }
 .pc-btn-ghost {
   background: transparent;
   border: 1px solid var(--border-strong);
@@ -207,6 +223,7 @@ html, body {
   color: var(--text-strong);
 }
 .pc-btn-primary:focus-visible,
+.pc-btn-danger:focus-visible,
 .pc-btn-ghost:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); }
 
 .pc-btn-buy,
@@ -2265,11 +2282,26 @@ html, body {
   font-family: var(--font-mono);
   font-size: var(--type-label-dense-size);
 }
-/* Held open on rows without a pencil: otherwise the language column steps in and
-   out by 28px from row to row and stops being a column. */
+/* Held open on rows without owner controls: otherwise the language column steps in
+   and out from row to row and stops being a column. Two slots wide, because a row
+   you own carries both a pencil and a trash. */
 .pc-script-slot {
   flex: 0 0 auto;
-  width: 28px;
+  width: 56px;
+}
+/* "Yours" on a Community row. The library is one list; without this the only way
+   to tell your own study from someone else's is to notice it has controls. */
+.pc-script-mine {
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: var(--radius-pill);
+  color: var(--accent);
+  flex: 0 0 auto;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  padding: 1px 7px;
+  text-transform: uppercase;
 }
 .pc-script-edit {
   align-items: center;
@@ -2301,6 +2333,20 @@ html, body {
 .pc-script-edit.is-focus {
   box-shadow: inset 0 0 0 2px var(--focus-ring);
   color: var(--text-strong);
+}
+/* row-action grammar (DESIGN.md -> Right widget bar): a per-row control that
+   destroys something takes --negative ink on hover. It is the system's only
+   "this destroys something" signal, and it is spent here rather than on a red
+   icon at rest -- at rest this row is not dangerous. */
+.pc-script-delete:hover,
+.pc-script-delete.is-hover {
+  background: var(--surface-3);
+  color: var(--negative);
+}
+.pc-script-delete:focus-visible,
+.pc-script-delete.is-focus {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+  color: var(--negative);
 }
 
 /* ---------- bar replay ---------- */

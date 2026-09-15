@@ -47,6 +47,9 @@ interface MockSharedCatalog {
   /** PATCH /api/indicators/<id>: what the route was asked to do, and its answer. */
   edits: { body: PublishRequestBody; id: string }[];
   editReply?: { status: number; body: unknown };
+  /** DELETE /api/indicators/<id>: the ids the route was asked to remove. */
+  deletes: string[];
+  deleteReply?: { status: number; body: unknown };
   catalogAuthorization?: (string | null)[];
 }
 
@@ -111,6 +114,19 @@ const installAppMocks = async (page: Page, catalog: MockSharedCatalog) => {
     (url) => url.pathname.startsWith('/api/indicators/'),
     async (route) => {
       const id = route.request().url().split('/api/indicators/')[1] ?? '';
+      if (route.request().method() === 'DELETE') {
+        catalog.deletes.push(id);
+        const deleteReply = catalog.deleteReply ?? {
+          status: 200,
+          body: { id, status: 'deleted' },
+        };
+        await route.fulfill({
+          body: JSON.stringify(deleteReply.body),
+          contentType: 'application/json',
+          status: deleteReply.status,
+        });
+        return;
+      }
       catalog.edits.push({ body: JSON.parse(route.request().postData() ?? '{}'), id });
       const reply = catalog.editReply ?? {
         status: 403,
@@ -275,6 +291,7 @@ test.describe('shared ProScript indicators', () => {
       indicators: [
         { createdAt: Date.UTC(2026, 6, 21), id: 'shared-momentum', source: MOMENTUM_SOURCE },
       ],
+      deletes: [],
       edits: [],
       postCount: 0,
       posts: [],
@@ -376,7 +393,7 @@ test.describe('shared ProScript indicators', () => {
     page,
   }) => {
     const runtimeErrors = captureRuntimeErrors(page);
-    const catalog: MockSharedCatalog = { edits: [], indicators: [], postCount: 0, posts: [] };
+    const catalog: MockSharedCatalog = { deletes: [], edits: [], indicators: [], postCount: 0, posts: [] };
     await page.setViewportSize({ width: 390, height: 844 });
     await openApp(page, catalog, { signedIn: false });
 
@@ -404,7 +421,7 @@ test.describe('shared ProScript indicators', () => {
     page,
   }) => {
     const runtimeErrors = captureRuntimeErrors(page);
-    const catalog: MockSharedCatalog = { edits: [], indicators: [], postCount: 0, posts: [] };
+    const catalog: MockSharedCatalog = { deletes: [], edits: [], indicators: [], postCount: 0, posts: [] };
     await openApp(page, catalog);
 
     const picker = await openIndicatorPicker(page, 2);
@@ -484,7 +501,7 @@ test.describe('shared ProScript indicators', () => {
     page,
   }) => {
     const runtimeErrors = captureRuntimeErrors(page);
-    const catalog: MockSharedCatalog = { edits: [], indicators: [], postCount: 0, posts: [] };
+    const catalog: MockSharedCatalog = { deletes: [], edits: [], indicators: [], postCount: 0, posts: [] };
     await openApp(page, catalog);
 
     const picker = await openIndicatorPicker(page, 2);
@@ -519,6 +536,7 @@ test.describe('shared ProScript indicators', () => {
     const runtimeErrors = captureRuntimeErrors(page);
     const catalog: MockSharedCatalog = {
       catalogAuthorization: [],
+      deletes: [],
       edits: [],
       indicators: [
         {
@@ -625,10 +643,121 @@ test.describe('shared ProScript indicators', () => {
     expect(runtimeErrors, runtimeErrors.join('\n')).toEqual([]);
   });
 
+  test('lists the reader\'s own studies under My scripts and deletes one after a confirm', async ({
+    page,
+  }) => {
+    const runtimeErrors = captureRuntimeErrors(page);
+    const catalog: MockSharedCatalog = {
+      deletes: [],
+      edits: [],
+      indicators: [
+        {
+          authored_source: PYTHON_MOMENTUM_SOURCE,
+          createdAt: Date.UTC(2026, 6, 22),
+          id: 'python-momentum',
+          language: 'python',
+          mine: true,
+          source: MOMENTUM_SOURCE,
+        },
+        {
+          createdAt: Date.UTC(2026, 6, 21),
+          id: 'shared-price',
+          mine: false,
+          source: PRICE_SOURCE,
+        },
+      ],
+      postCount: 0,
+      posts: [],
+    };
+    await openApp(page, catalog);
+
+    const picker = await openIndicatorPicker(page, 2);
+
+    // My scripts is the place the answer to "where do I edit mine" lives: it holds
+    // the reader's own rows and nobody else's.
+    await picker.getByRole('button', { name: 'My scripts', exact: true }).click();
+    await expect(picker.getByText('Your published scripts')).toBeVisible();
+    const mine = picker.getByRole('menuitemcheckbox', { name: /Community momentum/ });
+    await expect(mine).toBeVisible();
+    // No "Community ·" prefix in a list where every row is; the space says when instead.
+    await expect(mine).toContainText('Python beta · Separate pane · published Jul 22');
+    await expect(
+      picker.getByRole('menuitemcheckbox', { name: /Community price EMA/ }),
+    ).toHaveCount(0);
+
+    // The same row in Community is marked instead, since that list is everybody's.
+    await picker.getByRole('button', { name: 'Community', exact: true }).click();
+    await expect(picker.getByRole('menuitemcheckbox', { name: /Community momentum/ })).toContainText(
+      'Yours',
+    );
+    await expect(
+      picker.getByRole('menuitemcheckbox', { name: /Community price EMA/ }),
+    ).not.toContainText('Yours');
+    await expect(picker.getByRole('button', { name: 'Delete Community price EMA' })).toHaveCount(0);
+
+    // Put it on the chart first, so the delete has something to clear.
+    await picker.getByRole('menuitemcheckbox', { name: /Community momentum/ }).click();
+    await expect(page.getByRole('button', { name: 'Indicators, 3 active' })).toBeVisible();
+
+    // The picker closes behind the confirm, exactly as it does behind the editor.
+    await picker.getByRole('button', { name: 'Delete Community momentum' }).click();
+    const confirm = page.getByRole('alertdialog', { name: 'Delete “Community momentum”?' });
+    await expect(confirm).toBeVisible();
+    await expect(confirm).toContainText('This cannot be undone.');
+
+    // Cancelling deletes nothing.
+    await confirm.getByRole('button', { name: 'Cancel' }).click();
+    await expect(confirm).toHaveCount(0);
+    expect(catalog.deletes).toEqual([]);
+    await expect(page.getByRole('button', { name: 'Indicators, 3 active' })).toBeVisible();
+
+    // A failed delete keeps the row and says why.
+    catalog.deleteReply = {
+      status: 403,
+      body: {
+        error: { code: 'FORBIDDEN', message: 'You can only change indicators you published.' },
+      },
+    };
+    await openIndicatorPicker(page, 3);
+    await picker.getByRole('button', { name: 'Community', exact: true }).click();
+    await picker.getByRole('button', { name: 'Delete Community momentum' }).click();
+    await confirm.getByRole('button', { name: 'Delete indicator', exact: true }).click();
+    await expect(confirm.getByRole('alert')).toContainText(
+      'You can only change indicators you published.',
+    );
+    await expect(page.getByRole('button', { name: 'Indicators, 3 active' })).toBeVisible();
+
+    catalog.deleteReply = undefined;
+    catalog.indicators = catalog.indicators.filter((entry) => entry.id !== 'python-momentum');
+    await confirm.getByRole('button', { name: 'Delete indicator', exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+    expect(catalog.deletes).toEqual(['python-momentum', 'python-momentum']);
+
+    // Gone from the library and off the author's own chart.
+    await expect(page.getByRole('button', { name: 'Indicators, 2 active' })).toBeVisible();
+    await expect(
+      page.locator('.indicator-legend-overlay', { hasText: 'Community momentum' }),
+    ).toHaveCount(0);
+    await openIndicatorPicker(page, 2);
+    await picker.getByRole('button', { name: 'Community', exact: true }).click();
+    await expect(
+      picker.getByRole('menuitemcheckbox', { name: /Community momentum/ }),
+    ).toHaveCount(0);
+
+    await picker.getByRole('button', { name: 'My scripts', exact: true }).click();
+    await expect(picker.getByText('You have not published anything yet')).toBeVisible();
+
+    const unexpectedErrors = runtimeErrors.filter(
+      (entry) => !entry.includes('status of 403 (Forbidden)'),
+    );
+    expect(unexpectedErrors, unexpectedErrors.join('\n')).toEqual([]);
+  });
+
   test('ignores malformed records returned by the shared catalog', async ({ page }) => {
     const runtimeErrors = captureRuntimeErrors(page);
     const catalog: MockSharedCatalog = {
       indicators: [{ createdAt: Date.now(), id: 'broken', source: 'not ProScript' }],
+      deletes: [],
       edits: [],
       postCount: 0,
       posts: [],
