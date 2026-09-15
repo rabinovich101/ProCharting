@@ -8485,3 +8485,62 @@ them apart needs a version marker in the row, which is a schema change and a reb
 `scanner.spec.ts`, which still drove a `Level strength` combobox of `1D`/`1W`/`1M` — it fails on
 clean `HEAD`. Rewritten against the shipped editor, and the mock rows now carry the `SRVZ*` keys
 production actually serves instead of per-tier keys only. 85/85 green, up from 83/84.
+
+# 2026-09-15 — A busy lake rolled back a release that never touched it
+
+`Deploy VM` for #432 (`2b60af5e`) failed its readiness gate and rolled back to `2854459b`.
+The new slot reported
+`{"name":"market-data","status":"unreachable","detail":"timeout"}` and five 502s on the
+AAPL candle read. The release changed `packages/scanner-core/src/query.ts`, two test files
+and two docs, and touches nothing the lake serves.
+
+## Checklist
+
+- [x] Establish whether the release could have caused it.
+- [x] Find why the script called the lake healthy and the app slot did not.
+- [x] Bound the reuse probes by the budget the app actually allows.
+- [x] Stub mode + tests; prove they fail against the old script.
+- [x] Make the cutover failure message name the half that failed.
+
+## Review
+
+**Cause: two gates, two budgets for one dependency.** `probe_market_data_service` curled
+`http://127.0.0.1:8080/health` with **no `--max-time`** — the only gate curls in the script
+without one were these reuse probes and the scanner's. The app's `/api/ready` gives each
+dependency `READINESS_TIMEOUT_MS`, 3s, and calls it unreachable after that. So the script
+waited as long as the lake needed, printed "reusing healthy services", and handed the slot a
+lake the slot then refused in three seconds.
+
+The lake's `/health` is not cheap: `healthCheck(db)` is a Postgres round trip needing a free
+pool connection, and `backtests.pythonReady()` is a call into the python-runner. Both were
+contended at exactly that moment, and the deploy is what contended them — the ordering is
+lake → post-migrations → **scanner** → app slot, the scanner's image digest *had* changed so
+it was recreated, and its snapshot and symbol workers sweep that same Postgres on boot. The
+lake's digest had not changed, so it was reused and never reset.
+
+**Why the rollback "worked".** `rollback-vm.sh` re-enters the script with an older tag, and
+reuse is refused outright on a tag that is not `HEAD` — the suite already asserts this. So
+the rollback recreated the lake, which is the one thing the forward deploy skipped. Its first
+candle read still failed and recovered on attempt 2, and the cutover checks failed
+repeatedly on the way through. Nothing about `2854459b` was healthier; it just restarted the
+lake.
+
+Both reuse probes now carry `PROCHARTS_SHARED_HEALTH_TIMEOUT_SECONDS`, defaulting to the
+app's 3s. A lake too slow for the slot takes the recreate path that already existed for a
+failed probe — cheaper than a rollback, and what the rollback performed anyway.
+
+**Confirmed innocent, twice.** 25 consecutive `AAPL 1d` and 25 `MNST 5m` confirmed reads
+against production 20 minutes later: 50/50 at 0.4-1.3s. Then the identical deploy was re-run
+and passed — same tag, same digests, the same "reusing healthy services" for the lake and the
+same scanner recreate, and the slot passed readiness 3x on the first try with one candle
+retry. Nothing about the release changed between the two runs. The lake's load did.
+
+**The message lied too.** "Public Caddy check failed (reported '2854459b…', expected
+'sha-2854459b…')" printed the sha pair whichever half failed, and the pair differs only by
+the `sha-` prefix the comparison already accepts — so a passing sha check read as a mismatch
+while the real failure was the candle probe behind it. The two halves are judged separately
+now and the message names the one that failed. Same defect class as #430.
+
+**Still open.** `/health` costing a DB round trip and a python-runner hop means a 3s budget
+is tight during a deploy by construction. Splitting liveness from readiness on the lake — it
+already has a bare `/live` — is the real fix and is not this one.

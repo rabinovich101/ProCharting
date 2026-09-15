@@ -58,6 +58,20 @@ HEALTH_RETRY_DELAY_SECONDS="${PROCHARTS_HEALTH_RETRY_DELAY_SECONDS:-1}"
 # on is a cold slot warming rather than a process finishing its boot.
 CANDLE_PROBE_ATTEMPTS="${PROCHARTS_CANDLE_PROBE_ATTEMPTS:-5}"
 CANDLE_PROBE_RETRY_DELAY_SECONDS="${PROCHARTS_CANDLE_PROBE_RETRY_DELAY_SECONDS:-5}"
+# What a shared service has to answer its own /health within to be called healthy
+# and reused without recreating it.
+#
+# This is not a free knob: the app's /api/ready gives each dependency
+# READINESS_TIMEOUT_MS (3000) and calls it unreachable after that. An unbounded
+# probe here therefore lets this script reuse a lake the app slot it is about to
+# gate will refuse, which is exactly the 2026-09-15 rollback of 2b60af5e: the lake
+# answered /health for `curl` with no deadline at all, the script printed
+# "reusing healthy services", and the new slot then reported
+# {"name":"market-data","status":"unreachable","detail":"timeout"} and failed its
+# gate. Nothing was wrong with the release. Both sides must judge on the same
+# budget, so this defaults to the app's and the recreate path below -- which
+# already exists for a failed probe -- is what a slow service gets.
+SHARED_HEALTH_TIMEOUT_SECONDS="${PROCHARTS_SHARED_HEALTH_TIMEOUT_SECONDS:-3}"
 SCANNER_COMPOSE="$ROOT_DIR/services/scanner/docker-compose.yml"
 # Same one-knob arrangement as the lake: compose publishes 127.0.0.1:$SCANNER_PORT and the app's
 # SCANNER_URL points at it.
@@ -756,9 +770,18 @@ gate_cutover_through_caddy() {
         "http://${HOST}:${PORT}/api/health" 2>/dev/null |
         node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{process.stdout.write(String(JSON.parse(d).sha??""))}catch{}})' 2>/dev/null || true
     )"
-    if probe_deployed_app &&
-      [[ -n "$reported_sha" ]] &&
+    # The two halves are judged apart so the message can name the one that failed.
+    # Printing the sha pair whatever went wrong read as a mismatch on 2026-09-15
+    # when the sha agreed and it was the candle read behind it that failed -- and
+    # the pair differs only by the `sha-` prefix the comparison already allows,
+    # so it looked like a bug that was never there.
+    local served=0 sha_matches=0
+    probe_deployed_app && served=1
+    if [[ -n "$reported_sha" ]] &&
       { [[ "$IMAGE_TAG" == "sha-${reported_sha}" ]] || [[ "$IMAGE_TAG" == "$reported_sha" ]]; }; then
+      sha_matches=1
+    fi
+    if ((served == 1 && sha_matches == 1)); then
       consecutive=$((consecutive + 1))
       if ((consecutive >= required_consecutive)); then
         echo "Cutover passed ${consecutive} consecutive end-to-end checks through Caddy."
@@ -766,8 +789,12 @@ gate_cutover_through_caddy() {
       fi
     else
       consecutive=0
-      if [[ -n "$reported_sha" ]]; then
-        echo "Public Caddy check failed (reported '${reported_sha}', expected '${IMAGE_TAG}')." >&2
+      if ((sha_matches == 0)); then
+        if [[ -n "$reported_sha" ]]; then
+          echo "Public Caddy check failed: serving '${reported_sha}', expected '${IMAGE_TAG}'." >&2
+        fi
+      else
+        echo "Public Caddy check failed: ${IMAGE_TAG} is being served, but it could not answer the probe." >&2
       fi
     fi
     sleep "$HEALTH_RETRY_DELAY_SECONDS"
@@ -1129,8 +1156,10 @@ pull_scanner_image() {
 # Health alone would pass while the snapshot is still empty, so readiness also
 # requires the engine to report coverage it could actually answer a scan from.
 probe_scanner_service() {
-  curl -fsS "http://127.0.0.1:${SCANNER_PORT}/health" >/dev/null || return 1
-  curl -fsS "http://127.0.0.1:${SCANNER_PORT}/coverage?venue=stocks" >/dev/null || return 1
+  curl -fsS --max-time "$SHARED_HEALTH_TIMEOUT_SECONDS" \
+    "http://127.0.0.1:${SCANNER_PORT}/health" >/dev/null || return 1
+  curl -fsS --max-time "$SHARED_HEALTH_TIMEOUT_SECONDS" \
+    "http://127.0.0.1:${SCANNER_PORT}/coverage?venue=stocks" >/dev/null || return 1
   return 0
 }
 
@@ -1236,8 +1265,10 @@ enter_long(close > open)`);
     if (program.title !== "Deploy readiness") process.exit(1);
   ' \
       >/dev/null &&
-    curl -fsS "http://127.0.0.1:${MARKET_DATA_PORT}/health" >/dev/null &&
-    curl -fsS "http://127.0.0.1:${MARKET_DATA_PORT}/backtests/universe?q=&offset=0&limit=1" |
+    curl -fsS --max-time "$SHARED_HEALTH_TIMEOUT_SECONDS" \
+      "http://127.0.0.1:${MARKET_DATA_PORT}/health" >/dev/null &&
+    curl -fsS --max-time "$SHARED_HEALTH_TIMEOUT_SECONDS" \
+      "http://127.0.0.1:${MARKET_DATA_PORT}/backtests/universe?q=&offset=0&limit=1" |
       validate_universe_payload
 }
 

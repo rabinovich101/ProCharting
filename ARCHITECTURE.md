@@ -2281,7 +2281,18 @@ supabase-db:5432`). The root `docker-compose.yml` `include:`s it and sets
   label) equals the release target's, *and* the service still passes its real
   behavior probe — the ProScript compile through the python-runner for the lake,
   `/health` + `/coverage` for the engine. A failing probe on otherwise unchanged
-  inputs recreates the service rather than reusing it. Reuse is refused outright
+  inputs recreates the service rather than reusing it. **Those probes are bounded
+  by the app's own readiness budget** (`PROCHARTS_SHARED_HEALTH_TIMEOUT_SECONDS`,
+  3s, matching `READINESS_TIMEOUT_MS` in `app/procharts/app/api/ready/route.ts`),
+  because the two gates otherwise judge the same dependency on different terms:
+  the lake's `/health` costs a Postgres round trip plus a python-runner call, and
+  the deploy recreates the scanner — whose workers sweep that same Postgres on
+  boot — immediately before starting the app slot. On 2026-09-15 an unbounded
+  `curl` read a contended lake as healthy and reused it, and the new slot then
+  reported `{"name":"market-data","status":"unreachable","detail":"timeout"}` and
+  failed its gate; `2b60af5e` was rolled back for a contention it did not cause.
+  A lake too slow for the slot now takes the recreate path above, which is both
+  cheaper than a rollback and what the rollback ended up doing anyway. Reuse is refused outright
   when `PROCHARTS_IMAGE_TAG` does not match the checked-out `HEAD`, which is the
   rollback shape (`rollback-vm.sh` re-enters this script with an older tag), so a
   rollback always takes the full deploy path; because reuse reads the live

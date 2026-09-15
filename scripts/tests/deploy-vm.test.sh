@@ -229,6 +229,23 @@ if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == scanner_brownout && "$url" == *"/ap
   ((attempts <= ${DEPLOY_TEST_SCANNER_BROWNOUT_FAILURES:-1})) && exit 22
   sleep "${DEPLOY_TEST_SCANNER_SLOW_SECONDS:-2}"
 fi
+# A shared service that still answers /health, just slower than the app slot
+# that is about to gate it will wait. The stub honours --max-time the way curl
+# does -- exit 28 -- so a probe carrying no deadline reads it as healthy and one
+# carrying the app's budget does not.
+if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == slow_shared_health && "$url" == *"/health" ]]; then
+  budget=""
+  prev=""
+  for arg in "$@"; do
+    [[ "$prev" == "--max-time" ]] && budget="$arg"
+    prev="$arg"
+  done
+  if [[ -n "$budget" ]] && ((budget <= ${DEPLOY_TEST_SLOW_HEALTH_SECONDS:-5})); then
+    exit 28
+  fi
+  printf '{"ok":true}\n'
+  exit 0
+fi
 if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == empty_public &&
   "$url" == http://127.0.0.1:3000/* &&
   "$*" == *"--header Host: procharts.thefiscalwire.com"* ]]; then
@@ -1016,6 +1033,49 @@ assert_log_contains "up -d --no-build --pull never --wait"
 : > "$DEPLOY_TEST_LOG"
 IMAGE_TAG="$head_tag" PROCHARTS_FORCE_DEPLOY=1 DEPLOY_TEST_REUSE_MODE=match deploy_market_data_service
 assert_log_count 1 "up -d --no-build --pull never --wait"
+
+# A lake that answers /health slower than the app slot will wait is not a lake to
+# reuse. `/api/ready` gives each dependency READINESS_TIMEOUT_MS (3000) and calls
+# it unreachable after that, so a probe here with no deadline of its own reused a
+# lake the new slot then refused -- the 2026-09-15 rollback of 2b60af5e, where a
+# release that touched none of this was rolled back for it. Both sides judge on
+# the same budget now, and the recreate below is what a slow service gets.
+: > "$DEPLOY_TEST_LOG"
+market_data_slow_output="$(
+  IMAGE_TAG="$head_tag" DEPLOY_TEST_REUSE_MODE=match DEPLOY_TEST_CURL_MODE=slow_shared_health \
+    deploy_market_data_service 2>&1 || true
+)"
+if [[ "$market_data_slow_output" != *"behavior probe failed; recreating"* ]]; then
+  echo "Expected a lake slower than the app's readiness budget to be recreated, not reused." >&2
+  exit 1
+fi
+assert_log_contains "up -d --no-build --pull never --wait"
+assert_log_contains "--max-time 3 http://127.0.0.1:8080/health"
+
+# The budget is a knob, and raising it is how an operator says the slow answer is
+# acceptable -- but then the app slot has to be given the same room, which is why
+# it is one number on both sides rather than a hidden default here.
+: > "$DEPLOY_TEST_LOG"
+market_data_patient_output="$(
+  IMAGE_TAG="$head_tag" DEPLOY_TEST_REUSE_MODE=match DEPLOY_TEST_CURL_MODE=slow_shared_health \
+    SHARED_HEALTH_TIMEOUT_SECONDS=30 deploy_market_data_service 2>&1 || true
+)"
+if [[ "$market_data_patient_output" != *"unchanged; reusing healthy services"* ]]; then
+  echo "Expected a raised shared-health budget to accept the slow lake." >&2
+  exit 1
+fi
+
+# The scanner is reused on the same terms and must carry the same deadline.
+: > "$DEPLOY_TEST_LOG"
+scanner_slow_output="$(
+  IMAGE_TAG="$head_tag" DEPLOY_TEST_REUSE_MODE=match DEPLOY_TEST_CURL_MODE=slow_shared_health \
+    deploy_scanner_service 2>&1 || true
+)"
+if [[ "$scanner_slow_output" != *"health probe failed; recreating"* ]]; then
+  echo "Expected a scanner slower than the app's readiness budget to be recreated, not reused." >&2
+  exit 1
+fi
+assert_log_contains "--max-time 3 http://127.0.0.1:8090/health"
 
 # Rollback shape: rollback-vm.sh re-enters this script with an older tag while
 # the checkout stays on HEAD. That mismatch must refuse reuse, which is what
