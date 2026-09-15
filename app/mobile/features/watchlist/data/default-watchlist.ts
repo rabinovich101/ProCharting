@@ -1,6 +1,10 @@
-import type { WatchlistAsset, WatchlistTab } from '../types/watchlist';
+import type { WatchlistAsset } from '../types/watchlist';
 
-export const WATCHLIST_TABS: readonly WatchlistTab[] = ['Watchlist', 'Stocks', 'Crypto', 'ETFs'];
+/**
+ * Signed out there is one collection, named like the website's own default list.
+ * @see createDefaultWatchlistList in app/procharts/features/chart/components/chart-workspace.tsx
+ */
+export const DEFAULT_WATCHLIST = { id: 'default', name: 'Watchlist' } as const;
 
 /** Display metadata only. Quotes are populated by the watchlist API adapter. */
 const ASSET_METADATA: readonly Omit<

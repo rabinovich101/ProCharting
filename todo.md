@@ -463,7 +463,9 @@ Reading the two failed runs separates three things:
 - [x] Run the scanner in Docker against the local lake and prove the compose health gate passes.
 - [x] Prove snapshot values equal a from-scratch per-scan rebuild.
 - [x] Drive the scanner UI in the browser at the reported settings (lookbackBars 1500).
-- [x] Update ARCHITECTURE.md.
+- [x] Update ARCHITECTURE.md
+- [x] Sync the design system: `design/DESIGN.md` and
+      `design/gallery/components/native-watchlist.html` both specified four collections.
 
 ## Review
 
@@ -8544,3 +8546,59 @@ now and the message names the one that failed. Same defect class as #430.
 **Still open.** `/health` costing a DB round trip and a python-runner hop means a 3s budget
 is tight during a deploy by construction. Splitting liveness from readiness on the lake — it
 already has a bare `/live` — is the real fix and is not this one.
+
+# 2026-09-15 — Signed-out mobile opens on one watchlist named "Watchlist"
+
+Signed out, the native Watchlist screen offered four sample collections — Watchlist,
+Stocks, Crypto, ETFs — while the website's signed-out default is a single list named
+`Watchlist` (`createDefaultWatchlistList` in `chart-workspace.tsx`). The same account with
+one saved list shows one tab after login, so the signed-out state was the only place in the
+product that invented a tab strip.
+
+## Checklist
+
+- [x] `watchlist-selectors.ts`: drop `TAB_CATEGORIES` and the `tab` parameter; the default
+      collection is every seeded asset in its three section groups
+- [x] `default-watchlist.ts`: replace `WATCHLIST_TABS` with the single `DEFAULT_WATCHLIST` tab
+- [x] `types/watchlist.ts`: remove the now-unused `WatchlistTab` union
+- [x] `watchlist-screen.tsx`: drop the `tab` state and its selection branch; signed-out tabs
+      are `[DEFAULT_WATCHLIST]`, and the status line reads "Sample watchlist" (singular)
+- [x] Update `watchlist-selectors.test.mts` for the tab-free selector
+- [x] Update `watchlist.spec.ts` and `watchlist-sync.spec.ts` for one collection
+- [x] Verify: typecheck, lint, node tests, Playwright e2e at 402px with screenshots
+- [x] Update ARCHITECTURE.md
+
+## Review
+
+`buildWatchlistSections` lost its `tab` parameter and `TAB_CATEGORIES` with it; it now
+groups whatever it is given into the same three groups it always had — the untitled market
+group, `Stocks`, `Crypto`. Signed out, `sourceAssets` is `DEFAULT_ASSETS` itself: the seed's
+order already equals the concatenated group order, so the flatMap it replaced was an identity.
+`WATCHLIST_TABS` became `DEFAULT_WATCHLIST`, one `{ id: 'default', name: 'Watchlist' }` that
+names itself after `createDefaultWatchlistList` on the website, and the `WatchlistTab` union
+is gone. The screen dropped its `tab` state, so `handleTabSelect` only selects saved lists
+and the bottom bar's Watchlist cell only scrolls to the top and clears the search. The status
+line reads "Sample watchlist", singular, because it now describes one.
+
+**Crypto stopped being a tab-only tier.** The old `Watchlist` tab filtered to
+`['index', 'etf', 'stock']`, so collapsing to one collection without widening it would have
+made the 12 seeded crypto rows unreachable. They are the collection's third group now, which
+is also why the signed-out state issues two venue reads per cycle instead of one: both the
+stocks lake and Binance carry members of the one active collection. Two e2e expectations
+encoded the old single-venue cycle and were corrected rather than worked around — the
+background/foreground test counts cycles by their stocks read, and the mixed-venue sync test
+clears the sample reads once they settle so its provider assertions describe the account
+collection alone. The A–Z sort assertion moved to `DJI` because the market group still leads.
+
+**The design system said four, too.** `design/DESIGN.md` ("Native app entry screen —
+Watchlist") specified the collections as Watchlist/Stocks/Crypto/ETFs and the gallery page
+`native-watchlist.html` drew and switched all four, so both were promoted to the single
+collection before the app change was called done. The gallery renders one tab, the untitled
+market group, `Stocks` and `Crypto`, with no console errors — the same structure the app
+screenshots show.
+
+**Verified.** `pnpm typecheck`, `pnpm lint`, 74 node tests and all 30 Playwright specs pass
+(`tests/watchlist.spec.ts`, `watchlist-sync.spec.ts`, `chart.spec.ts`, `account-menu.spec.ts`),
+including the 320/402/768px fit tests. Screenshots at 402px confirm one `Watchlist` tab, the
+untitled market group leading, and `Stocks` then `Crypto` headings within the same scroll,
+with `ATOMUSD`/`BTC.D` still reading "Not supported".

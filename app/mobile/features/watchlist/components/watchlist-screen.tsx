@@ -18,19 +18,14 @@ import { collectionStatus } from '../lib/quote-status';
 import { useWatchlistQuotes } from '../lib/use-watchlist-quotes';
 import { useAccountWatchlists } from '../lib/use-account-watchlists';
 import { accountWatchlistAssets, buildAccountWatchlistSections } from '../lib/account-watchlists';
-import { DEFAULT_ASSETS, WATCHLIST_TABS } from '../data/default-watchlist';
-import type {
-  WatchlistAsset,
-  WatchlistSection,
-  WatchlistSort,
-  WatchlistTab,
-} from '../types/watchlist';
+import { DEFAULT_ASSETS, DEFAULT_WATCHLIST } from '../data/default-watchlist';
+import type { WatchlistAsset, WatchlistSection, WatchlistSort } from '../types/watchlist';
 import { QuoteRow } from './quote-row';
 import { WatchlistHeader } from './watchlist-header';
 import { WatchlistSheets } from './watchlist-sheets';
 import { WatchlistTabs } from './watchlist-tabs';
 
-const SAMPLE_TABS = WATCHLIST_TABS.map((name) => ({ id: name, name }));
+const SAMPLE_TABS = [DEFAULT_WATCHLIST];
 
 function EmptyWatchlist({ title, hint }: { title: string; hint: string }): React.JSX.Element {
   return (
@@ -68,7 +63,6 @@ export function WatchlistScreen({
 }): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const listRef = useRef<SectionList<WatchlistAsset, WatchlistSection>>(null);
-  const [tab, setTab] = useState<WatchlistTab>('Watchlist');
   const [selectedListId, setSelectedListId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -82,16 +76,10 @@ export function WatchlistScreen({
     account.lists.find((list) => list.id === selectedListId) ??
     account.lists.find((list) => list.id === account.activeId) ??
     account.lists[0];
+  // Signed out there is one collection, so its members are the seed itself.
   const sourceAssets = useMemo(
-    () =>
-      userId
-        ? accountWatchlistAssets(activeList)
-        : authReady
-          ? buildWatchlistSections(DEFAULT_ASSETS, tab, '', 'default').flatMap(
-              (section) => section.data,
-            )
-          : [],
-    [userId, authReady, activeList, tab],
+    () => (userId ? accountWatchlistAssets(activeList) : authReady ? DEFAULT_ASSETS : []),
+    [userId, authReady, activeList],
   );
   const quotes = useWatchlistQuotes(sourceAssets);
   const { assets } = quotes;
@@ -105,15 +93,15 @@ export function WatchlistScreen({
     () =>
       userId
         ? buildAccountWatchlistSections(activeList, assets, query, sort)
-        : buildWatchlistSections(assets, tab, query, sort),
-    [userId, activeList, assets, tab, query, sort],
+        : buildWatchlistSections(assets, query, sort),
+    [userId, activeList, assets, query, sort],
   );
   const status = !authReady
     ? 'Connecting to your account…'
     : userId
       ? (account.error ??
         (account.loading ? 'Loading your watchlists…' : collectionStatus(assets, refreshing)))
-      : `${collectionStatus(assets, refreshing)} · Sample watchlists · Sign in to sync your account`;
+      : `${collectionStatus(assets, refreshing)} · Sample watchlist · Sign in to sync your account`;
   const emptyTitle =
     !authReady || account.loading
       ? 'Loading your watchlists…'
@@ -152,16 +140,11 @@ export function WatchlistScreen({
 
   function handleTabSelect(nextTab: string): void {
     if (userId) setSelectedListId(nextTab);
-    else {
-      const sample = WATCHLIST_TABS.find((name) => name === nextTab);
-      if (sample) setTab(sample);
-    }
     setQuery('');
     Keyboard.dismiss();
   }
 
   function handleWatchlistPress(): void {
-    if (!userId) setTab('Watchlist');
     setQuery('');
     setSearching(false);
     Keyboard.dismiss();
@@ -197,7 +180,7 @@ export function WatchlistScreen({
       />
       <WatchlistTabs
         tabs={userId ? account.lists : authReady ? SAMPLE_TABS : []}
-        selected={userId ? (activeList?.id ?? null) : tab}
+        selected={userId ? (activeList?.id ?? null) : DEFAULT_WATCHLIST.id}
         onTabSelect={handleTabSelect}
       />
       <View style={styles.quoteStatus}>
@@ -216,7 +199,7 @@ export function WatchlistScreen({
       </View>
       <SectionList
         ref={listRef}
-        key={`${userId ? activeList?.id : tab}:${sort}:${query}`}
+        key={`${userId ? activeList?.id : DEFAULT_WATCHLIST.id}:${sort}:${query}`}
         testID="watchlist-quotes"
         style={styles.list}
         sections={sections}

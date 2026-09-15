@@ -1,16 +1,4 @@
-import type {
-  WatchlistAsset,
-  WatchlistSection,
-  WatchlistSort,
-  WatchlistTab,
-} from '../types/watchlist';
-
-const TAB_CATEGORIES: Record<WatchlistTab, readonly WatchlistAsset['category'][]> = {
-  Watchlist: ['index', 'etf', 'stock'],
-  Stocks: ['stock'],
-  Crypto: ['crypto'],
-  ETFs: ['etf'],
-};
+import type { WatchlistAsset, WatchlistSection, WatchlistSort } from '../types/watchlist';
 
 const SECTION_GROUPS = [
   { id: 'market', title: '', categories: ['index', 'etf'] },
@@ -63,19 +51,16 @@ export function sortAssets(assets: WatchlistAsset[], sort: WatchlistSort): Watch
 
 /**
  * Keep market groups intact while searching or sorting, without modifying the source collection.
- * @returns Nonempty sections; the main Watchlist excludes the separate Crypto collection.
+ * @returns The nonempty groups of the one default collection, in seed order.
  */
 export function buildWatchlistSections(
   assets: readonly WatchlistAsset[],
-  tab: WatchlistTab,
   query: string,
   sort: WatchlistSort,
 ): WatchlistSection[] {
   const normalizedQuery = query.trim().toLocaleLowerCase('en-US');
-  const matchingAssets = assets.filter(
-    (asset) =>
-      TAB_CATEGORIES[tab].includes(asset.category) &&
-      `${asset.symbol} ${asset.name}`.toLocaleLowerCase('en-US').includes(normalizedQuery),
+  const matchingAssets = assets.filter((asset) =>
+    `${asset.symbol} ${asset.name}`.toLocaleLowerCase('en-US').includes(normalizedQuery),
   );
   return SECTION_GROUPS.map((section) => ({
     id: section.id,
