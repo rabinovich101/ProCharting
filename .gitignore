@@ -55,3 +55,6 @@ benchmark-results/
 # Graphify machine-local runtime guards
 graphify-out/.graphify_python
 graphify-out/.graphify_root
+
+# Git worktrees for other branches (each is its own checkout, never part of this one)
+.worktrees/

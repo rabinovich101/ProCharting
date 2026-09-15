@@ -7927,3 +7927,39 @@ Stochastic, Stochastic RSI, MFI, CCI and DMI all shipped on 2026-09-06, the day 
 was written, and are still listed 🔵 missing. Its header counts (102 field ids, 95 visible) are
 stale for the same reason — `SCANNER_FILTER_FIELDS` now holds 112. Re-auditing the whole document
 was out of scope here.
+
+# 2026-09-15 — Collapse the stray ProCharting-* folders into one project folder
+
+**Problem.** `Documents/ooo/` held eleven `ProCharting-*` folders beside the project. They were
+not strays: every one was a `git worktree` of this repo, so they looked like duplicated copies
+of the codebase sitting outside the project.
+
+**Findings.** All eleven were clean (no uncommitted work). Ten of the eleven branches were
+already ancestors of `origin/main` — finished work that had landed, holding nothing unique,
+~4.8 GB between them. The eleventh, `ProCharting-line-probe`
+(`feat/hovered-line-value-probe`, `7083110`), was 1 commit ahead of main *and* its upstream was
+`[gone]` — the remote branch had been deleted, so that folder was the only copy of that commit.
+
+`git worktree remove/move` failed at first: `/usr/local/bin/git` is 2.15.0 and those
+subcommands arrived in 2.17. `/usr/bin/git` is 2.50.1 — used explicitly. Nothing was deleted by
+the failed attempt.
+
+**Fix.** Pruned the ten merged worktrees with `git worktree remove --force`. Moved the
+unmerged one with `git worktree move` (never `mv` — it rewrites both the worktree's `.git`
+pointer and the `gitdir` backlink) to `.worktrees/line-probe`.
+
+**Review.** `.gitignore` (+`.worktrees/`, or the nested checkout shows as untracked);
+`.claude/launch.json` (the `procharts-line-probe` config still pointed at the deleted
+`/Documents/ooo/ProCharting-line-probe/app/procharts` path — repointed at `.worktrees/`).
+Local-only reorganization; no application code touched.
+
+**Verified.** `git worktree list` resolves to main + `.worktrees/line-probe`; `Documents/ooo`
+has one `ProCharting` entry. Moved worktree: clean status, branch and `7083110` intact, zero
+stale or broken symlinks. Both checkouts boot — main on :3000 and line-probe on :3200 both
+compile and render the BTCUSDT chart with live data (every `/api/*` route 200). The only
+console errors are `localhost:8000` Supabase 401s (not signed in) and aborted double-fetches,
+both pre-existing. Main repo diff is `.gitignore` alone. Freed ~3.6 GB.
+
+**Not done.** `~/.codex/worktrees/ced9/ProCharting` (merged, codex-managed, outside
+`Documents/ooo`) left alone. `docs/benchmarks/auto-trend-consensus-2026-09-12/delivery.md`
+still cites two old worktree paths — a dated historical record, not a live reference.
