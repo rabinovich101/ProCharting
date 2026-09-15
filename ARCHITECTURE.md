@@ -4772,15 +4772,22 @@ the point — see "Volume-Scored Support and Resistance" for the strength model 
 rather than choosing the level: the filter always measures to the strongest zone, and the floor
 decides whether that zone is strong enough for the screen to return the symbol at all. A chip saved
 against the old tier floor reopens on the strength that floor stood for (`1D`->1, `1W`->5, `1M`->8,
-`scannerVolumeLevelStrengthFloor`); the tier values stay valid at validation so those chips still
-parse. `collectScannerVolumeLevelRequests` now returns one request however many chips are active,
-because every chip reads the same merged set.
+`scannerVolumeLevelStrengthFloor`). **Every timeframe the field has ever carried stays valid at
+validation**, the intraday ones from before the tiers included: the field once picked the bars the
+levels were rebuilt on, so saved chips carry `60` and `240`, and a value that is not a tier reads as
+no floor at all. Refusing one screens nothing out — `isScannerFieldFilter` rejecting a chip drops it
+from the query, and `isScannerFilterState` requires every filter to validate, so it also takes down
+the whole saved screen holding it. `collectScannerVolumeLevelRequests` now returns one request
+however many chips are active, because every chip reads the same merged set.
 
 **The per-tier keys are still written and still read.** `scannerVolumeLevelSnapshotValues` and the
 `SRVR@W` / `SRVS@M` / `SRVR.score@W` keys are untouched, so a row stamped `scanner-v8` keeps
 answering a default chip from its nearest tier level while the v9 rebuild enriches the universe
-(`resolveScannerVolumeLevel` reads the zone keys first and falls back). A raised floor withholds a
-legacy row rather than guessing, because its stored score is on the old unrankable scale. The zones
+(`resolveScannerVolumeLevel` reads the zone keys first and falls back). **The fallback is gated on
+the row carrying no zone on either side**, not on the side being read: a current row with a
+resistance zone and no support has no support, and reaching past that for the `SRVS@W` written
+beside it would quote a level the chart has stopped drawing. A raised floor withholds a legacy row
+rather than guessing, because its stored score is on the old unrankable scale. The zones
 shipped under `scanner-v9` with v8 compatible.
 
 The results table carries the strength beside the distance: each S/R Vol chip adds a `Level

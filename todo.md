@@ -8432,3 +8432,56 @@ test).
   and an expired token costs the edit pencils and nothing else.
 - Deleting a published indicator is still not a thing, so the migration grants `update` and not
   `delete`.
+
+# 2026-09-15 — Distance to support (S/R Vol) % screened nothing on a saved chip
+
+Reported as not working on GE. GE's data was never the problem: the lake's daily history,
+the stored zone, the chart and the filter all agree to the digit — `SRVZS` = 303.68720230340773,
+score 10, and `calculateVolumeSupportResistanceZones` run locally on the same 14,298 daily bars
+returns the identical price. The chip was being discarded before it ever reached that number.
+
+## Checklist
+
+- [x] Verify the GE row end to end against production, not from the code.
+- [x] Find why a chip on the field can screen nothing.
+- [x] Accept every timeframe the field has ever written, instead of deleting the chip.
+- [x] Stop the pre-rework fallback firing on rows the rework already wrote.
+- [x] Unit + e2e coverage that fails without the fix.
+- [x] Fix the S/R Vol e2e `a3187df` left asserting the UI it replaced.
+
+## Review
+
+**Cause.** Until `f59adf4` (14 Sep) the S/R Vol editor offered the full indicator timeframe
+dropdown — `1`, `5`, `15`, `30`, `60`, `120`, `240`, `1D`, `1W`, `1M` — and *always* wrote the
+selected one onto the chip, because the field then picked the bars the levels were rebuilt on.
+`f59adf4` turned that timeframe into a tier floor and narrowed validation to `1D`/`1W`/`1M`;
+`a3187df` replaced the floor with `minStrength` and stopped writing a timeframe at all. Neither
+migrated the chips already saved. `isScannerFieldFilter` refused an intraday value outright, so
+`normalizeScannerFieldFilters` dropped the chip: no condition applied, no column, and a scan that
+silently returned the whole universe. Proven against production — `timeframe: "60"`, `"240"` and
+`"5"` each returned all 12,991 stocks with no `SRVZS` in the payload, while `1D`/`1W`/`1M`
+returned 4,134 / 3,465 / 2,640 with the column present.
+
+It is worse than one dead chip. `isScannerFilterState` requires *every* filter in a saved screen
+to validate, so one legacy S/R Vol chip took the entire preset down with it — in Supabase and in
+`procharting.scannerPresets` alike.
+
+The fix is the one the rework intended: accept every timeframe the field has ever carried and let
+`scannerVolumeLevelStrengthFloor` read it — a tier as the floor it stood for, anything else as no
+floor. A refusal here screens nothing out; it only deletes user state. `3` is still refused,
+because the field never offered it.
+
+**Second defect, same resolver.** `resolveScannerVolumeLevel` decided "is this a row from before
+the zone rework?" by asking whether it carried the zone key *for the side being read*. A current
+row with a resistance zone and no support zone looked legacy, so a support read fell through to
+the deprecated `SRVS@W`/`SRVS@M` beside it and quoted a support the chart no longer draws — 8 of
+800 sampled rows, all bond ETFs (TLT, SGOV, JPST, SHV). The gate is now "does the row carry a zone
+on either side", so no support zone answers as no support.
+
+**Not changed.** The 1% of rows whose engine finds no zone at all are still read as legacy; telling
+them apart needs a version marker in the row, which is a schema change and a rebuild, not this fix.
+
+**The e2e was already red.** `a3187df` shipped the `Min strength` UI without touching
+`scanner.spec.ts`, which still drove a `Level strength` combobox of `1D`/`1W`/`1M` — it fails on
+clean `HEAD`. Rewritten against the shipped editor, and the mock rows now carry the `SRVZ*` keys
+production actually serves instead of per-tier keys only. 85/85 green, up from 83/84.

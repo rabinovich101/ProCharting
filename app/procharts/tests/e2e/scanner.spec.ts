@@ -101,8 +101,17 @@ const rows = [
       'SRS@15:15': 199.5,
       'SRR@5:5': 220.5,
       'SRR@15:15|1W': 214.2,
-      // Nearest levels drawn by S/R Vol's built-in defaults on each tier, with their scores:
-      // the daily tier under the bare keys, the weekly and monthly tiers under `@W` and `@M`.
+      // The merged S/R Vol zones the filters read: the strongest on each side, its 1-10 score,
+      // and a bitmask of the timeframes that found it (1 = D, 2 = W, 4 = M). The resistance is
+      // a daily-only zone rated 4, the support one all three timeframes found, rated 9.
+      SRVZR: 214.2,
+      'SRVZR.score': 4,
+      'SRVZR.tiers': 1,
+      SRVZS: 201.6,
+      'SRVZS.score': 9,
+      'SRVZS.tiers': 7,
+      // The per-tier keys the zones replaced. Still written beside them, still read from a row
+      // the v9 rebuild has not reached yet.
       SRVR: 214.2,
       'SRVR.score': 4,
       SRVS: 201.6,
@@ -212,7 +221,11 @@ const rows = [
       // Already 1% through its resistance, and 10% clear of support.
       'SRR@15:15': 178.2,
       'SRS@15:15': 162,
-      // A listing too young for a weekly or monthly level carries only the daily tier.
+      // Price is already through its one zone, so this row has a resistance zone and no support
+      // at all — the per-tier `SRVS` beside it must not stand in for the support it lacks.
+      SRVZR: 176.4,
+      'SRVZR.score': 3,
+      'SRVZR.tiers': 1,
       SRVR: 176.4,
       'SRVR.score': 3,
       SRVS: 171,
@@ -2392,7 +2405,7 @@ test('screens the first Supertrend candle and an all-timeframe alignment', async
   await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
 });
 
-test('screens distance to the nearest default S/R Vol level, ranked by timeframe strength', async ({
+test('screens distance to the strongest S/R Vol zone, floored by its 1-10 strength', async ({
   page,
 }) => {
   await installMocks(page);
@@ -2402,18 +2415,25 @@ test('screens distance to the nearest default S/R Vol level, ranked by timeframe
   const editor = page.getByRole('dialog', {
     name: 'Distance to resistance (S/R Vol) % filter',
   });
-  // The chip's one parameter is a strength floor over the daily, weekly and monthly tiers.
-  const strength = editor.getByRole('combobox', { name: 'Level strength' });
-  await expect(strength).toHaveValue('1D');
+  // The chip's one parameter is how strong a zone it will accept, on the market-wide 1-10 scale.
+  const strength = editor.getByRole('combobox', { name: 'Min strength' });
+  await expect(strength).toHaveValue('1');
   await expect(strength.locator('option')).toHaveText([
-    'Any level (daily, weekly, monthly)',
-    'Weekly or monthly levels',
-    'Monthly levels only',
+    'Any zone',
+    '2 or stronger',
+    '3 or stronger',
+    '4 or stronger',
+    '5 or stronger (above average)',
+    '6 or stronger',
+    '7 or stronger',
+    '8 or stronger (strong)',
+    '9 or stronger',
+    '10 only (strongest)',
   ]);
+  // A zone is merged from all three timeframes at once, so the chip has no timeframe to pick.
   await expect(editor.getByRole('combobox', { name: 'Timeframe' })).toHaveCount(0);
   await expect(editor.getByRole('textbox', { name: 'Left bars' })).toHaveCount(0);
-  await expect(editor.getByText('built-in S/R Vol defaults')).toBeVisible();
-  await expect(editor.getByText('a monthly level outranks a weekly one')).toBeVisible();
+  await expect(editor.getByText('raise the minimum strength')).toBeVisible();
   await editor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
   await editor.getByRole('textbox', { name: 'From', exact: true }).fill('0');
   await editor.getByRole('textbox', { name: 'To', exact: true }).fill('3');
@@ -2433,80 +2453,120 @@ test('screens distance to the nearest default S/R Vol level, ranked by timeframe
       operator: 'between',
       value: '0',
       valueTo: '3',
-      timeframe: '1D',
+      minStrength: '1',
     },
   ]);
 
-  // At the default floor the nearest level of any tier counts: Apple's daily one, 2% up, D4.
-  await expect(page.getByRole('button', { name: 'Vol % to R 1D+ 0–3' })).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: 'Vol % to R 1D+' })).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: 'Level strength 1D+' })).toBeVisible();
+  // Apple's strongest resistance zone is 2% up and rated 4, found by the daily timeframe alone.
+  await expect(page.getByRole('button', { name: 'Vol % to R 0–3' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Vol % to R' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Level strength' })).toBeVisible();
   await expect(page.getByRole('cell', { name: '+2.00%' })).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'D4', exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '4 D', exact: true })).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
 
-  // Raising the floor to weekly ignores the daily level, so the distance is to the weekly one.
-  await page.getByRole('button', { name: 'Vol % to R 1D+ 0–3' }).click();
-  const weekly = page.getByRole('dialog', {
+  // The floor qualifies the row rather than moving the level: a 4 cannot answer a chip asking 5.
+  await page.getByRole('button', { name: 'Vol % to R 0–3' }).click();
+  const floored = page.getByRole('dialog', {
     name: 'Distance to resistance (S/R Vol) % filter',
   });
-  await weekly.getByRole('combobox', { name: 'Level strength' }).selectOption('1W');
-  await expect(weekly.getByText('daily ones are ignored')).toBeVisible();
-  await weekly.getByRole('textbox', { name: 'To', exact: true }).fill('4');
-  const weeklyRequest = page.waitForRequest((candidate) => {
+  await floored.getByRole('combobox', { name: 'Min strength' }).selectOption('5');
+  await expect(floored.getByText('rates below 5 are excluded')).toBeVisible();
+  const flooredRequest = page.waitForRequest((candidate) => {
     const requestUrl = new URL(candidate.url());
     if (requestUrl.pathname !== '/api/scanner') return false;
     const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
-      timeframe?: string;
+      minStrength?: string;
     }>;
-    return filters.some((filter) => filter.timeframe === '1W');
+    return filters.some((filter) => filter.minStrength === '5');
   });
-  await weekly.getByRole('button', { name: 'Apply' }).click();
+  await floored.getByRole('button', { name: 'Apply' }).click();
   expect(
-    JSON.parse(new URL((await weeklyRequest).url()).searchParams.get('filters') ?? '[]'),
+    JSON.parse(new URL((await flooredRequest).url()).searchParams.get('filters') ?? '[]'),
   ).toEqual([
     {
       field: 'srVolumeResistanceDistance',
       operator: 'between',
       value: '0',
-      valueTo: '4',
-      timeframe: '1W',
+      valueTo: '3',
+      minStrength: '5',
     },
   ]);
-  await expect(page.getByRole('button', { name: 'Vol % to R 1W+ 0–4' })).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: 'Level strength 1W+' })).toBeVisible();
-  await expect(page.getByRole('cell', { name: '+3.00%' })).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'W7', exact: true })).toBeVisible();
-  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Vol % to R ≥5 0–3' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Level strength ≥5' })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
 
-  // Monthly only: Apple's monthly resistance is 10% away, and NVIDIA has no monthly level at all.
-  await page.getByRole('button', { name: 'Vol % to R 1W+ 0–4' }).click();
-  const monthly = page.getByRole('dialog', {
-    name: 'Distance to resistance (S/R Vol) % filter',
-  });
-  await monthly.getByRole('combobox', { name: 'Level strength' }).selectOption('1M');
-  await monthly.getByRole('textbox', { name: 'From', exact: true }).fill('-3');
-  await monthly.getByRole('textbox', { name: 'To', exact: true }).fill('12');
-  await monthly.getByRole('button', { name: 'Apply' }).click();
-  await expect(page.getByRole('button', { name: 'Vol % to R 1M -3–12' })).toBeVisible();
-  await expect(page.getByRole('cell', { name: '+10.00%' })).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'M8', exact: true })).toBeVisible();
-  await expect(page.getByText('Apple Inc.')).toBeVisible();
-  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
-
-  // Back at the default floor, a break screen still finds the name through its daily level.
-  await page.getByRole('button', { name: 'Vol % to R 1M -3–12' }).click();
+  // A break screen still finds the name price has already gone through.
+  await page.getByRole('button', { name: 'Vol % to R ≥5 0–3' }).click();
   const broken = page.getByRole('dialog', {
     name: 'Distance to resistance (S/R Vol) % filter',
   });
-  await broken.getByRole('combobox', { name: 'Level strength' }).selectOption('1D');
+  await broken.getByRole('combobox', { name: 'Min strength' }).selectOption('1');
   await broken.getByRole('textbox', { name: 'From', exact: true }).fill('-3');
   await broken.getByRole('textbox', { name: 'To', exact: true }).fill('0');
   await broken.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByRole('button', { name: 'Vol % to R -3–0' })).toBeVisible();
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'D3', exact: true })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '3 D', exact: true })).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+});
+
+test('loads a saved screen whose S/R Vol chip carries the timeframe the field used to offer', async ({
+  page,
+}) => {
+  await installMocks(page);
+  // The editor used to write the timeframe the levels were rebuilt on, intraday values included,
+  // before the tiers replaced it and the zones replaced the tiers. Refusing one now does not
+  // screen anything out: it deletes the chip, and takes the whole saved screen with it, because
+  // a preset is only loaded when every filter in it validates.
+  await page.addInitScript(
+    ({ filters }) => {
+      window.localStorage.setItem(
+        'procharting.scannerPresets',
+        JSON.stringify([
+          {
+            id: 'legacy-volume-level',
+            name: 'Legacy S/R Vol screen',
+            filters,
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ]),
+      );
+    },
+    {
+      filters: {
+        ...DEFAULT_SCANNER_FILTERS,
+        assetGroups: [...DEFAULT_SCANNER_FILTERS.assetGroups],
+        fieldFilters: [
+          {
+            field: 'srVolumeSupportDistance',
+            operator: 'between',
+            value: '0',
+            valueTo: '5',
+            timeframe: '60',
+          },
+        ],
+      },
+    },
+  );
+
+  await page.goto('/scanner');
+  await page
+    .getByRole('combobox', { name: 'Saved scanner presets' })
+    .selectOption({ label: 'Legacy S/R Vol screen' });
+
+  // An hourly value names no zone strength, so the chip screens on every zone, as it reads.
+  await expect(page.getByRole('button', { name: 'Vol % to S 0–5' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Vol % to S' })).toBeVisible();
+  // Apple's support zone sits 4% below the close, rated 9 and found by all three timeframes.
+  await expect(page.getByRole('cell', { name: '+4.00%' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '9 DWM', exact: true })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  // NVIDIA's row carries a resistance zone and no support, so it has no support to answer with:
+  // the deprecated per-tier `SRVS` written beside the zones is not one.
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
 });
 
 test('screens distance to the nearest Auto Trend Line, and the break itself', async ({ page }) => {

@@ -2178,6 +2178,20 @@ const volumeLevelRows: ScannerRow[] = [
   },
   // A row written before the zone rework: per-tier keys only, no merged zone.
   { ...rows[2]!, technicals: { SRVR: 176.4, SRVS: 171 } },
+  // A current row whose engine found a resistance zone and no support. The per-tier keys are
+  // still written beside the zones, so a support read here must not fall back to them.
+  {
+    ...rows[2]!,
+    technicals: {
+      SRVZR: 176.4,
+      'SRVZR.score': 7,
+      'SRVZR.tiers': 3,
+      SRVR: 176.4,
+      'SRVR.score': 5,
+      'SRVS@W': 171,
+      'SRVS.score@W': 8,
+    },
+  },
 ];
 const nearVolumeResistance = {
   field: 'srVolumeResistanceDistance',
@@ -2248,6 +2262,19 @@ assert.equal(
   undefined,
   'a legacy score is on the old unrankable scale, so a raised floor withholds the row',
 );
+
+// A rewritten row with a zone on one side only says nothing about the other, rather than
+// reaching past the zones for a per-tier level the chart has stopped drawing.
+assert.deepEqual(
+  resolveScannerVolumeLevel(volumeLevelRows[2]!, nearVolumeResistance),
+  { price: 176.4, tiers: ['1D', '1W'], score: 7 },
+);
+assert.equal(
+  resolveScannerVolumeLevel(volumeLevelRows[2]!, nearVolumeSupport),
+  undefined,
+  'no support zone is no support, not the deprecated SRVS@W beside it',
+);
+assert.equal(resolveScannerLevelValue(volumeLevelRows[2]!, nearVolumeSupport), undefined);
 
 // Strength sorts by score first and the confirming timeframes second: the tier no longer leads.
 assert.equal(scannerVolumeLevelStrength(['1D', '1W', '1M'], 8), 807);
@@ -2337,8 +2364,25 @@ assert.equal(
 assert.equal(isScannerFieldFilter(nearVolumeResistance), true);
 assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, timeframe: '1M' }), true);
 assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, timeframe: '3' }), false);
-// The timeframe is a strength floor over tiers derived from daily bars; there is no hourly tier.
-assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, timeframe: '60' }), false);
+// Before the tiers existed the chip picked the bars the levels were rebuilt on, so saved chips
+// and presets carry intraday values. There is no hourly tier to read one as, but refusing it
+// deletes the chip -- and `isScannerFilterState` then rejects the whole preset holding it -- so
+// it stays valid and screens on no strength floor at all.
+assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, timeframe: '60' }), true);
+assert.equal(scannerVolumeLevelStrengthFloor({ ...nearVolumeSupport, timeframe: '60' }), 1);
+assert.deepEqual(
+  normalizeScannerFieldFilters([{ ...nearVolumeSupport, timeframe: '240' }]),
+  [{ ...nearVolumeSupport, timeframe: '240' }],
+  'a chip saved on an intraday timeframe survives normalization rather than screening nothing',
+);
+assert.equal(
+  isScannerFilterState({
+    ...defaults,
+    fieldFilters: [{ ...nearVolumeSupport, timeframe: '60' }],
+  }),
+  true,
+  'one legacy S/R Vol chip must not invalidate the saved preset that holds it',
+);
 assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, length: '10' }), false);
 assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, length2: '8' }), false);
 assert.equal(isScannerFieldFilter({ ...nearVolumeResistance, line: 'upper' }), false);
