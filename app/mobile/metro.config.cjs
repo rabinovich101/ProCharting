@@ -2,7 +2,13 @@ const { getDefaultConfig } = require('expo/metro-config');
 const path = require('node:path');
 
 const config = getDefaultConfig(__dirname);
-const quotePaths = new Set(['/api/stocks/snapshots', '/api/binance/ticker24']);
+const quotePaths = new Set([
+  '/api/stocks/snapshots',
+  '/api/binance/ticker24',
+  // Chart history; the same upstream, one symbol and interval at a time.
+  '/api/stocks',
+  '/api/binance',
+]);
 const publicGetPaths = new Set([...quotePaths, '/api/auth/config']);
 const authMethods = new Map([
   ['/auth/v1/token', 'POST'],

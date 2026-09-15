@@ -7,6 +7,7 @@ export type IconName =
   | 'explore'
   | 'community'
   | 'menu'
+  | 'back'
   | 'search'
   | 'more'
   | 'close'
@@ -26,7 +27,13 @@ export type SheetProps = {
   children: ReactNode;
 };
 
+export type BottomDestination = 'Watchlist' | 'Chart';
+
 export type BottomNavigationProps = {
+  selected: BottomDestination;
+  /** Chart stays unavailable until a symbol has been opened this session. */
+  chartEnabled: boolean;
   onWatchlistPress: () => void;
+  onChartPress: () => void;
   onMenuPress: () => void;
 };

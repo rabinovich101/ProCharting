@@ -432,6 +432,11 @@
   --mobile-group-height: 36px;
   --mobile-icon-size: 24px;
   --mobile-touch-size: 44px;
+  /* Native chart screen: sizes only; candles reuse --mobile-positive/--mobile-negative,
+   * grid and axis rules reuse --mobile-divider, the crosshair uses --mobile-muted. */
+  --mobile-chart-price-size: 32px;
+  --mobile-chart-axis-width: 56px;
+  --mobile-chart-axis-height: 20px;
   --mobile-radius-pill: 9999px;
   --mobile-disabled-opacity: 0.45;
 }

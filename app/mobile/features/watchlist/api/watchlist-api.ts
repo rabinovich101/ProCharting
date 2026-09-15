@@ -34,8 +34,8 @@ const VENUES = {
   },
 } as const;
 
-type Venue = keyof typeof VENUES;
-type QuoteRequest = { venue: Venue; symbol: string };
+export type Venue = keyof typeof VENUES;
+export type QuoteRequest = { venue: Venue; symbol: string };
 type Quote = {
   price: number;
   change: number;
@@ -51,7 +51,14 @@ function getDefaultApiUrl(): string {
     : DEFAULT_API_URL;
 }
 
-function getQuoteRequest(asset: WatchlistAsset): QuoteRequest | null {
+/**
+ * Resolve an asset to the venue and symbol its market data is requested under —
+ * index aliases to Yahoo carets, known pairs to Binance. The chart uses the same
+ * mapping as the quote, so a row and its chart can never disagree about a symbol.
+ *
+ * @returns null when no venue carries the asset.
+ */
+export function getQuoteRequest(asset: WatchlistAsset): QuoteRequest | null {
   if (asset.quoteRequest !== undefined) return asset.quoteRequest;
   if (asset.category === 'crypto') {
     return BINANCE_SYMBOLS.has(asset.symbol) ? { venue: 'binance', symbol: asset.symbol } : null;

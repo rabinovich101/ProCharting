@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Native chart screen — ProCharting design reference</title>
+  <link rel="stylesheet" href="../../tokens.css" />
+  <link rel="stylesheet" href="../preview.css" />
+  <style>html, body { margin: 0; padding: 0; } [hidden] { display: none !important; }</style>
+</head>
+<body>
+  <main class="pc-native-chart" id="screen">
+    <header class="pc-native-chart-topbar">
+      <button class="pc-native-chart-back" type="button" aria-label="Back to watchlist">
+        <svg class="pc-native-chart-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+        <span>Back</span>
+      </button>
+      <h1 class="pc-native-chart-title" id="title">AAPL</h1>
+      <button class="pc-native-chart-action" id="details-toggle" type="button" aria-label="Quote details">
+        <svg class="pc-native-chart-glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>
+      </button>
+    </header>
+
+    <section class="pc-native-chart-identity">
+      <span class="pc-native-chart-badge" data-color="black" aria-hidden="true">A</span>
+      <div class="pc-native-chart-quote">
+        <p class="pc-native-chart-company" id="company">Apple Inc.</p>
+        <p class="pc-native-chart-values">
+          <span class="pc-native-chart-price" id="price">333.08</span>
+          <span class="pc-native-chart-change is-positive" id="change">+0.81 (+0.24%)</span>
+        </p>
+      </div>
+    </section>
+
+    <div class="pc-native-chart-plot" id="plot">
+      <svg id="canvas" role="img" aria-label="Price chart for AAPL, 3 months, daily candles"></svg>
+      <div class="pc-native-chart-message" id="message" hidden></div>
+    </div>
+
+    <nav class="pc-native-chart-timeframes" id="timeframes" aria-label="Chart timeframe"></nav>
+
+    <nav class="pc-native-chart-bottom" aria-label="Primary navigation">
+      <button class="pc-native-chart-destination" type="button"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 2h16v21l-8-4-8 4Z"/><path d="M7 7h10M7 11h10M7 15h10" stroke="var(--mobile-background)" stroke-width="1.4"/></svg><span>Watchlist</span></button>
+      <button class="pc-native-chart-destination is-active" type="button" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 4v16h16M7 14l4-6 4 4 5-9"/></svg><span>Chart</span></button>
+      <button class="pc-native-chart-destination" disabled type="button" aria-label="Explore, coming later"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16 7-3 6-6 4 4-7Z"/></svg><span>Explore</span></button>
+      <button class="pc-native-chart-destination" disabled type="button" aria-label="Community, coming later"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="7" r="3"/><circle cx="18" cy="8" r="2.5"/><path d="M2 21v-4a7 7 0 0 1 14 0v4ZM17 14a5 5 0 0 1 6 5v2h-4"/></svg><span>Community</span></button>
+      <button class="pc-native-chart-destination" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg><span>Menu</span></button>
+    </nav>
+  </main>
+
+  <div class="pc-native-chart-scrim" id="details" hidden>
+    <section class="pc-native-chart-sheet" role="dialog" aria-modal="true" aria-labelledby="details-title">
+      <header>
+        <h2 id="details-title">AAPL</h2>
+        <button class="pc-native-chart-action" type="button" aria-label="Close quote details" onclick="document.getElementById('details').hidden = true">✕</button>
+      </header>
+      <p class="pc-native-chart-sheet-company">Apple Inc.</p>
+      <p class="pc-native-chart-sheet-price">333.08</p>
+      <p class="pc-native-chart-change is-positive">+0.81 (+0.24%)</p>
+      <p class="pc-native-chart-sheet-note">Yahoo Finance via ProCharting</p>
+      <p class="pc-native-chart-sheet-detail">Market closed</p>
+      <p class="pc-native-chart-sheet-detail">Fetched 11:01:29</p>
+      <p class="pc-native-chart-sheet-note">Prices may be delayed.</p>
+    </section>
+  </div>
+
+  <section class="pc-native-chart-states" id="states" hidden>
+    <h2>Chart screen states</h2>
+    <p>Design samples only: every price, change and timestamp on this page is illustrative and generated from a fixed seed. This prototype performs no market-data requests. Light is the shipping app appearance; dark is a future theme reference.</p>
+
+    <h2>Plot states</h2>
+    <div class="pc-native-chart-specimen"><div class="pc-native-chart-message"><span>Loading chart…</span></div></div>
+    <div class="pc-native-chart-specimen"><div class="pc-native-chart-message"><span>No price history for this timeframe.</span></div></div>
+    <div class="pc-native-chart-specimen"><div class="pc-native-chart-message"><span>Chart unavailable.</span><button class="pc-native-chart-retry" type="button">Retry</button></div></div>
+    <div class="pc-native-chart-specimen is-pending" id="pending-specimen"><svg></svg></div>
+    <p>Pending: a timeframe switch keeps the previous candles at 45% opacity rather than blanking the plot.</p>
+
+    <h2>Timeframe states</h2>
+    <div class="pc-native-chart-timeframes">
+      <button class="pc-native-chart-timeframe" type="button">Rest</button>
+      <button class="pc-native-chart-timeframe is-hover" type="button">Hover</button>
+      <button class="pc-native-chart-timeframe is-active" type="button">Selected</button>
+      <button class="pc-native-chart-timeframe is-focus" type="button">Focus</button>
+      <button class="pc-native-chart-timeframe is-disabled" type="button" disabled>Disabled</button>
+    </div>
+
+    <h2>Header and retry states</h2>
+    <div class="pc-native-chart-timeframes">
+      <button class="pc-native-chart-back" type="button"><svg class="pc-native-chart-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg><span>Back</span></button>
+      <button class="pc-native-chart-back is-hover" type="button"><svg class="pc-native-chart-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg><span>Hover</span></button>
+      <button class="pc-native-chart-retry" type="button">Retry</button>
+      <button class="pc-native-chart-retry is-hover" type="button">Retry hover</button>
+    </div>
+
+    <h2>Direction</h2>
+    <p class="pc-native-chart-change is-positive">+2.14 (+0.65%)</p>
+    <p class="pc-native-chart-change is-negative">−8.24 (−2.51%)</p>
+    <p class="pc-native-chart-change is-muted">Unavailable</p>
+    <button type="button" id="theme-toggle">Toggle theme</button>
+  </section>
+
+  <script>
+    const TIMEFRAMES = [
+      { id: '1D', interval: '5m',  limit: 96,  bars: 78,  step: 5 * 60e3 },
+      { id: '1W', interval: '30m', limit: 120, bars: 65,  step: 30 * 60e3 },
+      { id: '1M', interval: '1d',  limit: 24,  bars: 22,  step: 864e5 },
+      { id: '3M', interval: '1d',  limit: 66,  bars: 64,  step: 864e5 },
+      { id: '1Y', interval: '1d',  limit: 252, bars: 120, step: 864e5 },
+      { id: '5Y', interval: '1w',  limit: 260, bars: 140, step: 6048e5 },
+    ];
+
+    /* Deterministic sample series so screenshots are byte-stable across runs. */
+    function sampleCandles(count, step, seed) {
+      let state = seed;
+      const random = () => {
+        state = (state * 1103515245 + 12345) % 2147483648;
+        return state / 2147483648;
+      };
+      const candles = [];
+      let close = 300;
+      const start = Date.UTC(2026, 5, 1) - count * step;
+      for (let index = 0; index < count; index += 1) {
+        const open = close;
+        const drift = (random() - 0.46) * open * 0.022;
+        close = Math.max(1, open + drift);
+        const high = Math.max(open, close) * (1 + random() * 0.008);
+        const low = Math.min(open, close) * (1 - random() * 0.008);
+        candles.push([start + index * step, open, high, low, close]);
+      }
+      return candles;
+    }
+
+    /* The reference geometry. The native renderer mirrors this exactly. */
+    function drawChart(svg, candles, options) {
+      const width = options.width;
+      const height = options.height;
+      const axisWidth = options.axisWidth;
+      const axisHeight = options.axisHeight;
+      const topPad = 8;
+      const plotWidth = Math.max(0, width - axisWidth);
+      const plotHeight = Math.max(0, height - axisHeight - topPad);
+      svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+      if (candles.length === 0 || plotWidth <= 0 || plotHeight <= 0) {
+        svg.innerHTML = '';
+        return;
+      }
+
+      let low = Infinity;
+      let high = -Infinity;
+      for (const candle of candles) {
+        if (candle[3] < low) low = candle[3];
+        if (candle[2] > high) high = candle[2];
+      }
+      /* A flat series has no range to divide by; give it a symmetric one. */
+      const span = high - low || Math.abs(high) * 0.02 || 1;
+      const padded = span * 0.04;
+      const min = low - padded;
+      const max = high + padded;
+      const y = (value) => topPad + ((max - value) / (max - min)) * plotHeight;
+
+      const parts = [];
+      const TICKS = 5;
+      for (let index = 0; index < TICKS; index += 1) {
+        const value = max - ((max - min) / (TICKS - 1)) * index;
+        const lineY = Math.round(y(value)) + 0.5;
+        parts.push(`<line class="pc-native-chart-grid" x1="0" y1="${lineY}" x2="${plotWidth}" y2="${lineY}"/>`);
+        parts.push(`<text class="pc-native-chart-axis-label" x="${plotWidth + 8}" y="${lineY + 4}">${options.formatPrice(value)}</text>`);
+      }
+
+      const pitch = plotWidth / candles.length;
+      const body = Math.max(1, pitch * 0.7);
+      for (let index = 0; index < candles.length; index += 1) {
+        const [, open, candleHigh, candleLow, close] = candles[index];
+        const centre = pitch * (index + 0.5);
+        const klass = close < open ? 'pc-native-chart-candle-down' : 'pc-native-chart-candle-up';
+        const top = y(Math.max(open, close));
+        const bottom = y(Math.min(open, close));
+        parts.push(`<line class="${klass}" x1="${centre.toFixed(2)}" y1="${y(candleHigh).toFixed(2)}" x2="${centre.toFixed(2)}" y2="${y(candleLow).toFixed(2)}"/>`);
+        parts.push(`<rect class="${klass}" x="${(centre - body / 2).toFixed(2)}" y="${top.toFixed(2)}" width="${body.toFixed(2)}" height="${Math.max(1, bottom - top).toFixed(2)}"/>`);
+      }
+
+      const LABELS = 4;
+      for (let index = 0; index < LABELS; index += 1) {
+        const at = Math.floor((candles.length - 1) * (index / (LABELS - 1)));
+        const anchor = index === 0 ? 'start' : index === LABELS - 1 ? 'end' : 'middle';
+        const x = Math.min(plotWidth, Math.max(0, pitch * (at + 0.5)));
+        parts.push(`<text class="pc-native-chart-axis-label" text-anchor="${anchor}" x="${x.toFixed(1)}" y="${height - 6}">${options.formatTime(candles[at][0])}</text>`);
+      }
+      svg.innerHTML = parts.join('');
+    }
+
+    const query = new URLSearchParams(location.search);
+    document.documentElement.dataset.theme = query.get('theme') === 'dark' ? 'dark' : 'light';
+    const statesOpen = query.get('states') === '1';
+    document.getElementById('states').hidden = !statesOpen;
+    document.getElementById('screen').hidden = statesOpen;
+
+    const state = { timeframe: query.get('tf') ?? '3M' };
+    const formatPrice = (value) => value.toFixed(2);
+    const formatTime = (ms) => {
+      const date = new Date(ms);
+      const frame = TIMEFRAMES.find((entry) => entry.id === state.timeframe);
+      return frame && frame.step < 864e5
+        ? `${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}`
+        : `${date.getUTCDate()} ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][date.getUTCMonth()]}`;
+    };
+
+    function readSize(name) {
+      return parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+    }
+
+    function render() {
+      const frame = TIMEFRAMES.find((entry) => entry.id === state.timeframe) ?? TIMEFRAMES[3];
+      const candles = sampleCandles(frame.bars, frame.step, 20260915);
+      const plot = document.getElementById('plot');
+      const rect = plot.getBoundingClientRect();
+      drawChart(document.getElementById('canvas'), candles, {
+        width: Math.round(rect.width) || 402,
+        height: Math.round(rect.height) || 420,
+        axisWidth: readSize('--mobile-chart-axis-width'),
+        axisHeight: readSize('--mobile-chart-axis-height'),
+        formatPrice,
+        formatTime,
+      });
+
+      // Price and change are the QUOTE, so a timeframe switch never restates them.
+      // Only the drawn series and its axes change.
+      document.getElementById('canvas').setAttribute(
+        'aria-label',
+        `Price chart for AAPL, ${frame.id}, ${frame.interval} candles`,
+      );
+    }
+
+    const bar = document.getElementById('timeframes');
+    bar.innerHTML = TIMEFRAMES.map(
+      (frame) =>
+        `<button class="pc-native-chart-timeframe${frame.id === state.timeframe ? ' is-active' : ''}" type="button" data-tf="${frame.id}" aria-pressed="${frame.id === state.timeframe}">${frame.id}</button>`,
+    ).join('');
+    bar.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-tf]');
+      if (!button) return;
+      state.timeframe = button.dataset.tf;
+      for (const node of bar.querySelectorAll('[data-tf]')) {
+        const active = node.dataset.tf === state.timeframe;
+        node.classList.toggle('is-active', active);
+        node.setAttribute('aria-pressed', String(active));
+      }
+      render();
+    });
+
+    document.getElementById('details-toggle')?.addEventListener('click', () => {
+      document.getElementById('details').hidden = false;
+    });
+
+    document.getElementById('theme-toggle')?.addEventListener('click', () => {
+      const root = document.documentElement;
+      root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    });
+
+    if (statesOpen) {
+      const specimen = document.getElementById('pending-specimen');
+      drawChart(specimen.querySelector('svg'), sampleCandles(40, 864e5, 20260915), {
+        width: 360,
+        height: 180,
+        axisWidth: readSize('--mobile-chart-axis-width'),
+        axisHeight: readSize('--mobile-chart-axis-height'),
+        formatPrice,
+        formatTime,
+      });
+    } else {
+      render();
+      addEventListener('resize', render);
+    }
+  </script>
+</body>
+</html>

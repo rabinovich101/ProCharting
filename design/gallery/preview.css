@@ -2106,6 +2106,79 @@ html, body {
 }
 .pc-code-diag .msg { flex: 1 1 auto; min-width: 0; }
 
+/* The row above the source: what language this is written in, and the one
+   action that rewrites the whole buffer. Chrome, so it sits one step off
+   --surface-1 and speaks micro-cap, while the switch itself is mono -- the
+   values it holds are language names, which are code. */
+.pc-code-head {
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-1) 90%, var(--surface-2));
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  gap: var(--space-5);
+  min-height: 32px;
+  padding: 0 var(--space-5);
+}
+.pc-code-head > label:first-child {
+  color: var(--text-strong);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-body-dense-strong-weight);
+}
+.pc-code-head-spacer { flex: 1 1 auto; }
+.pc-code-lang {
+  align-items: center;
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: var(--space-3);
+}
+.pc-code-lang > span {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  text-transform: uppercase;
+}
+.pc-code-lang select {
+  background: var(--surface-0);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: var(--type-label-dense-size);
+  height: 26px;
+  outline: 0;
+  padding: 0 22px 0 var(--space-3);
+}
+.pc-code-lang select:hover,
+.pc-code-lang select.is-hover {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+}
+.pc-code-lang select:focus-visible,
+.pc-code-lang select.is-focus {
+  background: var(--surface-0);
+  border-color: var(--accent);
+  box-shadow: var(--glow-accent);
+}
+.pc-code-lang select:disabled,
+.pc-code-lang select.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.pc-code-action {
+  background: transparent;
+  border: 0;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex: 0 0 auto;
+  font-family: var(--font-ui);
+  font-size: var(--type-label-dense-size);
+  padding: 0;
+}
+.pc-code-action:hover,
+.pc-code-action.is-hover { color: var(--text-strong); }
+.pc-code-action.is-disabled { opacity: 0.45; }
+
 .pc-code-foot {
   align-items: center;
   background: color-mix(in srgb, var(--surface-1) 90%, var(--surface-0));
@@ -4373,3 +4446,178 @@ html, body {
 .pc-settings-swatch.is-bull { background: var(--chart-bull); }
 .pc-settings-swatch.is-bear { background: var(--chart-bear); }
 .pc-settings-swatch.is-custom { background: var(--accent); }
+
+/* Native chart screen — the destination a watchlist row opens. Mobile tokens only;
+ * candles reuse the row direction colors so a green row and a green candle agree. */
+.pc-native-chart {
+  background: var(--mobile-background);
+  color: var(--mobile-foreground);
+  display: flex;
+  flex-direction: column;
+  font-family: var(--mobile-font-family);
+  height: 100dvh;
+  overflow: hidden;
+  padding-top: max(12px, env(safe-area-inset-top));
+}
+.pc-native-chart *, .pc-native-chart-states *, .pc-native-chart-sheet * { box-sizing: border-box; }
+.pc-native-chart button, .pc-native-chart-states button, .pc-native-chart-sheet button { border: 0; cursor: pointer; font-family: inherit; }
+.pc-native-chart button:focus-visible, .pc-native-chart-states button:focus-visible,
+.pc-native-chart .is-focus, .pc-native-chart-states .is-focus { outline: 2px solid var(--mobile-focus); outline-offset: -2px; }
+.pc-native-chart button:disabled, .pc-native-chart-states button:disabled,
+.pc-native-chart .is-disabled, .pc-native-chart-states .is-disabled { cursor: default; opacity: var(--mobile-disabled-opacity); }
+.pc-native-chart-topbar {
+  align-items: center;
+  display: flex;
+  flex: 0 0 var(--mobile-topbar-height);
+  justify-content: space-between;
+  padding: 0 6px;
+}
+.pc-native-chart-back {
+  align-items: center;
+  background: var(--mobile-background);
+  color: var(--mobile-icon);
+  display: inline-flex;
+  font-size: var(--mobile-detail-size);
+  gap: 2px;
+  min-height: var(--mobile-touch-size);
+  padding: 0 4px;
+}
+.pc-native-chart-back:hover, .pc-native-chart-back.is-hover,
+.pc-native-chart-action:hover, .pc-native-chart-action.is-hover { background: var(--mobile-selected); }
+.pc-native-chart-title { font-size: var(--mobile-label-size); font-weight: 600; margin: 0; }
+.pc-native-chart-action {
+  align-items: center;
+  background: var(--mobile-background);
+  color: var(--mobile-icon);
+  display: inline-flex;
+  height: var(--mobile-touch-size);
+  justify-content: center;
+  width: var(--mobile-touch-size);
+}
+.pc-native-chart svg.pc-native-chart-glyph { height: var(--mobile-icon-size); width: var(--mobile-icon-size); }
+.pc-native-chart-identity {
+  display: flex;
+  align-items: flex-start;
+  flex-shrink: 0;
+  gap: var(--mobile-item-gap);
+  padding: 0 var(--mobile-content-inset) var(--mobile-item-gap);
+}
+.pc-native-chart-badge {
+  align-items: center;
+  border-radius: var(--mobile-radius-pill);
+  color: var(--mobile-badge-ink);
+  display: flex;
+  flex: 0 0 var(--mobile-badge-size);
+  font-size: var(--mobile-badge-medium-size);
+  font-weight: 600;
+  height: var(--mobile-badge-size);
+  justify-content: center;
+  width: var(--mobile-badge-size);
+}
+.pc-native-chart-badge[data-color="black"] { background: var(--mobile-badge-black); }
+.pc-native-chart-badge[data-color="orange"] { background: var(--mobile-badge-orange); }
+.pc-native-chart-badge[data-color="pale"] { background: var(--mobile-badge-pale); color: var(--mobile-badge-black); }
+.pc-native-chart-company { color: var(--mobile-muted); font-size: var(--mobile-detail-size); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-native-chart-quote { flex: 1; min-width: 0; }
+/* Price and change share a baseline row and wrap only when a long crypto pair needs it,
+ * so the header costs the plot two lines instead of three. */
+.pc-native-chart-values { align-items: baseline; column-gap: 8px; display: flex; flex-wrap: wrap; margin: 0; }
+.pc-native-chart-price { font-size: var(--mobile-chart-price-size); font-variant-numeric: tabular-nums; font-weight: 500; line-height: 38px; margin: 0; }
+.pc-native-chart-change { font-size: var(--mobile-label-size); font-variant-numeric: tabular-nums; line-height: 24px; margin: 0; }
+.pc-native-chart-change.is-positive { color: var(--mobile-positive); }
+.pc-native-chart-change.is-negative { color: var(--mobile-negative); }
+.pc-native-chart-change.is-muted { color: var(--mobile-muted); }
+.pc-native-chart-plot { flex: 1; min-height: 0; position: relative; }
+.pc-native-chart-plot svg { display: block; height: 100%; width: 100%; }
+.pc-native-chart-plot.is-pending svg,
+.pc-native-chart-specimen.is-pending svg { opacity: var(--mobile-disabled-opacity); }
+.pc-native-chart-grid { stroke: var(--mobile-divider); stroke-width: 1; }
+.pc-native-chart-axis-label { fill: var(--mobile-muted); font-family: var(--mobile-font-family); font-size: var(--mobile-caption-size); font-variant-numeric: tabular-nums; }
+.pc-native-chart-candle-up { fill: var(--mobile-positive); stroke: var(--mobile-positive); }
+.pc-native-chart-candle-down { fill: var(--mobile-negative); stroke: var(--mobile-negative); }
+.pc-native-chart-crosshair { stroke: var(--mobile-muted); stroke-dasharray: 4 4; stroke-width: 1; }
+.pc-native-chart-message {
+  align-items: center;
+  color: var(--mobile-muted);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--mobile-detail-size);
+  gap: var(--mobile-item-gap);
+  inset: 0;
+  justify-content: center;
+  padding: var(--mobile-content-inset);
+  position: absolute;
+  text-align: center;
+}
+.pc-native-chart-retry {
+  background: var(--mobile-background);
+  border-radius: var(--mobile-tab-radius);
+  color: var(--mobile-foreground);
+  font-size: var(--mobile-caption-size);
+  font-weight: 600;
+  min-height: var(--mobile-touch-size);
+  padding: 0 8px;
+}
+.pc-native-chart-retry:hover, .pc-native-chart-retry.is-hover { background: var(--mobile-selected); }
+.pc-native-chart-timeframes {
+  align-items: center;
+  display: flex;
+  flex: 0 0 var(--mobile-tabs-height);
+  gap: 10px;
+  overflow-x: auto;
+  padding: 0 var(--mobile-content-inset);
+  scrollbar-width: none;
+}
+.pc-native-chart-timeframes::-webkit-scrollbar { display: none; }
+.pc-native-chart-timeframe {
+  background: var(--mobile-background);
+  border-radius: var(--mobile-tab-radius);
+  color: var(--mobile-muted);
+  flex: 0 0 auto;
+  font-size: var(--mobile-tab-label-size);
+  font-weight: 600;
+  min-height: 36px;
+  padding: 0 13px;
+}
+.pc-native-chart-timeframe.is-active,
+.pc-native-chart-timeframe.is-hover,
+.pc-native-chart-timeframe:hover { background: var(--mobile-selected); color: var(--mobile-foreground); }
+.pc-native-chart-timeframe.is-focus { outline: 2px solid var(--mobile-focus); outline-offset: -2px; }
+.pc-native-chart-bottom {
+  background: var(--mobile-background);
+  border-top: 1px solid var(--mobile-divider);
+  display: grid;
+  flex-shrink: 0;
+  grid-template-columns: repeat(5, 1fr);
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+}
+.pc-native-chart-destination {
+  align-items: center;
+  background: var(--mobile-background);
+  color: var(--mobile-icon);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--mobile-caption-size);
+  gap: 2px;
+  justify-content: center;
+  min-height: var(--mobile-bottom-bar-height);
+  padding: 4px 0;
+}
+.pc-native-chart-destination.is-active { font-weight: 600; }
+.pc-native-chart-destination svg { height: var(--mobile-icon-size); width: var(--mobile-icon-size); }
+.pc-native-chart-states { background: var(--mobile-background); color: var(--mobile-foreground); font-family: var(--mobile-font-family); padding: var(--mobile-content-inset); }
+.pc-native-chart-states h2 { font-size: var(--mobile-label-size); margin: 0 0 8px; }
+.pc-native-chart-states p { color: var(--mobile-muted); font-size: var(--mobile-detail-size); }
+.pc-native-chart-states .pc-native-chart-specimen { border: 1px solid var(--mobile-divider); height: 180px; margin-bottom: var(--mobile-item-gap); position: relative; }
+
+.pc-native-chart-states .pc-native-chart-timeframes { flex-wrap: wrap; height: auto; flex: 0 0 auto; overflow: visible; padding: 0; row-gap: 8px; }
+.pc-native-chart-states .pc-native-chart-specimen svg { display: block; height: 100%; width: 100%; }
+
+.pc-native-chart-scrim { align-items: flex-end; background: var(--mobile-scrim); display: flex; inset: 0; position: fixed; z-index: 10; }
+.pc-native-chart-sheet { background: var(--mobile-background); border-radius: var(--mobile-sheet-radius) var(--mobile-sheet-radius) 0 0; color: var(--mobile-foreground); font-family: var(--mobile-font-family); padding: var(--mobile-content-inset); padding-bottom: max(var(--mobile-content-inset), env(safe-area-inset-bottom)); width: 100%; }
+.pc-native-chart-sheet header { align-items: center; display: flex; justify-content: space-between; }
+.pc-native-chart-sheet h2 { font-size: var(--mobile-label-size); font-weight: 600; margin: 0; }
+.pc-native-chart-sheet-company { color: var(--mobile-muted); font-size: var(--mobile-detail-size); margin: 0 0 20px; }
+.pc-native-chart-sheet-price { font-size: var(--mobile-badge-size); font-variant-numeric: tabular-nums; font-weight: 500; margin: 0; }
+.pc-native-chart-sheet-detail { color: var(--mobile-muted); font-size: var(--mobile-detail-size); margin: 0 0 16px; }
+.pc-native-chart-sheet-note { color: var(--mobile-muted); font-size: var(--mobile-caption-size); line-height: 18px; margin: 20px 0; }
