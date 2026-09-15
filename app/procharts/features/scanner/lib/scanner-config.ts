@@ -17,6 +17,8 @@ import {
   scannerTargetDefaultLine,
   type ScannerExtremeDistanceField,
   type ScannerPrecomputedExtremePeriod,
+  SCANNER_VOLUME_LEVEL_STRENGTH_DEFAULT,
+  scannerVolumeLevelStrengthFloor,
   type ScannerFieldFilter,
   type ScannerFilterField,
   type ScannerFilterOperator,
@@ -27,7 +29,6 @@ import {
   type ScannerMacdDivergenceSignal,
   type ScannerMovingAverageField,
   type ScannerTableView,
-  type ScannerVolumeLevelTier,
 } from '@/lib/scanner';
 import type { ScannerTableColumn } from '@/lib/scannerTable';
 import { extremePeriodText, extremeSide } from './scanner-extreme-editor';
@@ -1716,6 +1717,12 @@ const trendlineParametersSummary = (filter: ScannerFieldFilter): string => {
   return `P${options.pivotBars} · ${options.lookbackBars} bars · ${options.minTouches} touches · ${options.maxLinesPerSide} lines · ${options.atrTolerance} ATR · ${options.minLengthBars}–${options.maxLengthBars === '0' ? '∞' : options.maxLengthBars} bars`;
 };
 
+/** What the chip shows for its strength floor. The default floor screens nothing out. */
+const volumeLevelStrengthSummary = (filter: ScannerFieldFilter): string => {
+  const floor = scannerVolumeLevelStrengthFloor(filter);
+  return floor <= SCANNER_VOLUME_LEVEL_STRENGTH_DEFAULT ? '' : `\u2265${floor}`;
+};
+
 const levelParametersSummary = (filter: ScannerFieldFilter) =>
   isScannerTrendlineLevelField(filter.field)
     ? trendlineParametersSummary(filter)
@@ -1816,19 +1823,21 @@ const INDICATOR_TIMEFRAME_SUMMARIES: Record<ScannerIndicatorTimeframe, string> =
 };
 
 /**
- * The S/R Vol chip's timeframe is a strength floor: the levels of that timeframe and every
- * stronger one. The labels say so, because "1 week" alone reads as "weekly bars only".
+ * How strong a zone the S/R Vol chip will answer with. A zone is rated 1-10 on one fixed scale
+ * across the whole market, so the number means the same thing on every symbol; the three
+ * anchors are named because a bare "7" says nothing about how selective it is.
  */
-const VOLUME_LEVEL_TIER_LABELS: Record<ScannerVolumeLevelTier, string> = {
-  '1D': 'Any level (daily, weekly, monthly)',
-  '1W': 'Weekly or monthly levels',
-  '1M': 'Monthly levels only',
-};
-
-const VOLUME_LEVEL_TIER_SUMMARIES: Record<ScannerVolumeLevelTier, string> = {
-  '1D': '1D+',
-  '1W': '1W+',
-  '1M': '1M',
+const VOLUME_LEVEL_STRENGTH_LABELS: Record<number, string> = {
+  1: 'Any zone',
+  2: '2 or stronger',
+  3: '3 or stronger',
+  4: '4 or stronger',
+  5: '5 or stronger (above average)',
+  6: '6 or stronger',
+  7: '7 or stronger',
+  8: '8 or stronger (strong)',
+  9: '9 or stronger',
+  10: '10 only (strongest)',
 };
 
 /**
@@ -1857,8 +1866,8 @@ export {
   INDICATOR_SHORT_LABELS,
   INDICATOR_TIMEFRAME_LABELS,
   INDICATOR_TIMEFRAME_SUMMARIES,
-  VOLUME_LEVEL_TIER_LABELS,
-  VOLUME_LEVEL_TIER_SUMMARIES,
+  VOLUME_LEVEL_STRENGTH_LABELS,
+  volumeLevelStrengthSummary,
   EXTREME_PERIOD_LABELS,
   newExtremeFieldForDistance,
   extremePeriodLabel,

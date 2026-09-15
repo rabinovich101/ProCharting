@@ -16,6 +16,8 @@ import assert from 'node:assert/strict';
 import {
   AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
   calculateAutomaticTrendLines,
+  calculateVolumeSupportResistance,
+  VOLUME_SUPPORT_RESISTANCE_DEFAULTS,
   computeIndicatorSeries,
   type Candle,
 } from '../lib/indicators';
@@ -25,6 +27,8 @@ import {
   scannerTrendlinePreviousColumn,
   scannerVolumeLevelColumn,
   scannerVolumeLevelScoreColumn,
+  scannerVolumeZoneColumn,
+  scannerVolumeZoneScoreColumn,
 } from '../lib/scanner';
 import {
   requiredLevelBars,
@@ -32,6 +36,7 @@ import {
   scannerLevelValues,
   scannerVolumeLevelSnapshotValues,
   scannerVolumeLevelValues,
+  scannerVolumeZoneSnapshotValues,
 } from '../lib/scannerLevels';
 import { aggregateSupportResistanceCandles } from '../../../packages/scanner-core/src/multi-timeframe-support-resistance.ts';
 import { requiredTrendlineBars, scannerTrendlineValues } from '../lib/scannerTrendlines';
@@ -117,8 +122,8 @@ for (const [leftBars, rightBars] of [
 
 // --- S/R Vol parity: nearest level on each side from the built-in defaults, per tier -------
 
-/** The nearest drawn level on each side, and the score its label carries (`R7·` is a 7). */
-const chartVolumeLevels = (candles: Candle[]) => {
+/** Every zone the chart drew, with the strength its label carries (`S7· DWM` is a 7). */
+const chartVolumeZones = (daily: Candle[], chart: Candle[]) => {
   const computed = computeIndicatorSeries(
     {
       id: 'sr-volume-parity',
@@ -126,7 +131,16 @@ const chartVolumeLevels = (candles: Candle[]) => {
       visible: true,
       settings: {},
     },
-    candles,
+    chart,
+    {
+      supportResistanceSources: {
+        '1D': daily,
+        '1W': aggregateSupportResistanceCandles(daily, '1W'),
+        '1M': aggregateSupportResistanceCandles(daily, '1M'),
+      },
+      timeframe: '1d',
+      live: true,
+    },
   );
   const finalValue = (values: Array<number | null>) => {
     for (let index = values.length - 1; index >= 0; index -= 1) {
@@ -142,48 +156,97 @@ const chartVolumeLevels = (candles: Candle[]) => {
         score: Number(line.label.match(/^[RS](\d+)/)?.[1]),
       }))
       .filter((level): level is { price: number; score: number } => level.price !== undefined);
-  const nearest = (side: 'R' | 'S') =>
+  const strongest = (side: 'R' | 'S') =>
     levels(side).reduce<{ price: number; score: number } | undefined>(
-      (closest, level) =>
-        closest === undefined ||
-        (side === 'R' ? level.price < closest.price : level.price > closest.price)
+      (best, level) =>
+        best === undefined ||
+        level.score > best.score ||
+        (level.score === best.score &&
+          (side === 'R' ? level.price < best.price : level.price > best.price))
           ? level
-          : closest,
+          : best,
       undefined,
     );
-  return { resistance: nearest('R'), support: nearest('S') };
+  return { resistance: strongest('R'), support: strongest('S') };
 };
 
-// Each tier's level set is exactly what the chart draws on that timeframe: the daily bars, or
-// the same history aggregated to weeks and months. 450 days is too young for any monthly level
-// (the indicator needs 22 monthly bars), so that tier must be absent rather than invented.
+// The scanner's stored zone is exactly the zone the chart draws, and the chart draws the same
+// zone whatever timeframe it is on -- which is the point of anchoring both to the daily history.
 for (const count of [450, 700, 1500]) {
   const daily = makeCandles(count, 314 + count);
+  const zones = scannerVolumeZoneSnapshotValues(daily);
+  const where = `over ${count} daily bars`;
+  for (const [side, field] of [
+    ['R', 'srVolumeResistanceDistance'],
+    ['S', 'srVolumeSupportDistance'],
+  ] as const) {
+    const chart = chartVolumeZones(daily, daily)[
+      side === 'R' ? 'resistance' : 'support'
+    ];
+    assert.equal(
+      zones[scannerVolumeZoneColumn(field)],
+      chart?.price,
+      `the stored strongest ${side === 'R' ? 'resistance' : 'support'} is the chart's ${where}`,
+    );
+    assert.equal(
+      zones[scannerVolumeZoneScoreColumn(field)],
+      chart?.score,
+      `its strength matches the chart's label ${where}`,
+    );
+  }
+
+  // The same zones on a weekly and on an hourly chart, because neither is what they are made of.
+  const asDrawn = (chart: Candle[]) =>
+    chartVolumeZones(daily, chart).support?.price ?? null;
+  assert.equal(
+    asDrawn(aggregateSupportResistanceCandles(daily, '1W')),
+    asDrawn(daily),
+    `the weekly chart draws the daily chart's zones ${where}`,
+  );
+  assert.equal(
+    asDrawn(aggregateSupportResistanceCandles(daily, '1M')),
+    asDrawn(daily),
+    `the monthly chart draws them too ${where}`,
+  );
+
+  // The per-tier keys are still written, unchanged, so a reader on an older compatible row keeps
+  // answering through the rebuild. They stay the maths they always were.
   const snapshot = scannerVolumeLevelSnapshotValues(daily);
   for (const tier of ['1D', '1W', '1M'] as const) {
-    const chart = chartVolumeLevels(aggregateSupportResistanceCandles(daily, tier));
-    const where = `on ${tier} over ${count} daily bars`;
-    assert.equal(
-      snapshot[scannerVolumeLevelColumn('srVolumeResistanceDistance', tier)],
-      chart.resistance?.price,
-      `nearest S/R Vol resistance matches the chart ${where}`,
+    const tierLevels = calculateVolumeSupportResistance(
+      aggregateSupportResistanceCandles(daily, tier),
+      {
+        pivotBars: VOLUME_SUPPORT_RESISTANCE_DEFAULTS.pivotBars,
+        mergePercent: VOLUME_SUPPORT_RESISTANCE_DEFAULTS.mergePercent,
+        maxLevels: VOLUME_SUPPORT_RESISTANCE_DEFAULTS.maxLevels,
+        minScore: VOLUME_SUPPORT_RESISTANCE_DEFAULTS.minScore,
+        lookbackBars: VOLUME_SUPPORT_RESISTANCE_DEFAULTS.lookbackBars,
+        fibWeight: VOLUME_SUPPORT_RESISTANCE_DEFAULTS.fibWeightPercent / 100,
+      },
     );
-    assert.equal(
-      snapshot[scannerVolumeLevelScoreColumn('srVolumeResistanceDistance', tier)],
-      chart.resistance?.score,
-      `its score matches the chart's label ${where}`,
-    );
+    const nearestOf = (kind: 'resistance' | 'support') =>
+      tierLevels
+        .filter((level) => level.kind === kind)
+        .reduce<(typeof tierLevels)[number] | undefined>(
+          (closest, level) =>
+            closest === undefined ||
+            (kind === 'resistance' ? level.price < closest.price : level.price > closest.price)
+              ? level
+              : closest,
+          undefined,
+        );
     assert.equal(
       snapshot[scannerVolumeLevelColumn('srVolumeSupportDistance', tier)],
-      chart.support?.price,
-      `nearest S/R Vol support matches the chart ${where}`,
+      nearestOf('support')?.price,
+      `the legacy ${tier} support key is untouched ${where}`,
     );
     assert.equal(
       snapshot[scannerVolumeLevelScoreColumn('srVolumeSupportDistance', tier)],
-      chart.support?.score,
-      `its score matches the chart's label ${where}`,
+      nearestOf('support')?.score,
+      `the legacy ${tier} support score is untouched ${where}`,
     );
   }
+
   if (count === 450) {
     assert.ok(
       Object.keys(snapshot).every((key) => !key.endsWith('@M')),

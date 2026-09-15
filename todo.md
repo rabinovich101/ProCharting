@@ -8126,3 +8126,54 @@ concurrent per user), under market-data's two and the runner's four.
   is wrong, and rewriting a shared commit to fix that is not worth it.
 - `NEXT_DIST_DIR=.next-build next build` rewrites and reformats `app/procharts/tsconfig.json`.
   Reverted; use `.next-e2e` or plain `.next` instead.
+
+# 2026-09-15 — S/R Vol: one level set on every timeframe, and a score that ranks strength
+
+Research: `docs/reports/sr-volume-level-strength-2026-09-15.md`. Measured on 11 symbols, weights
+fitted on 8 and validated on 3 held out. Two defects found: the levels only agreed across
+timeframes 23% of the time, and the 1-10 score had held-out AUC 0.498 (a coin flip).
+
+- [x] Expose the raw measurements on `VolumeSupportResistanceLevel` (volume share, occupancy,
+      rest bars, failure rate). Score formula untouched so the legacy per-tier keys do not move.
+- [x] New `packages/scanner-core/src/volume-support-resistance-zones.ts`: run the D/W/M tiers off
+      one daily history, merge into zones, score them on the validated model.
+- [x] Unit tests for the zone engine in `tests/indicators.test.mts`.
+- [x] Chart `vwsr` reads the anchored zones, so 1m..1M draw identical lines. Label shows the
+      confirming tiers (`S9 DWM`).
+- [x] `chart-workspace.tsx`: extend the daily-source gate to `sr-volume`.
+- [x] Scanner: merged zone snapshot keys, filter resolves to the **strongest** support (not the
+      nearest), min-strength control replaces the tier floor.
+- [x] Bump `SCANNER_ALGO_VERSION` to v9 and list v8 compatible (additive keys are never written
+      otherwise — see the memory).
+- [x] Verify with Playwright + devtools on a real chart across timeframes.
+
+## Review
+
+**What changed.** The `sr-volume` indicator no longer computes from the chart's bars. A new
+`calculateVolumeSupportResistanceZones` runs the unchanged per-timeframe engine on the daily,
+weekly and monthly aggregations of one daily history and merges the results into shared zones, so
+the chart draws the same prices on every timeframe and the scanner's answer stops moving with the
+chip's timeframe. The 1-10 strength was rebuilt on terms that were measured rather than assumed,
+and the scanner filter now measures to the strongest zone on its side with a 1-10 `Min strength`
+floor in place of the old D/W/M tier floor.
+
+**The two defects the research found.** Level sets on two timeframes agreed 23.3% of the time. And
+the 1-10 score did not rank anything: walk-forward over 11 symbols, score-vs-outcome r = -0.016,
+and on supports AUC 0.498. Its heaviest term (50% of the weight) was `turnover / maxTurnover`,
+worth a +0.6pp quintile spread, and its recency term had the wrong sign.
+
+**Result on three held-out symbols** (TSLA, KO, ETHUSDT, never used to fit): AUC 0.499 -> 0.582 all
+levels, 0.506 -> 0.556 supports. Supports rated 9+ held 74.9% against a 69.7% base (+5.2pp, was
++0.6pp), and score-10 dropped from 26.1% of levels to 5.9%, so "strongest" is finally a small set.
+Verified live on BTCUSDT: 5M / 4H / 1D / 1W / 1M all draw the identical eight zones, and
+`Min strength 7` cuts them to exactly the two rated 7+.
+
+**Worth knowing.**
+- `calculateVolumeSupportResistance` is byte-identical (7,958 levels compared against HEAD, zero
+  mismatches). Only new read-only fields were added, so the v8 per-tier keys did not move.
+- `scanner-v9` with v8 compatible. Per the memory this browns the scanner out on latency for the
+  length of the rebuild (~35 min last time); it is self-healing and correctness is unaffected.
+- Zones are bounded to the daily+weekly window's price range, widened a quarter. Unbounded scored
+  slightly better (AUC 0.600 on supports) but put a support on SPY at 67 while it traded at 760.
+- `tests/scanner-levels.test.mts` still has its pre-existing trend-line parity failure (seed 1234),
+  confirmed identical on HEAD. The S/R Vol block passes.

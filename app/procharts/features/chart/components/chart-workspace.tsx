@@ -4815,8 +4815,13 @@ function ChartWorkspaceContent() {
   };
   const supportResistanceSources = useSupportResistanceSources(
     displayPanes.flatMap((pane, paneIndex) =>
+      // Both indicators read the complete daily history rather than the chart's own bars, and
+      // the hook shares one fetch between them.
       (paneIndicatorsByPane[paneIndex] ?? []).some(
-        (indicator) => indicator.visible && indicator.definitionId === 'sr-multi-timeframe',
+        (indicator) =>
+          indicator.visible &&
+          (indicator.definitionId === 'sr-multi-timeframe' ||
+            indicator.definitionId === 'sr-volume'),
       )
         ? [{ symbol: pane.symbol, refreshNonce: pane.refreshNonce }]
         : [],

@@ -627,28 +627,26 @@ const volumeSupportQuery = (from: string, to: string) =>
         operator: 'between',
         value: from,
         valueTo: to,
-        timeframe: '1W',
       },
     ] as never,
   });
 
 test('a volume-scored S/R filter is served from the snapshot, not from candle history', async () => {
   const db = withTechnicals(state, {
-    AAPL: { 'SRVS@W': 99.5, 'SRVS.score@W': 7 },
-    MSFT: { 'SRVS@W': 99.5, 'SRVS.score@W': 5 },
+    AAPL: { SRVZS: 99.5, 'SRVZS.score': 7, 'SRVZS.tiers': 7 },
+    MSFT: { SRVZS: 99.5, 'SRVZS.score': 5, 'SRVZS.tiers': 1 },
   });
   const result = await runScan(db, volumeSupportQuery('-1', '1'), WEEKLY_OPTIONS);
 
   const projected = state.technicalReads.flatMap(([, params]) => params.slice(3) as string[]);
-  // A weekly floor reads the weekly and monthly tiers, level and score, and never the daily one.
-  for (const column of ['SRVS@W', 'SRVS.score@W', 'SRVS@M', 'SRVR@M']) {
+  // The merged zone keys, plus the per-tier keys a row written before the rework answers from.
+  for (const column of ['SRVZS', 'SRVZS.score', 'SRVZS.tiers', 'SRVS', 'SRVS@M']) {
     assert.ok(projected.includes(column), `${column} is projected as a snapshot column`);
   }
-  assert.ok(!projected.includes('SRVS'), 'the daily tier is below the floor and is not read');
   assert.deepEqual(
     state.technicalReads.map(([, params]) => params[1]),
     ['1d'],
-    'and every tier is read from the daily snapshot row, where all three are derived',
+    'and the zones are read from the daily snapshot row, where all three tiers are derived',
   );
   assert.equal(
     result.coverage.localSeries.complete,
@@ -672,9 +670,9 @@ test('a thinly traded name is not hidden by the traded-value ordering', async ()
   ];
   state.metricsCount = 2;
   const db = withTechnicals(state, {
-    // Only the illiquid name sits within 1% of its support level.
-    MEGA: { 'SRVS@W': 80 },
-    TINY: { 'SRVS@W': 99.5 },
+    // Only the illiquid name sits within 1% of its support zone.
+    MEGA: { SRVZS: 80 },
+    TINY: { SRVZS: 99.5 },
   });
 
   const result = await runScan(db, volumeSupportQuery('-1', '1'), WEEKLY_OPTIONS);

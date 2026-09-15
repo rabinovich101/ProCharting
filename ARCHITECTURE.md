@@ -2632,12 +2632,13 @@ the history read is proportional to the answer rather than to the universe. Comp
 cached against the exact series they came from — symbol, timeframe, bar count and last bar time — so
 a repeated scan or the next page recomputes nothing.
 
-Supertrend (`STD`/`STA`), the MACD pivot divergence (`MPD`) and the volume-scored S/R levels
-(`SRVS`/`SRVR`, with their weekly and monthly tiers) deliberately do **not** live here. Their periods
-are fixed constants with no filter-facing parameter, so they are precomputed into the snapshot under
-the exact keys the matchers read and reach the whole universe. The first two are computed in
-`computeSeriesMetrics` from the row's own interval; the S/R Vol tiers sit beside the default SNR
-levels in the snapshot worker, because all three are derived from the complete daily history. This was not a performance tidy-up. Evaluated per scan they were
+Supertrend (`STD`/`STA`), the MACD pivot divergence (`MPD`) and the volume-scored S/R zones
+(`SRVZS`/`SRVZR`, plus the legacy per-tier `SRVS`/`SRVR` keys) deliberately do **not** live here.
+Their periods are fixed constants with no filter-facing parameter, so they are precomputed into the
+snapshot under the exact keys the matchers read and reach the whole universe. The first two are
+computed in `computeSeriesMetrics` from the row's own interval; the S/R Vol zones sit beside the
+default SNR levels in the snapshot worker, because all three are derived from the complete daily
+history. This was not a performance tidy-up. Evaluated per scan they were
 subject to the candidate cap, which is ordered by traded value — and that cap does not sample the
 market, it biases it. A bullish divergence lives in beaten-down, thinly traded names, so "MACD
 Divergence buy" returned nothing across the whole market while "sell" returned matches. Volume-scored
@@ -3005,8 +3006,50 @@ maintenance still requires an explicitly capacity-approved producer.
 
 ## Volume-Scored Support and Resistance
 
-`calculateVolumeSupportResistance` in `app/procharts/lib/indicators.ts` backs the
-`sr-volume` catalog entry (formula `vwsr`). Candidates come from two sources that cover each
+`calculateVolumeSupportResistanceZones`
+(`packages/scanner-core/src/volume-support-resistance-zones.ts`) backs the `sr-volume` catalog entry
+(formula `vwsr`), over `calculateVolumeSupportResistance` which finds one timeframe's levels.
+
+**The indicator is anchored to the daily history, never to the chart's own bars.** Every window it
+measures is counted in bars, so a 300-bar lookback is twelve days of hourly candles and 5.7 years of
+weekly ones, over completely different price ranges. Measured across 11 symbols, the level sets two
+timeframes drew agreed only 23.3% of the time. The `vwsr` branch therefore reads
+`context.supportResistanceSources['1D']` — the same complete daily history `useSupportResistanceSources`
+already loads for SNR, and the same fetch, since the hook is gated on either indicator being visible —
+runs the three tiers off it, and draws the merged zones on whatever the chart happens to be showing.
+Without that source it reports `noData`; there is deliberately no chart-timeframe fallback.
+
+**Strength is a rebuilt 1-10 on a fixed market-wide scale.** The shipped score saturated (26% of
+levels rated exactly 10) and did not rank: walk-forward, score and outcome correlated at r = -0.016.
+Its heaviest term, `turnover / maxTurnover` at 50% of the weight, was measured at a +0.6pp quintile
+spread — noise, because it is a ratio to the busiest level in the same window rather than an absolute
+quantity. The zone strength is instead
+
+```
+evidence = 0.22 * volumeShare/0.06 + 0.26 * occupancy/0.20 + 0.22 * restBars/60
+         + 0.18 * (1 - failureRate) + 0.12 * rejection/4      (each term clamped to 0-1)
+strength = evidence * (1 + confluenceLift) * (1 + fibWeight * fibConfluence)
+```
+
+mapped linearly onto 1-10 over the **fixed** range 0.28-1.00, so two symbols' zones are comparable.
+Each term was chosen by measuring it: `restBars` replaces the old recency term, whose sign was
+backwards (a more recent level held *less* often, -13.2pp); `volumeShare` is turnover as a fraction
+of the window's total, the volume measure that does work (+9.0pp); `occupancy` and `failureRate` are
+new. `confluenceLift` is 0 / 0.05 / 0.25 for one, two and three confirming timeframes, because only
+unanimity predicted anything — on supports, 77.8% against 70.0%. Level age was tested and dropped; it
+carries no signal. `calculateVolumeSupportResistance` keeps its own score untouched so the v8
+per-tier scanner keys do not move; it merely also reports the raw measurements the zone layer ranks
+on. The method and every number are in `docs/reports/sr-volume-level-strength-2026-09-15.md`.
+
+**Zones are bounded to reachable prices.** The monthly tier's window is 300 months, so unbounded it
+contributes levels from prices the symbol left a decade ago — a support on SPY at 67 while it trades
+at 760. Zones must lie inside the price range the daily and weekly windows cover, widened by a
+quarter, and equal strengths are broken by proximity to the last close. Tier count deliberately does
+*not* break that tie: confluence is already in the score, and sorting on it again promotes the
+weekly-plus-monthly zones left behind by an old trend over the daily structure price is trading
+against.
+
+Within one timeframe, candidates come from two sources that cover each
 other's blind spots, and using only the first is a design error worth not repeating:
 
 - **Confirmed swing pivots**, via the existing `calculatePivotPointsHighLow`. These catch
@@ -4690,61 +4733,57 @@ than the chart's Yahoo feed (which starts ~5 years back), so the scanner can con
 pivot the monthly chart has no room to draw — AAPL's 182.94 is a real bar high in both, but
 only Alpaca carries the 15 months to its left that confirm it.
 
-### S/R Vol levels: nearest volume-ranked support and resistance, ranked by timeframe
+### S/R Vol zones: the strongest volume-ranked support and resistance, on one level set
 
-`srVolumeResistanceDistance` and `srVolumeSupportDistance` apply the same signed-distance
-contract to the chart's `sr-volume` indicator: positive while the nearest drawn resistance is
-above price or support is below it, negative after live price crosses that level. Unlike S/R
-Breaks, this indicator can draw several ranked levels on each side. The scanner therefore selects
-the closest resistance and closest support from the **same final level set the chart draws**, after
-its score threshold, distinct-zone removal, side alternation, and max-level cap have run; it never
-selects a discarded candidate merely because that candidate is closer.
+`srVolumeResistanceDistance` and `srVolumeSupportDistance` apply the same signed-distance contract
+to the chart's `sr-volume` indicator, with two differences from every other level filter: the
+distance is measured to the **strongest** zone on the chip's side rather than the nearest, and the
+level set does not depend on any timeframe.
 
-The calculation is local because TradingView has no scanner column for these levels. The chart
-catalog and scanner share `VOLUME_SUPPORT_RESISTANCE_DEFAULTS` (10-bar pivots, eight levels,
-minimum score 1, 300-bar window, 0.5% merge distance, 30% Fibonacci confirmation), so changing a
-computational default cannot move one surface without the other. The scanner intentionally exposes
-no indicator parameter: the compact filter uses the built-in indicator as shipped rather than
-introducing six more scanner-only parameter fields.
+**Why strongest, not nearest.** The nearest level is whatever price happens to be drifting toward,
+and it was only worth screening on if the old 1-10 score could tell a strong level from a weak one.
+Measured walk-forward over 11 symbols it could not: score and outcome correlated at r = -0.016, and
+on supports the score ranked outcomes at AUC 0.498 — a coin flip (`docs/reports/
+sr-volume-level-strength-2026-09-15.md`). The rebuilt zone strength does rank (AUC 0.556-0.582 on
+held-out symbols), so the useful question became how far price is from the level worth acting on.
 
-**Three strength tiers, one row.** A level is as strong as the timeframe that drew it: a monthly
-level outranks any weekly one and a weekly level any daily one, and only inside a tier does the
-indicator's own 1-10 score order them. That is the ranking traders apply by hand, and it is what the
-published practice on level strength agrees on (touches, volume at the level, the timeframe it
-appears on, confluence). The snapshot worker runs the unchanged indicator three times per stock on
-the complete daily history: on the daily bars, and on their weekly and monthly aggregation through
-`aggregateSupportResistanceCandles`, the SNR filter's own path. Deriving the higher tiers from daily
-bars rather than reading the lake's native weekly and monthly series is deliberate, for the reason
-the default SNR levels do it: those series cover a fraction of the universe, and a strength screen
-that only sees the stocks with native weekly bars is not screening the market. Each tier's level set
-is exactly what the chart draws on that timeframe from the same bars; the one way the two can
-differ is history, since the monthly chart's provider feed starts later than the lake does.
+**One level set, no tiers.** `calculateVolumeSupportResistanceZones`
+(`packages/scanner-core/src/volume-support-resistance-zones.ts`) runs the unchanged
+`calculateVolumeSupportResistance` on the daily, weekly and monthly aggregations of one daily
+history, then merges their levels into shared zones within `zoneMergePercent` (1.5%, wider than the
+0.5% merge distance because three timeframes never measure the same structure at the same price).
+The snapshot stores the strongest zone per side in the daily row: `SRVZS` / `SRVZR` with
+`.score` (1-10) and `.tiers` (a bitmask, D=1 W=2 M=4). There is no `@W` / `@M` suffix here, which is
+the point — see "Volume-Scored Support and Resistance" for the strength model itself.
 
-The chip's `timeframe` is the **strength floor**, not a bar size: `1D` reads all three tiers, `1W`
-the weekly and monthly ones, `1M` only the monthly ones, and the distance is measured to the nearest
-level on the chip's side among the tiers at or above the floor (`resolveScannerVolumeLevel`, tiers
-visited strongest first so a tie resolves to the stronger one). Nearest, not strongest, because the
-chip asks how far the next level in price's way is; raising the floor is how a screen asks for that
-level to be a strong one. A saved `1W` chip therefore now sees monthly levels too, and an intraday
-timeframe is refused at validation because no such tier exists. Every tier rides the daily row:
-`SRVR` / `SRVS` are the daily tier (the bare keys every stored row already carried), `SRVR@W` /
-`SRVS@W` and `SRVR@M` / `SRVS@M` the others, and `SRVR.score`, `SRVR.score@W`, ... the matched
-level's 1-10 score. The `@` tier suffix is not the `|1W` interval suffix on purpose:
-`parseTechnicalColumn` would send that read to the weekly snapshot row. `scannerVolumeLevelColumns`
-projects both sides, level and score, for every tier a floor reads, so a weekly floor still costs
-one read of the daily row. The tiers were added under `scanner-v8` with v7 compatible, so during the
-rollout an old row answers a default chip from its daily tier alone and a weekly or monthly floor
-matches it only once the worker has re-stamped it.
+**The chip's control is a strength floor, 1-10**, carried as `minStrength`. It qualifies the row
+rather than choosing the level: the filter always measures to the strongest zone, and the floor
+decides whether that zone is strong enough for the screen to return the symbol at all. A chip saved
+against the old tier floor reopens on the strength that floor stood for (`1D`->1, `1W`->5, `1M`->8,
+`scannerVolumeLevelStrengthFloor`); the tier values stay valid at validation so those chips still
+parse. `collectScannerVolumeLevelRequests` now returns one request however many chips are active,
+because every chip reads the same merged set.
+
+**The per-tier keys are still written and still read.** `scannerVolumeLevelSnapshotValues` and the
+`SRVR@W` / `SRVS@M` / `SRVR.score@W` keys are untouched, so a row stamped `scanner-v8` keeps
+answering a default chip from its nearest tier level while the v9 rebuild enriches the universe
+(`resolveScannerVolumeLevel` reads the zone keys first and falls back). A raised floor withholds a
+legacy row rather than guessing, because its stored score is on the old unrankable scale. The zones
+shipped under `scanner-v9` with v8 compatible.
 
 The results table carries the strength beside the distance: each S/R Vol chip adds a `Level
-strength` column reading `M8`, `W6`, `D9` (tier initial and score), sortable through
-`levelStrength:<identity>` on the same resolver, encoded as `tier x 100 + score` so a sort orders
-tier first and score second. The parity cases in `tests/scanner-levels.test.mts` run identical
-seeded OHLCV through `scannerVolumeLevelSnapshotValues` and `computeIndicatorSeries('sr-volume')` on
-each tier's aggregation, and assert the nearest resistance and support and their scores match the
-chart's drawn lines, including a history too young to print any monthly level. Verified on the
-local lake on 2026-09-14: six stocks, three tiers each, every stored level and score identical to
-the chart indicator run on the same candles.
+strength` column reading `8 DWM`, `6 DW`, `9 D` (strength, then the timeframes that found the zone),
+sortable through `levelStrength:<identity>`, encoded as `score x 100 + tierMask` so the sort orders
+**strength first** and confirming timeframes second. That inverts the v8 encoding (`tier x 100 +
+score`, where `M8` outranked `W10`), because the tier on its own turned out not to predict anything:
+a monthly-only zone held 65.1% against 65.8% for a daily-only one. Only unanimity paid, and that is
+priced into the score.
+
+The parity cases in `tests/scanner-levels.test.mts` run identical seeded OHLCV through
+`scannerVolumeZoneSnapshotValues` and `computeIndicatorSeries('sr-volume')`, assert the stored
+strongest zone and its strength are the chart's, assert the chart draws the same zones on a weekly
+and a monthly chart as on a daily one, and assert the legacy per-tier keys still equal the unchanged
+indicator run on each aggregation.
 
 ### Auto Trend Lines: how far price is from a sloped line, and the bar it breaks
 

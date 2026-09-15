@@ -8,6 +8,7 @@ export * from './indexes.ts';
 export * from './query.ts';
 export * from './slope.ts';
 export * from './levels.ts';
+export * from './volume-support-resistance-zones.ts';
 export * from './trendlines.ts';
 export * from './supertrend.ts';
 export * from './macd-pivot-divergence.ts';

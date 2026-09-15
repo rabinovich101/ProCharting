@@ -42,7 +42,16 @@ const row: ScannerRow = {
   low: 205,
   volume: 50_000_000,
   quoteVolume: 10_500_000_000,
-  technicals: { 'SRR@15:15': 212.1, SRVR: 214.2, 'SRVR.score': 4, 'SRVR@M': 231, 'SRVR.score@M': 8 },
+  technicals: {
+    'SRR@15:15': 212.1,
+    SRVZR: 214.2,
+    'SRVZR.score': 4,
+    'SRVZR.tiers': 3,
+    SRVR: 214.2,
+    'SRVR.score': 4,
+    'SRVR@M': 231,
+    'SRVR.score@M': 8,
+  },
 };
 
 const visibleColumns: ScannerTableColumn[] = [
@@ -137,41 +146,41 @@ test('reconnects a serialized S/R Vol column to its timeframe-specific filter', 
   assert.equal(formatScannerTableValue(row, columns[0]), '+2.00%');
 });
 
-test('reconnects a serialized S/R Vol strength column to its chip and its tier floor', () => {
+test('reconnects a serialized S/R Vol strength column to its chip and its strength floor', () => {
   const filter: ScannerFieldFilter = {
     field: 'srVolumeResistanceDistance',
     operator: 'between',
     value: '0',
     valueTo: '3',
-    timeframe: '1D',
   };
+  // The default floor adds no sublabel, because it screens nothing out.
   const serialized = {
     key: 'srVolumeResistanceDistance:strength',
     label: 'Level strength',
-    sublabel: '1D+',
     format: 'levelStrength',
     levelFilterIdentity: scannerFilterIdentity(filter),
   };
   const columns = parseScannerExportColumns([serialized], [filter]);
   assert.ok(columns);
   assert.equal(columns[0].format, 'levelStrength');
-  assert.equal(formatScannerTableValue(row, columns[0]), 'D4');
+  // The zone is rated 4 and both the daily and weekly timeframes found it.
+  assert.equal(formatScannerTableValue(row, columns[0]), '4 DW');
 
-  // The same column beside a monthly chip rates the monthly level instead.
-  const monthly: ScannerFieldFilter = { ...filter, timeframe: '1M' };
-  const monthlyColumns = parseScannerExportColumns(
-    [{ ...serialized, sublabel: '1M', levelFilterIdentity: scannerFilterIdentity(monthly) }],
-    [monthly],
+  // The same column beside a chip asking for more strength than the zone has rates nothing.
+  const strong: ScannerFieldFilter = { ...filter, minStrength: '8' };
+  const strongColumns = parseScannerExportColumns(
+    [{ ...serialized, sublabel: '\u22658', levelFilterIdentity: scannerFilterIdentity(strong) }],
+    [strong],
   );
-  assert.ok(monthlyColumns);
-  assert.equal(formatScannerTableValue(row, monthlyColumns[0]), 'M8');
+  assert.ok(strongColumns);
+  assert.equal(formatScannerTableValue(row, strongColumns[0]), '\u2014');
 
   // It is refused without the chip it belongs to, and under any other format.
   assert.equal(parseScannerExportColumns([serialized], []), null);
   assert.equal(parseScannerExportColumns([{ ...serialized, format: 'percent' }], [filter]), null);
   assert.equal(
     parseScannerExportColumns(
-      [{ ...serialized, levelFilterIdentity: scannerFilterIdentity(monthly) }],
+      [{ ...serialized, levelFilterIdentity: scannerFilterIdentity(strong) }],
       [filter],
     ),
     null,

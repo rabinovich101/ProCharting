@@ -8,4 +8,5 @@ export {
   scannerLevelValues,
   scannerVolumeLevelSnapshotValues,
   scannerVolumeLevelValues,
+  scannerVolumeZoneSnapshotValues,
 } from '../../../packages/scanner-core/src/levels.ts';
