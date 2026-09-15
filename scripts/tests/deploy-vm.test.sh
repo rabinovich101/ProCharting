@@ -218,6 +218,17 @@ if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == scanner_slow && "$url" == *"/api/sc
   ((attempts <= ${DEPLOY_TEST_SCANNER_SLOW_RESPONSES:-999})) &&
     sleep "${DEPLOY_TEST_SCANNER_SLOW_SECONDS:-2}"
 fi
+# Neither of the two above: a rebuild that puts some scans past the abort
+# ceiling and answers others, late. `DEPLOY_TEST_SCANNER_BROWNOUT_FAILURES`
+# counts the reads that never answer before the late ones start.
+if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == scanner_brownout && "$url" == *"/api/scanner?"* ]]; then
+  attempts=0
+  [[ -f "${DEPLOY_TEST_SCANNER_ATTEMPT_FILE:-}" ]] && attempts="$(cat "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE")"
+  attempts=$((attempts + 1))
+  printf '%s\n' "$attempts" > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
+  ((attempts <= ${DEPLOY_TEST_SCANNER_BROWNOUT_FAILURES:-1})) && exit 22
+  sleep "${DEPLOY_TEST_SCANNER_SLOW_SECONDS:-2}"
+fi
 if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == empty_public &&
   "$url" == http://127.0.0.1:3000/* &&
   "$*" == *"--header Host: procharts.thefiscalwire.com"* ]]; then
@@ -915,6 +926,31 @@ if [[ "$scanner_slow_output" != *"none finished inside the 1s budget"* ]]; then
 fi
 if [[ "$scanner_slow_output" == *"never succeeded"* ]]; then
   echo "A slow-but-serving scanner was reported as an erroring one." >&2
+  exit 1
+fi
+
+# The shape prod took on 2026-09-15 under the scanner-v9 rebuild: scans past the
+# abort ceiling mixed with one that answered at 19s. A single errored attempt
+# used to demote the whole run to "never succeeded", which tells the operator the
+# scan path is broken and waiting will not help -- the opposite of the truth for
+# a draining rebuild, and the reading that has to stay ruled out here.
+: > "$DEPLOY_TEST_SCANNER_ATTEMPT_FILE"
+scanner_brownout_output="$(
+  SCANNER_PROBE_ATTEMPTS=3 SCANNER_PROBE_BUDGET_SECONDS=1 \
+    DEPLOY_TEST_CURL_MODE=scanner_brownout DEPLOY_TEST_SCANNER_BROWNOUT_FAILURES=2 \
+    DEPLOY_TEST_SCANNER_SLOW_SECONDS=2 \
+    gate_scanner_scan "http://127.0.0.1:3001" 2>&1 || true
+)"
+if [[ "$scanner_brownout_output" == *"never succeeded"* ]]; then
+  echo "An intermittently-serving scanner was reported as one that never answered." >&2
+  exit 1
+fi
+if [[ "$scanner_brownout_output" != *"were intermittent in 3 attempts: 1 answered"* ]]; then
+  echo "Expected an intermittent scanner to fail with its own verdict and counts." >&2
+  exit 1
+fi
+if [[ "$scanner_brownout_output" != *"2 did not answer"* ]]; then
+  echo "Expected the intermittent verdict to count the scans that never answered." >&2
   exit 1
 fi
 

@@ -1471,12 +1471,18 @@ probe_scanner_scan() {
 # scan says nothing about the release. The ladder rides that out, and a release
 # is refused only when the whole budget passes without one good scan.
 #
-# Which failure it was survives into the message. "Slow" means the engine is
-# serving and the release would have worked on a quiet engine, so the operator's
-# next move is to wait out the rebuild or widen the budget; "never succeeded"
-# means the scan path is broken and waiting will not fix it.
+# Which failure it was survives into the message, in three verdicts rather than
+# two, because a rebuild does not degrade every scan equally. "Slow" means every
+# attempt answered, just late: the release would have worked on a quiet engine,
+# so wait out the rebuild or widen the budget. "Never succeeded" means no
+# attempt answered at all -- the scan path is broken and waiting will not fix
+# it. "Intermittent" is the pair together, and it is the shape a draining
+# algo-version bump actually makes: prod on 2026-09-15 gave four scans past the
+# ceiling, then one that answered at 19s. Reporting that as "never succeeded"
+# sends the operator hunting a broken scan path while the engine is serving, so
+# any single answered scan -- however late -- rules that verdict out.
 gate_scanner_scan() {
-  local origin="$1" attempt status slow_only=1
+  local origin="$1" attempt status answered=0 errored=0
   for ((attempt = 1; attempt <= SCANNER_PROBE_ATTEMPTS; attempt += 1)); do
     status=0
     probe_scanner_scan "$origin" || status=$?
@@ -1486,16 +1492,22 @@ gate_scanner_scan() {
       fi
       return 0
     fi
-    ((status == 2)) || slow_only=0
+    if ((status == 2)); then
+      answered=$((answered + 1))
+    else
+      errored=$((errored + 1))
+    fi
     if ((attempt < SCANNER_PROBE_ATTEMPTS)); then
       sleep "$SCANNER_PROBE_RETRY_DELAY_SECONDS"
     fi
   done
 
-  if ((slow_only == 1)); then
+  if ((answered == 0)); then
+    echo "ERROR: scanner scans never succeeded at ${origin} in ${SCANNER_PROBE_ATTEMPTS} attempts." >&2
+  elif ((errored == 0)); then
     echo "ERROR: scanner scans at ${origin} answered, but none finished inside the ${SCANNER_PROBE_BUDGET_SECONDS}s budget in ${SCANNER_PROBE_ATTEMPTS} attempts. The engine is serving too slowly for the app's ${SCANNER_PROBE_CEILING_SECONDS}s abort; if a snapshot rebuild is still draining, retry the deploy or raise PROCHARTS_SCANNER_PROBE_BUDGET_SECONDS." >&2
   else
-    echo "ERROR: scanner scans never succeeded at ${origin} in ${SCANNER_PROBE_ATTEMPTS} attempts." >&2
+    echo "ERROR: scanner scans at ${origin} were intermittent in ${SCANNER_PROBE_ATTEMPTS} attempts: ${answered} answered but over the ${SCANNER_PROBE_BUDGET_SECONDS}s budget, and ${errored} did not answer inside the ${SCANNER_PROBE_CEILING_SECONDS}s abort. The engine is serving, so this is latency and not a broken scan path -- the shape a draining algo-version rebuild makes. Wait for the rebuild to drain and retry the deploy, or raise PROCHARTS_SCANNER_PROBE_BUDGET_SECONDS." >&2
   fi
   return 1
 }
