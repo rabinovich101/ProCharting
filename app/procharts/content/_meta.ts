@@ -5,6 +5,7 @@ export default {
   'getting-started': 'Getting started',
   'sdk-reference': 'SDK reference',
   'execution-model': 'Execution model',
+  indicators: 'Indicators',
   'language-and-safety': 'Language and safety',
   examples: 'Examples',
   backtester: {

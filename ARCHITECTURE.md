@@ -3452,7 +3452,8 @@ still uses the plain textarea in `StrategyLab.tsx`; the editor reads its geometr
 from CSS custom properties so adopting it there is a swap, not a port.
 
 **Sandboxed Python beta.** `/backtester` also exposes Python for selected-symbol
-runs. This is intentionally not a general Python runtime: the dedicated
+runs, and the chart's Publish indicator dialog exposes it for chart studies. This
+is intentionally not a general Python runtime: the dedicated
 `services/python-runner` process parses source with Python's `ast`, accepts only
 the documented direct-import `procharting` SDK and bounded literal/series/rule
 grammar, then renders ProScript. User source is never passed to `exec`, `eval`,
@@ -3527,6 +3528,44 @@ remains the default; browser storage keeps independent language drafts, and
 restored runs restore their frozen language. MCP durable tools explicitly submit
 ProScript and do not expose the beta Python surface.
 
+**Python-authored indicators.** The Publish indicator dialog
+(`features/indicators/components/IndicatorEditorDialog.tsx`) carries the same
+`ProScript | Python Beta` switch the Backtester does, with an independent buffer
+per language. The two paths differ in where they are validated. ProScript
+compiles in the browser before a request is made, so a typo never costs a round
+trip. Python cannot: its compiler is the isolated AST-only service, so the
+publish request itself is the validation and its error lands in the same
+diagnostic strip.
+
+The compiler surface is split by program kind rather than by a request field.
+`compile_indicator()` sits beside `compile_strategy()` in
+`python_runner/compiler.py` behind a second route, `POST /compile/indicator`, so
+the runner's request schema stays exactly `{"source": "..."}`. The two SDKs are
+disjoint: an indicator imports `indicator` and `plot` and cannot import
+`strategy`, the order calls, or the risk calls, and a strategy cannot import
+`plot`. `indicator`, `overlay`, `plot`, `true` and `false` are reserved series
+names in indicator mode only, mirroring ProScript's own
+`INDICATOR_RESERVED_NAMES`. `plot()` takes a defined or built-in series name, not
+an expression, because ProScript's `plot` statement takes a bare identifier.
+
+`PythonRunnerClient.compileIndicator()` recompiles the lowered source with
+`compileProScriptIndicator` before returning it, so a runner that answered with
+something that is not an indicator is a 503, not a stored row. Market-data
+exposes it at `POST /indicators/compile`, admitting two concurrent compiles
+(under the runner's own four) and returning the lowered source with its title and
+pane. The app reaches that route only server-side through
+`lib/indicator-python-service.ts`; the browser has no path to the compiler.
+
+**Python is authoring input, not a second stored dialect.** `POST /api/indicators`
+takes an optional `language`, lowers a Python body before it compiles anything,
+and stores the ProScript. The source hash, the row, and every reader therefore
+see one language, so a Python-authored study renders, restores, dedupes and is
+shared exactly like a hand-written one, and displaying it never depends on the
+compiler being up. The trade-off is deliberate: the original Python is not kept,
+because nothing reads it back — there is no edit flow for a published indicator,
+and the backtester keeps its Python only because a frozen run must stay
+reproducible.
+
 **ProCharting documentation.** The shared user-facing documentation lives with
 the app at `/docs`; it is not a second deployment. The landing page is a neutral
 hub for the public MCP integration and the virtual Python Strategy SDK, while
@@ -3563,8 +3602,8 @@ before they are changed.
 The documentation is split first by product surface: the MCP guide covers the
 public, unauthenticated client connection contract already maintained in the
 repository README, while the Python area is split by user task into an SDK
-overview, getting started, complete reference, execution model, language/safety
-boundary, and compiler-checked examples. The compiler and engine remain
+overview, getting started, complete reference, execution model, indicators,
+language/safety boundary, and compiler-checked examples. The compiler and engine remain
 authoritative:
 `services/python-runner/python_runner/compiler.py` defines accepted imports,
 grammar, arity, ranges, and limits; `packages/proscript/src/index.ts` defines

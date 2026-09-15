@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 import math
 import re
-from typing import NoReturn
+from typing import Literal, NoReturn
 
 
 RUNTIME_VERSION = "python-ast-v1"
@@ -22,9 +22,15 @@ MAX_AST_NODES = 2_000
 MAX_EXPRESSION_DEPTH = 100
 MAX_SERIES = 32
 MAX_RULES = 16
+MAX_PLOTS = 5
 MAX_LOOKBACK = 2_000
 
-SDK_NAMES = frozenset(
+ProgramKind = Literal["strategy", "indicator"]
+
+# Two disjoint declarations, not one permissive set. An indicator has no orders
+# and no capital, so importing enter_long() into one is a mistake worth naming
+# rather than a name the compiler silently ignores.
+STRATEGY_SDK_NAMES = frozenset(
     {
         "strategy",
         "sma",
@@ -45,6 +51,23 @@ SDK_NAMES = frozenset(
         "trailing_stop",
     }
 )
+INDICATOR_SDK_NAMES = frozenset(
+    {
+        "indicator",
+        "plot",
+        "sma",
+        "ema",
+        "rsi",
+        "rma",
+        "highest",
+        "lowest",
+        "atr",
+        "percentile",
+        "crossover",
+        "crossunder",
+    }
+)
+SDK_NAMES = STRATEGY_SDK_NAMES | INDICATOR_SDK_NAMES
 
 BASE_SERIES = frozenset({"open", "high", "low", "close", "volume", "bar_index"})
 INDICATOR_ARITY = {
@@ -76,7 +99,7 @@ SETTING_ORDER = ("initial_capital", "commission", "slippage", "position_size")
 
 IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 RESERVED_NAMES = frozenset(
-    SDK_NAMES
+    STRATEGY_SDK_NAMES
     | BASE_SERIES
     | {
         "initial_capital",
@@ -94,6 +117,20 @@ RESERVED_NAMES = frozenset(
         "na",
     }
 )
+# Mirrors ProScript's own INDICATOR_RESERVED_NAMES: the strategy set plus the
+# words the indicator grammar spends. A series named `overlay` or `plot` would
+# lower to a line the downstream compiler reads as a setting, not a series.
+INDICATOR_RESERVED_NAMES = frozenset(
+    RESERVED_NAMES | INDICATOR_SDK_NAMES | {"overlay", "true", "false"}
+)
+RESERVED_NAMES_BY_KIND: dict[str, frozenset[str]] = {
+    "strategy": RESERVED_NAMES,
+    "indicator": INDICATOR_RESERVED_NAMES,
+}
+SDK_NAMES_BY_KIND: dict[str, frozenset[str]] = {
+    "strategy": STRATEGY_SDK_NAMES,
+    "indicator": INDICATOR_SDK_NAMES,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,7 +222,7 @@ class _ExpressionRenderer:
             if isinstance(node.value, bool) or node.value is None:
                 _raise_at(node, "Boolean and None constants are not supported.")
             if isinstance(node.value, str):
-                _raise_at(node, "Strings are only allowed as the strategy title.")
+                _raise_at(node, "Strings are only allowed as the declaration title.")
             if not isinstance(node.value, (int, float)):
                 _raise_at(node, "Only finite numeric constants are allowed in expressions.")
             try:
@@ -316,17 +353,21 @@ class _ExpressionRenderer:
 
 
 class _Compiler:
-    def __init__(self, tree: ast.Module) -> None:
+    def __init__(self, tree: ast.Module, kind: ProgramKind = "strategy") -> None:
         self.tree = tree
+        self.kind = kind
+        self.sdk_names = SDK_NAMES_BY_KIND[kind]
+        self.reserved_names = RESERVED_NAMES_BY_KIND[kind]
         self.imported = self._collect_imports()
         self.known_series = set(BASE_SERIES)
         self.series_names_lower = set(BASE_SERIES)
         self.output: list[str] = []
-        self.strategy_seen = False
+        self.declaration_seen = False
         self.enter_seen = False
         self.series_count = 0
         self.rule_count = 0
         self.risk_seen: set[str] = set()
+        self.plotted: set[str] = set()
 
     def compile(self) -> str:
         previous_line: int | None = None
@@ -347,9 +388,12 @@ class _Compiler:
 
         if not self.imported:
             raise CompilerError("Import the required SDK names from procharting.")
-        if not self.strategy_seen:
-            raise CompilerError("Add exactly one strategy() declaration.")
-        if not self.enter_seen:
+        if not self.declaration_seen:
+            raise CompilerError(f"Add exactly one {self.kind}() declaration.")
+        if self.kind == "indicator":
+            if not self.plotted:
+                raise CompilerError("Add at least one plot() statement.")
+        elif not self.enter_seen:
             raise CompilerError("Add at least one enter_long() or enter_short() rule.")
         return "\n".join(self.output)
 
@@ -367,7 +411,12 @@ class _Compiler:
             for alias in statement.names:
                 if alias.asname is not None:
                     _raise_at(statement, "Import aliases are not allowed.")
-                if alias.name not in SDK_NAMES:
+                if alias.name not in self.sdk_names:
+                    if alias.name in SDK_NAMES:
+                        _raise_at(
+                            statement,
+                            f'"{alias.name}" is not part of the ProCharting {self.kind} SDK.',
+                        )
                     _raise_at(statement, f'"{alias.name}" is not part of the ProCharting SDK.')
                 if alias.name in imported:
                     _raise_at(statement, f'"{alias.name}" is imported more than once.')
@@ -385,10 +434,13 @@ class _Compiler:
         target = statement.targets[0]
         _ExpressionRenderer._validate_identifier(target.id, target)
         lowered_name = target.id.lower()
-        if lowered_name in RESERVED_NAMES or lowered_name in self.series_names_lower:
+        if lowered_name in self.reserved_names or lowered_name in self.series_names_lower:
             _raise_at(target, f'"{target.id}" is reserved or already defined.')
         if self.series_count >= MAX_SERIES:
-            _raise_at(statement, f"A strategy may define at most {MAX_SERIES} series.")
+            article = self._article().capitalize()
+            _raise_at(
+                statement, f"{article} {self.kind} may define at most {MAX_SERIES} series."
+            )
 
         expression = _ExpressionRenderer(self.imported, self.known_series).render(statement.value)
         self._emit(statement.lineno, [f"{target.id} = {expression}"])
@@ -403,46 +455,91 @@ class _Compiler:
             _raise_at(call.func, "Only direct ProCharting SDK calls are allowed.")
         name = call.func.id
         _ExpressionRenderer._validate_identifier(name, call.func)
-        if name not in SDK_NAMES:
+        if name not in self.sdk_names:
+            if name in SDK_NAMES:
+                _raise_at(
+                    call.func,
+                    f'Calls to "{name}" are not allowed in {self._article()} {self.kind}.',
+                )
             _raise_at(call.func, f'Calls to "{name}" are not allowed.')
         if name not in self.imported:
             _raise_at(call.func, f'Import "{name}" from procharting before using it.')
 
-        if name == "strategy":
-            self._compile_strategy_call(call)
+        if name == self.kind:
+            self._compile_declaration_call(call)
+            return
+        if self.kind == "indicator":
+            if name != "plot":
+                _raise_at(call, f"{name}() may only be used inside a series expression.")
+            if not self.declaration_seen:
+                _raise_at(call, "Call indicator() before plot().")
+            self._compile_plot_call(call)
             return
         if name not in ORDER_CALLS and name not in RISK_CALLS:
             _raise_at(call, f"{name}() may only be used inside a series expression.")
-        if not self.strategy_seen:
+        if not self.declaration_seen:
             _raise_at(call, "Call strategy() before order or risk-management calls.")
         if name in ORDER_CALLS:
             self._compile_order_call(name, call)
         else:
             self._compile_risk_call(name, call)
 
-    def _compile_strategy_call(self, call: ast.Call) -> None:
-        if self.strategy_seen:
-            _raise_at(call, "Only one strategy() declaration is allowed.")
+    def _article(self) -> str:
+        return "an" if self.kind == "indicator" else "a"
+
+    def _compile_declaration_call(self, call: ast.Call) -> None:
+        if self.declaration_seen:
+            _raise_at(call, f"Only one {self.kind}() declaration is allowed.")
         if len(call.args) != 1:
-            _raise_at(call, "strategy() requires one positional string title.")
-        title_node = call.args[0]
+            _raise_at(call, f"{self.kind}() requires one positional string title.")
+        rendered_title = self._render_title(call.args[0])
+
+        if self.kind == "indicator":
+            emitted = [f"indicator {rendered_title}", *self._indicator_settings(call)]
+        else:
+            emitted = [f"strategy {rendered_title}", *self._strategy_settings(call)]
+        self._emit(call.lineno, emitted)
+        self.declaration_seen = True
+
+    def _render_title(self, title_node: ast.expr) -> str:
         if not isinstance(title_node, ast.Constant) or not isinstance(title_node.value, str):
-            _raise_at(title_node, "The strategy title must be a string literal.")
+            _raise_at(title_node, f"The {self.kind} title must be a string literal.")
         raw_title = title_node.value
         if not raw_title.isprintable():
-            _raise_at(title_node, "The strategy title cannot contain control characters.")
+            _raise_at(title_node, f"The {self.kind} title cannot contain control characters.")
         title = raw_title.strip()
         if not title:
-            _raise_at(title_node, "The strategy title cannot be empty.")
+            _raise_at(title_node, f"The {self.kind} title cannot be empty.")
         if _utf16_length(title) > 80:
-            _raise_at(title_node, "The strategy title is limited to 80 characters.")
+            _raise_at(title_node, f"The {self.kind} title is limited to 80 characters.")
         if '"' not in title:
-            rendered_title = f'"{title}"'
-        elif "'" not in title:
-            rendered_title = f"'{title}'"
-        else:
-            _raise_at(title_node, "The strategy title cannot contain both quote styles.")
+            return f'"{title}"'
+        if "'" not in title:
+            return f"'{title}'"
+        _raise_at(title_node, f"The {self.kind} title cannot contain both quote styles.")
 
+    def _indicator_settings(self, call: ast.Call) -> list[str]:
+        """Render indicator() keywords. `overlay` is the only one, and it is a bool.
+
+        Booleans are rejected everywhere else in this grammar, so the literal is
+        read here rather than through the expression renderer.
+        """
+
+        settings: list[str] = []
+        for keyword in call.keywords:
+            if keyword.arg is None:
+                _raise_at(keyword, "Expanded **keyword arguments are not allowed.")
+            if keyword.arg != "overlay":
+                _raise_at(keyword, f'Unknown indicator() setting "{keyword.arg}".')
+            if settings:
+                _raise_at(keyword, '"overlay" is configured more than once.')
+            value = keyword.value
+            if not isinstance(value, ast.Constant) or not isinstance(value.value, bool):
+                _raise_at(value, "overlay must be True or False.")
+            settings.append(f"overlay = {'true' if value.value else 'false'}")
+        return settings
+
+    def _strategy_settings(self, call: ast.Call) -> list[str]:
         settings: dict[str, str] = {}
         for keyword in call.keywords:
             if keyword.arg is None:
@@ -460,11 +557,28 @@ class _Compiler:
                 )
             suffix = "" if keyword.arg == "initial_capital" else "%"
             settings[keyword.arg] = f"{keyword.arg} = {rendered}{suffix}"
+        return [settings[name] for name in SETTING_ORDER if name in settings]
 
-        emitted = [f"strategy {rendered_title}"]
-        emitted.extend(settings[name] for name in SETTING_ORDER if name in settings)
-        self._emit(call.lineno, emitted)
-        self.strategy_seen = True
+    def _compile_plot_call(self, call: ast.Call) -> None:
+        if call.keywords or len(call.args) != 1:
+            _raise_at(call, "plot() requires exactly one positional series name.")
+        if len(self.plotted) >= MAX_PLOTS:
+            _raise_at(call, f"An indicator can plot at most {MAX_PLOTS} series.")
+
+        argument = call.args[0]
+        # ProScript's `plot` takes a bare series name, never an expression, so an
+        # inline `plot(ema(close, 9))` has to name its series first.
+        if not isinstance(argument, ast.Name):
+            _raise_at(argument, "plot() takes a defined series name, not an expression.")
+        _ExpressionRenderer._validate_identifier(argument.id, argument)
+        if argument.id not in self.known_series:
+            _raise_at(argument, f'Unknown series "{argument.id}". Define it above this plot.')
+        lowered_name = argument.id.lower()
+        if lowered_name in self.plotted:
+            _raise_at(argument, f'Series "{argument.id}" is already plotted.')
+
+        self._emit(call.lineno, [f"plot {argument.id}"])
+        self.plotted.add(lowered_name)
 
     def _compile_order_call(self, name: str, call: ast.Call) -> None:
         if call.keywords or len(call.args) != 1:
@@ -521,8 +635,8 @@ class _Compiler:
         )
 
 
-def compile_strategy(source: str) -> str:
-    """Compile a bounded Python strategy source string into ProScript source."""
+def _compile(source: str, kind: ProgramKind) -> str:
+    """Compile a bounded Python source string into ProScript source."""
 
     if not isinstance(source, str):
         raise CompilerError("source must be a string.")
@@ -555,7 +669,7 @@ def compile_strategy(source: str) -> str:
         raise CompilerError(f"Source is limited to {MAX_AST_NODES:,} syntax nodes.")
 
     try:
-        result = _Compiler(tree).compile()
+        result = _Compiler(tree, kind).compile()
     except RecursionError:
         raise CompilerError("The syntax tree is too deeply nested.") from None
 
@@ -564,10 +678,22 @@ def compile_strategy(source: str) -> str:
     # must reject for exceeding the same source-size contract.
     if _utf16_length(result) > MAX_SOURCE_CHARS:
         raise CompilerError(
-            f"Compiled strategy is limited to {MAX_SOURCE_CHARS:,} characters; simplify expressions or names."
+            f"Compiled {kind} is limited to {MAX_SOURCE_CHARS:,} characters; simplify expressions or names."
         )
     if result.count("\n") + 1 > MAX_SOURCE_LINES:
         raise CompilerError(
-            f"Compiled strategy is limited to {MAX_SOURCE_LINES} lines; remove blank lines or settings."
+            f"Compiled {kind} is limited to {MAX_SOURCE_LINES} lines; remove blank lines or settings."
         )
     return result
+
+
+def compile_strategy(source: str) -> str:
+    """Compile a bounded Python strategy source string into ProScript source."""
+
+    return _compile(source, "strategy")
+
+
+def compile_indicator(source: str) -> str:
+    """Compile a bounded Python indicator source string into ProScript source."""
+
+    return _compile(source, "indicator")

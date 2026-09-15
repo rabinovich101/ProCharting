@@ -3,9 +3,11 @@ from __future__ import annotations
 import unittest
 
 from python_runner.compiler import (
+    MAX_PLOTS,
     MAX_SOURCE_CHARS,
     MAX_SOURCE_LINES,
     CompilerError,
+    compile_indicator,
     compile_strategy,
 )
 
@@ -305,6 +307,165 @@ enter_long(close > open)"""
     def test_non_string_source_is_rejected(self) -> None:
         error = self.assert_compile_error(None, "must be a string")  # type: ignore[arg-type]
         self.assertIsNone(error.line)
+
+
+INDICATOR_IMPORT = """from procharting import (
+    indicator, plot, sma, ema, rsi, rma, highest, lowest, atr, percentile,
+    crossover, crossunder,
+)"""
+
+
+class IndicatorCompilerTests(unittest.TestCase):
+    def assert_compile_error(self, source: str, contains: str) -> CompilerError:
+        with self.assertRaises(CompilerError) as caught:
+            compile_indicator(source)
+        self.assertIn(contains.lower(), caught.exception.message.lower())
+        return caught.exception
+
+    def test_happy_path_lowers_complete_indicator(self) -> None:
+        source = f"""{INDICATOR_IMPORT}
+
+indicator("EMA ribbon", overlay=True)
+fast = ema(close, 9)
+slow = ema(close, 21)
+plot(fast)
+plot(slow)
+"""
+        output = compile_indicator(source)
+        self.assertIn('indicator "EMA ribbon"', output)
+        self.assertIn("overlay = true", output)
+        self.assertIn("fast = ema(close, 9)", output)
+        self.assertIn("plot fast", output)
+        self.assertIn("plot slow", output)
+
+    def test_overlay_defaults_to_absent_rather_than_guessed(self) -> None:
+        source = """from procharting import indicator, rsi, plot
+indicator("Strength")
+strength = rsi(close, 14)
+plot(strength)"""
+        self.assertNotIn("overlay", compile_indicator(source))
+
+    def test_overlay_false_opens_an_oscillator_pane(self) -> None:
+        source = """from procharting import indicator, rsi, plot
+indicator("Strength", overlay=False)
+strength = rsi(close, 14)
+plot(strength)"""
+        self.assertIn("overlay = false", compile_indicator(source))
+
+    def test_overlay_must_be_a_boolean_literal(self) -> None:
+        source = """from procharting import indicator, plot
+indicator("Strength", overlay=1)
+plot(close)"""
+        self.assert_compile_error(source, "overlay must be true or false")
+
+    def test_unknown_indicator_setting_is_rejected(self) -> None:
+        source = """from procharting import indicator, plot
+indicator("Strength", precision=2)
+plot(close)"""
+        self.assert_compile_error(source, 'unknown indicator() setting "precision"')
+
+    def test_base_series_may_be_plotted_directly(self) -> None:
+        source = """from procharting import indicator, plot
+indicator("Close")
+plot(close)"""
+        self.assertIn("plot close", compile_indicator(source))
+
+    def test_plot_requires_a_series_name_not_an_expression(self) -> None:
+        source = """from procharting import indicator, ema, plot
+indicator("Ribbon")
+plot(ema(close, 9))"""
+        self.assert_compile_error(source, "defined series name")
+
+    def test_unknown_plot_series_is_rejected(self) -> None:
+        source = """from procharting import indicator, plot
+indicator("Ribbon")
+plot(fast)"""
+        error = self.assert_compile_error(source, 'unknown series "fast"')
+        self.assertEqual(error.line, 3)
+
+    def test_duplicate_plot_is_rejected(self) -> None:
+        source = """from procharting import indicator, ema, plot
+indicator("Ribbon")
+fast = ema(close, 9)
+plot(fast)
+plot(fast)"""
+        self.assert_compile_error(source, "already plotted")
+
+    def test_plot_count_is_capped(self) -> None:
+        lines = ["from procharting import indicator, ema, plot", 'indicator("Ribbon")']
+        for index in range(MAX_PLOTS + 1):
+            lines.append(f"s{index} = ema(close, {index + 2})")
+        for index in range(MAX_PLOTS + 1):
+            lines.append(f"plot(s{index})")
+        self.assert_compile_error("\n".join(lines), f"at most {MAX_PLOTS} series")
+
+    def test_declaration_is_required(self) -> None:
+        source = """from procharting import indicator, plot
+plot(close)"""
+        self.assert_compile_error(source, "call indicator() before plot()")
+
+    def test_at_least_one_plot_is_required(self) -> None:
+        source = """from procharting import indicator, plot
+indicator("Ribbon")"""
+        error = self.assert_compile_error(source, "at least one plot()")
+        self.assertIsNone(error.line)
+
+    def test_only_one_declaration_is_allowed(self) -> None:
+        source = """from procharting import indicator, plot
+indicator("One")
+indicator("Two")
+plot(close)"""
+        self.assert_compile_error(source, "only one indicator() declaration")
+
+    def test_strategy_sdk_names_are_not_importable(self) -> None:
+        source = """from procharting import indicator, plot, enter_long
+indicator("Ribbon")
+plot(close)"""
+        self.assert_compile_error(source, "not part of the procharting indicator sdk")
+
+    def test_strategy_calls_are_rejected_even_when_unimported(self) -> None:
+        source = """from procharting import indicator, plot
+indicator("Ribbon")
+stop_loss(3)
+plot(close)"""
+        self.assert_compile_error(source, 'calls to "stop_loss" are not allowed in an indicator')
+
+    def test_indicator_grammar_words_are_reserved_series_names(self) -> None:
+        for name in ("overlay", "plot", "indicator", "true"):
+            source = f"""from procharting import indicator, ema, plot
+indicator("Ribbon")
+{name} = ema(close, 9)
+plot(close)"""
+            self.assert_compile_error(source, "reserved or already defined")
+
+    def test_indicator_names_stay_available_to_strategies(self) -> None:
+        source = """from procharting import strategy, ema, enter_long
+strategy("Plot names are free here")
+plot = ema(close, 9)
+enter_long(close > plot)"""
+        self.assertIn("plot = ema(close, 9)", compile_strategy(source))
+
+    def test_indicator_sdk_names_are_not_importable_by_a_strategy(self) -> None:
+        source = """from procharting import strategy, plot, enter_long
+strategy("Ribbon")
+enter_long(close > open)"""
+        with self.assertRaises(CompilerError) as caught:
+            compile_strategy(source)
+        self.assertIn("not part of the ProCharting strategy SDK", caught.exception.message)
+
+    def test_title_rules_match_the_strategy_declaration(self) -> None:
+        self.assert_compile_error(
+            """from procharting import indicator, plot
+indicator("   ")
+plot(close)""",
+            "cannot be empty",
+        )
+        self.assert_compile_error(
+            """from procharting import indicator, plot
+indicator(12)
+plot(close)""",
+            "must be a string literal",
+        )
 
 
 if __name__ == "__main__":

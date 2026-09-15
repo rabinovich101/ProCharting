@@ -37,6 +37,26 @@ orders fill at the next candle's open.
 
 [Open the Backtester →](/backtester)
 
+## The same SDK writes chart studies
+
+The chart's **Publish indicator** dialog offers the same language switch. It imports a disjoint set
+of names — `indicator` and `plot` in place of `strategy` and the order and risk calls — and lowers
+to a ProScript indicator instead of a strategy.
+
+```python filename="ema-ribbon.py" copy
+from procharting import indicator, ema, plot
+
+indicator("EMA ribbon", overlay=True)
+
+fast = ema(close, 9)
+slow = ema(close, 21)
+
+plot(fast)
+plot(slow)
+```
+
+[Indicators →](/docs/indicators)
+
 ## How source becomes a backtest
 
 `Python source` → `Python 3.12 AST` → `approved SDK validation` → `ProScript v2` →

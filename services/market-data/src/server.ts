@@ -37,6 +37,11 @@ import {
   type CandleTuple,
   type Venue,
 } from './types.ts';
+import {
+  PythonRunnerUnavailableError,
+  PythonStrategyValidationError,
+  type PythonIndicatorCompiler,
+} from './python-runner.ts';
 import { loadBacktestUniverse } from './universe.ts';
 import { YAHOO_SYMBOL_PATTERN } from './upstream/stocks.ts';
 import {
@@ -49,6 +54,7 @@ import {
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
 export const BACKTEST_CREATE_MAX_BODY_BYTES = 128 * 1024;
 export const PROSCRIPT_SCREEN_MAX_BODY_BYTES = 256 * 1024;
+export const INDICATOR_COMPILE_MAX_BODY_BYTES = 64 * 1024;
 export const CANDLE_BATCH_MAX_BODY_BYTES = 64 * 1024;
 export const CANDLE_BATCH_MAX_SYMBOLS = 200;
 export const CANDLE_BATCH_MAX_BARS = 500;
@@ -58,6 +64,11 @@ let candleBatchesInFlight = 0;
 const candleBatchReads = new WeakMap<Db, Map<string, Promise<unknown>>>();
 const PROSCRIPT_SCREEN_MAX_IN_FLIGHT = 2;
 let proscriptScreensInFlight = 0;
+// The runner admits four concurrent compiles and answers 503 beyond that. Stay
+// under it here so a burst is shed at this edge with a message the app can show,
+// rather than as an opaque upstream failure.
+const INDICATOR_COMPILE_MAX_IN_FLIGHT = 2;
+let indicatorCompilesInFlight = 0;
 const MAX_INGEST_ROWS = 50_000;
 const TIME_PARAM_PATTERN = /^\d{10,16}$/;
 const BACKTEST_QUERY_MAX_LENGTH = 64;
@@ -798,8 +809,73 @@ const handleCancelBacktest = async (
   }
 };
 
+/**
+ * Lower a Python chart study to ProScript. The app publishes the ProScript, so
+ * the response carries the lowered source plus the two fields the caller would
+ * otherwise have to re-derive by compiling it again.
+ */
+const handleIndicatorCompile = async (
+  indicators: PythonIndicatorCompiler | undefined,
+  request: http.IncomingMessage,
+  res: http.ServerResponse,
+): Promise<void> => {
+  if (!indicators) {
+    return sendJson(res, 503, { error: 'Python indicator compilation is not configured.' });
+  }
+
+  let source: string;
+  try {
+    const raw = await readBody(request, INDICATOR_COMPILE_MAX_BODY_BYTES);
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new SyntaxError('Expected an object.');
+    }
+    const candidate = (parsed as { source?: unknown }).source;
+    if (typeof candidate !== 'string') throw new SyntaxError('Expected a string source.');
+    source = candidate;
+  } catch (error) {
+    if (error instanceof RequestBodyTooLargeError) {
+      return sendJson(res, 413, {
+        error: `Indicator sources are limited to ${INDICATOR_COMPILE_MAX_BODY_BYTES.toLocaleString('en-US')} bytes.`,
+      });
+    }
+    return sendJson(res, 400, { error: 'Invalid JSON body.' });
+  }
+
+  if (indicatorCompilesInFlight >= INDICATOR_COMPILE_MAX_IN_FLIGHT) {
+    return sendJson(
+      res,
+      429,
+      { error: 'The Python compiler is busy. Retry shortly.' },
+      { 'retry-after': '2' },
+    );
+  }
+  indicatorCompilesInFlight += 1;
+  try {
+    const program = await indicators.compileIndicator(source);
+    return sendJson(
+      res,
+      200,
+      { proscriptSource: program.source, title: program.title, pane: program.pane },
+      { 'cache-control': 'private, no-store' },
+    );
+  } catch (error) {
+    if (error instanceof PythonStrategyValidationError) {
+      return sendJson(res, 400, { error: error.message });
+    }
+    if (error instanceof PythonRunnerUnavailableError) {
+      return sendJson(res, 503, { error: error.message });
+    }
+    console.error('[market-data] indicator compile failed:', error);
+    return sendJson(res, 500, { error: 'Indicator compilation failed.' });
+  } finally {
+    indicatorCompilesInFlight -= 1;
+  }
+};
+
 export interface ServerOptions {
   backtests?: BacktestApi;
+  indicators?: PythonIndicatorCompiler;
   proscriptScreens?: ProScriptScreenApi;
 }
 
@@ -847,6 +923,9 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
       }
       if (url.pathname === '/screens/proscript' && request.method === 'POST') {
         return await handleProScriptScreen(proscriptScreens, request, res);
+      }
+      if (url.pathname === '/indicators/compile' && request.method === 'POST') {
+        return await handleIndicatorCompile(options.indicators, request, res);
       }
       if (url.pathname === '/backtests/universe' && request.method === 'GET') {
         return handleBacktestUniverse(backtests, url, res);

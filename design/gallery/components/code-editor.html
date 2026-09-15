@@ -83,6 +83,82 @@ enter long when fast > slow</pre>
   </section>
 
   <section class="spec-section">
+    <h2>code-editor-head — source label · language switch · action</h2>
+    <div class="pc-density-wb" style="max-width: 520px;">
+      <div class="pc-code">
+        <div class="pc-code-head">
+          <label for="ce-lang-source">Python indicator source</label>
+          <span class="pc-code-head-spacer"></span>
+          <label class="pc-code-lang">
+            <span>Language</span>
+            <select id="ce-lang-rest">
+              <option>Python Beta</option>
+              <option>ProScript</option>
+            </select>
+          </label>
+          <button class="pc-code-action" type="button">Restore example</button>
+        </div>
+        <div class="pc-code-surface">
+          <div class="pc-code-gutter">
+            <div class="pc-code-num">1</div>
+            <div class="pc-code-num">2</div>
+            <div class="pc-code-num">3</div>
+            <div class="pc-code-num">4</div>
+            <div class="pc-code-num is-caret">5</div>
+          </div>
+          <div class="pc-code-source">
+            <pre id="ce-lang-source">from procharting import indicator, ema, plot
+
+indicator("EMA ribbon", overlay=True)
+fast = ema(close, 9)
+plot(fast)<span class="pc-code-caret"></span></pre>
+          </div>
+        </div>
+        <div class="pc-code-foot"><span>AST-only sandbox</span><span>5 lines · ⌘ ↵ to publish</span></div>
+      </div>
+    </div>
+    <p class="spec-note">The head is <strong>chrome, not content</strong>: one step off
+      <code>--surface-1</code>, micro-cap label, hairline underneath. The switch is
+      <strong>mono</strong> — it holds language names, and a language name is code. The
+      trailing slot holds whatever speaks about the whole buffer — here the action that
+      rewrites it, in the Publish indicator dialog its line count. An action there is the
+      quiet text button, never the accent one: the accent belongs to the footer’s commit.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>language switch — states</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-density-wb"><div class="pc-code-head" style="width: 210px;">
+          <label class="pc-code-lang"><span>Lang</span><select><option>ProScript</option></select></label>
+        </div></div>
+        <span class="spec-caption">rest</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-density-wb"><div class="pc-code-head" style="width: 210px;">
+          <label class="pc-code-lang"><span>Lang</span><select class="is-hover"><option>ProScript</option></select></label>
+        </div></div>
+        <span class="spec-caption">hover — <code>--surface-2</code></span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-density-wb"><div class="pc-code-head" style="width: 210px;">
+          <label class="pc-code-lang"><span>Lang</span><select class="is-focus"><option>ProScript</option></select></label>
+        </div></div>
+        <span class="spec-caption">keyboard focus — accent + glow</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-density-wb"><div class="pc-code-head" style="width: 210px;">
+          <label class="pc-code-lang"><span>Lang</span><select class="is-disabled" disabled><option>ProScript</option></select></label>
+        </div></div>
+        <span class="spec-caption">frozen — 45%</span>
+      </div>
+    </div>
+    <p class="spec-note">The switch freezes at 45% while a publish or a run is in flight, for the
+      same reason every other control does: the buffer it selects between is already committed.
+      The <em>source</em> below it takes the frozen-fill exception instead — it still has to be read.</p>
+  </section>
+
+  <section class="spec-section">
     <h2>gutter — states</h2>
     <div class="spec-row">
       <div class="spec-item">

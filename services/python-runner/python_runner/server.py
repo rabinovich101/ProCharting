@@ -15,14 +15,31 @@ from socketserver import ThreadingMixIn, UnixStreamServer
 import threading
 from typing import Any
 
-from .compiler import CompilerError, RUNTIME_VERSION, compile_strategy
+from .compiler import CompilerError, RUNTIME_VERSION, compile_indicator, compile_strategy
 
+
+# One compiler per route. A strategy and an indicator share the series grammar
+# but not their declarations, so the route -- not a body field -- selects which
+# program the source is validated as, and the request schema stays exactly
+# `{"source": "..."}`.
+COMPILE_ROUTES = {
+    "/compile": "strategy",
+    "/compile/indicator": "indicator",
+}
 
 MAX_BODY_BYTES = 100 * 1024
 MAX_RESPONSE_BYTES = 64 * 1024
 CONNECTION_TIMEOUT_SECONDS = 5.0
 MAX_CONCURRENT_COMPILATIONS = 4
 LOGGER = logging.getLogger("python_runner")
+
+
+def _compile_source(program_kind: str, source: str) -> str:
+    """Lower source as the program kind the route selected."""
+
+    if program_kind == "indicator":
+        return compile_indicator(source)
+    return compile_strategy(source)
 
 
 class _DuplicateKeyError(ValueError):
@@ -70,7 +87,7 @@ class CompilerRequestHandler(BaseHTTPRequestHandler):
             # API's route semantics rather than returning its default 501 HTML.
             if getattr(self, "path", "") == "/health":
                 self._method_not_allowed("GET")
-            elif getattr(self, "path", "") == "/compile":
+            elif getattr(self, "path", "") in COMPILE_ROUTES:
                 self._method_not_allowed("POST")
             else:
                 self._not_found()
@@ -112,7 +129,7 @@ class CompilerRequestHandler(BaseHTTPRequestHandler):
                 {"status": "ok", "runtimeVersion": RUNTIME_VERSION, "execution": "ast-only"},
             )
             return
-        if self.path == "/compile":
+        if self.path in COMPILE_ROUTES:
             self._method_not_allowed("POST")
             return
         self._not_found()
@@ -121,7 +138,8 @@ class CompilerRequestHandler(BaseHTTPRequestHandler):
         if self.path == "/health":
             self._method_not_allowed("GET")
             return
-        if self.path != "/compile":
+        program_kind = COMPILE_ROUTES.get(self.path)
+        if program_kind is None:
             self._not_found()
             return
 
@@ -167,7 +185,7 @@ class CompilerRequestHandler(BaseHTTPRequestHandler):
             return
         try:
             try:
-                proscript_source = compile_strategy(source)
+                proscript_source = _compile_source(program_kind, source)
             except CompilerError as error:
                 self._send_json(400, error.as_dict())
                 return
@@ -185,7 +203,7 @@ class CompilerRequestHandler(BaseHTTPRequestHandler):
     def do_HEAD(self) -> None:
         if self.path == "/health":
             self._method_not_allowed("GET", include_body=False)
-        elif self.path == "/compile":
+        elif self.path in COMPILE_ROUTES:
             self._method_not_allowed("POST", include_body=False)
         else:
             self._not_found(include_body=False)
@@ -205,7 +223,7 @@ class CompilerRequestHandler(BaseHTTPRequestHandler):
     def _unsupported_method(self) -> None:
         if self.path == "/health":
             self._method_not_allowed("GET")
-        elif self.path == "/compile":
+        elif self.path in COMPILE_ROUTES:
             self._method_not_allowed("POST")
         else:
             self._not_found()

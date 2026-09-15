@@ -12,16 +12,32 @@ import {
   DEFAULT_PROSCRIPT_INDICATOR_SOURCE,
   ProScriptError,
   compileProScriptIndicator,
-  type CompiledProScriptIndicator,
 } from '@/lib/strategy';
+import type { IndicatorLanguage, PublishIndicatorRequest } from '@/lib/sharedIndicators';
 import { useDismissLayer } from '@/lib/useDismissLayer';
+import {
+  DEFAULT_PYTHON_INDICATOR_SOURCE,
+  PROSCRIPT_INDICATOR_SYNTAX,
+  PYTHON_INDICATOR_GUIDE_NOTE,
+  PYTHON_INDICATOR_SYNTAX,
+} from '../pythonIndicator';
 import styles from './IndicatorEditorDialog.module.css';
 
 interface IndicatorEditorDialogProps {
   open: boolean;
   onClose: () => void;
-  onSave: (program: CompiledProScriptIndicator) => Promise<void>;
+  onSave: (program: PublishIndicatorRequest) => Promise<void>;
 }
+
+const DEFAULT_SOURCES: Record<IndicatorLanguage, string> = {
+  proscript: DEFAULT_PROSCRIPT_INDICATOR_SOURCE,
+  python: DEFAULT_PYTHON_INDICATOR_SOURCE,
+};
+
+const LANGUAGE_LABELS: Record<IndicatorLanguage, string> = {
+  proscript: 'ProScript',
+  python: 'Python Beta',
+};
 
 export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditorDialogProps) {
   const titleId = useId();
@@ -29,14 +45,19 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
   const sourceHintId = useId();
   const errorId = useId();
   const guideId = useId();
+  const languageId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   const publishingRef = useRef(false);
-  const [source, setSource] = useState(DEFAULT_PROSCRIPT_INDICATOR_SOURCE);
+  // One buffer per language, so switching back does not throw away what was
+  // written -- the two dialects share nothing a converter could carry across.
+  const [sources, setSources] = useState<Record<IndicatorLanguage, string>>(DEFAULT_SOURCES);
+  const [language, setLanguage] = useState<IndicatorLanguage>('proscript');
   const [compilerError, setCompilerError] = useState<string | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
+  const source = sources[language];
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -99,23 +120,27 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
   const handleIndicatorSave = useCallback(async () => {
     if (publishingRef.current) return;
 
-    let program: CompiledProScriptIndicator;
-
-    try {
-      program = compileProScriptIndicator(source);
-    } catch (error) {
-      setCompilerError(
-        error instanceof ProScriptError ? error.message : 'The indicator could not be compiled.',
-      );
-      return;
+    // ProScript compiles here so a typo never costs a round trip. Python cannot:
+    // its compiler is the isolated AST-only service, reachable only server-side,
+    // so the publish request is what validates it and its error lands in the same
+    // strip.
+    if (language === 'proscript') {
+      try {
+        compileProScriptIndicator(source);
+      } catch (error) {
+        setCompilerError(
+          error instanceof ProScriptError ? error.message : 'The indicator could not be compiled.',
+        );
+        return;
+      }
     }
 
     setCompilerError(null);
     publishingRef.current = true;
     setIsPublishing(true);
     try {
-      await onSave(program);
-      setSource(DEFAULT_PROSCRIPT_INDICATOR_SOURCE);
+      await onSave({ language, source });
+      setSources(DEFAULT_SOURCES);
       onClose();
     } catch (error) {
       setCompilerError(
@@ -125,10 +150,15 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
       publishingRef.current = false;
       setIsPublishing(false);
     }
-  }, [onClose, onSave, source]);
+  }, [language, onClose, onSave, source]);
 
   const handleSourceChange = (nextSource: string) => {
-    setSource(nextSource);
+    setSources((current) => ({ ...current, [language]: nextSource }));
+    setCompilerError(null);
+  };
+
+  const handleLanguageChange = (nextLanguage: IndicatorLanguage) => {
+    setLanguage(nextLanguage);
     setCompilerError(null);
   };
 
@@ -140,7 +170,7 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
   };
 
   const restoreExample = () => {
-    handleSourceChange(DEFAULT_PROSCRIPT_INDICATOR_SOURCE);
+    handleSourceChange(DEFAULT_SOURCES[language]);
     textareaRef.current?.focus();
   };
 
@@ -167,7 +197,9 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
               <h2 className={styles.title} id={titleId}>
                 Publish indicator
               </h2>
-              <span className={styles.badge}>ProScript v1</span>
+              <span className={styles.badge}>
+                {language === 'python' ? 'Python beta · AST-only' : 'ProScript v1'}
+              </span>
             </div>
             <p className={styles.subtitle}>
               Publish a chart study for everyone, then add it to this chart.
@@ -188,7 +220,22 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
           <section className={styles.editorPanel}>
             <div className={styles.editorHeader}>
               <label className={styles.sourceLabel} htmlFor={sourceId}>
-                ProScript indicator source
+                {LANGUAGE_LABELS[language]} indicator source
+              </label>
+              <span className={styles.editorHeaderSpacer} />
+              <label className={styles.languageField} htmlFor={languageId}>
+                <span>Language</span>
+                <select
+                  disabled={isPublishing}
+                  id={languageId}
+                  onChange={(event) =>
+                    handleLanguageChange(event.currentTarget.value as IndicatorLanguage)
+                  }
+                  value={language}
+                >
+                  <option value="proscript">ProScript</option>
+                  <option value="python">Python Beta</option>
+                </select>
               </label>
               <span className={styles.lineCount}>{source.split('\n').length} lines</span>
             </div>
@@ -214,7 +261,11 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
               </div>
             )}
             <div className={styles.editorHint} id={sourceHintId}>
-              <span>Statements run from top to bottom.</span>
+              <span>
+                {language === 'python'
+                  ? 'AST-only sandbox · lowered to ProScript'
+                  : 'Statements run from top to bottom.'}
+              </span>
               <span>Ctrl/⌘ Enter to publish</span>
             </div>
           </section>
@@ -222,35 +273,31 @@ export function IndicatorEditorDialog({ open, onClose, onSave }: IndicatorEditor
           <aside aria-labelledby={guideId} className={styles.guide}>
             <div className={styles.guideHeading}>
               <span className={styles.guideMarker} aria-hidden="true">
-                {`{ }`}
+                {language === 'python' ? 'py' : `{ }`}
               </span>
               <div>
                 <h3 id={guideId}>Syntax guide</h3>
-                <p>Define each series before you plot it.</p>
+                <p>
+                  {language === 'python'
+                    ? PYTHON_INDICATOR_GUIDE_NOTE
+                    : 'Define each series before you plot it.'}
+                </p>
               </div>
             </div>
 
             <ul className={styles.syntaxList}>
-              <li>
-                <span>Indicator declaration</span>
-                <code>indicator &quot;Momentum&quot;</code>
-              </li>
-              <li>
-                <span>Chart placement</span>
-                <code>overlay = true</code>
-                <code>overlay = false</code>
-                <small>True draws on price; false opens an oscillator pane.</small>
-              </li>
-              <li>
-                <span>Series</span>
-                <code>ma = sma(close, 20)</code>
-                <code>trend = ema(close, 9)</code>
-                <code>strength = rsi(close, 14)</code>
-              </li>
-              <li>
-                <span>Output</span>
-                <code>plot ma</code>
-              </li>
+              {(language === 'python'
+                ? PYTHON_INDICATOR_SYNTAX
+                : PROSCRIPT_INDICATOR_SYNTAX
+              ).map((entry) => (
+                <li key={entry.label}>
+                  <span>{entry.label}</span>
+                  {entry.lines.map((line) => (
+                    <code key={line}>{line}</code>
+                  ))}
+                  {entry.note && <small>{entry.note}</small>}
+                </li>
+              ))}
             </ul>
           </aside>
         </div>

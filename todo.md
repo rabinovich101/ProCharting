@@ -8043,3 +8043,86 @@ Verification:
 Known gap: the Claude Code iOS Simulator panel refused to attach ("Xcode is installed but
 not selected"), and neither `idb` nor simulator tap access was available, so the native
 chart was verified by temporarily booting the app into it, screenshotting, and reverting.
+
+# 2026-09-15 — Python indicators: review (closes the checklist above)
+
+All twelve items done. The shape of it:
+
+**One compiler, two program kinds, two routes.** `compile_indicator()` sits beside
+`compile_strategy()` in `services/python-runner/python_runner/compiler.py`, sharing the whole
+series/expression grammar and differing only in its declaration, its output statement, and its
+SDK surface. The kind is selected by the route (`POST /compile/indicator`), never by a body
+field, so the runner's request schema stays exactly `{"source": "..."}` and the strict-body
+rejection it already had keeps working. `server.py` resolves the compiler through module
+globals at call time — the existing tests monkeypatch `compile_strategy` to prove the boundary
+never reflects an exception message, and a captured function reference in a route table would
+have silently defeated that.
+
+**The two SDKs are disjoint on purpose.** An indicator cannot import `strategy`, the order
+calls, or the risk calls; a strategy cannot import `plot`. A strategy pasted into the indicator
+editor fails on line 1 by name instead of part-way through. `indicator`, `overlay`, `plot`,
+`true` and `false` are reserved series names in indicator mode only, mirroring ProScript's own
+`INDICATOR_RESERVED_NAMES` — a series named `overlay` would lower to a line the downstream
+compiler reads as a setting.
+
+**Python is authoring input, not a second stored dialect.** `POST /api/indicators` takes an
+optional `language`, lowers a Python body first, and stores the ProScript. The hash, the row and
+every reader see one language, so a Python-authored study renders, restores, dedupes and shares
+exactly like a hand-written one, and displaying it never depends on the compiler being up. The
+original Python is not kept: nothing reads it back (there is no edit flow for a published
+indicator), unlike a backtest run, which keeps its Python because a frozen run must stay
+reproducible.
+
+**Validation lands in the same strip from two different places.** ProScript still compiles in
+the browser, so a typo never costs a round trip. Python cannot — its compiler is the isolated
+service — so the publish request is the validation. Both errors surface in the dialog's existing
+`compilerError` strip.
+
+**Rate limit.** The Python branch reaches a compute backend before the 50-per-user publish cap
+can apply, so it carries its own `distributedAdmission` bound (20/user/min, 40/IP/min, 1
+concurrent per user), under market-data's two and the runner's four.
+
+## Files
+
+- `services/python-runner/`: `compiler.py` (kind-parameterised `_Compiler`, `compile_indicator`),
+  `server.py` (`/compile/indicator`), `README.md`, +24 tests.
+- `services/market-data/`: `python-runner.ts` (`compileIndicator`, shared `lower()`, transport
+  messages no longer say "strategy"), `server.ts` (`POST /indicators/compile`), `index.ts`, +10 tests.
+- `app/procharts/`: `lib/indicator-python-service.ts` (new), `lib/sharedIndicators.ts`
+  (`IndicatorLanguage`, `PublishIndicatorRequest`), `app/api/indicators/route.ts`,
+  `features/indicators/pythonIndicator.ts` (new), `IndicatorEditorDialog.tsx` + `.module.css`,
+  `chart-stage.tsx` / `chart-workspace.tsx` (prop type), `content/indicators.mdx` (new) + two
+  cross-links, +2 e2e tests, +1 unit suite.
+- `design/`: `code-editor-head` / `code-editor-lang` drawn in `gallery/components/code-editor.html`
+  with the `.pc-code-head` recipe, promoted into `DESIGN.md` (frontmatter + prose).
+- `ARCHITECTURE.md`.
+
+## Verification
+
+- python-runner: 63/63 (`python3 -m unittest discover -s tests`).
+- market-data: 313 pass / 0 fail / 1 skip.
+- app unit suite: `npm test` exit 0, no failures.
+- e2e `custom-indicators.spec.ts`: 5/5, including a Python publish that asserts the request body
+  and a broken-ProScript publish that asserts no request is made.
+- Real chain, no mocks: python-runner on :8099 <- `PythonRunnerClient.compileIndicator` <-
+  market-data `/indicators/compile` <- `compilePythonIndicator`. Happy path lowers and recompiles
+  to `EMA ribbon`/price/2 plots; `overlay=False` gives an oscillator pane; a plotless source, a
+  bare `import os`, and a strategy source are each rejected with their own message.
+- `next build` exit 0; `/docs/indicators` renders with the sidebar and TOC.
+- Dialog screenshotted in both themes, ProScript and Python; language switch computed as mono /
+  26px / 4px radius, and rest/hover/focus/disabled match the gallery.
+- Grep gate clean (no new hardcoded colors); `test:design-token-parity` passes; `next lint` 0 errors.
+
+## Not done / notes
+
+- `docs.spec.ts` fails on `main` too — the Headless UI ref-into-Fragment React 19 warning
+  ARCHITECTURE.md already documents. Verified pre-existing by stashing this branch's `content/`
+  changes and re-running.
+- No unit test for `/api/indicators` itself: it builds its Supabase admin client at module scope
+  and the route has never had one. Its new branch is covered by the service unit suite, the e2e
+  request-body assertions, and the live chain above.
+- `.pc-code-head` (preview.css) and the checklist entry above were swept into another session's
+  commit `3a3cd6d` while this was in flight. Content is correct and present; only the attribution
+  is wrong, and rewriting a shared commit to fix that is not worth it.
+- `NEXT_DIST_DIR=.next-build next build` rewrites and reformats `app/procharts/tsconfig.json`.
+  Reverted; use `.next-e2e` or plain `.next` instead.

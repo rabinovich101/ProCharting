@@ -29,10 +29,10 @@ import {
   type IndicatorDefinition,
   type IndicatorSettings,
 } from '@/lib/indicators';
-import { type CompiledProScriptIndicator } from '@/lib/strategy';
 import {
   fetchSharedProScriptIndicators,
   publishSharedProScriptIndicator,
+  type PublishIndicatorRequest,
   type SharedProScriptIndicator,
 } from '@/lib/sharedIndicators';
 import {
@@ -7241,7 +7241,7 @@ function ChartWorkspaceContent() {
     setIndicatorEditorOpen(true);
   };
 
-  const saveProScriptIndicator = async (program: CompiledProScriptIndicator) => {
+  const saveProScriptIndicator = async (program: PublishIndicatorRequest) => {
     const currentSession =
       authSessionRef.current ?? (supabase ? (await supabase.auth.getSession()).data.session : null);
     if (!currentSession?.access_token) {

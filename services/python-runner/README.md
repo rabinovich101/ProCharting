@@ -48,6 +48,40 @@ Series expressions may reference `open`, `high`, `low`, `close`, `volume`,
 numbers, approved indicator/cross calls with positional arguments, `+ - * /`,
 one comparison at a time, and `and`, `or`, and `not`.
 
+## Supported indicator SDK
+
+The same grammar lowers a chart study when it is sent to `/compile/indicator`.
+An indicator declares itself, defines series, and plots them; it has no orders,
+no risk exits, and no capital:
+
+```python
+from procharting import indicator, ema, plot
+
+indicator("EMA ribbon", overlay=True)
+fast = ema(close, 9)
+slow = ema(close, 21)
+plot(fast)
+plot(slow)
+```
+
+The indicator import surface is:
+
+- Declaration: `indicator`
+- Indicators: `sma`, `ema`, `rsi`, `rma`, `highest`, `lowest`, `atr`,
+  `percentile`
+- Crosses: `crossover`, `crossunder`
+- Output: `plot`
+
+`indicator()` accepts a literal title and one optional keyword, `overlay`, whose
+value must be `True` or `False` — `True` draws on price, `False` opens an
+oscillator pane, and omitting it leaves the ProScript default. `plot()` takes a
+defined series name or a base series, never an inline expression, and at most
+five plots are allowed. `overlay`, `plot`, `indicator`, `true`, and `false` are
+reserved series names here in addition to the strategy reserved words.
+
+The two SDKs are disjoint: importing `enter_long` into an indicator or `plot`
+into a strategy is rejected by name rather than silently ignored.
+
 ## Security boundary
 
 Everything outside the grammar is rejected, including all other imports,
@@ -84,6 +118,10 @@ file, a changed path, or a live listener.
 - `POST /compile` requires `Content-Type: application/json` and exactly
   `{"source":"..."}`. Success returns
   `{"runtimeVersion":"python-ast-v1","proscriptSource":"..."}`.
+- `POST /compile/indicator` takes the same body and returns the same shape,
+  lowering the source as an indicator instead of a strategy. The route, not a
+  body field, selects the program kind, so the request schema stays one field
+  wide.
 - Validation failures return HTTP 400 with
   `{"runtimeVersion":"python-ast-v1","error":"...","line":1,"column":1}`.
   Locations are one-based and may be `null` for whole-program errors. Every

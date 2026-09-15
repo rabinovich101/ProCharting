@@ -19,9 +19,16 @@ interface MockSharedIndicator {
   source: string;
 }
 
+interface PublishRequestBody {
+  language?: string;
+  source?: string;
+}
+
 interface MockSharedCatalog {
   indicators: MockSharedIndicator[];
   postCount: number;
+  posts: PublishRequestBody[];
+  publishReply?: { status: number; body: unknown };
 }
 
 const createMockKlines = () => {
@@ -94,6 +101,16 @@ const installAppMocks = async (page: Page, catalog: MockSharedCatalog) => {
       }
 
       catalog.postCount += 1;
+      catalog.posts.push(JSON.parse(route.request().postData() ?? '{}'));
+      const reply = catalog.publishReply;
+      if (reply) {
+        await route.fulfill({
+          body: JSON.stringify(reply.body),
+          contentType: 'application/json',
+          status: reply.status,
+        });
+        return;
+      }
       await route.fulfill({
         body: JSON.stringify({ error: 'Log in to publish a community indicator.' }),
         contentType: 'application/json',
@@ -211,6 +228,7 @@ test.describe('shared ProScript indicators', () => {
         { createdAt: Date.UTC(2026, 6, 21), id: 'shared-momentum', source: MOMENTUM_SOURCE },
       ],
       postCount: 0,
+      posts: [],
     };
     await openApp(page, catalog);
 
@@ -309,7 +327,7 @@ test.describe('shared ProScript indicators', () => {
     page,
   }) => {
     const runtimeErrors = captureRuntimeErrors(page);
-    const catalog: MockSharedCatalog = { indicators: [], postCount: 0 };
+    const catalog: MockSharedCatalog = { indicators: [], postCount: 0, posts: [] };
     await page.setViewportSize({ width: 390, height: 844 });
     await openApp(page, catalog, { signedIn: false });
 
@@ -332,11 +350,112 @@ test.describe('shared ProScript indicators', () => {
     expect(runtimeErrors, runtimeErrors.join('\n')).toEqual([]);
   });
 
+
+  test('publishes an indicator written in Python without compiling it in the browser', async ({
+    page,
+  }) => {
+    const runtimeErrors = captureRuntimeErrors(page);
+    const catalog: MockSharedCatalog = { indicators: [], postCount: 0, posts: [] };
+    await openApp(page, catalog);
+
+    const picker = await openIndicatorPicker(page, 2);
+    await picker.getByRole('button', { name: 'Publish new indicator' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Publish indicator' });
+    await expect(dialog).toBeVisible();
+    const badge = dialog.locator('header span').first();
+    await expect(badge).toHaveText('ProScript v1');
+
+    const languageSwitch = dialog.getByLabel('Language');
+    await expect(languageSwitch).toHaveValue('proscript');
+    const source = dialog.getByRole('textbox');
+    const proscriptSource = await source.inputValue();
+    expect(proscriptSource).toContain('indicator "EMA ribbon"');
+
+    await languageSwitch.selectOption('python');
+    await expect(badge).toHaveText('Python beta · AST-only');
+    await expect(dialog.getByText('Python Beta indicator source')).toBeVisible();
+    await expect(source).toHaveValue(/from procharting import indicator, ema, plot/);
+    await expect(dialog.getByText('AST-only sandbox · lowered to ProScript')).toBeVisible();
+    // The guide swapped to the Python SDK surface too.
+    await expect(
+      dialog.locator('code', { hasText: 'from procharting import indicator, ema, plot' }),
+    ).toBeVisible();
+    await expect(dialog.locator('code', { hasText: 'plot(ma)' })).toBeVisible();
+
+    // The Python compiler lives server-side, so an invalid Python source must
+    // still reach the route -- the browser has nothing to reject it with.
+    await source.fill('indicator("No plot")');
+    catalog.publishReply = {
+      status: 400,
+      body: { error: { code: 'INVALID_INPUT', message: 'Add at least one plot() statement.' } },
+    };
+    await dialog.getByRole('button', { name: 'Publish and add to chart' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('Add at least one plot() statement.');
+    expect(catalog.posts.at(-1)).toEqual({ language: 'python', source: 'indicator("No plot")' });
+
+    catalog.publishReply = {
+      status: 201,
+      body: {
+        indicator: { createdAt: Date.now(), id: 'python-ribbon', source: PRICE_SOURCE },
+        status: 'published',
+      },
+    };
+    await source.fill('indicator("Ribbon")\nplot(close)');
+    await dialog.getByRole('button', { name: 'Publish and add to chart' }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Indicators, 3 active' })).toBeVisible();
+    expect(catalog.posts.at(-1)).toEqual({
+      language: 'python',
+      source: 'indicator("Ribbon")\nplot(close)',
+    });
+    // The deliberate 400 above is logged by the browser itself; nothing else may be.
+    const unexpectedErrors = runtimeErrors.filter(
+      (entry) => !entry.includes('status of 400 (Bad Request)'),
+    );
+    expect(unexpectedErrors, unexpectedErrors.join('\n')).toEqual([]);
+  });
+
+  test('keeps a buffer per language and refuses a broken ProScript source in the browser', async ({
+    page,
+  }) => {
+    const runtimeErrors = captureRuntimeErrors(page);
+    const catalog: MockSharedCatalog = { indicators: [], postCount: 0, posts: [] };
+    await openApp(page, catalog);
+
+    const picker = await openIndicatorPicker(page, 2);
+    await picker.getByRole('button', { name: 'Publish new indicator' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Publish indicator' });
+    const languageSwitch = dialog.getByLabel('Language');
+    const source = dialog.getByRole('textbox');
+
+    await source.fill('indicator "Mine"\nplot nothing');
+    await languageSwitch.selectOption('python');
+    await expect(source).toHaveValue(/from procharting import/);
+    await source.fill('# my python');
+    await languageSwitch.selectOption('proscript');
+    await expect(source).toHaveValue('indicator "Mine"\nplot nothing');
+    await languageSwitch.selectOption('python');
+    await expect(source).toHaveValue('# my python');
+    await languageSwitch.selectOption('proscript');
+
+    // ProScript compiles in the browser, so this never becomes a request.
+    await dialog.getByRole('button', { name: 'Publish and add to chart' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('Unknown plot series');
+    expect(catalog.postCount).toBe(0);
+
+    await dialog.getByRole('button', { name: 'Restore example' }).click();
+    await expect(source).toHaveValue(/indicator "EMA ribbon"/);
+    expect(runtimeErrors, runtimeErrors.join('\n')).toEqual([]);
+  });
+
   test('ignores malformed records returned by the shared catalog', async ({ page }) => {
     const runtimeErrors = captureRuntimeErrors(page);
     const catalog: MockSharedCatalog = {
       indicators: [{ createdAt: Date.now(), id: 'broken', source: 'not ProScript' }],
       postCount: 0,
+      posts: [],
     };
     await openApp(page, catalog);
 

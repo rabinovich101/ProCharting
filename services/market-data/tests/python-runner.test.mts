@@ -272,3 +272,95 @@ test('Python runner client rejects oversized source without contacting the servi
   );
   assert.equal(requested, false);
 });
+
+const validProScriptIndicator = `indicator "Python ribbon"
+overlay = true
+fast = ema(close, 9)
+slow = ema(close, 21)
+plot fast
+plot slow`;
+
+test('Python runner client lowers an indicator on its own route', async () => {
+  let requestUrl = '';
+  let requestBody = '';
+  const client = new PythonRunnerClient('http://python-runner:8090/base', {
+    fetch: async (input, init) => {
+      requestUrl = String(input);
+      requestBody = String(init?.body);
+      return Response.json({
+        runtimeVersion: 'python-ast-v1',
+        proscriptSource: validProScriptIndicator,
+      });
+    },
+  });
+
+  const program = await client.compileIndicator('from procharting import indicator');
+  assert.equal(requestUrl, 'http://python-runner:8090/compile/indicator');
+  assert.deepEqual(JSON.parse(requestBody), { source: 'from procharting import indicator' });
+  assert.equal(program.title, 'Python ribbon');
+  assert.equal(program.pane, 'price');
+  assert.equal(program.plots.length, 2);
+});
+
+test('Python runner client rejects lowered indicator source that is not an indicator', async () => {
+  const client = new PythonRunnerClient('http://python-runner:8090', {
+    fetch: async () =>
+      Response.json({ runtimeVersion: 'python-ast-v1', proscriptSource: validProScript }),
+  });
+
+  await assert.rejects(
+    client.compileIndicator('from procharting import indicator'),
+    (error: unknown) =>
+      error instanceof PythonRunnerUnavailableError &&
+      error.message.includes('invalid lowered source'),
+  );
+});
+
+test('Python runner client surfaces an indicator source error as a validation error', async () => {
+  const client = new PythonRunnerClient('http://python-runner:8090', {
+    fetch: async () =>
+      Response.json(
+        {
+          runtimeVersion: 'python-ast-v1',
+          error: 'Add at least one plot() statement.',
+          line: null,
+          column: null,
+        },
+        { status: 400 },
+      ),
+  });
+
+  await assert.rejects(
+    client.compileIndicator('from procharting import indicator'),
+    (error: unknown) =>
+      error instanceof PythonStrategyValidationError &&
+      error.message === 'Add at least one plot() statement.',
+  );
+});
+
+test('Python runner client reaches the indicator route over the Unix socket too', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'python-runner-indicator-'));
+  const socketPath = join(directory, 'compiler.sock');
+  const paths: string[] = [];
+  const server = createServer((request, response) => {
+    paths.push(request.url ?? '');
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(
+      JSON.stringify({
+        runtimeVersion: 'python-ast-v1',
+        proscriptSource: validProScriptIndicator,
+      }),
+    );
+  });
+
+  try {
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+    const client = new PythonRunnerClient({ socketPath });
+    const program = await client.compileIndicator('from procharting import indicator');
+    assert.deepEqual(paths, ['/compile/indicator']);
+    assert.equal(program.title, 'Python ribbon');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(directory, { force: true, recursive: true });
+  }
+});

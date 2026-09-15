@@ -1030,6 +1030,36 @@ components:
     padding: "{spacing.s3} {spacing.s6}"
   code-editor-diagnostic-hover:
     backgroundColor: "color-mix(in srgb, {colors.negative} 10%, transparent)"
+  code-editor-head:
+    backgroundColor: "color-mix(in srgb, {colors.surface-1} 90%, {colors.surface-2})"
+    borderBottom: "1px solid {colors.border-subtle}"
+    minHeight: 32px
+    gap: "{spacing.s5}"
+    padding: "0 {spacing.s5}"
+    labelTypography: "{typography.label-dense}, {colors.text-strong}"
+  code-editor-lang:
+    labelTypography: "{typography.micro-cap}, {colors.text-muted}, uppercase"
+    height: 26px
+    backgroundColor: "{colors.surface-0}"
+    border: "1px solid {colors.border-subtle}"
+    rounded: "{rounded.sm}"
+    textColor: "{colors.text-strong}"
+    typography: "{typography.label-dense} size, {typography.mono-dense} family"
+    padding: "0 22px 0 {spacing.s3}"
+  code-editor-lang-hover:
+    backgroundColor: "{colors.surface-2}"
+    borderColor: "{colors.border-strong}"
+  code-editor-lang-focus:
+    borderColor: "{colors.accent}"
+    boxShadow: "{glow-accent}"
+  code-editor-lang-disabled:
+    opacity: 0.45
+    cursor: not-allowed
+  code-editor-action:
+    backgroundColor: transparent
+    textColor: "{colors.text-muted}"
+    typography: "{typography.label-dense}"
+    hoverTextColor: "{colors.text-strong}"
   code-editor-footer:
     backgroundColor: "color-mix(in srgb, {colors.surface-1} 90%, {colors.surface-0})"
     borderTop: "1px solid {colors.border-subtle}"
@@ -2805,6 +2835,35 @@ mono at 45% is not readable. The source fill goes inert at
 and the gutter in both polarities — and the caret goes; the ink stays
 `{colors.text-strong}`.
 45% opacity is for controls you might click, not for text you must read.
+
+#### The head (`code-editor-head`, `code-editor-lang`)
+
+A `code-editor` that accepts more than one language grows a head: the source label,
+a flexible spacer, the language switch, and a trailing slot for whatever else speaks
+about the whole buffer — the action that rewrites it (`/backtester`) or its line count
+(the Publish indicator dialog). 32px, one hairline underneath, filled one step off
+`{colors.surface-1}` toward `{colors.surface-2}` — the same "this row is chrome, the
+box below is content" move the footer makes from the other end. The trailing slot is
+also the first thing dropped when the row runs out of width: it is derivable from the
+source, and the switch is not.
+
+**The switch is mono, the label beside it is not.** § Two densities puts chrome in
+Rubik and live values in `{typography.mono-dense}`; a language name is neither a
+tick nor prose but a *token of the language itself*, and setting `ProScript` or
+`Python Beta` in the UI face would be the only place in the product where an
+identifier is not in the mono face. The `{typography.micro-cap}` "Language" label
+in `{colors.text-muted}` is ordinary compact-field chrome and stays Rubik.
+
+**The action is the quiet text button, never the accent one.** "Restore example"
+throws the buffer away; the accent belongs to the footer's commit, and two accent
+buttons framing one editor would make the destructive one look like the goal.
+
+**The switch freezes; the source does not.** While a run or a publish is in flight
+the switch takes the ordinary 45%-opacity disabled state — the buffer it selects
+between is already committed, and there is nothing in it to read. That is not a
+contradiction of the frozen-source exception above: the exception exists because
+13px of mono at 45% is unreadable, and applies to *text you must read*, not to a
+control you might click.
 
 ### States (`skeleton`, `empty-state`, `error-banner`, `route-error`, `notice-warn`, `pager`)
 

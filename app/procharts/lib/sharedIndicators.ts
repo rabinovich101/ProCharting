@@ -1,11 +1,28 @@
 import { readApiErrorMessage } from './api-error.ts';
 import {
   compileProScriptIndicator,
-  type CompiledProScriptIndicator,
   type ProScriptIndicatorPane,
 } from './strategy.ts';
 
 export const SHARED_PROSCRIPT_INDICATOR_LIMIT = 100;
+
+/**
+ * The language the author wrote in, not the language that is stored.
+ *
+ * A published indicator is always ProScript: `python` means "lower this first".
+ * The distinction lives only on the publish request.
+ */
+export type IndicatorLanguage = 'proscript' | 'python';
+
+const INDICATOR_LANGUAGES: readonly IndicatorLanguage[] = ['proscript', 'python'];
+
+export const isIndicatorLanguage = (value: unknown): value is IndicatorLanguage =>
+  typeof value === 'string' && INDICATOR_LANGUAGES.includes(value as IndicatorLanguage);
+
+export interface PublishIndicatorRequest {
+  language: IndicatorLanguage;
+  source: string;
+}
 
 export interface SharedProScriptIndicator {
   id: string;
@@ -101,12 +118,12 @@ export const fetchSharedProScriptIndicators = async (
 };
 
 export const publishSharedProScriptIndicator = async (
-  program: CompiledProScriptIndicator,
+  program: PublishIndicatorRequest,
   accessToken: string,
   request: typeof fetch = fetch,
 ): Promise<SharedProScriptIndicator> => {
   const response = await request('/api/indicators', {
-    body: JSON.stringify({ source: program.source }),
+    body: JSON.stringify({ language: program.language, source: program.source }),
     headers: {
       Accept: 'application/json',
       Authorization: `Bearer ${accessToken}`,
