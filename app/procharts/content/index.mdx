@@ -1,6 +1,6 @@
 ---
 title: ProCharting Documentation
-description: Connect ProCharting to an AI client or build safe Python strategies in the Backtester.
+description: Connect ProCharting to an AI client, or build safe Python strategies and chart studies in the browser.
 ---
 
 import { Callout } from 'nextra/components';
@@ -8,8 +8,9 @@ import { Callout } from 'nextra/components';
 # ProCharting Documentation
 
 Use ProCharting from an AI client through the Model Context Protocol (MCP), or write deterministic
-Python strategies in the browser Backtester. This documentation covers both integration surfaces
-and links every available guide from one place.
+Python in the browser — strategies in the Backtester and chart studies in the Publish indicator
+dialog. This documentation covers both integration surfaces and links every available guide from one
+place.
 
 ## Connect an AI client
 
@@ -28,13 +29,14 @@ https://procharts.thefiscalwire.com/api/mcp
   normal web page.
 </Callout>
 
-## Write a Python strategy
+## Write Python in the browser
 
-The Python Strategy SDK is a safe, deliberately small language inside the Backtester. Write
-familiar Python syntax, validate it against the approved SDK, and run it through the deterministic
-ProScript engine without executing arbitrary Python code.
+The Python SDK is a safe, deliberately small language. Write familiar Python syntax, validate it
+against the approved SDK, and run it through the deterministic ProScript engine without executing
+arbitrary Python code. The same SDK writes two kinds of program: a **strategy** in the Backtester,
+and an **indicator** — a published chart study — in the chart's Publish indicator dialog.
 
-[Explore the Python Strategy SDK →](/docs/python-sdk)
+[Explore the Python SDK →](/docs/python-sdk) · [Write an indicator →](/docs/indicators)
 
 ## All documentation
 
@@ -45,6 +47,7 @@ ProScript engine without executing arbitrary Python code.
 | [Getting started](/docs/getting-started)         | Configure, write, run, and debug a Python strategy                      |
 | [SDK reference](/docs/sdk-reference)             | Imports, candle series, indicators, orders, and risk controls           |
 | [Execution model](/docs/execution-model)         | Signal timing, fills, costs, reversals, stops, and position handling    |
+| [Indicators](/docs/indicators)                   | Writing and publishing a chart study in Python                          |
 | [Language and safety](/docs/language-and-safety) | Accepted Python syntax and the sandbox boundary                         |
 | [Examples](/docs/examples)                       | Complete compiler-checked strategies                                    |
 

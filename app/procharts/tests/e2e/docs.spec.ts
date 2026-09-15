@@ -168,6 +168,7 @@ test.describe('ProCharting documentation', () => {
     for (const [label, path, heading] of [
       ['Getting started', '/docs/getting-started', 'Getting started'],
       ['Execution model', '/docs/execution-model', 'Execution model'],
+      ['Indicators', '/docs/indicators', 'Indicators'],
       ['Language and safety', '/docs/language-and-safety', 'Language and safety'],
       ['Examples', '/docs/examples', 'Examples'],
     ] as const) {
