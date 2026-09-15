@@ -338,10 +338,15 @@ on focus, online and visibility changes.
 
 The mobile screen remounts on account changes and reads the authenticated library
 on login, foreground, manual refresh and every 15 seconds while active. It never
-uploads sample lists. Signed-out samples are explicitly labeled; authenticated
+uploads sample lists. Signed out there is exactly one collection, named `Watchlist`
+like the website's own default list, holding every seeded symbol across its market,
+Stocks and Crypto groups — the four category tabs it used to offer were the only
+place in the product that invented a tab strip for an unauthenticated visitor, and
+they made the seeded crypto rows reachable only from a tab the website has no
+equivalent of. Signed-out samples are explicitly labeled; authenticated
 loading, missing/empty libraries and read failures never fall back to them. Native
 collection names, section names and member order come from the saved library.
-Search, sorting and the selected tab remain local presentation choices. Symbol
+Search, sorting and the selected collection remain local presentation choices. Symbol
 identity retains the website's venue prefix, separately from the displayed ticker;
 Yahoo venue families and Binance spot route to exact provider symbols, while
 unsupported venues remain visible without substituting another exchange's price.

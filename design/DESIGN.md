@@ -3261,9 +3261,12 @@ reference; the shipping native app uses light appearance.
   minimum top inset and 8px minimum bottom inset for web parity.
 - Follow with a 52px horizontally scrollable collection selector. The selected
   list is a neutral rounded tab with 14px corners, 13px horizontal padding,
-  17px/600 type and 10px gaps. Collections are **Watchlist**, **Stocks**,
-  **Crypto**, and **ETFs**. Watchlist opens first and contains indices, ETFs
-  and stocks; Crypto has its own collection. Quote scrolling must not move
+  17px/600 type and 10px gaps. Signed out there is exactly **one** collection,
+  **Watchlist**, named after the website's own default list and holding every
+  seeded symbol — indices and ETFs in the untitled leading group, then **Stocks**,
+  then **Crypto**. A category never has a collection of its own: a signed-out
+  visitor has no lists to switch between, and the selector fills with the
+  account's saved lists once one is signed in. Quote scrolling must not move
   the fixed header, collection selector, quote status strip or bottom bar.
 - Below the collection tabs, keep a quote status strip at least 44px tall, with
   16px horizontal insets and an 8px gap. Use 12px muted text, 16px line height

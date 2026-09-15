@@ -8,7 +8,7 @@ import {
   formatPercent,
   formatPrice,
 } from '../features/watchlist/lib/watchlist-selectors.ts';
-import type { WatchlistAsset, WatchlistTab } from '../features/watchlist/types/watchlist.ts';
+import type { WatchlistAsset } from '../features/watchlist/types/watchlist.ts';
 
 function findAsset(symbol: string): WatchlistAsset {
   const asset = DEFAULT_ASSETS.find((candidate) => candidate.symbol === symbol);
@@ -16,11 +16,11 @@ function findAsset(symbol: string): WatchlistAsset {
   return asset;
 }
 
-test('initial Watchlist matches the reference market and stock grouping', () => {
-  const sections = buildWatchlistSections(DEFAULT_ASSETS, 'Watchlist', '', 'default');
+test('the one default collection groups every seeded asset in seed order', () => {
+  const sections = buildWatchlistSections(DEFAULT_ASSETS, '', 'default');
   assert.deepEqual(
     sections.map(({ title }) => title),
-    ['', 'Stocks'],
+    ['', 'Stocks', 'Crypto'],
   );
   assert.deepEqual(
     sections[0]?.data.map(({ symbol }) => symbol),
@@ -28,28 +28,16 @@ test('initial Watchlist matches the reference market and stock grouping', () => 
   );
   assert.equal(sections[1]?.data[0]?.symbol, 'MSFT');
   assert.equal(sections[1]?.data.length, 12);
-  assert.ok(sections.flatMap(({ data }) => data).every(({ category }) => category !== 'crypto'));
-});
-
-test('category tabs contain only their category and preserve seed order', () => {
-  const categories: Record<Exclude<WatchlistTab, 'Watchlist'>, WatchlistAsset['category']> = {
-    Stocks: 'stock',
-    Crypto: 'crypto',
-    ETFs: 'etf',
-  };
-  for (const tab of ['Stocks', 'Crypto', 'ETFs'] as const) {
-    const actual = buildWatchlistSections(DEFAULT_ASSETS, tab, '', 'default').flatMap(
-      ({ data }) => data,
-    );
-    assert.deepEqual(
-      actual,
-      DEFAULT_ASSETS.filter(({ category }) => category === categories[tab]),
-    );
-  }
+  assert.equal(sections[2]?.data[0]?.symbol, 'BTCUSDT');
+  // No category is dropped now that a single collection is the whole signed-out state.
+  assert.deepEqual(
+    sections.flatMap(({ data }) => data),
+    [...DEFAULT_ASSETS],
+  );
 });
 
 test('search trims whitespace and matches company names or tickers without case sensitivity', () => {
-  const microsoft = buildWatchlistSections(DEFAULT_ASSETS, 'Watchlist', '  miCRosoft  ', 'default');
+  const microsoft = buildWatchlistSections(DEFAULT_ASSETS, '  miCRosoft  ', 'default');
   assert.deepEqual(
     microsoft.map(({ title }) => title),
     ['Stocks'],
@@ -58,23 +46,31 @@ test('search trims whitespace and matches company names or tickers without case 
     microsoft[0]?.data.map(({ symbol }) => symbol),
     ['MSFT'],
   );
-  const apple = buildWatchlistSections(DEFAULT_ASSETS, 'Stocks', '  aApL ', 'default');
+  const apple = buildWatchlistSections(DEFAULT_ASSETS, '  aApL ', 'default');
   assert.deepEqual(
     apple[0]?.data.map(({ symbol }) => symbol),
     ['AAPL'],
   );
-  assert.deepEqual(buildWatchlistSections(DEFAULT_ASSETS, 'Watchlist', 'Bitcoin', 'default'), []);
-  assert.deepEqual(buildWatchlistSections(DEFAULT_ASSETS, 'Stocks', 'missing-symbol', 'default'), []);
-  assert.deepEqual(buildWatchlistSections([], 'Watchlist', '', 'default'), []);
+  const bitcoin = buildWatchlistSections(DEFAULT_ASSETS, 'Bitcoin', 'default');
+  assert.deepEqual(
+    bitcoin.map(({ title }) => title),
+    ['Crypto'],
+  );
+  assert.deepEqual(
+    bitcoin[0]?.data.map(({ symbol }) => symbol),
+    ['BTCUSDT', 'BCHUSDT', 'DOGEBTC', 'XRPBTC', 'LTCBTC'],
+  );
+  assert.deepEqual(buildWatchlistSections(DEFAULT_ASSETS, 'missing-symbol', 'default'), []);
+  assert.deepEqual(buildWatchlistSections([], '', 'default'), []);
 });
 
 test('sorting is stable, keeps section membership, and never mutates the seed', () => {
   const frozenAssets = Object.freeze(DEFAULT_ASSETS.map((asset) => Object.freeze({ ...asset })));
   const original = structuredClone(frozenAssets);
-  const alphabetical = buildWatchlistSections(frozenAssets, 'Watchlist', '', 'symbol');
+  const alphabetical = buildWatchlistSections(frozenAssets, '', 'symbol');
   assert.equal(alphabetical[0]?.data[0]?.symbol, 'DJI');
   assert.equal(alphabetical[1]?.data[0]?.symbol, 'AAPL');
-  const byChange = buildWatchlistSections(frozenAssets, 'Watchlist', '', 'change');
+  const byChange = buildWatchlistSections(frozenAssets, '', 'change');
   assert.equal(byChange[0]?.data[0]?.symbol, 'SPX');
   assert.equal(byChange[1]?.data[0]?.symbol, 'MSFT');
   assert.ok(byChange[0]?.data.every(({ category }) => category === 'index' || category === 'etf'));
@@ -84,7 +80,7 @@ test('sorting is stable, keeps section membership, and never mutates the seed', 
     changePercent: 1,
   }));
   assert.deepEqual(
-    buildWatchlistSections(tiedAssets, 'Stocks', '', 'change')[0]?.data.map(({ symbol }) => symbol),
+    buildWatchlistSections(tiedAssets, '', 'change')[0]?.data.map(({ symbol }) => symbol),
     ['TSLA', 'AAPL'],
   );
   assert.deepEqual(frozenAssets, original);
@@ -96,7 +92,7 @@ test('equal symbols retain their original relative order', () => {
     { ...findAsset('AAPL'), name: 'Second listing' },
   ];
   assert.deepEqual(
-    buildWatchlistSections(assets, 'Stocks', '', 'symbol')[0]?.data.map(({ name }) => name),
+    buildWatchlistSections(assets, '', 'symbol')[0]?.data.map(({ name }) => name),
     ['First listing', 'Second listing'],
   );
 });
@@ -147,7 +143,7 @@ test('missing quotes display placeholders and sort after gains, zero, and losses
     findAsset('GOOG'),
   ];
   assert.deepEqual(
-    buildWatchlistSections(assets, 'Stocks', '', 'change')[0]?.data.map(({ symbol }) => symbol),
+    buildWatchlistSections(assets, '', 'change')[0]?.data.map(({ symbol }) => symbol),
     ['TSLA', 'NVDA', 'MSFT', 'AAPL', 'GOOG'],
   );
 });

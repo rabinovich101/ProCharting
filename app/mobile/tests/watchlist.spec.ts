@@ -65,6 +65,14 @@ test('Watchlist opens first and Menu is available alongside future destinations'
     'aria-selected',
     'true',
   );
+  // Signed out there is exactly one collection, and it is named like the website's default.
+  await expect(page.getByRole('button', { name: 'Watchlist list', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  for (const name of ['Stocks list', 'Crypto list', 'ETFs list']) {
+    await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+  }
   await expect(page.getByRole('tab', { name: 'Chart, coming later' })).toBeDisabled();
   await expect(page.getByRole('tab', { name: 'Explore, coming later' })).toBeDisabled();
   await expect(page.getByRole('tab', { name: 'Menu', exact: true })).toBeEnabled();
@@ -86,13 +94,24 @@ test('search matches companies, clears, and explains an empty result', async ({ 
   await expect(search).toHaveCount(0);
 });
 
-test('list switching, sorting and quote details work', async ({ page }) => {
+test('the one collection carries every market, and sorting and quote details work', async ({
+  page,
+}) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Stocks list', exact: true }).click();
+  // Markets, stocks and crypto share the single signed-out collection.
+  await expect(page.getByRole('button', { name: /^SPX,/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^IWM,/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^MSFT,/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^BTCUSDT,/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^ATOMUSD,/ })).toBeVisible();
+  for (const title of ['Stocks', 'Crypto']) {
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  }
   await page.getByRole('button', { name: 'Watchlist options' }).click();
   await page.getByRole('radio', { name: 'Symbol A–Z' }).click();
-  await expect(page.getByTestId('quote-row').first()).toHaveAttribute('aria-label', /^AAPL,/);
+  // Sorting reorders within each group, so the market group still leads the collection.
+  await expect(page.getByTestId('quote-row').first()).toHaveAttribute('aria-label', /^DJI,/);
+  await expect(page.getByRole('button', { name: /^MSFT,/ })).toBeVisible();
   // A row now opens the chart; its quote details moved behind the chart's overflow control.
   await page.getByRole('button', { name: /^AAPL,/ }).click();
   await expect(page.getByTestId('chart-screen')).toBeVisible();
@@ -104,11 +123,6 @@ test('list switching, sorting and quote details work', async ({ page }) => {
   await page.getByRole('button', { name: 'Close quote details' }).click();
   await page.getByTestId('chart-back').click();
   await expect(page.getByTestId('watchlist-screen')).toBeVisible();
-  await page.getByRole('button', { name: 'Crypto list', exact: true }).click();
-  await expect(page.getByRole('button', { name: /^ATOMUSD,/ })).toBeVisible();
-  await page.getByRole('button', { name: 'ETFs list', exact: true }).click();
-  await expect(page.getByRole('button', { name: /^IWM,/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^AAPL,/ })).toHaveCount(0);
 });
 
 for (const width of [320, 402, 768]) {
@@ -217,20 +231,21 @@ test('refreshes only the active collection and never requests unsupported symbol
   });
   await page.goto('/');
   await expect(page.getByTestId('quote-row').first()).toContainText('100.00');
-  expect(urls).toHaveLength(1);
-  expect(urls[0]).toContain('/api/stocks/snapshots');
-  await page.getByRole('button', { name: 'Crypto list', exact: true }).click();
   await expect(page.getByRole('button', { name: /^BTCUSDT,/ })).toContainText('65,432.10');
   await expect(page.getByRole('button', { name: /^ATOMUSD,/ })).toContainText('Not supported');
+  // One collection spanning both venues is one read each, and never an unsupported symbol.
   expect(urls).toHaveLength(2);
-  expect(urls[1]).toContain('/api/binance/ticker24');
-  expect(urls[1]).not.toMatch(/ATOMUSD|BTC\.D/);
+  expect(urls.filter((url) => url.includes('/api/stocks/snapshots'))).toHaveLength(1);
+  const binance = urls.find((url) => url.includes('/api/binance/ticker24'));
+  expect(binance).toBeDefined();
+  expect(binance).not.toMatch(/ATOMUSD|BTC\.D/);
 });
 
 test('pauses refresh in the background and resumes once with a fresh request', async ({ page }) => {
+  // Both venues are read per cycle now, so the stocks read is what counts a cycle.
   let count = 0;
   page.on('request', (request) => {
-    if (/\/api\/(stocks\/snapshots|binance\/ticker24)/.test(request.url())) count++;
+    if (request.url().includes('/api/stocks/snapshots')) count++;
   });
   await page.clock.install();
   await page.goto('/');

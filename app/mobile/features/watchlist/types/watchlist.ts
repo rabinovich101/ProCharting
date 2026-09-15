@@ -27,6 +27,4 @@ export type WatchlistSection = {
   data: WatchlistAsset[];
 };
 
-export type WatchlistTab = 'Watchlist' | 'Stocks' | 'Crypto' | 'ETFs';
-
 export type WatchlistSort = 'default' | 'symbol' | 'change';

@@ -120,10 +120,10 @@ async function logIn(page: Page): Promise<void> {
 }
 
 async function expectNoSampleLists(page: Page): Promise<void> {
-  for (const name of ['Main list', 'Stocks list', 'Crypto list', 'ETFs list']) {
+  for (const name of ['Watchlist list', 'Stocks list', 'Crypto list', 'ETFs list']) {
     await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
   }
-  await expect(page.getByText('Sample watchlists · Sign in to sync your account')).toHaveCount(0);
+  await expect(page.getByText('Sample watchlist · Sign in to sync your account')).toHaveCount(0);
 }
 
 test('an account with one saved watchlist shows only that list after login and reload', async ({
@@ -141,7 +141,7 @@ test('an account with one saved watchlist shows only that list after login and r
   );
   await devtools.send('Runtime.enable');
   await page.goto('/');
-  await expect(page.getByText('Sample watchlists · Sign in to sync your account')).toBeVisible();
+  await expect(page.getByText('Sample watchlist · Sign in to sync your account')).toBeVisible();
   expect(requests).toHaveLength(0);
   await logIn(page);
   await expect(
@@ -182,6 +182,10 @@ test('saved sections and mixed-asset order survive with the correct quote provid
   };
   database.row = { lists: [inactiveList, list], active_id: list.id };
   await page.goto('/');
+  // The signed-out sample collection spans both venues; let it settle and drop its reads so
+  // the provider assertions below describe the account collection alone.
+  await expect(page.getByRole('button', { name: /^BTCUSDT,/ })).toContainText('65,432.10');
+  quotes.length = 0;
   await logIn(page);
   await expect(
     page.getByRole('button', { name: 'Another saved list list', exact: true }),
@@ -315,7 +319,7 @@ test('logging out removes account data and ignores a database response already i
   await page.getByRole('button', { name: 'Log out', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await expect(page.getByText('Sample watchlists · Sign in to sync your account')).toBeVisible();
+  await expect(page.getByText('Sample watchlist · Sign in to sync your account')).toBeVisible();
   await expect(page.getByRole('button', { name: /^CRM,/ })).toHaveCount(0);
   release();
   await expect.poll(() => database.completed).toBeGreaterThan(previousCompleted);
@@ -329,5 +333,5 @@ test('logging out removes account data and ignores a database response already i
     0,
   );
   await expect(page.getByRole('button', { name: /^CRM,/ })).toHaveCount(0);
-  await expect(page.getByText('Sample watchlists · Sign in to sync your account')).toBeVisible();
+  await expect(page.getByText('Sample watchlist · Sign in to sync your account')).toBeVisible();
 });

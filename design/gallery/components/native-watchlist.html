@@ -18,9 +18,6 @@
     <input class="pc-native-watchlist-search" id="search" type="search" placeholder="Search symbol or name" aria-label="Search symbol or name" hidden />
     <nav class="pc-native-watchlist-tabs" aria-label="Watchlists">
       <button class="pc-native-watchlist-tab is-active" type="button" aria-current="page">Watchlist</button>
-      <button class="pc-native-watchlist-tab" type="button" data-list="stocks">Stocks</button>
-      <button class="pc-native-watchlist-tab" type="button" data-list="crypto">Crypto</button>
-      <button class="pc-native-watchlist-tab" type="button" data-list="etfs">ETFs</button>
     </nav>
     <div class="pc-native-watchlist-status-strip"><p id="quote-status" role="status" aria-live="polite">Fetched 14:32:18 · Prices may be delayed</p><button class="pc-native-watchlist-refresh" id="refresh" type="button">Refresh</button></div>
     <section class="pc-native-watchlist-list" aria-label="Watchlist quotes" id="quotes"></section>
@@ -123,7 +120,6 @@
     document.getElementById('options-toggle').addEventListener('click', () => showSheet('sort'));
     const quoteList = document.getElementById('quotes');
     const search = document.getElementById('search');
-    let selectedList = '';
     function badgeMarkup(row) {
       if (row[0] === 'MSFT') return '<svg class="pc-native-watchlist-msft" viewBox="0 0 23 23" aria-hidden="true"><rect width="10" height="10" fill="var(--mobile-badge-orange)"/><rect x="12" width="10" height="10" fill="var(--mobile-badge-green)"/><rect y="12" width="10" height="10" fill="var(--mobile-badge-cyan)"/><rect x="12" y="12" width="10" height="10" fill="var(--mobile-badge-orange)"/></svg>';
       if (row[0] === 'AAPL') return '<svg viewBox="0 0 24 24" fill="var(--mobile-badge-ink)" aria-hidden="true"><path d="M16.3 2c.2 1.9-1.3 3.9-3.2 4.1-.2-1.8 1.2-3.7 3.2-4.1ZM19.9 16.8c-.6 1.5-1 2.1-1.8 3.3-1.1 1.5-2.6 3.4-4.4 2-1.6-1.2-2.4-1.2-4 0-1.8 1.4-3.3-.5-4.4-2-3-4.3-3.2-9.4-1.3-11.5 1.4-1.5 3.4-1.7 5.3-1.1 1.4.5 2.1.5 3.6-.1 2.4-.9 4.7-.1 5.9 1.5-3.5 2-2.9 6.7 1.1 7.9Z"/></svg>';
@@ -132,7 +128,7 @@
     function render() {
       renderStatus();
       const query = search.value.trim().toLowerCase();
-      const filtered = rows.filter(row => (selectedList ? row[6] === selectedList : row[6] !== 'crypto') && `${row[0]} ${row[1]}`.toLowerCase().includes(query));
+      const filtered = rows.filter(row => `${row[0]} ${row[1]}`.toLowerCase().includes(query));
       const grouped = [['','indices','etfs'],['Stocks','stocks'],['Crypto','crypto']].map(([title,...categories]) => {
         const entries = filtered.filter(row => categories.includes(row[6]));
         if (selectedSort === 'symbol') entries.sort((a,b) => a[0].localeCompare(b[0]));
@@ -157,13 +153,7 @@
       if (!filtered.length) { const empty = document.createElement('p'); empty.className = 'pc-native-watchlist-empty'; empty.textContent = 'No symbols found. Try another symbol or company name.'; quoteList.append(empty); }
       else { const footer = document.createElement('p'); footer.className = 'pc-native-watchlist-footer'; footer.textContent = 'Market data · Prices may be delayed'; quoteList.append(footer); }
     }
-    document.querySelectorAll('.pc-native-watchlist-tabs button').forEach(button => button.addEventListener('click', () => {
-      if (button.closest('#states')) return;
-      selectedList = button.dataset.list || '';
-      search.value = '';
-      document.querySelectorAll('nav.pc-native-watchlist-tabs button').forEach(tab => { tab.classList.toggle('is-active', tab === button); if (tab === button) tab.setAttribute('aria-current','page'); else tab.removeAttribute('aria-current'); });
-      render(); quoteList.scrollTop = 0;
-    }));
+    document.querySelector('nav.pc-native-watchlist-tabs button').addEventListener('click', () => { search.value = ''; render(); quoteList.scrollTop = 0; });
     document.getElementById('search-toggle').addEventListener('click', event => { search.hidden = !search.hidden; event.currentTarget.setAttribute('aria-expanded', String(!search.hidden)); if (!search.hidden) search.focus(); else { search.value = ''; render(); } });
     search.addEventListener('input', render);
     document.getElementById('theme-toggle').addEventListener('click', () => { document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; });
