@@ -5,7 +5,10 @@ import {
   buildChartLayout,
   candleIndexAt,
   formatAxisPrice,
+  formatAxisTime,
   formatBarTime,
+  plotFraction,
+  timeLabelMode,
 } from '../features/chart/lib/chart-geometry.ts';
 import { resolveRange } from '../features/chart/lib/timeframes.ts';
 import type { Candle } from '../features/chart/types/chart.ts';
@@ -180,8 +183,64 @@ test('the last-price tag sits on a right axis only and names the last close', ()
   // Axis precision: a two-point span reads to three decimals.
   assert.equal(right.lastPrice?.label, '11.500');
   assert.equal(right.lastPrice?.direction, 'down');
+  assert.equal(right.lastPrice?.inRange, true);
   assert.equal(left.lastPrice, null);
   assert.equal(buildChartLayout(candles, options)?.lastPrice, null);
+});
+
+test('panned away from the end, the tag names the series close and clamps to the axis', () => {
+  const window = series([10, 12, 11.5]);
+  const above = buildChartLayout(window, { ...options, lastPrice: true, lastClose: 40 });
+  const below = buildChartLayout(window, { ...options, lastPrice: true, lastClose: 1 });
+  const inside = buildChartLayout(window, { ...options, lastPrice: true, lastClose: 11 });
+  assert.ok(above && below && inside);
+  assert.equal(above.lastPrice?.label, '40.000');
+  assert.equal(above.lastPrice?.inRange, false);
+  assert.equal(above.lastPrice?.y, 8 + 9);
+  assert.equal(below.lastPrice?.y, 8 + below.plotHeight - 9);
+  assert.equal(inside.lastPrice?.inRange, true);
+  // Direction against the window's last close, since the series' last open is not on screen.
+  assert.equal(inside.lastPrice?.direction, 'down');
+  assert.equal(above.lastPrice?.direction, 'up');
+});
+
+test('a window past the end keeps its column pitch and leaves the right empty', () => {
+  const three = series([10, 12, 11]);
+  const full = buildChartLayout(three, options);
+  const windowed = buildChartLayout(three, { ...options, columns: 6 });
+  assert.ok(full && windowed);
+  assert.equal(windowed.columns, 6);
+  assert.equal(windowed.pitch, full.pitch / 2);
+  assert.equal(windowed.candles.length, 3);
+  assert.ok((windowed.candles[2]?.centre ?? 0) < windowed.plotWidth / 2);
+  // Fewer columns than candles is not a thing: the candles win.
+  assert.equal(buildChartLayout(three, { ...options, columns: 1 })?.columns, 3);
+});
+
+test('the time axis switches to months once more than 400 days are on screen', () => {
+  const short = series(Array.from({ length: 30 }, (_entry, index) => 10 + index));
+  const long = Array.from({ length: 500 }, (_entry, index) => ({
+    time: Date.UTC(2024, 0, 1) + index * DAY,
+    open: 10,
+    high: 11,
+    low: 9,
+    close: 10.5,
+  }));
+  assert.equal(timeLabelMode(short, false), 'day');
+  assert.equal(timeLabelMode(long, false), 'month');
+  assert.equal(timeLabelMode(long, true), 'clock');
+  assert.match(formatAxisTime(Date.UTC(2024, 3, 18), 'month'), /^[A-Z][a-z]{2} 2024$/);
+  const layout = buildChartLayout(long, options);
+  assert.match(layout?.timeTicks[0]?.label ?? '', /^[A-Z][a-z]{2} 2024$/);
+});
+
+test('a finger position reads as a fraction of the plot, clamped', () => {
+  const layout = buildChartLayout(series([1, 2, 3]), { ...options, axisSide: 'left' });
+  assert.ok(layout);
+  assert.equal(plotFraction(layout, 56), 0);
+  assert.equal(plotFraction(layout, 56 + layout.plotWidth / 2), 0.5);
+  assert.equal(plotFraction(layout, 9_999), 1);
+  assert.equal(plotFraction(layout, -50), 0);
 });
 
 test('a finger anywhere maps to a candle, clamped at both edges', () => {

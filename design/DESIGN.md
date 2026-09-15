@@ -429,7 +429,9 @@ components:
     legend: "8px inset over the plot: 14/600 SYMBOL · INTERVAL with a muted dot, 14/500 tabular quote in the direction color, or the scrubbed bar's O H L C"
     lastPrice: "18px tag in the gutter, 3px radius, direction fill with background ink, 12/600 tabular; 1-3 dotted rule in the same color across the plot"
     lineStyles: "1.5px close polyline in the drawn range's direction color; area adds that color at 12% fill opacity"
-    reference: "gallery/components/native-symbol-page.html?view=chart"
+    gestures: "One finger pans the window over 500 loaded bars (empty space past the last bar, five bars kept); two fingers pinch around their focal column between 10 bars and the series; a finger held 350ms without moving is the crosshair"
+    timeAxis: "Clock intraday; day and month inside 400 days on screen; month and year beyond"
+    reference: "gallery/components/native-symbol-page.html?view=chart (&bars=500 for the pinched-out axis)"
   native-symbol-tool:
     fill: "{mobile-colors-light.background}"
     ink: "{mobile-colors-light.foreground}"
@@ -3612,6 +3614,16 @@ because nothing behind them exists in the app. The gallery reference is
   the bottom bar and swaps the glyph for the collapse arrows; the toolbar stays.
   The Chart cell in the bottom bar is live from the start and opens the last
   charted symbol, or the first row of the active collection.
+- **Moving the chart.** The Chart tab loads 500 bars and opens on the newest 150. One
+  finger drags the window through them — right for older bars, left past the last bar
+  into empty space with five bars kept, as the recording shows — and two fingers pinch
+  it around their focal column, from ten bars up to everything loaded. A finger held
+  350ms without moving becomes the crosshair instead, so the long press reads a bar
+  and the drag moves the chart, never both. Panned away from the end, the last-price
+  tag stays on the axis (clamped to its ends) and its dotted rule appears only while
+  the price is inside the drawn range. Once more than 400 days are on screen the time
+  axis reads **Apr 2024** instead of **18 Apr**; intraday windows read a clock as
+  before. The symbol page keeps drag-to-scrub; its range row is how that plot moves.
 - **Line and area** draw the close polyline at 1.5px in the drawn range's direction
   color — teal when the last close is above the first open, red below — and area
   fills under it with that color at 12% opacity. An opacity of an existing token,

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page, Route } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 
 const HISTORY = /\/api\/(stocks|binance)\?/;
 
@@ -70,6 +70,23 @@ async function openChart(page: Page): Promise<void> {
   await openSymbol(page);
   await page.getByTestId('symbol-expand').click();
   await expect(page.getByTestId('chart-screen')).toBeVisible();
+}
+
+/**
+ * The screens slide in, so a box read the moment a plot exists still moves for a few
+ * frames; a press aimed with it lands under the plot once it settles. Wait for two equal reads.
+ */
+async function settledBox(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  let previous = await locator.boundingBox();
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const next = await locator.boundingBox();
+    if (previous && next && previous.x === next.x && previous.y === next.y && previous.height === next.height) {
+      return next;
+    }
+    previous = next;
+  }
+  throw new Error('plot never settled');
 }
 
 test.beforeEach(({ page }) => stubQuotes(page));
@@ -167,8 +184,7 @@ test('scrubbing the plot reads the bar under the finger and lets go with it', as
   await openSymbol(page);
   const chart = page.getByTestId('symbol-chart');
   await expect(chart.locator('svg rect')).toHaveCount(10);
-  const box = await chart.boundingBox();
-  if (!box) throw new Error('plot not laid out');
+  const box = await settledBox(chart);
   // The plot starts after the 56px gutter; the last column is the last bar (open 209).
   await page.mouse.move(box.x + box.width - 4, box.y + box.height / 2);
   await page.mouse.down();
@@ -218,7 +234,7 @@ test('the Chart tab draws the full plot with its legend, last-price tag and tool
     return route.fulfill({ json: dailyCandles(30) });
   });
   await openChart(page);
-  await expect.poll(() => requests.at(-1)?.searchParams.get('limit')).toBe('150');
+  await expect.poll(() => requests.at(-1)?.searchParams.get('limit')).toBe('500');
   expect(requests.at(-1)?.searchParams.get('interval')).toBe('1d');
 
   const screen = page.getByTestId('chart-screen');
@@ -256,7 +272,7 @@ test('the interval sheet changes the interval, or a date range, and the toolbar 
   await sheet.getByRole('radiogroup', { name: 'Hours' }).getByRole('radio', { name: '4H' }).click();
   await expect(sheet).toHaveCount(0);
   await expect.poll(() => requests.at(-1)?.searchParams.get('interval')).toBe('4h');
-  expect(requests.at(-1)?.searchParams.get('limit')).toBe('150');
+  expect(requests.at(-1)?.searchParams.get('limit')).toBe('500');
   await expect(page.getByTestId('chart-interval')).toHaveText('4H');
   await expect(page.getByTestId('chart-legend-title')).toHaveText('AAPL · 4H');
 
@@ -393,6 +409,120 @@ test('the Chart cell is live from the start, and always reopens the last charted
   await expect(page.getByTestId('watchlist-screen')).toBeVisible();
   await watchlist.getByRole('tab', { name: 'Chart', exact: true }).click();
   await expect(page.getByTestId('chart-legend-title')).toHaveText('AAPL · 1D');
+});
+
+function viewport(page: Page): Promise<{ start: number; end: number; total: number }> {
+  return page
+    .getByTestId('chart-viewport')
+    .getAttribute('aria-label')
+    .then((label) => {
+      const match = /Showing bars (\d+) to (\d+) of (\d+)/.exec(label ?? '');
+      if (!match) throw new Error(`no viewport in ${label}`);
+      return { start: Number(match[1]), end: Number(match[2]), total: Number(match[3]) };
+    });
+}
+
+test('the Chart tab opens on the newest 150 of 500 bars and a drag pans through them', async ({
+  page,
+}) => {
+  await page.route(HISTORY, (route) => route.fulfill({ json: dailyCandles(500) }));
+  await openChart(page);
+  const chart = page.getByTestId('chart-screen').getByTestId('candle-chart');
+  await expect(chart.locator('svg rect')).toHaveCount(150 + 1);
+  expect(await viewport(page)).toEqual({ start: 351, end: 500, total: 500 });
+  const box = await settledBox(chart);
+  const y = box.y + box.height / 2;
+
+  // Dragging right reveals older bars: the window moves back by about 43 columns.
+  await page.mouse.move(box.x + 100, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 150, y, { steps: 4 });
+  await page.mouse.move(box.x + 200, y, { steps: 4 });
+  await page.mouse.up();
+  const panned = await viewport(page);
+  expect(panned.total).toBe(500);
+  expect(panned.end - panned.start).toBe(149);
+  expect(panned.start).toBeLessThan(351);
+  expect(panned.start).toBeGreaterThan(280);
+  // The last price stays on the axis even though the last bar is off screen.
+  await expect(chart.locator('svg rect')).toHaveCount(150 + 1);
+
+  // Dragging left runs past the end, leaving empty space but never fewer than five bars.
+  await page.mouse.move(box.x + 300, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 50, y, { steps: 6 });
+  await page.mouse.move(box.x + 5, y, { steps: 6 });
+  await page.mouse.up();
+  await page.mouse.move(box.x + 300, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 5, y, { steps: 6 });
+  await page.mouse.up();
+  const overscrolled = await viewport(page);
+  expect(overscrolled.end).toBe(500);
+  expect(overscrolled.start).toBe(496);
+  await expect(chart.locator('svg rect')).toHaveCount(5 + 1);
+});
+
+test('two fingers pinch the window around their focal point', async ({ page }) => {
+  await page.route(HISTORY, (route) => route.fulfill({ json: dailyCandles(500) }));
+  await openChart(page);
+  const chart = page.getByTestId('chart-screen').getByTestId('candle-chart');
+  await expect(chart.locator('svg rect')).toHaveCount(150 + 1);
+  const box = await settledBox(chart);
+  const y = box.y + box.height / 2;
+  const client = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: number[]) =>
+    client.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: points.map((x, index) => ({ x, y, id: index })),
+    });
+
+  // Two fingers land 100px apart (the responder is granted on the first, and meets the
+  // second on the next move, as on a device), then spread to 300px: three times fewer
+  // bars, the middle bar staying put.
+  await touch('touchStart', [box.x + 123, box.x + 223]);
+  await touch('touchMove', [box.x + 123, box.x + 223]);
+  await touch('touchMove', [box.x + 73, box.x + 273]);
+  await touch('touchMove', [box.x + 23, box.x + 323]);
+  await touch('touchEnd', []);
+  const zoomed = await viewport(page);
+  expect(zoomed.end - zoomed.start + 1).toBe(50);
+  expect(zoomed.start).toBeGreaterThan(351);
+  await expect(chart.locator('svg rect')).toHaveCount(50 + 1);
+
+  // Pinch closed from 300px to 20px: fifteen times more bars, which is more than the
+  // series has, so the whole 500 come on screen.
+  await touch('touchStart', [box.x + 23, box.x + 323]);
+  await touch('touchMove', [box.x + 23, box.x + 323]);
+  await touch('touchMove', [box.x + 163, box.x + 183]);
+  await touch('touchEnd', []);
+  expect(await viewport(page)).toEqual({ start: 1, end: 500, total: 500 });
+  await expect(chart.locator('svg rect')).toHaveCount(500 + 1);
+  // Two years on screen: the axis speaks in months and years (the time labels are drawn last).
+  await expect(chart.locator('svg text').last()).toHaveText(/^[A-Z][a-z]{2} 20\d{2}$/);
+});
+
+test('a finger held still on the Chart tab becomes the crosshair and reads into the legend', async ({
+  page,
+}) => {
+  await page.route(HISTORY, (route) => route.fulfill({ json: dailyCandles(20) }));
+  await openChart(page);
+  const chart = page.getByTestId('chart-screen').getByTestId('candle-chart');
+  await expect(chart.locator('svg rect')).toHaveCount(20 + 1);
+  const box = await settledBox(chart);
+  // Twenty bars over the plot: about 17px a column, so 5px in is the first bar.
+  await page.mouse.move(box.x + 5, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(page.getByTestId('chart-legend-value')).toHaveText(/^O 200\.00\s+H 202\.00\s+L 198\.00\s+C 201\.00$/, {
+    timeout: 3_000,
+  });
+  // Still held: the crosshair follows.
+  await page.mouse.move(box.x + 60, box.y + box.height / 2, { steps: 3 });
+  await expect(page.getByTestId('chart-legend-value')).toHaveText(/^O 20[2-4]\.00/);
+  // Held, the window did not move.
+  expect(await viewport(page)).toEqual({ start: 1, end: 20, total: 20 });
+  await page.mouse.up();
+  await expect(page.getByTestId('chart-legend-value')).toHaveText(/212\.34/);
 });
 
 for (const width of [320, 402, 430]) {

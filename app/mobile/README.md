@@ -10,9 +10,10 @@ Quotes come from the existing ProCharting backend: Yahoo Finance stock/index sna
 Watchlist, the symbol page, the Chart tab and Menu are active; Explore and Community
 are labeled as future features and disabled. A watchlist row opens the symbol page
 (quote, range row, candle or area plot with a scrub crosshair); its expand control and
-the Chart tab open the full chart, whose toolbar changes the symbol (search across the
-website's directory and the Binance catalog), the interval, the chart type and
-fullscreen. Search, list selection, sorting, and quote details work locally;
+the Chart tab open the full chart: one finger pans it through 500 loaded bars, two
+fingers pinch it, a held finger reads a bar, and its toolbar changes the symbol (search
+across the website's directory and the Binance catalog), the interval, the chart type
+and fullscreen. Search, list selection, sorting, and quote details work locally;
 preferences reset when the app restarts.
 
 Use Node 22.13 or newer and pnpm 10:

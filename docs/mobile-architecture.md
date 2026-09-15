@@ -66,7 +66,9 @@ controller and keeps Watchlist mounted beneath the full-screen native modal.
   in `lib/timeframes.ts` — a stock's day is 78 five-minute bars, a pair's 288; YTD counts days
   since 1 January.
 - The **Chart tab** (`chart-screen.tsx`) is live from the start and opens the last charted
-  symbol or the collection's first row. Its toolbar opens the interval sheet (the eleven
+  symbol or the collection's first row. It loads 500 bars and opens on the newest 150; one
+  finger pans, two fingers pinch around their focal column, a held finger is the crosshair
+  (`lib/chart-viewport.ts` holds the window math). Its toolbar opens the interval sheet (the eleven
   intervals both endpoints accept, plus the date ranges), symbol search and the chart-tools
   sheet (chart type, symbol details); fullscreen hides the bottom bar.
 - Symbol search reads `/api/symbols/search` for stocks and indices and filters the Binance

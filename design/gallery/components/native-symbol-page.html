@@ -378,12 +378,15 @@
 
     const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     const formatPrice = (value, decimals) => value.toFixed(decimals);
-    const formatTime = (ms, intraday) => {
+    /* Intraday reads a clock, a window inside a year reads days, a wider one months and years. */
+    const formatTime = (ms, mode) => {
       const date = new Date(ms);
-      return intraday
-        ? `${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}`
-        : `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
+      if (mode === 'clock') return `${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}`;
+      if (mode === 'month') return `${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+      return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
     };
+    const timeMode = (candles, intraday) =>
+      intraday ? 'clock' : (candles[candles.length - 1][0] - candles[0][0]) / 864e5 > 400 ? 'month' : 'day';
     const readSize = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
     const size = (plot, fallbackHeight) => {
       const rect = plot.getBoundingClientRect();
@@ -404,7 +407,7 @@
         lastPrice: false,
         crosshair: query.get('scrub') === '1' ? Math.floor(candles.length * 0.72) : null,
         formatPrice,
-        formatTime: (ms) => formatTime(ms, range.step < 864e5),
+        formatTime: (ms) => formatTime(ms, timeMode(candles, range.step < 864e5)),
       });
       document.getElementById('ov-tooltip').hidden = query.get('scrub') !== '1';
       document.getElementById('ov-canvas').setAttribute('aria-label', `Price chart for BABA, ${range.id}, ${range.interval} candles`);
@@ -423,7 +426,9 @@
     }
 
     function renderChart() {
-      const candles = sampleCandles(150, 864e5, 20260916, 96);
+      /* ?bars= widens the window, as a pinch does; past 400 days the axis speaks in months. */
+      const bars = Math.min(500, Math.max(10, Number(query.get('bars')) || 150));
+      const candles = sampleCandles(bars, 864e5, 20260916, 96);
       const plot = document.getElementById('ch-plot');
       drawChart(document.getElementById('ch-canvas'), candles, {
         ...size(plot, 620),
@@ -435,7 +440,7 @@
         lastPrice: true,
         crosshair: null,
         formatPrice,
-        formatTime: (ms) => formatTime(ms, false),
+        formatTime: (ms) => formatTime(ms, timeMode(candles, false)),
       });
     }
 
@@ -454,7 +459,7 @@
           lastPrice: specimen !== 'candles',
           crosshair: specimen === 'line' ? 40 : null,
           formatPrice,
-          formatTime: (ms) => formatTime(ms, false),
+          formatTime: (ms) => formatTime(ms, 'day'),
         });
       }
     }
