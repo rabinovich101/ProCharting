@@ -2485,6 +2485,16 @@ export const resolveScannerVolumeLevel = (
     };
   }
 
+  // Only a row written before the rework may answer from the per-tier keys, and a row carrying
+  // either zone is not one -- it is a current row whose engine found no zone on this side, and
+  // the honest answer there is none. Deciding on this side's key alone read a symbol with a
+  // resistance zone and no support as legacy, and quoted a support the chart no longer draws.
+  const rewritten = SCANNER_VOLUME_LEVEL_FIELDS.some((field) => {
+    const price = row.technicals?.[scannerVolumeZoneColumn(field)];
+    return typeof price === 'number' && Number.isFinite(price);
+  });
+  if (rewritten) return undefined;
+
   const resistance = isScannerResistanceLevelField(filter.field);
   let nearest: ScannerVolumeLevel | undefined;
   for (const tier of scannerVolumeLevelTiersFrom(SCANNER_DEFAULT_VOLUME_LEVEL_TIER)) {
@@ -3007,12 +3017,16 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
     )
       return false;
     // An S/R Vol zone is derived from all three timeframes at once, so the chip has no timeframe
-    // of its own any more. The tier values stay valid because saved chips carry them and
-    // `scannerVolumeLevelStrengthFloor` still reads one as the strength floor it stood for.
-    const timeframes: readonly string[] = isScannerVolumeLevelField(field)
-      ? SCANNER_VOLUME_LEVEL_TIERS
-      : SCANNER_INDICATOR_TIMEFRAMES;
-    if (candidate.timeframe !== undefined && !timeframes.includes(candidate.timeframe))
+    // of its own any more. Saved chips still carry one, and every value the field has ever
+    // offered stays readable: `scannerVolumeLevelStrengthFloor` reads a tier as the strength
+    // floor it stood for and anything else as no floor at all. Refusing the intraday values the
+    // field accepted before the tiers existed would not screen anything out -- it would delete
+    // the chip, and with it any saved preset holding one, because `isScannerFilterState` requires
+    // every filter to validate.
+    if (
+      candidate.timeframe !== undefined &&
+      !SCANNER_INDICATOR_TIMEFRAMES.includes(candidate.timeframe as ScannerIndicatorTimeframe)
+    )
       return false;
   } else if (isScannerExtremeDistanceField(field)) {
     // The window is a parameter, not a timeframe. These are wall-clock windows, so the scan's
