@@ -2193,6 +2193,116 @@ html, body {
   padding: 0 var(--space-5) 0 var(--space-6);
 }
 
+/* The footer's leading slot, when the buffer is something the reader has to
+   name: what it will be published as. The label is chrome, so Rubik micro-cap
+   in --text-muted; the name itself is read out of the source on every keystroke,
+   which makes it a live value and therefore mono. Unset stays muted -- a buffer
+   that has not been named yet is not an error, and the diagnostic strip is what
+   says so once it becomes one. */
+.pc-code-name {
+  align-items: baseline;
+  display: inline-flex;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.pc-code-name em {
+  color: var(--text-muted);
+  flex: 0 0 auto;
+  font-family: var(--font-ui);
+  font-size: var(--type-micro-cap-size);
+  font-style: normal;
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  text-transform: uppercase;
+}
+.pc-code-name b {
+  color: var(--text-strong);
+  font-weight: var(--type-body-dense-strong-weight);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pc-code-name.is-unset b {
+  color: var(--text-muted);
+  font-weight: inherit;
+}
+
+/* ---------- community script row ---------- */
+
+/* A published study is a menu row plus the two things a built-in indicator has
+   no use for: the language it was written in, and -- on the rows you published
+   -- the pencil that reopens it in the editor. The pencil does NOT hide until
+   hover the way the favourite star does: a star is a whim you can find by
+   pointing at the row, editing what the whole community sees is not, and on a
+   touch screen a hover-only control does not exist at all. */
+.pc-script-row {
+  align-items: stretch;
+  display: flex;
+  gap: 2px;
+}
+.pc-script-row .pc-menu-item {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pc-script-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.pc-script-copy strong {
+  font-size: var(--type-control-size);
+  font-weight: var(--type-body-dense-strong-weight);
+}
+.pc-script-copy small {
+  color: var(--text-muted);
+  font-size: var(--type-label-dense-size);
+}
+.pc-script-kind {
+  color: var(--text-muted);
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: var(--type-label-dense-size);
+}
+/* Held open on rows without a pencil: otherwise the language column steps in and
+   out by 28px from row to row and stops being a column. */
+.pc-script-slot {
+  flex: 0 0 auto;
+  width: 28px;
+}
+.pc-script-edit {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+  justify-content: center;
+  outline: 0;
+  padding: 0;
+  width: 28px;
+}
+.pc-script-edit svg {
+  fill: none;
+  height: 15px;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  width: 15px;
+}
+.pc-script-edit:hover,
+.pc-script-edit.is-hover {
+  background: var(--surface-2);
+  color: var(--text-strong);
+}
+.pc-script-edit:focus-visible,
+.pc-script-edit.is-focus {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+  color: var(--text-strong);
+}
+
 /* ---------- bar replay ---------- */
 
 /* Floating chrome, so it rounds and casts a shadow — docked chrome stays square

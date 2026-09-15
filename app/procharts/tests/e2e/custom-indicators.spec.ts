@@ -13,9 +13,24 @@ overlay = true
 value = ema(close, 3)
 plot value`;
 
+/** What the author of `MOMENTUM_SOURCE` typed; the library stores the lowering. */
+const PYTHON_MOMENTUM_SOURCE = `from procharting import indicator, ema, plot
+
+indicator("Community momentum", overlay=False)
+value = ema(close, 3)
+plot(value)`;
+
+const RENAMED_MOMENTUM_SOURCE = `indicator "Community momentum v2"
+overlay = false
+value = ema(close, 3)
+plot value`;
+
 interface MockSharedIndicator {
+  authored_source?: string;
   createdAt: number;
   id: string;
+  language?: string;
+  mine?: boolean;
   source: string;
 }
 
@@ -29,6 +44,10 @@ interface MockSharedCatalog {
   postCount: number;
   posts: PublishRequestBody[];
   publishReply?: { status: number; body: unknown };
+  /** PATCH /api/indicators/<id>: what the route was asked to do, and its answer. */
+  edits: { body: PublishRequestBody; id: string }[];
+  editReply?: { status: number; body: unknown };
+  catalogAuthorization?: (string | null)[];
 }
 
 const createMockKlines = () => {
@@ -89,9 +108,31 @@ const installAppMocks = async (page: Page, catalog: MockSharedCatalog) => {
   });
 
   await page.route(
+    (url) => url.pathname.startsWith('/api/indicators/'),
+    async (route) => {
+      const id = route.request().url().split('/api/indicators/')[1] ?? '';
+      catalog.edits.push({ body: JSON.parse(route.request().postData() ?? '{}'), id });
+      const reply = catalog.editReply ?? {
+        status: 403,
+        body: {
+          error: { code: 'FORBIDDEN', message: 'You can only edit indicators you published.' },
+        },
+      };
+      await route.fulfill({
+        body: JSON.stringify(reply.body),
+        contentType: 'application/json',
+        status: reply.status,
+      });
+    },
+  );
+
+  await page.route(
     (url) => url.pathname === '/api/indicators',
     async (route) => {
       if (route.request().method() === 'GET') {
+        catalog.catalogAuthorization?.push(
+          route.request().headers().authorization ?? null,
+        );
         await route.fulfill({
           body: JSON.stringify({ indicators: catalog.indicators }),
           contentType: 'application/json',
@@ -206,6 +247,13 @@ const openIndicatorPicker = async (page: Page, activeCount: number) => {
   return picker;
 };
 
+/**
+ * The editor footer's "PUBLISHES AS <name>" readout. Matched on the CSS-module
+ * class because the name it holds also appears in the source the author is typing,
+ * and `getByText` cannot tell the readout from the textarea.
+ */
+const publishesAs = (dialog: Locator) => dialog.locator('[class*="nameReadout"] b');
+
 const expectInsideViewport = async (page: Page, dialog: Locator) => {
   const viewport = page.viewportSize();
   const box = await dialog.boundingBox();
@@ -227,6 +275,7 @@ test.describe('shared ProScript indicators', () => {
       indicators: [
         { createdAt: Date.UTC(2026, 6, 21), id: 'shared-momentum', source: MOMENTUM_SOURCE },
       ],
+      edits: [],
       postCount: 0,
       posts: [],
     };
@@ -327,7 +376,7 @@ test.describe('shared ProScript indicators', () => {
     page,
   }) => {
     const runtimeErrors = captureRuntimeErrors(page);
-    const catalog: MockSharedCatalog = { indicators: [], postCount: 0, posts: [] };
+    const catalog: MockSharedCatalog = { edits: [], indicators: [], postCount: 0, posts: [] };
     await page.setViewportSize({ width: 390, height: 844 });
     await openApp(page, catalog, { signedIn: false });
 
@@ -355,7 +404,7 @@ test.describe('shared ProScript indicators', () => {
     page,
   }) => {
     const runtimeErrors = captureRuntimeErrors(page);
-    const catalog: MockSharedCatalog = { indicators: [], postCount: 0, posts: [] };
+    const catalog: MockSharedCatalog = { edits: [], indicators: [], postCount: 0, posts: [] };
     await openApp(page, catalog);
 
     const picker = await openIndicatorPicker(page, 2);
@@ -376,7 +425,9 @@ test.describe('shared ProScript indicators', () => {
     await expect(badge).toHaveText('Python beta · AST-only');
     await expect(dialog.getByText('Python Beta indicator source')).toBeVisible();
     await expect(source).toHaveValue(/from procharting import indicator, ema, plot/);
-    await expect(dialog.getByText('AST-only sandbox · lowered to ProScript')).toBeVisible();
+    // The footer names the study, so the author sees what the library will call it
+    // before publishing rather than after.
+    await expect(publishesAs(dialog)).toHaveText('EMA ribbon');
     // The guide swapped to the Python SDK surface too.
     await expect(
       dialog.locator('code', { hasText: 'from procharting import indicator, ema, plot' }),
@@ -385,6 +436,11 @@ test.describe('shared ProScript indicators', () => {
 
     // The Python compiler lives server-side, so an invalid Python source must
     // still reach the route -- the browser has nothing to reject it with.
+    await source.fill('indicator("No plot")');
+    await expect(publishesAs(dialog)).toHaveText('No plot');
+    // No declaration, no name -- and that is not an error yet, just unfinished.
+    await source.fill('plot(close)');
+    await expect(publishesAs(dialog)).toHaveText('name it: indicator("Name")');
     await source.fill('indicator("No plot")');
     catalog.publishReply = {
       status: 400,
@@ -397,7 +453,14 @@ test.describe('shared ProScript indicators', () => {
     catalog.publishReply = {
       status: 201,
       body: {
-        indicator: { createdAt: Date.now(), id: 'python-ribbon', source: PRICE_SOURCE },
+        indicator: {
+          authored_source: 'indicator("Ribbon")\nplot(close)',
+          createdAt: Date.now(),
+          id: 'python-ribbon',
+          language: 'python',
+          mine: true,
+          source: PRICE_SOURCE,
+        },
         status: 'published',
       },
     };
@@ -421,7 +484,7 @@ test.describe('shared ProScript indicators', () => {
     page,
   }) => {
     const runtimeErrors = captureRuntimeErrors(page);
-    const catalog: MockSharedCatalog = { indicators: [], postCount: 0, posts: [] };
+    const catalog: MockSharedCatalog = { edits: [], indicators: [], postCount: 0, posts: [] };
     await openApp(page, catalog);
 
     const picker = await openIndicatorPicker(page, 2);
@@ -450,10 +513,123 @@ test.describe('shared ProScript indicators', () => {
     expect(runtimeErrors, runtimeErrors.join('\n')).toEqual([]);
   });
 
+  test('labels a Python study Python and lets its author rewrite it in Python', async ({
+    page,
+  }) => {
+    const runtimeErrors = captureRuntimeErrors(page);
+    const catalog: MockSharedCatalog = {
+      catalogAuthorization: [],
+      edits: [],
+      indicators: [
+        {
+          authored_source: PYTHON_MOMENTUM_SOURCE,
+          createdAt: Date.UTC(2026, 6, 22),
+          id: 'python-momentum',
+          language: 'python',
+          mine: true,
+          source: MOMENTUM_SOURCE,
+        },
+        {
+          createdAt: Date.UTC(2026, 6, 21),
+          id: 'shared-price',
+          mine: false,
+          source: PRICE_SOURCE,
+        },
+      ],
+      postCount: 0,
+      posts: [],
+    };
+    await openApp(page, catalog);
+
+    let picker = await openIndicatorPicker(page, 2);
+    await picker.getByRole('button', { name: 'Community', exact: true }).click();
+
+    // The row says what its author wrote, not what the library stores.
+    const pythonRow = picker.getByRole('menuitemcheckbox', { name: /Community momentum/ });
+    await expect(pythonRow).toContainText('Community · Python beta · Separate pane');
+    await expect(pythonRow).toContainText('Python');
+    await expect(
+      picker.getByRole('menuitemcheckbox', { name: /Community price EMA/ }),
+    ).toContainText('Community · ProScript v1 · Price overlay');
+
+    // The pencil is offered on your own rows and on no others.
+    await expect(picker.getByRole('button', { name: 'Edit Community price EMA' })).toHaveCount(0);
+    await pythonRow.click();
+    await expect(page.getByRole('button', { name: 'Indicators, 3 active' })).toBeVisible();
+
+    // The picker stays open after a row is added, so the pencil is right there.
+    await picker.getByRole('button', { name: 'Edit Community momentum' }).click();
+
+    // It reopens in the dialect it was written in, holding the author's own source.
+    const dialog = page.getByRole('dialog', { name: 'Edit indicator' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel('Language')).toHaveValue('python');
+    const source = dialog.getByRole('textbox');
+    await expect(source).toHaveValue(PYTHON_MOMENTUM_SOURCE);
+    await expect(publishesAs(dialog)).toHaveText('Community momentum');
+
+    const editedPython = PYTHON_MOMENTUM_SOURCE.replace(
+      'Community momentum',
+      'Community momentum v2',
+    );
+    await source.fill(editedPython);
+    await expect(publishesAs(dialog)).toHaveText('Community momentum v2');
+
+    catalog.editReply = {
+      status: 200,
+      body: {
+        indicator: {
+          authored_source: editedPython,
+          createdAt: Date.UTC(2026, 6, 22),
+          id: 'python-momentum',
+          language: 'python',
+          mine: true,
+          source: RENAMED_MOMENTUM_SOURCE,
+          updatedAt: Date.UTC(2026, 6, 23),
+        },
+        status: 'updated',
+      },
+    };
+    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    expect(catalog.edits).toEqual([
+      { body: { language: 'python', source: editedPython }, id: 'python-momentum' },
+    ]);
+    // Nothing was published: an edit rewrites the row it came from.
+    expect(catalog.postCount).toBe(0);
+
+    // The chart carries a snapshot of the source, so the edit has to reach it.
+    await expect(
+      page.locator('.indicator-legend-overlay[data-visual-pane="oscillator"]', {
+        hasText: 'Community momentum v2',
+      }),
+    ).toBeVisible();
+
+    catalog.indicators[0] = {
+      authored_source: editedPython,
+      createdAt: Date.UTC(2026, 6, 22),
+      id: 'python-momentum',
+      language: 'python',
+      mine: true,
+      source: RENAMED_MOMENTUM_SOURCE,
+    };
+    picker = await openIndicatorPicker(page, 3);
+    await picker.getByRole('button', { name: 'Community', exact: true }).click();
+    await expect(
+      picker.getByRole('menuitemcheckbox', { name: /Community momentum v2/ }),
+    ).toBeVisible();
+    // Ownership comes from the bearer, so the catalog read has to carry one.
+    expect(catalog.catalogAuthorization).toContain('Bearer e2e-access-token');
+
+    expect(runtimeErrors, runtimeErrors.join('\n')).toEqual([]);
+  });
+
   test('ignores malformed records returned by the shared catalog', async ({ page }) => {
     const runtimeErrors = captureRuntimeErrors(page);
     const catalog: MockSharedCatalog = {
       indicators: [{ createdAt: Date.now(), id: 'broken', source: 'not ProScript' }],
+      edits: [],
       postCount: 0,
       posts: [],
     };

@@ -8317,3 +8317,118 @@ merged D/W/M zones per symbol, so heavier). Confirmed steady afterwards: stocks 
   `/api/scanner?assets=stocks`, and the deploy that happens to follow the bump takes the blame.
 - #429 was never cut over. It is docs-only, so prod simply kept the previous app image; the
   redeploy that carries it is the same one that carries this fix.
+# Edit a published indicator, and keep Python Python (2026-09-15)
+
+## Ask
+
+> on main page we have "publish indicator" if i make an indicator it's add to community. i need
+> be able to edit this indicator. while i post with python check all things is correct because i
+> see now proscript while i post in python. make understandable where we define the name of the
+> indicator.
+
+## What is actually wrong
+
+1. **Python authorship is erased on publish.** `app/api/indicators/route.ts` lowers Python to
+   ProScript and stores only the ProScript. The row has no language and no authored source, so
+   the picker labels a Python-authored study `ProScript` — the thing the user sees — and the
+   author can never get their Python back.
+2. **There is no edit path at all.** The table grants `select, insert` only, `creator_user_id`
+   never leaves the server, and the route has no PATCH. A published indicator is immutable.
+3. **The name is invisible until after publish.** It comes from the `indicator "Name"` /
+   `indicator("Name", ...)` declaration, and nothing in the dialog says so.
+
+## Checklist
+
+### Design (mandatory flow, design/WORKFLOW.md)
+- [x] Draw the footer name readout (`code-editor-name`) — set and unset states, both themes — in
+      `design/gallery/components/code-editor.html`.
+- [x] Draw the community row: language badge + owner-only edit control, in the same gallery page.
+- [x] Promote both into `design/DESIGN.md` (§ Code editor) before touching app CSS.
+
+### Data
+- [x] Migration `033_proscript_indicators_authoring.sql`: `language`, `authored_source`,
+      `updated_at`, constraints in the shape of `014_strategy_backtest_python.sql`, `grant update`.
+
+### API
+- [x] `POST /api/indicators` stores the authored language + source alongside the lowered ProScript.
+- [x] `GET /api/indicators` returns `language`, `authoredSource`, `updatedAt`, and a `mine` flag
+      derived from an *optional* bearer — never a raw `creator_user_id`.
+- [x] `PATCH /api/indicators/[id]`: owner-only, same compile/lower path and the same Python
+      admission gate as publish, 409 on a source-hash collision.
+
+### UI
+- [x] `lib/sharedIndicators.ts`: carry the new fields, add `updateSharedProScriptIndicator`.
+- [x] `IndicatorEditorDialog` gains an edit mode (prefilled authored buffer + language, "Save
+      changes") and a live **name readout** parsed from the declaration.
+- [x] Guide's first entry names the naming line explicitly, in both dialects.
+- [x] Picker rows read `Community · Python beta · …` for a Python study and grow an edit pencil
+      on the rows the signed-in user owns.
+- [x] Editing refreshes the catalog row *and* every active chart instance of that script.
+
+### Verify
+- [x] `npm test` (shared-indicators + the suites this touches).
+- [x] Playwright: publish-in-Python shows Python, edit round-trips, name readout tracks the buffer.
+- [x] Gallery ↔ app parity, both themes; no new hardcoded colors.
+- [x] `ARCHITECTURE.md` + Review section here.
+
+## Review
+
+**The three things that were wrong, and what each one is now.**
+
+*1 — A Python study came back labelled ProScript.* The publish route lowered Python to
+ProScript and stored only the lowering, so the row had no memory of being written in Python and
+the picker printed the storage format at the reader: `Community · ProScript v1`. The row now
+carries `language` and, for Python, `authored_source` (migration 033, in the shape
+`014_strategy_backtest_python.sql` already uses for backtests — inverted, because here it is
+`source` that must stay the ProScript every reader compiles). A CHECK keeps the pair honest in
+both directions, and `parseSharedProScriptIndicator` drops a row that claims Python and carries
+none rather than labelling it Python over a ProScript buffer. The picker now reads
+`Community · Python beta · Separate pane` with a `Python` kind.
+
+*2 — A published indicator could not be edited.* `PATCH /api/indicators/[id]` rewrites the row
+in place — it is the library entry everyone reads, so an edit updates it rather than forking a
+copy. It proves the bearer and checks `creator_user_id` *before* compiling, answers the same 404
+for "gone" and "not yours", and turns the unique-hash collision into a 409. Ownership reaches the
+browser as a boolean: `GET` takes an **optional** bearer and marks rows `mine`; `creator_user_id`
+never leaves the server. The pencil is drawn on `mine` rows only and the route checks again. The
+dialog reopens in the dialect the study was written in, holding the author's own source, and the
+save also rewrites the snapshot inside every active chart instance of that script — a renamed or
+re-paned study would otherwise leave the chart drawing the old one under the new name.
+
+*3 — Nothing said where the name comes from.* It comes from the declaration and from nowhere
+else; there is deliberately no name field, because two names for one study is one too many. The
+editor footer now reads the declaration back on every keystroke — `PUBLISHES AS EMA ribbon` — and
+when there is none it names the line to write, in the dialect the buffer is in
+(`name it: indicator("Name")`). The syntax guide's first entry was renamed to say the same thing.
+
+**What it cost elsewhere.** The footer's leading slot used to hold a static per-language sentence
+("AST-only sandbox · lowered to ProScript"). Both facts it carried are already in the dialog badge
+and the syntax guide; the name was carried nowhere, so it took the slot. The 28px edit slot is
+held open on every community row — without it the language label stepped left and right by 28px
+from row to row and stopped reading as a column (caught in the first Playwright pass, not by a
+test).
+
+**Verified.**
+- Migration applied to a scratch Postgres 15: both new constraints' `pg_get_constraintdef` output
+  matches the canonical strings the idempotency guard compares against, a re-run leaves the
+  constraint oids untouched, and all four CHECK cases behave (python-without-source and
+  proscript-with-source both rejected).
+- `npm test` — the whole 58-suite chain, exit 0; `tests/shared-indicators.test.mts` extended and
+  `tests/indicator-name.test.mts` added and wired into the chain.
+- `tests/e2e/custom-indicators.spec.ts` — 6/6, including a new edit round-trip: the pencil appears
+  only on the reader's own row, the dialog reopens in Python with the author's source, the PATCH
+  body is `{language: 'python', source}` against the row's id, nothing is published, and both the
+  picker row and the chart legend follow the rename.
+- Playwright screenshots of the picker and both dialog modes in dark and light and at 390px,
+  against the gallery drawings; the only element overlapping the mobile dialog is `NEXTJS-PORTAL`,
+  the dev-mode indicator.
+- `design-token-parity` passes; no new hardcoded colors.
+
+**Worth knowing.**
+- Dedupe still keys on the lowered ProScript, so publishing Python that lowers onto an existing
+  study returns that study — including its author's language. That is the pre-existing "this exact
+  study already exists" behaviour, not new.
+- `GET` now costs one `auth.getUser()` when a bearer is present. A signed-out read is unchanged,
+  and an expired token costs the edit pencils and nothing else.
+- Deleting a published indicator is still not a thing, so the migration grants `update` and not
+  `delete`.

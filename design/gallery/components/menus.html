@@ -67,6 +67,55 @@
     <p class="spec-note">Locked ≠ disabled. The row keeps its hover surface and stays clickable because the click is what opens the sign-in dialog; only the copy drops to the 45% disabled ink level. Never use <code>.is-disabled</code> here — pointer-events:none would swallow the prompt.</p>
   </section>
 
+  <section class="spec-section" id="community-scripts">
+    <h2>Community indicator rows — language · ownership</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item">
+        <div class="pc-menu" style="min-width: 322px;">
+          <div class="pc-script-row">
+            <button class="pc-menu-item" type="button">
+              <span class="pc-menu-check"></span>
+              <span class="pc-script-copy"><strong>Community momentum</strong><small>Community · ProScript v1 · Separate pane</small></span>
+              <span class="pc-script-kind">ProScript</span>
+            </button>
+            <span class="pc-script-slot"></span>
+          </div>
+          <div class="pc-script-row">
+            <button class="pc-menu-item" type="button">
+              <span class="pc-menu-check"></span>
+              <span class="pc-script-copy"><strong>EMA ribbon</strong><small>Community · Python beta · Price overlay</small></span>
+              <span class="pc-script-kind">Python</span>
+            </button>
+            <button class="pc-script-edit" type="button" title="Edit EMA ribbon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></button>
+          </div>
+          <div class="pc-script-row">
+            <button class="pc-menu-item is-active" type="button">
+              <span class="pc-menu-check"></span>
+              <span class="pc-script-copy"><strong>Volatility band</strong><small>Community · Python beta · Separate pane</small></span>
+              <span class="pc-script-kind">Python</span>
+            </button>
+            <button class="pc-script-edit is-hover" type="button" title="Edit Volatility band"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></button>
+          </div>
+        </div>
+        <span class="spec-tag">someone else’s · yours · yours + on the chart (pencil hover)</span>
+      </div>
+    </div>
+    <p class="spec-note">The trailing slot is the <strong>language the author wrote in</strong>, not
+      the language the row is stored as. Every published study is lowered to ProScript before it is
+      saved, so labelling a Python study <code>ProScript</code> was the storage format leaking
+      through a surface that is about authorship — the one thing the reader cannot check for
+      themselves.</p>
+    <p class="spec-note">The 28px slot is <strong>held open on every row</strong>, pencil or no
+      pencil: without it the language steps left and right by 28px from row to row and stops
+      reading as a column.</p>
+    <p class="spec-note">The pencil appears only on rows the signed-in reader published, and unlike
+      the favourite star on a built-in row it is <strong>always visible</strong>, never
+      hover-revealed: a favourite is a whim you can discover by pointing at a row, editing what the
+      whole community sees is not, and on a touch screen a hover-only control does not exist at all.
+      It sits <em>outside</em> the row button — the row adds the study to the chart, and a control
+      that does something else may not be nested inside the control that does.</p>
+  </section>
+
   <section class="spec-section" id="layout-setup">
     <h2>Layout setup — shared header palette</h2>
     <div class="spec-item">

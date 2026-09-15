@@ -114,7 +114,7 @@ fast = ema(close, 9)
 plot(fast)<span class="pc-code-caret"></span></pre>
           </div>
         </div>
-        <div class="pc-code-foot"><span>AST-only sandbox</span><span>5 lines · ⌘ ↵ to publish</span></div>
+        <div class="pc-code-foot"><span class="pc-code-name"><em>Publishes as</em><b>EMA ribbon</b></span><span>5 lines · ⌘ ↵ to publish</span></div>
       </div>
     </div>
     <p class="spec-note">The head is <strong>chrome, not content</strong>: one step off
@@ -123,6 +123,32 @@ plot(fast)<span class="pc-code-caret"></span></pre>
       trailing slot holds whatever speaks about the whole buffer — here the action that
       rewrites it, in the Publish indicator dialog its line count. An action there is the
       quiet text button, never the accent one: the accent belongs to the footer’s commit.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>code-editor-name — what the buffer publishes as (set · unset)</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item">
+        <div class="pc-density-wb" style="width: 420px;">
+          <div class="pc-code-foot"><span class="pc-code-name"><em>Publishes as</em><b>EMA ribbon</b></span><span>9 lines</span></div>
+        </div>
+        <span class="spec-caption">set — the name the community will see</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-density-wb" style="width: 420px;">
+          <div class="pc-code-foot"><span class="pc-code-name is-unset"><em>Publishes as</em><b>name it: indicator "Name"</b></span><span>9 lines</span></div>
+        </div>
+        <span class="spec-caption">unset — no declaration in the buffer yet</span>
+      </div>
+    </div>
+    <p class="spec-note">A study carries a name into a shared library, and that name is written
+      in the source — <code>indicator "EMA ribbon"</code>, or <code>indicator("EMA ribbon")</code>
+      in the Python dialect — not in a field beside it. The footer’s leading slot reads it back
+      on every keystroke so the author never has to publish to find out what everyone else will
+      call it. <strong>The label is chrome and the name is a value</strong>: Rubik micro-cap
+      against mono, the same split the head makes between “Language” and <code>ProScript</code>.
+      Unset is <strong>muted, not negative</strong> — an unnamed buffer is not yet an error, and
+      when it becomes one the diagnostic strip is what says so, on the line that is missing.</p>
   </section>
 
   <section class="spec-section">

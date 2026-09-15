@@ -1,14 +1,26 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { ChartNoAxesCombined, Plus } from 'lucide-react';
+import { ChartNoAxesCombined, Pencil, Plus } from 'lucide-react';
 
 import { Skeleton } from '@/components/ui/skeleton';
 
 import { INDICATOR_DEFINITIONS, type ActiveIndicator } from '@/lib/indicators';
-import type { SharedProScriptIndicator } from '@/lib/sharedIndicators';
+import type { IndicatorLanguage, SharedProScriptIndicator } from '@/lib/sharedIndicators';
 import { HeaderIcon } from './header-icon';
 import { LockGlyph, focusMenuItem, type MenuKey } from './toolbar-dropdown';
 
 const INDICATOR_SKELETON_ROWS = [0, 1, 2, 3, 4, 5];
+
+// The language the author wrote in, which is not the language the row is stored
+// as -- every published study is lowered to ProScript before it is saved.
+const SCRIPT_LANGUAGE_LABELS: Record<IndicatorLanguage, string> = {
+  proscript: 'ProScript v1',
+  python: 'Python beta',
+};
+
+const SCRIPT_LANGUAGE_KINDS: Record<IndicatorLanguage, string> = {
+  proscript: 'ProScript',
+  python: 'Python',
+};
 
 // Built once. `localeCompare` constructs a collator per call, and this sorts ~92 names.
 const NAME_COLLATOR = new Intl.Collator('en');
@@ -25,6 +37,8 @@ export interface IndicatorsDropdownProps {
   sharedCatalogStatus: 'loading' | 'ready' | 'error';
   onCreateIndicator: () => void;
   onAddProScriptIndicator: (script: SharedProScriptIndicator) => void;
+  /** Offered only for `script.mine` rows; the route refuses anything else. */
+  onEditProScriptIndicator: (script: SharedProScriptIndicator) => void;
   onRefreshProScriptIndicators: () => void;
   /** Account-only for signed-out visitors: the trigger prompts instead of opening. */
   locked?: boolean;
@@ -45,6 +59,7 @@ export function IndicatorsDropdown({
   sharedCatalogStatus,
   onCreateIndicator,
   onAddProScriptIndicator,
+  onEditProScriptIndicator,
   onRefreshProScriptIndicators,
   locked = false,
   onLocked,
@@ -99,7 +114,8 @@ export function IndicatorsDropdown({
             (script) =>
               normalizedQuery.length === 0 ||
               script.title.toLowerCase().includes(normalizedQuery) ||
-              script.source.toLowerCase().includes(normalizedQuery)
+              script.source.toLowerCase().includes(normalizedQuery) ||
+              script.authoredSource.toLowerCase().includes(normalizedQuery)
           )
         : [],
     [category, isOpen, normalizedQuery, savedProScriptIndicators]
@@ -354,7 +370,7 @@ export function IndicatorsDropdown({
                     {sharedCatalogStatus === 'error'
                       ? 'Open Indicators again to retry the shared catalog.'
                       : normalizedQuery.length === 0
-                        ? 'Publish a ProScript v1 indicator for everyone to use.'
+                        ? 'Publish an indicator in ProScript or Python for everyone to use.'
                         : 'Try another search or publish a new indicator.'}
                   </small>
                   <button type="button" onClick={onCreateIndicator}>
@@ -401,11 +417,34 @@ export function IndicatorsDropdown({
                       <span className="menu-item-copy">
                         <strong>{script.title}</strong>
                         <small>
-                          Community · ProScript v1 · {script.pane === 'price' ? 'Price overlay' : 'Separate pane'}
+                          Community · {SCRIPT_LANGUAGE_LABELS[script.language]} ·{' '}
+                          {script.pane === 'price' ? 'Price overlay' : 'Separate pane'}
                         </small>
                       </span>
-                      <span className="indicator-kind">ProScript</span>
+                      <span className="indicator-kind">
+                        {SCRIPT_LANGUAGE_KINDS[script.language]}
+                      </span>
                     </button>
+                    {/* Outside the row button, because the row adds the study to the
+                        chart and this does something else. Never hover-revealed: on a
+                        touch pointer a hover-only control does not exist at all. The
+                        slot is held open on every row so the language stays a column. */}
+                    {script.mine ? (
+                      <button
+                        type="button"
+                        className="indicator-edit-toggle"
+                        aria-label={`Edit ${script.title}`}
+                        title="Edit this indicator"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onEditProScriptIndicator(script);
+                        }}
+                      >
+                        <Pencil aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <span className="indicator-edit-slot" aria-hidden="true" />
+                    )}
                   </div>
                 );
               })}

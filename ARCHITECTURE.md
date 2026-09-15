@@ -3385,15 +3385,19 @@ registration remains outside the chart's current static alerts surface.
 
 ## Custom ProScript Indicators
 
-The standalone chart's Indicators picker owns the shared custom-indicator workflow. Its `Publish indicator` action requires a signed-in user and opens `app/procharts/features/indicators/components/IndicatorEditorDialog.tsx`, a focused ProScript v1 editor that validates source before `Publish and add to chart`. Published entries appear in the picker's Community category for authenticated chart users, and the catalog refreshes on initial load and whenever Indicators opens. The catalog GET boundary remains public, but the picker and its built-in/community indicator UI are account-gated; publication additionally requires a valid account session. The chart's baseline Volume study is outside that picker entitlement and remains visible but read-only to signed-out visitors.
+The standalone chart's Indicators picker owns the shared custom-indicator workflow. Its `Publish indicator` action requires a signed-in user and opens `app/procharts/features/indicators/components/IndicatorEditorDialog.tsx`, a focused ProScript v1 / Python Beta editor that validates source before `Publish and add to chart`. The same dialog is the edit surface: the pencil on a Community row the reader published reopens it as `Edit indicator`, seeded with the author's own source in the dialect they wrote it in, and commits with `Save changes`. Published entries appear in the picker's Community category for authenticated chart users, and the catalog refreshes on initial load and whenever Indicators opens. The catalog GET boundary remains public, but the picker and its built-in/community indicator UI are account-gated; publication additionally requires a valid account session. The chart's baseline Volume study is outside that picker entitlement and remains visible but read-only to signed-out visitors.
 
 `app/procharts/lib/strategy.ts` remains the single safe ProScript runtime. In addition to strategy programs, ProScript v1 now accepts a dedicated indicator program: one `indicator "Name"` declaration, optional `overlay = true|false`, bounded named-series assignments over the same expression grammar strategies use, and one to five ordered `plot <series>` statements. Indicator and strategy programs share source, line, series, lookback, bar, candle-validation, warm-up, and numeric-series behavior, while their compilers reject each other's statements. Indicator programs produce numeric plots only and retain the same no-`eval` security boundary: scripts cannot access JavaScript, DOM, network, storage, wall clock, randomness, or mutable application state.
 
 `app/procharts/lib/indicators.ts` exposes one internal `proscript` definition as the rendering adapter without adding it to the built-in `INDICATOR_DEFINITIONS` catalog. Each active custom instance stores an immutable script id, title, source, and resolved price/oscillator pane beside its normal colors and visibility. Series computation recompiles and evaluates that snapshot against the pane's current candles, then maps up to five plots into the existing line renderer and color settings. `getIndicatorPane` is the shared placement boundary for autoscale, renderer selection, oscillator sizing, and legend portals; `overlay = true` uses the price pane and `overlay = false` uses an oscillator pane. A defensive evaluation failure returns no data instead of taking down the chart.
 
-Reusable scripts are stored in `public.proscript_indicators`, created by `infra/supabase/migrations/005_proscript_indicators.sql`. Direct `anon` and `authenticated` table access is revoked: public `GET /api/indicators` reads through the server-only Supabase service role, while `POST /api/indicators` first validates a Supabase bearer token and recompiles the submitted source with the same bounded ProScript runtime. The server derives title, pane, and schema version rather than trusting client metadata. A database-generated SHA-256 source hash suppresses identical publications, each account is limited to 50 unique publications, and the API returns at most the newest 100 valid entries. The client recompiles every response and skips malformed records defensively.
+Reusable scripts are stored in `public.proscript_indicators`, created by `infra/supabase/migrations/005_proscript_indicators.sql` and extended by `033_proscript_indicators_authoring.sql` with `language`, `authored_source` and `updated_at`. Direct `anon` and `authenticated` table access is revoked: public `GET /api/indicators` reads through the server-only Supabase service role, while `POST /api/indicators` first validates a Supabase bearer token and recompiles the submitted source with the same bounded ProScript runtime. The server derives title, pane, and schema version rather than trusting client metadata. A database-generated SHA-256 source hash suppresses identical publications, each account is limited to 50 unique publications, and the API returns at most the newest 100 valid entries. The client recompiles every response and skips malformed records defensively.
 
-Active chart instances continue carrying the full source snapshot through the existing saved-layout spread/copy path, so a refreshed layout renders exactly what was added even if catalog availability changes. The retired `procharting.proscript.indicators.v1` browser key is no longer read or written; old private scripts are deliberately not auto-published because that would disclose data created under a local-only contract. Editing, deleting/moderating, importing Pine, alerts, optimization, and live execution remain separate product workflows.
+**Ownership and editing.** `PATCH /api/indicators/[id]` rewrites a published study in place: the row is the library entry everyone reads, so an edit updates it rather than forking a copy. The route proves the bearer and checks `creator_user_id` *before* it compiles anything, answers 404 for both a missing row and someone else's (an id-guesser does not get to enumerate what an account published), and turns the unique-hash collision into a 409 rather than a 503. `app/api/indicators/_lib.ts` holds everything publish and edit share — the admin client, the optional-bearer reader, and `prepareIndicatorProgram()`, which lowers Python under the same admission gate and compiles the ProScript. Ownership reaches the browser as a boolean: `GET` takes an *optional* bearer and marks each row `mine`, and `creator_user_id` never leaves the server. The picker draws its edit control on `mine` rows only, and the route checks again, because a control the browser chose not to draw is not a guard. An edit also rewrites the snapshot inside every active chart instance of that script, so a renamed or re-paned study does not leave the chart drawing the old one under the new name.
+
+Active chart instances continue carrying the full source snapshot through the existing saved-layout spread/copy path, so a refreshed layout renders exactly what was added even if catalog availability changes. The retired `procharting.proscript.indicators.v1` browser key is no longer read or written; old private scripts are deliberately not auto-published because that would disclose data created under a local-only contract. Deleting/moderating, importing Pine, alerts, optimization, and live execution remain separate product workflows.
+
+**A study is named by its declaration and by nothing else.** There is no name field beside the editor: two names for one study is one too many, and a field would have to win or lose against `indicator "Name"` on every save. The editor's footer instead reads the declaration back on every keystroke (`features/indicators/indicatorName.ts`, display only — the compiler remains the authority), so the author sees what the library will call the study while they can still change it, and an unnamed buffer is told which line to write.
 
 ## Strategy Lab and ProScript Backtesting
 
@@ -3600,14 +3604,22 @@ pane. The app reaches that route only server-side through
 `lib/indicator-python-service.ts`; the browser has no path to the compiler.
 
 **Python is authoring input, not a second stored dialect.** `POST /api/indicators`
-takes an optional `language`, lowers a Python body before it compiles anything,
-and stores the ProScript. The source hash, the row, and every reader therefore
-see one language, so a Python-authored study renders, restores, dedupes and is
-shared exactly like a hand-written one, and displaying it never depends on the
-compiler being up. The trade-off is deliberate: the original Python is not kept,
-because nothing reads it back — there is no edit flow for a published indicator,
-and the backtester keeps its Python only because a frozen run must stay
-reproducible.
+and `PATCH /api/indicators/[id]` take an optional `language`, lower a Python body
+before they compile anything, and store the ProScript. The source hash, the row,
+and every reader therefore see one language, so a Python-authored study renders,
+restores, dedupes and is shared exactly like a hand-written one, and displaying it
+never depends on the compiler being up.
+
+**Authorship is kept beside the lowering, not instead of it.** The row also
+carries `language` and, for Python, `authored_source` — the shape
+`014_strategy_backtest_python.sql` already uses for backtests, inverted: there the
+lowered ProScript needed the extra column, here it is the Python, because `source`
+must stay the ProScript every reader compiles. A CHECK keeps the pair honest
+(`python` implies a non-blank authored source; `proscript` implies none), and the
+client drops a row that claims Python and carries none rather than labelling it
+Python over a ProScript buffer. This is what lets the picker say what a study was
+written in and the editor reopen it in that dialect — without it a Python author
+saw their study labelled `ProScript` and could never read their own source back.
 
 **ProCharting documentation.** The shared user-facing documentation lives with
 the app at `/docs`; it is not a second deployment. The landing page is a neutral

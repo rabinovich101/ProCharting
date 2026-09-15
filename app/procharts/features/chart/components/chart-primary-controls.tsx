@@ -35,6 +35,7 @@ interface ChartPrimaryControlsProps {
   sharedIndicatorCatalogStatus: 'loading' | 'ready' | 'error';
   openIndicatorEditor: () => void;
   addSavedProScriptIndicator: (script: SharedProScriptIndicator) => void;
+  editProScriptIndicator: (script: SharedProScriptIndicator) => void;
   refreshSharedProScriptIndicators: () => Promise<void>;
 }
 
@@ -66,6 +67,7 @@ export function ChartPrimaryControls({
   sharedIndicatorCatalogStatus,
   openIndicatorEditor,
   addSavedProScriptIndicator,
+  editProScriptIndicator,
   refreshSharedProScriptIndicators,
 }: ChartPrimaryControlsProps) {
   return (
@@ -132,6 +134,7 @@ export function ChartPrimaryControls({
         sharedCatalogStatus={sharedIndicatorCatalogStatus}
         onCreateIndicator={openIndicatorEditor}
         onAddProScriptIndicator={addSavedProScriptIndicator}
+        onEditProScriptIndicator={editProScriptIndicator}
         onRefreshProScriptIndicators={() => {
           void refreshSharedProScriptIndicators();
         }}

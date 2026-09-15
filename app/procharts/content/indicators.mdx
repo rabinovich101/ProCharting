@@ -26,7 +26,9 @@ plot(slow)
 <Callout type="info">
   A published indicator is always ProScript. The language switch chooses what you *write*, not what
   is stored — so a study written in Python renders, restores, and is shared exactly like one typed
-  in ProScript, and readers never need the Python compiler to display it.
+  in ProScript, and readers never need the Python compiler to display it. Your Python is kept
+  beside the lowering all the same: the catalog row says `Python beta`, and reopening the study to
+  edit it gives you back the source you wrote, not the ProScript it became.
 </Callout>
 
 ## Import surface
@@ -59,8 +61,13 @@ Declares the study. Call it exactly once, before any `plot()`.
 
 | Argument  | Type and range                                                      | Meaning                                     |
 | --------- | ------------------------------------------------------------------- | ------------------------------------------- |
-| `title`   | one printable string literal, 1–80 UTF-16 code units after trimming | Name shown in the legend and the catalog     |
+| `title`   | one printable string literal, 1–80 UTF-16 code units after trimming | The study's name — the only place it is named |
 | `overlay` | `True` or `False`                                                   | `True` draws on price; `False` opens a pane |
+
+This first argument is where a study gets its name: there is no name field beside the editor, and
+what you write here is what the community catalog lists and what the chart legend shows. The
+editor's footer reads it back as you type (`PUBLISHES AS …`), so you can see the name before you
+publish rather than after.
 
 `overlay` is the only keyword `indicator()` accepts, and its value must be a boolean literal —
 booleans are rejected everywhere else in this grammar. Omitting it leaves the ProScript default.
@@ -116,6 +123,21 @@ route rather than to the language.
   above applies: 20 compiles per account per minute, 40 per address, and one compile in flight per
   account. Past those bounds, or while the compiler is saturated, the dialog reports that you should
   wait and try again — a ProScript publish is unaffected.
+
+## Editing what you published
+
+A study you published can be rewritten in place. Open **Indicators → Community**, and the rows you
+published carry a pencil; it reopens the same dialog as **Edit indicator**, in the language you
+wrote in and holding your own source. **Save changes** rewrites that catalog row — it does not
+publish a second study — and the charts already using it follow, including a rename or a move
+between the price pane and an oscillator pane.
+
+- **Only the author.** The route proves your session and checks the row's owner before it compiles
+  anything; someone else's study answers the same way a missing one does.
+- **The same validation as publishing.** Python is lowered by the same compiler under the same rate
+  limits, and the lowered ProScript must still compile as an indicator.
+- **A collision is reported, not silently merged.** If the edit lowers onto a study already in the
+  catalog, the save is refused rather than colliding with that row's hash.
 
 ## Limits and safety
 
