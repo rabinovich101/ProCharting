@@ -137,6 +137,31 @@ enter_long(crossover(fast, slow) and volume > high_volume)
 exit_long(crossunder(fast, slow))
 ```
 
+## Signal markers on price
+
+The one example here that is a **chart study**, not a strategy. It marks each crossing bar instead of
+drawing the signal as a line, which a line cannot do: an isolated point with gaps either side is not
+drawn.
+
+```python filename="cross-markers.py" copy
+from procharting import indicator, ema, crossover, crossunder, plot, plot_shape
+
+indicator("Cross markers", overlay=True)
+
+fast = ema(close, 12)
+slow = ema(close, 26)
+buy = crossover(fast, slow)
+sell = crossunder(fast, slow)
+
+plot(fast)
+plot(slow)
+plot_shape(buy, shape="triangle_up")
+plot_shape(sell, shape="triangle_down")
+```
+
+Paste it into **Publish indicator** on the chart rather than the Backtester — a study has no orders,
+and `strategy()` is rejected there on its first line.
+
 <Callout type="warning">
   Examples demonstrate syntax and engine behavior, not investment advice. Backtest results are
   sensitive to symbol selection, timeframe, requested history, costs, and the chosen date window.

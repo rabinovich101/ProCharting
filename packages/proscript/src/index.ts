@@ -319,6 +319,22 @@ interface ProScriptIndicatorPlot {
   line: number;
 }
 
+/** The marker vocabulary `plotshape` spends, mirroring `IndicatorMarker.shape`. */
+export type ProScriptShapeKind = 'triangle_up' | 'triangle_down' | 'cross';
+export type ProScriptShapePosition = 'above' | 'below';
+
+/**
+ * A `plotshape` statement. Unlike `plot`, the series is read as a condition:
+ * the marker is drawn on the bars where it is finite and non-zero, which is the
+ * same truthiness rule order rules use.
+ */
+export interface ProScriptIndicatorShape {
+  series: string;
+  shape: ProScriptShapeKind;
+  position: ProScriptShapePosition;
+  line: number;
+}
+
 export interface CompiledProScriptIndicator {
   version: 1;
   source: string;
@@ -326,6 +342,7 @@ export interface CompiledProScriptIndicator {
   pane: ProScriptIndicatorPane;
   series: SeriesDefinition[];
   plots: ProScriptIndicatorPlot[];
+  shapes: ProScriptIndicatorShape[];
 }
 
 export interface ProScriptIndicatorRunResult {
@@ -334,6 +351,13 @@ export interface ProScriptIndicatorRunResult {
   plots: Array<{
     label: string;
     values: Array<number | null>;
+  }>;
+  /** One entry per `plotshape`, already reduced to the bars that matched. */
+  shapes: Array<{
+    label: string;
+    shape: ProScriptShapeKind;
+    position: ProScriptShapePosition;
+    indexes: number[];
   }>;
 }
 
@@ -386,9 +410,18 @@ const INDICATOR_RESERVED_NAMES = new Set([
   'indicator',
   'overlay',
   'plot',
+  'plotshape',
   'true',
   'false',
 ]);
+const SHAPE_KINDS = new Set<ProScriptShapeKind>(['triangle_up', 'triangle_down', 'cross']);
+const SHAPE_POSITIONS = new Set<ProScriptShapePosition>(['above', 'below']);
+/** Where a marker sits when the statement does not say, by convention. */
+const DEFAULT_SHAPE_POSITION: Record<ProScriptShapeKind, ProScriptShapePosition> = {
+  triangle_up: 'below',
+  triangle_down: 'above',
+  cross: 'above',
+};
 const DEFAULT_SETTINGS: StrategySettings = {
   initialCapital: 10_000,
   commissionPercent: 0.1,
@@ -400,6 +433,7 @@ const MAX_SOURCE_LINES = 400;
 const MAX_SERIES = 32;
 const MAX_RULES = 16;
 const MAX_INDICATOR_PLOTS = 5;
+const MAX_INDICATOR_SHAPES = 5;
 const MAX_LOOKBACK = 2_000;
 const MAX_BARS = 100_000;
 
@@ -1053,8 +1087,10 @@ export const compileProScriptIndicator = (source: string): CompiledProScriptIndi
   const lines = readProScriptLines(source);
   const series: SeriesDefinition[] = [];
   const plots: ProScriptIndicatorPlot[] = [];
+  const shapes: ProScriptIndicatorShape[] = [];
   const knownSeries = new Set(BASE_SERIES);
   const plottedSeries = new Set<string>();
+  const shapedSeries = new Set<string>();
   let name = 'Untitled indicator';
   let declarationSeen = false;
   let overlay = true;
@@ -1124,14 +1160,61 @@ export const compileProScriptIndicator = (source: string): CompiledProScriptIndi
       return;
     }
 
+    const shape =
+      line.match(
+        /^plotshape\s+([A-Za-z_][A-Za-z0-9_]*)\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s+([A-Za-z_][A-Za-z0-9_]*))?\s*$/i,
+      ) ??
+      line.match(
+        /^plotshape\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:,\s*([A-Za-z_][A-Za-z0-9_]*)\s*)?\)\s*$/i,
+      );
+    if (shape) {
+      const seriesName = shape[1].toLowerCase();
+      const shapeKind = shape[2].toLowerCase() as ProScriptShapeKind;
+      if (!knownSeries.has(seriesName)) {
+        throw new ProScriptError(`Unknown plotshape series "${seriesName}".`, lineNumber);
+      }
+      if (!SHAPE_KINDS.has(shapeKind)) {
+        throw new ProScriptError(
+          `Unknown shape "${shape[2]}". Use triangle_up, triangle_down, or cross.`,
+          lineNumber,
+        );
+      }
+      const position = (
+        shape[3] ? shape[3].toLowerCase() : DEFAULT_SHAPE_POSITION[shapeKind]
+      ) as ProScriptShapePosition;
+      if (!SHAPE_POSITIONS.has(position)) {
+        throw new ProScriptError(
+          `Unknown position "${shape[3]}". Use above or below.`,
+          lineNumber,
+        );
+      }
+      if (shapedSeries.has(seriesName)) {
+        throw new ProScriptError(
+          `Series "${seriesName}" already has a shape.`,
+          lineNumber,
+        );
+      }
+      if (shapes.length >= MAX_INDICATOR_SHAPES) {
+        throw new ProScriptError(
+          `An indicator can draw at most ${MAX_INDICATOR_SHAPES} shapes.`,
+          lineNumber,
+        );
+      }
+      shapedSeries.add(seriesName);
+      shapes.push({ series: seriesName, shape: shapeKind, position, line: lineNumber });
+      return;
+    }
+
     throw new ProScriptError(
-      'Unknown indicator statement. Use indicator, overlay, a series definition, or plot.',
+      'Unknown indicator statement. Use indicator, overlay, a series definition, plot, or plotshape.',
       lineNumber,
     );
   });
 
   if (!declarationSeen) throw new ProScriptError('Add an indicator "Name" declaration.');
-  if (plots.length === 0) throw new ProScriptError('Add at least one plot statement.');
+  if (plots.length === 0 && shapes.length === 0) {
+    throw new ProScriptError('Add at least one plot or plotshape statement.');
+  }
 
   return {
     version: 1,
@@ -1140,6 +1223,7 @@ export const compileProScriptIndicator = (source: string): CompiledProScriptIndi
     pane: overlay ? 'price' : 'oscillator',
     series,
     plots,
+    shapes,
   };
 };
 
@@ -1688,6 +1772,18 @@ export const runProScriptIndicator = (
       label: plot.series,
       values: series[plot.series].map((value) => (Number.isFinite(value) ? value : null)),
     })),
+    // A shape series is a condition, so it is reduced here to the bars that
+    // matched rather than handed over as values. Same truthiness rule the order
+    // rules use: finite and non-zero is a hit, everything else is not.
+    shapes: program.shapes.map((shape) => {
+      const values = series[shape.series];
+      const indexes: number[] = [];
+      for (let index = 0; index < values.length; index += 1) {
+        const value = values[index];
+        if (Number.isFinite(value) && value !== 0) indexes.push(index);
+      }
+      return { label: shape.series, shape: shape.shape, position: shape.position, indexes };
+    }),
   };
 };
 

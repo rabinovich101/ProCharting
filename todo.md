@@ -8856,3 +8856,48 @@ and a constructive yes are never the same colour in the same corner of the same 
 `toIndicatorRecord()` + `readViewerUserId()`. If a published row ever shows without the `Yours` pill
 for its own author, suspect `creator_user_id` on that row (the column is `on delete set null`)
 before suspecting the client.
+
+# 2026-09-15 — plot_shape: triangle/cross markers for the indicator SDK
+
+## Task
+A signal condition could not be drawn on the chart. `plot()` is the only output an
+indicator has, and the painter strokes a line only between two adjacent finite points
+(`drawIndicatorSeriesLine`, path length > 1), so the usual "series goes NaN between
+signals" trick renders nothing at all. The marker painter already drew
+triangleUp/triangleDown/cross for built-in studies; nothing could reach it from a script.
+
+## Checklist
+- [x] `packages/proscript/src/index.ts` — `plotshape <series> <shape> [position]`, shape
+      types on the compiled program, condition reduced to matched bar indexes at run time
+- [x] `services/python-runner/python_runner/compiler.py` — `plot_shape(series, shape=,
+      position=)` in the indicator SDK surface, lowered to `plotshape`
+- [x] `app/procharts/lib/indicators.ts` — shapes to `IndicatorMarker[]` in the `proscript`
+      branch, pane-dependent anchor, colour by shape
+- [x] `features/indicators/pythonIndicator.ts` — both editor cheat sheets
+- [x] Docs: indicators, language-and-safety, sdk-reference, examples
+- [x] Tests: 11 python compiler, 6 ProScript grammar, 3 painter-chain
+- [x] ARCHITECTURE.md
+
+## Review
+`plot_shape()` marks individual bars instead of drawing a line. The series is read as a
+condition (finite and non-zero, matching the order-rule truthiness rule); the marker is
+drawn only on those bars.
+
+- Shapes: `triangle_up`, `triangle_down`, `cross`. Position defaults by convention —
+  `triangle_up` below the bar, the other two above.
+- Anchor: price pane uses the bar's low/high; an oscillator pane rides the first plotted
+  series and falls back to the zero line.
+- Colour is chosen by shape, not by statement order, so a buy is green and a sell is red
+  with no configuration. Still settings-editable.
+- Plots and shapes are capped separately at five each. A program needs at least one of
+  either, so a marker-only study with no `plot()` is valid — this relaxed the old
+  "Add at least one plot statement" error, whose message changed in both compilers.
+
+Verified on a live chart, not just in tests: seeded an EMA 12/26 cross study into the
+guest and user layout keys in localStorage (no auth, no catalog API), reloaded, and
+probed the canvas. Three `#43a047` clusters, each widening 1-2px at the top to 6-7px at
+the bottom over 5-6 rows — filled triangles pointing up, at the crossover bars.
+
+Not covered: the anchor for an oscillator study is untested against a real oscillator
+pane's autoscale. A shape whose series is an oscillator value near the pane edge may sit
+partly outside the visible band.

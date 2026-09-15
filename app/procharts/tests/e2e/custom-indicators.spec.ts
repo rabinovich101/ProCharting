@@ -450,6 +450,10 @@ test.describe('shared ProScript indicators', () => {
       dialog.locator('code', { hasText: 'from procharting import indicator, ema, plot' }),
     ).toBeVisible();
     await expect(dialog.locator('code', { hasText: 'plot(ma)' })).toBeVisible();
+    // Markers are part of the taught surface, not a hidden call.
+    await expect(
+      dialog.locator('code', { hasText: 'plot_shape(buy, shape="triangle_up")' }),
+    ).toBeVisible();
 
     // The Python compiler lives server-side, so an invalid Python source must
     // still reach the route -- the browser has nothing to reject it with.
@@ -461,10 +465,17 @@ test.describe('shared ProScript indicators', () => {
     await source.fill('indicator("No plot")');
     catalog.publishReply = {
       status: 400,
-      body: { error: { code: 'INVALID_INPUT', message: 'Add at least one plot() statement.' } },
+      body: {
+        error: {
+          code: 'INVALID_INPUT',
+          message: 'Add at least one plot() or plot_shape() statement.',
+        },
+      },
     };
     await dialog.getByRole('button', { name: 'Publish and add to chart' }).click();
-    await expect(dialog.getByRole('alert')).toContainText('Add at least one plot() statement.');
+    await expect(dialog.getByRole('alert')).toContainText(
+      'Add at least one plot() or plot_shape() statement.',
+    );
     expect(catalog.posts.at(-1)).toEqual({ language: 'python', source: 'indicator("No plot")' });
 
     catalog.publishReply = {

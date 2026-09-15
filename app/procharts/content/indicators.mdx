@@ -41,7 +41,7 @@ than a strategy. There are no orders, no risk exits, and no capital settings.
 | Declaration | `indicator`                                                      |
 | Indicators  | `sma`, `ema`, `rsi`, `rma`, `highest`, `lowest`, `atr`, `percentile` |
 | Crosses     | `crossover`, `crossunder`                                        |
-| Output      | `plot`                                                           |
+| Output      | `plot`, `plot_shape`                                             |
 
 Importing `strategy`, `enter_long`, `exit_long`, `enter_short`, `exit_short`, `stop_loss`, or
 `trailing_stop` into an indicator is rejected by name — the two SDKs are disjoint rather than
@@ -89,8 +89,8 @@ range14 = atr(14)
 See the [SDK reference](/docs/sdk-reference) for each indicator's arity and length ranges; they are
 the same functions the strategy grammar exposes. An indicator may define at most 32 series.
 
-Five names are reserved here in addition to the strategy reserved words, because the lowered
-ProScript spends them: `indicator`, `overlay`, `plot`, `true`, and `false`.
+Six names are reserved here in addition to the strategy reserved words, because the lowered
+ProScript spends them: `indicator`, `overlay`, `plot`, `plotshape`, `true`, and `false`.
 
 ## `plot()`
 
@@ -98,9 +98,61 @@ ProScript spends them: `indicator`, `overlay`, `plot`, `true`, and `false`.
 plot(ma)
 ```
 
-Draws one series. It takes a **defined series name or a built-in series**, never an inline
-expression — `plot(ema(close, 9))` is rejected, so name the series first. A study must plot at
-least one series, may plot at most five, and may not plot the same series twice.
+Draws one series as a line. It takes a **defined series name or a built-in series**, never an inline
+expression — `plot(ema(close, 9))` is rejected, so name the series first. A study may plot at most
+five series, and may not plot the same series twice.
+
+## `plot_shape()`
+
+```python
+plot_shape(series, shape="triangle_up", position="below")
+```
+
+Marks individual bars instead of drawing a line. The series is read as a **condition**, not a value:
+a marker appears on every bar where it is finite and non-zero — the same truthiness rule an order
+rule uses — and nowhere else. This is what a signal wants; `plot()` cannot express it, because an
+isolated point with gaps either side is not drawn at all.
+
+| Argument   | Accepts                                              | Meaning                                     |
+| ---------- | ---------------------------------------------------- | ------------------------------------------- |
+| series     | one positional defined or built-in series name        | The condition to mark                       |
+| `shape`    | `"triangle_up"`, `"triangle_down"`, or `"cross"`      | Required. The marker drawn on matching bars |
+| `position` | `"above"` or `"below"`                                | Optional. Which side of the bar it sits on  |
+
+`shape` and `position` are the only string literals this grammar accepts outside the `indicator()`
+title, and both must be written as literals rather than names.
+
+Omitting `position` follows the convention the shape implies: `triangle_up` sits **below** the bar,
+`triangle_down` and `cross` sit **above** it.
+
+```python
+from procharting import indicator, ema, crossover, crossunder, plot, plot_shape
+
+indicator("Cross markers", overlay=True)
+
+fast = ema(close, 12)
+slow = ema(close, 26)
+buy = crossover(fast, slow)
+sell = crossunder(fast, slow)
+
+plot(fast)
+plot(slow)
+plot_shape(buy, shape="triangle_up")
+plot_shape(sell, shape="triangle_down")
+```
+
+A study may draw at most five shapes, and may not give the same series two of them. Plots and shapes
+are counted separately, so five of each is the ceiling; a study needs at least one of either, and a
+marker-only study with no `plot()` at all is valid.
+
+**Where a marker sits.** On an overlay study the anchor is the bar itself — the low for `"below"`,
+the high for `"above"`. On an oscillator study the candle means nothing, so the marker rides the
+first plotted series at that bar, and falls back to the zero line when the study plots no lines.
+
+**Colour.** A marker is coloured by its shape rather than by its order, so a buy and a sell read
+correctly without configuration: `triangle_up` takes the study's fourth colour (green by default),
+`triangle_down` the fifth (red), and `cross` the third. All three remain editable in the indicator's
+settings.
 
 ## Publishing
 
@@ -153,6 +205,6 @@ frees the source to be published again.
 
 Everything in [Language and safety](/docs/language-and-safety) applies unchanged: source is parsed
 with Python's `ast`, never executed, and the same character, line, node, depth, lookback, and
-request bounds hold. The indicator route adds two of its own: at most five plots, and the lowered
-ProScript must compile as an indicator — a source that lowers to something else is refused rather
-than stored.
+request bounds hold. The indicator route adds three of its own: at most five plots, at most five
+shapes, and the lowered ProScript must compile as an indicator — a source that lowers to something
+else is refused rather than stored.
