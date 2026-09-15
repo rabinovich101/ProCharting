@@ -7,9 +7,13 @@ Quotes come from the existing ProCharting backend: Yahoo Finance stock/index sna
 
 ## Run
 
-Watchlist and Menu are active. Chart, Explore and Community are labeled as future
-features and disabled. Search, list selection, sorting, and quote details work
-locally; preferences reset when the app restarts.
+Watchlist, the symbol page, the Chart tab and Menu are active; Explore and Community
+are labeled as future features and disabled. A watchlist row opens the symbol page
+(quote, range row, candle or area plot with a scrub crosshair); its expand control and
+the Chart tab open the full chart, whose toolbar changes the symbol (search across the
+website's directory and the Binance catalog), the interval, the chart type and
+fullscreen. Search, list selection, sorting, and quote details work locally;
+preferences reset when the app restarts.
 
 Use Node 22.13 or newer and pnpm 10:
 
@@ -74,6 +78,7 @@ the installed ProCharting app. Store distribution is a later phase.
 
 - `app/`: application composition and native providers.
 - `features/watchlist/`: screen, metadata-only symbol catalog, validated quote adapter, foreground refresh lifecycle, search and sorting.
+- `features/chart/`: symbol page and Chart tab, range/interval resolution, pure plot geometry, candle history and symbol search adapters, the interval, search and chart-tools sheets.
 - `features/auth/`: native account screens, shared-gateway configuration, secure session lifecycle, login, signup and recovery.
 - `components/`: shared native icons, sheets, and bottom navigation.
 - `theme/`: tokens mirroring the mobile specification in `design/DESIGN.md`.

@@ -398,6 +398,7 @@
   --mobile-scrim: rgba(0, 0, 0, 0.32);
   --mobile-sheet-radius: 24px;
   --mobile-tab-radius: 14px;
+  --mobile-chip-radius: 12px;
   --mobile-tab-label-size: 17px;
   --mobile-brand-size: 16px;
   --mobile-demo-size: 9px;

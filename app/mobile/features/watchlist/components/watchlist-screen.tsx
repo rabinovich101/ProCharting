@@ -11,7 +11,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomNavigation } from '../../../components/bottom-navigation';
+import { searchResultAsset, type SymbolSearchResult } from '../../chart/api/search-api';
+import { getQuoteRequest } from '../api/watchlist-api';
 import { ChartScreen } from '../../chart/components/chart-screen';
+import { SymbolScreen } from '../../chart/components/symbol-screen';
+import { useSymbolQuote } from '../../chart/lib/use-symbol-quote';
 import { colors, layout, typography } from '../../../theme/tokens';
 import { buildWatchlistSections } from '../lib/watchlist-selectors';
 import { collectionStatus } from '../lib/quote-status';
@@ -68,9 +72,11 @@ export function WatchlistScreen({
   const [searching, setSearching] = useState(false);
   const [sort, setSort] = useState<WatchlistSort>('default');
   const [optionsOpen, setOptionsOpen] = useState(false);
-  // The charted symbol outlives its screen so the bottom bar's Chart cell can reopen it.
+  // The charted symbol outlives its screens so the bottom bar's Chart cell can reopen it.
   const [chartedSymbol, setChartedSymbol] = useState<string | null>(null);
-  const [chartOpen, setChartOpen] = useState(false);
+  // A symbol picked from search that the collection does not carry; quoted on its own.
+  const [searchedAsset, setSearchedAsset] = useState<WatchlistAsset | null>(null);
+  const [route, setRoute] = useState<'symbol' | 'chart' | null>(null);
   const account = useAccountWatchlists(userId);
   const activeList =
     account.lists.find((list) => list.id === selectedListId) ??
@@ -88,7 +94,12 @@ export function WatchlistScreen({
     account.refresh();
     quotes.refresh();
   }
-  const chartedAsset = assets.find((asset) => asset.symbol === chartedSymbol) ?? null;
+  const quotedSearch = useSymbolQuote(searchedAsset);
+  const chartedAsset =
+    assets.find((asset) => asset.symbol === chartedSymbol) ??
+    (quotedSearch && quotedSearch.symbol === chartedSymbol ? quotedSearch : null);
+  // Chart opens the last charted symbol, or the collection's first row before any was.
+  const chartTarget = chartedAsset ?? assets[0] ?? null;
   const sections = useMemo(
     () =>
       userId
@@ -123,8 +134,34 @@ export function WatchlistScreen({
   const handleAssetPress = useCallback((asset: WatchlistAsset): void => {
     Keyboard.dismiss();
     setChartedSymbol(asset.symbol);
-    setChartOpen(true);
+    setRoute('symbol');
   }, []);
+  const handleSymbolSelect = useCallback(
+    (result: SymbolSearchResult): void => {
+      const member = assets.find((asset) => {
+        const request = getQuoteRequest(asset);
+        return (
+          request !== null &&
+          request.venue === result.quoteRequest.venue &&
+          request.symbol === result.quoteRequest.symbol
+        );
+      });
+      if (member) {
+        setChartedSymbol(member.symbol);
+        return;
+      }
+      const searched = searchResultAsset(result);
+      setSearchedAsset(searched);
+      setChartedSymbol(searched.symbol);
+    },
+    [assets],
+  );
+  function handleChartPress(): void {
+    if (!chartTarget) return;
+    Keyboard.dismiss();
+    setChartedSymbol(chartTarget.symbol);
+    setRoute('chart');
+  }
   const renderAsset = useCallback(
     ({ item }: { item: WatchlistAsset }): React.JSX.Element => (
       <QuoteRow asset={item} onAssetPress={handleAssetPress} />
@@ -220,25 +257,36 @@ export function WatchlistScreen({
       />
       <BottomNavigation
         selected="Watchlist"
-        chartEnabled={chartedSymbol !== null}
+        chartEnabled={chartTarget !== null}
         onWatchlistPress={handleWatchlistPress}
-        onChartPress={() => setChartOpen(chartedSymbol !== null)}
+        onChartPress={handleChartPress}
         onMenuPress={onMenuPress}
       />
       <Modal
-        visible={chartOpen && chartedAsset !== null}
+        visible={route !== null && chartedAsset !== null}
         animationType="slide"
         presentationStyle="fullScreen"
-        onRequestClose={() => setChartOpen(false)}
+        onRequestClose={() => setRoute(null)}
       >
-        {chartOpen && chartedAsset ? (
-          <ChartScreen
+        {route === 'symbol' && chartedAsset ? (
+          <SymbolScreen
             asset={chartedAsset}
-            onBack={() => setChartOpen(false)}
+            onBack={() => setRoute(null)}
+            onOpenChart={() => setRoute('chart')}
             onMenuPress={() => {
-              setChartOpen(false);
+              setRoute(null);
               onMenuPress();
             }}
+          />
+        ) : route === 'chart' && chartedAsset ? (
+          <ChartScreen
+            asset={chartedAsset}
+            onWatchlistPress={() => setRoute(null)}
+            onMenuPress={() => {
+              setRoute(null);
+              onMenuPress();
+            }}
+            onSymbolSelect={handleSymbolSelect}
           />
         ) : null}
       </Modal>

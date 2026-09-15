@@ -19,6 +19,10 @@ export type WatchlistAsset = {
   badgeTextColor?: 'light' | 'dark';
   delayed?: boolean;
   category: 'index' | 'stock' | 'crypto' | 'etf';
+  /** Listing venue when search supplied one; the symbol page shows it instead of the kind. */
+  exchange?: string;
+  /** Unit beside the hero price; derived from the symbol when absent. */
+  unit?: string;
 };
 
 export type WatchlistSection = {

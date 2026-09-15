@@ -8668,3 +8668,113 @@ four checks pass: typecheck, lint, 74/74 node assertions, 30/30 specs in 9.5s.
 **Left alone deliberately.** `app/procharts`'s 557-assertion suite still never runs in CI;
 that is a separate gap. `expo install --check` and `pnpm export` are still not in CI either,
 and `app/mobile/README.md` now says so.
+# 2026-09-15 — Native mobile: symbol page, Chart tab and chart sheets from the TradingView recording
+
+Task: "look on this video. this another app i want you take feature that we already have in
+our project and build layout like this app take the idea. this only for mobile app
+interface. if you not sure for some feature or element leave it."
+
+The recording is TradingView's iOS app: watchlist → symbol page (hero quote, mini chart,
+range row) → Chart tab (full plot, bottom toolbar) → interval sheet, symbol search,
+drawings, Analysis hub. Only what the project already has is carried over; everything
+else (trade, news, drawings, indicators, alerts, ticks/seconds, custom intervals, adding
+to a watchlist from search) is left out.
+
+## Checklist
+
+Design flow
+- [x] Proposal `design/proposals/native-symbol-page.md`
+- [x] Gallery `design/gallery/components/native-symbol-page.html` (views: overview, chart,
+      fullscreen, interval, search, more; `states=1`; light + dark), `.pc-native-symbol-*`
+      recipes, index card
+- [x] Review vs recording frames with Playwright at 402×874
+- [x] Promote into `design/DESIGN.md` + `design/tokens.css` (`--mobile-chip-radius`), delete proposal
+
+App (`app/mobile`)
+- [x] `lib/timeframes.ts`: ranges `1D 5D 1M 3M YTD 1Y 5Y All` with per-venue bar counts;
+      intervals `1m 5m 15m 30m 1H 4H 8H 12H 1D 1W 1M`
+- [x] `lib/chart-geometry.ts`: axis side, line/area paths, previous-close rule, last-price
+      tag, crosshair lookup
+- [x] `components/candle-chart.tsx`: styles, reference rule, last-price tag, scrub responder
+- [x] `components/symbol-screen.tsx`: the symbol page (row tap destination)
+- [x] `components/chart-screen.tsx`: the Chart tab with toolbar and fullscreen
+- [x] Sheets: `interval-sheet.tsx`, `symbol-search-sheet.tsx`, `chart-tools-sheet.tsx`
+- [x] `api/search-api.ts` + `lib/use-symbol-search.ts` (`/api/symbols/search`, `/api/binance/tickers`)
+- [x] `lib/use-symbol-quote.ts` for a searched symbol outside the collection
+- [x] `watchlist-screen.tsx`: symbol → chart navigation, Chart tab always live
+- [x] `metro.config.cjs`: allow the two search GETs
+- [x] Icons: expand, collapse, candles, line, area, sliders
+
+Verification
+- [x] Node tests: timeframes, geometry, search API
+- [x] Playwright specs updated/added; typecheck, lint
+- [x] App ↔ gallery screenshots compared
+- [x] iOS simulator Release build screenshot
+- [x] ARCHITECTURE.md, README, docs/mobile-architecture.md
+- [x] Commit, push, PR; clean screenshots
+
+## Review
+
+**What the recording gave, and what was taken.** TradingView's flow is row → symbol page →
+Chart tab → sheets. That structure is now the native app's: `symbol-screen.tsx` is the row's
+destination (identity, hero quote with unit, labelled range return, left-axis plot with the
+previous close ruled and a scrub tooltip, range row, expand control); `chart-screen.tsx` is
+the Chart tab (full plot, legend, last-price tag, toolbar `SYMBOL · INTERVAL · ⋯ · ⛶`,
+fullscreen); the toolbar opens the interval sheet, symbol search and a chart-tools sheet
+holding chart type and the symbol's own sheets. Everything the app had no feature for was
+left out rather than drawn dead: trade, news, drawings, indicators, alerts, compare, replay,
+layouts, templates, financials, ticks/seconds/ranges, custom intervals, favourites,
+add-to-watchlist from search.
+
+**Ranges are per venue.** One `limit` cannot serve both venues: a stock's day is 78
+five-minute bars and a pair's is 288. `resolveRange(id, venue)` carries both, and YTD counts
+calendar days since 1 January (weekdays scaled 252/261 for a stock). The eleven sheet
+intervals are exactly the set `/api/stocks` and `/api/binance` both accept — verified
+against production for `1M`, `1w`, `8h`, `12h`, `1m` and `^GSPC` before being listed.
+
+**The header is still the quote.** The 2026-09-15 chart screen's rule stands; the recording
+adds a second, derived line and so does this: the range return from first open to last
+close, labelled *past month* etc., and absent on 1D where it would restate the quote.
+
+**Search reuses the website's routes.** `/api/symbols/search` for stocks and indices, the
+Binance catalog from `/api/binance/tickers` filtered on the device (1,366 pairs, one fetch
+per app session). A result the collection already carries charts that row — matched through
+`getQuoteRequest`, so `^GSPC` finds SPX; anything else is quoted on its own by
+`use-symbol-quote.ts`. BABA turned out to be a seed row, which is why the e2e for "a symbol
+the watchlist lacks" charts SHOP.
+
+**Found on the way.**
+- `react-native-svg` text on the web inherits no font and rendered the browser's serif on
+  every axis label; the old chart screen had this too and its parity claim never noticed. The
+  labels now name the platform stack on the web only (`chartLayout.axisFontFamily`).
+- The gallery's fixed two-decimal axis disagreed with the app's range-driven precision; the
+  gallery now follows the app.
+- Node's strip-types runner cannot resolve an extensionless value import, so
+  `quote-presentation.ts` imports `getQuoteRequest` with its `.ts` extension; type-only
+  imports elsewhere never hit this.
+- A searched symbol briefly left `chartedAsset` null while its quote hook caught up, which
+  would have blinked the modal; the hook answers the new identity synchronously.
+- A fresh worktree's `pod install` dies in `unicode_normalize` without `LANG=en_US.UTF-8`.
+
+**Verified.**
+- Design flow: proposal → gallery (`?view=overview|chart|fullscreen|interval|search|more`,
+  `?states=1`, light + dark) → Playwright captures beside the recording's frames → promoted
+  into `DESIGN.md` (frontmatter + prose) and `tokens.css` (`--mobile-chip-radius`) → proposal
+  deleted. Grep gate: no raw color in the new recipes or app files.
+- `pnpm typecheck`, `pnpm lint`, 97 node tests (16 new: timeframes, search API, quote
+  presentation; geometry extended for axis side, line/area, reference, tag, finger lookup),
+  37 Playwright specs (14 chart specs rewritten/added: ranges, style toggle, scrub, Chart tab,
+  interval sheet, chart tools, search, fullscreen, live Chart cell, 320/402/430 fit).
+- App ↔ gallery at 402×874 with the gallery's own sample series: plot 402×563 / 402×749,
+  range row and toolbar 52px, 44px targets, five grid lines, nine axis labels, one tag, no
+  document overflow, no console errors; composites reviewed view by view.
+- iOS 26 simulator, Release build with the embedded bundle against production: symbol page
+  (BABA 109.43 USD +0.20 +0.18% today, −3.14 −2.79% past 3 months, previous-close rule, 66
+  daily candles 12 Jun–15 Sep) and Chart tab (legend 109.39 +0.16, 150 daily bars, 109.38
+  tag). Reached by temporarily booting into each route — no tap path exists on this machine
+  (see the native-mobile-verification note) — and reverted before commit. The first simulator
+  carried a stale "Open in Expo Go?" alert that also parks the quote loop (AppState inactive);
+  a second, clean device was booted for the captures.
+
+**Not done.** Adding a searched symbol to a watchlist (no native membership editing yet);
+dark theme stays a design reference; `expo install --check` and `pnpm export` were not run.

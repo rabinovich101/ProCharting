@@ -35,6 +35,8 @@ export const layout = {
   touch: 44,
   icon: 24,
   sheetRadius: 24,
+  /** Corner of every sheet chip, tile, range pill and toolbar target. */
+  chipRadius: 12,
   disabledOpacity: 0.45,
 } as const;
 
@@ -43,4 +45,5 @@ export const typography = {
   detail: 15,
   caption: 12,
   group: 14,
+  sheetTitle: 20,
 } as const;

@@ -65,6 +65,7 @@ mobile-layout:
   radius-pill: 9999px
   sheet-radius: 24px
   tab-radius: 14px
+  chip-radius: 12px
   tab-label-size: 17px
   brand-size: 16px
   demo-size: 9px
@@ -399,6 +400,87 @@ components:
     outline: "2px {mobile-colors-light.focus}"
   native-chart-timeframe-disabled:
     opacity: 0.45
+  native-symbol-page:
+    scope: "React Native symbol page opened from a watchlist row; light first; 2026-09-15 recording"
+    anatomy: "Safe area · 48px top bar with 44px Back and 44px overflow · identity row (36px badge, 18/600 name, 15 muted SYMBOL · kind, 8px session dot) · quote block (32/600 tabular price + 15/600 muted unit, 18/600 change + 15 muted suffix, 15/500 range return) · flexible plot · 52px range row · 52px bottom bar + safe area"
+    plot: "Left 56px price gutter with labels at the 16px inset; 20px time axis; dashed 4-4 muted previous-close rule; crosshair with a 12px tabular tooltip card (1px divider border, 8px radius, 8px from the top, 16px from the near side); 44px circular style toggle over the plot, 16px from the right and 8px above the time axis"
+    ranges: "1D 5D 1M 3M YTD 1Y 5Y All → 5m 30m 1d 1d 1d 1d 1w 1M; bars per venue: 78/288, 65/240, 22/30, 66/90, calendar, 252/365, 260/260, 240/240"
+    reference: "gallery/components/native-symbol-page.html"
+  native-symbol-range:
+    fill: "{mobile-colors-light.background}"
+    ink: "{mobile-colors-light.muted}"
+    rounded: "{mobile-layout.chip-radius}"
+    typography: "15px/600"
+    minHeight: 36px
+    padding: 0 9px
+  native-symbol-range-hover:
+    fill: "{mobile-colors-light.selected}"
+    ink: "{mobile-colors-light.foreground}"
+  native-symbol-range-active:
+    fill: "{mobile-colors-light.selected}"
+    ink: "{mobile-colors-light.foreground}"
+  native-symbol-range-focused:
+    outline: "2px {mobile-colors-light.focus}"
+  native-symbol-range-disabled:
+    opacity: 0.45
+  native-symbol-chart:
+    scope: "React Native Chart tab; the plot runs to every edge"
+    anatomy: "Safe area · plot with right 56px price gutter and 20px time axis · 52px toolbar (18/600 symbol, 18/500 interval, 44px tools and fullscreen targets, hairline top) · 52px bottom bar, hidden in fullscreen"
+    legend: "8px inset over the plot: 14/600 SYMBOL · INTERVAL with a muted dot, 14/500 tabular quote in the direction color, or the scrubbed bar's O H L C"
+    lastPrice: "18px tag in the gutter, 3px radius, direction fill with background ink, 12/600 tabular; 1-3 dotted rule in the same color across the plot"
+    lineStyles: "1.5px close polyline in the drawn range's direction color; area adds that color at 12% fill opacity"
+    reference: "gallery/components/native-symbol-page.html?view=chart"
+  native-symbol-tool:
+    fill: "{mobile-colors-light.background}"
+    ink: "{mobile-colors-light.foreground}"
+    rounded: "{mobile-layout.chip-radius}"
+    typography: "18px/500; the symbol at 600"
+    minHeight: 44px
+    padding: 0 12px
+  native-symbol-tool-hover:
+    fill: "{mobile-colors-light.selected}"
+  native-symbol-tool-focused:
+    outline: "2px {mobile-colors-light.focus}"
+  native-symbol-sheet:
+    anatomy: "Bottom-aligned modal, 24px upper corners, 36×4 divider handle, 52px header with a 20/600 title and 44px close, 16px inset, 80% maximum height; the search variant is full height with a 48px bar holding a 44px field (10px radius, selected fill, 18px glyph, 15px text) and a 15/600 Close text action, then the 52px All/Stocks/Crypto tab row on the watchlist tab recipe"
+    scrim: "{mobile-colors-light.scrim}"
+    caption: "12/600 uppercase muted, 0.4px tracking, 16px above and 8px below"
+    reference: "gallery/components/native-symbol-page.html?view=interval|search|more"
+  native-symbol-chip:
+    fill: "{mobile-colors-light.selected}"
+    ink: "{mobile-colors-light.foreground}"
+    rounded: "{mobile-layout.chip-radius}"
+    typography: "15px/600"
+    minHeight: 44px
+    minWidth: 44px
+    padding: 0 14px
+    gap: 8px
+  native-symbol-chip-hover:
+    fill: "{mobile-colors-light.divider}"
+  native-symbol-chip-active:
+    fill: "{mobile-colors-light.icon}"
+    ink: "{mobile-colors-light.background}"
+  native-symbol-chip-focused:
+    outline: "2px {mobile-colors-light.focus}"
+  native-symbol-chip-disabled:
+    opacity: 0.45
+  native-symbol-tile:
+    fill: "{mobile-colors-light.selected}"
+    ink: "{mobile-colors-light.foreground}"
+    rounded: "{mobile-layout.chip-radius}"
+    anatomy: "Three per row, 8px gap, 84px minimum, 24px glyph over a 12/500 centred label"
+  native-symbol-tile-hover:
+    fill: "{mobile-colors-light.divider}"
+  native-symbol-tile-active:
+    fill: "{mobile-colors-light.icon}"
+    ink: "{mobile-colors-light.background}"
+  native-symbol-tile-focused:
+    outline: "2px {mobile-colors-light.focus}"
+  native-symbol-tile-disabled:
+    opacity: 0.45
+  native-symbol-result:
+    anatomy: "Watchlist row anatomy: 36px badge, 18/500 symbol over 15 muted name, right-aligned 15 exchange over 12 muted kind, 60px minimum, hairline divider"
+    messages: "15px muted centred with 40px vertical padding: Type a symbol or company name. / Searching… / No symbols found. / Search unavailable. Check your connection and try again."
   button-toolbar:
     backgroundColor: "color-mix(in srgb, {colors.surface-1} 18%, transparent)"
     textColor: "color-mix(in srgb, {colors.text-muted} 84%, {colors.text-strong})"
@@ -3424,6 +3506,92 @@ timeframe state captured in the states panel. The implementation was then
 measured against those same numbers — plot 402×633, five grid lines, nine axis
 labels, no overflow — and run on an iOS 26.4 simulator against live market data.
 
+
+## Native app symbol page, Chart tab and chart sheets
+
+The 2026-09-15 recording of TradingView's iOS app supplies the layout; the content
+is only what the native app already has. A watchlist row opens the **symbol page**;
+its expand control and the bottom bar's **Chart** cell open the **Chart tab**; the
+Chart tab's toolbar opens three sheets. Trade, news, drawings, indicators, alerts,
+compare, replay, layouts, templates, financials, ticks and seconds are not drawn
+because nothing behind them exists in the app. The gallery reference is
+`gallery/components/native-symbol-page.html` (`?view=overview|chart|fullscreen|interval|search|more`,
+`?range=`, `?style=candles|line|area`, `?scrub=1`, `?states=1`, `?theme=dark`); its
+`drawChart` is the reference geometry for both plots.
+
+- **Symbol page.** The 48px top bar keeps the chart screen's 44px **Back** and
+  overflow targets; the overflow still opens the quote-details sheet. Below it the
+  identity row is the watchlist row's badge beside the full name at 18/600 and a
+  15px muted listing line `SYMBOL · Stock|Index|ETF|Crypto` ending in an 8px session
+  dot — positive while the market is in its regular session, muted otherwise. The
+  quote block stacks the 32/600 tabular price with its 15/600 muted unit (`USD`, or
+  the pair's quote asset), the 18/600 quote change with a 15px muted suffix
+  (**today** for stocks, **24h** for a Binance pair, since that change is rolling),
+  and a 15/500 **range return** computed from the drawn series and labelled for it:
+  *past 5 days, past month, past 3 months, year to date, past year, past 5 years,
+  all time*. The hero numbers stay the quote; the range line is the only derived
+  figure and it says what it measures. Nothing is shown for 1D, where it would
+  restate the quote.
+- **The plot** keeps the chart screen's geometry but moves the 56px price gutter to
+  the **left**, labels at the 16px inset, as the recording does. A dashed 4-4 muted
+  rule marks the previous close (quote price minus quote change) when it falls
+  inside the drawn range. Dragging a finger across the plot shows a dashed
+  crosshair on the nearest candle and a 12px tabular tooltip card — O/H/L/C, the
+  bar's change, its date or time — anchored 8px from the top on the side away from
+  the finger. A 44px circular style toggle sits over the plot 16px from the right
+  and 8px above the time axis, switching candles and area.
+- **Range row, 52px:** `1D 5D 1M 3M YTD 1Y 5Y All` as 36px pills at 15/600 on the
+  chip radius, muted at rest and `selected`-filled when chosen, then a 44px expand
+  target at the far end that opens the Chart tab. Ranges resolve to 5m, 30m, 1d,
+  1d, 1d, 1d, 1w and 1M, with bar counts per venue — a stock's day is 78 five-minute
+  bars and a pair's is 288 — and **YTD** counts calendar days since 1 January.
+- **Chart tab.** No header: the plot takes the whole height above a 52px toolbar,
+  right gutter as before, and a legend 8px in from the corner reading
+  `SYMBOL · INTERVAL` at 14/600 over the quote at 14/500 in its direction color;
+  while scrubbing, the second line becomes the touched bar's O H L C. The last
+  close carries an 18px tag in the gutter — direction fill, background ink, 12/600
+  tabular — and a 1-3 dotted rule across the plot in the same color. The toolbar
+  holds the symbol at 18/600 (opens search), the interval at 18/500 (opens the
+  interval sheet), then 44px **tools** and **fullscreen** targets. Fullscreen hides
+  the bottom bar and swaps the glyph for the collapse arrows; the toolbar stays.
+  The Chart cell in the bottom bar is live from the start and opens the last
+  charted symbol, or the first row of the active collection.
+- **Line and area** draw the close polyline at 1.5px in the drawn range's direction
+  color — teal when the last close is above the first open, red below — and area
+  fills under it with that color at 12% opacity. An opacity of an existing token,
+  not a new color.
+- **Sheets** share the watchlist sheet's shell: 24px upper corners, a 36×4 handle,
+  a 52px header with the 20/600 title and a 44px close. Chips are 44px tall on the
+  chip radius at 15/600 with an 8px gap, `selected`-filled at rest, `divider` on
+  hover and `icon`-filled with background ink when chosen — the account menu's
+  primary recipe, which is also what the recording does. Group captions are 12/600
+  uppercase muted. Tiles are the same chip in a three-column grid, 84px tall, with
+  a 24px glyph over a 12/500 label.
+  - **Interval sheet:** *Date range* chips in a horizontal row (the eight ranges),
+    then *Interval* in three groups — Minutes `1m 5m 15m 30m`, Hours `1H 4H 8H 12H`,
+    Days `1D 1W 1M`. That is exactly the set both history endpoints accept; ticks,
+    seconds, ranges, custom intervals and favourites have nothing to back them.
+  - **Search sheet:** full height, a 44px field at 10px radius on the `selected`
+    fill with a Close text action, an `All / Stocks / Crypto` tab row on the
+    watchlist tab recipe, and result rows on the watchlist row anatomy — badge,
+    18/500 symbol over the 15px muted name, right-aligned exchange over a 12px
+    muted kind. Idle, searching, empty and unavailable states are 15px muted
+    copy centred in the list. Stocks and indices come from `/api/symbols/search`,
+    pairs from the Binance catalog filtered on the device. A result charts the
+    symbol; adding it to a watchlist is not offered because the native app has
+    no membership editing yet.
+  - **Chart tools sheet** (the recording's *Analysis hub*, holding what exists):
+    a *Chart type* tile group — Candles, Line, Area — and a *Symbol* group with
+    Symbol details, Change symbol and Interval.
+- Hover, selection, focus and disabled follow the native grammar: `selected` for
+  hover on the plain pills and toolbar, `divider` on the filled chips, a 2px
+  `focus` inset outline on keyboard-capable previews, 45% opacity when disabled.
+
+One token was added: `chip-radius: 12px`, the corner of every sheet chip, tile,
+range pill and toolbar target. Reviewed with Playwright at 402×874 against the
+recording's frames, light and dark: no document overflow in any view, 48/52/52 bar
+heights, 44px targets, five grid lines and nine axis labels on the symbol page, one
+last-price tag on the Chart tab.
 
 ## Native account menu
 

@@ -73,7 +73,8 @@ test('Watchlist opens first and Menu is available alongside future destinations'
   for (const name of ['Stocks list', 'Crypto list', 'ETFs list']) {
     await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
   }
-  await expect(page.getByRole('tab', { name: 'Chart, coming later' })).toBeDisabled();
+  // Chart is live from the start: it opens the collection's first row until a symbol is charted.
+  await expect(page.getByRole('tab', { name: 'Chart', exact: true })).toBeEnabled();
   await expect(page.getByRole('tab', { name: 'Explore, coming later' })).toBeDisabled();
   await expect(page.getByRole('tab', { name: 'Menu', exact: true })).toBeEnabled();
   expect(errors).toEqual([]);
@@ -112,16 +113,16 @@ test('the one collection carries every market, and sorting and quote details wor
   // Sorting reorders within each group, so the market group still leads the collection.
   await expect(page.getByTestId('quote-row').first()).toHaveAttribute('aria-label', /^DJI,/);
   await expect(page.getByRole('button', { name: /^MSFT,/ })).toBeVisible();
-  // A row now opens the chart; its quote details moved behind the chart's overflow control.
+  // A row opens the symbol page; its quote details sit behind the page's overflow control.
   await page.getByRole('button', { name: /^AAPL,/ }).click();
-  await expect(page.getByTestId('chart-screen')).toBeVisible();
-  await expect(page.getByTestId('chart-title')).toHaveText('AAPL');
-  await page.getByTestId('chart-details').click();
+  await expect(page.getByTestId('symbol-screen')).toBeVisible();
+  await expect(page.getByTestId('symbol-ticker')).toHaveText('AAPL');
+  await page.getByTestId('symbol-details').click();
   await expect(page.getByText('212.34', { exact: true }).last()).toBeVisible();
   await expect(page.getByText('Yahoo Finance via ProCharting')).toBeVisible();
   await expect(page.getByText('Prices may be delayed.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close quote details' }).click();
-  await page.getByTestId('chart-back').click();
+  await page.getByTestId('symbol-back').click();
   await expect(page.getByTestId('watchlist-screen')).toBeVisible();
 });
 
@@ -197,8 +198,8 @@ test('keeps successful prices marked stale on failure and updates the open chart
   await expect(page.getByRole('button', { name: /^AAPL,/ })).toContainText('Stale');
   await expect(page.getByRole('button', { name: /^AAPL,/ })).toContainText('212.34');
   await page.getByRole('button', { name: /^AAPL,/ }).click();
-  await expect(page.getByTestId('chart-price')).toHaveText('212.34');
-  await page.getByTestId('chart-details').click();
+  await expect(page.getByTestId('symbol-price')).toHaveText('212.34');
+  await page.getByTestId('symbol-details').click();
   await expect(page.getByText('Last received quote · Stale')).toBeVisible();
   await page.getByRole('button', { name: 'Close quote details' }).click();
   await page.route('**/api/stocks/snapshots?**', (route) =>
@@ -215,8 +216,8 @@ test('keeps successful prices marked stale on failure and updates the open chart
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  await expect(page.getByTestId('chart-price')).toHaveText('215.67');
-  await page.getByTestId('chart-details').click();
+  await expect(page.getByTestId('symbol-price')).toHaveText('215.67');
+  await page.getByTestId('symbol-details').click();
   await expect(page.getByText('Last received quote · Stale')).toHaveCount(0);
   await expect(page.getByText('215.67', { exact: true }).last()).toBeVisible();
 });
