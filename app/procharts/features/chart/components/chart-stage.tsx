@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronLeft, ChevronRight, Minus, Plus, RotateCcw, Settings } from 'lucide-react';
-import type { CompiledProScriptIndicator } from '@/lib/strategy';
+import type { PublishIndicatorRequest } from '@/lib/sharedIndicators';
 import type { ActiveIndicator } from '@/lib/indicators';
 import {
   PRICE_PANE_STACK_ID,
@@ -241,7 +241,7 @@ interface ChartStageProps<TPane extends ChartStagePane> {
   renderReplayToolbar: () => ReactNode;
   renderWidgetbar: () => ReactNode;
   resetView: (paneIndex?: number) => void;
-  saveProScriptIndicator: (program: CompiledProScriptIndicator) => Promise<void>;
+  saveProScriptIndicator: (program: PublishIndicatorRequest) => Promise<void>;
   scaleSettingsMenuPlacement: ChartStageFloatingMenuPlacement | null;
   scaleSettingsMenuRefs: RefObject<(HTMLDivElement | null)[]>;
   scaleSettingsPaneIndex: number | null;

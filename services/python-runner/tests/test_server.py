@@ -23,6 +23,11 @@ VALID_SOURCE = """from procharting import strategy, enter_long
 strategy("HTTP")
 enter_long(close > open)"""
 
+VALID_INDICATOR_SOURCE = """from procharting import indicator, ema, plot
+indicator("HTTP ribbon", overlay=True)
+fast = ema(close, 9)
+plot(fast)"""
+
 
 class ServerTests(unittest.TestCase):
     @classmethod
@@ -419,6 +424,61 @@ class ServerTests(unittest.TestCase):
                 break
             chunks.append(chunk)
         return b"".join(chunks)
+
+
+    def test_indicator_route_lowers_an_indicator(self) -> None:
+        payload = json.dumps({"source": VALID_INDICATOR_SOURCE}).encode()
+        status, headers, body = self.request(
+            "POST", "/compile/indicator", payload, {"Content-Type": "application/json"}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["content-type"], "application/json; charset=utf-8")
+        self.assertEqual(body["runtimeVersion"], "python-ast-v1")
+        self.assertIn('indicator "HTTP ribbon"', body["proscriptSource"])
+        self.assertIn("plot fast", body["proscriptSource"])
+
+    def test_routes_do_not_accept_each_other_s_program(self) -> None:
+        strategy_on_indicator_route = self.request(
+            "POST",
+            "/compile/indicator",
+            json.dumps({"source": VALID_SOURCE}).encode(),
+            {"Content-Type": "application/json"},
+        )
+        self.assertEqual(strategy_on_indicator_route[0], 400)
+
+        indicator_on_strategy_route = self.request(
+            "POST",
+            "/compile",
+            json.dumps({"source": VALID_INDICATOR_SOURCE}).encode(),
+            {"Content-Type": "application/json"},
+        )
+        self.assertEqual(indicator_on_strategy_route[0], 400)
+
+    def test_indicator_route_rejects_a_get(self) -> None:
+        status, headers, body = self.request("GET", "/compile/indicator")
+        self.assertEqual(status, 405)
+        self.assertEqual(headers["allow"], "POST")
+        self.assertEqual(body["error"], "Method not allowed.")
+
+    def test_indicator_route_keeps_the_single_field_body_schema(self) -> None:
+        payload = json.dumps(
+            {"source": VALID_INDICATOR_SOURCE, "program": "indicator"}
+        ).encode()
+        status, _, body = self.request(
+            "POST", "/compile/indicator", payload, {"Content-Type": "application/json"}
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("exactly one", str(body["error"]))
+
+    def test_unknown_compile_subpath_is_not_found(self) -> None:
+        status, _, body = self.request(
+            "POST",
+            "/compile/strategy",
+            json.dumps({"source": VALID_SOURCE}).encode(),
+            {"Content-Type": "application/json"},
+        )
+        self.assertEqual(status, 404)
+        self.assertEqual(body["error"], "Not found.")
 
 
 if __name__ == "__main__":

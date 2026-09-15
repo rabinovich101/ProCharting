@@ -3,14 +3,19 @@ import { createClient } from '@supabase/supabase-js';
 import { NextResponse, type NextRequest } from 'next/server';
 import {
   SHARED_PROSCRIPT_INDICATOR_LIMIT,
+  isIndicatorLanguage,
   parseSharedProScriptIndicator,
+  type IndicatorLanguage,
 } from '@/lib/sharedIndicators';
+import { compilePythonIndicator } from '@/lib/indicator-python-service';
 import {
   ProScriptError,
   compileProScriptIndicator,
   type CompiledProScriptIndicator,
 } from '@/lib/strategy';
 import { apiErrorResponse } from '@/lib/api-error';
+import { distributedAdmission } from '@/lib/distributed-admission';
+import { trustedClientAddress } from '@/lib/trusted-client-address';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,12 +26,21 @@ interface IndicatorServiceConfig {
 }
 
 interface PublishIndicatorPayload {
+  language?: unknown;
   source?: unknown;
 }
 
 const INDICATOR_CLIENT_INFO = 'procharting-shared-indicators';
 const INDICATOR_SELECT = 'id, source, created_at';
 const MAX_PUBLISHED_INDICATORS_PER_USER = 50;
+// The Python branch reaches a compute backend before the per-user publish cap can
+// apply, so it carries its own bound (rate-limiting.md 1, 3.2). The runner sheds
+// at four concurrent compiles and market-data at two; this keeps one account from
+// being the reason either of them starts shedding.
+const PYTHON_COMPILE_WINDOW_MS = 60_000;
+const MAX_PYTHON_COMPILES_PER_USER_WINDOW = 20;
+const MAX_PYTHON_COMPILES_PER_IP_WINDOW = 40;
+const PYTHON_COMPILE_LEASE_MS = 30_000;
 
 const getFirstEnv = (...names: string[]): string | null => {
   for (const name of names) {
@@ -117,12 +131,57 @@ export async function POST(request: NextRequest) {
   }
 
   if (typeof payload.source !== 'string') {
-    return noStoreError('ProScript source is required.', 400);
+    return noStoreError('Indicator source is required.', 400);
+  }
+  const language: IndicatorLanguage = isIndicatorLanguage(payload.language)
+    ? payload.language
+    : 'proscript';
+
+  // Python is authoring input, not a second stored dialect: it is lowered to
+  // ProScript here and everything downstream -- the hash, the row, every reader
+  // -- sees one language. The lowering runs in the AST-only compiler behind
+  // market-data, never in this process.
+  let proscriptSource = payload.source;
+  if (language === 'python') {
+    const ip = trustedClientAddress(request.headers);
+    const admission = await distributedAdmission.acquire({
+      group: 'indicator-python-compile',
+      leaseTtlMs: PYTHON_COMPILE_LEASE_MS,
+      rates: [
+        {
+          identity: userResult.user.id,
+          limit: MAX_PYTHON_COMPILES_PER_USER_WINDOW,
+          scope: 'user',
+          windowMs: PYTHON_COMPILE_WINDOW_MS,
+        },
+        {
+          identity: ip,
+          limit: MAX_PYTHON_COMPILES_PER_IP_WINDOW,
+          scope: 'ip',
+          windowMs: PYTHON_COMPILE_WINDOW_MS,
+        },
+      ],
+      concurrency: [{ identity: userResult.user.id, limit: 1, scope: 'user' }],
+    });
+    if (admission.status !== 'acquired') {
+      return admission.status === 'unavailable'
+        ? noStoreError('Python indicator compilation is temporarily unavailable.', 503)
+        : noStoreError('Too many Python compiles. Wait a minute and try again.', 429);
+    }
+
+    try {
+      const lowered = await compilePythonIndicator(payload.source, request.signal);
+      if (lowered.status === 'invalid') return noStoreError(lowered.message, 400);
+      if (lowered.status === 'unavailable') return noStoreError(lowered.message, 503);
+      proscriptSource = lowered.proscriptSource;
+    } finally {
+      await admission.release();
+    }
   }
 
   let program: CompiledProScriptIndicator;
   try {
-    program = compileProScriptIndicator(payload.source);
+    program = compileProScriptIndicator(proscriptSource);
   } catch (error) {
     return noStoreError(error instanceof ProScriptError ? error.message : 'The indicator could not be compiled.', 400);
   }

@@ -41,7 +41,7 @@ const worker = new BacktestWorker(db, {
   retentionMs: config.backtestRetentionDays * 24 * 60 * 60 * 1_000,
   cleanupIntervalMs: config.backtestCleanupIntervalMs,
 });
-const server = createServer(db, { backtests, proscriptScreens });
+const server = createServer(db, { backtests, indicators: pythonCompiler, proscriptScreens });
 
 if (config.backtestWorkerEnabled) worker.start();
 

@@ -8,8 +8,14 @@ import {
   BACKTEST_CREATE_MAX_BODY_BYTES,
   CANDLE_BATCH_MAX_BODY_BYTES,
   CANDLE_BATCH_MAX_SYMBOLS,
+  INDICATOR_COMPILE_MAX_BODY_BYTES,
   createServer,
 } from '../src/server.ts';
+import {
+  PythonRunnerUnavailableError,
+  PythonStrategyValidationError,
+  type PythonIndicatorCompiler,
+} from '../src/python-runner.ts';
 import { settledCandleBatchEndTime } from '../src/candle-batch-settlement.ts';
 import {
   BacktestCapacityError,
@@ -1308,4 +1314,140 @@ test('the ProScript screen route is bounded, read-only JSON with validation erro
       server.close((error) => (error ? reject(error) : resolve()));
     });
   }
+});
+
+const withServer = async (
+  options: Parameters<typeof createServer>[1],
+  run: (origin: string) => Promise<void>,
+): Promise<void> => {
+  const db = { query: async () => ({ rowCount: 0, rows: [] }) } as unknown as Db;
+  const server = createServer(db, options);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    await run(`http://127.0.0.1:${address.port}`);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+};
+
+test('indicator compile returns the lowered ProScript with its title and pane', async () => {
+  let received: string | null = null;
+  const indicators: PythonIndicatorCompiler = {
+    compileIndicator: async (source) => {
+      received = source;
+      return {
+        version: 1,
+        source: 'indicator "Ribbon"\noverlay = true\nfast = ema(close, 9)\nplot fast',
+        title: 'Ribbon',
+        pane: 'price',
+        series: [],
+        plots: [],
+      };
+    },
+  };
+
+  await withServer({ indicators }, async (origin) => {
+    const response = await fetch(`${origin}/indicators/compile`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'indicator("Ribbon")' }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.deepEqual(await response.json(), {
+      proscriptSource: 'indicator "Ribbon"\noverlay = true\nfast = ema(close, 9)\nplot fast',
+      title: 'Ribbon',
+      pane: 'price',
+    });
+  });
+
+  assert.equal(received, 'indicator("Ribbon")');
+});
+
+test('indicator compile reports a source error as a 400 the editor can show', async () => {
+  const indicators: PythonIndicatorCompiler = {
+    compileIndicator: async () => {
+      throw new PythonStrategyValidationError('Line 3: Add at least one plot() statement.');
+    },
+  };
+
+  await withServer({ indicators }, async (origin) => {
+    const response = await fetch(`${origin}/indicators/compile`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'indicator("Ribbon")' }),
+    });
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), {
+      error: 'Line 3: Add at least one plot() statement.',
+    });
+  });
+});
+
+test('indicator compile reports a runner outage as a 503', async () => {
+  const indicators: PythonIndicatorCompiler = {
+    compileIndicator: async () => {
+      throw new PythonRunnerUnavailableError('Python source validation service is unavailable.');
+    },
+  };
+
+  await withServer({ indicators }, async (origin) => {
+    const response = await fetch(`${origin}/indicators/compile`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'indicator("Ribbon")' }),
+    });
+    assert.equal(response.status, 503);
+  });
+});
+
+test('indicator compile is unavailable when no Python runner is configured', async () => {
+  await withServer({}, async (origin) => {
+    const response = await fetch(`${origin}/indicators/compile`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'indicator("Ribbon")' }),
+    });
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {
+      error: 'Python indicator compilation is not configured.',
+    });
+  });
+});
+
+test('indicator compile rejects a body without a string source', async () => {
+  const indicators: PythonIndicatorCompiler = {
+    compileIndicator: async () => assert.fail('must not reach the compiler'),
+  };
+
+  await withServer({ indicators }, async (origin) => {
+    for (const body of ['{}', '[]', JSON.stringify({ source: 12 }), 'not json']) {
+      const response = await fetch(`${origin}/indicators/compile`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      });
+      assert.equal(response.status, 400, body);
+    }
+  });
+});
+
+test('indicator compile bounds the request body', async () => {
+  const indicators: PythonIndicatorCompiler = {
+    compileIndicator: async () => assert.fail('must not reach the compiler'),
+  };
+
+  await withServer({ indicators }, async (origin) => {
+    const response = await fetch(`${origin}/indicators/compile`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'x'.repeat(INDICATOR_COMPILE_MAX_BODY_BYTES + 1) }),
+    });
+    assert.equal(response.status, 413);
+  });
 });

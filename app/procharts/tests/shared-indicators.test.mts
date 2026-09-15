@@ -4,9 +4,9 @@ import {
   fetchSharedProScriptIndicators,
   parseSharedProScriptIndicator,
   parseSharedProScriptIndicators,
+  isIndicatorLanguage,
   publishSharedProScriptIndicator,
 } from '../lib/sharedIndicators.ts';
-import { compileProScriptIndicator } from '../lib/strategy.ts';
 
 const source = `indicator "Shared momentum"
 overlay = false
@@ -54,7 +54,7 @@ const fetched = await fetchSharedProScriptIndicators(
 assert.equal(fetched[0]?.title, 'Shared momentum');
 
 let publishRequest: { input: string | URL | Request; init?: RequestInit } | null = null;
-const program = compileProScriptIndicator(source);
+const program = { language: 'proscript', source } as const;
 const published = await publishSharedProScriptIndicator(
   program,
   'access-token',
@@ -74,7 +74,34 @@ assert.equal(
   new Headers(publishRequest?.init?.headers).get('Authorization'),
   'Bearer access-token',
 );
-assert.deepEqual(JSON.parse(String(publishRequest?.init?.body)), { source });
+assert.deepEqual(JSON.parse(String(publishRequest?.init?.body)), {
+  language: 'proscript',
+  source,
+});
+
+// Python is authoring input: the request carries the language so the route knows
+// to lower it, and the response is still an ordinary ProScript record.
+const pythonSource = 'from procharting import indicator, plot\nindicator("Py")\nplot(close)';
+let pythonBody: unknown = null;
+const publishedFromPython = await publishSharedProScriptIndicator(
+  { language: 'python', source: pythonSource },
+  'access-token',
+  async (_input, init) => {
+    pythonBody = JSON.parse(String(init?.body));
+    return new Response(
+      JSON.stringify({ indicator: { createdAt: 21, id: 'shared-python', source } }),
+      { headers: { 'Content-Type': 'application/json' }, status: 201 },
+    );
+  },
+);
+assert.deepEqual(pythonBody, { language: 'python', source: pythonSource });
+assert.equal(publishedFromPython.id, 'shared-python');
+assert.equal(publishedFromPython.title, 'Shared momentum');
+
+assert.equal(isIndicatorLanguage('python'), true);
+assert.equal(isIndicatorLanguage('proscript'), true);
+assert.equal(isIndicatorLanguage('pinescript'), false);
+assert.equal(isIndicatorLanguage(null), false);
 
 await assert.rejects(
   () =>

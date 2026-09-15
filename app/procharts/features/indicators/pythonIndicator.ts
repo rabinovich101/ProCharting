@@ -1,0 +1,63 @@
+/**
+ * Authoring defaults for the Python half of the Publish indicator dialog.
+ *
+ * Mirrors `features/backtester/pythonStrategy.ts`: the same AST-only service
+ * lowers both, and the two files differ only in which SDK surface they teach.
+ */
+
+export const DEFAULT_PYTHON_INDICATOR_SOURCE = `# Python beta — AST-only ProCharting SDK
+from procharting import indicator, ema, plot
+
+indicator("EMA ribbon", overlay=True)
+
+fast = ema(close, 9)
+slow = ema(close, 21)
+
+plot(fast)
+plot(slow)`;
+
+export interface IndicatorSyntaxEntry {
+  readonly label: string;
+  readonly lines: readonly string[];
+  readonly note?: string;
+}
+
+export const PROSCRIPT_INDICATOR_SYNTAX: readonly IndicatorSyntaxEntry[] = [
+  { label: 'Indicator declaration', lines: ['indicator "Momentum"'] },
+  {
+    label: 'Chart placement',
+    lines: ['overlay = true', 'overlay = false'],
+    note: 'True draws on price; false opens an oscillator pane.',
+  },
+  {
+    label: 'Series',
+    lines: ['ma = sma(close, 20)', 'trend = ema(close, 9)', 'strength = rsi(close, 14)'],
+  },
+  { label: 'Output', lines: ['plot ma'] },
+];
+
+export const PYTHON_INDICATOR_SYNTAX: readonly IndicatorSyntaxEntry[] = [
+  {
+    label: 'Approved imports',
+    lines: ['from procharting import indicator, ema, plot'],
+    note: 'Only indicator, plot, sma, ema, rsi, rma, highest, lowest, atr, percentile, crossover and crossunder.',
+  },
+  {
+    label: 'Indicator declaration',
+    lines: ['indicator("Momentum", overlay=False)'],
+    note: 'True draws on price; false opens an oscillator pane.',
+  },
+  {
+    label: 'Series',
+    lines: ['ma = sma(close, 20)', 'strength = rsi(close, 14)'],
+    note: 'Plain assignments over open, high, low, close, volume and bar_index.',
+  },
+  {
+    label: 'Output',
+    lines: ['plot(ma)'],
+    note: 'A defined series name, never an inline expression. Five plots at most.',
+  },
+];
+
+export const PYTHON_INDICATOR_GUIDE_NOTE =
+  'Parsed by an isolated AST-only service and lowered to ProScript. Your code is never executed.';

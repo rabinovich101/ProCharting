@@ -2,7 +2,12 @@ import { Buffer } from 'node:buffer';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { isAbsolute } from 'node:path';
 
-import { compileProScript, type CompiledProScript } from '../../../packages/proscript/src/index.ts';
+import {
+  compileProScript,
+  compileProScriptIndicator,
+  type CompiledProScript,
+  type CompiledProScriptIndicator,
+} from '../../../packages/proscript/src/index.ts';
 
 export const PYTHON_RUNTIME_VERSION = 'python-ast-v1';
 export const PYTHON_BACKTEST_ENGINE_VERSION = `${PYTHON_RUNTIME_VERSION}+proscript-v2`;
@@ -13,6 +18,9 @@ const MAX_UNIX_SOCKET_PATH_BYTES = 100;
 
 type FetchLike = typeof fetch;
 type HttpRequestLike = typeof httpRequest;
+
+/** Route on the AST-only runner, one per program kind it lowers. */
+type CompilePath = '/compile' | '/compile/indicator';
 
 export class PythonStrategyValidationError extends Error {
   constructor(message: string) {
@@ -32,6 +40,15 @@ export interface PythonStrategyCompiler {
   readonly engineVersion: typeof PYTHON_BACKTEST_ENGINE_VERSION;
   compile(source: string): Promise<CompiledProScript>;
   health?(): Promise<boolean>;
+}
+
+/**
+ * The indicator half of the same runner. Kept separate from
+ * `PythonStrategyCompiler` because the backtest path has no use for it and
+ * should not have to stub it.
+ */
+export interface PythonIndicatorCompiler {
+  compileIndicator(source: string): Promise<CompiledProScriptIndicator>;
 }
 
 export type PythonRunnerEndpoint = string | { socketPath: string };
@@ -66,7 +83,7 @@ const responseHeaderValues = (response: IncomingMessage, wantedName: string): st
 const readBoundedFetchText = async (response: Response): Promise<string> => {
   const contentLength = response.headers.get('content-length');
   if (contentLength && /^\d+$/.test(contentLength) && BigInt(contentLength) > MAX_RESPONSE_BYTES) {
-    throw new PythonRunnerUnavailableError('Python strategy validation response was too large.');
+    throw new PythonRunnerUnavailableError('Python source validation response was too large.');
   }
   if (!response.body) return '';
   const reader = response.body.getReader();
@@ -79,7 +96,7 @@ const readBoundedFetchText = async (response: Response): Promise<string> => {
     bytes += value.byteLength;
     if (bytes > MAX_RESPONSE_BYTES) {
       await reader.cancel().catch(() => {});
-      throw new PythonRunnerUnavailableError('Python strategy validation response was too large.');
+      throw new PythonRunnerUnavailableError('Python source validation response was too large.');
     }
     text += decoder.decode(value, { stream: true });
   }
@@ -96,10 +113,10 @@ const validationMessage = (payload: Record<string, unknown>): string => {
   return column === null ? `Line ${line}: ${detail}` : `Line ${line}, column ${column}: ${detail}`;
 };
 
-export class PythonRunnerClient implements PythonStrategyCompiler {
+export class PythonRunnerClient implements PythonStrategyCompiler, PythonIndicatorCompiler {
   readonly engineVersion = PYTHON_BACKTEST_ENGINE_VERSION;
 
-  private readonly compileUrl: URL | null;
+  private readonly baseUrl: URL | null;
   private readonly healthUrl: URL | null;
   private readonly socketPath: string | null;
   private readonly fetchImpl: FetchLike;
@@ -120,7 +137,7 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
       if (url.username || url.password) {
         throw new PythonRunnerUnavailableError('Python runner URL must not contain credentials.');
       }
-      this.compileUrl = new URL('/compile', url);
+      this.baseUrl = url;
       this.healthUrl = new URL('/health', url);
       this.socketPath = null;
     } else {
@@ -136,7 +153,7 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
           'Python runner socket path must be an absolute portable Unix socket path.',
         );
       }
-      this.compileUrl = null;
+      this.baseUrl = null;
       this.healthUrl = null;
       this.socketPath = socketPath;
     }
@@ -164,6 +181,31 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
   }
 
   async compile(source: string): Promise<CompiledProScript> {
+    const lowered = await this.lower('/compile', source);
+    try {
+      return compileProScript(lowered);
+    } catch (error) {
+      throw new PythonRunnerUnavailableError(
+        'Python strategy validation returned invalid lowered source.',
+        { cause: error },
+      );
+    }
+  }
+
+  async compileIndicator(source: string): Promise<CompiledProScriptIndicator> {
+    const lowered = await this.lower('/compile/indicator', source);
+    try {
+      return compileProScriptIndicator(lowered);
+    } catch (error) {
+      throw new PythonRunnerUnavailableError(
+        'Python indicator validation returned invalid lowered source.',
+        { cause: error },
+      );
+    }
+  }
+
+  /** Post source to one runner route and return the ProScript it lowered to. */
+  private async lower(path: CompilePath, source: string): Promise<string> {
     if (source.length > PYTHON_MAX_SOURCE_CHARS) {
       throw new PythonStrategyValidationError(
         `Source is limited to ${PYTHON_MAX_SOURCE_CHARS.toLocaleString('en-US')} characters.`,
@@ -171,31 +213,31 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
     }
 
     const response = this.socketPath
-      ? await this.requestOverUnixSocket('/compile', 'POST', source)
-      : await this.requestWithFetch(this.compileUrl!, 'POST', source);
+      ? await this.requestOverUnixSocket(path, 'POST', source)
+      : await this.requestWithFetch(new URL(path, this.baseUrl!), 'POST', source);
 
     let payload: unknown;
     try {
       payload = JSON.parse(response.text);
     } catch (error) {
-      throw new PythonRunnerUnavailableError('Python strategy validation returned invalid JSON.', {
+      throw new PythonRunnerUnavailableError('Python source validation returned invalid JSON.', {
         cause: error,
       });
     }
     if (!isRecord(payload)) {
       throw new PythonRunnerUnavailableError(
-        'Python strategy validation returned an invalid payload.',
+        'Python source validation returned an invalid payload.',
       );
     }
     if (payload.runtimeVersion !== PYTHON_RUNTIME_VERSION) {
-      throw new PythonRunnerUnavailableError('Python strategy runtime version is incompatible.');
+      throw new PythonRunnerUnavailableError('Python source runtime version is incompatible.');
     }
     if (response.status === 400) {
       throw new PythonStrategyValidationError(validationMessage(payload));
     }
     if (response.status < 200 || response.status >= 300) {
       throw new PythonRunnerUnavailableError(
-        'Python strategy validation service returned an error.',
+        'Python source validation service returned an error.',
       );
     }
     if (
@@ -203,17 +245,9 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
       payload.proscriptSource.trim().length === 0 ||
       Buffer.byteLength(payload.proscriptSource, 'utf8') > MAX_RESPONSE_BYTES
     ) {
-      throw new PythonRunnerUnavailableError('Python strategy validation returned invalid source.');
+      throw new PythonRunnerUnavailableError('Python source validation returned invalid source.');
     }
-
-    try {
-      return compileProScript(payload.proscriptSource);
-    } catch (error) {
-      throw new PythonRunnerUnavailableError(
-        'Python strategy validation returned invalid lowered source.',
-        { cause: error },
-      );
-    }
+    return payload.proscriptSource;
   }
 
   private async requestWithFetch(
@@ -241,8 +275,8 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
       clearTimeout(timeout);
       throw new PythonRunnerUnavailableError(
         controller.signal.aborted
-          ? 'Python strategy validation timed out.'
-          : 'Python strategy validation service is unavailable.',
+          ? 'Python source validation timed out.'
+          : 'Python source validation service is unavailable.',
         { cause: error },
       );
     }
@@ -250,13 +284,13 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
     if (response.redirected || (response.status >= 300 && response.status < 400)) {
       clearTimeout(timeout);
       await response.body?.cancel().catch(() => {});
-      throw new PythonRunnerUnavailableError('Python strategy validation must not redirect.');
+      throw new PythonRunnerUnavailableError('Python source validation must not redirect.');
     }
     if (!contentTypeIsJson(response.headers.get('content-type'))) {
       clearTimeout(timeout);
       await response.body?.cancel().catch(() => {});
       throw new PythonRunnerUnavailableError(
-        'Python strategy validation returned an invalid content type.',
+        'Python source validation returned an invalid content type.',
       );
     }
 
@@ -266,8 +300,8 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
       if (error instanceof PythonRunnerUnavailableError) throw error;
       throw new PythonRunnerUnavailableError(
         controller.signal.aborted
-          ? 'Python strategy validation timed out.'
-          : 'Python strategy validation response was interrupted.',
+          ? 'Python source validation timed out.'
+          : 'Python source validation response was interrupted.',
         { cause: error },
       );
     } finally {
@@ -276,7 +310,7 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
   }
 
   private requestOverUnixSocket(
-    path: '/compile' | '/health',
+    path: CompilePath | '/health',
     method: 'GET' | 'POST',
     source?: string,
   ): Promise<RunnerResponse> {
@@ -315,7 +349,7 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
           const status = response.statusCode ?? 0;
           if (status >= 300 && status < 400) {
             finish(
-              new PythonRunnerUnavailableError('Python strategy validation must not redirect.'),
+              new PythonRunnerUnavailableError('Python source validation must not redirect.'),
             );
             response.destroy();
             return;
@@ -325,7 +359,7 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
           if (contentTypes.length !== 1 || !contentTypeIsJson(contentTypes[0] ?? null)) {
             finish(
               new PythonRunnerUnavailableError(
-                'Python strategy validation returned an invalid content type.',
+                'Python source validation returned an invalid content type.',
               ),
             );
             response.destroy();
@@ -341,8 +375,8 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
             finish(
               new PythonRunnerUnavailableError(
                 contentLengths.length === 1 && /^\d+$/.test(contentLengths[0])
-                  ? 'Python strategy validation response was too large.'
-                  : 'Python strategy validation returned invalid response headers.',
+                  ? 'Python source validation response was too large.'
+                  : 'Python source validation returned invalid response headers.',
               ),
             );
             response.destroy();
@@ -357,7 +391,7 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
             if (bytes > MAX_RESPONSE_BYTES) {
               finish(
                 new PythonRunnerUnavailableError(
-                  'Python strategy validation response was too large.',
+                  'Python source validation response was too large.',
                 ),
               );
               response.destroy();
@@ -368,14 +402,14 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
           response.once('aborted', () => {
             finish(
               new PythonRunnerUnavailableError(
-                'Python strategy validation response was interrupted.',
+                'Python source validation response was interrupted.',
               ),
             );
           });
           response.once('error', (error) => {
             finish(
               new PythonRunnerUnavailableError(
-                'Python strategy validation response was interrupted.',
+                'Python source validation response was interrupted.',
                 { cause: error },
               ),
             );
@@ -384,7 +418,7 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
             if (!response.complete) {
               finish(
                 new PythonRunnerUnavailableError(
-                  'Python strategy validation response was interrupted.',
+                  'Python source validation response was interrupted.',
                 ),
               );
               return;
@@ -402,8 +436,8 @@ export class PythonRunnerClient implements PythonStrategyCompiler {
         finish(
           new PythonRunnerUnavailableError(
             timedOut
-              ? 'Python strategy validation timed out.'
-              : 'Python strategy validation service is unavailable.',
+              ? 'Python source validation timed out.'
+              : 'Python source validation service is unavailable.',
             { cause: error },
           ),
         );
