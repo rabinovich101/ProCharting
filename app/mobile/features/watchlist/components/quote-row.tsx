@@ -22,7 +22,7 @@ export const QuoteRow = memo(function QuoteRow({
       testID="quote-row"
       accessibilityRole="button"
       accessibilityLabel={`${asset.displaySymbol ?? asset.symbol}, ${asset.name}, ${formatPrice(asset)}, ${formatPercent(asset.changePercent)}${status ? `, ${status}` : ''}`}
-      accessibilityHint="Opens quote details"
+      accessibilityHint="Opens the chart"
       onPress={() => onAssetPress(asset)}
       style={({ pressed }) => [
         styles.row,

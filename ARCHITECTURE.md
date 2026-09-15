@@ -265,7 +265,8 @@ development build for Google/GitHub authentication. Mobile uses TypeScript 6
 and TypeScript-ESLint 8 while retaining the repository's ESLint 8 legacy configuration.
 It starts directly on Watchlist. `app/` composes providers, the auth controller,
 and a full-screen native account modal;
-`features/watchlist/` owns data, selection logic, and native views; `components/`
+`features/watchlist/` owns data, selection logic, and native views;
+`features/chart/` owns candle history, geometry and the chart screen; `components/`
 and `theme/` own shared mobile primitives and mobile-only design tokens.
 See [the mobile architecture plan](docs/mobile-architecture.md) and
 [setup instructions](app/mobile/README.md).
@@ -288,8 +289,38 @@ Native quote text occupies its whole allocated column with right alignment and n
 height. Fixed price/change line heights made iOS auto-fit shrink BTC to approximately 4px
 when a loading placeholder became a price; natural line measurement fixes that transition.
 
+### Chart screen (September 2026)
+
+Tapping a watchlist row opens a full-screen native chart instead of the quote-detail
+sheet; that sheet moved behind the chart header's overflow control, which keeps the
+quote's provenance reachable. The bottom bar's **Chart** cell becomes available once a
+symbol has been charted and reopens the last one.
+
+`features/chart/` is split so that everything decidable without a device is pure:
+`lib/chart-geometry.ts` turns candles into the exact shapes drawn — grid ticks on half
+pixels, bodies at 70% of the column pitch with a 1px floor, a 4% padded price range and
+a symmetric fallback for a flat series — and is unit-tested without rendering.
+`components/candle-chart.tsx` measures itself with `onLayout` and draws those shapes with
+`react-native-svg`; it clips, because the canvas is sized from the previous frame's
+measurement and is briefly too wide after a rotation. `api/chart-api.ts` reads
+`/api/stocks` and `/api/binance`, accepting the stocks lake's numeric tuples and Binance's
+string OHLC, dropping any candle whose fields are missing or nonsensical rather than
+drawing it at zero. Venue and symbol resolution is shared with quotes through
+`getQuoteRequest`, so a row and its chart can never disagree about a symbol.
+
+The chart screen renders from the live collection rather than a snapshot taken at tap
+time, so a 30-second quote refresh reaches the header while the chart is open. Its price
+and change are the quote, not the drawn series: a period return computed from the visible
+candles would be a different number under the same label, and wrong on a partial first
+bar. Timeframes are 1D/1W/1M/3M/1Y/5Y, resolving to intervals both venues accept; a
+switch keeps the previous candles at 45% opacity instead of blanking the plot. Axis price
+precision follows the visible range and omits grouping separators, because six figures of
+an index and two decimals of a penny stock share one 56px gutter. The design spec is
+`design/DESIGN.md` "Native app chart screen"; the gallery page
+`design/gallery/components/native-chart-screen.html` carries the reference geometry.
+
 The Expo web preview uses an allowlisted Metro proxy because the deployed API has
-no browser CORS allowance: quote requests remain GET-only, while account requests
+no browser CORS allowance: quote and candle requests remain GET-only, while account requests
 permit only the supported auth paths and methods. Native calls bypass that proxy;
 exported web hosting must reverse-proxy those paths. No Next.js runtime, provider
 secrets or web-renderer modules enter the native bundle. Native quote contracts

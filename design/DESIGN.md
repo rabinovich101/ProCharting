@@ -75,6 +75,9 @@ mobile-layout:
   badge-medium-size: 14px
   badge-single-size: 25px
   disabled-opacity: 0.45
+  chart-price-size: 32px
+  chart-axis-width: 56px
+  chart-axis-height: 20px
 colors:
   surface-0: "#150f23"
   surface-1: "#1f1633"
@@ -361,6 +364,41 @@ components:
     anatomy: "Bottom-aligned modal; 24px upper corners; 16px inset; 44px close target; 52px sort choices"
     scrim: "{mobile-colors-light.scrim}"
     content: "Sort original order/A–Z/gainers within each section, or selected symbol's market quote with source, fetched time and explicit status"
+  native-chart-screen:
+    scope: "React Native chart destination opened from a watchlist row; light first"
+    anatomy: "Safe area · 48px header with 44px back and 44px overflow targets · badge + two-line identity · flexible plot · 52px timeframe row · 52px bottom bar + safe area"
+    typography: "Platform system font; price 32px tabular, change 18px tabular, company 15px muted, axis labels 12px muted tabular"
+    plot: "Right price axis 56px; bottom time axis 20px; 8px top pad; five horizontal grid lines on the price ticks; no vertical grid"
+    candles: "Body 70% of column pitch, minimum 1px tall; 1px centred wick; up {mobile-colors-light.positive}, down {mobile-colors-light.negative}"
+    range: "Lowest low to highest high, padded 4% each side; a flat series takes a symmetric 2% range"
+    timeframes: "1D 1W 1M 3M 1Y 5Y — 5m/96, 30m/120, 1d/24, 1d/66, 1d/252, 1w/260"
+    reference: "gallery/components/native-chart-screen.html"
+  native-chart-screen-loading:
+    content: "Centred 15px muted Loading chart…; no axes and no skeleton candles"
+  native-chart-screen-pending:
+    opacity: 0.45
+    note: "A timeframe switch dims the previous candles rather than blanking the plot"
+  native-chart-screen-empty:
+    content: "No price history for this timeframe."
+  native-chart-screen-error:
+    content: "Chart unavailable. plus a Retry control on the Refresh recipe"
+  native-chart-timeframe:
+    fill: "{mobile-colors-light.background}"
+    ink: "{mobile-colors-light.muted}"
+    rounded: "{mobile-layout.tab-radius}"
+    typography: "17px/600"
+    minHeight: 36px
+    padding: 0 13px
+  native-chart-timeframe-hover:
+    fill: "{mobile-colors-light.selected}"
+    ink: "{mobile-colors-light.foreground}"
+  native-chart-timeframe-active:
+    fill: "{mobile-colors-light.selected}"
+    ink: "{mobile-colors-light.foreground}"
+  native-chart-timeframe-focused:
+    outline: "2px {mobile-colors-light.focus}"
+  native-chart-timeframe-disabled:
+    opacity: 0.45
   button-toolbar:
     backgroundColor: "color-mix(in srgb, {colors.surface-1} 18%, transparent)"
     textColor: "color-mix(in srgb, {colors.text-muted} 84%, {colors.text-strong})"
@@ -3151,6 +3189,93 @@ states panel; the prototype performs no market-data requests. Playwright checked
 320px, 402px and 430px in light and future dark appearances without document
 overflow; the Refresh target measures 44px. Mixed and stale screenshots were
 visually reviewed. Loading, refresh completion and quote details were checked.
+
+
+## Native app chart screen
+
+Tapping a watchlist row opens a full-screen chart. It replaces the quote-detail
+sheet as the row's tap destination, and it is what the bottom bar's **Chart**
+cell has been reserving: on this screen Chart is enabled and selected, and the
+quote details that used to live in the sheet are carried by the header.
+
+The chart is drawn natively with `react-native-svg`, not a WebView of the
+desktop terminal. The terminal is a dark indicator-rich surface; this is the
+light native app, and its chart reads as part of it. The gallery reference is
+`gallery/components/native-chart-screen.html` (`?tf=1D|1W|1M|3M|1Y|5Y` selects a
+timeframe, `?states=1` shows the state specimens, `?theme=dark` the future dark
+reference). Its `drawChart` is the reference geometry; the native renderer
+mirrors it exactly.
+
+- **Header, 48px** (`{mobile-layout.topbar-height}`), 6px inset like the
+  watchlist: a 44px back target carrying a chevron and the word **Back**, the
+  symbol as the title at 18px/600, and a 44px overflow target. The overflow
+  target opens the existing **quote details** sheet — the surface a watchlist row
+  used to open. Moving the row's tap to the chart would otherwise drop the quote's
+  provenance (its source, receipt time, provider timestamp, session and the
+  delayed-price notice), and provenance is not decoration. Indicators, drawings
+  and chart settings each need their own proposal before anything else lands
+  behind that control.
+- **Identity is the watchlist row's anatomy, not the sheet's**: the same 36px
+  badge, then a two-line stack of the company name at 15px muted and a baseline
+  row pairing the 32px tabular price with the 18px change. Those two numbers are
+  the **quote**, not the drawn series: they stay the row's live price and day
+  change as the collection refreshes, and switching timeframe does not restate
+  them. A period return computed from the visible candles would be a different
+  number under the same label, and on a partial first bar it would be a wrong one. Price and change
+  share one line and wrap only when a long crypto pair needs the room, which
+  costs the plot two lines instead of three. Explicit `+`/`−` and the row's
+  teal/red, so a green row and a green candle agree.
+- **The plot takes every remaining pixel** and runs full-bleed to both side
+  edges — it is the content, and the watchlist's 16px inset does not apply to a
+  canvas. A 56px right gutter (`{mobile-layout.chart-axis-width}`) holds the
+  price axis and a 20px strip (`{mobile-layout.chart-axis-height}`) holds the
+  time axis; 8px of top pad keeps the highest wick off the identity block.
+- **Five horizontal grid lines on the price ticks, and no vertical grid.** They
+  are `{mobile-colors-light.divider}` at 1px, snapped to a half pixel so they
+  stay hairlines. Axis labels are 12px muted tabular: prices right of the plot,
+  four time labels along the bottom anchored start/middle/end so neither end
+  label overhangs the screen.
+- **Candles** take 70% of the column pitch with a 1px centred wick, and a body
+  at least 1px tall so a doji still paints. The price range is the lowest low to
+  the highest high padded 4% at each end; a flat series has no range to divide
+  by and takes a symmetric 2% instead.
+- **Timeframe row, 52px** (`{mobile-layout.tabs-height}`): six pills — **1D 1W
+  1M 3M 1Y 5Y** — on the watchlist collection-tab recipe exactly (14px radius,
+  13px horizontal padding, 17px/600, 10px gap, 36px tall). They resolve to
+  `5m/96`, `30m/120`, `1d/24`, `1d/66`, `1d/252` and `1w/260` against the same
+  history endpoints for both venues.
+- **Plot states.** Loading is a centred 15px muted **Loading chart…** with no
+  axes and no skeleton candles — a skeleton candle is a price that was never
+  quoted. Empty reads **No price history for this timeframe.** Error reads
+  **Chart unavailable.** above a **Retry** control on the Refresh recipe. A
+  timeframe switch keeps the previous candles on screen at
+  `{mobile-layout.disabled-opacity}` rather than blanking the plot, so the
+  switch reads as a refinement instead of a reload.
+- Hover, selection, focus and disabled follow the native grammar already scoped
+  for the watchlist: `{mobile-colors-light.selected}` for hover and selection,
+  a 2px `{mobile-colors-light.focus}` inset outline on keyboard-capable
+  previews, 45% opacity when disabled.
+
+Only three tokens were added, all sizes — `chart-price-size`, `chart-axis-width`
+and `chart-axis-height`. Candles reuse the row direction colors, grid lines and
+the axis rule reuse the divider, and the crosshair is the muted ink dashed 4-4.
+No new color ships. The hero price gets its own size because the watchlist sheet
+borrows `badge-size` (36px) as a font size, which is a coincidence of value
+rather than a role, and a header that also carries a company line needs a
+smaller one.
+
+The bottom bar's **Chart** cell becomes available once a symbol has been charted
+and reopens the last one; before that it stays disabled with the rest. Its glyph
+is the gallery's line chart (`M4 4V20H20M7 14L11 8L15 12L20 3`) — the app had been
+drawing a different, malformed path there, which the disabled 45% opacity had
+hidden for as long as the destination was dead.
+
+Reviewed with Playwright at 402×874 in light and the future dark reference:
+no document overflow on either axis, 48/52/52 bar heights intact, 44px back and
+overflow targets, five grid lines and nine axis labels, and every plot and
+timeframe state captured in the states panel. The implementation was then
+measured against those same numbers — plot 402×633, five grid lines, nine axis
+labels, no overflow — and run on an iOS 26.4 simulator against live market data.
 
 
 ## Native account menu

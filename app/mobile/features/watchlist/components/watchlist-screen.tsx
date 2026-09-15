@@ -1,7 +1,17 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Keyboard, Platform, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
+import {
+  Keyboard,
+  Modal,
+  Platform,
+  Pressable,
+  SectionList,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomNavigation } from '../../../components/bottom-navigation';
+import { ChartScreen } from '../../chart/components/chart-screen';
 import { colors, layout, typography } from '../../../theme/tokens';
 import { buildWatchlistSections } from '../lib/watchlist-selectors';
 import { collectionStatus } from '../lib/quote-status';
@@ -64,7 +74,9 @@ export function WatchlistScreen({
   const [searching, setSearching] = useState(false);
   const [sort, setSort] = useState<WatchlistSort>('default');
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
+  // The charted symbol outlives its screen so the bottom bar's Chart cell can reopen it.
+  const [chartedSymbol, setChartedSymbol] = useState<string | null>(null);
+  const [chartOpen, setChartOpen] = useState(false);
   const account = useAccountWatchlists(userId);
   const activeList =
     account.lists.find((list) => list.id === selectedListId) ??
@@ -88,7 +100,7 @@ export function WatchlistScreen({
     account.refresh();
     quotes.refresh();
   }
-  const selectedAsset = assets.find((asset) => asset.symbol === selectedSymbol) ?? null;
+  const chartedAsset = assets.find((asset) => asset.symbol === chartedSymbol) ?? null;
   const sections = useMemo(
     () =>
       userId
@@ -122,7 +134,8 @@ export function WatchlistScreen({
 
   const handleAssetPress = useCallback((asset: WatchlistAsset): void => {
     Keyboard.dismiss();
-    setSelectedSymbol(asset.symbol);
+    setChartedSymbol(asset.symbol);
+    setChartOpen(true);
   }, []);
   const renderAsset = useCallback(
     ({ item }: { item: WatchlistAsset }): React.JSX.Element => (
@@ -143,7 +156,6 @@ export function WatchlistScreen({
       const sample = WATCHLIST_TABS.find((name) => name === nextTab);
       if (sample) setTab(sample);
     }
-    setSelectedSymbol(null);
     setQuery('');
     Keyboard.dismiss();
   }
@@ -223,12 +235,33 @@ export function WatchlistScreen({
         onRefresh={refresh}
         ListFooterComponent={sections.length > 0 ? QuoteFooter : null}
       />
-      <BottomNavigation onWatchlistPress={handleWatchlistPress} onMenuPress={onMenuPress} />
+      <BottomNavigation
+        selected="Watchlist"
+        chartEnabled={chartedSymbol !== null}
+        onWatchlistPress={handleWatchlistPress}
+        onChartPress={() => setChartOpen(chartedSymbol !== null)}
+        onMenuPress={onMenuPress}
+      />
+      <Modal
+        visible={chartOpen && chartedAsset !== null}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() => setChartOpen(false)}
+      >
+        {chartOpen && chartedAsset ? (
+          <ChartScreen
+            asset={chartedAsset}
+            onBack={() => setChartOpen(false)}
+            onMenuPress={() => {
+              setChartOpen(false);
+              onMenuPress();
+            }}
+          />
+        ) : null}
+      </Modal>
       <WatchlistSheets
-        selectedAsset={selectedAsset}
         optionsOpen={optionsOpen}
         sort={sort}
-        onQuoteClose={() => setSelectedSymbol(null)}
         onOptionsClose={() => setOptionsOpen(false)}
         onSortChange={handleSortChange}
       />

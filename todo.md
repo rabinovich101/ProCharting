@@ -7963,3 +7963,83 @@ both pre-existing. Main repo diff is `.gitignore` alone. Freed ~3.6 GB.
 **Not done.** `~/.codex/worktrees/ced9/ProCharting` (merged, codex-managed, outside
 `Documents/ooo`) left alone. `docs/benchmarks/auto-trend-consensus-2026-09-12/delivery.md`
 still cites two old worktree paths — a dated historical record, not a live reference.
+
+# 2026-09-15 — Author a published indicator in Python, like the backtester
+
+**Goal.** The chart's "Publish indicator" dialog accepts ProScript only. The `/backtester` page
+already offers a "Python Beta" language next to ProScript, lowered to ProScript by the AST-only
+`services/python-runner`. Give the indicator dialog the same choice.
+
+## Checklist
+
+- [ ] `services/python-runner` — `compile_indicator()` beside `compile_strategy()`:
+      `indicator("Name", overlay=True)`, shared series grammar, `plot(series)`.
+- [ ] `services/python-runner` — `POST /compile/indicator` route (strict body kept).
+- [ ] python-runner unit tests (compiler + server).
+- [ ] `services/market-data` — `PythonRunnerClient.compileIndicator()`.
+- [ ] `services/market-data` — `POST /indicators/compile` route.
+- [ ] market-data tests.
+- [ ] `app/procharts` — `/api/indicators` POST accepts `language: 'python'` and lowers first.
+- [ ] `app/procharts` — `lib/sharedIndicators.ts` publishes with a language.
+- [ ] Design: proposal → gallery draw → `design/DESIGN.md` promotion for the editor language row.
+- [ ] `IndicatorEditorDialog` — language select, Python default source, Python guide panel.
+- [ ] Plumb the language through `chart-stage` / `chart-workspace`.
+- [ ] Tests: unit + Playwright.
+- [ ] `ARCHITECTURE.md`.
+
+## Review
+
+(filled in at the end)
+
+# 2026-09-15 — Native mobile: a chart when you tap a ticker
+
+Task: "work on a mobile app this session. i want see a chart when i click in a ticker."
+Chosen: a full-screen chart screen, drawn natively with react-native-svg (not a WebView
+of the desktop terminal).
+
+Design flow (mandatory, ran first):
+- [x] Proposed `design/proposals/native-chart-screen.md`
+- [x] Drew `design/gallery/components/native-chart-screen.html` + `.pc-native-chart-*`
+      recipes in `preview.css`, card in the gallery index
+- [x] Reviewed with Playwright at 402x874, light + future dark, all plot/timeframe states
+- [x] Promoted into `design/DESIGN.md` ("Native app chart screen") and `design/tokens.css`
+      (three size tokens only: `--mobile-chart-price-size/-axis-width/-axis-height`;
+      candles reuse `--mobile-positive/--mobile-negative`, grid reuses `--mobile-divider`)
+- [x] Deleted the proposal
+
+Implementation (`app/mobile/features/chart/`):
+- `types/chart.ts`, `lib/timeframes.ts` (1D/1W/1M/3M/1Y/5Y -> 5m/96, 30m/120, 1d/24,
+  1d/66, 1d/252, 1w/260 — every interval accepted by both venues)
+- `lib/chart-geometry.ts` — pure; mirrors the gallery's `drawChart`
+- `lib/chart-tokens.ts` — native mirror of the `--mobile-chart-*` tokens
+- `api/chart-api.ts` — `/api/stocks` + `/api/binance`, numeric and string OHLC
+- `lib/use-candles.ts` — cancellable per-timeframe load, pending instead of blanking
+- `components/candle-chart.tsx`, `timeframe-bar.tsx`, `chart-screen.tsx`
+
+Wiring: row tap opens the chart (was the quote sheet); quote details extracted to
+`features/watchlist/components/quote-details-sheet.tsx` and reached from the chart's
+overflow control so provenance is not lost; `BottomNavigation` generalized with
+`selected`/`chartEnabled`; metro proxy allowlists `/api/stocks` and `/api/binance`.
+
+Review notes / things found:
+- The chart must render from the live collection, not a snapshot taken at tap time,
+  or the header price freezes while quotes keep refreshing. Chart modal therefore
+  lives in `watchlist-screen`, which owns the quotes.
+- The header shows the QUOTE, not a return derived from the visible candles.
+- `components/icon.tsx` `chart` glyph was a malformed path, hidden for as long as the
+  destination was disabled at 45% opacity. Replaced with the gallery's line chart.
+- Axis labels drop grouping separators and take range-derived precision, or BTC will
+  not fit the 56px gutter.
+- The canvas clips: it is sized from the previous frame's measurement.
+
+Verification:
+- `npm test` 75/75 (16 new: geometry + api)
+- `npx playwright test` 30/30, three consecutive full runs
+- App vs gallery measured identical: plot 402x633, 5 grid lines, 9 axis labels, no overflow
+- iOS 26.4 simulator, Release build, live market data: AAPL 333.08 +0.81 (+0.24%),
+  66 daily candles 12 Jun - 14 Sep
+- `tsc --noEmit` and `eslint` clean; no hardcoded colors in the new CSS or app code
+
+Known gap: the Claude Code iOS Simulator panel refused to attach ("Xcode is installed but
+not selected"), and neither `idb` nor simulator tap access was available, so the native
+chart was verified by temporarily booting the app into it, screenshotting, and reverting.

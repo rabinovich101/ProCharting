@@ -13,7 +13,10 @@ const destinations: { label: string; icon: IconName }[] = [
 ];
 
 export function BottomNavigation({
+  selected,
+  chartEnabled,
   onWatchlistPress,
+  onChartPress,
   onMenuPress,
 }: BottomNavigationProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
@@ -22,24 +25,31 @@ export function BottomNavigation({
       style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}
       accessibilityRole="tablist"
     >
-      {destinations.map(({ label, icon }, index) => (
-        <Pressable
-          key={label}
-          accessibilityRole="tab"
-          disabled={index !== 0 && label !== 'Menu'}
-          accessibilityLabel={index === 0 || label === 'Menu' ? label : `${label}, coming later`}
-          accessibilityState={{ selected: index === 0, disabled: index !== 0 && label !== 'Menu' }}
-          aria-selected={index === 0}
-          aria-disabled={index !== 0 && label !== 'Menu'}
-          onPress={label === 'Menu' ? onMenuPress : onWatchlistPress}
-          style={[styles.tab, index !== 0 && label !== 'Menu' && styles.disabled]}
-        >
-          <Icon name={icon} />
-          <Text style={[styles.label, index === 0 && styles.selected]} maxFontSizeMultiplier={1.2}>
-            {label}
-          </Text>
-        </Pressable>
-      ))}
+      {destinations.map(({ label, icon }) => {
+        const available =
+          label === 'Watchlist' || label === 'Menu' || (label === 'Chart' && chartEnabled);
+        const isSelected = label === selected;
+        const press =
+          label === 'Menu' ? onMenuPress : label === 'Chart' ? onChartPress : onWatchlistPress;
+        return (
+          <Pressable
+            key={label}
+            accessibilityRole="tab"
+            disabled={!available}
+            accessibilityLabel={available ? label : `${label}, coming later`}
+            accessibilityState={{ selected: isSelected, disabled: !available }}
+            aria-selected={isSelected}
+            aria-disabled={!available}
+            onPress={press}
+            style={[styles.tab, !available && styles.disabled]}
+          >
+            <Icon name={icon} />
+            <Text style={[styles.label, isSelected && styles.selected]} maxFontSizeMultiplier={1.2}>
+              {label}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }

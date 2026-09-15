@@ -23,6 +23,19 @@ test.beforeEach(async ({ page }) => {
       },
     });
   });
+  await page.route(/\/api\/stocks\?/, (route) =>
+    route.fulfill({
+      json: [
+        [1_767_225_600_000, 210, 214, 209, 212.34, 1000],
+        [1_767_312_000_000, 212.34, 216, 211, 215.1, 1200],
+      ],
+    }),
+  );
+  await page.route(/\/api\/binance\?/, (route) =>
+    route.fulfill({
+      json: [[1_767_225_600_000, '65000.00', '66000.00', '64000.00', '65432.10', '12.0']],
+    }),
+  );
   await page.route('**/api/binance/ticker24?**', async (route) => {
     const symbols = new URL(route.request().url()).searchParams.get('symbols')?.split(',') ?? [];
     await route.fulfill({
@@ -80,12 +93,17 @@ test('list switching, sorting and quote details work', async ({ page }) => {
   await page.getByRole('button', { name: 'Watchlist options' }).click();
   await page.getByRole('radio', { name: 'Symbol A–Z' }).click();
   await expect(page.getByTestId('quote-row').first()).toHaveAttribute('aria-label', /^AAPL,/);
+  // A row now opens the chart; its quote details moved behind the chart's overflow control.
   await page.getByRole('button', { name: /^AAPL,/ }).click();
-  await expect(page.getByRole('heading', { name: 'AAPL' })).toBeVisible();
+  await expect(page.getByTestId('chart-screen')).toBeVisible();
+  await expect(page.getByTestId('chart-title')).toHaveText('AAPL');
+  await page.getByTestId('chart-details').click();
   await expect(page.getByText('212.34', { exact: true }).last()).toBeVisible();
   await expect(page.getByText('Yahoo Finance via ProCharting')).toBeVisible();
   await expect(page.getByText('Prices may be delayed.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close quote details' }).click();
+  await page.getByTestId('chart-back').click();
+  await expect(page.getByTestId('watchlist-screen')).toBeVisible();
   await page.getByRole('button', { name: 'Crypto list', exact: true }).click();
   await expect(page.getByRole('button', { name: /^ATOMUSD,/ })).toBeVisible();
   await page.getByRole('button', { name: 'ETFs list', exact: true }).click();
@@ -151,7 +169,7 @@ test('shows unavailable prices, then recovers using Refresh', async ({ page }) =
   await expect(page.getByText('Some quotes unavailable')).toHaveCount(0);
 });
 
-test('keeps successful prices marked stale on failure and updates an open quote sheet', async ({
+test('keeps successful prices marked stale on failure and updates the open chart', async ({
   page,
 }) => {
   await page.goto('/');
@@ -165,7 +183,10 @@ test('keeps successful prices marked stale on failure and updates an open quote 
   await expect(page.getByRole('button', { name: /^AAPL,/ })).toContainText('Stale');
   await expect(page.getByRole('button', { name: /^AAPL,/ })).toContainText('212.34');
   await page.getByRole('button', { name: /^AAPL,/ }).click();
+  await expect(page.getByTestId('chart-price')).toHaveText('212.34');
+  await page.getByTestId('chart-details').click();
   await expect(page.getByText('Last received quote · Stale')).toBeVisible();
+  await page.getByRole('button', { name: 'Close quote details' }).click();
   await page.route('**/api/stocks/snapshots?**', (route) =>
     route.fulfill({
       json: {
@@ -173,15 +194,17 @@ test('keeps successful prices marked stale on failure and updates an open quote 
       },
     }),
   );
-  // A foreground transition refreshes even while a detail modal is open.
+  // A foreground transition refreshes even while the chart is open, and the header follows.
   await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  await expect(page.getByText('215.67', { exact: true }).last()).toBeVisible();
+  await expect(page.getByTestId('chart-price')).toHaveText('215.67');
+  await page.getByTestId('chart-details').click();
   await expect(page.getByText('Last received quote · Stale')).toHaveCount(0);
+  await expect(page.getByText('215.67', { exact: true }).last()).toBeVisible();
 });
 
 test('refreshes only the active collection and never requests unsupported symbols', async ({

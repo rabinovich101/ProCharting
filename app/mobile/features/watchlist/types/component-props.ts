@@ -15,10 +15,8 @@ export type WatchlistTabsProps = {
   onTabSelect: (tab: string) => void;
 };
 export type WatchlistSheetsProps = {
-  selectedAsset: WatchlistAsset | null;
   optionsOpen: boolean;
   sort: WatchlistSort;
-  onQuoteClose: () => void;
   onOptionsClose: () => void;
   onSortChange: (sort: WatchlistSort) => void;
 };
