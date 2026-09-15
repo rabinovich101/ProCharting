@@ -7,9 +7,16 @@ import { Callout } from 'nextra/components';
 
 # Language and safety
 
-The Python SDK is a deliberately small language embedded in the Backtester. The service parses
-Python 3.12 syntax into an Abstract Syntax Tree (AST), validates every node, and emits equivalent
-ProScript. It does not execute the source, import a module, or evaluate Python bytecode.
+The Python SDK is a deliberately small language embedded in the Backtester and in the chart's
+Publish indicator dialog. The service parses Python 3.12 syntax into an Abstract Syntax Tree (AST),
+validates every node, and emits equivalent ProScript. It does not execute the source, import a
+module, or evaluate Python bytecode.
+
+A program is one of two kinds, chosen by where you write it: a **strategy** in the Backtester, or an
+**indicator** in the Publish indicator dialog. Both share the series grammar, the expression
+grammar, and every limit on this page. They differ in the declaration, in the statements that
+produce output, and in the import surface. This page marks those differences where they exist;
+[Indicators](/docs/indicators) documents the indicator surface in full.
 
 ## Accepted program shape
 
@@ -17,10 +24,13 @@ At the top level, a file may contain only:
 
 1. direct `from procharting import ...` statements;
 2. simple one-name assignments such as `fast = ema(close, 12)`;
-3. direct calls to `strategy()`, order functions, and risk functions.
+3. direct calls to the declaration and to the calls its program kind allows — order and risk
+   functions in a strategy, `plot()` in an indicator.
 
-Comments and blank lines are fine. Put imports first, call `strategy()` exactly once, define each
-series before it is referenced, and include at least one entry rule.
+Comments and blank lines are fine. Put imports first, call the declaration exactly once, and define
+each series before it is referenced.
+
+A strategy declares `strategy()` and needs at least one entry rule:
 
 ```python
 from procharting import strategy, rsi, enter_long, exit_long
@@ -30,6 +40,17 @@ strategy("RSI mean reversion")
 rsi14 = rsi(close, 14)
 enter_long(rsi14 < 30)
 exit_long(rsi14 > 55)
+```
+
+An indicator declares `indicator()` and needs at least one `plot()`:
+
+```python
+from procharting import indicator, rsi, plot
+
+indicator("RSI", overlay=False)
+
+rsi14 = rsi(close, 14)
+plot(rsi14)
 ```
 
 ## Accepted expressions
@@ -49,7 +70,7 @@ write `rsi14 > 20 and rsi14 < 80`.
 
 ## Imports
 
-This is the complete import vocabulary:
+A strategy's complete import vocabulary is:
 
 ```python
 from procharting import (
@@ -60,6 +81,22 @@ from procharting import (
     stop_loss, trailing_stop,
 )
 ```
+
+An indicator's is:
+
+```python
+from procharting import (
+    indicator,
+    sma, ema, rsi, rma, highest, lowest, atr, percentile,
+    crossover, crossunder,
+    plot,
+)
+```
+
+The two surfaces share the indicator and cross functions and nothing else. `strategy`, the order
+calls, and the risk calls are rejected by name in an indicator, and `indicator` and `plot` are
+rejected by name in a strategy, so a program written for the wrong surface fails on its import line
+rather than part-way through.
 
 You may import a subset, but every called SDK name must be imported. These forms are rejected:
 
@@ -72,7 +109,8 @@ from math import sqrt               # other modules are not allowed
 
 ## Rejected Python features
 
-Anything outside the accepted grammar is rejected before a backtest run is created. That includes:
+Anything outside the accepted grammar is rejected before a backtest run is created or a study is
+published. That includes:
 
 - attributes and method calls such as `os.system()` or `value.real`;
 - indexing and slicing such as `close[1]`;
@@ -80,7 +118,8 @@ Anything outside the accepted grammar is rejected before a backtest run is creat
 - loops, `if` statements, `match`, `try`, `with`, and exception handling;
 - functions, classes, lambdas, generators, coroutines, and decorators;
 - assignment expressions (`:=`), multiple targets, unpacking, and reassignment;
-- strings outside the `strategy()` title, plus `True`, `False`, and `None` in expressions;
+- strings outside the declaration title, plus `True`, `False`, and `None` in expressions — the only
+  boolean literal this grammar accepts is the value of `indicator(overlay=...)`;
 - dynamic calls, reflection, file access, networking, package loading, and process access.
 
 <Callout>
@@ -100,9 +139,10 @@ Limits are enforced before lowering and again where lowered output can expand:
 | Python AST nodes      |                    2,000 |
 | Expression nesting    |               100 levels |
 | Named series          |                       32 |
-| Order rules           |                       16 |
+| Order rules, strategy |                       16 |
+| Plots, indicator      |                        5 |
 | Indicator lookback    |               2,000 bars |
-| Strategy title        |     80 UTF-16 code units |
+| Declaration title     |     80 UTF-16 code units |
 
 Only one top-level statement may begin on a physical line. Numeric values must be finite. These
 bounds keep compilation predictable and align the Python front end with the downstream ProScript
@@ -123,7 +163,8 @@ Typical messages tell you to:
 
 ## Security boundary
 
-The compiler service treats strategy text as untrusted data. Its only successful output is bounded
-ProScript source, which is compiled once for the run and executed by the deterministic candle
-engine. The Python AST service does not become a general Python runtime, so a strategy has no path
-to application credentials, the filesystem, sockets, packages, or arbitrary host calls.
+The compiler service treats program text as untrusted data. Its only successful output is bounded
+ProScript source, which is compiled again by the ProScript compiler before a run is created or a
+study is stored, then executed by the deterministic candle engine. The Python AST service does not
+become a general Python runtime, so neither a strategy nor an indicator has a path to application
+credentials, the filesystem, sockets, packages, or arbitrary host calls.

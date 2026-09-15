@@ -8177,3 +8177,70 @@ Verified live on BTCUSDT: 5M / 4H / 1D / 1W / 1M all draw the identical eight zo
   slightly better (AUC 0.600 on supports) but put a support on SPY at 67 while it traded at 760.
 - `tests/scanner-levels.test.mts` still has its pre-existing trend-line parity failure (seed 1234),
   confirmed identical on HEAD. The S/R Vol block passes.
+
+# 2026-09-15 — Audit the Python indicator rules against the published docs
+
+Read the shipped feature back against <https://procharts.thefiscalwire.com/docs> and asked the two
+questions separately: does the compiler do what the docs say, and do the docs say everything the
+compiler does.
+
+## Checklist
+
+- [x] Differential-test every documented indicator rule against `compile_indicator()`.
+- [x] Recompile each lowered ProScript with `compileProScriptIndicator()` — nothing the Python
+      compiler accepts may be refused downstream.
+- [x] Compare the Python indicator surface with ProScript's own indicator grammar for gaps.
+- [x] Fix `language-and-safety.mdx`, which documented only the strategy surface while
+      `indicators.mdx` pointed at it as applying "unchanged".
+- [x] Document the publish-route rules that lived only in code.
+- [x] List `/docs/indicators` on the docs overview page and walk it in `docs.spec.ts`.
+
+## Review
+
+**The compiler matches the docs.** 37 + 26 probe cases through `compile_indicator()`, then every
+accepted lowering fed back through `compileProScriptIndicator()`: all 28 recompiled. Verified
+directly — 32 series, 5 plots, 2,000 lookback, the 5 extra reserved words, `overlay` as the only
+keyword and boolean-literal-only, `plot()` rejecting an inline expression / a repeat / an undefined
+name, the disjoint import surfaces rejecting on the import line, the 80-UTF-16 title (40 emoji pass,
+41 fail), both quote styles refused, `percentile(-0.0)` normalising to `0`, and titles containing
+`#` or `//` surviving ProScript's quote-aware `stripComment`. `SeriesFunction` in
+`packages/proscript` is exactly the eight functions the Python SDK exposes, so nothing in ProScript's
+indicator grammar is unreachable from Python.
+
+**The docs were the part that was missing.** `indicators.mdx` says everything in
+[Language and safety] "applies unchanged", but that page was written strategy-only: its import list
+was captioned "the complete import vocabulary" and omitted `indicator` and `plot`; its accepted
+program shape listed only `strategy()`, orders and risk; it banned `True`/`False` outright when
+`indicator(overlay=...)` is the one place the grammar takes a boolean; its limits table had no plot
+cap and called the 80-character bound "Strategy title". Fixed all four, plus the Backtester-only
+framing in the intro and the security-boundary paragraph. The docs overview table never listed
+Indicators, and `python-sdk.mdx`'s at-a-glance table was strategy-only.
+
+Added a **Publishing** section to `indicators.mdx` for the rules that only existed in
+`app/api/indicators/route.ts`: sign-in, the publish request being what validates Python (ProScript
+compiles in the browser), catalog dedupe by lowered-ProScript hash, 50 published indicators per
+account, and 20 compiles/account/minute + 40/address + 1 in flight.
+
+## Files
+
+- `app/procharts/content/`: `language-and-safety.mdx` (both program kinds), `indicators.mdx`
+  (Publishing), `index.mdx` (overview row + framing), `python-sdk.mdx` (chart-study note).
+- `app/procharts/tests/e2e/docs.spec.ts`: walk `/docs/indicators` in the sidebar loop.
+
+## Verification
+
+- python-runner: 63/63.
+- 63 compiler probes (`compile_indicator`) + 28 downstream recompiles via `tsx`, all as documented.
+- `playwright test tests/e2e/docs.spec.ts`: both specs navigate every page including the new
+  Indicators step; all four edited pages render and read back correctly on the dev server.
+
+## Not done / notes
+
+- `docs.spec.ts`'s console-error assertion still fails, on this branch and on a clean `main` alike
+  (8 × Headless UI ref-into-Fragment). Re-confirmed by stashing and re-running. Unchanged by this
+  work; already tracked in the entry above.
+- Two review nits left alone as out of scope: `IndicatorEditorDialog` resets **both** language
+  buffers after a successful publish, discarding the draft in the language you did not publish; and
+  `/api/indicators` silently treats an unrecognised `language` value as `proscript` rather than
+  rejecting it.
+- `00ec4dd` (#427) is an empty commit — the same tree as `8fffd74` (#426). The feature landed once.

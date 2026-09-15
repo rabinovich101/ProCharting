@@ -95,6 +95,28 @@ Draws one series. It takes a **defined series name or a built-in series**, never
 expression — `plot(ema(close, 9))` is rejected, so name the series first. A study must plot at
 least one series, may plot at most five, and may not plot the same series twice.
 
+## Publishing
+
+Publishing writes the lowered ProScript to the shared catalog, so the rules below belong to the
+route rather than to the language.
+
+- **Sign in first.** An unauthenticated publish is refused before anything is compiled.
+- **The publish request is what validates Python.** ProScript compiles in the browser, so a typo
+  never costs a round trip. Python cannot: its compiler is an isolated service the browser has no
+  route to, so the publish attempt is the validation. Either way the message appears in the same
+  strip under the editor, prefixed with the source line when the compiler can locate the problem —
+  the Python compiler adds a column.
+- **Identical studies are shared, not duplicated.** The catalog is keyed by a hash of the lowered
+  ProScript, so publishing a study that lowers to one already in the catalog returns that study
+  instead of storing a second copy. Two different Python sources that lower identically resolve to
+  one indicator.
+- **Each account can publish up to 50 indicators.** Resolving to an existing study does not count
+  against that.
+- **Python publishing is rate limited**, because it reaches a compute backend before any of the
+  above applies: 20 compiles per account per minute, 40 per address, and one compile in flight per
+  account. Past those bounds, or while the compiler is saturated, the dialog reports that you should
+  wait and try again — a ProScript publish is unaffected.
+
 ## Limits and safety
 
 Everything in [Language and safety](/docs/language-and-safety) applies unchanged: source is parsed

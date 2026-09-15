@@ -1,6 +1,6 @@
 ---
 title: Python Strategy SDK
-description: Write and run safe Python strategies in the ProCharting Backtester.
+description: Write and run safe Python strategies in the ProCharting Backtester, and chart studies on the chart.
 ---
 
 import { Callout, Steps } from 'nextra/components';
@@ -100,6 +100,9 @@ line and column whenever the Python parser can locate the problem.
 | Orders        | `enter_long`, `exit_long`, `enter_short`, `exit_short`               |
 | Risk          | `stop_loss`, `trailing_stop`                                         |
 
+A chart study keeps the first three rows and replaces the last two: it declares `indicator` and
+outputs with `plot`, and cannot import the order or risk calls at all.
+
 Continue with [Getting started](/docs/getting-started), keep the
-[SDK reference](/docs/sdk-reference) beside the editor, or jump to complete
-[examples](/docs/examples).
+[SDK reference](/docs/sdk-reference) beside the editor, read [Indicators](/docs/indicators) for the
+chart-study surface, or jump to complete [examples](/docs/examples).
