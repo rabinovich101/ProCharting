@@ -8602,3 +8602,69 @@ screenshots show.
 including the 320/402/768px fit tests. Screenshots at 402px confirm one `Watchlist` tab, the
 untitled market group leading, and `Stocks` then `Crypto` headings within the same scroll,
 with `ATOMUSD`/`BTC.D` still reading "Not supported".
+
+# 2026-09-15 — app/mobile had no CI, and its e2e suite could not have run there
+
+`.github/workflows/ci.yml` contained no reference to `app/mobile`. On a pull request that
+changed only that directory every area job reported "skipping", leaving "Detect changed
+areas" and the `CI required` aggregate as the only passing checks — a change that breaks
+the Expo app merged green. The project meanwhile carries a real suite nothing ran: a tsc
+typecheck, eslint, 74 node assertions, and 30 Playwright specs.
+
+- [x] Add a `mobile` area to the `changes` filter and gate a job on it
+- [x] Run typecheck, lint, the node tests and the Playwright specs in that job
+- [x] Wire the job into the `CI required` aggregate
+- [x] Fix what running the suite on a cold, contended machine actually exposed
+- [x] Verify the job runs (not "skipping") and passes on a pushed branch
+
+## Review
+
+**The area filter covers more than the directory.** `app/mobile` imports
+`app/procharts/features/auth/lib/{passwordSecurity,native-oauth-contract,public-auth-key}`
+and `app/procharts/types/saved-watchlists` by relative path, so a change to either would
+break the native client while the `mobile` area stayed false. The pattern is
+`^(app/mobile/|app/procharts/(features/auth/lib/|types/))`, matching the existing
+convention that filters map to consumers rather than to directories.
+
+**`playwright install --with-deps` is not usable on this runner.** It shells out to
+`sudo apt-get`, and `ARCHITECTURE.md` records that the `gha` account the runner executes as
+has no sudo grant — the step would have failed on every run. The specs run inside
+`mcr.microsoft.com/playwright`, pinned by manifest-list digest to the exact
+`@playwright/test` version in `package.json`, with `--user "$(id -u):$(id -g)"` so the
+artifacts stay owned by the runner and the next job's checkout can still clean the
+workspace. Install, typecheck, lint and the node suite run directly on the runner; only the
+browser leg needs the image.
+
+**Running it cold and contended exposed a real flake, not a CI problem.** In the container
+the suite failed 7 of 30, then 4, then 0, then 7 again. Exactly seven failures is one per
+worker: every worker's *first* test failed and the rest passed. Two causes, both measured:
+
+- Playwright's `webServer.url` is satisfied by `index.html`, which Metro serves without
+  compiling anything, so readiness meant "the port is open", not "the bundle exists". The
+  first test to call `goto('/')` absorbed a cold build measured at 5.0s for a 3.47 MB
+  bundle — exactly the default expect timeout. `tests/global-setup.ts` now builds it once
+  before any test starts, reading the bundle URL out of `index.html` rather than hardcoding
+  Expo's query string, which would warm nothing if it drifted.
+- `fullyParallel` with Playwright's default of half the logical cores put seven browsers on
+  one single-threaded Metro server. Raising the expect timeout to 15s did **not** fix it
+  (runs just took 2.1m to fail the same way), which is what ruled out "slightly too slow"
+  and pointed at saturation. `workers` is now capped at 4 while keeping the default sizing
+  below that, so a four-core runner still gets its two.
+
+The webServer command also moved from `pnpm exec expo` to `node_modules/.bin/expo`: the
+Playwright image ships Node but no pnpm, and the local bin is what `pnpm exec` resolves to
+anyway.
+
+**`pnpm typecheck` caught one of my own changes.** Sizing the worker cap with
+`os.availableParallelism()` failed `tsc` — `app/mobile` has no `@types/node` and the
+tsconfig includes `playwright.config.ts`. `navigator.hardwareConcurrency` is the same number
+from a global the DOM lib already types, so no dependency was added.
+
+**Verified.** Four consecutive cold container runs green at 15–19s, then five more with the
+exact command CI issues, then three more after the final config — 30/30 every time, against
+the 7-of-30 and 4-of-30 failures the same command produced before the fix. On the host all
+four checks pass: typecheck, lint, 74/74 node assertions, 30/30 specs in 9.5s.
+
+**Left alone deliberately.** `app/procharts`'s 557-assertion suite still never runs in CI;
+that is a separate gap. `expo install --check` and `pnpm export` are still not in CI either,
+and `app/mobile/README.md` now says so.
