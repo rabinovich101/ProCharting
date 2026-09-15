@@ -8244,3 +8244,76 @@ account, and 20 compiles/account/minute + 40/address + 1 in flight.
   `/api/indicators` silently treats an unrecognised `language` value as `proscript` rather than
   rejecting it.
 - `00ec4dd` (#427) is an empty commit — the same tree as `8fffd74` (#426). The feature landed once.
+
+# 2026-09-15 — The deploy gate called a serving scanner a dead one
+
+`Deploy VM` for #429 failed its readiness gate. The run was docs-only, so the interesting
+part was the verdict, not the release: six scanner probes gave four past the 20s abort
+ceiling, one 502, and one valid 200 at 19s — and `gate_scanner_scan` printed
+"scanner scans **never succeeded** … the scan path is broken and waiting will not fix it".
+The sixth probe had just succeeded. The advice was the opposite of the right one.
+
+## Checklist
+
+- [x] Confirm the release was innocent and find the real cause.
+- [x] Split the verdict three ways so a mixed run reads as latency, not a dead scan path.
+- [x] Stub mode + test for the mixed shape; prove the test fails against the old gate.
+- [x] Watch prod to recovery and confirm a redeploy would pass.
+
+## Review
+
+**Cause.** `slow_only` started at 1 and any single errored attempt cleared it, so the
+"answered but slow" verdict required *every* attempt to be slow. A draining algo-version
+rebuild never produces that: it produces a mix. The one shape the two-way split could not
+name was the exact shape it was written for.
+
+`gate_scanner_scan` now counts `answered` and `errored` separately. Nothing answered →
+"never succeeded" (unchanged). Everything answered, all late → the latency verdict
+(unchanged). Both → a new "were intermittent in N attempts: A answered but over the budget,
+and E did not answer inside the abort", which says the engine is serving and to wait out the
+rebuild. Counts are in the message because "1 of 6 answered" reads as a brownout at a glance.
+
+The gate's *decision* was right throughout — refusing a cutover to a slot that would 502 for
+users is the whole point. Only the explanation was wrong.
+
+**The release was innocent.** The deploy was `4b4e69ca`, the squash of #429: four `.mdx`
+files, one line of `docs.spec.ts`, `todo.md`. The scanner was already degraded — #428 bumped
+`SCANNER_ALGO_VERSION` to `scanner-v9` and deployed **successfully** at 11:41Z, 30 minutes
+earlier, and the brownout in [[scanner-version-bump-cache-brownout]] builds as the worker
+churns rows rather than appearing at cutover. That is why #428's own gate passed and #429's
+did not, on a change that cannot touch the scanner.
+
+**Localising it needed one probe, not SSH.** `assets=crypto` answered 200 in 8.6s while
+`assets=stocks` 502'd at 20.3s. Crypto is a direct group that skips the whole-universe
+base-row read, so that pair says "the lake path is starved" and rules out a dead engine.
+Note this differs from the v8 incident, where crypto failed too. Also: while the watermark
+keeps moving, stocks staying slow is itself evidence the worker is still writing — a stalled
+worker would let the cache start hitting and stocks would go *fast*.
+
+**Drain time.** v9 deployed 11:41Z, recovered ~12:35Z ≈ 54 min (v8 was ~36 min; v9 computes
+merged D/W/M zones per symbol, so heavier). Confirmed steady afterwards: stocks 8.8s / 1.5s /
+3.4s, crypto 1.6s, all 200. The spread is the documented cache hit/miss pattern, not jitter.
+
+## Files
+
+- `scripts/deploy-vm.sh`: `gate_scanner_scan` three-way verdict + the comment explaining why.
+- `scripts/tests/deploy-vm.test.sh`: `scanner_brownout` stub mode
+  (`DEPLOY_TEST_SCANNER_BROWNOUT_FAILURES`) and a test asserting the verdict and its counts.
+
+## Verification
+
+- `bash scripts/tests/deploy-vm.test.sh` passes.
+- The new test fails against the old gate — stashed `deploy-vm.sh` alone and it reported
+  "An intermittently-serving scanner was reported as one that never answered."
+- Existing scanner verdict tests unchanged and still passing: all-error still says "never
+  succeeded", all-slow still says "none finished inside the budget" and still must not say
+  "never succeeded".
+
+## Not done / notes
+
+- The brownout itself is untouched. The fix direction is still the one in the memory:
+  stale-while-revalidate / single-flight on `baseRowsCache`, the `inFlight` idiom from
+  `multi-timeframe-levels.ts`. Until then every version bump costs ~35-55 min of 502s on
+  `/api/scanner?assets=stocks`, and the deploy that happens to follow the bump takes the blame.
+- #429 was never cut over. It is docs-only, so prod simply kept the previous app image; the
+  redeploy that carries it is the same one that carries this fix.
