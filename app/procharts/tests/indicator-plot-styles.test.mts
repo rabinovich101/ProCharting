@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { drawIndicatorSeriesLine } from '../features/chart/lib/painters/indicators.ts';
+import {
+  drawIndicatorMarkers,
+  drawIndicatorSeriesLine,
+} from '../features/chart/lib/painters/indicators.ts';
+import { computeIndicatorSeries } from '../lib/indicators.ts';
 import { priceToChartY, priceToScaleValue } from '../features/chart/lib/price-scale.ts';
 import {
   INDICATOR_LINE_STYLES,
@@ -392,4 +396,121 @@ test('color changes and explicit breakBefore markers remain separate paths', () 
       ],
     ],
   );
+});
+
+// plotshape: the chain from the script's condition to the triangle on the canvas.
+const shapeStudySource = `indicator "Signal markers"
+overlay = true
+average = sma(close, 3)
+above = close > average
+below = close < average
+plot average
+plotshape above triangle_up
+plotshape below triangle_down`;
+
+const shapeStudyCandles = [12, 10, 14, 9, 15, 8].map((close, index) => ({
+  time: 1_700_000_000 + index * 86_400,
+  open: close,
+  high: close + 1,
+  low: close - 1,
+  close,
+  volume: 100,
+}));
+
+const computeShapeStudy = () =>
+  computeIndicatorSeries(
+    {
+      id: 'shape-study',
+      definitionId: 'proscript',
+      visible: true,
+      settings: {},
+      proScript: {
+        scriptId: 'shape-study',
+        title: 'Signal markers',
+        source: shapeStudySource,
+        pane: 'price',
+      },
+    } as never,
+    shapeStudyCandles as never,
+  );
+
+test('a plotshape study marks only the bars its condition matched', () => {
+  const computed = computeShapeStudy();
+  const markers = computed.markers ?? [];
+
+  assert.ok(markers.length > 0, 'the study should produce markers');
+  // Every marker sits on a bar, and no bar carries both directions at once.
+  const upIndexes = markers.filter((m) => m.shape === 'triangleUp').map((m) => m.index);
+  const downIndexes = markers.filter((m) => m.shape === 'triangleDown').map((m) => m.index);
+  assert.deepEqual(
+    upIndexes.filter((index) => downIndexes.includes(index)),
+    [],
+  );
+
+  // The shape picks the colour and the side, so a buy and a sell read correctly
+  // with no configuration: up is green under the bar, down is red over it.
+  for (const marker of markers) {
+    const candle = shapeStudyCandles[marker.index];
+    if (marker.shape === 'triangleUp') {
+      assert.equal(marker.position, 'below');
+      assert.equal(marker.price, candle.low);
+      assert.equal(marker.color, '#43a047');
+    } else {
+      assert.equal(marker.position, 'above');
+      assert.equal(marker.price, candle.high);
+      assert.equal(marker.color, '#f23645');
+    }
+  }
+});
+
+test('a study that plots nothing still draws its markers', () => {
+  const computed = computeIndicatorSeries(
+    {
+      id: 'marks-only',
+      definitionId: 'proscript',
+      visible: true,
+      settings: {},
+      proScript: {
+        scriptId: 'marks-only',
+        title: 'Marks only',
+        source: 'indicator "Marks only"\nup = high > low\nplotshape up cross',
+        pane: 'price',
+      },
+    } as never,
+    shapeStudyCandles as never,
+  );
+  assert.equal(computed.lines.length, 0);
+  // The condition holds on every bar, so the study is markers and nothing else.
+  assert.equal(computed.markers?.length, shapeStudyCandles.length);
+  assert.ok(computed.markers?.every((marker) => marker.shape === 'cross'));
+});
+
+test('plotshape markers reach the canvas as filled triangles that point the right way', () => {
+  const computed = computeShapeStudy();
+  const canvas = createCanvasRecorder();
+
+  drawIndicatorMarkers(
+    canvas.context,
+    computed as never,
+    0,
+    shapeStudyCandles.length - 1,
+    (index) => index * 10,
+    (price) => 100 - price,
+    12,
+  );
+
+  const triangles = canvas.fills.filter((fill) => fill.points.length === 3 && fill.closed);
+  assert.equal(triangles.length, (computed.markers ?? []).length);
+
+  for (const [position, triangle] of triangles.entries()) {
+    const marker = (computed.markers ?? [])[position];
+    const [apex, left, right] = triangle.points;
+    // Canvas y grows downward, so an up triangle's apex is the smallest y.
+    if (marker.shape === 'triangleUp') {
+      assert.ok(apex[1] < left[1] && apex[1] < right[1], 'triangleUp should point up');
+    } else {
+      assert.ok(apex[1] > left[1] && apex[1] > right[1], 'triangleDown should point down');
+    }
+    assert.equal(triangle.color, marker.color);
+  }
 });

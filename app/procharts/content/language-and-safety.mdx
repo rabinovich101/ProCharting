@@ -25,7 +25,7 @@ At the top level, a file may contain only:
 1. direct `from procharting import ...` statements;
 2. simple one-name assignments such as `fast = ema(close, 12)`;
 3. direct calls to the declaration and to the calls its program kind allows — order and risk
-   functions in a strategy, `plot()` in an indicator.
+   functions in a strategy, `plot()` and `plot_shape()` in an indicator.
 
 Comments and blank lines are fine. Put imports first, call the declaration exactly once, and define
 each series before it is referenced.
@@ -42,15 +42,17 @@ enter_long(rsi14 < 30)
 exit_long(rsi14 > 55)
 ```
 
-An indicator declares `indicator()` and needs at least one `plot()`:
+An indicator declares `indicator()` and needs at least one `plot()` or `plot_shape()`:
 
 ```python
-from procharting import indicator, rsi, plot
+from procharting import indicator, rsi, plot, plot_shape
 
 indicator("RSI", overlay=False)
 
 rsi14 = rsi(close, 14)
+oversold = rsi14 < 30
 plot(rsi14)
+plot_shape(oversold, shape="triangle_up")
 ```
 
 ## Accepted expressions
@@ -89,14 +91,14 @@ from procharting import (
     indicator,
     sma, ema, rsi, rma, highest, lowest, atr, percentile,
     crossover, crossunder,
-    plot,
+    plot, plot_shape,
 )
 ```
 
 The two surfaces share the indicator and cross functions and nothing else. `strategy`, the order
-calls, and the risk calls are rejected by name in an indicator, and `indicator` and `plot` are
-rejected by name in a strategy, so a program written for the wrong surface fails on its import line
-rather than part-way through.
+calls, and the risk calls are rejected by name in an indicator, and `indicator`, `plot`, and
+`plot_shape` are rejected by name in a strategy, so a program written for the wrong surface fails on
+its import line rather than part-way through.
 
 You may import a subset, but every called SDK name must be imported. These forms are rejected:
 
@@ -118,8 +120,9 @@ published. That includes:
 - loops, `if` statements, `match`, `try`, `with`, and exception handling;
 - functions, classes, lambdas, generators, coroutines, and decorators;
 - assignment expressions (`:=`), multiple targets, unpacking, and reassignment;
-- strings outside the declaration title, plus `True`, `False`, and `None` in expressions — the only
-  boolean literal this grammar accepts is the value of `indicator(overlay=...)`;
+- strings outside the declaration title and the `shape=` / `position=` keywords of
+  `plot_shape()`, plus `True`, `False`, and `None` in expressions — the only boolean literal this
+  grammar accepts is the value of `indicator(overlay=...)`;
 - dynamic calls, reflection, file access, networking, package loading, and process access.
 
 <Callout>
@@ -141,6 +144,7 @@ Limits are enforced before lowering and again where lowered output can expand:
 | Named series          |                       32 |
 | Order rules, strategy |                       16 |
 | Plots, indicator      |                        5 |
+| Shapes, indicator     |                        5 |
 | Indicator lookback    |               2,000 bars |
 | Declaration title     |     80 UTF-16 code units |
 

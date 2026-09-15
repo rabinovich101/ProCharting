@@ -4,6 +4,7 @@ import unittest
 
 from python_runner.compiler import (
     MAX_PLOTS,
+    MAX_SHAPES,
     MAX_SOURCE_CHARS,
     MAX_SOURCE_LINES,
     CompilerError,
@@ -407,8 +408,99 @@ plot(close)"""
     def test_at_least_one_plot_is_required(self) -> None:
         source = """from procharting import indicator, plot
 indicator("Ribbon")"""
-        error = self.assert_compile_error(source, "at least one plot()")
+        error = self.assert_compile_error(source, "at least one plot() or plot_shape()")
         self.assertIsNone(error.line)
+
+    def test_plot_shape_lowers_with_an_explicit_position(self) -> None:
+        source = """from procharting import indicator, ema, plot_shape
+indicator("Markers")
+fast = ema(close, 9)
+hit = close > fast
+plot_shape(hit, shape="triangle_up", position="above")"""
+        self.assertIn("plotshape hit triangle_up above", compile_indicator(source))
+
+    def test_plot_shape_position_defaults_to_the_shape_convention(self) -> None:
+        source = """from procharting import indicator, ema, plot_shape
+indicator("Markers")
+fast = ema(close, 9)
+up = close > fast
+down = close < fast
+plot_shape(up, shape="triangle_up")
+plot_shape(down, shape="triangle_down")"""
+        lowered = compile_indicator(source)
+        self.assertIn("plotshape up triangle_up below", lowered)
+        self.assertIn("plotshape down triangle_down above", lowered)
+
+    def test_plot_shape_alone_satisfies_the_output_requirement(self) -> None:
+        source = """from procharting import indicator, ema, plot_shape
+indicator("Markers")
+fast = ema(close, 9)
+hit = close > fast
+plot_shape(hit, shape="cross")"""
+        self.assertIn("plotshape hit cross above", compile_indicator(source))
+
+    def test_plot_shape_requires_a_shape_keyword(self) -> None:
+        source = """from procharting import indicator, ema, plot_shape
+indicator("Markers")
+fast = ema(close, 9)
+plot_shape(fast)"""
+        self.assert_compile_error(source, "requires a shape= keyword")
+
+    def test_unknown_shape_is_rejected(self) -> None:
+        source = """from procharting import indicator, ema, plot_shape
+indicator("Markers")
+fast = ema(close, 9)
+plot_shape(fast, shape="wedge")"""
+        self.assert_compile_error(source, "shape must be")
+
+    def test_unknown_shape_position_is_rejected(self) -> None:
+        source = """from procharting import indicator, ema, plot_shape
+indicator("Markers")
+fast = ema(close, 9)
+plot_shape(fast, shape="cross", position="left")"""
+        self.assert_compile_error(source, "position must be")
+
+    def test_unknown_plot_shape_setting_is_rejected(self) -> None:
+        source = """from procharting import indicator, ema, plot_shape
+indicator("Markers")
+fast = ema(close, 9)
+plot_shape(fast, shape="cross", colour="red")"""
+        self.assert_compile_error(source, 'unknown plot_shape() setting "colour"')
+
+    def test_plot_shape_requires_a_series_name_not_an_expression(self) -> None:
+        source = """from procharting import indicator, ema, plot_shape
+indicator("Markers")
+plot_shape(ema(close, 9), shape="cross")"""
+        self.assert_compile_error(source, "defined series name")
+
+    def test_duplicate_plot_shape_is_rejected(self) -> None:
+        source = """from procharting import indicator, ema, plot_shape
+indicator("Markers")
+fast = ema(close, 9)
+plot_shape(fast, shape="cross")
+plot_shape(fast, shape="triangle_up")"""
+        self.assert_compile_error(source, "already has a shape")
+
+    def test_plot_shape_count_is_capped(self) -> None:
+        lines = ["from procharting import indicator, ema, plot_shape", 'indicator("Markers")']
+        for index in range(MAX_SHAPES + 1):
+            lines.append(f"s{index} = ema(close, {index + 2})")
+        for index in range(MAX_SHAPES + 1):
+            lines.append(f'plot_shape(s{index}, shape="cross")')
+        self.assert_compile_error("\n".join(lines), f"at most {MAX_SHAPES} shapes")
+
+    def test_plots_and_shapes_are_capped_separately(self) -> None:
+        lines = ["from procharting import indicator, ema, plot, plot_shape", 'indicator("Markers")']
+        for index in range(MAX_PLOTS):
+            lines.append(f"s{index} = ema(close, {index + 2})")
+        for index in range(MAX_SHAPES):
+            lines.append(f"m{index} = close > s{index}")
+        for index in range(MAX_PLOTS):
+            lines.append(f"plot(s{index})")
+        for index in range(MAX_SHAPES):
+            lines.append(f'plot_shape(m{index}, shape="cross")')
+        lowered = compile_indicator("\n".join(lines))
+        self.assertEqual(lowered.count("plotshape "), MAX_SHAPES)
 
     def test_only_one_declaration_is_allowed(self) -> None:
         source = """from procharting import indicator, plot

@@ -37,14 +37,18 @@ export const PROSCRIPT_INDICATOR_SYNTAX: readonly IndicatorSyntaxEntry[] = [
     label: 'Series',
     lines: ['ma = sma(close, 20)', 'trend = ema(close, 9)', 'strength = rsi(close, 14)'],
   },
-  { label: 'Output', lines: ['plot ma'] },
+  {
+    label: 'Output',
+    lines: ['plot ma', 'plotshape buy triangle_up below', 'plotshape sell triangle_down above'],
+    note: 'plot draws a line. plotshape reads the series as a condition and marks the bars where it is non-zero — triangle_up, triangle_down or cross, above or below the bar. Five of each at most.',
+  },
 ];
 
 export const PYTHON_INDICATOR_SYNTAX: readonly IndicatorSyntaxEntry[] = [
   {
     label: 'Approved imports',
     lines: ['from procharting import indicator, ema, plot'],
-    note: 'Only indicator, plot, sma, ema, rsi, rma, highest, lowest, atr, percentile, crossover and crossunder.',
+    note: 'Only indicator, plot, plot_shape, sma, ema, rsi, rma, highest, lowest, atr, percentile, crossover and crossunder.',
   },
   {
     label: 'Name — this line names it',
@@ -58,8 +62,12 @@ export const PYTHON_INDICATOR_SYNTAX: readonly IndicatorSyntaxEntry[] = [
   },
   {
     label: 'Output',
-    lines: ['plot(ma)'],
-    note: 'A defined series name, never an inline expression. Five plots at most.',
+    lines: [
+      'plot(ma)',
+      'plot_shape(buy, shape="triangle_up")',
+      'plot_shape(sell, shape="triangle_down", position="above")',
+    ],
+    note: 'A defined series name, never an inline expression. plot() draws a line; plot_shape() marks the bars where the series is non-zero. Five of each at most.',
   },
 ];
 

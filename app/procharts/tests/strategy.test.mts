@@ -99,7 +99,74 @@ assert.throws(
 
 assert.throws(
   () => compileProScriptIndicator('indicator "No output"\nvalue = ema(close, 3)'),
-  (error) => error instanceof ProScriptError && /at least one plot/i.test(error.message),
+  (error) => error instanceof ProScriptError && /at least one plot or plotshape/i.test(error.message),
+);
+
+// plotshape: a condition reduced to the bars it matched, not a line of values.
+const shapeIndicator = compileProScriptIndicator(`indicator "Signal markers"
+overlay = true
+average = sma(close, 3)
+above = close > average
+below = close < average
+plot average
+plotshape above triangle_up
+plotshape below triangle_down above`);
+
+assert.deepEqual(
+  shapeIndicator.shapes.map((shape) => [shape.series, shape.shape, shape.position]),
+  [
+    ['above', 'triangle_up', 'below'],
+    ['below', 'triangle_down', 'above'],
+  ],
+);
+
+const shapeResult = runProScriptIndicator(shapeIndicator.source, [
+  candle(1, 1),
+  candle(2, 2),
+  candle(3, 3),
+  candle(4, 4),
+  candle(5, 5),
+]);
+
+// Bars 0-1 have no average yet, so the condition is non-finite and never a hit.
+assert.deepEqual(shapeResult.shapes[0].indexes, [2, 3, 4]);
+assert.deepEqual(shapeResult.shapes[1].indexes, []);
+assert.equal(shapeResult.plots.length, 1);
+
+// A study may draw markers and plot nothing at all.
+assert.equal(
+  compileProScriptIndicator('indicator "Marks only"\nup = close > open\nplotshape up cross')
+    .plots.length,
+  0,
+);
+
+assert.throws(
+  () => compileProScriptIndicator('indicator "Bad shape"\nup = close > open\nplotshape up wedge'),
+  (error) =>
+    error instanceof ProScriptError && error.line === 3 && /Unknown shape "wedge"/.test(error.message),
+);
+
+assert.throws(
+  () =>
+    compileProScriptIndicator(
+      'indicator "Bad position"\nup = close > open\nplotshape up cross sideways',
+    ),
+  (error) =>
+    error instanceof ProScriptError && /Unknown position "sideways"/.test(error.message),
+);
+
+assert.throws(
+  () => compileProScriptIndicator('indicator "Missing"\nplotshape nothere cross'),
+  (error) =>
+    error instanceof ProScriptError && /Unknown plotshape series "nothere"/.test(error.message),
+);
+
+assert.throws(
+  () =>
+    compileProScriptIndicator(
+      'indicator "Twice"\nup = close > open\nplotshape up cross\nplotshape up triangle_up',
+    ),
+  (error) => error instanceof ProScriptError && /already has a shape/.test(error.message),
 );
 
 assert.throws(

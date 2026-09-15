@@ -211,7 +211,15 @@ import {
   VOLUME_SR_ZONE_TIER_INITIALS,
   calculateVolumeSupportResistanceZones,
 } from '../../../packages/scanner-core/src/volume-support-resistance-zones.ts';
+import type { ProScriptShapeKind } from '../../../packages/proscript/src/index.ts';
 import { runProScriptIndicator } from './strategy';
+
+/** ProScript's shape words to the painter's own marker vocabulary. */
+const PROSCRIPT_MARKER_SHAPES: Record<ProScriptShapeKind, IndicatorMarker['shape']> = {
+  triangle_up: 'triangleUp',
+  triangle_down: 'triangleDown',
+  cross: 'cross',
+};
 
 export interface IndicatorSeriesContext {
   supportResistanceSources?: Record<SupportResistanceTimeframe, readonly Candle[]>;
@@ -323,14 +331,44 @@ export const computeIndicatorSeries = (
       try {
         const result = runProScriptIndicator(indicator.proScript.source, candles);
         const plotColors = [color, secondaryColor, tertiaryColor, quaternaryColor, quinaryColor];
+        const lines = result.plots.map((plot, index) => ({
+          label: plot.label,
+          color: plotColors[index] ?? color,
+          values: plot.values,
+        }));
 
-        return {
-          lines: result.plots.map((plot, index) => ({
-            label: plot.label,
-            color: plotColors[index] ?? color,
-            values: plot.values,
-          })),
+        // A shape marker needs a level in the pane's own value space. On price
+        // it is the bar itself; on an oscillator the candle means nothing, so
+        // it rides the first plotted series and falls back to the zero line.
+        const isPricePane = result.program.pane === 'price';
+        const anchorLine = lines[0]?.values;
+        const shapeColors: Record<ProScriptShapeKind, string> = {
+          triangle_up: quaternaryColor,
+          triangle_down: quinaryColor,
+          cross: tertiaryColor,
         };
+        const markers: IndicatorMarker[] = [];
+        for (const shape of result.shapes) {
+          for (const index of shape.indexes) {
+            const candle = candles[index];
+            if (!candle) continue;
+            const price = isPricePane
+              ? shape.position === 'above'
+                ? candle.high
+                : candle.low
+              : (anchorLine?.[index] ?? 0);
+            if (price === null || !Number.isFinite(price)) continue;
+            markers.push({
+              index,
+              price,
+              shape: PROSCRIPT_MARKER_SHAPES[shape.shape],
+              color: shapeColors[shape.shape],
+              position: shape.position,
+            });
+          }
+        }
+
+        return markers.length === 0 ? { lines } : { lines, markers };
       } catch {
         return { lines: [], noData: true };
       }

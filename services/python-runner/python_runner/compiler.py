@@ -23,6 +23,7 @@ MAX_EXPRESSION_DEPTH = 100
 MAX_SERIES = 32
 MAX_RULES = 16
 MAX_PLOTS = 5
+MAX_SHAPES = 5
 MAX_LOOKBACK = 2_000
 
 ProgramKind = Literal["strategy", "indicator"]
@@ -55,6 +56,7 @@ INDICATOR_SDK_NAMES = frozenset(
     {
         "indicator",
         "plot",
+        "plot_shape",
         "sma",
         "ema",
         "rsi",
@@ -79,6 +81,15 @@ INDICATOR_ARITY = {
     "lowest": 2,
     "atr": 1,
     "percentile": 3,
+}
+SHAPE_KINDS = frozenset({"triangle_up", "triangle_down", "cross"})
+SHAPE_POSITIONS = frozenset({"above", "below"})
+# Where a marker sits when plot_shape() does not say, by convention: a buy
+# triangle under the bar, a sell triangle over it.
+DEFAULT_SHAPE_POSITION = {
+    "triangle_up": "below",
+    "triangle_down": "above",
+    "cross": "above",
 }
 CROSS_CALLS = frozenset({"crossover", "crossunder"})
 EXPRESSION_CALLS = frozenset(INDICATOR_ARITY) | CROSS_CALLS
@@ -121,7 +132,7 @@ RESERVED_NAMES = frozenset(
 # words the indicator grammar spends. A series named `overlay` or `plot` would
 # lower to a line the downstream compiler reads as a setting, not a series.
 INDICATOR_RESERVED_NAMES = frozenset(
-    RESERVED_NAMES | INDICATOR_SDK_NAMES | {"overlay", "true", "false"}
+    RESERVED_NAMES | INDICATOR_SDK_NAMES | {"overlay", "plotshape", "true", "false"}
 )
 RESERVED_NAMES_BY_KIND: dict[str, frozenset[str]] = {
     "strategy": RESERVED_NAMES,
@@ -368,6 +379,7 @@ class _Compiler:
         self.rule_count = 0
         self.risk_seen: set[str] = set()
         self.plotted: set[str] = set()
+        self.shaped: set[str] = set()
 
     def compile(self) -> str:
         previous_line: int | None = None
@@ -391,8 +403,8 @@ class _Compiler:
         if not self.declaration_seen:
             raise CompilerError(f"Add exactly one {self.kind}() declaration.")
         if self.kind == "indicator":
-            if not self.plotted:
-                raise CompilerError("Add at least one plot() statement.")
+            if not self.plotted and not self.shaped:
+                raise CompilerError("Add at least one plot() or plot_shape() statement.")
         elif not self.enter_seen:
             raise CompilerError("Add at least one enter_long() or enter_short() rule.")
         return "\n".join(self.output)
@@ -469,11 +481,14 @@ class _Compiler:
             self._compile_declaration_call(call)
             return
         if self.kind == "indicator":
-            if name != "plot":
+            if name not in {"plot", "plot_shape"}:
                 _raise_at(call, f"{name}() may only be used inside a series expression.")
             if not self.declaration_seen:
-                _raise_at(call, "Call indicator() before plot().")
-            self._compile_plot_call(call)
+                _raise_at(call, f"Call indicator() before {name}().")
+            if name == "plot":
+                self._compile_plot_call(call)
+            else:
+                self._compile_plot_shape_call(call)
             return
         if name not in ORDER_CALLS and name not in RISK_CALLS:
             _raise_at(call, f"{name}() may only be used inside a series expression.")
@@ -579,6 +594,64 @@ class _Compiler:
 
         self._emit(call.lineno, [f"plot {argument.id}"])
         self.plotted.add(lowered_name)
+
+    def _compile_plot_shape_call(self, call: ast.Call) -> None:
+        """Lower plot_shape(series, shape=..., position=...) to `plotshape`.
+
+        The series is a condition, not a value: the marker is drawn on the bars
+        where it is finite and non-zero. String literals are rejected everywhere
+        else in this grammar, so the two keywords are read here directly, the
+        way indicator()'s bool `overlay` is.
+        """
+
+        if len(call.args) != 1:
+            _raise_at(call, "plot_shape() requires exactly one positional series name.")
+        if len(self.shaped) >= MAX_SHAPES:
+            _raise_at(call, f"An indicator can draw at most {MAX_SHAPES} shapes.")
+
+        argument = call.args[0]
+        if not isinstance(argument, ast.Name):
+            _raise_at(argument, "plot_shape() takes a defined series name, not an expression.")
+        _ExpressionRenderer._validate_identifier(argument.id, argument)
+        if argument.id not in self.known_series:
+            _raise_at(argument, f'Unknown series "{argument.id}". Define it above this plot_shape.')
+        lowered_name = argument.id.lower()
+        if lowered_name in self.shaped:
+            _raise_at(argument, f'Series "{argument.id}" already has a shape.')
+
+        shape: str | None = None
+        position: str | None = None
+        for keyword in call.keywords:
+            if keyword.arg is None:
+                _raise_at(keyword, "Expanded **keyword arguments are not allowed.")
+            if keyword.arg not in {"shape", "position"}:
+                _raise_at(keyword, f'Unknown plot_shape() setting "{keyword.arg}".')
+            value = keyword.value
+            if not isinstance(value, ast.Constant) or not isinstance(value.value, str):
+                _raise_at(value, f"{keyword.arg} must be a string literal.")
+            if keyword.arg == "shape":
+                if shape is not None:
+                    _raise_at(keyword, '"shape" is configured more than once.')
+                if value.value not in SHAPE_KINDS:
+                    _raise_at(
+                        value,
+                        'shape must be "triangle_up", "triangle_down", or "cross".',
+                    )
+                shape = value.value
+            else:
+                if position is not None:
+                    _raise_at(keyword, '"position" is configured more than once.')
+                if value.value not in SHAPE_POSITIONS:
+                    _raise_at(value, 'position must be "above" or "below".')
+                position = value.value
+
+        if shape is None:
+            _raise_at(call, 'plot_shape() requires a shape= keyword.')
+        if position is None:
+            position = DEFAULT_SHAPE_POSITION[shape]
+
+        self._emit(call.lineno, [f"plotshape {argument.id} {shape} {position}"])
+        self.shaped.add(lowered_name)
 
     def _compile_order_call(self, name: str, call: ast.Call) -> None:
         if call.keywords or len(call.args) != 1:
