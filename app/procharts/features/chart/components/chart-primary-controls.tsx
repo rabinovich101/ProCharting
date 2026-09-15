@@ -36,6 +36,7 @@ interface ChartPrimaryControlsProps {
   openIndicatorEditor: () => void;
   addSavedProScriptIndicator: (script: SharedProScriptIndicator) => void;
   editProScriptIndicator: (script: SharedProScriptIndicator) => void;
+  deleteProScriptIndicator: (script: SharedProScriptIndicator) => void;
   refreshSharedProScriptIndicators: () => Promise<void>;
 }
 
@@ -68,6 +69,7 @@ export function ChartPrimaryControls({
   openIndicatorEditor,
   addSavedProScriptIndicator,
   editProScriptIndicator,
+  deleteProScriptIndicator,
   refreshSharedProScriptIndicators,
 }: ChartPrimaryControlsProps) {
   return (
@@ -135,6 +137,7 @@ export function ChartPrimaryControls({
         onCreateIndicator={openIndicatorEditor}
         onAddProScriptIndicator={addSavedProScriptIndicator}
         onEditProScriptIndicator={editProScriptIndicator}
+        onDeleteProScriptIndicator={deleteProScriptIndicator}
         onRefreshProScriptIndicators={() => {
           void refreshSharedProScriptIndicators();
         }}

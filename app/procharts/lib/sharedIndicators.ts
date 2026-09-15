@@ -204,3 +204,25 @@ export const updateSharedProScriptIndicator = async (
     request,
     'The indicator could not be saved.',
   );
+
+/**
+ * Take a published indicator out of the shared library.
+ *
+ * Owner-only, and irreversible. Charts that already added it keep their own copy
+ * of the source, so this removes it from the library and from the author's own
+ * charts — not from everyone else's.
+ */
+export const deleteSharedProScriptIndicator = async (
+  id: string,
+  accessToken: string,
+  request: typeof fetch = fetch,
+): Promise<void> => {
+  const response = await request(`/api/indicators/${encodeURIComponent(id)}`, {
+    headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+    method: 'DELETE',
+  });
+  if (!response.ok) {
+    const payload = await readResponsePayload(response);
+    throw new Error(getResponseError(payload, 'The indicator could not be deleted.'));
+  }
+};

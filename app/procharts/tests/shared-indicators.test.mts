@@ -7,6 +7,7 @@ import {
   isIndicatorLanguage,
   publishSharedProScriptIndicator,
   updateSharedProScriptIndicator,
+  deleteSharedProScriptIndicator,
 } from '../lib/sharedIndicators.ts';
 
 const source = `indicator "Shared momentum"
@@ -223,6 +224,34 @@ await assert.rejects(
         ),
     ),
   /You can only edit indicators you published/,
+);
+
+// Deleting is a DELETE against the row and carries no body: there is nothing to
+// compile and nothing to send but the bearer.
+let deleteRequest: { input: string | URL | Request; init?: RequestInit } | null = null;
+await deleteSharedProScriptIndicator('shared-1', 'access-token', async (input, init) => {
+  deleteRequest = { input, init };
+  return new Response(JSON.stringify({ id: 'shared-1', status: 'deleted' }), {
+    headers: { 'Content-Type': 'application/json' },
+    status: 200,
+  });
+});
+assert.equal(String(deleteRequest?.input), '/api/indicators/shared-1');
+assert.equal(deleteRequest?.init?.method, 'DELETE');
+assert.equal(deleteRequest?.init?.body, undefined);
+assert.equal(new Headers(deleteRequest?.init?.headers).get('Authorization'), 'Bearer access-token');
+
+await assert.rejects(
+  () =>
+    deleteSharedProScriptIndicator('shared-1', 'someone-elses-token', async () =>
+      new Response(
+        JSON.stringify({
+          error: { code: 'FORBIDDEN', message: 'You can only change indicators you published.' },
+        }),
+        { headers: { 'Content-Type': 'application/json' }, status: 403 },
+      ),
+    ),
+  /You can only change indicators you published/,
 );
 
 assert.equal(isIndicatorLanguage('python'), true);

@@ -1,0 +1,200 @@
+/* modal shell (DESIGN.md -> Modal): same skin as a menu but --shadow-modal, on the
+   scrim, with a ghost + one commit footer. The commit here is button-danger. */
+.backdrop {
+  align-items: center;
+  animation: backdropIn 120ms ease-out both;
+  background: var(--scrim, rgba(0, 0, 0, 0.5));
+  display: grid;
+  inset: 0;
+  justify-items: center;
+  overflow: auto;
+  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  position: fixed;
+  /* Above the editor dialog: deleting is confirmed from inside the same picker. */
+  z-index: 150;
+}
+
+.dialog {
+  animation: dialogIn 140ms ease-out both;
+  background: color-mix(in srgb, var(--surface-1, #1f1633) 97%, #000);
+  border: 1px solid var(--border-strong, rgba(121, 98, 140, 0.48));
+  border-radius: 8px;
+  box-shadow: var(--shadow-modal, 0 28px 80px color-mix(in srgb, #000 46%, transparent));
+  color: var(--text-strong, #fffaff);
+  display: grid;
+  font-family: var(--font-ui);
+  max-width: min(420px, calc(100vw - 32px));
+  width: 100%;
+}
+
+.header {
+  align-items: flex-start;
+  border-bottom: 1px solid var(--border-subtle, rgba(207, 207, 219, 0.16));
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 14px 12px 12px 18px;
+}
+
+.title {
+  font-size: var(--type-body-strong-size);
+  font-weight: var(--type-body-strong-weight);
+  line-height: 1.25;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.closeButton {
+  align-items: center;
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text-muted, #bdb8c0);
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: var(--type-heading-sm-size);
+  height: 32px;
+  justify-content: center;
+  line-height: 1;
+  outline: 0;
+  width: 32px;
+}
+
+.closeButton:hover {
+  background: var(--surface-2, #271d3e);
+  color: var(--text-strong, #fffaff);
+}
+
+.body {
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px;
+}
+
+.body p {
+  color: var(--text-muted, #bdb8c0);
+  font-size: var(--type-body-dense-size);
+  line-height: var(--type-body-dense-leading, 1.5);
+  margin: 0;
+}
+
+.error {
+  background: color-mix(in srgb, var(--negative, #fa7faa) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--negative, #fa7faa) 45%, var(--border-subtle));
+  border-radius: 4px;
+  color: var(--negative, #fa7faa);
+  font-size: var(--type-label-dense-size);
+  line-height: 1.45;
+  padding: 8px 10px;
+}
+
+.actions {
+  border-top: 1px solid var(--border-subtle, rgba(207, 207, 219, 0.16));
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 12px 14px;
+}
+
+.cancelButton,
+.deleteButton {
+  align-items: center;
+  appearance: none;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
+  justify-content: center;
+  min-height: 32px;
+  outline: 0;
+  padding: 0 14px;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.cancelButton {
+  background: transparent;
+  border: 1px solid var(--border-strong, rgba(121, 98, 140, 0.48));
+  color: var(--text-muted, #bdb8c0);
+}
+
+.cancelButton:hover {
+  border-color: color-mix(in srgb, var(--accent, #c2ef4e) 55%, var(--border-strong));
+  color: var(--text-strong, #fffaff);
+}
+
+/* button-danger: button-primary's geometry with the counter-accent fill, so a
+   destructive yes and a constructive yes are never the same colour in the same
+   corner of the same shell. */
+.deleteButton {
+  background: var(--negative, #fa7faa);
+  border: 1px solid transparent;
+  color: var(--surface-0, #150f23);
+}
+
+.deleteButton:hover {
+  background: color-mix(in srgb, var(--negative, #fa7faa) 92%, var(--surface-0));
+}
+
+.deleteButton:active {
+  transform: translateY(0.5px);
+}
+
+.cancelButton:disabled,
+.deleteButton:disabled,
+.closeButton:disabled {
+  cursor: wait;
+  opacity: 0.58;
+  transform: none;
+}
+
+.cancelButton:focus-visible,
+.deleteButton:focus-visible,
+.closeButton:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring, #9dc1f5);
+}
+
+@media (max-width: 460px) {
+  .actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  }
+
+  .cancelButton,
+  .deleteButton {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop,
+  .dialog {
+    animation: none;
+  }
+
+  .cancelButton,
+  .deleteButton,
+  .closeButton {
+    transition: none;
+  }
+}
+
+@keyframes backdropIn {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dialogIn {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.994);
+  }
+}

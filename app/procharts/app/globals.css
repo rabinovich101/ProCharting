@@ -3918,11 +3918,28 @@ button.watchlist-advanced-row:hover {
    Unlike the favourite star above it, this never hides until hover: editing what
    the whole community sees is not a whim you discover by pointing at a row, and
    on a touch pointer a hover-revealed control cannot be reached at all. */
-/* Held open on the rows that do not carry a pencil, so the language reads down
-   the list as one column instead of stepping in and out by 28px per row. */
+/* Held open on the rows that carry no owner controls, so the language reads down
+   the list as one column instead of stepping in and out per row. Two slots wide:
+   a row you own carries both a pencil and a trash. */
 .indicator-edit-slot {
   flex: 0 0 auto;
-  width: 28px;
+  width: 56px;
+}
+
+/* script-row-mine: in a list of everybody's studies, the only other way to tell
+   yours apart is to notice it has extra buttons. Selected grammar, because that
+   is what "this one is yours" means here. */
+.indicator-mine {
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: 999px;
+  color: var(--accent);
+  flex: 0 0 auto;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  padding: 1px 7px;
+  text-transform: uppercase;
 }
 
 .indicator-edit-toggle {
@@ -3956,6 +3973,18 @@ button.watchlist-advanced-row:hover {
 .indicator-edit-toggle:focus-visible {
   box-shadow: inset 0 0 0 2px var(--focus-ring);
   color: var(--text-strong);
+}
+
+/* row-action grammar (DESIGN.md -> Right widget bar): the counter-accent is the
+   system's only "this destroys something" signal, and it is spent on hover rather
+   than at rest -- at rest this row is not dangerous. */
+.indicator-delete-toggle:hover {
+  background: var(--surface-3);
+  color: var(--negative);
+}
+
+.indicator-delete-toggle:focus-visible {
+  color: var(--negative);
 }
 
 .indicator-group-label {

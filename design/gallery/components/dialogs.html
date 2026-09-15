@@ -42,6 +42,38 @@
     <p class="spec-note">Width min(520px, 100vw−32px). Header title 16/720, hairline seams between header/body/footer. Footer: ghost + one primary, right-aligned.</p>
   </section>
 
+  <section class="spec-section" id="confirm-destructive">
+    <h2>confirm — destructive (button-danger)</h2>
+    <div class="pc-backdrop">
+      <div class="pc-modal" style="max-width: 420px;">
+        <div class="pc-modal-header">
+          <h3>Delete “EMA ribbon”?</h3>
+          <button class="pc-icon-btn" type="button" aria-label="Close">✕</button>
+        </div>
+        <div class="pc-modal-body">
+          <p style="color: var(--text-muted); font-size: var(--type-body-dense-size); line-height: var(--type-body-dense-leading); margin: 0;">
+            It comes out of the community library for everyone, and it is removed from your charts.
+            Anyone who already added it keeps the copy on their own chart. This cannot be undone.
+          </p>
+        </div>
+        <div class="pc-modal-footer">
+          <button class="pc-btn-ghost" type="button">Cancel</button>
+          <button class="pc-btn-danger" type="button">Delete indicator</button>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note"><strong>A confirm earns a dialog only when the action is irreversible
+      and reaches other people.</strong> Removing a row from a watchlist gets no dialog — it is
+      yours and you can put it back. Taking a published study out of a shared library is neither,
+      so it is named in the title and its consequences are stated in full rather than summarised
+      as “are you sure”.</p>
+    <p class="spec-note">The commit is <code>button-danger</code>: <code>button-primary</code>'s
+      geometry with the counter-accent fill, so a destructive yes and a constructive yes are never
+      the same colour in the same corner of the same shell. It is the one place a filled negative
+      button is allowed outside the order ticket, and there is still only one commit per surface —
+      <code>button-ghost</code> keeps the cancel.</p>
+  </section>
+
   <section class="spec-section">
     <h2>picker variant — search band + list (indicator/symbol pickers)</h2>
     <div class="pc-modal" style="width: min(460px, 100%);">

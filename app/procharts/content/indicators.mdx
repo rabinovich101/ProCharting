@@ -124,13 +124,21 @@ route rather than to the language.
   account. Past those bounds, or while the compiler is saturated, the dialog reports that you should
   wait and try again — a ProScript publish is unaffected.
 
-## Editing what you published
+## Editing and deleting what you published
 
-A study you published can be rewritten in place. Open **Indicators → Community**, and the rows you
-published carry a pencil; it reopens the same dialog as **Edit indicator**, in the language you
-wrote in and holding your own source. **Save changes** rewrites that catalog row — it does not
-publish a second study — and the charts already using it follow, including a rename or a move
-between the price pane and an oscillator pane.
+Open **Indicators → My scripts**. That category lists the studies you published and nothing else,
+each with a pencil and a trash. (The same controls sit on your own rows in **Community**, where a
+`Yours` pill marks them.)
+
+**Edit** reopens the publish dialog as **Edit indicator**, in the language you wrote in and holding
+your own source. **Save changes** rewrites that catalog row — it does not publish a second study —
+and the charts already using it follow, including a rename or a move between the price pane and an
+oscillator pane.
+
+**Delete** asks first, then takes the study out of the library and off your own charts. Anyone who
+already added it keeps the copy on their chart: a chart carries its own snapshot of the source, which
+is what lets studies keep drawing when the catalog is unreachable. Deletion cannot be undone, and it
+frees the source to be published again.
 
 - **Only the author.** The route proves your session and checks the row's owner before it compiles
   anything; someone else's study answers the same way a missing one does.
@@ -138,6 +146,8 @@ between the price pane and an oscillator pane.
   limits, and the lowered ProScript must still compile as an indicator.
 - **A collision is reported, not silently merged.** If the edit lowers onto a study already in the
   catalog, the save is refused rather than colliding with that row's hash.
+- **Deleting is the same ownership check**, with nothing to compile: the route proves your session,
+  confirms the row is yours, and removes it.
 
 ## Limits and safety
 
