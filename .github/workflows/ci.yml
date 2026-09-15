@@ -26,6 +26,7 @@ jobs:
       app: ${{ steps.filter.outputs.app }}
       python_runner: ${{ steps.filter.outputs.python_runner }}
       kubernetes: ${{ steps.filter.outputs.kubernetes }}
+      mobile: ${{ steps.filter.outputs.mobile }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -43,7 +44,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          keys=(packages market_data scanner app python_runner kubernetes)
+          keys=(packages market_data scanner app python_runner kubernetes mobile)
 
           run_everything() {
             echo "Running all areas: $1"
@@ -86,6 +87,7 @@ jobs:
             '^(app/procharts/|design/tokens\.css$|Dockerfile$|\.dockerignore$)'
             '^services/python-runner/'
             '^(infra/kubernetes/|scripts/validate-kubernetes\.py$|scripts/tests/kubernetes-manifests\.test\.sh$)'
+            '^(app/mobile/|app/procharts/(features/auth/lib/|types/))'
           )
 
           echo "Resolved areas:"
@@ -495,6 +497,79 @@ jobs:
     - name: Validate Kubernetes source and release manifests
       run: bash scripts/tests/kubernetes-manifests.test.sh
 
+  mobile:
+    name: Mobile app
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
+    timeout-minutes: 20
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+    # Node before pnpm, and corepack rather than pnpm/action-setup's self-installer,
+    # for the reason spelled out at length on the `build` job above.
+    - name: Use Node.js 22
+      uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+      with:
+        node-version: 22
+
+    # app/mobile is its own pnpm workspace root -- own pnpm-workspace.yaml, own
+    # lockfile, outside the repo's -- so every command here runs from that directory
+    # and corepack reads the pnpm version from app/mobile/package.json.
+    - name: Install pnpm
+      working-directory: app/mobile
+      env:
+        COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      run: |
+        corepack enable
+        pnpm --version
+
+    - name: Install mobile dependencies
+      working-directory: app/mobile
+      run: pnpm install --frozen-lockfile
+
+    # The mobile app imports app/procharts/features/auth/lib and app/procharts/types
+    # by relative path, so this typecheck is also what catches a change there breaking
+    # the native client -- which is why the area filter covers those two directories.
+    - name: Type check, lint, and test the mobile app
+      working-directory: app/mobile
+      run: |
+        pnpm typecheck
+        pnpm lint
+        pnpm test
+
+    # The end-to-end specs share this job rather than getting their own: the whole
+    # Playwright run boots its own `expo start --web` and finishes in well under a
+    # minute, so a second job would spend longer on checkout and `pnpm install` than
+    # on the tests it runs.
+    #
+    # They run inside Playwright's own image rather than after `playwright install
+    # --with-deps`, because that installer shells out to `sudo apt-get` and the `gha`
+    # account this runner executes as deliberately has no sudo grant (see the runner
+    # isolation section of ARCHITECTURE.md). The image carries the browsers and their
+    # system libraries already, and its tag is the exact @playwright/test version in
+    # app/mobile/package.json -- a mismatch there is what makes a browser download at
+    # run time -- pinned by manifest-list digest the way every `uses:` here is pinned.
+    #
+    # `--user` keeps everything the run writes (test-results/, .expo/) owned by the
+    # runner account, so the next job's checkout can still clean the workspace; the
+    # container is not otherwise privileged. `--ipc=host` is Chromium's documented
+    # requirement -- Docker's default 64 MB /dev/shm crashes tabs under load. The
+    # node_modules installed by the step above is used as mounted; the runner and the
+    # container are both Linux x64, so one install serves both.
+    - name: Run mobile end-to-end specs
+      run: |
+        docker run --rm \
+          --user "$(id -u):$(id -g)" \
+          --ipc=host \
+          --env CI=true \
+          --env HOME=/tmp \
+          --volume "$PWD:/workspace" \
+          --workdir /workspace/app/mobile \
+          mcr.microsoft.com/playwright:v1.60.0-noble@sha256:9bd26ad900bb5e0f4dee75839e957a89ae89c2b7ab1e76050e559790e946b948 \
+          node_modules/.bin/playwright test
+
   # Single required status check. Path-filtered jobs report `skipped`, which never
   # satisfies a required check on its own -- this job always runs and collapses the
   # matrix into one result, so branch protection can depend on exactly one context.
@@ -510,6 +585,7 @@ jobs:
       - app-image
       - python-runner
       - kubernetes
+      - mobile
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 5
 

@@ -102,6 +102,12 @@ needs separate emulator/device validation before release.
 Set `EXPO_E2E_PORT` to an unused port when testing a second checkout so Playwright
 does not accidentally reuse another worktree's running Metro server.
 
+CI runs `typecheck`, `lint`, `test` and the Playwright specs in the `Mobile app`
+job of `.github/workflows/ci.yml`, on any change under `app/mobile/` or under the
+`app/procharts` auth-lib and types directories this app imports from. `expo
+install --check` and `pnpm export` are not in CI yet; run them locally before a
+release.
+
 ## Accounts
 
 Menu supports the website's Google, GitHub and email accounts. Google/GitHub require

@@ -5613,13 +5613,15 @@ active layout immediately.
 `ci.yml` runs on pull requests to `main` and pushes to `main`. Trusted pushes and same-repository pull requests run on the repository-scoped `procharts-ci` runner; fork pull requests resolve to `ubuntu-latest` before any job starts, so fork-controlled workflow code cannot execute on the persistent guest. It is **change-gated**:
 a leading `changes` job diffs the push range (or the PR merge base) with plain `git` and
 emits one boolean per area — `packages`, `market_data`, `scanner`, `app`, `python_runner`,
-`kubernetes` — and every downstream job is `if`-gated on its area. Filters are resolved
+`kubernetes`, `mobile` — and every downstream job is `if`-gated on its area. Filters are resolved
 with parallel indexed arrays rather than `declare -A`, so the logic behaves identically
 under the bash 3.2 shipped with macOS.
 
 Filters map to consumers, not just to directories: `market_data` includes
-`infra/supabase/**` and `infra/proxy/**` because its tests validate those fixtures, and
-`services/*.ts` maps to both service jobs because both Dockerfiles `COPY` it. Every
+`infra/supabase/**` and `infra/proxy/**` because its tests validate those fixtures,
+`services/*.ts` maps to both service jobs because both Dockerfiles `COPY` it, and
+`mobile` includes `app/procharts/features/auth/lib/**` and `app/procharts/types/**`
+because `app/mobile` imports those sources by relative path. Every
 failure mode falls **open** — a new branch, a force-push, an unfetchable base, or any
 `.github/workflows/**` edit runs the full matrix.
 
@@ -5636,6 +5638,14 @@ Two invariants worth preserving:
   nothing. The app is typechecked for real in `admin-security`, after `npm ci`.
 - `pnpm lint` remains non-gating pending ~109 genuine violations
   (`explicit-function-return-type`, `no-unsafe-return`); see `todo.md`.
+- The **mobile** job runs its end-to-end specs inside
+  `mcr.microsoft.com/playwright`, pinned by manifest-list digest to the
+  `@playwright/test` version in `app/mobile/package.json`. `playwright install
+  --with-deps` is not an option: it shells out to `sudo apt-get`, and the `gha`
+  account has no sudo grant. The container runs as the runner's own uid so the
+  artifacts it writes stay removable by the next job's checkout. Everything else in
+  that job — install, typecheck, lint, the Node suite — runs directly on the runner;
+  `app/mobile` is its own pnpm workspace root, so its install is rooted there.
 
 The `app-image` job builds through Buildx with a GitHub Actions layer cache under a
 `ci-app` scope, kept distinct from `deploy-vm.yml`'s `app` scope because the two bake
