@@ -7,6 +7,7 @@ import {
   scannerDefaultMultiTimeframeLevelValues,
   scannerTrendlineSnapshotValues,
   scannerVolumeLevelSnapshotValues,
+  scannerVolumeZoneSnapshotValues,
   type Candle,
 } from '../../../packages/scanner-core/src/index.ts';
 import { computeSeriesMetrics } from '../src/metrics.ts';
@@ -25,8 +26,13 @@ import { AAPL_DAILY_BARS } from './fixtures/aapl-daily.ts';
  *    the filter reading it returns zero rows with nothing logged anywhere.
  *  - The volume-scored S/R levels moved into the snapshot, adding `SRVS`/`SRVR` for the same
  *    reason and with the same result. Their weekly and monthly tiers (`SRVS@W`, `SRVS@M`) and
- *    scores (`SRVS.score`) were added under a bump, which is what this list is for.
+ *    scores (`SRVS.score`) were added under a bump, and the merged zones (`SRVZS`, `SRVZR`, with
+ *    their `.score` and `.tiers`) under another, which is what this list is for.
  *  - An Auto Trend Line settings set lost its sweep and stayed dark for good (fixed 2026-09-14).
+ *  - The merged S/R Vol zones (`SRVZS`/`SRVZR`) were added to the worker under a bump, but this
+ *    fixture was not given the new writer call, so the pinned list kept describing a key set the
+ *    worker no longer had. Keep `snapshotRowKeys` composed from exactly the calls
+ *    `drainSnapshotQueue` makes: a guard that does not read the writer guards nothing.
  *
  * The first two are what this test catches, and it catches them at the only moment anyone is
  * looking: the diff. Changing the writer's key set means changing this list, and the version stamp
@@ -39,7 +45,7 @@ const SNAPSHOT_KEYS = {
    * The version the list below was captured at. A key set that changed without this changing is a
    * rollout that reaches no existing row; see `packages/scanner-core/src/version.ts`.
    */
-  version: 'scanner-v8',
+  version: 'scanner-v9',
   keys: [
   'ADX', 'ADX+DI', 'ADX+DI[1]', 'ADX-DI', 'ADX-DI[1]', 'ADX[1]', 'ATLOK', 'ATR', 'ATR[1]',
   'BB.basis', 'BB.basis[1]', 'BB.basis_50', 'BB.basis_50[1]', 'BB.lower', 'BB.lower[1]',
@@ -72,7 +78,8 @@ const SNAPSHOT_KEYS = {
   'SMA75', 'SMA75[1]', 'SMA7[1]', 'SMA8', 'SMA89', 'SMA89[1]', 'SMA8[1]', 'SMA9', 'SMA9[1]',
   'SNRR@34', 'SNRR@34|1M', 'SNRR@34|1W', 'SNRS@34', 'SNRS@34|1M', 'SNRS@34|1W', 'SRVR',
   'SRVR.score', 'SRVR.score@M', 'SRVR.score@W', 'SRVR@M', 'SRVR@W', 'SRVS', 'SRVS.score',
-  'SRVS.score@M', 'SRVS.score@W', 'SRVS@M', 'SRVS@W',
+  'SRVS.score@M', 'SRVS.score@W', 'SRVS@M', 'SRVS@W', 'SRVZR', 'SRVZR.score', 'SRVZR.tiers',
+  'SRVZS', 'SRVZS.score', 'SRVZS.tiers',
   'STA', 'STD', 'Stoch.D', 'Stoch.D[1]', 'Stoch.D_14_1_3', 'Stoch.D_14_1_3[1]', 'Stoch.D_5_3_3',
   'Stoch.D_5_3_3[1]', 'Stoch.D_6_3_3', 'Stoch.D_6_3_3[1]', 'Stoch.D_8_3_3', 'Stoch.D_8_3_3[1]',
   'Stoch.K', 'Stoch.K[1]', 'Stoch.K_14_1_3', 'Stoch.K_14_1_3[1]', 'Stoch.K_5_3_3',
@@ -125,6 +132,7 @@ const snapshotRowKeys = (candles: Candle[]): string[] => {
     ...metrics.values,
     ...scannerDefaultMultiTimeframeLevelValues(candles),
     ...scannerVolumeLevelSnapshotValues(candles),
+    ...scannerVolumeZoneSnapshotValues(candles),
     ...scannerTrendlineSnapshotValues(candles, [AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS]),
   };
   return [
