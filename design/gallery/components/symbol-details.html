@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="../preview.css" />
 <style>
   .state-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  .width-grid { align-items: start; display: flex; flex-wrap: wrap; gap: 18px; }
   .state-cell > .tone {
     color: var(--text-muted);
     display: block;
@@ -17,6 +18,20 @@
   }
   /* Freeze the sweep so two screenshots of the skeleton state are comparable. */
   .is-frozen .pc-skeleton::after { animation-play-state: paused; animation-delay: -350ms; }
+  /* The header's three icon buttons, at the app's own 38px box / 28px glyph. */
+  .dt-btn {
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-sm);
+    color: var(--text-strong);
+    cursor: pointer;
+    display: grid;
+    height: 38px;
+    place-items: center;
+    width: 38px;
+  }
+  .dt-btn:hover, .dt-btn.is-hover { background: var(--surface-2); }
+  .dt-btn svg { display: block; height: 28px; width: 28px; }
 </style>
 </head>
 <body class="spec-page">
@@ -24,6 +39,314 @@
     <div><span class="crumb">Components</span><h1>Symbol details</h1></div>
     <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
   </header>
+
+  <!-- One template, reused by every data state below. -->
+  <template id="dt-head">
+    <div class="head">
+      <span class="ident">
+        <span class="logo">BT</span>
+        <span class="sym">BTC</span>
+      </span>
+      <span class="spacer"></span>
+      <button class="dt-btn" type="button" aria-label="Advanced view">
+        <svg viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M7 6h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1ZM5 7c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7Zm12-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V7Zm-4 9H7a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1Zm-4-1a2 2 0 0 0-2 2v4c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2H7Zm10 1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4Z" /></svg>
+      </button>
+      <button class="dt-btn is-disabled" type="button" aria-label="Customize (coming soon)">
+        <svg viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="currentColor" d="M15 6H7.5C6.67 6 6 6.67 6 7.5v13c0 .83.67 1.5 1.5 1.5h13c.83 0 1.5-.67 1.5-1.5V16h1v4.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 5 20.5v-13A2.5 2.5 0 0 1 7.5 5H15v1Z" /><path fill="currentColor" d="M22.41 5.7a2 2 0 0 0-2.82 0L11 14.3V18h3.7l8.6-8.59a2 2 0 0 0 0-2.82l-.89-.88Zm-2.12.71a1 1 0 0 1 1.42 0l.88.88a1 1 0 0 1 0 1.42l-.59.58L19.7 7l.6-.59Zm1 3.59-7 7H12v-2.3l7-7 2.3 2.3Z" /></svg>
+      </button>
+      <button class="dt-btn is-disabled" type="button" aria-label="More options (coming soon)">
+        <svg viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="currentColor" d="M7.5 13a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 14.5a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0zm9.5-1.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12 14.5a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0zm9.5-1.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM19 14.5a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0z" /></svg>
+      </button>
+    </div>
+  </template>
+
+  <template id="dt-link">
+    <svg viewBox="0 0 18 18" width="18" height="18" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="pc-details-link"><path fill="currentColor" d="M4.5 3C3.67 3 3 3.67 3 4.5v9c0 .83.67 1.5 1.5 1.5h9c.83 0 1.5-.67 1.5-1.5V10h-1v3.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5v-9c0-.28.22-.5.5-.5H8V3H4.5ZM11 4h2.3L9.14 8.15l.7.7L14 4.71V7h1V3h-4v1Z" /></svg>
+  </template>
+
+  <section class="spec-section">
+    <h2>the widget — identity, quote, session, then one band per stat section</h2>
+    <div class="state-grid">
+
+      <div class="state-cell">
+        <span class="tone">crypto spot · 301px, the shipped default</span>
+        <div class="pc-details-frame">
+          <div class="pc-details">
+            <div data-head></div>
+            <div class="body">
+              <div class="meta">Bitcoin / TetherUS <span data-link></span> · Binance</div>
+              <div class="class">Crypto · Spot</div>
+              <div class="quote">
+                <span class="price">76,116.00</span><span class="ccy">USDT</span><span class="chg up">+353.72 +0.47%</span>
+              </div>
+              <div class="status"><span class="pc-session open" title="24/7 market"></span>24/7 market</div>
+              <div class="band">Market data</div>
+              <div class="stat"><span>24h high</span><span>76,560.76</span></div>
+              <div class="stat"><span>24h low</span><span>75,064.82</span></div>
+              <div class="band">Crypto key stats</div>
+              <div class="stat"><span>Market capitalization</span><span>1.53 T USD</span></div>
+              <div class="stat"><span>Fully diluted market cap</span><span>1.53 T USD</span></div>
+              <div class="stat"><span>Trading volume (24h)</span><span>31.78 B USD</span></div>
+              <div class="stat"><span>Volume / Market Cap</span><span>0.0208</span></div>
+              <div class="stat"><span>All-time high</span><span>126,080.00 USD</span></div>
+              <div class="stat"><span>Circulating supply</span><span>20.09 M BTC</span></div>
+              <div class="stat"><span>Total supply</span><span>20.09 M BTC</span></div>
+              <div class="stat"><span>Max supply</span><span>21.00 M BTC</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell">
+        <span class="tone">stock · down day, classified, volume row present</span>
+        <div class="pc-details-frame">
+          <div class="pc-details">
+            <div class="head">
+              <span class="ident"><span class="logo">AA</span><span class="sym">AAOI</span></span>
+              <span class="spacer"></span>
+              <button class="dt-btn" type="button" aria-label="Advanced view"><svg viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M7 6h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1ZM5 7c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7Zm12-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V7Zm-4 9H7a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1Zm-4-1a2 2 0 0 0-2 2v4c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2H7Zm10 1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4Z" /></svg></button>
+            </div>
+            <div class="body">
+              <div class="meta">Applied Optoelectronics, Inc. <span data-link></span> · NASDAQ</div>
+              <div class="class">Electronic Technology · Semiconductors</div>
+              <div class="quote">
+                <span class="price">103.39</span><span class="ccy">USD</span><span class="chg down">−4.30 −3.99%</span>
+              </div>
+              <div class="status"><span class="pc-session open" title="Market open"></span>Market open</div>
+              <div class="band">Market data</div>
+              <div class="stat"><span>Day high</span><span>108.12</span></div>
+              <div class="stat"><span>Day low</span><span>102.44</span></div>
+              <div class="stat"><span>Volume</span><span>9.81 M</span></div>
+              <div class="band">Stock key stats</div>
+              <div class="stat"><span>Market capitalization</span><span>7.42 B USD</span></div>
+              <div class="stat"><span>P/E ratio (TTM)</span><span>—</span></div>
+              <div class="stat"><span>Basic EPS (TTM)</span><span>−1.42 USD</span></div>
+              <div class="stat"><span>Dividend yield (indicated)</span><span>—</span></div>
+              <div class="stat"><span>Beta (1Y)</span><span>2.61</span></div>
+              <div class="stat"><span>52-week high</span><span>124.00 USD</span></div>
+              <div class="stat"><span>52-week low</span><span>13.35 USD</span></div>
+              <div class="stat"><span>Shares outstanding</span><span>71.79 M</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell">
+        <span class="tone">extended session · the second quote line, both halves tinted</span>
+        <div class="pc-details-frame">
+          <div class="pc-details">
+            <div class="head">
+              <span class="ident"><span class="logo">AA</span><span class="sym">AAPL</span></span>
+              <span class="spacer"></span>
+              <button class="dt-btn" type="button" aria-label="Advanced view"><svg viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M7 6h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1ZM5 7c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7Zm12-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V7Zm-4 9H7a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1Zm-4-1a2 2 0 0 0-2 2v4c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2H7Zm10 1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4Z" /></svg></button>
+            </div>
+            <div class="body">
+              <div class="meta">Apple Inc. <span data-link></span> · NASDAQ</div>
+              <div class="class">Electronic Technology · Telecommunications Equipment</div>
+              <div class="quote">
+                <span class="price">241.18</span><span class="ccy">USD</span><span class="chg up">+1.86 +0.78%</span>
+              </div>
+              <div class="quote session">
+                <span class="price up">242.60</span><span class="chg up">+1.42 +0.59%</span>
+              </div>
+              <div class="status">
+                <span class="pc-session post" title="Post-market">
+                  <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true"><path d="M9.6 7.3A4.1 4.1 0 0 1 4.5 2.2 4.1 4.1 0 1 0 9.6 7.3Z" /></svg>
+                </span>Post-market
+              </div>
+              <div class="band">Market data</div>
+              <div class="stat"><span>Day high</span><span>242.09</span></div>
+              <div class="stat"><span>Day low</span><span>238.71</span></div>
+              <div class="stat"><span>Volume</span><span>44.12 M</span></div>
+              <div class="band">Stock key stats</div>
+              <div class="stat"><span>Market capitalization</span><span>3.58 T USD</span></div>
+              <div class="stat"><span>P/E ratio (TTM)</span><span>36.58</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell">
+        <span class="tone">market index · one section only, no volume row</span>
+        <div class="pc-details-frame">
+          <div class="pc-details">
+            <div class="head">
+              <span class="ident"><span class="logo">^G</span><span class="sym">^GSPC</span></span>
+              <span class="spacer"></span>
+              <button class="dt-btn" type="button" aria-label="Advanced view"><svg viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M7 6h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1ZM5 7c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7Zm12-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V7Zm-4 9H7a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1Zm-4-1a2 2 0 0 0-2 2v4c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2H7Zm10 1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4Z" /></svg></button>
+            </div>
+            <div class="body">
+              <div class="meta">S&amp;P 500 <span data-link></span> · SNP</div>
+              <div class="class">Indices · Market</div>
+              <div class="quote">
+                <span class="price">6,712.45</span><span class="ccy">USD</span><span class="chg down">−18.22 −0.27%</span>
+              </div>
+              <div class="status"><span class="pc-session closed" title="Market closed"></span>Market closed</div>
+              <div class="band">Market data</div>
+              <div class="stat"><span>Day high</span><span>6,741.09</span></div>
+              <div class="stat"><span>Day low</span><span>6,698.31</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell">
+        <span class="tone">futures · text values sit in the same right axis as figures</span>
+        <div class="pc-details-frame">
+          <div class="pc-details">
+            <div class="head">
+              <span class="ident"><span class="logo">BT</span><span class="sym">BTCUSDT.P</span></span>
+              <span class="spacer"></span>
+              <button class="dt-btn" type="button" aria-label="Advanced view"><svg viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M7 6h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1ZM5 7c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7Zm12-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V7Zm-4 9H7a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1Zm-4-1a2 2 0 0 0-2 2v4c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2H7Zm10 1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4Z" /></svg></button>
+            </div>
+            <div class="body">
+              <div class="meta">Bitcoin / TetherUS Perpetual <span data-link></span> · Binance Futures</div>
+              <div class="class">Futures · Contract</div>
+              <div class="quote">
+                <span class="price">76,142.10</span><span class="ccy">USDT</span><span class="chg up">+361.40 +0.48%</span>
+              </div>
+              <div class="status"><span class="pc-session open" title="24/7 market"></span>24/7 market</div>
+              <div class="band">Market data</div>
+              <div class="stat"><span>24h high</span><span>76,612.00</span></div>
+              <div class="stat"><span>24h low</span><span>75,101.30</span></div>
+              <div class="band">Contract highlights</div>
+              <div class="stat"><span>Volume (24h)</span><span>18.42 B USDT</span></div>
+              <div class="stat"><span>Open interest</span><span>6.65 B USDT</span></div>
+              <div class="stat"><span>Contract type</span><span>Perpetual</span></div>
+              <div class="stat"><span>Contract size</span><span>1 BTC</span></div>
+              <div class="stat"><span>Settlement asset</span><span>USDT</span></div>
+              <div class="stat"><span>Funding rate</span><span>0.01%</span></div>
+              <div class="stat"><span>Next funding</span><span>17 Sep, 08:00</span></div>
+              <div class="stat"><span>Minimum tick</span><span>0.10 USDT</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell is-frozen">
+        <span class="tone">loading — content-shaped skeletons at the widths the app passes</span>
+        <div class="pc-details-frame">
+          <div class="pc-details">
+            <div data-head></div>
+            <div class="body">
+              <div class="meta">Bitcoin / TetherUS <span data-link></span> · Binance</div>
+              <div class="class"><span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 210px;"></span></div>
+              <div class="quote">
+                <span class="price"><span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 116px;"></span></span><span class="ccy">USDT</span>
+              </div>
+              <div class="status"><span class="pc-session open" title="24/7 market"></span>24/7 market</div>
+              <div class="band">Market data</div>
+              <div class="stat"><span>24h high</span><span><span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 64px;"></span></span></div>
+              <div class="stat"><span>24h low</span><span><span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 64px;"></span></span></div>
+              <div class="band">Crypto key stats</div>
+              <div class="stat"><span>Market capitalization</span><span><span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 78px;"></span></span></div>
+              <div class="stat"><span>Fully diluted market cap</span><span><span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 78px;"></span></span></div>
+              <div class="stat"><span>Trading volume (24h)</span><span><span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 78px;"></span></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <p class="spec-note">The reading ladder is <strong>quote → identity → section → row</strong>, and
+      each rung owns a distinct (size, weight, ink) triple. Before this spec three different roles
+      shared 16px/600 — the header ticker, the change, and the section heading — so the panel had
+      three first reads and the headings competed with the price they were meant to introduce.</p>
+
+    <p class="spec-note"><strong>The section band is the watchlist's own.</strong> It is
+      <code>--type-label-dense-size</code> (11px) at <code>--type-micro-cap-weight</code> with
+      <code>--type-micro-cap-tracking</code>, uppercase, in section ink, over a 1px
+      <code>--border-subtle</code> hairline — character for character the
+      <code>.wb-section-label</code> the watchlist ships one widget above, whose hairline comes from
+      <code>.wb-section-group:not(:first-child)</code>. Both say the same thing ("a new list starts
+      here"), so they say it the same way. Every band carries the rule, including the first: the
+      hairline above <code>Market data</code> is what closes the quote block.</p>
+
+    <p class="spec-note"><strong>Figures are Rubik with <code>tabular-nums</code>, not
+      <code>--font-mono</code>.</strong> The price, the change, the session pair and every stat value
+      carry it, so nothing in the panel reflows as it ticks. The family deliberately does not follow
+      the "numbers that tick are mono" rule: the watchlist rows directly above are Rubik + tabular
+      figures, and a readout that obeys the rule while its own neighbours do not would read as a
+      defect rather than as the system.</p>
+
+    <p class="spec-note">It is declared <strong>on each value, never on the block</strong>. Rubik's
+      <code>tnum</code> set also swaps in tabular parentheses: inherited by the labels it pulls
+      <code>Trading volume (24h)</code> from 34px to 43px of bracket (<strong>+27%</strong>, measured
+      at 14px) and the brackets start to read as full-width CJK ones. Labels are prose, they never
+      tick, so they gain nothing from tabular figures and lose room they need at 204px — where six
+      of six crypto labels are already truncating.</p>
+
+    <p class="spec-note">A stat row is <strong>asymmetric by contract</strong>: the value keeps
+      <code>max-content</code> and never wraps, and the label is the row's only shrinkable item
+      (<code>min-width: 0</code> plus the <code>.wb-row-name</code> treatment already shipped in this
+      widget bar). Label and value also separate on two channels — muted vs strong ink, 400 vs 600
+      weight — which is the drawn <code>.pc-metric</code> <code>dt</code>/<code>dd</code> split. The
+      row sits on <code>.wb-dw-row</code>'s 26px rhythm, expressed as a <code>min-height</code> so a
+      future change to the label or the leading can only make the row taller, never make it
+      overprint.</p>
+
+    <p class="spec-note">The quote block wraps <strong>between roles, never inside a value</strong>.
+      <code>white-space: nowrap</code> on the price and on the change makes each atomic, so at 301px
+      the change takes the second line whole at the 6px row-gap, and at 520px the three spans sit on
+      one line. Nothing forces the break, so the block is as tall as the column requires and no
+      taller.</p>
+  </section>
+
+  <section class="spec-section">
+    <h2>width range — 204px to 520px, the column's own limits</h2>
+    <div class="width-grid">
+
+      <div class="state-cell">
+        <span class="tone">204px — the minimum. Labels ellipsis; the rhythm holds.</span>
+        <div class="pc-details-frame is-narrow">
+          <div class="pc-details">
+            <div class="body" style="padding-top: 12px;">
+              <div class="band" style="border-top: 0; margin-top: 0; padding-top: 0;">Crypto key stats</div>
+              <div class="stat"><span>Market capitalization</span><span>1.53 T USD</span></div>
+              <div class="stat"><span>Fully diluted market cap</span><span>1.53 T USD</span></div>
+              <div class="stat"><span>Trading volume (24h)</span><span>31.78 B USD</span></div>
+              <div class="stat"><span>Volume / Market Cap</span><span>0.0208</span></div>
+              <div class="stat"><span>All-time high</span><span>126,080.00 USD</span></div>
+              <div class="stat"><span>Circulating supply</span><span>20.09 M BTC</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell">
+        <span class="tone">520px — the maximum. One quote line; values stay on the right axis.</span>
+        <div class="pc-details-frame is-wide">
+          <div class="pc-details">
+            <div class="body" style="padding-top: 12px;">
+              <div class="meta">Berkshire Hathaway Inc. <span data-link></span> · NYSE</div>
+              <div class="class">Finance</div>
+              <div class="quote">
+                <span class="price">742,100.00</span><span class="ccy">USD</span><span class="chg up">+1,240.00 +0.17%</span>
+              </div>
+              <div class="status"><span class="pc-session open" title="Market open"></span>Market open</div>
+              <div class="band">Stock key stats</div>
+              <div class="stat"><span>Market capitalization</span><span>1.07 T USD</span></div>
+              <div class="stat"><span>Dividend yield (indicated)</span><span>—</span></div>
+              <div class="stat"><span>Shares outstanding</span><span>1.44 M</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <p class="spec-note">At 204px the inner column is 172px and eight of the ten crypto labels are
+      wider than the space their value leaves them, so <strong>truncation is the normal case, not the
+      edge case</strong>. It is still the right failure: the previous rule gave the label a
+      min-content floor inside a fixed <code>height: 24px</code> row, so those labels took two lines
+      and painted over the row beneath — the panel became unreadable rather than abbreviated. The
+      labels are fixed strings from <code>ASSET_DETAIL_STANDARDS</code>, and the column is a drag
+      away from being wider, so nothing is unrecoverable.</p>
+
+    <p class="spec-note">These two cells draw the body only. The header, the quote and the identity
+      lines are unchanged by width and are specified in the section above.</p>
+  </section>
 
   <section class="spec-section">
     <h2>classification line — sector · industry, under the name, above the quote</h2>
@@ -33,10 +356,12 @@
         <span class="tone">classified — both halves</span>
         <div class="pc-panel">
           <div class="pc-details">
-            <div class="sym">AAOI</div>
-            <div class="meta">Applied Optoelectronics, Inc. · NASDAQ</div>
-            <div class="class">Electronic Technology · Semiconductors</div>
-            <div class="quote"><span class="price">103.39</span><span class="ccy">USD</span><span class="chg down">−4.30 −3.99%</span></div>
+            <div class="body" style="padding-top: 12px;">
+              <div class="sym">AAOI</div>
+              <div class="meta">Applied Optoelectronics, Inc. · NASDAQ</div>
+              <div class="class">Electronic Technology · Semiconductors</div>
+              <div class="quote"><span class="price">103.39</span><span class="ccy">USD</span><span class="chg down">−4.30 −3.99%</span></div>
+            </div>
           </div>
         </div>
       </div>
@@ -45,10 +370,12 @@
         <span class="tone">classified — fund</span>
         <div class="pc-panel">
           <div class="pc-details">
-            <div class="sym">SPY</div>
-            <div class="meta">SPDR S&amp;P 500 ETF TRUST · AMEX</div>
-            <div class="class">Miscellaneous · Investment Trusts/Mutual Funds</div>
-            <div class="quote"><span class="price">761.78</span><span class="ccy">USD</span><span class="chg down">−5.27 −0.69%</span></div>
+            <div class="body" style="padding-top: 12px;">
+              <div class="sym">SPY</div>
+              <div class="meta">SPDR S&amp;P 500 ETF TRUST · AMEX</div>
+              <div class="class">Miscellaneous · Investment Trusts/Mutual Funds</div>
+              <div class="quote"><span class="price">761.78</span><span class="ccy">USD</span><span class="chg down">−5.27 −0.69%</span></div>
+            </div>
           </div>
         </div>
       </div>
@@ -57,10 +384,12 @@
         <span class="tone">partial — one half missing, no dangling separator</span>
         <div class="pc-panel">
           <div class="pc-details">
-            <div class="sym">BRK.A</div>
-            <div class="meta">Berkshire Hathaway Inc. · NYSE</div>
-            <div class="class">Finance</div>
-            <div class="quote"><span class="price">742 100.00</span><span class="ccy">USD</span><span class="chg up">+1 240.00 +0.17%</span></div>
+            <div class="body" style="padding-top: 12px;">
+              <div class="sym">BRK.A</div>
+              <div class="meta">Berkshire Hathaway Inc. · NYSE</div>
+              <div class="class">Finance</div>
+              <div class="quote"><span class="price">742 100.00</span><span class="ccy">USD</span><span class="chg up">+1 240.00 +0.17%</span></div>
+            </div>
           </div>
         </div>
       </div>
@@ -69,10 +398,12 @@
         <span class="tone">unclassified — the per-asset-class constant, unchanged</span>
         <div class="pc-panel">
           <div class="pc-details">
-            <div class="sym">BTCUSDT</div>
-            <div class="meta">Bitcoin / TetherUS · BINANCE</div>
-            <div class="class">Crypto · Spot</div>
-            <div class="quote"><span class="price">64 210.55</span><span class="ccy">USDT</span><span class="chg up">+812.40 +1.28%</span></div>
+            <div class="body" style="padding-top: 12px;">
+              <div class="sym">BTCUSDT</div>
+              <div class="meta">Bitcoin / TetherUS · BINANCE</div>
+              <div class="class">Crypto · Spot</div>
+              <div class="quote"><span class="price">64 210.55</span><span class="ccy">USDT</span><span class="chg up">+812.40 +1.28%</span></div>
+            </div>
           </div>
         </div>
       </div>
@@ -81,10 +412,12 @@
         <span class="tone">loading — content-shaped skeleton</span>
         <div class="pc-panel">
           <div class="pc-details">
-            <div class="sym">AAOI</div>
-            <div class="meta">Applied Optoelectronics, Inc. · NASDAQ</div>
-            <div class="class"><span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 210px;"></span></div>
-            <div class="quote"><span class="price">103.39</span><span class="ccy">USD</span><span class="chg down">−4.30 −3.99%</span></div>
+            <div class="body" style="padding-top: 12px;">
+              <div class="sym">AAOI</div>
+              <div class="meta">Applied Optoelectronics, Inc. · NASDAQ</div>
+              <div class="class"><span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 210px;"></span></div>
+              <div class="quote"><span class="price">103.39</span><span class="ccy">USD</span><span class="chg down">−4.30 −3.99%</span></div>
+            </div>
           </div>
         </div>
       </div>
@@ -115,15 +448,32 @@
       (the widget bar consumes it through its <code>--wb-muted</code> alias), the size is
       <code>--type-input-size</code>, and the gap above is 4px. The app rule
       <code>.wb-details-sector</code> is unchanged by this spec — only what fills it changed.</p>
+  </section>
 
-    <p class="spec-note"><strong>Light-theme parity note.</strong> The app reads this ink through the
-      widget bar's <code>--wb-muted</code> alias, which is <code>--text-muted</code> in dark
-      (<code>#bdb8c0</code> — measured identical to this page) but TradingView's own
-      <code>#707070</code> in light. That alias covers the entire right bar, not just this line, so a
-      light-theme comparison against this page is expected to differ on ink and match on size,
-      spacing and family.</p>
+  <section class="spec-section">
+    <h2>light-theme parity note</h2>
+    <p class="spec-note">The app reads every ink on this page through the widget bar's own
+      <code>--wb-*</code> aliases. In dark they are the base tokens, so this page and the app agree
+      exactly. In light the bar substitutes TradingView's measured values —
+      <code>--wb-muted: #707070</code>, <code>--wb-section: #767676</code>,
+      <code>--wb-divider: #ebebeb</code>, <code>--wb-up: #22ab94</code>,
+      <code>--wb-down: #f23645</code> — against this page's <code>--text-muted</code>,
+      <code>--border-subtle</code>, <code>--positive</code> and <code>--negative</code>. That alias
+      layer covers the whole right bar, not just this widget, so a light-theme comparison against
+      this page is expected to <strong>differ on ink and match on size, weight, tracking, spacing and
+      family</strong>. Parity is asserted on the second list.</p>
   </section>
 
 <script src="../preview.js"></script>
+<script>
+  // One header and one external-link glyph, stamped into every cell that asks for
+  // it — so a change to the drawn header cannot disagree with itself across states.
+  for (const slot of document.querySelectorAll('[data-head]')) {
+    slot.replaceWith(document.getElementById('dt-head').content.cloneNode(true));
+  }
+  for (const slot of document.querySelectorAll('[data-link]')) {
+    slot.replaceWith(document.getElementById('dt-link').content.cloneNode(true));
+  }
+</script>
 </body>
 </html>

@@ -9169,3 +9169,97 @@ same way with every chart-side edit in this change reverted to HEAD.
 
 **Not done.** The Supabase `chart_layouts` row is not read, so a study configured on another device
 does not seed until the chart is opened in this browser.
+
+# 2026-09-16 — Symbol details widget: give the panel a reading order
+
+The right bar's `.wb-widget.wb-details` was a flat wall of text. Restyle it — **the fields,
+their wording and their order are untouched** — through the design system, so it speaks the
+grammar its own neighbours already speak.
+
+- [x] Measure the baseline (301px and the 204px minimum, both themes) and capture it under
+      `design/qa/2026-09-16-symbol-details/`
+- [x] Propose (`design/proposals/wb-details.md`), then judge three directions against the
+      hard constraints before drawing one
+- [x] Draw the whole widget in `design/gallery/components/symbol-details.html` — crypto,
+      stock, index, futures, extended session, loading, 204px and 520px — and rewrite the
+      `.pc-details` recipe in `preview.css`
+- [x] Promote: four `symbol-details-*` entries in `DESIGN.md` frontmatter + a prose section
+- [x] Implement in `app/procharts/app/globals.css`, CSS only, no JSX and no new tokens
+- [x] Verify: app ↔ gallery computed-style parity, 19 properties × 11 elements × 2 themes
+- [x] Gates: design-token-parity, no hardcoded colours in the changed block, rendered font
+      family asserted by canvas width
+- [x] e2e: `stock-symbols`, `production-main-page-repairs`, `watchlist-columns`,
+      `watchlist-extended-hours`, `loading-states` — 37 pass, 1 pre-existing failure
+- [x] todo.md
+
+**The seven measured defects.** (1) `.wb-details-symbol-name`, `.wb-details-change` and
+`.wb-details-stats-title` were all 16px/600 — three roles, one voice, so the section headings
+competed with the price they exist to introduce. (2) Stat label and value were the same
+`--wb-text` ink ~145px apart, with nothing to carry the eye across. (3) Nothing in the panel
+set `font-variant-numeric`, so every ticking number reflowed while the watchlist rows right
+above were already `tabular-nums`. (4) The two stat sections were separated by an 18px gap and
+nothing else, so they read as one list. (5) `.wb-details-price-row` wrapped by overflow rather
+than intent — the change span broke *inside itself*, which is why the block measured 63px.
+(6) **At the panel's 204px minimum, eight of ten crypto labels wrapped to 40px inside a fixed
+`height: 24px` row and overprinted the row below** — the panel became unreadable, not merely
+abbreviated. (7) The company name inherited weight 400, so the identity block had no title.
+
+**Shape of the change.** Section headings become the watchlist's own `.wb-section-label`
+verbatim — 11px at `--type-micro-cap-weight` and tracking, uppercase, `--wb-section`, over a
+1px `--wb-divider` hairline — because both say "a new list starts here". Every band takes the
+rule including the first, so the hairline above `Market data` is what closes the quote block.
+The stat row moves to `.wb-dw-row`'s 26px rhythm as a `min-height`, with `gap: var(--space-3)`,
+a `--wb-muted` label that is the row's only shrinkable item (`min-width: 0` + the `.wb-row-name`
+ellipsis treatment) and a `--wb-text` 600 value pinned at `max-content`. `white-space: nowrap`
+on the price and the change makes each atomic, so the quote row breaks between roles at its
+existing 6px row-gap and sits on one line at 520px. The name takes `--type-input-weight`.
+
+**Found on the way.**
+- `.wb-section-label` already *is* the eyebrow this panel needed — 11px/600/+0.25px/uppercase
+  with a `--wb-divider` hairline above — one widget up in the same bar. The "10px micro-cap
+  band" the design-system page draws was the wrong sibling to copy; 11px is the shipped one.
+- The old `.wb-details-stat-row span:last-child` was a **descendant** selector, so while a
+  value was pending it also matched the `<span>` that `Skeleton` renders inside `WbValue`.
+  The replacement is child-scoped. It is a specificity tie, so it had to replace that rule in
+  place rather than sit beside it.
+- `tabular-nums` must not be declared on the block. Rubik's `tnum` set also swaps in tabular
+  parentheses: inherited by a label it pulls `Trading volume (24h)` from 34px to 43px of
+  bracket (**+27%**, measured at 14px) and the brackets start to read as full-width CJK ones.
+  Labels are prose and never tick, so the figures carry it and the labels do not.
+- The `.wb-details` rule for the quote row inherits 13px from `html, body` while the gallery
+  page's body is 16px. Nothing rendered differs, but the drawn `.pc-details` now declares the
+  app's base so a parity check reports no phantom diff and a leading change moves both.
+
+**Rejected.** A tinted `color-mix` chip behind the change reads well but the wash is a new
+colour and `--positive-soft`/`--negative-soft` do not exist — WORKFLOW rule 4 wants a promoted
+token first, which is a bigger change than a styling pass. Dropping stat rows to 13px would
+buy density but desynchronise the pixel-tuned `WbValue width={…}` skeleton props and diverge
+from `.wb-dw-row`. Mono figures would obey `DESIGN.md` rule 5 and disagree with every
+neighbour.
+
+**Consequences, not hidden.** Below roughly 270px the label ellipsis is the *normal* case, not
+the edge case — at 204px six of ten crypto labels truncate. That is the intended trade: the old
+behaviour at that width was overprinting, and there is no tooltip to recover the text because
+adding one needs JSX. The labels are fixed strings from `ASSET_DETAIL_STANDARDS` and the column
+is a drag away from being wider.
+
+**Verified.** App ↔ gallery parity: 0 differences in either theme across `fontSize`,
+`fontWeight`, `lineHeight`, `letterSpacing`, `fontVariantNumeric`, `textTransform`,
+`whiteSpace`, `overflow`, `textOverflow`, `minHeight`, `marginTop`, `paddingTop`,
+`borderTopWidth`, `gap`, `justifyContent`, `display`, `alignItems`, `flex`, `minWidth` on 11
+elements. At 204px in both themes: every stat row exactly 26px, max label lines 1, min gap 6px,
+`bodyOverflowX` 0. Rendered family asserted by canvas `measureText` — 87.61px for
+`1,234,567.89`, i.e. Rubik, not Geist (82.94) and not mono (100.82).
+`test:design-token-parity` green (2051 bare `var()` references all declared); no hex or `rgba(`
+outside `var(--…)` in the changed block. Playwright: 37 pass across `stock-symbols`,
+`production-main-page-repairs`, `watchlist-columns`, `watchlist-extended-hours` and
+`loading-states`. One failure, `QA-03 More exposes chart actions…` at 390×844, is
+**pre-existing**: it fails identically with `globals.css` reverted to HEAD, and it is looking
+for a chart-toolbar button rather than anything in this widget. At 520px the quote row
+collapses to one line and 0 of 10 labels truncate. Before/after captures in
+`design/qa/2026-09-16-symbol-details/`.
+
+**Not done.** The extended-session quote row is styled and drawn in the gallery but its *app*
+render was not photographed: it needs a US stock inside pre/post hours, which a local crypto
+chart cannot produce. The Data window next door still has full-ink labels and no band — the
+same drift this pass fixed here, left alone because it is a different widget.

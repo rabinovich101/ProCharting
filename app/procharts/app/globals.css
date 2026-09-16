@@ -10546,6 +10546,7 @@ button.watchlist-advanced-row:hover {
 
 .wb-details-name {
   font-size: var(--type-input-size);
+  font-weight: var(--type-input-weight);
 }
 
 .wb-details-sector {
@@ -10562,10 +10563,19 @@ button.watchlist-advanced-row:hover {
   margin-top: 10px;
 }
 
+/* Tabular figures on the values only, never on the block: Rubik's `tnum` set also
+   swaps in tabular parentheses, which inherited by the labels pulls `Trading volume
+   (24h)` 27% wider at 14px and makes its brackets read as full-width CJK ones. A
+   label is prose and never ticks. Rubik + tnum rather than --font-mono, because the
+   watchlist rows right above are Rubik + tnum — see design/DESIGN.md "Symbol details
+   widget". `nowrap` makes the price and the change atomic, so .wb-details-price-row
+   breaks between roles at its 6px row-gap instead of inside a value. */
 .wb-details-price {
   font-size: var(--type-heading-md-size);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--type-control-weight);
   letter-spacing: var(--type-heading-md-tracking);
+  white-space: nowrap;
 }
 
 .wb-details-currency {
@@ -10576,7 +10586,9 @@ button.watchlist-advanced-row:hover {
 
 .wb-details-change {
   font-size: var(--type-body-strong-size);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--type-body-dense-strong-weight);
+  white-space: nowrap;
 }
 
 /* Extended-hours quote under the regular one — design/DESIGN.md "Market session". */
@@ -10590,12 +10602,16 @@ button.watchlist-advanced-row:hover {
 
 .wb-details-session-price {
   font-size: var(--type-body-lg-size);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--type-control-weight);
+  white-space: nowrap;
 }
 
 .wb-details-session-change {
   font-size: var(--type-body-strong-size);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--type-body-dense-strong-weight);
+  white-space: nowrap;
 }
 
 /* Price and change both take the direction tint — with the session label gone, the
@@ -10626,22 +10642,53 @@ button.watchlist-advanced-row:hover {
   width: 6px;
 }
 
+/* Section band. Character for character the .wb-section-label the watchlist ships
+   one widget above, hairline included — both say "a new list starts here", so they
+   say it the same way. At 16px/600 it was instead a tie with .wb-details-symbol-name
+   and .wb-details-change, and the panel had three first reads. Every band takes the
+   rule, including the first: the hairline above "Market data" closes the quote block. */
 .wb-details-stats-title {
-  font-size: var(--type-body-strong-size);
-  font-weight: var(--type-body-dense-strong-weight);
-  margin-top: 18px;
+  border-top: 1px solid var(--wb-divider);
+  color: var(--wb-section);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  margin-top: var(--space-7);
+  padding-top: var(--space-6);
+  text-transform: uppercase;
 }
 
+/* Readout row, on .wb-dw-row's 26px rhythm. `min-height` rather than a fixed height:
+   the old `height: 24px` was paired with a label free to wrap, so at the panel's 204px
+   minimum eight of ten crypto labels took two lines and painted over the row beneath. */
 .wb-details-stat-row {
   align-items: center;
   display: flex;
   font-size: var(--type-input-size);
-  height: 24px;
+  gap: var(--space-3);
   justify-content: space-between;
+  min-height: 26px;
 }
 
-.wb-details-stat-row span:last-child {
+/* The row is asymmetric by contract: the value keeps max-content, so the label is the
+   only shrinkable item and can only ever ellipsis. `min-width: 0` is what releases the
+   flex min-content floor; the rest is the .wb-row-name treatment from this same bar. */
+.wb-details-stat-row > span:first-child {
+  color: var(--wb-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Child-scoped on purpose — the descendant form this replaces also matched the <span>
+   that Skeleton renders inside WbValue while a value is still pending. */
+.wb-details-stat-row > span:last-child {
+  color: var(--wb-text);
+  flex: none;
+  font-variant-numeric: tabular-nums;
   font-weight: var(--type-body-dense-strong-weight);
+  white-space: nowrap;
 }
 
 /* --- segmented control (alerts / object tree) --- */
