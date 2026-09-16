@@ -4894,7 +4894,8 @@ The chart exposes `automaticTrendLineMinLength` and `automaticTrendLineMaxLength
 bounds filter first-to-last confirmed touch distance inclusively, excluding projection. A maximum
 below the minimum is raised to it. Bounds filter whole structures rather than cropping an older
 line into an artificial short segment. Lookback remains the separate search horizon. Existing
-saved layouts use zero defaults without migration; the scanner uses built-in defaults.
+saved layouts use zero defaults without migration; what the scanner opens a filter on is covered
+under _Adjustable scanner Auto Trend Lines_ and the two sections after it.
 
 Frozen AAOI regressions and the initial nine-stock audit remain under
 `docs/benchmarks/auto-trend-consensus-2026-09-12/`. The broader WDC/VST generalization audit is under
@@ -4906,10 +4907,11 @@ point-in-time investment backtests.
 `trendlineResistanceDistance` and `trendlineSupportDistance` extend the same signed-distance
 contract to the chart's `auto-trend-lines` overlay, so a trend-line setup can be screened for
 rather than only recognised on a chart already open. Positive means the line is still ahead of
-price, negative that price is through it. Like S/R Vol the scanner exposes **no geometry** and
-runs `calculateAutomaticTrendLines` on `AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS` exactly as the chart
-ships them, so the filter always quotes the line a default chart draws and one geometry serves every
-chip on a timeframe. The one place the two diverge is a broken structure: the chart keeps it on
+price, negative that price is through it. This was written when the scanner exposed **no geometry**
+and ran `calculateAutomaticTrendLines` on `AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS` alone; a filter now
+carries its seven settings and opens on the chart's study or on the scanner's own default — see
+_Adjustable scanner Auto Trend Lines_ and the two sections after it. Everything below still holds
+for whichever geometry a filter names. The one place the two diverge is a broken structure: the chart keeps it on
 screen dashed because the exit is what a reader is looking at, and the scanner drops it before any
 column is written, because a break screen is asking which level is in force now. The indicator can
 draw several lines per side; the scanner measures the one **nearest the last close** — nearest in absolute terms, because unlike a horizontal level a still
@@ -8141,6 +8143,54 @@ seeded with a single daily candle is marked searched and does not hold the scan'
 scanner UI end to end at those settings: 44 of 44 results and "All results loaded", no Partial
 search banner; a freshly registered set showed the fill notice and cleared to complete on the next
 poll.
+
+### One filter, two sides, and a default of its own (2026-09-17)
+
+The catalog listed the same question twice — "Distance to the resistance trend line" and "Distance
+to the support trend line". It now lists it once, as `Distance to support/resistance (Auto Trend
+Lines) %`, and the side is a control: a `Side` select in the one-tap sheet's `Auto Trend Lines
+parameters` row and a second one at the top of the manual editor. The one-tap sheet's select sets
+`editingField`, so the heading, the preset list (`Breaking out now` against `Breaking down now`)
+and the hint copy follow it; the manual editor's sets its own `draft.field` and calls back through
+`onFieldChange`, and the editor is keyed without the side so changing it does not remount and lose
+settings being typed. `FILTER_LABELS` names both fields the same, which is what makes one catalog
+row and one dialog name; `FILTER_RAIL_LABELS` still says `Trend % to R` or `Trend % to S`, so a
+chip and its column keep their side.
+
+Only the second way in is gone. `trendlineResistanceDistance` and `trendlineSupportDistance` are
+still two fields with two `ATLR`/`ATLS` column families, two saved shapes and two rail labels, so
+every saved scan means what it meant. Flipping the side on a saved chip swaps it rather than
+leaving two, because `commitFieldFilter` already removes by `editingFilterIdentity` — the chip
+being edited — before adding the applied one.
+
+A new filter opens on `SCANNER_TRENDLINE_DEFAULT_OPTIONS` — pivot 8, 15,000 lookback, 2 touches,
+3 lines per side, 0.4 ATR, 0 to 15,000 bars — when the chart has no `auto-trend-lines` study to
+read. That is deliberately a second constant rather than a move of
+`AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS`, which is the server's baseline for an absent
+`trendlineOptions`, the empty snapshot signature behind the bare column keys, and the chart study's
+own defaults: moving it would re-point every saved scan that stored no geometry and change what the
+chart draws. The chart's study still wins when there is one, so on a configured browser nothing
+about the previous section changes.
+
+Because that geometry is not the shipped constant, a filter opened from /scanner carries it
+explicitly. That is right for the server and wrong for a chip, which would then announce "Custom
+settings" about settings the screen had just handed over — so display asks its own question.
+`showsCustomTrendlineGeometry` compares against the scanner's opening geometry and decides the chip
+suffix, the parameter summary and whether reopening a chip lands on the settings or the one-tap
+list; `hasCustomTrendlineOptions` keeps comparing against the shipped constant and keeps deciding
+what is stored. A filter carrying no geometry is plain to both. The editor's `Defaults`/`Custom`
+badge reads against what "Reset defaults" would restore, while the settings panel still starts open
+whenever a filter carries a geometry at all, because then there are numbers worth showing.
+
+The seven inputs are now ordered as the chart's dialog renders them — pivot, lookback, touches,
+lines per side, the two lengths, ATR tolerance last — which `tests/scanner-trendline-editor.test.mts`
+pins against `indicator-settings-fields.tsx` rather than against the previous order.
+
+The cost is stated rather than hidden: 15,000 bars is above `SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS`
+(2,000), so a default trend-line scan answers from the per-scan path with its traded-value
+candidate cap and its partial-search notice, exactly as the owner's existing 9/15,000 set already
+does. Lowering the default lookback below the cap is the one change that would put it back on the
+snapshot.
 
 ## A trend-line sweep is a claim, not a side effect (2026-09-14)
 

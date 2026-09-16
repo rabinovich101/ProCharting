@@ -39,6 +39,7 @@ import {
   scannerVolumeZoneSnapshotValues,
 } from '../lib/scannerLevels';
 import { aggregateSupportResistanceCandles } from '../../../packages/scanner-core/src/multi-timeframe-support-resistance.ts';
+import { scannerTrendlineReadyColumn } from '../../../packages/scanner-core/src/query.ts';
 import { requiredTrendlineBars, scannerTrendlineValues } from '../lib/scannerTrendlines';
 
 /** The same seeded walk the indicator tests use, so both suites argue over the same shapes. */
@@ -367,10 +368,23 @@ assert.equal(
 // --- Auto Trend Lines parity: the nearest line on each side ---------------------------------
 
 // The chart draws the same geometry the scanner measures against, so the two have to agree bar
-// for bar. Unlike the horizontal families a trend line can sit either side of price — a broken
-// resistance is still drawn until the break is sustained — so "nearest" is nearest in absolute
-// terms, not the lowest resistance.
-const chartTrendlines = (candles: Candle[]) => {
+// for bar. Unlike the horizontal families a trend line can sit either side of price, so "nearest"
+// is nearest in absolute terms, not the lowest resistance.
+//
+// The one place the two part company is a broken structure: the chart keeps it on screen because
+// the exit is what a reader is looking at, while `scannerTrendlineValues` drops it before any
+// column is written, because a break screen is asking which level is in force now. So the level
+// to compare against is the nearest *retained* line, and a nearer broken one is the case that
+// proves the rule rather than a disagreement — `drawnResistance` / `drawnSupport` carry it.
+//
+// The chart's own line objects have no broken flag, because the chart draws both kinds the same
+// way. `computeIndicatorSeries` maps the detector's lines one for one and in order, so the flag
+// comes from running the detector directly and pairing by index; asserting each drawn last value
+// against its detector projection is what keeps that pairing honest, and proves both calls
+// resolved the same options. That pairing is an assumption about the chart, asserted on purpose:
+// if the chart ever starts filtering, reordering or truncating a detected line, it fails here,
+// loudly, rather than quietly comparing the scanner against the wrong line.
+const chartTrendlines = (candles: Candle[], where: string) => {
   const computed = computeIndicatorSeries(
     {
       id: 'auto-trendlines-parity',
@@ -380,27 +394,59 @@ const chartTrendlines = (candles: Candle[]) => {
     },
     candles,
   );
-  const lastClose = candles[candles.length - 1]!.close;
-  const nearest = (side: 'R' | 'S') => {
-    const values = (computed.lines ?? [])
-      .filter((line) => line.label?.startsWith(side))
-      .map((line) => line.values[line.values.length - 1])
+  const detected = calculateAutomaticTrendLines(candles, AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS);
+  const drawn = computed.lines ?? [];
+  assert.equal(drawn.length, detected.length, `the chart draws every detected line at ${where}`);
+
+  const lastIndex = candles.length - 1;
+  const lastClose = candles[lastIndex]!.close;
+  const paired = detected.map((line, index) => {
+    const series = drawn[index]!;
+    const value = series.values[series.values.length - 1];
+    assert.equal(
+      series.label?.startsWith(line.kind === 'resistance' ? 'R' : 'S'),
+      true,
+      `drawn line ${index} keeps the detector's side at ${where}`,
+    );
+    assert.equal(
+      value,
+      line.intercept + line.slope * lastIndex,
+      `drawn line ${index} is the detector's own line at ${where}`,
+    );
+    return { line, value };
+  });
+
+  const nearest = (kind: 'resistance' | 'support', retainedOnly: boolean) => {
+    const values = paired
+      .filter(({ line }) => line.kind === kind && (!retainedOnly || !line.broken))
+      .map(({ value }) => value)
       .filter((value): value is number => typeof value === 'number');
     if (values.length === 0) return undefined;
     return values.reduce((best, value) =>
       Math.abs(lastClose - value) < Math.abs(lastClose - best) ? value : best,
     );
   };
-  return { resistance: nearest('R'), support: nearest('S') };
+  return {
+    resistance: nearest('resistance', true),
+    support: nearest('support', true),
+    // What a reader sees, broken structures included. The scanner deliberately quotes neither.
+    drawnResistance: nearest('resistance', false),
+    drawnSupport: nearest('support', false),
+  };
 };
 
 let trendlineParityLines = 0;
+let trendlineBrokenNearer = 0;
+// Seeds 1, 5 and 9 join the original three because they are where a broken line lands nearer
+// than the retained one — the case `trendlineBrokenNearer` below insists on reaching. Across the
+// walk four combos reach it; on the original three seeds only 300/1234 did, so the rule rested
+// on a single shape of random walk.
 for (const count of [300, 500, 850]) {
-  for (const seed of [42, 777, 1234]) {
+  for (const seed of [42, 777, 1234, 1, 5, 9]) {
     const candles = makeCandles(count, seed + count);
-    const scanner = scannerTrendlineValues(candles, { timeframe: '1D' });
-    const chart = chartTrendlines(candles);
     const where = `${count} bars, seed ${seed}`;
+    const scanner = scannerTrendlineValues(candles, { timeframe: '1D' });
+    const chart = chartTrendlines(candles, where);
 
     assert.equal(
       scanner[scannerTrendlineColumn('trendlineResistanceDistance')],
@@ -414,6 +460,11 @@ for (const count of [300, 500, 850]) {
     );
     if (chart.resistance !== undefined) trendlineParityLines += 1;
     if (chart.support !== undefined) trendlineParityLines += 1;
+    // A broken line nearer than the retained one is the divergence itself. The two assertions
+    // above have just proved the scanner quoted the retained line anyway; count it so the walk
+    // can insist the corpus actually reaches this case.
+    if (chart.drawnResistance !== chart.resistance) trendlineBrokenNearer += 1;
+    if (chart.drawnSupport !== chart.support) trendlineBrokenNearer += 1;
 
     // The previous-bar companion is only meaningful beside its level, and is a difference from
     // the close rather than a level — checking both keeps a future refactor from swapping them.
@@ -436,6 +487,12 @@ for (const count of [300, 500, 850]) {
 assert.ok(
   trendlineParityLines >= 6,
   `the parity walk has to actually draw lines, not agree on nothing (drew ${trendlineParityLines})`,
+);
+assert.ok(
+  trendlineBrokenNearer >= 3,
+  'the parity walk has to reach a nearer broken line on several shapes, or the rule that the ' +
+    'scanner skips one is asserted against nothing and one detector tweak silently retires it ' +
+    `(reached ${trendlineBrokenNearer})`,
 );
 
 // The previous-bar difference is `close − line` one bar back, on the very line that was quoted.
@@ -469,9 +526,12 @@ assert.ok(
 );
 assert.equal(weeklyTrendline['ATLR'], undefined, 'a weekly line never answers to the daily key');
 
-// Too short to hold a pivot window, and a single bar: neither guesses a line.
-assert.deepEqual(scannerTrendlineValues(makeCandles(20, 9), { timeframe: '1D' }), {});
-assert.deepEqual(scannerTrendlineValues(makeCandles(1, 9), { timeframe: '1D' }), {});
+// Too short to hold a pivot window, and a single bar: neither guesses a line. Both still come
+// back marked searched, because a scan reads a missing ready marker as "not computed yet" — a
+// stock listed yesterday would otherwise stay unmarked forever and report every scan incomplete.
+const searchedOnly = { [scannerTrendlineReadyColumn('1D')]: 1 };
+assert.deepEqual(scannerTrendlineValues(makeCandles(20, 9), { timeframe: '1D' }), searchedOnly);
+assert.deepEqual(scannerTrendlineValues(makeCandles(1, 9), { timeframe: '1D' }), searchedOnly);
 
 assert.equal(requiredTrendlineBars([]), 0);
 assert.equal(

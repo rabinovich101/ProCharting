@@ -703,7 +703,8 @@ components:
   scanner-trendline-editor:
     inherits: scanner-extreme-editor
     title: "Existing support/resistance distance title; Auto Trend Lines subtitle"
-    order: "Condition / Timeframe / condition value / explanation / Trend line settings / validation / Apply"
+    order: "Side / Condition / Timeframe / condition value / explanation / Trend line settings / validation / Apply"
+    settingsOrder: "Pivot strength / Lookback bars / Minimum touches / Lines per side / Minimum line length / Maximum line length / ATR tolerance, as the chart's own Inputs dialog renders them"
   scanner-trendline-settings:
     borderTop: "1px solid {colors.border-subtle}"
     paddingTop: "{spacing.s5}"
@@ -2739,9 +2740,21 @@ disabled states.
 The quick menu starts with **Touching line**, **Near line within 1% (either side)**,
 and **Near line within 2% (either side)**, followed by the existing approach and
 cross presets. Its manual link reads **Adjust condition & trend lines**. Filters
-with custom geometry reopen directly in the editor; legacy simple filters retain
-the quick menu. The draft editor orders **Condition → Timeframe → condition
-value → explanation → Trend line settings → Apply**. It keeps every existing
+whose geometry differs from the one the screener opens on reopen directly in the
+editor; filters on that geometry, and legacy simple filters, retain the quick menu.
+The draft editor orders **Side → Condition → Timeframe → condition value →
+explanation → Trend line settings → Apply**.
+
+Resistance and support are one filter, not two. The catalog lists it once, as
+**Distance to support/resistance (Auto Trend Lines) %**, and a **Side** select
+chooses the line: it sits in the quick menu's parameter row beside Timeframe and
+at the top of the draft editor, and the panel heading, the quick conditions and
+the explanation all follow it. The seven settings are ordered as the chart's own
+Inputs dialog renders them, ATR tolerance last, so the two screens read as one
+geometry. The **Defaults**/**Custom** badge is measured against the geometry
+**Reset defaults** restores, not against the shipped constant, so a filter that
+opened on the trader's own chart settings is not labelled custom before it is
+touched. It keeps every existing
 scanner timeframe available. Touching line needs no numeric condition value:
 the latest candle on the selected timeframe must intersect any retained selected-side trend
 line between its high and low. Near line uses a nonnegative **Within** percentage

@@ -9170,6 +9170,145 @@ same way with every chart-side edit in this change reverted to HEAD.
 **Not done.** The Supabase `chart_layouts` row is not read, so a study configured on another device
 does not seed until the chart is opened in this browser.
 
+# 2026-09-16 — scanner-levels: the Auto Trend Line parity test never learned the break rule
+
+`npm run test:scanner-levels` was red at `5768fe0` and at every commit after it, on
+`nearest resistance trend line matches the chart over 300 bars, seed 1234` — the scanner said
+1140.2934933505683, the chart 1061.3102026554. It is a live parity test, computing both sides
+fresh, so the two paths genuinely disagreed; there was no stale pin to bump.
+
+## Checklist
+
+- [x] Reproduce and probe both paths on the failing case
+- [x] Root-cause: the divergence is deliberate and documented, the test models the old contract
+- [x] `chartTrendlines` pairs drawn lines with detector output and compares the retained ones
+- [x] Second, stacked failure: the short-series expectation predates the ready marker
+- [x] Mutation-test the rule so the fix is not vacuous
+- [x] Adjacent suites + full `npm test`
+- [x] Commit, push, PR, merge, clean
+
+## Review
+
+**Two stacked failures, both the test being stale, neither a product bug.**
+
+(The commit before `5768fe0` was not established: checking out `app/procharts` and `packages`
+at a past commit leaves a hybrid tree, and its failure was a different assertion, so the "first
+bad commit" is where the filter was introduced by reading, not by a clean bisect.)
+
+**One — the parity helper.** `scannerTrendlineValues` ends with
+`calculateAutomaticTrendLines(candles, options).filter((line) => !line.broken)`
+(`packages/scanner-core/src/trendlines.ts`), with a comment, and ARCHITECTURE.md says the same:
+the chart keeps a broken structure on screen because the exit is what a reader is looking at,
+the scanner drops it because a break screen asks which level is in force *now*. `5768fe0` added
+that filter and left the parity test comparing against the chart's nearest line *including*
+broken ones. It passed by luck — only whenever no broken line happened to be nearer. At 300 bars
+seed 1234 the detector returns two resistances, both 3-touch: a retained one 60.19 from the close
+and a broken one (`breakIndex=293`) 18.79 away. The chart's nearest is the broken one. The
+scanner's is the retained one. Both were right.
+
+The helper now runs the detector itself, pairs its lines with the chart's drawn ones by index —
+`computeIndicatorSeries` maps them one for one — and compares the scanner against the nearest
+**retained** line. The chart's line objects carry no broken flag, because the chart draws both
+kinds alike, so the flag has to come from the detector. Pairing by index is held honest by
+asserting each drawn last value equals its detector projection, which also proves the chart call
+and the direct call resolved the same options.
+
+**Two — the short-series expectation.** `scannerTrendlineValues` writes its ready marker before
+reading a candle, so a one-bar stock comes back marked searched rather than unmarked forever
+(`b808697`). The test still expected `{}` and got `{ ATLOK: 1 }`. It now expects exactly the
+ready marker, keyed through `scannerTrendlineReadyColumn` rather than a literal.
+
+**The fix is not vacuous.** Deleting the `!line.broken` filter from the scanner puts the failure
+straight back on 300 bars seed 1234, and a new `trendlineBrokenNearer >= 3` assertion makes the
+walk refuse to pass unless the corpus actually reaches a nearer broken line — so the rule is
+asserted against something, not against an empty set.
+
+**The corpus had to widen for that to mean anything.** On the original three seeds exactly one
+combo of nine reached a nearer broken line, so the new assertion would have rested on a single
+random walk and gone red on any detector tweak that turned it off. A 180-combo sweep put the
+case at 15.6%, so seeds 1, 5 and 9 joined the walk: four combos reach it now, five hits in all.
+
+**Product code is untouched.** One file changed: `app/procharts/tests/scanner-levels.test.mts`.
+
+**Why nobody noticed.** `.github/workflows/ci.yml`'s `build` job runs `pnpm test` for the
+`packages` workspace only, and `app-image` builds the image and checks the release contract.
+None of `app/procharts`'s ~50 suites run in CI, so this stayed red across every PR since
+`5768fe0` without turning anything red.
+
+# Scanner: one Auto Trend Line filter, opening on the chart dialog's geometry (2026-09-17)
+
+## Ask
+
+"On the scanner I have two indicators, 'Distance to the resistance trend line' and 'Distance to the
+support trend line' — combine to one and make default value like in the image." The image is the
+chart's Auto TL settings dialog on LUMN 1D: pivot 8, lookback 15000, touches 2, lines per side 3,
+minimum line length 0, maximum line length 15000, ATR tolerance 0.4.
+
+## Checklist
+
+- [x] One catalog entry, `Distance to support/resistance (Auto Trend Lines) %`, searchable by
+      either word; `trendlineSupportDistance` dropped from `FILTER_CATALOG` and `FILTER_RAIL_FIELDS`
+- [x] `Side` select in the one-tap sheet's parameters row (sets `editingField`) and at the top of
+      the manual editor (sets `draft.field`, calls back through `onFieldChange`)
+- [x] Manual editor keyed without the side so flipping it does not remount and lose typed settings
+- [x] `SCANNER_TRENDLINE_DEFAULT_OPTIONS` = the image's seven values, used when the chart has no
+      `auto-trend-lines` study; the chart's study still wins when it has one
+- [x] Settings order matches the chart dialog (ATR tolerance last)
+- [x] Display vs storage split so a default filter is not announced as "Custom settings"
+- [x] Node + Playwright coverage, ARCHITECTURE.md, todo.md
+
+## Review
+
+**The two fields stay two fields.** Combining is a UI change only. `trendlineResistanceDistance`
+and `trendlineSupportDistance` keep their own `ATLR`/`ATLS` columns, rail labels, chips and saved
+shapes, so every saved scan still means what it meant and nothing in `services/scanner` or
+`packages/scanner-core` moved. `FILTER_LABELS` names both fields identically — that is what makes
+one catalog row and one dialog name — while `FILTER_RAIL_LABELS` keeps `Trend % to R` / `Trend % to
+S` on the chip and column. Flipping the side on a saved chip swaps it rather than leaving two,
+because `commitFieldFilter` already removes by `editingFilterIdentity` first.
+
+**A second constant, not a moved one.** `SCANNER_TRENDLINE_DEFAULT_OPTIONS` (8 / 15000 / 2 / 3 /
+0.4 / 0 / 15000) is what a new filter opens on when `readChartAutomaticTrendLineOptions` returns
+null. `AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS` is deliberately untouched: it is the server's baseline
+for an absent `trendlineOptions`, the empty snapshot signature behind the bare column keys, and the
+chart study's own defaults, so moving it would silently re-point every saved scan that stored no
+geometry and change what the chart draws for everyone.
+
+**Display asks a different question from storage.** Because the new opening geometry is not the
+shipped constant, a filter opened from /scanner carries its settings explicitly — right for the
+server, wrong for a chip that would then read "Custom settings" about settings the screen had just
+handed over. `showsCustomTrendlineGeometry` compares against the scanner's opening geometry and
+drives the chip suffix, the parameter summary and whether reopening a chip lands on the settings or
+the one-tap list. `hasCustomTrendlineOptions` still compares against the shipped constant and still
+decides what is stored. The editor's badge reads against what "Reset defaults" restores; the panel
+still starts open whenever a filter carries a geometry at all.
+
+**Consequence, stated not hidden.** 15,000 bars is above `SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS`
+(2,000), so a default trend-line scan now answers from `refine.ts`'s traded-value-capped candidate
+path with its partial-search notice, the same path the owner's existing 9/15000 set already takes.
+Lowering the default lookback below 2,000 is the one change that would put it back on the snapshot.
+
+**Verified.** `tsc -p app/procharts/tsconfig.json` clean. eslint clean on every changed file — the
+two `ScannerClient` unused-import errors are HEAD's, confirmed by linting the same file on `main`.
+Node: 19 `scanner-trendline-editor` (4 new), 45 `scanner`, 17 `scanner-export`, 7
+`chart-auto-trend-line-settings`, `design-token-parity`, and `scanner-levels`, which was red
+before this branch rebased onto #444 and is green after it. Playwright:
+`scanner.spec.ts` 92/92, two of them new. Browser check against the reference image: the seven
+inputs read 8 / 15000 / 2 / 3 / 0 / 15000 / 0.4 in the dialog's own order, badge "Defaults",
+one catalog row for "trend".
+
+**Not done.** The chart's own `auto-trend-lines` defaults are unchanged — a chart with no study
+still draws 5/750/3/3/0.35. Making the image's numbers the chart's shipped defaults as well is a
+one-constant change, but it re-points saved scans that stored no geometry and was outside "on the
+scanner".
+
+The editor's badge and the chip use different baselines. The badge compares against
+`defaultOptions` — the chart's study, which is what "Reset defaults" restores — while the chip
+compares against `SCANNER_TRENDLINE_DEFAULT_OPTIONS`, because a chip renders outside the editor and
+reading the layout cache during render would tie hydration to `localStorage`. For a trader whose
+chart study is neither (9/1500, say) the editor reads **Defaults** and the chip reads **Custom
+settings** for the same filter. Consistent on a chart set to the scanner's own geometry, or to none;
+closing the gap needs the seed in post-mount state.
 # 2026-09-16 — Symbol details widget: give the panel a reading order
 
 The right bar's `.wb-widget.wb-details` was a flat wall of text. Restyle it — **the fields,
