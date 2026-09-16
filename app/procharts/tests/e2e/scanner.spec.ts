@@ -2433,6 +2433,9 @@ test('screens distance to the strongest S/R Vol zone, floored by its 1-10 streng
   // A zone is merged from all three timeframes at once, so the chip has no timeframe to pick.
   await expect(editor.getByRole('combobox', { name: 'Timeframe' })).toHaveCount(0);
   await expect(editor.getByRole('textbox', { name: 'Left bars' })).toHaveCount(0);
+  // One-tap conditions open first; the typed condition is one click behind them.
+  await expect(editor.getByRole('button', { name: /Within 2% of the zone/ })).toBeVisible();
+  await editor.getByRole('button', { name: 'Adjust condition' }).click();
   await expect(editor.getByText('raise the minimum strength')).toBeVisible();
   await editor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
   await editor.getByRole('textbox', { name: 'From', exact: true }).fill('0');
@@ -2510,6 +2513,108 @@ test('screens distance to the strongest S/R Vol zone, floored by its 1-10 streng
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
   await expect(page.getByRole('cell', { name: '3 D', exact: true })).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+});
+
+test('screens the S/R Vol support zone from a one-tap condition, under the strength floor', async ({
+  page,
+}) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'Distance to support (S/R Vol) %');
+  const editor = page.getByRole('dialog', {
+    name: 'Distance to support (S/R Vol) % filter',
+  });
+  // The same bands the Auto Trend Line chip offers, minus the two a zone cannot answer: a zone
+  // has no bar-level cross column, and `near`/`touches` are trend-line-only at validation.
+  await expect(editor.getByLabel('Preset conditions').getByRole('button')).toHaveText([
+    'Near the zone within 1%Either side of the zone',
+    'Near the zone within 2%Either side of the zone',
+    'Within 1% of the zoneAbout to test it',
+    'Within 2% of the zoneApproaching',
+    'Within 5% of the zoneIn range',
+    'Just crossed the zoneUp to 3% past',
+    '1% to 5% past the zoneCross has run',
+    'Has not reached itZone still ahead',
+  ]);
+  await expect(editor.getByRole('combobox', { name: 'Condition' })).toHaveCount(0);
+
+  const bandRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'srVolumeSupportDistance');
+  });
+  await editor.getByRole('button', { name: /Within 5% of the zone/ }).click();
+  expect(
+    JSON.parse(new URL((await bandRequest).url()).searchParams.get('filters') ?? '[]'),
+  ).toEqual([
+    {
+      field: 'srVolumeSupportDistance',
+      operator: 'between',
+      value: '0',
+      valueTo: '5',
+      minStrength: '1',
+    },
+  ]);
+
+  // Apple's support zone sits 4% below the close, rated 9 and found by all three timeframes.
+  await expect(page.getByRole('button', { name: 'Vol % to S 0–5' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Vol % to S' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '+4.00%' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '9 DWM', exact: true })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  // NVIDIA carries a resistance zone and no support, so it has no support to answer with.
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  // Reopening lands back on the list with the tapped condition marked, not in the typed editor.
+  await page.getByRole('button', { name: 'Vol % to S 0–5' }).click();
+  const reopened = page.getByRole('dialog', {
+    name: 'Distance to support (S/R Vol) % filter',
+  });
+  await expect(reopened.getByRole('button', { name: /Within 5% of the zone/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  // The floor is a separate control, and it applies to whichever condition was tapped.
+  const flooredRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      minStrength?: string;
+    }>;
+    return filters.some((filter) => filter.minStrength === '10');
+  });
+  await reopened.getByRole('combobox', { name: 'Min strength' }).selectOption('10');
+  await reopened.getByRole('button', { name: /Within 5% of the zone/ }).click();
+  expect(
+    JSON.parse(new URL((await flooredRequest).url()).searchParams.get('filters') ?? '[]'),
+  ).toEqual([
+    {
+      field: 'srVolumeSupportDistance',
+      operator: 'between',
+      value: '0',
+      valueTo: '5',
+      minStrength: '10',
+    },
+  ]);
+  await expect(page.getByRole('button', { name: 'Vol % to S ≥10 0–5' })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toHaveCount(0);
+
+  // Adjust condition opens the typed editor on the tapped band, and goes back to the list.
+  await page.getByRole('button', { name: 'Vol % to S ≥10 0–5' }).click();
+  const manual = page.getByRole('dialog', {
+    name: 'Distance to support (S/R Vol) % filter',
+  });
+  await manual.getByRole('button', { name: 'Adjust condition' }).click();
+  await expect(manual.getByRole('combobox', { name: 'Condition' })).toHaveValue('between');
+  await expect(manual.getByRole('textbox', { name: 'From', exact: true })).toHaveValue('0');
+  await expect(manual.getByRole('textbox', { name: 'To', exact: true })).toHaveValue('5');
+  await manual.getByRole('button', { name: 'Back to preset conditions' }).click();
+  await expect(manual.getByRole('button', { name: /Just crossed the zone/ })).toBeVisible();
 });
 
 test('loads a saved screen whose S/R Vol chip carries the timeframe the field used to offer', async ({

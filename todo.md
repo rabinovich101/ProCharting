@@ -9050,3 +9050,55 @@ the 09-15 bar although the sweep logged `done, N rows written` for both. That ne
 `market_ingestion_state.newest_time` against `max(time)` from the database, and SSH to the VM
 is blocked. The audit is what will now catch it on the next run instead of hiding it. No
 production run has exercised any of this yet.
+
+# 2026-09-16 — S/R Vol distance: one-tap conditions, like the Auto Trend Line menu
+
+The user: "Distance to support (S/R Vol) % in scanner page make same as Distance to support
+(S/R Vol) % menu that i can adjust condition." The label is pasted twice; the referent for
+"menu that I can adjust condition" is the only scanner menu that has one — Auto Trend Lines,
+whose chip opens on a searchable one-tap condition list with **Adjust condition & trend lines**
+underneath. S/R Vol opened straight into the typed Condition/Value editor instead.
+
+## Checklist
+
+- [x] `scanner-config.ts`: `volumeLevelPresets()` — eight bands built from the six operators the
+      field validates; `STATIC_FILTER_PRESET_SETS` entries for both S/R Vol distance fields
+      (`title`, `context: 'S/R Vol'`, `manualLabel: 'Adjust condition'`)
+- [x] No `ScannerClient.tsx` change: the Min strength block already renders above the preset
+      list, and `setEditingManual(availablePresets.length === 0 || …)` flips the view on its own
+- [x] e2e: the resistance spec reaches Condition through **Adjust condition**; a new support spec
+      covers the whole one-tap path (list contents, request shape, chip, reopen tick, floor,
+      Adjust condition, back)
+- [x] ARCHITECTURE.md § S/R Vol zones records the menu and why two trend-line bands are missing
+- [x] Commit, push, PR, merge, clean
+
+## Review
+
+**What changed.** Two entries in `STATIC_FILTER_PRESET_SETS` and one preset builder — 30 lines of
+data in `scanner-config.ts`. The dialog needed no code: `openFilterEditor` already opens on the
+preset list whenever a field has one, `applyFilterPreset` already routes through the same
+`applyFieldFilter` that writes `minStrength`, and `matchingPresetId` already re-selects the tapped
+band on reopen. The **Min strength** select sits outside that ternary, so it stays visible in both
+views and applies to a tapped band exactly as it applies to a typed one.
+
+**The eight bands.** Near the zone within 1% / 2% (either side), Within 1% / 2% / 5% of the zone,
+Just crossed the zone, 1% to 5% past the zone, Has not reached it. That is the Auto Trend Line list
+minus **Touching line** and **Breaking out/down now**: `isScannerFieldFilter` accepts `near` and
+`touches` only on a trend-line field, and no bar-level cross column is written for a zone, so both
+would be rejected at validation. A rejected chip is not a no-op — it is dropped from the query and
+`isScannerFilterState` then refuses the whole saved screen holding it (that is #432). So the list is
+built from `SCANNER_NUMERIC_OPERATORS` alone, and "either side within 1%" is the symmetric range
+`-1` to `1`, which is what `near` computes anyway.
+
+**Verified.** `tsc --noEmit` clean; `test:scanner` 45/45; `test:snr`, `test:scanner-supertrend`,
+`test:scanner-export`, `test:scanner-trendlines`, `test:scanner-slope`,
+`test:scanner-macd-pivot-divergence` all pass; `scanner.spec.ts` 86/86 (one new). In the browser at
+1440px and 390px: the menu opens on the list, a tap writes
+`{field:'srVolumeSupportDistance',operator:'between',value:'0',valueTo:'5',minStrength:'1'}`,
+the chip reads `Vol % to S 0–5`, reopening shows the tick, **Adjust condition** opens Between 0–5
+and the back arrow returns to the list.
+
+**Pre-existing, not from this change.** `test:scanner-levels` fails on
+`nearest resistance trend line matches the chart over 300 bars, seed 1234`
+(1140.2934933505683 vs 1061.3102026554). Reproduced on an unmodified checkout of this branch
+before any edit; neither changed file is in that test's import graph.

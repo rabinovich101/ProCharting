@@ -4847,6 +4847,18 @@ from the query, and `isScannerFilterState` requires every filter to validate, so
 the whole saved screen holding it. `collectScannerVolumeLevelRequests` now returns one request
 however many chips are active, because every chip reads the same merged set.
 
+**The chip opens on one-tap conditions, like Auto Trend Lines.** `srVolumeResistanceDistance` and
+`srVolumeSupportDistance` carry a `STATIC_FILTER_PRESET_SETS` entry, so the menu leads with the
+eight bands of the signed distance — near the zone either side, approaching it, just past it, and
+still ahead — and **Adjust condition** reaches the typed condition behind them. The strength floor
+sits above the list and applies to whichever band is tapped, because it qualifies the row rather
+than the condition. The bands are the Auto Trend Line list minus the two a zone cannot answer: no
+`crossesUp` / `crossesDown`, because no bar-level cross column is written for a zone, and no
+`near` / `touches`, which `isScannerFieldFilter` accepts only on a trend-line field — so "either
+side within 1%" is the symmetric range `-1` to `1` instead. A preset the field does not validate
+would be dropped from the query and take any saved screen holding it down with it, which is why the
+list is built from `SCANNER_NUMERIC_OPERATORS` alone.
+
 **The per-tier keys are still written and still read.** `scannerVolumeLevelSnapshotValues` and the
 `SRVR@W` / `SRVS@M` / `SRVR.score@W` keys are untouched, so a row stamped `scanner-v8` keeps
 answering a default chip from its nearest tier level while the v9 rebuild enriches the universe
