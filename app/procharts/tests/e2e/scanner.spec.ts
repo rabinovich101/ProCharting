@@ -10,6 +10,7 @@ import {
   type ScannerFieldFilter,
   type ScannerRow,
 } from '../../lib/scanner';
+import { TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
 import { signInAsTestUser } from './support/session';
 
 const rows = [
@@ -4168,17 +4169,17 @@ test('adjusts all Auto Trend Line inputs and restores a saved custom scan', asyn
   await editor.getByRole('combobox', { name: 'Timeframe', exact: true }).selectOption('1W');
   await editor.getByRole('textbox', { name: 'Tolerance', exact: true }).fill('1.25');
   await editor.screenshot({ path: testInfo.outputPath('trendline-near.png') });
-  if (!(await editor.getByRole('textbox', { name: 'Pivot bars', exact: true }).isVisible())) {
+  if (!(await editor.getByRole('textbox', { name: 'Pivot strength', exact: true }).isVisible())) {
     await editor.locator('summary').filter({ hasText: 'Trend line settings' }).click();
   }
   for (const [name, value] of [
-    ['Pivot bars', '6'],
+    ['Pivot strength', '6'],
     ['Lookback bars', '120'],
     ['Minimum touches', '4'],
     ['Lines per side', '2'],
     ['ATR tolerance', '0.5'],
-    ['Minimum length', '10'],
-    ['Maximum length', '100'],
+    ['Minimum line length', '10'],
+    ['Maximum line length', '100'],
   ]) {
     await editor.getByRole('textbox', { name, exact: true }).fill(value);
   }
@@ -4224,20 +4225,20 @@ test('adjusts all Auto Trend Line inputs and restores a saved custom scan', asyn
   await expect(editor.getByRole('combobox', { name: 'Condition' })).toHaveValue('near');
   await expect(editor.getByRole('combobox', { name: 'Timeframe', exact: true })).toHaveValue('1W');
   await expect(editor.getByRole('textbox', { name: 'Tolerance', exact: true })).toHaveValue('1.25');
-  if (!(await editor.getByRole('textbox', { name: 'Pivot bars', exact: true }).isVisible())) {
+  if (!(await editor.getByRole('textbox', { name: 'Pivot strength', exact: true }).isVisible())) {
     await editor.locator('summary').filter({ hasText: 'Trend line settings' }).click();
   }
-  await expect(editor.getByRole('textbox', { name: 'Pivot bars', exact: true })).toHaveValue('6');
-  await expect(editor.getByRole('textbox', { name: 'Maximum length', exact: true })).toHaveValue(
+  await expect(editor.getByRole('textbox', { name: 'Pivot strength', exact: true })).toHaveValue('6');
+  await expect(editor.getByRole('textbox', { name: 'Maximum line length', exact: true })).toHaveValue(
     '100',
   );
-  await editor.getByRole('textbox', { name: 'Pivot bars', exact: true }).fill('7');
+  await editor.getByRole('textbox', { name: 'Pivot strength', exact: true }).fill('7');
   await editor.getByRole('button', { name: 'Close filters' }).click();
   await chip.click();
-  if (!(await editor.getByRole('textbox', { name: 'Pivot bars', exact: true }).isVisible())) {
+  if (!(await editor.getByRole('textbox', { name: 'Pivot strength', exact: true }).isVisible())) {
     await editor.locator('summary').filter({ hasText: 'Trend line settings' }).click();
   }
-  await expect(editor.getByRole('textbox', { name: 'Pivot bars', exact: true })).toHaveValue('6');
+  await expect(editor.getByRole('textbox', { name: 'Pivot strength', exact: true })).toHaveValue('6');
   await editor.getByRole('button', { name: 'Close filters' }).click();
   await addScannerFilter(page, 'Distance to resistance (Auto Trend Lines) %');
   await editor.getByRole('button', { name: /Near line within 1%/ }).click();
@@ -4260,16 +4261,16 @@ test('validates Auto Trend Line drafts and keeps the editor within a mobile view
   await editor.getByRole('combobox', { name: 'Condition' }).selectOption('touches');
   await expect(editor.getByRole('textbox', { name: 'Value', exact: true })).toHaveCount(0);
   await expect(editor.getByRole('textbox', { name: 'Tolerance', exact: true })).toHaveCount(0);
-  if (!(await editor.getByRole('textbox', { name: 'Pivot bars', exact: true }).isVisible())) {
+  if (!(await editor.getByRole('textbox', { name: 'Pivot strength', exact: true }).isVisible())) {
     await editor.locator('summary').filter({ hasText: 'Trend line settings' }).click();
   }
-  await editor.getByRole('textbox', { name: 'Pivot bars', exact: true }).fill('');
+  await editor.getByRole('textbox', { name: 'Pivot strength', exact: true }).fill('');
   await expect(editor.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
-  await expect(editor.getByRole('textbox', { name: 'Pivot bars', exact: true })).toHaveAttribute(
+  await expect(editor.getByRole('textbox', { name: 'Pivot strength', exact: true })).toHaveAttribute(
     'aria-invalid',
     'true',
   );
-  await editor.getByRole('textbox', { name: 'Pivot bars', exact: true }).fill('20');
+  await editor.getByRole('textbox', { name: 'Pivot strength', exact: true }).fill('20');
   await editor.getByRole('textbox', { name: 'Lookback bars', exact: true }).fill('30');
   await expect(editor.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
   await editor.getByRole('button', { name: 'Reset defaults' }).click();
@@ -4284,4 +4285,238 @@ test('validates Auto Trend Line drafts and keeps the editor within a mobile view
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await editor.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(page.getByRole('group', { name: 'Applied filters' })).toContainText(/touch/i);
+});
+
+/** A saved chart layout whose Auto Trend Lines study is set to something other than the defaults. */
+const seedChartAutoTrendLines = async (page: Page, settings: Record<string, number>) => {
+  await page.addInitScript(
+    ([key, stored]) => {
+      window.localStorage.setItem(key as string, JSON.stringify(stored));
+    },
+    [
+      TEST_ACCOUNT_LAYOUT_STORAGE_KEY,
+      {
+        activeId: 'layout-default',
+        layouts: [
+          {
+            id: 'layout-default',
+            name: 'Default',
+            createdAt: 1_000,
+            updatedAt: 2_000,
+            selectedLayoutId: 'single',
+            activePaneIndex: 0,
+            panes: [],
+            indicators: [
+              {
+                id: 'auto-tl-1',
+                definitionId: 'auto-trend-lines',
+                visible: true,
+                settings,
+              },
+            ],
+          },
+        ],
+      },
+    ] as const,
+  );
+};
+
+test('a new trend line filter opens on the chart\'s own Auto Trend Line settings', async ({
+  page,
+}, testInfo) => {
+  await installMocks(page);
+  // Pivot strength 9, a 1,500-bar lookback and a 0.4 ATR tolerance: the geometry a trader set on
+  // the chart, which the scanner must open on rather than on the shipped 5/750/0.35.
+  await seedChartAutoTrendLines(page, {
+    period: 9,
+    period2: 1_500,
+    multiplier: 0.4,
+    automaticTrendLineVersion: 3,
+  });
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'Distance to support (Auto Trend Lines) %');
+  const editor = page.getByRole('dialog');
+  await editor.getByRole('button', { name: 'Adjust condition & trend lines' }).click();
+  // Non-default geometry opens the settings already expanded, so there is nothing to click.
+  await expect(editor.getByRole('textbox', { name: 'Pivot strength', exact: true })).toHaveValue(
+    '9',
+  );
+  await expect(editor.getByRole('textbox', { name: 'Lookback bars', exact: true })).toHaveValue(
+    '1500',
+  );
+  await expect(editor.getByRole('textbox', { name: 'ATR tolerance', exact: true })).toHaveValue(
+    '0.4',
+  );
+  // Settings the chart left alone still come from the definition, not from zero.
+  await expect(editor.getByRole('textbox', { name: 'Minimum touches', exact: true })).toHaveValue(
+    '3',
+  );
+  await expect(editor.getByRole('textbox', { name: 'Lines per side', exact: true })).toHaveValue(
+    '3',
+  );
+  await editor.screenshot({ path: testInfo.outputPath('trendline-seeded-from-chart.png') });
+
+  // Reset returns to the chart's geometry, which is what "default" now means here.
+  await editor.getByRole('textbox', { name: 'Pivot strength', exact: true }).fill('4');
+  await editor.getByRole('button', { name: 'Reset defaults' }).click();
+  await expect(editor.getByRole('textbox', { name: 'Pivot strength', exact: true })).toHaveValue(
+    '9',
+  );
+
+  const scanRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return (
+      url.pathname === '/api/scanner' &&
+      url.searchParams.get('filters')?.includes('trendlineOptions') === true
+    );
+  });
+  await editor.getByRole('button', { name: 'Apply', exact: true }).click();
+  const sent = JSON.parse(new URL((await scanRequest).url()).searchParams.get('filters') ?? '[]');
+  expect(sent).toEqual([
+    {
+      field: 'trendlineSupportDistance',
+      operator: 'near',
+      value: '1',
+      timeframe: '1D',
+      trendlineOptions: {
+        pivotBars: 9,
+        lookbackBars: 1_500,
+        minTouches: 3,
+        maxLinesPerSide: 3,
+        atrTolerance: 0.4,
+        minLengthBars: 0,
+        maxLengthBars: 0,
+      },
+    },
+  ]);
+
+  // Reopening the chip reads the geometry it was saved with.
+  const chip = page
+    .getByRole('group', { name: 'Applied filters' })
+    .locator('button[title]')
+    .first();
+  await chip.click();
+  await expect(editor.getByRole('textbox', { name: 'Pivot strength', exact: true })).toHaveValue(
+    '9',
+  );
+});
+
+test('a saved scan keeps its own geometry when the chart changes', async ({ page }) => {
+  await installMocks(page);
+  await seedChartAutoTrendLines(page, { period: 5, period2: 750, automaticTrendLineVersion: 3 });
+  await page.goto('/scanner');
+
+  // Saved while the chart sat on the defaults, so the filter carries no geometry of its own.
+  await addScannerFilter(page, 'Distance to support (Auto Trend Lines) %');
+  const editor = page.getByRole('dialog');
+  await editor.getByRole('button', { name: /Near line within 1%/ }).click();
+  await page.getByRole('textbox', { name: 'Preset name' }).fill('Support trend touch');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Preset saved locally');
+  const presetId = await page.getByRole('combobox', { name: 'Saved scanner presets' }).inputValue();
+
+  // The trader then changes the chart. A scan already saved must keep answering the question it
+  // was saved as -- the chart's geometry seeds new filters only.
+  await seedChartAutoTrendLines(page, { period: 9, period2: 1_500, automaticTrendLineVersion: 3 });
+  await page.reload();
+  await page.getByRole('combobox', { name: 'Saved scanner presets' }).selectOption(presetId);
+  await page
+    .getByRole('group', { name: 'Applied filters' })
+    .locator('button[title]')
+    .first()
+    .click();
+  // A chip carrying no custom geometry reopens on the preset list, as it does today.
+  const adjust = editor.getByRole('button', { name: 'Adjust condition & trend lines' });
+  if (await adjust.isVisible()) await adjust.click();
+  if (!(await editor.getByRole('textbox', { name: 'Pivot strength', exact: true }).isVisible())) {
+    await editor.locator('summary').filter({ hasText: 'Trend line settings' }).click();
+  }
+  await expect(editor.getByRole('textbox', { name: 'Pivot strength', exact: true })).toHaveValue(
+    '5',
+  );
+  await expect(editor.getByRole('textbox', { name: 'Lookback bars', exact: true })).toHaveValue(
+    '750',
+  );
+
+  // Reset inside a saved chip still means the chart's geometry -- the chip keeps its own until
+  // the trader asks for the default, and "the default" is one thing on this screen.
+  await editor.getByRole('button', { name: 'Reset defaults' }).click();
+  await expect(editor.getByRole('textbox', { name: 'Pivot strength', exact: true })).toHaveValue(
+    '9',
+  );
+  await expect(editor.getByRole('textbox', { name: 'Lookback bars', exact: true })).toHaveValue(
+    '1500',
+  );
+});
+
+test('a one-tap preset carries the chart geometry too', async ({ page }) => {
+  await installMocks(page);
+  await seedChartAutoTrendLines(page, {
+    period: 9,
+    period2: 1_500,
+    multiplier: 0.4,
+    automaticTrendLineVersion: 3,
+  });
+  await page.goto('/scanner');
+
+  // The path a trader actually takes: pick the field, tap a preset, never open the settings.
+  await addScannerFilter(page, 'Distance to support (Auto Trend Lines) %');
+  const editor = page.getByRole('dialog');
+  const scanRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return (
+      url.pathname === '/api/scanner' &&
+      url.searchParams.get('filters')?.includes('trendline') === true
+    );
+  });
+  await editor.getByRole('button', { name: /Near line within 1%/ }).click();
+  const sent = JSON.parse(new URL((await scanRequest).url()).searchParams.get('filters') ?? '[]');
+  expect(sent).toEqual([
+    {
+      field: 'trendlineSupportDistance',
+      operator: 'near',
+      value: '1',
+      timeframe: '1D',
+      trendlineOptions: {
+        pivotBars: 9,
+        lookbackBars: 1_500,
+        minTouches: 3,
+        maxLinesPerSide: 3,
+        atrTolerance: 0.4,
+        minLengthBars: 0,
+        maxLengthBars: 0,
+      },
+    },
+  ]);
+  await expect(
+    page.getByRole('group', { name: 'Applied filters' }).locator('button[title]').first(),
+  ).toHaveAttribute('title', /Custom settings/);
+});
+
+test('a chart left on the defaults leaves the filter implicit', async ({ page }) => {
+  await installMocks(page);
+  await seedChartAutoTrendLines(page, { period: 5, period2: 750, automaticTrendLineVersion: 3 });
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'Distance to support (Auto Trend Lines) %');
+  const editor = page.getByRole('dialog');
+  const scanRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return (
+      url.pathname === '/api/scanner' && url.searchParams.get('filters')?.includes('trendline') === true
+    );
+  });
+  await editor.getByRole('button', { name: /Near line within 1%/ }).click();
+  const sent = JSON.parse(new URL((await scanRequest).url()).searchParams.get('filters') ?? '[]');
+  // No `trendlineOptions`: the shipped defaults are what an absent key already means, so a chart
+  // that matches them must not pin the filter or register a settings set.
+  expect(sent).toEqual([
+    {
+      field: 'trendlineSupportDistance',
+      operator: 'near',
+      value: '1',
+      timeframe: '1D',
+    },
+  ]);
 });

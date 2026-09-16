@@ -1,10 +1,7 @@
-import type { ChartLayoutIdentity } from '../../../lib/chartLayoutSync.ts';
-
-export interface ChartLayoutStorageSnapshot<Layout extends ChartLayoutIdentity> {
-  layouts: Layout[];
-  activeId: string | null;
-}
-
-export type ChartLayoutStorageReader = Pick<Storage, 'getItem'>;
-
-export type ChartLayoutStorageWriter = Pick<Storage, 'setItem'>;
+// Declared with the storage module itself, in `lib/chart-layout-storage.ts`, and re-exported
+// here so the chart's existing import paths are unchanged.
+export type {
+  ChartLayoutStorageReader,
+  ChartLayoutStorageSnapshot,
+  ChartLayoutStorageWriter,
+} from '../../../lib/chart-layout-storage.ts';

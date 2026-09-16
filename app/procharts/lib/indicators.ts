@@ -9,6 +9,7 @@ export {
   AUTOMATIC_TREND_LINE_INPUT_LIMITS,
   AUTOMATIC_TREND_LINE_SETTINGS_VERSION,
   DAY_MS,
+  automaticTrendLineOptionsFromSettings,
   INDICATOR_LINE_STYLES,
   INDICATOR_MA_TYPE_OPTIONS,
   INDICATOR_SMOOTHING_OPTIONS,
@@ -144,6 +145,7 @@ import {
   AUTOMATIC_TREND_LINE_SETTINGS_VERSION,
   VOLUME_SUPPORT_RESISTANCE_DEFAULTS,
   arnaudLegouxMovingAverageValues,
+  automaticTrendLineOptionsFromSettings,
   averageTrueRangeValues,
   calculateAccumulationDistributionValues,
   calculateAlligatorSeries,
@@ -184,7 +186,6 @@ import {
   lowestValues,
   mcginleyDynamicValues,
   medianValues,
-  normalizeAutomaticTrendLineOptions,
   rollingSumNullable,
   rollingSumValues,
   sanitizeFloat,
@@ -734,15 +735,7 @@ export const computeIndicatorSeries = (
     case 'auto-trendlines': {
       const trendLines = calculateAutomaticTrendLines(
         candles,
-        normalizeAutomaticTrendLineOptions({
-          pivotBars: settings.period ?? defaults.period,
-          lookbackBars: settings.period2 ?? defaults.period2,
-          minTouches: settings.period3 ?? defaults.period3,
-          maxLinesPerSide: settings.period4 ?? defaults.period4,
-          atrTolerance: settings.multiplier ?? defaults.multiplier,
-          minLengthBars: settings.automaticTrendLineMinLength ?? defaults.automaticTrendLineMinLength,
-          maxLengthBars: settings.automaticTrendLineMaxLength ?? defaults.automaticTrendLineMaxLength,
-        }),
+        automaticTrendLineOptionsFromSettings(settings, defaults),
       );
       if (trendLines.length === 0) return { lines: [], noData: true };
 
@@ -3420,15 +3413,7 @@ export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settin
     case 'chande-kroll':
       return `${period} ${trim(multiplier)} ${period2}`;
     case 'auto-trendlines': {
-      const trendLineOptions = normalizeAutomaticTrendLineOptions({
-        pivotBars: settings.period ?? defaults.period,
-        lookbackBars: settings.period2 ?? defaults.period2,
-        minTouches: settings.period3 ?? defaults.period3,
-        maxLinesPerSide: settings.period4 ?? defaults.period4,
-        atrTolerance: settings.multiplier ?? defaults.multiplier,
-        minLengthBars: settings.automaticTrendLineMinLength ?? defaults.automaticTrendLineMinLength,
-        maxLengthBars: settings.automaticTrendLineMaxLength ?? defaults.automaticTrendLineMaxLength,
-      });
+      const trendLineOptions = automaticTrendLineOptionsFromSettings(settings, defaults);
       const lengthSuffix =
         trendLineOptions.minLengthBars || trendLineOptions.maxLengthBars
           ? ` ${trendLineOptions.minLengthBars || 'Auto'}–${trendLineOptions.maxLengthBars || 'Any'} bars`

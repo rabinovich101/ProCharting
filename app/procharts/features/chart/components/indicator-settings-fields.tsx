@@ -7,6 +7,7 @@ import {
   INDICATOR_MA_TYPE_OPTIONS,
   INDICATOR_SMOOTHING_OPTIONS,
   INDICATOR_SOURCE_OPTIONS,
+  automaticTrendLineOptionsFromSettings,
   getAutomaticTrendLineMinimumLookbackBars,
   getIndicatorColorLabel,
   getIndicatorDefinition,
@@ -74,15 +75,7 @@ export function IndicatorSettingsFields({
   const defaults = definition.defaults;
   const automaticTrendLineOptions =
     definition.formula === 'auto-trendlines'
-      ? normalizeAutomaticTrendLineOptions({
-          pivotBars: settings.period ?? defaults.period,
-          lookbackBars: settings.period2 ?? defaults.period2,
-          minTouches: settings.period3 ?? defaults.period3,
-          maxLinesPerSide: settings.period4 ?? defaults.period4,
-          atrTolerance: settings.multiplier ?? defaults.multiplier,
-          minLengthBars: settings.automaticTrendLineMinLength ?? defaults.automaticTrendLineMinLength,
-          maxLengthBars: settings.automaticTrendLineMaxLength ?? defaults.automaticTrendLineMaxLength,
-        })
+      ? automaticTrendLineOptionsFromSettings(settings, defaults)
       : null;
   const periodLimits = automaticTrendLineOptions
     ? AUTOMATIC_TREND_LINE_INPUT_LIMITS.pivotBars

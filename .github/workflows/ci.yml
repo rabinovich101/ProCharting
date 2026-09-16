@@ -317,6 +317,7 @@ jobs:
         npm run test:design-token-parity &&
         npm run test:drawing-storage &&
         npm run test:chart-layout-persistence &&
+        npm run test:chart-auto-trend-line-settings &&
         npm run test:auth-middleware &&
         npx tsc -p tsconfig.json --noEmit --pretty false
 

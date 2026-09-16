@@ -12,6 +12,7 @@ import {
   AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
   AUTOMATIC_TREND_LINE_INPUT_LIMITS,
   getAutomaticTrendLineMinimumLookbackBars,
+  type AutomaticTrendLineOptions,
 } from '../../../../../packages/scanner-core/src/indicators';
 
 import { INDICATOR_TIMEFRAME_LABELS } from '../lib/scanner-config';
@@ -68,12 +69,23 @@ function TrendlineValueInput({
 
 type ScannerTrendlineEditorProps = {
   filter: ScannerFieldFilter;
+  /**
+   * What "Reset defaults" restores. The chart's own geometry when it has an Auto Trend Lines
+   * study, so reset returns to the settings the trader chose rather than past them; omitted
+   * falls back to the shipped defaults.
+   */
+  defaultOptions?: Partial<AutomaticTrendLineOptions>;
   onApply: (filter: ScannerFieldFilter) => void;
   onRemove?: () => void;
 };
 
 /** Keep numeric drafts local so editing settings does not rerender the result table. */
-export function ScannerTrendlineEditor({ filter, onApply, onRemove }: ScannerTrendlineEditorProps) {
+export function ScannerTrendlineEditor({
+  filter,
+  defaultOptions,
+  onApply,
+  onRemove,
+}: ScannerTrendlineEditorProps) {
   const [draft, setDraft] = useState(() => trendlineDraftFromFilter(filter));
   const [settingsOpen, setSettingsOpen] = useState(() => hasCustomTrendlineOptions(filter));
   const errorId = useId();
@@ -180,27 +192,22 @@ export function ScannerTrendlineEditor({ filter, onApply, onRemove }: ScannerTre
           <span className={styles.trendlineStatus}>{custom ? 'Custom' : 'Defaults'}</span>
         </summary>
         <div className={styles.trendlineGrid}>
-          {TRENDLINE_SETTING_FIELDS.map(({ key, label }) => {
+          {TRENDLINE_SETTING_FIELDS.map((field) => {
+            const { key, label } = field;
             const limits = AUTOMATIC_TREND_LINE_INPUT_LIMITS[key];
             const minimum =
               key === 'lookbackBars' && Number.isFinite(minimumLookback)
                 ? minimumLookback
                 : limits.min;
-            const accessibleLabel =
-              key === 'minLengthBars'
-                ? 'Minimum length'
-                : key === 'maxLengthBars'
-                  ? 'Maximum length'
-                  : label;
             return (
               <label
                 key={key}
                 className={styles.editorField}
                 data-invalid={Boolean(errors[key]) || undefined}
               >
-                <span>{label}</span>
+                <span>{'bars' in field ? `${label} (bars)` : label}</span>
                 <input
-                  aria-label={accessibleLabel}
+                  aria-label={label}
                   aria-invalid={Boolean(errors[key]) || undefined}
                   aria-describedby={`${settingsHintId}${errors[key] ? ` ${errorId}` : ''}`}
                   title={`${minimum}–${limits.max}${key === 'atrTolerance' ? ' ATR' : ''}`}
@@ -219,7 +226,7 @@ export function ScannerTrendlineEditor({ filter, onApply, onRemove }: ScannerTre
         <button
           className={styles.trendlineReset}
           type="button"
-          onClick={() => handleDraftChange({ options: trendlineOptionDraft() })}
+          onClick={() => handleDraftChange({ options: trendlineOptionDraft(defaultOptions) })}
         >
           Reset defaults
         </button>
