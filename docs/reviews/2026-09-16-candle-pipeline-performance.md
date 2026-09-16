@@ -21,10 +21,11 @@ already exists and has never once succeeded.** `Maintain Daily Market Data`
 - `forex`, `commodities` and `bonds` abort immediately every night with
   `[backfill] fatal: Invalid --venue "forex"`. Those 46 symbols have never had a
   scheduled refresh.
-- Sampling 16 untouched large-cap tickers during the 2026-09-16 session, **8 had a stored
-  daily tail two sessions old** — F, KO, PFE, MRK, CVX, DIS, NKE, INTC still ended at
-  2026-09-14 while 09-15 had closed and 09-16 was trading. One request repaired each in
-  under 0.75 s, so the data was at the provider the whole time.
+- Sampling 16 untouched large-cap tickers, **8 were missing the 2026-09-15 settled bar** —
+  F, KO, PFE, MRK, CVX, DIS, NKE and INTC still ended at 2026-09-14. Fifteen were sampled
+  during the 09-16 session; INTC was sampled pre-market the same day. A single request
+  repaired every one of them, timed at 0.65 s (F) and 0.72 s (KO), so the bars were at the
+  provider the whole time.
 
 `partial=true` is the web's opening request, so a user opening F saw a chart whose newest
 candle was two days old. The dominant cost on the request path is not the database and not
@@ -77,12 +78,17 @@ Evidence from run 35036218213 (started 2026-09-15T23:33:46Z, ran 3h42m):
 
 Three separate defects:
 
-1. **Non-stock venues never run.** The CLI in the container rejects `--venue=forex`,
-   `commodities` and `bonds`, though the current source accepts all five
-   (`services/market-data/src/types.ts:1`, checked at `services/market-data/src/backfill.ts:128-129`).
-   The nightly script reuses the deployed image (`BUILD_IMAGE: '0'`), yet production's lake
-   serves `GC=F` and `EURUSD=X` correctly, so the running lake container and the image
-   `docker compose run` resolves are not the same build. Not resolvable from outside the VM.
+1. **Non-stock venues never run, and the cause is a one-line image mismatch.** The CLI in
+   the container rejects `--venue=forex`, `commodities` and `bonds`, though the current
+   source accepts all five (`services/market-data/src/types.ts:1`, checked at
+   `services/market-data/src/backfill.ts:128-129`). `scripts/deploy-vm.sh:982` starts the
+   lake with `MARKET_DATA_IMAGE=<pulled registry tag>`, but neither the nightly workflow nor
+   `services/market-data/scripts/backfill-us-market.sh` sets that variable, so
+   `services/market-data/docker-compose.yml:57` falls back to its default
+   `procharting-market-data:local` — a stale locally built tag predating commit `5491933`,
+   which is what added the three venues. That is why the running lake serves `GC=F` and
+   `EURUSD=X` correctly while `docker compose run` inside the nightly job resolves an older
+   image. Fix: pass the released image to the sweep.
 
 2. **Exit 10 is permanent, so the red run carries no signal.** The failing symbols are
    warrants, units and rights (`AACIW`, `AACOW`, `BBAI-W`, `ALUB-U`, `APACR`) that Yahoo has
@@ -91,16 +97,20 @@ Three separate defects:
 
 3. **Large caps stay stale even when the sweep reports success.** The run covered the
    alphabet (last symbol `ZYME`) and logged `[backfill] stocks:F 1d: done, 1 rows written`
-   and `stocks:KO 1d: done, 0 rows written`, yet both still ended at 2026-09-14 eighteen
-   hours later. The tail loop (`services/market-data/src/backfill.ts:330`) does not log the
-   window it fetched, so the cause is not visible in the log. `MAX_WINDOWS=1` is not a
-   sufficient explanation: one daily window spans far more than a two-day gap.
+   and `stocks:KO 1d: done, 0 rows written`, yet both were still missing the 09-15 bar
+   eighteen hours later. The tail loop (`services/market-data/src/backfill.ts:330`) does not
+   log the window it fetched, so the cause is not visible in the log. `MAX_WINDOWS=1` is not
+   a sufficient explanation: one daily window spans far more than a two-day gap. This is
+   independent of defect 1 and is the one I could not root-cause.
 
-Two commands settle what I could not, from the VM:
+Confirm the image mismatch on the VM:
 
 ```bash
-docker inspect procharts-market-data --format '{{.Image}}'; docker images procharting-market-data:local -q
+docker compose -f services/market-data/docker-compose.yml ps -q market-data | xargs docker inspect --format '{{.Image}}'
+docker images procharting-market-data:local --format '{{.ID}} {{.CreatedAt}}'
 ```
+
+Defect 3 needs the database, which I could not reach from this session:
 
 ```sql
 select s.symbol, s.newest_time, s.tail_cursor, s.updated_at, max(c.time) as stored_max
@@ -129,18 +139,24 @@ Top three are marked. Each keeps the documented invariants: never serve an unper
 provider row, SIP outranks Yahoo, fail closed when the lake is down, one 10 s lease per
 series.
 
-- [ ] **#1** Fix the nightly job's three defects. Reconcile the container the sweep runs
-      against the deployed lake image; filter warrants/units/rights in
-      `services/market-data/scripts/fetch-us-symbols.mjs` (or stop mapping exit 10 to
-      workflow failure) so red means something; add the `newest_time` freshness count as a
-      thresholded step. Gain: the stale-tail first paint stops happening at all. S/M, low risk.
+- [ ] **#1** Fix the nightly job's three defects. Pass the released image to the sweep so it
+      stops running a stale `:local` build (`MARKET_DATA_IMAGE` in
+      `.github/workflows/market-data-daily-tail.yml`, matching `scripts/deploy-vm.sh:982`);
+      filter warrants/units/rights in `services/market-data/scripts/fetch-us-symbols.mjs` (or
+      stop mapping exit 10 to workflow failure) so red means something; add the `newest_time`
+      freshness count as a thresholded step. Gain: the stale-tail first paint stops happening
+      at all, and forex/commodities/bonds get their first ever scheduled refresh. S/M, low risk.
 - [ ] **#2** Skip the upstream tail fetch when the market is closed and the stored tail
       already equals the settled end time. `services/market-data/src/gapfill.ts:99-104`
       currently schedules it unconditionally; `services/market-data/src/candle-batch-settlement.ts`
       already knows sessions, DST and the SIP delay but is only used by the batch endpoint.
       Every pre-market "fresh" refresh in my probe returned the same bar it already had.
-      Must be venue-aware: forex, commodities and bonds keep different sessions. Gain:
-      removes 0.5–0.8 s from off-hours first loads. S, medium risk (session logic).
+      Must be venue-aware: forex, commodities and bonds keep different sessions. One clause
+      is load-bearing — an off-hours live read is currently how a Yahoo row gets upgraded to
+      SIP inside the 8-day correction window, so skip only when the stored tail is already
+      SIP-sourced or the venue has no SIP, otherwise move that upgrade to the nightly sweep
+      with `USE_ALPACA=1`. Without it this quietly weakens provenance. Gain: removes
+      0.5–0.8 s from off-hours first loads. S, medium risk (session logic).
 - [ ] **#3** Mobile: send `partial=true` for stocks (`app/mobile/features/chart/api/chart-api.ts:79`),
       add a bounded module-level last-series cache so a screen remount does not blank the
       plot, and poll the tail every 10 s while mounted and foregrounded. Mobile currently
@@ -183,8 +199,9 @@ series.
 
 ## Not verified / open questions
 
-- **Root cause of both nightly defects.** Needs the two commands above; SSH to the VM is
-  not available from this session.
+- **Root cause of nightly defect 3** (large caps stale despite a successful sweep). Needs the
+  query above; SSH to the VM is not available from this session. Defect 1 is root-caused to
+  the `MARKET_DATA_IMAGE` fallback, pending the one-command confirmation above.
 - **Whether the web self-heals a stale opening load.** Per code reading it does: an
   unconfirmed stock batch sets `candlesConfirmed: false` and schedules no follow-up
   (`chart-workspace.tsx:8125`; only `expression` panes force a confirmation), so the SSE
@@ -203,9 +220,11 @@ series.
   scheduler items come from a single review pass; the adversarial verification stage did not
   run. Items I read the code for myself are marked by file and line above. Treat the rest as
   unverified leads.
-- **Probe side effects.** The ~40 read-only requests used here repaired the tickers they
-  touched (F, KO, PFE, MRK, CVX, DIS, NKE, INTC, AAOI, CSIQ, PLUG, AAPL, T, XOM, BAC, VZ,
-  WFC, ABT, UPS, CAT). Use different symbols to reproduce the stale-tail finding.
+- **Probe side effects.** The ~45 read-only requests used here repaired the tickers they
+  touched; all eight stale ones were re-read afterwards and every one had advanced to the
+  2026-09-16 bar. Touched: F, KO, PFE, MRK, CVX, DIS, NKE, INTC, AAOI, CSIQ, PLUG, AAPL, T,
+  XOM, BAC, VZ, WFC, ABT, UPS, CAT, EURUSD=X, GC=F. Use different symbols to reproduce the
+  stale-tail finding.
 
 ## Method
 

@@ -8,12 +8,15 @@ gap-fill refreshes the tail of whatever a user opens, and the SSE relay re-refre
 subscribed series every 10 seconds. Nothing refreshes a series nobody is watching.
 
 That workflow has failed on all 17 runs available (2026-08-24 through 2026-09-15). `forex`,
-`commodities` and `bonds` abort immediately with `Invalid --venue`, so those venues have
-never had a scheduled refresh; `stocks` exits 10 every night because the NASDAQ Trader
-universe contains thousands of warrants, units and rights Yahoo cannot serve, which makes
-the run permanently red and hides real regressions. Sampled during the 2026-09-16 session,
-8 of 16 untouched large caps stored a daily tail two sessions old, and `partial=true` — the
-web's opening request — serves those stale rows as the first paint.
+`commodities` and `bonds` abort immediately with `Invalid --venue` because the job never
+sets `MARKET_DATA_IMAGE`, so `services/market-data/docker-compose.yml:57` falls back to a
+stale `procharting-market-data:local` tag that predates those venues while the running lake
+uses the released registry image; those venues have never had a scheduled refresh. `stocks`
+exits 10 every night because the NASDAQ Trader universe contains thousands of warrants,
+units and rights Yahoo cannot serve, which makes the run permanently red and hides real
+regressions. Sampled on 2026-09-16, 8 of 16 untouched large caps were missing the previous
+session's settled bar, and `partial=true`, the web's opening request, serves those stale
+rows as the first paint.
 
 Assessment, root causes and a prioritized checklist:
 `docs/reviews/2026-09-16-candle-pipeline-performance.md`.

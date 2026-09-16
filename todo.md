@@ -8982,13 +8982,16 @@ rewrite. The warm path is already ~150 ms and the database is negligible (~0.27 
 The finding that displaced everything else: the periodic candle service already exists and
 has never succeeded. `Maintain Daily Market Data` has failed all 17 runs available
 (2026-08-24 → 2026-09-15). `forex`, `commodities` and `bonds` abort nightly with
-`Invalid --venue "forex"` although `types.ts:1` accepts them, so those 46 symbols have never
-had a scheduled refresh. `stocks` exits 10 every night because thousands of warrants/units/
-rights have no Yahoo data, which makes the run permanently red and hides real regressions.
-Sampling 16 untouched large caps during the 09-16 session, 8 (F, KO, PFE, MRK, CVX, DIS,
-NKE, INTC) still stored a daily tail ending 09-14. Since `partial=true` is the web's opening
-request, those users' first paint was two sessions stale; one request repaired each in under
-0.75 s, so the bars were at the provider all along.
+`Invalid --venue "forex"` although `types.ts:1` accepts them: the job never sets
+`MARKET_DATA_IMAGE`, so compose falls back to a stale `procharting-market-data:local` tag
+predating commit 5491933 while the running lake uses the released registry image
+(`deploy-vm.sh:982`). Those 46 symbols have never had a scheduled refresh. `stocks` exits 10
+every night because thousands of warrants/units/rights have no Yahoo data, which makes the
+run permanently red and hides real regressions. Sampling 16 untouched large caps on 09-16,
+8 (F, KO, PFE, MRK, CVX, DIS, NKE, INTC) were missing the 09-15 settled bar. Since
+`partial=true` is the web's opening request, that is what those users' first paint showed;
+one request repaired every one of them, timed at 0.65 s and 0.72 s, so the bars were at the
+provider all along.
 
 Second: the lake schedules an upstream tail fetch on every live read regardless of stored
 freshness (`gapfill.ts:99-104`), gated only by the 10 s lease. Every pre-market "fresh"
@@ -9000,6 +9003,9 @@ closed and the stored tail is already settled; (3) mobile needs `partial=true`, 
 cache and a tail poll — it fetches once and never refreshes. Explicitly rejected: a
 full-universe intraday sweep and a provider-refetching integrity crawler.
 
-**Not done.** Root cause of both nightly defects needs VM access (SSH blocked); the report
-carries the two exact commands. The adversarial verification stage of the review never ran,
-so findings not backed by a file:line I read myself are marked as unverified leads.
+**Not done.** Why large caps stay stale even when the sweep logs success is still open; it
+needs the database and SSH is blocked, so the report carries the exact query. Not merged:
+`deploy-vm.yml` triggers on any push to `main` with no path filter, so landing three
+markdown files would run a full production deploy. The adversarial verification stage of the
+review never ran, so findings not backed by a file:line I read myself are marked as
+unverified leads.
