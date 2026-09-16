@@ -1829,7 +1829,11 @@ function ScannerWorkspace() {
                                   filter.field === field ||
                                   (isScannerNewExtremeField(field) &&
                                     isScannerExtremeDistanceField(filter.field) &&
-                                    newExtremeFieldForDistance(filter.field) === field),
+                                    newExtremeFieldForDistance(filter.field) === field) ||
+                                  // One row stands for both trend-line sides, so a support chip
+                                  // has to tick the entry a support chip is added from.
+                                  (isScannerTrendlineLevelField(field) &&
+                                    isScannerTrendlineLevelField(filter.field)),
                                 ) && (
                                   <Check size={15} />
                                 )}

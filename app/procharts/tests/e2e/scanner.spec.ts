@@ -2860,6 +2860,16 @@ test('offers one Auto Trend Line filter whose Side control picks the line', asyn
     .first();
   expect(await chip.getAttribute('title')).not.toContain('Custom settings');
 
+  // One row stands for both sides, so a support chip still ticks it.
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  await expect(
+    page
+      .getByRole('dialog', { name: 'Filters' })
+      .getByRole('button', { name: TRENDLINE_FILTER, exact: true })
+      .locator('svg'),
+  ).toHaveCount(1);
+  await page.getByRole('button', { name: 'Close filters' }).click();
+
   // Flipping the side on a saved chip swaps it rather than leaving two.
   await chip.click();
   await editor.getByRole('combobox', { name: 'Side' }).selectOption('trendlineResistanceDistance');

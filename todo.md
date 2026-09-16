@@ -9301,3 +9301,11 @@ one catalog row for "trend".
 still draws 5/750/3/3/0.35. Making the image's numbers the chart's shipped defaults as well is a
 one-constant change, but it re-points saved scans that stored no geometry and was outside "on the
 scanner".
+
+The editor's badge and the chip use different baselines. The badge compares against
+`defaultOptions` — the chart's study, which is what "Reset defaults" restores — while the chip
+compares against `SCANNER_TRENDLINE_DEFAULT_OPTIONS`, because a chip renders outside the editor and
+reading the layout cache during render would tie hydration to `localStorage`. For a trader whose
+chart study is neither (9/1500, say) the editor reads **Defaults** and the chip reads **Custom
+settings** for the same filter. Consistent on a chart set to the scanner's own geometry, or to none;
+closing the gap needs the seed in post-mount state.
