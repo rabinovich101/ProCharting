@@ -33,6 +33,9 @@ const runHarness = async (
   minFreeGb = '0',
   buildImage = '1',
   tailOnly = '0',
+  runningContainer = 'market-data-container',
+  containerImage = 'ghcr.io/rabinovich101/procharting-market-data:sha-deployed',
+  marketDataImage: string | null = null,
 ) => {
   const root = await mkdtemp(join(tmpdir(), 'procharting-backfill-runner-'));
   const cleanup = () => rm(root, { recursive: true, force: true });
@@ -59,12 +62,23 @@ const runHarness = async (
       `#!/usr/bin/env bash
 interval=""
 tail_only=""
+subcommand=""
 for arg in "$@"; do
   case "$arg" in
     --intervals=*) interval="\${arg#*=}" ;;
     --tail-only=*) tail_only="\${arg#*=}" ;;
+    ps|inspect|run|build) [[ -z "$subcommand" ]] && subcommand="$arg" ;;
   esac
 done
+# Image resolution runs before any interval work; answer it without logging a build.
+if [[ "$subcommand" == "ps" ]]; then
+  printf '%s' "\${FAKE_DOCKER_RUNNING_CONTAINER:-}"
+  exit 0
+fi
+if [[ "$subcommand" == "inspect" ]]; then
+  printf '%s\\n' "\${FAKE_DOCKER_CONTAINER_IMAGE:-}"
+  exit 0
+fi
 if [[ -z "$interval" ]]; then
   printf '%s\\n%s\\n' "\${ALPACA_API_KEY:-}" "\${ALPACA_SECRET_KEY:-}" > "$FAKE_DOCKER_CREDENTIAL_LOG"
   printf 'build\\n' >> "$FAKE_DOCKER_LOG"
@@ -72,6 +86,7 @@ if [[ -z "$interval" ]]; then
 fi
 printf 'interval:%s\\n' "$interval" >> "$FAKE_DOCKER_LOG"
 printf 'tail-only:%s\\n' "$tail_only" >> "$FAKE_DOCKER_LOG"
+printf 'image:%s\\n' "\${MARKET_DATA_IMAGE:-}" >> "$FAKE_DOCKER_LOG"
 status=0
 IFS=',' read -r -a entries <<< "\${FAKE_DOCKER_STATUSES:-}"
 for entry in "\${entries[@]}"; do
@@ -112,7 +127,10 @@ exit "\${FAKE_FLOCK_STATUS:-0}"
         FAKE_DOCKER_CREDENTIAL_LOG: credentialLog,
         FAKE_DOCKER_LOG: dockerLog,
         FAKE_FLOCK_STATUS: String(flockStatus),
+        FAKE_DOCKER_RUNNING_CONTAINER: runningContainer,
+        FAKE_DOCKER_CONTAINER_IMAGE: containerImage,
         PROCHARTS_ENV_FILE: appEnvFile,
+        ...(marketDataImage === null ? {} : { MARKET_DATA_IMAGE: marketDataImage }),
       },
     });
     const dockerCalls = (await readFile(dockerLog, 'utf8').catch(() => ''))
@@ -123,6 +141,9 @@ exit "\${FAKE_FLOCK_STATUS:-0}"
       buildCount: dockerCalls.filter((call) => call === 'build').length,
       cleanup,
       credentials: (await readFile(credentialLog, 'utf8').catch(() => '')).split('\n').slice(0, 2),
+      images: dockerCalls
+        .filter((call) => call.startsWith('image:'))
+        .map((call) => call.slice('image:'.length)),
       intervals: dockerCalls
         .filter((call) => call.startsWith('interval:'))
         .map((call) => call.slice('interval:'.length)),
@@ -206,6 +227,65 @@ test('scheduled tails can reuse the deployed image without walking older history
     assert.deepEqual(harness.intervals, ['1d', '1w']);
     assert.deepEqual(harness.tailOnly, ['1', '1']);
     assert.match(harness.result.stdout, /reusing the deployed market-data image/);
+  } finally {
+    await harness.cleanup();
+  }
+});
+
+// Compose defaults `image:` to procharting-market-data:local, so leaving MARKET_DATA_IMAGE
+// unset silently ran a build older than the lake serving production -- the sweep rejected
+// venues the running service accepts. Resolve the running container's reference instead.
+test('reused deployed image comes from the running lake container, not the compose default', async () => {
+  const harness = await runHarness('1d=0,1w=0', 125, 0, '0', null, '0', '0', '1');
+  try {
+    assert.equal(harness.result.status, 0);
+    assert.deepEqual(harness.images, [
+      'ghcr.io/rabinovich101/procharting-market-data:sha-deployed',
+      'ghcr.io/rabinovich101/procharting-market-data:sha-deployed',
+    ]);
+    assert.match(
+      harness.result.stdout,
+      /reusing the deployed market-data image: ghcr\.io\/rabinovich101\/procharting-market-data:sha-deployed/,
+    );
+  } finally {
+    await harness.cleanup();
+  }
+});
+
+test('an explicit MARKET_DATA_IMAGE is honoured over the running container', async () => {
+  const harness = await runHarness(
+    '1d=0,1w=0',
+    125,
+    0,
+    '0',
+    null,
+    '0',
+    '0',
+    '1',
+    'market-data-container',
+    'ghcr.io/rabinovich101/procharting-market-data:sha-deployed',
+    'procharting-market-data:pinned',
+  );
+  try {
+    assert.equal(harness.result.status, 0);
+    assert.deepEqual(harness.images, [
+      'procharting-market-data:pinned',
+      'procharting-market-data:pinned',
+    ]);
+    assert.match(harness.result.stdout, /using the caller's MARKET_DATA_IMAGE/);
+  } finally {
+    await harness.cleanup();
+  }
+});
+
+test('reusing a deployed image fails when no market-data container is running', async () => {
+  const harness = await runHarness('1d=0,1w=0', 125, 0, '0', null, '0', '0', '1', '', '');
+  try {
+    assert.equal(harness.result.status, 2);
+    assert.deepEqual(harness.intervals, []);
+    assert.equal(harness.buildCount, 0);
+    assert.match(harness.result.stderr, /no running market-data container was found/);
+    assert.match(harness.result.stderr, /Refusing the compose default/);
   } finally {
     await harness.cleanup();
   }

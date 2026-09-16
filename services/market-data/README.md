@@ -404,6 +404,41 @@ Backfill exit contract:
 | `10`                                          | One or more individual series failed  | Records the interval, continues, then returns `10` |
 | Any other nonzero (`2` for a fatal CLI error) | Database/schema/CLI/container failure | Aborts immediately and propagates the status       |
 
+Status `10` is the steady state for the `stocks` venue and does not fail the scheduled
+workflow. The universe carries thousands of warrants, units and rights Yahoo has no data
+for, so a clean `0` is unreachable; treating `10` as failure kept the nightly run red on
+every single execution and hid two real defects underneath it. Fatal statuses still fail,
+and the freshness audit below turns a stale bellwether into a red run. Note what that does
+not cover: a dozen mega-caps say nothing about the other 12,800 symbols, so a sweep that
+fails across half the universe still passes if those twelve happen to succeed. The workflow
+prints the per-series failure count per venue for exactly that reason -- the absolute number
+is noise, a jump in it is not.
+
+With `BUILD_IMAGE=0` the runner no longer trusts Compose's `image:` default. The deploy
+starts the lake with `MARKET_DATA_IMAGE` set to the released GHCR tag, so a scheduled run
+that left the variable unset silently executed `procharting-market-data:local` — an older
+build that rejected `--venue=forex|commodities|bonds` while the running lake accepted them.
+The runner now reads the reference off the running container, logs it, and fails with status
+`2` when no lake container is running rather than falling back to a stale tag. Pin it
+explicitly with `MARKET_DATA_IMAGE` to override.
+
+### Is the stored tail actually current?
+
+```sh
+bash services/market-data/scripts/audit-tail-freshness.sh
+```
+
+The sweep's exit status cannot answer this: it reports `done, N rows written` for symbols
+whose stored tail never moved. The audit ranks a set of mega-cap bellwethers against the
+newest session any of them holds, so it needs no trading calendar — one session of spread is
+normal, because a symbol nobody has viewed lacks the forming bar a viewed one already has,
+while two means the sweep did not do its job. A separate absolute floor
+(`AUDIT_MAX_AGE_DAYS`, default 5) catches the case where every symbol is equally stale and
+the ranking therefore sees nothing. It runs through `docker compose exec` against the
+deployed lake, so it needs no image resolution of its own. Exit `0` current, `1` stale,
+`2` could not run. Knobs: `AUDIT_VENUE`, `AUDIT_INTERVAL`, `AUDIT_SYMBOLS`,
+`AUDIT_MAX_SESSIONS_BEHIND`, `AUDIT_MAX_AGE_DAYS`.
+
 ### Full US exchange-listed universe
 
 `scripts/fetch-us-symbols.mjs` downloads NASDAQ Trader's cross-exchange

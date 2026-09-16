@@ -8968,3 +8968,85 @@ pinch, long press) and by the pure viewport tests, not on the simulator.
 
 **Not done.** Older history beyond the 500 loaded bars is not paged in when the window
 reaches the first bar; a double-tap reset is not offered.
+
+# Candle import/save/serve performance review — September 16, 2026
+
+Assessment only; no application code changed. Full report:
+`docs/reviews/2026-09-16-candle-pipeline-performance.md`.
+
+**Review.** Graded the whole candle path — provider import, Postgres persistence, the Next
+route, the lake, the SSE relay, the crypto proxies, the browser bootstrap and the Expo app —
+against one goal: fastest possible first paint. The architecture is sound and needs no
+rewrite. The warm path is already ~150 ms and the database is negligible (~0.27 ms reads).
+
+The finding that displaced everything else: the periodic candle service already exists and
+has never succeeded. `Maintain Daily Market Data` has failed all 17 runs available
+(2026-08-24 → 2026-09-15). `forex`, `commodities` and `bonds` abort nightly with
+`Invalid --venue "forex"` although `types.ts:1` accepts them: the job never sets
+`MARKET_DATA_IMAGE`, so compose falls back to a stale `procharting-market-data:local` tag
+predating commit 5491933 while the running lake uses the released registry image
+(`deploy-vm.sh:982`). Those 46 symbols have never had a scheduled refresh. `stocks` exits 10
+every night because thousands of warrants/units/rights have no Yahoo data, which makes the
+run permanently red and hides real regressions. Sampling 16 untouched large caps on 09-16,
+8 (F, KO, PFE, MRK, CVX, DIS, NKE, INTC) were missing the 09-15 settled bar. Since
+`partial=true` is the web's opening request, that is what those users' first paint showed;
+one request repaired every one of them, timed at 0.65 s and 0.72 s, so the bars were at the
+provider all along.
+
+Second: the lake schedules an upstream tail fetch on every live read regardless of stored
+freshness (`gapfill.ts:99-104`), gated only by the 10 s lease. Every pre-market "fresh"
+refresh in the probe returned the bar it already had. That round trip is the entire gap
+between the 0.156 s warm path and the 0.5–0.8 s cold one.
+
+Priorities: (1) fix and monitor the nightly job; (2) skip the tail fetch when the market is
+closed and the stored tail is already settled; (3) mobile needs `partial=true`, a last-series
+cache and a tail poll — it fetches once and never refreshes. Explicitly rejected: a
+full-universe intraday sweep and a provider-refetching integrity crawler.
+
+**Not done.** Why large caps stay stale even when the sweep logs success is still open; it
+needs the database and SSH is blocked, so the report carries the exact query. Not merged:
+`deploy-vm.yml` triggers on any push to `main` with no path filter, so landing three
+markdown files would run a full production deploy. The adversarial verification stage of the
+review never ran, so findings not backed by a file:line I read myself are marked as
+unverified leads.
+
+# Fix the nightly candle sweep — September 16, 2026
+
+Acts on priority #1 of `docs/reviews/2026-09-16-candle-pipeline-performance.md`. The job had
+failed all 17 runs available and had never once been green.
+
+**Review.** Three changes, one per defect.
+
+- `services/market-data/scripts/backfill-us-market.sh` resolves the deployed image instead of
+  trusting Compose. `image: ${MARKET_DATA_IMAGE:-procharting-market-data:local}` meant a
+  scheduled run that left the variable unset executed a stale local build, which is why the
+  sweep rejected `--venue=forex|commodities|bonds` while the running lake served `GC=F` and
+  `EURUSD=X` perfectly well. It now reads the reference off the running container, logs which
+  image it picked, honours an explicit `MARKET_DATA_IMAGE`, and exits 2 rather than falling
+  back to a tag that can be older than production.
+- The workflow stops treating status 10 as failure. The universe carries thousands of
+  warrants, units and rights Yahoo has no data for, so 10 is unreachable-to-avoid and
+  permanent; failing on it made the run red every night and buried the venue aborts. Fatal
+  statuses still fail.
+- `services/market-data/scripts/audit-tail-freshness.sh` is the new honest signal. It ranks
+  mega-cap bellwethers against the newest session any of them holds, so no trading calendar
+  is needed: one session of spread is normal (an unviewed symbol lacks the forming bar a
+  viewed one has), two is a sweep that did not do its job. A separate 5-day absolute floor
+  covers the case where everything is equally stale and ranking sees nothing. It runs via
+  `docker compose exec` against the deployed lake, so it needs no image resolution.
+
+The audit ships as an inline `node -e` payload on purpose: it must run against whatever image
+is already deployed, and a new source module would not exist there until the next release.
+The test extracts that exact payload from the shell script rather than copying it.
+
+**Verified.** 323 service tests, 322 pass, 1 expected real-`flock` skip on macOS, 0 failures;
+9 tests are new (3 image-resolution, 6 audit). Shell syntax checked on both scripts, workflow
+YAML parsed and its step list confirmed. Note `services/market-data/node_modules` was absent
+in this worktree, which fails 13 suites with `ERR_MODULE_NOT_FOUND: pg`; `npm ci` in that
+directory is required before the suite means anything.
+
+**Not done.** Defect 3 is untouched and may survive the image fix: F and KO were still missing
+the 09-15 bar although the sweep logged `done, N rows written` for both. That needs
+`market_ingestion_state.newest_time` against `max(time)` from the database, and SSH to the VM
+is blocked. The audit is what will now catch it on the next run instead of hiding it. No
+production run has exercised any of this yet.
