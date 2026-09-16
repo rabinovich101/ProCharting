@@ -950,6 +950,46 @@ const trendlinePresets = (kind: 'resistance' | 'support'): FilterPreset[] => [
 ];
 
 /**
+ * The S/R Vol conditions worth one tap. The distance is signed the same way — positive while the
+ * zone is still ahead of price, negative once price has crossed it — so the same bands read here.
+ * A zone is rated, not sloped: the field validates only the six plain numeric conditions, so the
+ * "either side" rule is a symmetric range rather than the trend line's `near`, and there is no
+ * crossing rule because no bar-level cross column is written for a zone. The strength floor sits
+ * above this list and applies to whichever condition is tapped.
+ */
+const volumeLevelPresets = (): FilterPreset[] => [
+  filterPreset(
+    'near-1',
+    'Near the zone within 1%',
+    'Either side of the zone',
+    'between',
+    '-1',
+    '1',
+  ),
+  filterPreset(
+    'near-2',
+    'Near the zone within 2%',
+    'Either side of the zone',
+    'between',
+    '-2',
+    '2',
+  ),
+  filterPreset('within-1', 'Within 1% of the zone', 'About to test it', 'between', '0', '1'),
+  filterPreset('within-2', 'Within 2% of the zone', 'Approaching', 'between', '0', '2'),
+  filterPreset('within-5', 'Within 5% of the zone', 'In range', 'between', '0', '5'),
+  filterPreset('just-through', 'Just crossed the zone', 'Up to 3% past', 'between', '-3', '0'),
+  filterPreset(
+    '1-to-5-through',
+    '1% to 5% past the zone',
+    'Cross has run',
+    'between',
+    '-5',
+    '-1',
+  ),
+  filterPreset('not-reached', 'Has not reached it', 'Zone still ahead', 'gt', '0'),
+];
+
+/**
  * The eight one-tap Stochastic rules, which the Stochastic and the Stochastic RSI share exactly.
  * Only the plot ids and their spelling differ -- the reference writes `%K`/`%D` for the one and
  * `K`/`D` for the other -- so the wording is built from the labels rather than duplicated.
@@ -1373,6 +1413,18 @@ const STATIC_FILTER_PRESET_SETS: Partial<Record<ScannerFilterField, FilterPreset
   },
   newHigh: newExtremePresetSet('high'),
   newLow: newExtremePresetSet('low'),
+  srVolumeResistanceDistance: {
+    title: 'Distance to the resistance zone',
+    context: 'S/R Vol',
+    manualLabel: 'Adjust condition',
+    presets: volumeLevelPresets(),
+  },
+  srVolumeSupportDistance: {
+    title: 'Distance to the support zone',
+    context: 'S/R Vol',
+    manualLabel: 'Adjust condition',
+    presets: volumeLevelPresets(),
+  },
   trendlineResistanceDistance: {
     title: 'Distance to the resistance trend line',
     context: 'Auto Trend Lines',
