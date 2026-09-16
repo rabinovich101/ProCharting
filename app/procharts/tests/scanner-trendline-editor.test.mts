@@ -6,9 +6,12 @@ import {
   getAutomaticTrendLineMinimumLookbackBars,
 } from '../../../packages/scanner-core/src/indicators.ts';
 import {
+  SCANNER_TRENDLINE_DEFAULT_OPTIONS,
   TRENDLINE_SETTING_FIELDS,
+  TRENDLINE_SIDES,
   hasCustomTrendlineOptions,
   isCustomTrendlineGeometry,
+  showsCustomTrendlineGeometry,
   trendlineDraftErrors,
   trendlineDraftFromFilter,
   trendlineFilterFromDraft,
@@ -146,9 +149,12 @@ test('a chart seed only becomes explicit geometry when it differs from the shipp
   assert.deepEqual(applied, seeded);
 });
 
-test('the settings are named as the chart names them', () => {
+test('the settings are named and ordered as the chart names and orders them', () => {
   // One study, one vocabulary: these are the labels `SETTING_LABEL_OVERRIDES['auto-trendlines']`
-  // uses in `lib/indicators.ts`, so the two screens do not read as two geometries.
+  // uses in `lib/indicators.ts`, in the order `indicator-settings-fields.tsx` renders them --
+  // period, period2, period3, period4, the two line lengths, then multiplier. Two screens that
+  // name the same seven settings differently, or ask for them in a different order, read as two
+  // geometries.
   assert.deepEqual(
     TRENDLINE_SETTING_FIELDS.map(({ key, label }) => [key, label]),
     [
@@ -156,9 +162,56 @@ test('the settings are named as the chart names them', () => {
       ['lookbackBars', 'Lookback bars'],
       ['minTouches', 'Minimum touches'],
       ['maxLinesPerSide', 'Lines per side'],
-      ['atrTolerance', 'ATR tolerance'],
       ['minLengthBars', 'Minimum line length'],
       ['maxLengthBars', 'Maximum line length'],
+      ['atrTolerance', 'ATR tolerance'],
     ],
+  );
+});
+
+test('one filter, two sides', () => {
+  assert.deepEqual(
+    TRENDLINE_SIDES.map((side) => side.value),
+    ['trendlineResistanceDistance', 'trendlineSupportDistance'],
+  );
+});
+
+test('the geometry /scanner hands out is not announced as custom', () => {
+  // Storage and display answer different questions. The server resolves an absent key to the
+  // shipped constant, so `hasCustomTrendlineOptions` has to keep comparing against it; a person
+  // reading a chip means "not what this screen just gave me", which is the scanner's own opening
+  // geometry. A filter carrying the opening geometry is custom to the first and plain to the
+  // second, and a filter carrying none is plain to both.
+  const opened: ScannerFieldFilter = {
+    ...nearFilter,
+    trendlineOptions: { ...SCANNER_TRENDLINE_DEFAULT_OPTIONS },
+  };
+  assert.equal(hasCustomTrendlineOptions(opened), true);
+  assert.equal(showsCustomTrendlineGeometry(opened), false);
+  assert.ok(!trendlineFilterSummary(opened).includes('Custom settings'));
+
+  assert.equal(showsCustomTrendlineGeometry(nearFilter), false);
+
+  const edited: ScannerFieldFilter = {
+    ...nearFilter,
+    trendlineOptions: { ...SCANNER_TRENDLINE_DEFAULT_OPTIONS, pivotBars: 9 },
+  };
+  assert.equal(showsCustomTrendlineGeometry(edited), true);
+  assert.ok(trendlineFilterSummary(edited).includes('Custom settings'));
+
+  // It stays a geometry the server can serve: every value is inside the study's own limits, and
+  // it is not the shipped constant, so a filter built from it carries its options explicitly.
+  assert.equal(isCustomTrendlineGeometry(SCANNER_TRENDLINE_DEFAULT_OPTIONS), true);
+  assert.deepEqual(trendlineDraftErrors(trendlineDraftFromFilter(opened)), {});
+  assert.deepEqual(
+    trendlineFilterFromDraft(trendlineDraftFromFilter(opened))?.trendlineOptions,
+    SCANNER_TRENDLINE_DEFAULT_OPTIONS,
+  );
+  assert.ok(
+    SCANNER_TRENDLINE_DEFAULT_OPTIONS.lookbackBars >=
+      getAutomaticTrendLineMinimumLookbackBars(
+        SCANNER_TRENDLINE_DEFAULT_OPTIONS.pivotBars,
+        SCANNER_TRENDLINE_DEFAULT_OPTIONS.minTouches,
+      ),
   );
 });

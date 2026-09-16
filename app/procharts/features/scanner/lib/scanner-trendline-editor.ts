@@ -33,17 +33,49 @@ export const TRENDLINE_CONDITIONS = [
  * Named as the chart's Auto Trend Lines settings name them (`SETTING_LABEL_OVERRIDES`
  * `auto-trendlines` in `lib/indicators.ts`), because they are the same seven settings on the
  * same study; two vocabularies for one geometry only read as two geometries. `bars` marks the
- * two that are spans rather than counts, as the chart's dialog does.
+ * two that are spans rather than counts, and the order is the dialog's, so the same seven
+ * settings are read in the same sequence on both screens.
  */
 export const TRENDLINE_SETTING_FIELDS = [
   { key: 'pivotBars', label: 'Pivot strength' },
   { key: 'lookbackBars', label: 'Lookback bars' },
   { key: 'minTouches', label: 'Minimum touches' },
   { key: 'maxLinesPerSide', label: 'Lines per side' },
-  { key: 'atrTolerance', label: 'ATR tolerance' },
   { key: 'minLengthBars', label: 'Minimum line length', bars: true },
   { key: 'maxLengthBars', label: 'Maximum line length', bars: true },
+  { key: 'atrTolerance', label: 'ATR tolerance' },
 ] as const;
+
+/**
+ * The two sides of one filter. They stay two fields -- two snapshot columns, two saved shapes --
+ * and share one catalog entry, because "distance to the trend line" is one question asked of
+ * whichever side you point it at.
+ */
+export const TRENDLINE_SIDES = [
+  { value: 'trendlineResistanceDistance', label: 'Resistance' },
+  { value: 'trendlineSupportDistance', label: 'Support' },
+] as const;
+
+/**
+ * The geometry a NEW /scanner trend-line filter opens on when the chart has no Auto Trend Lines
+ * study to read (`readChartAutomaticTrendLineOptions` returns null: a guest, or a browser that
+ * has not opened the chart).
+ *
+ * Deliberately not `AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS`. That constant is the server's baseline
+ * for an absent `trendlineOptions`, the empty snapshot signature behind the bare `ATLR`/`ATLS`
+ * columns, and the chart study's own defaults -- moving it would re-point every saved scan that
+ * stored no geometry. This one only decides what an editor is pre-filled with, so a filter saved
+ * from it carries its geometry explicitly like any other custom set.
+ */
+export const SCANNER_TRENDLINE_DEFAULT_OPTIONS: AutomaticTrendLineOptions = {
+  pivotBars: 8,
+  lookbackBars: 15000,
+  minTouches: 2,
+  maxLinesPerSide: 3,
+  atrTolerance: 0.4,
+  minLengthBars: 0,
+  maxLengthBars: 15000,
+};
 
 export type TrendlineSettingKey = keyof AutomaticTrendLineOptions;
 export type TrendlineOptionDraft = Record<TrendlineSettingKey, string>;
@@ -176,6 +208,26 @@ export const isCustomTrendlineGeometry = (
 export const hasCustomTrendlineOptions = (filter: ScannerFieldFilter): boolean =>
   isCustomTrendlineGeometry(filter.trendlineOptions);
 
+/**
+ * Whether a chip should announce its geometry, and reopen on the settings rather than the
+ * one-tap list.
+ *
+ * Storage asks a different question. `hasCustomTrendlineOptions` compares against the shipped
+ * constant because that is what an absent key resolves to on the server, so it has to stay exact.
+ * A chip is read by a person, and to them "custom" means "not the settings this screen just handed
+ * me" -- which is `SCANNER_TRENDLINE_DEFAULT_OPTIONS`, or the chart's own study when there is one
+ * and it agrees. A filter storing no geometry is not custom under either question.
+ */
+export const showsCustomTrendlineGeometry = (filter: ScannerFieldFilter): boolean => {
+  const options = filter.trendlineOptions;
+  if (!options) return false;
+  return TRENDLINE_SETTING_FIELDS.some(
+    ({ key }) =>
+      (options[key] ?? AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS[key]) !==
+      SCANNER_TRENDLINE_DEFAULT_OPTIONS[key],
+  );
+};
+
 /** Returns null until the complete draft can be applied without coercing a setting. */
 export const trendlineFilterFromDraft = (
   draft: ScannerTrendlineDraft,
@@ -215,5 +267,5 @@ export const trendlineFilterSummary = (filter: ScannerFieldFilter): string => {
   else if (filter.operator !== 'touches' && !isScannerCrossOperator(filter.operator)) {
     summary = `${summary} ${value ?? filter.value}%`;
   }
-  return `${summary} · ${interval}${hasCustomTrendlineOptions(filter) ? ' · Custom settings' : ''}`;
+  return `${summary} · ${interval}${showsCustomTrendlineGeometry(filter) ? ' · Custom settings' : ''}`;
 };
