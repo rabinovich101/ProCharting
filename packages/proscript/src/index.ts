@@ -1083,6 +1083,93 @@ export const compileProScript = (source: string): CompiledProScript => {
   };
 };
 
+/**
+ * Bars of history a compiled program needs before its widest series yields a value.
+ *
+ * Every window in this grammar is a compile-time numeric literal — `FUNCTION_SPECS.lengthArgs`
+ * says which argument position holds it — so the lookback of a chained pipeline is statically
+ * knowable: `sma(sma(close, 150), 30)` needs 180 bars, not 30. Definitions resolve top to
+ * bottom and a name must be defined before it is used, so one pass with a memo is enough and
+ * cycles are impossible.
+ *
+ * Deliberately a slight over-estimate: a window of N first yields at index N-1, and this counts
+ * N. A bar of slack costs one extra candle in a fetch and avoids reasoning about whether any
+ * given function is inclusive of its first bar.
+ */
+const expressionWarmupBars = (expression: Expression, resolved: Map<string, number>): number => {
+  switch (expression.kind) {
+    case 'number':
+      return 0;
+    // A base series (close, high, ...) is not in the map and needs no history.
+    case 'series':
+      return resolved.get(expression.name) ?? 0;
+    case 'offset':
+      return expression.bars + expressionWarmupBars(expression.operand, resolved);
+    case 'call': {
+      const spec = FUNCTION_SPECS[expression.fn];
+      let windows = 0;
+      for (const position of spec.lengthArgs) {
+        const argument = expression.args[position];
+        if (argument && argument.kind === 'number') windows += Math.max(0, argument.value);
+      }
+      // The source warms up first, then the window accumulates on top of it.
+      let source = 0;
+      expression.args.forEach((argument, index) => {
+        if (spec.lengthArgs.includes(index) || index === spec.rankArg) return;
+        source = Math.max(source, expressionWarmupBars(argument, resolved));
+      });
+      return windows + source;
+    }
+    case 'negate':
+    case 'not':
+      return expressionWarmupBars(expression.operand, resolved);
+    // A cross reads the previous bar as well as this one.
+    case 'cross':
+      return (
+        1 +
+        Math.max(
+          expressionWarmupBars(expression.left, resolved),
+          expressionWarmupBars(expression.right, resolved),
+        )
+      );
+    case 'arithmetic':
+    case 'comparison':
+    case 'and':
+    case 'or':
+      return Math.max(
+        expressionWarmupBars(expression.left, resolved),
+        expressionWarmupBars(expression.right, resolved),
+      );
+    case 'conditional':
+      return Math.max(
+        expressionWarmupBars(expression.test, resolved),
+        expressionWarmupBars(expression.whenTrue, resolved),
+        expressionWarmupBars(expression.whenFalse, resolved),
+      );
+  }
+};
+
+/**
+ * Bars of history a compiled ProScript program needs before every one of its series is live.
+ *
+ * The chart sizes its first candle request with this, so a study with a 150-bar average is not
+ * handed a window in which it can never produce a value.
+ */
+export const getProScriptWarmupBars = (program: {
+  series: readonly SeriesDefinition[];
+}): number => {
+  const resolved = new Map<string, number>();
+  let widest = 0;
+
+  for (const definition of program.series) {
+    const warmup = expressionWarmupBars(definition.expression, resolved);
+    resolved.set(definition.name, warmup);
+    widest = Math.max(widest, warmup);
+  }
+
+  return widest;
+};
+
 export const compileProScriptIndicator = (source: string): CompiledProScriptIndicator => {
   const lines = readProScriptLines(source);
   const series: SeriesDefinition[] = [];

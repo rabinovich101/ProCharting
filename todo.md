@@ -8968,3 +8968,44 @@ pinch, long press) and by the pure viewport tests, not on the simulator.
 
 **Not done.** Older history beyond the 500 loaded bars is not paged in when the window
 reaches the first bar; a double-tap reset is not offered.
+
+# 2026-09-16 — A ProScript study was never given the history it needs
+
+## Report
+"triangle draw i see like moving averages" — a published plot_shape study drew its three
+plot() lines (sma 50, sma 150, 0.90*sma 150 — all MA-shaped) and no triangles.
+
+## Not the obvious causes
+Ruled out with evidence before touching code:
+- Prod IS deployed. The live bundle carries the plotshape regexes and triangle_up:"below"
+  (chunk 5608) and triangle_up:"triangleUp" (chunk 9627).
+- python-runner IS deployed: deploy-vm.yml:88 builds it in the same job, Deploy VM succeeded
+  for 6b4605f5.
+- The publish round trip preserves plotshape verbatim: route.ts:110 and sharedIndicators.ts:78
+  both store program.source, which is the raw lowered text.
+
+## Root cause
+features/chart/lib/indicator-warmup.ts returned 0 for every ProScript study, documented as an
+accepted gap: "their lookback is script-defined and not statically knowable". It is knowable —
+FUNCTION_SPECS.lengthArgs names the window argument and the compiler already forces it to be a
+literal. Reporting 0 meant getInitialCandleLoadBars fell to the 300-bar floor. The study needs
+181 bars before its first value, so ~119 bars could carry a signal and the buy fired on none.
+
+Pre-existing, not caused by plot_shape — an sma-200 ProScript study drew mostly blank the same
+way. A missing marker is just far more visible than a short line.
+
+## Fix
+- packages/proscript: getProScriptWarmupBars walks the expression trees, accumulating each
+  call's window onto its source's warmup. sma(sma(close,150),30) = 180. A cross adds 1.
+  Deliberately counts N rather than N-1 — one bar of slack beats per-function inclusivity rules.
+- indicator-warmup.ts reads it for any indicator.proScript, memoised by source text because the
+  call sites are render-adjacent. Hidden or uncompilable studies still report 0.
+
+## Measured
+warmup 0 -> 181 for the reported study. First-paint bars: 980px 300->400, 1400px 300->500,
+1920px 400->500. Signal-eligible bars roughly double.
+
+## Not fixed
+This guarantees every visible bar is computed; it does not guarantee a signal exists. On
+BTCUSDT daily the buy gate fires 3 times in 1000 bars, so a short window can legitimately show
+zero buy triangles. Automatic trend lines remain outside this bound (own lookbackBars option).

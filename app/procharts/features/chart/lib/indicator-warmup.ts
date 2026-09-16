@@ -1,3 +1,7 @@
+import {
+  compileProScriptIndicator,
+  getProScriptWarmupBars,
+} from '../../../../../packages/proscript/src/index.ts';
 import { getIndicatorDefinition, sanitizePeriod } from '../../../lib/indicators.ts';
 import type { ActiveIndicator, IndicatorSettings } from '../../../lib/indicators.ts';
 
@@ -8,9 +12,14 @@ import type { ActiveIndicator, IndicatorSettings } from '../../../lib/indicators
  * pane that loads only what fits on screen would draw an SMA(200) as blank across most of
  * the visible window. The initial fetch adds this many bars so every visible bar is painted.
  *
- * Known gaps, accepted: ProScript indicators declare no periods and report 0 — their lookback
- * is script-defined and not statically knowable. Automatic trend lines are a drawing tool
- * with their own `lookbackBars` option (default 750), not an indicator setting, so they are
+ * A ProScript study declares no `IndicatorSettings` periods, so it is measured from its
+ * compiled program instead — see `getProScriptWarmupBars`. Reporting 0 for these used to cost
+ * them the only history they had: a study whose widest series is `sma(close, 150)` was handed
+ * the bare ~300-bar default, leaving ~150 live bars, and any signal needing the full window
+ * fired on none of them.
+ *
+ * Known gaps, accepted: automatic trend lines are a drawing tool with their own `lookbackBars`
+ * option (default 750), not an indicator setting, so they are
  * outside this bound. `24h-volume` derives its window from the interval but degrades
  * gracefully via `rollingSumValues(..., min(window, candles.length))` rather than emitting
  * nulls, so it needs nothing here.
@@ -38,10 +47,35 @@ export const MAX_INDICATOR_WARMUP_BARS = 600;
  * declares is a tight upper bound for chained pipelines (MACD 12+26+9 = 47, Ichimoku
  * 9+26+52 = 87, SMA(200) = 200) without a per-formula table for ~92 definitions.
  */
+/**
+ * Compiled warmups by source text. `getIndicatorWarmupBars` is called from render-adjacent
+ * paths, and a study's source does not change without its row changing, so parsing once per
+ * distinct script keeps this off the hot path.
+ */
+const proScriptWarmupCache = new Map<string, number>();
+
 export const getIndicatorWarmupBars = (indicator: ActiveIndicator): number => {
   if (!indicator.visible) return 0;
   // SNR owns full D/W/M source history; chart-timeframe warmup cannot initialize it.
   if (indicator.definitionId === 'sr-multi-timeframe') return 0;
+
+  const script = indicator.proScript;
+  if (script) {
+    const cached = proScriptWarmupCache.get(script.source);
+    if (cached !== undefined) return cached;
+    let warmup = 0;
+    try {
+      warmup = Math.min(
+        MAX_INDICATOR_WARMUP_BARS,
+        getProScriptWarmupBars(compileProScriptIndicator(script.source)),
+      );
+    } catch {
+      // A study that no longer compiles draws nothing; it does not get to size the fetch.
+      warmup = 0;
+    }
+    proScriptWarmupCache.set(script.source, warmup);
+    return warmup;
+  }
 
   const { defaults } = getIndicatorDefinition(indicator.definitionId);
   let total = 0;

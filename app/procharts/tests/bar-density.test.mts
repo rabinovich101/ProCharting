@@ -215,3 +215,69 @@ test('a pane takes the widest study, not the sum', () => {
   assert.equal(getIndicatorsWarmupBars(indicators), 200);
   assert.equal(getIndicatorsWarmupBars([]), 0);
 });
+
+// A ProScript study declares no IndicatorSettings periods, so its warmup is read off the
+// compiled program. Reporting 0 used to hand a 150-bar average the bare 300-bar default.
+const proScriptStudy = (source: string): ActiveIndicator =>
+  ({
+    id: 'study',
+    definitionId: 'proscript',
+    visible: true,
+    settings: {},
+    proScript: { scriptId: 'study', title: 'Study', source, pane: 'price' },
+  }) as ActiveIndicator;
+
+test('a ProScript study reports the lookback its own script declares', () => {
+  assert.equal(getIndicatorWarmupBars(proScriptStudy('indicator "Bare"\nplot close')), 0);
+  assert.equal(
+    getIndicatorWarmupBars(
+      proScriptStudy('indicator "Ribbon"\nfast = ema(close, 9)\nslow = ema(close, 21)\nplot fast\nplot slow'),
+    ),
+    21,
+  );
+});
+
+test('a chained ProScript pipeline accumulates its windows', () => {
+  // sma(sma(close, 150), 30) needs 180 bars, not 30 — the inner average warms up first.
+  assert.equal(
+    getIndicatorWarmupBars(
+      proScriptStudy('indicator "Chain"\nslow = sma(close, 150)\nsmooth = sma(slow, 30)\nplot smooth'),
+    ),
+    180,
+  );
+  // A cross reads the previous bar on top of whatever its operands needed.
+  assert.equal(
+    getIndicatorWarmupBars(
+      proScriptStudy('indicator "Cross"\nma = sma(close, 10)\nhit = crossover(close, ma)\nplot hit'),
+    ),
+    11,
+  );
+});
+
+test('a ProScript study only sizes the fetch when it is visible and compiles', () => {
+  const study = proScriptStudy('indicator "Chain"\nslow = sma(close, 150)\nsmooth = sma(slow, 30)\nplot smooth');
+  assert.equal(getIndicatorWarmupBars({ ...study, visible: false }), 0);
+  // A study that no longer compiles draws nothing, so it does not get to size the request.
+  assert.equal(
+    getIndicatorWarmupBars(proScriptStudy('indicator "Broken"\nplot missing_series')),
+    0,
+  );
+});
+
+test('a ProScript warmup is bounded like every other study', () => {
+  const huge = getIndicatorWarmupBars(
+    proScriptStudy('indicator "Huge"\na = sma(close, 2000)\nb = sma(a, 2000)\nplot b'),
+  );
+  assert.equal(huge, MAX_INDICATOR_WARMUP_BARS);
+});
+
+test("a long ProScript study lifts its pane's first fetch above the floor", () => {
+  const study = proScriptStudy(
+    'indicator "Long"\nslow = sma(close, 150)\nsmooth = sma(slow, 30)\nplot smooth',
+  );
+  const warmupBars = getIndicatorsWarmupBars([study]);
+  assert.equal(warmupBars, 180);
+  // 980px pane: 154 visible. Without the warmup it sits on the 300-bar floor.
+  assert.equal(getInitialCandleLoadBars(980), TV_MIN_LOAD_BARS);
+  assert.ok(getInitialCandleLoadBars(980, { warmupBars }) > TV_MIN_LOAD_BARS);
+});
