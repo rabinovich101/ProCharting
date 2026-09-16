@@ -55,7 +55,9 @@ jobs:
           partial=()
           for venue in stocks forex commodities bonds; do
             echo "::group::daily tail — $venue"
-            if VENUE="$venue" bash services/market-data/scripts/backfill-us-market.sh; then
+            venue_log="${RUNNER_TEMP:-/tmp}/daily-tail-${venue}.log"
+            # pipefail is set above, so the pipeline still reports the runner's status, not tee's.
+            if VENUE="$venue" bash services/market-data/scripts/backfill-us-market.sh 2>&1 | tee "$venue_log"; then
               echo "[daily-tail] $venue ok"
             else
               status=$?
@@ -67,6 +69,11 @@ jobs:
                 fatal+=("$venue($status)")
               fi
             fi
+            # Per-series failures no longer fail the run, so surface the count instead. The
+            # absolute number is permanent noise from warrants and rights; a jump in it is not,
+            # and nothing else in the run would show that.
+            series_failures="$(grep -c ' failed: ' "$venue_log" 2>/dev/null || true)"
+            echo "[daily-tail] $venue per-series upstream failures: ${series_failures:-0}"
             echo "::endgroup::"
           done
           if (( ${#partial[@]} > 0 )); then

@@ -408,7 +408,11 @@ Status `10` is the steady state for the `stocks` venue and does not fail the sch
 workflow. The universe carries thousands of warrants, units and rights Yahoo has no data
 for, so a clean `0` is unreachable; treating `10` as failure kept the nightly run red on
 every single execution and hid two real defects underneath it. Fatal statuses still fail,
-and the freshness audit below is what turns "the data is actually stale" into a red run.
+and the freshness audit below turns a stale bellwether into a red run. Note what that does
+not cover: a dozen mega-caps say nothing about the other 12,800 symbols, so a sweep that
+fails across half the universe still passes if those twelve happen to succeed. The workflow
+prints the per-series failure count per venue for exactly that reason -- the absolute number
+is noise, a jump in it is not.
 
 With `BUILD_IMAGE=0` the runner no longer trusts Compose's `image:` default. The deploy
 starts the lake with `MARKET_DATA_IMAGE` set to the released GHCR tag, so a scheduled run

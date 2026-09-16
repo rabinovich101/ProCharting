@@ -92,8 +92,8 @@ if (fixture) {
   rows = JSON.parse(fixture);
 } else {
   const client = new pg.Client({ connectionString });
-  await client.connect();
   try {
+    await client.connect();
     // One index lookup per symbol against the (venue, symbol, interval, time) primary key.
     ({ rows } = await client.query(
       `select symbol, max(time) as newest
@@ -102,8 +102,14 @@ if (fixture) {
         group by symbol`,
       [venue, interval, symbols],
     ));
+  } catch (error) {
+    // Exit 2, not 1: a database that cannot be reached is "the audit did not run", and must
+    // not be reported as "the data is stale". An unhandled rejection here would exit 1.
+    console.error("[tail-audit] could not read the lake: " +
+      (error && error.message ? error.message : String(error)));
+    process.exit(2);
   } finally {
-    await client.end();
+    await client.end().catch(() => {});
   }
 }
 
