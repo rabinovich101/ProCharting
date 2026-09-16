@@ -9291,8 +9291,8 @@ Lowering the default lookback below 2,000 is the one change that would put it ba
 **Verified.** `tsc -p app/procharts/tsconfig.json` clean. eslint clean on every changed file — the
 two `ScannerClient` unused-import errors are HEAD's, confirmed by linting the same file on `main`.
 Node: 19 `scanner-trendline-editor` (4 new), 45 `scanner`, 17 `scanner-export`, 7
-`chart-auto-trend-line-settings`. `scanner-levels` fails on the nearest-resistance-trend-line
-assertion, and fails identically on clean `main` — pre-existing, untouched here. Playwright:
+`chart-auto-trend-line-settings`, `design-token-parity`, and `scanner-levels`, which was red
+before this branch rebased onto #444 and is green after it. Playwright:
 `scanner.spec.ts` 92/92, two of them new. Browser check against the reference image: the seven
 inputs read 8 / 15000 / 2 / 3 / 0 / 15000 / 0.4 in the dialog's own order, badge "Defaults",
 one catalog row for "trend".
