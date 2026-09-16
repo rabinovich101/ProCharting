@@ -1604,6 +1604,29 @@ export const normalizeAutomaticTrendLineOptions = (
 };
 
 /**
+ * The study's geometry as the chart stores it: generic `period…` slots, not named options.
+ *
+ * `defaults` is the `auto-trend-lines` definition's own `defaults`, which every caller already
+ * holds; a stored `settings` is sparse, because resetting a study writes `{}` rather than the
+ * full set. Kept here beside `normalizeAutomaticTrendLineOptions` so the slot-to-option mapping
+ * has one definition -- it was written out by hand at three call sites, and the scanner reading
+ * the chart's settings would have made a fourth.
+ */
+export const automaticTrendLineOptionsFromSettings = (
+  settings: IndicatorSettings,
+  defaults: IndicatorSettings,
+): AutomaticTrendLineOptions =>
+  normalizeAutomaticTrendLineOptions({
+    pivotBars: settings.period ?? defaults.period,
+    lookbackBars: settings.period2 ?? defaults.period2,
+    minTouches: settings.period3 ?? defaults.period3,
+    maxLinesPerSide: settings.period4 ?? defaults.period4,
+    atrTolerance: settings.multiplier ?? defaults.multiplier,
+    minLengthBars: settings.automaticTrendLineMinLength ?? defaults.automaticTrendLineMinLength,
+    maxLengthBars: settings.automaticTrendLineMaxLength ?? defaults.automaticTrendLineMaxLength,
+  });
+
+/**
  * Each step is gated on the version that introduced it, not on "older than current". A blanket
  * check would re-run every earlier promotion on the next version bump and overwrite the value a
  * user deliberately chose in between — the 250-bar lookback someone re-selected after the v2

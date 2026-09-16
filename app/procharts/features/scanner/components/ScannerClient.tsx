@@ -119,11 +119,17 @@ import {
 } from '@/lib/scanner';
 import { AuthGate } from '@/features/auth/components/AuthGate';
 import { useSupabaseAuthUser } from '@/features/auth/lib/useSupabaseAuthUser';
+import { readChartAutomaticTrendLineOptions } from '@/lib/chart-auto-trend-line-settings';
+import type { AutomaticTrendLineOptions } from '@/lib/indicators';
 import { SCANNER_ASSET_LABELS, type ScannerTableColumn } from '@/lib/scannerTable';
 import type { ScannerIndexId } from '@/lib/scannerIndexes';
 import styles from '../scanner.module.css';
 import { extremeFilterSummary } from '../lib/scanner-extreme-editor';
-import { hasCustomTrendlineOptions, trendlineFilterSummary } from '../lib/scanner-trendline-editor';
+import {
+  hasCustomTrendlineOptions,
+  isCustomTrendlineGeometry,
+  trendlineFilterSummary,
+} from '../lib/scanner-trendline-editor';
 import {
   COMPARABLE_FILTERS,
   CROSS_DIRECTION_LABELS,
@@ -244,6 +250,17 @@ function ScannerWorkspace() {
   const [editingMinStrength, setEditingMinStrength] = useState(
     String(SCANNER_VOLUME_LEVEL_STRENGTH_DEFAULT),
   );
+  /**
+   * The chart's own Auto Trend Lines geometry, which a new trend-line filter opens on and every
+   * trend-line editor resets to.
+   *
+   * Read when the editor opens rather than during render: the source is this browser's layout
+   * cache, so a render-time read is a hydration hazard, and opening late also picks up a change
+   * made on the chart a moment ago. Null when the chart has no such study here, which the
+   * editor reads as the shipped defaults.
+   */
+  const [editingTrendlineSeed, setEditingTrendlineSeed] =
+    useState<AutomaticTrendLineOptions | null>(null);
   const [editingTarget, setEditingTarget] = useState<ScannerFilterTarget>('value');
   const [editingTargetLength, setEditingTargetLength] = useState('');
   const [editingTargetLine, setEditingTargetLine] = useState('');
@@ -720,6 +737,13 @@ function ScannerWorkspace() {
         : activeFieldFilters.find((filter) => filter.field === field);
     setEditingField(field);
     setEditingFilterIdentity(existing ? scannerFilterIdentity(existing) : null);
+    // Read for a saved chip too: it does not take the chart's geometry, but "Reset defaults"
+    // inside it means the same thing it means anywhere else on this screen.
+    setEditingTrendlineSeed(
+      isScannerTrendlineLevelField(field)
+        ? readChartAutomaticTrendLineOptions(authUser?.id ?? null)
+        : null,
+    );
     // The field's own list decides the opening condition, so a field that offers no "or equal"
     // (ATR %) does not open on one the select cannot show.
     const fieldOperators = scannerFilterOperatorsFor(field);
@@ -1008,8 +1032,8 @@ function ScannerWorkspace() {
             : isScannerTrendlineLevelField(editingField)
             ? {
                 timeframe: editingTimeframe,
-                ...(editingExistingFilter?.trendlineOptions
-                  ? { trendlineOptions: editingExistingFilter.trendlineOptions }
+                ...(editingTrendlineOptions
+                  ? { trendlineOptions: editingTrendlineOptions }
                   : {}),
               }
             : // Change % keeps its historical no-timeframe shape on the default daily interval.
@@ -1429,6 +1453,20 @@ function ScannerWorkspace() {
   const selectedPresetId = editingExistingFilter
     ? matchingPresetId(editingExistingFilter, availableEditingPresets)
     : null;
+  /**
+   * The geometry a trend-line chip carries.
+   *
+   * A saved chip keeps its own, including the absence of any -- a scan saved against the defaults
+   * must not start screening the chart's geometry because the chart changed since. So the test is
+   * whether the filter exists, not whether it happens to carry options. Only a new chip takes the
+   * chart's, and only when that differs from the shipped defaults, so a chart left on the defaults
+   * still saves the bare filter it saves today.
+   */
+  const editingTrendlineOptions = editingExistingFilter
+    ? editingExistingFilter.trendlineOptions
+    : isCustomTrendlineGeometry(editingTrendlineSeed ?? undefined)
+      ? (editingTrendlineSeed ?? undefined)
+      : undefined;
   const matchingEditingPresets = availableEditingPresets.filter((preset) =>
     `${preset.title} ${preset.description ?? ''}`
       .toLocaleLowerCase()
@@ -1803,7 +1841,11 @@ function ScannerWorkspace() {
                         value: editingValue,
                         valueTo: editingValueTo,
                         timeframe: editingTimeframe,
+                        ...(editingTrendlineOptions
+                          ? { trendlineOptions: editingTrendlineOptions }
+                          : {}),
                       }}
+                      defaultOptions={editingTrendlineSeed ?? undefined}
                       onApply={commitFieldFilter}
                       onRemove={
                         editingFilterIdentity

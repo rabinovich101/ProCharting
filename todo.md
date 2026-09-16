@@ -9102,3 +9102,70 @@ and the back arrow returns to the list.
 `nearest resistance trend line matches the chart over 300 bars, seed 1234`
 (1140.2934933505683 vs 1061.3102026554). Reproduced on an unmodified checkout of this branch
 before any edit; neither changed file is in that test's import graph.
+
+# 2026-09-16 — Scanner trend line settings open on the chart's own arguments
+
+**The ask.** "Distance to the support trend line in the scanner has Trend line settings. make
+default same arguments as defined in a main chart."
+
+**What was actually wrong.** Not the shipped constant: the scanner's editor and the chart's
+`auto-trend-lines` study both already read `AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS`
+(5/750/3/3/0.35/0/0), so the two are identical out of the box and there is nothing to align there.
+The gap is the trader's own chart. Once the study is set to something else — 9 pivots, a 1,500-bar
+lookback, a 0.4 ATR tolerance — the chart draws that and the scanner still screened 5/750/0.35, so
+the two screens answered different questions about the same lines. The settings also went by two
+sets of names: the chart says Pivot strength / Minimum line length, the scanner said Pivot bars /
+Min length (bars).
+
+**Checklist.**
+- [x] Extract `automaticTrendLineOptionsFromSettings` into `packages/scanner-core` and replace the
+      three hand-written copies of the `period…`-slot mapping
+- [x] Move the layout-cache reader to `app/procharts/lib/chart-layout-storage.ts`, re-exporting from
+      `features/chart` so `/scanner` reads the key without a cross-feature import
+- [x] `lib/chart-auto-trend-line-settings.ts`: active layout → active pane's study → migrate →
+      resolve sparse settings → options, or null
+- [x] Seed only a NEW filter, read when the editor opens rather than during render
+- [x] Keep geometry that equals the defaults implicit, so saved scans and the empty snapshot
+      signature are unchanged
+- [x] Point "Reset defaults" at the chart's geometry, in a saved chip as well as a new one
+- [x] Name the seven settings as the chart names them
+- [x] Tests: 7 node cases for the reader, 2 for the seed rules, 4 e2e; register the new suite in CI
+- [x] ARCHITECTURE.md, todo.md
+
+**Shape of the change.** `ScannerClient` holds `editingTrendlineSeed`, set in `openFilterEditor`
+from `readChartAutomaticTrendLineOptions(authUser?.id ?? null)` and only when the field is a trend
+line and no existing chip is being edited. `editingTrendlineOptions` is then
+`editingExistingFilter ? editingExistingFilter.trendlineOptions : isCustomTrendlineGeometry(seed) ?
+seed : undefined`, consumed by both the preset path and the manual editor's `filter` prop. The
+ternary is on the filter's existence rather than `??` on its options, so a chip saved against the
+defaults keeps screening the defaults; the seed itself is read for a saved chip too, because
+"Reset defaults" has to mean one thing everywhere on this screen. `isCustomTrendlineGeometry`
+is the rule `hasCustomTrendlineOptions` already applied, lifted so the seed can be asked the same
+question before it is attached.
+
+**Found on the way.**
+- The layout cache is written on every indicator settings change, not only on an explicit save —
+  `updateIndicatorSettings` → `setAndPersistActiveIndicators` → `replaceLayouts` → `persist()` —
+  so the seed is current without the `layoutAutosave` toggle being on.
+- `procharting.chartLayouts` and `procharting.activeChartLayoutId` are legacy and read-only; the
+  live key is identity-scoped and holds `{ layouts, activeId }`, a different shape.
+- Two of the seven inputs had an `aria-label` hardcoded in the component that disagreed with the
+  visible label, so the tested name and the read name could drift apart permanently. One label now.
+- `auto-trend-lines` is not a singleton, and nothing marks an instance as the main one; the active
+  layout's active pane is the rule, with any other instance preferred over the shipped defaults.
+
+**Consequences, not clamped.** A chart lookback above `SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS` (2,000)
+seeds a filter the snapshot will not precompute, so it runs on `refine.ts`'s traded-value-capped
+candidate path and can report far fewer matches. Clamping it would mean screening a geometry the
+chart is not drawing, which is the thing this change exists to stop. A seeded custom set also
+registers against the four-set cap and sweeps its interval on first use.
+
+**Verified.** `tsc -p app/procharts/tsconfig.json` clean; eslint clean on every changed file (the
+two `ScannerClient` unused-import errors are HEAD's). Node: 7 new reader cases, 8
+`scanner-trendline-editor` (2 new), 15 `scanner-trendlines`, 44 `indicators`, 21
+`chart-layout-persistence`. Playwright: 97 specs across `scanner.spec.ts` + `auto-trend-lines.spec.ts`,
+96 pass and 4 of those are new; the one failure is `ON keeps one rising support…`, which fails the
+same way with every chart-side edit in this change reverted to HEAD.
+
+**Not done.** The Supabase `chart_layouts` row is not read, so a study configured on another device
+does not seed until the chart is opened in this browser.

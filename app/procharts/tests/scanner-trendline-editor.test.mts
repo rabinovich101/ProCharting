@@ -6,7 +6,9 @@ import {
   getAutomaticTrendLineMinimumLookbackBars,
 } from '../../../packages/scanner-core/src/indicators.ts';
 import {
+  TRENDLINE_SETTING_FIELDS,
   hasCustomTrendlineOptions,
+  isCustomTrendlineGeometry,
   trendlineDraftErrors,
   trendlineDraftFromFilter,
   trendlineFilterFromDraft,
@@ -120,5 +122,43 @@ test('summaries distinguish condition, timeframe, and custom geometry', () => {
   assert.equal(
     hasCustomTrendlineOptions({ ...nearFilter, trendlineOptions: { pivotBars: 5 } }),
     false,
+  );
+});
+
+test('a chart seed only becomes explicit geometry when it differs from the shipped defaults', () => {
+  // What `/scanner` asks before attaching the chart's Auto Trend Lines settings to a new chip:
+  // a chart left on the defaults must still save the bare filter it saves today, because the
+  // server resolves an absent `trendlineOptions` to that same constant.
+  assert.equal(isCustomTrendlineGeometry(undefined), false);
+  assert.equal(isCustomTrendlineGeometry(AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS), false);
+  assert.equal(
+    isCustomTrendlineGeometry({ ...AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS, pivotBars: 9 }),
+    true,
+  );
+  assert.equal(hasCustomTrendlineOptions(nearFilter), false);
+
+  // A seeded chip round-trips its geometry rather than collapsing back to the defaults.
+  const seeded: ScannerFieldFilter = {
+    ...nearFilter,
+    trendlineOptions: { ...AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS, pivotBars: 9, lookbackBars: 1_500 },
+  };
+  const applied = trendlineFilterFromDraft(trendlineDraftFromFilter(seeded));
+  assert.deepEqual(applied, seeded);
+});
+
+test('the settings are named as the chart names them', () => {
+  // One study, one vocabulary: these are the labels `SETTING_LABEL_OVERRIDES['auto-trendlines']`
+  // uses in `lib/indicators.ts`, so the two screens do not read as two geometries.
+  assert.deepEqual(
+    TRENDLINE_SETTING_FIELDS.map(({ key, label }) => [key, label]),
+    [
+      ['pivotBars', 'Pivot strength'],
+      ['lookbackBars', 'Lookback bars'],
+      ['minTouches', 'Minimum touches'],
+      ['maxLinesPerSide', 'Lines per side'],
+      ['atrTolerance', 'ATR tolerance'],
+      ['minLengthBars', 'Minimum line length'],
+      ['maxLengthBars', 'Maximum line length'],
+    ],
   );
 });

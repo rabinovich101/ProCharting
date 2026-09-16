@@ -29,14 +29,20 @@ export const TRENDLINE_CONDITIONS = [
   { value: 'between', label: 'Between', summary: 'Between' },
 ] as const;
 
+/**
+ * Named as the chart's Auto Trend Lines settings name them (`SETTING_LABEL_OVERRIDES`
+ * `auto-trendlines` in `lib/indicators.ts`), because they are the same seven settings on the
+ * same study; two vocabularies for one geometry only read as two geometries. `bars` marks the
+ * two that are spans rather than counts, as the chart's dialog does.
+ */
 export const TRENDLINE_SETTING_FIELDS = [
-  { key: 'pivotBars', label: 'Pivot bars' },
+  { key: 'pivotBars', label: 'Pivot strength' },
   { key: 'lookbackBars', label: 'Lookback bars' },
   { key: 'minTouches', label: 'Minimum touches' },
   { key: 'maxLinesPerSide', label: 'Lines per side' },
   { key: 'atrTolerance', label: 'ATR tolerance' },
-  { key: 'minLengthBars', label: 'Min length (bars)' },
-  { key: 'maxLengthBars', label: 'Max length (bars)' },
+  { key: 'minLengthBars', label: 'Minimum line length', bars: true },
+  { key: 'maxLengthBars', label: 'Maximum line length', bars: true },
 ] as const;
 
 export type TrendlineSettingKey = keyof AutomaticTrendLineOptions;
@@ -149,13 +155,26 @@ export const trendlineDraftErrors = (draft: ScannerTrendlineDraft): TrendlineDra
   return errors;
 };
 
-/** Default geometry stays implicit, keeping existing saved scans compatible. */
-export const hasCustomTrendlineOptions = (filter: ScannerFieldFilter): boolean =>
+/**
+ * Whether this geometry has to be carried explicitly.
+ *
+ * The shipped defaults are what the server resolves an absent `trendlineOptions` to, so geometry
+ * that matches them says nothing a saved filter needs to store -- and storing it anyway would
+ * pin the filter to today's constant. It also keeps the snapshot's empty settings signature,
+ * which costs no registered set.
+ */
+export const isCustomTrendlineGeometry = (
+  options: Partial<AutomaticTrendLineOptions> | undefined,
+): boolean =>
   TRENDLINE_SETTING_FIELDS.some(
     ({ key }) =>
-      (filter.trendlineOptions?.[key] ?? AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS[key]) !==
+      (options?.[key] ?? AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS[key]) !==
       AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS[key],
   );
+
+/** Default geometry stays implicit, keeping existing saved scans compatible. */
+export const hasCustomTrendlineOptions = (filter: ScannerFieldFilter): boolean =>
+  isCustomTrendlineGeometry(filter.trendlineOptions);
 
 /** Returns null until the complete draft can be applied without coercing a setting. */
 export const trendlineFilterFromDraft = (

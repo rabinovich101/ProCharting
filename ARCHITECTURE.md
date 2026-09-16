@@ -8097,6 +8097,37 @@ yesterday.
 refuse while filling, as they do for SNR. The truncation warning no longer applies to trend lines at
 all.
 
+### A trend-line filter opens on the chart's own geometry (2026-09-16)
+
+The seven settings are the chart's `auto-trend-lines` study, so a new `trendlineSupportDistance` or
+`trendlineResistanceDistance` filter opens on what that study is set to rather than on the shipped
+constant. `lib/chart-auto-trend-line-settings.ts` reads the layout cache the chart already writes on
+every settings change — the identity-scoped `procharting.chartLayouts:user:<id>` key, whose reader
+moved from `features/chart/lib/` to `lib/chart-layout-storage.ts` so `/scanner` reads it without
+importing across features — takes the study on the active layout's active pane, migrates the
+snapshot and resolves its sparse settings through `automaticTrendLineOptionsFromSettings`, the one
+definition of the `period…`-slot mapping that `lib/indicators.ts` and the settings dialog now share.
+`ScannerClient` reads it when the editor opens, not during render, so no hydration depends on
+`localStorage` and a change made on the chart a moment ago is picked up.
+
+Three properties keep this from touching anything already saved. Only a NEW filter takes it, and the
+discriminator is whether `editingExistingFilter` exists rather than whether it carries options — a
+chip saved against the defaults carries none, and must keep screening the defaults rather than
+falling through to the chart. So reopening a chip reads its own geometry and a scan saved last month
+answers the question it was saved as. The seed is still read for a saved chip, because "Reset
+defaults" inside the editor means the chart's geometry wherever it is pressed. Geometry equal to the
+shipped defaults stays implicit — `isCustomTrendlineGeometry` gates the attachment — so a chart left
+on the defaults saves the bare filter it saves today and registers no settings set. And geometry
+that differs is a genuine custom set with everything that implies below: the chip reads "Custom
+settings", the filter registers against the cap of four, its first scan sweeps the interval, and a
+chart lookback above `SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS` puts the filter on the per-scan path with
+its traded-value candidate cap. It is not clamped: a scanner that silently searched a geometry the
+chart is not drawing is the failure this removes.
+
+The cache is this browser's, so a trader who configured the study on another machine and has not
+opened the chart here gets the shipped defaults; the Supabase `chart_layouts` row is the
+cross-device source and is not read here, because an async seed would land after the editor opened.
+
 Registration does not decide whether to sweep, and the attempts to make it do so are what the next
 section is about. The conflict rewrites `options`, so a row whose stored settings no longer derive
 their own signature — a change to the shipped defaults is enough to cause it — becomes readable
