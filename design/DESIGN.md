@@ -792,9 +792,9 @@ components:
     gap: 4px
   session-quote-details:
     label: none
-    priceTypography: "{typography.body-lg}"
+    priceTypography: "{typography.body-lg}, tabular-nums, nowrap"
     priceColor: "{colors.positive} / {colors.negative}"
-    changeTypography: "{typography.body-strong}"
+    changeTypography: "{typography.body-strong}, tabular-nums, nowrap"
     changeColor: "{colors.positive} / {colors.negative}"
     gap: 6px
     marginTop: 6px
@@ -807,6 +807,37 @@ components:
     typography: "{typography.input}, tabular-nums (the watchlist row's own type)"
     textColor: "{colors.positive} / {colors.negative}"
     emptyColor: "{colors.text-muted}"
+  symbol-details-name:
+    typography: "{typography.input}, weight 500"
+    textColor: "{colors.text-strong}"
+    wrap: allowed
+  symbol-details-quote:
+    priceTypography: "{typography.heading-md} at {typography.control} weight, tabular-nums"
+    priceWhiteSpace: nowrap
+    changeTypography: "{typography.body-strong} at {typography.body-dense-strong} weight, tabular-nums"
+    changeWhiteSpace: nowrap
+    rowGap: 6px
+    marginTop: 10px
+    wrapsBetween: "roles only — never inside a value"
+  symbol-details-band:
+    typography: "{typography.label-dense} size at {typography.micro-cap} weight + tracking, uppercase"
+    textColor: "{colors.text-muted}, via the bar's own --wb-section alias"
+    borderTop: "1px {colors.border-subtle}"
+    marginTop: 16px
+    paddingTop: 12px
+    appliesTo: "every band, including the first"
+    sameAs: "the watchlist's own .wb-section-label, one widget above"
+  symbol-details-stat-row:
+    minHeight: 26px
+    typography: "{typography.input}"
+    gap: 6px
+    justify: space-between
+    labelColor: "{colors.text-muted}"
+    labelOverflow: "min-width 0 + ellipsis + nowrap — the row's only shrinkable item"
+    valueColor: "{colors.text-strong}"
+    valueTypography: "{typography.input} at {typography.body-dense-strong} weight, tabular-nums"
+    valueWhiteSpace: nowrap
+    sameAs: "the data window's own .wb-dw-row"
   symbol-details-classification:
     typography: "{typography.input}"
     textColor: "{colors.text-muted}"
@@ -2286,6 +2317,58 @@ Friday.
   reaches every cell through the widget bar's own `--wb-*` aliases, exactly as the Chg%
   cell beside it does, so a light-theme parity check compares against those and not the
   raw tokens — see `symbol-details-classification` for why the bar works that way.
+
+### Symbol details widget (`symbol-details-*`)
+
+The lower widget of the right bar's Watchlist page: the readout for whichever symbol is
+selected in the list above it. Identity, live quote, market session, then one stat section
+per asset class — `Market data`, then `Crypto key stats` / `Stock key stats` /
+`Contract highlights`. It is a readout: no hover, active, focus or disabled state. Its
+states are **data** states, drawn in `gallery/components/symbol-details.html`.
+
+The reading ladder is **quote → identity → section → row**, and each rung owns a distinct
+(size, weight, ink) triple. Before this spec three different roles shared 16px/600 — the
+header ticker, the change, and the section heading — so the panel had three first reads and
+the headings competed with the price they exist to introduce.
+
+**The section band is the watchlist's own.** `symbol-details-band` is character for
+character the `.wb-section-label` the watchlist ships one widget above: `{typography.label-dense}`
+size at `{typography.micro-cap}` weight and tracking, uppercase, in section ink, over a 1px
+`{colors.border-subtle}` hairline. Both say the same thing — "a new list starts here" — so
+they say it the same way. Every band carries the rule, including the first: the hairline
+above `Market data` is what closes the quote block.
+
+**A stat row is asymmetric by contract.** The value keeps `max-content` and never wraps;
+the label is the row's only shrinkable item (`min-width: 0` plus the `.wb-row-name`
+ellipsis treatment already shipped in this widget bar). Label and value separate on two channels — muted vs strong ink, 400 vs
+600 weight — which is the `metric-tile` `dt`/`dd` split. The row sits on the `.wb-dw-row`
+26px rhythm, expressed as a **`min-height`**, so a future change to the label or the leading
+can only make the row taller and never make it overprint. That last point is not
+hypothetical: the previous rule combined a fixed `height: 24px` with a label free to wrap,
+and at the column's 204px minimum eight of ten crypto labels took two lines and painted over
+the row beneath.
+
+Truncation is therefore the **normal** case below roughly 270px, not the edge case. It is
+still the right failure — abbreviated beats unreadable — and nothing is unrecoverable: the
+labels are fixed strings and the column is a drag away from being wider.
+
+**Figures are Rubik with `tabular-nums`, not `{typography.price-mono}`.** The price, the
+change, the session pair and every stat value carry it, so nothing reflows as it ticks. The
+family deliberately does not follow rule 5: the watchlist rows directly above are Rubik plus
+tabular figures, and a readout that obeys the rule while its own neighbours do not reads as a
+defect rather than as the system. It is declared **on each value, never on the block** —
+Rubik's `tnum` set also swaps in tabular parentheses, which inherited by the labels pulls
+`Trading volume (24h)` 27% wider at 14px and makes its brackets read as full-width CJK ones.
+
+**The quote block wraps between roles, never inside a value.** `white-space: nowrap` on the
+price and on the change makes each atomic, so at 301px the change takes the second line whole
+at the 6px row-gap and at 520px all three spans sit on one line. Nothing forces the break, so
+the block is as tall as the column requires and no taller.
+
+Ink reaches every one of these through the widget bar's own `--wb-*` aliases, so a
+light-theme comparison against the gallery page differs on ink and matches on size, weight,
+tracking, spacing and family — the same alias layer described under
+`symbol-details-classification` below.
 
 ### Symbol classification (`symbol-details-classification`)
 

@@ -928,17 +928,70 @@ html, body {
   .pc-flash.is-down::before { animation: none; }
 }
 
-/* Details block: regular quote, extended quote, session status line. */
-.pc-details { padding: 12px; }
+/* Symbol details widget: header, identity, quote, extended quote, session status
+   line, and the stat sections. The widget-bar column it lives in is 204–520px, so
+   every rule here has to hold across that range — see the `.stat` contract below.
+
+   Figures are Rubik + `tabular-nums`, NOT `--font-mono`: the watchlist rows this
+   panel sits under are Rubik + tnum, and a readout that matches the "ticking numbers
+   are mono" rule but not its own neighbours reads as the bug. Tabular figures are
+   declared on each value, never on the block: Rubik's `tnum` set also swaps in
+   tabular parentheses, which at 14px pulls a label like `Trading volume (24h)` 27%
+   wider and makes its brackets read as full-width CJK ones. Labels are prose and
+   never tick, so they gain nothing from it and lose room they need at 204px. */
+/* The app's own base, so the drawn block inherits what the widget bar inherits
+   (`html, body` in globals.css) rather than what this spec page's body sets. Only
+   `.body` and `.quote` actually inherit it — every other part names its own size —
+   but without it a computed-style parity check reports a phantom diff on the quote
+   row, and a leading change in the tokens would move the app and not this page. */
+.pc-details {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--type-body-dense-size);
+  font-weight: var(--type-body-dense-weight);
+  line-height: var(--type-body-dense-leading);
+}
+/* The header is the app's `.wb-widget-header` — 48px, 8px inline, and the 8px the
+   symbol block adds puts the logo on the body's own 16px gutter. */
+.pc-details .head { align-items: center; display: flex; height: 48px; padding: 0 8px; }
+.pc-details .head .ident { align-items: center; display: flex; gap: 8px; padding-left: 8px; }
+.pc-details .head .spacer { flex: 1; }
+.pc-details .logo {
+  align-items: center;
+  background: var(--surface-3);
+  border-radius: var(--radius-circle);
+  color: var(--text-strong);
+  display: inline-flex;
+  flex: none;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-body-dense-strong-weight);
+  height: 24px;
+  justify-content: center;
+  line-height: 1;
+  width: 24px;
+}
 .pc-details .sym { font-size: var(--type-body-strong-size); font-weight: var(--type-body-strong-weight); }
-.pc-details .meta { color: var(--text-muted); font-size: var(--type-body-dense-size); margin-top: 2px; }
+.pc-details .body {
+  color: var(--text-strong);
+  padding: 0 16px 16px;
+}
+/* The company name carries weight 500, not the body's inherited 400: without it the
+   identity block has no title and the classification line under it reads as a peer. */
+.pc-details .meta { font-size: var(--type-input-size); font-weight: var(--type-input-weight); }
+/* "Open on the exchange" affordance, inline in the name line before its separator. */
+.pc-details-link { color: var(--text-muted); display: inline-block; margin: 0 2px; vertical-align: -4px; }
 /* Classification readout: sector · industry. Mirrors the app's .wb-details-sector exactly. */
 .pc-details .class { color: var(--text-muted); font-size: var(--type-input-size); margin-top: 4px; }
 .pc-details .quote { align-items: baseline; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+/* Price and change are each atomic. Pinned, the row breaks *between* roles at the
+   6px row-gap when the column is narrow and sits on one line when it is wide; left
+   free, the change breaks inside itself and the block's height is an accident. */
 .pc-details .quote .price {
   font-size: var(--type-heading-md-size);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--type-control-weight);
   letter-spacing: var(--type-heading-md-tracking);
+  white-space: nowrap;
 }
 .pc-details .quote.session { margin-top: 6px; }
 .pc-details .quote.session .price {
@@ -950,7 +1003,12 @@ html, body {
   font-size: var(--type-control-size);
   font-weight: var(--type-body-dense-strong-weight);
 }
-.pc-details .chg { font-size: var(--type-body-strong-size); font-weight: var(--type-body-dense-strong-weight); }
+.pc-details .chg {
+  font-size: var(--type-body-strong-size);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--type-body-dense-strong-weight);
+  white-space: nowrap;
+}
 .pc-details .up { color: var(--positive); }
 .pc-details .down { color: var(--negative); }
 .pc-details .status {
@@ -961,6 +1019,56 @@ html, body {
   gap: 6px;
   margin-top: 8px;
 }
+/* Section header. Identical to the watchlist's own `.wb-section-label` one widget
+   above — 11px/600, +0.25px, uppercase, section ink, over a hairline — because these
+   two are the same thing: "a new list starts here". At 16px/600 it was instead a tie
+   with the ticker and the change, and the panel had three first reads. */
+.pc-details .band {
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  margin-top: var(--space-7);
+  padding-top: var(--space-6);
+  text-transform: uppercase;
+}
+/* Readout row, on `.wb-dw-row`'s 26px rhythm. The contract is asymmetric on purpose:
+   the value keeps max-content and the label is the row's only shrinkable item, so a
+   long label can only ever ellipsis — it can never take a second line and overprint
+   the row below, which is what the fixed-height flex row did at 204px. */
+.pc-details .stat {
+  align-items: center;
+  display: flex;
+  font-size: var(--type-input-size);
+  gap: var(--space-3);
+  justify-content: space-between;
+  min-height: 26px;
+}
+/* Label and value were the same ink ~145px apart, with nothing to carry the eye
+   across. Muted label + strong value is the drawn `.pc-metric` dt/dd split. */
+.pc-details .stat > span:first-child {
+  color: var(--text-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pc-details .stat > span:last-child {
+  color: var(--text-strong);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--type-body-dense-strong-weight);
+  white-space: nowrap;
+}
+/* The widget-bar column at its extremes. 301px is the shipped default. */
+.pc-details-frame {
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  width: 301px;
+}
+.pc-details-frame.is-narrow { width: 204px; }
+.pc-details-frame.is-wide { width: 520px; }
 
 .pc-session-quote {
   align-items: baseline;
