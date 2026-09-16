@@ -116,6 +116,7 @@ import {
   type ScannerSlopeField,
   type ScannerSort,
   type ScannerTableView,
+  type ScannerTrendlineLevelField,
 } from '@/lib/scanner';
 import { AuthGate } from '@/features/auth/components/AuthGate';
 import { useSupabaseAuthUser } from '@/features/auth/lib/useSupabaseAuthUser';
@@ -126,8 +127,10 @@ import type { ScannerIndexId } from '@/lib/scannerIndexes';
 import styles from '../scanner.module.css';
 import { extremeFilterSummary } from '../lib/scanner-extreme-editor';
 import {
-  hasCustomTrendlineOptions,
+  SCANNER_TRENDLINE_DEFAULT_OPTIONS,
+  TRENDLINE_SIDES,
   isCustomTrendlineGeometry,
+  showsCustomTrendlineGeometry,
   trendlineFilterSummary,
 } from '../lib/scanner-trendline-editor';
 import {
@@ -741,7 +744,8 @@ function ScannerWorkspace() {
     // inside it means the same thing it means anywhere else on this screen.
     setEditingTrendlineSeed(
       isScannerTrendlineLevelField(field)
-        ? readChartAutomaticTrendLineOptions(authUser?.id ?? null)
+        ? (readChartAutomaticTrendLineOptions(authUser?.id ?? null) ??
+          SCANNER_TRENDLINE_DEFAULT_OPTIONS)
         : null,
     );
     // The field's own list decides the opening condition, so a field that offers no "or equal"
@@ -871,7 +875,7 @@ function ScannerWorkspace() {
       availablePresets.length === 0 ||
         (existing !== undefined &&
           isScannerTrendlineLevelField(field) &&
-          hasCustomTrendlineOptions(existing)) ||
+          showsCustomTrendlineGeometry(existing)) ||
         (Boolean(existing) && !matchingPresetId(existing!, availablePresets)),
     );
   };
@@ -1179,7 +1183,7 @@ function ScannerWorkspace() {
       isScannerTrendlineLevelField(filter.field) &&
       (filter.operator === 'near' ||
         filter.operator === 'touches' ||
-        hasCustomTrendlineOptions(filter))
+        showsCustomTrendlineGeometry(filter))
     ) {
       return `${FILTER_RAIL_LABELS[filter.field]} · ${trendlineFilterSummary(filter)}`;
     }
@@ -1518,6 +1522,10 @@ function ScannerWorkspace() {
     ? editingTargets.filter((target) => !PRICE_TARGETS.includes(target))
     : [];
   const editingComparesSeries = comparableIndicatorField !== null && editingTarget !== 'value';
+  /** A new filter now opens on a geometry, so the hint must not keep claiming the ship values. */
+  const editingTrendlineGeometry = editingTrendlineOptions
+    ? 'the Auto Trend Lines settings this filter carries'
+    : 'the built-in Auto Trend Lines defaults';
   /** A trend-line cross screens the bar price goes through the line, so there is nothing to type. */
   const editingTrendlineCross = Boolean(
     editingField &&
@@ -1832,8 +1840,10 @@ function ScannerWorkspace() {
                       })}
                     </div>
                   ) : isScannerTrendlineLevelField(editingField) && editingManual ? (
+                    // Keyed without the side: the side is chosen inside this editor, and
+                    // remounting there would throw away the settings being typed.
                     <ScannerTrendlineEditor
-                      key={`${editingFilterIdentity ?? 'new'}:${editingField}`}
+                      key={`${editingFilterIdentity ?? 'new'}:trendline`}
                       filter={{
                         ...editingExistingFilter,
                         field: editingField,
@@ -1846,6 +1856,7 @@ function ScannerWorkspace() {
                           : {}),
                       }}
                       defaultOptions={editingTrendlineSeed ?? undefined}
+                      onFieldChange={setEditingField}
                       onApply={commitFieldFilter}
                       onRemove={
                         editingFilterIdentity
@@ -2078,6 +2089,22 @@ function ScannerWorkspace() {
                           className={styles.indicatorParameters}
                           aria-label="Auto Trend Lines parameters"
                         >
+                          <label className={styles.parameterField}>
+                            <span>Side</span>
+                            <select
+                              aria-label="Side"
+                              value={editingField}
+                              onChange={(event) =>
+                                setEditingField(event.target.value as ScannerTrendlineLevelField)
+                              }
+                            >
+                              {TRENDLINE_SIDES.map((option) => (
+                                <option key={option.value} value={option.value}>
+                                  {option.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
                           <label className={styles.parameterField}>
                             <span>Timeframe</span>
                             <select
@@ -2656,14 +2683,14 @@ function ScannerWorkspace() {
                                       : 'support'
                                   } trend line, rebuilt from ${
                                     INDICATOR_TIMEFRAME_SUMMARIES[editingTimeframe]
-                                  } bars with the built-in Auto Trend Lines defaults.`
+                                  } bars with ${editingTrendlineGeometry}.`
                                 : `Distance from the last price to the nearest ${
                                     isScannerResistanceLevelField(editingField)
                                       ? 'resistance'
                                       : 'support'
                                   } trend line, rebuilt from ${
                                     INDICATOR_TIMEFRAME_SUMMARIES[editingTimeframe]
-                                  } bars with the built-in Auto Trend Lines defaults. Positive means the line is still ahead; negative means price already broke through it.`}{' '}
+                                  } bars with ${editingTrendlineGeometry}. Positive means the line is still ahead; negative means price already broke through it.`}{' '}
                               The indicator keeps only currently valid geometry, so a break it finds
                               is always a fresh one.
                             </p>

@@ -6,10 +6,10 @@ import {
   SCANNER_INDICATOR_TIMEFRAMES,
   isScannerCrossOperator,
   type ScannerFieldFilter,
+  type ScannerTrendlineLevelField,
 } from '@/lib/scanner';
 
 import {
-  AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
   AUTOMATIC_TREND_LINE_INPUT_LIMITS,
   getAutomaticTrendLineMinimumLookbackBars,
   type AutomaticTrendLineOptions,
@@ -19,6 +19,7 @@ import { INDICATOR_TIMEFRAME_LABELS } from '../lib/scanner-config';
 import {
   TRENDLINE_CONDITIONS,
   TRENDLINE_SETTING_FIELDS,
+  TRENDLINE_SIDES,
   hasCustomTrendlineOptions,
   trendlineDraftErrors,
   trendlineDraftFromFilter,
@@ -75,6 +76,8 @@ type ScannerTrendlineEditorProps = {
    * falls back to the shipped defaults.
    */
   defaultOptions?: Partial<AutomaticTrendLineOptions>;
+  /** Keeps the dialog's own title and side-specific copy on the side chosen in here. */
+  onFieldChange?: (field: ScannerTrendlineLevelField) => void;
   onApply: (filter: ScannerFieldFilter) => void;
   onRemove?: () => void;
 };
@@ -83,10 +86,17 @@ type ScannerTrendlineEditorProps = {
 export function ScannerTrendlineEditor({
   filter,
   defaultOptions,
+  onFieldChange,
   onApply,
   onRemove,
 }: ScannerTrendlineEditorProps) {
   const [draft, setDraft] = useState(() => trendlineDraftFromFilter(filter));
+  // "Custom" means "different from what Reset defaults would restore", which is the chart's own
+  // geometry when it has an Auto Trend Lines study. Comparing against the shipped constant would
+  // label a filter that opened on the trader's own settings as custom before they touched it.
+  // Whether the panel starts open is a different question -- a filter that carries a geometry at
+  // all has numbers worth showing, whether or not they are the ones this screen handed over.
+  const openingOptions = trendlineOptionDraft(defaultOptions);
   const [settingsOpen, setSettingsOpen] = useState(() => hasCustomTrendlineOptions(filter));
   const errorId = useId();
   const conditionHintId = `${errorId}-condition`;
@@ -102,7 +112,7 @@ export function ScannerTrendlineEditor({
   const custom = TRENDLINE_SETTING_FIELDS.some(
     ({ key }) =>
       draft.options[key].trim() === '' ||
-      Number(draft.options[key]) !== AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS[key],
+      Number(draft.options[key]) !== Number(openingOptions[key]),
   );
   const handleDraftChange = (patch: Partial<ScannerTrendlineDraft>) =>
     setDraft((current) => ({ ...current, ...patch }));
@@ -115,6 +125,24 @@ export function ScannerTrendlineEditor({
 
   return (
     <div className={`${styles.filterEditor} ${styles.extremeCustom}`}>
+      <label className={styles.editorField} data-invalid={Boolean(errors.field) || undefined}>
+        <span>Side</span>
+        <select
+          aria-label="Side"
+          value={draft.field}
+          onChange={(event) => {
+            const next = event.target.value as ScannerTrendlineLevelField;
+            handleDraftChange({ field: next });
+            onFieldChange?.(next);
+          }}
+        >
+          {TRENDLINE_SIDES.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
       <label className={styles.editorField} data-invalid={Boolean(errors.operator) || undefined}>
         <span>Condition</span>
         <select

@@ -32,7 +32,7 @@ import {
 } from '@/lib/scanner';
 import type { ScannerTableColumn } from '@/lib/scannerTable';
 import { extremePeriodText, extremeSide } from './scanner-extreme-editor';
-import { hasCustomTrendlineOptions, trendlineOptionDraft } from './scanner-trendline-editor';
+import { showsCustomTrendlineGeometry, trendlineOptionDraft } from './scanner-trendline-editor';
 
 const FILTER_LABELS: Record<ScannerFilterField, string> = {
   price: 'Price',
@@ -134,8 +134,8 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   srVolumeSupportDistance: 'Distance to support (S/R Vol) %',
   srMultiTimeframeResistanceDistance: 'SNR resistance distance',
   srMultiTimeframeSupportDistance: 'SNR support distance',
-  trendlineResistanceDistance: 'Distance to resistance (Auto Trend Lines) %',
-  trendlineSupportDistance: 'Distance to support (Auto Trend Lines) %',
+  trendlineResistanceDistance: 'Distance to support/resistance (Auto Trend Lines) %',
+  trendlineSupportDistance: 'Distance to support/resistance (Auto Trend Lines) %',
   newHigh: 'New high',
   newLow: 'New low',
   percentOfHigh: 'New high',
@@ -228,7 +228,6 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
       'stochasticRsi',
       'supertrend',
       'trendlineResistanceDistance',
-      'trendlineSupportDistance',
       'vwap',
       'vwma',
     ],
@@ -312,7 +311,6 @@ const FILTER_RAIL_FIELDS: ScannerFilterField[] = [
   'srMultiTimeframeResistanceDistance',
   'srMultiTimeframeSupportDistance',
   'trendlineResistanceDistance',
-  'trendlineSupportDistance',
 ];
 
 const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
@@ -1764,7 +1762,7 @@ const pivotBarsSummary = (filter: ScannerFieldFilter) =>
 
 /** Parameterized levels include their geometry in chips and exported columns. */
 const trendlineParametersSummary = (filter: ScannerFieldFilter): string => {
-  if (!hasCustomTrendlineOptions(filter)) return '';
+  if (!showsCustomTrendlineGeometry(filter)) return '';
   const options = trendlineOptionDraft(filter.trendlineOptions);
   return `P${options.pivotBars} · ${options.lookbackBars} bars · ${options.minTouches} touches · ${options.maxLinesPerSide} lines · ${options.atrTolerance} ATR · ${options.minLengthBars}–${options.maxLengthBars === '0' ? '∞' : options.maxLengthBars} bars`;
 };

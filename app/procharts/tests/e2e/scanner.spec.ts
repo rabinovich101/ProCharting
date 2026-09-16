@@ -444,6 +444,56 @@ const addScannerFilter = async (page: Page, filterName: string) => {
     .click();
 };
 
+/** The one Auto Trend Lines catalog entry, plus the Side control that picks which line. */
+const TRENDLINE_FILTER = 'Distance to support/resistance (Auto Trend Lines) %';
+const TRENDLINE_DIALOG = `${TRENDLINE_FILTER} filter`;
+
+const addTrendlineFilter = async (page: Page, side: 'resistance' | 'support') => {
+  await addScannerFilter(page, TRENDLINE_FILTER);
+  if (side === 'support') {
+    await page
+      .getByRole('dialog', { name: TRENDLINE_DIALOG })
+      .getByRole('combobox', { name: 'Side' })
+      .selectOption('trendlineSupportDistance');
+  }
+};
+
+/** The geometry a filter opened from /scanner carries when the chart has no study of its own. */
+const SCANNER_TRENDLINE_OPTIONS = {
+  pivotBars: 8,
+  lookbackBars: 15_000,
+  minTouches: 2,
+  maxLinesPerSide: 3,
+  atrTolerance: 0.4,
+  minLengthBars: 0,
+  maxLengthBars: 15_000,
+};
+
+/**
+ * A filter carrying a geometry reads a signed column key -- `ATLR@8:15000:…` rather than the bare
+ * `ATLR` a scan on the shipped defaults reads. The fixture's lines stand for "the nearest line"
+ * regardless of how it was found, so every Auto Trend Line key is mirrored under that signature
+ * instead of being written twice and left to drift.
+ */
+const TRENDLINE_KEY_SUFFIX = `@${[
+  SCANNER_TRENDLINE_OPTIONS.pivotBars,
+  SCANNER_TRENDLINE_OPTIONS.lookbackBars,
+  SCANNER_TRENDLINE_OPTIONS.minTouches,
+  SCANNER_TRENDLINE_OPTIONS.maxLinesPerSide,
+  SCANNER_TRENDLINE_OPTIONS.atrTolerance,
+  SCANNER_TRENDLINE_OPTIONS.minLengthBars,
+  SCANNER_TRENDLINE_OPTIONS.maxLengthBars,
+].join(':')}`;
+
+for (const row of rows) {
+  const technicals = (row as { technicals?: Record<string, number> }).technicals;
+  if (!technicals) continue;
+  for (const [key, value] of Object.entries(technicals)) {
+    const parts = /^(ATL[A-Z]+)(\|.+)?$/.exec(key);
+    if (parts) technicals[`${parts[1]}${TRENDLINE_KEY_SUFFIX}${parts[2] ?? ''}`] = value;
+  }
+}
+
 test('migrates legacy and current saved-screen definitions', () => {
   const legacyFilters = {
     ...DEFAULT_SCANNER_FILTERS,
@@ -1323,8 +1373,7 @@ test('discovers canonical indicator names and restores indicator parameters', as
     'Average True Range Percent (ATR %)',
     'Distance to resistance (S/R Vol) %',
     'Distance to support (S/R Vol) %',
-    'Distance to resistance (Auto Trend Lines) %',
-    'Distance to support (Auto Trend Lines) %',
+    'Distance to support/resistance (Auto Trend Lines) %',
     'Relative volume',
   ];
   for (const name of canonicalNames) {
@@ -2679,10 +2728,8 @@ test('screens distance to the nearest Auto Trend Line, and the break itself', as
   await installMocks(page);
   await page.goto('/scanner');
 
-  await addScannerFilter(page, 'Distance to resistance (Auto Trend Lines) %');
-  const editor = page.getByRole('dialog', {
-    name: 'Distance to resistance (Auto Trend Lines) % filter',
-  });
+  await addTrendlineFilter(page, 'resistance');
+  const editor = page.getByRole('dialog', { name: TRENDLINE_DIALOG });
   // One-tap conditions stay available alongside the adjustable geometry editor.
   await expect(editor.getByRole('button', { name: /Within 2% of the line/ })).toBeVisible();
   await expect(editor.getByRole('textbox', { name: 'Left bars' })).toHaveCount(0);
@@ -2706,6 +2753,7 @@ test('screens distance to the nearest Auto Trend Line, and the break itself', as
       value: '0',
       valueTo: '5',
       timeframe: '1D',
+      trendlineOptions: SCANNER_TRENDLINE_OPTIONS,
     },
   ]);
 
@@ -2717,9 +2765,7 @@ test('screens distance to the nearest Auto Trend Line, and the break itself', as
 
   // The breakout condition takes no number at all, and finds the row that crossed instead.
   await page.getByRole('button', { name: 'Trend % to R 1D 0–5' }).click();
-  const reopened = page.getByRole('dialog', {
-    name: 'Distance to resistance (Auto Trend Lines) % filter',
-  });
+  const reopened = page.getByRole('dialog', { name: TRENDLINE_DIALOG });
   const crossRequest = page.waitForRequest((candidate) => {
     const requestUrl = new URL(candidate.url());
     if (requestUrl.pathname !== '/api/scanner') return false;
@@ -2737,6 +2783,7 @@ test('screens distance to the nearest Auto Trend Line, and the break itself', as
       operator: 'crossesUp',
       value: '',
       timeframe: '1D',
+      trendlineOptions: SCANNER_TRENDLINE_OPTIONS,
     },
   ]);
 
@@ -2748,14 +2795,119 @@ test('screens distance to the nearest Auto Trend Line, and the break itself', as
 
   // Manual setup exposes the crosses beside the numeric conditions, and drops the value inputs.
   await page.getByRole('button', { name: 'Trend % to R 1D crosses up' }).click();
-  const manual = page.getByRole('dialog', {
-    name: 'Distance to resistance (Auto Trend Lines) % filter',
-  });
+  const manual = page.getByRole('dialog', { name: TRENDLINE_DIALOG });
   await manual.getByRole('button', { name: 'Adjust condition & trend lines' }).click();
   await expect(manual.getByRole('combobox', { name: 'Condition' })).toHaveValue('crossesUp');
   await expect(manual.getByRole('textbox', { name: 'Value', exact: true })).toHaveCount(0);
   await manual.getByRole('combobox', { name: 'Condition' }).selectOption('lt');
   await expect(manual.getByRole('textbox', { name: 'Value', exact: true })).toBeVisible();
+});
+
+test('offers one Auto Trend Line filter whose Side control picks the line', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  // One catalog entry, reachable by either word, because the side is a control inside it.
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  const catalog = page.getByRole('dialog', { name: 'Filters' });
+  await expect(catalog.getByRole('button', { name: TRENDLINE_FILTER, exact: true })).toHaveCount(1);
+  const search = catalog.getByRole('searchbox', { name: 'Search available filters' });
+  for (const needle of ['support', 'resistance', 'Auto Trend Lines']) {
+    await search.fill(needle);
+    await expect(catalog.getByRole('button', { name: TRENDLINE_FILTER, exact: true })).toHaveCount(
+      1,
+    );
+  }
+  await search.fill('');
+  await catalog.getByRole('button', { name: TRENDLINE_FILTER, exact: true }).click();
+
+  const editor = page.getByRole('dialog', { name: TRENDLINE_DIALOG });
+  await expect(editor).toContainText('Distance to the resistance trend line');
+  await expect(editor.getByRole('combobox', { name: 'Side' })).toHaveValue(
+    'trendlineResistanceDistance',
+  );
+  await editor.getByRole('combobox', { name: 'Side' }).selectOption('trendlineSupportDistance');
+  // The heading and the one-tap list follow the side, so the two are never out of step.
+  await expect(editor).toContainText('Distance to the support trend line');
+  await expect(editor.getByRole('button', { name: /Breaking down now/ })).toBeVisible();
+  await expect(editor.getByRole('button', { name: /Breaking out now/ })).toHaveCount(0);
+
+  const supportRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'trendlineSupportDistance');
+  });
+  await editor.getByRole('button', { name: /Within 2% of the line/ }).click();
+  expect(
+    JSON.parse(new URL((await supportRequest).url()).searchParams.get('filters') ?? '[]'),
+  ).toEqual([
+    {
+      field: 'trendlineSupportDistance',
+      operator: 'between',
+      value: '0',
+      valueTo: '2',
+      timeframe: '1D',
+      trendlineOptions: SCANNER_TRENDLINE_OPTIONS,
+    },
+  ]);
+  // The geometry /scanner hands out is not "custom" to the person it handed it to.
+  const chip = page
+    .getByRole('group', { name: 'Applied filters' })
+    .locator('button[title]')
+    .first();
+  expect(await chip.getAttribute('title')).not.toContain('Custom settings');
+
+  // Flipping the side on a saved chip swaps it rather than leaving two.
+  await chip.click();
+  await editor.getByRole('combobox', { name: 'Side' }).selectOption('trendlineResistanceDistance');
+  await editor.getByRole('button', { name: /Within 2% of the line/ }).click();
+  await expect(
+    page.getByRole('group', { name: 'Applied filters' }).locator('button[title]'),
+  ).toHaveCount(1);
+  await expect(page.getByRole('columnheader', { name: 'Trend % to R 1D' })).toBeVisible();
+});
+
+test('picks the Auto Trend Line side from inside the manual editor too', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await addTrendlineFilter(page, 'resistance');
+  const editor = page.getByRole('dialog', { name: TRENDLINE_DIALOG });
+  await editor.getByRole('button', { name: 'Adjust condition & trend lines' }).click();
+  await editor.getByRole('combobox', { name: 'Side' }).selectOption('trendlineSupportDistance');
+  await expect(editor).toContainText('support line');
+  // Settings typed before the side changed survive it: the editor is not remounted.
+  if (!(await editor.getByRole('textbox', { name: 'Pivot strength', exact: true }).isVisible())) {
+    await editor.locator('summary').filter({ hasText: 'Trend line settings' }).click();
+  }
+  await editor.getByRole('textbox', { name: 'Pivot strength', exact: true }).fill('7');
+  await editor.getByRole('combobox', { name: 'Side' }).selectOption('trendlineResistanceDistance');
+  await expect(editor.getByRole('textbox', { name: 'Pivot strength', exact: true })).toHaveValue(
+    '7',
+  );
+  await editor.getByRole('combobox', { name: 'Side' }).selectOption('trendlineSupportDistance');
+
+  const scanRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return (
+      url.pathname === '/api/scanner' &&
+      url.searchParams.get('filters')?.includes('trendlineSupportDistance') === true
+    );
+  });
+  await editor.getByRole('button', { name: 'Apply', exact: true }).click();
+  const sent = JSON.parse(new URL((await scanRequest).url()).searchParams.get('filters') ?? '[]');
+  expect(sent).toEqual([
+    {
+      field: 'trendlineSupportDistance',
+      operator: 'near',
+      value: '1',
+      timeframe: '1D',
+      trendlineOptions: { ...SCANNER_TRENDLINE_OPTIONS, pivotBars: 7 },
+    },
+  ]);
 });
 
 test('lays the S/R editor out like every other three-parameter filter', async ({ page }) => {
@@ -4162,7 +4314,7 @@ test('adjusts all Auto Trend Line inputs and restores a saved custom scan', asyn
       runtimeErrors.push(entry.text);
   });
   await page.goto('/scanner');
-  await addScannerFilter(page, 'Distance to resistance (Auto Trend Lines) %');
+  await addTrendlineFilter(page, 'resistance');
   const editor = page.getByRole('dialog');
   await editor.getByRole('button', { name: 'Adjust condition & trend lines' }).click();
   await editor.getByRole('combobox', { name: 'Condition' }).selectOption('near');
@@ -4240,7 +4392,7 @@ test('adjusts all Auto Trend Line inputs and restores a saved custom scan', asyn
   }
   await expect(editor.getByRole('textbox', { name: 'Pivot strength', exact: true })).toHaveValue('6');
   await editor.getByRole('button', { name: 'Close filters' }).click();
-  await addScannerFilter(page, 'Distance to resistance (Auto Trend Lines) %');
+  await addTrendlineFilter(page, 'resistance');
   await editor.getByRole('button', { name: /Near line within 1%/ }).click();
   await expect(
     page.getByRole('group', { name: 'Applied filters' }).locator('button[title]'),
@@ -4255,7 +4407,7 @@ test('validates Auto Trend Line drafts and keeps the editor within a mobile view
   await page.setViewportSize({ width: 390, height: 844 });
   await installMocks(page);
   await page.goto('/scanner');
-  await addScannerFilter(page, 'Distance to support (Auto Trend Lines) %');
+  await addTrendlineFilter(page, 'support');
   const editor = page.getByRole('dialog');
   await editor.getByRole('button', { name: 'Adjust condition & trend lines' }).click();
   await editor.getByRole('combobox', { name: 'Condition' }).selectOption('touches');
@@ -4275,7 +4427,10 @@ test('validates Auto Trend Line drafts and keeps the editor within a mobile view
   await expect(editor.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
   await editor.getByRole('button', { name: 'Reset defaults' }).click();
   await expect(editor.getByRole('textbox', { name: 'Lookback bars', exact: true })).toHaveValue(
-    '750',
+    '15000',
+  );
+  await expect(editor.getByRole('textbox', { name: 'Pivot strength', exact: true })).toHaveValue(
+    '8',
   );
   await expect(editor.getByRole('button', { name: 'Apply', exact: true })).toBeEnabled();
   await editor.screenshot({ path: testInfo.outputPath('trendline-mobile.png') });
@@ -4335,7 +4490,7 @@ test('a new trend line filter opens on the chart\'s own Auto Trend Line settings
   });
   await page.goto('/scanner');
 
-  await addScannerFilter(page, 'Distance to support (Auto Trend Lines) %');
+  await addTrendlineFilter(page, 'support');
   const editor = page.getByRole('dialog');
   await editor.getByRole('button', { name: 'Adjust condition & trend lines' }).click();
   // Non-default geometry opens the settings already expanded, so there is nothing to click.
@@ -4408,7 +4563,7 @@ test('a saved scan keeps its own geometry when the chart changes', async ({ page
   await page.goto('/scanner');
 
   // Saved while the chart sat on the defaults, so the filter carries no geometry of its own.
-  await addScannerFilter(page, 'Distance to support (Auto Trend Lines) %');
+  await addTrendlineFilter(page, 'support');
   const editor = page.getByRole('dialog');
   await editor.getByRole('button', { name: /Near line within 1%/ }).click();
   await page.getByRole('textbox', { name: 'Preset name' }).fill('Support trend touch');
@@ -4461,7 +4616,7 @@ test('a one-tap preset carries the chart geometry too', async ({ page }) => {
   await page.goto('/scanner');
 
   // The path a trader actually takes: pick the field, tap a preset, never open the settings.
-  await addScannerFilter(page, 'Distance to support (Auto Trend Lines) %');
+  await addTrendlineFilter(page, 'support');
   const editor = page.getByRole('dialog');
   const scanRequest = page.waitForRequest((request) => {
     const url = new URL(request.url());
@@ -4499,7 +4654,7 @@ test('a chart left on the defaults leaves the filter implicit', async ({ page })
   await seedChartAutoTrendLines(page, { period: 5, period2: 750, automaticTrendLineVersion: 3 });
   await page.goto('/scanner');
 
-  await addScannerFilter(page, 'Distance to support (Auto Trend Lines) %');
+  await addTrendlineFilter(page, 'support');
   const editor = page.getByRole('dialog');
   const scanRequest = page.waitForRequest((request) => {
     const url = new URL(request.url());
