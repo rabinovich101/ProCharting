@@ -139,13 +139,15 @@ Top three are marked. Each keeps the documented invariants: never serve an unper
 provider row, SIP outranks Yahoo, fail closed when the lake is down, one 10 s lease per
 series.
 
-- [ ] **#1** Fix the nightly job's three defects. Pass the released image to the sweep so it
-      stops running a stale `:local` build (`MARKET_DATA_IMAGE` in
-      `.github/workflows/market-data-daily-tail.yml`, matching `scripts/deploy-vm.sh:982`);
-      filter warrants/units/rights in `services/market-data/scripts/fetch-us-symbols.mjs` (or
-      stop mapping exit 10 to workflow failure) so red means something; add the `newest_time`
-      freshness count as a thresholded step. Gain: the stale-tail first paint stops happening
-      at all, and forex/commodities/bonds get their first ever scheduled refresh. S/M, low risk.
+- [x] **#1** Fix the nightly job's three defects. **Done 2026-09-16.** The runner now resolves
+      the deployed image off the running lake container instead of Compose's stale `:local`
+      default, and fails rather than silently using an older build
+      (`services/market-data/scripts/backfill-us-market.sh`); the workflow separates a fatal
+      status from the permanent per-series noise, so red means something again; and a new
+      bellwether freshness audit gates the run
+      (`services/market-data/scripts/audit-tail-freshness.sh`). Verified with 322 passing
+      service tests, 9 of them new. Still unproven in production: the next scheduled run is
+      the real test, and defect 3 below may survive the image fix.
 - [ ] **#2** Skip the upstream tail fetch when the market is closed and the stored tail
       already equals the settled end time. `services/market-data/src/gapfill.ts:99-104`
       currently schedules it unconditionally; `services/market-data/src/candle-batch-settlement.ts`

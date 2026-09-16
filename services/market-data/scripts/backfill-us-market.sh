@@ -18,6 +18,8 @@
 #   SYMBOLS     symbols file path (default: the checked-in universe for VENUE)
 #   REFRESH     0 = reuse an existing symbols file, 1 = refetch (default 1; stocks only)
 #   BUILD_IMAGE 0 = reuse the deployed image, 1 = build before running (default 1)
+#   MARKET_DATA_IMAGE pin the image explicitly; with BUILD_IMAGE=0 and no pin the runner
+#               reads the reference off the running lake container and fails if there is none
 #   TAIL_ONLY   1 = refresh recent tails without walking older history (default 0)
 #   USE_ALPACA  1 = load optional credentials from PROCHARTS_ENV_FILE (default 0)
 #   ALLOW_LARGE_BACKFILL=1 acknowledges full-universe intraday storage scale
@@ -47,6 +49,35 @@ USE_ALPACA="${USE_ALPACA:-0}"
 REFRESH="${REFRESH:-1}"
 BUILD_IMAGE="${BUILD_IMAGE:-1}"
 TAIL_ONLY="${TAIL_ONLY:-0}"
+
+# The market-data image the deployed lake is actually running.
+#
+# Compose resolves `image: ${MARKET_DATA_IMAGE:-procharting-market-data:local}` and the
+# deploy passes the released GHCR tag (scripts/deploy-vm.sh market_data_compose_with_images).
+# A scheduled run that leaves the variable unset therefore silently resolves the stale local
+# tag rather than the build serving production -- which is how the nightly sweep came to
+# reject venues the running lake accepts. Read the reference off the running container so
+# "reusing the deployed image" is a fact rather than an intention.
+resolve_deployed_market_data_image() {
+  local container image
+  container="$(
+    MARKET_DATA_PORT=8080 docker compose \
+      --env-file "$RUNTIME_DIR/.env" \
+      -f "$COMPOSE_FILE" \
+      ps --status running -q market-data 2>/dev/null | head -n 1
+  )"
+  # A differently-named Compose project still labels its containers by service.
+  if [[ -z "$container" ]]; then
+    container="$(
+      docker ps --filter 'label=com.docker.compose.service=market-data' \
+        --filter 'status=running' -q 2>/dev/null | head -n 1
+    )"
+  fi
+  [[ -n "$container" ]] || return 1
+  image="$(docker inspect --format '{{.Config.Image}}' "$container" 2>/dev/null)"
+  [[ -n "$image" ]] || return 1
+  printf '%s\n' "$image"
+}
 
 load_alpaca_credentials() {
   local entry name value
@@ -187,8 +218,15 @@ if [[ "$BUILD_IMAGE" == "1" ]]; then
     fi
     exit "$BUILD_STATUS"
   fi
+elif [[ -n "${MARKET_DATA_IMAGE:-}" ]]; then
+  echo "[us-backfill] using the caller's MARKET_DATA_IMAGE: $MARKET_DATA_IMAGE"
+elif MARKET_DATA_IMAGE="$(resolve_deployed_market_data_image)"; then
+  export MARKET_DATA_IMAGE
+  echo "[us-backfill] reusing the deployed market-data image: $MARKET_DATA_IMAGE"
 else
-  echo "[us-backfill] reusing the deployed market-data image"
+  echo "[us-backfill] BUILD_IMAGE=0 but no running market-data container was found." >&2
+  echo "[us-backfill] Refusing the compose default, which can be older than the deployed lake." >&2
+  exit 2
 fi
 
 FAILED_INTERVALS=()

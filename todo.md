@@ -9009,3 +9009,44 @@ needs the database and SSH is blocked, so the report carries the exact query. No
 markdown files would run a full production deploy. The adversarial verification stage of the
 review never ran, so findings not backed by a file:line I read myself are marked as
 unverified leads.
+
+# Fix the nightly candle sweep — September 16, 2026
+
+Acts on priority #1 of `docs/reviews/2026-09-16-candle-pipeline-performance.md`. The job had
+failed all 17 runs available and had never once been green.
+
+**Review.** Three changes, one per defect.
+
+- `services/market-data/scripts/backfill-us-market.sh` resolves the deployed image instead of
+  trusting Compose. `image: ${MARKET_DATA_IMAGE:-procharting-market-data:local}` meant a
+  scheduled run that left the variable unset executed a stale local build, which is why the
+  sweep rejected `--venue=forex|commodities|bonds` while the running lake served `GC=F` and
+  `EURUSD=X` perfectly well. It now reads the reference off the running container, logs which
+  image it picked, honours an explicit `MARKET_DATA_IMAGE`, and exits 2 rather than falling
+  back to a tag that can be older than production.
+- The workflow stops treating status 10 as failure. The universe carries thousands of
+  warrants, units and rights Yahoo has no data for, so 10 is unreachable-to-avoid and
+  permanent; failing on it made the run red every night and buried the venue aborts. Fatal
+  statuses still fail.
+- `services/market-data/scripts/audit-tail-freshness.sh` is the new honest signal. It ranks
+  mega-cap bellwethers against the newest session any of them holds, so no trading calendar
+  is needed: one session of spread is normal (an unviewed symbol lacks the forming bar a
+  viewed one has), two is a sweep that did not do its job. A separate 5-day absolute floor
+  covers the case where everything is equally stale and ranking sees nothing. It runs via
+  `docker compose exec` against the deployed lake, so it needs no image resolution.
+
+The audit ships as an inline `node -e` payload on purpose: it must run against whatever image
+is already deployed, and a new source module would not exist there until the next release.
+The test extracts that exact payload from the shell script rather than copying it.
+
+**Verified.** 323 service tests, 322 pass, 1 expected real-`flock` skip on macOS, 0 failures;
+9 tests are new (3 image-resolution, 6 audit). Shell syntax checked on both scripts, workflow
+YAML parsed and its step list confirmed. Note `services/market-data/node_modules` was absent
+in this worktree, which fails 13 suites with `ERR_MODULE_NOT_FOUND: pg`; `npm ci` in that
+directory is required before the suite means anything.
+
+**Not done.** Defect 3 is untouched and may survive the image fix: F and KO were still missing
+the 09-15 bar although the sweep logged `done, N rows written` for both. That needs
+`market_ingestion_state.newest_time` against `max(time)` from the database, and SSH to the VM
+is blocked. The audit is what will now catch it on the next run instead of hiding it. No
+production run has exercised any of this yet.

@@ -38,26 +38,48 @@ jobs:
           USE_ALPACA: '0'
         # Venues run sequentially inside one job on purpose: the concurrency group above admits a
         # single run, so a matrix would leave the extra legs queued and then cancelled. Each venue
-        # is attempted even if an earlier one fails, so one upstream hiccup cannot starve the rest;
-        # the step still fails if any venue did.
+        # is attempted even if an earlier one fails, so one upstream hiccup cannot starve the rest.
+        #
+        # Status 10 is NOT a failure here. The NASDAQ Trader universe carries thousands of
+        # warrants, units and rights Yahoo has no data for, so the stocks leg reports per-series
+        # failures on every single run and always will. Failing the workflow on that made it
+        # permanently red, which is precisely why nobody noticed that forex, commodities and bonds
+        # had been aborting outright since the venues were added. Real breakage is a fatal status
+        # here, or a stale bellwether in the audit step below.
         #
         # Monday is in the 1-5 cron, which is what covers forex: its week opens Sunday 17:00 ET,
         # and Yahoo folds that session into Monday's daily bar.
         run: |
           set -uo pipefail
-          failed=()
+          fatal=()
+          partial=()
           for venue in stocks forex commodities bonds; do
             echo "::group::daily tail — $venue"
             if VENUE="$venue" bash services/market-data/scripts/backfill-us-market.sh; then
               echo "[daily-tail] $venue ok"
             else
               status=$?
-              echo "[daily-tail] $venue failed with status $status" >&2
-              failed+=("$venue($status)")
+              if [[ "$status" == "10" ]]; then
+                echo "[daily-tail] $venue completed with per-series upstream failures (status 10)"
+                partial+=("$venue")
+              else
+                echo "[daily-tail] $venue failed with status $status" >&2
+                fatal+=("$venue($status)")
+              fi
             fi
             echo "::endgroup::"
           done
-          if (( ${#failed[@]} > 0 )); then
-            echo "[daily-tail] failed venues: ${failed[*]}" >&2
+          if (( ${#partial[@]} > 0 )); then
+            echo "[daily-tail] venues with per-series failures (expected): ${partial[*]}"
+          fi
+          if (( ${#fatal[@]} > 0 )); then
+            echo "[daily-tail] failed venues: ${fatal[*]}" >&2
             exit 1
           fi
+
+      # The sweep's own exit status cannot answer "is the data actually current?" -- it reports
+      # per-series success for symbols whose stored tail never moved. This can, and it runs even
+      # when a venue aborted above, because a stale bellwether is worth seeing either way.
+      - name: Audit bellwether freshness
+        if: always()
+        run: bash services/market-data/scripts/audit-tail-freshness.sh
