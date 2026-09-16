@@ -8968,3 +8968,38 @@ pinch, long press) and by the pure viewport tests, not on the simulator.
 
 **Not done.** Older history beyond the 500 loaded bars is not paged in when the window
 reaches the first bar; a double-tap reset is not offered.
+
+# Candle import/save/serve performance review — September 16, 2026
+
+Assessment only; no application code changed. Full report:
+`docs/reviews/2026-09-16-candle-pipeline-performance.md`.
+
+**Review.** Graded the whole candle path — provider import, Postgres persistence, the Next
+route, the lake, the SSE relay, the crypto proxies, the browser bootstrap and the Expo app —
+against one goal: fastest possible first paint. The architecture is sound and needs no
+rewrite. The warm path is already ~150 ms and the database is negligible (~0.27 ms reads).
+
+The finding that displaced everything else: the periodic candle service already exists and
+has never succeeded. `Maintain Daily Market Data` has failed all 17 runs available
+(2026-08-24 → 2026-09-15). `forex`, `commodities` and `bonds` abort nightly with
+`Invalid --venue "forex"` although `types.ts:1` accepts them, so those 46 symbols have never
+had a scheduled refresh. `stocks` exits 10 every night because thousands of warrants/units/
+rights have no Yahoo data, which makes the run permanently red and hides real regressions.
+Sampling 16 untouched large caps during the 09-16 session, 8 (F, KO, PFE, MRK, CVX, DIS,
+NKE, INTC) still stored a daily tail ending 09-14. Since `partial=true` is the web's opening
+request, those users' first paint was two sessions stale; one request repaired each in under
+0.75 s, so the bars were at the provider all along.
+
+Second: the lake schedules an upstream tail fetch on every live read regardless of stored
+freshness (`gapfill.ts:99-104`), gated only by the 10 s lease. Every pre-market "fresh"
+refresh in the probe returned the bar it already had. That round trip is the entire gap
+between the 0.156 s warm path and the 0.5–0.8 s cold one.
+
+Priorities: (1) fix and monitor the nightly job; (2) skip the tail fetch when the market is
+closed and the stored tail is already settled; (3) mobile needs `partial=true`, a last-series
+cache and a tail poll — it fetches once and never refreshes. Explicitly rejected: a
+full-universe intraday sweep and a provider-refetching integrity crawler.
+
+**Not done.** Root cause of both nightly defects needs VM access (SSH blocked); the report
+carries the two exact commands. The adversarial verification stage of the review never ran,
+so findings not backed by a file:line I read myself are marked as unverified leads.

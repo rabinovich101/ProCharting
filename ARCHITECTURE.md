@@ -1,5 +1,23 @@
 # ProCharting Architecture
 
+## Scheduled candle maintenance — September 16, 2026
+
+`.github/workflows/market-data-daily-tail.yml` is the only scheduled candle work in the
+system. Everything else that keeps stored candles current is request-driven: the lake's
+gap-fill refreshes the tail of whatever a user opens, and the SSE relay re-refreshes every
+subscribed series every 10 seconds. Nothing refreshes a series nobody is watching.
+
+That workflow has failed on all 17 runs available (2026-08-24 through 2026-09-15). `forex`,
+`commodities` and `bonds` abort immediately with `Invalid --venue`, so those venues have
+never had a scheduled refresh; `stocks` exits 10 every night because the NASDAQ Trader
+universe contains thousands of warrants, units and rights Yahoo cannot serve, which makes
+the run permanently red and hides real regressions. Sampled during the 2026-09-16 session,
+8 of 16 untouched large caps stored a daily tail two sessions old, and `partial=true` — the
+web's opening request — serves those stale rows as the first paint.
+
+Assessment, root causes and a prioritized checklist:
+`docs/reviews/2026-09-16-candle-pipeline-performance.md`.
+
 ## Hovered-line value probe — September 13-14, 2026
 
 Hovering any line on a chart surface puts a dot on that line inside the hovered candle's
