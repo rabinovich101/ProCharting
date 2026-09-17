@@ -8174,6 +8174,75 @@ yesterday.
 refuse while filling, as they do for SNR. The truncation warning no longer applies to trend lines at
 all.
 
+## A Community indicator's signals are scannable (2026-09-17)
+
+The scanner can screen the buy/sell `plotshape` markers of a **published ProScript study** — one of
+the Community indicators in `public.proscript_indicators`, chosen by id at scan time. One filter
+field, `proscriptSignal`, carries the study's id, its source fingerprint, a Buy/Sell side, a
+timeframe and a calendar window: "stocks where *Boris Roitbreg 50/150* drew a buy marker in the last
+30 days".
+
+This is the first condition whose *subject* is user data rather than shipped code, and everything
+below follows from that. `ScannerFilterField` is a compile-time union, so a row id cannot be a field;
+the id rides on the filter the way `trendlineOptions` carries an Auto Trend Line's geometry.
+
+**It is precomputed, not refined.** Measured on 51 real stock series (114,689 daily bars), the
+50/150 study fires a buy on 14 of them ever and on none inside 90 days: its gates want a 30% pole
+with contracting volatility, which is a small and mid-cap setup by construction. `refine.ts` orders
+its candidates by traded value, so it would offer this filter precisely the end of the market where
+the study never fires — the failure `refine.ts` already records for "MACD Divergence buy". Cost is
+not the constraint: one pass is ~0.33 ms per symbol at the median (p99 3.04 ms on full tails), about
+a seventh of one Auto Trend Line set.
+
+**The registry is the trend-line mechanism, generalized.** `public.scanner_proscript_signals`
+(migration 035) records a `(venue, interval, indicator_id, source_hash)` row; `runScan` registers
+what its filters name, the refresh worker runs every registered study for each series it touches,
+and the values land in `scanner_metrics.values` under `PSSB@<id>:<hash>` / `PSSS@<id>:<hash>` plus a
+`PSOK@` ready marker. Bounds mirror the trend lines': `SCANNER_PROSCRIPT_MAX_SETS` (8, higher
+because a study is ~7× cheaper than a geometry), a seven-day idle prune, and a claim-based sweep.
+**No `SCANNER_ALGO_VERSION` bump is needed**, and this is why: the sweep re-queues from
+`scanner_metrics` with no `algo_version` predicate, reaching rows already stamped with the current
+version — which `enqueueStaleSeries` by design never does.
+
+**The stored value is a bar time, not a flag.** The window is typed by the person scanning, so one
+stored value answers every lookback they can name. The window ends at the row's own daily `asOf`,
+whatever timeframe the signal is read on: "30 days" is 30 days on a weekly chip too.
+
+**Deletion is a foreign key.** `indicator_id references proscript_indicators(id) on delete cascade`,
+so deleting a study from the Community library takes its registrations with it — the worker stops
+computing it and nothing refreshes its keys. The screen completes the guarantee: `ScannerClient`
+loads the library once and drops any chip naming a study that is gone. It drops **only that chip**,
+because `isScannerFilterState` accepts a saved set only when every filter in it validates, so a rule
+that rejected a deleted study's id in `query.ts` would throw away the person's whole preset. For the
+same reason `query.ts` validates the id's *shape* only: it is synchronous, pure and shared with
+`services/scanner`, and can never ask whether a row exists.
+
+**Editing is what the fingerprint is for.** `PATCH /api/indicators/[id]` rewrites `source` under a
+stable id, where no foreign key can see it. The first 12 characters of the generated `source_hash`
+are part of every stored key, so an edited study reads keys nothing carries yet and the scan reports
+it as still being calculated — true — instead of answering from values computed off source it no
+longer has. Registration rewrites the row's hash and clears `swept_at`; the screen rewrites the
+saved chip's fingerprint to the current one rather than dropping it.
+
+**The marker decides the side, not the series name.** A study may call its series anything, so
+`triangle_up` is a buy and `triangle_down` a sell — the same thing the chart paints. Several markers
+of one kind merge: the most recent is when that side last fired.
+
+**Warm-up is filtered by agreement, not by a constant.** `compareValues` returns a finite `0`, not
+NaN, for a non-finite operand, so a condition built on averages that have not filled yet is
+false-but-finite and `crossover(state, 0.5)` fires at a fixed offset from the *start of the array*
+— a different calendar day for every window. Each study is therefore run twice, seven bars apart,
+and only bars both passes agree on are kept. That tests the signal rather than the study, so it
+needs to know nothing about which averages a script uses.
+
+**Only 1D and 1W are offered.** A `plotshape` is worth nothing until its inputs are finite, and the
+50/150 study needs 179 bars: under nine months of daily bars, ~3.4 years of weekly ones, and fifteen
+years of native monthly ones. Monthly and the intraday intervals are left out rather than offered
+and left to match nobody.
+
+`/coverage` reports `indicatorSignals` beside `trendlines`, with `missing` per study and
+`readable: false` when a registered study was edited after registration.
+
 ### A trend-line filter opens on the chart's own geometry (2026-09-16)
 
 The seven settings are the chart's `auto-trend-lines` study, so a new `trendlineSupportDistance` or
@@ -8293,6 +8362,24 @@ a lost sweep leaves rows unmarked, the next scan past `SCANNER_TRENDLINE_SWEEP_R
 comfortably longer than a real sweep) claims it again, and a set the snapshot already carries
 everywhere never sweeps at all. Repairing a drifted `options` clears the stamp too, because the
 values stored under those keys came from the other geometry.
+
+**Progress is counted over the rows that can gain a value, not the whole universe.** An interval
+the snapshot maintains is still sparse across symbols: with 51 daily series the lake held 6 native
+weekly ones, so 45 stocks have no `1w` row and no weekly key can ever land on them. Counting those
+as pending is what made a finished sweep report "51 of 51 candidates are being calculated … until
+the snapshot refresh finishes" on 1W permanently, while `/coverage` said `interval 1w, symbols 6,
+missing 0` about the same set. Worse than the wording: `unready` is what `claimTrendlineSweep` and
+`claimProScriptSweep` are handed, so rows that could never be marked re-claimed and re-enqueued a
+full-interval sweep every `*_SWEEP_RETRY_MS`, forever — measured at 3 claims over 3 scans with the
+window shortened, and 0 afterwards. `loadScannerTechnicals` now returns `symbolsByInterval`, the
+symbols each interval's read actually saw, collected before the value check so a maintained row
+with no keys yet still counts as present; `snapshotConditionCoverage` in `scan.ts` takes both
+counts over it for the trend-line and ProScript-signal conditions alike. The rows outside it are
+disclosed rather than refused — "does not maintain a 1w series for 45 of 51 candidates" — because
+unlike a filling sweep the gap is permanent, and failing every weekly export in strict mode would
+be the same never-ending wait in a different costume. On 1D the check is a no-op by construction:
+the base read and the daily technicals read are the same table at the same interval under the same
+version predicate, so every base row has a daily row.
 
 The queue's own completion rule was the other half, and it was never specific to trend lines.
 `claimRefreshBatch` leases rather than deletes, and every producer re-raises a request by moving

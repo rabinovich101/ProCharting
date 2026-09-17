@@ -14,7 +14,7 @@ import {
 } from '../src/volume-zone-settings.ts';
 
 const databaseUrl = process.env.SCANNER_VOLUME_ZONE_TEST_DATABASE_URL;
-const MIGRATIONS = ['../../../infra/supabase/migrations/035_scanner_volume_zone_settings.sql'].map(
+const MIGRATIONS = ['../../../infra/supabase/migrations/036_scanner_volume_zone_settings.sql'].map(
   (path) => new URL(path, import.meta.url),
 );
 

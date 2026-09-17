@@ -16,6 +16,7 @@ import {
 } from './db.ts';
 import { isVenue } from './intervals.ts';
 import { RefineLimitError } from './refine.ts';
+import { selectProScriptSweepCoverage } from './proscript-signals.ts';
 import { selectTrendlineSweepCoverage } from './trendline-settings.ts';
 import { selectVolumeZoneSweepCoverage } from './volume-zone-settings.ts';
 import { runScan, ScanUnavailableError, ScanValidationError, type ScanOptions } from './scan.ts';
@@ -33,6 +34,9 @@ export interface ServerOptions {
   trendlineMaxSets: number;
   trendlineSettingsTtlMs: number;
   trendlineSweepRetryMs: number;
+  proscriptMaxSets: number;
+  proscriptSettingsTtlMs: number;
+  proscriptSweepRetryMs: number;
   trendlineSnapshotMaxBars: number;
   volumeZoneMaxSets: number;
   volumeZoneSettingsTtlMs: number;
@@ -154,6 +158,9 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
         trendlineMaxSets: options.trendlineMaxSets,
         trendlineSettingsTtlMs: options.trendlineSettingsTtlMs,
         trendlineSweepRetryMs: options.trendlineSweepRetryMs,
+        proscriptMaxSets: options.proscriptMaxSets,
+        proscriptSettingsTtlMs: options.proscriptSettingsTtlMs,
+        proscriptSweepRetryMs: options.proscriptSweepRetryMs,
         trendlineSnapshotMaxBars: options.trendlineSnapshotMaxBars,
         volumeZoneMaxSets: options.volumeZoneMaxSets,
         volumeZoneSettingsTtlMs: options.volumeZoneSettingsTtlMs,
@@ -200,14 +207,18 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
           // Two different questions, and the second one is the reason this endpoint is worth
           // reading. `coverage` answers "how much of the market does the snapshot describe"; every
           // row can be present and current and a filter still match nobody, because the *key* it
-          // reads was never written. `trendlines` and `volumeZones` are that second question for
-          // the two conditions whose keys depend on a registry: `missing` above zero on a set
-          // swept longer ago than one sweep takes is a defect, not a transient. See
-          // selectTrendlineSweepCoverage and selectVolumeZoneSweepCoverage.
-          const [coverage, trendlines, volumeZones] = await Promise.all([
+          // reads was never written. `trendlines`, `volumeZones` and `indicatorSignals` are that
+          // second question for the three conditions whose keys depend on a registry: `missing`
+          // above zero on a set swept longer ago than one sweep takes is a defect, not a transient.
+          // See selectTrendlineSweepCoverage, selectVolumeZoneSweepCoverage and
+          // selectProScriptSweepCoverage. Published ProScript studies carry one more of their own:
+          // `readable: false` means the study was edited after registration, so the keys the
+          // registry names are not the keys any filter is now asking for.
+          const [coverage, trendlines, volumeZones, indicatorSignals] = await Promise.all([
             selectSnapshotCoverage(db, venue, SCANNER_ALGO_VERSION),
             selectTrendlineSweepCoverage(db, venue),
             selectVolumeZoneSweepCoverage(db, venue),
+            selectProScriptSweepCoverage(db, venue),
           ]);
           return json(res, 200, {
             venue,
@@ -215,6 +226,7 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
             coverage,
             trendlines,
             volumeZones,
+            indicatorSignals,
           });
         }
 

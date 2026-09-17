@@ -6,6 +6,36 @@ import {
 
 export const SHARED_PROSCRIPT_INDICATOR_LIMIT = 100;
 
+/** How much of a study's source hash identifies it outside the database. */
+export const PROSCRIPT_INDICATOR_SOURCE_HASH_LENGTH = 12;
+
+/**
+ * The prefix of `proscript_indicators.source_hash` for a study's source.
+ *
+ * That column is `encode(digest(source, 'sha256'), 'hex')` over the stored text, and a compiled
+ * study carries its source through verbatim, so hashing what the library hands back reproduces the
+ * database's own value -- checked against the published study, which hashes to `f18a3415af9b` on
+ * both sides. The scanner needs it because a filter has to name the *source* it was built against,
+ * not only the study: editing a study leaves its id alone, and a filter that could not tell the two
+ * apart would go on reading values computed from source the study no longer has.
+ *
+ * Returns null where Web Crypto is unavailable (a non-secure origin), which the caller reads as
+ * "this study cannot be filtered on right now" rather than guessing a hash.
+ */
+export const proScriptIndicatorSourceHash = async (source: string): Promise<string | null> => {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) return null;
+  try {
+    const digest = await subtle.digest('SHA-256', new TextEncoder().encode(source));
+    return Array.from(new Uint8Array(digest))
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('')
+      .slice(0, PROSCRIPT_INDICATOR_SOURCE_HASH_LENGTH);
+  } catch {
+    return null;
+  }
+};
+
 /**
  * The language the author wrote in, not the language that is stored.
  *

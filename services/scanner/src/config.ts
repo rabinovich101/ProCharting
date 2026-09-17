@@ -106,6 +106,18 @@ export const config = {
   // read that as a lost sweep -- and it is the longest a set can stay dark once one truly is lost.
   // Measured against the US universe a sweep is one to two minutes, so this is a small multiple.
   trendlineSweepRetryMs: intFromEnv(process.env.SCANNER_TRENDLINE_SWEEP_RETRY_MS, 5 * 60_000),
+  // A published study costs ~0.33ms per symbol at the median (0.66ms with the warm-up probe pass),
+  // roughly a seventh of one Auto Trend Line set, so a venue/interval can afford more of them than
+  // it can afford geometries. Eight is what a full library of studies looks like in practice
+  // without letting one person's browsing pin the worker to studies nobody else scans with.
+  proscriptMaxSets: intFromEnv(process.env.SCANNER_PROSCRIPT_MAX_SETS, 8),
+  proscriptSettingsTtlMs: intFromEnv(
+    process.env.SCANNER_PROSCRIPT_SETTINGS_TTL_MS,
+    7 * 24 * 60 * 60_000,
+  ),
+  // Same reasoning as the trend-line retry: it has to outlast a real full-interval sweep, or a
+  // scan run while one is draining sees pending rows and claims a redundant second one.
+  proscriptSweepRetryMs: intFromEnv(process.env.SCANNER_PROSCRIPT_SWEEP_RETRY_MS, 5 * 60_000),
   // The widest history a set may ask the snapshot for. The chart allows a 50,000-bar lookback,
   // which is ~300ms per symbol -- an hour of worker time per sweep of one interval. Past this the
   // set stays on the per-scan path, where it is capped and says so, rather than taking the refresh

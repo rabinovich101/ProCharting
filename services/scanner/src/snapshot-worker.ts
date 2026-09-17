@@ -24,6 +24,12 @@ import {
 import { CancellableSleep } from './cancellable-sleep.ts';
 import type { Interval, Venue } from './intervals.ts';
 import { computeSeriesMetrics, type SeriesMetrics } from './metrics.ts';
+import {
+  loadProScriptSignalSets,
+  scannerProScriptSignalSnapshotValues,
+  PROSCRIPT_SIGNAL_WINDOW_BARS,
+  type ProScriptSignalSet,
+} from './proscript-signals.ts';
 import { loadTrendlineSettingSets, type TrendlineSettingSet } from './trendline-settings.ts';
 import {
   loadVolumeZoneSettingSets,
@@ -106,9 +112,11 @@ export const drainSnapshotQueue = async (
   // Zone geometries have no interval -- they are written on the daily row only -- so they are read
   // once per venue rather than once per group.
   const zoneSets = new Map<string, VolumeZoneSettingSet[]>();
+  const proscriptSets = new Map<string, ProScriptSignalSet[]>();
   for (const [id, group] of groups) {
     revisions.set(id, await selectCandleRevision(db, group.venue, group.interval));
     trendlineSets.set(id, await loadTrendlineSettingSets(db, group.venue, group.interval));
+    proscriptSets.set(id, await loadProScriptSignalSets(db, group.venue, group.interval));
     if (!zoneSets.has(group.venue)) {
       zoneSets.set(group.venue, await loadVolumeZoneSettingSets(db, group.venue));
     }
@@ -126,12 +134,17 @@ export const drainSnapshotQueue = async (
     const keys = unit.series;
     const symbols = unit.series.map((entry) => entry.symbol);
     const sets = trendlineSets.get(groupKey(unit.venue, unit.interval)) ?? [];
+    const studies = proscriptSets.get(groupKey(unit.venue, unit.interval)) ?? [];
     // A trend-line set with a longer lookback than the snapshot's own window needs more history
     // than the base metrics do. Reading the widest requirement once keeps a stored value identical
     // to the one a per-scan rebuild produced from the same candles.
     const bars = Math.max(
       options.bars,
       ...sets.map((set) => requiredTrendlineBars([{ timeframe: '1D', options: set.options }])),
+      // A study reads its own window, which is wider than the base metrics'. Without this an
+      // intraday tail would be read too short and the study would answer off a fraction of the
+      // history the same study sees on the chart.
+      ...(studies.length > 0 ? [PROSCRIPT_SIGNAL_WINDOW_BARS] : []),
     );
     try {
       // Price-extreme filters always read daily base rows. Aggregating the unused intraday
@@ -201,6 +214,11 @@ export const drainSnapshotQueue = async (
             sets.map((set) => set.options),
           ),
         );
+        // Published ProScript studies, for every study a scan has registered. Written
+        // unconditionally: `scannerProScriptSignalSnapshotValues` marks a series it could say
+        // nothing about as ready rather than leaving it unmarked, so one short history cannot hold
+        // the whole universe at "still being calculated".
+        Object.assign(metrics.values, scannerProScriptSignalSnapshotValues(entry.candles, studies));
         rows.push({
           ...key,
           asOf: metrics.asOf,

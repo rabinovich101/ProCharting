@@ -111,6 +111,27 @@ test('technicals are read once per interval and projected key by key', async () 
   assert.ok(!db.calls[0]!.text.includes('SMA50'));
 });
 
+test('the symbols an interval holds are reported whether or not they carry a value', async () => {
+  // The row set, not the value set. A symbol whose projections are all null has a series the
+  // snapshot maintains and has not written this key for yet -- which is what a sweep exists to
+  // fill. A symbol with no row at all can never gain the key, whatever runs. Collapsing the two
+  // is what had a finished weekly sweep reporting the whole daily universe as still calculating.
+  const db = fakeDb([
+    [
+      { symbol: 'AAPL', c0: '1' },
+      { symbol: 'MSFT', c0: null },
+    ],
+    [{ symbol: 'AAPL', c0: '1' }],
+  ]);
+  const result = await loadScannerTechnicals(db, 'stocks', ['ATLOK', 'ATLOK|1W'], 'scanner-v1', [
+    '1d',
+    '1w',
+  ]);
+  assert.deepEqual([...(result.symbolsByInterval.get('1d') ?? [])].sort(), ['AAPL', 'MSFT']);
+  assert.deepEqual([...(result.symbolsByInterval.get('1w') ?? [])], ['AAPL'], 'MSFT has no 1w row');
+  assert.deepEqual(result.bySymbol, { AAPL: { ATLOK: 1, 'ATLOK|1W': 1 } });
+});
+
 test('a symbol without fundamentals still appears, carrying only its technical data', async () => {
   const db = fakeDb([
     [

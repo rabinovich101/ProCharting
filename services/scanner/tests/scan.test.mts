@@ -13,6 +13,7 @@ import {
   ScanUnavailableError,
   ScanValidationError,
 } from '../src/scan.ts';
+import { clearProScriptSignalSettingsCache } from '../src/proscript-signals.ts';
 import { clearTrendlineSettingsCache } from '../src/trendline-settings.ts';
 import { clearVolumeZoneSettingsCache } from '../src/volume-zone-settings.ts';
 
@@ -31,6 +32,9 @@ const OPTIONS = {
   volumeZoneMaxSets: 4,
   volumeZoneSettingsTtlMs: 7 * 24 * 3_600_000,
   volumeZoneSweepRetryMs: 30 * 60_000,
+  proscriptMaxSets: 8,
+  proscriptSettingsTtlMs: 7 * 24 * 3_600_000,
+  proscriptSweepRetryMs: 5 * 60_000,
 };
 
 const query = (overrides: Partial<ScannerQuery> = {}): ScannerQuery => ({
@@ -43,8 +47,21 @@ const query = (overrides: Partial<ScannerQuery> = {}): ScannerQuery => ({
 interface FakeState {
   /** Every dynamic-technicals read the scan issued, as [sql, params]. */
   technicalReads: Array<[string, unknown[]]>;
-  /** symbol -> column -> value, served back through the dynamic-technicals projection. */
+  /**
+   * symbol -> column -> value for the daily rows, served through the technicals projection.
+   *
+   * The daily read and the base read are the same table at the same interval under the same
+   * version predicate, so every base symbol has a daily row: a symbol missing here is a row with
+   * no values, not a missing row.
+   */
   technicals: Record<string, Record<string, number>>;
+  /**
+   * interval -> symbol -> column -> value, for the intervals the base read does not cover.
+   *
+   * Absent from this map is absent from `scanner_metrics`: a stock with no native weekly series
+   * has no weekly row, so it can never carry a weekly key however long anything sweeps.
+   */
+  technicalsByInterval: Record<string, Record<string, Record<string, number>>>;
   /** Statements the scan wrote, so registration and sweeps can be asserted. */
   writes: Array<[string, unknown[]]>;
   /** Trend-line settings sets the registry holds, as the scan's own writes left them. */
@@ -55,6 +72,10 @@ interface FakeState {
   zoneRegistry: Array<{ signature: string; options: Record<string, number> }>;
   /** Zone signatures whose sweep has already been claimed. */
   zoneSwept: Set<string>;
+  /** Published studies the registry holds, as the scan's own registration writes left them. */
+  proscriptRegistry: Array<{ indicator_id: string; source_hash: string; current_hash: string }>;
+  /** Studies whose sweep has already been claimed. */
+  proscriptSwept: Set<string>;
   metricsWatermark: string | null;
   metricsCount: number;
   fundamentalsWatermark: string | null;
@@ -110,8 +131,21 @@ const fakeDb = (state: FakeState) =>
         state.technicalReads.push([text, params]);
         // The projection binds one key per column as $4, $5, ... and aliases them c0, c1, ...
         const keys = params.slice(3).map(String);
+        const interval = String(params[1]);
+        // Postgres hands back one row per snapshot row, values or not, so the row set is what the
+        // interval holds rather than what happens to carry a value. The daily set is the base set;
+        // every other interval holds only the symbols the fixture gives it a series for.
+        const held: Record<string, Record<string, number>> =
+          interval === '1d'
+            ? Object.fromEntries(
+                state.baseRows.map((row) => [
+                  String(row.symbol),
+                  state.technicals[String(row.symbol)] ?? {},
+                ]),
+              )
+            : (state.technicalsByInterval[interval] ?? {});
         return {
-          rows: Object.entries(state.technicals).map(([symbol, values]) => ({
+          rows: Object.entries(held).map(([symbol, values]) => ({
             symbol,
             ...Object.fromEntries(keys.map((key, index) => [`c${index}`, values[key] ?? null])),
           })),
@@ -143,6 +177,30 @@ const fakeDb = (state: FakeState) =>
       }
       if (text.includes('select signature, options')) {
         return { rows: state.registry, rowCount: state.registry.length };
+      }
+      if (text.includes('select registered.indicator_id')) {
+        return { rows: state.proscriptRegistry, rowCount: state.proscriptRegistry.length };
+      }
+      if (text.includes('public.scanner_proscript_signals')) {
+        state.writes.push([text, params]);
+        if (text.includes('update public.scanner_proscript_signals')) {
+          const claimed = (params[2] as string[]).filter((id) => !state.proscriptSwept.has(id));
+          for (const id of claimed) state.proscriptSwept.add(id);
+          return {
+            rows: claimed.map((indicator_id) => ({ indicator_id })),
+            rowCount: claimed.length,
+          };
+        }
+        if (!text.includes('insert into public.scanner_proscript_signals')) {
+          return { rows: [], rowCount: 0 };
+        }
+        // The insert selects from `proscript_indicators`, so it registers a study only if one is
+        // published. The fixture publishes it by seeding `proscriptRegistry`; registration then
+        // refreshes the row rather than creating one out of nothing.
+        const indicatorId = String(params[2]);
+        const registered = state.proscriptRegistry.find((row) => row.indicator_id === indicatorId);
+        if (registered) registered.source_hash = registered.current_hash;
+        return { rows: [], rowCount: registered ? 1 : 0 };
       }
       if (
         text.includes('public.scanner_trendline_settings') ||
@@ -225,14 +283,18 @@ beforeEach(() => {
   clearScannerRowCache();
   clearTrendlineSettingsCache();
   clearVolumeZoneSettingsCache();
+  clearProScriptSignalSettingsCache();
   state = {
     technicalReads: [],
     technicals: {},
+    technicalsByInterval: {},
     writes: [],
     registry: [],
     swept: new Set(),
     zoneRegistry: [],
     zoneSwept: new Set(),
+    proscriptRegistry: [],
+    proscriptSwept: new Set(),
     metricsWatermark: '2026-01-01T00:00:00.000Z',
     metricsCount: 2,
     fundamentalsWatermark: '2026-01-01T00:00:00.000Z',
@@ -1096,15 +1158,151 @@ test('what the refresh worker writes is what the scan reads back', async () => {
   assert.equal(result.coverage.localSeries.complete, true);
 });
 
-test('a weekly trend-line condition reads the weekly snapshot row', async () => {
-  const weekly = query({
+const weeklyTrendlineQuery = () =>
+  query({
     fieldFilters: [
       { field: 'trendlineResistanceDistance', operator: 'near', value: '5', timeframe: '1W' },
     ],
   });
-  state.technicals = { AAPL: { ATLOK: 1 }, MSFT: { ATLOK: 1 } };
-  await runScan(fakeDb(state), weekly, { ...OPTIONS, maintainedIntervals: ['1d', '1w'] });
+
+test('a weekly trend-line condition reads the weekly snapshot row', async () => {
+  state.technicalsByInterval['1w'] = { AAPL: { ATLOK: 1 }, MSFT: { ATLOK: 1 } };
+  await runScan(fakeDb(state), weeklyTrendlineQuery(), WEEKLY_OPTIONS);
   const [[, params]] = state.technicalReads;
   assert.equal(params[1], '1w', 'the interval carries the timeframe; the stored key stays bare');
   assert.deepEqual(params.slice(3).filter((key) => String(key).startsWith('ATLOK')), ['ATLOK']);
+});
+
+test('a symbol with no weekly series is disclosed, not counted as waiting for one', async () => {
+  // MSFT has no `1w` row at all. The snapshot maintains the interval; it does not maintain a
+  // weekly series for every stock, and nothing it can do will give this one a weekly trend line.
+  // Counting it as pending is what made a finished sweep report "51 of 51 are being calculated"
+  // and promise a refresh that had already run.
+  state.technicalsByInterval['1w'] = { AAPL: { ATLOK: 1 } };
+  const result = await runScan(fakeDb(state), weeklyTrendlineQuery(), WEEKLY_OPTIONS);
+  assert.equal(
+    result.warnings.some((warning) => warning.includes('Auto trend lines are being calculated')),
+    false,
+    'there is nothing to wait for',
+  );
+  assert.ok(
+    result.warnings.some((warning) =>
+      warning.includes('does not maintain a 1w series for 1 of 2 candidates'),
+    ),
+    'a condition that can never match a stock has to say so, which is the whole point of the marker',
+  );
+  assert.equal(result.coverage.localSeries.complete, true);
+  assert.equal(result.coverage.localSeries.candidates, 1, 'only the row that could carry a value');
+  assert.equal(
+    state.writes.some(([text]) => text.includes('insert into public.scanner_refresh_queue')),
+    false,
+    'a sweep cannot give a weekly line to a stock with no weekly series: this would never stop',
+  );
+  // Permanent, so disclosed rather than refused -- the call the fundamentals age already makes.
+  // Throwing would fail every weekly export for good, which is the same never-ending wait.
+  await assert.doesNotReject(() =>
+    runScan(fakeDb(state), weeklyTrendlineQuery(), { ...WEEKLY_OPTIONS, strict: true }),
+  );
+});
+
+test('a weekly row without the marker is still waiting, and still asks for a sweep', async () => {
+  // MSFT does have a weekly row -- it just has no marker in it yet. That is the state the sweep
+  // exists to clear, and the presence check must not swallow it along with the sparse rows.
+  state.technicalsByInterval['1w'] = { AAPL: { ATLOK: 1 }, MSFT: {} };
+  const result = await runScan(fakeDb(state), weeklyTrendlineQuery(), WEEKLY_OPTIONS);
+  assert.ok(
+    result.warnings.some((warning) =>
+      warning.includes('Auto trend lines are being calculated for 1 of 2 candidates'),
+    ),
+  );
+  assert.equal(
+    result.warnings.some((warning) => warning.includes('does not maintain a 1w series')),
+    false,
+  );
+  assert.ok(
+    state.writes.some(([text]) => text.includes('insert into public.scanner_refresh_queue')),
+    'a row the snapshot holds and has not written the marker for is exactly what a sweep fills',
+  );
+});
+
+/** A published study, as the registry joined to `proscript_indicators` hands it back. */
+const INDICATOR_ID = '11111111-2222-3333-4444-555555555555';
+const SOURCE_HASH = 'abcdef012345';
+const READY_COLUMN = `PSOK@${INDICATOR_ID}:${SOURCE_HASH}`;
+
+const publishStudy = () => {
+  state.proscriptRegistry = [
+    { indicator_id: INDICATOR_ID, source_hash: SOURCE_HASH, current_hash: SOURCE_HASH },
+  ];
+};
+
+const proscriptQuery = (timeframe: '1D' | '1W') =>
+  query({
+    fieldFilters: [
+      {
+        field: 'proscriptSignal',
+        operator: 'is',
+        value: 'buy',
+        timeframe,
+        indicatorId: INDICATOR_ID,
+        indicatorHash: SOURCE_HASH,
+        withinDays: '30',
+      },
+    ],
+  });
+
+test('a study on a symbol with no weekly series is disclosed, not counted as pending', async () => {
+  publishStudy();
+  state.technicalsByInterval['1w'] = { AAPL: { [READY_COLUMN]: 1 } };
+  const result = await runScan(fakeDb(state), proscriptQuery('1W'), WEEKLY_OPTIONS);
+  assert.equal(
+    result.warnings.some((warning) => warning.includes('Indicator signals are being calculated')),
+    false,
+  );
+  assert.ok(
+    result.warnings.some((warning) =>
+      warning.includes('does not maintain a 1w series for 1 of 2 candidates'),
+    ),
+  );
+  assert.equal(result.coverage.localSeries.complete, true);
+  assert.equal(result.coverage.localSeries.candidates, 1);
+  assert.equal(
+    state.writes.some(([text]) => text.includes('insert into public.scanner_refresh_queue')),
+    false,
+  );
+  await assert.doesNotReject(() =>
+    runScan(fakeDb(state), proscriptQuery('1W'), { ...WEEKLY_OPTIONS, strict: true }),
+  );
+});
+
+test('a weekly row a study has not run on yet is still pending, and still sweeps', async () => {
+  publishStudy();
+  state.technicalsByInterval['1w'] = { AAPL: { [READY_COLUMN]: 1 }, MSFT: {} };
+  const result = await runScan(fakeDb(state), proscriptQuery('1W'), WEEKLY_OPTIONS);
+  assert.ok(
+    result.warnings.some((warning) =>
+      warning.includes('Indicator signals are being calculated for 1 of 2 candidates'),
+    ),
+  );
+  assert.ok(
+    state.writes.some(([text]) => text.includes('insert into public.scanner_refresh_queue')),
+  );
+});
+
+test('a daily study still counts every base row, because the base rows are the daily rows', async () => {
+  // The base read and the daily technicals read are the same table at the same interval under the
+  // same version predicate, so the presence check is a no-op on 1D and the pending count is
+  // unchanged. This is the half of the fix that must not move.
+  publishStudy();
+  state.technicals = { AAPL: { [READY_COLUMN]: 1 } };
+  const result = await runScan(fakeDb(state), proscriptQuery('1D'), OPTIONS);
+  assert.ok(
+    result.warnings.some((warning) =>
+      warning.includes('Indicator signals are being calculated for 1 of 2 candidates'),
+    ),
+  );
+  assert.equal(
+    result.warnings.some((warning) => warning.includes('does not maintain')),
+    false,
+  );
 });

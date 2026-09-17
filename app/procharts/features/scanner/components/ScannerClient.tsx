@@ -36,6 +36,11 @@ import {
   SCANNER_INDICATOR_LINES,
   SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_MACD_DIVERGENCE_SIGNALS,
+  SCANNER_PROSCRIPT_SIGNALS,
+  SCANNER_PROSCRIPT_SIGNAL_TIMEFRAMES,
+  SCANNER_PROSCRIPT_WITHIN_DAYS_DEFAULT,
+  SCANNER_PROSCRIPT_WITHIN_DAYS_MAX,
+  parseScannerProScriptWithinDays,
   SCANNER_MACD_DIVERGENCE_TIMEFRAMES,
   SCANNER_MAX_MULTI_TIMEFRAME_PERIOD,
   SCANNER_MULTI_TIMEFRAME_LEVEL_TIMEFRAMES,
@@ -59,6 +64,7 @@ import {
   isScannerLevelField,
   isScannerLevelFilterActive,
   isScannerMacdDivergenceField,
+  isScannerProScriptSignalField,
   isScannerMovingAverageField,
   isScannerMultiTimeframeLevelField,
   isScannerNewExtremeField,
@@ -122,6 +128,10 @@ import { AuthGate } from '@/features/auth/components/AuthGate';
 import { useSupabaseAuthUser } from '@/features/auth/lib/useSupabaseAuthUser';
 import { readChartAutomaticTrendLineOptions } from '@/lib/chart-auto-trend-line-settings';
 import { readChartVolumeZoneOptions } from '@/lib/chart-sr-volume-settings';
+import {
+  fetchSharedProScriptIndicators,
+  proScriptIndicatorSourceHash,
+} from '@/lib/sharedIndicators';
 import type { AutomaticTrendLineOptions, VolumeZoneOptions } from '@/lib/indicators';
 import {
   VOLUME_SUPPORT_RESISTANCE_DEFAULTS,
@@ -153,6 +163,8 @@ import {
   VOLUME_LEVEL_STRENGTH_LABELS,
   MACD_DIVERGENCE_HINTS,
   MACD_DIVERGENCE_SIGNAL_LABELS,
+  PROSCRIPT_SIGNAL_HINT,
+  PROSCRIPT_SIGNAL_LABELS,
   PRICE_TARGETS,
   SLOPE_OPERATOR_LABELS,
   TABLE_COLUMNS,
@@ -218,6 +230,53 @@ const SUPERTREND_DIRECTION_LABELS = {
   up: 'Up trend',
   down: 'Down trend',
 } as const;
+
+/** A published study as the signal filter needs it: what to call it, and what source it holds. */
+interface SignalIndicator {
+  id: string;
+  title: string;
+  hash: string;
+}
+
+/**
+ * Reconciles a filter set against the Community library.
+ *
+ * Two different repairs, and they are deliberately in the same place, because both are answers to a
+ * study changing under a filter that was saved earlier:
+ *
+ * - A study that has been **deleted** can no longer be scanned for. Its chip is dropped. Only its
+ *   chip: `isScannerFilterState` accepts a saved filter set only when every filter in it validates,
+ *   so leaving a dead chip in place to fail validation later would take the whole preset with it --
+ *   every other filter the person had set as well.
+ * - A study that has been **edited** keeps its id and changes its source, and its chip still names
+ *   the fingerprint it was saved against. That chip is rewritten to the current one rather than
+ *   dropped, because the person asked to scan for *this study* and it still exists. The scan then
+ *   reports it as still being calculated until the sweep lands, which is the truth.
+ *
+ * Returns the state it was given when there is nothing to repair -- including while the library is
+ * still loading, which is not an empty library -- so every path that seats a filter set can run it.
+ */
+const repairProScriptSignalFilters = (
+  state: ScannerFilterState,
+  library: SignalIndicator[] | null,
+): ScannerFilterState => {
+  if (library === null) return state;
+  const fieldFilters = state.fieldFilters ?? [];
+  if (!fieldFilters.some((filter) => isScannerProScriptSignalField(filter.field))) return state;
+  const byId = new Map(library.map((entry) => [entry.id, entry]));
+  const next = fieldFilters.flatMap((filter) => {
+    if (!isScannerProScriptSignalField(filter.field)) return [filter];
+    const published = filter.indicatorId ? byId.get(filter.indicatorId) : undefined;
+    if (!published) return [];
+    return filter.indicatorHash === published.hash
+      ? [filter]
+      : [{ ...filter, indicatorHash: published.hash }];
+  });
+  const changed =
+    next.length !== fieldFilters.length ||
+    next.some((filter, index) => filter !== fieldFilters[index]);
+  return changed ? normalizeScannerSort({ ...state, fieldFilters: next }) : state;
+};
 
 function ScannerWorkspace() {
   /**
@@ -312,6 +371,20 @@ function ScannerWorkspace() {
   const [editingSupertrendAgeMode, setEditingSupertrendAgeMode] =
     useState<SupertrendAgeMode>('current');
   const [editingSupertrendAge, setEditingSupertrendAge] = useState('2');
+  const [editingIndicatorId, setEditingIndicatorId] = useState('');
+  const [editingWithinDays, setEditingWithinDays] = useState(
+    SCANNER_PROSCRIPT_WITHIN_DAYS_DEFAULT,
+  );
+  /**
+   * The Community library, with each study's source fingerprint alongside it.
+   *
+   * Null while it is still loading, which is not the same as empty: an empty library means "nobody
+   * has published a study", and the editor says so rather than offering a picker with nothing in
+   * it. This list is also the only place a deleted study disappears from -- see the effect below.
+   */
+  const [signalIndicators, setSignalIndicators] = useState<
+    { id: string; title: string; hash: string }[] | null
+  >(null);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const exportControllerRef = useRef<AbortController | null>(null);
   const addFilterButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -435,6 +508,39 @@ function ScannerWorkspace() {
     presetStatusRevisionRef.current += 1;
     setPresetStatus('Unsaved changes.');
   }, [activePresetId]);
+
+  /**
+   * Loads the Community library once, and keeps the chips on screen honest about it.
+   *
+   * What "honest" means is `repairProScriptSignalFilters`. It is called from here *and* from
+   * `applyPreset`, because those are the two ways a chip and the library can meet: the library can
+   * land under a screen that is already open, or a saved screen can be opened after it landed.
+   * This effect only ever saw the first, and the current filters are not persisted, so every real
+   * saved chip arrives through the second.
+   */
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const indicators = await fetchSharedProScriptIndicators().catch(() => null);
+      if (cancelled || indicators === null) return;
+      const resolved = (
+        await Promise.all(
+          indicators.map(async (indicator) => {
+            const hash = await proScriptIndicatorSourceHash(indicator.source);
+            return hash === null ? null : { id: indicator.id, title: indicator.title, hash };
+          }),
+        )
+      ).filter((entry): entry is { id: string; title: string; hash: string } => entry !== null);
+      if (cancelled) return;
+      setSignalIndicators(resolved);
+      // Repairs a screen that was already open when the library landed. A saved screen opened later
+      // is repaired by `applyPreset`, because this effect runs once and never sees it.
+      setFilters((current) => repairProScriptSignalFilters(current, resolved));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const updateFilters = useCallback(
     (patch: Partial<ScannerFilterState>) => {
@@ -702,7 +808,12 @@ function ScannerWorkspace() {
     }
     setPresetName(preset.name);
     setTableView(preset.tableView);
-    const migrated = migrateScannerFilters(preset.filters);
+    // A saved screen can name a study that has been deleted or edited since it was saved, so it is
+    // reconciled against the library on the way in rather than seated stale.
+    const migrated = repairProScriptSignalFilters(
+      migrateScannerFilters(preset.filters),
+      signalIndicators,
+    );
     setFilters({
       ...migrated,
       assetGroups: [...migrated.assetGroups],
@@ -766,6 +877,7 @@ function ScannerWorkspace() {
     const existing = filterIdentity
       ? activeFieldFilters.find((filter) => scannerFilterIdentity(filter) === filterIdentity)
       : isScannerMacdDivergenceField(field) ||
+          isScannerProScriptSignalField(field) ||
           isScannerMultiTimeframeLevelField(field) ||
           isScannerTrendlineLevelField(field)
         ? undefined
@@ -799,7 +911,7 @@ function ScannerWorkspace() {
       existing?.value ??
         (isScannerTrendlineLevelField(field)
           ? '1'
-          : isScannerMacdDivergenceField(field)
+          : isScannerMacdDivergenceField(field) || isScannerProScriptSignalField(field)
             ? 'buy'
             : isScannerCrossField(field) || isScannerSupertrendField(field)
               ? 'up'
@@ -810,7 +922,22 @@ function ScannerWorkspace() {
     const length = isScannerIndicatorField(field)
       ? (existing?.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[field])
       : '';
-    if (isScannerMacdDivergenceField(field) || isScannerSupertrendField(field)) {
+    if (isScannerProScriptSignalField(field)) {
+      setEditingLength('');
+      setEditingLength2('');
+      setEditingLine('');
+      setEditingTimeframe(
+        (existing?.timeframe as ScannerIndicatorTimeframe | undefined) ??
+          SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+      );
+      // A saved chip reopens on the study it named; a new one opens on the only published study
+      // when there is exactly one, and on nothing when there is a choice to make.
+      setEditingIndicatorId(
+        existing?.indicatorId ??
+          (signalIndicators?.length === 1 ? signalIndicators[0].id : ''),
+      );
+      setEditingWithinDays(existing?.withinDays ?? SCANNER_PROSCRIPT_WITHIN_DAYS_DEFAULT);
+    } else if (isScannerMacdDivergenceField(field) || isScannerSupertrendField(field)) {
       setEditingLength('');
       setEditingLength2('');
       setEditingLine('');
@@ -983,6 +1110,7 @@ function ScannerWorkspace() {
       if (editingFilterIdentity) return identity !== editingFilterIdentity;
       if (
         isScannerMacdDivergenceField(editingField) ||
+        isScannerProScriptSignalField(editingField) ||
         isScannerExtremeDistanceField(editingField) ||
         isScannerMultiTimeframeLevelField(editingField) ||
         isScannerTrendlineLevelField(editingField)
@@ -1048,12 +1176,29 @@ function ScannerWorkspace() {
       !SCANNER_MACD_DIVERGENCE_SIGNALS.includes(value as 'buy' | 'sell')
     )
       return;
+    const editingIndicator = signalIndicators?.find((entry) => entry.id === editingIndicatorId);
+    if (
+      isScannerProScriptSignalField(editingField) &&
+      (!SCANNER_PROSCRIPT_SIGNALS.includes(value as 'buy' | 'sell') ||
+        editingIndicator === undefined ||
+        parseScannerProScriptWithinDays(editingWithinDays.trim()) === null)
+    )
+      return;
     const keepsSecondBound = isScannerPercentOperator(operator) || isScannerRangeOperator(operator);
     const nextFilter: ScannerFieldFilter = {
       field: editingField,
       operator,
       value: needsValue ? value : '',
-      ...(isScannerMacdDivergenceField(editingField)
+      ...(isScannerProScriptSignalField(editingField)
+        ? {
+            timeframe: editingTimeframe,
+            indicatorId: editingIndicator!.id,
+            // Read off the library rather than off the chip: committing an edit is exactly when a
+            // chip saved against an older source should pick up the current one.
+            indicatorHash: editingIndicator!.hash,
+            withinDays: editingWithinDays.trim(),
+          }
+        : isScannerMacdDivergenceField(editingField)
         ? { timeframe: editingTimeframe }
         : isScannerSupertrendField(editingField)
           ? editingSupertrendAllTimeframes
@@ -1245,6 +1390,22 @@ function ScannerWorkspace() {
         showsCustomTrendlineGeometry(filter))
     ) {
       return `${FILTER_RAIL_LABELS[filter.field]} · ${trendlineFilterSummary(filter)}`;
+    }
+    if (isScannerProScriptSignalField(filter.field)) {
+      const timeframe =
+        (filter.timeframe as ScannerIndicatorTimeframe | undefined) ??
+        SCANNER_DEFAULT_INDICATOR_TIMEFRAME;
+      // The study's own title, because that is what the person picked. Falling back to the id keeps
+      // a chip readable while the library is still loading rather than blanking the name.
+      const title =
+        signalIndicators?.find((entry) => entry.id === filter.indicatorId)?.title ??
+        filter.indicatorId ??
+        '';
+      const signal =
+        PROSCRIPT_SIGNAL_LABELS[filter.value as keyof typeof PROSCRIPT_SIGNAL_LABELS] ??
+        filter.value;
+      const days = filter.withinDays ?? SCANNER_PROSCRIPT_WITHIN_DAYS_DEFAULT;
+      return `${title} ${INDICATOR_TIMEFRAME_SUMMARIES[timeframe]} · ${signal} · last ${days} day${days === '1' ? '' : 's'}`;
     }
     if (isScannerMacdDivergenceField(filter.field)) {
       const timeframe =
@@ -2291,7 +2452,91 @@ function ScannerWorkspace() {
                         </>
                       ) : (
                         <>
-                          {isScannerMacdDivergenceField(editingField) ? (
+                          {isScannerProScriptSignalField(editingField) ? (
+                            <>
+                              <div className={styles.valueFields}>
+                                <label className={styles.editorField}>
+                                  <span>Indicator</span>
+                                  <select
+                                    aria-label="Community indicator"
+                                    value={editingIndicatorId}
+                                    disabled={!signalIndicators?.length}
+                                    onChange={(event) =>
+                                      setEditingIndicatorId(event.target.value)
+                                    }
+                                    autoFocus
+                                  >
+                                    <option value="">
+                                      {signalIndicators === null
+                                        ? 'Loading…'
+                                        : signalIndicators.length === 0
+                                          ? 'No published indicators'
+                                          : 'Choose an indicator'}
+                                    </option>
+                                    {(signalIndicators ?? []).map((indicator) => (
+                                      <option key={indicator.id} value={indicator.id}>
+                                        {indicator.title}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label className={styles.editorField}>
+                                  <span>Signal</span>
+                                  <select
+                                    aria-label="Indicator signal"
+                                    value={editingValue}
+                                    onChange={(event) => setEditingValue(event.target.value)}
+                                  >
+                                    {SCANNER_PROSCRIPT_SIGNALS.map((signal) => (
+                                      <option key={signal} value={signal}>
+                                        {PROSCRIPT_SIGNAL_LABELS[signal]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label className={styles.editorField}>
+                                  <span>Timeframe</span>
+                                  <select
+                                    aria-label="Indicator signal timeframe"
+                                    value={editingTimeframe}
+                                    onChange={(event) =>
+                                      changeEditingTimeframe(
+                                        event.target.value as ScannerIndicatorTimeframe,
+                                      )
+                                    }
+                                  >
+                                    {SCANNER_PROSCRIPT_SIGNAL_TIMEFRAMES.map((timeframe) => (
+                                      <option key={timeframe} value={timeframe}>
+                                        {INDICATOR_TIMEFRAME_LABELS[timeframe]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              </div>
+                              <label className={styles.editorField}>
+                                <span>Signalled within the last (days)</span>
+                                <input
+                                  aria-label="Days since the signal"
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={editingWithinDays}
+                                  aria-invalid={
+                                    parseScannerProScriptWithinDays(editingWithinDays.trim()) ===
+                                    null
+                                  }
+                                  aria-describedby="scanner-proscript-days-hint"
+                                  onChange={(event) => setEditingWithinDays(event.target.value)}
+                                  placeholder={SCANNER_PROSCRIPT_WITHIN_DAYS_DEFAULT}
+                                />
+                              </label>
+                              <p className={styles.numericHint} id="scanner-proscript-days-hint">
+                                {parseScannerProScriptWithinDays(editingWithinDays.trim()) ===
+                                  null &&
+                                  `Enter a whole number from 1 to ${SCANNER_PROSCRIPT_WITHIN_DAYS_MAX}. `}
+                                {PROSCRIPT_SIGNAL_HINT}
+                              </p>
+                            </>
+                          ) : isScannerMacdDivergenceField(editingField) ? (
                             <>
                               <div className={styles.valueFields}>
                                 <label className={styles.editorField}>
