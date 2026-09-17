@@ -1,8 +1,10 @@
 import {
   calculatePivotPointsFromSeries,
   calculateVolumeSupportResistance,
+  normalizeVolumeZoneOptions,
   VOLUME_SUPPORT_RESISTANCE_DEFAULTS,
   type Candle,
+  type VolumeZoneOptions,
 } from './indicators.ts';
 import {
   SCANNER_VOLUME_LEVEL_FIELDS,
@@ -12,6 +14,7 @@ import {
   scannerVolumeLevelScoreColumn,
   scannerVolumeLevelTierMask,
   scannerVolumeZoneColumn,
+  scannerVolumeZoneReadyColumn,
   scannerVolumeZoneScoreColumn,
   scannerVolumeZoneTierColumn,
   scannerMultiTimeframeLevelColumn,
@@ -171,26 +174,43 @@ export const scannerVolumeLevelSnapshotValues = (daily: Candle[]): Record<string
  * complete daily history -- the monthly aggregation needs years of it before it can confirm
  * anything, and the engine bounds its own window from there.
  */
-export const scannerVolumeZoneSnapshotValues = (daily: Candle[]): Record<string, number> => {
-  const zones = calculateVolumeSupportResistanceZones(daily, {
-    pivotBars: VOLUME_SR_ZONE_DEFAULTS.pivotBars,
-    mergePercent: VOLUME_SR_ZONE_DEFAULTS.mergePercent,
-    maxLevels: VOLUME_SR_ZONE_DEFAULTS.maxLevels,
-    minScore: VOLUME_SR_ZONE_DEFAULTS.minScore,
-    lookbackBars: VOLUME_SR_ZONE_DEFAULTS.lookbackBars,
-    fibWeight: VOLUME_SR_ZONE_DEFAULTS.fibWeightPercent / 100,
-    zoneMergePercent: VOLUME_SR_ZONE_DEFAULTS.zoneMergePercent,
-  });
+export const scannerVolumeZoneSnapshotValues = (
+  daily: Candle[],
+  sets: readonly Partial<VolumeZoneOptions>[] = [],
+): Record<string, number> => {
   const values: Record<string, number> = {};
-  for (const field of SCANNER_VOLUME_LEVEL_FIELDS) {
-    const zone = strongestVolumeZone(
-      zones,
-      field === 'srVolumeResistanceDistance' ? 'resistance' : 'support',
-    );
-    if (!zone) continue;
-    values[scannerVolumeZoneColumn(field)] = zone.price;
-    values[scannerVolumeZoneScoreColumn(field)] = zone.score;
-    values[scannerVolumeZoneTierColumn(field)] = scannerVolumeLevelTierMask(zone.tiers);
+  // The shipped geometry always, then every settings set a scan has registered. The shipped one
+  // is not in the registry and carries no signature, which is what keeps the bare keys -- and the
+  // pinned snapshot key set behind them -- exactly as they were.
+  for (const set of [undefined, ...sets]) {
+    const options = set === undefined ? undefined : normalizeVolumeZoneOptions(set);
+    const geometry = options ?? VOLUME_SR_ZONE_DEFAULTS;
+    const ready = scannerVolumeZoneReadyColumn(options);
+    // Written before any zone is looked for, so a series this function was handed comes back
+    // marked searched even when the geometry finds nothing on it. A scan reads absence as "not
+    // computed yet", which must only ever be true when it is.
+    if (ready !== null) values[ready] = 1;
+    const zones = calculateVolumeSupportResistanceZones(daily, {
+      pivotBars: geometry.pivotBars,
+      mergePercent: geometry.mergePercent,
+      maxLevels: geometry.maxLevels,
+      minScore: geometry.minScore,
+      lookbackBars: geometry.lookbackBars,
+      fibWeight: geometry.fibWeightPercent / 100,
+      // Not one of the six a trader dials. The chart pins it to the same constant, so widening a
+      // zone's merge band here would draw zones the chart does not.
+      zoneMergePercent: VOLUME_SR_ZONE_DEFAULTS.zoneMergePercent,
+    });
+    for (const field of SCANNER_VOLUME_LEVEL_FIELDS) {
+      const zone = strongestVolumeZone(
+        zones,
+        field === 'srVolumeResistanceDistance' ? 'resistance' : 'support',
+      );
+      if (!zone) continue;
+      values[scannerVolumeZoneColumn(field, options)] = zone.price;
+      values[scannerVolumeZoneScoreColumn(field, options)] = zone.score;
+      values[scannerVolumeZoneTierColumn(field, options)] = scannerVolumeLevelTierMask(zone.tiers);
+    }
   }
   return values;
 };

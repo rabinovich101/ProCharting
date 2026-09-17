@@ -17,6 +17,7 @@ import {
 import { isVenue } from './intervals.ts';
 import { RefineLimitError } from './refine.ts';
 import { selectTrendlineSweepCoverage } from './trendline-settings.ts';
+import { selectVolumeZoneSweepCoverage } from './volume-zone-settings.ts';
 import { runScan, ScanUnavailableError, ScanValidationError, type ScanOptions } from './scan.ts';
 import { ScannerPendingError } from './multi-timeframe-levels.ts';
 
@@ -33,6 +34,9 @@ export interface ServerOptions {
   trendlineSettingsTtlMs: number;
   trendlineSweepRetryMs: number;
   trendlineSnapshotMaxBars: number;
+  volumeZoneMaxSets: number;
+  volumeZoneSettingsTtlMs: number;
+  volumeZoneSweepRetryMs: number;
   refinePendingAfterMs?: number;
   symbolDirectoryMaxLimit: number;
   symbolClassificationMaxSymbols: number;
@@ -151,6 +155,9 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
         trendlineSettingsTtlMs: options.trendlineSettingsTtlMs,
         trendlineSweepRetryMs: options.trendlineSweepRetryMs,
         trendlineSnapshotMaxBars: options.trendlineSnapshotMaxBars,
+        volumeZoneMaxSets: options.volumeZoneMaxSets,
+        volumeZoneSettingsTtlMs: options.volumeZoneSettingsTtlMs,
+        volumeZoneSweepRetryMs: options.volumeZoneSweepRetryMs,
       };
       const result = await runScan(db, query, scanOptions);
       return json(res, 200, { algoVersion: SCANNER_ALGO_VERSION, ...result });
@@ -193,18 +200,21 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
           // Two different questions, and the second one is the reason this endpoint is worth
           // reading. `coverage` answers "how much of the market does the snapshot describe"; every
           // row can be present and current and a filter still match nobody, because the *key* it
-          // reads was never written. `trendlines` is that second question for the one condition
-          // whose keys depend on a registry: `missing` above zero on a set swept longer ago than
-          // one sweep takes is a defect, not a transient. See selectTrendlineSweepCoverage.
-          const [coverage, trendlines] = await Promise.all([
+          // reads was never written. `trendlines` and `volumeZones` are that second question for
+          // the two conditions whose keys depend on a registry: `missing` above zero on a set
+          // swept longer ago than one sweep takes is a defect, not a transient. See
+          // selectTrendlineSweepCoverage and selectVolumeZoneSweepCoverage.
+          const [coverage, trendlines, volumeZones] = await Promise.all([
             selectSnapshotCoverage(db, venue, SCANNER_ALGO_VERSION),
             selectTrendlineSweepCoverage(db, venue),
+            selectVolumeZoneSweepCoverage(db, venue),
           ]);
           return json(res, 200, {
             venue,
             algoVersion: SCANNER_ALGO_VERSION,
             coverage,
             trendlines,
+            volumeZones,
           });
         }
 

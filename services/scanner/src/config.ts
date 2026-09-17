@@ -111,4 +111,30 @@ export const config = {
   // set stays on the per-scan path, where it is capped and says so, rather than taking the refresh
   // queue down with it. 2,000 bars is eight years of daily history.
   trendlineSnapshotMaxBars: intFromEnv(process.env.SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS, 2_000),
+
+  // S/R Vol zones are precomputed per registered geometry for the same reason trend lines are,
+  // but the reason is correctness rather than coverage: a zone's monthly tier needs ~300 monthly
+  // bars -- about 26 years of dailies -- before it sees the window the chart sees, and `refine.ts`
+  // cannot ask for "the whole history". Only the snapshot reads it, so only the snapshot can
+  // answer a dialled geometry with the numbers the chart draws.
+  //
+  // One more geometry costs ~1.0ms per symbol on a local 1,425-bar fixture and ~2.3ms at a
+  // to-inception depth, against ~6.7ms for one trend-line set -- so four is generous here. It is
+  // four anyway, to match what one person editing a filter cycles through.
+  volumeZoneMaxSets: intFromEnv(process.env.SCANNER_VOLUME_ZONE_MAX_SETS, 4),
+  // A geometry nobody has scanned with for a week stops being refreshed.
+  volumeZoneSettingsTtlMs: intFromEnv(
+    process.env.SCANNER_VOLUME_ZONE_SETTINGS_TTL_MS,
+    7 * 24 * 3_600_000,
+  ),
+  // How long a claimed sweep suppresses the next claim for the same geometry. It has to exceed a
+  // real sweep, and a sweep is the whole 1d universe recomputed with every registered cost on one
+  // leader-elected thread -- `snapshotConcurrency` overlaps awaits, not the synchronous per-symbol
+  // work. Measured here: 1.1 minutes with nothing registered, 2.5 with one trend-line set, 7.8 at
+  // the registry cap, on a fixture whose median symbol holds 1,425 daily bars; a to-inception
+  // depth and a VM core put the worst case at 15-25 minutes. Re-firing early is not free -- once
+  // `completeRefresh` has deleted finished rows, a second sweep re-inserts them and the finished
+  // fraction is recomputed on the same bottleneck -- while too long only delays the repair of a
+  // genuinely lost sweep, which `selectVolumeZoneSweepCoverage` reports as a number meanwhile.
+  volumeZoneSweepRetryMs: intFromEnv(process.env.SCANNER_VOLUME_ZONE_SWEEP_RETRY_MS, 30 * 60_000),
 };

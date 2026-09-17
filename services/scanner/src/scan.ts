@@ -10,7 +10,9 @@ import {
   SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
   collectScannerTrendlineRequests,
   collectScannerVolumeLevelRequests,
+  collectScannerVolumeZoneRequests,
   isScannerExtremeField,
+  isScannerVolumeLevelField,
   isScannerPrecomputedExtremePeriod,
   scannerExtremePeriodOf,
   requiredTrendlineBars,
@@ -23,11 +25,15 @@ import {
   scannerTrendlineReadyColumn,
   scannerVolumeLevelColumns,
   scannerVolumeZoneColumns,
+  scannerVolumeZoneOptionsSuffix,
+  scannerVolumeZoneReadyColumn,
   normalizeAutomaticTrendLineOptions,
   type AutomaticTrendLineOptions,
   type ScannerQuery,
   type ScannerRow,
   type ScannerTrendlineRequest,
+  type ScannerVolumeZoneRequest,
+  type VolumeZoneOptions,
 } from '../../../packages/scanner-core/src/index.ts';
 
 import { selectFundamentalsFreshness, type Db, type DbQueryExecutor } from './db.ts';
@@ -41,6 +47,11 @@ import {
   registerTrendlineSettingSets,
   trendlineSetKey,
 } from './trendline-settings.ts';
+import {
+  claimVolumeZoneSweep,
+  enqueueVolumeZoneSweep,
+  registerVolumeZoneSettingSets,
+} from './volume-zone-settings.ts';
 
 export class ScanValidationError extends Error {}
 export class ScanUnavailableError extends Error {}
@@ -67,6 +78,12 @@ export interface ScanOptions {
   trendlineSweepRetryMs: number;
   /** The widest history a settings set may ask the snapshot for; past it the set stays per-scan. */
   trendlineSnapshotMaxBars: number;
+  /** S/R Vol zone geometries one venue may keep in the snapshot at once. */
+  volumeZoneMaxSets: number;
+  /** How long an unused zone geometry stays in the snapshot before it stops being refreshed. */
+  volumeZoneSettingsTtlMs: number;
+  /** How long a claimed zone sweep suppresses the next claim for the same geometry. */
+  volumeZoneSweepRetryMs: number;
 }
 
 export interface ScanCoverage {
@@ -381,13 +398,87 @@ const collectPrecomputedSupertrendColumns = (
  */
 const collectPrecomputedVolumeLevelColumns = (
   fieldFilters: ScannerQuery['fieldFilters'],
+  zoneRequests: readonly ScannerVolumeZoneRequest[],
 ): string[] => {
   const columns = new Set<string>();
   for (const request of collectScannerVolumeLevelRequests(fieldFilters)) {
-    for (const column of scannerVolumeZoneColumns()) columns.add(column);
     for (const column of scannerVolumeLevelColumns(request.timeframe)) columns.add(column);
   }
+  // One key family per geometry the scan reads. The shipped geometry's family is the bare keys,
+  // which is why a scan naming no geometry asks for exactly what it always asked for.
+  for (const request of zoneRequests) {
+    for (const column of scannerVolumeZoneColumns(request.options)) columns.add(column);
+  }
   return [...columns];
+};
+
+/**
+ * Registers the zone geometries this scan reads, and returns the ones the snapshot will carry.
+ *
+ * The shipped geometry is not registered: it is computed for every daily row unconditionally, so
+ * it is always served. A dialled geometry has to be in the registry, and unlike a trend-line set
+ * there is no per-scan fallback it can drop to -- rebuilding zones from the history a request path
+ * can afford answers a different question than the chart does. So a geometry the registry could
+ * not keep is dropped from the query and said out loud, rather than screened against keys nothing
+ * writes.
+ */
+const registerScanVolumeZoneSettings = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  requests: readonly ScannerVolumeZoneRequest[],
+  options: Pick<ScanOptions, 'volumeZoneMaxSets' | 'volumeZoneSettingsTtlMs'>,
+): Promise<{ served: ScannerVolumeZoneRequest[]; rejected: string[] }> => {
+  const dialled = requests.filter(
+    (request): request is { options: VolumeZoneOptions } => request.options !== undefined,
+  );
+  if (dialled.length === 0) return { served: [...requests], rejected: [] };
+  const { active } = await registerVolumeZoneSettingSets(
+    db,
+    venue,
+    dialled.map((request) => request.options),
+    { maxSets: options.volumeZoneMaxSets, idleTtlMs: options.volumeZoneSettingsTtlMs },
+  );
+  const served = new Set(active);
+  const rejected: string[] = [];
+  return {
+    served: requests.filter((request) => {
+      const signature = scannerVolumeZoneOptionsSuffix(request.options ?? {});
+      if (signature === '' || served.has(signature)) return true;
+      rejected.push(signature);
+      return false;
+    }),
+    rejected,
+  };
+};
+
+/**
+ * Asks for a full sweep of the zone geometries this scan found values missing for.
+ *
+ * A geometry nothing has computed yet has to reach every daily series, not only the ones whose
+ * candles happen to move next -- on a closed market that difference is the whole universe. The
+ * trigger is the snapshot's own state rather than the registry row being new, which is what makes
+ * it self-healing: a sweep lost to a restart, to a worker lease, or to the drain loop's settings
+ * cache leaves rows without the ready marker, and the next scan that sees them asks again.
+ */
+const sweepPendingVolumeZoneSettings = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  requests: readonly ScannerVolumeZoneRequest[],
+  retryMs: number,
+  pending: { missing: number; candidates: number },
+): Promise<void> => {
+  const signatures = requests
+    .map((request) => scannerVolumeZoneOptionsSuffix(request.options ?? {}))
+    .filter((signature) => signature !== '');
+  const claimed = await claimVolumeZoneSweep(db, venue, [...new Set(signatures)], retryMs);
+  if (claimed.length === 0) return;
+  await enqueueVolumeZoneSweep(db, venue);
+  // A geometry that appears here again and again is a sweep being lost rather than one filling up,
+  // which is the regression this mechanism exists to survive.
+  console.warn(
+    `[scanner] claimed an S/R Vol zone sweep for ${venue} ${claimed.join(', ')}: ` +
+      `${pending.missing} of ${pending.candidates} candidates are missing its values`,
+  );
 };
 
 /**
@@ -550,13 +641,38 @@ export const runScan = async (
     snapshotTrendlineRequests(query.fieldFilters, options),
     options,
   );
+  const zoneSettings = await registerScanVolumeZoneSettings(
+    db,
+    options.venue,
+    collectScannerVolumeZoneRequests(query.fieldFilters),
+    options,
+  );
+  if (zoneSettings.rejected.length > 0) {
+    const message =
+      `The scanner keeps ${options.volumeZoneMaxSets} S/R Vol settings at a time and is already ` +
+      'holding that many, so this filter\'s settings were not applied. Reuse a geometry another ' +
+      'screen is already running, or try again once one of them goes unused.';
+    // Never answered from a narrower history instead: a zone rebuilt from what a request path can
+    // read is a different level set, not a rougher one, so a quiet answer here would disagree with
+    // the chart rather than approximate it.
+    if (options.strict) throw new ScanUnavailableError(message);
+    warnings.push(message);
+  }
+  const zoneQuery: ScannerQuery = {
+    ...query,
+    fieldFilters: (query.fieldFilters ?? []).filter((filter) => {
+      if (!isScannerVolumeLevelField(filter.field)) return true;
+      const signature = scannerVolumeZoneOptionsSuffix(filter.volumeZoneOptions ?? {});
+      return !zoneSettings.rejected.includes(signature);
+    }),
+  };
   const columns = [
     ...collectScannerIndicatorColumns(query.fieldFilters),
     ...collectScannerMacdDivergenceRequests(query.fieldFilters).map((request) =>
       scannerMacdDivergenceColumn('macdDivergence', request.timeframe),
     ),
     ...collectPrecomputedSupertrendColumns(query.fieldFilters),
-    ...collectPrecomputedVolumeLevelColumns(query.fieldFilters),
+    ...collectPrecomputedVolumeLevelColumns(zoneQuery.fieldFilters, zoneSettings.served),
     ...trendlineRequests.flatMap((request) => scannerTrendlineColumns(request)),
   ];
   const technicals = await loadScannerTechnicals(
@@ -601,8 +717,8 @@ export const runScan = async (
   let strippedCandidates: ScannerRow[] | undefined;
   const candidatesWithoutLocalFilters = (): ScannerRow[] =>
     (strippedCandidates ??= filterScannerRows(rows, {
-      ...query,
-      fieldFilters: stripScannerLocalFilters(query.fieldFilters),
+      ...zoneQuery,
+      fieldFilters: stripScannerLocalFilters(zoneQuery.fieldFilters),
     }));
   const defaultSnrCandidates =
     defaultSnrRequests.length === 0 ? [] : candidatesWithoutLocalFilters();
@@ -671,7 +787,45 @@ export const runScan = async (
     warnings.push(message);
   }
 
-  const extremes = await enrichScannerCustomExtremes(db, rows, query, {
+  // A dialled zone geometry reaches a row only through the snapshot, so a row can be waiting for
+  // its first computation -- on a newly registered geometry, every row is. The ready marker is
+  // what separates that from a stock the geometry searched and found no zone on. The shipped
+  // geometry has no marker and needs none: its keys have been on every row since before this
+  // existed, so `scannerVolumeZoneReadyColumn` returns null for it and it is not counted here.
+  const zoneReadyColumns = zoneSettings.served
+    .map((request) => scannerVolumeZoneReadyColumn(request.options))
+    .filter((column): column is string => column !== null);
+  const zoneCandidates = zoneReadyColumns.length === 0 ? [] : candidatesWithoutLocalFilters();
+  const unreadyZoneRequests = zoneSettings.served.filter((request) => {
+    const column = scannerVolumeZoneReadyColumn(request.options);
+    return (
+      column !== null && zoneCandidates.some((row) => !Number.isFinite(row.technicals?.[column]))
+    );
+  });
+  const zonePending = zoneCandidates.filter((row) =>
+    zoneReadyColumns.some((column) => !Number.isFinite(row.technicals?.[column])),
+  ).length;
+  // Rows without the marker are the only evidence that a geometry's sweep has not reached the
+  // whole universe, so they are what asks for the next one.
+  await sweepPendingVolumeZoneSettings(
+    db,
+    options.venue,
+    unreadyZoneRequests,
+    options.volumeZoneSweepRetryMs,
+    { missing: zonePending, candidates: zoneCandidates.length },
+  );
+  const volumeZoneCoverage: RefineCoverage = {
+    candidates: zoneCandidates.length,
+    evaluated: zoneCandidates.length - zonePending,
+    complete: zonePending === 0,
+  };
+  if (zonePending > 0) {
+    const message = `S/R Vol zones are being calculated for these settings on ${zonePending} of ${zoneCandidates.length} candidates. Results are incomplete until the snapshot refresh finishes.`;
+    if (options.strict) throw new ScanUnavailableError(message);
+    warnings.push(message);
+  }
+
+  const extremes = await enrichScannerCustomExtremes(db, rows, zoneQuery, {
     venue: options.venue,
     maintainedIntervals: options.maintainedIntervals,
     concurrency: options.refineConcurrency,
@@ -684,7 +838,7 @@ export const runScan = async (
   // Conditions whose geometry the filter itself parameterizes -- slopes, S/R levels, trend lines,
   // Supertrend age, the MACD pivot divergence -- have no finite set of values to precompute, so
   // they are rebuilt here from the same lake the snapshot is built from.
-  const refined = await refineScannerRows(db, extremes.rows, query, {
+  const refined = await refineScannerRows(db, extremes.rows, zoneQuery, {
     venue: options.venue,
     maintainedIntervals: options.maintainedIntervals,
     concurrency: options.refineConcurrency,
@@ -700,7 +854,7 @@ export const runScan = async (
 
   const result = applyScannerQuery(
     refined.rows,
-    unpaginated ? { ...query, offset: 0, limit: Number.MAX_SAFE_INTEGER } : query,
+    unpaginated ? { ...zoneQuery, offset: 0, limit: Number.MAX_SAFE_INTEGER } : zoneQuery,
   );
   if (unpaginated && result.rows.length > options.maxRows) {
     throw new ScanValidationError(
@@ -729,14 +883,17 @@ export const runScan = async (
           ? refined.coverage
           : trendlineCoverage.candidates > 0
             ? trendlineCoverage
-            : defaultSnrCoverage.candidates > 0
-              ? defaultSnrCoverage
-              : extremes.coverage),
+            : volumeZoneCoverage.candidates > 0
+              ? volumeZoneCoverage
+              : defaultSnrCoverage.candidates > 0
+                ? defaultSnrCoverage
+                : extremes.coverage),
         complete:
           refined.coverage.complete &&
           extremes.coverage.complete &&
           defaultSnrCoverage.complete &&
-          trendlineCoverage.complete,
+          trendlineCoverage.complete &&
+          volumeZoneCoverage.complete,
       },
     },
   };

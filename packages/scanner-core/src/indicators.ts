@@ -2796,6 +2796,122 @@ export const VOLUME_SUPPORT_RESISTANCE_DEFAULTS = {
   fibWeightPercent: 30,
 } as const;
 
+/** The six settings a trader dials, in the order the chart's own Inputs dialog renders them. */
+export interface VolumeZoneOptions {
+  pivotBars: number;
+  maxLevels: number;
+  minScore: number;
+  lookbackBars: number;
+  /** Dialled as a percentage; the engine takes `fibWeight` in 0-1, so every caller divides. */
+  fibWeightPercent: number;
+  mergePercent: number;
+}
+
+/**
+ * The bounds the chart's settings dialog already enforces on these six inputs, restated once so
+ * the scanner can hold every geometry the study can.
+ *
+ * They are the composition `renderIndicator` applies before calling the engine: `sanitizePeriod`'s
+ * generic 1-500 for the four period slots, `sanitizeFloat(…, 0.01, 100)` for `percent`, and the
+ * `vwsr` branch's own `sanitizeFloat(…, 0, 100)` for `multiplier`. Matching them exactly is the
+ * point: a filter seeded from the trader's chart must never be clamped into a geometry the chart
+ * is not drawing, which is the failure the scanner's trend-line settings exist to remove.
+ *
+ * The engine's own effective ceilings are narrower and deliberately not repeated here -- it
+ * rounds and clamps `maxLevels` to 20 and `minScore` to 10 internally, and a level set's window
+ * to 20-5000 bars per timeframe. Enforcing them twice would refuse values the chart accepts.
+ *
+ * Key order is the suffix order, so a stored column key reads in the dialog's order.
+ */
+export const VOLUME_ZONE_INPUT_LIMITS = {
+  pivotBars: { min: 1, max: 500, step: 1 },
+  maxLevels: { min: 1, max: 500, step: 1 },
+  minScore: { min: 1, max: 500, step: 1 },
+  lookbackBars: { min: 1, max: 500, step: 1 },
+  fibWeightPercent: { min: 0, max: 100, step: 0.1 },
+  mergePercent: { min: 0.01, max: 100, step: 0.01 },
+} as const;
+
+export type VolumeZoneOptionKey = keyof typeof VOLUME_ZONE_INPUT_LIMITS;
+
+/** The four slots the dialog renders as whole numbers; the other two are free floats. */
+const VOLUME_ZONE_INTEGER_KEYS: readonly VolumeZoneOptionKey[] = [
+  'pivotBars',
+  'maxLevels',
+  'minScore',
+  'lookbackBars',
+];
+
+export const isVolumeZoneIntegerOption = (key: VolumeZoneOptionKey): boolean =>
+  VOLUME_ZONE_INTEGER_KEYS.includes(key);
+
+/** Total function: an absent or unreadable field falls back to the shipped default. */
+export const normalizeVolumeZoneOptions = (
+  options: Partial<VolumeZoneOptions>,
+): VolumeZoneOptions => ({
+  pivotBars: sanitizePeriod(
+    options.pivotBars,
+    VOLUME_SUPPORT_RESISTANCE_DEFAULTS.pivotBars,
+    VOLUME_ZONE_INPUT_LIMITS.pivotBars.min,
+    VOLUME_ZONE_INPUT_LIMITS.pivotBars.max,
+  ),
+  maxLevels: sanitizePeriod(
+    options.maxLevels,
+    VOLUME_SUPPORT_RESISTANCE_DEFAULTS.maxLevels,
+    VOLUME_ZONE_INPUT_LIMITS.maxLevels.min,
+    VOLUME_ZONE_INPUT_LIMITS.maxLevels.max,
+  ),
+  minScore: sanitizePeriod(
+    options.minScore,
+    VOLUME_SUPPORT_RESISTANCE_DEFAULTS.minScore,
+    VOLUME_ZONE_INPUT_LIMITS.minScore.min,
+    VOLUME_ZONE_INPUT_LIMITS.minScore.max,
+  ),
+  lookbackBars: sanitizePeriod(
+    options.lookbackBars,
+    VOLUME_SUPPORT_RESISTANCE_DEFAULTS.lookbackBars,
+    VOLUME_ZONE_INPUT_LIMITS.lookbackBars.min,
+    VOLUME_ZONE_INPUT_LIMITS.lookbackBars.max,
+  ),
+  fibWeightPercent: sanitizeFloat(
+    options.fibWeightPercent,
+    VOLUME_SUPPORT_RESISTANCE_DEFAULTS.fibWeightPercent,
+    VOLUME_ZONE_INPUT_LIMITS.fibWeightPercent.min,
+    VOLUME_ZONE_INPUT_LIMITS.fibWeightPercent.max,
+  ),
+  mergePercent: sanitizeFloat(
+    options.mergePercent,
+    VOLUME_SUPPORT_RESISTANCE_DEFAULTS.mergePercent,
+    VOLUME_ZONE_INPUT_LIMITS.mergePercent.min,
+    VOLUME_ZONE_INPUT_LIMITS.mergePercent.max,
+  ),
+});
+
+/**
+ * The `period…`/`percent`/`multiplier` slots of the `sr-volume` study, resolved into named options.
+ *
+ * This is the mapping the *scanner* reads a saved study through; the chart's own `vwsr` branch in
+ * `app/procharts/lib/indicators.ts` still writes it out inline, so the two are kept in step by the
+ * clamps in `VOLUME_ZONE_INPUT_LIMITS` being exactly the ones that branch applies, not by there
+ * being one copy. Collapsing the chart onto this function would make it one, and is the obvious
+ * next tidy -- it was left alone here because it is the chart's render path.
+ *
+ * Stored settings are sparse (resetting a study writes `{}`), so every slot falls back to the
+ * definition's own defaults before normalizing.
+ */
+export const volumeZoneOptionsFromSettings = (
+  settings: IndicatorSettings,
+  defaults: IndicatorSettings,
+): VolumeZoneOptions =>
+  normalizeVolumeZoneOptions({
+    pivotBars: settings.period ?? defaults.period,
+    maxLevels: settings.period2 ?? defaults.period2,
+    minScore: settings.period3 ?? defaults.period3,
+    lookbackBars: settings.period4 ?? defaults.period4,
+    fibWeightPercent: settings.multiplier ?? defaults.multiplier,
+    mergePercent: settings.percent ?? defaults.percent,
+  });
+
 const SR_MAX_LEVELS = 20;
 const SR_TOUCH_CAP = 5;
 const SR_REJECTION_CAP = 4;

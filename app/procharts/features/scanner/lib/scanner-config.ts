@@ -8,6 +8,7 @@ import {
   SCANNER_TARGET_LENGTHS,
   SCANNER_TARGET_LINES,
   isScannerBreakLevelField,
+  isScannerVolumeLevelField,
   isScannerTrendlineLevelField,
   isScannerMultiTimeframeLevelField,
   isScannerIndicatorField,
@@ -33,6 +34,7 @@ import {
 import type { ScannerTableColumn } from '@/lib/scannerTable';
 import { extremePeriodText, extremeSide } from './scanner-extreme-editor';
 import { showsCustomTrendlineGeometry, trendlineOptionDraft } from './scanner-trendline-editor';
+import { volumeZoneParametersSummary } from './scanner-volume-zone-editor';
 
 const FILTER_LABELS: Record<ScannerFilterField, string> = {
   price: 'Price',
@@ -1776,11 +1778,13 @@ const volumeLevelStrengthSummary = (filter: ScannerFieldFilter): string => {
 const levelParametersSummary = (filter: ScannerFieldFilter) =>
   isScannerTrendlineLevelField(filter.field)
     ? trendlineParametersSummary(filter)
-    : isScannerMultiTimeframeLevelField(filter.field)
-      ? (filter.length ?? SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT)
-      : isScannerBreakLevelField(filter.field)
-        ? pivotBarsSummary(filter)
-        : '';
+    : isScannerVolumeLevelField(filter.field)
+      ? volumeZoneParametersSummary(filter)
+      : isScannerMultiTimeframeLevelField(filter.field)
+        ? (filter.length ?? SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT)
+        : isScannerBreakLevelField(filter.field)
+          ? pivotBarsSummary(filter)
+          : '';
 
 /** "and higher than 10 bars ago", "and up 2%–5% over 10 bars" — the chip's second half. */
 const slopeSummary = (filter: ScannerFieldFilter): string => {

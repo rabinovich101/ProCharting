@@ -1,8 +1,14 @@
 import {
   AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
   AUTOMATIC_TREND_LINE_INPUT_LIMITS,
+  VOLUME_SUPPORT_RESISTANCE_DEFAULTS,
+  VOLUME_ZONE_INPUT_LIMITS,
+  isVolumeZoneIntegerOption,
   normalizeAutomaticTrendLineOptions,
+  normalizeVolumeZoneOptions,
   type AutomaticTrendLineOptions,
+  type VolumeZoneOptionKey,
+  type VolumeZoneOptions,
 } from './indicators.ts';
 import { SCANNER_INDEXES, isScannerIndexId, type ScannerIndexId } from './indexes.ts';
 import { SNR_DEFAULT_PERIOD, SNR_TIMEFRAMES } from './multi-timeframe-support-resistance.ts';
@@ -1381,23 +1387,102 @@ export const scannerVolumeLevelStrengthFloor = (filter: ScannerFieldFilter): num
  * no timeframe for the key to name -- which is the whole point: the answer no longer depends on
  * what timeframe the caller is looking at.
  */
-export const scannerVolumeZoneColumn = (field: ScannerVolumeLevelField): string =>
-  field === 'srVolumeResistanceDistance' ? 'SRVZR' : 'SRVZS';
+const SCANNER_VOLUME_ZONE_OPTION_KEYS = Object.keys(VOLUME_ZONE_INPUT_LIMITS) as VolumeZoneOptionKey[];
 
-export const scannerVolumeZoneScoreColumn = (field: ScannerVolumeLevelField): string =>
-  `${scannerVolumeZoneColumn(field)}.score`;
+/**
+ * Reject malformed geometry instead of silently screening something else.
+ *
+ * Absent is legal and means the shipped geometry, which is what the bare `SRVZS`/`SRVZR` keys
+ * hold. The fixed-point test at the end is what enforces the rounding rules without restating
+ * them: a value normalize would have changed is refused rather than quietly changed.
+ */
+export const parseScannerVolumeZoneOptions = (value: unknown): VolumeZoneOptions | null => {
+  if (value === undefined) return normalizeVolumeZoneOptions({});
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const options = value as Record<string, unknown>;
+  for (const key of Object.keys(options)) {
+    if (!SCANNER_VOLUME_ZONE_OPTION_KEYS.includes(key as VolumeZoneOptionKey)) return null;
+    const setting = options[key];
+    const limits = VOLUME_ZONE_INPUT_LIMITS[key as VolumeZoneOptionKey];
+    if (typeof setting !== 'number' || !Number.isFinite(setting)) return null;
+    if (setting < limits.min || setting > limits.max) return null;
+    if (isVolumeZoneIntegerOption(key as VolumeZoneOptionKey) && !Number.isInteger(setting)) {
+      return null;
+    }
+  }
+  const requested = { ...VOLUME_SUPPORT_RESISTANCE_DEFAULTS, ...options };
+  const normalized = normalizeVolumeZoneOptions(requested);
+  return SCANNER_VOLUME_ZONE_OPTION_KEYS.every((key) => requested[key] === normalized[key])
+    ? normalized
+    : null;
+};
+
+/**
+ * The settings signature a zone's column keys carry.
+ *
+ * Empty for the shipped geometry, which is the whole reason every row, saved scan and saved sort
+ * written before adjustable zones keeps working: the bare `SRVZS`/`SRVZR` keys are the default
+ * set's keys. A dialled geometry reads `@20:8:2:300:30:3.31`, in the dialog's own order.
+ */
+export const scannerVolumeZoneOptionsSuffix = (
+  options: Partial<VolumeZoneOptions> = {},
+): string => {
+  const normalized = normalizeVolumeZoneOptions(options);
+  if (
+    SCANNER_VOLUME_ZONE_OPTION_KEYS.every(
+      (key) => normalized[key] === VOLUME_SUPPORT_RESISTANCE_DEFAULTS[key],
+    )
+  ) return '';
+  return `@${SCANNER_VOLUME_ZONE_OPTION_KEYS.map((key) => normalized[key]).join(':')}`;
+};
+
+export const scannerVolumeZoneColumn = (
+  field: ScannerVolumeLevelField,
+  options?: Partial<VolumeZoneOptions>,
+): string =>
+  `${field === 'srVolumeResistanceDistance' ? 'SRVZR' : 'SRVZS'}${scannerVolumeZoneOptionsSuffix(options)}`;
+
+export const scannerVolumeZoneScoreColumn = (
+  field: ScannerVolumeLevelField,
+  options?: Partial<VolumeZoneOptions>,
+): string => `${scannerVolumeZoneColumn(field, options)}.score`;
 
 /** Bitmask of the timeframes that found the zone, so the table can show which ones agreed. */
-export const scannerVolumeZoneTierColumn = (field: ScannerVolumeLevelField): string =>
-  `${scannerVolumeZoneColumn(field)}.tiers`;
+export const scannerVolumeZoneTierColumn = (
+  field: ScannerVolumeLevelField,
+  options?: Partial<VolumeZoneOptions>,
+): string => `${scannerVolumeZoneColumn(field, options)}.tiers`;
+
+/**
+ * Written for a dialled geometry only, and the difference between "searched, no zone on this
+ * side" and "this geometry has not been computed for this symbol yet".
+ *
+ * A newly registered set has values on no row at all until its sweep lands, and without a marker
+ * the filter would be valid, well-formed and silently matching nobody -- the defect this project
+ * has now shipped three times. The shipped geometry writes no marker because it needs none: its
+ * keys have been on every row since before this existed, and adding one would change the pinned
+ * snapshot key set and force a version bump, which is a planned outage rather than a rolling
+ * change.
+ */
+export const scannerVolumeZoneReadyColumn = (
+  options?: Partial<VolumeZoneOptions>,
+): string | null => {
+  const suffix = scannerVolumeZoneOptionsSuffix(options);
+  return suffix === '' ? null : `SRVZOK${suffix}`;
+};
 
 /** Every zone key a scan may read. Both sides, price, strength and confirming timeframes. */
-export const scannerVolumeZoneColumns = (): string[] =>
-  SCANNER_VOLUME_LEVEL_FIELDS.flatMap((field) => [
-    scannerVolumeZoneColumn(field),
-    scannerVolumeZoneScoreColumn(field),
-    scannerVolumeZoneTierColumn(field),
-  ]);
+export const scannerVolumeZoneColumns = (options?: Partial<VolumeZoneOptions>): string[] => {
+  const ready = scannerVolumeZoneReadyColumn(options);
+  return [
+    ...(ready === null ? [] : [ready]),
+    ...SCANNER_VOLUME_LEVEL_FIELDS.flatMap((field) => [
+      scannerVolumeZoneColumn(field, options),
+      scannerVolumeZoneScoreColumn(field, options),
+      scannerVolumeZoneTierColumn(field, options),
+    ]),
+  ];
+};
 
 /** `807` reads as `8 DWM`; a value no zone produced reads as nothing. */
 export const formatScannerVolumeLevelStrength = (strength: number): string | undefined => {
@@ -1856,6 +1941,8 @@ export interface ScannerFieldFilter {
   minStrength?: string;
   /** Auto Trend Lines calculation settings, shared with the chart indicator. */
   trendlineOptions?: Partial<AutomaticTrendLineOptions>;
+  /** S/R Vol zone calculation settings, shared with the chart's `sr-volume` study. */
+  volumeZoneOptions?: Partial<VolumeZoneOptions>;
   /** Selected output plot for a multi-line source indicator. */
   line?: string;
   /** What a comparable indicator is measured against. Defaults to the typed `value`. */
@@ -1896,6 +1983,14 @@ export interface ScannerLevelRequest {
 /** The minimum tier a query reads; the snapshot carries every tier, so this only sizes the read. */
 export interface ScannerVolumeLevelRequest {
   timeframe: ScannerVolumeLevelTier;
+}
+
+/**
+ * One zone geometry a scan reads. Unlike the level request it has no timeframe, because a zone is
+ * merged from all three at once -- the geometry is the only thing that distinguishes two answers.
+ */
+export interface ScannerVolumeZoneRequest {
+  options?: VolumeZoneOptions;
 }
 
 export interface ScannerMultiTimeframeLevelRequest {
@@ -2137,6 +2232,13 @@ export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean 
   if (isScannerCrossField(filter.field)) {
     return SCANNER_CROSS_DIRECTIONS.includes(filter.value as ScannerCrossDirection);
   }
+  // Geometry that no longer parses stops the chip screening rather than screening something else.
+  if (
+    isScannerVolumeLevelField(filter.field) &&
+    parseScannerVolumeZoneOptions(filter.volumeZoneOptions) === null
+  ) {
+    return false;
+  }
   if (isScannerTrendlineLevelField(filter.field)) {
     if (parseScannerTrendlineOptions(filter.trendlineOptions) === null) return false;
     if (isScannerCrossOperator(filter.operator) || filter.operator === 'touches') return true;
@@ -2263,6 +2365,31 @@ export const collectScannerVolumeLevelRequests = (
   )
     ? [{ timeframe: SCANNER_DEFAULT_VOLUME_LEVEL_TIER }]
     : [];
+
+/**
+ * One request per distinct zone geometry the active chips name, whichever side asked for it.
+ *
+ * Both sides come out of the same zone set, so a resistance chip and a support chip on the same
+ * settings are one piece of work; two different settings are two. Deduped by signature, which is
+ * also the string the stored keys carry.
+ */
+export const collectScannerVolumeZoneRequests = (
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+): ScannerVolumeZoneRequest[] => {
+  const requests = new Map<string, ScannerVolumeZoneRequest>();
+  for (const filter of fieldFilters) {
+    if (!isScannerVolumeLevelField(filter.field) || !isScannerLevelFilterActive(filter)) continue;
+    const options = parseScannerVolumeZoneOptions(filter.volumeZoneOptions);
+    if (options === null) continue;
+    const signature = scannerVolumeZoneOptionsSuffix(options);
+    // The shipped geometry names the bare keys, which every row already carries, so it registers
+    // nothing and is stored as an absent `options` the way an absent filter key reads.
+    if (!requests.has(signature)) {
+      requests.set(signature, signature === '' ? {} : { options });
+    }
+  }
+  return [...requests.values()];
+};
 
 /** One shared calculation per lookback and source timeframe, regardless of the selected side. */
 export const collectScannerMultiTimeframeLevelRequests = (
@@ -2472,18 +2599,25 @@ export const resolveScannerVolumeLevel = (
 ): ScannerVolumeLevel | undefined => {
   if (!isScannerVolumeLevelField(filter.field)) return undefined;
   const floor = scannerVolumeLevelStrengthFloor(filter);
-  const zonePrice = row.technicals?.[scannerVolumeZoneColumn(filter.field)];
+  const options = filter.volumeZoneOptions;
+  const zonePrice = row.technicals?.[scannerVolumeZoneColumn(filter.field, options)];
   if (typeof zonePrice === 'number' && Number.isFinite(zonePrice)) {
-    const zoneScore = row.technicals?.[scannerVolumeZoneScoreColumn(filter.field)];
+    const zoneScore = row.technicals?.[scannerVolumeZoneScoreColumn(filter.field, options)];
     const score = typeof zoneScore === 'number' && Number.isFinite(zoneScore) ? zoneScore : undefined;
     if (score !== undefined && score < floor) return undefined;
-    const mask = row.technicals?.[scannerVolumeZoneTierColumn(filter.field)];
+    const mask = row.technicals?.[scannerVolumeZoneTierColumn(filter.field, options)];
     return {
       price: zonePrice,
       tiers: typeof mask === 'number' ? scannerVolumeLevelTiersFromMask(mask) : [],
       ...(score === undefined ? {} : { score }),
     };
   }
+
+  // A dialled geometry answers from its own keys or not at all. Its ready marker is what
+  // distinguishes "this geometry found no zone on this side" from "the sweep has not reached this
+  // symbol yet", and neither case may fall through: the per-tier keys below hold the shipped
+  // geometry's levels, so quoting them here would answer a question nobody asked.
+  if (scannerVolumeZoneReadyColumn(options) !== null) return undefined;
 
   // Only a row written before the rework may answer from the per-tier keys, and a row carrying
   // either zone is not one -- it is a current row whose engine found no zone on this side, and
@@ -2891,6 +3025,11 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
     !(isScannerVolumeLevelField(field) && isScannerVolumeLevelStrength(candidate.minStrength))
   )
     return false;
+  if (
+    candidate.volumeZoneOptions !== undefined &&
+    (!isScannerVolumeLevelField(field) ||
+      parseScannerVolumeZoneOptions(candidate.volumeZoneOptions) === null)
+  ) return false;
   if (candidate.operator === 'near' || candidate.operator === 'touches') {
     if (!isScannerTrendlineLevelField(field) || candidate.valueTo !== undefined) return false;
     if (candidate.operator === 'near' && candidate.value?.trim()) {

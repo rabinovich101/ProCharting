@@ -25,6 +25,10 @@ import { CancellableSleep } from './cancellable-sleep.ts';
 import type { Interval, Venue } from './intervals.ts';
 import { computeSeriesMetrics, type SeriesMetrics } from './metrics.ts';
 import { loadTrendlineSettingSets, type TrendlineSettingSet } from './trendline-settings.ts';
+import {
+  loadVolumeZoneSettingSets,
+  type VolumeZoneSettingSet,
+} from './volume-zone-settings.ts';
 
 export interface SnapshotWorkerOptions {
   intervals: readonly string[];
@@ -99,9 +103,15 @@ export const drainSnapshotQueue = async (
   // Trend-line settings are read once per group, not per series: the registry is small and the
   // answer is the same for every symbol of one venue/interval.
   const trendlineSets = new Map<string, TrendlineSettingSet[]>();
+  // Zone geometries have no interval -- they are written on the daily row only -- so they are read
+  // once per venue rather than once per group.
+  const zoneSets = new Map<string, VolumeZoneSettingSet[]>();
   for (const [id, group] of groups) {
     revisions.set(id, await selectCandleRevision(db, group.venue, group.interval));
     trendlineSets.set(id, await loadTrendlineSettingSets(db, group.venue, group.interval));
+    if (!zoneSets.has(group.venue)) {
+      zoneSets.set(group.venue, await loadVolumeZoneSettingSets(db, group.venue));
+    }
   }
 
   const done: ClaimedSeries[] = [];
@@ -170,9 +180,16 @@ export const drainSnapshotQueue = async (
           // The S/R Vol tiers read the same complete daily tail: the weekly and monthly level
           // sets are aggregated from it, and a monthly pivot needs years the base window lacks.
           Object.assign(metrics.values, scannerVolumeLevelSnapshotValues(entry.candles));
-          // The merged zones the filters actually read. The per-tier keys above stay so a reader
-          // on an older compatible row still answers while the rebuild enriches the universe.
-          Object.assign(metrics.values, scannerVolumeZoneSnapshotValues(entry.candles));
+          // The merged zones the filters actually read, in the shipped geometry and in every
+          // geometry a scan has registered. The per-tier keys above stay so a reader on an older
+          // compatible row still answers while the rebuild enriches the universe.
+          Object.assign(
+            metrics.values,
+            scannerVolumeZoneSnapshotValues(
+              entry.candles,
+              (zoneSets.get(unit.venue) ?? []).map((set) => set.options),
+            ),
+          );
         }
         // Auto trend lines, for every settings set a scan has registered. They live here rather
         // than in `computeSeriesMetrics` because each set reads its own window out of the tail

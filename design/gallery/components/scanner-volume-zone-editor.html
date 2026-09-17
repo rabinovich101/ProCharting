@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Scanner S/R Vol settings — ProCharting DS</title>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../tokens.css" />
+  <link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header"><div><span class="crumb">Workbench</span><h1>Scanner S/R Vol settings</h1></div><button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button></header>
+  <section class="spec-section">
+    <h2>A strength floor above, the study's own geometry inside</h2>
+    <p class="spec-note">The zone filter keeps the editor every non-trend-line filter uses. <strong>Min strength</strong> sits in the parameters row and decides which symbols answer; <strong>S/R Vol settings</strong> is a disclosure inside <strong>Adjust condition</strong> holding the six inputs the chart's own study dialog holds, in its order. Change a value or expand the settings in either interactive example.</p>
+    <div class="pc-scanner-extreme-gallery"><form class="pc-scanner-filter-panel" role="dialog" aria-label="Distance to support (S/R Vol) % filter" data-extreme-editor data-zone-editor data-side="support" data-static="false" style="position: static">
+  <div class="pc-scanner-filter-panel-head"><button type="button" aria-label="Back to preset conditions">←</button><div class="pc-scanner-trendline-title"><strong>Distance to the support zone</strong><small>S/R Vol</small></div><button type="button" aria-label="Close filters">×</button></div>
+  <div class="pc-scanner-extreme-body">
+    <div class="pc-scanner-filter-parameters" aria-label="S/R Vol parameters">
+      <label class="pc-scanner-filter-parameter"><span>Min strength</span><select aria-label="Min strength" name="minStrength"><option value="1" selected>Any zone</option><option value="2">2 or stronger</option><option value="5">5 or stronger (above average)</option><option value="8">8 or stronger (strong)</option><option value="10">10 only (strongest)</option></select></label>
+    </div>
+    <label class="pc-scanner-extreme-field"><span>Condition</span><select aria-label="Condition" name="condition"><option value="between" selected>Between</option><option value="gt">Greater than</option><option value="gte">At least</option><option value="lt">Less than</option><option value="lte">At most</option><option value="eq">Equal to</option></select></label>
+    <div data-condition-values class="pc-scanner-extreme-range">
+      <label class="pc-scanner-extreme-field"><span data-value-caption>From</span><div class="pc-scanner-filter-value"><input aria-label="Percentage" name="value" type="number" value="0" step="0.1" /><span aria-hidden="true">%</span></div></label>
+      <label class="pc-scanner-extreme-field" data-range-end><span>To</span><div class="pc-scanner-filter-value"><input aria-label="To" name="valueTo" type="number" value="1" step="0.1" /><span aria-hidden="true">%</span></div></label>
+    </div>
+    <p class="pc-scanner-extreme-hint" data-condition-hint>Distance from the last price to the <strong>strongest</strong> support zone below the last bar — not the nearest one. Positive means the zone is still ahead; negative means price already crossed it.</p>
+    <details class="pc-scanner-trendline-settings">
+      <summary>S/R Vol settings <span class="pc-scanner-trendline-status" data-settings-status>Defaults</span></summary>
+      <div class="pc-scanner-trendline-grid"><label class="pc-scanner-extreme-field"><span>Pivot lookback bars</span><input aria-label="Pivot lookback bars" name="pivotBars" type="number" min="1" max="500" step="1" value="20" /></label>
+<label class="pc-scanner-extreme-field"><span>Max zones</span><input aria-label="Max zones" name="maxLevels" type="number" min="1" max="500" step="1" value="8" /></label>
+<label class="pc-scanner-extreme-field"><span>Min strength</span><input aria-label="Min strength" name="minScore" type="number" min="1" max="500" step="1" value="2" /></label>
+<label class="pc-scanner-extreme-field"><span>History bars per timeframe</span><input aria-label="History bars per timeframe" name="lookbackBars" type="number" min="1" max="500" step="1" value="300" /></label>
+<label class="pc-scanner-extreme-field"><span>Fib confirmation %</span><input aria-label="Fib confirmation %" name="fibWeightPercent" type="number" min="0" max="100" step="0.1" value="30" /></label>
+<label class="pc-scanner-extreme-field"><span>Merge distance %</span><input aria-label="Merge distance %" name="mergePercent" type="number" min="0.01" max="100" step="0.01" value="3.31" /></label></div>
+      <p class="pc-scanner-extreme-hint">History is counted in each timeframe's own bars, so 300 is 300 daily, 300 weekly and 300 monthly bars of the same daily history. <strong>Min strength</strong> here prunes the zones the study keeps; the one above screens which symbols answer.</p>
+      <button type="button" class="pc-scanner-filter-option" data-reset>Reset defaults</button>
+    </details>
+    <p class="pc-scanner-extreme-error" role="alert" id="zone-default-error" data-error hidden></p>
+    <div class="pc-scanner-extreme-actions"><button type="submit">Apply</button></div>
+  </div>
+</form><form class="pc-scanner-filter-panel" role="dialog" aria-label="Distance to resistance (S/R Vol) % filter, custom settings" data-extreme-editor data-zone-editor data-side="resistance" data-static="false" style="position: static">
+  <div class="pc-scanner-filter-panel-head"><button type="button" aria-label="Back to preset conditions">←</button><div class="pc-scanner-trendline-title"><strong>Distance to the resistance zone</strong><small>S/R Vol</small></div><button type="button" aria-label="Close filters">×</button></div>
+  <div class="pc-scanner-extreme-body">
+    <div class="pc-scanner-filter-parameters" aria-label="S/R Vol parameters">
+      <label class="pc-scanner-filter-parameter"><span>Min strength</span><select aria-label="Min strength" name="minStrength"><option value="1">Any zone</option><option value="2">2 or stronger</option><option value="5">5 or stronger (above average)</option><option value="8" selected>8 or stronger (strong)</option><option value="10">10 only (strongest)</option></select></label>
+    </div>
+    <label class="pc-scanner-extreme-field"><span>Condition</span><select aria-label="Condition" name="condition"><option value="between">Between</option><option value="gt" selected>Greater than</option><option value="gte">At least</option><option value="lt">Less than</option><option value="lte">At most</option><option value="eq">Equal to</option></select></label>
+    <div data-condition-values class="pc-scanner-extreme-range is-single">
+      <label class="pc-scanner-extreme-field"><span data-value-caption>Value</span><div class="pc-scanner-filter-value"><input aria-label="Percentage" name="value" type="number" value="0" step="0.1" /><span aria-hidden="true">%</span></div></label>
+      <label class="pc-scanner-extreme-field" data-range-end hidden><span>To</span><div class="pc-scanner-filter-value"><input aria-label="To" name="valueTo" type="number" value="3" step="0.1" /><span aria-hidden="true">%</span></div></label>
+    </div>
+    <p class="pc-scanner-extreme-hint" data-condition-hint>Distance from the last price to the <strong>strongest</strong> resistance zone above the last bar — not the nearest one. Positive means the zone is still ahead; negative means price already crossed it.</p>
+    <details class="pc-scanner-trendline-settings" open>
+      <summary>S/R Vol settings <span class="pc-scanner-trendline-status" data-settings-status>Defaults</span></summary>
+      <div class="pc-scanner-trendline-grid"><label class="pc-scanner-extreme-field is-focus"><span>Pivot lookback bars</span><input aria-label="Pivot lookback bars" name="pivotBars" type="number" min="1" max="500" step="1" value="10" /></label>
+<label class="pc-scanner-extreme-field"><span>Max zones</span><input aria-label="Max zones" name="maxLevels" type="number" min="1" max="500" step="1" value="8" /></label>
+<label class="pc-scanner-extreme-field"><span>Min strength</span><input aria-label="Min strength" name="minScore" type="number" min="1" max="500" step="1" value="2" /></label>
+<label class="pc-scanner-extreme-field"><span>History bars per timeframe</span><input aria-label="History bars per timeframe" name="lookbackBars" type="number" min="1" max="500" step="1" value="300" /></label>
+<label class="pc-scanner-extreme-field"><span>Fib confirmation %</span><input aria-label="Fib confirmation %" name="fibWeightPercent" type="number" min="0" max="100" step="0.1" value="30" /></label>
+<label class="pc-scanner-extreme-field"><span>Merge distance %</span><input aria-label="Merge distance %" name="mergePercent" type="number" min="0.01" max="100" step="0.01" value="0.5" /></label></div>
+      <p class="pc-scanner-extreme-hint">History is counted in each timeframe's own bars, so 300 is 300 daily, 300 weekly and 300 monthly bars of the same daily history. <strong>Min strength</strong> here prunes the zones the study keeps; the one above screens which symbols answer.</p>
+      <button type="button" class="pc-scanner-filter-option is-hover" data-reset>Reset defaults</button>
+    </details>
+    <p class="pc-scanner-extreme-error" role="alert" id="zone-custom-error" data-error hidden></p>
+    <div class="pc-scanner-extreme-actions"><button type="submit">Apply</button></div>
+  </div>
+</form><form class="pc-scanner-filter-panel" role="dialog" aria-label="Invalid S/R Vol settings" data-extreme-editor data-zone-editor data-side="support" data-static="true" style="position: static">
+  <div class="pc-scanner-filter-panel-head"><button type="button" aria-label="Back to preset conditions">←</button><div class="pc-scanner-trendline-title"><strong>Distance to the support zone</strong><small>S/R Vol</small></div><button type="button" aria-label="Close filters">×</button></div>
+  <div class="pc-scanner-extreme-body">
+    <div class="pc-scanner-filter-parameters" aria-label="S/R Vol parameters">
+      <label class="pc-scanner-filter-parameter"><span>Min strength</span><select aria-label="Min strength" name="minStrength"><option value="1" selected>Any zone</option><option value="2">2 or stronger</option><option value="5">5 or stronger (above average)</option><option value="8">8 or stronger (strong)</option><option value="10">10 only (strongest)</option></select></label>
+    </div>
+    <label class="pc-scanner-extreme-field"><span>Condition</span><select aria-label="Condition" name="condition"><option value="between" selected>Between</option><option value="gt">Greater than</option><option value="gte">At least</option><option value="lt">Less than</option><option value="lte">At most</option><option value="eq">Equal to</option></select></label>
+    <div data-condition-values class="pc-scanner-extreme-range">
+      <label class="pc-scanner-extreme-field"><span data-value-caption>From</span><div class="pc-scanner-filter-value"><input aria-label="Percentage" name="value" type="number" value="0" step="0.1" /><span aria-hidden="true">%</span></div></label>
+      <label class="pc-scanner-extreme-field" data-range-end><span>To</span><div class="pc-scanner-filter-value"><input aria-label="To" name="valueTo" type="number" value="2" step="0.1" /><span aria-hidden="true">%</span></div></label>
+    </div>
+    <p class="pc-scanner-extreme-hint" data-condition-hint>Distance from the last price to the <strong>strongest</strong> support zone below the last bar — not the nearest one. Positive means the zone is still ahead; negative means price already crossed it.</p>
+    <details class="pc-scanner-trendline-settings" open>
+      <summary class="is-focus">S/R Vol settings <span class="pc-scanner-trendline-status" data-settings-status>Custom</span></summary>
+      <div class="pc-scanner-trendline-grid"><label class="pc-scanner-extreme-field"><span>Pivot lookback bars</span><input aria-label="Pivot lookback bars" name="pivotBars" type="number" min="1" max="500" step="1" value="20" /></label>
+<label class="pc-scanner-extreme-field"><span>Max zones</span><input aria-label="Max zones" name="maxLevels" type="number" min="1" max="500" step="1" value="8" /></label>
+<label class="pc-scanner-extreme-field"><span>Min strength</span><input aria-label="Min strength" name="minScore" type="number" min="1" max="500" step="1" value="2" /></label>
+<label class="pc-scanner-extreme-field"><span>History bars per timeframe</span><input aria-label="History bars per timeframe" name="lookbackBars" type="number" min="1" max="500" step="1" value="300" /></label>
+<label class="pc-scanner-extreme-field"><span>Fib confirmation %</span><input aria-label="Fib confirmation %" name="fibWeightPercent" type="number" min="0" max="100" step="0.1" value="30" /></label>
+<label class="pc-scanner-extreme-field is-invalid"><span>Merge distance %</span><input aria-label="Merge distance %" name="mergePercent" type="number" min="0.01" max="100" step="0.01" value="0" aria-invalid="true" aria-describedby="zone-invalid-error" /></label></div>
+      <p class="pc-scanner-extreme-hint">History is counted in each timeframe's own bars, so 300 is 300 daily, 300 weekly and 300 monthly bars of the same daily history. <strong>Min strength</strong> here prunes the zones the study keeps; the one above screens which symbols answer.</p>
+      <button type="button" class="pc-scanner-filter-option" data-reset>Reset defaults</button>
+    </details>
+    <p class="pc-scanner-extreme-error" role="alert" id="zone-invalid-error" data-error>Merge distance %: enter a number from 0.01 to 100.</p>
+    <div class="pc-scanner-extreme-actions"><button type="submit" class="is-disabled" disabled>Apply</button></div>
+  </div>
+</form></div>
+  </section>
+  <section class="spec-section">
+    <h2>Quick conditions and a clear path to settings</h2>
+    <div class="pc-scanner-filter-panel" role="dialog" aria-label="S/R Vol quick conditions" style="position: static">
+      <div class="pc-scanner-filter-panel-head"><strong>S/R Vol</strong><button type="button" aria-label="Close quick conditions">×</button></div>
+      <button class="pc-scanner-filter-option is-selected" type="button" aria-pressed="true">Within 1% of the zone <span class="pc-scanner-filter-option-check" aria-hidden="true">✓</span></button>
+      <button class="pc-scanner-filter-option is-hover" type="button">Near the zone within 1%</button>
+      <button class="pc-scanner-filter-option" type="button">Near the zone within 2%</button>
+      <button class="pc-scanner-filter-option" type="button">Within 2% of the zone</button>
+      <button class="pc-scanner-filter-option" type="button">Just crossed the zone</button>
+      <button class="pc-scanner-filter-option" type="button">Has not reached it</button>
+      <button class="pc-scanner-filter-option is-focus" type="button" onclick="document.querySelector('[data-zone-editor]').scrollIntoView({block: 'start'})">Adjust condition</button>
+    </div>
+    <p class="spec-note">The one-tap list keeps the existing menu recipe and the parameters row above it. A one-tap condition carries whatever geometry the editor is holding, so the settings reached through <strong>Adjust condition</strong> apply to both paths.</p>
+  </section>
+  <section class="spec-section">
+    <h2>Applied summaries</h2>
+    <div class="pc-scanner-filter-applied">
+      <div class="pc-scanner-filter-chip"><button type="button" data-applied-summary>Distance to support (S/R Vol) % · 0% to 1%</button><button type="button" aria-label="Remove support zone filter">×</button></div>
+      <div class="pc-scanner-filter-chip is-hover"><button type="button">Distance to support (S/R Vol) % ≥5 · 0% to 2% · custom settings</button><button type="button" aria-label="Remove support zone filter">×</button></div>
+      <div class="pc-scanner-filter-chip is-focus"><button type="button">Distance to resistance (S/R Vol) % · &gt; 0%</button><button type="button" aria-label="Remove resistance zone filter">×</button></div>
+    </div>
+    <p class="spec-note">A chip states the strength floor it screens on and adds <strong>custom settings</strong> when its geometry is not the one this screen opened it with. The geometry itself is read by reopening the chip, which lands on the settings rather than the one-tap list.</p>
+  </section>
+  <script>
+    // What /scanner opens a new zone filter on when the chart has no S/R Vol study to read.
+    // Not the study's own defaults (10/8/1/300/30/0.5), which stay the server's baseline for a
+    // filter that stores no geometry and keep the bare SRVZS/SRVZR snapshot keys.
+    const defaults = { pivotBars: 20, maxLevels: 8, minScore: 2, lookbackBars: 300, fibWeightPercent: 30, mergePercent: 3.31 };
+    const captions = { pivotBars: 'Pivot lookback bars', maxLevels: 'Max zones', minScore: 'Min strength', lookbackBars: 'History bars per timeframe', fibWeightPercent: 'Fib confirmation %', mergePercent: 'Merge distance %' };
+    document.querySelectorAll('[data-zone-editor]').forEach((form) => {
+      if (form.dataset.static === 'true') return;
+      const field = (name) => form.elements.namedItem(name);
+      const update = () => {
+        const condition = field('condition').value;
+        const side = form.dataset.side;
+        const between = condition === 'between';
+        const value = Number(field('value').value);
+        form.querySelector('[data-condition-values]').classList.toggle('is-single', !between);
+        form.querySelector('[data-range-end]').hidden = !between;
+        form.querySelector('[data-value-caption]').textContent = between ? 'From' : 'Value';
+        // "Custom" is measured against what Reset defaults restores, so a filter opened on the
+        // trader's own chart study is not labelled custom before anybody has touched it.
+        const custom = Object.keys(defaults).some((key) => Number(field(key).value) !== defaults[key]);
+        form.querySelector('[data-settings-status]').textContent = custom ? 'Custom' : 'Defaults';
+        let error = '';
+        form.querySelectorAll('.pc-scanner-trendline-grid input').forEach((input) => {
+          input.closest('.pc-scanner-extreme-field').classList.remove('is-invalid');
+          input.removeAttribute('aria-invalid');
+        });
+        const invalid = [...form.querySelectorAll('.pc-scanner-trendline-grid input')].find((input) => !input.value.trim() || !input.validity.valid);
+        if (invalid) {
+          error = captions[invalid.name] + ': enter a number from ' + invalid.min + ' to ' + invalid.max + '.';
+          invalid.closest('.pc-scanner-extreme-field').classList.add('is-invalid');
+          invalid.setAttribute('aria-invalid', 'true');
+        } else if (!field('value').value.trim() || !Number.isFinite(value)) error = 'Enter a percentage.';
+        else if (between && (!field('valueTo').value.trim() || Number(field('valueTo').value) < value)) error = 'From must be less than or equal to To.';
+        const errorNode = form.querySelector('[data-error]');
+        errorNode.textContent = error;
+        errorNode.hidden = !error;
+        form.querySelector('[type="submit"]').disabled = Boolean(error);
+        return !error;
+      };
+      form.addEventListener('input', update);
+      form.addEventListener('change', update);
+      form.querySelector('[data-reset]').addEventListener('click', () => {
+        Object.entries(defaults).forEach(([key, value]) => { field(key).value = value; });
+        update();
+      });
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (!update()) return;
+        const side = form.dataset.side;
+        const floor = Number(field('minStrength').value);
+        const condition = field('condition').value;
+        const custom = form.querySelector('[data-settings-status]').textContent === 'Custom';
+        document.querySelector('[data-applied-summary]').textContent =
+          'Distance to ' + side + ' (S/R Vol) %' + (floor > 1 ? ' ≥' + floor : '') + ' · ' +
+          (condition === 'between' ? field('value').value + '% to ' + field('valueTo').value + '%' : field('condition').selectedOptions[0].textContent.toLowerCase() + ' ' + field('value').value + '%') +
+          (custom ? ' · custom settings' : '');
+      });
+      update();
+    });
+  </script>
+  <script src="../preview.js"></script>
+</body>
+</html>
