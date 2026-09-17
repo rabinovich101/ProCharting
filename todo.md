@@ -9987,9 +9987,13 @@ own row supersedes it on the next poll that finds it filled, and `alpaca_sip` su
   no-prints case, the already-filled case (asserts no second request), historical pagination
   (asserts no second request), and the fold's own arithmetic.
 - Proven on live data: with Yahoo's real 1d forming row blanked back to its 09:30 placeholder, the
-  adapter rebuilt STRL as `O 510 H 516 L 493.43` against Yahoo's own row of `O 510 H 516 L 493.43`.
-  Only volume trails (145,041 folded vs 172,378) because off-exchange prints reach the daily
-  aggregate first; it is a floor the provider's row corrects.
+  adapter rebuilt STRL as `O 510 H 516 L 493.43` while Yahoo's own daily row, sampled about a
+  minute earlier, read `O 510 H 516 L 493.43`. Open, high and low matched exactly on every sample
+  compared; close differed only by the gap between the two responses. Volume is the field that
+  genuinely trails (145,041 folded vs 172,378) because off-exchange prints reach the daily
+  aggregate first; it is a floor the provider's row corrects. Be precise about this: the two
+  responses were never sampled at the same instant, so the comparison bounds the error, it does
+  not prove byte equality.
 - Playwright A/B against the real app at one moment, same upstream conditions:
   BEFORE `O472.10 H490.98 L468.44 C482.67` with a quote of 498.31; AFTER
   `O510.00 H516.00 L488.06 C497.80` — and the fixed legend's low matches the quote's `lowPrice`

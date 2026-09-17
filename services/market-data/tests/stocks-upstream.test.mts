@@ -2767,3 +2767,29 @@ test("a rate-limited minute feed cannot spend the caller's live-tail budget", as
     Date.now = originalNow;
   }
 });
+
+test('the rebuild stops at the closing bell and hands the key back to the provider', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const requested: string[] = [];
+  globalThis.fetch = (async (input) => {
+    requested.push(new URL(String(input)).searchParams.get('interval') ?? '');
+    return new Response(JSON.stringify(dailyPayloadWithNullFormingRow()), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    // One second past 16:00 New York the session is no longer running, so the row is the
+    // provider's to fill. Its settled value supersedes any bar folded earlier under the
+    // same key: both carry sourceProvider 'yahoo', and the upsert accepts an equal-rank
+    // provider whose values differ (see db.ts's ON CONFLICT rule).
+    const now = SESSION_END_S * 1000 + 1_000;
+    Date.now = () => now;
+    const result = await fetchStockCandlesWithProvider('^TESTX', '1d', now - 8 * DAY, now, 300, 1_000);
+    assert.deepEqual(requested, ['1d']);
+    assert.equal(result.candles.at(-1)?.time, PREVIOUS_SESSION_S * 1000);
+    assert.equal(result.candles.at(-1)?.sourceProvider, 'yahoo');
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});

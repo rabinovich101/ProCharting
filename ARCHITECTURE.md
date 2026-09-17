@@ -2200,9 +2200,10 @@ otherwise the whole series fails closed as a possible real schedule regime. A on
   bars for that session — which exist from 09:30:00 — into the missing row, keyed at
   `currentTradingPeriod.regular.start`. It reads candles, never the quote metadata:
   `meta` carries no `regularMarketOpen`, and a bar whose open is guessed is worse
-  than no bar. The fold reproduces the row Yahoo itself publishes later (STRL at
-  14:11Z folded to `O 510.00 H 516.00 L 495.09` against a daily row of
-  `O 510.00 H 516.00 L 495.09`); only volume trails, because off-exchange prints
+  than no bar. The fold reproduces the row Yahoo itself publishes later: on every STRL
+  sample compared on 2026-09-17 the folded open, high and low matched the daily row
+  exactly, and close differed only by the seconds between the two responses. Volume is
+  the field that genuinely trails, because off-exchange prints
   reach the daily aggregate before the minute bars, so the forming bar's volume is a
   floor the provider's own row corrects. It stays a recovery, never a synthesis: it
   runs only while that session is open and only when the caller's window wants that
