@@ -9998,3 +9998,13 @@ own row supersedes it on the next poll that finds it filled, and `alpaca_sip` su
   `selectSettledCandlePrefix`, and corrects as soon as the network lands — with the lake fixed, what
   it corrects *to* is now today's bar); the hard-coded `confirmed:false` in `staleSnapshotResponse`;
   and the absent visible "unconfirmed" affordance. Each is its own change.
+
+### Follow-up, same day: bounding the recovery
+Self-review caught a regression the first commit introduced. The rebuild is the caller's *second*
+upstream request inside one 8s live-tail budget, and `fetchJson` retries three times and waits out
+Yahoo's `retry-after` — up to thirty seconds — on exactly the 429s an opening-bell herd produces.
+Without its own deadline it could spend the shared budget and take the settled history down with
+it: a best-effort enhancement turning into a regression at the one moment it exists to help. It now
+carries a 2.5s deadline of its own so that fires first, with a test that answers the minute feed
+`429 retry-after: 30` and asserts the settled rows survive inside the budget. A caller that
+genuinely aborted still gets its abort.
