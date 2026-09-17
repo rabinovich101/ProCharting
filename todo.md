@@ -9647,6 +9647,22 @@ make the re-claim observable in one session (note `intFromEnv` rejects `0`).
 A newly registered study still reports honestly: 1W said *"being calculated for 6 of 6"* **and** the
 45-row disclosure — two true statements — then went to disclosure-only once the sweep drained.
 
+**UI, in the dev app at `/scanner` against that same service.** A 1W "Near line within 2%" chip on a
+freshly registered settings set showed both notices, then, once the sweep drained and the results
+were refreshed, only *"The scanner snapshot does not maintain a 1w series for 45 of 51 candidates,
+so this condition cannot match them."* — no "Incomplete results" banner, and the footer reading
+**"All results loaded"** rather than "From a partial search", which is what it said before.
+
+`ScannerNotices` renders any non-truncation warning as a notice and keys its banner on
+`localSeries.complete`, so nothing in the app was coupled to the old phrasing; both e2e tests that
+touch coverage stub the payload through `page.route`, so neither moves.
+
+**Out of scope, but the same shape.** The `/scanner` chip defaults to the chart dialog's geometry
+(`lookbackBars: 15000`), which is above `SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS`, so by design it takes
+the per-scan path instead — and `refine.ts` there says *"Candle history is unavailable for 45 of 51
+candidates"*, counted the same way over the same daily universe. A different mechanism, not touched
+here; worth its own look.
+
 The verification study was inserted into the local `proscript_indicators` and removed afterwards
 (the registry rows went with it by cascade), so the local Community library is as it was.
 
