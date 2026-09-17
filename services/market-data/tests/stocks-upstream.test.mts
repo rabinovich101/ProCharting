@@ -2739,3 +2739,31 @@ test('an aborted minute request still aborts the caller rather than being swallo
     Date.now = originalNow;
   }
 });
+
+test("a rate-limited minute feed cannot spend the caller's live-tail budget", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const now = (SESSION_START_S + 2_400) * 1000;
+  Date.now = () => now;
+  // Yahoo answers the opening-bell herd with 429 + retry-after, which fetchJson would
+  // otherwise wait out for thirty seconds inside an eight-second budget.
+  globalThis.fetch = (async (input) =>
+    String(input).includes('interval=1m')
+      ? new Response('{"error":"rate limited"}', { status: 429, headers: { 'retry-after': '30' } })
+      : new Response(JSON.stringify(dailyPayloadWithNullFormingRow()), {
+          status: 200,
+        })) as typeof fetch;
+
+  try {
+    const startedAt = performance.now();
+    const result = await fetchStockCandlesWithProvider('^TESTX', '1d', now - 8 * DAY, now, 300, 8_000);
+    const elapsed = performance.now() - startedAt;
+    // The settled history survives, and the attempt is bounded well inside the budget.
+    assert.equal(result.candles.length, 1);
+    assert.equal(result.candles.at(-1)?.time, PREVIOUS_SESSION_S * 1000);
+    assert.ok(elapsed < 6_000, `recovery took ${Math.round(elapsed)}ms, expected under 6000ms`);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});

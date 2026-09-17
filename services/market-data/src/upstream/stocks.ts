@@ -1086,6 +1086,10 @@ export const canonicalizePeriodCandles = (
     .sort((left, right) => left.time - right.time);
 };
 
+// Bounds the forming-bar recovery well inside `liveTailFetchTimeoutMs`, which covers the
+// daily request and this one together.
+const FORMING_CANDLE_RECOVERY_TIMEOUT_MS = 2_500;
+
 /** The regular session Yahoo's own metadata says is running, in epoch milliseconds. */
 const readRegularSessionWindow = (payload: unknown): { start: number; end: number } | null => {
   const result = (payload as { chart?: { result?: unknown[] } })?.chart?.result?.[0];
@@ -1161,17 +1165,30 @@ const recoverFormingDailyCandle = async (
   url.searchParams.set('interval', '1m');
   url.searchParams.set('includePrePost', 'false');
 
+  // This is the caller's second upstream request inside one live-tail budget, and
+  // `fetchJson` will sit through Yahoo's `retry-after` -- up to thirty seconds -- on the
+  // 429s that arrive exactly when the opening bell makes this recovery matter. Its own
+  // short deadline therefore has to fire first, so a slow minute feed costs the forming
+  // bar and never the settled history that already arrived.
+  const deadline = AbortSignal.timeout(FORMING_CANDLE_RECOVERY_TIMEOUT_MS);
   try {
     const minutes = parseYahooCandles(
-      await fetchJson(url, timeoutMs, {}, true, signal),
+      await fetchJson(
+        url,
+        Math.min(timeoutMs, FORMING_CANDLE_RECOVERY_TIMEOUT_MS),
+        {},
+        true,
+        signal ? AbortSignal.any([signal, deadline]) : deadline,
+      ),
       symbol,
       '1m',
     ).filter((candle) => candle.time >= session.start && candle.time < session.end);
     return foldSessionCandles(minutes, session.start);
   } catch {
-    // A failed or malformed minute response must not cost the caller its settled
-    // history: a missing forming bar is the behaviour every caller already handles.
-    signal?.throwIfAborted();
+    // Our own bound, a transport failure or a malformed payload all just mean no forming
+    // bar, which is the behaviour every caller already handles. A caller that genuinely
+    // aborted still gets its abort.
+    if (!deadline.aborted) signal?.throwIfAborted();
     return null;
   }
 };
