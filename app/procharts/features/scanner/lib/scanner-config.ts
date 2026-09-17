@@ -27,6 +27,7 @@ import {
   type ScannerIndicatorTimeframe,
   type ScannerMacdDivergenceField,
   type ScannerMacdDivergenceSignal,
+  type ScannerProScriptSignal,
   type ScannerMovingAverageField,
   type ScannerTableView,
 } from '@/lib/scanner';
@@ -119,6 +120,7 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   rsi: 'Relative Strength Index (RSI)',
   macd: 'Moving Average Convergence Divergence (MACD)',
   macdDivergence: 'MACD Divergence',
+  proscriptSignal: 'Indicator signal',
   adx: 'Average Directional Index (ADX)',
   atr: 'Average True Range (ATR)',
   atrPercent: 'Average True Range Percent (ATR %)',
@@ -233,6 +235,12 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
     ],
   },
   {
+    // Its own group rather than a line in Technicals: what this screens is not one of the app's
+    // indicators, it is whatever the Community library happens to hold when the menu opens.
+    title: 'Indicators · Stocks',
+    fields: ['proscriptSignal'],
+  },
+  {
     title: 'Company size · Stocks',
     fields: ['marketCap', 'enterpriseValue', 'floatShares', 'sharesOutstanding', 'employees'],
   },
@@ -339,6 +347,7 @@ const FILTER_RAIL_LABELS: Partial<Record<ScannerFilterField, string>> = {
   adx: 'ADX',
   supertrend: 'Supertrend',
   macdDivergence: 'MACD Div',
+  proscriptSignal: 'Signal',
   bollingerBands: 'BB',
   donchianChannels: 'Donchian',
   keltnerChannels: 'Keltner',
@@ -1818,6 +1827,23 @@ const CROSS_DIRECTION_LABELS = {
   down: 'Crossed down',
 } as const;
 
+const PROSCRIPT_SIGNAL_LABELS: Record<ScannerProScriptSignal, string> = {
+  buy: 'Buy signal',
+  sell: 'Sell signal',
+};
+
+/**
+ * What the two sides mean, said in terms of the chart rather than of the scanner.
+ *
+ * A study declares its markers with `plotshape`, and the marker is the contract: a triangle under
+ * the bar is a buy and one over it is a sell, which is exactly what the chart paints. Saying so
+ * here is what stops the filter looking as though it knows what a series called `buy_signal` means.
+ */
+const PROSCRIPT_SIGNAL_HINT =
+  'Matches stocks where the chosen Community indicator drew that marker inside the window \u2014 a ' +
+  'triangle below the bar is a buy, one above it is a sell. The window counts calendar days back ' +
+  'from the last session, whichever timeframe the signal is read on.';
+
 const MACD_DIVERGENCE_SIGNAL_LABELS: Record<ScannerMacdDivergenceSignal, string> = {
   buy: 'Buy signal now',
   sell: 'Sell signal now',
@@ -1924,6 +1950,8 @@ export {
   filterFieldMatchesSearch,
   MACD_DIVERGENCE_HINTS,
   MACD_DIVERGENCE_SIGNAL_LABELS,
+  PROSCRIPT_SIGNAL_HINT,
+  PROSCRIPT_SIGNAL_LABELS,
   NUMERIC_FILTERS,
   PRICE_TARGETS,
   SLOPE_OPERATOR_LABELS,

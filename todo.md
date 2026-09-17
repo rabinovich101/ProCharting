@@ -9402,3 +9402,158 @@ collapses to one line and 0 of 10 labels truncate. Before/after captures in
 render was not photographed: it needs a US stock inside pre/post hours, which a local crypto
 chart cannot produce. The Data window next door still has full-ink labels and no band — the
 same drift this pass fixed here, left alone because it is a different widget.
+
+# 2026-09-17 — Scanner: a Buy/Sell filter for the "Boris Roitbreg 50/150" Community indicator
+
+The ask: scan stocks for the published ProScript indicator's signals, choosing Buy or Sell from a
+dropdown, a timeframe, and a calendar window ("30" = fired between asOf−30d and asOf). Deleting the
+indicator from the Community library must remove the filter automatically.
+
+## What the indicator is
+
+`GET /api/indicators` returns exactly one Community study, id `710cde01-38c7-47e7-b2f7-753ccf4a0169`,
+titled **"Boris Roitbreg 50/150"** (the stored title carries that spelling; it is not ours to fix).
+Authored in Python, stored as ProScript. SMA 50 over SMA 150, the 150 above its own 30-bar average,
+a 30% pole off the 40-bar low, an ATR(20)/ATR(100) squeeze at or under 0.9, price above the 150;
+`buy_signal = crossover(buy_state, 0.5)`, `sell_signal = crossunder(close, slow * 0.9)`. Two
+`plotshape` statements, no plots.
+
+## Measurements taken before designing (51 real stock series, 114,689 daily bars, local lake)
+
+- **Cost** `runProScriptIndicator` on full tails (deepest 11,526 bars): p50 **0.33 ms**, p99
+  **3.04 ms**. A 13,000-symbol pass is **~6.9 s** single-threaded — about 7× cheaper per symbol than
+  the Auto Trend Lines the snapshot already carries every refresh.
+- **Selectivity** 14/51 ever fired a buy; buys inside 30d: **0/51**, 90d: 0/51, 365d: 1/51. Sells
+  inside 30d: 6/51. The gates want a 30% pole with contracting volatility — a small/mid-cap setup —
+  so a mega-cap sample is nearly empty *by construction*.
+- **Therefore `refine.ts` is not an option.** Its candidate cap is ordered by traded value, which is
+  exactly the mega-cap end where this indicator never fires. It would reproduce the "MACD Divergence
+  buy looked like it had no matches" bug named in `refine.ts:43-50` verbatim. Precompute.
+- **Warm-up** The synthetic scare (first signal pinned to relative index 178 regardless of data) does
+  **not** reproduce on real bars: 0/36 window-runs put a first signal in [176,180]. Window-start
+  sensitivity is real but confined to signals 2+ years old — 43/51 symbols report an identical
+  last-buy/last-sell date across 900/1100/1300/1400-bar windows, and every disagreement is older
+  than 2024. A fixed, generous window keeps it out of any lookback a user can ask for.
+
+## The design, and why it is the trend-line mechanism rather than a new one
+
+Verified by reading `enqueueTrendlineSweep` (`trendline-settings.ts:123-137`): it re-queues from
+`scanner_metrics` with **no `algo_version` predicate**. So the registry+sweep pattern reaches every
+row without a `SCANNER_ALGO_VERSION` bump and without the rebuild brownout. Values therefore live in
+`scanner_metrics.values`, exactly where the trend-line sets put theirs — not in a new table.
+
+- One new filter field, `proscriptSignal`. The field id is a fixed literal because
+  `ScannerFilterField` is a compile-time union; the indicator's UUID rides as a filter *property*,
+  the way `trendlineOptions` carries settings.
+- Stored keys hold the **bar time of the last fire per side**, not a boolean, so one stored value
+  answers every N the user can type.
+- Registry `scanner_proscript_signals` keyed (venue, interval, indicator_id) with
+  `indicator_id references proscript_indicators(id) on delete cascade` — the deletion guarantee at
+  the data layer — plus `source_hash`, `last_used_at`, `swept_at`.
+- `source_hash` on the row is what survives `PATCH /api/indicators/[id]`, which rewrites `source`
+  under a stable id where no foreign key can see it. A hash mismatch clears `swept_at` and recomputes.
+- The sweep is a **claim**, never a side effect of the insert.
+- `query.ts` validates the UUID's *shape* only. It is synchronous, pure and shared with
+  `services/scanner`, so it can never ask whether a row exists — and `isScannerFilterState` uses
+  `.every(isScannerFieldFilter)`, so one filter that fails to validate annihilates the user's whole
+  saved preset. Existence is enforced where it is known: the picker stops offering a deleted
+  indicator, and the registry row is already gone.
+- No table column. Two independent annihilation paths (`.every(isScannerFieldFilter)` and
+  `isScannerSort`, which `normalizePersistedScannerFilterState` never rescues) punish a computed
+  sort column whose filter stops validating. `macdDivergence` contributes none either.
+
+## Checklist
+
+- [ ] `packages/proscript` reachable from `services/scanner`: `tsconfig.json` include + Dockerfile COPY
+- [ ] `packages/scanner-core/src/query.ts` — field, signal union, request, key builders, guards,
+      `isScannerFieldFilterActive`, collect/resolve, `normalizeScannerFieldFilters`, identity
+- [ ] `app/procharts/lib/scanner.ts` re-export barrel
+- [ ] Signal computation in `packages/scanner-core` (fixed window rule, warm-up margin) + unit test
+- [ ] Migration: `scanner_proscript_signals` registry with the cascade
+- [ ] `services/scanner`: registry module, snapshot-worker wiring, scan registration + sweep claim,
+      `/coverage` reporting
+- [ ] Scanner UI: indicator picker, Buy/Sell, timeframe, days — gallery first, then DESIGN.md
+- [ ] Prune chips whose indicator no longer exists, without destroying the rest of the preset
+- [ ] Tests: `.mts` unit, scanner service, Playwright e2e
+- [ ] ARCHITECTURE.md
+- [ ] Review section in this entry
+
+# 2026-09-17 — Scanner: Playwright cover for the Indicator signal filter, and the repair it never ran
+
+`app/procharts/tests/e2e/scanner-proscript-signals.spec.ts`, four cases: the catalog entry and its
+four controls, applying one and the `indicatorId`/`indicatorHash`/`withinDays` it sends, a saved
+screen whose study was deleted, and a saved screen whose study was edited.
+
+## Review
+
+**Bug found, by the last two cases.** The library effect's prune/rewrite was unreachable. It has
+`[]` deps, so it ran once at mount against `{ ...DEFAULT_SCANNER_FILTERS }`, which never holds a
+`proscriptSignal` chip — and the *current* filters are not persisted anywhere, so the only way a
+saved chip enters `filters` is `applyPreset`, which fires on the preset dropdown long after that
+effect resolved and exited. Measured, before the fix:
+
+- deleted study: the chip survived and rendered its own uuid where the title goes —
+  `710cde01-38c7-47e7-b2f7-753ccf4a0169 1D · Buy signal · last 30 days`
+- edited study: the stale fingerprint `cf408b9af7d2` rode into `/api/scanner` instead of the
+  current `0dad8100b4db`
+
+**Fix.** `repairProScriptSignalFilters(state, library)` lifted out of the effect verbatim as a pure
+module-level function and called from both places a chip and the library can meet: the effect (the
+library lands under a screen already open) and `applyPreset` (a saved screen is opened after it
+landed). It returns the state it was given when there is nothing to repair, and when the library is
+still `null` — that case is not an empty library, and the effect covers it a moment later.
+
+**Verified.** 4/4 green on the new spec. No regressions: 93/93 on `scanner.spec.ts` +
+`scanner-peg.spec.ts`, `tsc --noEmit` clean. Screenshots the existing suite writes were removed.
+
+**Not done.** Not committed: this worktree has another session's uncommitted work in it, and
+`app/procharts/package.json` changed underneath this one mid-run.
+
+## Review — Indicator signal filter (2026-09-17)
+
+**Shipped.** A `proscriptSignal` filter: pick a Community study, Buy or Sell, 1D or 1W, and a
+calendar window in days. It precomputes into `scanner_metrics.values` through a registry
+(`scanner_proscript_signals`, migration 035) that cascade-deletes with the study.
+
+**Verified against real data, not fixtures.** A scanner service on the local lake (51 stock daily
+series) reproduced an independent standalone computation of the same study exactly, on five
+windows: sell/30d → 6, sell/90d → 14, buy/30d → 0, buy/90d → 0, buy/365d → 1 (INTC). In the browser
+the chip reads `Boris Roitbreg 50/150 1D · Sell signal · last 90 days` and the header count is 14.
+Registering the study on 1W was observed claiming a sweep (`claimed a ProScript signal sweep for
+stocks/1w … 51 of 51 candidates are missing its values`) and filling it; `/coverage` then reported
+`interval 1w, symbols 6, missing 0`.
+
+**The deletion guarantee, end to end.** With a saved screen holding a Price chip and a study chip,
+deleting the study row took its registry rows to 0 by cascade with no application code involved,
+`GET /api/indicators` returned `{"indicators":[]}`, and reopening the saved screen showed the Price
+chip intact and no trace of the study.
+
+**Two bugs found by testing, both real, both fixed.**
+
+1. *The sweep was never claimed.* `stripScannerLocalFilters` did not strip this field, so the
+   candidate pass applied a condition whose values do not exist yet, found nothing, reported zero
+   pending and asked for no sweep — the study would have stayed dark while its filter looked
+   perfectly valid. Found by running a live scan, not in review. Trend lines are stripped for
+   exactly this reason.
+2. *The delete/edit repair was unreachable.* The library effect had `[]` deps and ran once at mount
+   against the default filter state, which never holds one of these chips; the current filters are
+   not persisted, so a saved chip only ever arrives through `applyPreset`, long after. Lifted to a
+   pure `repairProScriptSignalFilters(state, library)` called from both. Found by the Playwright
+   cover.
+
+**Measurements that decided the design.** ~0.33 ms/symbol median (p99 3.04 ms on full tails), ~7×
+cheaper than one Auto Trend Line set, so ~7 s for 13,000 stocks. Buys are genuinely rare — 14 of 51
+mega-caps ever, none inside 90 days — which is why `refine.ts` was ruled out: its candidate cap is
+ordered by traded value, the exact end of the market where this study never fires.
+
+**Warm-up.** `crossover(state, 0.5)` fires at a fixed offset from the start of whatever array it is
+handed, because a non-finite operand compares as a finite 0. Each study is run twice, 7 bars apart,
+and only bars both passes agree on are kept. On real data 0/36 window-runs put a first signal at the
+synthetic warm-up index, and 43/51 symbols already agreed across four window sizes; every
+disagreement was older than 2024.
+
+**Not done, deliberately.** On a sparse interval the scan reports "being calculated for 51 of 51
+candidates" forever, because most stocks have no native weekly series at all. This is pre-existing —
+the shipped Auto Trend Line filter reports the identical 51/51 on 1W — so it was left out of this
+change and raised as its own task. `1M` and the intraday intervals are not offered: the study needs
+179 bars, which is fifteen years of native monthly ones.

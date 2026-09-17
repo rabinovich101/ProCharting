@@ -17,6 +17,7 @@ COPY services/scanner/package.json services/scanner/tsconfig.json ./services/sca
 COPY services/graceful-shutdown.ts ./services/graceful-shutdown.ts
 COPY services/scanner/src ./services/scanner/src
 COPY packages/scanner-core/src ./packages/scanner-core/src
+COPY packages/proscript/src ./packages/proscript/src
 WORKDIR /workspace/services/scanner
 RUN npm run build && \
     node --input-type=module -e \
