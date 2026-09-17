@@ -2182,6 +2182,34 @@ otherwise the whole series fails closed as a possible real schedule regime. A on
   so zero planned mutations cannot be mistaken for a fully clean lake. Apply mode takes a table lock, reloads and replans
   each series inside its transaction, deletes proven originals, inserts any
   replacements, and reports the locked plan rather than the earlier preview.
+
+- **The running session's daily bar is rebuilt from Yahoo's own minute bars when
+  Yahoo has not filled it in yet.** The `1d` response publishes the current
+  session as a *null-filled placeholder*: the session-open key is already in
+  `timestamp` while every OHLCV array holds `null` at that index. `parseYahooCandles`
+  drops it — correctly, a null row is not a candle — so the series ended on the
+  previous session and the chart's newest candle was yesterday's close while
+  `/api/stocks/snapshots`, which reads `meta`, showed the live price. Measured
+  2026-09-17: IEHC's `1d` response carried `2026-09-17T13:30:00Z` with O/H/L/C/V all
+  null beside a complete Sep-16 row and stayed that way all morning; UTMD and AMS
+  were frozen identically across 12.5 minutes of polling while their quote volume
+  advanced. Liquid symbols are in the same state for the first minutes after the
+  opening bell, which is what made a chart opened at the bell paint the previous
+  session's close every single morning.
+  `recoverFormingDailyCandle` (`upstream/stocks.ts`) folds Yahoo's own one-minute
+  bars for that session — which exist from 09:30:00 — into the missing row, keyed at
+  `currentTradingPeriod.regular.start`. It reads candles, never the quote metadata:
+  `meta` carries no `regularMarketOpen`, and a bar whose open is guessed is worse
+  than no bar. The fold reproduces the row Yahoo itself publishes later: on every STRL
+  sample compared on 2026-09-17 the folded open, high and low matched the daily row
+  exactly, and close differed only by the seconds between the two responses. Volume is
+  the field that genuinely trails, because off-exchange prints
+  reach the daily aggregate before the minute bars, so the forming bar's volume is a
+  floor the provider's own row corrects. It stays a recovery, never a synthesis: it
+  runs only while that session is open and only when the caller's window wants that
+  key, so historical pagination never pays for the extra request; no prints in the
+  session means no bar; and the real daily row supersedes it on the next poll that
+  finds it filled, as does the settled `alpaca_sip` row later.
 - **Weekly and monthly candles are Yahoo-only and calendar-canonicalized.**
   Alpaca exposes no `1Week`/`1Month` timeframe, and neither interval is derived
   from daily bars, so `1w`/`1M` come straight from Yahoo `1wk`/`1mo`. Yahoo does
