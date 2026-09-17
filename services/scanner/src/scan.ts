@@ -571,6 +571,75 @@ const sweepPendingTrendlineSettings = async (
   }
 };
 
+interface SnapshotConditionCoverage<Request> {
+  /** Requests a maintained row is still missing values for, i.e. what asks for the next sweep. */
+  unready: Request[];
+  /** Rows the snapshot could give a value to: those holding a series at a request's interval. */
+  candidates: number;
+  /** How many of those are still waiting for one. */
+  pending: number;
+  /** interval -> how many candidates hold no series there at all, so they can never match. */
+  unmaintained: Map<Interval, { missing: number; total: number }>;
+}
+
+/**
+ * How far a snapshot-precomputed condition has actually reached, over the rows that can carry it.
+ *
+ * The distinction this exists for is between two things that look identical in a row: a value not
+ * computed *yet*, and a value that can never arrive. An interval the snapshot maintains is still
+ * sparse across symbols -- a stock with no native weekly series has no `1w` row -- so counting
+ * progress over the daily universe reports most of the market as pending on 1W forever, and the
+ * scan tells people to wait for a refresh that has already finished. `symbolsByInterval` is the
+ * row set that could actually gain a value, and the counts are taken over that; the rest is
+ * disclosed separately as coverage the snapshot does not have.
+ *
+ * Restricting `unready` the same way matters beyond the wording: it is what the sweep claim is
+ * derived from, so an interval whose sparse symbols never get the marker would otherwise re-claim
+ * and re-queue a full sweep every retry window, forever, for a set that is already complete.
+ */
+const snapshotConditionCoverage = <Request extends { timeframe: string }>(
+  candidates: readonly ScannerRow[],
+  requests: readonly Request[],
+  symbolsByInterval: ReadonlyMap<Interval, ReadonlySet<string>>,
+  isReady: (row: ScannerRow, request: Request) => boolean,
+): SnapshotConditionCoverage<Request> => {
+  const scoped = requests.flatMap((request) => {
+    const interval = SCANNER_TIMEFRAME_TO_INTERVAL[request.timeframe];
+    if (interval === undefined) return [];
+    // An interval that was never read has no presence set -- and no values either, so every row
+    // would look unready. Registration only returns requests on maintained intervals, whose
+    // columns are always among the ones read, so this is a guard rather than a reachable path.
+    return [{ request, interval, series: symbolsByInterval.get(interval) }];
+  });
+
+  const unready: Request[] = [];
+  let evaluated = 0;
+  let pending = 0;
+  for (const row of candidates) {
+    let maintained = false;
+    let waiting = false;
+    for (const { request, series } of scoped) {
+      if (series !== undefined && !series.has(row.symbol)) continue;
+      maintained = true;
+      if (isReady(row, request)) continue;
+      waiting = true;
+      if (!unready.includes(request)) unready.push(request);
+    }
+    if (!maintained) continue;
+    evaluated += 1;
+    if (waiting) pending += 1;
+  }
+
+  const unmaintained = new Map<Interval, { missing: number; total: number }>();
+  for (const { interval, series } of scoped) {
+    if (series === undefined || unmaintained.has(interval)) continue;
+    const missing = candidates.filter((row) => !series.has(row.symbol)).length;
+    if (missing > 0) unmaintained.set(interval, { missing, total: candidates.length });
+  }
+
+  return { unready, candidates: evaluated, pending, unmaintained };
+};
+
 /**
  * Runs one scan entirely against local data.
  *
@@ -726,40 +795,32 @@ export const runScan = async (
   // computation -- on a newly registered settings set, every row is. The ready marker is what
   // separates that from a stock the geometry searched and found no line on: without it a filling
   // sweep would read as "no matches" instead of "not searched yet".
-  const trendlineCandidates = trendlineRequests.length === 0 ? [] : candidatesWithoutLocalFilters();
-  const unreadyTrendlineRequests = trendlineRequests.filter((request) =>
-    trendlineCandidates.some(
-      (row) =>
-        !Number.isFinite(
-          row.technicals?.[scannerTrendlineReadyColumn(request.timeframe, request.options)],
-        ),
-    ),
+  const trendline = snapshotConditionCoverage(
+    trendlineRequests.length === 0 ? [] : candidatesWithoutLocalFilters(),
+    trendlineRequests,
+    technicals.symbolsByInterval,
+    (row, request) =>
+      Number.isFinite(
+        row.technicals?.[scannerTrendlineReadyColumn(request.timeframe, request.options)],
+      ),
   );
-  const trendlinePending = trendlineCandidates.filter((row) =>
-    unreadyTrendlineRequests.some(
-      (request) =>
-        !Number.isFinite(
-          row.technicals?.[scannerTrendlineReadyColumn(request.timeframe, request.options)],
-        ),
-    ),
-  ).length;
   // Rows without the marker are the only evidence that a set's sweep has not reached the whole
   // interval, so they are what asks for the next one. This is the self-healing half of the
   // registry: the sweep is claimed from observed state, never from the registry row being new.
   await sweepPendingTrendlineSettings(
     db,
     options.venue,
-    unreadyTrendlineRequests,
+    trendline.unready,
     options.trendlineSweepRetryMs,
-    { missing: trendlinePending, candidates: trendlineCandidates.length },
+    { missing: trendline.pending, candidates: trendline.candidates },
   );
   const trendlineCoverage: RefineCoverage = {
-    candidates: trendlineCandidates.length,
-    evaluated: trendlineCandidates.length - trendlinePending,
-    complete: trendlinePending === 0,
+    candidates: trendline.candidates,
+    evaluated: trendline.candidates - trendline.pending,
+    complete: trendline.pending === 0,
   };
-  if (trendlinePending > 0) {
-    const message = `Auto trend lines are being calculated for ${trendlinePending} of ${trendlineCandidates.length} candidates. Results are incomplete until the snapshot refresh finishes.`;
+  if (trendline.pending > 0) {
+    const message = `Auto trend lines are being calculated for ${trendline.pending} of ${trendline.candidates} candidates. Results are incomplete until the snapshot refresh finishes.`;
     if (options.strict) throw new ScanUnavailableError(message);
     warnings.push(message);
   }
@@ -768,39 +829,46 @@ export const runScan = async (
   // to tell apart: "this study searched here and found nothing" and "nobody has run it here yet".
   // On a study registered a moment ago every row is the second, and the ready marker is the only
   // thing that separates them -- without it a filling sweep reads as a clean "no matches".
-  const proscriptCandidates = proscriptRequests.length === 0 ? [] : candidatesWithoutLocalFilters();
-  const unreadyProScriptRequests = proscriptRequests.filter((request) =>
-    proscriptCandidates.some(
-      (row) =>
-        row.technicals?.[
-          scannerProScriptReadyColumn(request.indicatorId, request.sourceHash, request.timeframe)
-        ] !== 1,
-    ),
+  const proscript = snapshotConditionCoverage(
+    proscriptRequests.length === 0 ? [] : candidatesWithoutLocalFilters(),
+    proscriptRequests,
+    technicals.symbolsByInterval,
+    (row, request) =>
+      row.technicals?.[
+        scannerProScriptReadyColumn(request.indicatorId, request.sourceHash, request.timeframe)
+      ] === 1,
   );
-  const proscriptPending = proscriptCandidates.filter((row) =>
-    unreadyProScriptRequests.some(
-      (request) =>
-        row.technicals?.[
-          scannerProScriptReadyColumn(request.indicatorId, request.sourceHash, request.timeframe)
-        ] !== 1,
-    ),
-  ).length;
   await sweepPendingProScriptSignals(
     db,
     options.venue,
-    unreadyProScriptRequests,
+    proscript.unready,
     options.proscriptSweepRetryMs,
-    { missing: proscriptPending, candidates: proscriptCandidates.length },
+    { missing: proscript.pending, candidates: proscript.candidates },
   );
   const proscriptCoverage: RefineCoverage = {
-    candidates: proscriptCandidates.length,
-    evaluated: proscriptCandidates.length - proscriptPending,
-    complete: proscriptPending === 0,
+    candidates: proscript.candidates,
+    evaluated: proscript.candidates - proscript.pending,
+    complete: proscript.pending === 0,
   };
-  if (proscriptPending > 0) {
-    const message = `Indicator signals are being calculated for ${proscriptPending} of ${proscriptCandidates.length} candidates. Results are incomplete until the snapshot refresh finishes.`;
+  if (proscript.pending > 0) {
+    const message = `Indicator signals are being calculated for ${proscript.pending} of ${proscript.candidates} candidates. Results are incomplete until the snapshot refresh finishes.`;
     if (options.strict) throw new ScanUnavailableError(message);
     warnings.push(message);
+  }
+
+  // Sparsity is permanent, so it is disclosed rather than refused -- the same call the fundamentals
+  // age makes. Strict mode exists to stop a scan answering a condition it could not *yet* evaluate;
+  // throwing here would fail every weekly export for good, which is the never-ending wait this
+  // whole change removes rather than a different flavour of it. Deduped by interval because both
+  // conditions count the same candidate rows, so a query naming both would say it twice.
+  for (const [interval, { missing, total }] of new Map([
+    ...trendline.unmaintained,
+    ...proscript.unmaintained,
+  ])) {
+    warnings.push(
+      `The scanner snapshot does not maintain a ${interval} series for ${missing} of ${total} ` +
+        'candidates, so this condition cannot match them.',
+    );
   }
 
   const extremes = await enrichScannerCustomExtremes(db, rows, query, {

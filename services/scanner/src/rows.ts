@@ -346,6 +346,16 @@ export interface TechnicalsResult {
   bySymbol: Record<string, Record<string, number>>;
   /** Columns this snapshot cannot serve, so the caller can fail closed rather than under-match. */
   unsupported: string[];
+  /**
+   * interval -> the symbols that have a snapshot row there at all, values or not.
+   *
+   * An interval the snapshot maintains is still sparse across symbols: a stock with no native
+   * weekly series has no `1w` row, so it can never carry a weekly key. That is permanent, and it
+   * reads identically to "the key has not been written yet" if all a caller has is a missing
+   * value. This set is what separates the two, so a coverage count can be taken over the rows
+   * that could actually gain the value rather than over the whole daily universe.
+   */
+  symbolsByInterval: Map<Interval, Set<string>>;
 }
 
 /**
@@ -363,7 +373,8 @@ export const loadScannerTechnicals = async (
 ): Promise<TechnicalsResult> => {
   const bySymbol: Record<string, Record<string, number>> = {};
   const unsupported: string[] = [];
-  if (columns.length === 0) return { bySymbol, unsupported };
+  const symbolsByInterval = new Map<Interval, Set<string>>();
+  if (columns.length === 0) return { bySymbol, unsupported, symbolsByInterval };
 
   const byInterval = new Map<Interval, TechnicalColumnRequest[]>();
   for (const column of columns) {
@@ -394,8 +405,15 @@ export const loadScannerTechnicals = async (
         where venue = $1 and interval = $2 and algo_version = any($3::text[])`,
       params,
     );
+    const present = new Set<string>();
+    symbolsByInterval.set(interval, present);
     for (const raw of result.rows as Array<Record<string, unknown>>) {
       const symbol = String(raw.symbol);
+      // Before the value check on purpose: a row whose projections are all null is a series the
+      // snapshot maintains and has not yet written this key for -- exactly the row a sweep is
+      // supposed to fill. Counting presence by value would hide it among the symbols that have no
+      // series here at all, which is the one distinction this set exists to make.
+      present.add(symbol);
       let target: Record<string, number> | undefined;
       requests.forEach((request, index) => {
         const value = finite(raw[`c${index}`]);
@@ -406,5 +424,5 @@ export const loadScannerTechnicals = async (
     }
   }
 
-  return { bySymbol, unsupported };
+  return { bySymbol, unsupported, symbolsByInterval };
 };

@@ -9557,3 +9557,126 @@ candidates" forever, because most stocks have no native weekly series at all. Th
 the shipped Auto Trend Line filter reports the identical 51/51 on 1W — so it was left out of this
 change and raised as its own task. `1M` and the intraday intervals are not offered: the study needs
 179 bars, which is fifteen years of native monthly ones.
+
+# 2026-09-17 — Scanner: stop a sparse interval reporting a wait that never ends
+
+The ask: on `1w`/`1M` most stocks have no `scanner_metrics` row at all, so they can never carry a
+precomputed condition's keys — yet the pending count is taken over the *daily* base rows, and the
+scan warns that results are incomplete "until the snapshot refresh finishes" forever. Apply the fix
+to the Auto Trend Line path and to the ProScript-signal path, which are the same shape.
+
+Stacked on PR #448 (`claude/roitberg-indicator-scanner-7cec2a`), because `proscriptPending` exists
+only there. The trend-line half is pre-existing on `main` — the #448 entry above records it under
+"Not done, deliberately".
+
+## Checklist
+
+- [x] Reproduce both halves on a live local scanner (51 daily series, 6 native weekly)
+- [x] `loadScannerTechnicals` returns `symbolsByInterval` — no extra query
+- [x] One `snapshotConditionCoverage` helper, used by both conditions
+- [x] Restrict the sweep's `unready` set the same way, not just the wording
+- [x] Disclose the sparse rows instead of counting them: `technicals.unsupported`'s vocabulary
+- [x] Decide strict-mode semantics and pin it in a test
+- [x] Unit tests that fail on the old behaviour, both directions
+- [x] Verify end to end against a live service, both conditions, before and after
+- [x] ARCHITECTURE.md
+
+## What was actually wrong
+
+`candidatesWithoutLocalFilters()` is the daily base-row set. Both conditions counted "rows missing
+the ready marker" over it, so on `1W` the 45 stocks with no weekly row were indistinguishable from
+45 stocks a sweep had not reached yet.
+
+The wording was the visible half. The real one: that same row set is what `unreadyTrendlineRequests`
+/ `unreadyProScriptRequests` is derived from, and those are handed to `claimTrendlineSweep` /
+`claimProScriptSweep`. Rows that can never be marked kept the request "unready", so every scan past
+the retry window re-claimed and re-enqueued a **full-interval sweep** — permanently, for a set that
+was already complete.
+
+## The fix
+
+`loadScannerTechnicals` already runs one query per interval and sees every `(venue, interval,
+compatible-version)` row. It now returns `symbolsByInterval` built from those rows — collected
+**before** the `finite()` check, so a maintained row whose projections are all null still counts as
+present; that row is precisely what a sweep exists to fill, and hiding it would trade this bug for
+its mirror image. Zero extra queries.
+
+`snapshotConditionCoverage` in `scan.ts` takes the candidates, the requests, that map and an
+is-ready predicate (`Number.isFinite` for trend lines, `=== 1` for studies) and returns
+`{ unready, candidates, pending, unmaintained }`. A row is pending for a request only if it holds a
+series at that request's interval; `candidates` is the union of those rows; `unready` only names a
+request some *maintained* row is still missing.
+
+The excluded rows are disclosed, not dropped silently: *"The scanner snapshot does not maintain a
+1w series for 45 of 51 candidates, so this condition cannot match them."* Deduped by interval, since
+both conditions count the same rows.
+
+**Strict mode warns rather than throws here.** Sparsity is permanent, and `ScanUnavailableError`
+exists to stop a scan answering a condition it could not *yet* evaluate. Throwing would fail every
+weekly export for good — the same never-ending wait in a different costume. The fundamentals-age
+warning already draws that line; a `pending > 0` wait still throws.
+
+On `1D` the check is a no-op by construction: `loadScannerBaseRows` and `loadScannerTechnicals` read
+the same table at the same interval under the same version predicate, so every base row has a daily
+row. A test pins that.
+
+## Verification
+
+**Unit** — `services/scanner/tests/scan.test.mts`, 5 new tests, 230 pass / 0 fail across the suite.
+The test fake was wrong in a way that mattered: it served `state.technicals` for every interval, so
+it modelled a daily base row with no daily metrics row, which Postgres cannot produce. It is now
+interval-aware (`technicalsByInterval`), and the daily set is the base set.
+
+Both failure directions are guarded — reverting the presence check fails the two sparse-interval
+tests; moving `present.add()` after the `finite()` check fails six, including the three that existed
+before this change.
+
+**Live, against `127.0.0.1:8090` on the local lake** (51 daily series, 6 weekly: AAPL, AMZN, GOOGL,
+IWM, MSFT, SPY). Same request, same database, pre- and post-fix. `SCANNER_*_SWEEP_RETRY_MS=1` to
+make the re-claim observable in one session (note `intFromEnv` rejects `0`).
+
+| | pre-fix | post-fix |
+|---|---|---|
+| Trend line 1W warning | "being calculated for 45 of 51 … until the refresh finishes" | "does not maintain a 1w series for 45 of 51 candidates" |
+| Trend line 1W coverage | candidates 51, evaluated 6, complete **false** | candidates 6, evaluated 6, complete **true** |
+| Trend-line sweep claims, 3 scans | **3** | **0** |
+| ProScript 1W (sweep complete, `/coverage`: `1w, symbols 6, missing 0`) | "being calculated for 45 of 51" | disclosure only, complete **true** |
+| ProScript sweep claims, 3 scans | **3** | **0** |
+| 1D, both conditions | unchanged | unchanged (51/51, no warning) |
+
+A newly registered study still reports honestly: 1W said *"being calculated for 6 of 6"* **and** the
+45-row disclosure — two true statements — then went to disclosure-only once the sweep drained.
+
+**UI, in the dev app at `/scanner` against that same service.** A 1W "Near line within 2%" chip on a
+freshly registered settings set showed both notices, then, once the sweep drained and the results
+were refreshed, only *"The scanner snapshot does not maintain a 1w series for 45 of 51 candidates,
+so this condition cannot match them."* — no "Incomplete results" banner, and the footer reading
+**"All results loaded"** rather than "From a partial search", which is what it said before.
+
+`ScannerNotices` renders any non-truncation warning as a notice and keys its banner on
+`localSeries.complete`, so nothing in the app was coupled to the old phrasing; both e2e tests that
+touch coverage stub the payload through `page.route`, so neither moves.
+
+**Out of scope, but the same shape.** The `/scanner` chip defaults to the chart dialog's geometry
+(`lookbackBars: 15000`), which is above `SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS`, so by design it takes
+the per-scan path instead — and `refine.ts` there says *"Candle history is unavailable for 45 of 51
+candidates"*, counted the same way over the same daily universe. A different mechanism, not touched
+here; worth its own look.
+
+The verification study was inserted into the local `proscript_indicators` and removed afterwards
+(the registry rows went with it by cascade), so the local Community library is as it was.
+
+## Review
+
+- `services/scanner/src/rows.ts` — `TechnicalsResult.symbolsByInterval`, populated before the value
+  check. No new query, no change to `bySymbol` or `unsupported`.
+- `services/scanner/src/scan.ts` — `snapshotConditionCoverage` plus the two call sites; the sweeps
+  now receive a restricted `unready`; one deduped disclosure warning after both blocks.
+- `services/scanner/tests/scan.test.mts` — interval-aware fake, ProScript registry support in the
+  fake, 5 tests.
+- `ARCHITECTURE.md` — one paragraph in the sweep-trigger section.
+
+Not touched: `RefineCoverage` keeps its three fields — the disclosure is a warning string, and
+adding a count would ripple into the app for no decision it would change. `refine.ts`, the SNR block
+and the per-scan paths are unchanged; SNR is rebuilt daily for every symbol, so it has no sparse
+interval to get wrong.
