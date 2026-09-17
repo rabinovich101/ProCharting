@@ -9681,6 +9681,110 @@ adding a count would ripple into the app for no decision it would change. `refin
 and the per-scan paths are unchanged; SNR is rebuilt daily for every symbol, so it has no sparse
 interval to get wrong.
 
+# 2026-09-17 — Scanner: the per-scan path had the same never-ending wait
+
+The ask: `refine.ts` reports *"Candle history is unavailable for N of M candidates. Results are
+incomplete until their history is available"* with both counts taken over the **daily** base rows —
+the defect PR #449 just fixed for the snapshot-precomputed conditions, in the one path that reads
+the candle lake directly. Reproduced at `/scanner` with an Auto Trend Line chip at 1W on the chart
+dialog's default geometry (`lookbackBars: 15000`, above `SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS`, so it
+correctly takes the per-scan path): *"unavailable for 45 of 51 candidates"* against a lake holding
+51 daily series and 6 native weekly ones. The 45 have no weekly candles at all, so nothing arrives.
+
+#449's own entry flagged this as "out of scope, but the same shape; worth its own look."
+
+## Checklist
+
+- [x] Confirm the local lake still matches the repro (51 daily / 6 weekly, distinct symbols)
+- [x] Find refine's equivalent of "the row set that can carry a value" — reuse a read it issues
+- [x] Classify a dropped row by interval, before any geometry runs
+- [x] Take the coverage counts over that set; disclose the rest instead of counting it pending
+- [x] Keep the wait — and the strict refusal — for what is left after the subtraction
+- [x] Unit tests that fail on the old behaviour, and two that must not move
+- [x] A/B a live local scanner pre- and post-fix, 1W and 1D, interactive and `strict`
+- [x] ARCHITECTURE.md
+
+## What was actually wrong
+
+Two things wearing one message. The row a scan drops at `refine.ts` is dropped because
+`selectCandleTails` returned nothing for it at that interval — which means the lake holds no series
+for that symbol there, permanently. Calling that "incomplete until their history is available" tells
+someone to wait for something that is never coming, and `strict` turned it into a **413 that every
+weekly export would get forever**.
+
+The counts were mixed as well: the numerator was taken over `resolved` (the possibly truncated set)
+and the denominator over `candidates` (the full one), so a truncated scan reported a ratio of two
+different populations.
+
+## The fix
+
+No new query. `selectCandleTails` already answers presence — a symbol with no series at an interval
+comes back with no candles — and `refine.ts` was already reading it. A presence pass now runs before
+the geometry, records each missing `(interval, symbol)` in `sparseByInterval`, and examines **every**
+requested timeframe rather than bailing at the first, so a query naming both a 1D pivot and a 1W
+trend line reports each interval honestly. Those rows leave `coverage.candidates` — counted once
+however many intervals they are missing — so `complete` is true without them, and they are disclosed:
+
+> The candle lake holds no 1w series for 45 of 51 candidates, so these conditions cannot match them.
+
+Denominator is `resolved`, the only rows presence was read for; candidates past the cap are already
+disclosed by the truncation warning.
+
+Warned, never refused, for the same reason #449 gave: sparsity is permanent, so failing the export
+for good is the never-ending wait in a different costume. What survives the subtraction keeps the
+old message *and* the old `RefineLimitError` — a candidate that holds every series it was asked for
+and still resolved nothing is an anomaly that can clear. Reachable today only through the SNR block
+(`multiTimeframeValues` has no entry for a symbol with no daily history), and pinned by a test.
+
+On 1D the whole block is a no-op by construction: a base row exists because the snapshot worker
+derived it from daily candles.
+
+## Verification
+
+Live local scanner on `:8090` against the real lake (51 daily / 6 weekly confirmed in SQL first),
+same request body A/B'd across the two builds:
+
+| 1W, Auto Trend Line, `lookbackBars: 15000` | before | after |
+| --- | --- | --- |
+| `coverage.localSeries` | `{51, 6, complete: false}` | `{6, 6, complete: **true**}` |
+| warning | "unavailable for 45 of 51 … until their history is available" | "holds no 1w series for 45 of 51 …" |
+| `strict` (export) | **413**, permanently | **200** with the disclosure |
+| matched rows | AAPL, MSFT, AMZN, GOOGL, IWM | identical |
+| 1D, same filter | `{51, 51, true}`, no warning | unchanged |
+
+The result set never moved — only what the scan says about it.
+
+Unit tests fail in both directions: the three new coverage tests fail on the pre-fix file
+(`candidates: 51, complete: false` against the expected `6`/`true`), while the 1D-unchanged test and
+the wait-still-refuses test pass on both builds, which is what makes them regression cover. Full
+scanner suite: 236 tests, 231 pass, 5 skipped (the Postgres-gated ones).
+
+**UI**, in the dev app at `/scanner` against that same service, on the real path: "Add filter" →
+*Distance to support/resistance (Auto Trend Lines)* → timeframe **1 week** → "Near line within 2%",
+which is the chip that opens on `lookbackBars: 15000` and so takes the per-scan path by design.
+Restarting the service on each build and hitting Refresh flips it back and forth:
+
+| | before | after |
+| --- | --- | --- |
+| notice | "Candle history is unavailable for 45 of 51 … until their history is available" | "The candle lake holds no 1w series for 45 of 51 …" |
+| footer | **"From a partial search"** | **"All results loaded"** |
+| matched row | SPY | SPY |
+
+The "Incomplete results" banner fired in neither build — `ScannerNotices` suppresses it whenever an
+informational warning is present, and both messages are informational — so the footer is the visible
+half, which is the line users read. Nothing in the app was coupled to the old phrasing.
+
+## Review
+
+- `services/scanner/src/refine.ts` — `sparseByInterval` accumulated across history batches; a
+  presence pass before the compute loop; the tail block splits the permanent gap from the wait.
+  `RefineCoverage` keeps its three fields.
+- `services/scanner/tests/refine.test.mts` — a presence-aware `sparseDb`, 5 tests.
+- `ARCHITECTURE.md` — one paragraph in "Conditions rebuilt per scan".
+
+Not touched: the SNR block's own behaviour, the candidate budget, the truncation warning, and the
+existing guard inside the compute loop (now unreachable, kept local to the loop that depends on it).
+
 # Scanner: S/R Vol distance filters open on the chart's own zone geometry (2026-09-17)
 
 ## Ask

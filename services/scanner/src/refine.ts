@@ -164,7 +164,11 @@ export interface RefineCoverage {
   candidates: number;
   /** How many of those actually had their history read. */
   evaluated: number;
-  /** False when a budget or missing candle history prevented any eligible symbol evaluation. */
+  /**
+   * False when a budget or missing candle history prevented any eligible symbol evaluation.
+   * Symbols the lake holds no series for at a requested interval are excluded from `candidates`
+   * rather than counted against this: that gap is permanent, so a scan is complete without them.
+   */
   complete: boolean;
 }
 
@@ -347,6 +351,9 @@ export const refineScannerRows = async (
           1,
           Math.min(100, Math.floor(BATCH_CANDLE_BUDGET / Math.max(1, widestHistoryBars))),
         );
+  // interval -> the resolved symbols the lake holds no series for there at all. Kept across
+  // batches because the history read is batched but the disclosure is about the whole scan.
+  const sparseByInterval = new Map<Interval, Set<string>>();
   for (const resolvedBatch of chunksOf(
     resolved,
     historyBatchSize * Math.max(1, options.concurrency),
@@ -377,11 +384,27 @@ export const refineScannerRows = async (
       ...resolvedBatch.flatMap((row): ScannerRow[] => {
         if (multiTimeframeRequests.length > 0 && !multiTimeframeValues.has(row.symbol)) return [];
         const values: Record<string, number> = { ...multiTimeframeValues.get(row.symbol) };
+        // Presence first, before any geometry. A symbol the lake holds no series for at an interval
+        // can never carry a value from it, and that is permanent -- counted as history still on its
+        // way, it is a wait that never ends. The read above already answers this, so nothing extra
+        // is asked of the lake. Every timeframe is examined rather than bailing at the first gap, so
+        // a query naming both a 1D slope and a 1W trend line reports each interval honestly.
+        let sparse = false;
+        for (const [timeframe, spec] of timeframes) {
+          if (spec.bars === 0) continue;
+          if ((series.get(timeframe)?.get(row.symbol)?.length ?? 0) > 0) continue;
+          const missing = sparseByInterval.get(spec.interval) ?? new Set<string>();
+          missing.add(row.symbol);
+          sparseByInterval.set(spec.interval, missing);
+          sparse = true;
+        }
+        if (sparse) return [];
         for (const [timeframe, spec] of timeframes) {
           if (spec.bars === 0) continue;
           const candles = series.get(timeframe)?.get(row.symbol);
           // A row has to carry every series its filters read, or a condition would silently pass on a
-          // timeframe that never loaded.
+          // timeframe that never loaded. Unreachable after the presence pass above; kept as the
+          // guard that makes that invariant local to the loop that depends on it.
           if (!candles || candles.length === 0) return [];
           const latest = candles.at(-1);
           const stamp = `${options.venue}|${row.symbol}|${timeframe}|${candles.length}|${candles[0].time}|${latest?.time ?? 0}|${latest?.high}|${latest?.low}|${latest?.close}`;
@@ -431,10 +454,30 @@ export const refineScannerRows = async (
     );
   }
 
-  if (output.length < resolved.length) {
-    coverage.evaluated = output.length;
-    coverage.complete = false;
-    const message = `Candle history is unavailable for ${resolved.length - output.length} of ${candidates.length} candidates. Results are incomplete until their history is available.`;
+  // Rows excluded for good, counted once however many intervals they are missing.
+  const sparse = new Set<string>();
+  for (const symbols of sparseByInterval.values()) {
+    for (const symbol of symbols) sparse.add(symbol);
+  }
+  coverage.candidates = Math.max(0, coverage.candidates - sparse.size);
+  coverage.evaluated = output.length;
+  coverage.complete = output.length >= coverage.candidates;
+  for (const [interval, symbols] of sparseByInterval) {
+    // Disclosed, never refused -- the call the snapshot's own sparsity check makes. Strict mode
+    // exists to stop a scan answering a condition it could not *yet* evaluate; refusing here would
+    // fail every weekly export for good, which is the never-ending wait in a different costume.
+    // The denominator is the resolved set, the only rows presence was read for; candidates beyond
+    // it are already disclosed by the truncation warning above.
+    warnings.push(
+      `The candle lake holds no ${interval} series for ${symbols.size} of ${resolved.length} ` +
+        'candidates, so these conditions cannot match them.',
+    );
+  }
+  // What is left is a row that holds every series it was asked for and still produced nothing --
+  // an anomaly rather than sparsity, and the one case here that is genuinely waiting on history.
+  const unexplained = resolved.length - output.length - sparse.size;
+  if (unexplained > 0) {
+    const message = `Candle history is unavailable for ${unexplained} of ${coverage.candidates} candidates. Results are incomplete until their history is available.`;
     if (options.complete) throw new RefineLimitError(message);
     warnings.push(message);
   }

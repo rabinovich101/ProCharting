@@ -2776,6 +2776,22 @@ numbers and the results footer stops claiming "All results loaded" — it previo
 underneath a banner saying the opposite, and the footer is the line users read. A `strict` scan
 (export, MCP) still refuses above the ceiling rather than under-report.
 
+**A symbol with no series at the requested interval is excluded, not counted as pending.** The same
+distinction the snapshot path draws with `symbolsByInterval`, drawn here against the lake instead:
+with 51 daily series the lake held 6 native weekly ones, so a 1W scan dropped the other 45 for want
+of candles and reported "Candle history is unavailable for 45 of 51 candidates. Results are
+incomplete until their history is available" — a wait that never ends, and a `strict` weekly export
+refused with 413 for good. `selectCandleTails` already answers presence, returning no candles for a
+symbol that has no series at that interval, so `refine.ts` classifies each dropped row by interval
+from the read it was going to issue anyway; no extra query. Those rows leave `coverage.candidates`
+rather than counting against `evaluated`, so the scan is complete without them, and they are
+disclosed instead — "The candle lake holds no 1w series for 45 of 51 candidates" — as a notice
+rather than the incomplete-results banner. A row counts once however many intervals it is missing.
+What remains after that subtraction keeps the old message and the old refusal: a candidate that
+holds every series it was asked for and still resolved nothing is an anomaly that can clear, not
+sparsity. On 1D the block is a no-op by construction — a base row exists because the snapshot worker
+derived it from daily candles, so every candidate has a daily series.
+
 ### Intervals and failure behaviour
 
 `SCANNER_SNAPSHOT_INTERVALS` defaults to `1d,1w,1M,1h,4h`, deliberately not all eleven the lake can
