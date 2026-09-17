@@ -9481,8 +9481,21 @@ here prunes the zones the study keeps; the one above screens which symbols answe
 inventing a second vocabulary for the same six settings the chart names. Renaming would have made one
 geometry read as two.
 
+**The zone candidate pass cannot reuse the shared one, and that was a live defect.**
+`stripScannerLocalFilters` deliberately *keeps* every snapshot-answered filter — the S/R Vol ones
+included — because stripping them inflates the candidate count and lets the traded-value cap spend its
+budget on rows chosen without those conditions applied. Trend lines are stripped there, so their
+coverage count could reuse the shared pass; zones cannot. A geometry whose sweep has not run answers
+`undefined` on every row, so reusing that pass dropped the whole universe before it was counted:
+`zoneCandidates` empty, `zonePending` 0, `complete` true, no warning — and since the claim is the only
+thing that starts a sweep, the geometry would have stayed dark behind an empty table forever. Exactly
+the failure the ready marker exists to rule out, reintroduced one layer up. `scan.ts` now builds the
+zone candidate set with the zone conditions removed, the way `price-extremes.ts` already does for its
+own field, and `scan.test.mts` pins it: the regression test fails against the previous code and the
+fake db grew a `scanner_volume_zone_settings` branch, which it had none of before.
+
 **Verified.** `tsc --noEmit` clean on `app/procharts` and on `services/scanner`. `services/scanner`
-`npm test`: 232 tests, 227 passing, 5 skipped (the Postgres suites without a database URL; the new
+`npm test`: 234 tests, 229 passing, 5 skipped (the Postgres suites without a database URL; the new
 `volume-zone-settings-postgres.test.mts` was run against a throwaway `postgres:15-alpine` and passes).
 `app/procharts`: the two new suites 6 + 6, plus `test:scanner` 45, `test:scanner-trendlines` 19,
 `test:scanner-export` 17, `test:indicators` 44, `test:snr` 40, `test:chart-auto-trend-line-settings`

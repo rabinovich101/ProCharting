@@ -4902,6 +4902,18 @@ interval column** — a zone has no timeframe and its values live on the daily r
 active geometries per venue, evicting least recently used; `SCANNER_VOLUME_ZONE_SETTINGS_TTL_MS` (7
 days) drops geometries nothing scans with.
 
+**The zone coverage count is taken with the zone conditions removed — it cannot reuse the shared
+candidate pass.** `stripScannerLocalFilters` keeps every snapshot-answered filter on purpose (see
+_Conditions rebuilt per scan_), zone filters included, so the memoized `candidatesWithoutLocalFilters`
+pass in `scan.ts` — which the SNR and trend-line counts share, trend-line filters being stripped there
+— still applies them. A geometry whose sweep has not run resolves to `undefined` on every row, so that
+pass returns nothing, `zonePending` is 0, coverage reports `complete`, and no sweep is claimed. Since
+the claim is the only trigger, the geometry would then never be computed: a valid, well-formed filter
+matching nobody, silently, forever. `scan.ts` therefore builds `zoneCandidates` from its own
+`filterScannerRows` call with `isScannerVolumeLevelField` filters removed as well, the same shape
+`price-extremes.ts` uses for its own field. The regression is pinned in `tests/scan.test.mts` ("a zone
+geometry nothing has computed yet asks for its sweep, not for an empty table").
+
 **A geometry the registry cannot keep is dropped from the query, not approximated.** When
 registration is refused because the cap is full, `runScan` warns — and a strict scan refuses — and
 the filters naming that signature are removed from the query. There is deliberately no `refine.ts`

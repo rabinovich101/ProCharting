@@ -14,6 +14,7 @@ import {
   ScanValidationError,
 } from '../src/scan.ts';
 import { clearTrendlineSettingsCache } from '../src/trendline-settings.ts';
+import { clearVolumeZoneSettingsCache } from '../src/volume-zone-settings.ts';
 
 const OPTIONS = {
   venue: 'stocks' as const,
@@ -27,6 +28,9 @@ const OPTIONS = {
   trendlineSettingsTtlMs: 7 * 24 * 3_600_000,
   trendlineSweepRetryMs: 5 * 60_000,
   trendlineSnapshotMaxBars: 2_000,
+  volumeZoneMaxSets: 4,
+  volumeZoneSettingsTtlMs: 7 * 24 * 3_600_000,
+  volumeZoneSweepRetryMs: 30 * 60_000,
 };
 
 const query = (overrides: Partial<ScannerQuery> = {}): ScannerQuery => ({
@@ -47,6 +51,10 @@ interface FakeState {
   registry: Array<{ signature: string; options: Record<string, number> }>;
   /** Signatures whose sweep has already been claimed, i.e. whose `swept_at` is set. */
   swept: Set<string>;
+  /** S/R Vol zone geometries the registry holds; kept apart because the two tables are separate. */
+  zoneRegistry: Array<{ signature: string; options: Record<string, number> }>;
+  /** Zone signatures whose sweep has already been claimed. */
+  zoneSwept: Set<string>;
   metricsWatermark: string | null;
   metricsCount: number;
   fundamentalsWatermark: string | null;
@@ -108,6 +116,30 @@ const fakeDb = (state: FakeState) =>
             ...Object.fromEntries(keys.map((key, index) => [`c${index}`, values[key] ?? null])),
           })),
         };
+      }
+      // Matched before the shared `select signature, options` branch below: both registries open
+      // their load with that same clause and differ only in the table.
+      if (text.includes('public.scanner_volume_zone_settings')) {
+        if (text.includes('select signature, options')) {
+          return { rows: state.zoneRegistry, rowCount: state.zoneRegistry.length };
+        }
+        state.writes.push([text, params]);
+        // Claiming stamps `swept_at`, so a signature comes back exactly once. That is the property
+        // the sweep rests on, so the fake has to model it rather than always answering.
+        if (text.includes('update public.scanner_volume_zone_settings')) {
+          const claimed = (params[1] as string[]).filter(
+            (signature) => !state.zoneSwept.has(signature),
+          );
+          for (const signature of claimed) state.zoneSwept.add(signature);
+          return { rows: claimed.map((signature) => ({ signature })), rowCount: claimed.length };
+        }
+        if (text.includes('insert into public.scanner_volume_zone_settings')) {
+          state.zoneRegistry.push({
+            signature: String(params[1]),
+            options: JSON.parse(String(params[2])),
+          });
+        }
+        return { rows: [], rowCount: 0 };
       }
       if (text.includes('select signature, options')) {
         return { rows: state.registry, rowCount: state.registry.length };
@@ -192,12 +224,15 @@ let state: FakeState;
 beforeEach(() => {
   clearScannerRowCache();
   clearTrendlineSettingsCache();
+  clearVolumeZoneSettingsCache();
   state = {
     technicalReads: [],
     technicals: {},
     writes: [],
     registry: [],
     swept: new Set(),
+    zoneRegistry: [],
+    zoneSwept: new Set(),
     metricsWatermark: '2026-01-01T00:00:00.000Z',
     metricsCount: 2,
     fundamentalsWatermark: '2026-01-01T00:00:00.000Z',
@@ -680,6 +715,99 @@ test('a thinly traded name is not hidden by the traded-value ordering', async ()
     result.rows.map((row) => row.symbol),
     ['TINY'],
     'the match survives regardless of how little it trades',
+  );
+});
+
+/** The chart dialog's own S/R Vol inputs, which is what a /scanner zone filter opens on. */
+const ZONE_OPTIONS = {
+  pivotBars: 20,
+  maxLevels: 8,
+  minScore: 2,
+  lookbackBars: 300,
+  fibWeightPercent: 30,
+  mergePercent: 3.31,
+};
+const ZONE_SIGNATURE = '@20:8:2:300:30:3.31';
+
+const dialledZoneQuery = () =>
+  query({
+    limit: 0,
+    fieldFilters: [
+      {
+        field: 'srVolumeSupportDistance',
+        operator: 'between',
+        value: '-1',
+        valueTo: '1',
+        volumeZoneOptions: ZONE_OPTIONS,
+      },
+    ] as never,
+  });
+
+test('a zone geometry nothing has computed yet asks for its sweep, not for an empty table', async () => {
+  // The defect this pins. `stripScannerLocalFilters` keeps snapshot-answered filters on purpose, so
+  // the shared candidate pass still applied this one -- and a geometry with no values yet answers
+  // `undefined` on every row, so it dropped the whole universe. Nothing was left to count as
+  // pending, so no sweep was claimed; and the claim is the only thing that starts one, so the
+  // geometry stayed dark behind an empty table reporting itself complete.
+  const db = withTechnicals(state, {
+    // Only the shipped geometry's keys are written, which is exactly the state before a sweep.
+    AAPL: { SRVZS: 99.5 },
+    MSFT: { SRVZS: 99.5 },
+  });
+  const result = await runScan(db, dialledZoneQuery(), WEEKLY_OPTIONS);
+
+  const projected = state.technicalReads.flatMap(([, params]) => params.slice(3) as string[]);
+  assert.ok(
+    projected.includes(`SRVZOK${ZONE_SIGNATURE}`),
+    'the ready marker is projected, or nothing could tell pending apart from "no zone here"',
+  );
+  assert.deepEqual(result.rows, [], 'no row can match a geometry whose values are not written yet');
+  assert.equal(
+    result.warnings.some((warning) => /being calculated/.test(warning)),
+    true,
+    'and the empty table is disclosed rather than read as "no matches"',
+  );
+  assert.deepEqual(result.coverage.localSeries, {
+    candidates: 2,
+    evaluated: 0,
+    complete: false,
+  });
+  assert.ok(
+    state.writes.some(
+      ([text, params]) =>
+        text.includes('update public.scanner_volume_zone_settings') &&
+        text.includes('swept_at') &&
+        (params[1] as string[]).includes(ZONE_SIGNATURE),
+    ),
+    'the sweep is claimed for this geometry',
+  );
+  assert.ok(
+    state.writes.some(([text]) => text.includes('insert into public.scanner_refresh_queue')),
+    'and the claim re-queues the universe, which is what actually computes it',
+  );
+});
+
+test('a swept zone geometry answers from its own keys and costs no further sweep', async () => {
+  const db = withTechnicals(state, {
+    // AAPL carries the dialled geometry; its shipped-geometry key is deliberately out of range, so
+    // a fall-through to the bare keys would fail this rather than pass it quietly.
+    AAPL: { [`SRVZS${ZONE_SIGNATURE}`]: 99.5, [`SRVZOK${ZONE_SIGNATURE}`]: 1, SRVZS: 80 },
+    // MSFT was searched and has no support zone under this geometry, which is not the same as
+    // pending: the marker is what says so.
+    MSFT: { [`SRVZOK${ZONE_SIGNATURE}`]: 1, SRVZS: 99.5 },
+  });
+  const result = await runScan(db, dialledZoneQuery(), WEEKLY_OPTIONS);
+
+  assert.deepEqual(
+    result.rows.map((row) => row.symbol),
+    ['AAPL'],
+    'the dialled geometry answers, and the shipped geometry is never quoted in its place',
+  );
+  assert.equal(result.coverage.localSeries.complete, true);
+  assert.equal(
+    state.writes.some(([text]) => text.includes('insert into public.scanner_refresh_queue')),
+    false,
+    'a geometry the snapshot already carries re-queues nothing',
   );
 });
 

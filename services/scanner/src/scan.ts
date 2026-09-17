@@ -795,7 +795,22 @@ export const runScan = async (
   const zoneReadyColumns = zoneSettings.served
     .map((request) => scannerVolumeZoneReadyColumn(request.options))
     .filter((column): column is string => column !== null);
-  const zoneCandidates = zoneReadyColumns.length === 0 ? [] : candidatesWithoutLocalFilters();
+  // Not `candidatesWithoutLocalFilters()`. That pass keeps the zone filters, because
+  // `stripScannerLocalFilters` deliberately keeps every snapshot-answered condition -- and a
+  // geometry whose sweep has not run yet answers `undefined` on every row, so the zone filter
+  // would drop the entire universe and leave nothing to count. The pending count would then be
+  // zero, no sweep would be claimed, and the claim is the only thing that starts one: the geometry
+  // would stay dark forever behind an empty table with no warning. The trend-line count reuses the
+  // shared pass only because trend-line filters are stripped there.
+  const zoneCandidates =
+    zoneReadyColumns.length === 0
+      ? []
+      : filterScannerRows(rows, {
+          ...zoneQuery,
+          fieldFilters: stripScannerLocalFilters(zoneQuery.fieldFilters).filter(
+            (filter) => !isScannerVolumeLevelField(filter.field),
+          ),
+        });
   const unreadyZoneRequests = zoneSettings.served.filter((request) => {
     const column = scannerVolumeZoneReadyColumn(request.options);
     return (
