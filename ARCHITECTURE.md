@@ -8288,6 +8288,24 @@ comfortably longer than a real sweep) claims it again, and a set the snapshot al
 everywhere never sweeps at all. Repairing a drifted `options` clears the stamp too, because the
 values stored under those keys came from the other geometry.
 
+**Progress is counted over the rows that can gain a value, not the whole universe.** An interval
+the snapshot maintains is still sparse across symbols: with 51 daily series the lake held 6 native
+weekly ones, so 45 stocks have no `1w` row and no weekly key can ever land on them. Counting those
+as pending is what made a finished sweep report "51 of 51 candidates are being calculated … until
+the snapshot refresh finishes" on 1W permanently, while `/coverage` said `interval 1w, symbols 6,
+missing 0` about the same set. Worse than the wording: `unready` is what `claimTrendlineSweep` and
+`claimProScriptSweep` are handed, so rows that could never be marked re-claimed and re-enqueued a
+full-interval sweep every `*_SWEEP_RETRY_MS`, forever — measured at 3 claims over 3 scans with the
+window shortened, and 0 afterwards. `loadScannerTechnicals` now returns `symbolsByInterval`, the
+symbols each interval's read actually saw, collected before the value check so a maintained row
+with no keys yet still counts as present; `snapshotConditionCoverage` in `scan.ts` takes both
+counts over it for the trend-line and ProScript-signal conditions alike. The rows outside it are
+disclosed rather than refused — "does not maintain a 1w series for 45 of 51 candidates" — because
+unlike a filling sweep the gap is permanent, and failing every weekly export in strict mode would
+be the same never-ending wait in a different costume. On 1D the check is a no-op by construction:
+the base read and the daily technicals read are the same table at the same interval under the same
+version predicate, so every base row has a daily row.
+
 The queue's own completion rule was the other half, and it was never specific to trend lines.
 `claimRefreshBatch` leases rather than deletes, and every producer re-raises a request by moving
 `enqueued_at` on exactly the leased row — the ingestion trigger on each new candle, `enqueueStaleSeries`
