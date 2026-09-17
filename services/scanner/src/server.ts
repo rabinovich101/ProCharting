@@ -16,6 +16,7 @@ import {
 } from './db.ts';
 import { isVenue } from './intervals.ts';
 import { RefineLimitError } from './refine.ts';
+import { selectProScriptSweepCoverage } from './proscript-signals.ts';
 import { selectTrendlineSweepCoverage } from './trendline-settings.ts';
 import { runScan, ScanUnavailableError, ScanValidationError, type ScanOptions } from './scan.ts';
 import { ScannerPendingError } from './multi-timeframe-levels.ts';
@@ -32,6 +33,9 @@ export interface ServerOptions {
   trendlineMaxSets: number;
   trendlineSettingsTtlMs: number;
   trendlineSweepRetryMs: number;
+  proscriptMaxSets: number;
+  proscriptSettingsTtlMs: number;
+  proscriptSweepRetryMs: number;
   trendlineSnapshotMaxBars: number;
   refinePendingAfterMs?: number;
   symbolDirectoryMaxLimit: number;
@@ -150,6 +154,9 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
         trendlineMaxSets: options.trendlineMaxSets,
         trendlineSettingsTtlMs: options.trendlineSettingsTtlMs,
         trendlineSweepRetryMs: options.trendlineSweepRetryMs,
+        proscriptMaxSets: options.proscriptMaxSets,
+        proscriptSettingsTtlMs: options.proscriptSettingsTtlMs,
+        proscriptSweepRetryMs: options.proscriptSweepRetryMs,
         trendlineSnapshotMaxBars: options.trendlineSnapshotMaxBars,
       };
       const result = await runScan(db, query, scanOptions);
@@ -196,15 +203,21 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
           // reads was never written. `trendlines` is that second question for the one condition
           // whose keys depend on a registry: `missing` above zero on a set swept longer ago than
           // one sweep takes is a defect, not a transient. See selectTrendlineSweepCoverage.
-          const [coverage, trendlines] = await Promise.all([
+          // `indicatorSignals` is the same second question for published ProScript studies,
+          // whose keys depend on a registry for the same reason -- plus one this condition has of
+          // its own: `readable: false` means the study was edited after registration, so the keys
+          // the registry names are not the keys any filter is now asking for.
+          const [coverage, trendlines, indicatorSignals] = await Promise.all([
             selectSnapshotCoverage(db, venue, SCANNER_ALGO_VERSION),
             selectTrendlineSweepCoverage(db, venue),
+            selectProScriptSweepCoverage(db, venue),
           ]);
           return json(res, 200, {
             venue,
             algoVersion: SCANNER_ALGO_VERSION,
             coverage,
             trendlines,
+            indicatorSignals,
           });
         }
 

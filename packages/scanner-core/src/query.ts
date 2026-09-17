@@ -222,6 +222,7 @@ export const SCANNER_FILTER_FIELDS = [
   'stochasticRsi',
   'mfi',
   'supertrend',
+  'proscriptSignal',
   'srResistanceDistance',
   'srSupportDistance',
   'srVolumeResistanceDistance',
@@ -371,6 +372,90 @@ export const isScannerMacdDivergenceField = (
   value: ScannerFilterField,
 ): value is ScannerMacdDivergenceField =>
   SCANNER_MACD_DIVERGENCE_FIELDS.includes(value as ScannerMacdDivergenceField);
+
+/**
+ * Buy and sell markers a published ProScript study draws with `plotshape`.
+ *
+ * Every other field here screens something the app ships. This one screens a Community indicator
+ * out of `proscript_indicators`, named by id at scan time, so the set of things it can look for
+ * grows and shrinks as people publish and delete studies. The field id is still a fixed literal,
+ * because `ScannerFilterField` is a compile-time union and a row id cannot join one: the study
+ * rides on the filter instead, the way `trendlineOptions` carries an Auto Trend Line's geometry.
+ */
+export const SCANNER_PROSCRIPT_SIGNAL_FIELDS = ['proscriptSignal'] as const;
+export type ScannerProScriptSignalField = (typeof SCANNER_PROSCRIPT_SIGNAL_FIELDS)[number];
+
+export const SCANNER_PROSCRIPT_SIGNALS = ['buy', 'sell'] as const;
+export type ScannerProScriptSignal = (typeof SCANNER_PROSCRIPT_SIGNALS)[number];
+
+/**
+ * Only the two timeframes a study can honestly be evaluated on.
+ *
+ * A `plotshape` condition is worth nothing until every series feeding it is finite, and the studies
+ * this serves reach back a long way -- the 50/150 one needs 179 bars before its first real flip.
+ * That is under nine months of daily bars, about three and a half years of weekly ones, and fifteen
+ * years of native monthly ones. Monthly and the intraday intervals are therefore left out rather
+ * than offered and left to match nobody, which is the failure this file has shipped before.
+ */
+export const SCANNER_PROSCRIPT_SIGNAL_TIMEFRAMES = ['1D', '1W'] as const;
+export type ScannerProScriptSignalTimeframe = (typeof SCANNER_PROSCRIPT_SIGNAL_TIMEFRAMES)[number];
+
+export const isScannerProScriptSignalField = (
+  value: ScannerFilterField,
+): value is ScannerProScriptSignalField => value === 'proscriptSignal';
+
+export const isScannerProScriptSignalTimeframe = (
+  value: string | undefined,
+): value is ScannerProScriptSignalTimeframe =>
+  SCANNER_PROSCRIPT_SIGNAL_TIMEFRAMES.includes(value as ScannerProScriptSignalTimeframe);
+
+/** The published study a filter names. Format only -- see `parseScannerProScriptIndicatorId`. */
+const PROSCRIPT_INDICATOR_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Validates the id's shape and nothing else.
+ *
+ * This module is synchronous, pure, and shared with `services/scanner`, so it can never ask whether
+ * a study still exists -- and it must not want to. `isScannerFilterState` accepts a saved filter set
+ * only when *every* filter in it validates, so a rule that rejected a deleted study's id would
+ * delete the whole preset along with it. A filter naming a study nobody publishes any more simply
+ * reads a key no row carries and matches nothing; the picker stops offering it, and the registry row
+ * is already gone with the study.
+ */
+export const parseScannerProScriptIndicatorId = (value: string | undefined): string | null =>
+  typeof value === 'string' && PROSCRIPT_INDICATOR_ID_PATTERN.test(value)
+    ? value.toLowerCase()
+    : null;
+
+/**
+ * The stored source's fingerprint, as the filter carries it: the first 12 hex characters of
+ * `proscript_indicators.source_hash`.
+ *
+ * It is part of the identity because `PATCH /api/indicators/[id]` rewrites a study's source under a
+ * stable id, where no foreign key and no cascade can see it. Without the fingerprint in the key, an
+ * edited study would keep answering from values computed off the source it no longer has until a
+ * sweep caught up. With it, the edited study reads keys nothing carries yet and the scan says so.
+ */
+const PROSCRIPT_SOURCE_HASH_PATTERN = /^[0-9a-f]{12}$/i;
+
+export const SCANNER_PROSCRIPT_SOURCE_HASH_LENGTH = 12;
+
+export const parseScannerProScriptSourceHash = (value: string | undefined): string | null =>
+  typeof value === 'string' && PROSCRIPT_SOURCE_HASH_PATTERN.test(value)
+    ? value.toLowerCase()
+    : null;
+
+/** How far back a signal may have fired, in calendar days. */
+export const SCANNER_PROSCRIPT_WITHIN_DAYS_DEFAULT = '30';
+export const SCANNER_PROSCRIPT_WITHIN_DAYS_MAX = 730;
+
+export const parseScannerProScriptWithinDays = (value: string | undefined): number | null => {
+  if (value === undefined) return null;
+  if (!/^\d{1,4}$/.test(value.trim())) return null;
+  const days = Number(value.trim());
+  return days >= 1 && days <= SCANNER_PROSCRIPT_WITHIN_DAYS_MAX ? days : null;
+};
 
 export type ScannerSupertrendField = 'supertrend';
 export type ScannerSupertrendDirection = ScannerCrossDirection;
@@ -720,6 +805,45 @@ export const scannerMacdDivergenceColumn = (
   field: ScannerMacdDivergenceField,
   timeframe?: string,
 ): string => `${MACD_DIVERGENCE_COLUMN_PREFIXES[field]}${indicatorTimeframeSuffix(timeframe)}`;
+
+/**
+ * How one study/source pair is named wherever it is stored or asked for.
+ *
+ * Both halves are load-bearing. The id is what the cascade deletes with the study; the source hash
+ * is what a `PATCH` changes without touching any key the database can see.
+ */
+export const scannerProScriptSignature = (indicatorId: string, sourceHash: string): string =>
+  `${indicatorId.toLowerCase()}:${sourceHash.toLowerCase()}`;
+
+/**
+ * Where the snapshot keeps the bar time of a study's most recent marker.
+ *
+ * A time rather than a flag, because the filter's window is typed by the person scanning: storing
+ * "did it fire" would pin the snapshot to one lookback, while storing "when it last fired" answers
+ * every lookback from the same value.
+ */
+export const scannerProScriptSignalColumn = (
+  signal: ScannerProScriptSignal,
+  indicatorId: string,
+  sourceHash: string,
+  timeframe?: string,
+): string =>
+  `PSS${signal === 'buy' ? 'B' : 'S'}@${scannerProScriptSignature(indicatorId, sourceHash)}` +
+  indicatorTimeframeSuffix(timeframe);
+
+/**
+ * The marker that separates "this study found nothing here" from "nobody has run it here yet".
+ *
+ * Written for every series the worker completes, including one with too little history to produce
+ * a signal at all. Guarding it behind a history test is the defect the Auto Trend Lines shipped:
+ * one thin stock with no marker holds the whole universe at "still calculating" for good.
+ */
+export const scannerProScriptReadyColumn = (
+  indicatorId: string,
+  sourceHash: string,
+  timeframe?: string,
+): string =>
+  `PSOK@${scannerProScriptSignature(indicatorId, sourceHash)}${indicatorTimeframeSuffix(timeframe)}`;
 
 /**
  * The TradingView scan column serving a Change % filter on a non-default timeframe
@@ -1878,6 +2002,12 @@ export interface ScannerFieldFilter {
   trendAge?: string;
   /** Requires the chosen Supertrend direction on every supported scanner timeframe. */
   allTimeframes?: true;
+  /** Which published ProScript study a signal filter screens, by `proscript_indicators.id`. */
+  indicatorId?: string;
+  /** That study's source fingerprint, so an edited study stops answering from the old one. */
+  indicatorHash?: string;
+  /** How recently the signal must have fired, in calendar days ending at the row's own `asOf`. */
+  withinDays?: string;
 }
 
 export interface ScannerSlopeRequest {
@@ -1910,6 +2040,13 @@ export interface ScannerTrendlineRequest {
 
 export interface ScannerSupertrendRequest {
   timeframe: ScannerIndicatorTimeframe;
+}
+
+/** One study the snapshot has to run, per source and interval. */
+export interface ScannerProScriptSignalRequest {
+  indicatorId: string;
+  sourceHash: string;
+  timeframe: ScannerProScriptSignalTimeframe;
 }
 
 export interface ScannerMacdDivergenceRequest {
@@ -2133,6 +2270,9 @@ export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean 
   if (isScannerNewExtremeField(filter.field)) {
     return filter.operator === 'is' && isScannerExtremePeriod(filter.value);
   }
+  if (isScannerProScriptSignalField(filter.field)) {
+    return isScannerProScriptSignalFilterActive(filter);
+  }
   if (isScannerSupertrendField(filter.field)) return isScannerSupertrendFilterActive(filter);
   if (isScannerCrossField(filter.field)) {
     return SCANNER_CROSS_DIRECTIONS.includes(filter.value as ScannerCrossDirection);
@@ -2343,6 +2483,102 @@ export const collectScannerMacdDivergenceRequests = (
     requests.set(`${filter.field}:${timeframe}`, { field: filter.field, timeframe });
   }
   return Array.from(requests.values());
+};
+
+/**
+ * A signal chip means something only once it names all four of its parts: which study, which of its
+ * sources, which marker, and how far back. None of them has a safe default -- a study id cannot be
+ * guessed, and a missing window would silently mean "ever".
+ */
+export function isScannerProScriptSignalFilterActive(filter: ScannerFieldFilter): boolean {
+  if (!isScannerProScriptSignalField(filter.field) || filter.operator !== 'is') return false;
+  if (!SCANNER_PROSCRIPT_SIGNALS.includes(filter.value as ScannerProScriptSignal)) return false;
+  if (parseScannerProScriptIndicatorId(filter.indicatorId) === null) return false;
+  if (parseScannerProScriptSourceHash(filter.indicatorHash) === null) return false;
+  if (parseScannerProScriptWithinDays(filter.withinDays) === null) return false;
+  return isScannerProScriptSignalTimeframe(
+    filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+  );
+}
+
+/**
+ * The studies a query makes the snapshot responsible for, one entry per source and interval.
+ *
+ * Deduped on the signature rather than on the chip, because a Buy chip and a Sell chip on the same
+ * study are one calculation that writes both keys.
+ */
+export const collectScannerProScriptSignalRequests = (
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+): ScannerProScriptSignalRequest[] => {
+  const requests = new Map<string, ScannerProScriptSignalRequest>();
+  for (const filter of fieldFilters) {
+    if (!isScannerProScriptSignalFilterActive(filter)) continue;
+    const indicatorId = parseScannerProScriptIndicatorId(filter.indicatorId)!;
+    const sourceHash = parseScannerProScriptSourceHash(filter.indicatorHash)!;
+    const timeframe = (filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME) as
+      ScannerProScriptSignalTimeframe;
+    requests.set(`${scannerProScriptSignature(indicatorId, sourceHash)}:${timeframe}`, {
+      indicatorId,
+      sourceHash,
+      timeframe,
+    });
+  }
+  return Array.from(requests.values());
+};
+
+/** Whether the snapshot has run this study here at all -- see `scannerProScriptReadyColumn`. */
+export const hasScannerProScriptSignalValues = (
+  row: ScannerRow,
+  filter: ScannerFieldFilter,
+): boolean => {
+  const indicatorId = parseScannerProScriptIndicatorId(filter.indicatorId);
+  const sourceHash = parseScannerProScriptSourceHash(filter.indicatorHash);
+  if (indicatorId === null || sourceHash === null) return false;
+  const timeframe = filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME;
+  return (
+    row.technicals?.[scannerProScriptReadyColumn(indicatorId, sourceHash, timeframe)] === 1
+  );
+};
+
+/** When the study last drew this marker here, as a bar time; undefined when it never did. */
+export const resolveScannerProScriptSignalTime = (
+  row: ScannerRow,
+  filter: ScannerFieldFilter,
+): number | undefined => {
+  const indicatorId = parseScannerProScriptIndicatorId(filter.indicatorId);
+  const sourceHash = parseScannerProScriptSourceHash(filter.indicatorHash);
+  if (indicatorId === null || sourceHash === null) return undefined;
+  const value = row.technicals?.[
+    scannerProScriptSignalColumn(
+      filter.value as ScannerProScriptSignal,
+      indicatorId,
+      sourceHash,
+      filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+    )
+  ];
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+};
+
+/**
+ * Whether the study drew this marker inside the window the chip names.
+ *
+ * The window ends at the row's own daily `asOf`, not at the wall clock and not at the filter's own
+ * timeframe: "30 days" is the person's 30 days, and a weekly chip still means the last 30 days
+ * rather than the last 30 weeks. A row the study has not been run on yet cannot answer either way,
+ * and says no rather than guessing -- `ScannerNotices` is what tells the person it is still coming.
+ */
+const matchesScannerProScriptSignalFilter = (
+  row: ScannerRow,
+  filter: ScannerFieldFilter,
+): boolean => {
+  if (!hasScannerProScriptSignalValues(row, filter)) return false;
+  const firedAt = resolveScannerProScriptSignalTime(row, filter);
+  if (firedAt === undefined) return false;
+  const days = parseScannerProScriptWithinDays(filter.withinDays);
+  if (days === null) return false;
+  const asOf = row.asOf ?? 0;
+  const from = scannerExtremeWindowStart(asOf, `${days}D`);
+  return from !== null && firedAt >= from && firedAt <= asOf;
 };
 
 /** The timeframe a level filter reads, defaulting the way every indicator filter does. */
@@ -2667,6 +2903,13 @@ const matchesScannerTrendlineCross = (row: ScannerRow, filter: ScannerFieldFilte
  * pass runs. Stripping them anyway -- as this did while they were still rebuilt per scan -- inflates
  * the candidate count and lets the traded-value cap fill its budget with rows chosen without those
  * conditions applied, so a scan could drop rows that would have survived.
+ *
+ * Published ProScript studies are the exception among the precomputed conditions, for the same
+ * reason trend lines are: their values exist only once a sweep has run, and the count of rows still
+ * missing them is what *asks* for that sweep. Left in, the condition matches nothing on a study
+ * registered a moment ago, the candidate set is empty, nothing is reported as pending, no sweep is
+ * ever claimed -- and the study stays dark for good while its filter looks perfectly valid. That
+ * failure has shipped here three times already; this is the fourth shape of it.
  */
 export const stripScannerLocalFilters = (
   fieldFilters: readonly ScannerFieldFilter[] = [],
@@ -2675,6 +2918,7 @@ export const stripScannerLocalFilters = (
     (filter) =>
       !isScannerBreakLevelField(filter.field) &&
       !isScannerMultiTimeframeLevelField(filter.field) &&
+      !isScannerProScriptSignalField(filter.field) &&
       !isScannerTrendlineLevelField(filter.field),
   );
 
@@ -2714,6 +2958,17 @@ const matchesScannerSlopeCondition = (row: ScannerRow, filter: ScannerFieldFilte
 };
 
 export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
+  if (isScannerProScriptSignalField(filter.field)) {
+    // No source hash: refreshing a chip's fingerprint after its study was edited must edit that
+    // chip, not leave the stale one behind and open a second one beside it. Buy and Sell on one
+    // study stay separate because the value is part of the identity here.
+    return [
+      filter.field,
+      filter.indicatorId ?? '',
+      filter.value,
+      filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+    ].join(':');
+  }
   if (isScannerMacdDivergenceField(filter.field)) {
     return `${filter.field}:${scannerLevelTimeframe(filter)}`;
   }
@@ -2899,6 +3154,41 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
     }
   }
   if (candidate.operator === 'missing' && field !== 'analystRating') return false;
+  if (
+    (candidate.indicatorId !== undefined ||
+      candidate.indicatorHash !== undefined ||
+      candidate.withinDays !== undefined) &&
+    !isScannerProScriptSignalField(field)
+  )
+    return false;
+  if (isScannerProScriptSignalField(field)) {
+    if (
+      candidate.length !== undefined ||
+      candidate.length2 !== undefined ||
+      candidate.line !== undefined ||
+      candidate.target !== undefined ||
+      candidate.targetLength !== undefined ||
+      candidate.targetLine !== undefined ||
+      candidate.targetTimeframe !== undefined ||
+      candidate.slopeOperator !== undefined ||
+      candidate.slopeLookback !== undefined ||
+      candidate.slopeValue !== undefined ||
+      candidate.slopeValueTo !== undefined ||
+      candidate.trendAge !== undefined ||
+      candidate.allTimeframes !== undefined ||
+      candidate.valueTo !== undefined
+    )
+      return false;
+    if (candidate.timeframe !== undefined && !isScannerProScriptSignalTimeframe(candidate.timeframe))
+      return false;
+    return (
+      candidate.operator === 'is' &&
+      SCANNER_PROSCRIPT_SIGNALS.includes(candidate.value as ScannerProScriptSignal) &&
+      parseScannerProScriptIndicatorId(candidate.indicatorId) !== null &&
+      parseScannerProScriptSourceHash(candidate.indicatorHash) !== null &&
+      parseScannerProScriptWithinDays(candidate.withinDays) !== null
+    );
+  }
   if (isScannerMacdDivergenceField(field)) {
     if (
       candidate.length !== undefined ||
@@ -3327,6 +3617,9 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
   // The slope stacks on top of the chip's own condition, and can also stand on its own.
   if (isScannerSlopeFilterActive(filter) && !matchesScannerSlopeCondition(row, filter)) return false;
   if (!isScannerFieldFilterActive(filter)) return true;
+  if (isScannerProScriptSignalField(filter.field)) {
+    return matchesScannerProScriptSignalFilter(row, filter);
+  }
   if (isScannerMacdDivergenceField(filter.field)) {
     return (
       resolveScannerMacdDivergenceSignal(row, filter.field, scannerLevelTimeframe(filter)) ===

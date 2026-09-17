@@ -8,6 +8,10 @@ import {
   scannerMultiTimeframeLevelColumn,
   stripScannerLocalFilters,
   SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
+  collectScannerProScriptSignalRequests,
+  scannerProScriptReadyColumn,
+  scannerProScriptSignalColumn,
+  type ScannerProScriptSignalRequest,
   collectScannerTrendlineRequests,
   collectScannerVolumeLevelRequests,
   isScannerExtremeField,
@@ -35,6 +39,11 @@ import { SCANNER_TIMEFRAME_TO_INTERVAL, type Interval, type Venue } from './inte
 import { refineScannerRows, type RefineCoverage } from './refine.ts';
 import { clearScannerCustomExtremeCache, enrichScannerCustomExtremes } from './price-extremes.ts';
 import { loadScannerBaseRows, loadScannerTechnicals } from './rows.ts';
+import {
+  claimProScriptSweep,
+  enqueueProScriptSweep,
+  registerProScriptSignalSets,
+} from './proscript-signals.ts';
 import {
   claimTrendlineSweep,
   enqueueTrendlineSweep,
@@ -67,6 +76,12 @@ export interface ScanOptions {
   trendlineSweepRetryMs: number;
   /** The widest history a settings set may ask the snapshot for; past it the set stays per-scan. */
   trendlineSnapshotMaxBars: number;
+  /** Published studies one venue/interval may keep in the snapshot at once. */
+  proscriptMaxSets: number;
+  /** How long an unused study stays in the snapshot before it stops being refreshed. */
+  proscriptSettingsTtlMs: number;
+  /** How long a claimed study sweep suppresses the next claim for the same study. */
+  proscriptSweepRetryMs: number;
 }
 
 export interface ScanCoverage {
@@ -412,6 +427,73 @@ const snapshotTrendlineRequests = (
   });
 
 /**
+ * Registers the published studies this scan reads, and returns the ones the snapshot will carry.
+ *
+ * Same read-path write, and for the same reason, as the trend-line settings below: a person picks a
+ * study from the library and scans with it, and the alternative is asking them to declare it
+ * somewhere first. A study the registry could not keep -- evicted by the per-interval cap, or
+ * deleted from the library between the filter being saved and the scan running -- is simply absent
+ * from the answer, and its filter then matches nothing rather than matching wrongly.
+ */
+const registerScanProScriptSignals = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  requests: readonly ScannerProScriptSignalRequest[],
+  options: Pick<ScanOptions, 'proscriptMaxSets' | 'proscriptSettingsTtlMs' | 'maintainedIntervals'>,
+): Promise<ScannerProScriptSignalRequest[]> => {
+  const byInterval = new Map<Interval, ScannerProScriptSignalRequest[]>();
+  for (const request of requests) {
+    const interval = SCANNER_TIMEFRAME_TO_INTERVAL[request.timeframe];
+    if (interval === undefined || !options.maintainedIntervals.includes(interval)) continue;
+    byInterval.set(interval, [...(byInterval.get(interval) ?? []), request]);
+  }
+  const served = new Set<string>();
+  for (const [interval, group] of byInterval) {
+    const { active } = await registerProScriptSignalSets(db, venue, interval, group, {
+      maxSets: options.proscriptMaxSets,
+      idleTtlMs: options.proscriptSettingsTtlMs,
+    });
+    for (const indicatorId of active) served.add(`${interval}:${indicatorId}`);
+  }
+  return requests.filter((request) => {
+    const interval = SCANNER_TIMEFRAME_TO_INTERVAL[request.timeframe];
+    return interval !== undefined && served.has(`${interval}:${request.indicatorId}`);
+  });
+};
+
+/**
+ * Asks for a full-interval sweep of the studies this scan found values missing for.
+ *
+ * Word for word the trend-line mechanism below, because it is the same failure being avoided: a
+ * study nobody has computed yet has to reach every series rather than the ones whose candles happen
+ * to move next, which on a closed market is no series at all.
+ */
+const sweepPendingProScriptSignals = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  requests: readonly ScannerProScriptSignalRequest[],
+  retryMs: number,
+  pending: { missing: number; candidates: number },
+): Promise<void> => {
+  const byInterval = new Map<Interval, Set<string>>();
+  for (const request of requests) {
+    const interval = SCANNER_TIMEFRAME_TO_INTERVAL[request.timeframe];
+    if (interval === undefined) continue;
+    byInterval.set(interval, (byInterval.get(interval) ?? new Set()).add(request.indicatorId));
+  }
+  for (const [interval, indicatorIds] of byInterval) {
+    const claimed = await claimProScriptSweep(db, venue, interval, [...indicatorIds], retryMs);
+    if (claimed.length === 0) continue;
+    await enqueueProScriptSweep(db, venue, interval);
+    console.warn(
+      `[scanner] claimed a ProScript signal sweep for ${venue}/${interval} ` +
+        `${claimed.join(', ')}: ${pending.missing} of ${pending.candidates} candidates are ` +
+        'missing its values',
+    );
+  }
+};
+
+/**
  * Registers the settings sets this scan reads, and returns the ones the snapshot will carry.
  *
  * The write is on the read path on purpose: a person discovers settings by trying them, and the
@@ -550,6 +632,12 @@ export const runScan = async (
     snapshotTrendlineRequests(query.fieldFilters, options),
     options,
   );
+  const proscriptRequests = await registerScanProScriptSignals(
+    db,
+    options.venue,
+    collectScannerProScriptSignalRequests(query.fieldFilters),
+    options,
+  );
   const columns = [
     ...collectScannerIndicatorColumns(query.fieldFilters),
     ...collectScannerMacdDivergenceRequests(query.fieldFilters).map((request) =>
@@ -558,6 +646,11 @@ export const runScan = async (
     ...collectPrecomputedSupertrendColumns(query.fieldFilters),
     ...collectPrecomputedVolumeLevelColumns(query.fieldFilters),
     ...trendlineRequests.flatMap((request) => scannerTrendlineColumns(request)),
+    ...proscriptRequests.flatMap((request) => [
+      scannerProScriptReadyColumn(request.indicatorId, request.sourceHash, request.timeframe),
+      scannerProScriptSignalColumn('buy', request.indicatorId, request.sourceHash, request.timeframe),
+      scannerProScriptSignalColumn('sell', request.indicatorId, request.sourceHash, request.timeframe),
+    ]),
   ];
   const technicals = await loadScannerTechnicals(
     db,
@@ -671,6 +764,45 @@ export const runScan = async (
     warnings.push(message);
   }
 
+  // A published study reaches a row the same way a trend line does, so it has the same two states
+  // to tell apart: "this study searched here and found nothing" and "nobody has run it here yet".
+  // On a study registered a moment ago every row is the second, and the ready marker is the only
+  // thing that separates them -- without it a filling sweep reads as a clean "no matches".
+  const proscriptCandidates = proscriptRequests.length === 0 ? [] : candidatesWithoutLocalFilters();
+  const unreadyProScriptRequests = proscriptRequests.filter((request) =>
+    proscriptCandidates.some(
+      (row) =>
+        row.technicals?.[
+          scannerProScriptReadyColumn(request.indicatorId, request.sourceHash, request.timeframe)
+        ] !== 1,
+    ),
+  );
+  const proscriptPending = proscriptCandidates.filter((row) =>
+    unreadyProScriptRequests.some(
+      (request) =>
+        row.technicals?.[
+          scannerProScriptReadyColumn(request.indicatorId, request.sourceHash, request.timeframe)
+        ] !== 1,
+    ),
+  ).length;
+  await sweepPendingProScriptSignals(
+    db,
+    options.venue,
+    unreadyProScriptRequests,
+    options.proscriptSweepRetryMs,
+    { missing: proscriptPending, candidates: proscriptCandidates.length },
+  );
+  const proscriptCoverage: RefineCoverage = {
+    candidates: proscriptCandidates.length,
+    evaluated: proscriptCandidates.length - proscriptPending,
+    complete: proscriptPending === 0,
+  };
+  if (proscriptPending > 0) {
+    const message = `Indicator signals are being calculated for ${proscriptPending} of ${proscriptCandidates.length} candidates. Results are incomplete until the snapshot refresh finishes.`;
+    if (options.strict) throw new ScanUnavailableError(message);
+    warnings.push(message);
+  }
+
   const extremes = await enrichScannerCustomExtremes(db, rows, query, {
     venue: options.venue,
     maintainedIntervals: options.maintainedIntervals,
@@ -729,13 +861,16 @@ export const runScan = async (
           ? refined.coverage
           : trendlineCoverage.candidates > 0
             ? trendlineCoverage
-            : defaultSnrCoverage.candidates > 0
-              ? defaultSnrCoverage
-              : extremes.coverage),
+            : proscriptCoverage.candidates > 0
+              ? proscriptCoverage
+              : defaultSnrCoverage.candidates > 0
+                ? defaultSnrCoverage
+                : extremes.coverage),
         complete:
           refined.coverage.complete &&
           extremes.coverage.complete &&
           defaultSnrCoverage.complete &&
+          proscriptCoverage.complete &&
           trendlineCoverage.complete,
       },
     },

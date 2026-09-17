@@ -15,5 +15,9 @@
     "rewriteRelativeImportExtensions": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "../../packages/scanner-core/src/**/*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "../../packages/scanner-core/src/**/*.ts",
+    "../../packages/proscript/src/**/*.ts"
+  ]
 }
