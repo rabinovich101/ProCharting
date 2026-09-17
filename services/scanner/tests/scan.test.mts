@@ -849,6 +849,46 @@ test('a zone geometry nothing has computed yet asks for its sweep, not for an em
   );
 });
 
+test('a dialled zone geometry does not suppress another condition\'s sweep', async () => {
+  // The candidate pass every other condition's coverage count is taken over keeps snapshot-answered
+  // filters -- see `stripScannerLocalFilters`. A dialled zone geometry answers `undefined` on every
+  // row until its own sweep lands, so leaving it in that pass empties the candidate set and the
+  // trend-line count then sees nobody: no pending rows, no claim, no sweep, and the trend-line
+  // geometry is the one left dark. The zone filter is the poison here, not the victim.
+  const db = withTechnicals(state, {
+    // Trend-line values are absent, so the trend-line sweep is exactly what should be claimed.
+    AAPL: { SRVZS: 99.5 },
+    MSFT: { SRVZS: 99.5 },
+  });
+  const combined = query({
+    limit: 0,
+    fieldFilters: [
+      {
+        field: 'srVolumeSupportDistance',
+        operator: 'between',
+        value: '-1',
+        valueTo: '1',
+        volumeZoneOptions: ZONE_OPTIONS,
+      },
+      { field: 'trendlineResistanceDistance', operator: 'near', value: '5', timeframe: '1D' },
+    ] as never,
+  });
+  const result = await runScan(db, combined, WEEKLY_OPTIONS);
+
+  assert.ok(
+    state.writes.some(
+      ([text]) =>
+        text.includes('update public.scanner_trendline_settings') && text.includes('swept_at'),
+    ),
+    'the trend-line sweep is claimed even though the zone filter can match nothing yet',
+  );
+  assert.ok(
+    result.warnings.some((warning) => /Auto trend lines are being calculated/.test(warning)),
+    'and the trend-line wait is disclosed rather than hidden behind the empty zone result',
+  );
+  assert.equal(result.coverage.localSeries.complete, false);
+});
+
 test('a swept zone geometry answers from its own keys and costs no further sweep', async () => {
   const db = withTechnicals(state, {
     // AAPL carries the dialled geometry; its shipped-geometry key is deliberately out of range, so

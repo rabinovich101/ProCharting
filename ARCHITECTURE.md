@@ -4935,6 +4935,20 @@ for its own field, and a coverage-only removal that leaves `refine.ts` and `pric
 narrowing by the zone condition as before. The regression is pinned in `tests/scan.test.mts` ("a zone
 geometry nothing has computed yet asks for its sweep, not for an empty table").
 
+**A dialled geometry is also excluded from the shared candidate pass, or it takes every other
+condition's sweep down with it.** The removal above fixes the zone count; it does not fix what a zone
+filter does to everyone else's. `candidatesWithoutLocalFilters` is the one pass the SNR, trend-line
+and ProScript counts are all taken over, and a dialled geometry answers `undefined` on every row
+until its own sweep lands — so one such chip empties that set and drives all three pending counts to
+zero. Those counts are what claim the other sweeps, and a claim is the only thing that starts one, so
+a scan pairing a dialled zone chip with a freshly registered trend-line geometry or a newly published
+ProScript study would leave the second one uncomputed and unmentioned until a later scan without the
+zone chip happened to ask. The pass therefore drops zone filters whose `scannerVolumeZoneReadyColumn`
+is non-null — dialled ones only. The shipped geometry stays in: its keys are on every daily row
+already, so it narrows honestly, and a scan carrying no dialled geometry counts exactly what it
+counted before adjustable zones existed. Pinned by "a dialled zone geometry does not suppress another
+condition's sweep" in `tests/scan.test.mts`.
+
 **Zones do not use `snapshotConditionCoverage`.** That helper stops a sparse interval reporting a
 wait that never ends, and it is keyed on a request's `timeframe`. A zone has none — it is merged from
 the daily, weekly and monthly aggregations of one daily history and written on the daily row only —
