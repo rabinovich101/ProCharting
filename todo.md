@@ -9926,3 +9926,75 @@ one definition its own jsdoc claims to be. Collapsing the chart onto it is a sma
 drift risk, but it touches the chart's render path and was outside "on the scanner" — left alone
 deliberately. The chart's own `sr-volume` defaults are likewise unchanged: a chart with no study still
 draws 10 / 8 / 1 / 300 / 0.5 / 30.
+
+# 2026-09-17 — Chart tail stuck on the previous session during live hours (opening bell)
+
+Reported with a screenshot: STRL's legend read `O 472.10 H 490.98 L 468.44 C 482.67` — the Sep-16
+daily row — while the watchlist and symbol panel showed the live 509.77 (+5.62%). Happens every
+trading day around the opening bell and into live hours.
+
+## Checklist
+- [x] Reproduce against production in a browser (cache-seeded pane paints the previous session's bar)
+- [x] Measure both data planes: `/api/stocks` (candles) vs `/api/stocks/snapshots` (quote)
+- [x] Sweep 43 symbols for the missing today-row; find it is per-symbol and sticky, tracking liquidity
+- [x] Kill the wrong hypotheses: the 1h fetch cooldown, tail-claim contention, upstream timeout,
+      `realignYahooDailyLiveQuote` — each disproved against code and measurement
+- [x] Find the root cause in Yahoo's `1d` payload (null-filled forming row, values only in `meta`)
+- [x] Implement `recoverFormingDailyCandle` in the lake's Yahoo adapter
+- [x] Regression tests over the recovery, the no-prints case, the already-filled case and pagination
+- [x] Full lake suite green (327 pass), app stock/candle suites green
+- [x] Verify on live Yahoo data by blanking the real forming row
+- [x] Playwright before/after A/B against the real app
+- [x] ARCHITECTURE.md updated
+- [ ] Spun off separately: the hard-coded `confirmed:false` on `staleSnapshotResponse`, the persisted
+      flat zero-volume daily row, the `symbol_directory` gaps, and the invisible "unconfirmed" state
+
+## Root cause
+Yahoo publishes the **running session's daily row as a null-filled placeholder**: the session-open
+key is already present in `timestamp` while every OHLCV array holds `null` at that index. The real
+forming values live only in `meta`. `parseYahooCandles` (`upstream/stocks.ts:951-959`) skips any row
+whose OHLC is undefined — correctly; a null row is not a candle — so the lake persisted nothing for
+the day being traded and every chart's newest bar was the previous session's close. Meanwhile
+`/api/stocks/snapshots` reads `meta`, so the watchlist and symbol panel were right. That is the
+two-plane disagreement in the screenshot.
+
+Verbatim, `GET .../v8/finance/chart/IEHC?interval=1d` at 14:28 UTC on 2026-09-17:
+
+    meta.regularMarketDayHigh 29.1  DayLow 28.5  Volume 951  regularMarketPrice 29.0
+    2026-09-16T13:30:00Z  O 28.90  H 29.21  L 28.30  C 29.00  V 2600
+    2026-09-17T13:30:00Z  O None   H None   L None   C None   V None   <-- the running session
+
+Liquid names get the row filled within minutes of the bell; thin names stay null all day (AMS, UTMD
+and IEHC were frozen on Sep-16 across 12.5 minutes of polling while their quote volume advanced).
+**At the opening bell every symbol is in the thin-name state** — which is exactly "every day around
+the opening bell, fixed later in the morning".
+
+## Fix
+`recoverFormingDailyCandle` in `services/market-data/src/upstream/stocks.ts` folds Yahoo's own
+one-minute bars for that session into the missing row, keyed at
+`meta.currentTradingPeriod.regular.start`. Candles, never quote metadata: `meta` has no
+`regularMarketOpen`, and a bar whose open is guessed is worse than no bar. Guards: the session must
+be running now, the caller's window must want that key (so historical pagination never pays for the
+extra request), and an already-filled row is never touched. No prints means no bar. The provider's
+own row supersedes it on the next poll that finds it filled, and `alpaca_sip` supersedes that later.
+
+## Review
+- `services/market-data/src/upstream/stocks.ts` +109: `readRegularSessionWindow`,
+  `foldSessionCandles` (exported, pure), `recoverFormingDailyCandle`, and one call in
+  `fetchYahooCandles` gated on `interval === '1d'`. Nothing else changed; `parseYahooCandles` keeps
+  dropping null rows, which `stocks-upstream.test.mts:231` pins.
+- `services/market-data/tests/stocks-upstream.test.mts` +207: five tests — the rebuild, the
+  no-prints case, the already-filled case (asserts no second request), historical pagination
+  (asserts no second request), and the fold's own arithmetic.
+- Proven on live data: with Yahoo's real 1d forming row blanked back to its 09:30 placeholder, the
+  adapter rebuilt STRL as `O 510 H 516 L 493.43` against Yahoo's own row of `O 510 H 516 L 493.43`.
+  Only volume trails (145,041 folded vs 172,378) because off-exchange prints reach the daily
+  aggregate first; it is a floor the provider's row corrects.
+- Playwright A/B against the real app at one moment, same upstream conditions:
+  BEFORE `O472.10 H490.98 L468.44 C482.67` with a quote of 498.31; AFTER
+  `O510.00 H516.00 L488.06 C497.80` — and the fixed legend's low matches the quote's `lowPrice`
+  488.06 exactly.
+- Left alone deliberately: the ~200 ms cache-seeded first paint (the pane is settled-only by design,
+  `selectSettledCandlePrefix`, and corrects as soon as the network lands — with the lake fixed, what
+  it corrects *to* is now today's bar); the hard-coded `confirmed:false` in `staleSnapshotResponse`;
+  and the absent visible "unconfirmed" affordance. Each is its own change.

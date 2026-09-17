@@ -9,6 +9,7 @@ import {
   fetchStockCandles,
   fetchStockCandlesForPersistence,
   fetchStockCandlesWithProvider,
+  foldSessionCandles,
   getStockProviderMode,
   isAlpacaCandleSettled,
   mergeStockCandleSources,
@@ -2482,4 +2483,259 @@ test('parseYahooCandles realigns a daily live-quote row through the interval for
     candles.map((candle) => candle.time),
     [Date.parse('2026-09-01T13:30:00Z'), Date.parse('2026-09-02T13:30:00Z')],
   );
+});
+
+// Recorded from Yahoo on 2026-09-17 while the session was running. IEHC's `1d` response
+// carried today's session-open key with every OHLCV entry null; STRL's one-minute feed
+// carried the same session from 09:30:00. See `foldSessionCandles`.
+const SESSION_START_S = 1_789_651_800; // 2026-09-17T13:30:00Z = 09:30 America/New_York
+const SESSION_END_S = 1_789_675_200; // 2026-09-17T20:00:00Z = 16:00 America/New_York
+const PREVIOUS_SESSION_S = 1_789_565_400; // 2026-09-16T13:30:00Z
+
+const tradingPeriodMeta = (regularMarketTime: number) => ({
+  regularMarketTime,
+  currentTradingPeriod: {
+    regular: { start: SESSION_START_S, end: SESSION_END_S, gmtoffset: -14_400, timezone: 'EDT' },
+  },
+});
+
+const dailyPayloadWithNullFormingRow = () => ({
+  chart: {
+    result: [
+      {
+        meta: tradingPeriodMeta(SESSION_START_S + 2_400),
+        timestamp: [PREVIOUS_SESSION_S, SESSION_START_S],
+        indicators: {
+          quote: [
+            {
+              open: [472.1, null],
+              high: [490.98, null],
+              low: [468.44, null],
+              close: [482.67, null],
+              volume: [921_400, null],
+            },
+          ],
+        },
+      },
+    ],
+    error: null,
+  },
+});
+
+const minutePayload = () => ({
+  chart: {
+    result: [
+      {
+        meta: tradingPeriodMeta(SESSION_START_S + 2_400),
+        timestamp: [SESSION_START_S, SESSION_START_S + 60, SESSION_START_S + 120],
+        indicators: {
+          quote: [
+            {
+              open: [510, 512.4, 498.2],
+              high: [516, 513.1, 499.6],
+              low: [509.3, 495.09, 495.5],
+              close: [512.4, 498.2, 495.24],
+              volume: [80_000, 41_344, 20_000],
+            },
+          ],
+        },
+      },
+    ],
+    error: null,
+  },
+});
+
+test("Yahoo's null-filled forming daily row is rebuilt from its own one-minute bars", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const now = (SESSION_START_S + 2_400) * 1000;
+  Date.now = () => now;
+  const requested: string[] = [];
+  globalThis.fetch = (async (input) => {
+    const url = String(input);
+    requested.push(new URL(url).searchParams.get('interval') ?? '');
+    return new Response(
+      JSON.stringify(url.includes('interval=1m') ? minutePayload() : dailyPayloadWithNullFormingRow()),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  try {
+    const result = await fetchStockCandlesWithProvider(
+      '^TESTX',
+      '1d',
+      now - 8 * DAY,
+      now,
+      300,
+      1_000,
+    );
+    assert.deepEqual(requested, ['1d', '1m']);
+    assert.equal(result.candles.length, 2);
+    assert.deepEqual(result.candles.at(-1), {
+      time: SESSION_START_S * 1000,
+      open: 510,
+      high: 516,
+      low: 495.09,
+      close: 495.24,
+      volume: 141_344,
+      sourceProvider: 'yahoo',
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
+test('a running session with no one-minute prints keeps its previous close as the newest bar', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const now = (SESSION_START_S + 2_400) * 1000;
+  Date.now = () => now;
+  globalThis.fetch = (async (input) => {
+    const empty = { chart: { result: [{ meta: tradingPeriodMeta(SESSION_START_S), timestamp: [], indicators: { quote: [{}] } }], error: null } };
+    return new Response(
+      JSON.stringify(String(input).includes('interval=1m') ? empty : dailyPayloadWithNullFormingRow()),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  try {
+    const result = await fetchStockCandlesWithProvider('^TESTX', '1d', now - 8 * DAY, now, 300, 1_000);
+    assert.equal(result.candles.length, 1);
+    assert.equal(result.candles.at(-1)?.time, PREVIOUS_SESSION_S * 1000);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
+test('a daily row Yahoo has already filled is never rebuilt and costs no extra request', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const now = (SESSION_START_S + 2_400) * 1000;
+  Date.now = () => now;
+  const requested: string[] = [];
+  globalThis.fetch = (async (input) => {
+    requested.push(new URL(String(input)).searchParams.get('interval') ?? '');
+    return new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              meta: tradingPeriodMeta(SESSION_START_S + 2_400),
+              timestamp: [PREVIOUS_SESSION_S, SESSION_START_S],
+              indicators: {
+                quote: [
+                  {
+                    open: [472.1, 510],
+                    high: [490.98, 516],
+                    low: [468.44, 494.05],
+                    close: [482.67, 495.08],
+                    volume: [921_400, 165_822],
+                  },
+                ],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  try {
+    const result = await fetchStockCandlesWithProvider('^TESTX', '1d', now - 8 * DAY, now, 300, 1_000);
+    assert.deepEqual(requested, ['1d']);
+    assert.equal(result.candles.at(-1)?.close, 495.08);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
+test('historical daily pagination never pays for the forming-bar rebuild', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const now = (SESSION_START_S + 2_400) * 1000;
+  Date.now = () => now;
+  const requested: string[] = [];
+  globalThis.fetch = (async (input) => {
+    requested.push(new URL(String(input)).searchParams.get('interval') ?? '');
+    return new Response(JSON.stringify(dailyPayloadWithNullFormingRow()), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    // A page that ends before the running session opened cannot want its key.
+    const end = SESSION_START_S * 1000 - 1;
+    const result = await fetchStockCandlesWithProvider('^TESTX', '1d', end - 8 * DAY, end, 300, 1_000);
+    assert.deepEqual(requested, ['1d']);
+    assert.equal(result.candles.at(-1)?.time, PREVIOUS_SESSION_S * 1000);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
+test('foldSessionCandles takes the first open, the extremes, the last close and the summed volume', () => {
+  assert.equal(foldSessionCandles([], 10), null);
+  assert.deepEqual(
+    foldSessionCandles(
+      [
+        { time: 10, open: 5, high: 9, low: 4, close: 8, volume: 100 },
+        { time: 20, open: 8, high: 12, low: 2, close: 3, volume: 50 },
+      ],
+      10,
+    ),
+    { time: 10, open: 5, high: 12, low: 2, close: 3, volume: 150 },
+  );
+});
+
+test('a failed or malformed minute response costs the caller nothing but the forming bar', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const now = (SESSION_START_S + 2_400) * 1000;
+  Date.now = () => now;
+
+  for (const minuteResponse of [
+    () => new Response('gateway timeout', { status: 504 }),
+    () => new Response(JSON.stringify({ chart: { result: [{}] } }), { status: 200 }),
+    () => new Response('{ not json', { status: 200 }),
+  ]) {
+    globalThis.fetch = (async (input) =>
+      String(input).includes('interval=1m')
+        ? minuteResponse()
+        : new Response(JSON.stringify(dailyPayloadWithNullFormingRow()), { status: 200 })) as typeof fetch;
+
+    const result = await fetchStockCandlesWithProvider('^TESTX', '1d', now - 8 * DAY, now, 300, 50);
+    assert.equal(result.candles.length, 1);
+    assert.equal(result.candles.at(-1)?.time, PREVIOUS_SESSION_S * 1000);
+  }
+
+  globalThis.fetch = originalFetch;
+  Date.now = originalNow;
+});
+
+test('an aborted minute request still aborts the caller rather than being swallowed', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const now = (SESSION_START_S + 2_400) * 1000;
+  Date.now = () => now;
+  const controller = new AbortController();
+  globalThis.fetch = (async (input) => {
+    if (String(input).includes('interval=1m')) {
+      controller.abort();
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    return new Response(JSON.stringify(dailyPayloadWithNullFormingRow()), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      fetchStockCandlesWithProvider('^TESTX', '1d', now - 8 * DAY, now, 300, 1_000, controller.signal),
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
 });

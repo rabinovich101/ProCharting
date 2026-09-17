@@ -1086,6 +1086,96 @@ export const canonicalizePeriodCandles = (
     .sort((left, right) => left.time - right.time);
 };
 
+/** The regular session Yahoo's own metadata says is running, in epoch milliseconds. */
+const readRegularSessionWindow = (payload: unknown): { start: number; end: number } | null => {
+  const result = (payload as { chart?: { result?: unknown[] } })?.chart?.result?.[0];
+  const meta = (result as { meta?: unknown })?.meta;
+  const period = (meta as { currentTradingPeriod?: { regular?: unknown } })?.currentTradingPeriod
+    ?.regular;
+  if (!period || typeof period !== 'object') return null;
+  const start = toEpochMs((period as { start?: unknown }).start);
+  const end = toEpochMs((period as { end?: unknown }).end);
+  if (start === undefined || end === undefined || end <= start) return null;
+  return { start, end };
+};
+
+/** One candle from the session's own bars: first open, extremes, last close, summed volume. */
+export const foldSessionCandles = (bars: readonly Candle[], time: number): Candle | null => {
+  if (bars.length === 0) return null;
+  let { open, high, low, close } = bars[0];
+  let volume = 0;
+  for (const bar of bars) {
+    high = Math.max(high, bar.high);
+    low = Math.min(low, bar.low);
+    close = bar.close;
+    volume += bar.volume;
+  }
+  return { time, open, high, low, close, volume };
+};
+
+/**
+ * Rebuilds the forming daily bar Yahoo has not filled in yet.
+ *
+ * Yahoo publishes the running session's daily row as a placeholder: the session-open key
+ * is already in `timestamp` while every OHLCV array holds `null` at that index, so
+ * `parseYahooCandles` drops it (correctly -- a null row is not a candle) and the series
+ * ends on the previous session. Measured 2026-09-17: IEHC's `1d` response carried
+ * `2026-09-17T13:30:00Z` with O/H/L/C/V all null next to a complete Sep-16 row, and stayed
+ * that way all morning while its quote moved. Liquid symbols are in the same state for the
+ * first minutes after the opening bell -- which is why a chart opened at the bell painted
+ * the previous session's close while the watchlist quote was already live.
+ *
+ * The bar is folded from Yahoo's own one-minute feed, which carries the session from
+ * 09:30:00, rather than read off the quote metadata: `meta` has no `regularMarketOpen`, and
+ * a bar whose open is guessed is worse than no bar at all. The fold reproduces the row
+ * Yahoo itself publishes later -- STRL sampled at 14:11Z folded to
+ * `O 510.00 H 516.00 L 495.09` against a daily row of `O 510.00 H 516.00 L 495.09`.
+ *
+ * It stays a recovery, never a synthesis: no prints in the session means no bar, and the
+ * real daily row replaces this one on the next poll that finds it filled. Volume is the one
+ * field that trails -- Yahoo's minute bars summed to 145,041 against the daily row's 172,378
+ * for STRL, because off-exchange prints reach the daily aggregate first -- so the forming
+ * bar's volume is a floor that the provider's own row corrects.
+ */
+const recoverFormingDailyCandle = async (
+  symbol: string,
+  candles: readonly Candle[],
+  payload: unknown,
+  startTime: number,
+  endTime: number,
+  timeoutMs: number,
+  now: number,
+  signal?: AbortSignal,
+): Promise<Candle | null> => {
+  const session = readRegularSessionWindow(payload);
+  if (!session) return null;
+  // Only the session running right now forms a bar, and only when the caller's window
+  // actually wants that key -- historical pagination must not pay for this fetch.
+  if (now < session.start || now >= session.end) return null;
+  if (session.start < startTime || session.start > endTime) return null;
+  if (candles.some((candle) => candle.time === session.start)) return null;
+
+  const url = new URL(`${YAHOO_CHART_BASE}/${encodeURIComponent(symbol)}`);
+  url.searchParams.set('period1', String(Math.floor(session.start / 1000)));
+  url.searchParams.set('period2', String(Math.ceil(Math.min(now, session.end) / 1000)));
+  url.searchParams.set('interval', '1m');
+  url.searchParams.set('includePrePost', 'false');
+
+  try {
+    const minutes = parseYahooCandles(
+      await fetchJson(url, timeoutMs, {}, true, signal),
+      symbol,
+      '1m',
+    ).filter((candle) => candle.time >= session.start && candle.time < session.end);
+    return foldSessionCandles(minutes, session.start);
+  } catch {
+    // A failed or malformed minute response must not cost the caller its settled
+    // history: a missing forming bar is the behaviour every caller already handles.
+    signal?.throwIfAborted();
+    return null;
+  }
+};
+
 const fetchYahooCandles = async (
   symbol: string,
   interval: Interval,
@@ -1158,8 +1248,23 @@ const fetchYahooCandles = async (
             : [],
         )
       : candles;
+  // Yahoo leaves the running session's daily row null-filled; recover it from its own
+  // one-minute bars so the chart's newest candle is the day being traded.
+  const formingDaily =
+    interval === '1d'
+      ? await recoverFormingDailyCandle(
+          symbol,
+          canonicalCandles,
+          payload,
+          startTime,
+          endTime,
+          timeoutMs,
+          now,
+          signal,
+        )
+      : null;
   return {
-    candles: canonicalCandles
+    candles: (formingDaily ? [...canonicalCandles, formingDaily] : canonicalCandles)
       .filter((candle) => candle.time >= startTime && candle.time <= endTime)
       .map((candle) => ({ ...candle, sourceProvider: 'yahoo' })),
     provider: 'yahoo',
