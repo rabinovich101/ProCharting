@@ -874,13 +874,27 @@ export const runScan = async (
   const defaultSnrRequests = collectScannerMultiTimeframeLevelRequests(query.fieldFilters).filter(
     (request) => request.period === Number(SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT),
   );
-  // The rows every other condition already keeps. Both the SNR and the trend-line coverage counts
-  // are about these, so the pass runs at most once.
+  // The rows every other condition already keeps. The SNR, trend-line and ProScript coverage counts
+  // are all about these, so the pass runs at most once.
+  //
+  // A DIALLED zone geometry is excluded on top of what `stripScannerLocalFilters` removes, and only
+  // a dialled one: its keys exist on no row until its own sweep lands, so it answers `undefined`
+  // everywhere and would empty this set -- taking every other condition's pending count to zero
+  // with it. Those counts are what claim the other sweeps, and a claim is the only thing that
+  // starts one, so a single dialled zone chip would otherwise leave a freshly registered trend-line
+  // geometry or ProScript study uncomputed and unmentioned until some later scan without that chip
+  // happened to ask. The shipped geometry stays in the pass: its keys are on every daily row
+  // already, so it narrows honestly, and leaving it means a scan carrying no dialled geometry
+  // counts exactly what it counted before adjustable zones existed.
   let strippedCandidates: ScannerRow[] | undefined;
   const candidatesWithoutLocalFilters = (): ScannerRow[] =>
     (strippedCandidates ??= filterScannerRows(rows, {
       ...zoneQuery,
-      fieldFilters: stripScannerLocalFilters(zoneQuery.fieldFilters),
+      fieldFilters: stripScannerLocalFilters(zoneQuery.fieldFilters).filter(
+        (filter) =>
+          !isScannerVolumeLevelField(filter.field) ||
+          scannerVolumeZoneReadyColumn(filter.volumeZoneOptions) === null,
+      ),
     }));
   const defaultSnrCandidates =
     defaultSnrRequests.length === 0 ? [] : candidatesWithoutLocalFilters();

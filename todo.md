@@ -9877,9 +9877,33 @@ zone candidate set with the zone conditions removed, the way `price-extremes.ts`
 own field, and `scan.test.mts` pins it: the regression test fails against the previous code and the
 fake db grew a `scanner_volume_zone_settings` branch, which it had none of before.
 
+**Merged with main three times while open, and the third merge exposed a real defect.** `main`
+landed #448 (ProScript signal screening), #449 (sparse intervals reporting a wait that never ends)
+and #451 (the same for the per-scan path) in these files. #448 took migration 035, so this registry
+became `036_scanner_volume_zone_settings.sql`. #448 also hit the same "the pending count is blinded
+by the filter it counts for" defect and fixed it by stripping its field inside
+`stripScannerLocalFilters`; that strip is kept as merged, and the zone count keeps its own local pass
+instead, because that function also feeds `refine.ts` and `price-extremes.ts` where the candidate set
+is what the traded-value cap ranks. #449's `snapshotConditionCoverage` is deliberately not used for
+zones: it is keyed on a request's `timeframe` and a zone has none.
+
+**An adversarial merge audit then found the half this branch had missed.** Removing the zone field
+from its *own* count fixed the zone condition; it did nothing about what a dialled zone chip does to
+everybody else's. `candidatesWithoutLocalFilters` is a single memoized pass that the SNR, trend-line
+and ProScript counts are all taken over, so one dialled zone chip — answering `undefined` on every
+row until its own sweep lands — emptied that set and drove all three pending counts to zero. A screen
+pairing a dialled zone chip with a newly published ProScript study therefore registered the study,
+reported 0 candidates for it, claimed no sweep and raised no warning; the study stayed uncomputed
+behind a 30-minute claim retry until a later scan without the zone chip asked. On main the same pair
+claimed on the first scan, so this branch had regressed a feature it does not own. The pass now drops
+zone filters whose ready column is non-null — dialled only, so a scan with no custom geometry counts
+exactly what it counted before. No test in the repo combined two registry-backed conditions; one
+does now, and it fails against the previous commit.
+
 **Verified.** `tsc --noEmit` clean on `app/procharts` and on `services/scanner`. `services/scanner`
-`npm test`: 234 tests, 229 passing, 5 skipped (the Postgres suites without a database URL; the new
-`volume-zone-settings-postgres.test.mts` was run against a throwaway `postgres:15-alpine` and passes).
+`npm test`: 255 tests, 249 passing, 6 skipped (the Postgres suites without a database URL; the new
+`volume-zone-settings-postgres.test.mts` was run against a throwaway `postgres:15-alpine` and passes,
+and CI's `scanner` job — which carries its own Postgres service — passed on the merged branch).
 `app/procharts`: the two new suites 6 + 6, plus `test:scanner` 45, `test:scanner-trendlines` 19,
 `test:scanner-export` 17, `test:indicators` 44, `test:snr` 40, `test:chart-auto-trend-line-settings`
 7, and `test:scanner-levels`, `test:scanner-supertrend`, `test:chart-layout-sync` (which report a
