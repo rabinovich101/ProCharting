@@ -237,3 +237,162 @@ test('a set the snapshot does not carry still arrives here', async () => {
   assert.ok(candleReads > 0);
   assert.equal(result.coverage.complete, false);
 });
+
+/**
+ * The lake as it actually is: a series for some symbols at an interval and none at all for the
+ * rest. `fakeDb` above answers every symbol at every interval, which is the one shape that cannot
+ * show what a sparse interval does to the counts.
+ */
+const sparseDb = (presentByInterval: Record<string, readonly string[]>, bars = 400) =>
+  ({
+    query: async (sql: string, params: unknown[] = []) => {
+      if (sql.includes('market_candle_revisions')) return { rows: [{ revision: 1 }] };
+      candleReads += 1;
+      const symbols = params[1] as string[];
+      candleReadSizes.push(symbols.length);
+      const present = new Set(presentByInterval[String(params[2])] ?? []);
+      return { rows: candleRows(symbols.filter((symbol) => present.has(symbol)), bars) };
+    },
+  }) as never;
+
+/** The shipped geometry on a timeframe the lake covers for only a fraction of the market. */
+const weeklyTrendlineQuery = () =>
+  query({
+    fieldFilters: [
+      {
+        field: 'trendlineSupportDistance',
+        operator: 'between',
+        value: '-5',
+        valueTo: '5',
+        timeframe: '1W',
+      },
+    ] as never,
+  });
+
+test('a symbol with no series at the requested interval is a permanent gap, not a wait', async () => {
+  // The reported shape: 51 daily series, 6 native weekly ones. The 45 without one were counted as
+  // history that had not arrived yet, so a 1W scan asked people to wait for something that never
+  // comes.
+  const rows = Array.from({ length: 51 }, (_unused, index) => row(`S${index}`, 1_000_000 - index));
+  const covered = rows.slice(0, 6).map((entry) => entry.symbol);
+
+  const result = await refineScannerRows(
+    sparseDb({ '1w': covered }),
+    rows,
+    weeklyTrendlineQuery(),
+    OPTIONS,
+  );
+
+  assert.deepEqual(
+    result.coverage,
+    { candidates: 6, evaluated: 6, complete: true },
+    'the counts are taken over the rows that could carry a weekly value',
+  );
+  assert.deepEqual(result.warnings, [
+    'The candle lake holds no 1w series for 45 of 51 candidates, so these conditions cannot match them.',
+  ]);
+  assert.equal(result.rows.length, 6);
+});
+
+test('an export is not refused for good over a gap that never closes', async () => {
+  const rows = Array.from({ length: 51 }, (_unused, index) => row(`S${index}`, 1_000_000 - index));
+  const covered = rows.slice(0, 6).map((entry) => entry.symbol);
+
+  const result = await refineScannerRows(
+    sparseDb({ '1w': covered }),
+    rows,
+    weeklyTrendlineQuery(),
+    { ...OPTIONS, complete: true },
+  );
+
+  assert.equal(result.rows.length, 6, 'strict mode discloses the sparsity rather than throwing');
+  assert.ok(result.warnings.some((entry) => entry.includes('holds no 1w series')));
+});
+
+test('a daily scan is untouched: the base rows and the daily series are the same set', async () => {
+  const rows = Array.from({ length: 51 }, (_unused, index) => row(`S${index}`, 1_000_000 - index));
+  const symbols = rows.map((entry) => entry.symbol);
+
+  const sparse = await refineScannerRows(sparseDb({ '1d': symbols }), rows, trendlineQuery(), OPTIONS);
+  clearScannerRefineCache();
+  const dense = await refineScannerRows(fakeDb(), rows, trendlineQuery(), OPTIONS);
+
+  assert.deepEqual(sparse.coverage, { candidates: 51, evaluated: 51, complete: true });
+  assert.deepEqual(sparse.warnings, []);
+  assert.deepEqual(sparse.coverage, dense.coverage);
+  assert.deepEqual(sparse.warnings, dense.warnings);
+  assert.equal(sparse.rows.length, dense.rows.length);
+});
+
+test('a row missing two intervals is excluded once but disclosed under both', async () => {
+  const rows = Array.from({ length: 10 }, (_unused, index) => row(`S${index}`, 1_000_000 - index));
+  const result = await refineScannerRows(
+    sparseDb({
+      '1d': rows.slice(0, 8).map((entry) => entry.symbol),
+      '1w': rows.slice(0, 6).map((entry) => entry.symbol),
+    }),
+    rows,
+    query({
+      fieldFilters: [
+        {
+          field: 'srSupportDistance',
+          operator: 'between',
+          value: '-5',
+          valueTo: '5',
+          timeframe: '1D',
+        },
+        {
+          field: 'trendlineSupportDistance',
+          operator: 'between',
+          value: '-5',
+          valueTo: '5',
+          timeframe: '1W',
+        },
+      ] as never,
+    }),
+    OPTIONS,
+  );
+
+  // S8 and S9 are missing both, so the excluded set is four rows, not the six the two interval
+  // counts add up to.
+  assert.equal(result.coverage.candidates, 6);
+  assert.equal(result.coverage.evaluated, 6);
+  assert.equal(result.coverage.complete, true);
+  assert.deepEqual(result.warnings.sort(), [
+    'The candle lake holds no 1d series for 2 of 10 candidates, so these conditions cannot match them.',
+    'The candle lake holds no 1w series for 4 of 10 candidates, so these conditions cannot match them.',
+  ]);
+});
+
+test('a row that holds its series and still resolves nothing is a wait, and still refuses', async () => {
+  // SNR derives from the daily source, so a candidate it cannot resolve is not sparsity -- it is a
+  // base row whose daily history the lake does not have, which is an anomaly that can resolve.
+  const rows = Array.from({ length: 10 }, (_unused, index) => row(`S${index}`, 1_000_000 - index));
+  const snrQuery = query({
+    fieldFilters: [
+      {
+        field: 'srMultiTimeframeSupportDistance',
+        operator: 'between',
+        value: '-5',
+        valueTo: '5',
+        length: '35',
+        timeframe: '1D',
+      },
+    ] as never,
+  });
+  const db = () => sparseDb({ '1d': rows.slice(0, 7).map((entry) => entry.symbol) }, 40);
+
+  const result = await refineScannerRows(db(), rows, snrQuery, OPTIONS);
+  assert.ok(
+    result.warnings.some((entry) => entry.includes('Candle history is unavailable for 3 of 10')),
+    `expected the wait to survive, got ${JSON.stringify(result.warnings)}`,
+  );
+  assert.equal(result.coverage.complete, false);
+
+  clearScannerRefineCache();
+  await assert.rejects(
+    () => refineScannerRows(db(), rows, snrQuery, { ...OPTIONS, complete: true }),
+    (error: unknown) =>
+      error instanceof RefineLimitError && error.message.includes('Candle history is unavailable'),
+  );
+});
