@@ -9784,3 +9784,121 @@ half, which is the line users read. Nothing in the app was coupled to the old ph
 
 Not touched: the SNR block's own behaviour, the candidate budget, the truncation warning, and the
 existing guard inside the compute loop (now unreachable, kept local to the loop that depends on it).
+
+# Scanner: S/R Vol distance filters open on the chart's own zone geometry (2026-09-17)
+
+## Ask
+
+Give the two S/R Vol distance filters — "Distance to the support zone" / "Distance to the resistance
+zone" — an adjustable geometry, the way Auto Trend Lines got one in #443 and #445: a new filter opens
+on the chart's `sr-volume` study, a saved chip keeps whatever it was saved with, and the snapshot
+precomputes each registered geometry.
+
+## Checklist
+
+- [x] `VolumeZoneOptions` + `VOLUME_ZONE_INPUT_LIMITS` in `packages/scanner-core/src/indicators.ts`,
+      clamped exactly as the chart dialog clamps (1–500 on the four integer slots, fib 0–100, merge
+      0.01–100), with `normalizeVolumeZoneOptions` and `volumeZoneOptionsFromSettings`
+- [x] `parseScannerVolumeZoneOptions`, `scannerVolumeZoneOptionsSuffix`, options-aware
+      column/score/tier builders, `scannerVolumeZoneReadyColumn`,
+      `collectScannerVolumeZoneRequests`, and `volumeZoneOptions` gated in
+      `isScannerFieldFilterActive` / `isScannerFieldFilter`
+- [x] `scannerVolumeZoneSnapshotValues(daily, sets)` writes the shipped geometry's bare keys plus one
+      key family per registered set
+- [x] `services/scanner/src/volume-zone-settings.ts` registry — load / register with LRU+TTL / claim
+      sweep / coverage — keyed `(venue, signature)` with **no interval column**
+- [x] Migration `036_scanner_volume_zone_settings.sql`
+- [x] Read-path registration, pending ready-marker count, sweep claim, `/coverage` exposure, and a
+      warning + filter DROP when the registry cannot keep a geometry (`config`, `scan`, `server`,
+      `index`, `snapshot-worker`)
+- [x] `lib/chart-sr-volume-settings.ts` — `readChartVolumeZoneOptions`, sibling of
+      `lib/chart-auto-trend-line-settings.ts`, for definition id `sr-volume`
+- [x] `features/scanner/lib/scanner-volume-zone-editor.ts` — the six fields in the dialog's order,
+      `SCANNER_VOLUME_ZONE_DEFAULT_OPTIONS` (20 / 8 / 2 / 300 / 30 fib / 3.31 merge), draft
+      round-trip, errors, and the storage-vs-display split
+- [x] `ScannerClient` — seed read synchronously in `openFilterEditor`, `S/R Vol settings` panel with
+      a Defaults/Custom status inside the **Adjust condition** branch, options spliced into the
+      committed filter
+- [x] `design/gallery/components/scanner-volume-zone-editor.html` + `design/DESIGN.md`
+- [x] ARCHITECTURE.md, todo.md
+
+## Review
+
+**The shipped geometry stays implicit, which is why there is no version bump.**
+`VOLUME_SUPPORT_RESISTANCE_DEFAULTS` (10 / 8 / 1 / 300 / 0.5 merge / 30 fib) is the server's baseline
+for an absent `volumeZoneOptions`, the empty signature behind the bare `SRVZS`/`SRVZR` keys, and the
+chart study's own defaults. A filter on it stores no `volumeZoneOptions` key, writes the bare keys,
+registers nothing, sweeps nothing and gets no ready marker — so the writer's key set on a default row
+is the set it already had, `tests/snapshot-keys.test.mts` does not move, and `SCANNER_ALGO_VERSION`
+stays put. That is what keeps the base-row cache valid and avoids the 503 brown-out a bump causes.
+
+**A saved chip keeps its own geometry, including the absence of one.** Only a NEW filter takes the
+chart's study; the discriminator is whether `editingExistingFilter` exists, not whether it carries
+options, because a chip saved against the defaults carries none and must keep screening the defaults.
+The trend-line mirror of this rule is pinned at `app/procharts/tests/scanner-trendline-editor.test.mts:131`.
+
+**The coverage trade, stated not hidden.** `SCANNER_VOLUME_ZONE_DEFAULT_OPTIONS` is deliberately not
+the shipped constant, so **every new zone filter opened from /scanner registers a settings set and
+triggers a full sweep of the daily universe**. Until that sweep lands the scan reports itself
+incomplete — "S/R Vol zones are being calculated for these settings on N of M candidates", `complete`
+false, strict exports refusing — rather than returning the silent empty screen that this same shape of
+defect has produced three times before. A trader whose chart is on the shipped defaults gets the bare
+keys and no sweep at all. `SCANNER_VOLUME_ZONE_SWEEP_RETRY_MS` is 30 minutes, not the trend-line 5,
+because a full sweep of 12,956 daily symbols measured 1.1 min with nothing registered, 2.5 min with
+one trend-line set and 7.8 min at the registry cap on a 1,425-bar fixture.
+
+**No `refine.ts` fallback for zones, on purpose.** Trend lines left the request path for coverage;
+zones can never go there for correctness. A zone's monthly tier reads `lookbackBars` of monthly bars
+— 300 of them is ~6,500 business days — and every sizing helper on that path clamps to
+`SCANNER_MAX_DAILY_BARS` (1,300). A shallower read is a different level set, not a rougher one:
+measured over ten seeded series at 1,300 bars the strongest zone matched a full-history run on both
+sides in 3 of 10 cases at the shipped geometry and 5 of 10 at the owner's, prices up to 21% away, and
+convergence is not monotone (0.48% drift at 2,000 bars, 21.21% at 3,000, 27.99% at 6,000). So a
+geometry the registry cannot keep is dropped from the query with a warning rather than answered from
+a shallower history.
+
+**Two "Min strength" controls in one dialog is the considered choice.** The study's own `minScore`
+prunes the zones the geometry keeps; the chip's `minStrength` floor decides which symbols answer. They
+are two different questions asked with one word, and the panel's hint says so out loud — "Min strength
+here prunes the zones the study keeps; the one above screens which symbols answer" — rather than
+inventing a second vocabulary for the same six settings the chart names. Renaming would have made one
+geometry read as two.
+
+**The zone candidate pass cannot reuse the shared one, and that was a live defect.**
+`stripScannerLocalFilters` deliberately *keeps* every snapshot-answered filter — the S/R Vol ones
+included — because stripping them inflates the candidate count and lets the traded-value cap spend its
+budget on rows chosen without those conditions applied. Trend lines are stripped there, so their
+coverage count could reuse the shared pass; zones cannot. A geometry whose sweep has not run answers
+`undefined` on every row, so reusing that pass dropped the whole universe before it was counted:
+`zoneCandidates` empty, `zonePending` 0, `complete` true, no warning — and since the claim is the only
+thing that starts a sweep, the geometry would have stayed dark behind an empty table forever. Exactly
+the failure the ready marker exists to rule out, reintroduced one layer up. `scan.ts` now builds the
+zone candidate set with the zone conditions removed, the way `price-extremes.ts` already does for its
+own field, and `scan.test.mts` pins it: the regression test fails against the previous code and the
+fake db grew a `scanner_volume_zone_settings` branch, which it had none of before.
+
+**Verified.** `tsc --noEmit` clean on `app/procharts` and on `services/scanner`. `services/scanner`
+`npm test`: 234 tests, 229 passing, 5 skipped (the Postgres suites without a database URL; the new
+`volume-zone-settings-postgres.test.mts` was run against a throwaway `postgres:15-alpine` and passes).
+`app/procharts`: the two new suites 6 + 6, plus `test:scanner` 45, `test:scanner-trendlines` 19,
+`test:scanner-export` 17, `test:indicators` 44, `test:snr` 40, `test:chart-auto-trend-line-settings`
+7, and `test:scanner-levels`, `test:scanner-supertrend`, `test:chart-layout-sync` (which report a
+line rather than a count) — all green. `npx playwright test tests/e2e/scanner.spec.ts`: **100 passed**,
+including the eight new S/R Vol cases and the three pre-existing zone cases whose sent-filter
+assertions had to take the geometry.
+
+Driven by hand in a browser against a dev server as well, because the e2e fixture stubs the API: the
+panel opens on 20/8/2/300/30/3.31, a seeded `sr-volume` study of `{period: 9, period3: 4, percent:
+1.25}` resolves to 9/8/4/300/30/1.25 with the untouched slots falling back to the study's defaults, a
+Merge distance % of 0 sets `aria-invalid` and disables Apply without discarding the typed text, Reset
+restores the opening geometry, and a chart sitting on the shipped defaults sends a filter with **no**
+`volumeZoneOptions` key through the one-tap path. The scan itself could not be exercised end to end
+locally: this machine's `SCANNER_URL` upstream 502s on *every* filtered scan, a plain
+`changePercent > 1` included, so that is the environment rather than this change.
+
+**Not done.** The chart's `case 'vwsr'` in `app/procharts/lib/indicators.ts` still hand-writes the
+`period…`-slot mapping, so `volumeZoneOptionsFromSettings` is the **third** copy of it rather than the
+one definition its own jsdoc claims to be. Collapsing the chart onto it is a small change and a real
+drift risk, but it touches the chart's render path and was outside "on the scanner" — left alone
+deliberately. The chart's own `sr-volume` defaults are likewise unchanged: a chart with no study still
+draws 10 / 8 / 1 / 300 / 0.5 / 30.

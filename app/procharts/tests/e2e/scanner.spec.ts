@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 
 import {
   DEFAULT_SCANNER_FILTERS,
@@ -492,6 +492,43 @@ for (const row of rows) {
     const parts = /^(ATL[A-Z]+)(\|.+)?$/.exec(key);
     if (parts) technicals[`${parts[1]}${TRENDLINE_KEY_SUFFIX}${parts[2] ?? ''}`] = value;
   }
+}
+
+/** The geometry a zone filter opened from /scanner carries when the chart has no S/R Vol study. */
+const SCANNER_VOLUME_ZONE_OPTIONS = {
+  pivotBars: 20,
+  maxLevels: 8,
+  minScore: 2,
+  lookbackBars: 300,
+  fibWeightPercent: 30,
+  mergePercent: 3.31,
+};
+
+/**
+ * The zone mirror of `TRENDLINE_KEY_SUFFIX`, with one shape difference: a zone carries no
+ * timeframe at all, and the signature lands before the `.score`/`.tiers` tail rather than after
+ * it. Without the mirror a filter carrying geometry reads keys no fixture row has, and every
+ * zone assertion below would pass on an empty table.
+ */
+const VOLUME_ZONE_KEY_SUFFIX = `@${[
+  SCANNER_VOLUME_ZONE_OPTIONS.pivotBars,
+  SCANNER_VOLUME_ZONE_OPTIONS.maxLevels,
+  SCANNER_VOLUME_ZONE_OPTIONS.minScore,
+  SCANNER_VOLUME_ZONE_OPTIONS.lookbackBars,
+  SCANNER_VOLUME_ZONE_OPTIONS.fibWeightPercent,
+  SCANNER_VOLUME_ZONE_OPTIONS.mergePercent,
+].join(':')}`;
+
+for (const row of rows) {
+  const technicals = (row as { technicals?: Record<string, number> }).technicals;
+  if (!technicals) continue;
+  for (const [key, value] of Object.entries(technicals)) {
+    const parts = /^(SRVZ[RS])(\.score|\.tiers)?$/.exec(key);
+    if (parts) technicals[`${parts[1]}${VOLUME_ZONE_KEY_SUFFIX}${parts[2] ?? ''}`] = value;
+  }
+  // The server marks every series it ran the zone maths over, found or not, so a row with no zone
+  // on one side reads as searched rather than as not yet computed.
+  technicals[`SRVZOK${VOLUME_ZONE_KEY_SUFFIX}`] = 1;
 }
 
 test('migrates legacy and current saved-screen definitions', () => {
@@ -2507,6 +2544,7 @@ test('screens distance to the strongest S/R Vol zone, floored by its 1-10 streng
       value: '0',
       valueTo: '3',
       minStrength: '1',
+      volumeZoneOptions: SCANNER_VOLUME_ZONE_OPTIONS,
     },
   ]);
 
@@ -2544,6 +2582,7 @@ test('screens distance to the strongest S/R Vol zone, floored by its 1-10 streng
       value: '0',
       valueTo: '3',
       minStrength: '5',
+      volumeZoneOptions: SCANNER_VOLUME_ZONE_OPTIONS,
     },
   ]);
   await expect(page.getByRole('button', { name: 'Vol % to R ≥5 0–3' })).toBeVisible();
@@ -2607,6 +2646,7 @@ test('screens the S/R Vol support zone from a one-tap condition, under the stren
       value: '0',
       valueTo: '5',
       minStrength: '1',
+      volumeZoneOptions: SCANNER_VOLUME_ZONE_OPTIONS,
     },
   ]);
 
@@ -2649,6 +2689,7 @@ test('screens the S/R Vol support zone from a one-tap condition, under the stren
       value: '0',
       valueTo: '5',
       minStrength: '10',
+      volumeZoneOptions: SCANNER_VOLUME_ZONE_OPTIONS,
     },
   ]);
   await expect(page.getByRole('button', { name: 'Vol % to S ≥10 0–5' })).toBeVisible();
@@ -4682,6 +4723,460 @@ test('a chart left on the defaults leaves the filter implicit', async ({ page })
       operator: 'near',
       value: '1',
       timeframe: '1D',
+    },
+  ]);
+});
+
+/** The scan a zone edit triggers, identified by its payload rather than by timing. */
+const scannerScanFor = (page: Page, needle: string) =>
+  page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return (
+      url.pathname === '/api/scanner' && url.searchParams.get('filters')?.includes(needle) === true
+    );
+  });
+
+const filtersSent = async (request: ReturnType<typeof scannerScanFor>) =>
+  JSON.parse(new URL((await request).url()).searchParams.get('filters') ?? '[]');
+
+/**
+ * Reaches the six settings from wherever the editor happens to have opened.
+ *
+ * They live in the manual editor behind a `<details>`, and both gates are state: a chip whose
+ * condition matches a one-tap preset reopens on the list, and the disclosure is collapsed unless
+ * the chip carries a geometry.
+ */
+const openVolumeZoneSettings = async (editor: Locator) => {
+  const adjust = editor.getByRole('button', { name: 'Adjust condition' });
+  if (await adjust.isVisible()) await adjust.click();
+  // The manual editor has to be on screen before the disclosure's own state can be read, or a
+  // render that has not flushed yet reads as collapsed and the click closes an open panel.
+  await expect(editor.getByRole('combobox', { name: 'Condition' })).toBeVisible();
+  if (
+    !(await editor.getByRole('textbox', { name: 'Pivot lookback bars', exact: true }).isVisible())
+  ) {
+    await editor.locator('summary').filter({ hasText: 'S/R Vol settings' }).click();
+  }
+};
+
+/** A saved chart layout whose S/R Vol study is set to something other than the defaults. */
+const seedChartVolumeZones = async (page: Page, settings: Record<string, number>) => {
+  await page.addInitScript(
+    ([key, stored]) => {
+      window.localStorage.setItem(key as string, JSON.stringify(stored));
+    },
+    [
+      TEST_ACCOUNT_LAYOUT_STORAGE_KEY,
+      {
+        activeId: 'layout-default',
+        layouts: [
+          {
+            id: 'layout-default',
+            name: 'Default',
+            createdAt: 1_000,
+            updatedAt: 2_000,
+            selectedLayoutId: 'single',
+            activePaneIndex: 0,
+            panes: [],
+            indicators: [
+              {
+                id: 'sr-volume-1',
+                definitionId: 'sr-volume',
+                visible: true,
+                settings,
+              },
+            ],
+          },
+        ],
+      },
+    ] as const,
+  );
+};
+
+test('a new S/R Vol zone filter carries the scanner geometry on both paths', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  // The path a trader actually takes: pick the field, tap a condition, never open the settings.
+  await addScannerFilter(page, 'Distance to support (S/R Vol) %');
+  const support = page.getByRole('dialog', { name: 'Distance to support (S/R Vol) % filter' });
+  const presetScan = scannerScanFor(page, 'srVolumeSupportDistance');
+  await support.getByRole('button', { name: /Within 5% of the zone/ }).click();
+  const supportFilter = {
+    field: 'srVolumeSupportDistance',
+    operator: 'between',
+    value: '0',
+    valueTo: '5',
+    minStrength: '1',
+    volumeZoneOptions: SCANNER_VOLUME_ZONE_OPTIONS,
+  };
+  expect(await filtersSent(presetScan)).toEqual([supportFilter]);
+
+  // The geometry this screen handed over is not custom to the person it handed it to, so the chip
+  // stays the plain one rather than reciting six numbers nobody chose.
+  await expect(
+    page.getByRole('group', { name: 'Applied filters' }).locator('button[title]').first(),
+  ).toHaveAttribute('title', 'Vol % to S 0–5');
+  // The zones still answer: a signed geometry reads its own keys, and those are the ones written.
+  await expect(page.getByRole('cell', { name: '+4.00%' })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+
+  // The typed path sends the same geometry.
+  await addScannerFilter(page, 'Distance to resistance (S/R Vol) %');
+  const resistance = page.getByRole('dialog', {
+    name: 'Distance to resistance (S/R Vol) % filter',
+  });
+  await resistance.getByRole('button', { name: 'Adjust condition' }).click();
+  await resistance.getByRole('combobox', { name: 'Condition' }).selectOption('between');
+  await resistance.getByRole('textbox', { name: 'From', exact: true }).fill('0');
+  await resistance.getByRole('textbox', { name: 'To', exact: true }).fill('3');
+  const manualScan = scannerScanFor(page, 'srVolumeResistanceDistance');
+  await resistance.getByRole('button', { name: 'Apply', exact: true }).click();
+  const sent = await filtersSent(manualScan);
+  expect(sent).toHaveLength(2);
+  expect(sent).toContainEqual(supportFilter);
+  expect(sent).toContainEqual({
+    field: 'srVolumeResistanceDistance',
+    operator: 'between',
+    value: '0',
+    valueTo: '3',
+    minStrength: '1',
+    volumeZoneOptions: SCANNER_VOLUME_ZONE_OPTIONS,
+  });
+});
+
+test('reveals the six S/R Vol settings behind Adjust condition and sends what is typed', async ({
+  page,
+}) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'Distance to resistance (S/R Vol) %');
+  const editor = page.getByRole('dialog', {
+    name: 'Distance to resistance (S/R Vol) % filter',
+  });
+  // The one-tap list carries the geometry without showing it; the panel is one click behind.
+  await expect(
+    editor.getByRole('textbox', { name: 'Pivot lookback bars', exact: true }),
+  ).toHaveCount(0);
+  await openVolumeZoneSettings(editor);
+  const summary = editor.locator('summary').filter({ hasText: 'S/R Vol settings' });
+  await expect(summary).toContainText('Defaults');
+
+  // Named as the chart's own Inputs dialog names them, in its order, so the two screens read as
+  // one study rather than two.
+  for (const [name, value] of [
+    ['Pivot lookback bars', '20'],
+    ['Max zones', '8'],
+    ['Min strength', '2'],
+    ['History bars per timeframe', '300'],
+    ['Fib confirmation %', '30'],
+    ['Merge distance %', '3.31'],
+  ]) {
+    await expect(editor.getByRole('textbox', { name, exact: true })).toHaveValue(value);
+  }
+  for (const [name, value] of [
+    ['Pivot lookback bars', '12'],
+    ['Max zones', '6'],
+    ['Min strength', '3'],
+    ['History bars per timeframe', '250'],
+    ['Fib confirmation %', '40'],
+    ['Merge distance %', '1.5'],
+  ]) {
+    await editor.getByRole('textbox', { name, exact: true }).fill(value);
+  }
+  await expect(summary).toContainText('Custom');
+
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
+  await editor.getByRole('textbox', { name: 'From', exact: true }).fill('0');
+  await editor.getByRole('textbox', { name: 'To', exact: true }).fill('3');
+  const scan = scannerScanFor(page, 'volumeZoneOptions');
+  await editor.getByRole('button', { name: 'Apply', exact: true }).click();
+  expect(await filtersSent(scan)).toEqual([
+    {
+      field: 'srVolumeResistanceDistance',
+      operator: 'between',
+      value: '0',
+      valueTo: '3',
+      minStrength: '1',
+      volumeZoneOptions: {
+        pivotBars: 12,
+        maxLevels: 6,
+        minScore: 3,
+        lookbackBars: 250,
+        fibWeightPercent: 40,
+        mergePercent: 1.5,
+      },
+    },
+  ]);
+  // A geometry this screen did not hand over is worth saying out loud on the chip.
+  await expect(
+    page.getByRole('group', { name: 'Applied filters' }).locator('button[title]').first(),
+  ).toHaveAttribute('title', /P12 · 6 zones · ≥3 · 250 bars · 40% fib · 1\.5% merge/);
+});
+
+test('refuses an out-of-range S/R Vol setting without discarding what was typed', async ({
+  page,
+}) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'Distance to support (S/R Vol) %');
+  const editor = page.getByRole('dialog', { name: 'Distance to support (S/R Vol) % filter' });
+  await openVolumeZoneSettings(editor);
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
+  await editor.getByRole('textbox', { name: 'From', exact: true }).fill('0');
+  await editor.getByRole('textbox', { name: 'To', exact: true }).fill('3');
+  const apply = editor.getByRole('button', { name: 'Apply', exact: true });
+  await expect(apply).toBeEnabled();
+
+  // The merge band is a float with a floor of 0.01, so zero is a geometry the chart cannot draw.
+  const merge = editor.getByRole('textbox', { name: 'Merge distance %', exact: true });
+  await merge.fill('0');
+  await expect(merge).toHaveAttribute('aria-invalid', 'true');
+  await expect(apply).toBeDisabled();
+  // The typed text survives, rather than being rounded into a geometry nobody asked for.
+  await expect(merge).toHaveValue('0');
+  await expect(
+    editor.getByText('Merge distance %: enter a number from 0.01 to 100.'),
+  ).toBeVisible();
+
+  await editor.getByRole('button', { name: 'Reset defaults' }).click();
+  await expect(merge).toHaveValue('3.31');
+  await expect(apply).toBeEnabled();
+});
+
+test('resets the S/R Vol settings without touching the condition or the strength floor', async ({
+  page,
+}) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'Distance to resistance (S/R Vol) %');
+  const editor = page.getByRole('dialog', {
+    name: 'Distance to resistance (S/R Vol) % filter',
+  });
+  await openVolumeZoneSettings(editor);
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
+  await editor.getByRole('textbox', { name: 'From', exact: true }).fill('1');
+  await editor.getByRole('textbox', { name: 'To', exact: true }).fill('4');
+  await editor.getByRole('combobox', { name: 'Min strength' }).selectOption('5');
+  await editor.getByRole('textbox', { name: 'Pivot lookback bars', exact: true }).fill('40');
+  await editor.getByRole('textbox', { name: 'Min strength', exact: true }).fill('7');
+
+  await editor.getByRole('button', { name: 'Reset defaults' }).click();
+  await expect(
+    editor.getByRole('textbox', { name: 'Pivot lookback bars', exact: true }),
+  ).toHaveValue('20');
+  await expect(editor.getByRole('textbox', { name: 'Min strength', exact: true })).toHaveValue('2');
+  // Reset is the study's geometry alone. The condition and the floor are the trader's question.
+  await expect(editor.getByRole('combobox', { name: 'Condition' })).toHaveValue('between');
+  await expect(editor.getByRole('textbox', { name: 'From', exact: true })).toHaveValue('1');
+  await expect(editor.getByRole('textbox', { name: 'To', exact: true })).toHaveValue('4');
+  await expect(editor.getByRole('combobox', { name: 'Min strength' })).toHaveValue('5');
+});
+
+test("a new S/R Vol zone filter opens on the chart's own study geometry", async ({
+  page,
+}, testInfo) => {
+  await installMocks(page);
+  // 12-bar pivots, six zones, a 3 pruning floor and a 1.5% merge band: the geometry a trader set
+  // on the chart, which the scanner must open on rather than on a constant.
+  await seedChartVolumeZones(page, {
+    period: 12,
+    period2: 6,
+    period3: 3,
+    percent: 1.5,
+    multiplier: 40,
+  });
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'Distance to support (S/R Vol) %');
+  const editor = page.getByRole('dialog', { name: 'Distance to support (S/R Vol) % filter' });
+  await openVolumeZoneSettings(editor);
+  for (const [name, value] of [
+    ['Pivot lookback bars', '12'],
+    ['Max zones', '6'],
+    ['Min strength', '3'],
+    // The slot the chart left alone still comes from the definition, not from zero.
+    ['History bars per timeframe', '300'],
+    ['Fib confirmation %', '40'],
+    ['Merge distance %', '1.5'],
+  ]) {
+    await expect(editor.getByRole('textbox', { name, exact: true })).toHaveValue(value);
+  }
+  await editor.screenshot({ path: testInfo.outputPath('volume-zone-seeded-from-chart.png') });
+
+  // Reset returns to the chart's geometry, which is what "default" now means here.
+  await editor.getByRole('textbox', { name: 'Pivot lookback bars', exact: true }).fill('4');
+  await editor.getByRole('button', { name: 'Reset defaults' }).click();
+  await expect(
+    editor.getByRole('textbox', { name: 'Pivot lookback bars', exact: true }),
+  ).toHaveValue('12');
+
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
+  await editor.getByRole('textbox', { name: 'From', exact: true }).fill('0');
+  await editor.getByRole('textbox', { name: 'To', exact: true }).fill('5');
+  const scan = scannerScanFor(page, 'volumeZoneOptions');
+  await editor.getByRole('button', { name: 'Apply', exact: true }).click();
+  expect(await filtersSent(scan)).toEqual([
+    {
+      field: 'srVolumeSupportDistance',
+      operator: 'between',
+      value: '0',
+      valueTo: '5',
+      minStrength: '1',
+      volumeZoneOptions: {
+        pivotBars: 12,
+        maxLevels: 6,
+        minScore: 3,
+        lookbackBars: 300,
+        fibWeightPercent: 40,
+        mergePercent: 1.5,
+      },
+    },
+  ]);
+
+  // Reopening the chip reads the geometry it was saved with.
+  const chip = page
+    .getByRole('group', { name: 'Applied filters' })
+    .locator('button[title]')
+    .first();
+  await expect(chip).toHaveAttribute(
+    'title',
+    /P12 · 6 zones · ≥3 · 300 bars · 40% fib · 1\.5% merge/,
+  );
+  await chip.click();
+  await openVolumeZoneSettings(editor);
+  await expect(
+    editor.getByRole('textbox', { name: 'Pivot lookback bars', exact: true }),
+  ).toHaveValue('12');
+});
+
+test('a chart left on the shipped S/R Vol defaults leaves the zone filter implicit', async ({
+  page,
+}) => {
+  await installMocks(page);
+  await seedChartVolumeZones(page, {
+    period: 10,
+    period2: 8,
+    period3: 1,
+    period4: 300,
+    percent: 0.5,
+    multiplier: 30,
+  });
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'Distance to support (S/R Vol) %');
+  const editor = page.getByRole('dialog', { name: 'Distance to support (S/R Vol) % filter' });
+  const scan = scannerScanFor(page, 'srVolumeSupportDistance');
+  await editor.getByRole('button', { name: /Within 5% of the zone/ }).click();
+  // No `volumeZoneOptions`: the shipped defaults are what an absent key already means, so a chart
+  // that matches them must not pin the filter, register a settings set or ask for a sweep.
+  expect(await filtersSent(scan)).toEqual([
+    {
+      field: 'srVolumeSupportDistance',
+      operator: 'between',
+      value: '0',
+      valueTo: '5',
+      minStrength: '1',
+    },
+  ]);
+  // And it reads the bare keys every row has carried since before the geometry was adjustable.
+  await expect(page.getByRole('cell', { name: '+4.00%' })).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+});
+
+test('a saved S/R Vol scan keeps its own geometry when the chart changes', async ({ page }) => {
+  await installMocks(page);
+  await seedChartVolumeZones(page, {
+    period: 10,
+    period2: 8,
+    period3: 1,
+    period4: 300,
+    percent: 0.5,
+    multiplier: 30,
+  });
+  await page.goto('/scanner');
+
+  // Saved while the chart sat on the defaults, so the filter carries no geometry of its own.
+  await addScannerFilter(page, 'Distance to support (S/R Vol) %');
+  const editor = page.getByRole('dialog', { name: 'Distance to support (S/R Vol) % filter' });
+  await editor.getByRole('button', { name: /Within 5% of the zone/ }).click();
+  await page.getByRole('textbox', { name: 'Preset name' }).fill('Support zone touch');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Preset saved locally');
+  const presetId = await page.getByRole('combobox', { name: 'Saved scanner presets' }).inputValue();
+
+  // The trader then changes the chart. A scan already saved must keep answering the question it
+  // was saved as -- the chart's geometry seeds new filters only.
+  await seedChartVolumeZones(page, {
+    period: 12,
+    period2: 6,
+    period3: 3,
+    percent: 1.5,
+    multiplier: 40,
+  });
+  await page.reload();
+  await page.getByRole('combobox', { name: 'Saved scanner presets' }).selectOption(presetId);
+  await page
+    .getByRole('group', { name: 'Applied filters' })
+    .locator('button[title]')
+    .first()
+    .click();
+  await openVolumeZoneSettings(editor);
+  // A chip storing no geometry reopens on the shipped defaults, because that is what the absence
+  // of the key resolves to on the server.
+  await expect(
+    editor.getByRole('textbox', { name: 'Pivot lookback bars', exact: true }),
+  ).toHaveValue('10');
+  await expect(editor.getByRole('textbox', { name: 'Min strength', exact: true })).toHaveValue('1');
+  await expect(editor.getByRole('textbox', { name: 'Merge distance %', exact: true })).toHaveValue(
+    '0.5',
+  );
+
+  // Reset inside a saved chip still means the chart's geometry -- the chip keeps its own until the
+  // trader asks for the default, and "the default" is one thing on this screen.
+  await editor.getByRole('button', { name: 'Reset defaults' }).click();
+  await expect(
+    editor.getByRole('textbox', { name: 'Pivot lookback bars', exact: true }),
+  ).toHaveValue('12');
+  await expect(editor.getByRole('textbox', { name: 'Merge distance %', exact: true })).toHaveValue(
+    '1.5',
+  );
+});
+
+test("keeps the S/R Vol strength floor and the study's own minimum apart", async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'Distance to resistance (S/R Vol) %');
+  const editor = page.getByRole('dialog', {
+    name: 'Distance to resistance (S/R Vol) % filter',
+  });
+  await openVolumeZoneSettings(editor);
+  // One word, two questions: the floor decides which symbols answer, the panel input prunes the
+  // zones the study keeps. They are told apart by role rather than by a second vocabulary.
+  const floor = editor.getByRole('combobox', { name: 'Min strength' });
+  const pruning = editor.getByRole('textbox', { name: 'Min strength', exact: true });
+  await expect(floor).toHaveValue('1');
+  await expect(pruning).toHaveValue('2');
+  await floor.selectOption('5');
+  await pruning.fill('3');
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
+  await editor.getByRole('textbox', { name: 'From', exact: true }).fill('0');
+  await editor.getByRole('textbox', { name: 'To', exact: true }).fill('3');
+
+  const scan = scannerScanFor(page, 'volumeZoneOptions');
+  await editor.getByRole('button', { name: 'Apply', exact: true }).click();
+  expect(await filtersSent(scan)).toEqual([
+    {
+      field: 'srVolumeResistanceDistance',
+      operator: 'between',
+      value: '0',
+      valueTo: '3',
+      minStrength: '5',
+      volumeZoneOptions: { ...SCANNER_VOLUME_ZONE_OPTIONS, minScore: 3 },
     },
   ]);
 });

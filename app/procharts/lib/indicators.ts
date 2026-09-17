@@ -16,6 +16,7 @@ export {
   INDICATOR_SOURCE_OPTIONS,
   SR_FIB_CONFIRMED,
   VOLUME_SUPPORT_RESISTANCE_DEFAULTS,
+  volumeZoneOptionsFromSettings,
   arnaudLegouxMovingAverageValues,
   averageTrueRangeValues,
   calculateAccumulationDistributionValues,
@@ -115,6 +116,8 @@ export type {
   Series,
   VolumeSupportResistanceLevel,
   VolumeSupportResistanceOptions,
+  VolumeZoneOptionKey,
+  VolumeZoneOptions,
 } from '../../../packages/scanner-core/src/indicators.ts';
 
 import type {
@@ -146,6 +149,7 @@ import {
   VOLUME_SUPPORT_RESISTANCE_DEFAULTS,
   arnaudLegouxMovingAverageValues,
   automaticTrendLineOptionsFromSettings,
+  volumeZoneOptionsFromSettings,
   averageTrueRangeValues,
   calculateAccumulationDistributionValues,
   calculateAlligatorSeries,

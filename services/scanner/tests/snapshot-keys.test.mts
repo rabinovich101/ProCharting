@@ -7,8 +7,10 @@ import {
   scannerDefaultMultiTimeframeLevelValues,
   scannerTrendlineSnapshotValues,
   scannerVolumeLevelSnapshotValues,
+  scannerVolumeZoneOptionsSuffix,
   scannerVolumeZoneSnapshotValues,
   type Candle,
+  type VolumeZoneOptions,
 } from '../../../packages/scanner-core/src/index.ts';
 import { computeSeriesMetrics } from '../src/metrics.ts';
 import { BASE_TECHNICAL_COLUMNS } from '../src/rows.ts';
@@ -122,7 +124,10 @@ const syntheticDailySeries = (bars: number): Candle[] =>
  * Previous-bar values are named the way a filter names them (`SMA50[1]`), because that is the key
  * space `parseTechnicalColumn` resolves against `previous_values`.
  */
-const snapshotRowKeys = (candles: Candle[]): string[] => {
+const snapshotRowKeys = (
+  candles: Candle[],
+  zoneSets: readonly VolumeZoneOptions[] = [],
+): string[] => {
   const metrics = computeSeriesMetrics(candles, {
     high: Math.max(...candles.map((candle) => candle.high)),
     low: Math.min(...candles.map((candle) => candle.low)),
@@ -132,7 +137,7 @@ const snapshotRowKeys = (candles: Candle[]): string[] => {
     ...metrics.values,
     ...scannerDefaultMultiTimeframeLevelValues(candles),
     ...scannerVolumeLevelSnapshotValues(candles),
-    ...scannerVolumeZoneSnapshotValues(candles),
+    ...scannerVolumeZoneSnapshotValues(candles, zoneSets),
     ...scannerTrendlineSnapshotValues(candles, [AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS]),
   };
   return [
@@ -150,6 +155,27 @@ const snapshotRowKeys = (candles: Candle[]): string[] => {
  */
 const GEOMETRY_CONDITIONAL = /^ATL(?!OK$)/;
 
+/**
+ * A registered S/R Vol geometry's keys, which are conditional in a stronger sense than the
+ * trend-line ones: no row carries them at all unless a scan has registered that geometry.
+ *
+ * The `@` is load-bearing. The shipped geometry's keys are the bare `SRVZS`/`SRVZR` family and
+ * stay pinned above, which is exactly what lets an adjustable geometry ship without an algo
+ * version bump -- the pinned key set does not move, so `enqueueStaleSeries` is not the mechanism
+ * that has to deliver it. A sweep is.
+ */
+const ZONE_GEOMETRY_CONDITIONAL = /^SRVZ(?:R|S|OK)@/;
+
+/** The geometry `/scanner` pre-fills a new zone filter with; see scanner-volume-zone-editor.ts. */
+const SCANNER_ZONE_GEOMETRY: VolumeZoneOptions = {
+  pivotBars: 20,
+  maxLevels: 8,
+  minScore: 2,
+  lookbackBars: 300,
+  fibWeightPercent: 30,
+  mergePercent: 3.31,
+};
+
 test('the snapshot writer emits exactly the pinned key set', () => {
   const keys = snapshotRowKeys(syntheticDailySeries(1_200)).filter(
     (key) => !GEOMETRY_CONDITIONAL.test(key),
@@ -162,6 +188,33 @@ test('the snapshot writer emits exactly the pinned key set', () => {
       '(both the list and the version). Without the bump, enqueueStaleSeries never re-enqueues a ' +
       'row already stamped current, so no existing symbol ever gains the key and every filter ' +
       'reading it matches nobody, with no error anywhere.',
+  );
+});
+
+test('a registered zone geometry adds its own keys and never the pinned ones', () => {
+  const candles = syntheticDailySeries(1_200);
+  const withGeometry = snapshotRowKeys(candles, [SCANNER_ZONE_GEOMETRY]);
+  const suffix = scannerVolumeZoneOptionsSuffix(SCANNER_ZONE_GEOMETRY);
+  assert.equal(suffix, '@20:8:2:300:30:3.31', 'the signature is the dialog order, colon-joined');
+
+  // The marker is what tells a scan "searched, nothing here" apart from "not computed yet", so it
+  // has to be written for a geometry that found no zone as much as for one that did.
+  assert.ok(
+    withGeometry.includes(`SRVZOK${suffix}`),
+    'a registered geometry must write its ready marker on every row the writer touches',
+  );
+  assert.ok(
+    !withGeometry.includes('SRVZOK'),
+    'the shipped geometry must NOT write a bare ready marker: that is a new pinned key, and a ' +
+      'new pinned key is a SCANNER_ALGO_VERSION bump, which is a planned outage rather than a ' +
+      'rolling change. Its keys have been on every row since before zones were adjustable.',
+  );
+
+  // Everything the geometry adds is suffixed, so the pinned set is untouched by its presence.
+  assert.deepEqual(
+    withGeometry.filter((key) => !ZONE_GEOMETRY_CONDITIONAL.test(key)),
+    snapshotRowKeys(candles),
+    'registering a zone geometry changed a key outside its own signature',
   );
 });
 

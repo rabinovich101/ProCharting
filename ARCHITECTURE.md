@@ -2690,35 +2690,55 @@ a delisted symbol must stop answering scans, not keep answering with numbers not
 
 ### Conditions rebuilt per scan
 
-Slopes and pivot S/R are parameterized by the filter itself — a lookback, a pivot width — so there is
-no finite set of values to precompute. Automatic trend lines are here for a different reason, below.
-`src/refine.ts` rebuilds them from lake candles, after narrowing by every other condition first so
-the history read is proportional to the answer rather than to the universe. Computed values are
-cached against the exact series they came from — symbol, timeframe, bar count and last bar time — so
-a repeated scan or the next page recomputes nothing.
+Slopes and pivot S/R are parameterized by the filter itself — a lookback, a pivot width — so there
+is no finite set of values to precompute. Automatic trend lines are here only when their lookback is
+above the snapshot's cap, for the reason below. `src/refine.ts` rebuilds them from lake candles,
+after narrowing by every other condition first so the history read is proportional to the answer
+rather than to the universe. Computed values are cached against the exact series they came from —
+symbol, timeframe, bar count and last bar time — so a repeated scan or the next page recomputes
+nothing.
 
 Supertrend (`STD`/`STA`), the MACD pivot divergence (`MPD`) and the volume-scored S/R zones
 (`SRVZS`/`SRVZR`, plus the legacy per-tier `SRVS`/`SRVR` keys) deliberately do **not** live here.
-Their periods are fixed constants with no filter-facing parameter, so they are precomputed into the
-snapshot under the exact keys the matchers read and reach the whole universe. The first two are
-computed in `computeSeriesMetrics` from the row's own interval; the S/R Vol zones sit beside the
-default SNR levels in the snapshot worker, because all three are derived from the complete daily
-history. This was not a performance tidy-up. Evaluated per scan they were
-subject to the candidate cap, which is ordered by traded value — and that cap does not sample the
-market, it biases it. A bullish divergence lives in beaten-down, thinly traded names, so "MACD
-Divergence buy" returned nothing across the whole market while "sell" returned matches. Volume-scored
-S/R had the identical defect for the identical reason: distance to a support level is uncorrelated
-with turnover, so a "within 1% of S/R Vol support" screen returned a handful of mega-caps and hid
-every mid- and small-cap it existed to find. The rule: if the filter exposes a parameter, it belongs
-in `refine.ts`; if it does not, it belongs in the snapshot — unless it is too expensive to compute
-for every symbol on every refresh, which is the one exception, and it has exactly one member.
+Supertrend and the divergence have fixed periods with no filter-facing parameter, so they are
+precomputed into the snapshot under the exact keys the matchers read and reach the whole universe,
+computed in `computeSeriesMetrics` from the row's own interval. The S/R Vol zones sit beside the
+default SNR levels in the snapshot worker because all three are derived from the complete daily
+history, and they stay there now that they expose six settings of their own, for the reason below.
+This was not a performance tidy-up. Evaluated per scan they were subject to the candidate cap, which
+is ordered by traded value — and that cap does not sample the market, it biases it. A bullish
+divergence lives in beaten-down, thinly traded names, so "MACD Divergence buy" returned nothing
+across the whole market while "sell" returned matches. Volume-scored S/R had the identical defect
+for the identical reason: distance to a support level is uncorrelated with turnover, so a "within 1%
+of S/R Vol support" screen returned a handful of mega-caps and hid every mid- and small-cap it
+existed to find. The rule: if the filter exposes a parameter, it belongs in `refine.ts`; if it does
+not, it belongs in the snapshot — unless `refine.ts` cannot answer it, which is the exception. It
+now has two members, and they are exceptions for different reasons.
 
-Automatic trend lines are that exception. They expose no parameter either, but measured against
+**Automatic trend lines: coverage.** They expose settings, and measured against
 `computeSeriesMetrics` on 1,000 daily bars they cost ~3.9 ms per symbol against ~2.6 ms for
-everything else combined — precomputing them would make every snapshot refresh roughly 2.5× more
-expensive for every symbol on every maintained interval, whether or not any scan asks for them, and
-daily bars move for the whole universe at every close. In `refine.ts` that cost is paid only by the
-scans that want it. Volume-scored S/R moved because it costs ~0.18 ms, which is noise.
+everything else combined, so `refine.ts` is where that cost was paid by the scans that want it
+rather than by every refresh. It is also where the traded-value candidate cap lives, and a full pass
+is 61 seconds of single-threaded work at the shipped 750-bar lookback and 135 at 1,500, so no
+request-path budget ever reached the universe: a trend-line scan got a biased sample of the market
+rather than the market. They moved into the snapshot per registered settings set — _Auto trend lines
+reach every stock_ — and only a lookback above `SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS` is still
+answered per scan, capped and saying so.
+
+**S/R Vol zones: correctness.** The zones expose six settings too (_S/R Vol zones_, below), and
+could not be answered from `refine.ts` even if the cost were nothing. A zone's weekly and monthly
+tiers read `lookbackBars` of their *own* bars off one daily history, so the shipped 300 monthly bars
+is roughly 6,500 business days and a dialled geometry is deeper still. Nothing on the request path
+can read that: every sizing helper there clamps to `SCANNER_MAX_DAILY_BARS` (1,300), and the only
+unbounded daily read on the scanner's side is the snapshot worker's own — `selectCandleTails` with a
+null tail on the `1d` interval. A truncated history does not return a rougher zone, it returns a
+different level set. Measured over ten seeded series at 1,300 bars, the strongest zone matched a
+full-history run on both sides in 3 of 10 cases at the shipped geometry and 5 of 10 at the owner's,
+with prices up to 21% away — and convergence is not monotone (0.48% drift at 2,000 bars, 21.21% at
+3,000, 27.99% at 6,000), so there is no "close enough" depth to settle on either. The volume-scored
+levels had already moved for the sampling reason above, at ~0.18 ms per symbol for the shipped
+geometry; one further geometry costs ~1.0 ms on a 1,425-bar fixture, and that is the price of
+answering with the numbers the chart draws.
 
 #### The candidate budget
 
@@ -4848,8 +4868,9 @@ held-out symbols), so the useful question became how far price is from the level
 history, then merges their levels into shared zones within `zoneMergePercent` (1.5%, wider than the
 0.5% merge distance because three timeframes never measure the same structure at the same price).
 The snapshot stores the strongest zone per side in the daily row: `SRVZS` / `SRVZR` with
-`.score` (1-10) and `.tiers` (a bitmask, D=1 W=2 M=4). There is no `@W` / `@M` suffix here, which is
-the point — see "Volume-Scored Support and Resistance" for the strength model itself.
+`.score` (1-10) and `.tiers` (a bitmask, D=1 W=2 M=4). No key carries a *timeframe* suffix, which is
+the point — see "Volume-Scored Support and Resistance" for the strength model itself. A key can carry
+a **geometry** suffix, which is two paragraphs down.
 
 **The chip's control is a strength floor, 1-10**, carried as `minStrength`. It qualifies the row
 rather than choosing the level: the filter always measures to the strongest zone, and the floor
@@ -4860,8 +4881,73 @@ validation**, the intraday ones from before the tiers included: the field once p
 levels were rebuilt on, so saved chips carry `60` and `240`, and a value that is not a tier reads as
 no floor at all. Refusing one screens nothing out — `isScannerFieldFilter` rejecting a chip drops it
 from the query, and `isScannerFilterState` requires every filter to validate, so it also takes down
-the whole saved screen holding it. `collectScannerVolumeLevelRequests` now returns one request
-however many chips are active, because every chip reads the same merged set.
+the whole saved screen holding it. `collectScannerVolumeLevelRequests` still returns one request
+however many chips are active, because every chip reads the same merged set;
+`collectScannerVolumeZoneRequests` returns one request per distinct **geometry** those chips name — a
+resistance chip and a support chip on the same settings are one piece of work, and two different
+settings are two.
+
+**The geometry is adjustable, and the shipped one stays implicit.** The six settings the chart's
+`sr-volume` dialog dials — pivot lookback, max zones, min strength, history bars per timeframe, fib
+confirmation %, merge distance % — ride on the filter as `volumeZoneOptions`, so a zone filter
+screens the level set its owner is looking at rather than one fixed constant. Two constants stand
+behind that and are not interchangeable. `VOLUME_SUPPORT_RESISTANCE_DEFAULTS` (10 / 8 / 1 / 300 bars
+/ 0.5 merge / 30 fib) is the **shipped** geometry: the server's baseline for an absent
+`volumeZoneOptions`, the empty signature behind the bare `SRVZS` / `SRVZR` keys, and the chart
+study's own defaults, so moving it would re-point every saved scan that stored no geometry and
+change what the chart draws. `SCANNER_VOLUME_ZONE_DEFAULT_OPTIONS` (20 / 8 / 2 / 300 / 30 fib / 3.31
+merge) only decides what a new /scanner editor is pre-filled with when this browser has no
+`sr-volume` study to read. A filter on the shipped geometry stores no `volumeZoneOptions` at all,
+writes the bare keys, registers nothing and sweeps nothing; anything else carries its settings
+explicitly and its keys take the suffix
+`@pivotBars:maxLevels:minScore:lookbackBars:fibWeightPercent:mergePercent` —
+`SRVZS@20:8:2:300:30:3.31` for the editor's opening geometry.
+
+**Only a registered geometry gets a ready marker, and that is what avoids an algo version bump.**
+`scannerVolumeZoneReadyColumn` returns null for the shipped geometry and `SRVZOK<suffix>` for every
+other, so the writer's key set on a default row is exactly the set it already had and the pinned
+list in `tests/snapshot-keys.test.mts` does not move. That is why this needed no
+`SCANNER_ALGO_VERSION` bump, and so none of the brown-out a bump causes: the base-row cache keys off
+`max(updated_at)`, so a rebuild invalidates it on every write, scans then blow their timeout, and
+the scanner answers 503 until the universe settles. A dialled geometry does need the marker: its
+values are on no row until its sweep lands, and without one the filter would be valid, well-formed
+and silently matching nobody, which is the shape of defect this project has now shipped three times.
+`services/scanner/src/volume-zone-settings.ts` is the registry, keyed `(venue, signature)` with **no
+interval column** — a zone has no timeframe and its values live on the daily row only, where
+`scanner_trendline_settings` is keyed per interval as well. `SCANNER_VOLUME_ZONE_MAX_SETS` (4) caps
+active geometries per venue, evicting least recently used; `SCANNER_VOLUME_ZONE_SETTINGS_TTL_MS` (7
+days) drops geometries nothing scans with.
+
+**The zone coverage count is taken with the zone conditions removed — it cannot reuse the shared
+candidate pass.** `stripScannerLocalFilters` drops the conditions that have no value on the row yet:
+a slope's extra half, pivot S/R, multi-timeframe S/R, trend lines and — since the ProScript signal
+filter — published studies. It deliberately keeps the rest, zone filters included, because the
+candidate pass is also what the traded-value cap ranks, and a condition stripped from it lets the cap
+fill its budget with rows chosen without that condition applied (see _Conditions rebuilt per scan_:
+that bias is why these conditions left `refine.ts` in the first place). So the memoized
+`candidatesWithoutLocalFilters` pass in `scan.ts` still applies the zone filters — and a geometry
+whose sweep has not run resolves to `undefined` on every row, so that pass returns nothing,
+`zonePending` is 0, coverage reports `complete`, and no sweep is claimed. Since the claim is the only
+trigger, the geometry would then never be computed: a valid, well-formed filter matching nobody,
+silently, forever. `scan.ts` therefore builds `zoneCandidates` from its own `filterScannerRows` call
+with `isScannerVolumeLevelField` filters removed as well — the same shape `price-extremes.ts` uses
+for its own field, and a coverage-only removal that leaves `refine.ts` and `price-extremes.ts`
+narrowing by the zone condition as before. The regression is pinned in `tests/scan.test.mts` ("a zone
+geometry nothing has computed yet asks for its sweep, not for an empty table").
+
+**Zones do not use `snapshotConditionCoverage`.** That helper stops a sparse interval reporting a
+wait that never ends, and it is keyed on a request's `timeframe`. A zone has none — it is merged from
+the daily, weekly and monthly aggregations of one daily history and written on the daily row only —
+so it has no sparse interval to correct, and giving its request a synthetic timeframe to reach the
+helper would contradict the property the condition rests on.
+
+**A geometry the registry cannot keep is dropped from the query, not approximated.** When
+registration is refused because the cap is full, `runScan` warns — and a strict scan refuses — and
+the filters naming that signature are removed from the query. There is deliberately no `refine.ts`
+fallback for zones at all, unlike trend lines above the bar cap: a zone rebuilt from the history a
+request path can read is a different level set rather than a rougher one, so a quiet answer would
+disagree with the chart instead of approximating it. That is the correctness argument from
+_Conditions rebuilt per scan_ in the one place where it decides behaviour.
 
 **The chip opens on one-tap conditions, like Auto Trend Lines.** `srVolumeResistanceDistance` and
 `srVolumeSupportDistance` carry a `STATIC_FILTER_PRESET_SETS` entry, so the menu leads with the
@@ -8427,3 +8513,46 @@ sweep behind it, where the failing deploy logged the sweep first. A second insta
 a held lock reports `leadership: waiting` and flips to `acquired` within three seconds of the
 holder exiting — the deploy's own handover, and the reason the start period is measured against the
 20-second shutdown budget rather than the probe interval.
+
+## An S/R Vol filter opens on the chart's own zones (2026-09-17)
+
+The two S/R Vol distance filters screened one fixed level set while the chart drew whatever its
+`sr-volume` study was dialled to. They now carry that study's six settings the way Auto Trend Lines
+carry their seven, through the same three pieces: `lib/chart-sr-volume-settings.ts` reads the layout
+cache when the editor opens rather than during render, an `S/R Vol settings` panel inside **Adjust
+condition** edits them, and `runScan` registers what a filter names so the snapshot worker
+precomputes it. The storage rules, the two constants and the ready marker are under _S/R Vol zones_
+above. What is worth recording here is why the snapshot is the only place this can live, and what a
+sweep costs.
+
+**Why not `refine.ts`.** Trend lines left the request path for coverage — cost per symbol against a
+traded-value cap. Zones can never go there for correctness: a zone's monthly tier reads
+`lookbackBars` of monthly bars, so the shipped 300 is ~6,500 business days, and every sizing helper
+on that path clamps to `SCANNER_MAX_DAILY_BARS` (1,300). A shallower read answers with a different
+level set, not a coarser one, and there is no depth that settles — see the ten-series measurement
+under _Conditions rebuilt per scan_.
+
+**Cost.** One extra zone geometry is ~1.0 ms per symbol on a local fixture whose median symbol holds
+1,425 daily bars — 0.583 ms under 1,500 bars, rising to 3.73 ms past 8,000 — against ~6.7 ms for one
+trend-line set. Cheap per symbol; the sweep is not. A full pass of a 12,956-symbol daily universe on
+that fixture is ~1.1 minutes with nothing registered, 2.5 minutes with one trend-line set and 7.8
+minutes at the registry cap, because the sweep runs on one leader-elected thread and
+`snapshotConcurrency` overlaps awaits rather than the synchronous per-symbol work.
+`SCANNER_VOLUME_ZONE_SWEEP_RETRY_MS` is therefore 30 minutes where the trend-line one is 5. The
+retry window has to exceed a real sweep: a scan run while one is draining sees its own pending rows,
+and if it read that as a lost sweep it would re-fire onto the same bottleneck, re-inserting rows
+`completeRefresh` had already finished.
+
+**Consequence, stated not hidden.** `SCANNER_VOLUME_ZONE_DEFAULT_OPTIONS` is not the shipped
+geometry, so every new zone filter opened from /scanner registers a set and triggers a full sweep of
+the daily universe. Until that sweep lands the scan says so — `S/R Vol zones are being calculated
+for these settings on N of M candidates`, with `complete` false and strict exports refusing — rather
+than returning the silent empty screen. A filter left on the shipped geometry reads the bare keys
+every row already carries and sweeps nothing.
+
+**Drive-by, an observation rather than a change.** `SCANNER_TRENDLINE_SWEEP_RETRY_MS` (5 min) was
+calibrated against trend-line CPU alone, in `bd352ee`. Two further `1d` costs have joined the same
+sweep since: `scannerVolumeLevelSnapshotValues` (`f59adf4`) and `scannerVolumeZoneSnapshotValues`
+(`a3187df`), both landing after that constant was set. A sweep now takes longer than the figure the
+five minutes was chosen against, so that window deserves the same re-derivation this one got.
+Nothing was changed for it here.

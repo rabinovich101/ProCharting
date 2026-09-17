@@ -127,11 +127,17 @@ import {
 import { AuthGate } from '@/features/auth/components/AuthGate';
 import { useSupabaseAuthUser } from '@/features/auth/lib/useSupabaseAuthUser';
 import { readChartAutomaticTrendLineOptions } from '@/lib/chart-auto-trend-line-settings';
+import { readChartVolumeZoneOptions } from '@/lib/chart-sr-volume-settings';
 import {
   fetchSharedProScriptIndicators,
   proScriptIndicatorSourceHash,
 } from '@/lib/sharedIndicators';
-import type { AutomaticTrendLineOptions } from '@/lib/indicators';
+import type { AutomaticTrendLineOptions, VolumeZoneOptions } from '@/lib/indicators';
+import {
+  VOLUME_SUPPORT_RESISTANCE_DEFAULTS,
+  VOLUME_ZONE_INPUT_LIMITS,
+  isVolumeZoneIntegerOption,
+} from '../../../../../packages/scanner-core/src/indicators';
 import { SCANNER_ASSET_LABELS, type ScannerTableColumn } from '@/lib/scannerTable';
 import type { ScannerIndexId } from '@/lib/scannerIndexes';
 import styles from '../scanner.module.css';
@@ -199,6 +205,16 @@ import {
 } from '../services/scanner-client-service';
 import { ScannerExtremeEditor } from './scanner-extreme-editor';
 import { ScannerTrendlineEditor } from './scanner-trendline-editor';
+import {
+  SCANNER_VOLUME_ZONE_DEFAULT_OPTIONS,
+  VOLUME_ZONE_SETTING_FIELDS,
+  isCustomVolumeZoneGeometry,
+  showsCustomVolumeZoneGeometry,
+  volumeZoneDraftErrors,
+  volumeZoneOptionDraft,
+  volumeZoneOptionsFromDraft,
+  type VolumeZoneOptionDraft,
+} from '../lib/scanner-volume-zone-editor';
 import { ScannerHeader } from './ScannerHeader';
 import { ScannerIndexSelector } from './ScannerIndexSelector';
 import { ScannerNotices } from './ScannerNotices';
@@ -323,6 +339,22 @@ function ScannerWorkspace() {
    */
   const [editingTrendlineSeed, setEditingTrendlineSeed] =
     useState<AutomaticTrendLineOptions | null>(null);
+  /**
+   * The same two things for the S/R Vol study: the geometry a new zone filter opens on and resets
+   * to, and the text the panel's six inputs are holding.
+   *
+   * The draft is text rather than numbers so a half-typed value is not clamped mid-keystroke, and
+   * it lives here rather than in a child component because the zone filters share the editor every
+   * other non-trend-line filter uses.
+   */
+  const [editingVolumeZoneSeed, setEditingVolumeZoneSeed] = useState<VolumeZoneOptions | null>(
+    null,
+  );
+  const [editingVolumeZoneDraft, setEditingVolumeZoneDraft] = useState<VolumeZoneOptionDraft>(() =>
+    volumeZoneOptionDraft(SCANNER_VOLUME_ZONE_DEFAULT_OPTIONS),
+  );
+  /** Collapsed unless a saved chip carries a geometry, which is numbers worth showing on sight. */
+  const [volumeZoneSettingsOpen, setVolumeZoneSettingsOpen] = useState(false);
   const [editingTarget, setEditingTarget] = useState<ScannerFilterTarget>('value');
   const [editingTargetLength, setEditingTargetLength] = useState('');
   const [editingTargetLine, setEditingTargetLine] = useState('');
@@ -963,6 +995,22 @@ function ScannerWorkspace() {
             : SCANNER_VOLUME_LEVEL_STRENGTH_DEFAULT,
         ),
       );
+      // Read for a saved chip too: it does not take the chart's geometry, but "Reset defaults"
+      // inside the panel means the same thing it means anywhere else on this screen.
+      const zoneSeed = isScannerVolumeLevelField(field)
+        ? (readChartVolumeZoneOptions(authUser?.id ?? null) ?? SCANNER_VOLUME_ZONE_DEFAULT_OPTIONS)
+        : null;
+      setEditingVolumeZoneSeed(zoneSeed);
+      setEditingVolumeZoneDraft(
+        volumeZoneOptionDraft(
+          existing && isScannerVolumeLevelField(field)
+            ? (existing.volumeZoneOptions ?? VOLUME_SUPPORT_RESISTANCE_DEFAULTS)
+            : (zoneSeed ?? undefined),
+        ),
+      );
+      setVolumeZoneSettingsOpen(
+        Boolean(existing && isScannerVolumeLevelField(field) && existing.volumeZoneOptions),
+      );
     } else {
       setEditingLength('');
       setEditingLength2('');
@@ -1003,6 +1051,11 @@ function ScannerWorkspace() {
         (existing !== undefined &&
           isScannerTrendlineLevelField(field) &&
           showsCustomTrendlineGeometry(existing)) ||
+        // A chip carrying geometry has numbers behind it that the one-tap list cannot show, so it
+        // reopens where they are readable -- even when its condition happens to match a preset.
+        (existing !== undefined &&
+          isScannerVolumeLevelField(field) &&
+          showsCustomVolumeZoneGeometry(existing)) ||
         (Boolean(existing) && !matchingPresetId(existing!, availablePresets)),
     );
   };
@@ -1176,8 +1229,14 @@ function ScannerWorkspace() {
           ? { length: editingLength.trim(), timeframe: editingTimeframe }
           : isScannerVolumeLevelField(editingField)
             ? // A zone is derived from all three timeframes at once, so the chip has no
-              // timeframe left to carry -- only how strong a zone it will accept.
-              { minStrength: editingMinStrength }
+              // timeframe left to carry -- only how strong a zone it will accept, and the study
+              // geometry behind it when that is not the shipped one.
+              {
+                minStrength: editingMinStrength,
+                ...(editingVolumeZoneOptions
+                  ? { volumeZoneOptions: editingVolumeZoneOptions }
+                  : {}),
+              }
             : isScannerTrendlineLevelField(editingField)
             ? {
                 timeframe: editingTimeframe,
@@ -1632,6 +1691,33 @@ function ScannerWorkspace() {
     : isCustomTrendlineGeometry(editingTrendlineSeed ?? undefined)
       ? (editingTrendlineSeed ?? undefined)
       : undefined;
+  /**
+   * The zone geometry the editor is holding, from the panel's own text.
+   *
+   * Unlike the trend-line seed this is read from the draft rather than from the seed, because the
+   * panel lives in this editor: what the trader typed is the answer, and the draft was itself
+   * initialised from the saved chip or from the chart. Geometry equal to the shipped defaults
+   * resolves to `undefined`, so a filter on those saves the bare shape it saves today.
+   */
+  const editingVolumeZoneErrors = volumeZoneDraftErrors(editingVolumeZoneDraft);
+  const editingVolumeZoneIncomplete =
+    editingField !== null &&
+    isScannerVolumeLevelField(editingField) &&
+    Object.keys(editingVolumeZoneErrors).length > 0;
+  const editingVolumeZoneOptions = editingVolumeZoneIncomplete
+    ? undefined
+    : (() => {
+        const options = volumeZoneOptionsFromDraft(editingVolumeZoneDraft);
+        return isCustomVolumeZoneGeometry(options) ? options : undefined;
+      })();
+  /** "Custom" means "not what Reset defaults would restore", which is the chart's own study. */
+  const editingVolumeZoneCustom = VOLUME_ZONE_SETTING_FIELDS.some(({ key }) => {
+    const opening = volumeZoneOptionDraft(editingVolumeZoneSeed ?? undefined)[key];
+    return (
+      editingVolumeZoneDraft[key].trim() === '' ||
+      Number(editingVolumeZoneDraft[key]) !== Number(opening)
+    );
+  });
   const matchingEditingPresets = availableEditingPresets.filter((preset) =>
     `${preset.title} ${preset.description ?? ''}`
       .toLocaleLowerCase()
@@ -2923,6 +3009,72 @@ function ScannerWorkspace() {
                               a zone rated 8 that all three timeframes found.
                             </p>
                           )}
+                          {isScannerVolumeLevelField(editingField) && (
+                            <details
+                              className={styles.trendlineSettings}
+                              open={volumeZoneSettingsOpen}
+                              onToggle={(event) =>
+                                setVolumeZoneSettingsOpen(event.currentTarget.open)
+                              }
+                            >
+                              <summary>
+                                S/R Vol settings
+                                <span className={styles.trendlineStatus}>
+                                  {editingVolumeZoneCustom ? 'Custom' : 'Defaults'}
+                                </span>
+                              </summary>
+                              <div className={styles.trendlineGrid}>
+                                {VOLUME_ZONE_SETTING_FIELDS.map(({ key, label }) => {
+                                  const limits = VOLUME_ZONE_INPUT_LIMITS[key];
+                                  return (
+                                    <label
+                                      key={key}
+                                      className={styles.editorField}
+                                      data-invalid={
+                                        Boolean(editingVolumeZoneErrors[key]) || undefined
+                                      }
+                                    >
+                                      <span>{label}</span>
+                                      <input
+                                        aria-label={label}
+                                        aria-invalid={
+                                          Boolean(editingVolumeZoneErrors[key]) || undefined
+                                        }
+                                        aria-describedby="scanner-volume-zone-hint"
+                                        title={`${limits.min}–${limits.max}`}
+                                        type="text"
+                                        inputMode={
+                                          isVolumeZoneIntegerOption(key) ? 'numeric' : 'decimal'
+                                        }
+                                        value={editingVolumeZoneDraft[key]}
+                                        onChange={(event) =>
+                                          setEditingVolumeZoneDraft((current) => ({
+                                            ...current,
+                                            [key]: event.target.value,
+                                          }))
+                                        }
+                                      />
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                              <p className={styles.numericHint} id="scanner-volume-zone-hint">
+                                {Object.values(editingVolumeZoneErrors).join(' ') ||
+                                  'History is counted in each timeframe\u2019s own bars, so 300 is 300 daily, 300 weekly and 300 monthly bars of the same daily history. Min strength here prunes the zones the study keeps; the one above screens which symbols answer.'}
+                              </p>
+                              <button
+                                className={styles.trendlineReset}
+                                type="button"
+                                onClick={() =>
+                                  setEditingVolumeZoneDraft(
+                                    volumeZoneOptionDraft(editingVolumeZoneSeed ?? undefined),
+                                  )
+                                }
+                              >
+                                Reset defaults
+                              </button>
+                            </details>
+                          )}
                           {isScannerTrendlineLevelField(editingField) && (
                             <p className={styles.numericHint}>
                               {editingTrendlineCross
@@ -2972,6 +3124,7 @@ function ScannerWorkspace() {
                                 editingMultiTimeframePeriodIncomplete ||
                                 editingMultiTimeframeValueIncomplete ||
                                 editingSupertrendAgeIncomplete ||
+                                editingVolumeZoneIncomplete ||
                                 (isScannerCrossField(editingField) &&
                                   editingLength === editingLength2) ||
                                 (isScannerRangeOperator(editingOperator) && !editingValueTo.trim())

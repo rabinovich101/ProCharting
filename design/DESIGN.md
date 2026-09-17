@@ -719,6 +719,11 @@ components:
     inputFont: "{typography.price-mono.fontFamily}"
     resetHeight: 32px
     resetRecipe: scanner-filter-option
+  scanner-volume-zone-settings:
+    inherits: scanner-trendline-settings
+    summary: "S/R Vol settings"
+    settingsOrder: "Pivot lookback bars / Max zones / Min strength / History bars per timeframe / Fib confirmation % / Merge distance %, as the chart's own Inputs dialog renders them"
+    placement: "Inside the shared filter editor, after the condition's explanation and before Apply; the Min strength floor stays above in the parameters row"
   modal:
     backgroundColor: "color-mix(in srgb, {colors.surface-1} 97%, #000000)"
     border: "1px solid {colors.border-strong}"
@@ -2781,6 +2786,32 @@ draft. Applying preserves geometry and condition together in the filter and
 replaces the originating chip. The chip states the timeframe and condition;
 nondefault geometry adds **custom settings**, with the complete values available
 when reopening. No new design tokens are introduced.
+
+**S/R Vol settings** is the same disclosure on the volume-scored zone filters, drawn in
+`scanner-volume-zone-editor.html` and reviewed with Playwright screenshots in dark and light
+themes, including collapsed, expanded, hover, focus, invalid and disabled states. It reuses the
+trend-line panel recipe exactly — border, summary, Defaults/Custom status, two equal columns,
+22px mono inputs, quiet Reset defaults — and introduces no tokens. It differs in where it sits:
+the zone filters keep the shared filter editor rather than a dedicated one, so the panel opens
+inside **Adjust condition**, after the condition's explanation and before Apply, while the
+**Min strength** floor keeps its place in the parameters row above, visible from the one-tap list
+too. It holds the chart study's six inputs in the chart's order: **Pivot lookback bars** 1-500,
+default 20; **Max zones** 1-500, default 8; **Min strength** 1-500, default 2; **History bars per
+timeframe** 1-500, default 300; **Fib confirmation %** 0-100, default 30; **Merge distance %**
+0.01-100, default 3.31. The ranges are the chart dialog's own, so any geometry the study can hold
+is expressible here and a filter opened on the trader's chart is never silently clamped; the
+study's engine then applies its own effective ceilings (20 zones, strength 10), which the panel's
+note states rather than enforcing twice. Two controls are named **Min strength** on purpose: the
+one inside the panel prunes the zones the study keeps, the one above screens which symbols answer,
+and the panel's note says so. History is counted in each timeframe's own bars, which the note also
+states, because 300 is 300 daily, 300 weekly and 300 monthly bars of one daily history. The
+Defaults/Custom badge is measured against what **Reset defaults** restores — the chart's own study
+when there is one — so a filter that opened on the trader's settings is not labelled custom before
+it is touched. A chip states its geometry beside its strength floor, and reopening it lands on the
+settings rather than the one-tap list. Unlike the trend-line panel, this one opens **collapsed**
+for a new filter however custom its geometry, and expanded only for a saved chip that carries one:
+the explanation above it is six lines long in this editor, and opening six inputs under that would
+push Apply out of the 560px panel on arrival.
 
 **SNR multi-timeframe support and resistance** reuses this editor, its numeric parameter well,
 percentage condition field and applied chip. Its lookback defaults to 34 whole bars (1-500);
