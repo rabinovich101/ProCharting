@@ -4903,16 +4903,27 @@ active geometries per venue, evicting least recently used; `SCANNER_VOLUME_ZONE_
 days) drops geometries nothing scans with.
 
 **The zone coverage count is taken with the zone conditions removed — it cannot reuse the shared
-candidate pass.** `stripScannerLocalFilters` keeps every snapshot-answered filter on purpose (see
-_Conditions rebuilt per scan_), zone filters included, so the memoized `candidatesWithoutLocalFilters`
-pass in `scan.ts` — which the SNR and trend-line counts share, trend-line filters being stripped there
-— still applies them. A geometry whose sweep has not run resolves to `undefined` on every row, so that
-pass returns nothing, `zonePending` is 0, coverage reports `complete`, and no sweep is claimed. Since
-the claim is the only trigger, the geometry would then never be computed: a valid, well-formed filter
-matching nobody, silently, forever. `scan.ts` therefore builds `zoneCandidates` from its own
-`filterScannerRows` call with `isScannerVolumeLevelField` filters removed as well, the same shape
-`price-extremes.ts` uses for its own field. The regression is pinned in `tests/scan.test.mts` ("a zone
+candidate pass.** `stripScannerLocalFilters` drops the conditions that have no value on the row yet:
+a slope's extra half, pivot S/R, multi-timeframe S/R, trend lines and — since the ProScript signal
+filter — published studies. It deliberately keeps the rest, zone filters included, because the
+candidate pass is also what the traded-value cap ranks, and a condition stripped from it lets the cap
+fill its budget with rows chosen without that condition applied (see _Conditions rebuilt per scan_:
+that bias is why these conditions left `refine.ts` in the first place). So the memoized
+`candidatesWithoutLocalFilters` pass in `scan.ts` still applies the zone filters — and a geometry
+whose sweep has not run resolves to `undefined` on every row, so that pass returns nothing,
+`zonePending` is 0, coverage reports `complete`, and no sweep is claimed. Since the claim is the only
+trigger, the geometry would then never be computed: a valid, well-formed filter matching nobody,
+silently, forever. `scan.ts` therefore builds `zoneCandidates` from its own `filterScannerRows` call
+with `isScannerVolumeLevelField` filters removed as well — the same shape `price-extremes.ts` uses
+for its own field, and a coverage-only removal that leaves `refine.ts` and `price-extremes.ts`
+narrowing by the zone condition as before. The regression is pinned in `tests/scan.test.mts` ("a zone
 geometry nothing has computed yet asks for its sweep, not for an empty table").
+
+**Zones do not use `snapshotConditionCoverage`.** That helper stops a sparse interval reporting a
+wait that never ends, and it is keyed on a request's `timeframe`. A zone has none — it is merged from
+the daily, weekly and monthly aggregations of one daily history and written on the daily row only —
+so it has no sparse interval to correct, and giving its request a synthetic timeframe to reach the
+helper would contradict the property the condition rests on.
 
 **A geometry the registry cannot keep is dropped from the query, not approximated.** When
 registration is refused because the cap is full, `runScan` warns — and a strict scan refuses — and
