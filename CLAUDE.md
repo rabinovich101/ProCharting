@@ -13,3 +13,4 @@ commit , push , merge, clean
 clean playwright images or what ever you use as you Finnish
 ssh details for the server in .env file ssh-add ~/.ssh/id_ed25519
 any changeon this file without my permission is prohibited.
+For project verification, use the verify-procharting skill in .agents/skills/verify-procharting/SKILL.md and read its features/README.md before testing. Update the matching feature map when user-facing behavior changes.

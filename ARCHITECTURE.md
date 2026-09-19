@@ -8608,3 +8608,31 @@ sweep since: `scannerVolumeLevelSnapshotValues` (`f59adf4`) and `scannerVolumeZo
 (`a3187df`), both landing after that constant was set. A sweep now takes longer than the figure the
 five minutes was chosen against, so that window deserves the same re-derivation this one got.
 Nothing was changed for it here.
+
+
+## Project verification skills
+
+The shared project skills live in `.agents/skills/`. Repository-relative directory
+symlinks in `.claude/skills/` and `.cursor/skills/` expose the same files to Claude Code
+and Cursor; Codex discovers `.agents/skills/` directly. Only these two Claude skill
+links are allowed through `.gitignore`; personal Claude settings remain ignored.
+
+`create-verification-skill` preserves Cursor pstack's generator and feature-map examples
+byte for byte, with pinned provenance in its `ORIGIN.md`. Its separate Codex metadata
+preserves explicit invocation without rewriting the upstream frontmatter.
+`verify-procharting` owns the project launch instructions, a four-area feature map, and
+a documentation smoke helper that uses the app's Playwright dependency and Chromium
+DevTools Protocol. The feature map covers chart/symbol selection, watchlists, scanner,
+and documentation; it is a seed map, not exhaustive product coverage.
+
+The app is outside the root pnpm workspace and installs from
+`app/procharts/package-lock.json` with `npm ci --prefix app/procharts`. Existing suites
+use `app/procharts/playwright.config.ts`, local test authentication, port 3100, and
+`.next-e2e`. The standalone docs smoke uses the same port with `.next-verification`,
+no account, and a disposable browser context. These modes run sequentially. Network
+mocks belong to each spec; there is no global promise that all providers are mocked.
+
+The smoke records actions, ARIA transcripts, theme persistence, and Console/Network
+diagnostics under `.cache/verification/`. Images are inspected then removed, preserving
+textual evidence and the task review in accordance with the project's cleanup rule.
+The original generator's separate maintenance skill is linked but not installed.
