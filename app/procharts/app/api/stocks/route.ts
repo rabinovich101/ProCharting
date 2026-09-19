@@ -143,10 +143,14 @@ const candleHeaders = ({
  * this recent is the ordinary state rather than a lucky one.
  *
  * This bounds the confirmation's AGE, not its worth. `fresh` is the lake's word for "the
- * refresh completed", never "the tail advanced" -- an upstream that answers with an empty
- * chart scores `fresh` too, which is how a delisted symbol's months-old tail is served
- * confirmed. See `docs/findings-delisted-symbols-confirmed-fresh.md`; the fix belongs
- * upstream in the parse/gapfill scoring, not here.
+ * refresh completed", never "the tail advanced": an upstream answering with an empty chart
+ * now scores `fresh-unverified`, but the lake deliberately collapses that onto `fresh` for
+ * `x-market-data-refresh` and puts the true state on `x-market-data-tail-state`, which
+ * nothing here reads yet. So a complete-but-ended series still arrives confirmed -- which
+ * `docs/findings-delisted-symbols-confirmed-fresh.md` argues is the right answer, since a
+ * delisted symbol's history is correct, it simply stopped. What stays open there is the
+ * live symbol whose upstream went transiently dark, and telling the two apart needs
+ * `symbol_directory`, not a recency test in this route.
  */
 const snapshotConfirmationIsCurrent = (snapshot: StockCandleSnapshotEnvelope): boolean =>
   snapshot.confirmedAt !== null &&

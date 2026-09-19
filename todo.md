@@ -10144,6 +10144,139 @@ metadata failing open. One covers a quote clock landing exactly on the session o
 metadata did on 2026-09-18), and one asserts the forming-bar rebuild runs again once the quote row
 is dropped. The 13 file-level failures in `npm test` are `Cannot find package 'pg'` in unrelated
 suites — this worktree has no `services/market-data/node_modules`.
+# 2026-09-19 — A stale pane now says so: the `Delayed` chip
+
+ARCHITECTURE.md promised twice that a pane painting old rows was honest about it — "the stale rows
+still paint, honestly labelled" (~1893) and "incomplete or stale panes remain visibly unconfirmed"
+(~1945). Neither was true. `pane.candlesConfirmed` appeared 47 times in `chart-workspace.tsx` and was
+never read for rendering, `globals.css` had no `unconfirmed`/`delayed` rule at all, and the only mark
+beside the symbol was `MarketSessionGlyph`, which reports the **market** session. So a pane painting
+the previous session's bar showed a green *Market open* dot next to a stale price with no signal
+whatsoever — the user-visible half of the opening-bell bug whose data-side cause PR #454 fixed.
+
+## Checklist
+
+- [x] Propose — `design/proposals/pane-delayed.md` (deleted on promotion, per WORKFLOW)
+- [x] Draw — new section in `design/gallery/components/market-session.html`; `.pc-session-delayed` in `preview.css`
+- [x] Review — Playwright, both themes; chip computes byte-identical to the `session-quote` label it reuses
+- [x] Promote — `session-delayed` frontmatter entry + prose in `design/DESIGN.md`
+- [x] Implement — `isPaneTailStale`, legend chip, `globals.css` rule
+- [x] Verify — 4 e2e cases in the real app, both themes; token-parity and hardcoded-colour gates clean
+- [x] Docs — ARCHITECTURE.md ~1893, ~1945 and a new "Pane freshness" subsection under Market session
+
+## What changed
+
+- `features/chart/lib/candle-series.ts` — `isPaneTailStale(candles, timeframe, session, now)`.
+- `features/chart/components/instrument-legend.tsx` — the chip, plus a 30 s clock interval.
+- `app/globals.css` — `.instrument-legend-delayed`, `var(--warn)` only, no new token.
+- `design/DESIGN.md`, `design/gallery/*`, `ARCHITECTURE.md`.
+- `tests/candle-series.test.mts` (+1 case), `tests/e2e/pane-delayed.spec.ts` (new, 3 cases).
+
+## Three decisions worth keeping
+
+**Keyed off the clock, never `confirmed`.** `staleSnapshotResponse` hard-codes `confirmed:false`, and
+the SSE relay polls every 10 s against a 30 s `SNAPSHOT_IMMEDIATE_MAX_AGE_MS`, so every actively-charted
+symbol sits in that branch permanently. A chip keyed off `candlesConfirmed` would have been lit forever
+and reported nothing. `selectOpenBarClose` asks the calendar, which a cache-seeded pane with no settled
+horizon cannot fool.
+
+**An unreported session is not `regular`.** The legend defaults the *glyph* to `'regular'` so a pane
+always carries a mark. Feeding that default into the staleness test would make "the relay has not
+answered yet" indistinguishable from "the market is open", lighting the chip on every weekend and
+overnight cache-seeded first paint. The test takes `sessionQuote?.session` raw. Cost, accepted
+deliberately: the chip trails the ~200 ms cache-seeded paint by up to one relay poll. Lighting late is
+a smaller lie than lighting wrongly every weekend.
+
+**The green dot stays.** The market really is open, so the glyph is not wrong; the chip is the second,
+orthogonal fact. Folding them into one mark would also have broken the DESIGN.md rule that shape, not
+hue, separates glyph states — `pre`/`post` already own the `--warn` shapes.
+
+## The delivery grace, and why the plain condition was wrong
+
+First cut shipped the plain condition — stale the instant the tail's interval closes — with a note to
+measure thin names on `1m` afterwards. That was wrong, and not a thin-name problem at all. Stock bars
+reach the browser on the `/api/stocks/stream` poll (`STOCK_STREAM_POLL_MS = 10_000`), not a push, so
+at the top of *every* interval *every* stock legitimately holds the previous bar until the next tick.
+`WIDGETBAR_QUOTE_POLL_MS = 5000` re-renders the legend inside that window, so the chip would have
+visibly blinked once a minute on every 1m stock chart. A reader learns to ignore that inside an hour,
+which costs exactly the signal it exists to carry — and it contradicts the stated goal of lighting
+only on a cache-seeded first paint or a genuine outage. Deterministic, so nothing needed measuring;
+and it could not have been measured anyway, since this was built on a Saturday.
+
+`PANE_STALE_GRACE_MS = 3 * STOCK_STREAM_POLL_MS` (30s): two polls of ordinary delay for a lake write
+that just missed a tick, plus one of headroom. It lands on the same 30s the server independently
+calls "no longer immediate" (`SNAPSHOT_IMMEDIATE_MAX_AGE_MS`), from the other end of the same pipe.
+Spent by shifting the clock `selectOpenBarClose` is asked about rather than loosening its comparison,
+so that primitive and its existing tests are untouched. It cannot mask the case this exists for: a
+daily pane at the opening bell is a whole session behind, which dwarfs any delivery delay. Pinned by
+`an intraday pane waiting on the relay poll is not delayed` and an e2e case at the same boundary.
+
+Still worth watching: a genuinely illiquid name on `1m` with no print for over 30s will light the
+chip. That reading is honest — the pane really has no bar for the interval in progress — but if it
+proves noisy in practice the fix belongs in DESIGN.md as a stated rule with its measurement, never as
+another unexplained constant.
+
+## Review
+
+Scope held to the instrument legend. Watchlist rows were deliberately not touched: they read the quote
+plane, which stayed *correct* throughout the opening-bell bug — the whole shape of that report was the
+two planes disagreeing — so marking them would invert the signal. `feedStatus`, `candlesConfirmed`,
+`canEvaluateCandleAlerts` and `staleSnapshotResponse` were left alone; the new state is a distinct
+boolean with a distinct name so nobody wires it to the poisoned flag later.
+
+Tests: `candle-series` 21/21, `test:candle-loading` 89/89, `pane-delayed` 4/4, `weekly-price` +
+`watchlist-extended-hours` 7/7, token-parity clean, no hardcoded colours in the changed CSS,
+`tsc --noEmit` 0 errors.
+
+One verification trap worth recording: toggling `data-theme` from `page.evaluate` switches the CSS
+tokens but **not** the canvas palette, which comes from React state — it produces a light chart under
+dark chrome and proves nothing. The spec switches themes the way the app does, through the persisted
+layout plus a reload, and asserts the two themes resolve to different values so a no-op toggle fails
+instead of silently asserting one theme twice.
+
+
+# 2026-09-19 — Fix: a live tail refresh that obtains nothing is no longer `fresh`
+
+Implements the open item from the entry above. Lake-only change; nothing under `app/procharts`.
+
+- [x] Root cause fixed at source. `services/market-data/src/gapfill.ts` scored a tail refresh
+      `fresh` whenever no leg *threw*, never inspecting whether it brought back a bar. It now counts
+      the bars the `refreshTail` leg actually returned and scores `fresh-unverified` when that count
+      is zero. One counter covers both defects: an empty-but-fulfilled upstream adds zero, and a
+      read that loses the tail claim returns before the counter is reached.
+- [x] Counts provider rows, never `upserted` (an unchanged restatement reports zero affected rows)
+      and never timestamps (a same-key volume restatement is legitimately fresh — the existing test
+      at `gapfill.test.mts:1460` is the canary and stayed green, unedited).
+- [x] Cannot misfire on a healthy symbol: the tail correction window always spans the stored
+      maximum (8 calendar days for `1d`), so a weekend or holiday still returns the bar already
+      held. No session calendar was added — `audit-tail-freshness.sh` documents why this codebase
+      deliberately has none.
+- [x] Deploy-safe in both orderings. `server.ts` collapses `fresh-unverified` onto `fresh` for
+      `x-market-data-refresh` and emits the true state on **`x-market-data-tail-state`**. The app
+      coerces unrecognised tokens to `degraded`, so emitting the raw token would have branded every
+      delisted symbol stale while the two images disagreed.
+- [x] Four regression tests, each verified to FAIL against the pre-fix verdict: delisted tail keeps
+      its stored series; head-returns-rows cannot certify an empty tail; a lost claim is unverified
+      with zero upstream calls; empty bootstrap. Plus a `server.test.mts` test pinning both headers
+      and the pass-through. market-data 335/335 green (was 331), app suites unchanged.
+- [x] `docs/findings-delisted-symbols-confirmed-fresh.md` rewritten: the "Recommended fix" it
+      originally carried was wrong on two of three steps and is now recorded as such, so the next
+      person does not walk into it. ARCHITECTURE.md extended.
+
+## Deliberately NOT done
+
+`x-candle-confirmed` still reports `true` for these symbols, and that is correct — a delisted
+symbol's series is complete. Flipping it false would drive `failStockRepair` → `Feed degraded`
+permanently, silently disable alert evaluation, suppress IndexedDB persistence (loading skeleton on
+every symbol switch) and freeze `confirmedAt`.
+
+- [ ] Follow-up: the lake cannot tell a delisted symbol from a live one whose upstream went dark;
+      both score `fresh-unverified`, and for the live-dark case stale rows are still persisted as
+      canonical and still drive alerts. The only signal separating them is `symbol_directory`, which
+      lives in the app. `x-market-data-tail-state` and the new
+      `[market-data] live tail refresh obtained no bars` warning are the instruments that will show
+      how often the dark case actually occurs before anyone designs for it.
+
 
 # 2026-09-19 — `/api/stocks` tells a charted symbol its own live data is unconfirmed
 
@@ -10297,3 +10430,33 @@ the confirmation's age and not its worth, the branch comment points at it, and `
 records that the confirmation is only as strong as the lake's `fresh` and cross-references the
 findings doc. `docs/findings-delisted-symbols-confirmed-fresh.md`'s citation of `route.ts:156` was
 updated — this branch moves that expression to line 183.
+
+### Follow-up, same day: #460 shipped the upstream fix, and it changes this entry's conclusion
+Merging `main` again picked up #457 and **#460, the lake-side fix** the findings doc asked for.
+Only `todo.md` conflicted; `ARCHITECTURE.md`, `candle-series.ts` and the findings doc all
+auto-merged coherently, checked by hand rather than assumed.
+
+The paragraph above said this change "widens the reach of #455's defect". After #460 that
+conclusion is wrong, and the reason is worth recording. #460's design pass **rejected** the
+findings doc's own step 3 — "have the route stop reporting `confirmed: true`" — as the regression
+the investigation forbids: `confirmed: false` makes `candle-response-authority` return false for
+every Yahoo venue, which pins `feedStatus: 'degraded'`, hard-disables `canEvaluateCandleAlerts`,
+suppresses the IndexedDB write so the symbol shows a skeleton on every switch, and burns the 1.5s
+grace on every request. For a delisted symbol whose series is complete and correct, `confirmed:
+true` is the right answer. That is the opposite of the caveat written above, and it vindicates the
+decision not to build a recency gate here.
+
+What shipped is step 2 alone: `gapfill.ts` counts the bars a `refreshTail` leg actually returned
+and scores `fresh-unverified` when that count is zero. `server.ts` then collapses that onto `fresh`
+on `x-market-data-refresh` and emits the true state on a new `x-market-data-tail-state`, because
+the app is a separately deployed image whose `parseLakeRefreshState` coerces any unknown token to
+`degraded`. Nothing under `app/procharts` changed, so **this route behaves identically before and
+after #460** — the measured one-shape flip stands as a fact, but it is no longer a flip into a
+defect.
+
+The honest residual, narrower than what was written above: a live symbol whose upstream goes
+transiently dark is still indistinguishable from a delisted one, and its stale rows still drive
+alerts. #460 names that as open and app-side — `symbol_directory` is the only signal that separates
+them. This change widens the warm-cache repeat shape into that case too, which is worth a
+reviewer's eye and is not something a recency test in this route could fix without reintroducing
+the regression #460 just ruled out.

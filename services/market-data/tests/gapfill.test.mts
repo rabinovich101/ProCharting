@@ -1119,6 +1119,11 @@ test('empty live bootstraps coalesce identical ranges without suppressing wider 
     assert.equal(small.candles.length, 0);
     assert.equal(duplicateSmall.candles.length, 0);
     assert.equal(wide.candles.length, 0);
+    // An empty bootstrap obtained no tail bars either, so it is unverified rather than fresh.
+    // It is still not `degraded`: nothing failed, and the evidence stays short-lived so the
+    // next bucket retries (asserted below).
+    assert.equal(small.refresh, 'fresh-unverified');
+    assert.equal(wide.refresh, 'fresh-unverified');
     assert.equal(upstreamRequests, 2, 'one identical range and the wider range reach upstream');
     assert.equal(claimAttempts.length, 3);
     assert.equal(new Set(claimAttempts.map(({ start, end }) => `${start}:${end}`)).size, 2);
@@ -1648,5 +1653,327 @@ test('a settled SIP row survives a lower Yahoo fallback after an Alpaca refresh 
     else process.env.ALPACA_SECRET_KEY = alpacaEnvironment.secret;
     if (alpacaEnvironment.secretKey === undefined) delete process.env.ALPACA_API_SECRET_KEY;
     else process.env.ALPACA_API_SECRET_KEY = alpacaEnvironment.secretKey;
+  }
+});
+
+// The three tests below cover the defect that served FONR, CCRN and ZEUS -- all delisted -- as
+// `fresh`. Before the fix, `refresh` only observed whether a leg THREW, so a tail refresh that
+// obtained nothing was indistinguishable from one that obtained the current bar.
+
+test('a delisted tail keeps its stored series and is fresh-unverified rather than fresh', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const alpacaKeys = [
+    'ALPACA_API_KEY',
+    'ALPACA_API_KEY_ID',
+    'ALPACA_SECRET_KEY',
+    'ALPACA_API_SECRET_KEY',
+  ] as const;
+  const originalAlpacaValues = new Map(alpacaKeys.map((key) => [key, process.env[key]] as const));
+  for (const key of alpacaKeys) delete process.env[key];
+
+  const now = Date.UTC(2026, 8, 17, 20, 1);
+  const candleTime = Date.UTC(2026, 5, 2, 13, 30); // FONR's real final session
+  const cached = [
+    { time: candleTime, open: 19.09, high: 19.155, low: 19.08, close: 19.09, volume: 958_240 },
+  ];
+  let yahooRequests = 0;
+
+  Date.now = () => now;
+  // Yahoo's canonical "nothing here" shape for a symbol that no longer trades: a result shell
+  // with an exactly empty quote and no timestamp. parseYahooCandles returns [] for it rather
+  // than throwing, which is what used to leave `failed` at 0 and score the refresh fresh.
+  globalThis.fetch = (async () => {
+    yahooRequests += 1;
+    return new Response(
+      JSON.stringify({
+        chart: {
+          result: [{ meta: { symbol: 'FONR' }, indicators: { quote: [{}] } }],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  const db = {
+    query: async (text: string) => {
+      if (text.includes('from public.market_candles')) {
+        return { rowCount: cached.length, rows: [...cached].reverse() };
+      }
+      if (text.includes('from public.market_fetch_windows')) {
+        return { rowCount: 0, rows: [] };
+      }
+      if (text.includes('update public.market_fetch_windows') && text.includes('set bars = $9')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('insert into public.market_fetch_windows')) {
+        return { rowCount: 1, rows: text.includes('claim_token') ? [{ '?column?': 1 }] : [] };
+      }
+      throw new Error(`Unexpected query in delisted-tail test: ${text}`);
+    },
+  } as unknown as Db;
+
+  try {
+    const result = await getLakeCandles(db, {
+      venue: 'stocks',
+      symbol: 'FONR',
+      interval: '1d',
+      limit: 1,
+      end: now,
+      refreshTail: true,
+    });
+
+    assert.ok(yahooRequests > 0, 'the tail refresh really did call upstream');
+    assert.equal(result.refresh, 'fresh-unverified');
+    // The contract that matters most: a symbol whose series simply ended keeps that series.
+    // An empty upstream answer must never be mistaken for an empty series.
+    assert.deepEqual(result.candles, cached);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    for (const [key, value] of originalAlpacaValues) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test('a head that returns rows cannot certify a tail that returned none', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const alpacaKeys = [
+    'ALPACA_API_KEY',
+    'ALPACA_API_KEY_ID',
+    'ALPACA_SECRET_KEY',
+    'ALPACA_API_SECRET_KEY',
+  ] as const;
+  const originalAlpacaValues = new Map(alpacaKeys.map((key) => [key, process.env[key]] as const));
+  for (const key of alpacaKeys) delete process.env[key];
+
+  const now = Date.UTC(2026, 8, 17, 20, 1);
+  const tailTime = Date.UTC(2026, 5, 2, 13, 30);
+  const headTime = Date.UTC(2026, 4, 29, 13, 30);
+  const cached = [
+    { time: tailTime, open: 19.09, high: 19.155, low: 19.08, close: 19.09, volume: 958_240 },
+  ];
+  const emptyChart = {
+    chart: { result: [{ meta: { symbol: 'FONR' }, indicators: { quote: [{}] } }], error: null },
+  };
+  const headChart = {
+    chart: {
+      result: [
+        {
+          timestamp: [headTime / 1000],
+          indicators: {
+            quote: [{ open: [19.05], high: [19.1], low: [19.04], close: [19.1], volume: [336_767] }],
+          },
+        },
+      ],
+      error: null,
+    },
+  };
+
+  Date.now = () => now;
+  // The head range ends before the stored minimum; the live tail range runs up to `now`.
+  globalThis.fetch = (async (input) => {
+    const period2 = Number(new URL(String(input)).searchParams.get('period2')) * 1000;
+    const isHead = period2 < tailTime;
+    return new Response(JSON.stringify(isHead ? headChart : emptyChart), { status: 200 });
+  }) as typeof fetch;
+
+  const db = {
+    query: async (text: string, values: unknown[] = []) => {
+      if (text.includes('from public.market_candles')) {
+        return { rowCount: cached.length, rows: [...cached].reverse() };
+      }
+      if (text.includes('from public.market_fetch_windows')) {
+        return { rowCount: 0, rows: [] };
+      }
+      if (text.includes('insert into public.market_candles')) {
+        const [times] = values.slice(3) as number[][];
+        return { rowCount: times!.length, rows: [] };
+      }
+      if (text.includes('insert into public.market_ingestion_state')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('update public.market_fetch_windows') && text.includes('set bars = $9')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('insert into public.market_fetch_windows')) {
+        return { rowCount: 1, rows: text.includes('claim_token') ? [{ '?column?': 1 }] : [] };
+      }
+      throw new Error(`Unexpected query in split-range test: ${text}`);
+    },
+  } as unknown as Db;
+
+  try {
+    const result = await getLakeCandles(db, {
+      venue: 'stocks',
+      symbol: 'FONR',
+      interval: '1d',
+      limit: 50,
+      end: now,
+      refreshTail: true,
+    });
+
+    // Only the refreshTail leg may certify the tail. Counting every range would score this
+    // 'fresh' on the strength of backfilled history the live tail never saw.
+    assert.equal(result.refresh, 'fresh-unverified');
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    for (const [key, value] of originalAlpacaValues) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test('a live tail that loses its claim is fresh-unverified, not fresh', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const now = Date.UTC(2026, 8, 17, 20, 1);
+  const candleTime = Date.UTC(2026, 8, 16, 13, 30);
+  const cached = [
+    { time: candleTime, open: 100, high: 101, low: 99, close: 100.5, volume: 250_000 },
+  ];
+  let upstreamRequests = 0;
+
+  Date.now = () => now;
+  globalThis.fetch = (async () => {
+    upstreamRequests += 1;
+    throw new Error('the claim holder owns this refresh; no other request may call upstream');
+  }) as typeof fetch;
+
+  const db = {
+    query: async (text: string, values: unknown[] = []) => {
+      if (text.includes('from public.market_candles')) {
+        const limit = Number(values[4]);
+        return { rowCount: cached.length, rows: [...cached].reverse().slice(0, limit) };
+      }
+      if (
+        text.includes('insert into public.market_fetch_windows') &&
+        text.includes('claim_token')
+      ) {
+        // Another request already holds this series' tail lease for the current bucket.
+        return { rowCount: 0, rows: [] };
+      }
+      throw new Error(`Unexpected query in lost-claim test: ${text}`);
+    },
+  } as unknown as Db;
+
+  try {
+    const result = await getLakeCandles(db, {
+      venue: 'stocks',
+      symbol: 'UI',
+      interval: '1d',
+      limit: 1,
+      end: now,
+      refreshTail: true,
+    });
+
+    assert.equal(upstreamRequests, 0, 'losing the claim means no upstream work happened at all');
+    // This request refreshed nothing. Reporting it as fresh let a stale tail claim live
+    // authority on the strength of work some other request may or may not have done.
+    assert.equal(result.refresh, 'fresh-unverified');
+    assert.deepEqual(result.candles, cached);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
+test('a dropped terminal quote row does not make a real tail look unverified', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const alpacaKeys = [
+    'ALPACA_API_KEY',
+    'ALPACA_API_KEY_ID',
+    'ALPACA_SECRET_KEY',
+    'ALPACA_API_SECRET_KEY',
+  ] as const;
+  const originalAlpacaValues = new Map(alpacaKeys.map((key) => [key, process.env[key]] as const));
+  for (const key of alpacaKeys) delete process.env[key];
+
+  const now = Date.UTC(2026, 8, 17, 20, 1);
+  const settledTime = Date.UTC(2026, 8, 16, 13, 30);
+  const quoteTime = Date.UTC(2026, 8, 17, 20, 0);
+  const cached = [
+    { time: settledTime, open: 100, high: 101, low: 99, close: 100.5, volume: 250_000 },
+  ];
+
+  Date.now = () => now;
+  // One real settled bar plus the flat zero-volume observation `omitYahooTerminalLiveQuote`
+  // removes. The tail was genuinely refreshed, so dropping that row must not zero the count.
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              meta: { symbol: 'UI', regularMarketTime: Math.floor(quoteTime / 1000) },
+              timestamp: [settledTime / 1000, quoteTime / 1000],
+              indicators: {
+                quote: [
+                  {
+                    open: [100, 100.5],
+                    high: [101, 100.5],
+                    low: [99, 100.5],
+                    close: [100.5, 100.5],
+                    volume: [250_000, 0],
+                  },
+                ],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    )) as typeof fetch;
+
+  const db = {
+    query: async (text: string, values: unknown[] = []) => {
+      if (text.includes('from public.market_candles')) {
+        const limit = Number(values[4]);
+        return { rowCount: cached.length, rows: [...cached].reverse().slice(0, limit) };
+      }
+      if (text.includes('from public.market_fetch_windows')) return { rowCount: 0, rows: [] };
+      if (text.includes('insert into public.market_candles')) {
+        const [times] = values.slice(3) as number[][];
+        return { rowCount: times!.length, rows: [] };
+      }
+      if (text.includes('insert into public.market_ingestion_state')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('update public.market_fetch_windows') && text.includes('set bars = $9')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('insert into public.market_fetch_windows')) {
+        return { rowCount: 1, rows: text.includes('claim_token') ? [{ '?column?': 1 }] : [] };
+      }
+      throw new Error(`Unexpected query in dropped-quote-row test: ${text}`);
+    },
+  } as unknown as Db;
+
+  try {
+    const result = await getLakeCandles(db, {
+      venue: 'stocks',
+      symbol: 'UI',
+      interval: '1d',
+      limit: 1,
+      end: now,
+      refreshTail: true,
+    });
+
+    assert.equal(result.refresh, 'fresh');
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    for (const [key, value] of originalAlpacaValues) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });

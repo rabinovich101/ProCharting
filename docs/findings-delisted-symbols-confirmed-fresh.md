@@ -122,20 +122,57 @@ are frozen debris that was never repaired, **not** live leaks through those guar
 
 FONR's series is clean — no duplicate, no off-grid row, no flat row.
 
-## Recommended fix (not yet implemented)
+## The fix, as shipped
 
-Three states are currently collapsed into `fresh`: tail advanced; upstream reachable but returned
-nothing for a range that should have bars; upstream says the symbol does not exist. They need to be
-distinguishable. Minimal shape:
+Implemented 2026-09-19. **The recommendation this document originally carried was wrong on two of
+its three steps**, and the design pass that preceded implementation is what showed it:
 
-1. Stop discarding the delisted signal in `parseYahooCandles` — return it as a distinct outcome
-   rather than `[]`.
-2. Carry it through `gapfill` as a state separate from both `fresh` and `degraded`, so a delisted
-   symbol's complete history is not branded stale-broken and a live symbol's empty tail is not
-   branded confirmed.
-3. Have the route stop reporting `confirmed: true` when the refresh returned no rows for a tail
-   range that should contain a session.
+- Original step 3 said "have the route stop reporting `confirmed: true`". That is the regression the
+  investigation itself forbids. `x-candle-confirmed: false` makes
+  `candle-response-authority.ts` return false for every Yahoo venue, which drives
+  `failStockRepair` -> `feedStatus: 'degraded'` (re-fired on every `online` event and tab focus),
+  silently disables alert evaluation (`canEvaluateCandleAlerts` hard-requires `confirmed === true`),
+  suppresses IndexedDB persistence so the symbol shows a loading skeleton on every switch, and
+  freezes `confirmedAt` so every request burns the 1.5s stale-snapshot grace. For a delisted symbol
+  whose series is **complete and correct**, `confirmed: true` is the right answer, not the defect.
+- Original step 1 said "stop discarding the delisted signal in `parseYahooCandles`". Yahoo has
+  **three** empty-but-fulfilled shapes, and only one of them is the explicit delisted message.
+  Wiring a classifier to that one brands any symbol answering in the other two as degraded. Which
+  shape FONR/CCRN/ZEUS actually return could not be captured -- Yahoo rate-limits this network hard
+  -- so shipping that classifier would bet the forbidden outcome on an unverified assumption.
 
-Any recency gate must not treat a delisted symbol's complete series as a failure — the series is
-correct, it simply ended. Check `intervals.ts` / `session-chart.ts` for an existing session
-calendar before adding one.
+What shipped instead is step 2 alone, done properly: **the lake stops claiming a freshness it never
+observed.** `services/market-data/src/gapfill.ts` counts the bars a `refreshTail` leg actually
+returned and scores the result `fresh-unverified` when that count is zero:
+
+    refresh: !request.refreshTail ? 'not-requested'
+      : failed > 0 || degraded ? 'degraded'
+      : tailRows > 0 ? 'fresh' : 'fresh-unverified'
+
+One counter covers both defects: an empty-but-fulfilled upstream adds zero, and a read that loses
+the tail claim returns before the counter is reached. It counts provider rows, never `upserted` (an
+unchanged restatement reports zero affected rows) and never timestamps (a same-key volume
+restatement is legitimately fresh). It cannot misfire on a healthy symbol: the tail correction
+window always spans the stored maximum -- eight calendar days for `1d` -- so a weekend or holiday
+still returns the bar already held.
+
+`services/market-data/src/server.ts` collapses `fresh-unverified` onto `fresh` on
+`x-market-data-refresh` and emits the true state on **`x-market-data-tail-state`**. The collapse is
+load-bearing, not cosmetic: the app is a separately deployed image whose `parseLakeRefreshState`
+coerces any unrecognized token to `degraded`, so emitting the raw token would brand every delisted
+symbol stale for as long as the two images disagree. Both deploy orderings are safe.
+
+Nothing under `app/procharts` changed. The browser contract is deliberately frozen.
+
+## Open follow-up
+
+The lake cannot tell a delisted symbol from a live one whose upstream went transiently dark; both
+score `fresh-unverified`. For the live-dark case the stale rows are still persisted as canonical,
+still drive alerts, and still advance `confirmedAt` -- that half of the defect is open.
+
+The only signal that separates the two is `symbol_directory`, which lives in the app, not the lake
+(TradingView `america/scan` returns `totalCount: 0` for all three of these tickers). That makes the
+follow-up an app-side change: directory-absent means delisted and stays confirmed; directory-present
+but unproven means dark and should not claim live authority. `x-market-data-tail-state` and the new
+`[market-data] live tail refresh obtained no bars` warning are the instruments that will show how
+often the dark case actually happens before anyone designs for it.
