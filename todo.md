@@ -10012,3 +10012,34 @@ it: a best-effort enhancement turning into a regression at the one moment it exi
 carries a 2.5s deadline of its own so that fires first, with a test that answers the minute feed
 `429 retry-after: 30` and asserts the settled rows survive inside the budget. A caller that
 genuinely aborted still gets its abort.
+
+# 2026-09-19 — FONR / CCRN / ZEUS: why a stale tail is served `confirmed: true`
+
+Investigation only, no code change. Full write-up: `docs/findings-delisted-symbols-confirmed-fresh.md`.
+
+- [x] Verify the premise. All three are **delisted**, not "currently-trading": ZEUS (Ryerson merger,
+      2026-02-13), FONR (take-private, 2026-06-03), CCRN (Knox Lane @ $13.25, Q3 2026). Each series
+      stops on exactly its delisting date. TradingView `america/scan` returns 0 rows for all three,
+      1 for AAPL.
+- [x] Rule out `symbol_directory`. Not implicated — the prune correctly drops symbols the upstream
+      US universe no longer carries. The sweep probed `/api/stocks/search`, which is Yahoo-only and
+      never reads the directory.
+- [x] Root-cause `confirmed: true`. `parseYahooCandles` turns three delisted-shaped Yahoo responses
+      — including an explicit "No data found, symbol may be delisted" — into `return []` instead of
+      an error. Proven by running the parser. An empty-but-fulfilled fetch leaves `failed === 0`, so
+      `gapfill.ts:502` yields `fresh`, and `route.ts:156` sets `confirmed = true`. Nothing compares
+      the tail timestamp to the session that should exist. Affects any live symbol whose upstream
+      returns an empty chart, not just delisted ones.
+- [x] Found a **second, independent** path to `fresh`: when the tail refresh lease is held by a
+      concurrent request, `gapfill.ts:300-363` returns 0 rows *fulfilled*, so a request that did no
+      upstream work at all is also reported `confirmed: true`.
+- [x] Explained why nothing repairs these rows: the sweep iterates the checked-in
+      `services/market-data/symbols/us-stocks.txt` (12,691 symbols, one commit, unmaintained), and
+      all three are absent from it — as is RYI, ZEUS's acquirer. Not the directory.
+- [x] Two data artifacts, both **pre-fix debris** rather than live leaks: CCRN's duplicate
+      2026-07-20 bar (the `realignYahooDailyLiveQuote` guard landed 2026-09-02, six weeks later);
+      ZEUS's flat `V=0` row on its delisting date (Yahoo's own placeholder that ingest accepted;
+      the intraday-only guard landed 2026-08-27).
+- [ ] Fix: give "upstream says no data" its own state through parse → gapfill → route, so a
+      delisted symbol's complete history is not branded stale and a live symbol's empty tail is not
+      branded confirmed. Not implemented — scope was diagnosis.
