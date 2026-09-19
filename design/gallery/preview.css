@@ -1092,6 +1092,18 @@ html, body {
 .pc-session-quote .chg.up { color: var(--positive); }
 .pc-session-quote .chg.down { color: var(--negative); }
 
+/* Delayed pane chip — the market is open but the newest bar is a closed interval.
+   Shares session-quote's label recipe: same micro-cap word in the same --warn ink,
+   because it reports the same class of fact about the line it sits on. */
+.pc-session-delayed {
+  color: var(--warn);
+  flex: 0 0 auto;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  text-transform: uppercase;
+}
+
 /* ---------- panel ---------- */
 
 .pc-panel {
