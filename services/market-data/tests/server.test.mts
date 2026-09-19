@@ -1451,3 +1451,96 @@ test('indicator compile bounds the request body', async () => {
     assert.equal(response.status, 413);
   });
 });
+
+test('an unverified live tail keeps the legacy refresh token and reports the true state beside it', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const alpacaKeys = [
+    'ALPACA_API_KEY',
+    'ALPACA_API_KEY_ID',
+    'ALPACA_SECRET_KEY',
+    'ALPACA_API_SECRET_KEY',
+  ] as const;
+  const originalAlpacaValues = new Map(alpacaKeys.map((key) => [key, process.env[key]] as const));
+  for (const key of alpacaKeys) delete process.env[key];
+
+  const now = Date.UTC(2026, 8, 17, 20, 1);
+  const candleTime = Date.UTC(2026, 5, 2, 13, 30);
+  const cached = [
+    { time: candleTime, open: 19.09, high: 19.155, low: 19.08, close: 19.09, volume: 958_240 },
+  ];
+
+  Date.now = () => now;
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    // The test's own request to the local server must still reach it.
+    if (String(input).includes('127.0.0.1')) return originalFetch(input, init);
+    // Yahoo's "no rows here" shape for a symbol that no longer trades.
+    return new Response(
+      JSON.stringify({
+        chart: {
+          result: [{ meta: { symbol: 'FONR' }, indicators: { quote: [{}] } }],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  const db = {
+    query: async (text: string) => {
+      if (text.includes('from public.market_candles')) {
+        return { rowCount: cached.length, rows: [...cached].reverse() };
+      }
+      if (text.includes('from public.market_fetch_windows')) return { rowCount: 0, rows: [] };
+      if (text.includes('update public.market_fetch_windows') && text.includes('set bars = $9')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('insert into public.market_fetch_windows')) {
+        return { rowCount: 1, rows: text.includes('claim_token') ? [{ '?column?': 1 }] : [] };
+      }
+      throw new Error(`Unexpected query in unverified-tail header test: ${text}`);
+    },
+  } as unknown as Db;
+
+  const server = createServer(db, {});
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const response = await fetch(
+      `http://127.0.0.1:${address.port}/candles?venue=stocks&symbol=FONR&interval=1d&limit=1&refreshTail=true`,
+    );
+
+    assert.equal(response.status, 200);
+    // The app is a separately deployed image that coerces any token it does not recognise to
+    // `degraded`. Emitting the raw state here would brand a delisted symbol's complete series
+    // stale for as long as the two images disagree, so the legacy vocabulary is preserved...
+    assert.equal(response.headers.get('x-market-data-refresh'), 'fresh');
+    // ...and the state that actually happened travels beside it.
+    assert.equal(response.headers.get('x-market-data-tail-state'), 'fresh-unverified');
+    assert.deepEqual(await response.json(), [
+      [candleTime, 19.09, 19.155, 19.08, 19.09, 958_240],
+    ]);
+
+    // Every other state passes through unchanged on BOTH headers, so the collapse cannot
+    // quietly grow into a blanket rewrite.
+    const passthrough = await fetch(
+      `http://127.0.0.1:${address.port}/candles?venue=stocks&symbol=FONR&interval=1d&limit=1`,
+    );
+    assert.equal(passthrough.status, 200);
+    assert.equal(passthrough.headers.get('x-market-data-refresh'), 'not-requested');
+    assert.equal(passthrough.headers.get('x-market-data-tail-state'), 'not-requested');
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    for (const [key, value] of originalAlpacaValues) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});

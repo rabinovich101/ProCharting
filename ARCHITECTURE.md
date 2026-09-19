@@ -2047,6 +2047,21 @@ reason to bypass the canonical lake.
   successful empty historical page and cache the exhausted coverage instead of
   surfacing HTTP 502. A missing timestamp beside price arrays, or a missing quote
   payload, remains malformed and throws.
+  Those same canonical empty forms also reach the live tail, where they mean the
+  series has stopped rather than that history is exhausted. A `refreshTail` read
+  that completes without obtaining a single bar is scored `fresh-unverified`
+  rather than `fresh`: nothing failed, so it is deliberately not `degraded`, but
+  no evidence of the current tail was ever observed. The same verdict covers a
+  read whose tail claim was already held, which does no upstream work at all.
+  The tail correction window always spans the stored maximum, so an empty answer
+  cannot mean "market closed" -- only that upstream no longer serves the series
+  (a delisted symbol answers this way permanently, and its stored rows remain the
+  complete authoritative series). `x-market-data-refresh` collapses
+  `fresh-unverified` onto `fresh` because the application is a separately
+  deployed image that coerces unrecognized tokens to `degraded`; the precise
+  state travels on `x-market-data-tail-state`. Separating a delisted symbol from
+  one whose upstream went dark needs `symbol_directory`, which the lake does not
+  hold; see docs/findings-delisted-symbols-confirmed-fresh.md.
   Transient connection, response-body, 429, and 5xx failures make up to three
   attempts. The duplication is deliberate: the lake must stay independently
   deployable. US `1m`–`12h` and `1d` persistence uses `feed=sip` with
