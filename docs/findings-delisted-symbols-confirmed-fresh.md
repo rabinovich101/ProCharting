@@ -65,7 +65,8 @@ Chain — step 1 proven by executing the real parser, steps 2-4 read from source
 2. `gapfill.ts` — an empty-but-fulfilled tail fetch leaves `failed === 0` and `degraded === false`.
 3. `gapfill.ts:502` — `refresh: !refreshTail ? 'not-requested' : failed > 0 || degraded ? 'degraded' : 'fresh'`
    therefore yields **`fresh`**.
-4. `app/procharts/app/api/stocks/route.ts:156` — `confirmed = refreshed.refresh === 'fresh'`, and
+4. `app/procharts/app/api/stocks/route.ts` (`refreshedResponse`; line 156 when this was
+   written, line 183 after PR #458 moved it) — `confirmed = refreshed.refresh === 'fresh'`, and
    `confirmedAt = Date.now()`.
 
 Nothing anywhere compares the newest bar's timestamp to the session that should exist. A months-old

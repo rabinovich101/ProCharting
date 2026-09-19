@@ -10277,6 +10277,190 @@ every symbol switch) and freeze `confirmedAt`.
       `[market-data] live tail refresh obtained no bars` warning are the instruments that will show
       how often the dark case actually occurs before anyone designs for it.
 
+
+# 2026-09-19 — `/api/stocks` tells a charted symbol its own live data is unconfirmed
+
+## Problem
+`staleSnapshotResponse` (`app/procharts/app/api/stocks/route.ts`) hard-codes `confirmed: false` and
+`refresh: 'degraded'`. That branch is taken whenever the cached snapshot is younger than
+`SNAPSHOT_IMMEDIATE_MAX_AGE_MS` (30s) — and the chart's SSE relay polls the lake every
+`STOCK_STREAM_POLL_MS` (10s) and writes the result back through
+`stockCandleSnapshotStore.mergeTail({ confirmed: true })`, which resets `confirmedAt`. So every
+symbol with an open chart keeps its snapshot permanently under 30s old, and `/api/stocks` answers
+`x-candle-confirmed: false`, `x-market-data-refresh: degraded` forever while serving data at most
+30 seconds old.
+
+Measured against production on 2026-09-17 (STRL, five consecutive reads 14:09–14:13 UTC):
+`confirmed=false` and `degraded` on every one, while the body carried today's bar with close and
+volume both advancing (C 496.51 → 495.23 → 496.26 → 496.25 → 495.61, V 138979 → 145974).
+
+Root cause is a gate that moved without its headers. `git blame`: `confirmed: false` /
+`refresh: 'degraded'` were written on 2026-08-28 (`b886ec8`), when this branch served any snapshot
+up to the seven-day retention — genuinely stale, so the constants were true. `d62f5c4`
+(2026-09-12) added `SNAPSHOT_IMMEDIATE_MAX_AGE_MS` and the `confirmedAt` headers, narrowing the
+branch to ≤30s-confirmed windows, and did not revisit them.
+
+Why it matters: `ARCHITECTURE.md:1945` promises "incomplete or stale panes remain visibly
+unconfirmed", and `chart-workspace.tsx:4904` gates alert evaluation on `pane.candlesConfirmed`. A
+flag that is permanently false for every charted symbol cannot carry that meaning.
+
+## Checklist
+- [x] Read PR #454 and confirm this is the follow-up its own review deferred
+- [x] Map the `staleSnapshotResponse` call sites to their evidence state (three, not four)
+- [x] Report the lake's standing confirmation on the immediate branch only
+- [x] Keep the two evidence-of-failure sites failing closed
+- [x] Gate the claim on coverage too, so a `partial=true` window stays unconfirmed
+- [x] Withdraw the claim when this request's own refresh resolved first without confirming
+- [x] Trace what a newly-truthful `confirmed: true` changes in the client
+- [x] Update `tests/stock-route.test.mts`; leave the boundary tests green unchanged
+- [x] Add a test that reproduces the SSE-relay mechanism via `mergeTail`
+- [x] Check `tests/candle-response-authority.test.mts` for pinned constants
+- [x] Update `ARCHITECTURE.md:1874`
+- [x] Full type-check + unit suites
+- [x] Browser verification against a live stock chart
+- [x] Review section, commit, push, PR
+
+## Fix
+`X-Candle-Confirmed` now reports whether the lake's own confirmation still stands, and
+`X-Market-Data-Refresh` agrees with it instead of contradicting it. `staleSnapshotResponse` takes
+`confirmed` as an argument rather than owning it, because the answer differs per call site.
+
+Three conditions each withdraw the claim, and each is evidence from this request rather than a
+policy:
+- the confirmation is older than `SNAPSHOT_IMMEDIATE_MAX_AGE_MS` (the aged branches, which wait on
+  the refresh and then fall back);
+- the window does not cover the requested limit — a `partial=true` bootstrap reaches the immediate
+  branch with an undersized series, and its rows being confirmed does not confirm the series;
+- the refresh resolved before the cache did and did not come back fresh, which is a lake this
+  request watched fail.
+
+`confirm=true` never reaches the immediate branch, so the `requireConfirmation` contract and
+`deploy-vm.sh`'s `gate_stock_candles` probe are untouched.
+
+## Review
+- `app/procharts/app/api/stocks/route.ts` +53/-14: `snapshotConfirmationIsCurrent` (the branch
+  predicate, now named and reused), a `confirmed` parameter on `staleSnapshotResponse` with
+  `refresh` derived from it, and `refreshFailedFirst` off the opening `Promise.race`. One
+  incidental fix inside the lines being rewritten: `sliceStockCandleSnapshot` was called twice per
+  response, once for the body and once for the bar-count header.
+- Root cause, from `git blame`: `confirmed: false` / `refresh: 'degraded'` are from `b886ec8`
+  (2026-08-28), when this branch served anything up to the seven-day retention and the constants
+  were true. `d62f5c4` (2026-09-12) added the 30s gate and the `confirmedAt` headers, narrowing the
+  branch to recently-confirmed windows without revisiting them.
+- `tests/stock-route.test.mts` 27 -> 28 tests. Flipped: 'current bootstrap paints a canonical
+  snapshot without waiting for revalidation' and the outage read in 'an empty fresh response
+  tombstones an older fallback' — both were pinning the constant, and the second never reached the
+  outage fallback it is named for, because the tombstone had just been confirmed. Added: 'a relay
+  poll renews the confirmation the response reports' (drives `mergeTail({confirmed:true})` exactly
+  as the SSE route does, then asserts the response carries the relay's revised row) and 'a refresh
+  that fails before the cache answers overrides the standing confirmation' (a delayed
+  `stockCandleSnapshotStore.get` behind a refusing lake, which is the only way to exercise
+  `refreshFailedFirst` — without it that guard would be untested). Unchanged and still green:
+  `confirm=true` degrading with a snapshot confirmed seconds earlier, the aged-window tests, the
+  `COVFAIL` outage fallback, and the undersized `partial=true` paint.
+- `tests/candle-response-authority.test.mts` pins only the client helper's fail-closed reading of
+  the header (`'true'` required for Yahoo venues, crypto authoritative unless explicitly `false`).
+  It does not pin the route's constants and needed no change.
+- Client effect, traced: `isCandleResponseConfirmed` -> `batch.confirmed` -> `candlesConfirmed`
+  at `chart-workspace.tsx:8125`. The pane is confirmed by the bootstrap instead of waiting for the
+  first SSE `status: live`, so `confirmedThrough` is set, `canEvaluateCandleAlerts` passes, and
+  `persistCanonicalPaneSnapshot` writes the settled prefix to IndexedDB. Two consequences worth
+  naming: that IndexedDB write had never fired from the stock HTTP path before (it stores the same
+  settled-prefix shape the SSE repair already stores, so it does not collide), and a ratio
+  expression whose stock legs both hit this branch now skips the extra `confirm=true` round trip
+  and goes live from HTTP.
+- Verified in the browser, dev server against a stub lake proxying production, same server for both
+  arms, `route.ts` swapped between them:
+  - Headers on five consecutive AAPL reads, the shape reported against production on 2026-09-17:
+    before `cache: stale / confirmed: false / degraded` with a confirmation 2.6-3.0s old; after
+    `cache: stale / confirmed: true / fresh` with the same ages (2.3-3.0s).
+  - Client A/B under identical conditions — `window.EventSource` stubbed to a socket that never
+    emits, IndexedDB cleared, snapshot pre-warmed, symbol switched in-app so the stub survives.
+    Pre-fix NFLX: `x-candle-confirmed: false` and **no** canonical snapshot written; the pane
+    painted 300 bars and stayed unconfirmed with no SSE to rescue it. Post-fix AMD: a snapshot
+    persisted with `confirmedThrough: 1789651800000`, which only happens when `batch.confirmed` is
+    true. Same for MSFT.
+  - Boundary, unchanged: `confirm=true` with the stub killed answered `false` / `degraded` on a
+    snapshot confirmed 5.9s earlier; a plain read once the confirmation had aged to 55.6s answered
+    `false` / `degraded` while still serving its 300 bars.
+- Checked, no change needed: the three SSE-handler guards that key on `!pane.candlesConfirmed`
+  (`chart-workspace.tsx:9132`, `9486`, `9615`). The first is crypto-only. The other two are
+  idempotence guards on the offline/error path — a pane that arrives already confirmed simply
+  takes the write branch and is correctly knocked back to unconfirmed/offline, which is what it
+  should do. None of them is "if not yet confirmed, start a repair", so no pane skips work it
+  previously relied on.
+- Comments corrected where they described the old behaviour: `services/market-data.ts:141` said
+  the bootstrap "explicitly opts out when it serves its canonical stale snapshot", and
+  `candle-series.ts:166` said any `x-candle-cache: stale` response has no settled horizon.
+- Ran locally: `test:stock-route` (28), `test:stock-stream-route`, `test:stock-snapshots`,
+  `test:candle-loading` (87, includes `candle-response-authority`), `test:multi-asset-venues`,
+  `test:chart-alerts`, plus `tsc --noEmit`. The full 60-script `npm run test` chain was not run
+  locally; CI covers the rest.
+- Not done here: there is still no visible "unconfirmed" affordance on the chart. The flag can now
+  carry one; building it is its own change.
+
+### Follow-up, same day: merging #455's diagnosis, and what it says about this change
+`origin/main` moved three times while this branch was open (#455 cc9930d, #456 0bf6c14, #459
+ba95e1d). Only `todo.md` conflicted, twice, and only positionally — both sides append dated
+entries. Resolved by keeping main's entries in place and appending this branch's after them;
+verified line-by-line rather than by eye, which matters because main's side was **not** a pure
+append (#459 prepended 29 lines at the top of the file, and a rebuild-from-base resolution would
+have silently dropped them). `ARCHITECTURE.md` auto-merged cleanly: #456's hunk is in the
+flat-zero-volume-row section, ~240 lines from this branch's.
+
+**#455 is about the same flag, and it constrains what this change may claim.** Its diagnosis:
+`fresh` is the lake's word for "the refresh call did not throw", never "the tail advanced", so an
+upstream returning an empty chart — a delisted symbol, a throttle, a held lease — is also scored
+`fresh`. Every `confirmed: true` in this route inherits that.
+
+Measured against this branch rather than argued: for a FONR-shaped symbol (lake answers `fresh`
+over a months-old tail) exactly **one** request shape changes answer — a repeat request inside 30s
+with no `confirm` and no `partial`, whose cache read wins the opening race. It read
+`false`/`degraded` before and reads `true`/`fresh` now. Cold requests, `confirm=true` requests and
+post-30s requests were already `true` on both sides, so this widens the *reach* of #455's defect
+without adding a new kind of wrongness — and the shape it widens into is the chart's steady state,
+because the relay renews `confirmedAt` every 10s using the same predicate.
+
+Not fixed here, deliberately. The fix is #455's own recommendation — give "upstream says no data"
+its own state through parse → gapfill → route — and #455 warns that any recency gate must not
+treat a delisted symbol's complete series as a failure. Building that inside this route would
+duplicate a fix that belongs upstream and would be the wrong place to get that subtlety right.
+What changed instead is the prose: `snapshotConfirmationIsCurrent`'s doc now states that it bounds
+the confirmation's age and not its worth, the branch comment points at it, and `ARCHITECTURE.md`
+records that the confirmation is only as strong as the lake's `fresh` and cross-references the
+findings doc. `docs/findings-delisted-symbols-confirmed-fresh.md`'s citation of `route.ts:156` was
+updated — this branch moves that expression to line 183.
+
+### Follow-up, same day: #460 shipped the upstream fix, and it changes this entry's conclusion
+Merging `main` again picked up #457 and **#460, the lake-side fix** the findings doc asked for.
+Only `todo.md` conflicted; `ARCHITECTURE.md`, `candle-series.ts` and the findings doc all
+auto-merged coherently, checked by hand rather than assumed.
+
+The paragraph above said this change "widens the reach of #455's defect". After #460 that
+conclusion is wrong, and the reason is worth recording. #460's design pass **rejected** the
+findings doc's own step 3 — "have the route stop reporting `confirmed: true`" — as the regression
+the investigation forbids: `confirmed: false` makes `candle-response-authority` return false for
+every Yahoo venue, which pins `feedStatus: 'degraded'`, hard-disables `canEvaluateCandleAlerts`,
+suppresses the IndexedDB write so the symbol shows a skeleton on every switch, and burns the 1.5s
+grace on every request. For a delisted symbol whose series is complete and correct, `confirmed:
+true` is the right answer. That is the opposite of the caveat written above, and it vindicates the
+decision not to build a recency gate here.
+
+What shipped is step 2 alone: `gapfill.ts` counts the bars a `refreshTail` leg actually returned
+and scores `fresh-unverified` when that count is zero. `server.ts` then collapses that onto `fresh`
+on `x-market-data-refresh` and emits the true state on a new `x-market-data-tail-state`, because
+the app is a separately deployed image whose `parseLakeRefreshState` coerces any unknown token to
+`degraded`. Nothing under `app/procharts` changed, so **this route behaves identically before and
+after #460** — the measured one-shape flip stands as a fact, but it is no longer a flip into a
+defect.
+
+The honest residual, narrower than what was written above: a live symbol whose upstream goes
+transiently dark is still indistinguishable from a delisted one, and its stale rows still drive
+alerts. #460 names that as open and app-side — `symbol_directory` is the only signal that separates
+them. This change widens the warm-cache repeat shape into that case too, which is worth a
+reviewer's eye and is not something a recency test in this route could fix without reintroducing
+the regression #460 just ruled out.
+
 # 2026-09-19 — Delisted vs upstream-dark: evaluated, rejected, and instrumented instead
 
 Follow-up to the `fresh-unverified` entry above. The task was to separate a delisted symbol from a
