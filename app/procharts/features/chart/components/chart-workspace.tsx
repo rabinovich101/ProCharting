@@ -56,6 +56,7 @@ import {
   getReplayCandles,
   getReplaySubBarKey,
   getReplaySubStepCount,
+  isReplayTruncating,
   isSavedReplay,
   REPLAY_STORAGE_KEY,
   type ReplayStartPointMode,
@@ -3193,13 +3194,15 @@ function ChartWorkspaceContent() {
   const [replayMenu, setReplayMenu] = useState<ReplayMenuKey | null>(null);
   const [replayDateDraft, setReplayDateDraft] = useState<ReplayDateDraft | null>(null);
 
+  // Whether the panes below are actually cut short — not merely whether the transport bar
+  // is up. Shared with the legend so the two can never disagree about what is on screen.
+  const replayTruncated = isReplayTruncating(replay);
+
   // The single seam between live state and everything that draws. Truncating from the
   // right preserves index space, so view ranges, drawing anchors and indicator series all
   // stay valid — no consumer below this line needs to know replay exists.
   const displayPanes = useMemo(() => {
-    // While a start point is being picked the whole series is shown again — the reference
-    // veils the future rather than hiding it, so any bar stays pickable.
-    if (!replay || replay.cursorTime === null || replay.picking) return chartPanes;
+    if (!replay || !replayTruncated) return chartPanes;
 
     return chartPanes.map((pane) => {
       const subBarKey = replay.updateInterval
@@ -3213,7 +3216,7 @@ function ChartWorkspaceContent() {
 
       return candles === pane.candles ? pane : { ...pane, candles };
     });
-  }, [chartPanes, replay, replaySubBars]);
+  }, [chartPanes, replay, replayTruncated, replaySubBars]);
 
   const [legendRenderVersion, setLegendRenderVersion] = useState(0);
   /**
@@ -14772,7 +14775,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       formatSymbol={(symbol) => formatSymbol(symbol, symbolSearchOptions)}
       formatTimeframeLabel={formatTimeframeLabel}
       stockSessions={stockSessions}
-      replayActive={replay !== null}
+      replayTruncated={replayTruncated}
       setActivePaneIndex={setActivePaneIndex}
       setLegendMenu={setLegendMenu}
     />

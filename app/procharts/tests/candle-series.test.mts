@@ -432,7 +432,7 @@ test('a pane painting a closed interval into an open market says so', () => {
 
   // Bar replay truncates the series at the user's cursor, so its tail is closed
   // by construction and says nothing about the feed.
-  assert.equal(stale({ replayActive: true }), false);
+  assert.equal(stale({ replayTruncated: true }), false);
 
   // Continuous venues are judged without a session report, because they have no
   // relay to wait for and really never close.
@@ -459,7 +459,7 @@ test('replay and expression panes are never called delayed', () => {
   // venue, showed the chip for the whole session.
   for (const symbol of ['BTCUSDT', 'STOCK:AAPL']) {
     const input = { candles: week, timeframe: '1d', symbol, session: 'regular' as const, now: friday };
-    assert.equal(isPaneTailStale({ ...input, replayActive: true }), false);
+    assert.equal(isPaneTailStale({ ...input, replayTruncated: true }), false);
     // ...and the same pane outside replay is still judged normally.
     assert.equal(isPaneTailStale(input), true);
   }
