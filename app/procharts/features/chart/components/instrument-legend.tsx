@@ -58,6 +58,8 @@ interface InstrumentLegendProps {
   formatSymbol: (symbol: string) => string;
   formatTimeframeLabel: (timeframe: string) => string;
   stockSessions: Record<string, LegendSessionQuote | undefined>;
+  /** Bar replay truncates each pane's series on purpose; its tail is never news. */
+  replayActive: boolean;
   setActivePaneIndex: (paneIndex: number) => void;
   setLegendMenu: (menu: LegendMenuState | null) => void;
 }
@@ -86,6 +88,7 @@ export function InstrumentLegend({
   formatSymbol,
   formatTimeframeLabel,
   stockSessions,
+  replayActive,
   setActivePaneIndex,
   setLegendMenu,
 }: InstrumentLegendProps) {
@@ -170,13 +173,16 @@ export function InstrumentLegend({
   const isYahooVenue = isYahooFinanceVenue(getSymbolVenue(pane.symbol));
   const sessionQuote = isYahooVenue ? stockSessions[stripExchangePrefix(pane.symbol)] : undefined;
   const session: MarketSession = sessionQuote?.session ?? 'regular';
-  // The *reported* session, not the displayed one. The glyph falls back to 'regular' so a
-  // pane always has a mark, but feeding that default into the staleness test would make
-  // "the relay has not answered yet" indistinguishable from "the market is open" -- and
-  // every weekend's cache-seeded first paint would light the chip. Continuous venues have
-  // no relay to wait for and really are always open, so they pass 'regular' outright.
-  const reportedSession = isYahooVenue ? sessionQuote?.session : 'regular';
-  const isTailStale = isPaneTailStale(pane.candles, pane.timeframe, reportedSession);
+  // `session` above is the *displayed* one, which falls back to 'regular' so a pane always
+  // carries a mark. The staleness test gets the raw report and the symbol instead, and
+  // decides for itself which venues can be judged without one -- see `isPaneTailStale`.
+  const isTailStale = isPaneTailStale({
+    candles: pane.candles,
+    timeframe: pane.timeframe,
+    symbol: pane.symbol,
+    session: sessionQuote?.session,
+    replayActive,
+  });
   const showExtendedQuote =
     (session === 'pre' || session === 'post') && sessionQuote?.extendedPrice !== undefined;
   const directionColor = legendTone === 'positive' ? palette.green : palette.red;

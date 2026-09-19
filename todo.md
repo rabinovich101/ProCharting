@@ -10703,3 +10703,60 @@ that fails against the old one-member form and passes against the set, checked b
 Two conflicts in this merge ran *through* a test body rather than between tests, leaving both
 sides' closers outside the markers. A brace-depth scan over the resolved file caught it; reading
 the diff did not. Worth doing routinely on any conflict inside a function.
+# 2026-09-19 — Correction: the `Delayed` chip shipped with four defects
+
+Follow-up to "A stale pane now says so" above. That change was merged (#457) **before** the
+adversarial review I had running against it came back. The review raised 14 findings, 9 survived
+refutation, and four were real defects already on `main`. CI could not have caught any of them: the
+tests only exercised 1D panes, which was exactly the blind spot. Fixed here.
+
+## The four
+
+1. **4h/8h/12h stock panes lit the chip ~30 min every trading day.** The lake builds those
+   timeframes from hourly rows inside *epoch-aligned* buckets while the rows themselves are anchored
+   to the 13:30 UTC session open, so the 12:00 bucket's last constituent is the 15:30 row (closing
+   16:30) and the 16:00 bucket cannot exist until that row lands. `getCandleCloseTime` returns the
+   nominal 16:00, so a healthy pane read as delayed for the half hour between — plus a second window
+   on 4h in winter. `services/market-data/src/backtests.ts` already compensates for this exact
+   offset (`HOURLY_AGGREGATED_INTERVALS`, +1h) and so do two other places in the service; the chip's
+   path did not. `getAggregationLagMs` mirrors it.
+
+2. **Ratio/expression panes lit it every night and all weekend** (~48h/week). `reportedSession =
+   isYahooVenue ? sessionQuote?.session : 'regular'` treated *every* non-Yahoo venue as continuously
+   traded. True of crypto, false of `expression`: `AAPL/MSFT` keeps equity hours but is never
+   subscribed to the relay, so it has no session to report. Now an explicit `CONTINUOUS_VENUES`
+   allow-list; anything outside it and outside the Yahoo set is never judged.
+
+3. **Replay lit it permanently on every pane.** Replay truncates the series at the cursor, so the
+   tail is closed by construction. The legend had no replay awareness at all; it now takes
+   `replayActive` and the selector short-circuits on it.
+
+4. **The justification in ARCHITECTURE.md was itself an overclaim** — the same sin this feature
+   exists to report. It said a badge keyed off `candlesConfirmed` "would be lit forever". False: the
+   HTTP header `x-candle-confirmed` is permanently false, but the *client field*
+   `pane.candlesConfirmed` is a different value that the relay `status` event routinely sets true —
+   which is what lets candle alerts fire at all, as the same document says three thousand lines
+   earlier. The decision to key off the clock still stands, for the reason that was always the real
+   one: the clock keeps meaning the same thing when the feed degrades, while an authority flag is
+   cleared the moment a socket drops. The docs now name all three "confirmed" values separately.
+
+## Shape of the fix
+
+`isPaneTailStale` now takes one options object including the pane's `symbol` and `replayActive`, and
+resolves venue, session eligibility and aggregation lag itself — one tested place instead of logic
+split between the selector and the legend, which is how defect 2 slipped in.
+
+## Review
+
+Every fix is mutation-tested: reverting each one individually (replay guard, continuous-venue
+allow-list, aggregation lag, grace, unreported-session guard) makes the suite fail. That check is
+what the previous round lacked — the reviewer's point that no test let the clock *alone* cross the
+grace is also closed, since the outage case now asserts on a byte-identical series with only `now`
+advancing.
+
+Tests: `candle-series` 23/23, 5/5 mutations caught, `pane-delayed` e2e 4/4, `tsc --noEmit` 0 errors.
+
+**Process lesson, recorded because it is the actual cause:** I merged on "CI is green" while my own
+review was still running. CI green was never evidence about this change — the suite had no 4h, no
+expression, no replay and no multi-timeframe coverage. Wait for the review that was commissioned, or
+do not commission it.

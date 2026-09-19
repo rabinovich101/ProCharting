@@ -261,6 +261,33 @@ test('a pane inside the delivery grace is not delayed', async ({ page }) => {
   await expect(page.locator(DELAYED)).toHaveCount(0);
 });
 
+test('a ratio expression is never called delayed', async ({ page }) => {
+  // AAPL/MSFT parses to an expression, which is neither a Yahoo venue nor a
+  // continuous one: it is never subscribed to the session relay, yet its legs keep
+  // equity hours. Treating "not a stock" as "always open" lit the chip every night
+  // and all weekend on every ratio chart.
+  await signInAsTestUser(page);
+  await installStreamMocks(page);
+  await stubApi(page, 2 * DAY_MS);
+  await page.goto('/?symbol=AAPL%2FMSFT');
+  await expect(page.getByLabel(/ OHLC legend pane /)).toBeVisible();
+
+  // Not vacuous: the legend really rendered, with the same two-day-stale tail that
+  // makes a plain STOCK: pane light the chip in the first test above.
+  await expect(page.locator(`${LEGEND} .instrument-legend-title`)).toContainText('/');
+  await expect(page.locator(`${LEGEND} .instrument-legend-field`).first()).toBeVisible();
+
+  // And no relay stream exists to report a session for it — which is precisely why
+  // "not a Yahoo venue" could never have meant "continuously traded".
+  const subscribed = await page.evaluate(() =>
+    (window as unknown as { paneDelayedTestStreams: Array<{ url: string }> }).paneDelayedTestStreams
+      .some((s) => new URL(s.url, window.location.origin).searchParams.getAll('series').length > 0),
+  );
+  expect(subscribed).toBe(false);
+
+  await expect(page.locator(DELAYED)).toHaveCount(0);
+});
+
 test('a closed market with a settled tail is not delayed', async ({ page }) => {
   // The weekend case: the same stale tail as the first test, but nothing is
   // expected to tick, so a settled tail is the correct picture rather than a fault.
