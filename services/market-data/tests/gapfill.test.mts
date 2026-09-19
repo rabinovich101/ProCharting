@@ -1883,3 +1883,97 @@ test('a live tail that loses its claim is fresh-unverified, not fresh', async ()
     Date.now = originalNow;
   }
 });
+
+test('a dropped terminal quote row does not make a real tail look unverified', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const alpacaKeys = [
+    'ALPACA_API_KEY',
+    'ALPACA_API_KEY_ID',
+    'ALPACA_SECRET_KEY',
+    'ALPACA_API_SECRET_KEY',
+  ] as const;
+  const originalAlpacaValues = new Map(alpacaKeys.map((key) => [key, process.env[key]] as const));
+  for (const key of alpacaKeys) delete process.env[key];
+
+  const now = Date.UTC(2026, 8, 17, 20, 1);
+  const settledTime = Date.UTC(2026, 8, 16, 13, 30);
+  const quoteTime = Date.UTC(2026, 8, 17, 20, 0);
+  const cached = [
+    { time: settledTime, open: 100, high: 101, low: 99, close: 100.5, volume: 250_000 },
+  ];
+
+  Date.now = () => now;
+  // One real settled bar plus the flat zero-volume observation `omitYahooTerminalLiveQuote`
+  // removes. The tail was genuinely refreshed, so dropping that row must not zero the count.
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              meta: { symbol: 'UI', regularMarketTime: Math.floor(quoteTime / 1000) },
+              timestamp: [settledTime / 1000, quoteTime / 1000],
+              indicators: {
+                quote: [
+                  {
+                    open: [100, 100.5],
+                    high: [101, 100.5],
+                    low: [99, 100.5],
+                    close: [100.5, 100.5],
+                    volume: [250_000, 0],
+                  },
+                ],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    )) as typeof fetch;
+
+  const db = {
+    query: async (text: string, values: unknown[] = []) => {
+      if (text.includes('from public.market_candles')) {
+        const limit = Number(values[4]);
+        return { rowCount: cached.length, rows: [...cached].reverse().slice(0, limit) };
+      }
+      if (text.includes('from public.market_fetch_windows')) return { rowCount: 0, rows: [] };
+      if (text.includes('insert into public.market_candles')) {
+        const [times] = values.slice(3) as number[][];
+        return { rowCount: times!.length, rows: [] };
+      }
+      if (text.includes('insert into public.market_ingestion_state')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('update public.market_fetch_windows') && text.includes('set bars = $9')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('insert into public.market_fetch_windows')) {
+        return { rowCount: 1, rows: text.includes('claim_token') ? [{ '?column?': 1 }] : [] };
+      }
+      throw new Error(`Unexpected query in dropped-quote-row test: ${text}`);
+    },
+  } as unknown as Db;
+
+  try {
+    const result = await getLakeCandles(db, {
+      venue: 'stocks',
+      symbol: 'UI',
+      interval: '1d',
+      limit: 1,
+      end: now,
+      refreshTail: true,
+    });
+
+    assert.equal(result.refresh, 'fresh');
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    for (const [key, value] of originalAlpacaValues) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});

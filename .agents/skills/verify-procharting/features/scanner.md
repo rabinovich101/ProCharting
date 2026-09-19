@@ -1,0 +1,44 @@
+# Scanner
+
+Users filter markets, save a screen, reopen it, and export matching results.
+
+## Sub-features
+
+- `scanner-entry`: enter from the chart or directly and switch asset groups.
+- `scanner-filter`: apply filters and inspect matching rows or the empty state.
+- `scanner-presets`: save and reopen a named screen.
+- `scanner-export`: download results as CSV or PDF and inspect the content.
+
+## How to get to it (user POV)
+
+- From `/`, choose the rail button `Screeners`.
+- Open `/scanner` directly.
+- Use `Saved scanner presets` to reopen a saved screen.
+
+## Driving it with Playwright
+
+Preconditions: the scanner suite supplies a local account and intercepted scanner/service
+responses. Read its fixtures and selected cases before running a focused subset.
+
+- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner.spec.ts --trace on`.
+- **Entry:** click `Screeners` from the chart; require `/scanner` and the asset controls
+  `Stocks`, `Spot crypto`, `Indices`, and `Perpetual futures`. Also exercise direct entry
+  if route loading or authentication changed.
+- **Filter:** click `Add filter`, then `Change %` in the dialog `Filters`. In the dialog
+  `Change % filter`, choose `Manual setup`, enter `2`, and click `Apply`. Verify the
+  sent filter and resulting visible rows using the existing suite's assertions.
+- **Save:** fill `Preset name`, click `Save`, and require `Preset saved locally`.
+  Reload and select the saved name from `Saved scanner presets`; require the restored
+  filters, asset group, and result-table choices, not only the success message.
+- **Export:** use the CSV or PDF export control while waiting for the browser download.
+  Read the selected case's exact current label and inspect the downloaded rows/content.
+  Remove only the download created by this run after recording proof.
+- **Proof:** capture entry point, filter action, rows or explicit empty/error state,
+  reopened preset, and export content. Inspect browser Console and Network responses.
+
+## Gotchas
+
+- The scanner route requires an account; fixture session seeding is not login verification.
+- Intercepted scanner results do not prove database coverage, scan workers, provider data,
+  or a live export service. Those need separate service tests or an isolated test environment.
+- A saved local preset is not proof of cross-device account synchronization.
