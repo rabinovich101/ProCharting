@@ -5487,20 +5487,19 @@ the symbol. Its guards are load-bearing rather than defensive:
   primitive's boundary semantics are unchanged. It never masks the case this exists for:
   a daily pane at the opening bell is a whole session behind.
 
-- **The clock, never `confirmed`.** `staleSnapshotResponse` hard-codes
-  `confirmed:false`, and because the SSE relay polls every 10 s against a 30 s
-  `SNAPSHOT_IMMEDIATE_MAX_AGE_MS`, the cache-first read a charted pane opens with sits
-  in that branch for as long as the relay keeps that symbol warm. So the
-  `x-candle-confirmed` header on that read is false through every healthy session, and a
-  chip keyed off it would be lit through every healthy session too. It is not false
-  everywhere: a `confirm=true` request -- what `runStockRepair` and the expression
-  confirmation send -- skips that branch and answers `true` from the lake, so such a chip
-  would also blink off on every repair. That is two ways of meaning nothing, not one. Nor
-  is the client field `pane.candlesConfirmed` the signal: it is a *different* value that
-  the relay `status` event routinely sets true, it answers "does this feed have authority
-  right now", it is cleared the moment a socket drops, and it is already spoken for as the
-  candle-alert gate. `selectOpenBarClose` asks the calendar, which a
-  cache-seeded pane with no settled horizon cannot fool.
+- **The clock, never `confirmed`.** Not because the confirmation flags are broken --
+  #458 fixed `staleSnapshotResponse`, which used to hard-code `confirmed:false` and made
+  the `x-candle-confirmed` header useless as a badge, and `/api/stocks` now reports the
+  confirmation the lake actually made. The reason is that they answer a **different
+  question**. `pane.candlesConfirmed` and the header both mean "does this feed have
+  authority right now": the client field is cleared the moment a socket drops and is
+  already spoken for as the candle-alert gate, and the header tracks whether *this
+  request* outran its own refresh. Losing authority does not make a bar older than it is,
+  and keeping authority does not make a previous session's bar current -- which is exactly
+  the state the chip exists to report, and a state a healthy, confirmed feed can be in for
+  a whole session. `selectOpenBarClose` asks the calendar instead, which a cache-seeded
+  pane with no settled horizon cannot fool and which keeps meaning the same thing through
+  a degradation.
 - **An unreported session is not `regular`.** The glyph falls back to `'regular'` so
   a pane always carries a mark, but the staleness test takes `sessionQuote?.session`
   raw, because feeding that default in would make "the relay has not answered yet"

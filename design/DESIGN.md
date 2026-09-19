@@ -2309,15 +2309,12 @@ Friday.
   opening-bell report came down to: legend `C 482.67` from the prior session
   against a watchlist reading 509.77.
 
-  **The condition is the clock, never `confirmed`.** The server's stale-snapshot
-  branch hard-codes `confirmed:false`, and the relay polls faster than the
-  immediate-age ceiling, so the cache-first read a charted pane opens with sits in that
-  branch for as long as the relay keeps that symbol warm — a chip keyed off that header
-  would be lit through every healthy session, and would then blink off on each
-  confirmation-requesting repair, which skips that branch. Either way it means nothing.
-  (The client field `pane.candlesConfirmed` is a *different* value that the relay
-  routinely sets true; it is wrong here for a different reason — it answers whether
-  the feed has authority right now, and already gates candle alerts.) The
+  **The condition is the clock, never `confirmed`.** Not because the confirmation flags
+  are broken, but because they answer a different question: whether the feed has
+  *authority* right now. Authority is lost when a socket drops and regained when it
+  reconnects, neither of which changes how old the bar on screen is — and a healthy,
+  fully confirmed feed can sit on a previous session's bar for hours, which is precisely
+  the state this reports. The
   test is `selectOpenBarClose`: did the newest bar's interval still contain *now*
   one **delivery grace** ago. That grace is three `/api/stocks/stream` polls (30s),
   and it is what makes this a signal rather than decoration: stock bars arrive on a

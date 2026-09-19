@@ -261,15 +261,16 @@ export interface PaneFreshnessInput {
  * green "Market open" dot beside a stale price with nothing to say otherwise -- the
  * user-visible shape of the opening-bell report.
  *
- * Deliberately clock-based rather than keyed off a feed-authority flag. `selectOpenBarClose`
- * asks the calendar, which a pane painted from `candleSnapshotCache` -- with no settled
- * horizon at all -- cannot fool, and which keeps meaning the same thing when the feed
- * degrades. `pane.candlesConfirmed` answers a different question ("does this feed have
- * authority right now"), is cleared the moment a socket drops, and is already spoken for as
- * the gate on candle alerts; the HTTP `x-candle-confirmed` header is a third thing again,
- * false on the cache-first read a pane opens with -- `staleSnapshotResponse` hard-codes it so
- * while the relay polls faster than `SNAPSHOT_IMMEDIATE_MAX_AGE_MS` -- but `true` on the
- * `confirm=true` repair that same pane sends, so it is not stuck either way.
+ * Deliberately clock-based rather than keyed off a feed-authority flag -- not because those
+ * flags are broken, but because they answer a different question. `pane.candlesConfirmed`
+ * and the HTTP `x-candle-confirmed` header both mean "does this feed have authority right
+ * now": the client field is cleared the moment a socket drops and already gates candle
+ * alerts, and the header tracks whether that request outran its own refresh. Losing
+ * authority does not make a bar older than it is, and holding it does not make a previous
+ * session's bar current -- which is the state this reports, and one a perfectly healthy
+ * confirmed feed can sit in for a whole session. `selectOpenBarClose` asks the calendar,
+ * which a pane painted from `candleSnapshotCache` -- with no settled horizon at all --
+ * cannot fool, and which keeps meaning the same thing when the feed degrades.
  *
  * Everything below is a guard against the chip lighting when nothing is wrong, because a
  * badge that lights routinely is read as decoration within a day:
