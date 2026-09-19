@@ -796,7 +796,9 @@ components:
     border: none
     padding: 0
     placement: "legend line, after the title, before the OHLC fields"
-    condition: "session is regular AND the newest bar's interval already closed"
+    condition: "session is regular AND the newest bar's interval closed more than
+      one delivery grace ago"
+    grace: "3 x the /api/stocks/stream poll (30s)"
   session-quote:
     labelTypography: "{typography.micro-cap}"
     labelColor: "{colors.warn}"
@@ -2311,8 +2313,19 @@ Friday.
   branch hard-codes `confirmed:false`, and the relay polls faster than the
   immediate-age ceiling, so every actively-charted symbol sits in that branch
   permanently — a chip keyed off it would be lit forever and mean nothing. The
-  test is `selectOpenBarClose`: does the newest bar's interval still contain
-  *now*. Three guards are part of the spec, not implementation detail:
+  test is `selectOpenBarClose`: did the newest bar's interval still contain *now*
+  one **delivery grace** ago. That grace is three `/api/stocks/stream` polls (30s),
+  and it is what makes this a signal rather than decoration: stock bars arrive on a
+  poll, not a push, so at the top of every interval a pane is legitimately holding
+  the previous bar until the next tick. Without it a 1m chart would be stale for the
+  first seconds of *every* minute on *every* stock — and the legend re-renders on the
+  5s quote poll, so it would visibly blink once a minute. A reader learns to ignore
+  that inside an hour, which costs exactly the case this exists for. The grace is
+  spent by shifting the clock the primitive is asked about rather than by loosening
+  its comparison, so `selectOpenBarClose`'s boundary semantics are untouched; and it
+  never rescues the case this exists for, because a daily pane at the opening bell is
+  a whole session behind, which dwarfs any delivery delay.
+  Three further guards are part of the spec, not implementation detail:
   a session the relay has **not yet reported is not stale** (an unanswered relay
   must never read as "open", or every weekend's cache-seeded first paint lights the
   chip — the cost is that it trails that first paint by up to one poll, which is the

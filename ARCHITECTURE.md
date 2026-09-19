@@ -5401,9 +5401,20 @@ PR #454: a green *Market open* dot beside a legend reading the prior session's O
 
 `isPaneTailStale` (`features/chart/lib/candle-series.ts`) closes it. The pane is
 delayed when the reported session is `regular`, the pane has candles, and
-`selectOpenBarClose` finds the newest bar's interval already closed; the instrument
-legend then renders a `Delayed` chip beside the symbol. Its three guards are load-
-bearing rather than defensive:
+`selectOpenBarClose` finds the newest bar's interval had already closed one
+`PANE_STALE_GRACE_MS` ago; the instrument legend then renders a `Delayed` chip beside
+the symbol. Its guards are load-bearing rather than defensive:
+
+- **A delivery grace, or it is noise.** `PANE_STALE_GRACE_MS` is three
+  `STOCK_STREAM_POLL_MS` (30s). Stock bars reach the browser on the
+  `/api/stocks/stream` poll rather than a push, so at the top of every interval a pane
+  legitimately holds the previous bar until the next tick — two polls when a lake write
+  just missed one, plus a poll of headroom. Without it a 1m pane would be stale for the
+  first seconds of every minute on every stock, and `WIDGETBAR_QUOTE_POLL_MS` re-renders
+  the legend every 5s, so it would visibly blink once a minute. It is spent by shifting
+  the clock `selectOpenBarClose` is asked about, not by loosening its comparison, so that
+  primitive's boundary semantics are unchanged. It never masks the case this exists for:
+  a daily pane at the opening bell is a whole session behind.
 
 - **The clock, never `confirmed`.** `staleSnapshotResponse` hard-codes
   `confirmed:false`, and because the SSE relay polls every 10 s against a 30 s

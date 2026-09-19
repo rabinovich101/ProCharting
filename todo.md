@@ -10161,7 +10161,7 @@ whatsoever — the user-visible half of the opening-bell bug whose data-side cau
 - [x] Review — Playwright, both themes; chip computes byte-identical to the `session-quote` label it reuses
 - [x] Promote — `session-delayed` frontmatter entry + prose in `design/DESIGN.md`
 - [x] Implement — `isPaneTailStale`, legend chip, `globals.css` rule
-- [x] Verify — 3 e2e cases in the real app, both themes; token-parity and hardcoded-colour gates clean
+- [x] Verify — 4 e2e cases in the real app, both themes; token-parity and hardcoded-colour gates clean
 - [x] Docs — ARCHITECTURE.md ~1893, ~1945 and a new "Pane freshness" subsection under Market session
 
 ## What changed
@@ -10191,15 +10191,30 @@ a smaller lie than lighting wrongly every weekend.
 orthogonal fact. Folding them into one mark would also have broken the DESIGN.md rule that shape, not
 hue, separates glyph states — `pre`/`post` already own the `--warn` shapes.
 
-## Open item, stated rather than pre-solved
+## The delivery grace, and why the plain condition was wrong
 
-On `1m`/`5m` a thin name can go several buckets without a print, so its tail legitimately fails to
-cover the open bucket and the chip lights. The plain reading is defensible — the bar on screen *is*
-from a closed interval while the market is open — and `liveLastBySymbol` (`chart-workspace.tsx:4148`)
-already applies exactly this test silently for the watchlist overlay. Shipped as the plain condition
-on purpose; **measure on the PR #454 thin names (IEHC / AMS / UTMD) at `1m` before adding any grace**,
-and if one is needed it lands in DESIGN.md as a stated rule with its measurement, never as an
-unexplained constant.
+First cut shipped the plain condition — stale the instant the tail's interval closes — with a note to
+measure thin names on `1m` afterwards. That was wrong, and not a thin-name problem at all. Stock bars
+reach the browser on the `/api/stocks/stream` poll (`STOCK_STREAM_POLL_MS = 10_000`), not a push, so
+at the top of *every* interval *every* stock legitimately holds the previous bar until the next tick.
+`WIDGETBAR_QUOTE_POLL_MS = 5000` re-renders the legend inside that window, so the chip would have
+visibly blinked once a minute on every 1m stock chart. A reader learns to ignore that inside an hour,
+which costs exactly the signal it exists to carry — and it contradicts the stated goal of lighting
+only on a cache-seeded first paint or a genuine outage. Deterministic, so nothing needed measuring;
+and it could not have been measured anyway, since this was built on a Saturday.
+
+`PANE_STALE_GRACE_MS = 3 * STOCK_STREAM_POLL_MS` (30s): two polls of ordinary delay for a lake write
+that just missed a tick, plus one of headroom. It lands on the same 30s the server independently
+calls "no longer immediate" (`SNAPSHOT_IMMEDIATE_MAX_AGE_MS`), from the other end of the same pipe.
+Spent by shifting the clock `selectOpenBarClose` is asked about rather than loosening its comparison,
+so that primitive and its existing tests are untouched. It cannot mask the case this exists for: a
+daily pane at the opening bell is a whole session behind, which dwarfs any delivery delay. Pinned by
+`an intraday pane waiting on the relay poll is not delayed` and an e2e case at the same boundary.
+
+Still worth watching: a genuinely illiquid name on `1m` with no print for over 30s will light the
+chip. That reading is honest — the pane really has no bar for the interval in progress — but if it
+proves noisy in practice the fix belongs in DESIGN.md as a stated rule with its measurement, never as
+another unexplained constant.
 
 ## Review
 
@@ -10209,7 +10224,7 @@ two planes disagreeing — so marking them would invert the signal. `feedStatus`
 `canEvaluateCandleAlerts` and `staleSnapshotResponse` were left alone; the new state is a distinct
 boolean with a distinct name so nobody wires it to the poisoned flag later.
 
-Tests: `candle-series` 20/20, `test:candle-loading` 88/88, `pane-delayed` 3/3, `weekly-price` +
+Tests: `candle-series` 21/21, `test:candle-loading` 89/89, `pane-delayed` 4/4, `weekly-price` +
 `watchlist-extended-hours` 7/7, token-parity clean, no hardcoded colours in the changed CSS,
 `tsc --noEmit` 0 errors.
 

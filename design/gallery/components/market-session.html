@@ -171,6 +171,13 @@
       glyph states &mdash; <code>pre</code> and <code>post</code> already own the <code>--warn</code>
       shapes. The chip is absent in pre, post and closed sessions (nothing is expected to tick), and
       absent on an empty pane (that is the loading skeleton's job).</p>
+    <p class="spec-note"><strong>It waits one delivery grace</strong> &mdash; three
+      <code>/api/stocks/stream</code> polls, 30s. Stock bars arrive on a poll, not a push, so at the
+      top of every interval a pane is legitimately holding the previous bar until the next tick.
+      Without the grace a 1m chart would be stale for the first seconds of <em>every</em> minute on
+      <em>every</em> stock, blinking once a minute; a reader learns to ignore that inside an hour,
+      which costs exactly the case this exists for. It never rescues the state drawn above: a daily
+      pane at the opening bell is a whole session behind, which dwarfs any delivery delay.</p>
   </section>
 
   <section class="spec-section">

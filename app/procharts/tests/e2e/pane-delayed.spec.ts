@@ -249,6 +249,18 @@ test('the chip stays dark while the tail is the interval in progress', async ({ 
   await expect(page.locator(DELAYED)).toHaveCount(0);
 });
 
+test('a pane inside the delivery grace is not delayed', async ({ page }) => {
+  // Tail closed ten seconds ago -- one relay poll's worth of lateness. Stock bars
+  // arrive on the /api/stocks/stream poll, so this is the ordinary top-of-interval
+  // state, not a fault. Without the grace the chip would blink once a minute on
+  // every 1m stock chart, which costs exactly the signal it exists to carry.
+  await openChart(page, DAY_MS + 10_000);
+  await reportSession(page, 'STRL', 'regular');
+
+  await expect(page.locator(GLYPH('regular'))).toBeVisible();
+  await expect(page.locator(DELAYED)).toHaveCount(0);
+});
+
 test('a closed market with a settled tail is not delayed', async ({ page }) => {
   // The weekend case: the same stale tail as the first test, but nothing is
   // expected to tick, so a settled tail is the correct picture rather than a fault.
