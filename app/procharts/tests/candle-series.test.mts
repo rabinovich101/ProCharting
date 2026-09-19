@@ -22,6 +22,8 @@ import {
   settledHorizonThrough,
   updateOrderedCandleTail,
 } from '../features/chart/lib/candle-series.ts';
+import { CRYPTO_WEBSOCKET_VENUES } from '../features/chart/lib/crypto-websocket-coordinator.ts';
+import { VENUE_PREFIXES, getSymbolVenue } from '../features/chart/lib/symbol-venue.ts';
 import type { Candle } from '../features/chart/types/market.ts';
 
 const candle = (time: number, close = time): Candle => ({
@@ -473,6 +475,34 @@ test('replay and expression panes are never called delayed', () => {
     assert.equal(
       isPaneTailStale({ candles: week, timeframe: '1d', symbol: 'AAPL/MSFT', session: undefined, now }),
       false,
+    );
+  }
+});
+
+test('every continuously-traded venue is judged, not just the one the tests chart', () => {
+  // The allow-list is derived from CRYPTO_WEBSOCKET_VENUES, but a hand-copied one stayed
+  // correct only by luck: dropping five of its six members left the whole suite green,
+  // because every other test charts BTCUSDT. Each venue's own prefix is exercised here, so
+  // a venue silently falling out of the list fails instead.
+  // Two hourly buckets back, so it is behind by an hour even after the delivery grace.
+  const behind = Date.UTC(2026, 8, 17, 12, 0);
+  const now = Date.UTC(2026, 8, 17, 14, 0);
+  // Built from VENUE_PREFIXES itself, so the fixtures cannot drift from the source of
+  // truth. binance-spot has no prefix -- it is getSymbolVenue's fallback.
+  for (const venue of CRYPTO_WEBSOCKET_VENUES) {
+    const symbol = `${VENUE_PREFIXES[venue] ?? ''}BTCUSDT`;
+    assert.equal(getSymbolVenue(symbol), venue, `${symbol} should resolve to ${venue}`);
+    // Judged without any session report, because these venues never close...
+    assert.equal(
+      isPaneTailStale({ candles: [candle(behind)], timeframe: '1h', symbol, session: undefined, now }),
+      true,
+      `${venue} should report a stale tail`,
+    );
+    // ...and a current tail on the same venue stays quiet.
+    assert.equal(
+      isPaneTailStale({ candles: [candle(now)], timeframe: '1h', symbol, session: undefined, now }),
+      false,
+      `${venue} should stay quiet on a current tail`,
     );
   }
 });
