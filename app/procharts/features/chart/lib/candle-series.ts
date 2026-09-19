@@ -1,5 +1,6 @@
 import type { Candle } from '../types/market.ts';
 import type { ViewRange } from '../types/rendering.ts';
+import { STOCK_STREAM_POLL_MS } from '../../../lib/stock-stream.ts';
 import { getCandleCloseTime } from './timeframes.ts';
 
 /** Hard ceiling for every in-memory and persisted chart series. */
@@ -178,6 +179,63 @@ export const selectOpenBarClose = (
   if (!latest || !Number.isFinite(latest.close)) return null;
   return getCandleCloseTime(latest.time, timeframe) > now ? latest.close : null;
 };
+
+/**
+ * How far behind the pane's tail may fall before it is called delayed.
+ *
+ * Three relay polls. Stock bars reach the browser through the `/api/stocks/stream`
+ * poll, so a bar that opens now is delivered on the next tick at the earliest, and a
+ * lake write that just missed a tick waits for the one after -- two polls of ordinary
+ * delay, plus one of headroom. It lands on the same 30s the server independently calls
+ * "no longer immediate" (`SNAPSHOT_IMMEDIATE_MAX_AGE_MS`), which is the right order of
+ * magnitude from the other side of the same pipe. Crypto sockets push within a second
+ * or two and are nowhere near it.
+ */
+export const PANE_STALE_GRACE_MS = 3 * STOCK_STREAM_POLL_MS;
+
+/**
+ * Is this pane painting a bar whose interval already closed, while its market is open?
+ *
+ * The second fact the instrument legend had no way to tell. `session-glyph` reports
+ * the *market* session, so a pane still holding the previous session's bar showed a
+ * green "Market open" dot beside a stale price with nothing to say otherwise -- the
+ * user-visible shape of the opening-bell report.
+ *
+ * Deliberately not keyed off `confirmed` / `x-candle-confirmed`: `staleSnapshotResponse`
+ * hard-codes `confirmed:false`, and the SSE relay polls faster than the immediate-age
+ * ceiling, so every actively-charted symbol sits in that branch permanently. A badge
+ * keyed off it would be lit forever and therefore mean nothing. The clock cannot be
+ * fooled that way -- see `selectOpenBarClose`.
+ *
+ * `session` is the relay's own answer, so it is optional on purpose: a session nobody
+ * has reported yet must not read as "open", or every weekend and overnight pane lights
+ * this on its cache-seeded first paint. Continuous venues pass a literal `'regular'`
+ * because they really are always open. An empty pane is loading, not stale -- that is
+ * the skeleton's job, and a different promise.
+ *
+ * Clock-dependent, so callers derive it at render and never store it on the pane: a
+ * stored copy of this would itself go stale, which is the failure it exists to report.
+ *
+ * `PANE_STALE_GRACE_MS` is what keeps this a signal. A newly-opened interval cannot
+ * reach the pane instantly: the print has to land in the lake and then be picked up by
+ * the SSE relay, which is a poll, not a push. Without the grace a 1m stock chart would
+ * be stale for the first seconds of *every* minute -- and `WIDGETBAR_QUOTE_POLL_MS`
+ * re-renders the legend every 5s, so it would visibly blink once a minute on every
+ * stock, not just thin ones. A reader learns to ignore that inside an hour, which
+ * costs exactly the case this exists for.
+ */
+export const isPaneTailStale = (
+  candles: readonly Candle[],
+  timeframe: string,
+  session: 'pre' | 'regular' | 'post' | 'closed' | undefined,
+  now = Date.now(),
+): boolean =>
+  session === 'regular' &&
+  candles.length > 0 &&
+  // Ask the same primitive a slightly weaker question -- "was the tail still open one
+  // delivery ago" -- by shifting the clock rather than loosening the comparison, so
+  // `selectOpenBarClose`'s boundary semantics stay exactly as they are.
+  selectOpenBarClose(candles, timeframe, now - PANE_STALE_GRACE_MS) === null;
 /** Consecutive quiet quote polls before a stream is treated as idle. */
 export const QUOTE_FALLBACK_QUIET_POLLS = 2;
 

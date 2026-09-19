@@ -10144,3 +10144,92 @@ metadata failing open. One covers a quote clock landing exactly on the session o
 metadata did on 2026-09-18), and one asserts the forming-bar rebuild runs again once the quote row
 is dropped. The 13 file-level failures in `npm test` are `Cannot find package 'pg'` in unrelated
 suites — this worktree has no `services/market-data/node_modules`.
+# 2026-09-19 — A stale pane now says so: the `Delayed` chip
+
+ARCHITECTURE.md promised twice that a pane painting old rows was honest about it — "the stale rows
+still paint, honestly labelled" (~1893) and "incomplete or stale panes remain visibly unconfirmed"
+(~1945). Neither was true. `pane.candlesConfirmed` appeared 47 times in `chart-workspace.tsx` and was
+never read for rendering, `globals.css` had no `unconfirmed`/`delayed` rule at all, and the only mark
+beside the symbol was `MarketSessionGlyph`, which reports the **market** session. So a pane painting
+the previous session's bar showed a green *Market open* dot next to a stale price with no signal
+whatsoever — the user-visible half of the opening-bell bug whose data-side cause PR #454 fixed.
+
+## Checklist
+
+- [x] Propose — `design/proposals/pane-delayed.md` (deleted on promotion, per WORKFLOW)
+- [x] Draw — new section in `design/gallery/components/market-session.html`; `.pc-session-delayed` in `preview.css`
+- [x] Review — Playwright, both themes; chip computes byte-identical to the `session-quote` label it reuses
+- [x] Promote — `session-delayed` frontmatter entry + prose in `design/DESIGN.md`
+- [x] Implement — `isPaneTailStale`, legend chip, `globals.css` rule
+- [x] Verify — 4 e2e cases in the real app, both themes; token-parity and hardcoded-colour gates clean
+- [x] Docs — ARCHITECTURE.md ~1893, ~1945 and a new "Pane freshness" subsection under Market session
+
+## What changed
+
+- `features/chart/lib/candle-series.ts` — `isPaneTailStale(candles, timeframe, session, now)`.
+- `features/chart/components/instrument-legend.tsx` — the chip, plus a 30 s clock interval.
+- `app/globals.css` — `.instrument-legend-delayed`, `var(--warn)` only, no new token.
+- `design/DESIGN.md`, `design/gallery/*`, `ARCHITECTURE.md`.
+- `tests/candle-series.test.mts` (+1 case), `tests/e2e/pane-delayed.spec.ts` (new, 3 cases).
+
+## Three decisions worth keeping
+
+**Keyed off the clock, never `confirmed`.** `staleSnapshotResponse` hard-codes `confirmed:false`, and
+the SSE relay polls every 10 s against a 30 s `SNAPSHOT_IMMEDIATE_MAX_AGE_MS`, so every actively-charted
+symbol sits in that branch permanently. A chip keyed off `candlesConfirmed` would have been lit forever
+and reported nothing. `selectOpenBarClose` asks the calendar, which a cache-seeded pane with no settled
+horizon cannot fool.
+
+**An unreported session is not `regular`.** The legend defaults the *glyph* to `'regular'` so a pane
+always carries a mark. Feeding that default into the staleness test would make "the relay has not
+answered yet" indistinguishable from "the market is open", lighting the chip on every weekend and
+overnight cache-seeded first paint. The test takes `sessionQuote?.session` raw. Cost, accepted
+deliberately: the chip trails the ~200 ms cache-seeded paint by up to one relay poll. Lighting late is
+a smaller lie than lighting wrongly every weekend.
+
+**The green dot stays.** The market really is open, so the glyph is not wrong; the chip is the second,
+orthogonal fact. Folding them into one mark would also have broken the DESIGN.md rule that shape, not
+hue, separates glyph states — `pre`/`post` already own the `--warn` shapes.
+
+## The delivery grace, and why the plain condition was wrong
+
+First cut shipped the plain condition — stale the instant the tail's interval closes — with a note to
+measure thin names on `1m` afterwards. That was wrong, and not a thin-name problem at all. Stock bars
+reach the browser on the `/api/stocks/stream` poll (`STOCK_STREAM_POLL_MS = 10_000`), not a push, so
+at the top of *every* interval *every* stock legitimately holds the previous bar until the next tick.
+`WIDGETBAR_QUOTE_POLL_MS = 5000` re-renders the legend inside that window, so the chip would have
+visibly blinked once a minute on every 1m stock chart. A reader learns to ignore that inside an hour,
+which costs exactly the signal it exists to carry — and it contradicts the stated goal of lighting
+only on a cache-seeded first paint or a genuine outage. Deterministic, so nothing needed measuring;
+and it could not have been measured anyway, since this was built on a Saturday.
+
+`PANE_STALE_GRACE_MS = 3 * STOCK_STREAM_POLL_MS` (30s): two polls of ordinary delay for a lake write
+that just missed a tick, plus one of headroom. It lands on the same 30s the server independently
+calls "no longer immediate" (`SNAPSHOT_IMMEDIATE_MAX_AGE_MS`), from the other end of the same pipe.
+Spent by shifting the clock `selectOpenBarClose` is asked about rather than loosening its comparison,
+so that primitive and its existing tests are untouched. It cannot mask the case this exists for: a
+daily pane at the opening bell is a whole session behind, which dwarfs any delivery delay. Pinned by
+`an intraday pane waiting on the relay poll is not delayed` and an e2e case at the same boundary.
+
+Still worth watching: a genuinely illiquid name on `1m` with no print for over 30s will light the
+chip. That reading is honest — the pane really has no bar for the interval in progress — but if it
+proves noisy in practice the fix belongs in DESIGN.md as a stated rule with its measurement, never as
+another unexplained constant.
+
+## Review
+
+Scope held to the instrument legend. Watchlist rows were deliberately not touched: they read the quote
+plane, which stayed *correct* throughout the opening-bell bug — the whole shape of that report was the
+two planes disagreeing — so marking them would invert the signal. `feedStatus`, `candlesConfirmed`,
+`canEvaluateCandleAlerts` and `staleSnapshotResponse` were left alone; the new state is a distinct
+boolean with a distinct name so nobody wires it to the poisoned flag later.
+
+Tests: `candle-series` 21/21, `test:candle-loading` 89/89, `pane-delayed` 4/4, `weekly-price` +
+`watchlist-extended-hours` 7/7, token-parity clean, no hardcoded colours in the changed CSS,
+`tsc --noEmit` 0 errors.
+
+One verification trap worth recording: toggling `data-theme` from `page.evaluate` switches the CSS
+tokens but **not** the canvas palette, which comes from React state — it produces a light chart under
+dark chrome and proves nothing. The spec switches themes the way the app does, through the persisted
+layout plus a reload, and asserts the two themes resolve to different values so a no-op toggle fails
+instead of silently asserting one theme twice.

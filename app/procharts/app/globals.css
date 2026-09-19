@@ -4085,6 +4085,19 @@ button.watchlist-advanced-row:hover {
   color: var(--text-muted);
 }
 
+/* Delayed pane chip — design/DESIGN.md "Market session" (session-delayed). The market is
+   open but the newest bar's interval already closed. Same recipe as the pre/post session
+   label below: --warn is the reserved stale-feed ink, and this is the same class of fact
+   about the same line. No fill, border or radius — the legend bar is the fill. */
+.instrument-legend-delayed {
+  color: var(--warn);
+  flex: 0 0 auto;
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  text-transform: uppercase;
+}
+
 /* Market session glyph — design/DESIGN.md "Market session" (session-glyph).
    Open/closed reuse the status-dot recipe; pre/post are stroke glyphs in --warn. */
 .market-session-glyph {
