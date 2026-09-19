@@ -8,7 +8,9 @@
 - [x] Create the verification skill and feature map using the existing Playwright harness.
 - [x] Execute launch, doctor, one mapped feature, DevTools inspection, and cleanup.
 - [x] Validate skill files and links, record evidence, and update architecture and review.
-- [ ] Commit, push, check merge status, and clean task-created artifacts.
+- [x] Commit and push; PR #459 is mergeable and its required CI check passed.
+- [x] Clean task-created browser images, build output, and processes.
+- [ ] Wait for PR #459 to merge, then synchronize the main checkout and remove the task worktree.
 
 ## Review
 
@@ -23,7 +25,7 @@ by missing Pagefind assets and the pre-existing unused-import lint error in
 `app/procharts/lib/indicators.ts:152`; no unrelated code was changed.
 
 See `docs/verification/verification-skill-proof.md` for commands, observations, limits,
-source-integrity checks, and cleanup. Commit/push and merge follow-up remain below.
+source-integrity checks, and cleanup. PR #459 is open; merge follow-up remains above.
 
 # Auto Trend Lines: a channel keeps both rails, and a broken line must have been drawable (2026-09-14)
 
