@@ -2312,7 +2312,10 @@ Friday.
   **The condition is the clock, never `confirmed`.** The server's stale-snapshot
   branch hard-codes `confirmed:false`, and the relay polls faster than the
   immediate-age ceiling, so every actively-charted symbol sits in that branch
-  permanently — a chip keyed off it would be lit forever and mean nothing. The
+  permanently — a chip keyed off that header would be always lit and mean nothing.
+  (The client field `pane.candlesConfirmed` is a *different* value that the relay
+  routinely sets true; it is wrong here for a different reason — it answers whether
+  the feed has authority right now, and already gates candle alerts.) The
   test is `selectOpenBarClose`: did the newest bar's interval still contain *now*
   one **delivery grace** ago. That grace is three `/api/stocks/stream` polls (30s),
   and it is what makes this a signal rather than decoration: stock bars arrive on a
@@ -2325,6 +2328,16 @@ Friday.
   its comparison, so `selectOpenBarClose`'s boundary semantics are untouched; and it
   never rescues the case this exists for, because a daily pane at the opening bell is
   a whole session behind, which dwarfs any delivery delay.
+  Three further conditions decide whether a pane can be judged at all. **Bar replay is
+  never delayed** — it truncates the series at the user's cursor, so the tail is closed by
+  construction. **Only markets with a knowable session are judged**: a Yahoo venue on the
+  relay's reported session, a genuinely continuous (crypto) venue without one, and nothing
+  else — a symbol expression such as `AAPL/MSFT` keeps its legs' equity hours but is never
+  subscribed to the relay, so treating "not Yahoo" as "always open" lit the chip every night
+  and all weekend on every ratio chart. And **4h/8h/12h stock buckets get the source bar's
+  width on top of the grace**, because the lake aggregates session-anchored hourly rows into
+  epoch-aligned buckets, so those buckets really end up to an hour after their nominal close.
+
   Three further guards are part of the spec, not implementation detail:
   a session the relay has **not yet reported is not stale** (an unanswered relay
   must never read as "open", or every weekend's cache-seeded first paint lights the

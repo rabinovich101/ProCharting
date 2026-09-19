@@ -14772,6 +14772,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       formatSymbol={(symbol) => formatSymbol(symbol, symbolSearchOptions)}
       formatTimeframeLabel={formatTimeframeLabel}
       stockSessions={stockSessions}
+      replayActive={replay !== null}
       setActivePaneIndex={setActivePaneIndex}
       setLegendMenu={setLegendMenu}
     />

@@ -400,34 +400,81 @@ test('a pane painting a closed interval into an open market says so', () => {
   ];
   const current = [...behind, { ...candle(Date.UTC(2026, 8, 17, 13, 30)), close: 497.8 }];
   const bell = Date.UTC(2026, 8, 17, 13, 35);
+  const stale = (over: Partial<Parameters<typeof isPaneTailStale>[0]> = {}) =>
+    isPaneTailStale({
+      candles: behind,
+      timeframe: '1d',
+      symbol: 'STOCK:STRL',
+      session: 'regular',
+      now: bell,
+      ...over,
+    });
 
   // The state the legend could not previously report: green dot, stale bar.
-  assert.equal(isPaneTailStale(behind, '1d', 'regular', bell), true);
+  assert.equal(stale(), true);
   // ...and the same pane once the forming bar lands.
-  assert.equal(isPaneTailStale(current, '1d', 'regular', bell), false);
+  assert.equal(stale({ candles: current }), false);
 
   // Only while the market is open. Outside the regular session nothing is
   // expected to tick, so a settled tail is the correct picture, not a fault --
   // this is what stops the chip being lit every night and all weekend.
   for (const session of ['pre', 'post', 'closed'] as const) {
-    assert.equal(isPaneTailStale(behind, '1d', session, bell), false);
+    assert.equal(stale({ session }), false);
   }
 
   // An unreported session must not read as "open". The glyph falls back to
   // 'regular' so a pane always has a mark; feeding that default in here would
   // light the chip on every weekend cache-seeded first paint.
-  assert.equal(isPaneTailStale(behind, '1d', undefined, bell), false);
+  assert.equal(stale({ session: undefined }), false);
 
   // An empty pane is loading, not stale -- the skeleton owns that state.
-  assert.equal(isPaneTailStale([], '1d', 'regular', bell), false);
+  assert.equal(stale({ candles: [] }), false);
 
-  // Continuous venues pass 'regular' outright and are judged the same way.
+  // Bar replay truncates the series at the user's cursor, so its tail is closed
+  // by construction and says nothing about the feed.
+  assert.equal(stale({ replayActive: true }), false);
+
+  // Continuous venues are judged without a session report, because they have no
+  // relay to wait for and really never close.
   const minute = Date.UTC(2026, 8, 17, 13, 35);
-  assert.equal(isPaneTailStale([candle(minute)], '1m', 'regular', minute), false);
+  const crypto = { timeframe: '1m', symbol: 'BTCUSDT', session: undefined } as const;
+  assert.equal(isPaneTailStale({ ...crypto, candles: [candle(minute)], now: minute }), false);
   assert.equal(
-    isPaneTailStale([candle(minute - 60_000)], '1m', 'regular', minute + PANE_STALE_GRACE_MS),
+    isPaneTailStale({
+      ...crypto,
+      candles: [candle(minute - 60_000)],
+      now: minute + PANE_STALE_GRACE_MS,
+    }),
     true,
   );
+});
+
+test('replay and expression panes are never called delayed', () => {
+  // Two ways the first cut lit the chip on a perfectly healthy pane.
+  const week = [candle(Date.UTC(2026, 8, 7, 13, 30)), candle(Date.UTC(2026, 8, 8, 13, 30))];
+  const friday = Date.UTC(2026, 8, 18, 20, 0);
+
+  // Replay: the series is truncated at the cursor on purpose, so its tail closed
+  // days ago by construction. Without the guard every replayed pane, on every
+  // venue, showed the chip for the whole session.
+  for (const symbol of ['BTCUSDT', 'STOCK:AAPL']) {
+    const input = { candles: week, timeframe: '1d', symbol, session: 'regular' as const, now: friday };
+    assert.equal(isPaneTailStale({ ...input, replayActive: true }), false);
+    // ...and the same pane outside replay is still judged normally.
+    assert.equal(isPaneTailStale(input), true);
+  }
+
+  // Expressions: `AAPL/MSFT` is neither a Yahoo venue nor a continuous one. It is
+  // never subscribed to the relay, so it has no session to report, but its legs
+  // keep equity hours. Treating "not Yahoo" as "always open" lit the chip every
+  // night and all weekend on every ratio chart.
+  const saturday = Date.UTC(2026, 8, 19, 14, 0);
+  for (const now of [friday, saturday, Date.UTC(2026, 8, 20, 12, 0)]) {
+    assert.equal(
+      isPaneTailStale({ candles: week, timeframe: '1d', symbol: 'AAPL/MSFT', session: undefined, now }),
+      false,
+    );
+  }
 });
 
 test('an intraday pane waiting on the relay poll is not delayed', () => {
@@ -438,19 +485,81 @@ test('an intraday pane waiting on the relay poll is not delayed', () => {
   // re-renders every 5s on the quote poll, so it would visibly blink.
   const open = Date.UTC(2026, 8, 17, 14, 0);
   const justClosed = [candle(open - 60_000)];
+  const at = (now: number) =>
+    isPaneTailStale({
+      candles: justClosed,
+      timeframe: '1m',
+      symbol: 'STOCK:AAPL',
+      session: 'regular',
+      now,
+    });
 
   // One delivery behind: the bar is late, not missing.
-  assert.equal(isPaneTailStale(justClosed, '1m', 'regular', open), false);
-  assert.equal(isPaneTailStale(justClosed, '1m', 'regular', open + PANE_STALE_GRACE_MS - 1), false);
+  assert.equal(at(open), false);
+  assert.equal(at(open + PANE_STALE_GRACE_MS - 1), false);
 
-  // Past the grace, nothing has delivered and it is worth saying so.
-  assert.equal(isPaneTailStale(justClosed, '1m', 'regular', open + PANE_STALE_GRACE_MS), true);
+  // Past the grace, nothing has delivered and it is worth saying so. Note only the
+  // CLOCK moved -- the series is byte-identical -- which is the genuine-outage
+  // shape: no candle, no session event, nothing to re-render from data.
+  assert.equal(at(open + PANE_STALE_GRACE_MS), true);
 
   // The grace never rescues the case this exists for: a daily pane at the opening bell
   // is a whole session behind, which dwarfs any delivery delay.
-  const bell = Date.UTC(2026, 8, 17, 13, 35);
   assert.equal(
-    isPaneTailStale([candle(Date.UTC(2026, 8, 16, 13, 30))], '1d', 'regular', bell),
+    isPaneTailStale({
+      candles: [candle(Date.UTC(2026, 8, 16, 13, 30))],
+      timeframe: '1d',
+      symbol: 'STOCK:STRL',
+      session: 'regular',
+      now: Date.UTC(2026, 8, 17, 13, 35),
+    }),
+    true,
+  );
+});
+
+test('an hourly-aggregated stock bucket is judged on its real end, not its nominal one', () => {
+  // The lake builds 4h/8h/12h Yahoo-venue candles from hourly rows inside EPOCH-aligned
+  // buckets, while the hourly rows are anchored to the 13:30 UTC session open. So the
+  // 12:00 bucket's last constituent is the 15:30 row, which closes at 16:30, and the
+  // 16:00 bucket cannot exist until that row lands. Judged on the nominal 16:00 close, a
+  // healthy pane read as delayed for that half hour -- every trading day.
+  const noonBucket = [candle(Date.UTC(2026, 8, 17, 8, 0)), candle(Date.UTC(2026, 8, 17, 12, 0))];
+  const fourHour = (now: number, symbol = 'STOCK:AAPL', timeframe = '4h') =>
+    isPaneTailStale({ candles: noonBucket, timeframe, symbol, session: 'regular', now });
+
+  // The whole 16:00-16:30 window the first cut got wrong.
+  for (const minute of [1, 15, 29]) {
+    assert.equal(fourHour(Date.UTC(2026, 8, 17, 16, minute)), false);
+  }
+  assert.equal(fourHour(Date.UTC(2026, 8, 17, 16, 0)), false);
+  // Indices take the same lake path, so they take the same allowance.
+  assert.equal(fourHour(Date.UTC(2026, 8, 17, 16, 15), 'INDEX:^GSPC'), false);
+  // 8h and 12h are aggregated the same way.
+  assert.equal(
+    isPaneTailStale({
+      candles: [candle(Date.UTC(2026, 8, 17, 8, 0))],
+      timeframe: '8h',
+      symbol: 'STOCK:AAPL',
+      session: 'regular',
+      now: Date.UTC(2026, 8, 17, 16, 15),
+    }),
+    false,
+  );
+
+  // Past the source bar's real close the pane is genuinely behind and still says so --
+  // the allowance is an hour, not an amnesty.
+  assert.equal(fourHour(Date.UTC(2026, 8, 17, 17, 1)), true);
+
+  // Crypto buckets are epoch-aligned all the way down, so they get no extra hour: a 4h
+  // crypto tail one bucket behind is stale as soon as the grace expires.
+  assert.equal(
+    isPaneTailStale({
+      candles: [candle(Date.UTC(2026, 8, 17, 8, 0))],
+      timeframe: '4h',
+      symbol: 'BTCUSDT',
+      session: undefined,
+      now: Date.UTC(2026, 8, 17, 12, 1),
+    }),
     true,
   );
 });

@@ -178,6 +178,13 @@
       <em>every</em> stock, blinking once a minute; a reader learns to ignore that inside an hour,
       which costs exactly the case this exists for. It never rescues the state drawn above: a daily
       pane at the opening bell is a whole session behind, which dwarfs any delivery delay.</p>
+    <p class="spec-note"><strong>And three panes are never judged at all.</strong> Bar replay
+      truncates the series at the user's cursor, so its tail is closed by construction. A symbol
+      expression (<code>AAPL/MSFT</code>) keeps its legs' equity hours but is never subscribed to
+      the session relay, so it is not "always open" just because it is not a stock. And 4h/8h/12h
+      stock buckets are epoch-aligned aggregates of session-anchored hourly rows, so they really
+      end up to an hour after their nominal close and get that hour on top of the grace. Each of
+      these lit the chip on a perfectly healthy pane in the first cut.</p>
   </section>
 
   <section class="spec-section">
