@@ -135,17 +135,44 @@ const candleHeaders = ({
       }),
 });
 
-const staleSnapshotResponse = (snapshot: StockCandleSnapshotEnvelope, limit: number) =>
-  NextResponse.json(sliceStockCandleSnapshot(snapshot, limit), {
+/**
+ * Does the lake's own confirmation still reach the interval this window is forming?
+ *
+ * `confirmedAt` is the last time a fresh lake read wrote these rows. For any symbol with an
+ * open chart the SSE relay rewrites it every `STOCK_STREAM_POLL_MS`, so a confirmation this
+ * recent is the ordinary state rather than a lucky one.
+ */
+const snapshotConfirmationIsCurrent = (snapshot: StockCandleSnapshotEnvelope): boolean =>
+  snapshot.confirmedAt !== null &&
+  Date.now() - snapshot.confirmedAt <= SNAPSHOT_IMMEDIATE_MAX_AGE_MS;
+
+/**
+ * A cached window, as the response.
+ *
+ * `confirmed` is the caller's answer, not the envelope's. Only a reply that outran its own
+ * refresh may report the lake's standing confirmation; every other caller here holds evidence
+ * against it -- a refresh that failed, or a `confirm=true` the lake would not honour -- and
+ * what this request observed outranks a confirmation made seconds ago.
+ */
+const staleSnapshotResponse = (
+  snapshot: StockCandleSnapshotEnvelope,
+  limit: number,
+  confirmed: boolean,
+) => {
+  const candles = sliceStockCandleSnapshot(snapshot, limit);
+  return NextResponse.json(candles, {
     headers: candleHeaders({
       ageMs: Date.now() - snapshot.storedAt,
       cache: 'stale',
-      confirmed: false,
-      refresh: 'degraded',
-      candles: sliceStockCandleSnapshot(snapshot, limit),
+      confirmed,
+      // These rows exist only because a `fresh` lake read landed inside the confirmation
+      // window; reporting `degraded` beside a confirmation would contradict it.
+      refresh: confirmed ? 'fresh' : 'degraded',
+      candles,
       confirmedAt: snapshot.confirmedAt,
     }),
   });
+};
 
 /**
  * A completed refresh, as the response. `confirmed` picks the lake's own rows; otherwise
@@ -299,6 +326,10 @@ export async function GET(request: Request) {
   if ('refreshed' in firstResult && firstResult.refreshed?.refresh === 'fresh') {
     return refreshedResponse(firstResult.refreshed, limit);
   }
+  // The refresh beat the cache and did not come back fresh -- an unreachable lake, or one
+  // that could not revalidate its tail. This request therefore holds live evidence against
+  // the snapshot's standing confirmation, however recent that confirmation is.
+  const refreshUnconfirmedFirst = 'refreshed' in firstResult;
   const cachedSnapshot =
     'snapshot' in firstResult ? firstResult.snapshot : await cachedSnapshotPromise;
   request.signal.throwIfAborted();
@@ -307,13 +338,21 @@ export async function GET(request: Request) {
     cachedSnapshot &&
     (cachedSnapshot.coverageLimit >= limit || partialBootstrapRequested)
   ) {
-    // A cached canonical window is displayable immediately, but only the
-    // concurrently refreshed lake/SSE tail can confirm it as live.
-    if (
-      cachedSnapshot.confirmedAt !== null &&
-      Date.now() - cachedSnapshot.confirmedAt <= SNAPSHOT_IMMEDIATE_MAX_AGE_MS
-    ) {
-      return staleSnapshotResponse(cachedSnapshot, limit);
+    // A cached canonical window is displayable immediately; the lake/SSE tail that last
+    // refreshed it is what says whether it is also live.
+    if (snapshotConfirmationIsCurrent(cachedSnapshot)) {
+      // Report that confirmation instead of denying it. Nothing in this request contradicts
+      // it, and a branch that always answered `false` could never mean anything else: the
+      // relay's ten-second poll keeps every charted symbol inside this window permanently.
+      //
+      // Coverage is the other half of the claim. A `partial=true` bootstrap reaches here with
+      // an undersized window -- its rows are confirmed, but the series is not, and an
+      // incomplete pane must stay visibly unconfirmed.
+      return staleSnapshotResponse(
+        cachedSnapshot,
+        limit,
+        !refreshUnconfirmedFirst && cachedSnapshot.coverageLimit >= limit,
+      );
     }
 
     // Too old to stand in for the interval currently forming. Wait briefly on the refresh
@@ -321,7 +360,7 @@ export async function GET(request: Request) {
     const graced = await refreshWithinGrace(refreshCompletion, STALE_SNAPSHOT_REFRESH_GRACE_MS);
     request.signal.throwIfAborted();
     if (graced) return refreshedResponse(graced, limit);
-    return staleSnapshotResponse(cachedSnapshot, limit);
+    return staleSnapshotResponse(cachedSnapshot, limit, false);
   }
 
   const refreshed = await refreshPromise;
@@ -345,7 +384,7 @@ export async function GET(request: Request) {
     }
   }
 
-  if (cachedSnapshot) return staleSnapshotResponse(cachedSnapshot, limit);
+  if (cachedSnapshot) return staleSnapshotResponse(cachedSnapshot, limit, false);
 
   return apiErrorResponse('Stock market data is temporarily unavailable.', 502, {
     headers: candleHeaders({

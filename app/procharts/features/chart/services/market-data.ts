@@ -139,8 +139,9 @@ const fetchSingleSymbolCandles = async (
   return {
     candles: parseCandles(payload),
     // Crypto routes and historical stock pagination are authoritative by default.
-    // The current stock bootstrap explicitly opts out when it serves its canonical
-    // stale snapshot while the lake is being revalidated in the background.
+    // The current stock bootstrap reports the lake's own standing confirmation, so a
+    // cached window still counts as confirmed while it is being revalidated -- and opts
+    // out once that confirmation ages out, stops covering the request, or is contradicted.
     confirmed: isCandleResponseConfirmed(getSymbolVenue(symbol), settled.confirmed),
   };
 };

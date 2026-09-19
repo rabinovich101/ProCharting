@@ -163,7 +163,7 @@ export const selectFormingCandle = <T extends Candle>(
  *
  * Deliberately clock-based rather than horizon-based, which is what separates it
  * from `selectFormingCandle`. A pane painted from `candleSnapshotCache`, or from
- * a server answering `x-candle-cache: stale`, has no settled horizon at all: to
+ * an unconfirmed `x-candle-cache: stale` response, has no settled horizon at all: to
  * `selectFormingCandle` its last row therefore looks like the forming bar, when
  * in fact it is a bar that closed hours or days ago. Asking the calendar instead
  * cannot be fooled that way -- a closed interval is closed no matter which
