@@ -1964,7 +1964,7 @@ state remains memory-only. The browser snapshot stores the actual bounded rows a
 confirmation watermark, not a durable sparse coverage-interval map; long-gap replacement therefore
 repairs the visible/latest window first and lets ordinary pagination refill older history. Dedicated
 cache/reconnect timing telemetry is also not yet exported. Those are observability and deep-history
-enhancements, not authority shortcuts: a pane painting a closed interval into an open market says so on the legend ("Market session" -> `session-delayed`). Note what that affordance is *not* keyed off, and mind the three separate things the word "confirmed" names here. The HTTP `x-candle-confirmed` header is false for every actively-charted symbol, because `staleSnapshotResponse` hard-codes it so while the relay polls faster than `SNAPSHOT_IMMEDIATE_MAX_AGE_MS`. The client field `pane.candlesConfirmed` is a different value and is routinely *true*: the relay `status` event sets it within one poll whenever the lake tail is fresh, which is exactly what lets candle alerts fire at all. And `confirmedThrough` is a third thing again. The header is therefore useless as a badge (always lit) and the client flag is wrong for a different reason: it answers "does this feed have authority right now", is cleared the moment a socket drops, and is already spoken for as the alert gate. The clock is the signal that keeps meaning the same thing through a degradation.
+enhancements, not authority shortcuts: a pane painting a closed interval into an open market says so on the legend ("Market session" -> `session-delayed`). Note what that affordance is *not* keyed off, and mind the three separate things the word "confirmed" names here. The HTTP `x-candle-confirmed` header is false on the cache-first read a charted pane opens with, because `staleSnapshotResponse` hard-codes it so while the relay polls faster than `SNAPSHOT_IMMEDIATE_MAX_AGE_MS` -- though a `confirm=true` repair skips that branch and does answer `true`. The client field `pane.candlesConfirmed` is a different value and is routinely *true*: the relay `status` event sets it within one poll whenever the lake tail is fresh, which is exactly what lets candle alerts fire at all. And `confirmedThrough` is a third thing again. The header is therefore useless as a badge -- lit through every healthy session, then blinking off on each repair -- and the client flag is wrong for a different reason: it answers "does this feed have authority right now", is cleared the moment a socket drops, and is already spoken for as the alert gate. The clock is the signal that keeps meaning the same thing through a degradation.
 
 Production evidence on 2026-08-28 motivated the outage-safe fast path: the app
 document responded in roughly 0.19 seconds and a crypto chart painted its first candle in roughly
@@ -5484,12 +5484,17 @@ the symbol. Its guards are load-bearing rather than defensive:
 
 - **The clock, never `confirmed`.** `staleSnapshotResponse` hard-codes
   `confirmed:false`, and because the SSE relay polls every 10 s against a 30 s
-  `SNAPSHOT_IMMEDIATE_MAX_AGE_MS`, every actively-charted symbol sits in that branch
-  permanently. A chip keyed off `candlesConfirmed` or `x-candle-confirmed` would be
-  always lit and mean nothing. Nor off the client field `pane.candlesConfirmed`,
-  which is a *different* value that the relay `status` event routinely sets true --
-  it answers "does this feed have authority right now", is cleared the moment a
-  socket drops, and already gates candle alerts. `selectOpenBarClose` asks the calendar, which a
+  `SNAPSHOT_IMMEDIATE_MAX_AGE_MS`, the cache-first read a charted pane opens with sits
+  in that branch for as long as the relay keeps that symbol warm. So the
+  `x-candle-confirmed` header on that read is false through every healthy session, and a
+  chip keyed off it would be lit through every healthy session too. It is not false
+  everywhere: a `confirm=true` request -- what `runStockRepair` and the expression
+  confirmation send -- skips that branch and answers `true` from the lake, so such a chip
+  would also blink off on every repair. That is two ways of meaning nothing, not one. Nor
+  is the client field `pane.candlesConfirmed` the signal: it is a *different* value that
+  the relay `status` event routinely sets true, it answers "does this feed have authority
+  right now", it is cleared the moment a socket drops, and it is already spoken for as the
+  candle-alert gate. `selectOpenBarClose` asks the calendar, which a
   cache-seeded pane with no settled horizon cannot fool.
 - **An unreported session is not `regular`.** The glyph falls back to `'regular'` so
   a pane always carries a mark, but the staleness test takes `sessionQuote?.session`

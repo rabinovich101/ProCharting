@@ -2311,8 +2311,10 @@ Friday.
 
   **The condition is the clock, never `confirmed`.** The server's stale-snapshot
   branch hard-codes `confirmed:false`, and the relay polls faster than the
-  immediate-age ceiling, so every actively-charted symbol sits in that branch
-  permanently — a chip keyed off that header would be always lit and mean nothing.
+  immediate-age ceiling, so the cache-first read a charted pane opens with sits in that
+  branch for as long as the relay keeps that symbol warm — a chip keyed off that header
+  would be lit through every healthy session, and would then blink off on each
+  confirmation-requesting repair, which skips that branch. Either way it means nothing.
   (The client field `pane.candlesConfirmed` is a *different* value that the relay
   routinely sets true; it is wrong here for a different reason — it answers whether
   the feed has authority right now, and already gates candle alerts.) The
