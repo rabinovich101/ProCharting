@@ -143,7 +143,14 @@ export interface LakeCandlesRequest {
 export interface LakeCandlesResult {
   candles: Candle[];
   source: 'db' | 'mixed' | 'upstream';
-  refresh: 'not-requested' | 'fresh' | 'degraded';
+  /**
+   * `fresh-unverified` is a live tail refresh that completed without obtaining a
+   * single bar. It is deliberately not `degraded`: nothing failed, and the rows
+   * already held are still the complete authoritative series -- a delisted symbol
+   * answers this way forever and its chart is correct. It is equally not `fresh`,
+   * because no evidence of the current tail was ever seen.
+   */
+  refresh: 'not-requested' | 'fresh' | 'fresh-unverified' | 'degraded';
 }
 
 export interface FetchClaimIdentity {
@@ -290,6 +297,12 @@ export const getLakeCandles = async (
   let upserted = 0;
   let failed = 0;
   let degraded = false;
+  // `failed` and `degraded` only ever observe a leg that threw. A fulfilled leg can
+  // still return zero rows -- Yahoo answers an empty chart for a symbol that no longer
+  // trades -- and a leg that loses the tail claim returns before any upstream call is
+  // made at all. Neither is a failure, and neither proves the tail was refreshed, so
+  // count what the live leg actually brought back.
+  let tailRows = 0;
   if (fetches.length > 0) {
     const settled = await Promise.allSettled(
       fetches.map(async (range) => {
@@ -393,6 +406,18 @@ export const getLakeCandles = async (
               provider: result.providers.join('+'),
             }),
           );
+          if (range.refreshTail === true) {
+            // Count the provider's own rows, never `upserted`: an unchanged restatement
+            // is a real answer that reports zero affected rows.
+            tailRows += candles.length;
+            if (candles.length === 0 && initial.length > 0) {
+              console.warn(
+                `[market-data] live tail refresh obtained no bars for ${request.venue}:` +
+                  `${request.symbol} ${request.interval} from ${result.providers.join('+')}; ` +
+                  'serving the stored series unchanged.',
+              );
+            }
+          }
           const rows = await upsertCandles(
             db,
             request.venue,
@@ -499,6 +524,12 @@ export const getLakeCandles = async (
   return {
     candles: finalCandles,
     source: upserted > 0 ? (initial.length === 0 ? 'upstream' : 'mixed') : 'db',
-    refresh: !request.refreshTail ? 'not-requested' : failed > 0 || degraded ? 'degraded' : 'fresh',
+    refresh: !request.refreshTail
+      ? 'not-requested'
+      : failed > 0 || degraded
+        ? 'degraded'
+        : tailRows > 0
+          ? 'fresh'
+          : 'fresh-unverified',
   };
 };

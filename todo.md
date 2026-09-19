@@ -10233,3 +10233,46 @@ tokens but **not** the canvas palette, which comes from React state — it produ
 dark chrome and proves nothing. The spec switches themes the way the app does, through the persisted
 layout plus a reload, and asserts the two themes resolve to different values so a no-op toggle fails
 instead of silently asserting one theme twice.
+
+
+# 2026-09-19 — Fix: a live tail refresh that obtains nothing is no longer `fresh`
+
+Implements the open item from the entry above. Lake-only change; nothing under `app/procharts`.
+
+- [x] Root cause fixed at source. `services/market-data/src/gapfill.ts` scored a tail refresh
+      `fresh` whenever no leg *threw*, never inspecting whether it brought back a bar. It now counts
+      the bars the `refreshTail` leg actually returned and scores `fresh-unverified` when that count
+      is zero. One counter covers both defects: an empty-but-fulfilled upstream adds zero, and a
+      read that loses the tail claim returns before the counter is reached.
+- [x] Counts provider rows, never `upserted` (an unchanged restatement reports zero affected rows)
+      and never timestamps (a same-key volume restatement is legitimately fresh — the existing test
+      at `gapfill.test.mts:1460` is the canary and stayed green, unedited).
+- [x] Cannot misfire on a healthy symbol: the tail correction window always spans the stored
+      maximum (8 calendar days for `1d`), so a weekend or holiday still returns the bar already
+      held. No session calendar was added — `audit-tail-freshness.sh` documents why this codebase
+      deliberately has none.
+- [x] Deploy-safe in both orderings. `server.ts` collapses `fresh-unverified` onto `fresh` for
+      `x-market-data-refresh` and emits the true state on **`x-market-data-tail-state`**. The app
+      coerces unrecognised tokens to `degraded`, so emitting the raw token would have branded every
+      delisted symbol stale while the two images disagreed.
+- [x] Four regression tests, each verified to FAIL against the pre-fix verdict: delisted tail keeps
+      its stored series; head-returns-rows cannot certify an empty tail; a lost claim is unverified
+      with zero upstream calls; empty bootstrap. Plus a `server.test.mts` test pinning both headers
+      and the pass-through. market-data 335/335 green (was 331), app suites unchanged.
+- [x] `docs/findings-delisted-symbols-confirmed-fresh.md` rewritten: the "Recommended fix" it
+      originally carried was wrong on two of three steps and is now recorded as such, so the next
+      person does not walk into it. ARCHITECTURE.md extended.
+
+## Deliberately NOT done
+
+`x-candle-confirmed` still reports `true` for these symbols, and that is correct — a delisted
+symbol's series is complete. Flipping it false would drive `failStockRepair` → `Feed degraded`
+permanently, silently disable alert evaluation, suppress IndexedDB persistence (loading skeleton on
+every symbol switch) and freeze `confirmedAt`.
+
+- [ ] Follow-up: the lake cannot tell a delisted symbol from a live one whose upstream went dark;
+      both score `fresh-unverified`, and for the live-dark case stale rows are still persisted as
+      canonical and still drive alerts. The only signal separating them is `symbol_directory`, which
+      lives in the app. `x-market-data-tail-state` and the new
+      `[market-data] live tail refresh obtained no bars` warning are the instruments that will show
+      how often the dark case actually occurs before anyone designs for it.

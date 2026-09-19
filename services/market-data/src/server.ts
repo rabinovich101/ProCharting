@@ -530,7 +530,15 @@ const handleCandles = async (db: Db, url: URL, res: http.ServerResponse, signal:
     });
     return sendJson(res, 200, result.candles.map(toTuple), {
       'x-market-data-source': result.source,
-      'x-market-data-refresh': result.refresh,
+      // The app is a separately deployed image and coerces any `x-market-data-refresh`
+      // token it does not recognise to `degraded` -- which would brand a delisted
+      // symbol's complete series stale for as long as the two images disagree. States
+      // added after that three-token contract therefore collapse onto the nearest
+      // legacy token here and travel verbatim on `x-market-data-tail-state`, so both
+      // deploy orderings are safe. When a reader adopts the new header, an unrecognised
+      // value of it must fall back to this one rather than coercing to `degraded`.
+      'x-market-data-refresh': result.refresh === 'fresh-unverified' ? 'fresh' : result.refresh,
+      'x-market-data-tail-state': result.refresh,
       'x-market-data-bars': String(result.candles.length),
     });
   } catch (error) {
