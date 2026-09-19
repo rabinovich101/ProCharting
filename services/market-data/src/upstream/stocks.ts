@@ -149,12 +149,39 @@ export const omitYahooIntradayLiveQuote = <T extends Candle>(
   candles: readonly T[],
   interval: Interval,
   regularMarketTime: unknown,
-): T[] => {
-  if (!isYahooIntradayInterval(interval) || candles.length === 0) return [...candles];
+): T[] =>
+  isYahooIntradayInterval(interval)
+    ? omitYahooTerminalLiveQuote(candles, regularMarketTime)
+    : [...candles];
 
+/**
+ * Drop a terminal row that is Yahoo's quote observation rather than a candle.
+ *
+ * The test is the conjunction, not any part of it: the row is flat, its volume is exactly
+ * zero, and its key is `regularMarketTime` itself. All three are needed because a flat
+ * zero-volume row is otherwise ordinary, legitimate history -- Yahoo publishes a session
+ * that did not trade exactly that way, keyed at the session open. Sampled 2026-09-19, 86 of
+ * 297 US symbols held such rows (7,266 of them), SUMAU, XCBEU, HCHL and RAC carry
+ * consecutive runs, and every one of the 520 recent rows stored in production matched
+ * Yahoo's own daily history. Only the metadata clock separates a quote from that record.
+ *
+ * The daily fork needs this before `realignYahooDailyLiveQuote`, which would otherwise
+ * re-key such a row onto the session open -- the one outcome nothing downstream can undo,
+ * because at that key it is indistinguishable from an untraded session. Yahoo's `1d`
+ * endpoint is not currently observed to emit the row (probed 2026-09-19: the `30m` terminal
+ * quote is flat and empty on SPY, NVDA, SMCI and STRL, while every `1d` terminal row
+ * carries real volume), so for daily this closes the laundering path rather than fixing an
+ * observed payload.
+ */
+export const omitYahooTerminalLiveQuote = <T extends Candle>(
+  candles: readonly T[],
+  regularMarketTime: unknown,
+): T[] => {
   const liveQuoteTime = toEpochMs(regularMarketTime);
   const candidate = candles[candles.length - 1];
-  if (liveQuoteTime === undefined || candidate.time !== liveQuoteTime) return [...candles];
+  if (candidate === undefined || liveQuoteTime === undefined || candidate.time !== liveQuoteTime) {
+    return [...candles];
+  }
 
   return isFlatZeroVolumeCandle(candidate) ? candles.slice(0, -1) : [...candles];
 };
@@ -170,10 +197,10 @@ const isFlatZeroVolumeCandle = (candle: Candle): boolean =>
  *
  * The daily response carries the same defect the weekly one does (see
  * `canonicalizePeriodCandles`): while a session is open Yahoo can stamp the forming day's
- * row with `regularMarketTime` -- the live trade clock -- instead of the session open. It
- * is not the flat zero-volume observation `omitYahooIntradayLiveQuote` drops; it holds the
- * day's real OHLCV, so it has to be moved, never discarded, or the current day loses its
- * candle outright.
+ * row with `regularMarketTime` -- the live trade clock -- instead of the session open.
+ * `omitYahooTerminalLiveQuote` has already removed the flat zero-volume observation by the
+ * time this runs, so what reaches here holds the day's real OHLCV and has to be moved,
+ * never discarded, or the current day loses its candle outright.
  *
  * Evidence from production before this existed: every US symbol sampled held off-phase
  * daily rows -- `2026-08-24T20:00:00Z` sitting beside a real `2026-08-24T13:30:00Z` on
@@ -987,7 +1014,11 @@ export const parseYahooCandles = (
       : undefined;
   if (sourceInterval === undefined) return candles;
   return sourceInterval === '1d'
-    ? realignYahooDailyLiveQuote(candles, regularMarketTime, regularSessionStart)
+    ? realignYahooDailyLiveQuote(
+        omitYahooTerminalLiveQuote(candles, regularMarketTime),
+        regularMarketTime,
+        regularSessionStart,
+      )
     : omitYahooIntradayLiveQuote(candles, sourceInterval, regularMarketTime);
 };
 

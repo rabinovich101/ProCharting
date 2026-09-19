@@ -15,6 +15,7 @@ import {
   mergeStockCandleSources,
   normalizeAlpacaCandle,
   omitYahooIntradayLiveQuote,
+  omitYahooTerminalLiveQuote,
   realignYahooDailyLiveQuote,
   parseAlpacaPage,
   parseYahooCandles,
@@ -2788,6 +2789,263 @@ test('the rebuild stops at the closing bell and hands the key back to the provid
     assert.deepEqual(requested, ['1d']);
     assert.equal(result.candles.at(-1)?.time, PREVIOUS_SESSION_S * 1000);
     assert.equal(result.candles.at(-1)?.sourceProvider, 'yahoo');
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
+// A daily response whose terminal row is Yahoo's quote observation rather than a session.
+// `closes` supplies the settled days; the terminal row is described outright so a test can
+// vary flatness, volume and key independently -- those three are the whole guard.
+const dailyPayloadWithTerminalRow = (
+  settled: readonly (readonly [number, number])[],
+  terminal: { time: number; open: number; high: number; low: number; close: number; volume: number },
+  meta: Record<string, unknown>,
+) => ({
+  chart: {
+    result: [
+      {
+        meta,
+        timestamp: [...settled.map(([time]) => time), terminal.time],
+        indicators: {
+          quote: [
+            {
+              open: [...settled.map(([, close]) => close), terminal.open],
+              high: [...settled.map(([, close]) => close + 1), terminal.high],
+              low: [...settled.map(([, close]) => close - 1), terminal.low],
+              close: [...settled.map(([, close]) => close), terminal.close],
+              volume: [...settled.map(() => 1_000), terminal.volume],
+            },
+          ],
+        },
+      },
+    ],
+    error: null,
+  },
+});
+
+test('a flat zero-volume daily row keyed at the quote clock is dropped, not re-keyed', () => {
+  // The intraday guard's exact signature arriving on the daily fork. Re-keying it onto the
+  // session open is the irreversible outcome: at that key it is indistinguishable from a
+  // session that genuinely did not trade, which is a shape Yahoo publishes in bulk.
+  const liveQuoteTime = Date.parse('2026-09-02T13:33:12Z');
+  const quote = {
+    time: liveQuoteTime,
+    open: 138.08,
+    high: 138.08,
+    low: 138.08,
+    close: 138.08,
+    volume: 0,
+  };
+
+  assert.deepEqual(omitYahooTerminalLiveQuote([...usDailyRows, quote], liveQuoteTime / 1000), [
+    ...usDailyRows,
+  ]);
+  assert.deepEqual(
+    realignYahooDailyLiveQuote(
+      omitYahooTerminalLiveQuote([...usDailyRows, quote], liveQuoteTime / 1000),
+      liveQuoteTime / 1000,
+      Date.parse('2026-09-02T13:30:00Z') / 1000,
+    ),
+    [...usDailyRows],
+    'the drop leaves realignment nothing to move',
+  );
+});
+
+test('a daily row that is flat on real volume is a trading day and survives', () => {
+  // A real session can print flat -- an illiquid name whose only trades are at one price.
+  // Volume is what separates it from a quote, so the guard must require exactly zero.
+  const liveQuoteTime = Date.parse('2026-09-02T13:33:12Z');
+  const sessionStart = Date.parse('2026-09-02T13:30:00Z');
+  const flatSession = {
+    time: liveQuoteTime,
+    open: 10.25,
+    high: 10.25,
+    low: 10.25,
+    close: 10.25,
+    volume: 600,
+  };
+
+  assert.deepEqual(omitYahooTerminalLiveQuote([...usDailyRows, flatSession], liveQuoteTime / 1000), [
+    ...usDailyRows,
+    flatSession,
+  ]);
+  assert.deepEqual(
+    realignYahooDailyLiveQuote(
+      omitYahooTerminalLiveQuote([...usDailyRows, flatSession], liveQuoteTime / 1000),
+      liveQuoteTime / 1000,
+      sessionStart / 1000,
+    ),
+    [...usDailyRows, { ...flatSession, time: sessionStart }],
+  );
+});
+
+test('a zero-volume daily row that is not flat survives the quote guard', () => {
+  const liveQuoteTime = Date.parse('2026-09-02T13:33:12Z');
+  const moved = {
+    time: liveQuoteTime,
+    open: 0.36,
+    high: 0.3899,
+    low: 0.36,
+    close: 0.3601,
+    volume: 0,
+  };
+
+  assert.deepEqual(omitYahooTerminalLiveQuote([...usDailyRows, moved], liveQuoteTime / 1000), [
+    ...usDailyRows,
+    moved,
+  ]);
+});
+
+test('an untraded session keyed at the session open is provider history and is kept', () => {
+  // Sampled from Yahoo on 2026-09-19: SUMAU, XCBEU, HCHL and RAC all carry consecutive
+  // flat zero-volume daily rows at 13:30Z, and the quote clock sits elsewhere. 520 of 520
+  // such rows stored in production matched Yahoo's own history, so nothing may drop them.
+  const sessionStart = Date.parse('2026-09-18T13:30:00Z');
+  const untraded = {
+    time: sessionStart,
+    open: 10.25,
+    high: 10.25,
+    low: 10.25,
+    close: 10.25,
+    volume: 0,
+  };
+  const regularMarketTime = Date.parse('2026-08-28T20:00:00Z') / 1000;
+
+  assert.deepEqual(omitYahooTerminalLiveQuote([...usDailyRows, untraded], regularMarketTime), [
+    ...usDailyRows,
+    untraded,
+  ]);
+});
+
+test('a quote clock landing exactly on the session open still identifies a quote', () => {
+  // FACTW's metadata on 2026-09-18 reported `regularMarketTime` at 13:30:00Z itself. The
+  // key alone is therefore not proof of a session: a row stamped with the quote clock that
+  // is also flat and empty recorded no trade, whatever timestamp it landed on.
+  const sessionStart = Date.parse('2026-09-18T13:30:00Z');
+  const quote = {
+    time: sessionStart,
+    open: 0.175,
+    high: 0.175,
+    low: 0.175,
+    close: 0.175,
+    volume: 0,
+  };
+
+  assert.deepEqual(
+    omitYahooTerminalLiveQuote([...usDailyRows, quote], sessionStart / 1000),
+    [...usDailyRows],
+  );
+});
+
+test('the daily quote guard fails open without usable metadata', () => {
+  const quote = {
+    time: Date.parse('2026-09-02T13:33:12Z'),
+    open: 138.08,
+    high: 138.08,
+    low: 138.08,
+    close: 138.08,
+    volume: 0,
+  };
+
+  for (const regularMarketTime of [undefined, null, 0, -1, Number.NaN, 'nope', {}]) {
+    assert.deepEqual(
+      omitYahooTerminalLiveQuote([...usDailyRows, quote], regularMarketTime),
+      [...usDailyRows, quote],
+      `metadata ${String(regularMarketTime)} must not drop a row`,
+    );
+  }
+  assert.deepEqual(omitYahooTerminalLiveQuote([], Date.now() / 1000), []);
+});
+
+test('parseYahooCandles drops a flat zero-volume quote row through the daily fork', () => {
+  const settledDay = Date.parse('2026-09-01T13:30:00Z') / 1000;
+  const sessionOpen = Date.parse('2026-09-02T13:30:00Z') / 1000;
+  const liveQuote = Date.parse('2026-09-02T13:33:12Z') / 1000;
+
+  const candles = parseYahooCandles(
+    dailyPayloadWithTerminalRow(
+      [[settledDay, 136.5]],
+      { time: liveQuote, open: 136.5, high: 136.5, low: 136.5, close: 136.5, volume: 0 },
+      {
+        regularMarketTime: liveQuote,
+        currentTradingPeriod: { regular: { start: sessionOpen } },
+      },
+    ),
+    'VST',
+    '1d',
+  );
+
+  assert.deepEqual(
+    candles.map((candle) => candle.time),
+    [settledDay * 1000],
+    'the quote row is gone and nothing was minted at the session open',
+  );
+});
+
+test('the daily fork keeps an untraded session the provider itself published', () => {
+  const settledDay = Date.parse('2026-09-17T13:30:00Z') / 1000;
+  const untradedDay = Date.parse('2026-09-18T13:30:00Z') / 1000;
+
+  const candles = parseYahooCandles(
+    dailyPayloadWithTerminalRow(
+      [[settledDay, 10.25]],
+      { time: untradedDay, open: 10.25, high: 10.25, low: 10.25, close: 10.25, volume: 0 },
+      {
+        regularMarketTime: Date.parse('2026-08-28T20:00:00Z') / 1000,
+        currentTradingPeriod: { regular: { start: untradedDay } },
+      },
+    ),
+    'SUMAU',
+    '1d',
+  );
+
+  assert.deepEqual(
+    candles.map((candle) => candle.time),
+    [settledDay * 1000, untradedDay * 1000],
+  );
+  assert.equal(candles.at(-1)?.volume, 0);
+});
+
+test('dropping the quote row hands the forming day back to the one-minute rebuild', async () => {
+  // Before the guard, a flat zero-volume quote row was re-keyed onto the session open,
+  // which also convinced `recoverFormingDailyCandle` the day was already present. The
+  // rebuild is the thing that produces a real forming bar, so the drop has to restore it.
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const now = (SESSION_START_S + 2_400) * 1000;
+  Date.now = () => now;
+  const requested: string[] = [];
+  const quoteClock = SESSION_START_S + 1_800;
+  globalThis.fetch = (async (input) => {
+    const url = String(input);
+    requested.push(new URL(url).searchParams.get('interval') ?? '');
+    if (url.includes('interval=1m')) return new Response(JSON.stringify(minutePayload()), { status: 200 });
+    return new Response(
+      JSON.stringify(
+        dailyPayloadWithTerminalRow(
+          [[PREVIOUS_SESSION_S, 482.67]],
+          { time: quoteClock, open: 482.67, high: 482.67, low: 482.67, close: 482.67, volume: 0 },
+          tradingPeriodMeta(quoteClock),
+        ),
+      ),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  try {
+    const result = await fetchStockCandlesWithProvider('^TESTX', '1d', now - 8 * DAY, now, 300, 1_000);
+    assert.deepEqual(requested, ['1d', '1m']);
+    assert.deepEqual(result.candles.at(-1), {
+      time: SESSION_START_S * 1000,
+      open: 510,
+      high: 516,
+      low: 495.09,
+      close: 495.24,
+      volume: 141_344,
+      sourceProvider: 'yahoo',
+    });
   } finally {
     globalThis.fetch = originalFetch;
     Date.now = originalNow;

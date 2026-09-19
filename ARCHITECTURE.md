@@ -2113,11 +2113,21 @@ reason to bypass the canonical lake.
   `(venue, symbol, interval, time)` key on every response. The resulting flat,
   zero-volume rows displaced real history and fed false samples into price,
   volume, indicators, alerts, scans, backtests, exports, and MCP tools. The
-  Yahoo adapter now removes only the terminal intraday row that exactly matches
-  `regularMarketTime` and has flat OHLC with `volume === 0`.
-  Daily and calendar intervals are excluded because their live-period contracts
-  differ, and real flat/no-volume candles without the metadata match remain
-  valid. For legacy rows, every persisted-candle database selector learns every
+  Yahoo adapter now removes only the terminal row that exactly matches
+  `regularMarketTime` and has flat OHLC with `volume === 0`
+  (`omitYahooTerminalLiveQuote`). `1d` applies the same test before
+  `realignYahooDailyLiveQuote`, which would otherwise re-key such a row onto the
+  session open, where it is indistinguishable from a session that did not trade.
+  Yahoo's `1d` endpoint is not observed to emit that row — probed 2026-09-19, the
+  `30m` terminal quote is flat and empty on SPY, NVDA, SMCI and STRL while every
+  `1d` terminal row carries real volume — so on daily this closes a laundering
+  path rather than fixing an observed payload. Calendar intervals keep their own
+  collapse, and real flat/no-volume candles without the metadata match remain
+  valid: a session that did not trade is published exactly that way, keyed at the
+  session open. Sampled 2026-09-19, 86 of 297 US symbols held such rows (7,266 of
+  them, SUMAU/XCBEU/HCHL/RAC in consecutive runs), and all 520 of the recent ones
+  stored in production matched Yahoo's own daily history, so no repair pass may
+  delete them. For legacy rows, every persisted-candle database selector learns every
   phase represented by non-flat Yahoo/legacy rows in the full series. This
   preserves non-US and split sessions as well as Yahoo's 09:30-anchored hourly
   bars. It excludes only flat, zero-volume Yahoo/legacy rows outside all of those

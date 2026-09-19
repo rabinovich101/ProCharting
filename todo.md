@@ -10043,3 +10043,75 @@ Investigation only, no code change. Full write-up: `docs/findings-delisted-symbo
 - [ ] Fix: give "upstream says no data" its own state through parse → gapfill → route, so a
       delisted symbol's complete history is not branded stale and a live symbol's empty tail is not
       branded confirmed. Not implemented — scope was diagnosis.
+
+# 2026-09-19 — Market data: a flat zero-volume daily row keyed at the quote clock
+
+Follow-up to #454. `omitYahooIntradayLiveQuote` returns early for any non-intraday interval, so
+the daily fork had no equivalent test. `realignYahooDailyLiveQuote` handles a different defect and
+deliberately moves rather than drops, so a flat zero-volume daily row could reach `market_candles`.
+
+## Checklist
+
+- [x] Reproduce the reported SMLR tail through the production API
+- [x] Establish whether the read path forward-fills (it does not — the rows are in `market_candles`)
+- [x] Measure how common flat zero-volume daily rows are, and whether they are legitimate
+- [x] Determine empirically whether Yahoo's `1d` endpoint emits the intraday quote signature
+- [x] Add the guard on the daily fork, ahead of realignment
+- [x] Decide the repair-pass question on evidence
+- [x] Tests in `services/market-data/tests/stocks-upstream.test.mts`
+- [x] ARCHITECTURE.md
+
+## Review
+
+**The shape is overwhelmingly legitimate, and that is the main finding.** Swept 300 US symbols
+through `/api/stocks?interval=1d`: 86 carried flat zero-volume daily rows, 7,266 rows in total,
+7,255 of them interior to a continuing series. Yahoo publishes a session that did not trade exactly
+that way — flat at the last price, `volume === 0`, keyed at the session open. Verified directly
+against Yahoo for SUMAU, XCBEU, HCHL, RAC and CRACU, which carry consecutive runs of them; CRACU's
+own Yahoo history holds 149. Of the production rows recent enough to sit inside Yahoo's current
+coverage, 520 of 520 matched Yahoo's history exactly. A blanket drop, at ingest or in a repair,
+would delete real history at scale.
+
+**Yahoo's `1d` endpoint does not emit the intraday quote signature.** Probed 12 symbols on
+2026-09-19: the `30m` terminal row is flat with `volume === 0` at `regularMarketTime` on SPY, NVDA,
+SMCI, STRL, CRACU, ALPXW and KYIVW — the intraday guard fires on all seven right now — while no
+`1d` terminal row is. Where Yahoo has no settled daily history it returns a window rollup at
+`regularMarketTime` carrying real aggregate volume (ALPXW 13,698; KYIVW 4,121; POLEW 20,540;
+ARQQW 847,997), and where the window holds no trades at all it returns no rows rather than an empty
+one.
+
+**The guard was still added, for what realignment would do with such a row.** `parseYahooCandles`
+now applies `omitYahooTerminalLiveQuote` on the `1d` fork before `realignYahooDailyLiveQuote`. The
+test is the same conjunction as intraday — flat, `volume === 0`, key equal to `regularMarketTime` —
+and the body is now shared rather than copied. Without it, realignment would re-key a quote
+observation onto the session open, which is the one irreversible outcome: at that key it is
+identical to the untraded sessions above, and no later pass can tell them apart. Dropping the row
+also hands the day back to `recoverFormingDailyCandle`, which the re-keyed row would have
+suppressed. On daily this closes a laundering path; it is not a fix for an observed daily payload,
+and the code says so.
+
+**No repair pass, and the reported SMLR row is not an artifact.** A persisted flat zero-volume row
+at the session open carries no local signal distinguishing a quote from an untraded session —
+`source_provider` is `yahoo` for both, and the key is canonical for both. Re-asking Yahoo is the
+only discriminator, and it fails exactly where it would be needed: SMLR is delisted and returns
+`Not Found`. The artifact also self-heals for anything that trades, because the real bar restates
+the same primary key; it can only survive where Yahoo has no bar to verify against. On SMLR's row
+specifically: it is keyed at `2026-01-16T14:30:00Z`, the EST session open. `realignYahooDailyLiveQuote`
+landed 2026-09-02 and cannot have placed it there, and `repair-daily-candles.ts` cannot either — its
+re-key branch requires a canonical row on both sides (`if (!before || !after) continue;`) and this
+row is terminal. That leaves Yahoo having published it, i.e. a session in which SMLR did not trade
+before its delisting. It is the same shape as the 7,255 interior rows, and it should stay.
+
+**Not verified in a browser.** The guard does not fire on any payload Yahoo currently serves, so
+there is nothing for Playwright or devtools to observe; the evidence here is the upstream probes
+and the unit tests instead.
+
+## Tests
+
+Nine added to `stocks-upstream.test.mts` (76 pass in that file). The drop cases are the smaller
+half; the ones that matter pin what must survive — flat on real volume, zero volume but not flat,
+an untraded session at the session open with the quote clock elsewhere, and absent or malformed
+metadata failing open. One covers a quote clock landing exactly on the session open (FACTW's
+metadata did on 2026-09-18), and one asserts the forming-bar rebuild runs again once the quote row
+is dropped. The 13 file-level failures in `npm test` are `Cannot find package 'pg'` in unrelated
+suites — this worktree has no `services/market-data/node_modules`.
