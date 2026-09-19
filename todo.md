@@ -10811,3 +10811,12 @@ while the picker is armed, dark once a start point is placed, and lit again afte
 wirings fail it: `replayTruncated={replay !== null}` fails the armed-replay assertion, and
 `replayTruncated={false}` — defect 3 itself — fails the placed-cursor one with the chip lit
 (`Expected: 0, Received: 1`). 6/6 green restored.
+
+**The spec carried the same overclaim.** `design/DESIGN.md` § Market session and
+`design/gallery/components/market-session.html` both stated the guard as "Bar replay is never
+delayed", which is the toolbar, not the cut — the same shape of overclaim defect 4 found in
+ARCHITECTURE.md. Both now say the condition is the cut. Design-token parity green (7 canvas-chrome
+tokens, 2055 var() references), gallery markup verified intact in a browser (1 `<strong>`, 1
+`<code>`, paragraph reads through). `next lint` on the four changed source files reports no
+`react-hooks/exhaustive-deps` finding for the memo's new dep — only the pre-existing
+non-null-assertion warnings those files already carry.
