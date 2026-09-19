@@ -261,6 +261,36 @@ test('a pane inside the delivery grace is not delayed', async ({ page }) => {
   await expect(page.locator(DELAYED)).toHaveCount(0);
 });
 
+test('an armed replay does not hide the chip; a placed cursor does', async ({ page }) => {
+  // The guard is `isReplayTruncating`, not "the replay toolbar is open", and only an e2e
+  // can hold that apart: the predicate's two callers are the `displayPanes` memo and this
+  // legend, both inside ChartWorkspace. Opening replay arms the picker and leaves the pane
+  // painting the LIVE series -- `createReplayState()` starts there and a trader can sit in
+  // it -- so a genuinely stale feed is still news. Keyed off `replay !== null` the chip went
+  // dark the instant the toolbar appeared, which is the reporting failure, not a false
+  // alarm.
+  await openChart(page, 2 * DAY_MS);
+  await reportSession(page, 'STRL', 'regular');
+  await expect(page.locator(DELAYED)).toHaveText('Delayed');
+
+  await page.getByRole('button', { name: 'Bar replay' }).click();
+  await expect(page.locator('.replay-bar')).toBeVisible();
+  await expect(page.locator(DELAYED)).toHaveText('Delayed');
+
+  // Placing a start point is what cuts the series. From here the tail closed by
+  // construction and says nothing about the feed, so the chip is correctly dark.
+  await page.locator('.replay-bar').getByRole('button', { name: 'Select starting point' }).click();
+  await page.getByRole('menuitemradio', { name: 'First available date' }).click();
+  await expect(page.locator(DELAYED)).toHaveCount(0);
+
+  // Leaving replay puts the live series back, and with it the report.
+  await page.locator('.replay-bar').getByRole('button', { name: 'Close replay' }).click();
+  await page.getByRole('button', { name: 'Leave' }).click();
+  await expect(page.locator('.replay-bar')).toHaveCount(0);
+  await reportSession(page, 'STRL', 'regular');
+  await expect(page.locator(DELAYED)).toHaveText('Delayed');
+});
+
 test('a ratio expression is never called delayed', async ({ page }) => {
   // AAPL/MSFT parses to an expression, which is neither a Yahoo venue nor a
   // continuous one: it is never subscribed to the session relay, yet its legs keep
