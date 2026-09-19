@@ -40,6 +40,8 @@ const STALE_SNAPSHOT_REFRESH_GRACE_MS = 1_500;
 interface CurrentStockRefreshResult {
   candles: unknown[];
   refresh: LakeRefreshState;
+  /** The lake's own verdict, echoed for diagnosis only. Never branched on. */
+  tailState: string | null;
   confirmedAt: number | null;
   snapshot: StockCandleSnapshotEnvelope | null;
   persistence: Promise<StockCandleSnapshotEnvelope | null>;
@@ -87,7 +89,14 @@ const refreshCurrentStockSnapshot = (
     }
     const confirmedAt =
       lakeResult.refresh === 'fresh' ? Date.now() : (snapshot?.confirmedAt ?? null);
-    return { candles, refresh: lakeResult.refresh, confirmedAt, snapshot, persistence };
+    return {
+      candles,
+      refresh: lakeResult.refresh,
+      tailState: lakeResult.tailState,
+      confirmedAt,
+      snapshot,
+      persistence,
+    };
   })();
   setBoundedCacheEntry(currentRefreshes, key, request, SHARED_REFRESH_MAX_ENTRIES);
   const clear = () => {
@@ -112,6 +121,7 @@ const candleHeaders = ({
   refresh,
   candles,
   confirmedAt = null,
+  tailState = null,
 }: {
   ageMs: number | null;
   cache: 'fresh' | 'stale' | 'miss';
@@ -119,12 +129,17 @@ const candleHeaders = ({
   refresh: LakeRefreshState;
   candles: readonly unknown[];
   confirmedAt?: number | null;
+  tailState?: string | null;
 }) => ({
   'Cache-Control': 'no-store',
   ...(ageMs === null ? {} : { 'X-Candle-Age-Ms': String(Math.max(0, Math.floor(ageMs))) }),
   'X-Candle-Cache': cache,
   'X-Candle-Confirmed': String(confirmed),
   'X-Market-Data-Refresh': refresh,
+  // `X-Market-Data-Refresh` collapses the lake's newer verdicts onto its three-token
+  // vocabulary, so a stale tail and a refreshed one look identical on it. This reports which
+  // it actually was. No client reads it; it exists so an operator can tell them apart.
+  ...(tailState === null ? {} : { 'X-Market-Data-Tail-State': tailState }),
   'X-Candle-Bar-Count': String(candles.length),
   ...lastCandleTimeHeader(candles),
   ...(confirmedAt === null
@@ -165,6 +180,7 @@ const refreshedResponse = (refreshed: CurrentStockRefreshResult, limit: number) 
       cache: confirmed ? 'fresh' : 'miss',
       confirmed,
       refresh: refreshed.refresh,
+      tailState: refreshed.tailState,
       candles,
       confirmedAt: refreshed.confirmedAt,
     }),
