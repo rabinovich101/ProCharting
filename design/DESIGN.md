@@ -2330,9 +2330,11 @@ Friday.
   its comparison, so `selectOpenBarClose`'s boundary semantics are untouched; and it
   never rescues the case this exists for, because a daily pane at the opening bell is
   a whole session behind, which dwarfs any delivery delay.
-  Three further conditions decide whether a pane can be judged at all. **Bar replay is
-  never delayed** — it truncates the series at the user's cursor, so the tail is closed by
-  construction. **Only markets with a knowable session are judged**: a Yahoo venue on the
+  Three further conditions decide whether a pane can be judged at all. **A replay-truncated
+  pane is never delayed** — replay cuts the series at the user's cursor, so the tail is
+  closed by construction. The condition is the cut, not the toolbar: while a start point is
+  being picked, and before one has been placed, the pane is painting live candles, and a
+  feed that has died there is still news. **Only markets with a knowable session are judged**: a Yahoo venue on the
   relay's reported session, a genuinely continuous (crypto) venue without one, and nothing
   else — a symbol expression such as `AAPL/MSFT` keeps its legs' equity hours but is never
   subscribed to the relay, so treating "not Yahoo" as "always open" lit the chip every night

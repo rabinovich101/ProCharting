@@ -179,7 +179,9 @@
       which costs exactly the case this exists for. It never rescues the state drawn above: a daily
       pane at the opening bell is a whole session behind, which dwarfs any delivery delay.</p>
     <p class="spec-note"><strong>And three panes are never judged at all.</strong> Bar replay
-      truncates the series at the user's cursor, so its tail is closed by construction. A symbol
+      cuts the series at the user's cursor, so a cut tail is closed by construction — the
+      condition is the cut, not the toolbar, because a pane under an armed picker is still
+      painting live candles and a feed that has died there is still news. A symbol
       expression (<code>AAPL/MSFT</code>) keeps its legs' equity hours but is never subscribed to
       the session relay, so it is not "always open" just because it is not a stock. And 4h/8h/12h
       stock buckets are epoch-aligned aggregates of session-anchored hourly rows, so they really
