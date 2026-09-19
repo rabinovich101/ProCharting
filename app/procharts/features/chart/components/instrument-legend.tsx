@@ -3,6 +3,7 @@ import { Check, Settings } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
 import { ProChartingLogo } from '@/components/brand-logo';
+import { isPaneTailStale } from '@/features/chart/lib/candle-series';
 import { formatCompact } from '@/features/chart/lib/number-format';
 import { formatPrice, getPriceDecimals } from '@/features/chart/lib/price-format';
 import { getSymbolVenue, isYahooFinanceVenue, stripExchangePrefix } from '@/features/chart/lib/symbol-venue';
@@ -15,6 +16,9 @@ import type {
 } from '@/features/chart/types/rendering';
 import { useIndicatorLegendCollapse } from './indicator-legend-collapse-context';
 import { MARKET_SESSION_LABEL, MarketSessionGlyph, type MarketSession } from './market-session';
+
+/** How often the legend re-reads the wall clock for the delayed chip. */
+const FRESHNESS_TICK_MS = 30_000;
 
 /** Where the legend's right-click menu opened, and which pane owns it. */
 interface LegendMenuState {
@@ -91,6 +95,23 @@ export function InstrumentLegend({
   const [overlayNode, setOverlayNode] = useState<HTMLDivElement | null>(null);
 
   /**
+   * Coarse clock so the delayed chip can appear on its own.
+   *
+   * Every other path into this component is data-driven: a candle arrives, or the relay
+   * reports a session change. A genuine outage produces neither, which is exactly when
+   * the chip has to light -- so without a tick of its own, `Date.now()` would be frozen
+   * at whatever the last render saw and the pane would go quiet *and* silent. Thirty
+   * seconds is far below the granularity of anything it reports, and this is a cheap
+   * re-render of one text node; it deliberately does not ride the chart's own countdown,
+   * which lives in the canvas animation frame and stops when the pane is not visible.
+   */
+  const [, setFreshnessTick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setFreshnessTick((tick) => tick + 1), FRESHNESS_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  /**
    * Publishes the legend's measured height so the indicator stack can sit directly below
    * it. It replaces six breakpoint constants that estimated the height of a box which
    * wraps: a long symbol, a pre-market quote or a narrow pane costs it a second line, and
@@ -146,10 +167,16 @@ export function InstrumentLegend({
   const symbolLabel = formatSymbol(pane.symbol);
   // Only Yahoo instruments keep sessions; every other venue trades continuously,
   // so they stay on the "market open" glyph the legend has always shown.
-  const sessionQuote = isYahooFinanceVenue(getSymbolVenue(pane.symbol))
-    ? stockSessions[stripExchangePrefix(pane.symbol)]
-    : undefined;
+  const isYahooVenue = isYahooFinanceVenue(getSymbolVenue(pane.symbol));
+  const sessionQuote = isYahooVenue ? stockSessions[stripExchangePrefix(pane.symbol)] : undefined;
   const session: MarketSession = sessionQuote?.session ?? 'regular';
+  // The *reported* session, not the displayed one. The glyph falls back to 'regular' so a
+  // pane always has a mark, but feeding that default into the staleness test would make
+  // "the relay has not answered yet" indistinguishable from "the market is open" -- and
+  // every weekend's cache-seeded first paint would light the chip. Continuous venues have
+  // no relay to wait for and really are always open, so they pass 'regular' outright.
+  const reportedSession = isYahooVenue ? sessionQuote?.session : 'regular';
+  const isTailStale = isPaneTailStale(pane.candles, pane.timeframe, reportedSession);
   const showExtendedQuote =
     (session === 'pre' || session === 'post') && sessionQuote?.extendedPrice !== undefined;
   const directionColor = legendTone === 'positive' ? palette.green : palette.red;
@@ -177,6 +204,15 @@ export function InstrumentLegend({
               <MarketSessionGlyph session={session} />
               <strong>{symbolLabel}</strong>
               <span className="instrument-legend-title-meta">· {timeframeLabel}</span>
+            </span>
+          )}
+          {isTailStale && (
+            <span
+              className="instrument-legend-delayed"
+              title="Newest bar closed — market is open"
+              role="status"
+            >
+              Delayed
             </span>
           )}
           {showStatusLine && (

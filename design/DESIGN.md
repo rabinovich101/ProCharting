@@ -788,6 +788,15 @@ components:
   session-glyph-closed:
     textColor: "{colors.text-muted}"
     halo: none
+  session-delayed:
+    label: DELAYED
+    typography: "{typography.micro-cap}"
+    textColor: "{colors.warn}"
+    fill: none
+    border: none
+    padding: 0
+    placement: "legend line, after the title, before the OHLC fields"
+    condition: "session is regular AND the newest bar's interval already closed"
   session-quote:
     labelTypography: "{typography.micro-cap}"
     labelColor: "{colors.warn}"
@@ -2283,6 +2292,44 @@ Friday.
   base, and the number a trader reads the extended session against. Absent during
   regular hours, when closed, and for instruments with no extended data (indices,
   crypto).
+- **`session-delayed`** — the word `DELAYED` in `{typography.micro-cap}`/`{colors.warn}`,
+  appended to the legend line after the title and before the OHLC fields it
+  qualifies. No fill, border or radius; the legend bar is the fill. Native `title`
+  tooltip *Newest bar closed — market is open*, and `role="status"` because it
+  appears rather than being there all along. It reuses `session-quote`'s label
+  recipe exactly, and `{colors.warn}` is already reserved for precisely this
+  meaning (*"Connecting/stale feed states only"*, Colour roles above).
+
+  It says the market is open **and** the newest bar this pane holds is from an
+  interval that already closed — the second fact the legend had no way to tell.
+  Without it a pane painting the previous session's bar showed a green *Market
+  open* dot beside a stale price with no signal at all, which is what the
+  opening-bell report came down to: legend `C 482.67` from the prior session
+  against a watchlist reading 509.77.
+
+  **The condition is the clock, never `confirmed`.** The server's stale-snapshot
+  branch hard-codes `confirmed:false`, and the relay polls faster than the
+  immediate-age ceiling, so every actively-charted symbol sits in that branch
+  permanently — a chip keyed off it would be lit forever and mean nothing. The
+  test is `selectOpenBarClose`: does the newest bar's interval still contain
+  *now*. Three guards are part of the spec, not implementation detail:
+  a session the relay has **not yet reported is not stale** (an unanswered relay
+  must never read as "open", or every weekend's cache-seeded first paint lights the
+  chip — the cost is that it trails that first paint by up to one poll, which is the
+  cheaper error); an **empty pane is loading, not stale** (the skeleton owns that);
+  and the value is **derived at render, never stored on the pane**, because a stored
+  copy of a clock-dependent fact goes stale itself.
+
+  **The glyph is not replaced.** The market genuinely is open, so the green dot is
+  correct; the chip carries an orthogonal fact about the data plane. Folding them
+  into one mark would also break the rule that shape, not hue, separates glyph
+  states — `pre` and `post` already own the `{colors.warn}` shapes. Absent in pre,
+  post and closed sessions: nothing is expected to tick.
+
+  **Watchlist rows never take it.** They read the quote plane, which stayed
+  *correct* throughout that bug — the whole shape of the report was the two planes
+  disagreeing — so marking them would invert the signal.
+
 - **Details block** (right widget bar) stacks the extended quote under the regular
   one, the way TradingView's symbol header does, and carries **no session label** —
   the status line directly below already names the session, and two labels in three

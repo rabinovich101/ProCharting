@@ -15,6 +15,7 @@ import {
   resolveSettledThrough,
   selectFormingCandle,
   reviseFormingCandleFromQuote,
+  isPaneTailStale,
   selectOpenBarClose,
   selectSettledCandlePrefix,
   settledHorizonThrough,
@@ -387,6 +388,43 @@ test('a bar whose interval has closed is not a live price, whatever delivered it
   const open = Date.UTC(2026, 8, 1);
   assert.equal(selectOpenBarClose([candle(open)], '1d', open + 86_400_000), null);
   assert.equal(selectOpenBarClose([candle(open)], '1d', open + 86_399_999), open);
+});
+
+test('a pane painting a closed interval into an open market says so', () => {
+  // The opening-bell report (PR #454), replayed. STRL daily rows one session
+  // behind, and a wall clock five minutes into the 2026-09-17 regular session.
+  const behind = [
+    { ...candle(Date.UTC(2026, 8, 15, 13, 30)), close: 470.07 },
+    { ...candle(Date.UTC(2026, 8, 16, 13, 30)), close: 482.67 },
+  ];
+  const current = [...behind, { ...candle(Date.UTC(2026, 8, 17, 13, 30)), close: 497.8 }];
+  const bell = Date.UTC(2026, 8, 17, 13, 35);
+
+  // The state the legend could not previously report: green dot, stale bar.
+  assert.equal(isPaneTailStale(behind, '1d', 'regular', bell), true);
+  // ...and the same pane once the forming bar lands.
+  assert.equal(isPaneTailStale(current, '1d', 'regular', bell), false);
+
+  // Only while the market is open. Outside the regular session nothing is
+  // expected to tick, so a settled tail is the correct picture, not a fault --
+  // this is what stops the chip being lit every night and all weekend.
+  for (const session of ['pre', 'post', 'closed'] as const) {
+    assert.equal(isPaneTailStale(behind, '1d', session, bell), false);
+  }
+
+  // An unreported session must not read as "open". The glyph falls back to
+  // 'regular' so a pane always has a mark; feeding that default in here would
+  // light the chip on every weekend cache-seeded first paint.
+  assert.equal(isPaneTailStale(behind, '1d', undefined, bell), false);
+
+  // An empty pane is loading, not stale -- the skeleton owns that state.
+  assert.equal(isPaneTailStale([], '1d', 'regular', bell), false);
+
+  // Continuous venues pass 'regular' outright and are judged the same way: a
+  // crypto pane one interval behind its own clock is stale too.
+  const minute = Date.UTC(2026, 8, 17, 13, 35);
+  assert.equal(isPaneTailStale([candle(minute - 60_000)], '1m', 'regular', minute), true);
+  assert.equal(isPaneTailStale([candle(minute)], '1m', 'regular', minute), false);
 });
 
 test('the quote poll may only drive a bar that a silent stream could still be forming', () => {

@@ -135,6 +135,45 @@
   </section>
 
   <section class="spec-section">
+    <h2>delayed pane — market open, but the newest bar is a closed interval</h2>
+    <div class="pane">
+      <div class="pc-legend">
+        <span class="pc-session open" title="Market open"></span>
+        <span class="sym">STRL</span><span class="src">· 1D · NASDAQ</span>
+        <span class="pc-session-delayed" title="Newest bar closed &mdash; market is open" role="status">Delayed</span>
+        <span class="val">O <span class="up">472.10</span></span>
+        <span class="val">H <span class="up">490.98</span></span>
+        <span class="val">L <span class="up">468.44</span></span>
+        <span class="val">C <span class="up">482.67</span></span>
+        <span class="val up">+10.57 (+2.24%)</span>
+      </div>
+      <div class="pc-legend">
+        <span class="pc-session open" title="Market open"></span>
+        <span class="sym">STRL</span><span class="src">· 1D · NASDAQ</span>
+        <span class="val">O <span class="up">510.00</span></span>
+        <span class="val">H <span class="up">516.00</span></span>
+        <span class="val">L <span class="up">488.06</span></span>
+        <span class="val">C <span class="up">497.80</span></span>
+        <span class="val up">+15.13 (+3.13%)</span>
+      </div>
+    </div>
+    <p class="spec-note">Top row is the state this reports: the market is open and the pane is still
+      painting the <em>previous</em> session's bar. Bottom row is the same pane once the current
+      interval arrives &mdash; the two are the before/after of the opening-bell bug, and the only
+      difference a reader could previously see was the numbers themselves.
+      The chip reuses <code>session-quote</code>'s label recipe exactly &mdash; micro-cap caps in
+      <code>--warn</code>, the ink DESIGN.md already reserves for stale-feed states &mdash; and sits
+      after the title, before the OHLC fields it qualifies. No fill, border or radius: the legend bar
+      is the fill.</p>
+    <p class="spec-note"><strong>The green dot stays.</strong> The market genuinely <em>is</em> open,
+      so the glyph is not wrong and is not replaced; the chip carries an orthogonal fact about the
+      data plane. Folding both into one mark would also break the rule that shape, not hue, separates
+      glyph states &mdash; <code>pre</code> and <code>post</code> already own the <code>--warn</code>
+      shapes. The chip is absent in pre, post and closed sessions (nothing is expected to tick), and
+      absent on an empty pane (that is the loading skeleton's job).</p>
+  </section>
+
+  <section class="spec-section">
     <h2>watchlist row — glyph in the 12px marker column, non-regular sessions only</h2>
     <div class="pc-panel" style="width: 300px;">
       <div class="pc-panel-header"><h3>Watchlist</h3></div>

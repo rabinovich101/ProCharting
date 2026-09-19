@@ -178,6 +178,39 @@ export const selectOpenBarClose = (
   if (!latest || !Number.isFinite(latest.close)) return null;
   return getCandleCloseTime(latest.time, timeframe) > now ? latest.close : null;
 };
+
+/**
+ * Is this pane painting a bar whose interval already closed, while its market is open?
+ *
+ * The second fact the instrument legend had no way to tell. `session-glyph` reports
+ * the *market* session, so a pane still holding the previous session's bar showed a
+ * green "Market open" dot beside a stale price with nothing to say otherwise -- the
+ * user-visible shape of the opening-bell report.
+ *
+ * Deliberately not keyed off `confirmed` / `x-candle-confirmed`: `staleSnapshotResponse`
+ * hard-codes `confirmed:false`, and the SSE relay polls faster than the immediate-age
+ * ceiling, so every actively-charted symbol sits in that branch permanently. A badge
+ * keyed off it would be lit forever and therefore mean nothing. The clock cannot be
+ * fooled that way -- see `selectOpenBarClose`.
+ *
+ * `session` is the relay's own answer, so it is optional on purpose: a session nobody
+ * has reported yet must not read as "open", or every weekend and overnight pane lights
+ * this on its cache-seeded first paint. Continuous venues pass a literal `'regular'`
+ * because they really are always open. An empty pane is loading, not stale -- that is
+ * the skeleton's job, and a different promise.
+ *
+ * Clock-dependent, so callers derive it at render and never store it on the pane: a
+ * stored copy of this would itself go stale, which is the failure it exists to report.
+ */
+export const isPaneTailStale = (
+  candles: readonly Candle[],
+  timeframe: string,
+  session: 'pre' | 'regular' | 'post' | 'closed' | undefined,
+  now = Date.now(),
+): boolean =>
+  session === 'regular' &&
+  candles.length > 0 &&
+  selectOpenBarClose(candles, timeframe, now) === null;
 /** Consecutive quiet quote polls before a stream is treated as idle. */
 export const QUOTE_FALLBACK_QUIET_POLLS = 2;
 

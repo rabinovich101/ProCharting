@@ -1892,7 +1892,7 @@ window stored before it — measured in production on 2026-09-02 at 96 minutes f
 AAOI, both ending on the previous session, which is a daily pane with no current-day candle at all.
 An older snapshot therefore waits up to 1.5 s on the refresh it already started and prefers it. That
 wait is a courtesy, never a latency gate: an opening-bell herd can hold the lake past the window and
-the stale rows still paint, honestly labelled. `confirm=true` waits for that refresh. Redis get
+the stale rows still paint, honestly labelled -- the instrument legend's `Delayed` chip is that label, and it is keyed off the clock rather than off `confirmed` (see "Market session"). `confirm=true` waits for that refresh. Redis get
 and serialized set operations have a 250 ms abortable ceiling and therefore cannot become response
 authority or an unbounded latency gate. Historical `endTime` pagination stays an uncached lake read,
 and every stock path continues to fail closed rather than calling Yahoo/Alpaca around the lake.
@@ -1942,7 +1942,7 @@ state remains memory-only. The browser snapshot stores the actual bounded rows a
 confirmation watermark, not a durable sparse coverage-interval map; long-gap replacement therefore
 repairs the visible/latest window first and lets ordinary pagination refill older history. Dedicated
 cache/reconnect timing telemetry is also not yet exported. Those are observability and deep-history
-enhancements, not authority shortcuts: incomplete or stale panes remain visibly unconfirmed.
+enhancements, not authority shortcuts: a pane painting a closed interval into an open market says so on the legend ("Market session" -> `session-delayed`). Note what that affordance is *not* keyed off: `pane.candlesConfirmed` is merge and alert-gating state, never a rendering input, and `staleSnapshotResponse` hard-codes `confirmed:false` while the relay polls faster than `SNAPSHOT_IMMEDIATE_MAX_AGE_MS`, so every actively-charted symbol reads unconfirmed permanently. A badge keyed off that flag would be lit forever and would therefore report nothing; the clock is the only signal here that degrades honestly.
 
 Production evidence on 2026-08-28 motivated the outage-safe fast path: the app
 document responded in roughly 0.19 seconds and a crypto chart painted its first candle in roughly
@@ -5391,6 +5391,45 @@ spec is `design/DESIGN.md` → "Market session" (`session-glyph`, `session-quote
 drawn in `design/gallery/components/market-session.html`. Plotting extended-hours
 candles (TradingView's ETH session toggle) is deliberately not part of this: the
 readout is live, the history is not.
+
+### Pane freshness (`session-delayed`)
+
+The session glyph reports the **market**, not the feed, so on its own it cannot
+distinguish a pane painting the current bar from one still painting the previous
+session's. That gap was the user-visible half of the opening-bell bug fixed in
+PR #454: a green *Market open* dot beside a legend reading the prior session's OHLC.
+
+`isPaneTailStale` (`features/chart/lib/candle-series.ts`) closes it. The pane is
+delayed when the reported session is `regular`, the pane has candles, and
+`selectOpenBarClose` finds the newest bar's interval already closed; the instrument
+legend then renders a `Delayed` chip beside the symbol. Its three guards are load-
+bearing rather than defensive:
+
+- **The clock, never `confirmed`.** `staleSnapshotResponse` hard-codes
+  `confirmed:false`, and because the SSE relay polls every 10 s against a 30 s
+  `SNAPSHOT_IMMEDIATE_MAX_AGE_MS`, every actively-charted symbol sits in that branch
+  permanently. A chip keyed off `candlesConfirmed` or `x-candle-confirmed` would be
+  lit forever and mean nothing. `selectOpenBarClose` asks the calendar, which a
+  cache-seeded pane with no settled horizon cannot fool.
+- **An unreported session is not `regular`.** The glyph falls back to `'regular'` so
+  a pane always carries a mark, but the staleness test takes `sessionQuote?.session`
+  raw, because feeding that default in would make "the relay has not answered yet"
+  indistinguishable from "the market is open" and light the chip on every weekend
+  and overnight cache-seeded first paint. The cost is that the chip trails that
+  first paint by up to one relay poll. Continuous venues (crypto) pass `'regular'`
+  outright, having no relay to wait for.
+- **Derived at render, never stored on the pane.** It depends on the wall clock, so
+  a stored copy would itself go stale. The legend carries a 30 s interval of its own
+  for the same reason: every other path into it is data-driven, and a genuine outage
+  produces no candle and no session event, which is exactly when the chip must
+  appear. It deliberately does not ride the chart's countdown, which lives in the
+  canvas animation frame and stops when the pane is not visible.
+
+Scope is the instrument legend. Watchlist rows are untouched on purpose: they read
+the quote plane, which stayed *correct* throughout that bug — the report was the two
+planes disagreeing — so marking them would invert the signal. Spec in
+`design/DESIGN.md` → "Market session" (`session-delayed`); covered by
+`tests/candle-series.test.mts` and `tests/e2e/pane-delayed.spec.ts`.
 
 ## Price Tick Flash
 
