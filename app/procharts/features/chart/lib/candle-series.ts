@@ -263,9 +263,10 @@ export interface PaneFreshnessInput {
  * horizon at all -- cannot fool, and which keeps meaning the same thing when the feed
  * degrades. `pane.candlesConfirmed` answers a different question ("does this feed have
  * authority right now"), is cleared the moment a socket drops, and is already spoken for as
- * the gate on candle alerts; the HTTP `x-candle-confirmed` header is a third thing again and
- * is false for every actively-charted symbol, because `staleSnapshotResponse` hard-codes it
- * so while the relay polls faster than `SNAPSHOT_IMMEDIATE_MAX_AGE_MS`.
+ * the gate on candle alerts; the HTTP `x-candle-confirmed` header is a third thing again,
+ * false on the cache-first read a pane opens with -- `staleSnapshotResponse` hard-codes it so
+ * while the relay polls faster than `SNAPSHOT_IMMEDIATE_MAX_AGE_MS` -- but `true` on the
+ * `confirm=true` repair that same pane sends, so it is not stuck either way.
  *
  * Everything below is a guard against the chip lighting when nothing is wrong, because a
  * badge that lights routinely is read as decoration within a day:
