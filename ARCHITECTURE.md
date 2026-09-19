@@ -1881,7 +1881,16 @@ withdraw the claim, each of them evidence from this request rather than a policy
 older than the bound, a window that does not cover the requested limit (an undersized
 `partial=true` bootstrap; a covered one is confirmed like any other), and a refresh that resolved before the cache did without coming back fresh.
 `confirm=true` is unaffected -- it never reaches this branch -- so the deploy gate's
-`X-Candle-Confirmed: true` probe still proves a live lake round trip. A pane's `openingLoad` adds an
+`X-Candle-Confirmed: true` probe still proves a live lake round trip.
+
+Read `X-Candle-Cache: stale` as provenance, not as a verdict on the data: it says the bytes came
+from the envelope rather than this request's lake read. A pane is what stays visibly unconfirmed
+when it is incomplete or unreconciled, and that is the sense the paragraph below uses. Note also
+that the confirmation this branch forwards inherits whatever the lake's `fresh` is worth --
+`docs/findings-delisted-symbols-confirmed-fresh.md` shows `fresh` scores an upstream that returned
+no rows at all, so a delisted symbol's months-old tail is reported confirmed by every path here.
+That defect predates this branch and is fixed upstream in the parse/gapfill scoring, not in the
+route. A pane's `openingLoad` adds an
 explicit `partial=true` contract through `/api/stocks` to the lake. If Redis has any canonical rows,
 the route may paint that undersized window immediately; if only Postgres has rows, the lake returns
 its initial read before filling a missing head or tail. Both paths remain degraded and unconfirmed
@@ -2122,11 +2131,21 @@ reason to bypass the canonical lake.
   `(venue, symbol, interval, time)` key on every response. The resulting flat,
   zero-volume rows displaced real history and fed false samples into price,
   volume, indicators, alerts, scans, backtests, exports, and MCP tools. The
-  Yahoo adapter now removes only the terminal intraday row that exactly matches
-  `regularMarketTime` and has flat OHLC with `volume === 0`.
-  Daily and calendar intervals are excluded because their live-period contracts
-  differ, and real flat/no-volume candles without the metadata match remain
-  valid. For legacy rows, every persisted-candle database selector learns every
+  Yahoo adapter now removes only the terminal row that exactly matches
+  `regularMarketTime` and has flat OHLC with `volume === 0`
+  (`omitYahooTerminalLiveQuote`). `1d` applies the same test before
+  `realignYahooDailyLiveQuote`, which would otherwise re-key such a row onto the
+  session open, where it is indistinguishable from a session that did not trade.
+  Yahoo's `1d` endpoint is not observed to emit that row — probed 2026-09-19, the
+  `30m` terminal quote is flat and empty on SPY, NVDA, SMCI and STRL while every
+  `1d` terminal row carries real volume — so on daily this closes a laundering
+  path rather than fixing an observed payload. Calendar intervals keep their own
+  collapse, and real flat/no-volume candles without the metadata match remain
+  valid: a session that did not trade is published exactly that way, keyed at the
+  session open. Sampled 2026-09-19, 86 of 297 US symbols held such rows (7,266 of
+  them, SUMAU/XCBEU/HCHL/RAC in consecutive runs), and all 520 of the recent ones
+  stored in production matched Yahoo's own daily history, so no repair pass may
+  delete them. For legacy rows, every persisted-candle database selector learns every
   phase represented by non-flat Yahoo/legacy rows in the full series. This
   preserves non-US and split sessions as well as Yahoo's 09:30-anchored hourly
   bars. It excludes only flat, zero-volume Yahoo/legacy rows outside all of those
@@ -8607,3 +8626,31 @@ sweep since: `scannerVolumeLevelSnapshotValues` (`f59adf4`) and `scannerVolumeZo
 (`a3187df`), both landing after that constant was set. A sweep now takes longer than the figure the
 five minutes was chosen against, so that window deserves the same re-derivation this one got.
 Nothing was changed for it here.
+
+
+## Project verification skills
+
+The shared project skills live in `.agents/skills/`. Repository-relative directory
+symlinks in `.claude/skills/` and `.cursor/skills/` expose the same files to Claude Code
+and Cursor; Codex discovers `.agents/skills/` directly. Only these two Claude skill
+links are allowed through `.gitignore`; personal Claude settings remain ignored.
+
+`create-verification-skill` preserves Cursor pstack's generator and feature-map examples
+byte for byte, with pinned provenance in its `ORIGIN.md`. Its separate Codex metadata
+preserves explicit invocation without rewriting the upstream frontmatter.
+`verify-procharting` owns the project launch instructions, a four-area feature map, and
+a documentation smoke helper that uses the app's Playwright dependency and Chromium
+DevTools Protocol. The feature map covers chart/symbol selection, watchlists, scanner,
+and documentation; it is a seed map, not exhaustive product coverage.
+
+The app is outside the root pnpm workspace and installs from
+`app/procharts/package-lock.json` with `npm ci --prefix app/procharts`. Existing suites
+use `app/procharts/playwright.config.ts`, local test authentication, port 3100, and
+`.next-e2e`. The standalone docs smoke uses the same port with `.next-verification`,
+no account, and a disposable browser context. These modes run sequentially. Network
+mocks belong to each spec; there is no global promise that all providers are mocked.
+
+The smoke records actions, ARIA transcripts, theme persistence, and Console/Network
+diagnostics under `.cache/verification/`. Images are inspected then removed, preserving
+textual evidence and the task review in accordance with the project's cleanup rule.
+The original generator's separate maintenance skill is linked but not installed.

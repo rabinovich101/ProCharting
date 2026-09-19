@@ -136,11 +136,17 @@ const candleHeaders = ({
 });
 
 /**
- * Does the lake's own confirmation still reach the interval this window is forming?
+ * Is the lake's own confirmation of these rows still recent?
  *
- * `confirmedAt` is the last time a fresh lake read wrote these rows. For any symbol with an
- * open chart the SSE relay rewrites it every `STOCK_STREAM_POLL_MS`, so a confirmation this
- * recent is the ordinary state rather than a lucky one.
+ * `confirmedAt` is the last time a lake read scored `fresh` wrote them. For any symbol with
+ * an open chart the SSE relay rewrites it every `STOCK_STREAM_POLL_MS`, so a confirmation
+ * this recent is the ordinary state rather than a lucky one.
+ *
+ * This bounds the confirmation's AGE, not its worth. `fresh` is the lake's word for "the
+ * refresh completed", never "the tail advanced" -- an upstream that answers with an empty
+ * chart scores `fresh` too, which is how a delisted symbol's months-old tail is served
+ * confirmed. See `docs/findings-delisted-symbols-confirmed-fresh.md`; the fix belongs
+ * upstream in the parse/gapfill scoring, not here.
  */
 const snapshotConfirmationIsCurrent = (snapshot: StockCandleSnapshotEnvelope): boolean =>
   snapshot.confirmedAt !== null &&
@@ -338,12 +344,14 @@ export async function GET(request: Request) {
     cachedSnapshot &&
     (cachedSnapshot.coverageLimit >= limit || partialBootstrapRequested)
   ) {
-    // A cached canonical window is displayable immediately; the lake/SSE tail that last
-    // refreshed it is what says whether it is also live.
+    // A cached canonical window is displayable immediately, and the lake/SSE tail that last
+    // refreshed it is the only thing that speaks to whether it is current.
     if (snapshotConfirmationIsCurrent(cachedSnapshot)) {
       // Report that confirmation instead of denying it. Nothing in this request contradicts
       // it, and a branch that always answered `false` could never mean anything else: the
       // relay's ten-second poll keeps every charted symbol inside this window permanently.
+      // The claim is only ever as strong as the lake's `fresh` -- see
+      // `snapshotConfirmationIsCurrent` above for what that word does and does not cover.
       //
       // Coverage is the other half of the claim. A `partial=true` bootstrap reaches here with
       // an undersized window -- its rows are confirmed, but the series is not, and an

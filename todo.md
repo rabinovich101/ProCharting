@@ -1,3 +1,32 @@
+# Project verification skill (2026-09-19)
+
+## Checklist
+
+- [x] Read the Cursor generator, scan its files, and preserve its wording byte for byte.
+- [x] Inspect project launch commands, authentication fixtures, browser tests, and user entry points.
+- [x] Add shared Codex, Claude Code, and Cursor skill discovery and project instructions.
+- [x] Create the verification skill and feature map using the existing Playwright harness.
+- [x] Execute launch, doctor, one mapped feature, DevTools inspection, and cleanup.
+- [x] Validate skill files and links, record evidence, and update architecture and review.
+- [x] Commit and push; PR #459 is mergeable and its required CI check passed.
+- [x] Clean task-created browser images, build output, and processes.
+- [ ] Wait for PR #459 to merge, then synchronize the main checkout and remove the task worktree.
+
+## Review
+
+Added `verify-procharting`, its four feature guides and executable documentation smoke,
+plus the unchanged Cursor generator. Codex reads the shared `.agents/skills` source;
+Claude Code and Cursor use tracked relative directory links. Appended usage instructions
+without changing existing words.
+
+The smoke passed all four user actions and theme persistence with zero Console/DevTools
+failures. The existing mobile documentation test passed. Desktop search remains blocked
+by missing Pagefind assets and the pre-existing unused-import lint error in
+`app/procharts/lib/indicators.ts:152`; no unrelated code was changed.
+
+See `docs/verification/verification-skill-proof.md` for commands, observations, limits,
+source-integrity checks, and cleanup. PR #459 is open; merge follow-up remains above.
+
 # Auto Trend Lines: a channel keeps both rails, and a broken line must have been drawable (2026-09-14)
 
 ## Ask
@@ -10013,6 +10042,109 @@ carries a 2.5s deadline of its own so that fires first, with a test that answers
 `429 retry-after: 30` and asserts the settled rows survive inside the budget. A caller that
 genuinely aborted still gets its abort.
 
+# 2026-09-19 — FONR / CCRN / ZEUS: why a stale tail is served `confirmed: true`
+
+Investigation only, no code change. Full write-up: `docs/findings-delisted-symbols-confirmed-fresh.md`.
+
+- [x] Verify the premise. All three are **delisted**, not "currently-trading": ZEUS (Ryerson merger,
+      2026-02-13), FONR (take-private, 2026-06-03), CCRN (Knox Lane @ $13.25, Q3 2026). Each series
+      stops on exactly its delisting date. TradingView `america/scan` returns 0 rows for all three,
+      1 for AAPL.
+- [x] Rule out `symbol_directory`. Not implicated — the prune correctly drops symbols the upstream
+      US universe no longer carries. The sweep probed `/api/stocks/search`, which is Yahoo-only and
+      never reads the directory.
+- [x] Root-cause `confirmed: true`. `parseYahooCandles` turns three delisted-shaped Yahoo responses
+      — including an explicit "No data found, symbol may be delisted" — into `return []` instead of
+      an error. Proven by running the parser. An empty-but-fulfilled fetch leaves `failed === 0`, so
+      `gapfill.ts:502` yields `fresh`, and `route.ts:156` sets `confirmed = true`. Nothing compares
+      the tail timestamp to the session that should exist. Affects any live symbol whose upstream
+      returns an empty chart, not just delisted ones.
+- [x] Found a **second, independent** path to `fresh`: when the tail refresh lease is held by a
+      concurrent request, `gapfill.ts:300-363` returns 0 rows *fulfilled*, so a request that did no
+      upstream work at all is also reported `confirmed: true`.
+- [x] Explained why nothing repairs these rows: the sweep iterates the checked-in
+      `services/market-data/symbols/us-stocks.txt` (12,691 symbols, one commit, unmaintained), and
+      all three are absent from it — as is RYI, ZEUS's acquirer. Not the directory.
+- [x] Two data artifacts, both **pre-fix debris** rather than live leaks: CCRN's duplicate
+      2026-07-20 bar (the `realignYahooDailyLiveQuote` guard landed 2026-09-02, six weeks later);
+      ZEUS's flat `V=0` row on its delisting date (Yahoo's own placeholder that ingest accepted;
+      the intraday-only guard landed 2026-08-27).
+- [ ] Fix: give "upstream says no data" its own state through parse → gapfill → route, so a
+      delisted symbol's complete history is not branded stale and a live symbol's empty tail is not
+      branded confirmed. Not implemented — scope was diagnosis.
+
+# 2026-09-19 — Market data: a flat zero-volume daily row keyed at the quote clock
+
+Follow-up to #454. `omitYahooIntradayLiveQuote` returns early for any non-intraday interval, so
+the daily fork had no equivalent test. `realignYahooDailyLiveQuote` handles a different defect and
+deliberately moves rather than drops, so a flat zero-volume daily row could reach `market_candles`.
+
+## Checklist
+
+- [x] Reproduce the reported SMLR tail through the production API
+- [x] Establish whether the read path forward-fills (it does not — the rows are in `market_candles`)
+- [x] Measure how common flat zero-volume daily rows are, and whether they are legitimate
+- [x] Determine empirically whether Yahoo's `1d` endpoint emits the intraday quote signature
+- [x] Add the guard on the daily fork, ahead of realignment
+- [x] Decide the repair-pass question on evidence
+- [x] Tests in `services/market-data/tests/stocks-upstream.test.mts`
+- [x] ARCHITECTURE.md
+
+## Review
+
+**The shape is overwhelmingly legitimate, and that is the main finding.** Swept 300 US symbols
+through `/api/stocks?interval=1d`: 86 carried flat zero-volume daily rows, 7,266 rows in total,
+7,255 of them interior to a continuing series. Yahoo publishes a session that did not trade exactly
+that way — flat at the last price, `volume === 0`, keyed at the session open. Verified directly
+against Yahoo for SUMAU, XCBEU, HCHL, RAC and CRACU, which carry consecutive runs of them; CRACU's
+own Yahoo history holds 149. Of the production rows recent enough to sit inside Yahoo's current
+coverage, 520 of 520 matched Yahoo's history exactly. A blanket drop, at ingest or in a repair,
+would delete real history at scale.
+
+**Yahoo's `1d` endpoint does not emit the intraday quote signature.** Probed 12 symbols on
+2026-09-19: the `30m` terminal row is flat with `volume === 0` at `regularMarketTime` on SPY, NVDA,
+SMCI, STRL, CRACU, ALPXW and KYIVW — the intraday guard fires on all seven right now — while no
+`1d` terminal row is. Where Yahoo has no settled daily history it returns a window rollup at
+`regularMarketTime` carrying real aggregate volume (ALPXW 13,698; KYIVW 4,121; POLEW 20,540;
+ARQQW 847,997), and where the window holds no trades at all it returns no rows rather than an empty
+one.
+
+**The guard was still added, for what realignment would do with such a row.** `parseYahooCandles`
+now applies `omitYahooTerminalLiveQuote` on the `1d` fork before `realignYahooDailyLiveQuote`. The
+test is the same conjunction as intraday — flat, `volume === 0`, key equal to `regularMarketTime` —
+and the body is now shared rather than copied. Without it, realignment would re-key a quote
+observation onto the session open, which is the one irreversible outcome: at that key it is
+identical to the untraded sessions above, and no later pass can tell them apart. Dropping the row
+also hands the day back to `recoverFormingDailyCandle`, which the re-keyed row would have
+suppressed. On daily this closes a laundering path; it is not a fix for an observed daily payload,
+and the code says so.
+
+**No repair pass, and the reported SMLR row is not an artifact.** A persisted flat zero-volume row
+at the session open carries no local signal distinguishing a quote from an untraded session —
+`source_provider` is `yahoo` for both, and the key is canonical for both. Re-asking Yahoo is the
+only discriminator, and it fails exactly where it would be needed: SMLR is delisted and returns
+`Not Found`. The artifact also self-heals for anything that trades, because the real bar restates
+the same primary key; it can only survive where Yahoo has no bar to verify against. On SMLR's row
+specifically: it is keyed at `2026-01-16T14:30:00Z`, the EST session open. `realignYahooDailyLiveQuote`
+landed 2026-09-02 and cannot have placed it there, and `repair-daily-candles.ts` cannot either — its
+re-key branch requires a canonical row on both sides (`if (!before || !after) continue;`) and this
+row is terminal. That leaves Yahoo having published it, i.e. a session in which SMLR did not trade
+before its delisting. It is the same shape as the 7,255 interior rows, and it should stay.
+
+**Not verified in a browser.** The guard does not fire on any payload Yahoo currently serves, so
+there is nothing for Playwright or devtools to observe; the evidence here is the upstream probes
+and the unit tests instead.
+
+## Tests
+
+Nine added to `stocks-upstream.test.mts` (76 pass in that file). The drop cases are the smaller
+half; the ones that matter pin what must survive — flat on real volume, zero volume but not flat,
+an untraded session at the session open with the quote clock elsewhere, and absent or malformed
+metadata failing open. One covers a quote clock landing exactly on the session open (FACTW's
+metadata did on 2026-09-18), and one asserts the forming-bar rebuild runs again once the quote row
+is dropped. The 13 file-level failures in `npm test` are `Cannot find package 'pg'` in unrelated
+suites — this worktree has no `services/market-data/node_modules`.
+
 # 2026-09-19 — `/api/stocks` tells a charted symbol its own live data is unconfirmed
 
 ## Problem
@@ -10133,3 +10265,35 @@ policy:
   locally; CI covers the rest.
 - Not done here: there is still no visible "unconfirmed" affordance on the chart. The flag can now
   carry one; building it is its own change.
+
+### Follow-up, same day: merging #455's diagnosis, and what it says about this change
+`origin/main` moved three times while this branch was open (#455 cc9930d, #456 0bf6c14, #459
+ba95e1d). Only `todo.md` conflicted, twice, and only positionally — both sides append dated
+entries. Resolved by keeping main's entries in place and appending this branch's after them;
+verified line-by-line rather than by eye, which matters because main's side was **not** a pure
+append (#459 prepended 29 lines at the top of the file, and a rebuild-from-base resolution would
+have silently dropped them). `ARCHITECTURE.md` auto-merged cleanly: #456's hunk is in the
+flat-zero-volume-row section, ~240 lines from this branch's.
+
+**#455 is about the same flag, and it constrains what this change may claim.** Its diagnosis:
+`fresh` is the lake's word for "the refresh call did not throw", never "the tail advanced", so an
+upstream returning an empty chart — a delisted symbol, a throttle, a held lease — is also scored
+`fresh`. Every `confirmed: true` in this route inherits that.
+
+Measured against this branch rather than argued: for a FONR-shaped symbol (lake answers `fresh`
+over a months-old tail) exactly **one** request shape changes answer — a repeat request inside 30s
+with no `confirm` and no `partial`, whose cache read wins the opening race. It read
+`false`/`degraded` before and reads `true`/`fresh` now. Cold requests, `confirm=true` requests and
+post-30s requests were already `true` on both sides, so this widens the *reach* of #455's defect
+without adding a new kind of wrongness — and the shape it widens into is the chart's steady state,
+because the relay renews `confirmedAt` every 10s using the same predicate.
+
+Not fixed here, deliberately. The fix is #455's own recommendation — give "upstream says no data"
+its own state through parse → gapfill → route — and #455 warns that any recency gate must not
+treat a delisted symbol's complete series as a failure. Building that inside this route would
+duplicate a fix that belongs upstream and would be the wrong place to get that subtlety right.
+What changed instead is the prose: `snapshotConfirmationIsCurrent`'s doc now states that it bounds
+the confirmation's age and not its worth, the branch comment points at it, and `ARCHITECTURE.md`
+records that the confirmation is only as strong as the lake's `fresh` and cross-references the
+findings doc. `docs/findings-delisted-symbols-confirmed-fresh.md`'s citation of `route.ts:156` was
+updated — this branch moves that expression to line 183.
