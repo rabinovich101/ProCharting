@@ -10700,3 +10700,11 @@ stays dark. That is the user having opted out of watching live, not a healthy pa
 And the *wiring* itself — that `ChartWorkspace` passes `replayTruncated` rather than `replay !== null`
 — has no automated test, because it lives inside a 15k-line component; the shared predicate is what
 guards it.
+
+**E2E added, and it is the only test that can see the wiring.** `isReplayTruncating`'s two callers
+are both inside ChartWorkspace, so a unit test cannot tell "the toolbar is open" from "the series is
+cut". `pane-delayed.spec.ts` now opens replay on a stale STRL pane and asserts the chip is still lit
+while the picker is armed, dark once a start point is placed, and lit again after leaving. Both
+wirings fail it: `replayTruncated={replay !== null}` fails the armed-replay assertion, and
+`replayTruncated={false}` — defect 3 itself — fails the placed-cursor one with the chip lit
+(`Expected: 0, Received: 1`). 6/6 green restored.
