@@ -1871,8 +1871,30 @@ a close; it stays gated on `candlesConfirmed`, so cached display data cannot fir
 Stock/index current-tail HTTP uses a separate server snapshot envelope with the same policy identity.
 Only successfully parsed lake output can enter its bounded L1/Redis cache, retained for seven days.
 The route starts Redis lookup and the shared lake refresh together. A sufficiently covered snapshot
-under 30 seconds old returns immediately with `X-Candle-Cache: stale` and `X-Candle-Confirmed: false`,
-while Next `after()` keeps the already-started canonical refresh alive. A pane's `openingLoad` adds an
+whose confirmation is under 30 seconds old returns immediately with `X-Candle-Cache: stale` --
+served from the envelope rather than this request's lake read -- and `X-Candle-Confirmed: true`,
+while Next `after()` keeps the already-started canonical refresh alive. That confirmation is the
+lake's own and is reported rather than denied: the SSE relay writes each canonical tail back
+through `mergeTail({ confirmed: true })` every `STOCK_STREAM_POLL_MS`, so every charted symbol sits
+inside that window continuously and a constant `false` here could not mean anything. Three things
+withdraw the claim, each of them evidence from this request rather than a policy: a confirmation
+older than the bound, a window that does not cover the requested limit (an undersized
+`partial=true` bootstrap; a covered one is confirmed like any other), and a refresh that resolved before the cache did without coming back fresh.
+`confirm=true` is unaffected -- it never reaches this branch -- so the deploy gate's
+`X-Candle-Confirmed: true` probe still proves a live lake round trip.
+
+Read `X-Candle-Cache: stale` as provenance, not as a verdict on the data: it says the bytes came
+from the envelope rather than this request's lake read. A pane is what stays visibly unconfirmed
+when it is incomplete or unreconciled, and that is the sense the paragraph below uses. Note also
+that the confirmation forwarded here is worth exactly what the lake's `fresh` is worth. An upstream
+that returned no rows at all now scores `fresh-unverified`, which the lake collapses onto `fresh`
+for `x-market-data-refresh` while emitting the true state on `x-market-data-tail-state` -- a header
+this route does not read yet -- so a delisted symbol's complete-but-ended series still arrives
+confirmed. `docs/findings-delisted-symbols-confirmed-fresh.md` argues that is the correct answer
+for such a series, and that withholding confirmation would be the regression: it disables alert
+evaluation, suppresses the IndexedDB write and pins the pane degraded. The open half is the live
+symbol whose upstream went transiently dark, which is indistinguishable from a delisted one without
+`symbol_directory` -- app-side follow-up, not a recency test in this route. A pane's `openingLoad` adds an
 explicit `partial=true` contract through `/api/stocks` to the lake. If Redis has any canonical rows,
 the route may paint that undersized window immediately; if only Postgres has rows, the lake returns
 its initial read before filling a missing head or tail. Both paths remain degraded and unconfirmed

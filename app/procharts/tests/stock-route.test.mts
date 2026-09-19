@@ -213,13 +213,68 @@ test('current bootstrap paints a canonical snapshot without waiting for revalida
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), [[1_787_319_000_000, 597, 597, 515, 559, 448_400]]);
   assert.equal(response.headers.get('x-candle-cache'), 'stale');
-  assert.equal(response.headers.get('x-candle-confirmed'), 'false');
+  // Served from the envelope rather than this request's lake read -- but the lake confirmed
+  // these rows moments ago, and that is what the response reports.
+  assert.equal(response.headers.get('x-candle-confirmed'), 'true');
+  assert.equal(response.headers.get('x-market-data-refresh'), 'fresh');
   assert.ok(Number(response.headers.get('x-candle-age-ms')) >= 0);
+  assert.ok(
+    Number(response.headers.get('x-candle-confirmed-age-ms')) <= 30_000,
+    'the reported confirmation must sit inside the window that let this window answer',
+  );
   assert.equal(requestedUrls.length, 1, 'a shared background lake refresh still starts');
 
   releaseRefresh(new Response(JSON.stringify({ error: 'unavailable' }), { status: 503 }));
   await refreshResponse;
   await new Promise((resolve) => setImmediate(resolve));
+});
+
+test('a relay poll renews the confirmation the response reports', async () => {
+  // Production's ordinary state, not an edge case. The SSE relay writes the lake's canonical
+  // tail back through `mergeTail({ confirmed: true })` every `STOCK_STREAM_POLL_MS`, so a
+  // charted symbol's snapshot is never 30 seconds old and this route never waits for its own
+  // refresh. Measured against production on 2026-09-17 (STRL, five reads over four minutes):
+  // every one answered `confirmed=false` while its body carried today's advancing bar.
+  requestedUrls.length = 0;
+  lakeStatus = 200;
+  const url = 'https://app.example.test/api/stocks?symbol=RELAY&interval=1d&limit=100';
+  const seeded = await GET(new Request(url));
+  assert.equal(seeded.headers.get('x-candle-confirmed'), 'true');
+  await new Promise((resolve) => setImmediate(resolve));
+
+  let releaseRefresh!: (response: Response) => void;
+  pendingLakeResponse = new Promise<Response>((resolve) => {
+    releaseRefresh = resolve;
+  });
+  try {
+    // One relay poll, revising the bar the bootstrap stored.
+    const revised = [1_787_319_000_000, 597, 601, 515, 560.4, 449_100];
+    const merged = await stockCandleSnapshotStore.mergeTail(
+      createStockCandleSnapshotIdentity({ venue: 'stocks', symbol: 'RELAY', interval: '1d' }),
+      [revised],
+      { confirmed: true, coverageLimit: 100 },
+    );
+    assert.ok(merged);
+    assert.equal(merged.confirmedAt, merged.storedAt, 'a confirmed relay merge renews confirmedAt');
+
+    requestedUrls.length = 0;
+    const response = await GET(new Request(url));
+    assert.equal(response.status, 200);
+    // The relay's row, not the bootstrap's: what the response reports confirmed is exactly
+    // what the relay last wrote.
+    assert.deepEqual(await response.json(), [revised]);
+    assert.equal(response.headers.get('x-candle-cache'), 'stale');
+    assert.equal(response.headers.get('x-candle-confirmed'), 'true');
+    assert.equal(response.headers.get('x-market-data-refresh'), 'fresh');
+    assert.ok(
+      Number(response.headers.get('x-candle-confirmed-age-ms')) <= 30_000,
+      'the reported confirmation must sit inside the window that let this window answer',
+    );
+    assert.equal(requestedUrls.length, 1, 'the shared background refresh still starts');
+  } finally {
+    releaseRefresh(new Response(JSON.stringify({ error: 'unavailable' }), { status: 503 }));
+    await new Promise((resolve) => setImmediate(resolve));
+  }
 });
 
 test('confirm=true waits for lake confirmation and degrades to the prior snapshot', async () => {
@@ -259,7 +314,14 @@ test('confirm=true waits for lake confirmation and degrades to the prior snapsho
   const degraded = await GET(new Request(`${baseUrl}&confirm=true`));
   assert.equal(degraded.status, 200);
   assert.equal(degraded.headers.get('x-candle-cache'), 'stale');
-  assert.equal(degraded.headers.get('x-candle-confirmed'), 'false');
+  // This snapshot was confirmed seconds earlier, and a request that asked the lake and was
+  // refused holds newer evidence than that confirmation. Asking outranks remembering.
+  assert.equal(
+    degraded.headers.get('x-candle-confirmed'),
+    'false',
+    'a refused confirmation cannot be answered from a recent one',
+  );
+  assert.equal(degraded.headers.get('x-market-data-refresh'), 'degraded');
   lakeStatus = 200;
 });
 
@@ -351,7 +413,11 @@ test('partial=true paints an undersized snapshot while its lake refresh continue
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), [[1_787_319_000_000, 597, 597, 515, 559, 448_400]]);
     assert.equal(response.headers.get('x-candle-cache'), 'stale');
-    assert.equal(response.headers.get('x-candle-confirmed'), 'false');
+    assert.equal(
+      response.headers.get('x-candle-confirmed'),
+      'false',
+      'one confirmed bar does not confirm a thousand-bar series',
+    );
     assert.equal(requestedUrls.length, 1, 'partial paint still starts the shared lake refresh');
     assert.equal(new URL(requestedUrls[0]!).searchParams.get('partial'), 'true');
   } finally {
@@ -476,11 +542,53 @@ test('an empty fresh response tombstones an older fallback without changing the 
       new Request('https://app.example.test/api/stocks?symbol=EMPTY&interval=1d&limit=200'),
     );
     assert.equal(laterOutage.status, 200);
-    assert.equal(laterOutage.headers.get('x-candle-confirmed'), 'false');
+    // The tombstone is the subject here, and it survives: an empty array, not the row the
+    // bootstrap stored. It reports confirmed because the lake emptied this series moments
+    // ago and this read answered from the L1 hit before the outage could be observed --
+    // `COVFAIL` above covers the outage that the request does see.
+    assert.equal(laterOutage.headers.get('x-candle-confirmed'), 'true');
     assert.deepEqual(await laterOutage.json(), []);
   } finally {
     lakeStatus = 200;
     lakeCandles = [[1_787_319_000_000, 597, 597, 515, 559, 448_400]];
+  }
+});
+
+test('a refresh that fails before the cache answers overrides the standing confirmation', async () => {
+  // The other order of the opening race. When this request has already watched the lake
+  // fail, that is newer than any confirmation the snapshot carries, however recent.
+  requestedUrls.length = 0;
+  lakeStatus = 200;
+  const url = 'https://app.example.test/api/stocks?symbol=RACE&interval=1d&limit=100';
+  await GET(new Request(url));
+  await new Promise((resolve) => setImmediate(resolve));
+  const seeded = await stockCandleSnapshotStore.get(
+    createStockCandleSnapshotIdentity({ venue: 'stocks', symbol: 'RACE', interval: '1d' }),
+  );
+  assert.ok(seeded);
+  assert.ok(seeded.confirmedAt !== null);
+
+  lakeStatus = 503;
+  // A slow Redis read behind a lake that refuses immediately: the refresh resolves first.
+  const snapshotRead = mock.method(stockCandleSnapshotStore, 'get', async () => {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    return { ...seeded, storedAt: Date.now(), confirmedAt: Date.now() };
+  });
+  try {
+    const response = await GET(new Request(url));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), seeded.candles);
+    assert.equal(response.headers.get('x-candle-cache'), 'stale');
+    assert.equal(
+      response.headers.get('x-candle-confirmed'),
+      'false',
+      'an observed lake failure outranks a confirmation made in the same millisecond',
+    );
+    assert.equal(response.headers.get('x-market-data-refresh'), 'degraded');
+  } finally {
+    snapshotRead.mock.restore();
+    lakeStatus = 200;
+    await new Promise((resolve) => setImmediate(resolve));
   }
 });
 
