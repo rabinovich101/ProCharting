@@ -1,0 +1,28 @@
+# ProCharting verification map
+
+Read this index before choosing proof. These four feature areas seed the map; they are
+not a claim that every ProCharting feature is covered.
+
+## Preconditions and conventions
+
+- Follow the skill's Launch and Doctor instructions. One run owns port 3100 at a time.
+- Use a fresh browser context and the selected spec's own network and account fixtures.
+- Prefer roles and accessible names from the existing tests. Read the spec before changing it.
+- Drive every entry point affected by the task, record its feature ID, and pair each action
+  with the visible result and any persistence or export assertion.
+- Inspect Console and Network evidence. Record unreachable paths and missing prerequisites;
+  a mocked or skipped path is not verified by a different successful path.
+- Preserve textual proof and clean task-created raw artifacts as described in the skill.
+
+## Features
+
+| Feature | User entry points | Existing harness |
+| --- | --- | --- |
+| [Chart and symbol selection](chart.md) | `/`, `/?symbol=...`, Symbol search | `deep-link-symbol.spec.ts`, `stock-symbols.spec.ts` |
+| [Watchlists](watchlists.md) | Chart right panel, Add symbol, row remove control | `watchlist-add-symbol.spec.ts`, `watchlist-layout-persistence.spec.ts`, account-sync suites |
+| [Scanner](scanner.md) | Screeners rail button, `/scanner`, saved presets | `scanner.spec.ts` |
+| [Documentation](documentation.md) | Backtester documentation link, `/docs`, desktop sidebar, mobile Menu | `docs.spec.ts`, `docs-smoke.mjs` |
+
+Native mobile, chart drawings and indicators, alerts, replay, custom strategies,
+backtesting, admin, and MCP/service operations have additional tests elsewhere in the repo.
+Add a feature file when a task needs their reusable user-flow verification.

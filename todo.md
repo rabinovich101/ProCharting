@@ -1,3 +1,30 @@
+# Project verification skill (2026-09-19)
+
+## Checklist
+
+- [x] Read the Cursor generator, scan its files, and preserve its wording byte for byte.
+- [x] Inspect project launch commands, authentication fixtures, browser tests, and user entry points.
+- [x] Add shared Codex, Claude Code, and Cursor skill discovery and project instructions.
+- [x] Create the verification skill and feature map using the existing Playwright harness.
+- [x] Execute launch, doctor, one mapped feature, DevTools inspection, and cleanup.
+- [x] Validate skill files and links, record evidence, and update architecture and review.
+- [ ] Commit, push, check merge status, and clean task-created artifacts.
+
+## Review
+
+Added `verify-procharting`, its four feature guides and executable documentation smoke,
+plus the unchanged Cursor generator. Codex reads the shared `.agents/skills` source;
+Claude Code and Cursor use tracked relative directory links. Appended usage instructions
+without changing existing words.
+
+The smoke passed all four user actions and theme persistence with zero Console/DevTools
+failures. The existing mobile documentation test passed. Desktop search remains blocked
+by missing Pagefind assets and the pre-existing unused-import lint error in
+`app/procharts/lib/indicators.ts:152`; no unrelated code was changed.
+
+See `docs/verification/verification-skill-proof.md` for commands, observations, limits,
+source-integrity checks, and cleanup. Commit/push and merge follow-up remain below.
+
 # Auto Trend Lines: a channel keeps both rails, and a broken line must have been drawable (2026-09-14)
 
 ## Ask

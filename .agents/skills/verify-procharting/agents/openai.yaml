@@ -1,0 +1,4 @@
+interface:
+  display_name: "Verify ProCharting"
+  short_description: "Prove ProCharting user flows with browser evidence"
+  default_prompt: "Use $verify-procharting to verify the changed user flow and record browser evidence."
