@@ -10760,3 +10760,46 @@ Tests: `candle-series` 23/23, 5/5 mutations caught, `pane-delayed` e2e 4/4, `tsc
 review was still running. CI green was never evidence about this change — the suite had no 4h, no
 expression, no replay and no multi-timeframe coverage. Wait for the review that was commissioned, or
 do not commission it.
+
+# 2026-09-19 — Delayed chip: defect 3 (replay) verified, and the over-suppression it left
+
+Adversarial re-review of b9128d7's third fix: does `replayActive` actually close "replay lit the
+chip permanently on every pane"?
+
+**It does, and structurally rather than by luck.** Truncation is derived, never stored: `displayPanes`
+is a `useMemo` over `(chartPanes, replay, replaySubBars)`, and nothing writes a truncated array back.
+Checked every route by which one could: the four `persistCanonicalPaneSnapshot` callers all pass
+network candles, `cloneChartPaneState` and `restorePaneHistoryState` both source from the functional
+updater's live `chartPanes`, and the two `paneStatesRef.current[...].candles` reads are drawing
+hit-tests. So a pane can never hold replay-truncated candles while `replay` is already null — not on
+leaving replay, not on a layout restore. A saved replay is a localStorage cursor, and the only thing
+that consumes it is `openReplay`, which sets `replay` non-null in the same call. There is exactly one
+`InstrumentLegend` render site (`renderInstrumentLegend`, via `PaneOverlays`, no memo boundary), so
+no second legend can miss the prop.
+
+**But the flag was wider than the thing it stands for**, and the miss is the other half of the design
+constraint. `replay !== null` is true in two states where `displayPanes === chartPanes` — armed with
+no cursor, and while a start point is being picked — so the chip was suppressed on a pane painting
+*live* candles. `createReplayState()` opens in exactly that state, and a trader can sit in it. A
+genuinely dead feed showed nothing, which is the failure the chip exists to report:
+
+    dead 1m STOCK:AAPL feed, tail 20 min old, session regular
+      replayTruncated=false -> true      replayTruncated=true -> false
+
+Fixed by naming the predicate once. `isReplayTruncating(replay)` moves next to `getReplayCandles` in
+`lib/replay.ts` — which deliberately cuts by cursor alone and leaves the picking decision to its
+caller, so this is that caller's half made explicit. `ChartWorkspace` derives it once and passes the
+same value to the `displayPanes` guard and to the legend, so the two can never drift. The prop and
+the selector field are renamed `replayActive` -> `replayTruncated`, because a flag that is false
+while replay is open needs a name that says what it means.
+
+Mutation-tested, three ways: dropping `replayTruncated ||` from `isPaneTailStale` fails two
+`candle-series.test.mts` tests; dropping `!replay.picking` from `isReplayTruncating` fails
+`replay.test.mts`; both restored green (23/23 and 1/1). `tsc --noEmit` clean.
+
+**Residual, deliberately left:** inside replay with the cursor at the live edge, `getReplayCandles`
+returns the array unchanged, so `isReplayTruncating` is true over an untruncated series and the chip
+stays dark. That is the user having opted out of watching live, not a healthy pane being misread.
+And the *wiring* itself — that `ChartWorkspace` passes `replayTruncated` rather than `replay !== null`
+— has no automated test, because it lives inside a 15k-line component; the shared predicate is what
+guards it.

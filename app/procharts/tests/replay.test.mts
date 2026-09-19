@@ -8,6 +8,7 @@ import {
   getReplayCandles,
   getReplaySpeedLabel,
   getReplaySubStepCount,
+  isReplayTruncating,
   isSavedReplay,
   REPLAY_SPEEDS,
   type ReplayState,
@@ -67,6 +68,42 @@ assert.equal(series.length, 5, 'the source array is never mutated');
 // Truncating from the right is what keeps index space intact — the bar at index 1 must
 // stay at index 1, or every drawing anchor and view range would shift under replay.
 assert.deepEqual(truncated[1], series[1], 'earlier bars keep their index');
+
+// ---------- is the displayed series actually cut short? ----------
+
+// `isReplayTruncating` is the caller's half of the split asserted above: `getReplayCandles`
+// cuts by cursor alone, and this decides when the caller skips it. `ChartWorkspace` passes
+// the one value to both `displayPanes` and the legend's Delayed chip, so the chip can only
+// be suppressed on a series that is genuinely cut short — suppressing it on a live one
+// would hide a dead feed for as long as the trader leaves the picker armed.
+assert.equal(isReplayTruncating(null), false, 'replay off is not truncating');
+assert.equal(isReplayTruncating(createReplayState()), false, 'an armed replay has no cursor yet');
+assert.equal(
+  isReplayTruncating(replayAt(2 * DAY, { picking: true })),
+  false,
+  'the picker shows the whole series again, so the pane is live'
+);
+assert.equal(isReplayTruncating(replayAt(2 * DAY)), true, 'a placed cursor cuts the series');
+assert.equal(
+  isReplayTruncating(replayAt(2 * DAY, { playing: false })),
+  true,
+  'pausing does not put the future back'
+);
+
+// The picking case is the one `getReplayCandles` cannot speak for — it would happily cut
+// there — so the predicate is load-bearing rather than a restatement of the cut itself.
+assert.equal(
+  getReplayCandles(series, replayAt(2 * DAY, { picking: true }), undefined).length,
+  3,
+  'the cut still happens under picking; only the caller declines it'
+);
+for (const state of [null, createReplayState()]) {
+  assert.equal(
+    getReplayCandles(series, state, undefined),
+    series,
+    'without a cursor there is nothing to cut, by either route'
+  );
+}
 
 // ---------- forming bar ----------
 

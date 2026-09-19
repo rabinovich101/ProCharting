@@ -58,8 +58,12 @@ interface InstrumentLegendProps {
   formatSymbol: (symbol: string) => string;
   formatTimeframeLabel: (timeframe: string) => string;
   stockSessions: Record<string, LegendSessionQuote | undefined>;
-  /** Bar replay truncates each pane's series on purpose; its tail is never news. */
-  replayActive: boolean;
+  /**
+   * Is this pane's series cut short by bar replay? A truncated tail is closed by
+   * construction, so it is never news. Not "is replay open": while the start point is
+   * being picked the pane is painting live candles, and a dead feed there is still news.
+   */
+  replayTruncated: boolean;
   setActivePaneIndex: (paneIndex: number) => void;
   setLegendMenu: (menu: LegendMenuState | null) => void;
 }
@@ -88,7 +92,7 @@ export function InstrumentLegend({
   formatSymbol,
   formatTimeframeLabel,
   stockSessions,
-  replayActive,
+  replayTruncated,
   setActivePaneIndex,
   setLegendMenu,
 }: InstrumentLegendProps) {
@@ -181,7 +185,7 @@ export function InstrumentLegend({
     timeframe: pane.timeframe,
     symbol: pane.symbol,
     session: sessionQuote?.session,
-    replayActive,
+    replayTruncated,
   });
   const showExtendedQuote =
     (session === 'pre' || session === 'post') && sessionQuote?.extendedPrice !== undefined;

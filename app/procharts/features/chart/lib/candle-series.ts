@@ -245,8 +245,12 @@ export interface PaneFreshnessInput {
   symbol: string;
   /** The relay's *reported* session, or undefined when it has not answered. */
   session: 'pre' | 'regular' | 'post' | 'closed' | undefined;
-  /** Bar replay truncates the series on purpose, so its tail is never news. */
-  replayActive?: boolean;
+  /**
+   * Has bar replay cut this series short? A truncated tail is closed by construction.
+   * `isReplayTruncating` is the one place that answers this -- an armed picker is not
+   * truncating anything, and a live pane under it must still be judged.
+   */
+  replayTruncated?: boolean;
   now?: number;
 }
 
@@ -289,10 +293,10 @@ export const isPaneTailStale = ({
   timeframe,
   symbol,
   session,
-  replayActive = false,
+  replayTruncated = false,
   now = Date.now(),
 }: PaneFreshnessInput): boolean => {
-  if (replayActive || candles.length === 0) return false;
+  if (replayTruncated || candles.length === 0) return false;
 
   const venue = getSymbolVenue(symbol);
   const effectiveSession = isYahooFinanceVenue(venue)

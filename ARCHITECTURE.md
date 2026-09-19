@@ -5469,9 +5469,14 @@ the symbol. Its guards are load-bearing rather than defensive:
   never subscribed to the relay yet keeps its legs' equity hours — is never judged at all.
   Reading the allow-list as "not a Yahoo venue" lit the chip every night and all weekend
   on every ratio chart.
-- **Never during bar replay.** Replay truncates each pane's series at the user's cursor,
-  so its tail is closed by construction and says nothing about the feed. Without the guard
-  every replayed pane on every venue showed the chip for the whole replay session.
+- **Never on a replay-truncated series.** Replay cuts each pane's series at the user's
+  cursor, so its tail is closed by construction and says nothing about the feed. Without
+  the guard every replayed pane on every venue showed the chip for the whole replay
+  session. The guard is `isReplayTruncating` (`lib/replay.ts`), not `replay !== null`:
+  while a start point is being picked, and before one has been placed, the pane is
+  painting *live* candles with the transport bar up, and a dead feed there is still news.
+  `ChartWorkspace` passes the one value to both `displayPanes` and the legend, so the chip
+  cannot be suppressed on a series the renderer never cut.
 - **The hourly-aggregation lag.** The lake builds 4h/8h/12h Yahoo-venue candles from hourly
   rows inside *epoch-aligned* buckets, while the hourly rows are anchored to the session
   open (13:30, 14:30, 15:30 UTC for a US equity). The 12:00 bucket's last constituent is
