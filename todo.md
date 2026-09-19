@@ -10820,3 +10820,38 @@ tokens, 2055 var() references), gallery markup verified intact in a browser (1 `
 `<code>`, paragraph reads through). `next lint` on the four changed source files reports no
 `react-hooks/exhaustive-deps` finding for the memo's new dep — only the pre-existing
 non-null-assertion warnings those files already carry.
+
+# 2026-09-20 — Delayed chip: allow-list derived, and the `confirmed` justification re-checked against #458
+
+Two follow-ups on `claude/pane-delayed-fixes` before merge.
+
+**1. The continuous-venue allow-list is now derived, not copied.** The hand-written list was
+correct, but nothing held it there: the verification round reduced it to `binance-spot` alone and
+the whole suite stayed green, because every test charts BTCUSDT. A venue silently dropping out
+means crypto panes stop reporting staleness — a false negative, the harder kind to notice. It now
+derives from `CRYPTO_WEBSOCKET_VENUES` and is typed `ReadonlySet<Venue>`, so a seventh venue joins
+automatically and a typo fails the typecheck. The new test walks all six, building each symbol from
+`VENUE_PREFIXES` so the fixtures cannot drift either; it fails against the reduced-list mutation.
+
+**2. #458 landed and invalidated the reason this feature gave for itself.** The original
+justification — and the task brief — rested on `staleSnapshotResponse` hard-coding
+`confirmed:false`, which made `x-candle-confirmed` permanently false for any charted symbol. #458
+fixed exactly that: `/api/stocks` now reports the confirmation the lake actually made. So the stated
+reason ("a badge keyed off it would be permanently lit") became false the moment that merged.
+
+The *decision* is unchanged — the clock is still the right primitive — but the reason had to be
+restated to the durable one, in ARCHITECTURE.md, DESIGN.md and the selector's own comment: the
+confirmation flags answer **a different question**, namely whether the feed has authority right
+now. Authority is lost when a socket drops and regained on reconnect, neither of which changes how
+old the bar on screen is; and a perfectly healthy, fully confirmed feed can sit on a previous
+session's bar for a whole session, which is precisely the state the chip reports.
+
+**This is the third time in this feature's short life that a doc claim about `confirmed` went stale
+or was wrong.** Worth noting as a pattern: justifications that lean on a *current bug* elsewhere
+expire when that bug is fixed. A reason that rests on what a value *means* does not.
+
+## Review
+
+Tests: `candle-series` 24/24 (incl. the six-venue walk), reduced-list mutation caught,
+`tsc --noEmit` 0 errors. Rebased onto #458; the only conflict was this file, an append-only log, and
+both entries were kept as before.
