@@ -1,7 +1,8 @@
 import type { Candle } from '../types/market.ts';
 import type { ViewRange } from '../types/rendering.ts';
 import { STOCK_STREAM_POLL_MS } from '../../../lib/stock-stream.ts';
-import { getSymbolVenue, isYahooFinanceVenue } from './symbol-venue.ts';
+import { CRYPTO_WEBSOCKET_VENUES } from './crypto-websocket-coordinator.ts';
+import { getSymbolVenue, isYahooFinanceVenue, type Venue } from './symbol-venue.ts';
 import { HOUR_MS, getCandleCloseTime } from './timeframes.ts';
 
 /** Hard ceiling for every in-memory and persisted chart series. */
@@ -228,15 +229,13 @@ const getAggregationLagMs = (venue: ReturnType<typeof getSymbolVenue>, timeframe
  * (`AAPL/MSFT`) is neither: it is never subscribed to the relay, so it has no session to
  * report, but its legs keep equity hours. Treating it as continuously traded lit the chip
  * every night and all weekend on every ratio chart.
+ *
+ * Derived from `CRYPTO_WEBSOCKET_VENUES` rather than restated, and typed `Venue` rather
+ * than `string`, so a seventh crypto venue joins it automatically and a typo fails the
+ * typecheck. A hand-copied list stayed correct only by luck: dropping five of its six
+ * members left the whole suite green, because the tests only ever chart BTCUSDT.
  */
-const CONTINUOUS_VENUES: ReadonlySet<string> = new Set([
-  'binance-spot',
-  'bybit-spot',
-  'binance-futures',
-  'binance-coinm',
-  'bybit-futures',
-  'bybit-inverse',
-]);
+const CONTINUOUS_VENUES: ReadonlySet<Venue> = new Set<Venue>(CRYPTO_WEBSOCKET_VENUES);
 
 export interface PaneFreshnessInput {
   candles: readonly Candle[];
