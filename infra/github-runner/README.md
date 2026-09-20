@@ -50,14 +50,63 @@ sudo systemctl status actions.runner.rabinovich101-ProCharting.procharts-ci.serv
 sudo journalctl -u actions.runner.rabinovich101-ProCharting.procharts-ci.service -n 100
 ```
 
-`procharts-ci-cleanup.timer` runs daily. It defers while `Runner.Worker` is active, prunes Docker objects older than seven days, clears stale runner temporary files, and caps journal storage. Check it with:
+### Disk cleanup
+
+Install or update the tracked cleanup scripts on VM 104 as root, from a copy of
+this directory. Wait until its current Actions job finishes first:
+
+```bash
+sudo bash infra/github-runner/install-cleanup.sh
+```
+
+The installer refuses other hostnames and an active `Runner.Worker`. It stops the
+idle listener, saves the previous configuration under
+`/var/backups/procharts-ci-cleanup/`, installs root-owned scripts, configures the
+runner's `/opt/actions-runner/.env`, and restarts the service. It does not change
+the repository's `.env` or production VM 102.
+
+`ACTIONS_RUNNER_HOOK_JOB_COMPLETED` runs `job-completed.sh` as `gha` after every
+job's post-job actions, including failed jobs that reach normal runner teardown.
+This hook is synchronous: the next job cannot start until cleanup returns.
+Cleanup has a three-minute timeout and a shared file lock. Failures appear in
+the job's **Complete runner** step.
+
+`cleanup.sh` pins Docker to the VM's local socket, overriding job-supplied remote
+Docker settings. It removes abandoned action-created Buildx containers, stopped
+containers, unused Docker images/networks/build cache, unused anonymous test
+volumes, and unused action-created Buildx volumes. Other named volumes and
+ordinary running containers remain. Local Docker cache is intentionally
+disposable; registry/GitHub Actions caches are unaffected. This policy assumes
+one runner on this dedicated CI VM with no application data.
+
+A runner systemd `ExecStartPre` runs the same cleanup before accepting jobs,
+covering interrupted jobs and reboots that never reach the completion hook.
+`procharts-ci-cleanup.timer` remains a daily fallback while the runner is stopped.
+Its `--idle` mode refuses cleanup while either `Runner.Worker` or `Runner.Listener`
+exists, so it cannot race a newly accepted job. Starting the cleanup service
+while the runner is online therefore logs a deferral; it is not a forced prune.
+
+Check the installation and remaining space with:
 
 ```bash
 systemctl list-timers procharts-ci-cleanup.timer
-sudo systemctl start procharts-ci-cleanup.service
+systemctl cat actions.runner.rabinovich101-ProCharting.procharts-ci.service
+grep '^ACTIONS_RUNNER_HOOK_JOB_COMPLETED=' /opt/actions-runner/.env
 df -h /
 docker system df
 ```
+
+For manual cleanup, wait for the active job to finish, stop the Actions service,
+run `sudo systemctl start procharts-ci-cleanup.service`, then start Actions again.
+Do not stop an active worker merely to make disk maintenance run.
+
+On 2026-09-20 the 40 GB root disk filled because the old seven-day prune omitted
+unused volumes and running orphaned builders. Recovery removed four abandoned
+builders and their unused Docker state, reducing root usage from 100% to 21%
+(about 30 GB free). The SSH administrator remains `runner`, using the existing
+workstation key through `proxmox`; `runner` and `root` have locked passwords.
+The guest IP is DHCP-managed, so discover it with the guest agent rather than
+the obsolete workstation `104vm` alias.
 
 The Actions runner updates itself while its installation directory remains owned by `gha`. Apply Ubuntu security updates normally and reboot the guest when `/var/run/reboot-required` appears. The guest contains no durable application data; rebuild it from a fresh checksum-verified cloud image instead of restoring mutable CI state.
 

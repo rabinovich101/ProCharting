@@ -6349,7 +6349,21 @@ thin-pool data and metadata headroom before extending the guest logical volume.
 
 ### GitHub Actions runner isolation
 
-Proxmox VM 104 (`procharts-ci`) is the build boundary: Ubuntu 24.04, four vCPUs, 4 GB guaranteed / 8 GB maximum ballooned RAM, a 40 GB thin-provisioned root disk, DHCP on `vmbr0`, QEMU guest agent, and no application data. The GitHub service runs from `/opt/actions-runner` as non-login user `gha`. That account has Docker Engine, Buildx, and Compose v2 access because CI builds and tests images, but it has no `sudo` grant. Guest UFW denies inbound connections except SSH from the Proxmox bridge gateway; Actions communication is outbound HTTPS. The VLAN has no routed IPv6, so the guest disables IPv6 and filters AAAA answers through loopback `dnsmasq`; this also covers BuildKit's independent resolver path. A daily systemd cleanup timer defers while `Runner.Worker` is active and prunes old Docker and temporary state before it can exhaust the guest disk. Repository Actions policy requires every `uses:` reference to be pinned to a full commit SHA.
+Proxmox VM 104 (`procharts-ci`) is the build boundary: Ubuntu 24.04, four vCPUs, 4 GB guaranteed / 8 GB maximum ballooned RAM, a 40 GB thin-provisioned root disk, DHCP on `vmbr0`, QEMU guest agent, and no application data. The GitHub service runs from `/opt/actions-runner` as non-login user `gha`. That account has Docker Engine, Buildx, and Compose v2 access because CI builds and tests images, but it has no `sudo` grant. Guest UFW denies inbound connections except SSH from the Proxmox bridge gateway; Actions communication is outbound HTTPS. The VLAN has no routed IPv6, so the guest disables IPv6 and filters AAAA answers through loopback `dnsmasq`; this also covers BuildKit's independent resolver path. Repository Actions policy requires every `uses:` reference to be pinned to a full commit SHA.
+
+CI Docker state is disposable at each job boundary. The runner's synchronous
+`ACTIONS_RUNNER_HOOK_JOB_COMPLETED` invokes root-owned scripts from
+`infra/github-runner/` as `gha`, with a three-minute timeout and a shared lock.
+Cleanup removes unused Docker resources, anonymous test volumes, action-created
+Buildx volumes, and abandoned action-created builder containers. Other named
+volumes and ordinary running containers remain. The single-runner VM has no
+durable application data; registry/GitHub Actions caches remain outside this
+cleanup boundary. A systemd startup hook covers interrupted jobs that never
+reach teardown. The daily fallback only runs while both the listener and worker
+are absent, preventing an idle-check race with a newly accepted job. The former
+seven-day prune omitted volumes and running orphaned builders, which filled the
+root filesystem on 2026-09-20. Installation, recovery, and verification procedures
+are tracked in `infra/github-runner/README.md`.
 
 VM 102 keeps the separate `procharts-vm` label and remains the production deployment boundary. It runs the live service containers, so ordinary CI never schedules there. Kubernetes image publication and cluster deployment remain GitHub-hosted: publication deliberately verifies provenance with `--deny-self-hosted-runners`, and deployment writes the production kubeconfig into its transient job environment. The operational inventory and recovery procedure live in `infra/github-runner/README.md`.
 

@@ -1,3 +1,46 @@
+# CI runner disk recovery and job cleanup (2026-09-20)
+
+## Checklist
+
+- [x] Verify VM 104 identity, SSH access, failed checks, and disk usage.
+- [x] Stop the idle runner and remove abandoned CI Docker resources.
+- [x] Add guarded cleanup after every job and before runner startup.
+- [x] Test cleanup boundaries, install the scripts, and verify a real GitHub job.
+- [x] Attempt the Actions UI with Playwright and inspect browser diagnostics.
+- [x] Update runner operations and architecture documentation.
+- [x] Verify reclaimed space after a real container-building job.
+- [ ] Commit, push, merge after checks pass, and clean task artifacts.
+
+## Review
+
+VM 104 had exhausted its 40 GB disk. Cleanup omitted unused Docker volumes and
+running Buildx containers left by interrupted jobs. The administrator is `runner`
+with SSH key authentication through `proxmox`; no guest password was configured.
+Production VM 102 is separate. Recovery reduced root usage from 100% to 21%,
+leaving about 30 GB free. The installed completion hook runs synchronously as
+`gha`, with a timeout and shared lock. Startup cleanup covers interrupted jobs;
+the daily fallback refuses to compete with an online listener or worker.
+
+Validation: shell tests passed for host/context guards, worker/listener exclusion,
+lock contention, local Docker enforcement, selective builder/volume removal,
+and Docker failure propagation.
+`actionlint` v1.7.12 and systemd unit validation passed. The live
+[Detect changed areas job](https://github.com/rabinovich101/ProCharting/actions/runs/35500065287/job/106050138569)
+passed its `Complete runner` step and logged the installed hook and 30 GB free.
+Installed scripts are `root:root` 0755; the shared lock belongs to `gha`.
+The idle cleanup service deferred while the listener was online.
+An additional real Linux lock test confirmed idle cleanup waits for an existing
+lock before checking the listener. The
+[Build and push images job](https://github.com/rabinovich101/ProCharting/actions/runs/35500065343/job/106050138681)
+and its `Complete runner` hook then succeeded. Root disk usage returned to 21%
+with no remaining containers or volumes, and the next app-image job started.
+
+Playwright plus Chromium DevTools inspected the Actions page; the isolated,
+signed-out browser received HTTP 404 for this private repository. UI verification
+is limited by authentication, so operational evidence uses authenticated GitHub
+API/job logs and SSH measurements. No application routes changed. The browser
+was closed; no screenshots or traces were created.
+
 # Project verification skill (2026-09-19)
 
 ## Checklist
