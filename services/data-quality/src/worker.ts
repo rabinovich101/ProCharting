@@ -15,7 +15,7 @@ import {
   prioritizeActiveSeries,
 } from './db.ts';
 import { syncGitHubIssues } from './github-issues.ts';
-import { errorCategory, logQualityEvent } from './logger.ts';
+import { errorCategory, errorCode, logQualityEvent } from './logger.ts';
 import { sendQualityNotifications } from './notifications.ts';
 import { auditScannerReadiness } from './scanner-audit.ts';
 import type { AuditJob, AuditOutcome, WorkerState } from './types.ts';
@@ -60,7 +60,26 @@ export class QualityWorker {
   start(): void {
     if (this.tasks.length > 0) return;
     this.tasks.push(this.supervise('candles', () => this.auditCandles()));
-    this.tasks.push(this.supervise('maintenance', () => this.maintainCoverage()));
+    this.startMaintenance('active-series', 10_000, () => prioritizeActiveSeries(this.db));
+    this.startMaintenance('discovery', 5 * 60_000, async () => {
+      const added = await discoverAuditJobs(
+        this.db,
+        this.config.intervals,
+        this.controller.signal,
+      );
+      if (added > 0) logQualityEvent('info', 'series_discovered', { added });
+    });
+    this.startMaintenance('notifications', 60_000, async () => {
+      await sendQualityNotifications(
+        this.db,
+        this.config.alertWebhookUrl,
+        this.config.alertRepeatMs,
+      );
+      await syncGitHubIssues(this.db, this.config.githubRepository, this.config.githubToken);
+    });
+    this.startMaintenance('retention', 3_600_000, () =>
+      pruneQualityEvents(this.db, this.config.retentionDays),
+    );
     this.tasks.push(
       this.supervise('scanner', async () => {
         if (!(await claimMaintenance(this.db, 'scanner', this.config.scannerAuditMs))) return false;
@@ -86,11 +105,16 @@ export class QualityWorker {
         logQualityEvent('error', 'worker_failed', {
           worker: name,
           errorCategory: errorCategory(error),
+          errorCode: errorCode(error),
         });
         await saveQualityIssue(this.db, 'service', {
           key: `service:${name}`,
           kind: 'worker_failed',
-          details: { worker: name, errorCategory: errorCategory(error) },
+          details: {
+            worker: name,
+            errorCategory: errorCategory(error),
+            errorCode: errorCode(error),
+          },
         }).catch(() => undefined);
       }
       await delay(this.config.pollMs, undefined, { signal: this.controller.signal }).catch(
@@ -195,31 +219,14 @@ export class QualityWorker {
       });
   }
 
-  private async maintainCoverage(): Promise<boolean> {
-    let maintained = false;
-    if (await claimMaintenance(this.db, 'active-series', 10_000)) {
-      await prioritizeActiveSeries(this.db);
-      maintained = true;
-    }
-    if (await claimMaintenance(this.db, 'discovery', 5 * 60_000)) {
-      const added = await discoverAuditJobs(this.db, this.config.intervals);
-      if (added > 0) logQualityEvent('info', 'series_discovered', { added });
-      maintained = true;
-    }
-    if (await claimMaintenance(this.db, 'notifications', 60_000)) {
-      await sendQualityNotifications(
-        this.db,
-        this.config.alertWebhookUrl,
-        this.config.alertRepeatMs,
-      );
-      await syncGitHubIssues(this.db, this.config.githubRepository, this.config.githubToken);
-      maintained = true;
-    }
-    if (await claimMaintenance(this.db, 'retention', 3_600_000)) {
-      await pruneQualityEvents(this.db, this.config.retentionDays);
-      maintained = true;
-    }
-    return maintained;
+  private startMaintenance(name: string, intervalMs: number, action: () => Promise<void>): void {
+    this.tasks.push(
+      this.supervise(`maintenance:${name}`, async () => {
+        if (!(await claimMaintenance(this.db, name, intervalMs))) return false;
+        await action();
+        return true;
+      }),
+    );
   }
 
   private async auditScanner(): Promise<void> {

@@ -32,6 +32,8 @@ Port 8095 is private: loopback in Compose and no public Kubernetes ingress.
 | `GET /issues?status=resolved` | Latest 200 recovered issues                                            |
 | `GET /metrics`                | Open issue count, audit/failure counters, last progress time           |
 
+Discovery commits pages of 100 instruments so completed batches survive a timeout or restart. Maintenance incidents are scoped to active-series priority, discovery, notifications, and retention; each clears only after its own successful check. PostgreSQL failures include their SQLSTATE code in logs and incident details without raw error messages.
+
 `data_quality_jobs` stores cursors, outcomes, retries and token-owned leases. `data_quality_issues` holds current incident state and recurrence counts; `data_quality_events` retains transitions and diagnostic details for 30 days by default. JSON logs carry the service, event, severity, series, counts, duration, and safe error category. Raw provider bodies, credentials, and URLs are not included in audit errors.
 
 ## GitHub issues

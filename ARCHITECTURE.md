@@ -2,7 +2,7 @@
 
 ## Continuous data quality service (2026-09-20)
 
-Active-chart prioritization uses a bigint millisecond cutoff against the fetch-window index. Keeping the cutoff and indexed column types aligned avoids scanning historical request claims on each priority pass.
+Active-chart prioritization uses a bigint millisecond cutoff against the fetch-window index. Keeping the cutoff and indexed column types aligned avoids scanning historical request claims on each priority pass. Catalogue discovery uses keyset pages of 100 instruments and commits each page separately (at most 2,200 jobs for eleven intervals), so a statement timeout cannot roll back the entire inventory. Each maintenance task owns its failure and recovery state; unrelated successes cannot clear another task’s incident. Database diagnostics retain SQLSTATE without recording raw queries or error bodies.
 
 `services/data-quality` is a separate private worker with durable provider audits and scanner readiness checks. Migration 037 adds per-series candle revisions, scanner `source_revision`, token-owned audit jobs, incident/event history, maintenance leases, and GitHub incident mappings. Statement-level revisions include inserts, historical rewrites, and deletions; revision triggers are installed before the indexed inventory bootstrap. The scanner captures each source revision before reading its candles, so a write racing calculation leaves the resulting snapshot detectably stale.
 

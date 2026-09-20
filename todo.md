@@ -10996,7 +10996,7 @@ collapse onto `fresh`; no other consumer moves.
 - Review caught and fixed live/audit overwrite races, first-migration inventory race, notification transition race, source-revision calculation races, and retired-fundamentals false positives.
 
 
-## Data-quality priority query follow-up (2026-09-20)
+## Data-quality startup and priority follow-up (2026-09-20)
 
 - [x] Confirm the fetch-window predicate uses the bigint index as a range.
 - [x] Align the millisecond cutoff type with the indexed claim column.
@@ -11008,3 +11008,9 @@ collapse onto `fresh`; no other consumer moves.
 - PostgreSQL previously cast each indexed claim timestamp to numeric and filtered old requests after scanning them. Casting the cutoff to bigint enables an index range condition while retaining the two-minute priority window.
 - The main data-quality service change was merged in PR #468 with all 11 CI checks passing; its task branch and worktree were removed. Existing user changes in the main checkout remain untouched.
 - Follow-up verification: 35 data-quality tests/assertions passed against three isolated PostgreSQL databases with no skips. Playwright/CDP confirmed status, open incidents, recovery, and resolved history with zero runtime exceptions or failed requests. Service build and scoped ESLint passed. PostgreSQL EXPLAIN confirmed an index range condition; flooring the cutoff preserves the original fractional-millisecond boundary. Temporary test database and log artifacts were removed.
+
+- [x] Diagnose production discovery timeout: one transaction rolled back over 409,000 inserted jobs.
+- [x] Commit bounded discovery batches and preserve completed work across retry.
+- [x] Verify failed-batch recovery, isolated maintenance recovery, and safe SQLSTATE diagnostics.
+- Agent checklist for maintenance recovery: `todo-maintenance-recovery.md`.
+- Startup follow-up verification: all 37 tests passed with real PostgreSQL and Playwright/CDP, including committed-batch survival after injected failure, complete/idempotent retry, cancellation, task-specific incident recovery, and SQLSTATE redaction. Build and scoped ESLint passed. Production evidence confirmed the original bulk insert timed out repeatedly with zero surviving jobs; deployment itself had succeeded.
