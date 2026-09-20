@@ -280,7 +280,10 @@ export const reconcileFeedUnconfirmedSince = (
   tailUnverified: boolean,
   now: number,
 ): FeedUnconfirmedSince | null => {
-  const carried = previous !== null && previous.seriesKey === seriesKey ? previous : null;
+  // Optional chaining, like `reconcileSettledHorizon`: a pane restored from an older
+  // persisted shape reaches this fold without the field, and the fold must not throw
+  // inside the one state updater every transport shares.
+  const carried = previous?.seriesKey === seriesKey ? previous : null;
   if (feedStatus === 'connecting') return carried;
   if (feedStatus === 'live' && !tailUnverified) return null;
   return carried ?? { seriesKey, since: now };

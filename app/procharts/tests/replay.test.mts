@@ -73,7 +73,7 @@ assert.deepEqual(truncated[1], series[1], 'earlier bars keep their index');
 
 // `isReplayTruncating` is the caller's half of the split asserted above: `getReplayCandles`
 // cuts by cursor alone, and this decides when the caller skips it. `ChartWorkspace` passes
-// the one value to both `displayPanes` and the legend's Delayed chip, so the chip can only
+// the one value to both `displayPanes` and the legend's Stale chip, so the chip can only
 // be suppressed on a series that is genuinely cut short — suppressing it on a live one
 // would hide a dead feed for as long as the trader leaves the picker armed.
 assert.equal(isReplayTruncating(null), false, 'replay off is not truncating');

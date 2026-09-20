@@ -486,6 +486,15 @@ test('the lapse stamp starts once, carries through a repair, and clears on a ver
   // would accumulate into a false positive by morning.
   assert.equal(reconcileFeedUnconfirmedSince(started, key, 'live', false, t0 + 2_000), null);
 
+  // A pane restored from an older persisted shape has no stamp at all. That is "not
+  // lapsed", never a throw inside the one updater every transport shares.
+  const legacy = undefined as unknown as null;
+  assert.equal(reconcileFeedUnconfirmedSince(legacy, key, 'live', false, t0), null);
+  assert.deepEqual(reconcileFeedUnconfirmedSince(legacy, key, 'degraded', false, t0), {
+    seriesKey: key,
+    since: t0,
+  });
+
   // A new series never inherits the old one's lapse: dropped on `connecting`, restarted
   // from now on evidence.
   const other = 'STOCK:MSFT|1d\u00000';
