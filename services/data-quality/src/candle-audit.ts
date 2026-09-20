@@ -115,7 +115,11 @@ export const persistAuditedCandles = async (
   try {
     signal?.throwIfAborted();
     await client.query('begin isolation level serializable');
-    await client.query("set local lock_timeout = '5s'; set local statement_timeout = '15s'");
+    // Rounded float8 text can hide genuine differences or invent mismatches. Keep
+    // both verification reads exact without changing storage or other sessions.
+    await client.query(
+      "set local lock_timeout = '5s'; set local statement_timeout = '15s'; set local extra_float_digits = 3",
+    );
     if ((await captureCandleAuditRevision(client, job)) !== expectedRevision) {
       await client.query('rollback');
       return { status: 'concurrent-change' };

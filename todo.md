@@ -11031,3 +11031,19 @@ collapse onto `fresh`; no other consumer moves.
 - Production probes still showed intermittent scanner health: all five nonleader connections were occupied by background OHLC reads and metadata writes. API and background work shared a pool of six connections, including one reserved by leadership.
 - Browser verification: 20 scanner cases passed; inspected 20 traces (1,640 actions and 512 requests) and screenshots. No page exceptions or HTTP 5xx; expected fixture responses were 401 for scanner preset storage and 404 for the intentionally missing logo. The unchanged quality service passed all 37 tests with three real PostgreSQL databases and Chromium/CDP operations checks.
 - Final verification: all 268 scanner tests passed with every PostgreSQL suite enabled and no skips. Chromium/CDP confirmed HTTP 200 → 503 → 200 on leadership loss/recovery while four background connections stayed occupied; schema removal also returned 503. Service build passed. Scoped ESLint has only the existing console warnings in the startup file. Independent review found no pool routing or shutdown-order issues. Agent checklist: `todo-scanner-api-pool.md`.
+
+
+## Candle audit numeric precision (2026-09-20)
+
+- [x] Identify a production false gap from provider/storage numeric representation.
+- [x] Align comparisons with canonical persistence and transport precision.
+- [x] Verify repeated audits stay healthy while real small price/volume changes remain detectable.
+- [x] Run PostgreSQL and Playwright/CDP quality checks, build, and lint.
+- [ ] Commit, push, merge after checks, deploy, and clean task artifacts.
+
+### Review
+
+- Production scanner pool isolation passed six consecutive health probes in 4–8 ms under live background load. Bounded discovery committed over 37,000 jobs and candle audits began completing, including a healthy stock daily audit.
+- Live bond audits exposed strict numeric comparison of stored `4.85599994659424` with provider `4.855999946594238`, repeatedly treating representational rounding as a revised candle.
+- Fix: request `extra_float_digits=3` only within the existing serializable audit transaction. No tolerance, data rewrite, or global/session setting change. All three new regressions failed on old code and passed with the fix: unchanged stored bytes, a tiny real price correction, and a tiny volume mismatch protected by stronger provenance.
+- Verification: all 40 data-quality tests passed against three isolated PostgreSQL databases with zero skips. Playwright/CDP verified issue recovery with zero runtime exceptions or failed requests; service build and scoped ESLint passed. Agent checklist: `todo-candle-audit-precision.md`.
