@@ -34,6 +34,10 @@ export const auditDelayMs = (
   return config.recheckMs;
 };
 
+/** Spend at least 80% of productive discovery time between database batches. */
+export const discoveryPauseMs = (databaseElapsedMs: number): number =>
+  Math.max(5_000, Math.ceil(databaseElapsedMs * 4));
+
 export class QualityWorker {
   private readonly controller = new AbortController();
   private readonly tasks: Promise<void>[] = [];
@@ -66,6 +70,10 @@ export class QualityWorker {
         this.db,
         this.config.intervals,
         this.controller.signal,
+        (databaseElapsedMs) =>
+          delay(discoveryPauseMs(databaseElapsedMs), undefined, {
+            signal: this.controller.signal,
+          }),
       );
       if (added > 0) logQualityEvent('info', 'series_discovered', { added });
     });

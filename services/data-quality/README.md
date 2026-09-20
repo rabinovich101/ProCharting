@@ -76,3 +76,7 @@ Run `npm test` and `npm run build` in this directory. Real PostgreSQL tests use 
 ### Numeric comparison
 
 Audits request round-trip float8 text output inside their database transaction. This avoids false gaps when the database session uses 15-significant-digit output for a more precise stored value. Comparisons remain exact; genuine small price or volume corrections are still detected. The setting does not change stored data or global database/session configuration.
+
+### Discovery load
+
+After a batch adds jobs, discovery pauses for at least five seconds and four times that batch’s database work duration, leaving time for foreground candle requests. Pages that add no jobs continue immediately. Shutdown cancels the pause without undoing committed jobs. This pacing is per process; the shipped deployment uses one replica. Multiple replicas can overlap an expired discovery lease, so size their combined database load explicitly; inserts remain idempotent.

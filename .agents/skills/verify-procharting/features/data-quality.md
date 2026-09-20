@@ -25,3 +25,5 @@ Real provider coverage, GitHub credential authorization and production capacity 
 The PostgreSQL operations test injects a later discovery-batch failure, confirms earlier jobs remain committed, retries to complete all interval/mode pairs, and verifies idempotency. Worker supervision tests keep discovery failure open across unrelated maintenance success and skipped leases, then resolve it only after discovery succeeds.
 
 The candle PostgreSQL regression also uses a session with `extra_float_digits=0` to reproduce production wire-format rounding. An unchanged binary float must audit healthy, while genuine small price and volume revisions remain detectable. Audit-local settings must not leak after the transaction.
+
+Discovery pacing tests hold the pause after a productive commit and prove another page cannot begin early. Conflict-only pages must skip the pause, and cancellation must stop before the next page while preserving the earlier commit.
