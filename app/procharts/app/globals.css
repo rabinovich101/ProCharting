@@ -4085,11 +4085,12 @@ button.watchlist-advanced-row:hover {
   color: var(--text-muted);
 }
 
-/* Delayed pane chip — design/DESIGN.md "Market session" (session-delayed). The market is
-   open but the newest bar's interval already closed. Same recipe as the pre/post session
-   label below: --warn is the reserved stale-feed ink, and this is the same class of fact
-   about the same line. No fill, border or radius — the legend bar is the fill. */
-.instrument-legend-delayed {
+/* Stale pane chip — design/DESIGN.md "Market session" (session-stale). The feed has
+   stopped vouching for this pane and the newest bar's interval already closed. Same recipe
+   as the pre/post session label below: --warn is the reserved stale-feed ink, and this is
+   the same class of fact about the same line. No fill, border or radius — the legend bar is
+   the fill. */
+.instrument-legend-stale {
   color: var(--warn);
   flex: 0 0 auto;
   font-size: var(--type-micro-cap-size);

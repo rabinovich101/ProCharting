@@ -3,7 +3,7 @@ import { Check, Settings } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
 import { ProChartingLogo } from '@/components/brand-logo';
-import { isPaneTailStale } from '@/features/chart/lib/candle-series';
+import { isPaneTailStale, type FeedUnconfirmedSince } from '@/features/chart/lib/candle-series';
 import { formatCompact } from '@/features/chart/lib/number-format';
 import { formatPrice, getPriceDecimals } from '@/features/chart/lib/price-format';
 import { getSymbolVenue, isYahooFinanceVenue, stripExchangePrefix } from '@/features/chart/lib/symbol-venue';
@@ -32,7 +32,14 @@ interface LegendMenuState {
  * name `ChartPaneState`, which still lives in `chart-workspace.tsx`.
  */
 interface PaneLegendSnapshot {
-  pane: { symbol: string; timeframe: string; candles: Candle[] } | undefined;
+  pane:
+    | {
+        symbol: string;
+        timeframe: string;
+        candles: Candle[];
+        feedUnconfirmedSince: FeedUnconfirmedSince | null;
+      }
+    | undefined;
   legendCandle: Candle | null;
   legendChange: number;
   legendChangePercent: number;
@@ -177,14 +184,14 @@ export function InstrumentLegend({
   const isYahooVenue = isYahooFinanceVenue(getSymbolVenue(pane.symbol));
   const sessionQuote = isYahooVenue ? stockSessions[stripExchangePrefix(pane.symbol)] : undefined;
   const session: MarketSession = sessionQuote?.session ?? 'regular';
-  // `session` above is the *displayed* one, which falls back to 'regular' so a pane always
-  // carries a mark. The staleness test gets the raw report and the symbol instead, and
-  // decides for itself which venues can be judged without one -- see `isPaneTailStale`.
+  // The session above is the glyph's: it reports the market. The stale chip reads the feed
+  // instead -- the lapse stamp the pane fold maintains -- and decides for itself which venues
+  // can be judged at all; see `isPaneTailStale`.
   const isTailStale = isPaneTailStale({
     candles: pane.candles,
     timeframe: pane.timeframe,
     symbol: pane.symbol,
-    session: sessionQuote?.session,
+    feedUnconfirmedSince: pane.feedUnconfirmedSince,
     replayTruncated,
   });
   const showExtendedQuote =
@@ -218,11 +225,11 @@ export function InstrumentLegend({
           )}
           {isTailStale && (
             <span
-              className="instrument-legend-delayed"
-              title="Newest bar closed — market is open"
+              className="instrument-legend-stale"
+              title="Feed unconfirmed — newest bar's interval has closed"
               role="status"
             >
-              Delayed
+              Stale
             </span>
           )}
           {showStatusLine && (

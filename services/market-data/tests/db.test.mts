@@ -22,6 +22,7 @@ import {
   upsertCandlesDetailed,
   updateIngestionState,
   wasWindowFetchedRecently,
+  wasWindowFetchedRecentlyWithBars,
   type Db,
 } from '../src/db.ts';
 import type { CandleSourceProvider, SourcedCandle } from '../src/types.ts';
@@ -995,6 +996,35 @@ test('fetch-window cooldowns and writes carry provider provenance', async () => 
   await logFetchWindow(db, 'stocks', 'AAPL', '1m', 'alpaca', 100, 200, 2);
   assert.equal(calls[2]!.values[3], 'alpaca');
   assert.match(calls[2]!.text, /on conflict \(venue, symbol, interval, provider,/);
+});
+
+test('the shared tail receipt counts only completions that obtained a bar', async () => {
+  // `wasWindowFetchedRecently` selects with no `bars` predicate, so a replica that completed
+  // the bucket with zero rows -- the empty-chart outage itself -- reads as recently fetched.
+  // The receipt a deferred refresh consults must not.
+  const calls: Array<{ text: string; values: unknown[] }> = [];
+  const db = {
+    query: async (text: string, values: unknown[]) => {
+      calls.push({ text, values });
+      return { rowCount: 0, rows: [] };
+    },
+  } as unknown as Db;
+
+  assert.equal(
+    await wasWindowFetchedRecentlyWithBars(db, 'stocks', 'AAPL', '1d', 'yahoo', 0, 0, 30_000),
+    false,
+  );
+  assert.match(calls[0]!.text, /bars > 0/);
+  assert.match(calls[0]!.text, /fetched_at > now\(\)/);
+  assert.deepEqual(calls[0]!.values, ['stocks', 'AAPL', '1d', 'yahoo', 0, 0, 30_000]);
+  assert.doesNotMatch(
+    await (async () => {
+      calls.length = 0;
+      await wasWindowFetchedRecently(db, 'stocks', 'AAPL', '1d', 'yahoo', 0, 0, 30_000);
+      return calls[0]!.text;
+    })(),
+    /bars/,
+  );
 });
 
 test('ingestion state never infers contiguous progress from global candle extrema', async () => {

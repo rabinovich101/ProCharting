@@ -321,3 +321,28 @@ indistinguishable from a dark one, and alerts still evaluate on a dark tail, bec
 `canEvaluateCandleAlerts` hard-requires `confirmed === true` and the only lever is the forbidden
 cascade. A targeted gate keyed on the tail verdict rather than on the confirmation boolean remains
 the shape that would close it.
+
+## The verdict now reaches the legend, on both replicas (2026-09-20)
+
+The split above made `fresh-unverified` mean one thing, but only the request that held the
+tail-refresh claim ever produced it. `procharting-app` runs two replicas, their relays poll on
+the same 10s period the claim buckets use, and poll phases are stable -- so with two relays
+charting one series the same one loses the claim on every bucket and reports `deferred` for
+ever. Its viewers never observe the empty answer a dark upstream gives the winner.
+
+`getLakeCandles` now consults a **shared receipt** on a deferred refresh of a populated
+series: `wasWindowFetchedRecentlyWithBars` over the stable `(0, 0)` claim row, `bars > 0`
+required, inside three buckets. No completion with bars in that window means nobody has
+obtained a row for the series lately, whichever replica held the claim, and the deferral is
+reported as `fresh-unverified`. The predicate is deliberately not `wasWindowFetchedRecently`:
+that one has no `bars` clause, and the outage completes the bucket too -- with zero rows.
+Both tokens were already in the app's `UNPROVEN_TAIL_STATES` and both collapse onto `fresh`
+on the legacy header, so no existing consumer moves and either image may deploy first.
+
+The relay then carries `tailState` **beside** `state` on its `status` event -- never as a
+third `state` token, which would recolour the toolbar feed dot and move alert gating -- and
+the chart's instrument legend lights its `Stale` chip once a pane's feed has stopped
+vouching for it for a delivery grace while its newest bar's interval has closed
+(`ARCHITECTURE.md` -> "Pane freshness"). The two open items above are unchanged: a delisted
+symbol is still indistinguishable from a dark one on the wire (the chip separates them by
+the tail's own age and goes dark after seven days), and alerts still evaluate on a dark tail.

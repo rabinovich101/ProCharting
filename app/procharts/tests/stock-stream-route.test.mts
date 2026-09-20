@@ -15,6 +15,8 @@ let lakeRefresh: 'fresh' | 'degraded' = 'fresh';
 /** The lake's true tail verdict, beside the token it collapses onto for older app images. */
 let lakeTailState: string | null = null;
 let lakePayloadOverride: unknown[] | null = null;
+/** Yahoo's empty-chart shape: a result with meta but no rows, which is what an empty window and an empty upstream both return. */
+let yahooEmptyChart = false;
 globalThis.fetch = (async (input) => {
   const url = new URL(String(input));
   if (url.hostname === 'lake.example.test') {
@@ -47,6 +49,17 @@ globalThis.fetch = (async (input) => {
     );
   }
   assert.equal(url.hostname, 'query2.finance.yahoo.com');
+  if (yahooEmptyChart) {
+    return new Response(
+      JSON.stringify({
+        chart: {
+          result: [{ meta: { regularMarketPrice: 559 }, indicators: { quote: [{}] } }],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    );
+  }
   return new Response(
     JSON.stringify({
       chart: {
@@ -446,7 +459,75 @@ test('a relay poll that obtained no bars merges its rows without re-dating the c
     // The feed itself stays live. Reporting `degraded` here would be the cascade
     // docs/findings-delisted-symbols-confirmed-fresh.md forbids, by a side door.
     assert.match(body, /"state":"live"/);
+    // ...but the verdict rides beside it, so the legend's stale chip can read the one
+    // shape `state` collapses away.
+    assert.match(body, /"type":"status"[^\n]*"tailState":"fresh-unverified"/);
   } finally {
     lakeTailState = null;
+  }
+});
+
+test('a deferred relay poll is live with its verdict beside it, never a stale report', async () => {
+  // A read that lost the tail-refresh claim is the routine case for a charted symbol, and
+  // it is what the replica that always loses the claim reports on every tick. The lake
+  // scores it `deferred`; the relay must carry that token verbatim and nothing else,
+  // because the chip lights only on `fresh-unverified`.
+  lakeTailState = 'deferred';
+  try {
+    const body = await readUntilBar(
+      await GET(new Request('https://app.example.test/api/stocks/stream?series=UI%7C1d')),
+    );
+    assert.match(body, /"state":"live"/);
+    assert.match(body, /"type":"status"[^\n]*"tailState":"deferred"/);
+    assert.doesNotMatch(body, /fresh-unverified/);
+  } finally {
+    lakeTailState = null;
+  }
+});
+
+test('a fresh relay poll reports its verdict too, and an older lake reports none', async () => {
+  lakeTailState = 'fresh';
+  try {
+    const body = await readUntilBar(
+      await GET(new Request('https://app.example.test/api/stocks/stream?series=UI%7C1d')),
+    );
+    assert.match(body, /"type":"status"[^\n]*"tailState":"fresh"/);
+  } finally {
+    lakeTailState = null;
+  }
+  // No header at all -- a lake image that predates the verdict -- travels as null, which
+  // the client reads as "nothing to say", never as unverified.
+  const body = await readUntilBar(
+    await GET(new Request('https://app.example.test/api/stocks/stream?series=UI%7C1d')),
+  );
+  assert.match(body, /"type":"status"[^\n]*"tailState":null/);
+});
+
+test('an empty session chart still reports a session', async () => {
+  // Yahoo answers an empty window with a result that carries `meta` and no rows -- every
+  // symbol every weekend, and a live symbol whose upstream has gone empty. Rejecting that
+  // shape left the relay's `session` event unsent, so the legend fell back to a green
+  // "Market open" glyph beside whatever price it held.
+  yahooEmptyChart = true;
+  try {
+    const response = await GET(
+      new Request('https://app.example.test/api/stocks/stream?series=UI%7C1d'),
+    );
+    assert.equal(response.status, 200);
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let body = '';
+    try {
+      for (let index = 0; index < 12 && !body.includes('"type":"session"'); index += 1) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        body += decoder.decode(chunk.value, { stream: true });
+      }
+    } finally {
+      await reader.cancel();
+    }
+    assert.match(body, /"type":"session"[^\n]*"symbol":"UI"/);
+  } finally {
+    yahooEmptyChart = false;
   }
 });

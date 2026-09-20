@@ -788,16 +788,18 @@ components:
   session-glyph-closed:
     textColor: "{colors.text-muted}"
     halo: none
-  session-delayed:
-    label: DELAYED
+  session-stale:
+    label: STALE
     typography: "{typography.micro-cap}"
     textColor: "{colors.warn}"
     fill: none
     border: none
     padding: 0
     placement: "legend line, after the title, before the OHLC fields"
-    condition: "session is regular AND the newest bar's interval closed more than
-      one delivery grace ago"
+    condition: "the feed has reported it is not vouching for this series (relay status
+      degraded, transport offline, or an unverified lake tail) for at least one delivery
+      grace, AND the newest bar's interval closed more than one grace ago, AND that close
+      is no older than seven days (or two intervals)"
     grace: "3 x the /api/stocks/stream poll (30s)"
   session-quote:
     labelTypography: "{typography.micro-cap}"
@@ -2294,64 +2296,84 @@ Friday.
   base, and the number a trader reads the extended session against. Absent during
   regular hours, when closed, and for instruments with no extended data (indices,
   crypto).
-- **`session-delayed`** — the word `DELAYED` in `{typography.micro-cap}`/`{colors.warn}`,
+- **`session-stale`** — the word `STALE` in `{typography.micro-cap}`/`{colors.warn}`,
   appended to the legend line after the title and before the OHLC fields it
   qualifies. No fill, border or radius; the legend bar is the fill. Native `title`
-  tooltip *Newest bar closed — market is open*, and `role="status"` because it
-  appears rather than being there all along. It reuses `session-quote`'s label
-  recipe exactly, and `{colors.warn}` is already reserved for precisely this
+  tooltip *Feed unconfirmed — newest bar's interval has closed*, and `role="status"`
+  because it appears rather than being there all along. It reuses `session-quote`'s
+  label recipe exactly, and `{colors.warn}` is already reserved for precisely this
   meaning (*"Connecting/stale feed states only"*, Colour roles above).
 
-  It says the market is open **and** the newest bar this pane holds is from an
-  interval that already closed — the second fact the legend had no way to tell.
-  Without it a pane painting the previous session's bar showed a green *Market
-  open* dot beside a stale price with no signal at all, which is what the
-  opening-bell report came down to: legend `C 482.67` from the prior session
-  against a watchlist reading 509.77.
+  It says two things at once, and both must hold: the feed that delivers this pane's
+  bars has **stopped vouching for it**, and the newest bar it holds is from an
+  interval that **already closed**. The second is what the legend had no way to tell
+  before: a pane painting the previous session's bar showed a green *Market open*
+  dot beside a stale price with no signal at all, which is what the opening-bell
+  report came down to — legend `C 482.67` from the prior session against a
+  watchlist reading 509.77. The first is what makes it a signal rather than a
+  calendar. Judged on the clock and the market session alone, the chip lit for 234
+  consecutive minutes on a thin ETF that simply had no print, for an hour every
+  weekday on every commodity future inside the CME halt that Yahoo's 24-hour session
+  window does not model, and all weekend on any pane the relay had not yet answered
+  for — and stayed dark through a real outage, because the session report comes from
+  the same Yahoo request whose failure it was meant to report.
 
-  **The condition is the clock, never `confirmed`.** Not because the confirmation flags
-  are broken, but because they answer a different question: whether the feed has
-  *authority* right now. Authority is lost when a socket drops and regained when it
-  reconnects, neither of which changes how old the bar on screen is — and a healthy,
-  fully confirmed feed can sit on a previous session's bar for hours, which is precisely
-  the state this reports. The
-  test is `selectOpenBarClose`: did the newest bar's interval still contain *now*
-  one **delivery grace** ago. That grace is three `/api/stocks/stream` polls (30s),
-  and it is what makes this a signal rather than decoration: stock bars arrive on a
-  poll, not a push, so at the top of every interval a pane is legitimately holding
-  the previous bar until the next tick. Without it a 1m chart would be stale for the
-  first seconds of *every* minute on *every* stock — and the legend re-renders on the
-  5s quote poll, so it would visibly blink once a minute. A reader learns to ignore
-  that inside an hour, which costs exactly the case this exists for. The grace is
-  spent by shifting the clock the primitive is asked about rather than by loosening
-  its comparison, so `selectOpenBarClose`'s boundary semantics are untouched; and it
-  never rescues the case this exists for, because a daily pane at the opening bell is
-  a whole session behind, which dwarfs any delivery delay.
-  Three further conditions decide whether a pane can be judged at all. **A replay-truncated
-  pane is never delayed** — replay cuts the series at the user's cursor, so the tail is
-  closed by construction. The condition is the cut, not the toolbar: while a start point is
-  being picked, and before one has been placed, the pane is painting live candles, and a
-  feed that has died there is still news. **Only markets with a knowable session are judged**: a Yahoo venue on the
-  relay's reported session, a genuinely continuous (crypto) venue without one, and nothing
-  else — a symbol expression such as `AAPL/MSFT` keeps its legs' equity hours but is never
-  subscribed to the relay, so treating "not Yahoo" as "always open" lit the chip every night
-  and all weekend on every ratio chart. And **4h/8h/12h stock buckets get the source bar's
-  width on top of the grace**, because the lake aggregates session-anchored hourly rows into
-  epoch-aligned buckets, so those buckets really end up to an hour after their nominal close.
+  **The condition is positive evidence from the feed, then the clock.** The feed has
+  *reported* that it is not vouching — the relay's status is `degraded`, the transport
+  is `offline`, or the lake's tail refresh came back unverified (its upstream answered
+  and held no bars) — and has done so for at least one **delivery grace**. Only then is
+  the clock consulted: did the newest bar's interval still contain *now* one grace ago
+  (`selectOpenBarClose`). Nothing on a healthy feed can reach the clock, because the
+  lake's tail window is anchored to the stored newest bar and always returns it, so a
+  quiet symbol, a halted future and a weekend all score fresh. Deliberately **not the
+  market session** and **not `candlesConfirmed`**: the session is the failing
+  upstream's own report, and the confirmation flag is *authority* — lost when a socket
+  drops and regained on reconnect, and already spoken for as the alert gate — whereas
+  this needs a lapse that persists and ages. The glyph keeps the session; the chip
+  reads the feed, and the two can therefore disagree honestly. The chip can show beside
+  a grey *Market closed* dot when the feed dies overnight, which is why it says *stale*
+  and not *delayed*: it makes no claim about the market.
 
-  Three further guards are part of the spec, not implementation detail:
-  a session the relay has **not yet reported is not stale** (an unanswered relay
-  must never read as "open", or every weekend's cache-seeded first paint lights the
-  chip — the cost is that it trails that first paint by up to one poll, which is the
-  cheaper error); an **empty pane is loading, not stale** (the skeleton owns that);
-  and the value is **derived at render, never stored on the pane**, because a stored
-  copy of a clock-dependent fact goes stale itself.
+  The grace is three `/api/stocks/stream` polls (30s), spent twice. The feed's lapse
+  must be at least that old, so the relay's 14-minute stream deadline — which drops
+  every stock pane offline for a second or two, a hundred times a night — never
+  registers. And the bar must have closed at least that long ago, because stock bars
+  arrive on a poll, not a push, and at the top of every interval a pane is legitimately
+  holding the previous bar until the next tick; without that a 1m chart would blink once
+  a minute on every stock, and a reader learns to ignore that inside an hour. The grace
+  is spent by shifting the clock the primitive is asked about rather than by loosening
+  its comparison, so `selectOpenBarClose`'s boundary semantics are untouched. A tail
+  that closed more than **seven days** ago (or two intervals, whichever is longer) is a
+  series that ended, not one that is late: a delisted symbol answers "no bars" for ever
+  and its chart is correct, so the chip self-extinguishes rather than decorating it for
+  months.
 
-  **The glyph is not replaced.** The market genuinely is open, so the green dot is
-  correct; the chip carries an orthogonal fact about the data plane. Folding them
-  into one mark would also break the rule that shape, not hue, separates glyph
-  states — `pre` and `post` already own the `{colors.warn}` shapes. Absent in pre,
-  post and closed sessions: nothing is expected to tick.
+  Three further conditions decide whether a pane can be judged at all. **A
+  replay-truncated pane is never stale** — replay cuts the series at the user's cursor,
+  so the tail is closed by construction. The condition is the cut, not the toolbar:
+  while a start point is being picked, and before one has been placed, the pane is
+  painting live candles, and a feed that has died there is still news. **Only a pane
+  with a transport that can vouch is judged**: a Yahoo venue on the relay, a crypto
+  venue on its own socket, and nothing else — a symbol expression such as `AAPL/MSFT`
+  has no feed of its own, so "nothing vouched" is true of it by construction and says
+  nothing about its legs. And **4h/8h/12h stock buckets get the source bar's width on
+  top of the grace**, because the lake aggregates session-anchored hourly rows into
+  epoch-aligned buckets, so those buckets really end up to an hour after their nominal
+  close. An **empty pane is loading, not stale** (the skeleton owns that), and the value
+  is **derived at render, never stored on the pane**, because a stored copy of a
+  clock-dependent fact goes stale itself.
+
+  **What it does not claim.** A lake whose upstream keeps answering with rows that are
+  merely old vouches every tick, and no feed-side value can tell that from a quiet
+  symbol; the chip stays dark there. That was the data-layer defect PR #454 fixed, and
+  catching a recurrence needs an independent price, which is a different affordance. It
+  does light when only one of two providers has failed while the other still delivers
+  correct bars, because the lake scores that `degraded` — an infrastructure fault, not
+  a healthy-feed false positive.
+
+  **The glyph is not replaced.** It reports the market; the chip reports the feed.
+  Folding them into one mark would also break the rule that shape, not hue, separates
+  glyph states — `pre` and `post` already own the `{colors.warn}` shapes.
 
   **Watchlist rows never take it.** They read the quote plane, which stayed
   *correct* throughout that bug — the whole shape of the report was the two planes

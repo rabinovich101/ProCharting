@@ -820,6 +820,11 @@ test('a populated live series keeps one stable claim after its cached maximum ad
       if (text.includes('update public.market_fetch_windows') && text.includes('set bars = $9')) {
         return { rowCount: 1, rows: [{ '?column?': 1 }] };
       }
+      if (text.includes('from public.market_fetch_windows') && text.includes('bars > 0')) {
+        // The shared receipt: the claim holder completed this bucket with bars, so the
+        // losing request's deferral is vouched for and stays `deferred`.
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
       throw new Error(`Unexpected query in stable-tail-claim test: ${text}`);
     },
   } as unknown as Db;
@@ -1859,9 +1864,15 @@ test('a live tail that loses its claim is deferred, not fresh and not unverified
         // Another request already holds this series' tail lease for the current bucket.
         return { rowCount: 0, rows: [] };
       }
+      if (text.includes('from public.market_fetch_windows') && text.includes('bars > 0')) {
+        // The shared receipt: whoever held the claim completed it with bars, moments ago.
+        receiptReads.push(values);
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
       throw new Error(`Unexpected query in lost-claim test: ${text}`);
     },
   } as unknown as Db;
+  const receiptReads: unknown[][] = [];
 
   try {
     const result = await getLakeCandles(db, {
@@ -1879,6 +1890,71 @@ test('a live tail that loses its claim is deferred, not fresh and not unverified
     // that token useless: the claim bucket is capped at 10s and the chart's SSE relay
     // polls on exactly that period, so a charted symbol lands here routinely.
     assert.equal(result.refresh, 'deferred');
+    assert.deepEqual(result.candles, cached);
+    // The deferral was checked against the populated series' stable claim, (0, 0), with
+    // a bars-only predicate, inside three tail-refresh buckets.
+    assert.equal(receiptReads.length, 1);
+    assert.deepEqual(receiptReads[0]!.slice(0, 6), ['stocks', 'UI', '1d', 'yahoo', 0, 0]);
+    assert.equal(receiptReads[0]![6], 3 * config.tailRefreshBucketMs);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
+test('a deferred tail nobody has obtained a bar for lately is fresh-unverified', async () => {
+  // The other half of the claim being shared. `procharting-app` runs two replicas whose
+  // relays poll on the same 10s period the claim buckets use, and poll phases are stable,
+  // so the same replica loses the claim on every bucket -- and never observes the empty
+  // answer a dark upstream gives the winner. It reads the winner's receipt instead: a
+  // completion with zero bars, or none at all, inside three buckets is the outage, and
+  // the deferral is reported as unverified so that replica's viewers learn of it too.
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const now = Date.UTC(2026, 8, 17, 20, 1);
+  const candleTime = Date.UTC(2026, 8, 16, 13, 30);
+  const cached = [
+    { time: candleTime, open: 100, high: 101, low: 99, close: 100.5, volume: 250_000 },
+  ];
+  let upstreamRequests = 0;
+
+  Date.now = () => now;
+  globalThis.fetch = (async () => {
+    upstreamRequests += 1;
+    throw new Error('the claim holder owns this refresh; no other request may call upstream');
+  }) as typeof fetch;
+
+  const db = {
+    query: async (text: string) => {
+      if (text.includes('from public.market_candles')) {
+        return { rowCount: cached.length, rows: [...cached].reverse() };
+      }
+      if (
+        text.includes('insert into public.market_fetch_windows') &&
+        text.includes('claim_token')
+      ) {
+        return { rowCount: 0, rows: [] };
+      }
+      if (text.includes('from public.market_fetch_windows') && text.includes('bars > 0')) {
+        // The winner completed the bucket -- with nothing. Bars, not completions: the
+        // plain recency check has no `bars` predicate and would read this as a fetch.
+        return { rowCount: 0, rows: [] };
+      }
+      throw new Error(`Unexpected query in unvouched-deferral test: ${text}`);
+    },
+  } as unknown as Db;
+
+  try {
+    const result = await getLakeCandles(db, {
+      venue: 'stocks',
+      symbol: 'UI',
+      interval: '1d',
+      limit: 1,
+      end: now,
+      refreshTail: true,
+    });
+    assert.equal(upstreamRequests, 0);
+    assert.equal(result.refresh, 'fresh-unverified');
     assert.deepEqual(result.candles, cached);
   } finally {
     globalThis.fetch = originalFetch;

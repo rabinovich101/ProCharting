@@ -10855,3 +10855,112 @@ expire when that bug is fixed. A reason that rests on what a value *means* does 
 Tests: `candle-series` 24/24 (incl. the six-venue walk), reduced-list mutation caught,
 `tsc --noEmit` 0 errors. Rebased onto #458; the only conflict was this file, an append-only log, and
 both entries were kept as before.
+
+# 2026-09-20 — The `Delayed` chip becomes the `Stale` chip: keyed off the feed, not the calendar
+
+Implements `HANDOFF-delayed-chip.md` (written on `claude/pane-delayed-fixes`, PR #461). Supersedes
+#461: its eight code commits are cherry-picked here unchanged; the handoff document itself is not
+landed, since this entry and `ARCHITECTURE.md` carry what survives of it.
+
+## Ask
+
+The chip merged as #457 was defective in three measured ways: it lit for 234 consecutive minutes
+on a thin ETF (PBJ 1m), for an hour every weekday on every commodity and bond future inside the
+CME halt, and all weekend on any pane the relay had not answered for — and it stayed dark through
+the outage it was built for, because its only market-open input was the session report from the
+same Yahoo request whose failure it was meant to report. Noisy when healthy, silent when broken.
+
+## What the handoff got right, and what had moved under it
+
+Its four traps were verified in code, and they hold: `candlesConfirmed` / `feedStatus` /
+`x-market-data-refresh` do not separate a thin symbol from a dark upstream; Alpaca masks a
+Yahoo-only outage on credentialed US equities; a delisted symbol's chart is correct and answers
+"no bars" for ever. But #463 merged seventeen minutes before the handoff was written, and it
+splits `deferred` out of `fresh-unverified` — so Trap 2's "the losing replica scores
+`fresh-unverified` on every tick" is no longer true. The losing replica scores `deferred` and is
+merely *blind* to an empty-chart outage. That turns the lake-side receipt from a safety
+precondition into a coverage improvement, and relaxes the deploy order to "either image first".
+
+The design panel the handoff cites (4 approaches x 4 judges) did not endorse the eleven-hop
+receipt outright: two judges found it blind to the exact shape that created the chip (a lake that
+keeps answering with old rows), and the shippability judge recommended a two-stage hybrid. That
+hybrid is what shipped.
+
+## What changed
+
+**Design first** (`design/gallery/components/market-session.html`, `preview.css`,
+`design/DESIGN.md`): `session-delayed` is now `session-stale`, label `STALE`, tooltip *Feed
+unconfirmed — newest bar's interval has closed*. The gallery draws three rows: the fault beside an
+open market, the same fault beside a closed one, and the healthy pane. The word changed with the
+condition — the chip can now light beside a grey *Market closed* glyph when the feed dies
+overnight, and "delayed" would be false there. Same token, same recipe.
+
+**Selector** (`features/chart/lib/candle-series.ts`): `isPaneTailStale` takes
+`feedUnconfirmedSince` — a `{ seriesKey, since }` lapse stamp — instead of the session. Two facts,
+in order: the feed has reported it is not vouching for at least one grace; then the newest bar's
+interval closed more than a grace ago and no more than `PANE_STALE_MAX_TAIL_AGE_MS` (7 days,
+floored at two intervals) ago. `reconcileFeedUnconfirmedSince` is the pure fold rule: `live` over
+a verified tail clears, `connecting` carries, everything else starts it once; a new series never
+inherits. `PaneFeedStatus` moved here so the fold can name it.
+
+**Workspace** (`chart-workspace.tsx`, 53 lines): two pane fields, `tailUnverified` (written only by
+the relay `status` handler) and `feedUnconfirmedSince` (written only by the single `setChartPanes`
+fold, beside `settledHorizon`); `now` captured outside the updater so a double-run in development
+stamps one instant.
+
+**Relay** (`stream/route.ts`): `tailState` rides the `status` event *beside* `state`, never as a
+third token — `state` recolours the feed dot and gates alerts. `session-chart.ts` passes
+`allowEmptyCandles`, so Yahoo's empty-chart shape reports a real session from
+`currentTradingPeriod` instead of leaving the glyph on its green fallback.
+
+**Lake** (`gapfill.ts`, `db.ts`): `wasWindowFetchedRecentlyWithBars` — the shared receipt over the
+populated series' stable `(0, 0)` claim, `bars > 0` required. A deferred refresh with no such
+completion in three buckets is reported `fresh-unverified`, so the replica that always loses the
+claim learns of the outage too. Both tokens were already in `UNPROVEN_TAIL_STATES` and both
+collapse onto `fresh`; no other consumer moves.
+
+## Checklist
+
+- [x] Cherry-pick #461's eight code commits onto main (only `todo.md` conflicted, kept both)
+- [x] Draw the stale chip in the gallery, both themes, three states; promote to DESIGN.md
+- [x] Selector rewrite: lapse stamp, positive evidence first, age cap, session input removed
+- [x] Fold helper, pure, one failing test per rule
+- [x] Pane fields + single-writer fold in ChartWorkspace; relay `tailState` read
+- [x] Relay: `tailState` on `status`; session event for an empty chart
+- [x] Lake: bars-only receipt on a deferred populated refresh
+- [x] Tests: candle-series 27, stock-stream-route 12, gapfill/db/server 71, e2e 8, parity 1
+- [x] Mutation table: 16/16 caught (replay, venue, null lapse, lapse grace, clock, bar grace,
+      lag, age cap, cap floor, four fold rules, receipt ignored, receipt without `bars`)
+- [x] ARCHITECTURE.md "Pane freshness" rewritten; both inline mentions corrected; findings doc
+      and the verify-procharting feature map updated
+- [ ] Quote-disagreement trigger (the only thing that would catch a lake stall with rows) —
+      deliberately not built; needs its own design pass. Documented as "what it does not catch".
+- [ ] Close #461 once this lands
+
+## Review
+
+- `candle-series` 27/27, `replay` 1/1, `stock-stream-route` 12/12 (three new: `tailState` for
+  `fresh-unverified`, `deferred`, `fresh` and absent; a `session` event on the empty-chart
+  shape), market-data 71/71 (two new gapfill cases, one db case; two existing fakes taught the
+  receipt query), `design-token-parity` 1/1, `tsc --noEmit` clean on both projects, `next lint`
+  clean on every changed source file (pre-existing non-null-assertion warnings only).
+- `pane-stale.spec.ts` 8/8 against a real `next dev`, under `page.clock.install()` placed before
+  boot so the legend's own 30s tick and the lapse stamps are both driven by `fastForward`. The
+  stub now answers `/api/stocks` with `x-candle-confirmed: true`, because the bootstrap repair the
+  app runs on subscribe otherwise fails and drops every stock pane to `degraded` — which would have
+  lit the chip with no event injected at all. Both theme colours asserted byte-identical to the
+  gallery (`rgb(250,224,122)` dark, `rgb(185,138,18)` light); app and gallery screenshots compared.
+- Formatting: prettier is not run by CI, and `chart-workspace.tsx`, `instrument-legend.tsx` and
+  the test files were not prettier-clean at HEAD. A whole-file format added 1,791/1,123 lines of
+  unrelated churn to the workspace; restored from HEAD and re-applied, and the pre-existing drift
+  reverse-patched out of the other four, so only task hunks are in the diff.
+- Not done, and why: the quote-disagreement trigger. It is a third mechanism, needs the snapshots
+  route's all-rejected cache fallback (`snapshots/route.ts`, serves pre-outage entries as 200 with
+  no expiry) fixed first, and the data-layer bug it would catch was fixed in #454. `ARCHITECTURE.md`
+  now says plainly that a lake stall with rows is not caught, rather than overclaiming a third time.
+- Known trigger, documented rather than hidden: the lake scores `degraded` when *either* provider
+  leg rejects, so an Alpaca-only fault lights every closed-bar stock pane after a grace. An
+  infrastructure fault, not a healthy-feed false positive, and the toolbar dot already shows it.
+- Deploy order: either image first. An app on an older lake never sees `fresh-unverified` on the
+  losing replica (blind, not lit); a lake on an older app has its extra `fresh-unverified` collapsed
+  onto `fresh` as before.

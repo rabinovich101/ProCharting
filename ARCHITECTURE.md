@@ -1914,7 +1914,7 @@ window stored before it — measured in production on 2026-09-02 at 96 minutes f
 AAOI, both ending on the previous session, which is a daily pane with no current-day candle at all.
 An older snapshot therefore waits up to 1.5 s on the refresh it already started and prefers it. That
 wait is a courtesy, never a latency gate: an opening-bell herd can hold the lake past the window and
-the stale rows still paint, honestly labelled -- the instrument legend's `Delayed` chip is that label, and it is keyed off the clock rather than off `confirmed` (see "Market session"). `confirm=true` waits for that refresh. Redis get
+the stale rows still paint, and the instrument legend's `Stale` chip labels them once the feed has stopped vouching for the pane for a grace and its newest bar's interval has closed (see "Market session"). `confirm=true` waits for that refresh. Redis get
 and serialized set operations have a 250 ms abortable ceiling and therefore cannot become response
 authority or an unbounded latency gate. Historical `endTime` pagination stays an uncached lake read,
 and every stock path continues to fail closed rather than calling Yahoo/Alpaca around the lake.
@@ -1964,7 +1964,7 @@ state remains memory-only. The browser snapshot stores the actual bounded rows a
 confirmation watermark, not a durable sparse coverage-interval map; long-gap replacement therefore
 repairs the visible/latest window first and lets ordinary pagination refill older history. Dedicated
 cache/reconnect timing telemetry is also not yet exported. Those are observability and deep-history
-enhancements, not authority shortcuts: a pane painting a closed interval into an open market says so on the legend ("Market session" -> `session-delayed`). Note what that affordance is *not* keyed off, and mind the three separate things the word "confirmed" names here. The HTTP `x-candle-confirmed` header is false on the cache-first read a charted pane opens with, because `staleSnapshotResponse` hard-codes it so while the relay polls faster than `SNAPSHOT_IMMEDIATE_MAX_AGE_MS` -- though a `confirm=true` repair skips that branch and does answer `true`. The client field `pane.candlesConfirmed` is a different value and is routinely *true*: the relay `status` event sets it within one poll whenever the lake tail is fresh, which is exactly what lets candle alerts fire at all. And `confirmedThrough` is a third thing again. The header is therefore useless as a badge -- lit through every healthy session, then blinking off on each repair -- and the client flag is wrong for a different reason: it answers "does this feed have authority right now", is cleared the moment a socket drops, and is already spoken for as the alert gate. The clock is the signal that keeps meaning the same thing through a degradation.
+enhancements, not authority shortcuts: a pane whose feed has stopped vouching for it while it paints a closed interval says so on the legend ("Market session" -> `session-stale`). Mind the three separate things the word "confirmed" names here. The HTTP `x-candle-confirmed` header answers whether *this request* outran its own refresh. The client field `pane.candlesConfirmed` is a different value and is routinely *true*: the relay `status` event sets it within one poll whenever the lake tail is fresh, which is exactly what lets candle alerts fire at all -- it is authority, cleared the moment a socket drops. And `confirmedThrough` is a third thing again. None of them is the chip's input: it reads `feedUnconfirmedSince`, a lapse stamp that persists and ages, folded centrally from `feedStatus` and the relay's `tailState`.
 
 Production evidence on 2026-08-28 motivated the outage-safe fast path: the app
 document responded in roughly 0.19 seconds and a crypto chart painted its first candle in roughly
@@ -5449,85 +5449,114 @@ drawn in `design/gallery/components/market-session.html`. Plotting extended-hour
 candles (TradingView's ETH session toggle) is deliberately not part of this: the
 readout is live, the history is not.
 
-### Pane freshness (`session-delayed`)
+### Pane freshness (`session-stale`)
 
 The session glyph reports the **market**, not the feed, so on its own it cannot
 distinguish a pane painting the current bar from one still painting the previous
 session's. That gap was the user-visible half of the opening-bell bug fixed in
 PR #454: a green *Market open* dot beside a legend reading the prior session's OHLC.
 
-`isPaneTailStale` (`features/chart/lib/candle-series.ts`) closes it. The pane is
-delayed when the reported session is `regular`, the pane has candles, and
-`selectOpenBarClose` finds the newest bar's interval had already closed one
-`PANE_STALE_GRACE_MS` ago; the instrument legend then renders a `Delayed` chip beside
-the symbol. Its guards are load-bearing rather than defensive:
+`isPaneTailStale` (`features/chart/lib/candle-series.ts`) closes it, and the instrument
+legend renders a `Stale` chip beside the symbol when it does. The pane is stale when
+**two facts hold, tested in this order**:
 
-- **Only venues that can be judged.** `isPaneTailStale` takes the pane's symbol and
-  resolves the venue itself. A Yahoo venue is judged on the relay's *reported* session;
-  a genuinely continuous venue (the six crypto ones, an explicit allow-list) is judged
-  without one. Everything else — notably a symbol *expression* like `AAPL/MSFT`, which is
-  never subscribed to the relay yet keeps its legs' equity hours — is never judged at all.
-  Reading the allow-list as "not a Yahoo venue" lit the chip every night and all weekend
-  on every ratio chart.
-- **Never on a replay-truncated series.** Replay cuts each pane's series at the user's
-  cursor, so its tail is closed by construction and says nothing about the feed. Without
-  the guard every replayed pane on every venue showed the chip for the whole replay
-  session. The guard is `isReplayTruncating` (`lib/replay.ts`), not `replay !== null`:
-  while a start point is being picked, and before one has been placed, the pane is
-  painting *live* candles with the transport bar up, and a dead feed there is still news.
-  `ChartWorkspace` passes the one value to both `displayPanes` and the legend, so the chip
-  cannot be suppressed on a series the renderer never cut.
-- **The hourly-aggregation lag.** The lake builds 4h/8h/12h Yahoo-venue candles from hourly
-  rows inside *epoch-aligned* buckets, while the hourly rows are anchored to the session
-  open (13:30, 14:30, 15:30 UTC for a US equity). The 12:00 bucket's last constituent is
-  therefore the 15:30 row, which closes at 16:30, and the 16:00 bucket cannot exist until
-  that row lands. Judged on the nominal 16:00 close a healthy pane read as delayed for that
-  half hour, every trading day, with a second window in winter. `getAggregationLagMs` adds
-  the source bar's width for those timeframes, mirroring `HOURLY_AGGREGATED_INTERVALS` in
-  `services/market-data/src/backtests.ts`, which compensates for the same offset.
-- **A delivery grace, or it is noise.** `PANE_STALE_GRACE_MS` is three
-  `STOCK_STREAM_POLL_MS` (30s). Stock bars reach the browser on the
-  `/api/stocks/stream` poll rather than a push, so at the top of every interval a pane
-  legitimately holds the previous bar until the next tick — two polls when a lake write
-  just missed one, plus a poll of headroom. Without it a 1m pane would be stale for the
-  first seconds of every minute on every stock, and `WIDGETBAR_QUOTE_POLL_MS` re-renders
-  the legend every 5s, so it would visibly blink once a minute. It is spent by shifting
-  the clock `selectOpenBarClose` is asked about, not by loosening its comparison, so that
-  primitive's boundary semantics are unchanged. It never masks the case this exists for:
-  a daily pane at the opening bell is a whole session behind.
+1. **The feed has reported that it is not vouching for the series, and has for at least
+   one delivery grace.** The pane carries `feedUnconfirmedSince`, a `{ seriesKey, since }`
+   stamp maintained by the single `setChartPanes` fold through
+   `reconcileFeedUnconfirmedSince`: it starts on the first tick `feedStatus` is
+   `degraded` or `offline`, or `live` over a relay `tailState` of `fresh-unverified`
+   (`pane.tailUnverified`); carries through `connecting`; clears on a verified `live`;
+   and drops with the series identity, exactly like `settledHorizon`. No writer sets it,
+   which is the point -- there are some twenty `feedStatus` writers.
+2. **The newest bar's interval closed more than one grace ago** (`selectOpenBarClose`,
+   asked about a clock shifted back by the grace plus the hourly-aggregation lag), and
+   **no more than seven days ago** (`PANE_STALE_MAX_TAIL_AGE_MS`, floored at two
+   intervals).
 
-- **The clock, never `confirmed`.** Not because the confirmation flags are broken --
-  #458 fixed `staleSnapshotResponse`, which used to hard-code `confirmed:false` and made
-  the `x-candle-confirmed` header useless as a badge, and `/api/stocks` now reports the
-  confirmation the lake actually made. The reason is that they answer a **different
-  question**. `pane.candlesConfirmed` and the header both mean "does this feed have
-  authority right now": the client field is cleared the moment a socket drops and is
-  already spoken for as the candle-alert gate, and the header tracks whether *this
-  request* outran its own refresh. Losing authority does not make a bar older than it is,
-  and keeping authority does not make a previous session's bar current -- which is exactly
-  the state the chip exists to report, and a state a healthy, confirmed feed can be in for
-  a whole session. `selectOpenBarClose` asks the calendar instead, which a cache-seeded
-  pane with no settled horizon cannot fool and which keeps meaning the same thing through
-  a degradation.
-- **An unreported session is not `regular`.** The glyph falls back to `'regular'` so
-  a pane always carries a mark, but the staleness test takes `sessionQuote?.session`
-  raw, because feeding that default in would make "the relay has not answered yet"
-  indistinguishable from "the market is open" and light the chip on every weekend
-  and overnight cache-seeded first paint. The cost is that the chip trails that
-  first paint by up to one relay poll. Continuous venues (crypto) pass `'regular'`
-  outright, having no relay to wait for.
-- **Derived at render, never stored on the pane.** It depends on the wall clock, so
-  a stored copy would itself go stale. The legend carries a 30 s interval of its own
-  for the same reason: every other path into it is data-driven, and a genuine outage
-  produces no candle and no session event, which is exactly when the chip must
-  appear. It deliberately does not ride the chart's countdown, which lives in the
-  canvas animation frame and stops when the pane is not visible.
+Why positive evidence first, and why this shape:
 
-Scope is the instrument legend. Watchlist rows are untouched on purpose: they read
-the quote plane, which stayed *correct* throughout that bug — the report was the two
-planes disagreeing — so marking them would invert the signal. Spec in
-`design/DESIGN.md` → "Market session" (`session-delayed`); covered by
-`tests/candle-series.test.mts` and `tests/e2e/pane-delayed.spec.ts`.
+- **A healthy feed can never light it, with no calendar anywhere.** The first cut was
+  keyed off the relay's market session and the clock alone, and it lit on perfectly
+  healthy panes routinely: 234 consecutive minutes on PBJ 1m (no print), 43 minutes after
+  the bell on PBJ 1D (no print yet), every weekday 21:00-22:00Z on every commodity and bond
+  future (the CME halt that Yahoo's 24-hour `regular` window does not model), and all
+  weekend on any pane whose session had not been reported. All of those score `fresh` in
+  the lake -- its tail correction window is anchored to the stored newest bar
+  (`tailCorrectionStart` in `gapfill.ts`) and always returns it -- so the relay says
+  `live`, the stamp never starts, and the clock is never consulted.
+- **Not the market session.** The relay's `session` event comes from
+  `loadSessionChartShared`, the same Yahoo request whose failure the chip exists to
+  report. Gating on it kept the chip dark through exactly that outage, and a report stuck
+  at `closed` from before an outage kept it dark through the following session. The glyph
+  still reads the session -- and `session-chart.ts` now passes `allowEmptyCandles`, so an
+  empty chart that carries `currentTradingPeriod` reports a real session instead of
+  nothing -- but the chip does not.
+- **Not `candlesConfirmed`.** That flag is authority: cleared the moment a socket drops,
+  restored on reconnect, and already spoken for as the candle-alert gate. The chip needs a
+  lapse that persists and ages, which is what the stamp is.
+- **The empty-chart outage is visible only through `tailState`.** Yahoo's empty-chart
+  shape returns `[]` rather than throwing (`upstream/stocks.ts`), so the lake scores it
+  `fresh-unverified`, collapses that onto `fresh` for the legacy `x-market-data-refresh`
+  header, and the relay's `state` is therefore `live` -- by design, since for a delisted
+  symbol that is the correct answer and `state` gates alerts and the toolbar dot. The
+  relay carries `tailState` **beside** `state` on the `status` event (never as a third
+  `state` token), and the stamp treats `live` + `fresh-unverified` as not vouching.
+- **The receipt in the lake is what makes `fresh-unverified` trustworthy per-request.**
+  `procharting-app` runs two replicas, `STOCK_STREAM_POLL_MS` equals
+  `tailRefreshBucketMs` (10s), and poll phases are stable, so with two relays charting one
+  series the same one loses the tail claim on every bucket and scores `deferred` for ever
+  -- never observing the empty answer. `getLakeCandles` therefore consults
+  `wasWindowFetchedRecentlyWithBars` on a deferred refresh of a populated series: if no
+  completion of the shared `(0, 0)` claim obtained a bar in three buckets, the deferral is
+  reported as `fresh-unverified`. Bars, not completions -- `wasWindowFetchedRecently` has
+  no `bars` predicate and would read the outage's own zero-row completion as a fetch. Both
+  tokens are already in the app's `UNPROVEN_TAIL_STATES` and both collapse onto `fresh`,
+  so no other consumer moves and either image may deploy first. A relay on an older lake
+  simply never sees `fresh-unverified` on the losing replica.
+- **The grace, spent twice.** `PANE_STALE_GRACE_MS` is three `STOCK_STREAM_POLL_MS`
+  (30s). The lapse must be that old because `MAX_STREAM_DURATION_MS` closes every relay
+  stream after 14 minutes and `handleStreamError` drops every stock pane to `offline` for a
+  second or two, roughly a hundred times a night. The bar must have closed that long ago
+  because stock bars arrive on a poll, not a push; without it a 1m pane would be stale for
+  the first seconds of every minute and `WIDGETBAR_QUOTE_POLL_MS` would make it blink.
+- **The age cap separates an outage from a series that ended.** A delisted symbol, or one
+  halted past Yahoo's seven-day 1m retention, answers `fresh-unverified` for ever and its
+  chart is correct (`docs/findings-delisted-symbols-confirmed-fresh.md`). On the wire that
+  is byte-identical to a dark upstream; the tail's own age is the discriminator, so the chip
+  self-extinguishes instead of decorating a correct chart for months.
+- **Only panes with a transport that can vouch are judged.** A Yahoo venue on the relay;
+  a crypto venue (the allow-list is derived from `CRYPTO_WEBSOCKET_VENUES`) on its own
+  socket, whose activity watchdog and `onVenueState` feed the same `feedStatus`. A symbol
+  *expression* has neither -- and its only `degraded` writer is the bootstrap's
+  expression-only branch, with nothing that ever writes `live` back, so judging it would
+  light every ratio chart that once failed confirmation, permanently.
+- **Never on a replay-truncated series**, via `isReplayTruncating` rather than
+  `replay !== null`: an armed picker is still painting live candles.
+- **The hourly-aggregation lag** (`getAggregationLagMs`, +1h on 4h/8h/12h Yahoo venues),
+  because the lake aggregates session-anchored hourly rows into epoch-aligned buckets.
+- **Derived at render, never stored.** The legend keeps a 30s tick of its own so a lapse
+  that produces no candle and no event still crosses the grace on screen.
+
+What it does not catch, stated so this document does not overclaim a third time: a lake
+whose upstream keeps answering with rows that are merely old -- the shape of PR #454
+itself -- vouches every tick and reads exactly like a quiet symbol; only an independent
+price could tell them apart, and that is not built. A Yahoo-only outage on a US equity
+with Alpaca credentials is masked while the Alpaca leg keeps returning settled rows
+(`fetchStockCandlesForPersistence`). And the lake scores `degraded` when either provider
+leg rejects, so an Alpaca-only fault lights every closed-bar stock pane after a grace -- an
+infrastructure fault, not a healthy-feed false positive, and the toolbar dot already
+reports it.
+
+The word changed from *Delayed* to *Stale* with the condition: the chip can now light
+beside a grey *Market closed* glyph when the feed dies overnight, and "delayed" would be
+false there. Scope is the instrument legend. Watchlist rows are untouched on purpose: they
+read the quote plane, which stayed *correct* throughout that bug -- the report was the two
+planes disagreeing -- so marking them would invert the signal. Spec in
+`design/DESIGN.md` -> "Market session" (`session-stale`); covered by
+`tests/candle-series.test.mts` (selector and fold, one failing case per guard),
+`tests/stock-stream-route.test.mts` (`tailState` on the wire; a `session` event for an
+empty chart), `services/market-data/tests/gapfill.test.mts` (the receipt), and
+`tests/e2e/pane-stale.spec.ts` (the wiring, under a fake clock).
 
 ## Price Tick Flash
 

@@ -237,10 +237,13 @@ import {
   canEvaluateCandleAlerts,
   createCandleSeriesAuthorityTracker,
   mergeOrderedCandleSeries,
+  reconcileFeedUnconfirmedSince,
   reconcileSettledHorizon,
   reviseFormingCandleFromQuote,
   selectOpenBarClose,
   settledHorizonThrough,
+  type FeedUnconfirmedSince,
+  type PaneFeedStatus,
   type SettledHorizon,
   planCandleTailUpdate,
   preserveCandleViewRangeOnReplacement,
@@ -653,7 +656,7 @@ const NON_STANDARD_CHART_STYLES: ReadonlySet<ChartStyle> = new Set([
   'point-figure',
   'range',
 ]);
-type FeedStatus = 'connecting' | 'live' | 'degraded' | 'offline';
+type FeedStatus = PaneFeedStatus;
 type ChartDragMode = 'none' | 'chart-pan' | 'price-scale';
 type ChartTouchGestureMode = 'none' | 'pan' | 'pinch' | 'crosshair' | 'drawing';
 interface ChartDragState {
@@ -860,6 +863,17 @@ interface ChartPaneState {
   loading: boolean;
   error: string | null;
   feedStatus: FeedStatus;
+  /**
+   * Did the relay's last status carry an unverified lake tail -- a live refresh whose
+   * upstream answered and held no bars? Not authority (`candlesConfirmed` keeps that), and
+   * not a rendering input on its own: `setChartPanes` folds it into `feedUnconfirmedSince`.
+   */
+  tailUnverified: boolean;
+  /**
+   * Since when the feed has stopped vouching for this series. Maintained centrally by
+   * `setChartPanes` from `feedStatus` and `tailUnverified`; no writer sets it directly.
+   */
+  feedUnconfirmedSince: FeedUnconfirmedSince | null;
   refreshNonce: number;
   mousePos: MousePosition | null;
   dragMode: ChartDragMode;
@@ -2086,6 +2100,8 @@ const createChartPaneState = (
   loading: true,
   error: null,
   feedStatus: 'connecting',
+  tailUnverified: false,
+  feedUnconfirmedSince: null,
   refreshNonce: 0,
   mousePos: null,
   dragMode: 'none',
@@ -3151,23 +3167,46 @@ function ChartWorkspaceContent() {
    * it, clamps it to rows that survived, and drops it when the series identity
    * changes. Doing it per call site instead would mean getting it right at
    * twenty of them, including the twenty-one that clear `confirmedThrough`.
+   *
+   * The feed lapse stamp rides the same fold for the same reason. Writers produce
+   * `feedStatus` (and the relay's `tailUnverified`) and never mention the stamp; the
+   * fold starts it on the first tick the feed stops vouching, carries it through
+   * `connecting`, clears it on a verified `live`, and drops it with the series identity.
+   * Twenty-odd `feedStatus` writers is exactly the count that made per-site stamping
+   * the wrong shape.
    */
   const setChartPanes: typeof setChartPanesState = (update) => {
+    // Captured outside the updater, which React may run twice in development: both runs
+    // must stamp the same instant, or the second silently wins with a later one.
+    const now = Date.now();
     setChartPanesState((current) => {
       const next = typeof update === 'function' ? update(current) : update;
       if (next === current) return current;
 
       let changed = false;
       const reconciled = next.map((pane) => {
+        const seriesKey = paneSettledSeriesKey(pane);
         const settledHorizon = reconcileSettledHorizon(
           pane.settledHorizon,
-          paneSettledSeriesKey(pane),
+          seriesKey,
           pane.confirmedThrough,
           pane.candles,
         );
-        if (settledHorizon === pane.settledHorizon) return pane;
+        const feedUnconfirmedSince = reconcileFeedUnconfirmedSince(
+          pane.feedUnconfirmedSince,
+          seriesKey,
+          pane.feedStatus,
+          pane.tailUnverified,
+          now,
+        );
+        if (
+          settledHorizon === pane.settledHorizon &&
+          feedUnconfirmedSince === pane.feedUnconfirmedSince
+        ) {
+          return pane;
+        }
         changed = true;
-        return { ...pane, settledHorizon };
+        return { ...pane, settledHorizon, feedUnconfirmedSince };
       });
       return changed ? reconciled : next;
     });
@@ -9507,6 +9546,7 @@ function ChartWorkspaceContent() {
       let payload: {
         type?: string;
         state?: 'live' | 'degraded';
+        tailState?: string | null;
         series?: Array<{ symbol: string; timeframe: string }>;
         message?: string;
         symbol?: string;
@@ -9554,6 +9594,12 @@ function ChartWorkspaceContent() {
         });
         const repairInProgress = repairs.has(seriesKey);
         if (repairInProgress && payload.state === 'live') return;
+        // The lake's own verdict on the tail, verbatim. `fresh-unverified` is a live refresh
+        // whose upstream answered and held no bars -- the empty-chart outage shape, which the
+        // collapsed `state` reports as `live` on purpose (see stream/route.ts). It is not
+        // authority, so `candlesConfirmed` does not read it; the pane fold turns it into
+        // `feedUnconfirmedSince`, which is all the legend's stale chip reads.
+        const tailUnverified = payload.tailState === 'fresh-unverified';
 
         setChartPanes((current) => {
           let changed = false;
@@ -9576,7 +9622,8 @@ function ChartWorkspaceContent() {
             if (
               pane.feedStatus === feedStatus &&
               pane.candlesConfirmed === candlesConfirmed &&
-              pane.confirmedThrough === confirmedThrough
+              pane.confirmedThrough === confirmedThrough &&
+              pane.tailUnverified === tailUnverified
             ) {
               return pane;
             }
@@ -9586,6 +9633,7 @@ function ChartWorkspaceContent() {
               candlesConfirmed,
               confirmedThrough,
               feedStatus,
+              tailUnverified,
             };
           });
           return changed ? next : current;

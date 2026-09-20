@@ -3,7 +3,7 @@ import type { ViewRange } from '../types/rendering.ts';
 import { STOCK_STREAM_POLL_MS } from '../../../lib/stock-stream.ts';
 import { CRYPTO_WEBSOCKET_VENUES } from './crypto-websocket-coordinator.ts';
 import { getSymbolVenue, isYahooFinanceVenue, type Venue } from './symbol-venue.ts';
-import { HOUR_MS, getCandleCloseTime } from './timeframes.ts';
+import { DAY_MS, HOUR_MS, getCandleCloseTime, timeframeToMilliseconds } from './timeframes.ts';
 
 /** Hard ceiling for every in-memory and persisted chart series. */
 export const MAX_CANDLE_SERIES_LENGTH = 50_000;
@@ -237,13 +237,78 @@ const getAggregationLagMs = (venue: ReturnType<typeof getSymbolVenue>, timeframe
  */
 const CONTINUOUS_VENUES: ReadonlySet<Venue> = new Set<Venue>(CRYPTO_WEBSOCKET_VENUES);
 
+/**
+ * The pane's feed transport state, as `ChartWorkspace` maintains it.
+ *
+ * Declared here rather than beside the pane state because the freshness fold below has
+ * to name it, and this module cannot import a component.
+ */
+export type PaneFeedStatus = 'connecting' | 'live' | 'degraded' | 'offline';
+
+/**
+ * Since when the feed has stopped vouching for a series, tagged with the series it
+ * describes -- the same self-invalidating shape as `SettledHorizon`, for the same reason.
+ * A pane keeps its previous candles while a new symbol loads, so an untagged instant would
+ * let one instrument's lapse light the chip on another instrument's first paint.
+ */
+export interface FeedUnconfirmedSince {
+  seriesKey: string;
+  since: number;
+}
+
+/**
+ * Folds one feed transition into the lapse stamp: the single rule behind the stale chip's
+ * positive-evidence gate, kept pure so each of its failure modes is a unit test.
+ *
+ *   - `live` over a verified tail clears it. If it did not, the relay's 14-minute stream
+ *     deadline -- which drops every stock pane to `offline` for a second or two, roughly a
+ *     hundred times a night -- would accumulate into a false positive by morning.
+ *   - `connecting` carries it. A repair in flight is not evidence either way: a fresh load,
+ *     a symbol switch, a tab waking. If it cleared the stamp, a flapping outage whose every
+ *     retry passes through `connecting` would never reach one grace.
+ *   - `degraded`, `offline`, and `live` over an unverified tail start it, once. The instant
+ *     is the FIRST tick the feed stopped vouching, never the latest, so a persisting fault
+ *     ages and a transient one does not.
+ *
+ * Returns `previous` by reference when nothing moved, so the fold cannot by itself churn
+ * React.
+ */
+export const reconcileFeedUnconfirmedSince = (
+  previous: FeedUnconfirmedSince | null,
+  seriesKey: string,
+  feedStatus: PaneFeedStatus,
+  tailUnverified: boolean,
+  now: number,
+): FeedUnconfirmedSince | null => {
+  const carried = previous !== null && previous.seriesKey === seriesKey ? previous : null;
+  if (feedStatus === 'connecting') return carried;
+  if (feedStatus === 'live' && !tailUnverified) return null;
+  return carried ?? { seriesKey, since: now };
+};
+
+/**
+ * How long ago a tail may have closed and still be called stale rather than ended.
+ *
+ * A feed that stops answering for a live symbol leaves a tail minutes to days behind. A
+ * symbol that has stopped trading -- delisted, or halted past Yahoo's seven-day intraday
+ * retention -- answers "no bars" for ever, and its chart is correct: the series ended. The
+ * two are byte-identical on the wire, so the tail's own age is what separates them, and a
+ * chip that stayed lit for months on a correct chart would be the overclaim this feature
+ * was born from. `isPaneTailStale` floors this at two intervals so a monthly pane whose
+ * forming bar is missing -- a tail that closed up to a month ago -- is still judged.
+ */
+export const PANE_STALE_MAX_TAIL_AGE_MS = 7 * DAY_MS;
+
 export interface PaneFreshnessInput {
   candles: readonly Candle[];
   timeframe: string;
-  /** Venue-prefixed, as the pane holds it -- the venue decides session and lag. */
+  /** Venue-prefixed, as the pane holds it -- the venue decides who is judged and the lag. */
   symbol: string;
-  /** The relay's *reported* session, or undefined when it has not answered. */
-  session: 'pre' | 'regular' | 'post' | 'closed' | undefined;
+  /**
+   * Since when the feed has stopped vouching for this series, or null while it does.
+   * Maintained by `reconcileFeedUnconfirmedSince` in the pane fold; never set by a writer.
+   */
+  feedUnconfirmedSince: FeedUnconfirmedSince | null;
   /**
    * Has bar replay cut this series short? A truncated tail is closed by construction.
    * `isReplayTruncating` is the one place that answers this -- an armed picker is not
@@ -254,36 +319,46 @@ export interface PaneFreshnessInput {
 }
 
 /**
- * Is this pane painting a bar whose interval already closed, while its market is open?
+ * Is this pane painting a bar whose interval already closed, while its feed has stopped
+ * vouching for it?
  *
- * The second fact the instrument legend had no way to tell. `session-glyph` reports
- * the *market* session, so a pane still holding the previous session's bar showed a
- * green "Market open" dot beside a stale price with nothing to say otherwise -- the
- * user-visible shape of the opening-bell report.
+ * The second fact the instrument legend had no way to tell. `session-glyph` reports the
+ * *market* session, so a pane still holding the previous session's bar showed a green
+ * "Market open" dot beside a stale price with nothing to say otherwise -- the user-visible
+ * shape of the opening-bell report.
  *
- * Deliberately clock-based rather than keyed off a feed-authority flag -- not because those
- * flags are broken, but because they answer a different question. `pane.candlesConfirmed`
- * and the HTTP `x-candle-confirmed` header both mean "does this feed have authority right
- * now": the client field is cleared the moment a socket drops and already gates candle
- * alerts, and the header tracks whether that request outran its own refresh. Losing
- * authority does not make a bar older than it is, and holding it does not make a previous
- * session's bar current -- which is the state this reports, and one a perfectly healthy
- * confirmed feed can sit in for a whole session. `selectOpenBarClose` asks the calendar,
- * which a pane painted from `candleSnapshotCache` -- with no settled horizon at all --
- * cannot fool, and which keeps meaning the same thing when the feed degrades.
+ * Two facts, both required, and the order matters. **Positive evidence first**: the feed
+ * has reported that it is not vouching for this series -- the relay said `degraded`, the
+ * transport went `offline`, or the lake's tail refresh came back `fresh-unverified` -- and
+ * has said so for at least one delivery grace. Nothing on a healthy feed reaches past that
+ * gate, which is what retires the three ways the first cut lit on a correct pane, with no
+ * calendar anywhere: a thin symbol with no print this minute, a commodity future inside the
+ * CME halt that Yahoo's 24-hour session window does not model, and every weekend. All three
+ * score `fresh` in the lake, because its tail window is anchored to the stored newest bar
+ * and always returns it. **Then the clock**: the newest bar's interval closed more than one
+ * grace ago, so there is something to be behind on -- a feed hiccup over a bar still forming
+ * is not yet visible and is not reported.
  *
- * Everything below is a guard against the chip lighting when nothing is wrong, because a
- * badge that lights routinely is read as decoration within a day:
+ * Deliberately not the market session. The session report comes from the same Yahoo
+ * request whose failure this exists to report, so gating on it kept the chip dark through
+ * exactly the outage it was built for, and lit it for an hour a day on futures because
+ * Yahoo's session window has no halt in it. The glyph keeps the session; this reads the
+ * feed. Nor is it `pane.candlesConfirmed`: that flag is authority -- cleared the moment a
+ * socket drops, restored on reconnect, and already spoken for as the alert gate -- while
+ * this needs a lapse that persists and ages.
  *
- *   - **replay** truncates the series at the user's cursor, so its tail is closed by
- *     construction and says nothing about the feed;
- *   - **an unreported session is not `regular`** -- the glyph falls back so a pane always
- *     carries a mark, but "the relay has not answered yet" must not read as "the market is
- *     open", or every weekend's cache-seeded first paint lights it. Only genuinely
- *     continuous venues are judged without a report;
- *   - **an empty pane is loading**, which is the skeleton's job and a different promise;
- *   - **the grace and the aggregation lag** cover the delivery a poll-based feed owes
- *     before absence means anything.
+ * What it cannot see, and says so: a lake whose upstream keeps answering with rows that
+ * are simply old. That vouches every tick, and no feed-side value can tell it from a quiet
+ * symbol. Catching it needs an independent price, which is a different affordance.
+ *
+ * Everything else is a guard against lighting when nothing is wrong, because a badge that
+ * lights routinely is read as decoration within a day: **replay** truncates the series at
+ * the user's cursor, so its tail is closed by construction; **only a pane with a transport
+ * that can vouch is judged** -- a symbol expression has none, so "nothing vouched" is true
+ * of it by construction and says nothing about its legs; **an empty pane is loading**,
+ * which is the skeleton's job; **the grace and the aggregation lag** cover the delivery a
+ * poll-based feed owes before absence means anything; and **a tail that closed more than
+ * `PANE_STALE_MAX_TAIL_AGE_MS` ago is a series that ended**, not one that is late.
  *
  * Clock-dependent, so callers derive it at render and never store it on the pane: a stored
  * copy of this would itself go stale, which is the failure it exists to report.
@@ -292,25 +367,35 @@ export const isPaneTailStale = ({
   candles,
   timeframe,
   symbol,
-  session,
+  feedUnconfirmedSince,
   replayTruncated = false,
   now = Date.now(),
 }: PaneFreshnessInput): boolean => {
-  if (replayTruncated || candles.length === 0) return false;
+  const tail = candles[candles.length - 1];
+  if (replayTruncated || !tail) return false;
 
   const venue = getSymbolVenue(symbol);
-  const effectiveSession = isYahooFinanceVenue(venue)
-    ? session
-    : CONTINUOUS_VENUES.has(venue)
-      ? 'regular'
-      : undefined;
-  if (effectiveSession !== 'regular') return false;
+  if (!isYahooFinanceVenue(venue) && !CONTINUOUS_VENUES.has(venue)) return false;
 
-  // Ask the same primitive a weaker question -- "was the tail still open one delivery
-  // ago" -- by shifting the clock rather than loosening the comparison, so
-  // `selectOpenBarClose`'s boundary semantics stay exactly as they are.
-  const allowance = PANE_STALE_GRACE_MS + getAggregationLagMs(venue, timeframe);
-  return selectOpenBarClose(candles, timeframe, now - allowance) === null;
+  // 1. The feed has stopped vouching, and has for at least one grace. A lapse younger than
+  //    that is the relay's stream deadline or a single missed poll, not an outage.
+  if (feedUnconfirmedSince === null || feedUnconfirmedSince.since > now - PANE_STALE_GRACE_MS) {
+    return false;
+  }
+
+  // 2. ...and the bar on screen is actually behind. Ask the same primitive a weaker
+  //    question -- "was the tail still open one delivery ago" -- by shifting the clock
+  //    rather than loosening the comparison, so `selectOpenBarClose`'s boundary semantics
+  //    stay exactly as they are.
+  const lag = getAggregationLagMs(venue, timeframe);
+  if (selectOpenBarClose(candles, timeframe, now - PANE_STALE_GRACE_MS - lag) !== null) {
+    return false;
+  }
+
+  // 3. ...and not by so much that the series has simply ended.
+  const tailClose = getCandleCloseTime(tail.time, timeframe) + lag;
+  const maxAge = Math.max(PANE_STALE_MAX_TAIL_AGE_MS, 2 * timeframeToMilliseconds(timeframe));
+  return tailClose >= now - maxAge;
 };
 /** Consecutive quiet quote polls before a stream is treated as idle. */
 export const QUOTE_FALLBACK_QUIET_POLLS = 2;

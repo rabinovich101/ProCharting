@@ -2,26 +2,29 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  MAX_CANDLE_SERIES_LENGTH,
-  canEvaluateCandleAlerts,
-  createCandleSeriesAuthorityTracker,
-  mergeOrderedCandleSeries,
   advanceSettledThrough,
+  canEvaluateCandleAlerts,
   clampSettledThroughToSeries,
+  createCandleSeriesAuthorityTracker,
+  isPaneTailStale,
+  MAX_CANDLE_SERIES_LENGTH,
+  mergeOrderedCandleSeries,
+  PANE_STALE_GRACE_MS,
+  PANE_STALE_MAX_TAIL_AGE_MS,
   planCandleTailUpdate,
   preserveCandleViewRangeOnReplacement,
+  reconcileFeedUnconfirmedSince,
   reconcileSettledHorizon,
   replaceCanonicalCandleSeriesSuffix,
   resolveSettledThrough,
-  selectFormingCandle,
   reviseFormingCandleFromQuote,
-  PANE_STALE_GRACE_MS,
-  isPaneTailStale,
+  selectFormingCandle,
   selectOpenBarClose,
   selectSettledCandlePrefix,
   settledHorizonThrough,
   updateOrderedCandleTail,
 } from '../features/chart/lib/candle-series.ts';
+import { DAY_MS, HOUR_MS } from '../features/chart/lib/timeframes.ts';
 import { CRYPTO_WEBSOCKET_VENUES } from '../features/chart/lib/crypto-websocket-coordinator.ts';
 import { VENUE_PREFIXES, getSymbolVenue } from '../features/chart/lib/symbol-venue.ts';
 import type { Candle } from '../features/chart/types/market.ts';
@@ -393,9 +396,13 @@ test('a bar whose interval has closed is not a live price, whatever delivered it
   assert.equal(selectOpenBarClose([candle(open)], '1d', open + 86_399_999), open);
 });
 
-test('a pane painting a closed interval into an open market says so', () => {
-  // The opening-bell report (PR #454), replayed. STRL daily rows one session
-  // behind, and a wall clock five minutes into the 2026-09-17 regular session.
+/** A feed lapse that began `since`, for a series the fixtures never change. */
+const lapse = (since: number) => ({ seriesKey: 'series', since });
+
+test('a pane painting a closed interval on a feed that stopped vouching says so', () => {
+  // The opening-bell report (PR #454), replayed: STRL daily rows one session behind, a
+  // wall clock five minutes into the 2026-09-17 regular session, and a feed that has
+  // reported it is not vouching for the pane for a full delivery grace.
   const behind = [
     { ...candle(Date.UTC(2026, 8, 15, 13, 30)), close: 470.07 },
     { ...candle(Date.UTC(2026, 8, 16, 13, 30)), close: 482.67 },
@@ -407,27 +414,27 @@ test('a pane painting a closed interval into an open market says so', () => {
       candles: behind,
       timeframe: '1d',
       symbol: 'STOCK:STRL',
-      session: 'regular',
+      feedUnconfirmedSince: lapse(bell - PANE_STALE_GRACE_MS),
       now: bell,
       ...over,
     });
 
-  // The state the legend could not previously report: green dot, stale bar.
+  // The state the legend could not previously report: green dot, stale bar, dead feed.
   assert.equal(stale(), true);
   // ...and the same pane once the forming bar lands.
   assert.equal(stale({ candles: current }), false);
 
-  // Only while the market is open. Outside the regular session nothing is
-  // expected to tick, so a settled tail is the correct picture, not a fault --
-  // this is what stops the chip being lit every night and all weekend.
-  for (const session of ['pre', 'post', 'closed'] as const) {
-    assert.equal(stale({ session }), false);
-  }
+  // Positive evidence first. A feed that is vouching is never stale, however old the bar
+  // on screen: this is the thin symbol with no print, the commodity future inside the CME
+  // halt, and the weekend, all at once -- every one of them scores `fresh` in the lake
+  // because its tail window is anchored to the stored newest bar and always returns it.
+  assert.equal(stale({ feedUnconfirmedSince: null }), false);
 
-  // An unreported session must not read as "open". The glyph falls back to
-  // 'regular' so a pane always has a mark; feeding that default in here would
-  // light the chip on every weekend cache-seeded first paint.
-  assert.equal(stale({ session: undefined }), false);
+  // ...and the lapse must be at least one grace old. The relay's 14-minute stream
+  // deadline drops every pane offline for a second or two, a hundred times a night.
+  assert.equal(stale({ feedUnconfirmedSince: lapse(bell) }), false);
+  assert.equal(stale({ feedUnconfirmedSince: lapse(bell - PANE_STALE_GRACE_MS + 1) }), false);
+  assert.equal(stale({ feedUnconfirmedSince: lapse(bell - PANE_STALE_GRACE_MS) }), true);
 
   // An empty pane is loading, not stale -- the skeleton owns that state.
   assert.equal(stale({ candles: [] }), false);
@@ -436,44 +443,136 @@ test('a pane painting a closed interval into an open market says so', () => {
   // by construction and says nothing about the feed.
   assert.equal(stale({ replayTruncated: true }), false);
 
-  // Continuous venues are judged without a session report, because they have no
-  // relay to wait for and really never close.
-  const minute = Date.UTC(2026, 8, 17, 13, 35);
-  const crypto = { timeframe: '1m', symbol: 'BTCUSDT', session: undefined } as const;
-  assert.equal(isPaneTailStale({ ...crypto, candles: [candle(minute)], now: minute }), false);
-  assert.equal(
-    isPaneTailStale({
-      ...crypto,
-      candles: [candle(minute - 60_000)],
-      now: minute + PANE_STALE_GRACE_MS,
-    }),
-    true,
-  );
+  // Only the CLOCK moves and the series is byte-identical: the genuine-outage shape,
+  // where no candle and no event arrives to re-render from.
+  const lapsed = lapse(bell - 60_000);
+  assert.equal(stale({ feedUnconfirmedSince: lapsed, now: bell - 60_000 + 1 }), false);
+  assert.equal(stale({ feedUnconfirmedSince: lapsed, now: bell }), true);
 });
 
-test('replay and expression panes are never called delayed', () => {
-  // Two ways the first cut lit the chip on a perfectly healthy pane.
-  const week = [candle(Date.UTC(2026, 8, 7, 13, 30)), candle(Date.UTC(2026, 8, 8, 13, 30))];
+test('the lapse stamp starts once, carries through a repair, and clears on a verified live tick', () => {
+  const key = 'STOCK:AAPL|1d\u00000';
+  const t0 = Date.UTC(2026, 8, 17, 14, 0);
+
+  // Nothing wrong: a verified live feed never stamps, and a fresh load is not evidence.
+  assert.equal(reconcileFeedUnconfirmedSince(null, key, 'live', false, t0), null);
+  assert.equal(reconcileFeedUnconfirmedSince(null, key, 'connecting', false, t0), null);
+
+  // The FIRST tick the feed stops vouching is the instant that ages -- never the latest.
+  const started = reconcileFeedUnconfirmedSince(null, key, 'degraded', false, t0);
+  assert.deepEqual(started, { seriesKey: key, since: t0 });
+  assert.equal(
+    reconcileFeedUnconfirmedSince(started, key, 'degraded', false, t0 + 10_000),
+    started,
+  );
+  assert.equal(reconcileFeedUnconfirmedSince(started, key, 'offline', false, t0 + 20_000), started);
+
+  // A repair in flight carries it. A flapping outage passes through `connecting` on every
+  // retry; clearing here would mean it never reaches one grace.
+  assert.equal(
+    reconcileFeedUnconfirmedSince(started, key, 'connecting', false, t0 + 25_000),
+    started,
+  );
+
+  // `live` over an unverified tail is not vouching either: the empty-chart outage shape,
+  // which the relay's `state` reports as live on purpose.
+  assert.equal(reconcileFeedUnconfirmedSince(started, key, 'live', true, t0 + 30_000), started);
+  assert.deepEqual(reconcileFeedUnconfirmedSince(null, key, 'live', true, t0), {
+    seriesKey: key,
+    since: t0,
+  });
+
+  // A verified live tick clears it. If it did not, the relay's stream-deadline blips
+  // would accumulate into a false positive by morning.
+  assert.equal(reconcileFeedUnconfirmedSince(started, key, 'live', false, t0 + 2_000), null);
+
+  // A new series never inherits the old one's lapse: dropped on `connecting`, restarted
+  // from now on evidence.
+  const other = 'STOCK:MSFT|1d\u00000';
+  assert.equal(
+    reconcileFeedUnconfirmedSince(started, other, 'connecting', false, t0 + 5_000),
+    null,
+  );
+  assert.deepEqual(reconcileFeedUnconfirmedSince(started, other, 'degraded', false, t0 + 5_000), {
+    seriesKey: other,
+    since: t0 + 5_000,
+  });
+});
+
+test('a tail that closed more than a week ago is a series that ended, not a stale one', () => {
+  // A delisted symbol answers "no bars" for ever and its chart is correct; so does one
+  // halted past Yahoo's seven-day intraday retention. On the wire both are byte-identical
+  // to a dark upstream, so the tail's own age is what separates them -- and a chip lit for
+  // months on a correct chart would be the overclaim this feature was born from.
+  const now = Date.UTC(2026, 8, 17, 13, 35);
+  const since = lapse(now - 10 * PANE_STALE_GRACE_MS);
+  const daily = (closedAgo: number) =>
+    isPaneTailStale({
+      candles: [candle(now - closedAgo - DAY_MS)],
+      timeframe: '1d',
+      symbol: 'STOCK:CCRN',
+      feedUnconfirmedSince: since,
+      now,
+    });
+  assert.equal(daily(HOUR_MS), true);
+  assert.equal(daily(PANE_STALE_MAX_TAIL_AGE_MS - HOUR_MS), true);
+  assert.equal(daily(PANE_STALE_MAX_TAIL_AGE_MS + HOUR_MS), false);
+  // CCRN as found in production: two months stale, upstream frozen.
+  assert.equal(daily(60 * DAY_MS), false);
+
+  // Floored at two intervals: a monthly pane whose forming bar is missing has a tail that
+  // closed up to a month ago and must still be judged.
+  const monthly = (open: number) =>
+    isPaneTailStale({
+      candles: [candle(open)],
+      timeframe: '1M',
+      symbol: 'STOCK:AAPL',
+      feedUnconfirmedSince: since,
+      now: Date.UTC(2026, 8, 20),
+    });
+  // August's bar closed on 1 September, nineteen days before `now`: behind, and judged.
+  assert.equal(monthly(Date.UTC(2026, 7, 1)), true);
+  // June's closed on 1 July, eighty-one days before: ended.
+  assert.equal(monthly(Date.UTC(2026, 5, 1)), false);
+});
+
+test('replay and expression panes are never called stale', () => {
+  // Two ways the first cut lit the chip on a perfectly healthy pane. The tail closed on
+  // Wednesday, inside the age cap for every clock below.
+  const week = [candle(Date.UTC(2026, 8, 14, 13, 30)), candle(Date.UTC(2026, 8, 15, 13, 30))];
   const friday = Date.UTC(2026, 8, 18, 20, 0);
+  const since = lapse(friday - PANE_STALE_GRACE_MS);
 
   // Replay: the series is truncated at the cursor on purpose, so its tail closed
   // days ago by construction. Without the guard every replayed pane, on every
   // venue, showed the chip for the whole session.
   for (const symbol of ['BTCUSDT', 'STOCK:AAPL']) {
-    const input = { candles: week, timeframe: '1d', symbol, session: 'regular' as const, now: friday };
+    const input = {
+      candles: week,
+      timeframe: '1d',
+      symbol,
+      feedUnconfirmedSince: since,
+      now: friday,
+    };
     assert.equal(isPaneTailStale({ ...input, replayTruncated: true }), false);
     // ...and the same pane outside replay is still judged normally.
     assert.equal(isPaneTailStale(input), true);
   }
 
-  // Expressions: `AAPL/MSFT` is neither a Yahoo venue nor a continuous one. It is
-  // never subscribed to the relay, so it has no session to report, but its legs
-  // keep equity hours. Treating "not Yahoo" as "always open" lit the chip every
-  // night and all weekend on every ratio chart.
+  // Expressions: `AAPL/MSFT` has no feed of its own. It is never subscribed to the relay
+  // and holds no socket, so "nothing vouched" is true of it by construction and says
+  // nothing about its legs -- and its one `degraded` writer, the bootstrap's
+  // expression-only branch, has nothing that ever writes `live` back.
   const saturday = Date.UTC(2026, 8, 19, 14, 0);
   for (const now of [friday, saturday, Date.UTC(2026, 8, 20, 12, 0)]) {
     assert.equal(
-      isPaneTailStale({ candles: week, timeframe: '1d', symbol: 'AAPL/MSFT', session: undefined, now }),
+      isPaneTailStale({
+        candles: week,
+        timeframe: '1d',
+        symbol: 'AAPL/MSFT',
+        feedUnconfirmedSince: since,
+        now,
+      }),
       false,
     );
   }
@@ -487,50 +586,61 @@ test('every continuously-traded venue is judged, not just the one the tests char
   // Two hourly buckets back, so it is behind by an hour even after the delivery grace.
   const behind = Date.UTC(2026, 8, 17, 12, 0);
   const now = Date.UTC(2026, 8, 17, 14, 0);
+  const since = lapse(now - PANE_STALE_GRACE_MS);
   // Built from VENUE_PREFIXES itself, so the fixtures cannot drift from the source of
   // truth. binance-spot has no prefix -- it is getSymbolVenue's fallback.
   for (const venue of CRYPTO_WEBSOCKET_VENUES) {
     const symbol = `${VENUE_PREFIXES[venue] ?? ''}BTCUSDT`;
     assert.equal(getSymbolVenue(symbol), venue, `${symbol} should resolve to ${venue}`);
-    // Judged without any session report, because these venues never close...
+    // Judged on its own socket's lapse, because these venues never close...
     assert.equal(
-      isPaneTailStale({ candles: [candle(behind)], timeframe: '1h', symbol, session: undefined, now }),
+      isPaneTailStale({
+        candles: [candle(behind)],
+        timeframe: '1h',
+        symbol,
+        feedUnconfirmedSince: since,
+        now,
+      }),
       true,
       `${venue} should report a stale tail`,
     );
     // ...and a current tail on the same venue stays quiet.
     assert.equal(
-      isPaneTailStale({ candles: [candle(now)], timeframe: '1h', symbol, session: undefined, now }),
+      isPaneTailStale({
+        candles: [candle(now)],
+        timeframe: '1h',
+        symbol,
+        feedUnconfirmedSince: since,
+        now,
+      }),
       false,
       `${venue} should stay quiet on a current tail`,
     );
   }
 });
 
-test('an intraday pane waiting on the relay poll is not delayed', () => {
-  // The case that decides whether this is a signal or noise. Stock bars arrive on the
-  // /api/stocks/stream poll, so at the top of every minute a 1m pane is legitimately
-  // holding the previous bar until the next tick. Without the grace the chip would
-  // light for the first seconds of every minute on every stock -- and the legend
-  // re-renders every 5s on the quote poll, so it would visibly blink.
+test('an intraday pane waiting on the relay poll is not stale', () => {
+  // Stock bars arrive on the /api/stocks/stream poll, so at the top of every minute a 1m
+  // pane is legitimately holding the previous bar until the next tick. Without the grace
+  // on the BAR the chip would light for the first seconds of every minute on any stock
+  // whose feed had lapsed -- and the legend re-renders every 5s on the quote poll, so it
+  // would visibly blink.
   const open = Date.UTC(2026, 8, 17, 14, 0);
   const justClosed = [candle(open - 60_000)];
+  const since = lapse(open - 10 * PANE_STALE_GRACE_MS);
   const at = (now: number) =>
     isPaneTailStale({
       candles: justClosed,
       timeframe: '1m',
       symbol: 'STOCK:AAPL',
-      session: 'regular',
+      feedUnconfirmedSince: since,
       now,
     });
 
   // One delivery behind: the bar is late, not missing.
   assert.equal(at(open), false);
   assert.equal(at(open + PANE_STALE_GRACE_MS - 1), false);
-
-  // Past the grace, nothing has delivered and it is worth saying so. Note only the
-  // CLOCK moved -- the series is byte-identical -- which is the genuine-outage
-  // shape: no candle, no session event, nothing to re-render from data.
+  // Past the grace, nothing has delivered and it is worth saying so.
   assert.equal(at(open + PANE_STALE_GRACE_MS), true);
 
   // The grace never rescues the case this exists for: a daily pane at the opening bell
@@ -540,7 +650,7 @@ test('an intraday pane waiting on the relay poll is not delayed', () => {
       candles: [candle(Date.UTC(2026, 8, 16, 13, 30))],
       timeframe: '1d',
       symbol: 'STOCK:STRL',
-      session: 'regular',
+      feedUnconfirmedSince: lapse(Date.UTC(2026, 8, 17, 13, 0)),
       now: Date.UTC(2026, 8, 17, 13, 35),
     }),
     true,
@@ -554,14 +664,16 @@ test('an hourly-aggregated stock bucket is judged on its real end, not its nomin
   // 16:00 bucket cannot exist until that row lands. Judged on the nominal 16:00 close, a
   // healthy pane read as delayed for that half hour -- every trading day.
   const noonBucket = [candle(Date.UTC(2026, 8, 17, 8, 0)), candle(Date.UTC(2026, 8, 17, 12, 0))];
+  const since = lapse(Date.UTC(2026, 8, 17, 15, 0));
   const fourHour = (now: number, symbol = 'STOCK:AAPL', timeframe = '4h') =>
-    isPaneTailStale({ candles: noonBucket, timeframe, symbol, session: 'regular', now });
+    isPaneTailStale({ candles: noonBucket, timeframe, symbol, feedUnconfirmedSince: since, now });
 
-  // The whole 16:00-16:30 window the first cut got wrong.
-  for (const minute of [1, 15, 29]) {
+  // The whole 16:00-16:30 window the first cut got wrong, plus the grace after the real end.
+  for (const minute of [0, 1, 15, 29, 59]) {
     assert.equal(fourHour(Date.UTC(2026, 8, 17, 16, minute)), false);
   }
-  assert.equal(fourHour(Date.UTC(2026, 8, 17, 16, 0)), false);
+  assert.equal(fourHour(Date.UTC(2026, 8, 17, 17, 0, 29)), false);
+  assert.equal(fourHour(Date.UTC(2026, 8, 17, 17, 0, 30)), true);
   // Indices take the same lake path, so they take the same allowance.
   assert.equal(fourHour(Date.UTC(2026, 8, 17, 16, 15), 'INDEX:^GSPC'), false);
   // 8h and 12h are aggregated the same way.
@@ -570,28 +682,14 @@ test('an hourly-aggregated stock bucket is judged on its real end, not its nomin
       candles: [candle(Date.UTC(2026, 8, 17, 8, 0))],
       timeframe: '8h',
       symbol: 'STOCK:AAPL',
-      session: 'regular',
+      feedUnconfirmedSince: since,
       now: Date.UTC(2026, 8, 17, 16, 15),
     }),
     false,
   );
-
-  // Past the source bar's real close the pane is genuinely behind and still says so --
-  // the allowance is an hour, not an amnesty.
-  assert.equal(fourHour(Date.UTC(2026, 8, 17, 17, 1)), true);
-
-  // Crypto buckets are epoch-aligned all the way down, so they get no extra hour: a 4h
-  // crypto tail one bucket behind is stale as soon as the grace expires.
-  assert.equal(
-    isPaneTailStale({
-      candles: [candle(Date.UTC(2026, 8, 17, 8, 0))],
-      timeframe: '4h',
-      symbol: 'BTCUSDT',
-      session: undefined,
-      now: Date.UTC(2026, 8, 17, 12, 1),
-    }),
-    true,
-  );
+  // Crypto buckets are epoch-aligned all the way down, so a 4h key is a real 4h of
+  // source data and takes no allowance.
+  assert.equal(fourHour(Date.UTC(2026, 8, 17, 16, 0, 30), 'BTCUSDT'), true);
 });
 
 test('the quote poll may only drive a bar that a silent stream could still be forming', () => {

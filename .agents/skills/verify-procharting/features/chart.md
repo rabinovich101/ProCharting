@@ -9,6 +9,8 @@ must continue to describe the selected market as saved layouts and data arrive.
 - `chart-deep-link`: retain the requested symbol when an account layout restores.
 - `chart-search`: select a symbol through the search dialog and update the URL.
 - `chart-feed`: show partial candles, confirmation, and recoverable data errors honestly.
+- `chart-stale`: mark a pane whose feed has stopped vouching for it while its newest bar's
+  interval has closed, and clear the mark when the feed resumes.
 
 ## How to get to it (user POV)
 
@@ -28,6 +30,13 @@ account and mocks candles, saved layouts, quotes, and live transports.
   `BTCUSDT`, and click the matching option. Require the button and URL to identify BTC.
 - **Feed:** follow the suite's partial/confirmation case. Require the OHLC legend,
   disappearance of `.chart-overlay`, and the status `Feed live` after confirmation.
+- **Stale:** run `tests/e2e/pane-stale.spec.ts`. It installs Playwright's fake clock before
+  boot, stubs `/api/stocks` with a two-day-old daily tail and `x-candle-confirmed: true`, and
+  pushes relay `status` events into the mocked EventSource. Require the legend chip
+  `role=status` reading `Stale` only after a `degraded` status (or `live` with
+  `tailState: fresh-unverified`) has been held past `page.clock.fastForward(61000)`, and gone
+  again after a `live` status; a `live` feed, a forming tail, a `deferred` tail, a tail older
+  than a week, a placed replay cursor, and a ratio expression must all stay unmarked.
 - **Proof:** compare the requested symbol, rendered selection, URL, and post-restore state.
   Inspect failed requests and Console errors; record intentionally injected failures.
 

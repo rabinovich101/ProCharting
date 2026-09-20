@@ -26,7 +26,12 @@ export const loadSessionChartShared = (symbol: string, now: number) => {
   const cached = sessionCache.get(symbol);
   if (cached && (cached.inFlight || cached.expiresAt > now)) return cached.request;
 
+  // A chart with no rows still carries `meta.currentTradingPeriod`, which is all the
+  // session label needs. Rejecting it left the relay's `session` event unsent for every
+  // symbol every weekend, and for a live symbol whose upstream had gone empty -- so the
+  // legend fell back to a green "Market open" glyph beside a price that was months old.
   const request = fetchYahooChartData(symbol, '1m', now, now - SESSION_LOOKBACK_MS, {
+    allowEmptyCandles: true,
     includePrePost: true,
   });
   const entry = { expiresAt: now + SESSION_CACHE_TTL_MS, inFlight: true, request };
