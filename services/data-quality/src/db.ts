@@ -57,7 +57,7 @@ export const prioritizeActiveSeries = async (db: Db): Promise<void> => {
   await db.query(`with active as (
       select venue,symbol,interval,max(claim_bucket_start) latest
       from public.market_fetch_windows
-      where claim_bucket_start > extract(epoch from now() - interval '2 minutes') * 1000
+    where claim_bucket_start > floor(extract(epoch from now() - interval '2 minutes') * 1000)::bigint
       group by venue,symbol,interval
     ) update public.data_quality_jobs job set priority_until = to_timestamp(active.latest / 1000.0) + interval '2 minutes',
       next_check_at = least(job.next_check_at, now())

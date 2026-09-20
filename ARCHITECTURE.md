@@ -2,6 +2,8 @@
 
 ## Continuous data quality service (2026-09-20)
 
+Active-chart prioritization uses a bigint millisecond cutoff against the fetch-window index. Keeping the cutoff and indexed column types aligned avoids scanning historical request claims on each priority pass.
+
 `services/data-quality` is a separate private worker with durable provider audits and scanner readiness checks. Migration 037 adds per-series candle revisions, scanner `source_revision`, token-owned audit jobs, incident/event history, maintenance leases, and GitHub incident mappings. Statement-level revisions include inserts, historical rewrites, and deletions; revision triggers are installed before the indexed inventory bootstrap. The scanner captures each source revision before reading its candles, so a write racing calculation leaves the resulting snapshot detectably stale.
 
 The catalogue and persisted series inventory seed all eleven lake intervals for stocks, indices, forex, commodities, and bonds. Recent live-chart series receive priority, while ordinary tail and historical jobs retain scheduled turns. Bounded provider windows compare actual available OHLCV; confirmed discrepancies use canonical persistence and are reread. Revision-fenced transactions reject a stale audit response after concurrent ingestion. Routine forming-bar price changes are not incidents. Failed/incomplete checks retain cursors and back off; provider absence is not proof of completeness. This does not cover direct crypto feeds or derive scanner two-hour snapshots.

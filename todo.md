@@ -10976,7 +10976,7 @@ collapse onto `fresh`; no other consumer moves.
 - [x] Integrate VM and Kubernetes service deployment without editing environment files.
 - [x] Complete database, browser/DevTools, deployment and regression verification.
 - [x] Update architecture, service runbook and verification feature maps.
-- [ ] Review, commit, push, merge after checks, and clean verification artifacts.
+- [x] Review, commit, push, merge after checks, and clean verification artifacts (PR #468).
 
 ### Agent checklists
 
@@ -10994,3 +10994,17 @@ collapse onto `fresh`; no other consumer moves.
 - Deployment: VM regression/recovery tests, Kubernetes policy/render/schema verification (167 valid resources), Docker production build and nonroot read-only container smoke passed. GitHub requests in tests were mocked; an Issues-write deployment secret is required to enable real GitHub alerts.
 - Capacity: recheck intervals are scheduling targets, not full-universe freshness promises. Active series have priority; backlog is exposed. Provider retention and rate limits remain explicit. Direct crypto feeds and derived two-hour scanner snapshots are outside the eleven-interval lake scope.
 - Review caught and fixed live/audit overwrite races, first-migration inventory race, notification transition race, source-revision calculation races, and retired-fundamentals false positives.
+
+
+## Data-quality priority query follow-up (2026-09-20)
+
+- [x] Confirm the fetch-window predicate uses the bigint index as a range.
+- [x] Align the millisecond cutoff type with the indexed claim column.
+- [x] Run PostgreSQL integration and Playwright/CDP operations checks.
+- [ ] Review, commit, push, merge after checks, and clean task artifacts.
+
+### Review
+
+- PostgreSQL previously cast each indexed claim timestamp to numeric and filtered old requests after scanning them. Casting the cutoff to bigint enables an index range condition while retaining the two-minute priority window.
+- The main data-quality service change was merged in PR #468 with all 11 CI checks passing; its task branch and worktree were removed. Existing user changes in the main checkout remain untouched.
+- Follow-up verification: 35 data-quality tests/assertions passed against three isolated PostgreSQL databases with no skips. Playwright/CDP confirmed status, open incidents, recovery, and resolved history with zero runtime exceptions or failed requests. Service build and scoped ESLint passed. PostgreSQL EXPLAIN confirmed an index range condition; flooring the cutoff preserves the original fractional-millisecond boundary. Temporary test database and log artifacts were removed.
