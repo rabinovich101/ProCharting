@@ -82,7 +82,7 @@ jobs:
           # bash 3.2 shipped with macOS, matching the idiom in publish-kubernetes-images.yml.
           patterns=(
             '^(packages/|benchmarks/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|tsconfig.*\.json$|vite\.facade\.config\.ts$|scripts/write-root-facade-types\.cjs$|\.eslintrc\.json$|\.prettierrc$)'
-            '^(services/market-data/|services/python-runner/|scripts/|infra/supabase/|infra/proxy/|services/[^/]+\.ts$|docker-compose\.yml$|\.dockerignore$)'
+            '^(services/market-data/|services/python-runner/|scripts/|infra/github-runner/|infra/supabase/|infra/proxy/|services/[^/]+\.ts$|docker-compose\.yml$|\.dockerignore$)'
             '^(services/scanner/|services/[^/]+\.ts$|\.dockerignore$)'
             '^(app/procharts/|design/tokens\.css$|Dockerfile$|\.dockerignore$)'
             '^services/python-runner/'
@@ -193,6 +193,7 @@ jobs:
         bash scripts/tests/supabase-migrations.test.sh
         bash scripts/tests/setup-vm-caddy.test.sh
         bash scripts/tests/caddy-routing.test.sh
+        bash scripts/tests/github-runner-cleanup.test.sh
 
     - name: Build production market-data image
       run: docker build --tag procharting-market-data:ci -f services/market-data/Dockerfile .
