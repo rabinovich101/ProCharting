@@ -2073,28 +2073,37 @@ reason to bypass the canonical lake.
   series has stopped rather than that history is exhausted. A `refreshTail` read
   that completes without obtaining a single bar is scored `fresh-unverified`
   rather than `fresh`: nothing failed, so it is deliberately not `degraded`, but
-  no evidence of the current tail was ever observed. The same verdict covers a
-  read whose tail claim was already held, which does no upstream work at all.
+  no evidence of the current tail was ever observed. A read whose tail claim was
+  already held scores `deferred` instead: it did no upstream work at all, so it
+  is evidence about contention rather than about the tail. That separation is
+  what makes `fresh-unverified` usable -- `tailRefreshBucketMs` is capped at ten
+  seconds and the chart's SSE relay polls on exactly that period, so an ordinary
+  `/api/stocks` read for a charted symbol routinely loses the claim, and while
+  both verdicts shared one token the dark-upstream signal was drowned in that
+  contention. A deferral outranks the empty reading when a request produces both.
   The tail correction window always spans the stored maximum, so an empty answer
   cannot mean "market closed" -- only that upstream no longer serves the series
   (a delisted symbol answers this way permanently, and its stored rows remain the
-  complete authoritative series). `x-market-data-refresh` collapses
-  `fresh-unverified` onto `fresh` because the application is a separately
-  deployed image that coerces unrecognized tokens to `degraded`; the precise
-  state travels on `x-market-data-tail-state`.
+  complete authoritative series). `x-market-data-refresh` collapses both
+  `fresh-unverified` and `deferred` onto `fresh` because the application is a
+  separately deployed image that coerces unrecognized tokens to `degraded`; the
+  precise state travels on `x-market-data-tail-state`, which `/api/stocks` echoes
+  verbatim and omits when an older lake sends none.
 - **Only a proven tail re-dates the confirmation.** `lakeTailRefreshWasProven` reads
   that header and gates the three sites that write the durable `confirmedAt` -- the
   route's `storeSnapshot`, its snapshot read-back, and the SSE relay's `mergeTail`,
-  which would otherwise re-stamp on every poll. A `fresh-unverified` refresh obtained
-  no bars, so it has neither a confirmation to record nor grounds to discard the last
-  real one. The rows are still served, still persisted and still reported
-  `confirmed: true`: withholding any of those disables alert evaluation and suppresses
-  IndexedDB persistence for every Yahoo venue, and an ended series is genuinely
-  complete. Nothing infers a symbol's status from the verdict -- see
-  docs/findings-delisted-symbols-confirmed-fresh.md for why that classification was
-  evaluated and rejected. Separating a delisted symbol from
-  one whose upstream went dark needs `symbol_directory`, which the lake does not
-  hold; see docs/findings-delisted-symbols-confirmed-fresh.md.
+  which would otherwise re-stamp on every poll. Neither `fresh-unverified` nor
+  `deferred` counts as proof: the first obtained no bars and the second never called
+  upstream at all, so neither has a confirmation to record nor grounds to discard the
+  last real one. An unrecognized verdict still counts as proven, matching the collapse
+  above -- an app that does not know a token must not brand a series stale. The rows
+  are still served, still persisted and still reported `confirmed: true`: withholding
+  any of those disables alert evaluation and suppresses IndexedDB persistence for every
+  Yahoo venue, and an ended series is genuinely complete. Nothing infers a symbol's
+  status from the verdict -- see docs/findings-delisted-symbols-confirmed-fresh.md for
+  why that classification was evaluated and rejected, and why separating a delisted
+  symbol from one whose upstream went dark would need `symbol_directory`, which the
+  lake does not hold.
   Transient connection, response-body, 429, and 5xx failures make up to three
   attempts. The duplication is deliberate: the lake must stay independently
   deployable. US `1m`–`12h` and `1d` persistence uses `feed=sip` with

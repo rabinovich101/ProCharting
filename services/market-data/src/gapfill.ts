@@ -144,13 +144,21 @@ export interface LakeCandlesResult {
   candles: Candle[];
   source: 'db' | 'mixed' | 'upstream';
   /**
-   * `fresh-unverified` is a live tail refresh that completed without obtaining a
-   * single bar. It is deliberately not `degraded`: nothing failed, and the rows
+   * `fresh-unverified` is a live tail refresh whose upstream answered and held no
+   * bars at all. It is deliberately not `degraded`: nothing failed, and the rows
    * already held are still the complete authoritative series -- a delisted symbol
    * answers this way forever and its chart is correct. It is equally not `fresh`,
    * because no evidence of the current tail was ever seen.
+   *
+   * `deferred` is the different, far more common thing it used to be confused with:
+   * this request did no upstream work because a concurrent one owns the tail-refresh
+   * claim, or had just completed the same bucket. That says nothing about the tail
+   * either way. Separating the two is what makes `fresh-unverified` actionable:
+   * `tailRefreshBucketMs` is capped at 10s and the chart's SSE relay polls on exactly
+   * that period, so for any charted symbol an ordinary `/api/stocks` read routinely
+   * loses the claim -- and used to be scored identically to a genuinely dark upstream.
    */
-  refresh: 'not-requested' | 'fresh' | 'fresh-unverified' | 'degraded';
+  refresh: 'not-requested' | 'fresh' | 'fresh-unverified' | 'deferred' | 'degraded';
 }
 
 export interface FetchClaimIdentity {
@@ -300,9 +308,12 @@ export const getLakeCandles = async (
   // `failed` and `degraded` only ever observe a leg that threw. A fulfilled leg can
   // still return zero rows -- Yahoo answers an empty chart for a symbol that no longer
   // trades -- and a leg that loses the tail claim returns before any upstream call is
-  // made at all. Neither is a failure, and neither proves the tail was refreshed, so
-  // count what the live leg actually brought back.
+  // made at all. Neither is a failure, so count what the live leg actually brought back.
   let tailRows = 0;
+  // ...and record the deferral separately, because those two zero-row cases are not the
+  // same fact. Only an upstream that answered and held nothing is evidence about the
+  // tail; a leg that never called upstream is evidence about contention.
+  let tailDeferred = false;
   if (fetches.length > 0) {
     const settled = await Promise.allSettled(
       fetches.map(async (range) => {
@@ -335,7 +346,10 @@ export const getLakeCandles = async (
               ),
             ),
           );
-          if (recentlyCompleted.some(Boolean)) return 0;
+          if (recentlyCompleted.some(Boolean)) {
+            tailDeferred = true;
+            return 0;
+          }
         }
         const tailClaimToken = range.refreshTail
           ? await claimFetchWindow(
@@ -357,6 +371,7 @@ export const getLakeCandles = async (
               end: claimEnd,
             });
           }
+          tailDeferred = true;
           return 0;
         }
         if (
@@ -530,6 +545,11 @@ export const getLakeCandles = async (
         ? 'degraded'
         : tailRows > 0
           ? 'fresh'
-          : 'fresh-unverified',
+          : // A deferral outranks the empty-upstream reading: if any live leg skipped its
+            // upstream call, this request never had the chance to observe the tail, and
+            // claiming otherwise is what made the signal useless.
+            tailDeferred
+            ? 'deferred'
+            : 'fresh-unverified',
   };
 };

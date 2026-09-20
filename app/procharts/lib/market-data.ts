@@ -49,18 +49,30 @@ export type LakeRefreshState = 'not-requested' | 'fresh' | 'degraded';
 /**
  * Did this refresh actually observe the tail it claims?
  *
- * `fresh-unverified` is the lake's own word for a live refresh that completed without
- * obtaining a single bar -- nothing failed, but nothing was seen either. `refresh` collapses
- * it onto `fresh` so an older app image cannot mistake it for a failure, which is why the
- * verdict has to be read off `tailState` here.
+ * Two of the lake's verdicts are not proof, for different reasons. `fresh-unverified` is a
+ * live refresh that completed without obtaining a single bar -- nothing failed, but nothing
+ * was seen either. `deferred` never called upstream at all, because a concurrent request held
+ * the tail-refresh claim; that is the routine outcome for a charted symbol, whose relay polls
+ * on the same ten-second period the claim buckets use. `refresh` collapses both onto `fresh`
+ * so an older app image cannot mistake either for a failure, which is why the verdict has to
+ * be read off `tailState` here.
+ *
+ * Listed rather than excluded by a `!==` test, because the two arrived in separate changes and
+ * the second would otherwise have silently counted as proof. An unrecognized verdict still
+ * counts as proven, matching that collapse: an app that does not know a token must not brand a
+ * series stale.
  *
  * This is not a judgement about the symbol. It says only whether a confirmation was earned,
  * so a caller may decline to re-date one without withholding the rows or the confirmed flag.
  */
+const UNPROVEN_TAIL_STATES = new Set(['fresh-unverified', 'deferred']);
+
 export const lakeTailRefreshWasProven = (result: {
   refresh: LakeRefreshState;
   tailState: string | null;
-}): boolean => result.refresh === 'fresh' && result.tailState !== 'fresh-unverified';
+}): boolean =>
+  result.refresh === 'fresh' &&
+  (result.tailState === null || !UNPROVEN_TAIL_STATES.has(result.tailState));
 
 export interface LakeCandlesResult {
   candles: unknown[];

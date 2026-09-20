@@ -1264,3 +1264,56 @@ test('a proven tail still re-dates the confirmation', async () => {
     await new Promise((resolve) => setImmediate(resolve));
   }
 });
+
+test('a deferred tail is reported as itself, not as an unverified one', async () => {
+  // The verdict above is only worth echoing because it now means one thing. `deferred` is the
+  // read that did no upstream work at all, because a concurrent one held the tail-refresh
+  // claim -- routine for a charted symbol, since the claim bucket and the SSE relay's poll
+  // share a ten-second period. While it shared `fresh-unverified`'s token, an operator reading
+  // that header would have counted ordinary contention as a dark upstream.
+  lakeStatus = 200;
+  answerNextLakeCallWith('deferred');
+
+  const deferred = await GET(
+    new Request('https://app.test/api/stocks?symbol=DEFER&interval=1d&limit=1'),
+  );
+  assert.equal(deferred.status, 200);
+  assert.equal(deferred.headers.get('x-market-data-tail-state'), 'deferred');
+  // Echoed uninterpreted, like every other verdict: the app gains no new authority from it.
+  assert.equal(deferred.headers.get('x-market-data-refresh'), 'fresh');
+  assert.equal(deferred.headers.get('x-candle-confirmed'), 'true');
+});
+
+test('a deferred tail does not re-date the confirmation either', async () => {
+  // The regression this split could have caused. `lakeTailRefreshWasProven` excluded
+  // `fresh-unverified` by name; `deferred` arrived afterwards and a bare `!==` test would have
+  // counted it as proof. It is the verdict a charted symbol's read reports whenever it races
+  // the relay, so the stamp would have been re-dated on nearly every one of them -- reopening
+  // the defect the gate exists to close, in its most common case.
+  lakeStatus = 200;
+  const url = 'https://app.example.test/api/stocks?symbol=DEFERSTAMP&interval=1d&limit=100';
+
+  await GET(new Request(url));
+  await new Promise((resolve) => setImmediate(resolve));
+  const identity = createStockCandleSnapshotIdentity({
+    venue: 'stocks',
+    symbol: 'DEFERSTAMP',
+    interval: '1d',
+  });
+  const seeded = await stockCandleSnapshotStore.get(identity);
+  assert.ok(seeded?.confirmedAt);
+
+  answerNextLakeCallWith('deferred');
+  const response = await GET(new Request(url));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(response.status, 200);
+
+  const after = await stockCandleSnapshotStore.get(identity);
+  assert.equal(
+    after?.confirmedAt,
+    seeded.confirmedAt,
+    'a read that never called upstream cannot re-date the confirmation',
+  );
+  // And it keeps the last real one rather than discarding it.
+  assert.equal(response.headers.get('x-candle-confirmed'), 'true');
+});

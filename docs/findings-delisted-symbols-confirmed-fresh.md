@@ -246,6 +246,46 @@ production" was an overstatement, since a public probe of FONR could only establ
 4. **Directory hardening** (scanner work): prune hysteresis, surface `asOf` to callers, expose
    directory freshness in `/health`, and detect the 25,000-row truncation.
 
+## The instrument above needed one more split to be trustworthy (2026-09-20)
+
+`X-Market-Data-Tail-State` exists so the dark-upstream case is measurable. As first shipped it
+could not be: **`fresh-unverified` had two producers, and the wrong one dominated.**
+
+Besides "upstream answered and held no bars", the verdict also covered a read that did no upstream
+work at all -- `gapfill.ts` returns early when the per-bucket tail-refresh claim is already held
+(`tailClaimToken === null`), and when the bucket was recently completed. Neither path touches
+`tailRows`, so both fell through to the same verdict. The repo's own test pinned it as intended:
+*"a live tail that loses its claim is fresh-unverified, not fresh"*.
+
+That collision is the normal case, not a rare one. `config.tailRefreshBucketMs` is hard-capped at
+10s and `STOCK_STREAM_POLL_MS` is 10s -- two constants configured independently in different
+services and equal by coincidence -- so for **any charted symbol** an ordinary `/api/stocks` read
+routinely coincides with the relay and loses the claim. An operator reading the new header would
+have counted that contention as darkness, and anything built on the reading would have inherited
+the error.
+
+Shipped: a fourth token, `deferred`, for "no upstream work, a concurrent request owns the claim".
+`fresh-unverified` now means only what it says. A deferral **outranks** the empty reading when one
+request produces both, so the actionable verdict is only ever claimed on direct evidence.
+`server.ts` collapses `deferred` onto `fresh` alongside `fresh-unverified`, for the same
+mixed-version reason and pinned by the same shape of test. The `live tail refresh obtained no bars`
+warning needed no change -- it sits on the real fetch path, so it now covers exactly
+`fresh-unverified` instead of undercounting a token that meant two things.
+
+With the verdict separated, the prevalence split is one statement, since both services share the
+database:
+
+    select (d.symbol is not null) as in_directory, count(*)
+      from public.market_fetch_windows w
+      left join public.symbol_directory d on d.symbol = w.symbol
+     where w.venue = 'stocks' and w.provider = 'yahoo'
+       and w.window_start = 0 and w.window_end = 0
+       and w.bars = 0 and w.fetched_at > 'epoch'
+     group by 1;
+
+The join is for splitting a population to count it, not for deciding a verdict -- the section above
+rules that out -- and it inherits every caveat listed there about what directory absence means.
+
 ## The `confirmedAt` half, closed (2026-09-20)
 
 Separate from the delisted/dark question, and unblocked by it. `fresh-unverified` is the lake
@@ -258,6 +298,13 @@ that returned nothing -- written into Redis for seven days by the snapshot store
 (`confirmedAt: confirmed ? storedAt : (existing?.confirmedAt ?? null)`) and re-stamped by the SSE
 relay on every poll. `lakeTailRefreshWasProven` now gates the three sites that write it: the
 route's `storeSnapshot`, its snapshot read-back, and the relay's `mergeTail`.
+
+It treats `deferred` as unproven alongside `fresh-unverified`, per the section above: a read
+that lost the tail-refresh claim called no upstream and proved nothing either. Without
+that, the split would have quietly reopened this defect for exactly the common case --
+`deferred` is what a charted symbol's `/api/stocks` read reports whenever it races the
+relay, and a bare `!== 'fresh-unverified'` test would have re-dated the stamp on every
+one of them. An unrecognized verdict still counts as proven, matching the collapse.
 
 Everything else is unchanged on purpose. The rows are still served, still persisted, and still
 reported `confirmed: true` -- withholding any of those is the cascade this document forbids, and
