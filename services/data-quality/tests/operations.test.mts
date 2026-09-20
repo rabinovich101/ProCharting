@@ -221,6 +221,7 @@ test(
       await verifyOperationsBrowser(db);
       assert.ok('jobs' in (await selectQualityStatus(db)));
       await verifyWorkerRecovery(db);
+      await verifyDiscoveryRecovery(db);
     } finally {
       await db.query(`drop table if exists data_quality_events,data_quality_issues,data_quality_jobs,
         data_quality_leases,data_quality_github_issues,market_series_revisions,
@@ -229,6 +230,36 @@ test(
     }
   },
 );
+
+async function verifyDiscoveryRecovery(db: pg.Pool): Promise<void> {
+  await db.query(`insert into symbol_directory (symbol)
+    select 'ZDISC' || lpad(n::text, 3, '0') from generate_series(1,205) n`);
+  await db.query(`create function reject_discovery_test_batch() returns trigger language plpgsql as $$
+    begin
+      if new.symbol = 'ZDISC150' then raise exception 'injected discovery failure'; end if;
+      return new;
+    end $$;
+    create trigger reject_discovery_test_batch before insert on data_quality_jobs
+    for each row execute function reject_discovery_test_batch()`);
+  try {
+    await assert.rejects(discoverAuditJobs(db, ['1d', '1h']), /injected discovery failure/);
+    const { rows } = await db.query(`select count(*)::int n from data_quality_jobs
+      where symbol like 'ZDISC%'`);
+    assert.ok(
+      rows[0].n > 0 && rows[0].n < 820,
+      'earlier discovery batches survive a later failure',
+    );
+  } finally {
+    await db.query(`drop trigger reject_discovery_test_batch on data_quality_jobs;
+      drop function reject_discovery_test_batch()`);
+  }
+  await discoverAuditJobs(db, ['1d', '1h']);
+  const { rows } = await db.query(`select count(*)::int n from data_quality_jobs
+    where symbol like 'ZDISC%'`);
+  assert.equal(rows[0].n, 820, 'retry fills every interval and mode without duplicate jobs');
+  assert.equal(await discoverAuditJobs(db, ['1d', '1h']), 0);
+  await assert.rejects(discoverAuditJobs(db, ['1d'], AbortSignal.abort()), { name: 'AbortError' });
+}
 
 async function verifyWorkerRecovery(db: pg.Pool): Promise<void> {
   await db.query(

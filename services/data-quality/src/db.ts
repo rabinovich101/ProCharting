@@ -7,23 +7,43 @@ export const auditJobKey = (
 ): string => `${job.venue}:${job.symbol}:${job.interval}:${job.mode}`;
 
 /** The catalogue seeds series even when no candle has ever been stored for that symbol. */
-export const discoverAuditJobs = async (db: Db, intervals: readonly string[]): Promise<number> => {
-  const result = await db.query(
-    `insert into public.data_quality_jobs (venue, symbol, interval, mode)
-     select instruments.venue, instruments.symbol, timeframe, mode
-       from (
+export const discoverAuditJobs = async (
+  db: Db,
+  intervals: readonly string[],
+  signal?: AbortSignal,
+): Promise<number> => {
+  let cursor: { venue: string; symbol: string } | undefined;
+  let added = 0;
+  while (!signal?.aborted) {
+    const page = await db.query<{ venue: string; symbol: string }>(
+      `select venue, symbol from (
          select 'stocks' as venue, symbol from public.symbol_directory
          union select 'stocks', symbol from public.scanner_fundamentals
          union select venue, symbol from public.market_ingestion_state
          union select venue, symbol from public.scanner_metrics
          union select venue, symbol from public.market_series_revisions
        ) instruments
-       cross join unnest($1::text[]) timeframe
+       where ($1::text is null or (venue, symbol) > ($1, $2::text))
+       order by venue, symbol limit 100`,
+      [cursor?.venue ?? null, cursor?.symbol ?? null],
+    );
+    if (page.rows.length === 0) break;
+    signal?.throwIfAborted();
+    // Commit bounded batches so a timeout or restart retains completed discovery work.
+    const result = await db.query(
+      `insert into public.data_quality_jobs (venue, symbol, interval, mode)
+       select instruments.venue, instruments.symbol, timeframe, mode
+       from jsonb_to_recordset($1::jsonb) as instruments(venue text, symbol text)
+       cross join unnest($2::text[]) timeframe
        cross join unnest(array['tail','history']) mode
-     on conflict do nothing`,
-    [intervals],
-  );
-  return result.rowCount ?? 0;
+       on conflict do nothing`,
+      [JSON.stringify(page.rows), intervals],
+    );
+    added += result.rowCount ?? 0;
+    cursor = page.rows[page.rows.length - 1];
+  }
+  signal?.throwIfAborted();
+  return added;
 };
 
 export const claimAuditJobs = async (
@@ -57,7 +77,7 @@ export const prioritizeActiveSeries = async (db: Db): Promise<void> => {
   await db.query(`with active as (
       select venue,symbol,interval,max(claim_bucket_start) latest
       from public.market_fetch_windows
-      where claim_bucket_start > extract(epoch from now() - interval '2 minutes') * 1000
+    where claim_bucket_start > floor(extract(epoch from now() - interval '2 minutes') * 1000)::bigint
       group by venue,symbol,interval
     ) update public.data_quality_jobs job set priority_until = to_timestamp(active.latest / 1000.0) + interval '2 minutes',
       next_check_at = least(job.next_check_at, now())

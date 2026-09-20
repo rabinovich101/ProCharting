@@ -21,3 +21,5 @@ The private service monitors persisted OHLCV and scanner readiness. Its operatio
 - GitHub fixtures create one incident per group, skip unchanged updates, recover uncertain create responses, close after verified recovery, and preserve recovery notifications when an older delivery finishes late.
 
 Real provider coverage, GitHub credential authorization and production capacity require production observations after deployment. Fixture success does not establish those claims.
+
+The PostgreSQL operations test injects a later discovery-batch failure, confirms earlier jobs remain committed, retries to complete all interval/mode pairs, and verifies idempotency. Worker supervision tests keep discovery failure open across unrelated maintenance success and skipped leases, then resolve it only after discovery succeeds.

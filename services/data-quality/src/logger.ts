@@ -19,3 +19,11 @@ export const logQualityEvent = (
 
 export const errorCategory = (error: unknown): string =>
   error instanceof Error ? error.name.replace(/[^\w-]/g, '').slice(0, 80) : 'UnknownError';
+
+/** SQLSTATE identifies database failures without disclosing SQL, provider bodies, or credentials. */
+export const errorCode = (error: unknown): string | undefined => {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return undefined;
+  return typeof error.code === 'string' && /^[A-Z0-9]{5}$/.test(error.code)
+    ? error.code
+    : undefined;
+};
