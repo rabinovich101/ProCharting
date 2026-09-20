@@ -6,10 +6,8 @@ import {
   shutdownTimeoutFromEnv,
 } from '../../graceful-shutdown.ts';
 import { config } from './config.ts';
-import {
-  createDb,
-  enqueueStaleSeries,
-} from './db.ts';
+import { enqueueStaleSeries } from './db.ts';
+import { createScannerDatabasePools } from './database-pools.ts';
 import { FundamentalsWorker } from './fundamentals-worker.ts';
 import { isInterval } from './intervals.ts';
 import { ScannerWorkerLeader, type AdvisoryLockClient } from './leader-lock.ts';
@@ -30,9 +28,14 @@ if (unknownIntervals.length > 0) {
   process.exit(1);
 }
 
-const db = createDb(config.databaseUrl, config.dbPoolMax);
+const workersEnabled =
+  config.snapshotWorkerEnabled ||
+  config.fundamentalsWorkerEnabled ||
+  config.symbolDirectoryWorkerEnabled ||
+  config.symbolClassificationWorkerEnabled;
+const databases = createScannerDatabasePools(config.databaseUrl, config.dbPoolMax, workersEnabled);
 
-const snapshotWorker = new SnapshotWorker(db, {
+const snapshotWorker = new SnapshotWorker(databases.background, {
   intervals: config.snapshotIntervals,
   bars: config.snapshotBars,
   batchSize: config.snapshotBatchSize,
@@ -40,30 +43,25 @@ const snapshotWorker = new SnapshotWorker(db, {
   idlePollMs: config.snapshotIdlePollMs,
   leaseMs: config.snapshotLeaseMs,
 });
-const fundamentalsWorker = new FundamentalsWorker(db, {
+const fundamentalsWorker = new FundamentalsWorker(databases.background, {
   refreshMs: config.fundamentalsRefreshMs,
   timeoutMs: config.fundamentalsTimeoutMs,
 });
 
-const symbolDirectoryWorker = new SymbolDirectoryWorker(db, {
+const symbolDirectoryWorker = new SymbolDirectoryWorker(databases.background, {
   refreshMs: config.symbolDirectoryRefreshMs,
   timeoutMs: config.symbolDirectoryTimeoutMs,
   minPruneRows: config.symbolDirectoryMinPruneRows,
 });
 
-const symbolClassificationWorker = new SymbolClassificationWorker(db, {
+const symbolClassificationWorker = new SymbolClassificationWorker(databases.background, {
   refreshMs: config.symbolClassificationRefreshMs,
   timeoutMs: config.symbolClassificationTimeoutMs,
 });
 
-const workersEnabled =
-  config.snapshotWorkerEnabled ||
-  config.fundamentalsWorkerEnabled ||
-  config.symbolDirectoryWorkerEnabled ||
-  config.symbolClassificationWorkerEnabled;
 let workerLeadershipReady = !workersEnabled;
 
-const server = createServer(db, {
+const server = createServer(databases.api, {
   maintainedIntervals: config.snapshotIntervals,
   fundamentalsStaleMs: config.fundamentalsStaleMs,
   maxLimit: config.scanMaxLimit,
@@ -98,7 +96,8 @@ const stopWorkers = async (): Promise<void> => {
 
 const workerLeader = workersEnabled
   ? new ScannerWorkerLeader({
-      connect: async (): Promise<AdvisoryLockClient> => (await db.connect()) as AdvisoryLockClient,
+      connect: async (): Promise<AdvisoryLockClient> =>
+        (await databases.background.connect()) as AdvisoryLockClient,
       heartbeatIntervalMs: config.leaderHeartbeatIntervalMs,
       heartbeatTimeoutMs: config.leaderHeartbeatTimeoutMs,
       // Order matters here, and `worker-activation.ts` owns it: readiness is published before the
@@ -145,7 +144,7 @@ const shutdown = (cause?: unknown): void => {
   void runGracefulShutdown({
     closeServer: () => closeHttpServer(server),
     stopWorkers: () => (workerLeader ? workerLeader.stop() : stopWorkers()),
-    closeDatabase: () => db.end(),
+    closeDatabase: () => databases.close(),
     timeoutMs: shutdownTimeoutFromEnv(process.env.SHUTDOWN_TIMEOUT_MS),
   }).then(
     () => process.exit(exitCode),

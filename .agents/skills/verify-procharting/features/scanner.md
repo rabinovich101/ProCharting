@@ -49,3 +49,8 @@ responses. Read its fixtures and selected cases before running a focused subset.
 The scanner maintains all eleven canonical lake intervals by default. Default trend lines and S/R Vol readiness are precomputed; 15,000-bar custom trend-line settings use registered snapshots instead of the capped request path. Pending initial sweeps remain visible, and an evaluated no-line/no-zone result is complete.
 
 Run the existing Auto Trend Line and S/R Vol browser cases, including custom settings and saved presets. These use mocked scan responses: the service regression in `services/scanner/tests/scan.test.mts` separately proves a 240-candidate, 15,000-bar scan remains complete with a 200-candidate refinement budget. Follow [data-quality operations](data-quality.md) for real database repairs, queue lease protection, source-revision checks, issue recovery and DevTools proof.
+
+
+## Background-work saturation
+
+The scanner service PostgreSQL API-pool regression uses `SCANNER_API_POOL_TEST_DATABASE_URL` pointing to an empty disposable `scanner_api_pool_test` database. It leases every background connection and confirms real HTTP health remains available through the reserved API pool. Leadership loss and missing required schema must still return HTTP 503. Set `SCANNER_API_BROWSER_TEST=1` with the web app’s Playwright installed for Chromium/CDP evidence. This complements the scanner UI fixtures; the mocked UI alone does not prove pool isolation.

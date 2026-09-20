@@ -154,3 +154,8 @@ docker compose -f services/scanner/docker-compose.yml up -d --build
 ## Continuous readiness
 
 Migration 037 and `services/data-quality` add periodic source-version and completion-marker audits. The worker captures per-series source revisions before reading candles and persists them with its snapshot. The auditor requeues stale or missing work without changing an existing queue lease. Default trend lines and the S/R Vol completion marker are computed proactively, including a valid result with no line/zone. The default 15,100-bar trend-line snapshot budget includes 15,000-bar custom lookbacks plus warm-up; a new geometry must finish its first sweep before coverage is complete. See `../data-quality/README.md` for incident history, GitHub alerts, deployment order and capacity limits.
+
+
+### API and background database capacity
+
+`DB_POOL_MAX` remains the total connection budget for one scanner process. Worker-enabled processes reserve up to two connections for HTTP and leave at least two for leadership and background work; the default six becomes two API and four background connections. Worker-enabled values below three fail startup. API-only replicas use the entire budget for requests. A saturated snapshot queue therefore cannot consume HTTP connection slots, while readiness still checks the database schema and worker leadership. Both pools drain on shutdown.
