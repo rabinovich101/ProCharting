@@ -11,10 +11,12 @@ export const discoverAuditJobs = async (
   db: Db,
   intervals: readonly string[],
   signal?: AbortSignal,
+  afterProductiveBatch?: (databaseElapsedMs: number) => Promise<void>,
 ): Promise<number> => {
   let cursor: { venue: string; symbol: string } | undefined;
   let added = 0;
   while (!signal?.aborted) {
+    const batchStartedAt = performance.now();
     const page = await db.query<{ venue: string; symbol: string }>(
       `select venue, symbol from (
          select 'stocks' as venue, symbol from public.symbol_directory
@@ -39,8 +41,13 @@ export const discoverAuditJobs = async (
        on conflict do nothing`,
       [JSON.stringify(page.rows), intervals],
     );
-    added += result.rowCount ?? 0;
+    const inserted = result.rowCount ?? 0;
+    added += inserted;
     cursor = page.rows[page.rows.length - 1];
+    // Each INSERT has committed before yielding. Existing pages create no write burst to pace.
+    if (inserted > 0 && afterProductiveBatch) {
+      await afterProductiveBatch(performance.now() - batchStartedAt);
+    }
   }
   signal?.throwIfAborted();
   return added;
