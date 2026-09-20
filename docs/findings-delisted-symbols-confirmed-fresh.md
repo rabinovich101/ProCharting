@@ -164,15 +164,84 @@ symbol stale for as long as the two images disagree. Both deploy orderings are s
 
 Nothing under `app/procharts` changed. The browser contract is deliberately frozen.
 
-## Open follow-up
+## Separating delisted from upstream-dark: evaluated and rejected (2026-09-19)
 
-The lake cannot tell a delisted symbol from a live one whose upstream went transiently dark; both
-score `fresh-unverified`. For the live-dark case the stale rows are still persisted as canonical,
-still drive alerts, and still advance `confirmedAt` -- that half of the defect is open.
+The follow-up above proposed using `symbol_directory` to tell a delisted symbol from a live one
+whose upstream went dark. **That was investigated and is not sound.** Every candidate signal was
+measured against real payloads and real code; all of them fail, and the cost of failing is
+asymmetric -- a wrong "dark" verdict on a delisted symbol produces permanent `Feed degraded`,
+silently disabled alerts and a loading skeleton on every symbol switch, which is the outcome this
+work exists to prevent.
 
-The only signal that separates the two is `symbol_directory`, which lives in the app, not the lake
-(TradingView `america/scan` returns `totalCount: 0` for all three of these tickers). That makes the
-follow-up an app-side change: directory-absent means delisted and stays confirmed; directory-present
-but unproven means dark and should not claim live authority. `x-market-data-tail-state` and the new
-`[market-data] live tail refresh obtained no bars` warning are the instruments that will show how
-often the dark case actually happens before anyone designs for it.
+### `symbol_directory` absence is not evidence of delisting
+
+- The prune is a **hard delete with no hysteresis**: `delete from public.symbol_directory where
+  source_version <> $1 or fetched_at < $2` (`services/scanner/src/db.ts:817`). A ticker missing
+  from **one** successful payload is deleted in that same run. There is no grace period and no
+  N-consecutive-runs confirmation. The only guard is global (`minPruneRows`, default 5,000), which
+  protects the table, not a symbol.
+- There is **no tombstone and no history**: the table has no `delisted_at` or `last_seen_at`
+  (`infra/supabase/migrations/022_symbol_directory.sql`), and `symbol_directory_runs` stores counts
+  only. It can answer "was this ticker in the most recent successful refresh" and nothing else --
+  not "when did it stop" or "for how many runs".
+- The scan is `range: [0, 25_000]` sorted by market cap descending
+  (`services/scanner/src/tradingview.ts:306`), and `totalCount` is read nowhere. A universe that
+  grows past 25,000 **silently truncates its smallest-cap tail, and the prune then deletes exactly
+  those rows.**
+- Coverage is US-only, `type in (stock, fund, dr)`, with a ticker-shape guard that drops anything
+  containing `/`, `+`, `$`, a space or lowercase. Crypto, forex, commodities, bonds, international
+  listings, warrants, rights and units are all legitimately absent.
+- The app reads it over HTTP with a 2s timeout, and a scanner outage is invisible to the caller --
+  the request still returns 200 with Yahoo results. `asOf` is returned by the scanner and then
+  discarded, so the app cannot tell whether the directory is 6 hours or 6 weeks stale, and
+  directory freshness appears in no `/health`.
+
+### Upstream's own message is not an assertion of delisting
+
+Captured live 2026-09-19 from `query1.finance.yahoo.com/v8/finance/chart`, `interval=1d`:
+
+    FONR, ZEUS, SMLR  ->  HTTP 404
+    {"chart":{"result":null,
+              "error":{"code":"Not Found","description":"No data found, symbol may be delisted"}}}
+
+The bogus ticker `ZZQQXX9` returns that body **byte-identically**. Yahoo is saying "I have no data
+for this symbol", which covers delisted, never-listed, renamed -- and the warrants and rights
+`scripts/audit-tail-freshness.sh` already documents Yahoo as never carrying, which are **live
+instruments**. Classifying on it would brand those stale. The other two empty shapes carry no
+assertion at all, and one of them is what a fully live AAPL returns for a weekend-only window.
+That payload is now pinned, with the bogus-ticker negative beside it, in
+`services/market-data/tests/stocks-upstream.test.mts`.
+
+### The premise itself does not hold for CCRN
+
+CCRN returns **one bar** today and scores `fresh`, not `fresh-unverified`. Upstream keeps answering
+it with a frozen quote row. So "delisted implies an empty tail" is false for one of the three
+symbols that motivated this work, and any classifier built around emptiness misses that class
+entirely. **This is a real gap in the shipped fix**, not a limitation of the rejected design.
+
+### What shipped instead
+
+The lake's verdict now reaches the response. `x-market-data-refresh` still collapses
+`fresh-unverified` onto `fresh` for the mixed-version contract, and the true state is echoed
+verbatim on **`X-Market-Data-Tail-State`** by `/api/stocks`. Nothing branches on it and no client
+reads it; it exists so the distinction is measurable from outside the cluster. Before this, the
+state was visible only in the lake's own logs -- the earlier claim that it was "observable in
+production" was an overstatement, since a public probe of FONR could only establish "not degraded".
+
+### Still open, in priority order
+
+1. **The CCRN class**: a months-stale tail that upstream keeps answering. Catching it needs an age
+   floor on the returned bar, which collides with the rule that a same-key restatement is
+   legitimately fresh -- CCRN's returned row *is* the stored maximum key.
+   `AUDIT_MAX_AGE_DAYS=5` in `scripts/audit-tail-freshness.sh` is precedent for a fixed floor.
+2. **A better delisted signal than bare "Not Found"**: `market_candles.source_provider` is stored
+   per row (`infra/supabase/migrations/017_market_candle_provenance.sql`), so *"Yahoo 404s a series
+   whose stored maximum bar Yahoo itself supplied"* is a materially stronger statement than "Yahoo
+   404s this ticker" -- it excludes every instrument Yahoo never carried, which is the false-positive
+   class that sinks the naive version. Needs a design pass; do not ship it on intuition.
+3. **Latent, not live**: in a deployment with Alpaca credentials, an Alpaca leg that *throws* for a
+   delisted symbol sets `providerLegRejected` and the result is scored `degraded`, i.e. the
+   forbidden outcome. Production currently returns `fresh` for FONR, so this is not firing today,
+   and it cannot be exempted without the classifier that does not exist.
+4. **Directory hardening** (scanner work): prune hysteresis, surface `asOf` to callers, expose
+   directory freshness in `/health`, and detect the 25,000-row truncation.

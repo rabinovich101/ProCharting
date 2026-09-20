@@ -49,6 +49,17 @@ export type LakeRefreshState = 'not-requested' | 'fresh' | 'degraded';
 export interface LakeCandlesResult {
   candles: unknown[];
   refresh: LakeRefreshState;
+  /**
+   * The lake's own verdict, verbatim and uninterpreted.
+   *
+   * `refresh` is a closed three-token union the lake collapses newer states onto, so that an
+   * app image which predates them cannot mistake one for a failure. That collapse is what keeps
+   * a mixed-version rollout safe, and it is also what makes the newer states invisible: a
+   * `fresh-unverified` tail -- a live refresh that obtained no bars at all -- is indistinguishable
+   * from a genuine one on `refresh` alone. This carries the distinction for diagnosis without
+   * giving it any authority. Nothing branches on it; it is echoed to the response and no further.
+   */
+  tailState: string | null;
 }
 
 export type LakeCandleTuple = [number, number, number, number, number, number];
@@ -241,6 +252,9 @@ export const fetchLakeCandlesResult = async (
         response.headers.get('x-market-data-refresh'),
         request.refreshTail === true,
       ),
+      // Deliberately unvalidated: an allowlist here would have to be widened in lockstep with
+      // the lake, which is the coupling `refresh` already pays for. Absent on an older lake.
+      tailState: response.headers.get('x-market-data-tail-state'),
     };
   } catch {
     request.signal?.throwIfAborted();

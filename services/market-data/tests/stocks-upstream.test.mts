@@ -3051,3 +3051,24 @@ test('dropping the quote row hands the forming day back to the one-minute rebuil
     Date.now = originalNow;
   }
 });
+
+test("a real delisted symbol's payload is exhaustion, and is not distinguishable from a bogus ticker", () => {
+  // Captured live on 2026-09-19 from query1.finance.yahoo.com/v8/finance/chart, interval=1d.
+  // FONR, ZEUS and SMLR all returned HTTP 404 with this exact body. Until now the suite stood
+  // in the RANGE-level "Data doesn't exist for this range" message for this case, which is a
+  // different error a live symbol gets for an out-of-window request.
+  const delisted = {
+    chart: {
+      result: null,
+      error: { code: 'Not Found', description: 'No data found, symbol may be delisted' },
+    },
+  };
+  assert.deepEqual(parseYahooCandles(delisted, 'FONR'), []);
+
+  // The load-bearing negative: a ticker that never existed returns the SAME body. Yahoo is
+  // asserting "I have no data for this symbol", never "this symbol was delisted". Anything
+  // built on this payload to mean delisting would also fire on a typo, on a renamed ticker,
+  // and on the warrants and rights Yahoo has never carried -- which are live instruments.
+  // See scripts/audit-tail-freshness.sh's header on that population.
+  assert.deepEqual(parseYahooCandles(delisted, 'ZZQQXX9'), []);
+});

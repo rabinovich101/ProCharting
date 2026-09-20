@@ -1142,3 +1142,41 @@ test('failed cold repair retains its degraded preview without inventing a zero c
     fetchMock.mock.restore();
   }
 });
+
+test('the lake tail verdict reaches the response without being interpreted', async () => {
+  // `x-market-data-refresh` is a closed three-token vocabulary the lake collapses its newer
+  // verdicts onto, so a tail refresh that obtained no bars is reported as `fresh` there and is
+  // indistinguishable from a real one. This is the only place that distinction survives.
+  lakeStatus = 200;
+  pendingLakeResponse = Promise.resolve(
+    new Response(JSON.stringify(lakeCandles), {
+      headers: {
+        'x-market-data-refresh': 'fresh',
+        'x-market-data-tail-state': 'fresh-unverified',
+      },
+      status: 200,
+    }),
+  );
+
+  const unverified = await GET(
+    new Request('https://app.test/api/stocks?symbol=FONR&interval=1d&limit=1'),
+  );
+  assert.equal(unverified.status, 200);
+  assert.equal(unverified.headers.get('x-market-data-tail-state'), 'fresh-unverified');
+  // The collapsed token, and the authority it carries, are deliberately unchanged: a delisted
+  // symbol's stored series is complete, so it stays confirmed.
+  assert.equal(unverified.headers.get('x-market-data-refresh'), 'fresh');
+  assert.equal(unverified.headers.get('x-candle-confirmed'), 'true');
+});
+
+test('an older lake that sends no tail verdict simply omits the header', async () => {
+  lakeStatus = 200;
+  const response = await GET(
+    new Request('https://app.test/api/stocks?symbol=MSFT&interval=1d&limit=1'),
+  );
+  assert.equal(response.status, 200);
+  // Absent, not guessed at: the header is echoed or it is not there. No default is invented,
+  // because a missing verdict is exactly the mixed-version case and inventing one would give
+  // the collapse something to disagree with.
+  assert.equal(response.headers.get('x-market-data-tail-state'), null);
+});
