@@ -1,6 +1,7 @@
 import { admitAnonymousRequest } from '@/lib/anonymous-rate-limit';
 import {
   fetchLakeCandlesResult,
+  lakeTailRefreshWasProven,
   lakeVenueForSymbol,
   type LakeRefreshState,
 } from '@/lib/market-data';
@@ -83,7 +84,10 @@ const loadCanonicalTail = async (
       }),
       validatedTuples,
       {
-        confirmed: lakeResult.refresh === 'fresh',
+        // The relay merges a tail on every poll and writes the same durable confirmation the
+        // single-shot route does, so a refresh that obtained no bars re-stamping here would
+        // undo that decision on the very next tick.
+        confirmed: lakeTailRefreshWasProven(lakeResult),
         coverageLimit: getStockStreamTailBarLimit(subscription.timeframe),
       },
     );

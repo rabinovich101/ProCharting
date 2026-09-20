@@ -12,6 +12,8 @@ const uiPreviousTime = uiTime - 24 * 60 * 60 * 1000;
 const uiPreviousMinuteTime = uiTime - 60_000;
 let lakeCalls = 0;
 let lakeRefresh: 'fresh' | 'degraded' = 'fresh';
+/** The lake's true tail verdict, beside the token it collapses onto for older app images. */
+let lakeTailState: string | null = null;
 let lakePayloadOverride: unknown[] | null = null;
 globalThis.fetch = (async (input) => {
   const url = new URL(String(input));
@@ -35,7 +37,13 @@ globalThis.fetch = (async (input) => {
                 [uiTime, 597, 597, 515, 559, 448_400],
               ]),
       ),
-      { headers: { 'x-market-data-refresh': lakeRefresh }, status: 200 },
+      {
+        headers: {
+          'x-market-data-refresh': lakeRefresh,
+          ...(lakeTailState === null ? {} : { 'x-market-data-tail-state': lakeTailState }),
+        },
+        status: 200,
+      },
     );
   }
   assert.equal(url.hostname, 'query2.finance.yahoo.com');
@@ -393,5 +401,52 @@ test('SSE exposes a structured retryable error when distributed admission is una
   } finally {
     if (originalHeader === undefined) delete process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER;
     else process.env.BACKTESTER_TRUSTED_CLIENT_IP_HEADER = originalHeader;
+  }
+});
+
+test('a relay poll that obtained no bars merges its rows without re-dating the confirmation', async () => {
+  // The relay merges a tail every `STOCK_STREAM_POLL_MS` and writes the same durable
+  // confirmation the single-shot route does, so leaving this site alone would undo that
+  // decision on the very next tick.
+  const identity = createStockCandleSnapshotIdentity({
+    venue: 'stocks',
+    symbol: 'UI',
+    interval: '1d',
+  });
+  const seeded = await stockCandleSnapshotStore.storeSnapshot(
+    identity,
+    [
+      [uiPreviousTime, 548, 568, 543, 563, 190_000],
+      [uiTime, 590, 595, 510, 557, 440_000],
+    ],
+    { confirmed: true, coverageLimit: 1_000 },
+  );
+  assert.ok(seeded);
+  assert.ok(seeded.confirmedAt !== null);
+  // The store stamps from the real clock, so leave a gap the assertion can see.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+
+  lakeTailState = 'fresh-unverified';
+  try {
+    const body = await readUntilBar(
+      await GET(new Request('https://app.example.test/api/stocks/stream?series=UI%7C1d')),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    const merged = await stockCandleSnapshotStore.get(identity);
+    assert.ok(merged);
+
+    // The merge itself happened, so the unchanged stamp below is the store being told
+    // `confirmed: false` rather than the write being skipped.
+    assert.deepEqual(merged.candles.at(-1), [uiTime, 597, 597, 515, 559, 448_400]);
+    assert.equal(
+      merged.confirmedAt,
+      seeded.confirmedAt,
+      'a tail the relay never saw cannot re-date the confirmation on every poll',
+    );
+    // The feed itself stays live. Reporting `degraded` here would be the cascade
+    // docs/findings-delisted-symbols-confirmed-fresh.md forbids, by a side door.
+    assert.match(body, /"state":"live"/);
+  } finally {
+    lakeTailState = null;
   }
 });

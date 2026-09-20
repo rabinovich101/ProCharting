@@ -2087,13 +2087,23 @@ reason to bypass the canonical lake.
   complete authoritative series). `x-market-data-refresh` collapses both
   `fresh-unverified` and `deferred` onto `fresh` because the application is a
   separately deployed image that coerces unrecognized tokens to `degraded`; the
-  precise state travels on `x-market-data-tail-state`. The app echoes that header
-  verbatim and uninterpreted on `X-Market-Data-Tail-State` from `/api/stocks`,
-  and omits it when an older lake sends none. It is reported and not acted on:
-  until the split above, a reading of it would have counted ordinary contention
-  as a dark upstream. Separating a delisted symbol from one whose upstream went dark then
-  needs `symbol_directory`, which the lake does not hold; see
-  docs/findings-delisted-symbols-confirmed-fresh.md.
+  precise state travels on `x-market-data-tail-state`, which `/api/stocks` echoes
+  verbatim and omits when an older lake sends none.
+- **Only a proven tail re-dates the confirmation.** `lakeTailRefreshWasProven` reads
+  that header and gates the three sites that write the durable `confirmedAt` -- the
+  route's `storeSnapshot`, its snapshot read-back, and the SSE relay's `mergeTail`,
+  which would otherwise re-stamp on every poll. Neither `fresh-unverified` nor
+  `deferred` counts as proof: the first obtained no bars and the second never called
+  upstream at all, so neither has a confirmation to record nor grounds to discard the
+  last real one. An unrecognized verdict still counts as proven, matching the collapse
+  above -- an app that does not know a token must not brand a series stale. The rows
+  are still served, still persisted and still reported `confirmed: true`: withholding
+  any of those disables alert evaluation and suppresses IndexedDB persistence for every
+  Yahoo venue, and an ended series is genuinely complete. Nothing infers a symbol's
+  status from the verdict -- see docs/findings-delisted-symbols-confirmed-fresh.md for
+  why that classification was evaluated and rejected, and why separating a delisted
+  symbol from one whose upstream went dark would need `symbol_directory`, which the
+  lake does not hold.
   Transient connection, response-body, 429, and 5xx failures make up to three
   attempts. The duplication is deliberate: the lake must stay independently
   deployable. US `1m`–`12h` and `1d` persistence uses `feed=sip` with
@@ -6348,7 +6358,21 @@ thin-pool data and metadata headroom before extending the guest logical volume.
 
 ### GitHub Actions runner isolation
 
-Proxmox VM 104 (`procharts-ci`) is the build boundary: Ubuntu 24.04, four vCPUs, 4 GB guaranteed / 8 GB maximum ballooned RAM, a 40 GB thin-provisioned root disk, DHCP on `vmbr0`, QEMU guest agent, and no application data. The GitHub service runs from `/opt/actions-runner` as non-login user `gha`. That account has Docker Engine, Buildx, and Compose v2 access because CI builds and tests images, but it has no `sudo` grant. Guest UFW denies inbound connections except SSH from the Proxmox bridge gateway; Actions communication is outbound HTTPS. The VLAN has no routed IPv6, so the guest disables IPv6 and filters AAAA answers through loopback `dnsmasq`; this also covers BuildKit's independent resolver path. A daily systemd cleanup timer defers while `Runner.Worker` is active and prunes old Docker and temporary state before it can exhaust the guest disk. Repository Actions policy requires every `uses:` reference to be pinned to a full commit SHA.
+Proxmox VM 104 (`procharts-ci`) is the build boundary: Ubuntu 24.04, four vCPUs, 4 GB guaranteed / 8 GB maximum ballooned RAM, a 40 GB thin-provisioned root disk, DHCP on `vmbr0`, QEMU guest agent, and no application data. The GitHub service runs from `/opt/actions-runner` as non-login user `gha`. That account has Docker Engine, Buildx, and Compose v2 access because CI builds and tests images, but it has no `sudo` grant. Guest UFW denies inbound connections except SSH from the Proxmox bridge gateway; Actions communication is outbound HTTPS. The VLAN has no routed IPv6, so the guest disables IPv6 and filters AAAA answers through loopback `dnsmasq`; this also covers BuildKit's independent resolver path. Repository Actions policy requires every `uses:` reference to be pinned to a full commit SHA.
+
+CI Docker state is disposable at each job boundary. The runner's synchronous
+`ACTIONS_RUNNER_HOOK_JOB_COMPLETED` invokes root-owned scripts from
+`infra/github-runner/` as `gha`, with a three-minute timeout and a shared lock.
+Cleanup removes unused Docker resources, anonymous test volumes, action-created
+Buildx volumes, and abandoned action-created builder containers. Other named
+volumes and ordinary running containers remain. The single-runner VM has no
+durable application data; registry/GitHub Actions caches remain outside this
+cleanup boundary. A systemd startup hook covers interrupted jobs that never
+reach teardown. The daily fallback only runs while both the listener and worker
+are absent, preventing an idle-check race with a newly accepted job. The former
+seven-day prune omitted volumes and running orphaned builders, which filled the
+root filesystem on 2026-09-20. Installation, recovery, and verification procedures
+are tracked in `infra/github-runner/README.md`.
 
 VM 102 keeps the separate `procharts-vm` label and remains the production deployment boundary. It runs the live service containers, so ordinary CI never schedules there. Kubernetes image publication and cluster deployment remain GitHub-hosted: publication deliberately verifies provenance with `--deny-self-hosted-runners`, and deployment writes the production kubeconfig into its transient job environment. The operational inventory and recovery procedure live in `infra/github-runner/README.md`.
 

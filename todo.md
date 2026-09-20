@@ -1,3 +1,46 @@
+# CI runner disk recovery and job cleanup (2026-09-20)
+
+## Checklist
+
+- [x] Verify VM 104 identity, SSH access, failed checks, and disk usage.
+- [x] Stop the idle runner and remove abandoned CI Docker resources.
+- [x] Add guarded cleanup after every job and before runner startup.
+- [x] Test cleanup boundaries, install the scripts, and verify a real GitHub job.
+- [x] Attempt the Actions UI with Playwright and inspect browser diagnostics.
+- [x] Update runner operations and architecture documentation.
+- [x] Verify reclaimed space after a real container-building job.
+- [ ] Commit, push, merge after checks pass, and clean task artifacts.
+
+## Review
+
+VM 104 had exhausted its 40 GB disk. Cleanup omitted unused Docker volumes and
+running Buildx containers left by interrupted jobs. The administrator is `runner`
+with SSH key authentication through `proxmox`; no guest password was configured.
+Production VM 102 is separate. Recovery reduced root usage from 100% to 21%,
+leaving about 30 GB free. The installed completion hook runs synchronously as
+`gha`, with a timeout and shared lock. Startup cleanup covers interrupted jobs;
+the daily fallback refuses to compete with an online listener or worker.
+
+Validation: shell tests passed for host/context guards, worker/listener exclusion,
+lock contention, local Docker enforcement, selective builder/volume removal,
+and Docker failure propagation.
+`actionlint` v1.7.12 and systemd unit validation passed. The live
+[Detect changed areas job](https://github.com/rabinovich101/ProCharting/actions/runs/35500065287/job/106050138569)
+passed its `Complete runner` step and logged the installed hook and 30 GB free.
+Installed scripts are `root:root` 0755; the shared lock belongs to `gha`.
+The idle cleanup service deferred while the listener was online.
+An additional real Linux lock test confirmed idle cleanup waits for an existing
+lock before checking the listener. The
+[Build and push images job](https://github.com/rabinovich101/ProCharting/actions/runs/35500065343/job/106050138681)
+and its `Complete runner` hook then succeeded. Root disk usage returned to 21%
+with no remaining containers or volumes, and the next app-image job started.
+
+Playwright plus Chromium DevTools inspected the Actions page; the isolated,
+signed-out browser received HTTP 404 for this private repository. UI verification
+is limited by authentication, so operational evidence uses authenticated GitHub
+API/job logs and SSH measurements. No application routes changed. The browser
+was closed; no screenshots or traces were created.
+
 # Project verification skill (2026-09-19)
 
 ## Checklist
@@ -10498,6 +10541,66 @@ prevent. Full evidence: `docs/findings-delisted-symbols-confirmed-fresh.md`.
 - [ ] Scanner: prune hysteresis, surface `asOf`, expose directory freshness in `/health`, detect the
       25,000-row truncation.
 
+# 2026-09-20 — Market data: stop re-dating a confirmation the lake never made
+
+## Checklist
+
+- [x] Establish what #460, #458 and #462 already shipped
+- [x] Probe the upstream signal, including the negatives
+- [x] Abandon the lake-side classifier once the probe refuted it
+- [x] Gate the three sites that write the durable `confirmedAt`
+- [x] Tests, mutation-checked
+- [x] docs/findings-delisted-symbols-confirmed-fresh.md, ARCHITECTURE.md
+
+## Review
+
+**I built the wrong thing first and reversed it.** The original branch added a lake-side
+`upstream-absent` state: `parseYahooCandles`'s payload carries `No data found, symbol may be
+delisted` for FONR, ZEUS and SMLR, so a predicate read that clause, `gapfill` scored it ahead of
+`fresh-unverified`, and the app advanced `confirmedAt` on it because "upstream answered, so the
+series is complete." That reasoning was a delisting inference wearing a provider statement.
+
+#462 landed first and rejected the same design. Rather than take it at face value I probed the
+negatives I had never tested: `ZZQQXX9`, `NOTAREALTICKER` and `AAPLZZ` all return that 404
+**byte-identically**. The signal means "Yahoo has no data for this symbol", which covers
+delisted, never-listed and renamed alike, so confirming a series on it is unsound. Dropped the
+predicate, the `upstreamAbsent` field, the gapfill scoring and the server collapse change; the
+lake is untouched. The abandoned design is on `backup/upstream-absent-design` if the reasoning is
+ever wanted.
+
+**What survived is the half neither #460 nor #462 fixed.** `fresh-unverified` is the lake stating
+it obtained no bars -- not a claim about the symbol -- so acting on it is not the classification
+#462 rejected. `x-market-data-refresh` collapses it onto `fresh`, so `/api/stocks` minted
+`confirmedAt = Date.now()` for a refresh that returned nothing, Redis kept it for seven days, and
+the relay re-stamped it every poll. `lakeTailRefreshWasProven` now gates the three sites that
+write it: the route's `storeSnapshot`, its snapshot read-back, and the relay's `mergeTail`.
+
+Nothing else moved. The rows are still served, still persisted, still `confirmed: true` --
+withholding any of those is the forbidden cascade, and an ended series is genuinely complete. Net
+diff is 43 lines of source across three files; the first attempt was ten times that.
+
+**Consequence worth naming.** A dark symbol now ages past the 30s immediacy gate and takes the
+grace branch, where the running refresh still reports `confirmed: true`. Latency, never authority.
+
+**Still open,** unchanged by this: delisted is still indistinguishable from dark, and alerts still
+evaluate on a dark tail because `canEvaluateCandleAlerts` hard-requires `confirmed === true`.
+
+## Tests
+
+stock-route 32 (+2), stock-stream-route 9 (+1). Typecheck clean. Mutation-checked: treating an
+unverified tail as proven -- the pre-fix behaviour -- breaks one test in each file; making nothing
+proven breaks 9 in stock-route.
+
+The relay site nearly shipped untested in the first attempt, and stock-stream-route stayed green
+under the mutation until a test for it existed. Worth remembering that a lever with no test looks
+exactly like a lever that works.
+
+One flake found and fixed by running the suite 12 times rather than once: the confirmation test
+seeded from the response header, but the route stamps that header when it answers while the store
+stamps its own row during the write that follows. Two `Date.now()` calls, 1ms apart often enough
+to fail 1 run in 12. It now reads the seed from the store, which is what the follow-up reports.
+15/15 and 10/10 clean since.
+
 # 2026-09-20 — live-dark: the signal it needed was drowned in contention
 
 ## Ask
@@ -10579,3 +10682,24 @@ ruled out, arriving by a different door.
   alert evaluation and the `confirmedAt` advance, decided at the snapshot-write boundary so
   `/api/stocks` and the relay cannot disagree, surfaced through #457's existing
   `instrument-legend-delayed` chip rather than a second badge.
+
+### Follow-up, same day: the split nearly reopened the stamp defect #465 just closed
+Merging `main` again picked up #465, which added `lakeTailRefreshWasProven` to gate the three
+sites that write the durable `confirmedAt`. It excluded the unproven case **by name**:
+`result.tailState !== 'fresh-unverified'`.
+
+This branch splits `deferred` out of that token. So on merge, a read that lost the tail-refresh
+claim would have reported `deferred`, passed the `!==` test, and re-dated the stamp — reopening
+the exact defect #465 closed, in its most common case, since `deferred` is what a charted
+symbol's read reports whenever it races the relay. Nothing would have failed: #465's tests pin
+`fresh-unverified`, which still behaves, and the split's own tests pin the lake, which is correct
+either way.
+
+Fixed by naming the unproven set instead of excluding one member — `UNPROVEN_TAIL_STATES`, now
+`{fresh-unverified, deferred}` — with an unrecognized verdict still counting as proven, matching
+the collapse: an app that does not know a token must not brand a series stale. Pinned by a test
+that fails against the old one-member form and passes against the set, checked both ways.
+
+Two conflicts in this merge ran *through* a test body rather than between tests, leaving both
+sides' closers outside the markers. A brace-depth scan over the resolved file caught it; reading
+the diff did not. Worth doing routinely on any conflict inside a function.

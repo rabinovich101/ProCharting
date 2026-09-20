@@ -1181,6 +1181,90 @@ test('an older lake that sends no tail verdict simply omits the header', async (
   assert.equal(response.headers.get('x-market-data-tail-state'), null);
 });
 
+// The half of the #455 defect that survived #460: the lake stopped claiming a freshness it
+// never observed, but `x-market-data-refresh` collapses `fresh-unverified` onto `fresh`, so
+// every such request still minted a durable `confirmedAt` -- written to Redis for seven days
+// and re-stamped by the SSE relay on every poll -- from a refresh that returned no rows.
+
+/** Answers the next lake call with the collapsed token plus an explicit tail verdict. */
+const answerNextLakeCallWith = (tailState: string) => {
+  pendingLakeResponse = Promise.resolve(
+    new Response(JSON.stringify(lakeCandles), {
+      headers: { 'x-market-data-refresh': 'fresh', 'x-market-data-tail-state': tailState },
+      status: 200,
+    }),
+  );
+};
+
+test('a tail refresh that obtained no bars keeps the confirmation it did not make', async () => {
+  lakeStatus = 200;
+  const url = 'https://app.example.test/api/stocks?symbol=TAILSTAMP&interval=1d&limit=100';
+
+  // Seed on the real clock: the snapshot is written after the response through
+  // `continueAfterResponse` and the store does not see `mock.timers`, so a pinned clock here
+  // would stamp `confirmedAt` from the wall clock anyway and leave the timelines apart.
+  const seeded = await GET(new Request(url));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(seeded.headers.get('x-candle-confirmed'), 'true');
+  // Read the seed from the STORE, not from its response header. The route stamps the header
+  // when it answers and the store stamps its own row during the write that follows, so the
+  // two are separate `Date.now()` calls that differ by a millisecond often enough to flake.
+  // The follow-up reports the stored value, so that is what it has to be compared against.
+  const seededSnapshot = await stockCandleSnapshotStore.get(
+    createStockCandleSnapshotIdentity({ venue: 'stocks', symbol: 'TAILSTAMP', interval: '1d' }),
+  );
+  assert.ok(seededSnapshot?.confirmedAt != null, 'the seeding refresh must confirm the series');
+  const confirmedAt = seededSnapshot.confirmedAt;
+
+  // Past the 30s immediacy gate, so the follow-up re-reads the lake rather than being
+  // answered from the snapshot outright.
+  const elapsedMs = 10 * 60_000;
+  mock.timers.enable({ apis: ['Date'], now: confirmedAt });
+  try {
+    mock.timers.setTime(confirmedAt + elapsedMs);
+    answerNextLakeCallWith('fresh-unverified');
+    const unverified = await GET(new Request(url));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    // Unchanged, and deliberately so: withholding the flag or the rows is the cascade
+    // docs/findings-delisted-symbols-confirmed-fresh.md forbids, and for a series that has
+    // simply ended `confirmed: true` is the right answer.
+    assert.equal(unverified.headers.get('x-candle-confirmed'), 'true');
+    assert.equal((await unverified.json()).length, lakeCandles.length);
+    // What changes: the stamp still says when the tail was last actually seen, rather than
+    // when a request last failed to see it.
+    assert.equal(unverified.headers.get('x-candle-confirmed-at-ms'), String(confirmedAt));
+    assert.equal(unverified.headers.get('x-candle-confirmed-age-ms'), String(elapsedMs));
+  } finally {
+    mock.timers.reset();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+});
+
+test('a proven tail still re-dates the confirmation', async () => {
+  lakeStatus = 200;
+  const url = 'https://app.example.test/api/stocks?symbol=TAILFRESH&interval=1d&limit=100';
+  const seeded = await GET(new Request(url));
+  await new Promise((resolve) => setImmediate(resolve));
+  const confirmedAt = Number(seeded.headers.get('x-candle-confirmed-at-ms'));
+
+  const elapsedMs = 10 * 60_000;
+  mock.timers.enable({ apis: ['Date'], now: confirmedAt });
+  try {
+    mock.timers.setTime(confirmedAt + elapsedMs);
+    answerNextLakeCallWith('fresh');
+    const proven = await GET(new Request(url));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.equal(proven.headers.get('x-candle-confirmed'), 'true');
+    assert.equal(proven.headers.get('x-candle-confirmed-at-ms'), String(confirmedAt + elapsedMs));
+    assert.equal(proven.headers.get('x-candle-confirmed-age-ms'), '0');
+  } finally {
+    mock.timers.reset();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+});
+
 test('a deferred tail is reported as itself, not as an unverified one', async () => {
   // The verdict above is only worth echoing because it now means one thing. `deferred` is the
   // read that did no upstream work at all, because a concurrent one held the tail-refresh
@@ -1188,15 +1272,7 @@ test('a deferred tail is reported as itself, not as an unverified one', async ()
   // share a ten-second period. While it shared `fresh-unverified`'s token, an operator reading
   // that header would have counted ordinary contention as a dark upstream.
   lakeStatus = 200;
-  pendingLakeResponse = Promise.resolve(
-    new Response(JSON.stringify(lakeCandles), {
-      headers: {
-        'x-market-data-refresh': 'fresh',
-        'x-market-data-tail-state': 'deferred',
-      },
-      status: 200,
-    }),
-  );
+  answerNextLakeCallWith('deferred');
 
   const deferred = await GET(
     new Request('https://app.test/api/stocks?symbol=DEFER&interval=1d&limit=1'),
@@ -1206,4 +1282,38 @@ test('a deferred tail is reported as itself, not as an unverified one', async ()
   // Echoed uninterpreted, like every other verdict: the app gains no new authority from it.
   assert.equal(deferred.headers.get('x-market-data-refresh'), 'fresh');
   assert.equal(deferred.headers.get('x-candle-confirmed'), 'true');
+});
+
+test('a deferred tail does not re-date the confirmation either', async () => {
+  // The regression this split could have caused. `lakeTailRefreshWasProven` excluded
+  // `fresh-unverified` by name; `deferred` arrived afterwards and a bare `!==` test would have
+  // counted it as proof. It is the verdict a charted symbol's read reports whenever it races
+  // the relay, so the stamp would have been re-dated on nearly every one of them -- reopening
+  // the defect the gate exists to close, in its most common case.
+  lakeStatus = 200;
+  const url = 'https://app.example.test/api/stocks?symbol=DEFERSTAMP&interval=1d&limit=100';
+
+  await GET(new Request(url));
+  await new Promise((resolve) => setImmediate(resolve));
+  const identity = createStockCandleSnapshotIdentity({
+    venue: 'stocks',
+    symbol: 'DEFERSTAMP',
+    interval: '1d',
+  });
+  const seeded = await stockCandleSnapshotStore.get(identity);
+  assert.ok(seeded?.confirmedAt);
+
+  answerNextLakeCallWith('deferred');
+  const response = await GET(new Request(url));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(response.status, 200);
+
+  const after = await stockCandleSnapshotStore.get(identity);
+  assert.equal(
+    after?.confirmedAt,
+    seeded.confirmedAt,
+    'a read that never called upstream cannot re-date the confirmation',
+  );
+  // And it keeps the last real one rather than discarding it.
+  assert.equal(response.headers.get('x-candle-confirmed'), 'true');
 });

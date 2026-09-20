@@ -285,3 +285,39 @@ database:
 
 The join is for splitting a population to count it, not for deciding a verdict -- the section above
 rules that out -- and it inherits every caveat listed there about what directory absence means.
+
+## The `confirmedAt` half, closed (2026-09-20)
+
+Separate from the delisted/dark question, and unblocked by it. `fresh-unverified` is the lake
+stating it obtained no bars; nothing infers a symbol's status from that, so acting on it is not
+the classification the section above rejects.
+
+The stamp was the durable part of the original defect. `x-market-data-refresh` collapses
+`fresh-unverified` onto `fresh`, so `/api/stocks` minted `confirmedAt = Date.now()` for a refresh
+that returned nothing -- written into Redis for seven days by the snapshot store
+(`confirmedAt: confirmed ? storedAt : (existing?.confirmedAt ?? null)`) and re-stamped by the SSE
+relay on every poll. `lakeTailRefreshWasProven` now gates the three sites that write it: the
+route's `storeSnapshot`, its snapshot read-back, and the relay's `mergeTail`.
+
+It treats `deferred` as unproven alongside `fresh-unverified`, per the section above: a read
+that lost the tail-refresh claim called no upstream and proved nothing either. Without
+that, the split would have quietly reopened this defect for exactly the common case --
+`deferred` is what a charted symbol's `/api/stocks` read reports whenever it races the
+relay, and a bare `!== 'fresh-unverified'` test would have re-dated the stamp on every
+one of them. An unrecognized verdict still counts as proven, matching the collapse.
+
+Everything else is unchanged on purpose. The rows are still served, still persisted, and still
+reported `confirmed: true` -- withholding any of those is the cascade this document forbids, and
+for a series that has simply ended `confirmed: true` is the correct answer. What changes is only
+that the confirmation keeps its real date instead of being re-dated by a request that confirmed
+nothing, and that the last real date is no longer erased.
+
+One consequence worth naming: a symbol whose upstream has gone dark now ages past the 30s
+immediacy gate in `/api/stocks`, so it takes the grace branch where the running refresh still
+reports `confirmed: true`. That costs the request latency, never authority.
+
+**Still open.** Both items from the section above survive: a delisted symbol is still
+indistinguishable from a dark one, and alerts still evaluate on a dark tail, because
+`canEvaluateCandleAlerts` hard-requires `confirmed === true` and the only lever is the forbidden
+cascade. A targeted gate keyed on the tail verdict rather than on the confirmation boolean remains
+the shape that would close it.
