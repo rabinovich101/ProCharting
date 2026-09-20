@@ -10703,3 +10703,264 @@ that fails against the old one-member form and passes against the set, checked b
 Two conflicts in this merge ran *through* a test body rather than between tests, leaving both
 sides' closers outside the markers. A brace-depth scan over the resolved file caught it; reading
 the diff did not. Worth doing routinely on any conflict inside a function.
+# 2026-09-19 — Correction: the `Delayed` chip shipped with four defects
+
+Follow-up to "A stale pane now says so" above. That change was merged (#457) **before** the
+adversarial review I had running against it came back. The review raised 14 findings, 9 survived
+refutation, and four were real defects already on `main`. CI could not have caught any of them: the
+tests only exercised 1D panes, which was exactly the blind spot. Fixed here.
+
+## The four
+
+1. **4h/8h/12h stock panes lit the chip ~30 min every trading day.** The lake builds those
+   timeframes from hourly rows inside *epoch-aligned* buckets while the rows themselves are anchored
+   to the 13:30 UTC session open, so the 12:00 bucket's last constituent is the 15:30 row (closing
+   16:30) and the 16:00 bucket cannot exist until that row lands. `getCandleCloseTime` returns the
+   nominal 16:00, so a healthy pane read as delayed for the half hour between — plus a second window
+   on 4h in winter. `services/market-data/src/backtests.ts` already compensates for this exact
+   offset (`HOURLY_AGGREGATED_INTERVALS`, +1h) and so do two other places in the service; the chip's
+   path did not. `getAggregationLagMs` mirrors it.
+
+2. **Ratio/expression panes lit it every night and all weekend** (~48h/week). `reportedSession =
+   isYahooVenue ? sessionQuote?.session : 'regular'` treated *every* non-Yahoo venue as continuously
+   traded. True of crypto, false of `expression`: `AAPL/MSFT` keeps equity hours but is never
+   subscribed to the relay, so it has no session to report. Now an explicit `CONTINUOUS_VENUES`
+   allow-list; anything outside it and outside the Yahoo set is never judged.
+
+3. **Replay lit it permanently on every pane.** Replay truncates the series at the cursor, so the
+   tail is closed by construction. The legend had no replay awareness at all; it now takes
+   `replayActive` and the selector short-circuits on it.
+
+4. **The justification in ARCHITECTURE.md was itself an overclaim** — the same sin this feature
+   exists to report. It said a badge keyed off `candlesConfirmed` "would be lit forever". False: the
+   HTTP header `x-candle-confirmed` is permanently false, but the *client field*
+   `pane.candlesConfirmed` is a different value that the relay `status` event routinely sets true —
+   which is what lets candle alerts fire at all, as the same document says three thousand lines
+   earlier. The decision to key off the clock still stands, for the reason that was always the real
+   one: the clock keeps meaning the same thing when the feed degrades, while an authority flag is
+   cleared the moment a socket drops. The docs now name all three "confirmed" values separately.
+
+## Shape of the fix
+
+`isPaneTailStale` now takes one options object including the pane's `symbol` and `replayActive`, and
+resolves venue, session eligibility and aggregation lag itself — one tested place instead of logic
+split between the selector and the legend, which is how defect 2 slipped in.
+
+## Review
+
+Every fix is mutation-tested: reverting each one individually (replay guard, continuous-venue
+allow-list, aggregation lag, grace, unreported-session guard) makes the suite fail. That check is
+what the previous round lacked — the reviewer's point that no test let the clock *alone* cross the
+grace is also closed, since the outage case now asserts on a byte-identical series with only `now`
+advancing.
+
+Tests: `candle-series` 23/23, 5/5 mutations caught, `pane-delayed` e2e 4/4, `tsc --noEmit` 0 errors.
+
+**Process lesson, recorded because it is the actual cause:** I merged on "CI is green" while my own
+review was still running. CI green was never evidence about this change — the suite had no 4h, no
+expression, no replay and no multi-timeframe coverage. Wait for the review that was commissioned, or
+do not commission it.
+
+# 2026-09-19 — Delayed chip: defect 3 (replay) verified, and the over-suppression it left
+
+Adversarial re-review of b9128d7's third fix: does `replayActive` actually close "replay lit the
+chip permanently on every pane"?
+
+**It does, and structurally rather than by luck.** Truncation is derived, never stored: `displayPanes`
+is a `useMemo` over `(chartPanes, replay, replaySubBars)`, and nothing writes a truncated array back.
+Checked every route by which one could: the four `persistCanonicalPaneSnapshot` callers all pass
+network candles, `cloneChartPaneState` and `restorePaneHistoryState` both source from the functional
+updater's live `chartPanes`, and the two `paneStatesRef.current[...].candles` reads are drawing
+hit-tests. So a pane can never hold replay-truncated candles while `replay` is already null — not on
+leaving replay, not on a layout restore. A saved replay is a localStorage cursor, and the only thing
+that consumes it is `openReplay`, which sets `replay` non-null in the same call. There is exactly one
+`InstrumentLegend` render site (`renderInstrumentLegend`, via `PaneOverlays`, no memo boundary), so
+no second legend can miss the prop.
+
+**But the flag was wider than the thing it stands for**, and the miss is the other half of the design
+constraint. `replay !== null` is true in two states where `displayPanes === chartPanes` — armed with
+no cursor, and while a start point is being picked — so the chip was suppressed on a pane painting
+*live* candles. `createReplayState()` opens in exactly that state, and a trader can sit in it. A
+genuinely dead feed showed nothing, which is the failure the chip exists to report:
+
+    dead 1m STOCK:AAPL feed, tail 20 min old, session regular
+      replayTruncated=false -> true      replayTruncated=true -> false
+
+Fixed by naming the predicate once. `isReplayTruncating(replay)` moves next to `getReplayCandles` in
+`lib/replay.ts` — which deliberately cuts by cursor alone and leaves the picking decision to its
+caller, so this is that caller's half made explicit. `ChartWorkspace` derives it once and passes the
+same value to the `displayPanes` guard and to the legend, so the two can never drift. The prop and
+the selector field are renamed `replayActive` -> `replayTruncated`, because a flag that is false
+while replay is open needs a name that says what it means.
+
+Mutation-tested, three ways: dropping `replayTruncated ||` from `isPaneTailStale` fails two
+`candle-series.test.mts` tests; dropping `!replay.picking` from `isReplayTruncating` fails
+`replay.test.mts`; both restored green (23/23 and 1/1). `tsc --noEmit` clean.
+
+**Residual, deliberately left:** inside replay with the cursor at the live edge, `getReplayCandles`
+returns the array unchanged, so `isReplayTruncating` is true over an untruncated series and the chip
+stays dark. That is the user having opted out of watching live, not a healthy pane being misread.
+And the *wiring* itself — that `ChartWorkspace` passes `replayTruncated` rather than `replay !== null`
+— has no automated test, because it lives inside a 15k-line component; the shared predicate is what
+guards it.
+
+**E2E added, and it is the only test that can see the wiring.** `isReplayTruncating`'s two callers
+are both inside ChartWorkspace, so a unit test cannot tell "the toolbar is open" from "the series is
+cut". `pane-delayed.spec.ts` now opens replay on a stale STRL pane and asserts the chip is still lit
+while the picker is armed, dark once a start point is placed, and lit again after leaving. Both
+wirings fail it: `replayTruncated={replay !== null}` fails the armed-replay assertion, and
+`replayTruncated={false}` — defect 3 itself — fails the placed-cursor one with the chip lit
+(`Expected: 0, Received: 1`). 6/6 green restored.
+
+**The spec carried the same overclaim.** `design/DESIGN.md` § Market session and
+`design/gallery/components/market-session.html` both stated the guard as "Bar replay is never
+delayed", which is the toolbar, not the cut — the same shape of overclaim defect 4 found in
+ARCHITECTURE.md. Both now say the condition is the cut. Design-token parity green (7 canvas-chrome
+tokens, 2055 var() references), gallery markup verified intact in a browser (1 `<strong>`, 1
+`<code>`, paragraph reads through). `next lint` on the four changed source files reports no
+`react-hooks/exhaustive-deps` finding for the memo's new dep — only the pre-existing
+non-null-assertion warnings those files already carry.
+
+# 2026-09-20 — Delayed chip: allow-list derived, and the `confirmed` justification re-checked against #458
+
+Two follow-ups on `claude/pane-delayed-fixes` before merge.
+
+**1. The continuous-venue allow-list is now derived, not copied.** The hand-written list was
+correct, but nothing held it there: the verification round reduced it to `binance-spot` alone and
+the whole suite stayed green, because every test charts BTCUSDT. A venue silently dropping out
+means crypto panes stop reporting staleness — a false negative, the harder kind to notice. It now
+derives from `CRYPTO_WEBSOCKET_VENUES` and is typed `ReadonlySet<Venue>`, so a seventh venue joins
+automatically and a typo fails the typecheck. The new test walks all six, building each symbol from
+`VENUE_PREFIXES` so the fixtures cannot drift either; it fails against the reduced-list mutation.
+
+**2. #458 landed and invalidated the reason this feature gave for itself.** The original
+justification — and the task brief — rested on `staleSnapshotResponse` hard-coding
+`confirmed:false`, which made `x-candle-confirmed` permanently false for any charted symbol. #458
+fixed exactly that: `/api/stocks` now reports the confirmation the lake actually made. So the stated
+reason ("a badge keyed off it would be permanently lit") became false the moment that merged.
+
+The *decision* is unchanged — the clock is still the right primitive — but the reason had to be
+restated to the durable one, in ARCHITECTURE.md, DESIGN.md and the selector's own comment: the
+confirmation flags answer **a different question**, namely whether the feed has authority right
+now. Authority is lost when a socket drops and regained on reconnect, neither of which changes how
+old the bar on screen is; and a perfectly healthy, fully confirmed feed can sit on a previous
+session's bar for a whole session, which is precisely the state the chip reports.
+
+**This is the third time in this feature's short life that a doc claim about `confirmed` went stale
+or was wrong.** Worth noting as a pattern: justifications that lean on a *current bug* elsewhere
+expire when that bug is fixed. A reason that rests on what a value *means* does not.
+
+## Review
+
+Tests: `candle-series` 24/24 (incl. the six-venue walk), reduced-list mutation caught,
+`tsc --noEmit` 0 errors. Rebased onto #458; the only conflict was this file, an append-only log, and
+both entries were kept as before.
+
+# 2026-09-20 — The `Delayed` chip becomes the `Stale` chip: keyed off the feed, not the calendar
+
+Implements `HANDOFF-delayed-chip.md` (written on `claude/pane-delayed-fixes`, PR #461). Supersedes
+#461: its eight code commits are cherry-picked here unchanged; the handoff document itself is not
+landed, since this entry and `ARCHITECTURE.md` carry what survives of it.
+
+## Ask
+
+The chip merged as #457 was defective in three measured ways: it lit for 234 consecutive minutes
+on a thin ETF (PBJ 1m), for an hour every weekday on every commodity and bond future inside the
+CME halt, and all weekend on any pane the relay had not answered for — and it stayed dark through
+the outage it was built for, because its only market-open input was the session report from the
+same Yahoo request whose failure it was meant to report. Noisy when healthy, silent when broken.
+
+## What the handoff got right, and what had moved under it
+
+Its four traps were verified in code, and they hold: `candlesConfirmed` / `feedStatus` /
+`x-market-data-refresh` do not separate a thin symbol from a dark upstream; Alpaca masks a
+Yahoo-only outage on credentialed US equities; a delisted symbol's chart is correct and answers
+"no bars" for ever. But #463 merged seventeen minutes before the handoff was written, and it
+splits `deferred` out of `fresh-unverified` — so Trap 2's "the losing replica scores
+`fresh-unverified` on every tick" is no longer true. The losing replica scores `deferred` and is
+merely *blind* to an empty-chart outage. That turns the lake-side receipt from a safety
+precondition into a coverage improvement, and relaxes the deploy order to "either image first".
+
+The design panel the handoff cites (4 approaches x 4 judges) did not endorse the eleven-hop
+receipt outright: two judges found it blind to the exact shape that created the chip (a lake that
+keeps answering with old rows), and the shippability judge recommended a two-stage hybrid. That
+hybrid is what shipped.
+
+## What changed
+
+**Design first** (`design/gallery/components/market-session.html`, `preview.css`,
+`design/DESIGN.md`): `session-delayed` is now `session-stale`, label `STALE`, tooltip *Feed
+unconfirmed — newest bar's interval has closed*. The gallery draws three rows: the fault beside an
+open market, the same fault beside a closed one, and the healthy pane. The word changed with the
+condition — the chip can now light beside a grey *Market closed* glyph when the feed dies
+overnight, and "delayed" would be false there. Same token, same recipe.
+
+**Selector** (`features/chart/lib/candle-series.ts`): `isPaneTailStale` takes
+`feedUnconfirmedSince` — a `{ seriesKey, since }` lapse stamp — instead of the session. Two facts,
+in order: the feed has reported it is not vouching for at least one grace; then the newest bar's
+interval closed more than a grace ago and no more than `PANE_STALE_MAX_TAIL_AGE_MS` (7 days,
+floored at two intervals) ago. `reconcileFeedUnconfirmedSince` is the pure fold rule: `live` over
+a verified tail clears, `connecting` carries, everything else starts it once; a new series never
+inherits. `PaneFeedStatus` moved here so the fold can name it.
+
+**Workspace** (`chart-workspace.tsx`, 53 lines): two pane fields, `tailUnverified` (written only by
+the relay `status` handler) and `feedUnconfirmedSince` (written only by the single `setChartPanes`
+fold, beside `settledHorizon`); `now` captured outside the updater so a double-run in development
+stamps one instant.
+
+**Relay** (`stream/route.ts`): `tailState` rides the `status` event *beside* `state`, never as a
+third token — `state` recolours the feed dot and gates alerts. `session-chart.ts` passes
+`allowEmptyCandles`, so Yahoo's empty-chart shape reports a real session from
+`currentTradingPeriod` instead of leaving the glyph on its green fallback.
+
+**Lake** (`gapfill.ts`, `db.ts`): `wasWindowFetchedRecentlyWithBars` — the shared receipt over the
+populated series' stable `(0, 0)` claim, `bars > 0` required. A deferred refresh with no such
+completion in three buckets is reported `fresh-unverified`, so the replica that always loses the
+claim learns of the outage too. Both tokens were already in `UNPROVEN_TAIL_STATES` and both
+collapse onto `fresh`; no other consumer moves.
+
+## Checklist
+
+- [x] Cherry-pick #461's eight code commits onto main (only `todo.md` conflicted, kept both)
+- [x] Draw the stale chip in the gallery, both themes, three states; promote to DESIGN.md
+- [x] Selector rewrite: lapse stamp, positive evidence first, age cap, session input removed
+- [x] Fold helper, pure, one failing test per rule
+- [x] Pane fields + single-writer fold in ChartWorkspace; relay `tailState` read
+- [x] Relay: `tailState` on `status`; session event for an empty chart
+- [x] Lake: bars-only receipt on a deferred populated refresh
+- [x] Tests: candle-series 27, stock-stream-route 12, gapfill/db/server 71, e2e 8, parity 1
+- [x] Mutation table: 16/16 caught (replay, venue, null lapse, lapse grace, clock, bar grace,
+      lag, age cap, cap floor, four fold rules, receipt ignored, receipt without `bars`)
+- [x] ARCHITECTURE.md "Pane freshness" rewritten; both inline mentions corrected; findings doc
+      and the verify-procharting feature map updated
+- [ ] Quote-disagreement trigger (the only thing that would catch a lake stall with rows) —
+      deliberately not built; needs its own design pass. Documented as "what it does not catch".
+- [ ] Close #461 once this lands
+
+## Review
+
+- `candle-series` 27/27, `replay` 1/1, `stock-stream-route` 12/12 (three new: `tailState` for
+  `fresh-unverified`, `deferred`, `fresh` and absent; a `session` event on the empty-chart
+  shape), market-data 71/71 (two new gapfill cases, one db case; two existing fakes taught the
+  receipt query), `design-token-parity` 1/1, `tsc --noEmit` clean on both projects, `next lint`
+  clean on every changed source file (pre-existing non-null-assertion warnings only).
+- `pane-stale.spec.ts` 8/8 against a real `next dev`, under `page.clock.install()` placed before
+  boot so the legend's own 30s tick and the lapse stamps are both driven by `fastForward`. The
+  stub now answers `/api/stocks` with `x-candle-confirmed: true`, because the bootstrap repair the
+  app runs on subscribe otherwise fails and drops every stock pane to `degraded` — which would have
+  lit the chip with no event injected at all. Both theme colours asserted byte-identical to the
+  gallery (`rgb(250,224,122)` dark, `rgb(185,138,18)` light); app and gallery screenshots compared.
+- Formatting: prettier is not run by CI, and `chart-workspace.tsx`, `instrument-legend.tsx` and
+  the test files were not prettier-clean at HEAD. A whole-file format added 1,791/1,123 lines of
+  unrelated churn to the workspace; restored from HEAD and re-applied, and the pre-existing drift
+  reverse-patched out of the other four, so only task hunks are in the diff.
+- Not done, and why: the quote-disagreement trigger. It is a third mechanism, needs the snapshots
+  route's all-rejected cache fallback (`snapshots/route.ts`, serves pre-outage entries as 200 with
+  no expiry) fixed first, and the data-layer bug it would catch was fixed in #454. `ARCHITECTURE.md`
+  now says plainly that a lake stall with rows is not caught, rather than overclaiming a third time.
+- Known trigger, documented rather than hidden: the lake scores `degraded` when *either* provider
+  leg rejects, so an Alpaca-only fault lights every closed-bar stock pane after a grace. An
+  infrastructure fault, not a healthy-feed false positive, and the toolbar dot already shows it.
+- Deploy order: either image first. An app on an older lake never sees `fresh-unverified` on the
+  losing replica (blind, not lit); a lake on an older app has its extra `fresh-unverified` collapsed
+  onto `fresh` as before.

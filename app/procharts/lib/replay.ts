@@ -161,6 +161,23 @@ export const findReplayCursorIndex = (candles: Candle[], time: number) => {
 };
 
 /**
+ * Is a replay currently cutting the displayed series short?
+ *
+ * Narrower than "replay is open". While a start point is being picked the whole series is
+ * shown again — the reference veils the future rather than hiding it, so any bar stays
+ * pickable — and an armed replay with no cursor has nothing to cut. In both of those the
+ * chart is painting live candles with the transport bar up.
+ *
+ * `getReplayCandles` deliberately ignores `picking` (see its test), so this is the caller's
+ * half of that split. Anything that reasons about the *displayed* series must ask this, not
+ * `replay !== null`: the legend's Delayed chip suppresses itself on a truncated tail, and
+ * suppressing it on a live one would hide a genuinely dead feed for as long as the trader
+ * leaves the picker armed.
+ */
+export const isReplayTruncating = (replay: ReplayState | null): boolean =>
+  replay !== null && replay.cursorTime !== null && !replay.picking;
+
+/**
  * The candle array the chart should render: everything up to the cursor, with the cursor
  * bar replaced by its forming state when a finer update interval is in play.
  *

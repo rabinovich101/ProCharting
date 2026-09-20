@@ -46,6 +46,8 @@ const MAX_STREAM_DURATION_MS = 14 * 60_000;
 interface CanonicalTailResult {
   candles: CanonicalStockCandle[];
   refresh: LakeRefreshState;
+  /** The lake's own tail verdict, verbatim -- see `LakeCandlesResult.tailState`. */
+  tailState: string | null;
 }
 
 const tailCache = new Map<string, Promise<CanonicalTailResult>>();
@@ -94,6 +96,7 @@ const loadCanonicalTail = async (
     return {
       candles: parsedCandles,
       refresh: lakeResult.refresh,
+      tailState: lakeResult.tailState,
     };
   }
   throw new Error('The market-data lake did not return a canonical tail.');
@@ -196,7 +199,10 @@ export async function GET(request: Request) {
     });
     const tailTasks = subscriptions.map(async (subscription) => {
       try {
-        const { candles, refresh } = await loadCanonicalTailShared(subscription, startedAt);
+        const { candles, refresh, tailState } = await loadCanonicalTailShared(
+          subscription,
+          startedAt,
+        );
         const key = stockSeriesKey(subscription);
         const firstObservation = !lastSentBySeries.has(key);
         const previous = lastSentBySeries.get(key) ?? new Map<number, string>();
@@ -229,6 +235,12 @@ export async function GET(request: Request) {
           type: 'status',
           ...subscription,
           state: refresh === 'fresh' ? 'live' : 'degraded',
+          // Beside `state`, never folded into it. `state` recolours the toolbar feed dot and
+          // gates candle alerts, and an unverified tail is not a failure of either -- for a
+          // series that has simply ended it is the correct answer. It rides along so the
+          // legend's stale chip can read the one shape `state` collapses away: a live
+          // refresh whose upstream answered and held no bars.
+          tailState,
         });
       } catch {
         send({

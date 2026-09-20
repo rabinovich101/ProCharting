@@ -1585,6 +1585,12 @@ test('a deferred live tail also keeps the legacy token, and is not reported as u
       if (text.includes('from public.market_candles')) {
         return { rowCount: cached.length, rows: [...cached].reverse() };
       }
+      if (text.includes('from public.market_fetch_windows') && text.includes('bars > 0')) {
+        // The claim holder completed this bucket with bars moments ago: the deferral is
+        // vouched for. Without a receipt it would be reported unverified, which is the other
+        // half of that contract and is pinned in gapfill.test.mts.
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
       if (text.includes('from public.market_fetch_windows')) return { rowCount: 0, rows: [] };
       if (text.includes('update public.market_fetch_windows') && text.includes('set bars = $9')) {
         return { rowCount: 1, rows: [{ '?column?': 1 }] };

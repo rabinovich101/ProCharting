@@ -800,6 +800,37 @@ export const wasWindowFetchedRecently = async (
   return result.rowCount !== null && result.rowCount > 0;
 };
 
+/**
+ * Like `wasWindowFetchedRecently`, but only a completion that obtained at least one bar
+ * counts. The plain variant selects with no `bars` predicate, so a replica that completed
+ * the bucket with zero rows -- the empty-chart outage itself -- would read as recently
+ * fetched and mask the outage. This is the shared receipt a deferred tail refresh reads:
+ * has *anyone* obtained a row for this series lately, whichever replica held the claim.
+ */
+export const wasWindowFetchedRecentlyWithBars = async (
+  db: Db,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  provider: FetchProvider,
+  start: number,
+  end: number,
+  withinMs: number,
+): Promise<boolean> => {
+  const result = await db.query(
+    `select 1
+       from public.market_fetch_windows
+      where venue = $1 and symbol = $2 and interval = $3
+        and provider = $4
+        and window_start <= $5 and window_end >= $6
+        and bars > 0
+        and fetched_at > now() - $7::double precision * interval '1 millisecond'
+      limit 1`,
+    [venue, symbol, interval, provider, start, end, withinMs],
+  );
+  return result.rowCount !== null && result.rowCount > 0;
+};
+
 /** Atomically claims a provider window for one live-refresh wall-clock bucket. */
 export const claimFetchWindow = async (
   db: Db,

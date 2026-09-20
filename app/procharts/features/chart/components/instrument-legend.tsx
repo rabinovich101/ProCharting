@@ -3,7 +3,7 @@ import { Check, Settings } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
 import { ProChartingLogo } from '@/components/brand-logo';
-import { isPaneTailStale } from '@/features/chart/lib/candle-series';
+import { isPaneTailStale, type FeedUnconfirmedSince } from '@/features/chart/lib/candle-series';
 import { formatCompact } from '@/features/chart/lib/number-format';
 import { formatPrice, getPriceDecimals } from '@/features/chart/lib/price-format';
 import { getSymbolVenue, isYahooFinanceVenue, stripExchangePrefix } from '@/features/chart/lib/symbol-venue';
@@ -32,7 +32,14 @@ interface LegendMenuState {
  * name `ChartPaneState`, which still lives in `chart-workspace.tsx`.
  */
 interface PaneLegendSnapshot {
-  pane: { symbol: string; timeframe: string; candles: Candle[] } | undefined;
+  pane:
+    | {
+        symbol: string;
+        timeframe: string;
+        candles: Candle[];
+        feedUnconfirmedSince: FeedUnconfirmedSince | null;
+      }
+    | undefined;
   legendCandle: Candle | null;
   legendChange: number;
   legendChangePercent: number;
@@ -58,6 +65,12 @@ interface InstrumentLegendProps {
   formatSymbol: (symbol: string) => string;
   formatTimeframeLabel: (timeframe: string) => string;
   stockSessions: Record<string, LegendSessionQuote | undefined>;
+  /**
+   * Is this pane's series cut short by bar replay? A truncated tail is closed by
+   * construction, so it is never news. Not "is replay open": while the start point is
+   * being picked the pane is painting live candles, and a dead feed there is still news.
+   */
+  replayTruncated: boolean;
   setActivePaneIndex: (paneIndex: number) => void;
   setLegendMenu: (menu: LegendMenuState | null) => void;
 }
@@ -86,6 +99,7 @@ export function InstrumentLegend({
   formatSymbol,
   formatTimeframeLabel,
   stockSessions,
+  replayTruncated,
   setActivePaneIndex,
   setLegendMenu,
 }: InstrumentLegendProps) {
@@ -170,13 +184,16 @@ export function InstrumentLegend({
   const isYahooVenue = isYahooFinanceVenue(getSymbolVenue(pane.symbol));
   const sessionQuote = isYahooVenue ? stockSessions[stripExchangePrefix(pane.symbol)] : undefined;
   const session: MarketSession = sessionQuote?.session ?? 'regular';
-  // The *reported* session, not the displayed one. The glyph falls back to 'regular' so a
-  // pane always has a mark, but feeding that default into the staleness test would make
-  // "the relay has not answered yet" indistinguishable from "the market is open" -- and
-  // every weekend's cache-seeded first paint would light the chip. Continuous venues have
-  // no relay to wait for and really are always open, so they pass 'regular' outright.
-  const reportedSession = isYahooVenue ? sessionQuote?.session : 'regular';
-  const isTailStale = isPaneTailStale(pane.candles, pane.timeframe, reportedSession);
+  // The session above is the glyph's: it reports the market. The stale chip reads the feed
+  // instead -- the lapse stamp the pane fold maintains -- and decides for itself which venues
+  // can be judged at all; see `isPaneTailStale`.
+  const isTailStale = isPaneTailStale({
+    candles: pane.candles,
+    timeframe: pane.timeframe,
+    symbol: pane.symbol,
+    feedUnconfirmedSince: pane.feedUnconfirmedSince,
+    replayTruncated,
+  });
   const showExtendedQuote =
     (session === 'pre' || session === 'post') && sessionQuote?.extendedPrice !== undefined;
   const directionColor = legendTone === 'positive' ? palette.green : palette.red;
@@ -208,11 +225,11 @@ export function InstrumentLegend({
           )}
           {isTailStale && (
             <span
-              className="instrument-legend-delayed"
-              title="Newest bar closed — market is open"
+              className="instrument-legend-stale"
+              title="Feed unconfirmed — newest bar's interval has closed"
               role="status"
             >
-              Delayed
+              Stale
             </span>
           )}
           {showStatusLine && (

@@ -135,12 +135,22 @@
   </section>
 
   <section class="spec-section">
-    <h2>delayed pane — market open, but the newest bar is a closed interval</h2>
+    <h2>stale pane — the feed has stopped vouching, and the newest bar is a closed interval</h2>
     <div class="pane">
       <div class="pc-legend">
         <span class="pc-session open" title="Market open"></span>
         <span class="sym">STRL</span><span class="src">· 1D · NASDAQ</span>
-        <span class="pc-session-delayed" title="Newest bar closed &mdash; market is open" role="status">Delayed</span>
+        <span class="pc-session-stale" title="Feed unconfirmed &mdash; newest bar's interval has closed" role="status">Stale</span>
+        <span class="val">O <span class="up">472.10</span></span>
+        <span class="val">H <span class="up">490.98</span></span>
+        <span class="val">L <span class="up">468.44</span></span>
+        <span class="val">C <span class="up">482.67</span></span>
+        <span class="val up">+10.57 (+2.24%)</span>
+      </div>
+      <div class="pc-legend">
+        <span class="pc-session closed" title="Market closed"></span>
+        <span class="sym">STRL</span><span class="src">· 1D · NASDAQ</span>
+        <span class="pc-session-stale" title="Feed unconfirmed &mdash; newest bar's interval has closed" role="status">Stale</span>
         <span class="val">O <span class="up">472.10</span></span>
         <span class="val">H <span class="up">490.98</span></span>
         <span class="val">L <span class="up">468.44</span></span>
@@ -157,27 +167,55 @@
         <span class="val up">+15.13 (+3.13%)</span>
       </div>
     </div>
-    <p class="spec-note">Top row is the state this reports: the market is open and the pane is still
-      painting the <em>previous</em> session's bar. Bottom row is the same pane once the current
-      interval arrives &mdash; the two are the before/after of the opening-bell bug, and the only
-      difference a reader could previously see was the numbers themselves.
-      The chip reuses <code>session-quote</code>'s label recipe exactly &mdash; micro-cap caps in
-      <code>--warn</code>, the ink DESIGN.md already reserves for stale-feed states &mdash; and sits
-      after the title, before the OHLC fields it qualifies. No fill, border or radius: the legend bar
-      is the fill.</p>
-    <p class="spec-note"><strong>The green dot stays.</strong> The market genuinely <em>is</em> open,
-      so the glyph is not wrong and is not replaced; the chip carries an orthogonal fact about the
-      data plane. Folding both into one mark would also break the rule that shape, not hue, separates
-      glyph states &mdash; <code>pre</code> and <code>post</code> already own the <code>--warn</code>
-      shapes. The chip is absent in pre, post and closed sessions (nothing is expected to tick), and
-      absent on an empty pane (that is the loading skeleton's job).</p>
-    <p class="spec-note"><strong>It waits one delivery grace</strong> &mdash; three
-      <code>/api/stocks/stream</code> polls, 30s. Stock bars arrive on a poll, not a push, so at the
-      top of every interval a pane is legitimately holding the previous bar until the next tick.
-      Without the grace a 1m chart would be stale for the first seconds of <em>every</em> minute on
-      <em>every</em> stock, blinking once a minute; a reader learns to ignore that inside an hour,
-      which costs exactly the case this exists for. It never rescues the state drawn above: a daily
-      pane at the opening bell is a whole session behind, which dwarfs any delivery delay.</p>
+    <p class="spec-note">Top row is the state this was built for: the market is open, the feed has
+      stopped vouching for the pane, and the pane is still painting the <em>previous</em>
+      session's bar. Middle row is the same fault overnight &mdash; the feed died while the market
+      was shut, so the chip sits beside a grey <em>Market closed</em> dot, which is why the word is
+      <em>stale</em> and not <em>delayed</em>: it makes no claim about the market. Bottom row is
+      the pane once the feed answers and the current interval lands. The chip reuses
+      <code>session-quote</code>'s label recipe exactly &mdash; micro-cap caps in <code>--warn</code>,
+      the ink DESIGN.md reserves for stale-feed states &mdash; and sits after the title, before the
+      OHLC fields it qualifies. No fill, border or radius: the legend bar is the fill.</p>
+    <p class="spec-note"><strong>Two facts, both required, in this order.</strong> First the feed
+      has <em>reported</em> that it is not vouching for the series &mdash; the relay says the feed
+      is degraded, the transport is offline, or the lake's tail refresh came back unverified because
+      its upstream answered and held no bars &mdash; and has said so for at least one delivery
+      grace. Only then is the clock consulted: has the newest bar's interval closed more than a grace
+      ago? Nothing on a healthy feed reaches the clock, because the lake's tail window is anchored to
+      the stored newest bar and always returns it. That is what retires the three ways the first cut
+      lit on a perfectly healthy pane, with no calendar anywhere: a thin ETF with no print for 234
+      consecutive minutes, every commodity future for an hour every weekday inside the CME halt that
+      Yahoo's 24-hour session window does not model, and any weekend pane the relay had not answered
+      for yet.</p>
+    <p class="spec-note"><strong>The glyph stays, and the two can disagree.</strong> The glyph reports
+      the market; the chip reports the feed. The session report comes from the same Yahoo request
+      whose failure the chip exists to report, so gating the chip on it kept it dark through exactly
+      that outage. Folding both into one mark would also break the rule that shape, not hue,
+      separates glyph states &mdash; <code>pre</code> and <code>post</code> already own the
+      <code>--warn</code> shapes. Absent on an empty pane (that is the loading skeleton's job).</p>
+    <p class="spec-note"><strong>The grace is spent twice</strong> &mdash; three
+      <code>/api/stocks/stream</code> polls, 30s. The feed's lapse must be at least that old, so the
+      relay's 14-minute stream deadline, which drops every stock pane offline for a second or two a
+      hundred times a night, never registers. And the bar must have closed at least that long ago,
+      because stock bars arrive on a poll, not a push, and at the top of every interval a pane is
+      legitimately holding the previous bar until the next tick. A tail that closed more than seven
+      days ago (or two intervals, whichever is longer) is a series that ended, not one that is late:
+      a delisted symbol answers "no bars" for ever and its chart is correct, so the chip
+      self-extinguishes instead of decorating it for months.</p>
+    <p class="spec-note"><strong>And three panes are never judged at all.</strong> Bar replay
+      cuts the series at the user's cursor, so a cut tail is closed by construction — the
+      condition is the cut, not the toolbar, because a pane under an armed picker is still
+      painting live candles and a feed that has died there is still news. A symbol
+      expression (<code>AAPL/MSFT</code>) has no feed of its own, so "nothing vouched" is true of it
+      by construction and says nothing about its legs. And 4h/8h/12h stock buckets are epoch-aligned
+      aggregates of session-anchored hourly rows, so they really end up to an hour after their
+      nominal close and get that hour on top of the grace.</p>
+    <p class="spec-note"><strong>What it does not claim.</strong> A lake whose upstream keeps
+      answering with rows that are merely old vouches every tick, and no feed-side value can tell
+      that from a quiet symbol, so the chip stays dark there; catching it needs an independent price,
+      which is a different affordance. It does light when one of two providers has failed while the
+      other still delivers correct bars, because the lake scores that degraded &mdash; an
+      infrastructure fault, not a healthy-feed false positive.</p>
   </section>
 
   <section class="spec-section">

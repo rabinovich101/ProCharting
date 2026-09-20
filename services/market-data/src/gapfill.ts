@@ -11,6 +11,7 @@ import {
   updateIngestionState,
   upsertCandles,
   wasWindowFetchedRecently,
+  wasWindowFetchedRecentlyWithBars,
   type CandleBounds,
   type Db,
 } from './db.ts';
@@ -536,6 +537,36 @@ export const getLakeCandles = async (
       `No cached candles and upstream failed for ${request.symbol} ${request.interval}.`,
     );
   }
+  // A deferred read called no upstream, so on its own it says nothing about the tail. But
+  // the claim it lost is shared: whichever replica holds it completes the same
+  // `market_fetch_windows` row with the bars it obtained, and that row is the one fact every
+  // replica can read. Poll phases are stable, so with two relays charting one series the
+  // same one loses the claim on every bucket -- without this lookup its viewers would never
+  // learn that upstream had gone dark, because they never observe the empty answer. A
+  // deferral over a series nobody has obtained a bar for in three buckets is therefore
+  // reported as unverified. Bars, not completions: the outage completes the bucket too,
+  // with zero rows. An empty-series bootstrap keeps `deferred` -- there is no stored tail
+  // to be behind on -- and the identity is the populated series' stable claim, (0, 0).
+  const tailReceiptWindowMs = 3 * config.tailRefreshBucketMs;
+  const tailVouched =
+    request.refreshTail &&
+    tailDeferred &&
+    failed === 0 &&
+    !degraded &&
+    tailRows === 0 &&
+    initial.length > 0
+      ? await wasWindowFetchedRecentlyWithBars(
+          db,
+          request.venue,
+          request.symbol,
+          request.interval,
+          'yahoo',
+          0,
+          0,
+          tailReceiptWindowMs,
+        )
+      : true;
+  request.signal?.throwIfAborted();
   return {
     candles: finalCandles,
     source: upserted > 0 ? (initial.length === 0 ? 'upstream' : 'mixed') : 'db',
@@ -547,8 +578,9 @@ export const getLakeCandles = async (
           ? 'fresh'
           : // A deferral outranks the empty-upstream reading: if any live leg skipped its
             // upstream call, this request never had the chance to observe the tail, and
-            // claiming otherwise is what made the signal useless.
-            tailDeferred
+            // claiming otherwise is what made the signal useless -- unless the shared
+            // receipt says nobody else observed it either.
+            tailDeferred && tailVouched
             ? 'deferred'
             : 'fresh-unverified',
   };
