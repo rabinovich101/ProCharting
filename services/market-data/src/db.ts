@@ -697,7 +697,7 @@ export const selectLatestCandlesForSymbols = async (
 };
 
 export const selectRangeCandles = async (
-  db: Db,
+  db: DbQueryExecutor,
   venue: Venue,
   symbol: string,
   interval: Interval,

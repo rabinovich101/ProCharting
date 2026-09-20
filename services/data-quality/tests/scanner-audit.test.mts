@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
+  SCANNER_ALGO_VERSION,
+  normalizeVolumeZoneOptions,
+  scannerTrendlineOptionsSuffix,
+  scannerVolumeZoneOptionsSuffix,
+} from '../../../packages/scanner-core/src/index.ts';
+import { auditScannerReadiness, type ScannerAuditDb } from '../src/scanner-audit.ts';
+
+const snapshot = (symbol: string, overrides: Record<string, unknown> = {}) => ({
+  venue: 'stocks',
+  symbol,
+  interval: '1d',
+  latest_time: 1_700_000_000_000,
+  as_of: 1_700_000_000_000,
+  algo_version: SCANNER_ALGO_VERSION,
+  ingested_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:01:00Z',
+  open: 100,
+  high: 110,
+  low: 90,
+  close: 105,
+  volume: 1_000,
+  snapshot_open: 100,
+  snapshot_high: 110,
+  snapshot_low: 90,
+  snapshot_close: 105,
+  snapshot_volume: 1_000,
+  values: { ATLOK: 1, SRVZOK: 1 },
+  ...overrides,
+});
+
+const fixture = (rows: Array<Record<string, unknown>>) => {
+  const state = {
+    rows,
+    trendlines: [] as Array<Record<string, unknown>>,
+    zones: [] as Array<Record<string, unknown>>,
+    queued: new Set<string>(),
+    fundamentals: { total: 2, stale: 0, newest: '2026-01-01T00:00:00Z' },
+    queueStatements: [] as string[],
+  };
+  const db: ScannerAuditDb = {
+    async query(sql, params = []) {
+      if (sql.includes('from public.scanner_trendline_settings')) return { rows: state.trendlines };
+      if (sql.includes('from public.scanner_volume_zone_settings')) return { rows: state.zones };
+      if (sql.includes('with inventory as')) {
+        const cursor = params.slice(1, 4).join('\0');
+        return {
+          rows: state.rows
+            .filter(
+              (row) =>
+                ['stocks', 'indices'].includes(String(row.venue)) &&
+                [row.venue, row.symbol, row.interval].join('\0') > cursor,
+            )
+            .slice(0, Number(params[4])),
+        };
+      }
+      if (sql.includes('insert into public.scanner_refresh_queue')) {
+        state.queueStatements.push(sql);
+        let added = 0;
+        (params[0] as string[]).forEach((venue, index) => {
+          const key = `${venue}|${(params[1] as string[])[index]}|${(params[2] as string[])[index]}`;
+          if (!state.queued.has(key)) {
+            state.queued.add(key);
+            added += 1;
+          }
+        });
+        return { rows: [], rowCount: added };
+      }
+      if (sql.includes('from public.scanner_fundamentals')) return { rows: [state.fundamentals] };
+      throw new Error(`Unexpected query: ${sql}`);
+    },
+  };
+  return { state, db };
+};
+
+test('a completed no-line/no-zone calculation is ready and never queued', async () => {
+  const { db, state } = fixture([snapshot('AAPL')]);
+  const result = await auditScannerReadiness(db, { intervals: ['1d'] });
+  assert.equal(result.checked, 1);
+  assert.equal(result.queued, 0);
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(state.queueStatements, []);
+  assert.equal(result.complete, true);
+});
+
+test('missing snapshots and default/custom marker drift repair across bounded pages', async () => {
+  const geometry = { ...AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS, lookbackBars: 15_000 };
+  const signature = scannerTrendlineOptionsSuffix(geometry);
+  const zones = normalizeVolumeZoneOptions({ pivotBars: 20, mergePercent: 3.31 });
+  const zoneSignature = scannerVolumeZoneOptionsSuffix(zones);
+  const { db, state } = fixture([
+    snapshot('AAPL', { as_of: null, values: null }),
+    snapshot('MSFT', { values: { ATLOK: 1 } }),
+  ]);
+  state.trendlines = [{ venue: 'stocks', interval: '1d', signature, options: geometry }];
+  state.zones = [{ venue: 'stocks', signature: zoneSignature, options: zones }];
+  const result = await auditScannerReadiness(db, { intervals: ['1d'], batchSize: 1 });
+  assert.equal(result.checked, 2);
+  assert.equal(result.queued, 2);
+  assert.ok(result.issues.some((issue) => issue.kind === 'scanner_snapshot_missing'));
+  assert.ok(result.issues.some((issue) => issue.details.marker === `ATLOK${signature}`));
+  assert.ok(result.issues.some((issue) => issue.details.marker === `SRVZOK${zoneSignature}`));
+  assert.ok(result.issues.some((issue) => issue.details.marker === 'SRVZOK'));
+
+  const pending = await auditScannerReadiness(db, { intervals: ['1d'], batchSize: 1 });
+  assert.equal(pending.queued, 0);
+  assert.deepEqual(
+    pending.issues,
+    result.issues,
+    'queue insertion does not mean an issue resolved',
+  );
+  assert.ok(state.queueStatements.every((sql) => /on conflict.*do nothing/s.test(sql)));
+
+  state.rows = state.rows.map((row) =>
+    snapshot(String(row.symbol), {
+      values: {
+        ATLOK: 1,
+        SRVZOK: 1,
+        [`ATLOK${signature}`]: 1,
+        [`SRVZOK${zoneSignature}`]: 1,
+      },
+    }),
+  );
+  assert.deepEqual((await auditScannerReadiness(db, { intervals: ['1d'] })).issues, []);
+});
+
+test('latest candle restatements and old algorithms are stale without resetting queued work', async () => {
+  const { db, state } = fixture([
+    snapshot('AAPL', { snapshot_close: 104 }),
+    snapshot('MSFT', { algo_version: 'outdated' }),
+    snapshot('NVDA', { ingested_at: '2026-01-01T01:00:00Z' }),
+    snapshot('OLD', { source_revision: 2, snapshot_source_revision: 1 }),
+  ]);
+  state.queued.add('stocks|AAPL|1d');
+  const result = await auditScannerReadiness(db, { intervals: ['1d'] });
+  assert.equal(result.queued, 3);
+  assert.equal(result.issues[0].kind, 'scanner_snapshot_stale');
+  assert.equal(result.issues[0].details.count, 4);
+});
+
+test('unreadable registry geometry and stale fundamentals remain explicit issues', async () => {
+  const { db, state } = fixture([snapshot('AAPL')]);
+  state.trendlines = [{ venue: 'stocks', interval: '1d', signature: '@wrong', options: {} }];
+  state.zones = [{ venue: 'stocks', signature: '', options: {} }];
+  state.fundamentals.stale = 1;
+  const result = await auditScannerReadiness(db, { intervals: ['1d'] });
+  assert.equal(
+    result.issues.filter((issue) => issue.kind === 'scanner_settings_invalid').length,
+    2,
+  );
+  assert.ok(result.issues.some((issue) => issue.kind === 'scanner_fundamentals_stale'));
+  assert.equal(result.queued, 0, 'unreadable geometry cannot be repaired by recomputing it');
+});
+
+test('known-empty candle series do not create an impossible snapshot repair loop', async () => {
+  const { db } = fixture([snapshot('EMPTY', { latest_time: null, as_of: null })]);
+  const result = await auditScannerReadiness(db, { intervals: ['1d'] });
+  assert.equal(result.queued, 0);
+  assert.deepEqual(result.issues, []);
+});
+
+test('a snapshot whose source candles were deleted queues removal', async () => {
+  const { db } = fixture([snapshot('GONE', { latest_time: null })]);
+  const result = await auditScannerReadiness(db, { intervals: ['1d'] });
+  assert.equal(result.queued, 1);
+  assert.equal(result.issues[0].kind, 'scanner_snapshot_orphan');
+});
+
+test('non-scanner venues are excluded and a stored forming candle matches worker semantics', async () => {
+  const time = Date.now();
+  const { db } = fixture([
+    snapshot('EURUSD', { venue: 'forex', as_of: null }),
+    snapshot('LIVE', { interval: '1m', latest_time: time, as_of: time }),
+  ]);
+  const result = await auditScannerReadiness(db, { intervals: ['1m', '1d'] });
+  assert.equal(result.checked, 1);
+  assert.deepEqual(result.issues, []);
+});
+
+test('abort stops a paginated sweep before changing queue entries', async () => {
+  const { db, state } = fixture([snapshot('AAPL', { as_of: null })]);
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    auditScannerReadiness(db, { intervals: ['1d'], signal: controller.signal }),
+    { name: 'AbortError' },
+  );
+  assert.equal(state.queued.size, 0);
+});

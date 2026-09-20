@@ -1,6 +1,7 @@
 include:
   - path: services/market-data/docker-compose.yml
   - path: services/scanner/docker-compose.yml
+  - path: services/data-quality/docker-compose.yml
 
 services:
   redis:

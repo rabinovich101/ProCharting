@@ -13,12 +13,22 @@ const listFromEnv = (value: string | undefined, fallback: readonly string[]): st
 };
 
 /**
- * Intervals the snapshot maintains. Deliberately not all eleven the lake can store: a
- * full-universe 1m/5m snapshot is a storage and ingestion decision of its own, and
- * `backfill-us-market.sh` gates that ingestion behind an explicit acknowledgement. A scan on an
- * unmaintained interval is reported as unavailable rather than answered from a thin snapshot.
+ * Maintain snapshots for every canonical interval that has candles. Queue batches bound the work;
+ * this does not initiate a history backfill. Operators can narrow the list explicitly.
  */
-const DEFAULT_SNAPSHOT_INTERVALS = ['1d', '1w', '1M', '1h', '4h'] as const;
+const DEFAULT_SNAPSHOT_INTERVALS = [
+  '1m',
+  '5m',
+  '15m',
+  '30m',
+  '1h',
+  '4h',
+  '8h',
+  '12h',
+  '1d',
+  '1w',
+  '1M',
+] as const;
 
 export const config = {
   port: intFromEnv(process.env.PORT, 8090),
@@ -118,11 +128,10 @@ export const config = {
   // Same reasoning as the trend-line retry: it has to outlast a real full-interval sweep, or a
   // scan run while one is draining sees pending rows and claims a redundant second one.
   proscriptSweepRetryMs: intFromEnv(process.env.SCANNER_PROSCRIPT_SWEEP_RETRY_MS, 5 * 60_000),
-  // The widest history a set may ask the snapshot for. The chart allows a 50,000-bar lookback,
-  // which is ~300ms per symbol -- an hour of worker time per sweep of one interval. Past this the
-  // set stays on the per-scan path, where it is capped and says so, rather than taking the refresh
-  // queue down with it. 2,000 bars is eight years of daily history.
-  trendlineSnapshotMaxBars: intFromEnv(process.env.SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS, 2_000),
+  // Cover the scanner editor's 15,000-bar maximum plus the shared ATR warmup. These geometries
+  // run in the bounded snapshot queue; a first scan reports progress until the sweep completes.
+  // Larger API-only requests retain the explicit, capped per-request fallback.
+  trendlineSnapshotMaxBars: intFromEnv(process.env.SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS, 15_100),
 
   // S/R Vol zones are precomputed per registered geometry for the same reason trend lines are,
   // but the reason is correctness rather than coverage: a zone's monthly tier needs ~300 monthly

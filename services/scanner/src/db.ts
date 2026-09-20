@@ -33,12 +33,26 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
        to_regclass('public.scanner_metrics') is not null as metrics,
        to_regclass('public.scanner_fundamentals') is not null as fundamentals,
        to_regclass('public.scanner_refresh_queue') is not null as queue,
-       to_regclass('public.market_candles') is not null as candles`,
+            to_regclass('public.market_candles') is not null as candles,
+            to_regclass('public.market_series_revisions') is not null as source_revisions,
+            exists (select 1 from information_schema.columns
+                    where table_schema = 'public' and table_name = 'scanner_metrics'
+                      and column_name = 'source_revision') as source_revision_column`,
   );
   const row = result.rows[0] as
-    | { metrics: boolean; fundamentals: boolean; queue: boolean; candles: boolean }
+    | {
+        metrics: boolean;
+        fundamentals: boolean;
+        queue: boolean;
+        candles: boolean;
+        source_revisions: boolean;
+        source_revision_column: boolean;
+      }
     | undefined;
-  return Boolean(row?.metrics && row.fundamentals && row.queue && row.candles);
+  return Boolean(
+    row?.metrics && row.fundamentals && row.queue && row.candles &&
+    row.source_revisions && row.source_revision_column,
+  );
 };
 
 export interface SeriesKey {
@@ -213,6 +227,26 @@ export interface SymbolCandleSeries {
   symbol: string;
   candles: Candle[];
 }
+
+/** Capture before reading candles so a concurrent rewrite always leaves a detectable revision gap. */
+export const selectCandleSourceRevisions = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbols: readonly string[],
+  interval: Interval,
+): Promise<Map<string, number>> => {
+  const result = await db.query(
+    `select symbol, revision from public.market_series_revisions
+     where venue = $1 and symbol = any($2::text[]) and interval = $3`,
+    [venue, [...symbols], interval],
+  );
+  return new Map(
+    (result.rows as Array<{ symbol: string; revision: number }>).map((row) => [
+      row.symbol,
+      Number(row.revision),
+    ]),
+  );
+};
 
 /** Indexed reads for a bounded symbol batch. A null limit reads all available history. */
 export const selectCandleTails = async (
@@ -434,6 +468,7 @@ export interface SnapshotRow {
   asOf: number;
   algoVersion: string;
   candleRevision: number;
+  sourceRevision?: number;
   bars: number;
   open: number;
   high: number;
@@ -452,19 +487,20 @@ export const upsertSnapshotRows = async (
   const result = await db.query(
     `insert into public.scanner_metrics
        (venue, symbol, interval, as_of, algo_version, candle_revision, bars,
-        open, high, low, close, volume, values, previous_values, updated_at)
+        open, high, low, close, volume, values, previous_values, updated_at, source_revision)
      select venue, symbol, interval, as_of, algo_version, candle_revision, bars,
-            open, high, low, close, volume, values::jsonb, previous_values::jsonb, now()
+            open, high, low, close, volume, values::jsonb, previous_values::jsonb, now(), source_revision
        from unnest(
          $1::text[], $2::text[], $3::text[], $4::bigint[], $5::text[], $6::bigint[], $7::int[],
          $8::float8[], $9::float8[], $10::float8[], $11::float8[], $12::float8[],
-         $13::text[], $14::text[]
+         $13::text[], $14::text[], $15::bigint[]
        ) as rows(venue, symbol, interval, as_of, algo_version, candle_revision, bars,
-                 open, high, low, close, volume, values, previous_values)
+                 open, high, low, close, volume, values, previous_values, source_revision)
      on conflict (venue, symbol, interval) do update set
        as_of = excluded.as_of,
        algo_version = excluded.algo_version,
        candle_revision = excluded.candle_revision,
+         source_revision = excluded.source_revision,
        bars = excluded.bars,
        open = excluded.open,
        high = excluded.high,
@@ -489,6 +525,7 @@ export const upsertSnapshotRows = async (
       rows.map((r) => r.volume),
       rows.map((r) => JSON.stringify(r.values)),
       rows.map((r) => JSON.stringify(r.previousValues)),
+      rows.map((r) => r.sourceRevision ?? 0),
     ],
   );
   return result.rowCount ?? 0;

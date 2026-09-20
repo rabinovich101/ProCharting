@@ -42,3 +42,10 @@ responses. Read its fixtures and selected cases before running a focused subset.
 - Intercepted scanner results do not prove database coverage, scan workers, provider data,
   or a live export service. Those need separate service tests or an isolated test environment.
 - A saved local preset is not proof of cross-device account synchronization.
+
+
+## Continuous readiness and long lookbacks
+
+The scanner maintains all eleven canonical lake intervals by default. Default trend lines and S/R Vol readiness are precomputed; 15,000-bar custom trend-line settings use registered snapshots instead of the capped request path. Pending initial sweeps remain visible, and an evaluated no-line/no-zone result is complete.
+
+Run the existing Auto Trend Line and S/R Vol browser cases, including custom settings and saved presets. These use mocked scan responses: the service regression in `services/scanner/tests/scan.test.mts` separately proves a 240-candidate, 15,000-bar scan remains complete with a 200-candidate refinement budget. Follow [data-quality operations](data-quality.md) for real database repairs, queue lease protection, source-revision checks, issue recovery and DevTools proof.

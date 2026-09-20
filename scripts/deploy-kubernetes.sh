@@ -20,6 +20,7 @@ APPLIED=0
 APP_REPO="ghcr.io/rabinovich101/procharting-kubernetes-app"
 MARKET_DATA_REPO="ghcr.io/rabinovich101/procharting-kubernetes-market-data"
 SCANNER_REPO="ghcr.io/rabinovich101/procharting-kubernetes-scanner"
+DATA_QUALITY_REPO="ghcr.io/rabinovich101/procharting-kubernetes-data-quality"
 PYTHON_RUNNER_REPO="ghcr.io/rabinovich101/procharting-kubernetes-python-runner"
 
 # ApplySet records exact membership in a metadata-only ConfigMap. This makes pruning work with
@@ -196,6 +197,7 @@ require_command kubectl
 APP_DIGEST="$(resolve_digest "${PROCHARTS_APP_IMAGE_DIGEST:-}" "$APP_REPO")"
 MARKET_DATA_DIGEST="$(resolve_digest "${PROCHARTS_MARKET_DATA_IMAGE_DIGEST:-}" "$MARKET_DATA_REPO")"
 SCANNER_DIGEST="$(resolve_digest "${PROCHARTS_SCANNER_IMAGE_DIGEST:-}" "$SCANNER_REPO")"
+DATA_QUALITY_DIGEST="$(resolve_digest "${PROCHARTS_DATA_QUALITY_IMAGE_DIGEST:-}" "$DATA_QUALITY_REPO")"
 PYTHON_RUNNER_DIGEST="$(resolve_digest "${PROCHARTS_PYTHON_RUNNER_IMAGE_DIGEST:-}" "$PYTHON_RUNNER_REPO")"
 
 RENDER_DIR="$(mktemp -d "$OVERLAYS_DIR/.render.XXXXXX")"
@@ -221,6 +223,8 @@ trap cleanup EXIT
     "    digest: $MARKET_DATA_DIGEST" \
     "  - name: $SCANNER_REPO" \
     "    digest: $SCANNER_DIGEST" \
+    "  - name: $DATA_QUALITY_REPO" \
+    "    digest: $DATA_QUALITY_DIGEST" \
     "  - name: $PYTHON_RUNNER_REPO" \
     "    digest: $PYTHON_RUNNER_DIGEST" \
     'patches:' \
@@ -263,11 +267,12 @@ for expected_image in \
   "$APP_REPO@$APP_DIGEST" \
   "$MARKET_DATA_REPO@$MARKET_DATA_DIGEST" \
   "$SCANNER_REPO@$SCANNER_DIGEST" \
+  "$DATA_QUALITY_REPO@$DATA_QUALITY_DIGEST" \
   "$PYTHON_RUNNER_REPO@$PYTHON_RUNNER_DIGEST"; do
   grep -Fq "image: $expected_image" "$MANIFEST" ||
     fail "Rendered manifest is missing immutable image $expected_image."
 done
-if grep -Eq 'charts\.example\.com|supabase\.example\.com|sha-0000000000000000000000000000000000000000|sha256:0{63}[1-4]' "$MANIFEST"; then
+if grep -Eq 'charts\.example\.com|supabase\.example\.com|sha-0000000000000000000000000000000000000000|sha256:0{63}[1-5]' "$MANIFEST"; then
   fail "Rendered manifest still contains a source placeholder."
 fi
 if grep -Eq '^kind:[[:space:]]+Secret[[:space:]]*$' "$MANIFEST"; then
@@ -295,6 +300,7 @@ docker buildx version >/dev/null 2>&1 || fail "Docker Buildx is required to veri
 verify_image_index "$APP_REPO" "$APP_DIGEST" "$IMAGE_REVISION"
 verify_image_index "$MARKET_DATA_REPO" "$MARKET_DATA_DIGEST" "$IMAGE_REVISION"
 verify_image_index "$SCANNER_REPO" "$SCANNER_DIGEST" "$IMAGE_REVISION"
+verify_image_index "$DATA_QUALITY_REPO" "$DATA_QUALITY_DIGEST" "$IMAGE_REVISION"
 verify_image_index "$PYTHON_RUNNER_REPO" "$PYTHON_RUNNER_DIGEST" "$IMAGE_REVISION"
 if [[ "$VERIFY_GITHUB_ATTESTATIONS" == "1" ]]; then
   require_command gh
@@ -302,6 +308,7 @@ if [[ "$VERIFY_GITHUB_ATTESTATIONS" == "1" ]]; then
   verify_github_attestation "$APP_REPO" "$APP_DIGEST"
   verify_github_attestation "$MARKET_DATA_REPO" "$MARKET_DATA_DIGEST"
   verify_github_attestation "$SCANNER_REPO" "$SCANNER_DIGEST"
+  verify_github_attestation "$DATA_QUALITY_REPO" "$DATA_QUALITY_DIGEST"
   verify_github_attestation "$PYTHON_RUNNER_REPO" "$PYTHON_RUNNER_DIGEST"
 fi
 REPOSITORY_REVISION="$(git -C "$ROOT_DIR" rev-parse --verify HEAD)"
@@ -431,7 +438,7 @@ YAML
 
 APPLIED=1
 apply_scanner_readers_first
-DEPLOYMENTS=(procharting-app market-data market-data-worker scanner scanner-worker redis)
+DEPLOYMENTS=(procharting-app market-data market-data-worker scanner scanner-worker data-quality redis)
 ROLLOUT_PIDS=()
 for deployment in "${DEPLOYMENTS[@]}"; do
   kubectl -n "$NAMESPACE" rollout status "deployment/$deployment" --timeout=10m &
@@ -485,6 +492,9 @@ for deployment in scanner scanner-worker; do
     '{.spec.template.spec.containers[?(@.name=="scanner")].image}' \
     "$SCANNER_REPO@$SCANNER_DIGEST"
 done
+assert_deployment_image data-quality \
+  '{.spec.template.spec.containers[?(@.name=="data-quality")].image}' \
+  "$DATA_QUALITY_REPO@$DATA_QUALITY_DIGEST"
 
 if [[ -z "$INGRESS_ENDPOINT" ]]; then
   for _ in $(seq 1 60); do

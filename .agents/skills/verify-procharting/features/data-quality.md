@@ -1,0 +1,23 @@
+# Data-quality operations
+
+The private service monitors persisted OHLCV and scanner readiness. Its operations API is not a public account endpoint.
+
+## Verification
+
+1. Run service unit tests and build from `services/data-quality`.
+2. Provision isolated PostgreSQL databases. Set `DATA_QUALITY_TEST_DATABASE_URL` to an empty database named `data_quality_test`, and the scanner/candle test URLs to separate empty disposable databases. Never use production. The operations test creates minimal source fixtures, applies migration 037 twice, and removes its fixtures; the scanner integration uses a rollback transaction.
+3. Set `DATA_QUALITY_BROWSER_TEST=1` and run the service tests with the web app's Playwright/Chromium installed. The operations test starts its own loopback HTTP server on a random port. It opens `/status` and `/issues` in Chromium, confirms an incident, resolves it through the real database, reloads the issue list, and checks `/issues?status=resolved`. CDP Runtime and Network diagnostics must have no exceptions or failed requests.
+4. Run scanner UI regressions for Auto Trend Line, S/R Vol, partial coverage and complete coverage. Inspect their trace actions, requests and screenshots. These use mocked account/scan data and do not establish provider availability.
+5. Verify deployment shell tests, service Docker build, and Kubernetes manifest validation. Clean owned browser output and stop only test-owned processes/containers.
+
+## Required assertions
+
+- A missing interior provider candle and settled OHLC revision repair through canonical persistence, then match a database reread.
+- Unsupported, invalid, degraded, partial and provider-failed ranges do not become healthy coverage; failed historical cursors do not advance.
+- A provider-certified empty historical window does not manufacture weekend/holiday gaps. A forming candle's expected change is not an incident.
+- A competing source revision prevents an older audit response from overwriting it.
+- Concurrent claims select different work; expired/replaced tokens cannot complete a newer claim. Recent live requests can promote an active tail series without bypassing error backoff.
+- Historical source changes and default/custom completion-marker gaps queue scanner repairs without resetting another worker's lease, generation or attempts. A valid no-line/no-zone result is complete.
+- GitHub fixtures create one incident per group, skip unchanged updates, recover uncertain create responses, close after verified recovery, and preserve recovery notifications when an older delivery finishes late.
+
+Real provider coverage, GitHub credential authorization and production capacity require production observations after deployment. Fixture success does not establish those claims.

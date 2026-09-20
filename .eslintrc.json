@@ -8,7 +8,8 @@
       "./packages/*/tsconfig.json",
       "./app/procharts/tsconfig.json",
       "./services/market-data/tsconfig.json",
-      "./services/scanner/tsconfig.json"
+      "./services/scanner/tsconfig.json",
+      "./services/data-quality/tsconfig.json"
     ]
   },
   "plugins": ["@typescript-eslint", "import"],

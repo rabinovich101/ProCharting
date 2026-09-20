@@ -1,7 +1,7 @@
 # ProCharting production Kubernetes runbook
 
 This package deploys the ProCharting web app, market-data API and worker, scanner API and worker,
-the Python compiler sidecar, and an ephemeral Redis cache into the `procharting` namespace. It does
+the data-quality worker, Python compiler sidecar, and an ephemeral Redis cache into the `procharting` namespace. It does
 not provision PostgreSQL or Supabase. The existing external Supabase/PostgreSQL system remains the
 durable system of record.
 
@@ -20,7 +20,7 @@ variables. The production application hostname in the checked-in example is
   recommended.
 - Bash, `curl`, Git, and `kubectl` 1.29+ with built-in Kustomize support. The kubectl client must be
   within one minor of the production API server; the 1.29 floor also avoids incompatible early
-  ApplySet inventory formats. Docker Buildx is required when the deployer is not given all four
+  ApplySet inventory formats. Docker Buildx is required when the deployer is not given all five
   image digests explicitly.
 - [ingress-nginx](https://kubernetes.github.io/ingress-nginx/) installed with IngressClass
   `nginx` in namespace `ingress-nginx` (the ingress NetworkPolicy selects that namespace). The
@@ -48,7 +48,7 @@ variables. The production application hostname in the checked-in example is
   for an owned in-cluster service. Never broaden the base rules to enable one environment.
 - Four existing GHCR repositories and release images tagged exactly `sha-<40 lowercase hex>`.
   They are `procharting-kubernetes-app`, `procharting-kubernetes-market-data`,
-  `procharting-kubernetes-scanner`, and `procharting-kubernetes-python-runner`. Do not reuse the VM
+  `procharting-kubernetes-scanner`, `procharting-kubernetes-data-quality`, and `procharting-kubernetes-python-runner`. Do not reuse the VM
   repositories: the app's baked origin differs and the VM publisher can otherwise overwrite a
   Kubernetes tag with a single-platform artifact. The release process must never overwrite a tag;
   deployment resolves it and pins the resulting multi-architecture index digest. The pull token
@@ -92,13 +92,23 @@ No `Secret` object or credential is committed by this package. Provision these n
 | Secret                    | Required keys                                                      | Consumers                                     |
 | ------------------------- | ------------------------------------------------------------------ | --------------------------------------------- |
 | `procharting-app-secrets` | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Web app only, through `envFrom`               |
-| `procharting-database`    | `DATABASE_URL`                                                     | Market-data API/worker and scanner API pods   |
+| `procharting-database`    | `DATABASE_URL`                                                     | Market-data API/worker, scanner API, and data-quality pods   |
 | `procharting-scanner-worker-database` | `DATABASE_URL`                                      | Scanner worker; direct/session-mode URL only  |
 | `ghcr-pull`               | `.dockerconfigjson` (type `kubernetes.io/dockerconfigjson`)        | All GHCR workload pods via `imagePullSecrets` |
 
 `procharting-market-data-secrets` is optional. When Alpaca data is enabled it must contain the
-preferred keys `ALPACA_API_KEY` and `ALPACA_SECRET_KEY`; it is consumed only by market-data pods.
+preferred keys `ALPACA_API_KEY` and `ALPACA_SECRET_KEY`; it is consumed by market-data and data-quality pods.
 Do not create blank provider keys.
+
+`procharting-data-quality-secrets` is optional. Set `DATA_QUALITY_GITHUB_TOKEN` there to enable
+issue notifications in the configured `DATA_QUALITY_GITHUB_REPOSITORY` (default
+`rabinovich101/ProCharting`). The token needs issue write access to that repository. An optional
+`DATA_QUALITY_ALERT_WEBHOOK_URL` enables webhook notifications. Without either delivery credential,
+quality incidents remain available through the service's persistent issue ledger and JSON logs.
+The worker exposes `/live`, bounded `/health`, `/status`, `/issues`, and `/metrics` on port 8095;
+there is no public Service or Ingress. Inspect it with `kubectl port-forward deployment/data-quality 8095:8095`. The default concurrency is two, with a six-connection database pool. Apply migration
+`037_data_quality.sql` before starting the worker. It continuously audits every configured interval;
+`DATA_QUALITY_INTERVALS` and `SCANNER_SNAPSHOT_INTERVALS` can narrow coverage deliberately.
 
 The app Secret may also carry only the server-side keys required by enabled features, for example
 `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `PROCHARTS_ADMIN_USERNAME`,
@@ -214,7 +224,7 @@ The web image has one critical build-time input:
 `/realtime/v1` rewrite destinations into `.next/routes-manifest.json`. Setting or changing this
 variable only on the Kubernetes Deployment does **not** change those routes. Build the web image
 with the exact Supabase gateway URL that pods can resolve and reach; never ship the default
-`http://127.0.0.1:8000`. The build validates all five actual rewrite destinations and emits the
+`http://127.0.0.1:8000`. The build validates all four actual rewrite destinations and emits the
 Git SHA and baked gateway into the root-owned, read-only
 `/app/.procharts-release-contract.json`. Health, readiness, and the Deployment startup guard read
 that image-owned file, so keys injected through `procharting-app-secrets` cannot forge build
@@ -230,7 +240,7 @@ policies for that owned gateway; this package deliberately does not isolate or m
 Kong installation.
 
 The publisher builds `linux/amd64` and `linux/arm64` from digest-addressed remote Git contexts at
-that exact commit, passes `GIT_SHA` to all four Dockerfiles, and enables maximum BuildKit provenance
+that exact commit, passes `GIT_SHA` to all five Dockerfiles, and enables maximum BuildKit provenance
 plus SPDX SBOMs. It captures each candidate digest once, validates the exact platform/attestation
 layout, revision label, source commit, Dockerfile, build arguments, resolved dependencies, and
 builder identity, then creates a GitHub keyless artifact attestation. Only digest references are
@@ -238,7 +248,7 @@ verified and smoke-tested before promotion. A pre-existing signed candidate is r
 the same checks; a pre-existing final `sha-<40hex>` tag must already name that exact digest or the
 workflow refuses to overwrite it.
 
-The workflow summary records the four immutable repository digests. Preserve that summary with the
+The workflow summary records the five immutable repository digests. Preserve that summary with the
 release and supply those digests to deployment when an explicit handoff is required. Never publish
 production Kubernetes images with an operator-local `docker buildx --push`: that bypasses protected
 source, signed provenance, SBOM validation, and the immutable-tag collision gate. Local single-
@@ -258,9 +268,9 @@ timeouts below the worker's 20-second application shutdown deadline; otherwise a
 leader may consume the entire deadline before stopping its loops and releasing the lock session.
 
 Review connection capacity before migration. At configured HPA maxima, application pool ceilings
-total 70 logical client slots in steady state: market-data `6×4` plus its worker `4`, and scanner
+total 76 logical client slots in steady state: market-data `6×4` plus its worker `4`, and scanner
 API `6×6` plus its worker `6`. One rollout surge for each API raises that ceiling to 80. A
-transaction pooler can multiplex the first 64 logical slots, but the scanner worker's six-slot
+transaction pooler can multiplex the first 70 logical slots, but the scanner worker's six-slot
 session/direct pool consumes real PostgreSQL capacity, including its dedicated leadership session.
 Size the provider/pooler limits for those ceilings plus Supabase internals, migrations, admin work,
 and failure headroom; do not assume a typical 100-connection database is sufficient without a
@@ -366,12 +376,13 @@ export PROCHARTS_VERIFY_GITHUB_ATTESTATIONS=1
 ```
 
 The tag must match `sha-<40 lowercase hex>`. To avoid a registry lookup by the deployer, CI may
-provide all four verified digest variables; each must match `sha256:<64 lowercase hex>`:
+provide all five verified digest variables; each must match `sha256:<64 lowercase hex>`:
 
 ```bash
 export PROCHARTS_APP_IMAGE_DIGEST="${APP_IMAGE_DIGEST}"
 export PROCHARTS_MARKET_DATA_IMAGE_DIGEST="${MARKET_DATA_IMAGE_DIGEST}"
 export PROCHARTS_SCANNER_IMAGE_DIGEST="${SCANNER_IMAGE_DIGEST}"
+export PROCHARTS_DATA_QUALITY_IMAGE_DIGEST="${DATA_QUALITY_IMAGE_DIGEST}"
 export PROCHARTS_PYTHON_RUNNER_IMAGE_DIGEST="${PYTHON_RUNNER_IMAGE_DIGEST}"
 ```
 
@@ -406,6 +417,7 @@ kubectl -n procharting rollout status deployment/market-data --timeout=10m
 kubectl -n procharting rollout status deployment/market-data-worker --timeout=10m
 kubectl -n procharting rollout status deployment/scanner --timeout=10m
 kubectl -n procharting rollout status deployment/scanner-worker --timeout=10m
+kubectl -n procharting rollout status deployment/data-quality --timeout=10m
 kubectl -n procharting rollout status deployment/redis --timeout=10m
 ```
 
@@ -484,6 +496,7 @@ kubectl -n procharting logs deployment/market-data -c python-runner --since=30m 
 kubectl -n procharting logs deployment/market-data-worker -c market-data --since=30m -f
 kubectl -n procharting logs deployment/scanner -c scanner --since=30m -f
 kubectl -n procharting logs deployment/scanner-worker -c scanner --since=30m -f
+kubectl -n procharting logs deployment/data-quality -c data-quality --since=30m -f
 ```
 
 Use `--previous` after a container restart. The Python compiler is a Unix-socket sidecar and has no
@@ -500,7 +513,7 @@ kubectl -n procharting describe hpa
 The HPAs own replica counts for the web app, market-data API, and scanner API. Change their
 `minReplicas`, `maxReplicas`, or resource requests declaratively in the production overlay; a
 manual `kubectl scale` is temporary and will be reconciled by the HPA. The
-`market-data-worker` and `scanner-worker` Deployments are singleton `Recreate` workloads. Keep each
+`market-data-worker`, `scanner-worker`, and `data-quality` Deployments are singleton `Recreate` workloads. Keep each
 at one replica; never scale them horizontally without first proving the worker leases and provider
 rate limits support concurrency.
 
@@ -552,11 +565,11 @@ export PREVIOUS_GIT_SHA="${PREVIOUS_RELEASE_COMMIT}"
 export PROCHARTS_IMAGE_TAG="sha-${PREVIOUS_GIT_SHA}"
 : "${PROCHARTS_SUPABASE_PROXY_TARGET:?required and must match the previous app image build}"
 unset PROCHARTS_APP_IMAGE_DIGEST PROCHARTS_MARKET_DATA_IMAGE_DIGEST \
-  PROCHARTS_SCANNER_IMAGE_DIGEST PROCHARTS_PYTHON_RUNNER_IMAGE_DIGEST
+  PROCHARTS_SCANNER_IMAGE_DIGEST PROCHARTS_DATA_QUALITY_IMAGE_DIGEST PROCHARTS_PYTHON_RUNNER_IMAGE_DIGEST
 bash scripts/deploy-kubernetes.sh
 ```
 
-The `unset` makes the deployer resolve the previous tag. If the previous four digests were recorded,
+The `unset` makes the deployer resolve the previous tag. If the previous five digests were recorded,
 export those instead. The protected workflow performs the same rollback when dispatched with the
 previous `manifest_revision` and image tag. Do not use `kubectl rollout undo`: pruning intentionally
 removes superseded hashed ConfigMaps, so only reapplying the previous immutable manifest recreates
@@ -579,7 +592,7 @@ Use a blue/green cutover:
    cannot validate against the new Ingress while all hostname traffic still resolves to the VM.
 2. Keep the current external Supabase/PostgreSQL system of record. Back it up, apply only pending
    backward-compatible migrations, and validate from the cluster network.
-3. Build and publish the four immutable images with the cluster-reachable Supabase proxy target.
+3. Build and publish the five immutable images with the cluster-reachable Supabase proxy target.
 4. Prevent duplicate background execution: stop the legacy market-data/scanner workers immediately
    before starting the two Kubernetes singleton workers. The legacy web/API path can continue
    serving throughout this worker handoff.

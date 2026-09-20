@@ -22,6 +22,7 @@ IMAGE_TAG="${PROCHARTS_IMAGE_TAG:-}"
 APP_IMAGE_REPO="${PROCHARTS_APP_IMAGE_REPO:-${IMAGE_NAMESPACE}/procharting-app}"
 MARKET_DATA_IMAGE_REPO="${PROCHARTS_MARKET_DATA_IMAGE_REPO:-${IMAGE_NAMESPACE}/procharting-market-data}"
 SCANNER_IMAGE_REPO="${PROCHARTS_SCANNER_IMAGE_REPO:-${IMAGE_NAMESPACE}/procharting-scanner}"
+DATA_QUALITY_IMAGE_REPO="${PROCHARTS_DATA_QUALITY_IMAGE_REPO:-${IMAGE_NAMESPACE}/procharting-data-quality}"
 PYTHON_RUNNER_IMAGE_REPO="${PROCHARTS_PYTHON_RUNNER_IMAGE_REPO:-${IMAGE_NAMESPACE}/procharting-python-runner}"
 BLUE_PORT="${PROCHARTS_BLUE_PORT:-3001}"
 GREEN_PORT="${PROCHARTS_GREEN_PORT:-3002}"
@@ -37,6 +38,8 @@ CUTOVER_HEALTH_CONSECUTIVE="${PROCHARTS_CUTOVER_HEALTH_CONSECUTIVE:-3}"
 # Recovery reuses this script once, but must never recursively deploy on failure.
 RECOVERY_IN_PROGRESS="${PROCHARTS_RECOVERY_IN_PROGRESS:-0}"
 SHARED_SERVICES_CHANGED=0
+DATA_QUALITY_ADDED_THIS_DEPLOY=0
+DATA_QUALITY_RECOVERY_DISABLED="${PROCHARTS_DATA_QUALITY_RECOVERY_DISABLED:-0}"
 # /api/stocks/stream is long-lived SSE. Cutting the old container at flip time
 # severs every open stream, so it keeps serving its existing connections for the
 # drain window while all new traffic already goes to the new container.
@@ -72,6 +75,11 @@ CANDLE_PROBE_RETRY_DELAY_SECONDS="${PROCHARTS_CANDLE_PROBE_RETRY_DELAY_SECONDS:-
 # budget, so this defaults to the app's and the recreate path below -- which
 # already exists for a failed probe -- is what a slow service gets.
 SHARED_HEALTH_TIMEOUT_SECONDS="${PROCHARTS_SHARED_HEALTH_TIMEOUT_SECONDS:-3}"
+DATA_QUALITY_COMPOSE="$ROOT_DIR/services/data-quality/docker-compose.yml"
+DATA_QUALITY_PORT="${PROCHARTS_DATA_QUALITY_PORT:-8095}"
+DATA_QUALITY_BUILD_ATTEMPTS="${PROCHARTS_DATA_QUALITY_BUILD_ATTEMPTS:-3}"
+DATA_QUALITY_BUILD_RETRY_DELAY_SECONDS="${PROCHARTS_DATA_QUALITY_BUILD_RETRY_DELAY_SECONDS:-5}"
+DATA_QUALITY_HEALTH_ATTEMPTS="${PROCHARTS_DATA_QUALITY_HEALTH_ATTEMPTS:-15}"
 SCANNER_COMPOSE="$ROOT_DIR/services/scanner/docker-compose.yml"
 # Same one-knob arrangement as the lake: compose publishes 127.0.0.1:$SCANNER_PORT and the app's
 # SCANNER_URL points at it.
@@ -131,6 +139,18 @@ containerize_url() {
     *//127.0.0.1:*|*//localhost:*) echo "$replacement" ;;
     *) echo "$url" ;;
   esac
+}
+
+data_quality_deploy_disabled() {
+  case "${PROCHARTS_DATA_QUALITY_DEPLOY:-auto}" in
+    false|0|no|off) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Data quality shares the market-data database prerequisites.
+data_quality_deploy_possible() {
+  market_data_deploy_possible
 }
 
 # Wire the app to the lake. Runs after $ENV_FILE is sourced. An admin-set
@@ -855,6 +875,7 @@ prune_old_release_images() {
     "$APP_IMAGE_REPO" \
     "$MARKET_DATA_IMAGE_REPO" \
     "$SCANNER_IMAGE_REPO" \
+    "$DATA_QUALITY_IMAGE_REPO" \
     "$PYTHON_RUNNER_IMAGE_REPO"; do
     prune_old_image_tags "$repository"
   done
@@ -1010,6 +1031,23 @@ scanner_compose_with_image() {
 
 scanner_compose() {
   scanner_compose_with_image "${SCANNER_IMAGE_REPO}:${IMAGE_TAG}" "$@"
+}
+
+data_quality_compose_with_image() {
+  local data_quality_image="$1"
+  shift
+  local runtime_dir="${PROCHARTING_SUPABASE_RUNTIME_DIR:-/home/ooo/procharts-supabase/runtime}"
+
+  DATA_QUALITY_PORT="$DATA_QUALITY_PORT" \
+    DATA_QUALITY_IMAGE="$data_quality_image" \
+    docker compose \
+    --env-file "$runtime_dir/.env" \
+    -f "$DATA_QUALITY_COMPOSE" \
+    "$@"
+}
+
+data_quality_compose() {
+  data_quality_compose_with_image "${DATA_QUALITY_IMAGE_REPO}:${IMAGE_TAG}" "$@"
 }
 
 compose_service_hash() {
@@ -1206,6 +1244,104 @@ deploy_scanner_service() {
 
   echo "ERROR: scanner engine failed readiness." >&2
   dump_scanner_diagnostics
+  return 1
+}
+
+data_quality_stack_matches_release() {
+  release_tag_matches_checkout || return 1
+
+  local data_quality_container data_quality_current_image data_quality_current_hash data_quality_expected_hash
+  local data_quality_target_image="${DATA_QUALITY_IMAGE_REPO}:${IMAGE_TAG}"
+
+  data_quality_container="$(running_compose_container data-quality data_quality_compose)"
+  [[ -n "$data_quality_container" ]] || return 1
+  data_quality_current_image="$(container_image_reference "$data_quality_container")"
+  [[ -n "$data_quality_current_image" ]] || return 1
+
+  data_quality_current_hash="$(container_compose_hash "$data_quality_container")"
+  data_quality_expected_hash="$(
+    compose_service_hash data-quality data_quality_compose_with_image "$data_quality_current_image"
+  )"
+  [[ -n "$data_quality_current_hash" && "$data_quality_current_hash" == "$data_quality_expected_hash" ]] || return 1
+  container_image_matches_image "$data_quality_container" "$data_quality_target_image"
+}
+
+dump_data_quality_diagnostics() {
+  echo "--- data-quality compose ps ---" >&2
+  data_quality_compose ps >&2 || true
+  echo "--- data-quality logs ---" >&2
+  data_quality_compose logs --tail=120 data-quality >&2 || true
+}
+
+# Pulled, never built: the VM no longer compiles anything, so a registry blip
+# fails the deploy before the running service is touched.
+pull_data_quality_image() {
+  local attempt
+  for ((attempt = 1; attempt <= DATA_QUALITY_BUILD_ATTEMPTS; attempt += 1)); do
+    if data_quality_compose pull; then
+      return 0
+    fi
+    echo "Data-quality image pull attempt ${attempt}/${DATA_QUALITY_BUILD_ATTEMPTS} failed." >&2
+    if (( attempt < DATA_QUALITY_BUILD_ATTEMPTS )); then
+      sleep "$DATA_QUALITY_BUILD_RETRY_DELAY_SECONDS"
+    fi
+  done
+  return 1
+}
+
+# The bounded health check verifies database access without waiting for universe coverage.
+probe_data_quality_service() {
+  curl -fsS --max-time "$SHARED_HEALTH_TIMEOUT_SECONDS" \
+    "http://127.0.0.1:${DATA_QUALITY_PORT}/health" >/dev/null
+}
+
+deploy_data_quality_service() {
+  if data_quality_deploy_disabled; then
+    echo "Skipping data-quality deployment (PROCHARTS_DATA_QUALITY_DEPLOY=${PROCHARTS_DATA_QUALITY_DEPLOY:-auto})."
+    return 0
+  fi
+  if ! data_quality_deploy_possible; then
+    echo "ERROR: data-quality deployment prerequisites are unavailable." >&2
+    return 1
+  fi
+
+  echo "Deploying data-quality engine (port ${DATA_QUALITY_PORT})..."
+  if ! pull_data_quality_image; then
+    echo "ERROR: data-quality image pull failed after ${DATA_QUALITY_BUILD_ATTEMPTS} attempts." >&2
+    dump_data_quality_diagnostics
+    return 1
+  fi
+  if ! force_deploy_enabled &&
+    [[ "${PROCHARTS_DATA_QUALITY_DEPLOY:-auto}" == "auto" ]] &&
+    data_quality_stack_matches_release; then
+    if probe_data_quality_service; then
+      echo "Data-quality image and runtime configuration unchanged; reusing healthy service at http://127.0.0.1:${DATA_QUALITY_PORT}/"
+      return 0
+    fi
+    echo "Data-quality inputs are unchanged, but its health probe failed; recreating it." >&2
+  fi
+  # --wait blocks on the healthcheck the compose file already defines.
+  # A release that predates this worker has no matching image to restore.
+  if [[ -z "$(running_compose_container data-quality data_quality_compose)" ]]; then
+    DATA_QUALITY_ADDED_THIS_DEPLOY=1
+  fi
+  SHARED_SERVICES_CHANGED=1
+  if ! data_quality_compose up -d --no-build --pull never --wait; then
+    echo "ERROR: data-quality Compose start failed." >&2
+    dump_data_quality_diagnostics
+    return 1
+  fi
+
+  for ((attempt = 1; attempt <= DATA_QUALITY_HEALTH_ATTEMPTS; attempt += 1)); do
+    if probe_data_quality_service; then
+      echo "Data-quality engine healthy at http://127.0.0.1:${DATA_QUALITY_PORT}/"
+      return 0
+    fi
+    sleep "$HEALTH_RETRY_DELAY_SECONDS"
+  done
+
+  echo "ERROR: data-quality engine failed readiness." >&2
+  dump_data_quality_diagnostics
   return 1
 }
 
@@ -1623,8 +1759,14 @@ recover_failed_deployment() {
     return 0
   fi
 
+  if [[ "$DATA_QUALITY_ADDED_THIS_DEPLOY" == 1 ]]; then
+    if ! data_quality_compose stop data-quality; then
+      echo "ERROR: could not stop the newly introduced data-quality worker during recovery." >&2
+    fi
+  fi
   echo "Deployment failed after shared services changed; restoring the prior release ${previous_tag}..." >&2
   if PROCHARTS_RECOVERY_IN_PROGRESS=1 PROCHARTS_SUPABASE_MIGRATIONS=false \
+    PROCHARTS_DATA_QUALITY_RECOVERY_DISABLED="$DATA_QUALITY_ADDED_THIS_DEPLOY" \
     PROCHARTS_FORCE_DEPLOY=1 bash "$ROOT_DIR/scripts/rollback-vm.sh" "$previous_tag"; then
     echo "Restored the prior app and shared services from ${previous_tag}; the failed deployment remains failed." >&2
   else
@@ -1674,6 +1816,9 @@ fi
 # trying to escape, or prevent recreation of a shared service that just failed.
 if [[ "$RECOVERY_IN_PROGRESS" == 1 ]]; then
   export PROCHARTS_SUPABASE_MIGRATIONS=false PROCHARTS_FORCE_DEPLOY=1
+  if [[ "$DATA_QUALITY_RECOVERY_DISABLED" == 1 ]]; then
+    export PROCHARTS_DATA_QUALITY_DEPLOY=false
+  fi
 fi
 
 # Resolve this after sourcing the app env so a generic PUBLIC_HOST entry cannot
@@ -1716,6 +1861,7 @@ run_post_market_data_migrations || exit 1
 # After the lake: the engine reads the candles the lake writes, and its readiness
 # probe is only meaningful once that side is up.
 deploy_scanner_service || exit 1
+deploy_data_quality_service || exit 1
 
 # The app is released last and behind a readiness gate, so the lake and engine it
 # depends on are already healthy before any traffic moves to the new version.

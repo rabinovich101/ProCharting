@@ -117,14 +117,16 @@ jobs:
           candidate_tag="candidate-${release_tag}"
           platforms=linux/amd64,linux/arm64
           git_context="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git#${GIT_SHA}"
-          repository_keys=(app market_data scanner python_runner)
+          repository_keys=(app market_data scanner data_quality python_runner)
           repositories=(
             procharting-kubernetes-app
             procharting-kubernetes-market-data
             procharting-kubernetes-scanner
+            procharting-kubernetes-data-quality
             procharting-kubernetes-python-runner
           )
           source_uris=(
+            "$git_context"
             "$git_context"
             "$git_context"
             "$git_context"
@@ -134,10 +136,11 @@ jobs:
             Dockerfile
             services/market-data/Dockerfile
             services/scanner/Dockerfile
+            services/data-quality/Dockerfile
             Dockerfile
           )
-          expected_targets=("$SUPABASE_PROXY_TARGET" "" "" "")
-          builders=(build_app build_market_data build_scanner build_python_runner)
+          expected_targets=("$SUPABASE_PROXY_TARGET" "" "" "" "")
+          builders=(build_app build_market_data build_scanner build_data_quality build_python_runner)
 
           command -v gh >/dev/null 2>&1
 
@@ -212,6 +215,15 @@ jobs:
               --metadata-file "$metadata_file" \
               --secret id=GIT_AUTH_TOKEN,env=GIT_AUTH_TOKEN \
               --tag "$registry/procharting-kubernetes-scanner:$candidate_tag" --push "$git_context"
+          }
+
+          build_data_quality() {
+            local metadata_file="$1"
+            docker buildx build --platform "$platforms" --provenance=mode=max --sbom=true \
+              --build-arg GIT_SHA="$GIT_SHA" --file services/data-quality/Dockerfile \
+              --metadata-file "$metadata_file" \
+              --secret id=GIT_AUTH_TOKEN,env=GIT_AUTH_TOKEN \
+              --tag "$registry/procharting-kubernetes-data-quality:$candidate_tag" --push "$git_context"
           }
 
           build_python_runner() {
@@ -443,6 +455,14 @@ jobs:
           subject-digest: ${{ steps.candidates.outputs.scanner_digest }}
           push-to-registry: true
 
+      - name: Attest data-quality candidate
+        if: steps.candidates.outputs.data_quality_built == '1'
+        uses: actions/attest-build-provenance@46a583fd92dfbf46b772907a9740f888f4324bb9 # v3.1.0
+        with:
+          subject-name: ghcr.io/rabinovich101/procharting-kubernetes-data-quality
+          subject-digest: ${{ steps.candidates.outputs.data_quality_digest }}
+          push-to-registry: true
+
       - name: Attest python-runner candidate
         if: steps.candidates.outputs.python_runner_built == '1'
         uses: actions/attest-build-provenance@46a583fd92dfbf46b772907a9740f888f4324bb9 # v3.1.0
@@ -456,6 +476,7 @@ jobs:
           APP_DIGEST: ${{ steps.candidates.outputs.app_digest }}
           MARKET_DATA_DIGEST: ${{ steps.candidates.outputs.market_data_digest }}
           SCANNER_DIGEST: ${{ steps.candidates.outputs.scanner_digest }}
+          DATA_QUALITY_DIGEST: ${{ steps.candidates.outputs.data_quality_digest }}
           PYTHON_RUNNER_DIGEST: ${{ steps.candidates.outputs.python_runner_digest }}
           GIT_SHA: ${{ inputs.revision }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -468,12 +489,14 @@ jobs:
             procharting-kubernetes-app
             procharting-kubernetes-market-data
             procharting-kubernetes-scanner
+            procharting-kubernetes-data-quality
             procharting-kubernetes-python-runner
           )
           candidate_digests=(
             "$APP_DIGEST"
             "$MARKET_DATA_DIGEST"
             "$SCANNER_DIGEST"
+            "$DATA_QUALITY_DIGEST"
             "$PYTHON_RUNNER_DIGEST"
           )
 

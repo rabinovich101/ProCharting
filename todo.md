@@ -10964,3 +10964,33 @@ collapse onto `fresh`; no other consumer moves.
 - Deploy order: either image first. An app on an older lake never sees `fresh-unverified` on the
   losing replica (blind, not lit); a lake on an older app has its extra `fresh-unverified` collapsed
   onto `fresh` as before.
+
+
+## Continuous data quality service (2026-09-20)
+
+- [x] Trace boundary-only lake repair and the custom trend-line refinement limit.
+- [x] Add durable, leased audits across the known instrument catalogue and eleven stored timeframes.
+- [x] Compare bounded provider windows, repair through canonical writes, and verify storage.
+- [x] Audit scanner source revisions, default/custom trend lines, and S/R Vol readiness.
+- [x] Add issue/event history, structured logs, operations endpoints, and grouped GitHub incidents.
+- [x] Integrate VM and Kubernetes service deployment without editing environment files.
+- [x] Complete database, browser/DevTools, deployment and regression verification.
+- [x] Update architecture, service runbook and verification feature maps.
+- [ ] Review, commit, push, merge after checks, and clean verification artifacts.
+
+### Agent checklists
+
+- Candle reconciliation: `todo-candle-audit.md`.
+- Scanner readiness: `todo-scanner-readiness.md`.
+- Service deployment: `todo-data-quality-deployment.md`.
+
+### Review
+
+- Added a separate quality service with durable per-series tail/history jobs, active-chart priority, provider comparison, canonical repair, and serializable source-revision fencing. A concurrent live write defers the audit without inventing a gap incident.
+- Scanner snapshots now preserve captured source revisions, always compute default geometry, mark valid no-zone results ready, maintain eleven canonical intervals, and precompute 15,000-bar custom trend lines. Retired fundamentals rows do not create permanent incidents.
+- Added structured logs, retained issue/event history, private operations APIs/metrics, optional grouped GitHub issue lifecycle and webhook delivery. Status transitions fence old notification acknowledgements. No environment files or user instruction files were changed.
+- Verification: 35 data-quality assertions/tests passed with real PostgreSQL and Chromium/CDP operations checks; 264 scanner tests passed with all PostgreSQL suites enabled and no skips. The canonical provider/DB/validation tests, both service builds, and scoped ESLint passed.
+- Browser: 18 existing scanner cases passed (Auto Trend Line, S/R Vol, partial/complete coverage). Inspected settings screenshots and 18 traces: 1,546 actions and 469 network entries, no 5xx responses. Existing fixture 401 preset-storage requests and intentionally missing-logo 404 remain expected; account sync and live provider coverage were not claimed. Operations browser proved open issue -> verified recovery -> resolved history with zero CDP runtime exceptions/failed requests.
+- Deployment: VM regression/recovery tests, Kubernetes policy/render/schema verification (167 valid resources), Docker production build and nonroot read-only container smoke passed. GitHub requests in tests were mocked; an Issues-write deployment secret is required to enable real GitHub alerts.
+- Capacity: recheck intervals are scheduling targets, not full-universe freshness promises. Active series have priority; backlog is exposed. Provider retention and rate limits remain explicit. Direct crypto feeds and derived two-hour scanner snapshots are outside the eleven-interval lake scope.
+- Review caught and fixed live/audit overwrite races, first-migration inventory race, notification transition race, source-revision calculation races, and retired-fundamentals false positives.

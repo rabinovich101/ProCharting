@@ -43,7 +43,7 @@ from pathlib import Path
 
 import yaml
 
-EXPECTED_POLICIES = {"market-data-egress", "scanner-egress"}
+EXPECTED_POLICIES = {"market-data-egress", "scanner-egress", "data-quality-egress"}
 EXPECTED_PORTS = {(5432, "TCP"), (6543, "TCP")}
 EXPECTED_EXCEPTIONS = {
     "0.0.0.0/0": {
@@ -125,9 +125,9 @@ policies = [
     for document in documents
     if document.get("kind") == "NetworkPolicy"
     and document.get("metadata", {}).get("name")
-    in {"market-data-egress", "scanner-egress"}
+    in {"market-data-egress", "scanner-egress", "data-quality-egress"}
 ]
-assert len(policies) == 2
+assert len(policies) == 3
 for policy in policies:
     database_rule = next(
         rule
@@ -150,7 +150,7 @@ if python3 "$VALIDATOR" --mode source "$OUTPUT_DIR/unsafe-database-egress.yaml" 
   echo "Expected a database egress rule missing a private-range exclusion to be rejected." >&2
   exit 1
 fi
-for policy in market-data-egress scanner-egress; do
+for policy in market-data-egress scanner-egress data-quality-egress; do
   grep -Fq \
     "NetworkPolicy/$policy public database block 0.0.0.0/0 must exclude 10.0.0.0/8" \
     "$OUTPUT_DIR/unsafe-database-egress-errors.txt"
@@ -166,6 +166,7 @@ render_release() {
   PROCHARTS_APP_IMAGE_DIGEST=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
   PROCHARTS_MARKET_DATA_IMAGE_DIGEST=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \
   PROCHARTS_SCANNER_IMAGE_DIGEST=sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc \
+  PROCHARTS_DATA_QUALITY_IMAGE_DIGEST=sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee \
   PROCHARTS_PYTHON_RUNNER_IMAGE_DIGEST=sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd \
     bash "$ROOT_DIR/scripts/deploy-kubernetes.sh" > "$output"
 }
@@ -486,6 +487,7 @@ run_fake_dry_run() {
   PROCHARTS_APP_IMAGE_DIGEST=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
   PROCHARTS_MARKET_DATA_IMAGE_DIGEST=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \
   PROCHARTS_SCANNER_IMAGE_DIGEST=sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc \
+  PROCHARTS_DATA_QUALITY_IMAGE_DIGEST=sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee \
   PROCHARTS_PYTHON_RUNNER_IMAGE_DIGEST=sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd \
     bash "$ROOT_DIR/scripts/deploy-kubernetes.sh"
 }

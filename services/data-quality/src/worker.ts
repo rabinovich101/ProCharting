@@ -1,0 +1,244 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import type { Db } from '../../market-data/src/db.ts';
+import { auditCandleSeries } from './candle-audit.ts';
+import type { QualityConfig } from './config.ts';
+import {
+  auditJobKey,
+  claimAuditJobs,
+  claimMaintenance,
+  completeAuditJob,
+  discoverAuditJobs,
+  pruneQualityEvents,
+  resolveQualityIssues,
+  resolveScannerIssuesExcept,
+  saveQualityIssue,
+  prioritizeActiveSeries,
+} from './db.ts';
+import { syncGitHubIssues } from './github-issues.ts';
+import { errorCategory, logQualityEvent } from './logger.ts';
+import { sendQualityNotifications } from './notifications.ts';
+import { auditScannerReadiness } from './scanner-audit.ts';
+import type { AuditJob, AuditOutcome, WorkerState } from './types.ts';
+
+/** Backoff applies to failures, while unfinished history advances fairly behind other due series. */
+export const auditDelayMs = (
+  job: AuditJob,
+  result: AuditOutcome,
+  config: Pick<QualityConfig, 'pollMs' | 'recheckMs' | 'historyRecheckMs'>,
+): number => {
+  if (result.status === 'unresolved' || result.status === 'unavailable') {
+    return Math.min(6 * 3_600_000, 30_000 * 2 ** Math.min(job.attempts, 10));
+  }
+  if (job.mode === 'history')
+    return result.nextCursor === null ? config.historyRecheckMs : config.pollMs;
+  return config.recheckMs;
+};
+
+export class QualityWorker {
+  private readonly controller = new AbortController();
+  private readonly tasks: Promise<void>[] = [];
+  private readonly db: Db;
+  private readonly config: QualityConfig;
+  readonly state: WorkerState;
+  private readonly audits: {
+    candles: typeof auditCandleSeries;
+    scanner: typeof auditScannerReadiness;
+  };
+
+  constructor(
+    db: Db,
+    config: QualityConfig,
+    state: WorkerState,
+    audits = { candles: auditCandleSeries, scanner: auditScannerReadiness },
+  ) {
+    this.db = db;
+    this.config = config;
+    this.state = state;
+    this.audits = audits;
+  }
+
+  start(): void {
+    if (this.tasks.length > 0) return;
+    this.tasks.push(this.supervise('candles', () => this.auditCandles()));
+    this.tasks.push(this.supervise('maintenance', () => this.maintainCoverage()));
+    this.tasks.push(
+      this.supervise('scanner', async () => {
+        if (!(await claimMaintenance(this.db, 'scanner', this.config.scannerAuditMs))) return false;
+        await this.auditScanner();
+        return true;
+      }),
+    );
+  }
+
+  async stop(): Promise<void> {
+    this.state.stopping = true;
+    this.controller.abort();
+    await Promise.all(this.tasks);
+  }
+
+  private async supervise(name: string, action: () => Promise<boolean>): Promise<void> {
+    while (!this.controller.signal.aborted) {
+      try {
+        if (await action()) await resolveQualityIssues(this.db, [`service:${name}`]);
+      } catch (error) {
+        if (this.controller.signal.aborted) break;
+        this.state.failed += 1;
+        logQualityEvent('error', 'worker_failed', {
+          worker: name,
+          errorCategory: errorCategory(error),
+        });
+        await saveQualityIssue(this.db, 'service', {
+          key: `service:${name}`,
+          kind: 'worker_failed',
+          details: { worker: name, errorCategory: errorCategory(error) },
+        }).catch(() => undefined);
+      }
+      await delay(this.config.pollMs, undefined, { signal: this.controller.signal }).catch(
+        () => undefined,
+      );
+    }
+  }
+
+  private historyTurn = 0;
+
+  private async auditCandles(): Promise<boolean> {
+    const turn = this.historyTurn++ % 4;
+    const mode = turn === 3 ? 'history' : 'tail';
+    let jobs = await claimAuditJobs(
+      this.db,
+      mode,
+      this.config.intervals,
+      this.config.concurrency,
+      turn < 2,
+    );
+    if (jobs.length === 0 && turn < 2)
+      jobs = await claimAuditJobs(this.db, mode, this.config.intervals, this.config.concurrency);
+    if (jobs.length === 0) {
+      jobs = await claimAuditJobs(
+        this.db,
+        mode === 'tail' ? 'history' : 'tail',
+        this.config.intervals,
+        this.config.concurrency,
+      );
+    }
+    await Promise.all(jobs.map((job) => this.auditSeries(job)));
+    this.state.lastProgressAt = Date.now();
+    return true;
+  }
+
+  private async auditSeries(job: AuditJob): Promise<void> {
+    const started = Date.now();
+    let outcome: AuditOutcome;
+    try {
+      outcome = await this.audits.candles(this.db, job, {
+        now: started,
+        timeoutMs: this.config.fetchTimeoutMs,
+        signal: this.controller.signal,
+      });
+    } catch (error) {
+      if (this.controller.signal.aborted) return;
+      outcome = {
+        status: 'unresolved',
+        checked: 0,
+        missing: 0,
+        changed: 0,
+        remaining: 0,
+        nextCursor: job.cursor,
+        details: { reason: 'audit_failed', errorCategory: errorCategory(error) },
+      };
+    }
+    const saved = await completeAuditJob(
+      this.db,
+      job,
+      outcome,
+      auditDelayMs(job, outcome, this.config),
+    );
+    if (!saved) return logQualityEvent('warn', 'lease_lost', { series: auditJobKey(job) });
+    const details = {
+      ...outcome.details,
+      checked: outcome.checked,
+      missing: outcome.missing,
+      changed: outcome.changed,
+      remaining: outcome.remaining,
+      durationMs: Date.now() - started,
+    };
+    if (outcome.details.reason === 'concurrent-change') {
+      this.state.completed += 1;
+      logQualityEvent('info', 'audit_deferred', {
+        series: auditJobKey(job),
+        reason: 'concurrent-change',
+      });
+      return;
+    }
+    if (outcome.status === 'healthy') await resolveQualityIssues(this.db, [auditJobKey(job)]);
+    else
+      await saveQualityIssue(
+        this.db,
+        'candles',
+        {
+          key: auditJobKey(job),
+          kind: outcome.status === 'unavailable' ? 'provider_unavailable' : 'candle_gap',
+          venue: job.venue,
+          symbol: job.symbol,
+          interval: job.interval,
+          details,
+        },
+        outcome.status === 'repaired',
+      );
+    this.state.completed += 1;
+    if (outcome.status === 'unresolved' || outcome.status === 'unavailable') this.state.failed += 1;
+    if (outcome.status !== 'healthy')
+      logQualityEvent(outcome.status === 'repaired' ? 'info' : 'warn', 'candle_audit', {
+        series: auditJobKey(job),
+        status: outcome.status,
+        ...details,
+      });
+  }
+
+  private async maintainCoverage(): Promise<boolean> {
+    let maintained = false;
+    if (await claimMaintenance(this.db, 'active-series', 10_000)) {
+      await prioritizeActiveSeries(this.db);
+      maintained = true;
+    }
+    if (await claimMaintenance(this.db, 'discovery', 5 * 60_000)) {
+      const added = await discoverAuditJobs(this.db, this.config.intervals);
+      if (added > 0) logQualityEvent('info', 'series_discovered', { added });
+      maintained = true;
+    }
+    if (await claimMaintenance(this.db, 'notifications', 60_000)) {
+      await sendQualityNotifications(
+        this.db,
+        this.config.alertWebhookUrl,
+        this.config.alertRepeatMs,
+      );
+      await syncGitHubIssues(this.db, this.config.githubRepository, this.config.githubToken);
+      maintained = true;
+    }
+    if (await claimMaintenance(this.db, 'retention', 3_600_000)) {
+      await pruneQualityEvents(this.db, this.config.retentionDays);
+      maintained = true;
+    }
+    return maintained;
+  }
+
+  private async auditScanner(): Promise<void> {
+    const result = await this.audits.scanner(this.db, {
+      intervals: this.config.scannerIntervals,
+      signal: this.controller.signal,
+    });
+    for (const issue of result.issues) await saveQualityIssue(this.db, 'scanner', issue);
+    if (result.complete)
+      await resolveScannerIssuesExcept(
+        this.db,
+        result.issues.map((issue) => issue.key),
+      );
+    this.state.lastScannerAuditAt = Date.now();
+    if (result.issues.length > 0)
+      logQualityEvent('warn', 'scanner_audit', {
+        checked: result.checked,
+        queued: result.queued,
+        issues: result.issues.length,
+      });
+  }
+}

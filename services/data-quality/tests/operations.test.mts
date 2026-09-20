@@ -1,0 +1,347 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { test } from 'node:test';
+import pg from 'pg';
+import {
+  claimAuditJobs,
+  completeAuditJob,
+  discoverAuditJobs,
+  qualitySchemaReady,
+  resolveQualityIssues,
+  saveQualityIssue,
+  selectQualityStatus,
+} from '../src/db.ts';
+import { prioritizeActiveSeries } from '../src/db.ts';
+import { syncGitHubIssues } from '../src/github-issues.ts';
+import { sendQualityNotifications } from '../src/notifications.ts';
+import { createQualityServer } from '../src/server.ts';
+import type { AuditOutcome, WorkerState } from '../src/types.ts';
+import { config } from '../src/config.ts';
+import { QualityWorker } from '../src/worker.ts';
+
+const databaseUrl = process.env.DATA_QUALITY_TEST_DATABASE_URL;
+test(
+  'real Postgres: migration, lease fencing, issue history, notifications and operations API',
+  { skip: !databaseUrl },
+  async () => {
+    assert.match(
+      new URL(databaseUrl!).pathname,
+      /\/data_quality_test$/,
+      'Integration tests require the disposable data_quality_test database.',
+    );
+    const db = new pg.Pool({ connectionString: databaseUrl });
+    const outcome: AuditOutcome = {
+      status: 'healthy',
+      checked: 1,
+      missing: 0,
+      changed: 0,
+      remaining: 0,
+      nextCursor: null,
+      details: {},
+    };
+    try {
+      await db.query(`do $$ begin
+        if not exists(select 1 from pg_roles where rolname='anon') then create role anon; end if;
+        if not exists(select 1 from pg_roles where rolname='authenticated') then create role authenticated; end if;
+        if not exists(select 1 from pg_roles where rolname='service_role') then create role service_role; end if;
+        end $$`);
+      await db.query(`create table if not exists market_candles (
+        venue text, symbol text, interval text, time bigint,
+        primary key (venue,symbol,interval,time));
+        create table if not exists scanner_metrics (venue text,symbol text,interval text);
+        create table if not exists market_ingestion_state (venue text,symbol text,interval text);
+        create table if not exists symbol_directory (symbol text);
+        create table if not exists scanner_fundamentals (symbol text);`);
+      await db.query(
+        `create table if not exists market_fetch_windows (venue text,symbol text,interval text,claim_bucket_start bigint)`,
+      );
+      const migration = await readFile(
+        new URL('../../../infra/supabase/migrations/037_data_quality.sql', import.meta.url),
+        'utf8',
+      ).catch(() =>
+        readFile(
+          new URL('../../../../infra/supabase/migrations/037_data_quality.sql', import.meta.url),
+          'utf8',
+        ),
+      );
+      await db.query(
+        `insert into market_candles values ('stocks','EXTERNAL','1d',1000) on conflict do nothing`,
+      );
+      await db.query(migration);
+      await db.query(migration);
+      await qualitySchemaReady(db);
+      assert.equal(
+        (
+          await db.query(
+            `select count(*)::int n from market_series_revisions where symbol='EXTERNAL'`,
+          )
+        ).rows[0].n,
+        1,
+      );
+      await db.query(`insert into market_candles values ('forex','EURUSD=X','1h',2000)`);
+      await db.query(`update market_candles set time=3000 where symbol='EURUSD=X'`);
+      assert.equal(
+        Number(
+          (await db.query(`select revision from market_series_revisions where symbol='EURUSD=X'`))
+            .rows[0].revision,
+        ),
+        2,
+      );
+      await discoverAuditJobs(db, ['1d', '1h']);
+      assert.equal(await discoverAuditJobs(db, ['1d', '1h']), 0);
+      const [first, second] = await Promise.all([
+        claimAuditJobs(db, 'tail', ['1d', '1h'], 1),
+        claimAuditJobs(db, 'tail', ['1d', '1h'], 1),
+      ]);
+      assert.equal(first.length, 1);
+      assert.equal(second.length, 1);
+      assert.notDeepEqual(
+        [first[0].symbol, first[0].interval],
+        [second[0].symbol, second[0].interval],
+      );
+      assert.equal(
+        await completeAuditJob(
+          db,
+          { ...first[0], token: '00000000-0000-0000-0000-000000000000' },
+          outcome,
+          1000,
+        ),
+        false,
+      );
+      assert.equal(await completeAuditJob(db, first[0], outcome, 1000), true);
+      assert.equal(await completeAuditJob(db, first[0], outcome, 1000), false);
+      await db.query(`insert into market_fetch_windows values ('stocks','EXTERNAL','1d',extract(epoch from now())*1000);
+        update data_quality_jobs set locked_until=null,lease_token=null,next_check_at=now()+interval '1 hour',checked_at=now()-interval '1 minute'`);
+      await prioritizeActiveSeries(db);
+      const priority = await claimAuditJobs(db, 'tail', ['1d', '1h'], 1, true);
+      assert.equal(priority[0]?.symbol, 'EXTERNAL');
+      assert.equal(priority[0]?.interval, '1d');
+      await saveQualityIssue(db, 'candles', {
+        key: 'test:gap',
+        kind: 'candle_gap',
+        venue: 'stocks',
+        symbol: 'AAPL',
+        interval: '1d',
+        details: { missing: 2 },
+      });
+      await saveQualityIssue(db, 'candles', {
+        key: 'test:gap',
+        kind: 'candle_gap',
+        venue: 'stocks',
+        symbol: 'AAPL',
+        interval: '1d',
+        details: { missing: 1 },
+      });
+      assert.equal(
+        Number(
+          (await db.query(`select occurrences from data_quality_issues where issue_key='test:gap'`))
+            .rows[0].occurrences,
+        ),
+        2,
+      );
+
+      const requests: Array<{ url: string; method: string; body: Record<string, unknown> }> = [];
+      const github: typeof fetch = async (url, init) => {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        requests.push({ url: String(url), method: init?.method ?? 'GET', body });
+        return Response.json(
+          String(url).includes('/search/issues') ? { items: [] } : { number: 42 },
+        );
+      };
+      await syncGitHubIssues(db, 'example/repository', 'test-token', github);
+      await syncGitHubIssues(db, 'example/repository', 'test-token', github);
+      assert.equal(
+        requests.filter((request) => request.method === 'POST').length,
+        1,
+        'one issue for the group',
+      );
+      assert.equal(requests.length, 2, 'unchanged checks do not rewrite GitHub issues');
+      const webhook: typeof fetch = async () => Response.json({ ok: true });
+      assert.equal(
+        await sendQualityNotifications(db, 'https://monitor.invalid', 3600000, webhook),
+        1,
+      );
+      assert.equal(
+        await sendQualityNotifications(db, 'https://monitor.invalid', 3600000, webhook),
+        0,
+      );
+      await resolveQualityIssues(db, ['test:gap']);
+      await syncGitHubIssues(db, 'example/repository', 'test-token', github);
+      assert.equal(requests.at(-1)?.body.state, 'closed');
+      assert.equal(
+        (await db.query(`select count(*)::int n from data_quality_events`)).rows[0].n,
+        3,
+      );
+
+      // A restart after GitHub accepted a create but before persistence recovers the marker.
+      await db.query(`delete from data_quality_github_issues`);
+      await saveQualityIssue(db, 'candles', {
+        key: 'test:gap',
+        kind: 'candle_gap',
+        venue: 'stocks',
+        symbol: 'AAPL',
+        interval: '1d',
+        details: { missing: 1 },
+      });
+      const priorBody = requests.find((request) => request.method === 'POST')!.body.body;
+      let createdAgain = false;
+      await syncGitHubIssues(db, 'example/repository', 'test-token', async (url, init) => {
+        if (init?.method === 'POST') createdAgain = true;
+        return Response.json(
+          String(url).includes('/search/issues')
+            ? { items: [{ number: 42, body: priorBody }] }
+            : { number: 42 },
+        );
+      });
+      assert.equal(createdAgain, false);
+      // An open-issue notification must not acknowledge a recovery that happened in flight.
+      await db.query(`update data_quality_issues set notified_at=null where issue_key='test:gap'`);
+      await sendQualityNotifications(db, 'https://monitor.invalid', 3600000, async () => {
+        await resolveQualityIssues(db, ['test:gap']);
+        return Response.json({ ok: true });
+      });
+      assert.equal(
+        (await db.query(`select notified_at from data_quality_issues where issue_key='test:gap'`))
+          .rows[0].notified_at,
+        null,
+      );
+      assert.equal(
+        await sendQualityNotifications(db, 'https://monitor.invalid', 3600000, webhook),
+        1,
+      );
+      await saveQualityIssue(db, 'candles', {
+        key: 'test:gap',
+        kind: 'candle_gap',
+        venue: 'stocks',
+        symbol: 'AAPL',
+        interval: '1d',
+        details: { missing: 1 },
+      });
+      await verifyOperationsBrowser(db);
+      assert.ok('jobs' in (await selectQualityStatus(db)));
+      await verifyWorkerRecovery(db);
+    } finally {
+      await db.query(`drop table if exists data_quality_events,data_quality_issues,data_quality_jobs,
+        data_quality_leases,data_quality_github_issues,market_series_revisions,
+        market_candles,scanner_metrics,market_ingestion_state,symbol_directory,scanner_fundamentals,market_fetch_windows cascade`);
+      await db.end();
+    }
+  },
+);
+
+async function verifyWorkerRecovery(db: pg.Pool): Promise<void> {
+  await db.query(
+    `update data_quality_jobs set next_check_at=now(),locked_until=null,lease_token=null`,
+  );
+  await saveQualityIssue(db, 'service', {
+    key: 'service:candles',
+    kind: 'worker_failed',
+    details: {},
+  });
+  const state: WorkerState = {
+    startedAt: Date.now(),
+    lastProgressAt: Date.now(),
+    lastScannerAuditAt: null,
+    completed: 0,
+    failed: 0,
+    stopping: false,
+  };
+  const worker = new QualityWorker(
+    db,
+    { ...config, pollMs: 5, intervals: ['1d', '1h'], githubToken: '', alertWebhookUrl: '' },
+    state,
+    {
+      candles: async (_db, job) => ({
+        status: 'unresolved',
+        checked: 1,
+        missing: 0,
+        changed: 0,
+        remaining: 0,
+        nextCursor: job.cursor,
+        details: { reason: 'concurrent-change' },
+      }),
+      scanner: async () => ({ checked: 0, queued: 0, issues: [], complete: true }),
+    },
+  );
+  worker.start();
+  try {
+    const deadline = Date.now() + 3000;
+    while (state.completed === 0 && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.ok(state.completed > 0, 'worker must claim and finish real durable jobs');
+  } finally {
+    await worker.stop();
+  }
+  assert.equal(
+    (await db.query(`select status from data_quality_issues where issue_key='service:candles'`))
+      .rows[0].status,
+    'resolved',
+  );
+  assert.equal(
+    Number(
+      (
+        await db.query(
+          `select count(*) n from data_quality_issues where source='candles' and issue_key<>'test:gap'`,
+        )
+      ).rows[0].n,
+    ),
+    0,
+    'concurrent ingestion is retried without inventing a data-gap incident',
+  );
+}
+
+async function verifyOperationsBrowser(db: pg.Pool): Promise<void> {
+  const state: WorkerState = {
+    startedAt: Date.now(),
+    lastProgressAt: Date.now(),
+    lastScannerAuditAt: null,
+    completed: 2,
+    failed: 0,
+    stopping: false,
+  };
+  const server = createQualityServer(db, state, true);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const base = `http://127.0.0.1:${address.port}`;
+  try {
+    assert.equal((await fetch(`${base}/health`)).status, 200);
+    assert.equal((await fetch(`${base}/issues?status=unknown`)).status, 400);
+    assert.match(await (await fetch(`${base}/metrics`)).text(), /data_quality_open_issues 1/);
+    if (process.env.DATA_QUALITY_BROWSER_TEST !== '1') return;
+    const require = createRequire(new URL('../../../app/procharts/package.json', import.meta.url));
+    const { chromium } = require('@playwright/test');
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      const devtools = await page.context().newCDPSession(page);
+      const exceptions: unknown[] = [];
+      const failures: unknown[] = [];
+      await devtools.send('Runtime.enable');
+      await devtools.send('Network.enable');
+      devtools.on('Runtime.exceptionThrown', (event: unknown) => exceptions.push(event));
+      devtools.on('Network.loadingFailed', (event: unknown) => failures.push(event));
+      await page.goto(`${base}/status`);
+      assert.match(await page.locator('body').innerText(), /"completed":2/);
+      await page.goto(`${base}/issues`);
+      assert.match(await page.locator('body').innerText(), /test:gap/);
+      await resolveQualityIssues(db, ['test:gap']);
+      await page.reload();
+      assert.match(await page.locator('body').innerText(), /"issues":\[\]/);
+      await page.goto(`${base}/issues?status=resolved`);
+      assert.match(await page.locator('body').innerText(), /test:gap/);
+      assert.deepEqual(exceptions, []);
+      assert.deepEqual(failures, []);
+      console.log(
+        'Playwright + CDP: status, open issue, verified recovery, resolved history; 0 runtime exceptions, 0 failed requests.',
+      );
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+}

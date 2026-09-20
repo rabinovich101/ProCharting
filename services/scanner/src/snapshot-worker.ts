@@ -1,4 +1,5 @@
 import {
+  AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
   SCANNER_ALGO_VERSION,
   requiredTrendlineBars,
   scannerDefaultMultiTimeframeLevelValues,
@@ -13,6 +14,7 @@ import {
   deleteSnapshotRows,
   releaseRefresh,
   selectCandleRevision,
+  selectCandleSourceRevisions,
   selectCandleExtremes,
   selectCandleTails,
   upsertSnapshotRows,
@@ -115,7 +117,11 @@ export const drainSnapshotQueue = async (
   const proscriptSets = new Map<string, ProScriptSignalSet[]>();
   for (const [id, group] of groups) {
     revisions.set(id, await selectCandleRevision(db, group.venue, group.interval));
-    trendlineSets.set(id, await loadTrendlineSettingSets(db, group.venue, group.interval));
+    const registeredSets = await loadTrendlineSettingSets(db, group.venue, group.interval);
+    trendlineSets.set(id, [
+      { signature: '', options: AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS },
+      ...registeredSets.filter((set) => set.signature !== ''),
+    ]);
     proscriptSets.set(id, await loadProScriptSignalSets(db, group.venue, group.interval));
     if (!zoneSets.has(group.venue)) {
       zoneSets.set(group.venue, await loadVolumeZoneSettingSets(db, group.venue));
@@ -147,6 +153,12 @@ export const drainSnapshotQueue = async (
       ...(studies.length > 0 ? [PROSCRIPT_SIGNAL_WINDOW_BARS] : []),
     );
     try {
+      const sourceRevisions = await selectCandleSourceRevisions(
+        db,
+        unit.venue,
+        symbols,
+        unit.interval,
+      );
       // Price-extreme filters always read daily base rows. Aggregating the unused intraday
       // histories on every refresh adds a full-history read to the hottest queue entries.
       const [series, allTime] = await Promise.all([
@@ -161,7 +173,7 @@ export const drainSnapshotQueue = async (
           entry.candles.slice(-options.bars),
           allTime?.get(entry.symbol),
         );
-        if (!metrics && unit.interval === '1d' && entry.candles.length === 1) {
+        if (!metrics && entry.candles.length === 1) {
           const candle = entry.candles[0];
           metrics = {
             asOf: candle.time,
@@ -193,6 +205,8 @@ export const drainSnapshotQueue = async (
           // The S/R Vol tiers read the same complete daily tail: the weekly and monthly level
           // sets are aggregated from it, and a monthly pivot needs years the base window lacks.
           Object.assign(metrics.values, scannerVolumeLevelSnapshotValues(entry.candles));
+          // A completed calculation with no zone is healthy, including a new listing.
+          metrics.values.SRVZOK = 1;
           // The merged zones the filters actually read, in the shipped geometry and in every
           // geometry a scan has registered. The per-tier keys above stay so a reader on an older
           // compatible row still answers while the rebuild enriches the universe.
@@ -224,6 +238,7 @@ export const drainSnapshotQueue = async (
           asOf: metrics.asOf,
           algoVersion: SCANNER_ALGO_VERSION,
           candleRevision: revisions.get(groupKey(unit.venue, unit.interval)) ?? 0,
+          sourceRevision: sourceRevisions.get(entry.symbol) ?? 0,
           bars: metrics.bars,
           open: metrics.open,
           high: metrics.high,

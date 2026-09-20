@@ -1,0 +1,266 @@
+import {
+  SCANNER_ALGO_VERSION,
+  parseScannerTrendlineOptions,
+  parseScannerVolumeZoneOptions,
+  scannerTrendlineOptionsSuffix,
+  scannerTrendlineReadyColumn,
+  scannerVolumeZoneOptionsSuffix,
+  scannerVolumeZoneReadyColumn,
+} from '../../../packages/scanner-core/src/index.ts';
+
+export interface ScannerAuditDb {
+  query(
+    sql: string,
+    params?: unknown[],
+  ): Promise<{
+    rows: Array<Record<string, unknown>>;
+    rowCount?: number | null;
+  }>;
+}
+
+export interface ScannerReadinessIssue {
+  key: string;
+  kind: string;
+  venue?: string;
+  interval?: string;
+  symbol?: string;
+  details: Record<string, unknown>;
+}
+
+export interface ScannerAuditOptions {
+  intervals: readonly string[];
+  batchSize?: number;
+  fundamentalsStaleMs?: number;
+  signal?: AbortSignal;
+}
+
+export interface ScannerAuditResult {
+  checked: number;
+  queued: number;
+  issues: ScannerReadinessIssue[];
+  complete: true;
+}
+
+interface SnapshotRequirement {
+  venue: string;
+  interval: string;
+  marker: string;
+}
+
+/** Only missing queue entries are inserted; an audit never changes a worker's lease or generation. */
+const enqueueScannerRepairs = async (
+  db: ScannerAuditDb,
+  keys: Array<{ venue: string; symbol: string; interval: string }>,
+): Promise<number> => {
+  if (keys.length === 0) return 0;
+  const result = await db.query(
+    `insert into public.scanner_refresh_queue (venue, symbol, interval)
+     select * from unnest($1::text[], $2::text[], $3::text[])
+     on conflict (venue, symbol, interval) do nothing`,
+    [keys.map((key) => key.venue), keys.map((key) => key.symbol), keys.map((key) => key.interval)],
+  );
+  return result.rowCount ?? 0;
+};
+
+/** Audit all maintained series in bounded pages; ready markers prove calculation, not a non-null level. */
+export const auditScannerReadiness = async (
+  db: ScannerAuditDb,
+  options: ScannerAuditOptions,
+): Promise<ScannerAuditResult> => {
+  options.signal?.throwIfAborted();
+  const issues = new Map<string, ScannerReadinessIssue>();
+  const requirements: SnapshotRequirement[] = [];
+  const recordIssue = (issue: ScannerReadinessIssue): void => {
+    const previous = issues.get(issue.key);
+    if (previous) previous.details.count = Number(previous.details.count ?? 0) + 1;
+    else issues.set(issue.key, { ...issue, details: { ...issue.details, count: 1 } });
+  };
+  const trendlineSettings = await db.query(
+    `select venue, interval, signature, options from public.scanner_trendline_settings
+     where interval = any($1::text[])`,
+    [[...options.intervals]],
+  );
+  const zoneSettings = await db.query(
+    'select venue, signature, options from public.scanner_volume_zone_settings',
+  );
+  for (const row of trendlineSettings.rows) {
+    const venue = String(row.venue);
+    const interval = String(row.interval);
+    const signature = String(row.signature);
+    const geometry = parseScannerTrendlineOptions(row.options);
+    if (!geometry || scannerTrendlineOptionsSuffix(geometry) !== signature) {
+      recordIssue({
+        key: `scanner:registry:trendline:${venue}:${interval}:${signature}`,
+        kind: 'scanner_settings_invalid',
+        venue,
+        interval,
+        details: { indicator: 'trendline', signature },
+      });
+      continue;
+    }
+    requirements.push({ venue, interval, marker: scannerTrendlineReadyColumn('1D', geometry) });
+  }
+  for (const row of zoneSettings.rows) {
+    const venue = String(row.venue);
+    const signature = String(row.signature);
+    const geometry = parseScannerVolumeZoneOptions(row.options);
+    if (!geometry || signature === '' || scannerVolumeZoneOptionsSuffix(geometry) !== signature) {
+      recordIssue({
+        key: `scanner:registry:volume-zone:${venue}:${signature}`,
+        kind: 'scanner_settings_invalid',
+        venue,
+        interval: '1d',
+        details: { indicator: 'volume-zone', signature },
+      });
+      continue;
+    }
+    const marker = scannerVolumeZoneReadyColumn(geometry);
+    if (marker) requirements.push({ venue, interval: '1d', marker });
+  }
+
+  let checked = 0;
+  let queued = 0;
+  let cursor = ['', '', ''];
+  const batchSize = Math.max(1, Math.min(2_000, Math.floor(options.batchSize ?? 500)));
+  for (;;) {
+    options.signal?.throwIfAborted();
+    const page = await db.query(
+      `with inventory as (
+         (select venue, symbol, interval from public.market_ingestion_state
+          where venue in ('stocks', 'indices') and interval = any($1::text[])
+            and (venue, symbol, interval) > ($2, $3, $4)
+          order by venue, symbol, interval limit $5)
+         union
+         (select venue, symbol, interval from public.scanner_metrics
+          where venue in ('stocks', 'indices') and interval = any($1::text[])
+            and (venue, symbol, interval) > ($2, $3, $4)
+          order by venue, symbol, interval limit $5)
+         union
+         (select venue, symbol, interval from public.market_series_revisions
+          where venue in ('stocks', 'indices') and interval = any($1::text[])
+            and (venue, symbol, interval) > ($2, $3, $4)
+          order by venue, symbol, interval limit $5)
+       ), requested as (
+         select venue, symbol, interval from inventory
+         order by venue, symbol, interval limit $5
+       )
+       select requested.*, candle.time as latest_time, candle.ingested_at,
+              candle.open, candle.high, candle.low, candle.close, candle.volume,
+              snapshot.as_of, snapshot.algo_version, snapshot.updated_at, snapshot.values,
+              source.revision as source_revision, snapshot.source_revision as snapshot_source_revision,
+              snapshot.open as snapshot_open, snapshot.high as snapshot_high,
+              snapshot.low as snapshot_low, snapshot.close as snapshot_close,
+              snapshot.volume as snapshot_volume
+       from requested
+       -- Match selectCandleTails in the snapshot worker, including a stored forming candle.
+       left join lateral (
+         select time, ingested_at, open, high, low, close, volume from public.market_candles
+         where venue = requested.venue and symbol = requested.symbol
+           and interval = requested.interval order by time desc limit 1
+       ) candle on true
+       left join public.scanner_metrics snapshot on snapshot.venue = requested.venue
+         and snapshot.symbol = requested.symbol and snapshot.interval = requested.interval
+       left join public.market_series_revisions source on source.venue = requested.venue
+         and source.symbol = requested.symbol and source.interval = requested.interval
+       order by requested.venue, requested.symbol, requested.interval`,
+      [[...options.intervals], ...cursor, batchSize],
+    );
+    if (page.rows.length === 0) break;
+    const repairs: Array<{ venue: string; symbol: string; interval: string }> = [];
+    for (const row of page.rows) {
+      const venue = String(row.venue);
+      const symbol = String(row.symbol);
+      const interval = String(row.interval);
+      checked += 1;
+      // Known-empty windows need no snapshot. A leftover snapshot must be removed by its worker.
+      if (row.latest_time === null || row.latest_time === undefined) {
+        if (row.as_of !== null && row.as_of !== undefined) {
+          recordIssue({
+            key: `scanner:scanner_snapshot_orphan:${venue}:${interval}`,
+            kind: 'scanner_snapshot_orphan',
+            venue,
+            interval,
+            details: { sampleSymbol: symbol },
+          });
+          repairs.push({ venue, symbol, interval });
+        }
+        continue;
+      }
+      let needsRepair = false;
+      const addIssue = (kind: string, details: Record<string, unknown>, suffix = ''): void => {
+        recordIssue({
+          key: `scanner:${kind}:${venue}:${interval}${suffix}`,
+          kind,
+          venue,
+          interval,
+          details: { sampleSymbol: symbol, ...details },
+        });
+        needsRepair = true;
+      };
+      if (row.as_of === null || row.as_of === undefined) {
+        addIssue('scanner_snapshot_missing', {});
+      } else {
+        const snapshotTime = new Date(String(row.updated_at)).getTime();
+        const ingestedAt = new Date(String(row.ingested_at)).getTime();
+        const hasDifferentCandle = ['open', 'high', 'low', 'close', 'volume'].some(
+          (field) => Number(row[field]) !== Number(row[`snapshot_${field}`]),
+        );
+        if (
+          row.algo_version !== SCANNER_ALGO_VERSION ||
+          Number(row.as_of) !== Number(row.latest_time) ||
+          hasDifferentCandle ||
+          ingestedAt > snapshotTime ||
+          Number(row.source_revision ?? 0) !== Number(row.snapshot_source_revision ?? 0)
+        ) {
+          addIssue('scanner_snapshot_stale', { latestTime: Number(row.latest_time) });
+        }
+        const values =
+          row.values && typeof row.values === 'object'
+            ? (row.values as Record<string, unknown>)
+            : {};
+        const markers = new Set([
+          'ATLOK',
+          ...(interval === '1d' ? ['SRVZOK'] : []),
+          ...requirements
+            .filter((set) => set.venue === venue && set.interval === interval)
+            .map((set) => set.marker),
+        ]);
+        for (const marker of markers) {
+          if (values[marker] !== 1) addIssue('scanner_indicator_pending', { marker }, `:${marker}`);
+        }
+      }
+      if (needsRepair) repairs.push({ venue, symbol, interval });
+    }
+    queued += await enqueueScannerRepairs(db, repairs);
+    const last = page.rows[page.rows.length - 1];
+    cursor = [String(last.venue), String(last.symbol), String(last.interval)];
+    if (page.rows.length < batchSize) break;
+  }
+
+  // Retired symbols retain their last known fundamentals. Audit current listings that the
+  // fundamentals provider covers; directory-only instruments such as ETFs need no fundamentals.
+  const fundamentals = await db.query(
+    `select count(*)::int as total,
+       count(*) filter (where fundamentals.fetched_at < clock_timestamp()
+         - make_interval(secs => $1))::int as stale,
+       max(fundamentals.fetched_at) as newest
+     from public.scanner_fundamentals fundamentals
+     inner join public.symbol_directory listed on listed.symbol = fundamentals.symbol`,
+    [(options.fundamentalsStaleMs ?? 15 * 60_000) / 1_000],
+  );
+  const coverage = fundamentals.rows[0];
+  if (!coverage || Number(coverage.total) === 0 || Number(coverage.stale) > 0) {
+    recordIssue({
+      key: 'scanner:fundamentals',
+      kind: 'scanner_fundamentals_stale',
+      venue: 'stocks',
+      details: {
+        total: Number(coverage?.total ?? 0),
+        stale: Number(coverage?.stale ?? 0),
+        newest: coverage?.newest ?? null,
+        repair: 'fundamentals_worker_retry',
+      },
+    });
+  }
+  return { checked, queued, issues: [...issues.values()], complete: true as const };
+};

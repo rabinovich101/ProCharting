@@ -1,0 +1,223 @@
+import { randomUUID } from 'node:crypto';
+import type { Db } from '../../market-data/src/db.ts';
+import type { AuditJob, AuditMode, AuditOutcome, QualityIssue } from './types.ts';
+
+export const auditJobKey = (
+  job: Pick<AuditJob, 'venue' | 'symbol' | 'interval' | 'mode'>,
+): string => `${job.venue}:${job.symbol}:${job.interval}:${job.mode}`;
+
+/** The catalogue seeds series even when no candle has ever been stored for that symbol. */
+export const discoverAuditJobs = async (db: Db, intervals: readonly string[]): Promise<number> => {
+  const result = await db.query(
+    `insert into public.data_quality_jobs (venue, symbol, interval, mode)
+     select instruments.venue, instruments.symbol, timeframe, mode
+       from (
+         select 'stocks' as venue, symbol from public.symbol_directory
+         union select 'stocks', symbol from public.scanner_fundamentals
+         union select venue, symbol from public.market_ingestion_state
+         union select venue, symbol from public.scanner_metrics
+         union select venue, symbol from public.market_series_revisions
+       ) instruments
+       cross join unnest($1::text[]) timeframe
+       cross join unnest(array['tail','history']) mode
+     on conflict do nothing`,
+    [intervals],
+  );
+  return result.rowCount ?? 0;
+};
+
+export const claimAuditJobs = async (
+  db: Db,
+  mode: AuditMode,
+  intervals: readonly string[],
+  count: number,
+  activeOnly = false,
+): Promise<AuditJob[]> => {
+  const token = randomUUID();
+  const result = await db.query<AuditJob>(
+    `with due as (
+       select venue, symbol, interval, mode from public.data_quality_jobs
+       where mode = $1 and interval = any($2::text[]) and next_check_at <= now()
+         and (not $5::boolean or priority_until > now())
+         and (locked_until is null or locked_until <= now())
+       order by next_check_at, venue, symbol, interval limit $3 for update skip locked
+     ) update public.data_quality_jobs job
+       set lease_token = $4, locked_until = now() + interval '5 minutes'
+       from due where (job.venue,job.symbol,job.interval,job.mode) =
+         (due.venue,due.symbol,due.interval,due.mode)
+       returning job.venue, job.symbol, job.interval, job.mode, job.cursor,
+         job.attempts, job.lease_token as token`,
+    [mode, intervals, count, token, activeOnly],
+  );
+  return result.rows;
+};
+
+/** Only live request claims identify active series; audit fetch logs never promote themselves. */
+export const prioritizeActiveSeries = async (db: Db): Promise<void> => {
+  await db.query(`with active as (
+      select venue,symbol,interval,max(claim_bucket_start) latest
+      from public.market_fetch_windows
+      where claim_bucket_start > extract(epoch from now() - interval '2 minutes') * 1000
+      group by venue,symbol,interval
+    ) update public.data_quality_jobs job set priority_until = to_timestamp(active.latest / 1000.0) + interval '2 minutes',
+      next_check_at = least(job.next_check_at, now())
+    from active where job.mode = 'tail' and (job.venue,job.symbol,job.interval) =
+      (active.venue,active.symbol,active.interval)
+      and job.attempts = 0 and (job.checked_at is null or job.checked_at < now() - interval '15 seconds')`);
+};
+
+/** A crashed or replaced worker cannot finish a newer owner's job. */
+export const completeAuditJob = async (
+  db: Db,
+  job: AuditJob,
+  outcome: AuditOutcome,
+  delayMs: number,
+): Promise<boolean> => {
+  const failed = outcome.status === 'unresolved' || outcome.status === 'unavailable';
+  const result = await db.query(
+    `update public.data_quality_jobs set cursor = $6, checked_at = now(), status = $7,
+       result = $8::jsonb, next_check_at = now() + $9::double precision * interval '1 millisecond',
+       attempts = case when $10 then attempts + 1 else 0 end,
+       lease_token = null, locked_until = null
+     where venue = $1 and symbol = $2 and interval = $3 and mode = $4 and lease_token = $5
+       and locked_until > now() returning 1`,
+    [
+      job.venue,
+      job.symbol,
+      job.interval,
+      job.mode,
+      job.token,
+      outcome.nextCursor,
+      outcome.status,
+      JSON.stringify(outcome),
+      delayMs,
+      failed,
+    ],
+  );
+  return (result.rowCount ?? 0) > 0;
+};
+
+export const claimMaintenance = async (
+  db: Db,
+  name: string,
+  durationMs: number,
+): Promise<boolean> => {
+  const result = await db.query(
+    `insert into public.data_quality_leases (name, locked_until)
+       values ($1, now() + $2::double precision * interval '1 millisecond')
+     on conflict (name) do update set locked_until = excluded.locked_until
+       where public.data_quality_leases.locked_until <= now() returning 1`,
+    [name, durationMs],
+  );
+  return (result.rowCount ?? 0) > 0;
+};
+
+export const saveQualityIssue = async (
+  db: Db,
+  source: 'candles' | 'scanner' | 'service',
+  issue: QualityIssue,
+  resolved = false,
+): Promise<void> => {
+  await db.query(
+    `with saved as (
+       insert into public.data_quality_issues
+         (issue_key,source,kind,venue,symbol,interval,status,details,resolved_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,case when $7 = 'resolved' then now() end)
+       on conflict (issue_key) do update set kind = excluded.kind, status = excluded.status,
+         last_seen_at = now(), details = excluded.details, resolved_at = excluded.resolved_at,
+         occurrences = public.data_quality_issues.occurrences + 1,
+         notified_at = case when public.data_quality_issues.status <> excluded.status
+           then null else public.data_quality_issues.notified_at end,
+         notification_token = case when public.data_quality_issues.status <> excluded.status
+           then null else public.data_quality_issues.notification_token end,
+         notification_locked_until = case when public.data_quality_issues.status <> excluded.status
+           then null else public.data_quality_issues.notification_locked_until end
+       returning issue_key
+     ) insert into public.data_quality_events (issue_key,event,details)
+       select issue_key,$7,$8::jsonb from saved`,
+    [
+      issue.key,
+      source,
+      issue.kind,
+      issue.venue ?? null,
+      issue.symbol ?? null,
+      issue.interval ?? null,
+      resolved ? 'resolved' : 'open',
+      JSON.stringify(issue.details),
+    ],
+  );
+};
+
+export const resolveQualityIssues = async (db: Db, keys: readonly string[]): Promise<void> => {
+  if (keys.length === 0) return;
+  await db.query(
+    `with resolved as (
+       update public.data_quality_issues set status = 'resolved', resolved_at = now(), notified_at = null,
+         notification_token = null, notification_locked_until = null
+       where issue_key = any($1::text[]) and status = 'open' returning issue_key, details
+     ) insert into public.data_quality_events (issue_key,event,details)
+       select issue_key,'resolved',details from resolved`,
+    [keys],
+  );
+};
+
+export const resolveScannerIssuesExcept = async (
+  db: Db,
+  keys: readonly string[],
+): Promise<void> => {
+  const result = await db.query<{ issue_key: string }>(
+    `select issue_key from public.data_quality_issues
+     where source = 'scanner' and status = 'open' and not (issue_key = any($1::text[]))`,
+    [keys],
+  );
+  await resolveQualityIssues(
+    db,
+    result.rows.map((row) => row.issue_key),
+  );
+};
+
+export const pruneQualityEvents = async (db: Db, retentionDays: number): Promise<void> => {
+  await db.query(
+    `delete from public.data_quality_events where id in (
+       select id from public.data_quality_events
+       where occurred_at < now() - $1::double precision * interval '1 day' limit 10000
+     )`,
+    [retentionDays],
+  );
+};
+
+export const qualitySchemaReady = async (db: Db): Promise<void> => {
+  await db.query(`select job.lease_token, issue.notification_token, event.occurred_at, lease.locked_until,
+      github.issue_number, revision.updated_at
+    from public.data_quality_jobs job full join public.data_quality_issues issue on false
+    full join public.data_quality_events event on false
+    full join public.data_quality_leases lease on false
+    full join public.data_quality_github_issues github on false
+    full join public.market_series_revisions revision on false limit 0`);
+};
+
+export const selectQualityStatus = async (db: Db): Promise<Record<string, unknown>> => {
+  const [jobs, issues] = await Promise.all([
+    db.query(`select mode, status, count(*)::int as series,
+      count(*) filter (where next_check_at <= now())::int as due,
+      count(*) filter (where checked_at is null)::int as unchecked,
+      min(checked_at) as oldest_check, max(checked_at) as newest_check
+      from public.data_quality_jobs group by mode, status order by mode, status`),
+    db.query(`select source, kind, status, count(*)::int as issues
+      from public.data_quality_issues group by source, kind, status order by source, kind, status`),
+  ]);
+  return { jobs: jobs.rows, issues: issues.rows };
+};
+
+export const selectQualityIssues = async (
+  db: Db,
+  status: 'open' | 'resolved',
+): Promise<unknown[]> =>
+  (
+    await db.query<Record<string, unknown>>(
+      `select issue_key, source, kind, venue, symbol, interval, status,
+     first_seen_at, last_seen_at, resolved_at, occurrences, details, notified_at
+     from public.data_quality_issues where status = $1 order by last_seen_at desc limit 200`,
+      [status],
+    )
+  ).rows;

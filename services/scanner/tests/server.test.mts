@@ -31,7 +31,12 @@ const classificationQueries: string[] = [];
 const db = {
   query: async (text: string) => {
     if (text.includes('to_regclass')) {
-      return { rows: [{ metrics: true, fundamentals: true, queue: true, candles: true }] };
+      return {
+        rows: [{
+          metrics: true, fundamentals: true, queue: true, candles: true,
+          source_revisions: true, source_revision_column: true,
+        }],
+      };
     }
     if (text.includes('metrics_watermark')) {
       return {

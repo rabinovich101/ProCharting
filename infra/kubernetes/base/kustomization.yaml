@@ -7,6 +7,7 @@ resources:
   - redis.yaml
   - market-data.yaml
   - scanner.yaml
+  - data-quality.yaml
   - availability.yaml
   - network-policies.yaml
 configMapGenerator:
@@ -61,6 +62,18 @@ configMapGenerator:
       # leadership and the database session can still be released cleanly.
       - SCANNER_FUNDAMENTALS_TIMEOUT_MS=15000
       - SCANNER_SYMBOL_DIRECTORY_TIMEOUT_MS=15000
+  - name: procharting-data-quality-config
+    literals:
+      - PORT=8095
+      - DATA_QUALITY_ENABLED=1
+      - DATA_QUALITY_POLL_MS=1000
+      - DATA_QUALITY_CONCURRENCY=2
+      - DATA_QUALITY_RECHECK_MS=900000
+      - DATA_QUALITY_HISTORY_RECHECK_MS=86400000
+      - DATA_QUALITY_FETCH_TIMEOUT_MS=12000
+      - DATA_QUALITY_SCANNER_AUDIT_MS=60000
+      - DATA_QUALITY_ALERT_REPEAT_MS=3600000
+      - DATA_QUALITY_GITHUB_REPOSITORY=rabinovich101/ProCharting
 labels:
   - includeSelectors: false
     pairs:

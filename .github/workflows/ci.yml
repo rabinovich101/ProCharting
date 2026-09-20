@@ -23,6 +23,7 @@ jobs:
       packages: ${{ steps.filter.outputs.packages }}
       market_data: ${{ steps.filter.outputs.market_data }}
       scanner: ${{ steps.filter.outputs.scanner }}
+      data_quality: ${{ steps.filter.outputs.data_quality }}
       app: ${{ steps.filter.outputs.app }}
       python_runner: ${{ steps.filter.outputs.python_runner }}
       kubernetes: ${{ steps.filter.outputs.kubernetes }}
@@ -44,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          keys=(packages market_data scanner app python_runner kubernetes mobile)
+          keys=(packages market_data scanner data_quality app python_runner kubernetes mobile)
 
           run_everything() {
             echo "Running all areas: $1"
@@ -84,6 +85,7 @@ jobs:
             '^(packages/|benchmarks/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|tsconfig.*\.json$|vite\.facade\.config\.ts$|scripts/write-root-facade-types\.cjs$|\.eslintrc\.json$|\.prettierrc$)'
             '^(services/market-data/|services/python-runner/|scripts/|infra/github-runner/|infra/supabase/|infra/proxy/|services/[^/]+\.ts$|docker-compose\.yml$|\.dockerignore$)'
             '^(services/scanner/|services/[^/]+\.ts$|\.dockerignore$)'
+            '^(services/data-quality/|services/market-data/|services/scanner/|packages/|services/[^/]+\.ts$|\.dockerignore$)'
             '^(app/procharts/|design/tokens\.css$|Dockerfile$|\.dockerignore$)'
             '^services/python-runner/'
             '^(infra/kubernetes/|scripts/validate-kubernetes\.py$|scripts/tests/kubernetes-manifests\.test\.sh$)'
@@ -284,6 +286,51 @@ jobs:
 
     - name: Build production scanner image
       run: docker build -f services/scanner/Dockerfile .
+
+  data-quality:
+    needs: changes
+    if: needs.changes.outputs.data_quality == 'true'
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: quality-ci
+          POSTGRES_DB: data_quality_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATA_QUALITY_TEST_DATABASE_URL: postgresql://postgres:quality-ci@127.0.0.1:5432/data_quality_test
+      DATA_QUALITY_SCANNER_TEST_DATABASE_URL: postgresql://postgres:quality-ci@127.0.0.1:5432/scanner_audit_test
+      DATA_QUALITY_CANDLE_TEST_DATABASE_URL: postgresql://postgres:quality-ci@127.0.0.1:5432/candle_audit_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Use Node.js 22
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: services/data-quality/package-lock.json
+      - name: Install data-quality dependencies
+        working-directory: services/data-quality
+        run: npm ci
+      - name: Install shared service type dependencies
+        run: npm ci --prefix services/market-data && npm ci --prefix services/scanner
+      - name: Create isolated audit test databases
+        run: |
+          docker exec ${{ job.services.postgres.id }} createdb -U postgres scanner_audit_test
+          docker exec ${{ job.services.postgres.id }} createdb -U postgres candle_audit_test
+      - name: Test and build data-quality
+        working-directory: services/data-quality
+        run: npm test && npm run build
+      - name: Build production data-quality image
+        run: docker build --tag procharting-data-quality:ci -f services/data-quality/Dockerfile .
 
   admin-security:
     needs: changes
@@ -583,6 +630,7 @@ jobs:
       - build
       - market-data
       - scanner
+      - data-quality
       - admin-security
       - app-image
       - python-runner
