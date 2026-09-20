@@ -4,7 +4,8 @@ This private service compares provider OHLCV against the persisted candle lake, 
 
 ## Coverage and repair
 
-- The instrument catalogue, existing ingestion state, scanner snapshots, and per-series candle revisions seed durable audit jobs. A symbol with no candle history is included.
+- The instrument catalogue, existing ingestion state, scanner snapshots, and per-series candle revisions seed durable audit jobs for `1d`, `1w` and `1M`. A symbol with no daily history is included.
+- Shorter intervals are seeded only for series that already exist in `market_ingestion_state` or `market_series_revisions`: seeding them from the catalogue is the full-universe intraday ingestion `services/market-data/scripts/backfill-us-market.sh` refuses without `ALLOW_LARGE_BACKFILL=1`. `DATA_QUALITY_ALLOW_LARGE_BACKFILL=1` restores catalogue-wide seeding; jobs an earlier catalogue-wide pass left behind for series that do not exist are retired. `/status` reports both interval sets under `seeding`, so the bounded coverage is visible.
 - All eleven stored intervals are audited by default: `1m,5m,15m,30m,1h,4h,8h,12h,1d,1w,1M`. The supported lake venues are stocks, indices, forex, commodities, and bonds. Direct Binance spot/futures feeds and the scanner's derived two-hour interval are outside this lake service.
 - Tail checks compare recent actual provider bars, including their current close. History checks walk backward in bounded windows through provider retention. Weekends, holidays, and certified empty historical windows are not invented gaps.
 - Repairs use the same provider priority, validation, settlement, and period rules as ordinary ingestion. A source revision captured before the provider request fences the transaction: a newer concurrent write forces a retry. Each repair is checked by rereading storage.
@@ -15,7 +16,7 @@ This private service compares provider OHLCV against the persisted candle lake, 
 
 ## Scanner readiness
 
-The auditor reads the complete maintained inventory in bounded pages. It checks missing snapshots, algorithm versions, candle values, captured source revisions, default and registered trend-line completion markers, default and registered S/R Vol markers, malformed settings, and stale fundamentals. It inserts missing refresh-queue entries without changing pending work, generations, attempts, or active leases. A queued calculation stays an open issue until a later audit verifies its result. A valid calculation that found no line or zone is ready.
+Every turn reads the series whose candles changed in the last three turns; a whole-inventory pass runs on its own `DATA_QUALITY_SCANNER_FULL_AUDIT_MS` lease. A candle write is the only staleness a partial pass can observe, so only the full pass resolves an issue: an algorithm version change, a deleted snapshot, a newly registered settings set and a missing ready marker leave the revision untouched, and absent issues in a partial pass mean unexamined, not recovered. The full pass reads the complete maintained inventory in bounded pages. It checks missing snapshots, algorithm versions, candle values, captured source revisions, default and registered trend-line completion markers, default and registered S/R Vol markers, malformed settings, and stale fundamentals. It inserts missing refresh-queue entries without changing pending work, generations, attempts, or active leases. A queued calculation stays an open issue until a later audit verifies its result. A valid calculation that found no line or zone is ready.
 
 The scanner captures source revision **before** reading candles and stores it with its result. A historical rewrite or a write racing calculation therefore remains observable even if the latest candle time and price did not move. Defaults now cover all eleven canonical intervals. The trend-line snapshot cap is 15,100 bars, including warm-up, so a 15,000-bar setting uses durable precomputation. A new setting still has to finish its initial sweep; pending coverage is disclosed. Wider custom settings and other request-only conditions retain their existing limits.
 
@@ -52,6 +53,7 @@ The existing environment files are not changed by this implementation. Supply th
 | `PORT`                            | `8095`                                        |
 | `DATA_QUALITY_ENABLED`            | `1`                                           |
 | `DATA_QUALITY_INTERVALS`          | All eleven lake intervals                     |
+| `DATA_QUALITY_ALLOW_LARGE_BACKFILL` | `0`; `1` seeds every interval from the catalogue |
 | `SCANNER_SNAPSHOT_INTERVALS`      | All eleven lake intervals; must match scanner |
 | `DATA_QUALITY_CONCURRENCY`        | `2` (maximum 16)                              |
 | `DATA_QUALITY_POLL_MS`            | `1000`                                        |
@@ -59,10 +61,11 @@ The existing environment files are not changed by this implementation. Supply th
 | `DATA_QUALITY_HISTORY_RECHECK_MS` | `86400000` after a complete historical pass   |
 | `DATA_QUALITY_FETCH_TIMEOUT_MS`   | `12000`                                       |
 | `DATA_QUALITY_SCANNER_AUDIT_MS`   | `60000`                                       |
+| `DATA_QUALITY_SCANNER_FULL_AUDIT_MS` | `3600000`; cadence of the whole-inventory pass |
 | `DATA_QUALITY_ALERT_REPEAT_MS`    | `3600000`                                     |
 | `DATA_QUALITY_RETENTION_DAYS`     | `30`                                          |
 
-The existing Alpaca credential variables are forwarded by deployment. Without them the canonical provider layer reports its actual fallback/degraded coverage. Leases expire after five minutes; completion requires the matching unexpired token. Provider failures back off from 30 seconds to six hours. Shutdown cancels network work and drains workers under the shared service deadline.
+The existing Alpaca credential variables are forwarded by deployment. Without them the canonical provider layer reports its actual fallback/degraded coverage. Leases expire after five minutes; completion requires the matching unexpired token. A series a chart is requesting keeps its priority through three failed attempts, overriding at most four minutes of backoff, and its recheck floor grows with each attempt so a failing provider is not polled every fifteen seconds. Provider failures back off from 30 seconds to six hours. Shutdown cancels network work and drains workers under the shared service deadline.
 
 ## Deployment and verification
 

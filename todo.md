@@ -11014,3 +11014,24 @@ collapse onto `fresh`; no other consumer moves.
 - [x] Verify failed-batch recovery, isolated maintenance recovery, and safe SQLSTATE diagnostics.
 - Agent checklist for maintenance recovery: `todo-maintenance-recovery.md`.
 - Startup follow-up verification: all 37 tests passed with real PostgreSQL and Playwright/CDP, including committed-batch survival after injected failure, complete/idempotent retry, cancellation, task-specific incident recovery, and SQLSTATE redaction. Build and scoped ESLint passed. Production evidence confirmed the original bulk insert timed out repeatedly with zero surviving jobs; deployment itself had succeeded.
+
+
+## Data-quality architecture review remediation (2026-09-21)
+
+- [x] Review #468/#469 against the reported scanner symptom; publish `docs/reviews/2026-09-20-data-quality-architecture.md`.
+- [x] Seed the migration-037 inventory at revision 0 so a populated database is not restated on the first audit tick.
+- [x] Gate catalogue seeding by interval class and retire jobs an earlier catalogue-wide pass created.
+- [x] Make the scanner readiness audit incremental, with a leased whole-inventory pass that alone resolves issues.
+- [x] Index `priority_until` and keep a live-chart series prioritized through three failed attempts.
+- [x] Add regression tests for all four, each verified to fail without its fix.
+- [ ] Trading-session calendar and a measured sweep-age metric (findings 4 and "how I would build it") — not started.
+
+### Review
+
+- The migration bootstrap now writes `revision` 0. Every snapshot predating 037 carries `source_revision` 0, so 1 would have flagged the entire universe `scanner_snapshot_stale` on the first tick and requeued it. `on conflict do nothing` keeps the replay safe: a revision that has advanced is not reset.
+- That insert alone is a no-op where the earlier form already ran, which is the case that matters most, so the migration also restates rows carrying the epoch sentinel. The trigger always writes `clock_timestamp()`, so the sentinel is exactly the bootstrapped set nothing has written since; a series that earned a revision keeps it. Confirmed against a real PostgreSQL before and after.
+- `discoverAuditJobs` takes a second interval list. The catalogue seeds `1d`/`1w`/`1M`; everything shorter is seeded only where `market_ingestion_state` or `market_series_revisions` already holds the series, because seeding it from the catalogue is the full-universe intraday ingestion `backfill-us-market.sh` refuses without `ALLOW_LARGE_BACKFILL=1`. `retireUnseededAuditJobs` removes, in bounded pages and never under a live lease, what the previous behavior left behind. `/status` reports both sets.
+- `auditScannerReadiness` takes `recentOnlyMs`. A partial pass reads only series whose revision moved and returns `complete: false`, which is what stops `resolveScannerIssuesExcept` from recovering a group it never examined — the one trap in this change. A non-positive window falls back to the full inventory rather than auditing nothing and calling it a pass. The whole-inventory pass holds a `scanner-full` lease, so its cadence survives restarts without new state.
+- `prioritizeActiveSeries` promotes through `attempts <= 3`, overriding at most four minutes of the 30s/60s/120s/240s backoff, and its recheck floor is `15s * attempts` so a failing provider is not polled every fifteen seconds.
+- Corrected two findings in the published review. The screenshot's message is already replaced by the existing progress disclosure, because `requiredTrendlineBars` is 15,000 + 100 warmup and the new cap is exactly 15,100. Reverting `DEFAULT_SNAPSHOT_INTERVALS` was withdrawn: `enqueueStaleSeries` selects from `market_candles`, so an interval with no candles produces no work, and reverting would only remove capability.
+- Verification: data-quality 40/40 with PostgreSQL enabled (37 before), scanner 253/253 unchanged, both services typecheck, `eslint services/data-quality/src` clean. The migration and partial-pass tests were each re-run against the unfixed code and confirmed to fail. Provider coverage, GitHub credentials and production capacity are not claimed.

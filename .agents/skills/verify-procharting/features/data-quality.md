@@ -12,6 +12,9 @@ The private service monitors persisted OHLCV and scanner readiness. Its operatio
 
 ## Required assertions
 
+- Discovery seeds daily-and-above intervals for every catalogued symbol and shorter intervals only for series that already exist; the acknowledged override restores catalogue-wide seeding, and withdrawing it retires the jobs that pass created.
+- Migration 037 applied to an already populated database leaves a healthy snapshot universe ready and queues nothing; a replay does not reset a revision that has advanced.
+- A partial scanner pass reads only series whose candle revision moved, reports itself incomplete, and never resolves an issue it did not examine.
 - A missing interior provider candle and settled OHLC revision repair through canonical persistence, then match a database reread.
 - Unsupported, invalid, degraded, partial and provider-failed ranges do not become healthy coverage; failed historical cursors do not advance.
 - A provider-certified empty historical window does not manufacture weekend/holiday gaps. A forming candle's expected change is not an incident.
@@ -22,4 +25,4 @@ The private service monitors persisted OHLCV and scanner readiness. Its operatio
 
 Real provider coverage, GitHub credential authorization and production capacity require production observations after deployment. Fixture success does not establish those claims.
 
-The PostgreSQL operations test injects a later discovery-batch failure, confirms earlier jobs remain committed, retries to complete all interval/mode pairs, and verifies idempotency. Worker supervision tests keep discovery failure open across unrelated maintenance success and skipped leases, then resolve it only after discovery succeeds.
+The PostgreSQL operations test injects a later discovery-batch failure, confirms earlier jobs remain committed, retries to complete every seeded interval/mode pair, and verifies idempotency. Worker supervision tests keep discovery failure open across unrelated maintenance success and skipped leases, then resolve it only after discovery succeeds.

@@ -37,9 +37,13 @@ const state: WorkerState = {
   stopping: false,
 };
 const worker = new QualityWorker(db, config, state);
-const server = createQualityServer(db, state, config.enabled);
+const server = createQualityServer(db, state, config.enabled, config);
 server.listen(config.port, () =>
-  logQualityEvent('info', 'listening', { port: config.port, enabled: config.enabled }),
+  logQualityEvent('info', 'listening', {
+    port: config.port,
+    enabled: config.enabled,
+    catalogue: config.catalogueIntervals,
+  }),
 );
 if (config.enabled) worker.start();
 

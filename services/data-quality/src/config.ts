@@ -17,11 +17,22 @@ const intervals = (name: string): string[] => {
   return selected;
 };
 
+// backfill-us-market.sh refuses full-universe intraday stock ingestion unless
+// ALLOW_LARGE_BACKFILL=1 acknowledges its storage scale. Everything below 1d is
+// intraday there, so only these three are seeded for uningested symbols.
+const CATALOGUE_SEEDED_INTERVALS = ['1d', '1w', '1M'];
+const auditIntervals = intervals('DATA_QUALITY_INTERVALS');
+
 export const config = {
   port: integer('PORT', 8095, 65535),
   databaseUrl: process.env.DATABASE_URL ?? '',
   enabled: process.env.DATA_QUALITY_ENABLED !== '0',
-  intervals: intervals('DATA_QUALITY_INTERVALS'),
+  intervals: auditIntervals,
+  /** Seeded for every catalogued symbol; other intervals follow ingested series only. */
+  catalogueIntervals:
+    process.env.DATA_QUALITY_ALLOW_LARGE_BACKFILL === '1'
+      ? auditIntervals
+      : auditIntervals.filter((interval) => CATALOGUE_SEEDED_INTERVALS.includes(interval)),
   scannerIntervals: intervals('SCANNER_SNAPSHOT_INTERVALS'),
   concurrency: integer('DATA_QUALITY_CONCURRENCY', 2, 16),
   pollMs: integer('DATA_QUALITY_POLL_MS', 1_000, 60_000),
@@ -29,6 +40,8 @@ export const config = {
   historyRecheckMs: integer('DATA_QUALITY_HISTORY_RECHECK_MS', 86_400_000, 604_800_000),
   fetchTimeoutMs: integer('DATA_QUALITY_FETCH_TIMEOUT_MS', 12_000, 30_000),
   scannerAuditMs: integer('DATA_QUALITY_SCANNER_AUDIT_MS', 60_000, 3_600_000),
+  /** Cadence of the whole-inventory pass; only it can recover an issue the partial pass cannot see. */
+  scannerFullAuditMs: integer('DATA_QUALITY_SCANNER_FULL_AUDIT_MS', 3_600_000, 86_400_000),
   alertWebhookUrl: process.env.DATA_QUALITY_ALERT_WEBHOOK_URL?.trim() ?? '',
   alertRepeatMs: integer('DATA_QUALITY_ALERT_REPEAT_MS', 3_600_000, 604_800_000),
   githubRepository:

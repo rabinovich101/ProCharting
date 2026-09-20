@@ -44,8 +44,17 @@ with recursive series as (
     order by venue,symbol,interval limit 1
   ) following
 )
-insert into public.market_series_revisions (venue,symbol,interval,updated_at)
-select venue,symbol,interval,to_timestamp(0) from series on conflict do nothing;
+-- Revision 0 is also what an absent row reads as, and what every snapshot predating this
+-- migration carries in source_revision. Seeding 1 would restate the entire scanner universe.
+insert into public.market_series_revisions (venue,symbol,interval,revision,updated_at)
+select venue,symbol,interval,0,to_timestamp(0) from series on conflict do nothing;
+
+-- `on conflict do nothing` above cannot repair a database that already ran this migration when it
+-- seeded 1, so those rows are restated here. The trigger always writes clock_timestamp(), so the
+-- epoch sentinel is exactly the set it inserted and nothing has written since; a series that has
+-- taken a real candle write keeps the revision it earned.
+update public.market_series_revisions set revision = 0
+where updated_at = to_timestamp(0) and revision = 1;
 
 create table if not exists public.data_quality_jobs (
   venue text not null check (venue in ('stocks','indices','forex','commodities','bonds')),
@@ -65,6 +74,8 @@ create table if not exists public.data_quality_jobs (
 );
 create index if not exists data_quality_jobs_due_idx
   on public.data_quality_jobs (mode, next_check_at);
+create index if not exists data_quality_jobs_priority_idx
+  on public.data_quality_jobs (mode, priority_until) where priority_until is not null;
 create index if not exists market_fetch_windows_live_claim_idx
   on public.market_fetch_windows (claim_bucket_start) where claim_bucket_start is not null;
 

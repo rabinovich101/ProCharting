@@ -13,6 +13,12 @@ itself.
 
 Findings are ordered by blast radius.
 
+**Implementation status (2026-09-21).** Findings 1, 2, 5 and 6 are fixed on
+`claude/stock-data-gap-detection-7af2f5`; finding 3 and one recommendation under finding 2 are
+withdrawn as wrong and marked inline. Finding 4 (the recheck-interval mismatch) and the
+`market_sessions` calendar under "How I would build it" are not done — they are the two pieces
+that need a design decision rather than a patch.
+
 ---
 
 ## 1. The migration marks the entire scanner universe stale
@@ -112,10 +118,15 @@ compound.
 
 - Seed from `symbol_directory` only for intervals the backfill gate has been acknowledged for
   (1d/1w/1M by default). This keeps "a symbol with no daily history is a finding" intact.
-- Seed sub-hourly intervals only from series that already exist in `market_ingestion_state` /
+- Seed sub-daily intervals only from series that already exist in `market_ingestion_state` /
   `market_series_revisions` — audit what is ingested, do not create it.
-- Revert `DEFAULT_SNAPSHOT_INTERVALS` to the prior five. Otherwise the scanner still expects 1m
-  rows the auditor is now told not to create, and the two sides disagree about the universe.
+- ~~Revert `DEFAULT_SNAPSHOT_INTERVALS` to the prior five.~~ **Withdrawn (2026-09-21).**
+  `enqueueStaleSeries` selects `from public.market_candles`, so an interval with no candles
+  produces no queue entries and no work. Listing eleven intervals therefore costs nothing when the
+  intraday rows do not exist, and reverting would remove the ability to scan intraday timeframes
+  for the symbols that do have them. The scanner and the auditor do not disagree: the auditor still
+  audits all eleven, it simply stops *creating* sub-daily series for symbols that have none. Fixing
+  the seeding source is the whole fix.
 
 ---
 
@@ -150,8 +161,16 @@ pushed onto the capped per-request path. That is the correct fix and the right d
 
 The ~4,500-line OHLC audit service does not touch this path. It answers a different question —
 "is the lake complete?" — which is worth answering, but it was not the cause of the symptom that
-motivated the work. The message will still appear after this deploy, unchanged, for any geometry
-whose sweep has not finished, and the user cannot tell "waiting" from "broken."
+motivated the work.
+
+**Correction (2026-09-21).** This finding originally said the message would still appear unchanged.
+That was wrong. `requiredTrendlineBars` is `lookbackBars + TRENDLINE_WARMUP_BARS(100)`, so the
+screenshot's 15,000-bar geometry needs exactly 15,100 — which the new cap admits. It is therefore
+registered by `registerScanTrendlineSettings`, and the scan reports *"Auto trend lines are being
+calculated for N of M candidates"* instead of the truncation text. That is the progress disclosure
+this finding asked for, and 15,100 was evidently chosen to make 15,000 fit. Two narrower paths still
+truncate: a geometry wider than 15,000 bars (the chart allows 50,000), and a fifth concurrent custom
+geometry once `SCANNER_TRENDLINE_MAX_SETS` (4) evicts one.
 
 ---
 
@@ -363,14 +382,20 @@ proves insufficient, cluster on structured error fields, not embeddings.
 
 ## Suggested order of work
 
-1. Fix finding 1 before the next deploy — set `scanner_metrics.source_revision` from
-   `market_series_revisions` in the migration, or throttle `enqueueScannerRepairs`.
-2. Restore the intraday gate in `services/data-quality` (finding 2): seed sub-hourly intervals
-   only from series that already exist, and revert `DEFAULT_SNAPSHOT_INTERVALS` to five.
-3. Surface readiness in the scan response (finding 3) — smallest change, most direct effect on
-   the reported symptom.
-4. Make the scanner audit incremental off `market_series_revisions.updated_at` (finding 5).
-5. Add the `priority_until` index and relax the `attempts = 0` gate (finding 6).
-6. Add the `market_sessions` calendar and the local candidate pass, then reduce the tail sweep to
-   the series it flags (finding 4).
-7. Add a migration-against-populated-data test to close the verification gap finding 1 exposed.
+1. **Done.** Finding 1 — the bootstrap seeds `revision` 0 instead of 1, so a pre-existing series
+   matches a pre-037 snapshot's `source_revision`. The migration stays replayable.
+2. **Done.** Finding 2 — the catalogue seeds `1d`/`1w`/`1M`; sub-daily intervals are seeded only
+   from series that already exist, `DATA_QUALITY_ALLOW_LARGE_BACKFILL=1` restores the old
+   behavior, jobs an earlier catalogue-wide pass created are retired, and `/status` discloses
+   both interval sets. `DEFAULT_SNAPSHOT_INTERVALS` stays at eleven.
+3. **Withdrawn.** Finding 3 — the constant raise already produces the progress message.
+4. **Done.** Finding 5 — partial passes read only series whose candle revision moved and report
+   `complete: false`, so they never resolve an unexamined group; a whole-inventory pass runs on
+   its own `DATA_QUALITY_SCANNER_FULL_AUDIT_MS` lease.
+5. **Done.** Finding 6 — the partial `priority_until` index is in migration 037, and priority
+   survives three failed attempts with a recheck floor that grows per attempt.
+6. **Not done.** Finding 4 and the `market_sessions` calendar. The calendar is a new subsystem
+   and the recheck interval should become a measured sweep-age metric rather than a knob; both
+   want a decision before a patch.
+7. **Done.** A migration-against-populated-data test now applies the real 037 to a populated
+   database. Verified to fail against the unfixed migration (`expected 0, actual 1`).
