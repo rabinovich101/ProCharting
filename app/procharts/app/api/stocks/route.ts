@@ -4,7 +4,6 @@ import {
   fetchLakeCandlesResult,
   lakeVenueForSymbol,
   type LakeRefreshState,
-  type LakeTailState,
 } from '@/lib/market-data';
 import { setBoundedCacheEntry } from '@/lib/redis-cache';
 import {
@@ -41,7 +40,8 @@ const STALE_SNAPSHOT_REFRESH_GRACE_MS = 1_500;
 interface CurrentStockRefreshResult {
   candles: unknown[];
   refresh: LakeRefreshState;
-  tailState: LakeTailState;
+  /** The lake's own verdict, echoed for diagnosis only. Never branched on. */
+  tailState: string | null;
   confirmedAt: number | null;
   snapshot: StockCandleSnapshotEnvelope | null;
   persistence: Promise<StockCandleSnapshotEnvelope | null>;
@@ -129,19 +129,17 @@ const candleHeaders = ({
   refresh: LakeRefreshState;
   candles: readonly unknown[];
   confirmedAt?: number | null;
-  /**
-   * Reported, not acted on. `X-Market-Data-Refresh` cannot distinguish an upstream that
-   * answered with nothing from one this request never called, and until the rate of the
-   * former is known from production nobody can choose a threshold for acting on it.
-   */
-  tailState?: LakeTailState | null;
+  tailState?: string | null;
 }) => ({
   'Cache-Control': 'no-store',
   ...(ageMs === null ? {} : { 'X-Candle-Age-Ms': String(Math.max(0, Math.floor(ageMs))) }),
   'X-Candle-Cache': cache,
   'X-Candle-Confirmed': String(confirmed),
   'X-Market-Data-Refresh': refresh,
-  ...(tailState === null ? {} : { 'X-Candle-Tail-State': tailState }),
+  // `X-Market-Data-Refresh` collapses the lake's newer verdicts onto its three-token
+  // vocabulary, so a stale tail and a refreshed one look identical on it. This reports which
+  // it actually was. No client reads it; it exists so an operator can tell them apart.
+  ...(tailState === null ? {} : { 'X-Market-Data-Tail-State': tailState }),
   'X-Candle-Bar-Count': String(candles.length),
   ...lastCandleTimeHeader(candles),
   ...(confirmedAt === null
@@ -219,9 +217,9 @@ const refreshedResponse = (refreshed: CurrentStockRefreshResult, limit: number) 
       cache: confirmed ? 'fresh' : 'miss',
       confirmed,
       refresh: refreshed.refresh,
+      tailState: refreshed.tailState,
       candles,
       confirmedAt: refreshed.confirmedAt,
-      tailState: refreshed.tailState,
     }),
   });
 };

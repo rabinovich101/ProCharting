@@ -10461,6 +10461,43 @@ them. This change widens the warm-cache repeat shape into that case too, which i
 reviewer's eye and is not something a recency test in this route could fix without reintroducing
 the regression #460 just ruled out.
 
+# 2026-09-19 — Delisted vs upstream-dark: evaluated, rejected, and instrumented instead
+
+Follow-up to the `fresh-unverified` entry above. The task was to separate a delisted symbol from a
+live one whose upstream went dark, using `symbol_directory`. **It was investigated and not built** —
+every candidate signal fails, and a wrong "dark" verdict produces the outcome this work exists to
+prevent. Full evidence: `docs/findings-delisted-symbols-confirmed-fresh.md`.
+
+- [x] `symbol_directory` rejected: the prune is a hard delete with no hysteresis (one absent run
+      deletes the row), there is no tombstone or history, `range: [0, 25_000]` truncation is silent
+      and undetectable, coverage is US stock/fund/dr only, the app reads it over HTTP with a 2s
+      timeout, a scanner outage returns 200, `asOf` is discarded and freshness is in no `/health`.
+- [x] Upstream shape rejected: FONR/ZEUS/SMLR return HTTP 404 `"No data found, symbol may be
+      delisted"` — and the bogus ticker `ZZQQXX9` returns it **byte-identically**. It means "no data
+      for this symbol", which includes the live warrants and rights Yahoo never carried. A live AAPL
+      returns one of the other empty shapes for a weekend window.
+- [x] Found that the premise breaks anyway: **CCRN returns one bar and scores `fresh`**, not
+      `fresh-unverified`. One of the three motivating symbols is outside the signal entirely.
+- [x] Shipped instead: the lake's verdict now reaches the response on `X-Market-Data-Tail-State`
+      (`lib/market-data.ts` captures it, `/api/stocks` echoes it). Nothing branches on it, no client
+      reads it. `x-market-data-refresh` and `x-candle-confirmed` are unchanged.
+- [x] Pinned the real captured payload in `stocks-upstream.test.mts`, with the bogus-ticker negative
+      beside it — the precondition the earlier design pass named and could not satisfy.
+- [x] Corrected an overstatement in the #460 write-up: the state was observable only in lake logs,
+      never from the public API. A probe of FONR could establish "not degraded" and nothing more.
+
+## Still open, in priority order
+
+- [ ] The **CCRN class**: a months-stale tail upstream keeps answering. Needs an age floor on the
+      returned bar, which collides with "a same-key restatement is legitimately fresh".
+- [ ] A better delisted signal: `market_candles.source_provider` is per-row, so "Yahoo 404s a series
+      whose stored maximum bar Yahoo itself supplied" excludes the instruments Yahoo never carried —
+      the false-positive class that sinks the naive version. Needs a design pass.
+- [ ] Latent: an Alpaca leg that throws for a delisted symbol scores `degraded`. Not firing in
+      production today (FONR returns `fresh`), and not fixable without the classifier.
+- [ ] Scanner: prune hysteresis, surface `asOf`, expose directory freshness in `/health`, detect the
+      25,000-row truncation.
+
 # 2026-09-20 — live-dark: the signal it needed was drowned in contention
 
 ## Ask
@@ -10491,7 +10528,9 @@ ruled out, arriving by a different door.
 - [x] Make a deferral outrank the empty reading when one request produces both
 - [x] Collapse `deferred` onto `fresh` on the legacy header, same as `fresh-unverified`
 - [x] Plumb `x-market-data-tail-state` into the app, failing open in both directions
-- [x] Re-emit it as `X-Candle-Tail-State` from `/api/stocks`, reported and not acted on
+- [x] Re-emit it from `/api/stocks`, reported and not acted on — superseded mid-flight by
+      #462, which shipped the same plumbing on `X-Market-Data-Tail-State`; this branch
+      dropped its duplicate and kept theirs
 - [x] Tests: lake scoring, header collapse, app parse and echo
 - [x] End-to-end through a real dev server on every branch
 - [x] Record the measurement recipe and the two design constraints for the behavioural half
@@ -10510,8 +10549,12 @@ ruled out, arriving by a different door.
   fall back to the legacy value). `parseLakeRefreshState` is untouched: it owns the legacy
   channel and its `degraded` fallback is the mixed-version guard.
 - `app/procharts/app/api/stocks/route.ts`: `tailState` carried on `CurrentStockRefreshResult` and
-  emitted as `X-Candle-Tail-State` on refreshed responses. Deliberately additive — no existing
-  header changed value, no branch changed behaviour.
+  emitted on a response header. **Superseded before this branch merged:** #462 landed the same
+  app-side plumbing on `X-Market-Data-Tail-State`, so the merge took theirs wholesale and dropped
+  this branch's duplicate. Their passthrough is the better of the two — mine parsed against a
+  typed allowlist, which this branch's own new `deferred` token would have forced me to widen,
+  while an unvalidated echo carries it for free. What survives here is the lake-side split, which
+  #462 does not touch.
 - The `live tail refresh obtained no bars` warning needed no change. It sits on the real fetch
   path, so after the split it covers exactly `fresh-unverified` instead of undercounting a token
   that meant two things.

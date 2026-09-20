@@ -46,22 +46,20 @@ export interface LakeCandlesRequest {
 
 export type LakeRefreshState = 'not-requested' | 'fresh' | 'degraded';
 
-/**
- * What the lake's live tail leg actually did, before it is collapsed onto the three-token
- * `LakeRefreshState` the app has always spoken.
- *
- * `fresh-unverified` is the only value that carries information the legacy token cannot:
- * upstream answered and held no bars. `deferred` means this read did no upstream work
- * because a concurrent one owned the tail-refresh claim -- routine for a charted symbol,
- * since the claim bucket and the SSE relay's poll share a ten-second period -- and is not
- * evidence about the tail either way.
- */
-export type LakeTailState = LakeRefreshState | 'fresh-unverified' | 'deferred';
-
 export interface LakeCandlesResult {
   candles: unknown[];
   refresh: LakeRefreshState;
-  tailState: LakeTailState;
+  /**
+   * The lake's own verdict, verbatim and uninterpreted.
+   *
+   * `refresh` is a closed three-token union the lake collapses newer states onto, so that an
+   * app image which predates them cannot mistake one for a failure. That collapse is what keeps
+   * a mixed-version rollout safe, and it is also what makes the newer states invisible: a
+   * `fresh-unverified` tail -- a live refresh that obtained no bars at all -- is indistinguishable
+   * from a genuine one on `refresh` alone. This carries the distinction for diagnosis without
+   * giving it any authority. Nothing branches on it; it is echoed to the response and no further.
+   */
+  tailState: string | null;
 }
 
 export type LakeCandleTuple = [number, number, number, number, number, number];
@@ -212,22 +210,6 @@ export const isLakeCandleBatchResultForRequest = (
       series.symbol === request.symbols[index] && series.candles.length <= request.limit,
   );
 
-/**
- * Fails OPEN in both directions, which is what makes the two images independently
- * deployable: a missing header is an older lake, an unrecognised token is a newer one, and
- * both fall back to the legacy value rather than to `degraded`. Coercing here would brand a
- * delisted symbol's complete series stale for as long as the two images disagree -- the
- * exact failure the lake's own collapse exists to prevent.
- */
-const parseLakeTailState = (value: string | null, refresh: LakeRefreshState): LakeTailState =>
-  value === 'fresh' ||
-  value === 'degraded' ||
-  value === 'not-requested' ||
-  value === 'fresh-unverified' ||
-  value === 'deferred'
-    ? value
-    : refresh;
-
 const parseLakeRefreshState = (
   value: string | null,
   refreshRequested: boolean,
@@ -264,14 +246,15 @@ export const fetchLakeCandlesResult = async (
     const payload: unknown = await response.json();
     request.signal?.throwIfAborted();
     if (!Array.isArray(payload)) return null;
-    const refresh = parseLakeRefreshState(
-      response.headers.get('x-market-data-refresh'),
-      request.refreshTail === true,
-    );
     return {
       candles: payload,
-      refresh,
-      tailState: parseLakeTailState(response.headers.get('x-market-data-tail-state'), refresh),
+      refresh: parseLakeRefreshState(
+        response.headers.get('x-market-data-refresh'),
+        request.refreshTail === true,
+      ),
+      // Deliberately unvalidated: an allowlist here would have to be widened in lockstep with
+      // the lake, which is the coupling `refresh` already pays for. Absent on an older lake.
+      tailState: response.headers.get('x-market-data-tail-state'),
     };
   } catch {
     request.signal?.throwIfAborted();

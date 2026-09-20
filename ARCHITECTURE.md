@@ -2087,13 +2087,11 @@ reason to bypass the canonical lake.
   complete authoritative series). `x-market-data-refresh` collapses both
   `fresh-unverified` and `deferred` onto `fresh` because the application is a
   separately deployed image that coerces unrecognized tokens to `degraded`; the
-  precise state travels on `x-market-data-tail-state`. The app parses that header
-  failing open in both directions -- a missing one is an older lake, an
-  unrecognized one a newer lake, and both fall back to the legacy value -- and
-  re-emits it as `X-Candle-Tail-State` from `/api/stocks`. It is reported and not
-  yet acted on: no threshold can be chosen until production shows how often a
-  genuinely dark upstream occurs, which was unmeasurable while contention shared
-  the token. Separating a delisted symbol from one whose upstream went dark then
+  precise state travels on `x-market-data-tail-state`. The app echoes that header
+  verbatim and uninterpreted on `X-Market-Data-Tail-State` from `/api/stocks`,
+  and omits it when an older lake sends none. It is reported and not acted on:
+  until the split above, a reading of it would have counted ordinary contention
+  as a dark upstream. Separating a delisted symbol from one whose upstream went dark then
   needs `symbol_directory`, which the lake does not hold; see
   docs/findings-delisted-symbols-confirmed-fresh.md.
   Transient connection, response-body, 429, and 5xx failures make up to three

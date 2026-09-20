@@ -1143,41 +1143,67 @@ test('failed cold repair retains its degraded preview without inventing a zero c
   }
 });
 
-test('the lake tail state is reported without being acted on', async () => {
-  // `x-market-data-refresh` collapses `fresh-unverified` and `deferred` onto `fresh` so an
-  // older app cannot coerce them to `degraded`. That collapse is also why the app cannot see
-  // a dark upstream at all today -- this header is the channel that makes it observable,
-  // ahead of any decision about what to do with it.
-  requestedUrls.length = 0;
+test('the lake tail verdict reaches the response without being interpreted', async () => {
+  // `x-market-data-refresh` is a closed three-token vocabulary the lake collapses its newer
+  // verdicts onto, so a tail refresh that obtained no bars is reported as `fresh` there and is
+  // indistinguishable from a real one. This is the only place that distinction survives.
   lakeStatus = 200;
-  const bar = [[1_787_319_000_000, 597, 597, 515, 559, 448_400]];
-  const cases = [
-    { tailState: 'fresh-unverified', expected: 'fresh-unverified' },
-    { tailState: 'deferred', expected: 'deferred' },
-    // A token this image does not know is a NEWER lake, and an absent one is an older lake.
-    // Both fall back to the legacy value rather than to `degraded`.
-    { tailState: 'invented-later', expected: 'fresh' },
-    { tailState: null, expected: 'fresh' },
-  ];
-  for (const [index, { tailState, expected }] of cases.entries()) {
-    pendingLakeResponse = Promise.resolve(
-      new Response(JSON.stringify(bar), {
-        headers: {
-          'x-market-data-refresh': 'fresh',
-          ...(tailState === null ? {} : { 'x-market-data-tail-state': tailState }),
-        },
-        status: 200,
-      }),
-    );
-    const response = await GET(
-      new Request(`https://app.example.test/api/stocks?symbol=TAIL${index}&interval=1d&limit=100`),
-    );
-    assert.equal(response.status, 200);
-    assert.equal(response.headers.get('x-candle-tail-state'), expected);
-    // Reported only: every case still answers with the same authority it always did.
-    assert.equal(response.headers.get('x-market-data-refresh'), 'fresh');
-    assert.equal(response.headers.get('x-candle-confirmed'), 'true');
-    assert.deepEqual(await response.json(), bar);
-    await new Promise((resolve) => setImmediate(resolve));
-  }
+  pendingLakeResponse = Promise.resolve(
+    new Response(JSON.stringify(lakeCandles), {
+      headers: {
+        'x-market-data-refresh': 'fresh',
+        'x-market-data-tail-state': 'fresh-unverified',
+      },
+      status: 200,
+    }),
+  );
+
+  const unverified = await GET(
+    new Request('https://app.test/api/stocks?symbol=FONR&interval=1d&limit=1'),
+  );
+  assert.equal(unverified.status, 200);
+  assert.equal(unverified.headers.get('x-market-data-tail-state'), 'fresh-unverified');
+  // The collapsed token, and the authority it carries, are deliberately unchanged: a delisted
+  // symbol's stored series is complete, so it stays confirmed.
+  assert.equal(unverified.headers.get('x-market-data-refresh'), 'fresh');
+  assert.equal(unverified.headers.get('x-candle-confirmed'), 'true');
+});
+
+test('an older lake that sends no tail verdict simply omits the header', async () => {
+  lakeStatus = 200;
+  const response = await GET(
+    new Request('https://app.test/api/stocks?symbol=MSFT&interval=1d&limit=1'),
+  );
+  assert.equal(response.status, 200);
+  // Absent, not guessed at: the header is echoed or it is not there. No default is invented,
+  // because a missing verdict is exactly the mixed-version case and inventing one would give
+  // the collapse something to disagree with.
+  assert.equal(response.headers.get('x-market-data-tail-state'), null);
+});
+
+test('a deferred tail is reported as itself, not as an unverified one', async () => {
+  // The verdict above is only worth echoing because it now means one thing. `deferred` is the
+  // read that did no upstream work at all, because a concurrent one held the tail-refresh
+  // claim -- routine for a charted symbol, since the claim bucket and the SSE relay's poll
+  // share a ten-second period. While it shared `fresh-unverified`'s token, an operator reading
+  // that header would have counted ordinary contention as a dark upstream.
+  lakeStatus = 200;
+  pendingLakeResponse = Promise.resolve(
+    new Response(JSON.stringify(lakeCandles), {
+      headers: {
+        'x-market-data-refresh': 'fresh',
+        'x-market-data-tail-state': 'deferred',
+      },
+      status: 200,
+    }),
+  );
+
+  const deferred = await GET(
+    new Request('https://app.test/api/stocks?symbol=DEFER&interval=1d&limit=1'),
+  );
+  assert.equal(deferred.status, 200);
+  assert.equal(deferred.headers.get('x-market-data-tail-state'), 'deferred');
+  // Echoed uninterpreted, like every other verdict: the app gains no new authority from it.
+  assert.equal(deferred.headers.get('x-market-data-refresh'), 'fresh');
+  assert.equal(deferred.headers.get('x-candle-confirmed'), 'true');
 });

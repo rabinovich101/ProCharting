@@ -164,48 +164,116 @@ symbol stale for as long as the two images disagree. Both deploy orderings are s
 
 Nothing under `app/procharts` changed. The browser contract is deliberately frozen.
 
-## The prerequisite, found while starting the follow-up (2026-09-20)
+## Separating delisted from upstream-dark: evaluated and rejected (2026-09-19)
 
-**`fresh-unverified` could not carry the live-dark signal as shipped, because two unrelated things
-scored it and the wrong one dominated.** Besides "upstream answered and held no bars", the token
-also covered a read that did no upstream work at all: one that lost the per-bucket tail-refresh
-claim (`gapfill.ts`, the `tailClaimToken === null` return) or found the bucket recently completed.
-Neither touches `tailRows`, so both fell through to the same verdict — pinned by the repo's own
-test, *"a live tail that loses its claim is fresh-unverified, not fresh"*.
+The follow-up above proposed using `symbol_directory` to tell a delisted symbol from a live one
+whose upstream went dark. **That was investigated and is not sound.** Every candidate signal was
+measured against real payloads and real code; all of them fail, and the cost of failing is
+asymmetric -- a wrong "dark" verdict on a delisted symbol produces permanent `Feed degraded`,
+silently disabled alerts and a loading skeleton on every symbol switch, which is the outcome this
+work exists to prevent.
 
-That is not a rare collision. `config.tailRefreshBucketMs` is capped at 10s and
-`STOCK_STREAM_POLL_MS` is 10s, so for **any charted symbol** an ordinary `/api/stocks` read
-routinely coincides with the relay and loses the claim. Acting on `fresh-unverified` in that state
-would have parked alerts and marked panes unconfirmed for perfectly healthy symbols, constantly —
-the regression this document already forbids, arriving by a different door.
+### `symbol_directory` absence is not evidence of delisting
 
-Shipped instead: a fourth token, `deferred`, for "this request did no upstream work because a
-concurrent one owns the claim". `fresh-unverified` now means only what it says. A deferral outranks
-the empty reading when one request produces both, so the actionable token is only ever claimed on
-direct evidence. `server.ts` collapses `deferred` onto `fresh` alongside `fresh-unverified`, for the
-same mixed-version reason and with the same test. The `live tail refresh obtained no bars` warning
-needed no change: it sits on the real fetch path, so after the split it covers exactly
-`fresh-unverified` rather than undercounting a token that meant two things.
+- The prune is a **hard delete with no hysteresis**: `delete from public.symbol_directory where
+  source_version <> $1 or fetched_at < $2` (`services/scanner/src/db.ts:817`). A ticker missing
+  from **one** successful payload is deleted in that same run. There is no grace period and no
+  N-consecutive-runs confirmation. The only guard is global (`minPruneRows`, default 5,000), which
+  protects the table, not a symbol.
+- There is **no tombstone and no history**: the table has no `delisted_at` or `last_seen_at`
+  (`infra/supabase/migrations/022_symbol_directory.sql`), and `symbol_directory_runs` stores counts
+  only. It can answer "was this ticker in the most recent successful refresh" and nothing else --
+  not "when did it stop" or "for how many runs".
+- The scan is `range: [0, 25_000]` sorted by market cap descending
+  (`services/scanner/src/tradingview.ts:306`), and `totalCount` is read nowhere. A universe that
+  grows past 25,000 **silently truncates its smallest-cap tail, and the prune then deletes exactly
+  those rows.**
+- Coverage is US-only, `type in (stock, fund, dr)`, with a ticker-shape guard that drops anything
+  containing `/`, `+`, `$`, a space or lowercase. Crypto, forex, commodities, bonds, international
+  listings, warrants, rights and units are all legitimately absent.
+- The app reads it over HTTP with a 2s timeout, and a scanner outage is invisible to the caller --
+  the request still returns 200 with Yahoo results. `asOf` is returned by the scanner and then
+  discarded, so the app cannot tell whether the directory is 6 hours or 6 weeks stale, and
+  directory freshness appears in no `/health`.
 
-The app now reads `x-market-data-tail-state` — failing open in both directions, a missing header
-being an older lake and an unrecognized token a newer one, both falling back to the legacy value
-rather than to `degraded` — and re-emits it as `X-Candle-Tail-State` from `/api/stocks`. Reported,
-not acted on.
+### Upstream's own message is not an assertion of delisting
 
-## Open follow-up
+Captured live 2026-09-19 from `query1.finance.yahoo.com/v8/finance/chart`, `interval=1d`:
 
-The lake still cannot tell a delisted symbol from a live one whose upstream went transiently dark;
-after the split both score `fresh-unverified`. For the live-dark case the stale rows are still persisted as canonical,
-still drive alerts, and still advance `confirmedAt` -- that half of the defect is open.
+    FONR, ZEUS, SMLR  ->  HTTP 404
+    {"chart":{"result":null,
+              "error":{"code":"Not Found","description":"No data found, symbol may be delisted"}}}
 
-The only signal that separates the two is `symbol_directory`, which lives in the app, not the lake
-(TradingView `america/scan` returns `totalCount: 0` for all three of these tickers). That makes the
-follow-up an app-side change: directory-absent means delisted and stays confirmed; directory-present
-but unproven means dark and should not claim live authority. `x-market-data-tail-state` and the new
-`[market-data] live tail refresh obtained no bars` warning are the instruments that will show how
-often the dark case actually happens before anyone designs for it. Both only became trustworthy
-with the split above; until then the header reported contention as darkness. The prevalence split
-is one statement, since both services share the database:
+The bogus ticker `ZZQQXX9` returns that body **byte-identically**. Yahoo is saying "I have no data
+for this symbol", which covers delisted, never-listed, renamed -- and the warrants and rights
+`scripts/audit-tail-freshness.sh` already documents Yahoo as never carrying, which are **live
+instruments**. Classifying on it would brand those stale. The other two empty shapes carry no
+assertion at all, and one of them is what a fully live AAPL returns for a weekend-only window.
+That payload is now pinned, with the bogus-ticker negative beside it, in
+`services/market-data/tests/stocks-upstream.test.mts`.
+
+### The premise itself does not hold for CCRN
+
+CCRN returns **one bar** today and scores `fresh`, not `fresh-unverified`. Upstream keeps answering
+it with a frozen quote row. So "delisted implies an empty tail" is false for one of the three
+symbols that motivated this work, and any classifier built around emptiness misses that class
+entirely. **This is a real gap in the shipped fix**, not a limitation of the rejected design.
+
+### What shipped instead
+
+The lake's verdict now reaches the response. `x-market-data-refresh` still collapses
+`fresh-unverified` onto `fresh` for the mixed-version contract, and the true state is echoed
+verbatim on **`X-Market-Data-Tail-State`** by `/api/stocks`. Nothing branches on it and no client
+reads it; it exists so the distinction is measurable from outside the cluster. Before this, the
+state was visible only in the lake's own logs -- the earlier claim that it was "observable in
+production" was an overstatement, since a public probe of FONR could only establish "not degraded".
+
+### Still open, in priority order
+
+1. **The CCRN class**: a months-stale tail that upstream keeps answering. Catching it needs an age
+   floor on the returned bar, which collides with the rule that a same-key restatement is
+   legitimately fresh -- CCRN's returned row *is* the stored maximum key.
+   `AUDIT_MAX_AGE_DAYS=5` in `scripts/audit-tail-freshness.sh` is precedent for a fixed floor.
+2. **A better delisted signal than bare "Not Found"**: `market_candles.source_provider` is stored
+   per row (`infra/supabase/migrations/017_market_candle_provenance.sql`), so *"Yahoo 404s a series
+   whose stored maximum bar Yahoo itself supplied"* is a materially stronger statement than "Yahoo
+   404s this ticker" -- it excludes every instrument Yahoo never carried, which is the false-positive
+   class that sinks the naive version. Needs a design pass; do not ship it on intuition.
+3. **Latent, not live**: in a deployment with Alpaca credentials, an Alpaca leg that *throws* for a
+   delisted symbol sets `providerLegRejected` and the result is scored `degraded`, i.e. the
+   forbidden outcome. Production currently returns `fresh` for FONR, so this is not firing today,
+   and it cannot be exempted without the classifier that does not exist.
+4. **Directory hardening** (scanner work): prune hysteresis, surface `asOf` to callers, expose
+   directory freshness in `/health`, and detect the 25,000-row truncation.
+
+## The instrument above needed one more split to be trustworthy (2026-09-20)
+
+`X-Market-Data-Tail-State` exists so the dark-upstream case is measurable. As first shipped it
+could not be: **`fresh-unverified` had two producers, and the wrong one dominated.**
+
+Besides "upstream answered and held no bars", the verdict also covered a read that did no upstream
+work at all -- `gapfill.ts` returns early when the per-bucket tail-refresh claim is already held
+(`tailClaimToken === null`), and when the bucket was recently completed. Neither path touches
+`tailRows`, so both fell through to the same verdict. The repo's own test pinned it as intended:
+*"a live tail that loses its claim is fresh-unverified, not fresh"*.
+
+That collision is the normal case, not a rare one. `config.tailRefreshBucketMs` is hard-capped at
+10s and `STOCK_STREAM_POLL_MS` is 10s -- two constants configured independently in different
+services and equal by coincidence -- so for **any charted symbol** an ordinary `/api/stocks` read
+routinely coincides with the relay and loses the claim. An operator reading the new header would
+have counted that contention as darkness, and anything built on the reading would have inherited
+the error.
+
+Shipped: a fourth token, `deferred`, for "no upstream work, a concurrent request owns the claim".
+`fresh-unverified` now means only what it says. A deferral **outranks** the empty reading when one
+request produces both, so the actionable verdict is only ever claimed on direct evidence.
+`server.ts` collapses `deferred` onto `fresh` alongside `fresh-unverified`, for the same
+mixed-version reason and pinned by the same shape of test. The `live tail refresh obtained no bars`
+warning needed no change -- it sits on the real fetch path, so it now covers exactly
+`fresh-unverified` instead of undercounting a token that meant two things.
+
+With the verdict separated, the prevalence split is one statement, since both services share the
+database:
 
     select (d.symbol is not null) as in_directory, count(*)
       from public.market_fetch_windows w
@@ -215,14 +283,5 @@ is one statement, since both services share the database:
        and w.bars = 0 and w.fetched_at > 'epoch'
      group by 1;
 
-`in_directory = false` is the delisted population, which must stay confirmed. `in_directory = true`
-is the dark population — the number the rest of this follow-up turns on. Take it twice, hours
-apart, so a symbol that moves out of `bars = 0` is seen as transient.
-
-Two design constraints already established for whoever picks this up. The presence probe cannot be
-`fetchSymbolClassification`: `selectSymbolClassification` filters
-`and (sector is not null or industry is not null)`, and identity refreshes on a 6h cadence against
-classification's 48h, so a listed-but-unclassified symbol reads as absent. And the failure
-asymmetry runs one way — a false "absent" costs nothing because it is today's behaviour, while a
-false "present" is exactly the regression above — so every ambiguity (scanner down, cache cold,
-row staler than ~2x the identity cadence) must resolve to absent.
+The join is for splitting a population to count it, not for deciding a verdict -- the section above
+rules that out -- and it inherits every caveat listed there about what directory absence means.
