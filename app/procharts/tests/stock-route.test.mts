@@ -1206,8 +1206,15 @@ test('a tail refresh that obtained no bars keeps the confirmation it did not mak
   const seeded = await GET(new Request(url));
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(seeded.headers.get('x-candle-confirmed'), 'true');
-  const confirmedAt = Number(seeded.headers.get('x-candle-confirmed-at-ms'));
-  assert.ok(confirmedAt > 0, 'the seeding refresh must confirm the series');
+  // Read the seed from the STORE, not from its response header. The route stamps the header
+  // when it answers and the store stamps its own row during the write that follows, so the
+  // two are separate `Date.now()` calls that differ by a millisecond often enough to flake.
+  // The follow-up reports the stored value, so that is what it has to be compared against.
+  const seededSnapshot = await stockCandleSnapshotStore.get(
+    createStockCandleSnapshotIdentity({ venue: 'stocks', symbol: 'TAILSTAMP', interval: '1d' }),
+  );
+  assert.ok(seededSnapshot?.confirmedAt != null, 'the seeding refresh must confirm the series');
+  const confirmedAt = seededSnapshot.confirmedAt;
 
   // Past the 30s immediacy gate, so the follow-up re-reads the lake rather than being
   // answered from the snapshot outright.

@@ -10551,3 +10551,9 @@ proven breaks 9 in stock-route.
 The relay site nearly shipped untested in the first attempt, and stock-stream-route stayed green
 under the mutation until a test for it existed. Worth remembering that a lever with no test looks
 exactly like a lever that works.
+
+One flake found and fixed by running the suite 12 times rather than once: the confirmation test
+seeded from the response header, but the route stamps that header when it answers while the store
+stamps its own row during the write that follows. Two `Date.now()` calls, 1ms apart often enough
+to fail 1 run in 12. It now reads the seed from the store, which is what the follow-up reports.
+15/15 and 10/10 clean since.
