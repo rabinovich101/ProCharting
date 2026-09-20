@@ -1,0 +1,467 @@
+import {
+  logFetchWindow,
+  selectRangeCandles,
+  updateIngestionState,
+  upsertCandlesDetailed,
+  upsertCandlesInTransactionDetailed,
+  type CandleUpsertResult,
+  type Db,
+  type DbQueryExecutor,
+} from '../../market-data/src/db.ts';
+import {
+  canonicalPeriodOpen,
+  INTERVAL_MS,
+  type Interval,
+} from '../../market-data/src/intervals.ts';
+import { settledCandleBatchEndTime } from '../../market-data/src/candle-batch-settlement.ts';
+import {
+  clampStockHistoryStart,
+  fetchStockCandlesForPersistence,
+  YAHOO_MAX_REQUEST_SPAN_MS,
+  type StockCandleFetchResult,
+} from '../../market-data/src/upstream/stocks.ts';
+import {
+  dedupeAndSort,
+  validateCandle,
+  venueAllowsNonPositivePrices,
+  type Candle,
+  type SourcedCandle,
+  type Venue,
+} from '../../market-data/src/types.ts';
+
+const DAY_MS = 86_400_000;
+const AUDIT_HISTORY_BARS = 512;
+const AUDIT_FETCH_LIMIT = 10_000;
+const AUDIT_SAMPLE_LIMIT = 20;
+
+export interface CandleAuditJob {
+  venue: Venue;
+  symbol: string;
+  interval: Interval;
+  mode: 'tail' | 'history';
+  cursor: number | null;
+}
+
+export interface CandleAuditOptions {
+  now: number;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}
+
+export interface CandleAuditWindow {
+  start: number;
+  end: number;
+  nextCursor: number | null;
+  retentionStart: number;
+}
+
+export interface CandleAuditResult {
+  status: 'healthy' | 'repaired' | 'unavailable' | 'unresolved';
+  checked: number;
+  missing: number;
+  changed: number;
+  remaining: number;
+  nextCursor: number | null;
+  details: Record<string, unknown>;
+}
+
+export interface CandleAuditIo {
+  fetch: typeof fetchStockCandlesForPersistence;
+  read: typeof selectRangeCandles;
+  upsert: typeof upsertCandlesDetailed;
+  captureRevision?: typeof captureCandleAuditRevision;
+  persistAndRead?: typeof persistAuditedCandles;
+  recordCoverage?: (
+    db: Db,
+    job: CandleAuditJob,
+    batch: StockCandleFetchResult,
+    candles: readonly SourcedCandle[],
+  ) => Promise<void>;
+}
+
+export type CandleAuditPersistence =
+  | { status: 'saved'; initial: Candle[]; final: Candle[]; persisted: CandleUpsertResult }
+  | { status: 'concurrent-change' };
+
+/** Capture before provider IO so a delayed response cannot overwrite a newer ingestion. */
+export const captureCandleAuditRevision = async (
+  db: DbQueryExecutor,
+  job: CandleAuditJob,
+): Promise<string> => {
+  const result = await db.query<{ revision: string }>(
+    `select revision::text from public.market_series_revisions
+     where venue = $1 and symbol = $2 and interval = $3`,
+    [job.venue, job.symbol, job.interval],
+  );
+  return result.rows[0]?.revision ?? '0';
+};
+
+/**
+ * The series revision trigger participates in this serializable transaction. A
+ * concurrent writer either changes the observed revision or causes serialization
+ * failure, rolling back the entire canonical write, including moved period keys.
+ * No transaction or lock is held while fetching from a provider.
+ */
+export const persistAuditedCandles = async (
+  db: Pick<Db, 'connect'>,
+  job: CandleAuditJob,
+  window: CandleAuditWindow,
+  candles: readonly SourcedCandle[],
+  expectedRevision: string,
+  signal?: AbortSignal,
+): Promise<CandleAuditPersistence> => {
+  const client = await db.connect();
+  let discardClient = false;
+  try {
+    signal?.throwIfAborted();
+    await client.query('begin isolation level serializable');
+    await client.query("set local lock_timeout = '5s'; set local statement_timeout = '15s'");
+    if ((await captureCandleAuditRevision(client, job)) !== expectedRevision) {
+      await client.query('rollback');
+      return { status: 'concurrent-change' };
+    }
+    const initial = await selectRangeCandles(
+      client,
+      job.venue,
+      job.symbol,
+      job.interval,
+      window.start,
+      window.end,
+    );
+    signal?.throwIfAborted();
+    const persisted = await upsertCandlesInTransactionDetailed(
+      client,
+      job.venue,
+      job.symbol,
+      job.interval,
+      candles,
+    );
+    const final = await selectRangeCandles(
+      client,
+      job.venue,
+      job.symbol,
+      job.interval,
+      window.start,
+      window.end,
+    );
+    signal?.throwIfAborted();
+    await client.query('commit');
+    return { status: 'saved', initial, final, persisted };
+  } catch (error) {
+    try {
+      await client.query('rollback');
+    } catch {
+      discardClient = true;
+    }
+    signal?.throwIfAborted();
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error.code === '40001' || error.code === '40P01')
+    ) {
+      return { status: 'concurrent-change' };
+    }
+    throw error;
+  } finally {
+    client.release(discardClient);
+  }
+};
+
+/** Window sizes limit both provider work and memory, including 24-hour FX sessions. */
+export const planCandleAuditWindow = (job: CandleAuditJob, now: number): CandleAuditWindow => {
+  if (!Number.isSafeInteger(now) || now <= 0) throw new Error('Invalid audit observation time.');
+  if (job.cursor !== null && (!Number.isSafeInteger(job.cursor) || job.cursor <= 0)) {
+    throw new Error('Invalid candle audit cursor.');
+  }
+  const retentionStart = Math.max(1, clampStockHistoryStart(job.symbol, job.interval, 1, now));
+  const intervalMs = INTERVAL_MS[job.interval];
+  const calendarPadding =
+    job.interval === '1d' ? 1.6 : job.interval === '1w' || job.interval === '1M' ? 1.1 : 6;
+  const requestedSpan =
+    job.mode === 'tail'
+      ? Math.max(8 * DAY_MS, 4 * intervalMs)
+      : Math.ceil(AUDIT_HISTORY_BARS * intervalMs * calendarPadding);
+  // Yahoo's one-minute request limit applies even when SIP is also configured:
+  // a provider fallback must remain a valid, bounded request.
+  const span = Math.min(
+    requestedSpan,
+    (AUDIT_FETCH_LIMIT - 1) * intervalMs,
+    YAHOO_MAX_REQUEST_SPAN_MS[job.interval] ?? Number.MAX_SAFE_INTEGER,
+  );
+  const cursor = job.mode === 'history' ? job.cursor : null;
+  const end = cursor !== null && cursor >= retentionStart ? Math.min(cursor, now) : now;
+  const start = Math.max(retentionStart, end - span);
+  return {
+    start,
+    end,
+    nextCursor: job.mode === 'history' && start > retentionStart ? start - 1 : null,
+    retentionStart,
+  };
+};
+
+const hasSameCandleValues = (left: Candle, right: Candle): boolean =>
+  left.open === right.open &&
+  left.high === right.high &&
+  left.low === right.low &&
+  left.close === right.close &&
+  left.volume === right.volume;
+
+const compareCandles = (
+  expected: readonly Candle[],
+  stored: readonly Candle[],
+): {
+  missing: number[];
+  revised: number[];
+  remaining: number;
+} => {
+  const storedByTime = new Map(stored.map((candle) => [candle.time, candle]));
+  const missing: number[] = [];
+  const revised: number[] = [];
+  for (const candle of expected) {
+    const persisted = storedByTime.get(candle.time);
+    if (!persisted) missing.push(candle.time);
+    else if (!hasSameCandleValues(candle, persisted)) revised.push(candle.time);
+  }
+  return { missing, revised, remaining: missing.length + revised.length };
+};
+
+export const defaultCandleAuditIo: CandleAuditIo = {
+  fetch: fetchStockCandlesForPersistence,
+  read: selectRangeCandles,
+  upsert: upsertCandlesDetailed,
+  captureRevision: captureCandleAuditRevision,
+  persistAndRead: persistAuditedCandles,
+  recordCoverage: async (db, job, batch, candles) => {
+    await updateIngestionState(
+      db,
+      job.venue,
+      job.symbol,
+      job.interval,
+      candles[0].time,
+      candles[candles.length - 1].time,
+      batch.coverageStart,
+      batch.coverageEnd,
+      INTERVAL_MS[job.interval],
+    );
+    await Promise.all(
+      batch.providers.map((provider) =>
+        logFetchWindow(
+          db,
+          job.venue,
+          job.symbol,
+          job.interval,
+          provider,
+          batch.coverageStart,
+          batch.coverageEnd,
+          candles.length,
+        ),
+      ),
+    );
+  },
+};
+
+/**
+ * Compares actual provider candles with canonical storage, repairs through the
+ * ordinary provenance/settlement path, then proves each repair by reading again.
+ * Only explicit provider coverage can verify empty history. Absent timestamps
+ * are not invented from a calendar grid, and provider absence never deletes rows.
+ */
+export const auditCandleSeries = async (
+  db: Db,
+  job: CandleAuditJob,
+  options: CandleAuditOptions,
+  io: CandleAuditIo = defaultCandleAuditIo,
+): Promise<CandleAuditResult> => {
+  if (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0) {
+    throw new Error('Invalid candle audit timeout.');
+  }
+  options.signal?.throwIfAborted();
+  const window = planCandleAuditWindow(job, options.now);
+  if ((io.captureRevision === undefined) !== (io.persistAndRead === undefined)) {
+    throw new Error('Candle audit persistence requires revision capture and transactional writes.');
+  }
+  const expectedRevision = await io.captureRevision?.(db, job);
+  const details: Record<string, unknown> = {
+    start: window.start,
+    end: window.end,
+    retentionStart: window.retentionStart,
+    historyCycleCompleted: job.mode === 'history' && window.nextCursor === null,
+  };
+  const base = { checked: 0, missing: 0, changed: 0, remaining: 0, nextCursor: window.nextCursor };
+  let batch: StockCandleFetchResult;
+  try {
+    const deadline = AbortSignal.timeout(options.timeoutMs);
+    const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+    batch = await io.fetch(
+      job.symbol,
+      job.interval,
+      window.start,
+      window.end,
+      AUDIT_FETCH_LIMIT,
+      options.timeoutMs,
+      signal,
+    );
+    signal.throwIfAborted();
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    return {
+      ...base,
+      status: 'unavailable',
+      // Retry the failed historical window; a transport failure is not an audit.
+      nextCursor: job.cursor,
+      details: {
+        ...details,
+        historyCycleCompleted: false,
+        reason: 'provider-error',
+        errorCategory:
+          error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
+            ? 'timeout'
+            : 'request-failed',
+      },
+    };
+  }
+  options.signal?.throwIfAborted();
+  const inRange = batch.candles.filter(
+    (candle) => candle.time >= window.start && candle.time <= window.end,
+  );
+  const valid = inRange.filter(
+    (candle) =>
+      validateCandle(candle, {
+        allowNonPositivePrices: venueAllowsNonPositivePrices(job.venue),
+      }) === null,
+  );
+  const candles = dedupeAndSort(valid);
+  Object.assign(details, {
+    providers: batch.providers,
+    providerCoverageStart: batch.coverageStart,
+    providerCoverageEnd: batch.coverageEnd,
+    providerDegraded: batch.degraded,
+    invalid: inRange.length - valid.length,
+  });
+  const incompleteCoverage =
+    !Number.isFinite(batch.coverageStart) ||
+    !Number.isFinite(batch.coverageEnd) ||
+    batch.coverageStart > window.start ||
+    batch.coverageEnd < window.end;
+  details.incompleteCoverage = incompleteCoverage;
+  if (candles.length === 0) {
+    if (
+      job.mode === 'history' &&
+      batch.candles.length === 0 &&
+      !batch.degraded &&
+      !incompleteCoverage
+    ) {
+      const stored = await io.read(
+        db,
+        job.venue,
+        job.symbol,
+        job.interval,
+        window.start,
+        window.end,
+      );
+      if (stored.length === 0) {
+        return {
+          ...base,
+          status: 'healthy',
+          details: { ...details, providerEmpty: true, reason: 'verified-empty-history' },
+        };
+      }
+      return {
+        ...base,
+        status: 'unresolved',
+        nextCursor: job.cursor,
+        details: {
+          ...details,
+          historyCycleCompleted: false,
+          providerEmpty: true,
+          reason: 'provider-empty-for-stored-history',
+          storedCount: stored.length,
+        },
+      };
+    }
+    return {
+      ...base,
+      status: 'unavailable',
+      nextCursor: job.cursor,
+      details: { ...details, historyCycleCompleted: false, reason: 'no-provider-candles' },
+    };
+  }
+  let initial: Candle[];
+  let final: Candle[];
+  let persisted: CandleUpsertResult;
+  if (io.persistAndRead && expectedRevision !== undefined) {
+    const reconciliation = await io.persistAndRead(
+      db,
+      job,
+      window,
+      candles,
+      expectedRevision,
+      options.signal,
+    );
+    if (reconciliation.status === 'concurrent-change') {
+      return {
+        ...base,
+        status: 'unresolved',
+        checked: candles.length,
+        nextCursor: job.cursor,
+        details: { ...details, historyCycleCompleted: false, reason: 'concurrent-change' },
+      };
+    }
+    ({ initial, final, persisted } = reconciliation);
+  } else {
+    initial = await io.read(db, job.venue, job.symbol, job.interval, window.start, window.end);
+    options.signal?.throwIfAborted();
+    persisted = await io.upsert(db, job.venue, job.symbol, job.interval, candles);
+    final = await io.read(db, job.venue, job.symbol, job.interval, window.start, window.end);
+  }
+  const before = compareCandles(candles, initial);
+  const settledThrough =
+    job.venue === 'stocks' || job.venue === 'indices'
+      ? settledCandleBatchEndTime(job.interval, options.now, options.now)
+      : options.now - INTERVAL_MS[job.interval];
+  const revisedTimes = new Set(before.revised);
+  const expectedLiveUpdates =
+    job.mode === 'tail'
+      ? candles.filter(
+          (candle) =>
+            candle.sourceProvider === 'yahoo' &&
+            (job.venue !== 'stocks' &&
+            job.venue !== 'indices' &&
+            (job.interval === '1w' || job.interval === '1M')
+              ? canonicalPeriodOpen(candle.time, job.interval) ===
+                canonicalPeriodOpen(options.now, job.interval)
+              : candle.time > settledThrough) &&
+            revisedTimes.has(candle.time),
+        ).length
+      : 0;
+  const defectCount = before.remaining - expectedLiveUpdates;
+  const after = compareCandles(candles, final);
+  const isUnresolved =
+    after.remaining > 0 || batch.degraded || valid.length !== inRange.length || incompleteCoverage;
+  if (!isUnresolved) await io.recordCoverage?.(db, job, batch, candles);
+  return {
+    status: isUnresolved ? 'unresolved' : defectCount > 0 ? 'repaired' : 'healthy',
+    checked: candles.length,
+    missing: before.missing.length,
+    changed: persisted.changed,
+    remaining: after.remaining,
+    nextCursor: isUnresolved ? job.cursor : window.nextCursor,
+    details: {
+      ...details,
+      historyCycleCompleted: !isUnresolved && job.mode === 'history' && window.nextCursor === null,
+      revised: before.revised.length,
+      expectedLiveUpdates,
+      defectCount,
+      rejected: persisted.rejected,
+      incompleteCoverage,
+      missingTimes: before.missing.slice(0, AUDIT_SAMPLE_LIMIT),
+      revisedTimes: before.revised.slice(0, AUDIT_SAMPLE_LIMIT),
+      unresolvedTimes: [...after.missing, ...after.revised].slice(0, AUDIT_SAMPLE_LIMIT),
+      latestProviderTime: candles[candles.length - 1].time,
+      latestProviderClose: candles[candles.length - 1].close,
+      latestStoredTime: final.at(-1)?.time ?? null,
+      latestStoredClose: final.at(-1)?.close ?? null,
+    },
+  };
+};

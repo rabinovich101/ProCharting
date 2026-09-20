@@ -1,0 +1,298 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import pg from 'pg';
+import {
+  auditCandleSeries,
+  captureCandleAuditRevision,
+  defaultCandleAuditIo,
+  persistAuditedCandles,
+  planCandleAuditWindow,
+  type CandleAuditJob,
+} from '../src/candle-audit.ts';
+import { upsertCandlesDetailed, type Db } from '../../market-data/src/db.ts';
+import type { SourcedCandle } from '../../market-data/src/types.ts';
+
+pg.types.setTypeParser(20, (value) => Number(value));
+const databaseUrl = process.env.DATA_QUALITY_CANDLE_TEST_DATABASE_URL;
+const now = Date.UTC(2026, 8, 21, 15);
+const minute = 60_000;
+const candle = (time: number, close = 100): SourcedCandle => ({
+  time,
+  open: 100,
+  high: Math.max(102, close),
+  low: Math.min(98, close),
+  close,
+  volume: 1000,
+  sourceProvider: 'yahoo',
+});
+const job: CandleAuditJob = {
+  venue: 'stocks',
+  symbol: 'AUDIT',
+  interval: '1m',
+  mode: 'tail',
+  cursor: null,
+};
+
+/** Interrupt the real transaction immediately after its revision snapshot is read. */
+const afterRevisionRead = (
+  db: Db,
+  concurrentWrite: () => Promise<unknown>,
+): Pick<Db, 'connect'> => ({
+  connect: async () => {
+    const client = await db.connect();
+    return new Proxy(client, {
+      get(target, property) {
+        if (property === 'query') {
+          return async (...args: Parameters<typeof client.query>) => {
+            const result = await Reflect.apply(target.query, target, args);
+            if (typeof args[0] === 'string' && args[0].includes('select revision::text')) {
+              await concurrentWrite();
+            }
+            return result;
+          };
+        }
+        const value = Reflect.get(target, property);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  },
+});
+
+test(
+  'PostgreSQL fences stale audit responses and rolls back conflicting canonical writes',
+  { skip: !databaseUrl },
+  async (context) => {
+    assert.equal(
+      new URL(databaseUrl!).pathname,
+      '/candle_audit_test',
+      'Use the dedicated disposable candle_audit_test database',
+    );
+    const db = new pg.Pool({
+      connectionString: databaseUrl,
+      max: 4,
+      options: '-c statement_timeout=5000',
+    });
+    let ownsFixture = false;
+    try {
+      const existing = await db.query(
+        "select count(*)::int count from pg_tables where schemaname = 'public'",
+      );
+      assert.equal(existing.rows[0].count, 0, 'Use an empty disposable database');
+      ownsFixture = true;
+      await db.query(`do $$ begin
+      if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon; end if;
+      if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated; end if;
+      if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role; end if;
+    end $$; create table public.scanner_metrics (fixture boolean);`);
+      for (const migration of [
+        '006_market_data_candles.sql',
+        '007_market_data_backfill_progress.sql',
+        '013_market_candles_integrity.sql',
+        '016_market_fetch_window_claims.sql',
+        '017_market_candle_provenance.sql',
+        '018_market_candle_revisions.sql',
+        '024_market_candles_period_unique.sql',
+        '037_data_quality.sql',
+      ]) {
+        await db.query(
+          await readFile(
+            new URL(`../../../infra/supabase/migrations/${migration}`, import.meta.url),
+            'utf8',
+          ),
+        );
+      }
+      const reset = async () => {
+        await db.query(
+          'truncate public.market_candles, public.market_series_revisions, public.market_candle_revisions',
+        );
+      };
+      const stored = async () =>
+        (
+          await db.query(
+            'select time,close,source_provider from public.market_candles order by time',
+          )
+        ).rows;
+
+      await context.test(
+        'a provider response older than an intervening ingestion is discarded',
+        async () => {
+          await reset();
+          const old = candle(now - minute);
+          await upsertCandlesDetailed(db, job.venue, job.symbol, job.interval, [old]);
+          const window = planCandleAuditWindow(job, now);
+          const result = await auditCandleSeries(
+            db,
+            job,
+            { now, timeoutMs: 1000 },
+            {
+              ...defaultCandleAuditIo,
+              fetch: async () => {
+                await db.query('update public.market_candles set close = 101 where symbol = $1', [
+                  job.symbol,
+                ]);
+                return {
+                  candles: [old],
+                  provider: 'yahoo',
+                  providers: ['yahoo'],
+                  degraded: false,
+                  coverageStart: window.start,
+                  coverageEnd: window.end,
+                };
+              },
+              recordCoverage: undefined,
+            },
+          );
+          assert.equal(result.status, 'unresolved');
+          assert.equal(result.details.reason, 'concurrent-change');
+          assert.equal(result.changed, 0);
+          assert.equal((await stored())[0].close, 101);
+        },
+      );
+
+      await context.test(
+        'a same-row direct write after the transaction snapshot wins',
+        async () => {
+          await reset();
+          await upsertCandlesDetailed(db, job.venue, job.symbol, job.interval, [
+            candle(now - minute),
+          ]);
+          const revision = await captureCandleAuditRevision(db, job);
+          const guardedDb = afterRevisionRead(db, () =>
+            db.query('update public.market_candles set close = 102 where symbol = $1', [
+              job.symbol,
+            ]),
+          );
+          const result = await persistAuditedCandles(
+            guardedDb,
+            job,
+            planCandleAuditWindow(job, now),
+            [candle(now - minute, 99)],
+            revision,
+          );
+          assert.equal(result.status, 'concurrent-change');
+          assert.equal((await stored())[0].close, 102);
+        },
+      );
+
+      await context.test(
+        'the series trigger fences a different-row write and rolls back the audit tuple',
+        async () => {
+          await reset();
+          await upsertCandlesDetailed(db, job.venue, job.symbol, job.interval, [
+            candle(now - 2 * minute),
+          ]);
+          const revision = await captureCandleAuditRevision(db, job);
+          const guardedDb = afterRevisionRead(db, () =>
+            upsertCandlesDetailed(db, job.venue, job.symbol, job.interval, [
+              candle(now - minute, 102),
+            ]),
+          );
+          const result = await persistAuditedCandles(
+            guardedDb,
+            job,
+            planCandleAuditWindow(job, now),
+            [candle(now - 2 * minute, 99)],
+            revision,
+          );
+          assert.equal(result.status, 'concurrent-change');
+          assert.deepEqual(
+            (await stored()).map((row) => row.close),
+            [100, 102],
+          );
+        },
+      );
+
+      await context.test(
+        'an absent series revision is also fenced against first-writer insertion',
+        async () => {
+          await reset();
+          const revision = await captureCandleAuditRevision(db, job);
+          assert.equal(revision, '0');
+          const guardedDb = afterRevisionRead(db, () =>
+            upsertCandlesDetailed(db, job.venue, job.symbol, job.interval, [
+              candle(now - minute, 102),
+            ]),
+          );
+          const result = await persistAuditedCandles(
+            guardedDb,
+            job,
+            planCandleAuditWindow(job, now),
+            [candle(now - 2 * minute)],
+            revision,
+          );
+          assert.equal(result.status, 'concurrent-change');
+          assert.deepEqual(
+            (await stored()).map((row) => row.close),
+            [102],
+          );
+        },
+      );
+
+      await context.test(
+        'a conflicting period rewrite rolls back deletion of the original key',
+        async () => {
+          await reset();
+          const weekly = { ...job, interval: '1w' as const };
+          const originalTime = Date.UTC(2026, 8, 7, 5);
+          const replacementTime = Date.UTC(2026, 8, 7, 4);
+          await upsertCandlesDetailed(db, weekly.venue, weekly.symbol, weekly.interval, [
+            candle(originalTime),
+          ]);
+          const revision = await captureCandleAuditRevision(db, weekly);
+          const guardedDb = afterRevisionRead(db, () =>
+            upsertCandlesDetailed(db, weekly.venue, weekly.symbol, weekly.interval, [
+              candle(Date.UTC(2026, 8, 14, 4), 102),
+            ]),
+          );
+          const result = await persistAuditedCandles(
+            guardedDb,
+            weekly,
+            planCandleAuditWindow(weekly, now),
+            [candle(replacementTime, 99)],
+            revision,
+          );
+          assert.equal(result.status, 'concurrent-change');
+          const times = (await stored()).map((row) => row.time);
+          assert.ok(times.includes(originalTime));
+          assert.ok(!times.includes(replacementTime));
+        },
+      );
+
+      await context.test(
+        'uncontended repair commits and stronger source provenance remains protected',
+        async () => {
+          await reset();
+          const sip = { ...candle(now - 2 * minute, 102), sourceProvider: 'alpaca_sip' as const };
+          await upsertCandlesDetailed(db, job.venue, job.symbol, job.interval, [sip]);
+          const revision = await captureCandleAuditRevision(db, job);
+          const result = await persistAuditedCandles(
+            db,
+            job,
+            planCandleAuditWindow(job, now),
+            [candle(sip.time, 99), candle(now - minute)],
+            revision,
+          );
+          assert.equal(result.status, 'saved');
+          if (result.status !== 'saved') return;
+          assert.equal(result.persisted.changed, 1);
+          assert.deepEqual(
+            result.final.map((row) => row.close),
+            [102, 100],
+          );
+          assert.equal((await stored())[0].source_provider, 'alpaca_sip');
+        },
+      );
+    } finally {
+      if (ownsFixture) {
+        await db.query(`drop table if exists public.data_quality_jobs, public.data_quality_issues,
+        public.data_quality_events, public.data_quality_leases, public.data_quality_github_issues,
+        public.market_series_revisions, public.scanner_metrics, public.market_candles,
+        public.market_fetch_windows, public.market_ingestion_state, public.market_candles_quarantine,
+        public.market_candle_revisions cascade`);
+        await db.query('drop function if exists public.record_market_series_revision() cascade');
+      }
+      await db.end();
+    }
+  },
+);

@@ -27,3 +27,6 @@ not a claim that every ProCharting feature is covered.
 Native mobile, chart drawings and indicators, alerts, replay, custom strategies,
 backtesting, admin, and MCP/service operations have additional tests elsewhere in the repo.
 Add a feature file when a task needs their reusable user-flow verification.
+
+
+[Data-quality operations](data-quality.md) covers private health/status endpoints, provider repairs, scanner readiness, and GitHub incident lifecycle. It supplements scanner UI checks; mocked browser rows do not prove live provider coverage.

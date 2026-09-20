@@ -47,7 +47,7 @@ SENSITIVE_NAME = re.compile(
 DIGEST_IMAGE = re.compile(r"^[^@\s]+@sha256:[0-9a-f]{64}$")
 SHA_TAG_IMAGE = re.compile(r"^[^@\s]+:sha-[0-9a-f]{40}$")
 SOURCE_DIGESTS = {
-    f"sha256:{'0' * 63}{suffix}" for suffix in ("1", "2", "3", "4")
+    f"sha256:{'0' * 63}{suffix}" for suffix in ("1", "2", "3", "4", "5")
 }
 GENERATED_CONFIG_MAPS = {
     "procharting-app-config",
@@ -55,6 +55,7 @@ GENERATED_CONFIG_MAPS = {
     "procharting-market-data-api-config",
     "procharting-market-data-worker-config",
     "procharting-scanner-config",
+    "procharting-data-quality-config",
     "procharting-scanner-api-config",
     "procharting-scanner-worker-config",
 }
@@ -68,7 +69,7 @@ PRUNED_KINDS = {
     "Ingress",
     "NetworkPolicy",
 }
-DATABASE_EGRESS_POLICIES = {"market-data-egress", "scanner-egress"}
+DATABASE_EGRESS_POLICIES = {"market-data-egress", "scanner-egress", "data-quality-egress"}
 DATABASE_EGRESS_PORTS = {(5432, "TCP"), (6543, "TCP")}
 PUBLIC_DATABASE_EXCEPTIONS = {
     "0.0.0.0/0": {
@@ -416,8 +417,8 @@ def validate_document(document: dict[str, Any], mode: str, errors: list[str]) ->
             validate_http_probe_path(errors, owner, container, "startupProbe", "/api/health")
             validate_http_probe_path(errors, owner, container, "readinessProbe", "/api/health")
             validate_http_probe_path(errors, owner, container, "livenessProbe", "/api/health")
-        if name in {"market-data", "market-data-worker", "scanner", "scanner-worker"}:
-            if container_name in {"market-data", "scanner"}:
+        if name in {"market-data", "market-data-worker", "scanner", "scanner-worker", "data-quality"}:
+            if container_name in {"market-data", "scanner", "data-quality"}:
                 validate_http_probe_path(errors, owner, container, "startupProbe", "/live")
                 validate_http_probe_path(errors, owner, container, "readinessProbe", "/health")
                 validate_http_probe_path(errors, owner, container, "livenessProbe", "/live")

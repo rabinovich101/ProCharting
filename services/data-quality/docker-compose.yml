@@ -1,0 +1,53 @@
+services:
+  data-quality:
+    build:
+      context: ../..
+      dockerfile: services/data-quality/Dockerfile
+    image: ${DATA_QUALITY_IMAGE:-procharting-data-quality:local}
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8095/health', { signal: AbortSignal.timeout(2000) }).then((response) => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1));"
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 90s
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
+    ports:
+      - '127.0.0.1:${DATA_QUALITY_PORT:-8095}:8095'
+    environment:
+      PORT: '8095'
+      DATABASE_URL: 'postgresql://postgres:${POSTGRES_PASSWORD:?export POSTGRES_PASSWORD from infra/supabase/runtime/.env}@supabase-db:5432/postgres'
+      DATA_QUALITY_ENABLED: '${DATA_QUALITY_ENABLED:-1}'
+      DATA_QUALITY_INTERVALS: '${DATA_QUALITY_INTERVALS:-}'
+      DATA_QUALITY_RETENTION_DAYS: '${DATA_QUALITY_RETENTION_DAYS:-30}'
+      DATA_QUALITY_POLL_MS: '${DATA_QUALITY_POLL_MS:-1000}'
+      DATA_QUALITY_CONCURRENCY: '${DATA_QUALITY_CONCURRENCY:-2}'
+      DATA_QUALITY_RECHECK_MS: '${DATA_QUALITY_RECHECK_MS:-900000}'
+      DATA_QUALITY_HISTORY_RECHECK_MS: '${DATA_QUALITY_HISTORY_RECHECK_MS:-86400000}'
+      DATA_QUALITY_FETCH_TIMEOUT_MS: '${DATA_QUALITY_FETCH_TIMEOUT_MS:-12000}'
+      DATA_QUALITY_SCANNER_AUDIT_MS: '${DATA_QUALITY_SCANNER_AUDIT_MS:-60000}'
+      DATA_QUALITY_ALERT_WEBHOOK_URL: '${DATA_QUALITY_ALERT_WEBHOOK_URL:-}'
+      DATA_QUALITY_GITHUB_REPOSITORY: '${DATA_QUALITY_GITHUB_REPOSITORY:-rabinovich101/ProCharting}'
+      DATA_QUALITY_GITHUB_TOKEN: '${DATA_QUALITY_GITHUB_TOKEN:-}'
+      DATA_QUALITY_ALERT_REPEAT_MS: '${DATA_QUALITY_ALERT_REPEAT_MS:-3600000}'
+      SCANNER_SNAPSHOT_INTERVALS: '${SCANNER_SNAPSHOT_INTERVALS:-}'
+      ALPACA_API_KEY: '${ALPACA_API_KEY:-}'
+      ALPACA_SECRET_KEY: '${ALPACA_SECRET_KEY:-}'
+      ALPACA_API_KEY_ID: '${ALPACA_API_KEY_ID:-}'
+      ALPACA_API_SECRET_KEY: '${ALPACA_API_SECRET_KEY:-}'
+    networks:
+      - default
+      - supabase
+
+networks:
+  supabase:
+    external: true
+    name: supabase_default

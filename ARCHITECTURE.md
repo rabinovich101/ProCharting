@@ -1,5 +1,16 @@
 # ProCharting Architecture
 
+## Continuous data quality service (2026-09-20)
+
+`services/data-quality` is a separate private worker with durable provider audits and scanner readiness checks. Migration 037 adds per-series candle revisions, scanner `source_revision`, token-owned audit jobs, incident/event history, maintenance leases, and GitHub incident mappings. Statement-level revisions include inserts, historical rewrites, and deletions; revision triggers are installed before the indexed inventory bootstrap. The scanner captures each source revision before reading its candles, so a write racing calculation leaves the resulting snapshot detectably stale.
+
+The catalogue and persisted series inventory seed all eleven lake intervals for stocks, indices, forex, commodities, and bonds. Recent live-chart series receive priority, while ordinary tail and historical jobs retain scheduled turns. Bounded provider windows compare actual available OHLCV; confirmed discrepancies use canonical persistence and are reread. Revision-fenced transactions reject a stale audit response after concurrent ingestion. Routine forming-bar price changes are not incidents. Failed/incomplete checks retain cursors and back off; provider absence is not proof of completeness. This does not cover direct crypto feeds or derive scanner two-hour snapshots.
+
+Scanner audits check default/registered Auto Trend Lines and S/R Vol completion, source revisions, missing snapshots, algorithms, and fundamentals. Repairs insert missing queue entries without resetting existing leases. Default geometry is computed before anyone requests it; 15,000-bar trend-line settings now fit the 15,100-bar snapshot budget. Newly registered settings remain pending until their full sweep completes. All eleven canonical scanner intervals are maintained by default.
+
+The service exposes private liveness, schema/progress health, status, issue history, and Prometheus metrics on port 8095. JSON logs and database events retain bounded diagnostics. An optional deployment secret enables grouped GitHub issues with deduplication, updates, recovery closure and recurrence reopening; tokens never reach the browser. VM and Kubernetes release paths deploy and validate this worker. Sweep cadence depends on provider capacity and catalogue size; minimum recheck intervals are not whole-market freshness guarantees. Operational limits, configuration, and rollback instructions are in `services/data-quality/README.md`.
+
+
 ## Scheduled candle maintenance — September 16, 2026
 
 `.github/workflows/market-data-daily-tail.yml` is the only scheduled candle work in the
@@ -2771,7 +2782,7 @@ the universe and the figure has to describe all of it.
 
 Triggers on `market_candles` enqueue the exact series a candle write touched; the worker drains that
 queue with `FOR UPDATE SKIP LOCKED`, so more than one worker or replica can run without
-coordinating. Nothing polls and there is no scheduled full sweep. The queue coalesces on the series
+coordinating. The data-quality service also audits readiness periodically and requeues missing work. The queue coalesces on the series
 primary key and inherits a useful property of `upsertCandles`' `is distinct from` guard: a
 byte-identical rewrite of the forming candle appears in no transition table and enqueues nothing, so
 the ten-second live-tail poll cannot spin the worker.
@@ -2889,9 +2900,7 @@ derived it from daily candles, so every candidate has a daily series.
 
 ### Intervals and failure behaviour
 
-`SCANNER_SNAPSHOT_INTERVALS` defaults to `1d,1w,1M,1h,4h`, deliberately not all eleven the lake can
-store: full-universe 1m/5m ingestion is a storage decision of its own, which
-`backfill-us-market.sh` gates behind an explicit acknowledgement and a disk floor. `120` (two-hour)
+`SCANNER_SNAPSHOT_INTERVALS` defaults to all eleven canonical lake intervals. The data-quality service maintains their source coverage through bounded audits; initial ingestion and provider rate limits determine when each becomes ready. `120` (two-hour)
 has no stored interval and must be derived from `1h` sources. A filter on an unmaintained timeframe
 is reported as unavailable — a warning to an interactive scan, a refusal to a `strict` one — rather
 than quietly matching nothing.
@@ -8413,7 +8422,7 @@ bare `ATLR`/`ATLS` columns and saved filter identities they had.
 
 Three bounds keep the worker's per-series cost finite. `SCANNER_TRENDLINE_MAX_SETS` (4) caps active
 sets per venue/interval, evicting least recently used; `SCANNER_TRENDLINE_SETTINGS_TTL_MS` (7 days)
-drops sets nothing scans with; `SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS` (2,000) refuses a lookback whose
+drops sets nothing scans with; `SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS` (15,100) refuses a lookback whose
 sweep would cost hours — the chart's 50,000-bar maximum is ~300 ms/symbol — and leaves it on the
 per-scan path with its existing candidate cap and notice. A newly registered set re-queues every
 series of its interval from `scanner_metrics`, because on a closed market the series whose candles
@@ -8589,11 +8598,7 @@ The seven inputs are now ordered as the chart's dialog renders them — pivot, l
 lines per side, the two lengths, ATR tolerance last — which `tests/scanner-trendline-editor.test.mts`
 pins against `indicator-settings-fields.tsx` rather than against the previous order.
 
-The cost is stated rather than hidden: 15,000 bars is above `SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS`
-(2,000), so a default trend-line scan answers from the per-scan path with its traded-value
-candidate cap and its partial-search notice, exactly as the owner's existing 9/15,000 set already
-does. Lowering the default lookback below the cap is the one change that would put it back on the
-snapshot.
+The original 2,000-bar snapshot cap sent the 15,000-bar chart default to request refinement and partial coverage. The continuous data-quality change raises the default cap to 15,100 bars including warm-up, so this geometry now uses durable snapshots. A newly registered geometry remains pending until its initial sweep finishes.
 
 ## A trend-line sweep is a claim, not a side effect (2026-09-14)
 

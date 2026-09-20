@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import pg from 'pg';
+import { SCANNER_ALGO_VERSION } from '../../../packages/scanner-core/src/index.ts';
+import { healthCheck, upsertSnapshotRows } from '../../scanner/src/db.ts';
+import { auditScannerReadiness } from '../src/scanner-audit.ts';
+
+const databaseUrl = process.env.DATA_QUALITY_SCANNER_TEST_DATABASE_URL;
+
+test(
+  'PostgreSQL audits source revisions and preserves live repair leases',
+  { skip: !databaseUrl },
+  async () => {
+    const db = new pg.Client({ connectionString: databaseUrl });
+    await db.connect();
+    try {
+      await db.query('begin');
+      const existing = await db.query("select to_regclass('public.scanner_metrics') as existing");
+      assert.equal(existing.rows[0].existing, null, 'Use an empty disposable database');
+      await db.query(`
+      create table public.market_ingestion_state (venue text, symbol text, interval text);
+      create table public.market_series_revisions (
+        venue text, symbol text, interval text, revision bigint, updated_at timestamptz default now(),
+        primary key (venue, symbol, interval));
+      create table public.market_candles (
+        venue text, symbol text, interval text, time bigint, ingested_at timestamptz default now(),
+        open float8, high float8, low float8, close float8, volume float8,
+        primary key (venue, symbol, interval, time));
+      create table public.scanner_metrics (
+        venue text, symbol text, interval text, as_of bigint, algo_version text,
+        candle_revision bigint, source_revision bigint default 0, bars int,
+        open float8, high float8, low float8, close float8, volume float8,
+        values jsonb, previous_values jsonb, updated_at timestamptz,
+        primary key (venue, symbol, interval));
+      create table public.scanner_refresh_queue (
+        venue text check (venue in ('stocks', 'indices')), symbol text, interval text,
+        enqueued_at timestamptz default now(), locked_until timestamptz, attempts int default 0,
+        primary key (venue, symbol, interval));
+      create table public.scanner_trendline_settings (venue text, interval text, signature text, options jsonb);
+      create table public.scanner_volume_zone_settings (venue text, signature text, options jsonb);
+      create table public.scanner_fundamentals (symbol text, fetched_at timestamptz);
+      create table public.symbol_directory (symbol text primary key);
+      insert into public.scanner_fundamentals values ('AAPL', now());
+      insert into public.symbol_directory values ('AAPL');
+      insert into public.market_ingestion_state values ('forex', 'EURUSD', '1d');
+      insert into public.market_series_revisions (venue, symbol, interval, revision)
+        values ('stocks', 'AAPL', '1d', 1), ('stocks', 'MSFT', '1d', 1);
+      insert into public.market_candles (venue, symbol, interval, time, open, high, low, close, volume)
+        values ('stocks', 'AAPL', '1d', 1700000000000, 100, 110, 90, 105, 1000),
+               ('stocks', 'MSFT', '1d', 1700000000000, 100, 110, 90, 105, 1000);
+      insert into public.scanner_refresh_queue (venue, symbol, interval, enqueued_at, locked_until, attempts)
+        values ('stocks', 'AAPL', '1d', now() - interval '10 minutes', now() + interval '2 minutes', 3);
+    `);
+      const leaseBefore = (await db.query('select * from public.scanner_refresh_queue')).rows[0];
+      assert.equal(await healthCheck(db as never), true);
+      const first = await auditScannerReadiness(db, { intervals: ['1d'], batchSize: 1 });
+      assert.equal(
+        first.checked,
+        2,
+        'non-scanner venues are excluded even with ingestion metadata',
+      );
+      assert.equal(first.queued, 1, 'only the missing queue entry is inserted');
+      assert.equal(first.issues[0].details.count, 2);
+      const leaseAfter = (
+        await db.query("select * from public.scanner_refresh_queue where symbol = 'AAPL'")
+      ).rows[0];
+      assert.deepEqual(
+        leaseAfter,
+        leaseBefore,
+        'active lease, generation, and attempt count survive audit',
+      );
+
+      await upsertSnapshotRows(
+        db,
+        ['AAPL', 'MSFT'].map((symbol) => ({
+          venue: 'stocks' as const,
+          symbol,
+          interval: '1d' as const,
+          asOf: 1700000000000,
+          algoVersion: SCANNER_ALGO_VERSION,
+          candleRevision: 1,
+          sourceRevision: 1,
+          bars: 1,
+          open: 100,
+          high: 110,
+          low: 90,
+          close: 105,
+          volume: 1000,
+          values: { ATLOK: 1, SRVZOK: 1 },
+          previousValues: {},
+        })),
+      );
+      assert.deepEqual((await auditScannerReadiness(db, { intervals: ['1d'] })).issues, []);
+
+      await db.query(`
+        insert into public.scanner_fundamentals values ('DELISTED', now() - interval '30 days');
+        insert into public.symbol_directory values ('SPY');
+      `);
+      assert.deepEqual(
+        (await auditScannerReadiness(db, { intervals: ['1d'] })).issues,
+        [],
+        'retired fundamentals and directory-only ETFs cannot create a permanent stale incident',
+      );
+      await db.query(`update public.scanner_fundamentals
+        set fetched_at = now() - interval '1 hour' where symbol = 'AAPL'`);
+      const staleFundamentals = await auditScannerReadiness(db, { intervals: ['1d'] });
+      const staleIssue = staleFundamentals.issues.find(
+        (issue) => issue.key === 'scanner:fundamentals',
+      );
+      assert.equal(staleIssue?.details.total, 1);
+      assert.equal(
+        staleIssue?.details.stale,
+        1,
+        'a currently listed stale stock is still reported',
+      );
+      await db.query(
+        "update public.scanner_fundamentals set fetched_at = now() where symbol = 'AAPL'",
+      );
+
+      // Model a historical rewrite that leaves latest OHLC unchanged, with a lost queue entry.
+      // Its source revision advances before snapshot completion time, defeating timestamp-only checks.
+      await db.query(`delete from public.scanner_refresh_queue;
+      update public.market_series_revisions set revision = 2 where symbol = 'AAPL';
+      update public.scanner_metrics set updated_at = clock_timestamp();`);
+      const restated = await auditScannerReadiness(db, { intervals: ['1d'] });
+      assert.equal(restated.queued, 1);
+      assert.equal(restated.issues[0].kind, 'scanner_snapshot_stale');
+      assert.equal(restated.issues[0].details.sampleSymbol, 'AAPL');
+      assert.equal(
+        Number(
+          (await db.query('select source_revision from public.scanner_metrics limit 1')).rows[0]
+            .source_revision,
+        ),
+        1,
+      );
+      await db.query('alter table public.scanner_metrics drop column source_revision');
+      assert.equal(
+        await healthCheck(db as never),
+        false,
+        'migration 037 is required for scanner readiness',
+      );
+    } finally {
+      await db.query('rollback');
+      await db.end();
+    }
+  },
+);

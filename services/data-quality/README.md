@@ -1,0 +1,71 @@
+# Continuous data quality
+
+This private service compares provider OHLCV against the persisted candle lake, repairs verified differences, and supervises scanner readiness. It runs independently of chart requests and scanner calculations.
+
+## Coverage and repair
+
+- The instrument catalogue, existing ingestion state, scanner snapshots, and per-series candle revisions seed durable audit jobs. A symbol with no candle history is included.
+- All eleven stored intervals are audited by default: `1m,5m,15m,30m,1h,4h,8h,12h,1d,1w,1M`. The supported lake venues are stocks, indices, forex, commodities, and bonds. Direct Binance spot/futures feeds and the scanner's derived two-hour interval are outside this lake service.
+- Tail checks compare recent actual provider bars, including their current close. History checks walk backward in bounded windows through provider retention. Weekends, holidays, and certified empty historical windows are not invented gaps.
+- Repairs use the same provider priority, validation, settlement, and period rules as ordinary ingestion. A source revision captured before the provider request fences the transaction: a newer concurrent write forces a retry. Each repair is checked by rereading storage.
+- Ordinary forming-candle updates are persisted without opening incidents. Missing bars, settled revisions, invalid rows, unavailable providers, rejected repairs, and incomplete provider coverage remain distinct in recorded results.
+- Two of every four scheduling turns prefer series recently requested by live charts; another serves the ordinary tail queue and another serves history. Live request claims identify activity; the auditor cannot promote itself through its own writes. Failed checks retain their cursor and use bounded exponential retry.
+
+`DATA_QUALITY_RECHECK_MS` is a minimum recheck interval, **not a universe-wide freshness guarantee**. Provider latency, rate limits, catalogue size, and concurrency determine sweep time. At 13,012 symbols and eleven intervals, two workers with a one-second batch delay need at least 26.5 hours for an ordinary tail sweep even with instant provider calls and no active-series demand. Initial history coverage takes longer. Active series receive priority; `/status` reports due and unchecked jobs so backlog is visible. Repairs start within an audit when a confirmed difference is found. Increase capacity only within provider and database limits.
+
+## Scanner readiness
+
+The auditor reads the complete maintained inventory in bounded pages. It checks missing snapshots, algorithm versions, candle values, captured source revisions, default and registered trend-line completion markers, default and registered S/R Vol markers, malformed settings, and stale fundamentals. It inserts missing refresh-queue entries without changing pending work, generations, attempts, or active leases. A queued calculation stays an open issue until a later audit verifies its result. A valid calculation that found no line or zone is ready.
+
+The scanner captures source revision **before** reading candles and stores it with its result. A historical rewrite or a write racing calculation therefore remains observable even if the latest candle time and price did not move. Defaults now cover all eleven canonical intervals. The trend-line snapshot cap is 15,100 bars, including warm-up, so a 15,000-bar setting uses durable precomputation. A new setting still has to finish its initial sweep; pending coverage is disclosed. Wider custom settings and other request-only conditions retain their existing limits.
+
+## Operations
+
+Port 8095 is private: loopback in Compose and no public Kubernetes ingress.
+
+| Endpoint                      | Purpose                                                                |
+| ----------------------------- | ---------------------------------------------------------------------- |
+| `GET /live`                   | Process liveness, independent of database availability                 |
+| `GET /health`                 | Required schema and worker progress                                    |
+| `GET /status`                 | Job states, due/unchecked counts, oldest/newest checks, grouped issues |
+| `GET /issues`                 | Latest 200 open issues with evidence and occurrence counts             |
+| `GET /issues?status=resolved` | Latest 200 recovered issues                                            |
+| `GET /metrics`                | Open issue count, audit/failure counters, last progress time           |
+
+`data_quality_jobs` stores cursors, outcomes, retries and token-owned leases. `data_quality_issues` holds current incident state and recurrence counts; `data_quality_events` retains transitions and diagnostic details for 30 days by default. JSON logs carry the service, event, severity, series, counts, duration, and safe error category. Raw provider bodies, credentials, and URLs are not included in audit errors.
+
+## GitHub issues
+
+Set `DATA_QUALITY_GITHUB_TOKEN` as a deployment secret with **Issues: read/write** access to the target repository. A fine-grained token or GitHub App installation token is suitable; installation tokens need an external refresh mechanism. Set `DATA_QUALITY_GITHUB_REPOSITORY=owner/repository` (default `rabinovich101/ProCharting`). No token means GitHub notifications are disabled; local logging and issue history still run. Never put the token in source control or public Next.js variables.
+
+The service groups unresolved checks by source, problem kind, and venue. Each group gets one issue with bounded symbol/timeframe examples. It updates changed incidents, closes them after verified recovery, and reopens them on recurrence. Durable issue numbers and a searchable body marker recover from restarts or an uncertain create response. GitHub writes are bounded to three changed groups and three recoveries per notification pass. It cannot send an alert while the service itself is down; monitor `/health` and `/metrics` externally as well.
+
+The existing environment files are not changed by this implementation. Supply the token through your deployment secret manager. Kubernetes uses the optional `procharting-data-quality-secrets` secret; see the Kubernetes runbook. The optional `DATA_QUALITY_ALERT_WEBHOOK_URL` sends the same issue transitions as a JSON POST, with retries and reminder suppression.
+
+## Configuration
+
+| Variable                          | Default                                       |
+| --------------------------------- | --------------------------------------------- |
+| `DATABASE_URL`                    | Required                                      |
+| `PORT`                            | `8095`                                        |
+| `DATA_QUALITY_ENABLED`            | `1`                                           |
+| `DATA_QUALITY_INTERVALS`          | All eleven lake intervals                     |
+| `SCANNER_SNAPSHOT_INTERVALS`      | All eleven lake intervals; must match scanner |
+| `DATA_QUALITY_CONCURRENCY`        | `2` (maximum 16)                              |
+| `DATA_QUALITY_POLL_MS`            | `1000`                                        |
+| `DATA_QUALITY_RECHECK_MS`         | `900000`                                      |
+| `DATA_QUALITY_HISTORY_RECHECK_MS` | `86400000` after a complete historical pass   |
+| `DATA_QUALITY_FETCH_TIMEOUT_MS`   | `12000`                                       |
+| `DATA_QUALITY_SCANNER_AUDIT_MS`   | `60000`                                       |
+| `DATA_QUALITY_ALERT_REPEAT_MS`    | `3600000`                                     |
+| `DATA_QUALITY_RETENTION_DAYS`     | `30`                                          |
+
+The existing Alpaca credential variables are forwarded by deployment. Without them the canonical provider layer reports its actual fallback/degraded coverage. Leases expire after five minutes; completion requires the matching unexpired token. Provider failures back off from 30 seconds to six hours. Shutdown cancels network work and drains workers under the shared service deadline.
+
+## Deployment and verification
+
+Apply migration `037_data_quality.sql` before deploying scanner or data-quality. It adds source revisions, scanner source-version storage, audit jobs, issues, events, and notification mappings with RLS restricted to service roles. Trigger installation precedes indexed inventory bootstrap inside one transaction, so concurrent ingest cannot escape discovery.
+
+VM releases build/start the service, check readiness, and include it in failure recovery and image retention. Kubernetes publishes and verifies its fifth release image. To roll back manually to a release predating this service, stop data-quality and set `PROCHARTS_DATA_QUALITY_DEPLOY=false` while restoring that release; do not run the new worker with the old scanner.
+
+Run `npm test` and `npm run build` in this directory. Real PostgreSQL tests use isolated disposable databases supplied by `DATA_QUALITY_TEST_DATABASE_URL`, `DATA_QUALITY_SCANNER_TEST_DATABASE_URL`, and `DATA_QUALITY_CANDLE_TEST_DATABASE_URL`. Set `DATA_QUALITY_BROWSER_TEST=1` to drive the operations API in Chromium with DevTools network/runtime diagnostics using the web app's installed Playwright. Fixtures never send real GitHub requests. See the project verification feature map for scanner browser checks.

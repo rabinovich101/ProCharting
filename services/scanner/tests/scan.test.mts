@@ -4,6 +4,7 @@ import { beforeEach, test } from 'node:test';
 import {
   DEFAULT_SCANNER_FILTERS,
   SCANNER_ALGO_VERSION,
+  scannerTrendlineOptionsSuffix,
   scannerTrendlineSnapshotValues,
   type ScannerQuery,
 } from '../../../packages/scanner-core/src/index.ts';
@@ -16,6 +17,7 @@ import {
 import { clearProScriptSignalSettingsCache } from '../src/proscript-signals.ts';
 import { clearTrendlineSettingsCache } from '../src/trendline-settings.ts';
 import { clearVolumeZoneSettingsCache } from '../src/volume-zone-settings.ts';
+import { config } from '../src/config.ts';
 
 const OPTIONS = {
   venue: 'stocks' as const,
@@ -1054,6 +1056,41 @@ const trendlineQuery = (trendlineOptions?: Record<string, number>) =>
       },
     ],
   });
+
+test('15,000-bar editor geometry uses complete snapshots beyond the request candidate budget', async () => {
+  const geometry = {
+    pivotBars: 8,
+    lookbackBars: 15_000,
+    minTouches: 3,
+    maxLinesPerSide: 3,
+    atrTolerance: 0.4,
+    minLengthBars: 0,
+    maxLengthBars: 15_000,
+  };
+  const suffix = scannerTrendlineOptionsSuffix(geometry);
+  state.baseRows = Array.from({ length: 240 }, (_, index) => baseRow(`STOCK${index}`));
+  state.metricsCount = state.baseRows.length;
+  state.technicals = Object.fromEntries(
+    state.baseRows.map((row) => [
+      String(row.symbol),
+      {
+        [`ATLOK${suffix}`]: 1,
+        [`ATLR${suffix}`]: 101,
+      },
+    ]),
+  );
+  const result = await runScan(fakeDb(state), trendlineQuery(geometry), {
+    ...OPTIONS,
+    refineMaxCandidates: 200,
+    trendlineSnapshotMaxBars: config.trendlineSnapshotMaxBars,
+  });
+  assert.equal(result.total, 240);
+  assert.equal(result.coverage.localSeries.complete, true);
+  assert.deepEqual(result.warnings, []);
+  assert.ok(
+    state.writes.some(([sql]) => sql.includes('insert into public.scanner_trendline_settings')),
+  );
+});
 
 test('a trend-line scan reads the snapshot rather than rebuilding geometry per request', async () => {
   state.technicals = {

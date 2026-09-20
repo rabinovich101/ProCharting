@@ -30,6 +30,8 @@ interface Recorded {
   failNextTail: boolean;
   extremeIntervals: string[];
   tailLimits: Array<number | null>;
+  sourceRevision: number;
+  advanceSourceRevisionOnRead: boolean;
 }
 
 const fakeDb = (
@@ -47,6 +49,8 @@ const fakeDb = (
     failNextTail: false,
     extremeIntervals: [],
     tailLimits: [],
+    sourceRevision: 7,
+    advanceSourceRevisionOnRead: false,
   };
   const db = {
     recorded,
@@ -59,6 +63,14 @@ const fakeDb = (
         return { rows: claimed, rowCount: claimed.length };
       }
       if (text.includes('market_candle_revisions')) return { rows: [{ revision: 42 }] };
+      if (text.includes('from public.market_series_revisions')) {
+        return {
+          rows: (params[1] as string[]).map((symbol) => ({
+            symbol,
+            revision: recorded.sourceRevision,
+          })),
+        };
+      }
       if (text.includes('from public.scanner_trendline_settings')) {
         return { rows: trendlineSets, rowCount: trendlineSets.length };
       }
@@ -68,6 +80,7 @@ const fakeDb = (
       }
       if (text.includes('cross join lateral')) {
         recorded.tailLimits.push(params[3] as number | null);
+        if (recorded.advanceSourceRevisionOnRead) recorded.sourceRevision += 1;
         if (recorded.failNextTail) {
           recorded.failNextTail = false;
           throw new Error('candle read failed');
@@ -86,6 +99,7 @@ const fakeDb = (
             bars: (params[6] as number[])[index],
             interval: (params[2] as string[])[index],
             values: JSON.parse((params[12] as string[])[index]),
+            sourceRevision: (params[14] as number[])[index],
           });
         });
         return { rows: [], rowCount: symbols.length };
@@ -148,6 +162,14 @@ test('each row is stamped with the version and the revision it was computed from
   // Without this a restatement of old history would look identical to a current snapshot.
   assert.equal(row.candleRevision, 42);
   assert.equal(row.bars, 300);
+});
+
+test('source revision is captured before candles, exposing rewrites during computation', async () => {
+  const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1d' }], { AAPL: 300 });
+  db.recorded.advanceSourceRevisionOnRead = true;
+  await drainSnapshotQueue(db as never, OPTIONS);
+  assert.equal(db.recorded.sourceRevision, 8);
+  assert.equal(db.recorded.upserted[0].sourceRevision, 7);
 });
 
 test('a series with no usable history has its snapshot removed, not left stale', async () => {
@@ -272,13 +294,40 @@ test('a series too short to hold a line is still marked searched', async () => {
   assert.equal(values.ATLOK, 1);
 });
 
-test('an unregistered settings set costs the refresh nothing', async () => {
+test('default trend lines and zones are ready before a user first scans them', async () => {
   const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1d' }], { AAPL: 300 });
   await drainSnapshotQueue(db as never, OPTIONS);
   const values = db.recorded.upserted[0].values as Record<string, number>;
+  assert.equal(values.ATLOK, 1);
+  assert.equal(values.SRVZOK, 1);
   assert.equal(
-    Object.keys(values).some((key) => key.startsWith('ATL')),
+    Object.keys(values).some((key) => key.startsWith('ATLOK@')),
     false,
+  );
+});
+
+test('a one-bar intraday series is ready with no invented trend line', async () => {
+  const db = fakeDb([{ venue: 'stocks', symbol: 'IPO', interval: '1m' }], { IPO: 1 });
+  await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1m'] });
+  assert.equal(db.recorded.upserted.length, 1);
+  const values = db.recorded.upserted[0].values as Record<string, number>;
+  assert.equal(values.ATLOK, 1);
+  assert.equal(values.ATLR, undefined);
+  assert.equal(values.change, undefined);
+});
+
+test('a 15,000-bar trendline reads its complete lookback and ATR warmup', async () => {
+  const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1h' }], { AAPL: 300 }, [
+    {
+      signature: '@5:15000:3:3:0.35:0:0',
+      options: { ...AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS, lookbackBars: 15_000 },
+    },
+  ]);
+  await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1h'] });
+  assert.deepEqual(db.recorded.tailLimits, [15_100]);
+  assert.equal(
+    (db.recorded.upserted[0].values as Record<string, number>)['ATLOK@5:15000:3:3:0.35:0:0'],
+    1,
   );
 });
 

@@ -69,7 +69,7 @@ current bar rather than the projected tip.
 
 Statement-level triggers on `market_candles` (migration 021) enqueue the exact series a candle write
 touched. The worker drains that queue with `FOR UPDATE SKIP LOCKED`, so more than one worker or
-replica can run without coordinating. Nothing polls and there is no scheduled full sweep.
+replica can run without coordinating. The data-quality service also audits readiness and requeues missing work.
 
 The queue coalesces on the series primary key, and inherits a useful property of `upsertCandles`'
 `is distinct from` guard: a byte-identical rewrite of the forming candle appears in no transition
@@ -86,9 +86,9 @@ symbol must stop answering scans, not keep answering with numbers nothing backs.
 
 ## Intervals
 
-`SCANNER_SNAPSHOT_INTERVALS` defaults to `1d,1w,1M,1h,4h`. This is deliberately not all eleven the
-lake can store: full-universe 1m/5m ingestion is a storage decision of its own, which
-`backfill-us-market.sh` gates behind an explicit acknowledgement and a disk floor. A filter on an
+`SCANNER_SNAPSHOT_INTERVALS` defaults to all eleven canonical lake intervals:
+`1m,5m,15m,30m,1h,4h,8h,12h,1d,1w,1M`. Provider capacity, historical availability,
+and the data-quality queue determine initial source coverage. A filter on an
 unmaintained timeframe is reported as unavailable — as a warning to an interactive scan, as a
 refusal to a strict one — rather than quietly matching nothing.
 
@@ -112,7 +112,7 @@ about. An export that quietly dropped a condition would look complete and be wro
 | `DATABASE_URL` | — | required; the Supabase Postgres holding the lake |
 | `PORT` | `8090` | |
 | `DB_POOL_MAX` | `6` | |
-| `SCANNER_SNAPSHOT_INTERVALS` | `1d,1w,1M,1h,4h` | intervals the snapshot maintains |
+| `SCANNER_SNAPSHOT_INTERVALS` | `1m,5m,15m,30m,1h,4h,8h,12h,1d,1w,1M` | intervals the snapshot maintains |
 | `SCANNER_SNAPSHOT_BARS` | `1000` | bars each recomputation reads |
 | `SCANNER_SNAPSHOT_WORKER_ENABLED` | `1` | `0` disables the refresh loop |
 | `SCANNER_SNAPSHOT_BATCH_SIZE` | `200` | series claimed per drain |
@@ -149,3 +149,8 @@ The container joins the Supabase stack's network, exactly as `services/market-da
 export POSTGRES_PASSWORD=$(grep '^POSTGRES_PASSWORD=' infra/supabase/runtime/.env | cut -d= -f2)
 docker compose -f services/scanner/docker-compose.yml up -d --build
 ```
+
+
+## Continuous readiness
+
+Migration 037 and `services/data-quality` add periodic source-version and completion-marker audits. The worker captures per-series source revisions before reading candles and persists them with its snapshot. The auditor requeues stale or missing work without changing an existing queue lease. Default trend lines and the S/R Vol completion marker are computed proactively, including a valid result with no line/zone. The default 15,100-bar trend-line snapshot budget includes 15,000-bar custom lookbacks plus warm-up; a new geometry must finish its first sweep before coverage is complete. See `../data-quality/README.md` for incident history, GitHub alerts, deployment order and capacity limits.

@@ -1,0 +1,313 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  auditCandleSeries,
+  planCandleAuditWindow,
+  type CandleAuditIo,
+  type CandleAuditJob,
+} from '../src/candle-audit.ts';
+import { INTERVALS, INTERVAL_MS } from '../../market-data/src/intervals.ts';
+import { VENUES, type Candle, type SourcedCandle } from '../../market-data/src/types.ts';
+import type { Db } from '../../market-data/src/db.ts';
+
+const now = Date.UTC(2026, 8, 21, 15, 0);
+const day = 86_400_000;
+const db = {} as Db;
+const job: CandleAuditJob = {
+  venue: 'stocks',
+  symbol: 'AAPL',
+  interval: '1d',
+  mode: 'tail',
+  cursor: null,
+};
+const candle = (time: number, close = 100): SourcedCandle => ({
+  time,
+  open: 100,
+  high: Math.max(101, close),
+  low: Math.min(99, close),
+  close,
+  volume: 1000,
+  sourceProvider: 'yahoo',
+});
+
+const harness = (expected: SourcedCandle[], initial: Candle[] = [], auditJob = job) => {
+  let stored = initial;
+  let reads = 0;
+  let writes = 0;
+  let receipts = 0;
+  const window = planCandleAuditWindow(auditJob, now);
+  const io: CandleAuditIo = {
+    fetch: async () => ({
+      candles: expected,
+      provider: 'yahoo',
+      providers: ['yahoo'],
+      degraded: false,
+      coverageStart: window.start,
+      coverageEnd: window.end,
+    }),
+    read: async () => {
+      reads += 1;
+      return stored;
+    },
+    upsert: async (_db, _venue, _symbol, _interval, incoming) => {
+      writes += 1;
+      const merged = new Map(stored.map((value) => [value.time, value]));
+      let changed = 0;
+      for (const value of incoming) {
+        if (JSON.stringify(merged.get(value.time)) !== JSON.stringify(value)) changed += 1;
+        merged.set(value.time, value);
+      }
+      stored = [...merged.values()].sort((left, right) => left.time - right.time);
+      return { changed, rejected: 0 };
+    },
+    recordCoverage: async () => {
+      receipts += 1;
+    },
+  };
+  return { io, state: () => ({ stored, reads, writes, receipts }) };
+};
+
+test('repairs an interior missing candle and settled OHLCV revision, then proves storage', async () => {
+  const monday = candle(Date.UTC(2026, 8, 14, 13, 30));
+  const tuesday = candle(Date.UTC(2026, 8, 15, 13, 30));
+  const wednesday = candle(Date.UTC(2026, 8, 16, 13, 30), 102);
+  const { io, state } = harness(
+    [monday, tuesday, wednesday],
+    [monday, { ...wednesday, close: 100 }],
+  );
+  const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
+  assert.equal(result.status, 'repaired');
+  assert.equal(result.missing, 1);
+  assert.equal(result.changed, 2);
+  assert.equal(result.details.revised, 1);
+  assert.equal(result.details.defectCount, 2);
+  assert.equal(result.remaining, 0);
+  assert.equal(state().reads, 2);
+  assert.equal(state().receipts, 1);
+  assert.deepEqual(state().stored, [monday, tuesday, wednesday]);
+});
+
+test('weekends and holidays absent from the provider never become invented holes', async () => {
+  const expected = [candle(Date.UTC(2026, 8, 18, 13, 30)), candle(Date.UTC(2026, 8, 21, 13, 30))];
+  const { io } = harness(expected, expected);
+  const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
+  assert.equal(result.status, 'healthy');
+  assert.equal(result.checked, 2);
+  assert.equal(result.missing, 0);
+});
+
+test('ordinary forming-bar price revisions are persisted without reporting a defect', async () => {
+  const old = candle(Date.UTC(2026, 8, 21, 13, 30));
+  const latest = { ...old, close: 102, high: 102, volume: 2000 };
+  const { io, state } = harness([latest], [old]);
+  const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
+  assert.equal(result.status, 'healthy');
+  assert.equal(result.changed, 1);
+  assert.equal(result.details.expectedLiveUpdates, 1);
+  assert.equal(result.details.defectCount, 0);
+  assert.equal(state().stored[0].close, 102);
+});
+
+test('a missing newest available candle is still a defect', async () => {
+  const { io } = harness([candle(Date.UTC(2026, 8, 21, 13, 30))]);
+  const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
+  assert.equal(result.status, 'repaired');
+  assert.equal(result.missing, 1);
+  assert.equal(result.details.expectedLiveUpdates, 0);
+});
+
+test('source-priority or period-regression rejection remains unresolved after re-read', async () => {
+  const expected = candle(now - day, 102);
+  const { io, state } = harness([expected], [candle(expected.time)]);
+  io.upsert = async (_db, _venue, _symbol, _interval, incoming) => {
+    assert.equal(incoming[0].sourceProvider, 'yahoo');
+    return { changed: 0, rejected: 1 };
+  };
+  const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
+  assert.equal(result.status, 'unresolved');
+  assert.equal(result.remaining, 1);
+  assert.equal(result.details.rejected, 1);
+  assert.equal(state().reads, 2);
+  assert.equal(state().receipts, 0);
+});
+
+test('empty provider data is unavailable even when stored data exists', async () => {
+  const { io, state } = harness([], [candle(now - day)]);
+  const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
+  assert.equal(result.status, 'unavailable');
+  assert.equal(result.details.reason, 'no-provider-candles');
+  assert.equal(state().writes, 0);
+  assert.equal(state().receipts, 0);
+});
+
+test('provider failure preserves the historical cursor for retry', async () => {
+  const historical = { ...job, mode: 'history' as const, cursor: now - 100 * day };
+  const { io } = harness([], [], historical);
+  io.fetch = async () => {
+    throw new Error('HTTP 429');
+  };
+  const result = await auditCandleSeries(db, historical, { now, timeoutMs: 1000 }, io);
+  assert.equal(result.status, 'unavailable');
+  assert.equal(result.nextCursor, historical.cursor);
+  assert.equal(result.details.reason, 'provider-error');
+});
+
+test('revision capture precedes provider IO and a rejected write is never reported repaired', async () => {
+  const calls: string[] = [];
+  const { io, state } = harness([candle(now - day)]);
+  const fetch = io.fetch;
+  io.captureRevision = async () => {
+    calls.push('revision');
+    return '7';
+  };
+  io.fetch = async (...args) => {
+    calls.push('provider');
+    return fetch(...args);
+  };
+  io.persistAndRead = async (_db, _job, _window, _candles, expectedRevision) => {
+    calls.push('persist');
+    assert.equal(expectedRevision, '7');
+    return { status: 'concurrent-change' };
+  };
+  const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
+  assert.deepEqual(calls, ['revision', 'provider', 'persist']);
+  assert.equal(result.status, 'unresolved');
+  assert.equal(result.details.reason, 'concurrent-change');
+  assert.equal(result.changed, 0);
+  assert.equal(state().writes, 0);
+  assert.equal(state().receipts, 0);
+});
+
+test('provider exceptions do not expose response bodies, URLs, or credentials', async () => {
+  const { io } = harness([]);
+  io.fetch = async () => {
+    throw new Error('https://upstream.invalid?api_key=SECRET response PRIVATE');
+  };
+  const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
+  assert.equal(result.details.errorCategory, 'request-failed');
+  assert.doesNotMatch(JSON.stringify(result), /SECRET|PRIVATE|upstream\.invalid/);
+});
+
+test('a fully covered empty historical window verifies absence without creating an incident', async () => {
+  const historical = { ...job, mode: 'history' as const, cursor: now - 100 * day };
+  const { io, state } = harness([], [], historical);
+  const result = await auditCandleSeries(db, historical, { now, timeoutMs: 1000 }, io);
+  assert.equal(result.status, 'healthy');
+  assert.equal(result.details.providerEmpty, true);
+  assert.equal(result.nextCursor, planCandleAuditWindow(historical, now).nextCursor);
+  assert.equal(state().writes, 0);
+  assert.equal(state().reads, 1);
+});
+
+test('an empty provider response cannot vouch for stored history or unserved ranges', async () => {
+  const historical = { ...job, mode: 'history' as const, cursor: now - 100 * day };
+  const { io } = harness([], [candle(now - 101 * day)], historical);
+  const contradiction = await auditCandleSeries(db, historical, { now, timeoutMs: 1000 }, io);
+  assert.equal(contradiction.status, 'unresolved');
+  assert.equal(contradiction.nextCursor, historical.cursor);
+  const missingCoverage = harness([], [], historical);
+  const fetch = missingCoverage.io.fetch;
+  missingCoverage.io.fetch = async (...args) => ({ ...(await fetch(...args)), coverageStart: now });
+  const unavailable = await auditCandleSeries(
+    db,
+    historical,
+    { now, timeoutMs: 1000 },
+    missingCoverage.io,
+  );
+  assert.equal(unavailable.status, 'unavailable');
+});
+
+test('degraded and truncated provider batches repair available rows but do not claim coverage', async () => {
+  for (const condition of ['degraded', 'truncated'] as const) {
+    const { io, state } = harness([candle(now - day)]);
+    const fetch = io.fetch;
+    io.fetch = async (...args) => {
+      const batch = await fetch(...args);
+      return {
+        ...batch,
+        degraded: condition === 'degraded',
+        coverageStart: batch.coverageStart + (condition === 'truncated' ? day : 0),
+      };
+    };
+    const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
+    assert.equal(result.status, 'unresolved');
+    assert.equal(result.changed, 1);
+    assert.equal(state().receipts, 0);
+  }
+});
+
+test('invalid provider tuples are excluded and remain an explicit quality failure', async () => {
+  const { io, state } = harness([candle(now - day), { ...candle(now - 2 * day), high: 90 }]);
+  const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
+  assert.equal(result.status, 'unresolved');
+  assert.equal(result.checked, 1);
+  assert.equal(result.details.invalid, 1);
+  assert.equal(state().stored.length, 1);
+});
+
+test('venue validation preserves legitimate negative commodity and bond prices', async () => {
+  for (const venue of ['commodities', 'bonds', 'stocks', 'forex', 'indices'] as const) {
+    const venueJob = { ...job, venue, symbol: venue === 'commodities' ? 'CL=F' : '^TNX' };
+    const negative = { ...candle(now - day), open: -2, high: -1, low: -4, close: -3 };
+    const { io } = harness([negative], [], venueJob);
+    const result = await auditCandleSeries(db, venueJob, { now, timeoutMs: 1000 }, io);
+    assert.equal(
+      result.status,
+      venue === 'commodities' || venue === 'bonds' ? 'repaired' : 'unavailable',
+    );
+  }
+});
+
+test('all supported venues and intervals have bounded inclusive audit windows', () => {
+  for (const venue of VENUES) {
+    for (const interval of INTERVALS) {
+      for (const mode of ['tail', 'history'] as const) {
+        const planned = planCandleAuditWindow({ ...job, venue, interval, mode }, now);
+        assert.ok(planned.start > 0);
+        assert.equal(planned.end, now);
+        assert.ok(planned.start < planned.end);
+        assert.ok(planned.end - planned.start <= 9_999 * INTERVAL_MS[interval]);
+        if (interval === '1m') assert.ok(planned.end - planned.start <= 7 * day);
+      }
+    }
+  }
+});
+
+test('history walks backward without gaps and resets only after reaching provider retention', () => {
+  const historical = { ...job, interval: '1m' as const, mode: 'history' as const };
+  const first = planCandleAuditWindow(historical, now);
+  assert.equal(first.nextCursor, first.start - 1);
+  const second = planCandleAuditWindow({ ...historical, cursor: first.nextCursor }, now);
+  assert.equal(second.end, first.start - 1);
+  const last = planCandleAuditWindow(
+    { ...historical, cursor: second.retentionStart + 60_000 },
+    now,
+  );
+  assert.equal(last.start, second.retentionStart);
+  assert.equal(last.nextCursor, null);
+});
+
+test('cancellation propagates and prevents persistence', async () => {
+  const controller = new AbortController();
+  const { io, state } = harness([candle(now - day)]);
+  io.fetch = async () => {
+    controller.abort();
+    throw controller.signal.reason;
+  };
+  await assert.rejects(
+    auditCandleSeries(db, job, { now, timeoutMs: 1000, signal: controller.signal }, io),
+  );
+  assert.equal(state().writes, 0);
+});
+
+test('one audit deadline bounds provider work even if the adapter returns after abort', async () => {
+  const { io, state } = harness([candle(now - day)]);
+  const fetch = io.fetch;
+  io.fetch = async (...args) => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return fetch(...args);
+  };
+  const result = await auditCandleSeries(db, job, { now, timeoutMs: 1 }, io);
+  assert.equal(result.status, 'unavailable');
+  assert.equal(state().writes, 0);
+});

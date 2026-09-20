@@ -333,3 +333,83 @@ spec:
           protocol: TCP
         - port: 6543
           protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: data-quality-egress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: procharting
+      app.kubernetes.io/component: data-quality
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+        - ipBlock:
+            cidr: ::/0
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+        - ipBlock:
+            cidr: ::/0
+            except:
+              - fc00::/7
+              - fe80::/10
+      ports:
+        - port: 443
+          protocol: TCP
+    # Keep the data-quality's database boundary identical to market-data. The
+    # worker's session-mode requirement changes connection semantics, not the
+    # set of destinations this provider-neutral base may reach.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.0.0.0/29
+              - 192.0.0.170/31
+              - 192.0.2.0/24
+              - 192.88.99.0/24
+              - 192.168.0.0/16
+              - 198.18.0.0/15
+              - 198.51.100.0/24
+              - 203.0.113.0/24
+              - 224.0.0.0/4
+              - 240.0.0.0/4
+        - ipBlock:
+            cidr: ::/0
+            except:
+              - ::/96
+              - 64:ff9b:1::/48
+              - 100::/64
+              - 2001:2::/48
+              - 2001:10::/28
+              - 2001:20::/28
+              - 2001:db8::/32
+              - 3fff::/20
+              - fc00::/7
+              - fe80::/10
+              - ff00::/8
+      ports:
+        - port: 5432
+          protocol: TCP
+        - port: 6543
+          protocol: TCP

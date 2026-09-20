@@ -1,0 +1,40 @@
+import { INTERVALS, isInterval } from '../../market-data/src/intervals.ts';
+
+const integer = (name: string, fallback: number, maximum: number): number => {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > maximum) {
+    throw new Error(`${name} must be an integer between 1 and ${maximum}.`);
+  }
+  return parsed;
+};
+
+const intervals = (name: string): string[] => {
+  const raw = process.env[name]?.trim();
+  const selected = raw ? [...new Set(raw.split(',').map((value) => value.trim()))] : [...INTERVALS];
+  if (!selected.every(isInterval)) throw new Error(`${name} contains an unsupported interval.`);
+  return selected;
+};
+
+export const config = {
+  port: integer('PORT', 8095, 65535),
+  databaseUrl: process.env.DATABASE_URL ?? '',
+  enabled: process.env.DATA_QUALITY_ENABLED !== '0',
+  intervals: intervals('DATA_QUALITY_INTERVALS'),
+  scannerIntervals: intervals('SCANNER_SNAPSHOT_INTERVALS'),
+  concurrency: integer('DATA_QUALITY_CONCURRENCY', 2, 16),
+  pollMs: integer('DATA_QUALITY_POLL_MS', 1_000, 60_000),
+  recheckMs: integer('DATA_QUALITY_RECHECK_MS', 15 * 60_000, 86_400_000),
+  historyRecheckMs: integer('DATA_QUALITY_HISTORY_RECHECK_MS', 86_400_000, 604_800_000),
+  fetchTimeoutMs: integer('DATA_QUALITY_FETCH_TIMEOUT_MS', 12_000, 30_000),
+  scannerAuditMs: integer('DATA_QUALITY_SCANNER_AUDIT_MS', 60_000, 3_600_000),
+  alertWebhookUrl: process.env.DATA_QUALITY_ALERT_WEBHOOK_URL?.trim() ?? '',
+  alertRepeatMs: integer('DATA_QUALITY_ALERT_REPEAT_MS', 3_600_000, 604_800_000),
+  githubRepository:
+    process.env.DATA_QUALITY_GITHUB_REPOSITORY?.trim() ?? 'rabinovich101/ProCharting',
+  githubToken: process.env.DATA_QUALITY_GITHUB_TOKEN?.trim() ?? '',
+  retentionDays: integer('DATA_QUALITY_RETENTION_DAYS', 30, 365),
+};
+
+export type QualityConfig = typeof config;

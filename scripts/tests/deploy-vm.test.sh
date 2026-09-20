@@ -12,8 +12,8 @@ cat > "$TEST_ROOT/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$DEPLOY_TEST_LOG"
 if [[ -n "${DEPLOY_TEST_RUNNING_TAG_FILE:-}" && "$*" == *" up -d --no-build"* ]]; then
-  printf 'shared-images:%s|%s|%s\n' "${MARKET_DATA_IMAGE:-}" \
-    "${PYTHON_RUNNER_IMAGE:-}" "${SCANNER_IMAGE:-}" >> "$DEPLOY_TEST_LOG"
+  printf 'shared-images:%s|%s|%s|%s\n' "${MARKET_DATA_IMAGE:-}" \
+    "${PYTHON_RUNNER_IMAGE:-}" "${SCANNER_IMAGE:-}" "${DATA_QUALITY_IMAGE:-}" >> "$DEPLOY_TEST_LOG"
   if [[ "${DEPLOY_TEST_RECOVERY_FAILURE:-}" == interrupted &&
     "${MARKET_DATA_IMAGE:-}" == *:sha-abc123 ]]; then
     kill -TERM "$PPID"
@@ -280,6 +280,7 @@ case "${DEPLOY_TEST_CURL_MODE:-healthy}:$url" in
   stock_error_body:*/api/stocks\?*) printf 'HTTP/1.1 200 OK\r\nX-Candle-Confirmed: true\r\n\r\n{"error":"Stock history is being adjusted."}\n' ;;
   stock_unconfirmed:*/api/stocks\?*) printf 'HTTP/1.1 200 OK\r\nX-Candle-Confirmed: false\r\nX-Market-Data-Refresh: degraded\r\n\r\n[[1700000000000,100,102,99,101,1000]]\n' ;;
   *:*/api/stocks\?*) printf 'HTTP/1.1 200 OK\r\nX-Candle-Confirmed: true\r\n\r\n[[1700000000000,100,102,99,101,1000]]\n' ;;
+  data_quality_down:*:8095/health) exit 22 ;;
   scanner_down:*/api/scanner\?*) exit 22 ;;
   scanner_pending:*/api/scanner\?*)
     printf 'HTTP/1.1 202 Accepted\r\nRetry-After: 2\r\n\r\n{"status":"pending","message":"Custom SNR levels are being calculated."}\n'
@@ -1107,6 +1108,44 @@ IMAGE_TAG="sha-0000000000000000000000000000000000000000" DEPLOY_TEST_REUSE_MODE=
   deploy_scanner_service
 assert_log_count 1 "up -d --no-build --pull never --wait"
 
+# Data-quality readiness gates deploys, and unchanged images preserve the running worker.
+: > "$DEPLOY_TEST_LOG"
+data_quality_reuse_output="$(
+  IMAGE_TAG="$head_tag" DEPLOY_TEST_REUSE_MODE=match deploy_data_quality_service
+)"
+[[ "$data_quality_reuse_output" == *"unchanged; reusing healthy service"* ]]
+assert_log_count 0 "up -d --no-build"
+assert_log_contains "--max-time 3 http://127.0.0.1:8095/health"
+
+: > "$DEPLOY_TEST_LOG"
+IMAGE_TAG="$head_tag" DEPLOY_TEST_REUSE_MODE=image_changed deploy_data_quality_service
+assert_log_count 1 "up -d --no-build --pull never --wait"
+
+: > "$DEPLOY_TEST_LOG"
+IMAGE_TAG="sha-0000000000000000000000000000000000000000" DEPLOY_TEST_REUSE_MODE=match \
+  deploy_data_quality_service
+assert_log_count 1 "up -d --no-build --pull never --wait"
+
+: > "$DEPLOY_TEST_LOG"
+PROCHARTS_DATA_QUALITY_DEPLOY=off DEPLOY_TEST_DOCKER_MODE=version_fail deploy_data_quality_service
+assert_log_count 0 "up -d --no-build"
+
+: > "$DEPLOY_TEST_LOG"
+if DATA_QUALITY_BUILD_ATTEMPTS=1 DEPLOY_TEST_DOCKER_MODE=pull_fail deploy_data_quality_service; then
+  echo "Expected a failed quality image pull to prevent deployment." >&2
+  exit 1
+fi
+assert_log_count 0 "up -d --no-build"
+assert_log_contains "logs --tail=120 data-quality"
+
+: > "$DEPLOY_TEST_LOG"
+if DATA_QUALITY_HEALTH_ATTEMPTS=1 DEPLOY_TEST_CURL_MODE=data_quality_down deploy_data_quality_service; then
+  echo "Expected an unhealthy quality worker to fail deployment readiness." >&2
+  exit 1
+fi
+assert_log_count 1 "up -d --no-build --pull never --wait"
+assert_log_contains "logs --tail=120 data-quality"
+
 # --- blue-green release -------------------------------------------------------
 # The property every one of these protects: traffic only ever moves after the
 # new container proves itself, and every failure before that point leaves the
@@ -1527,6 +1566,9 @@ if ! (
   deploy_scanner_service() {
     printf 'deploy-scanner-service\n' >> "$DEPLOY_TEST_LOG"
   }
+  deploy_data_quality_service() {
+    printf 'deploy-data-quality-service\n' >> "$DEPLOY_TEST_LOG"
+  }
   deploy_app_blue_green() {
     printf 'deploy-app-blue-green\n' >> "$DEPLOY_TEST_LOG"
   }
@@ -1543,7 +1585,8 @@ assert_log_before "validate-runtime-supabase-config" "run-supabase-migrations:pr
 assert_log_before "run-supabase-migrations:pre-market-data" "deploy-market-data-service"
 assert_log_before "deploy-market-data-service" "run-supabase-migrations:post-market-data"
 assert_log_before "run-supabase-migrations:post-market-data" "deploy-scanner-service"
-assert_log_before "deploy-scanner-service" "deploy-app-blue-green"
+assert_log_before "deploy-scanner-service" "deploy-data-quality-service"
+assert_log_before "deploy-data-quality-service" "deploy-app-blue-green"
 assert_log_count 0 "probe-deployed-app"
 
 # A failed post-service repair must stop before scanner/app rollout even when
@@ -1571,6 +1614,9 @@ if (
   deploy_scanner_service() {
     printf 'deploy-scanner-service\n' >> "$DEPLOY_TEST_LOG"
   }
+  deploy_data_quality_service() {
+    printf 'deploy-data-quality-service\n' >> "$DEPLOY_TEST_LOG"
+  }
   deploy_app_blue_green() {
     printf 'deploy-app-blue-green\n' >> "$DEPLOY_TEST_LOG"
   }
@@ -1583,7 +1629,7 @@ if (
   exit 1
 fi
 assert_log_before "deploy-market-data-service" "run-supabase-migrations:post-market-data"
-for forbidden in deploy-scanner-service deploy-app-blue-green probe-deployed-app; do
+for forbidden in deploy-scanner-service deploy-data-quality-service deploy-app-blue-green probe-deployed-app; do
   if grep -Fq "$forbidden" "$DEPLOY_TEST_LOG"; then
     echo "A failed post-market-data migration still ran $forbidden." >&2
     exit 1
@@ -1605,6 +1651,9 @@ if (
   deploy_scanner_service() {
     printf 'deploy-scanner-service\n' >> "$DEPLOY_TEST_LOG"
   }
+  deploy_data_quality_service() {
+    printf 'deploy-data-quality-service\n' >> "$DEPLOY_TEST_LOG"
+  }
   deploy_app_blue_green() {
     printf 'deploy-app-blue-green\n' >> "$DEPLOY_TEST_LOG"
   }
@@ -1614,7 +1663,7 @@ if (
   exit 1
 fi
 assert_log_contains "preflight-release-target"
-for forbidden in run-supabase-migrations deploy-market-data-service deploy-scanner-service deploy-app-blue-green; do
+for forbidden in run-supabase-migrations deploy-market-data-service deploy-scanner-service deploy-data-quality-service deploy-app-blue-green; do
   if grep -Fq "$forbidden" "$DEPLOY_TEST_LOG"; then
     echo "Caddy preflight failure still ran $forbidden." >&2
     exit 1
@@ -1641,6 +1690,9 @@ if (
   deploy_scanner_service() {
     printf 'deploy-scanner-service\n' >> "$DEPLOY_TEST_LOG"
   }
+  deploy_data_quality_service() {
+    printf 'deploy-data-quality-service\n' >> "$DEPLOY_TEST_LOG"
+  }
   deploy_app_blue_green() {
     printf 'deploy-app-blue-green\n' >> "$DEPLOY_TEST_LOG"
   }
@@ -1650,7 +1702,7 @@ if (
   exit 1
 fi
 assert_log_before "preflight-release-target" "validate-runtime-supabase-config"
-for forbidden in run-supabase-migrations deploy-market-data-service deploy-scanner-service deploy-app-blue-green; do
+for forbidden in run-supabase-migrations deploy-market-data-service deploy-scanner-service deploy-data-quality-service deploy-app-blue-green; do
   if grep -Fq "$forbidden" "$DEPLOY_TEST_LOG"; then
     echo "Supabase runtime config failure still ran $forbidden." >&2
     exit 1
@@ -1680,6 +1732,9 @@ run_recovery_deployment() (
   export PROCHARTS_CUTOVER_HEALTH_CONSECUTIVE=2
   export PROCHARTS_SCANNER_BUILD_RETRY_DELAY_SECONDS=0
   export PROCHARTS_SCANNER_HEALTH_ATTEMPTS=1
+  export PROCHARTS_DATA_QUALITY_BUILD_RETRY_DELAY_SECONDS=0
+  export PROCHARTS_DATA_QUALITY_HEALTH_ATTEMPTS=1
+  export PROCHARTS_DATA_QUALITY_BUILD_ATTEMPTS=1
   export DEPLOY_TEST_ACTIVE_SLOT=blue
   export DEPLOY_TEST_ACTIVE_TAG=sha-a11d999
   export DEPLOY_TEST_RUNNING_TAG_FILE="$TEST_ROOT/running-app-tag"
@@ -1715,6 +1770,13 @@ for recovery_failure in late_stock before_app post_migration interrupted all_ser
   else
     [[ "$recovery_output" == *"Restored the prior app and shared services from sha-a11d999"* ]]
     assert_log_contains "shared-images:||ghcr.io/rabinovich101/procharting-scanner:sha-a11d999"
+    if grep -Fq "shared-images:|||ghcr.io/rabinovich101/procharting-data-quality:sha-abc123" "$DEPLOY_TEST_LOG"; then
+      assert_log_contains "stop data-quality"
+      if grep -Fq "shared-images:|||ghcr.io/rabinovich101/procharting-data-quality:sha-a11d999" "$DEPLOY_TEST_LOG"; then
+        echo "Recovery tried to restore a worker absent before the release." >&2
+        exit 1
+      fi
+    fi
     assert_log_contains "--label procharts.release.tag=sha-a11d999"
     assert_log_before "shared-images:||ghcr.io/rabinovich101/procharting-scanner:sha-a11d999" "docker rm -f procharts-app-blue"
     grep -Fq 'ACTIVE_TAG=sha-a11d999' "$STATE_FILE"
