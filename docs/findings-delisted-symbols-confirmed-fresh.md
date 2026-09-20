@@ -164,10 +164,38 @@ symbol stale for as long as the two images disagree. Both deploy orderings are s
 
 Nothing under `app/procharts` changed. The browser contract is deliberately frozen.
 
+## The prerequisite, found while starting the follow-up (2026-09-20)
+
+**`fresh-unverified` could not carry the live-dark signal as shipped, because two unrelated things
+scored it and the wrong one dominated.** Besides "upstream answered and held no bars", the token
+also covered a read that did no upstream work at all: one that lost the per-bucket tail-refresh
+claim (`gapfill.ts`, the `tailClaimToken === null` return) or found the bucket recently completed.
+Neither touches `tailRows`, so both fell through to the same verdict — pinned by the repo's own
+test, *"a live tail that loses its claim is fresh-unverified, not fresh"*.
+
+That is not a rare collision. `config.tailRefreshBucketMs` is capped at 10s and
+`STOCK_STREAM_POLL_MS` is 10s, so for **any charted symbol** an ordinary `/api/stocks` read
+routinely coincides with the relay and loses the claim. Acting on `fresh-unverified` in that state
+would have parked alerts and marked panes unconfirmed for perfectly healthy symbols, constantly —
+the regression this document already forbids, arriving by a different door.
+
+Shipped instead: a fourth token, `deferred`, for "this request did no upstream work because a
+concurrent one owns the claim". `fresh-unverified` now means only what it says. A deferral outranks
+the empty reading when one request produces both, so the actionable token is only ever claimed on
+direct evidence. `server.ts` collapses `deferred` onto `fresh` alongside `fresh-unverified`, for the
+same mixed-version reason and with the same test. The `live tail refresh obtained no bars` warning
+needed no change: it sits on the real fetch path, so after the split it covers exactly
+`fresh-unverified` rather than undercounting a token that meant two things.
+
+The app now reads `x-market-data-tail-state` — failing open in both directions, a missing header
+being an older lake and an unrecognized token a newer one, both falling back to the legacy value
+rather than to `degraded` — and re-emits it as `X-Candle-Tail-State` from `/api/stocks`. Reported,
+not acted on.
+
 ## Open follow-up
 
-The lake cannot tell a delisted symbol from a live one whose upstream went transiently dark; both
-score `fresh-unverified`. For the live-dark case the stale rows are still persisted as canonical,
+The lake still cannot tell a delisted symbol from a live one whose upstream went transiently dark;
+after the split both score `fresh-unverified`. For the live-dark case the stale rows are still persisted as canonical,
 still drive alerts, and still advance `confirmedAt` -- that half of the defect is open.
 
 The only signal that separates the two is `symbol_directory`, which lives in the app, not the lake
@@ -175,4 +203,26 @@ The only signal that separates the two is `symbol_directory`, which lives in the
 follow-up an app-side change: directory-absent means delisted and stays confirmed; directory-present
 but unproven means dark and should not claim live authority. `x-market-data-tail-state` and the new
 `[market-data] live tail refresh obtained no bars` warning are the instruments that will show how
-often the dark case actually happens before anyone designs for it.
+often the dark case actually happens before anyone designs for it. Both only became trustworthy
+with the split above; until then the header reported contention as darkness. The prevalence split
+is one statement, since both services share the database:
+
+    select (d.symbol is not null) as in_directory, count(*)
+      from public.market_fetch_windows w
+      left join public.symbol_directory d on d.symbol = w.symbol
+     where w.venue = 'stocks' and w.provider = 'yahoo'
+       and w.window_start = 0 and w.window_end = 0
+       and w.bars = 0 and w.fetched_at > 'epoch'
+     group by 1;
+
+`in_directory = false` is the delisted population, which must stay confirmed. `in_directory = true`
+is the dark population — the number the rest of this follow-up turns on. Take it twice, hours
+apart, so a symbol that moves out of `bars = 0` is seen as transient.
+
+Two design constraints already established for whoever picks this up. The presence probe cannot be
+`fetchSymbolClassification`: `selectSymbolClassification` filters
+`and (sector is not null or industry is not null)`, and identity refreshes on a 6h cadence against
+classification's 48h, so a listed-but-unclassified symbol reads as absent. And the failure
+asymmetry runs one way — a false "absent" costs nothing because it is today's behaviour, while a
+false "present" is exactly the regression above — so every ambiguity (scanner down, cache cold,
+row staler than ~2x the identity cadence) must resolve to absent.

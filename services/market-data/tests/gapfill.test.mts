@@ -1830,7 +1830,7 @@ test('a head that returns rows cannot certify a tail that returned none', async 
   }
 });
 
-test('a live tail that loses its claim is fresh-unverified, not fresh', async () => {
+test('a live tail that loses its claim is deferred, not fresh and not unverified', async () => {
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;
   const now = Date.UTC(2026, 8, 17, 20, 1);
@@ -1874,9 +1874,11 @@ test('a live tail that loses its claim is fresh-unverified, not fresh', async ()
     });
 
     assert.equal(upstreamRequests, 0, 'losing the claim means no upstream work happened at all');
-    // This request refreshed nothing. Reporting it as fresh let a stale tail claim live
-    // authority on the strength of work some other request may or may not have done.
-    assert.equal(result.refresh, 'fresh-unverified');
+    // This request refreshed nothing, so it still must not claim `fresh`. But it is not
+    // evidence of a dark upstream either, and scoring it `fresh-unverified` is what made
+    // that token useless: the claim bucket is capped at 10s and the chart's SSE relay
+    // polls on exactly that period, so a charted symbol lands here routinely.
+    assert.equal(result.refresh, 'deferred');
     assert.deepEqual(result.candles, cached);
   } finally {
     globalThis.fetch = originalFetch;

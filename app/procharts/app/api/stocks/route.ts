@@ -4,6 +4,7 @@ import {
   fetchLakeCandlesResult,
   lakeVenueForSymbol,
   type LakeRefreshState,
+  type LakeTailState,
 } from '@/lib/market-data';
 import { setBoundedCacheEntry } from '@/lib/redis-cache';
 import {
@@ -40,6 +41,7 @@ const STALE_SNAPSHOT_REFRESH_GRACE_MS = 1_500;
 interface CurrentStockRefreshResult {
   candles: unknown[];
   refresh: LakeRefreshState;
+  tailState: LakeTailState;
   confirmedAt: number | null;
   snapshot: StockCandleSnapshotEnvelope | null;
   persistence: Promise<StockCandleSnapshotEnvelope | null>;
@@ -87,7 +89,14 @@ const refreshCurrentStockSnapshot = (
     }
     const confirmedAt =
       lakeResult.refresh === 'fresh' ? Date.now() : (snapshot?.confirmedAt ?? null);
-    return { candles, refresh: lakeResult.refresh, confirmedAt, snapshot, persistence };
+    return {
+      candles,
+      refresh: lakeResult.refresh,
+      tailState: lakeResult.tailState,
+      confirmedAt,
+      snapshot,
+      persistence,
+    };
   })();
   setBoundedCacheEntry(currentRefreshes, key, request, SHARED_REFRESH_MAX_ENTRIES);
   const clear = () => {
@@ -112,6 +121,7 @@ const candleHeaders = ({
   refresh,
   candles,
   confirmedAt = null,
+  tailState = null,
 }: {
   ageMs: number | null;
   cache: 'fresh' | 'stale' | 'miss';
@@ -119,12 +129,19 @@ const candleHeaders = ({
   refresh: LakeRefreshState;
   candles: readonly unknown[];
   confirmedAt?: number | null;
+  /**
+   * Reported, not acted on. `X-Market-Data-Refresh` cannot distinguish an upstream that
+   * answered with nothing from one this request never called, and until the rate of the
+   * former is known from production nobody can choose a threshold for acting on it.
+   */
+  tailState?: LakeTailState | null;
 }) => ({
   'Cache-Control': 'no-store',
   ...(ageMs === null ? {} : { 'X-Candle-Age-Ms': String(Math.max(0, Math.floor(ageMs))) }),
   'X-Candle-Cache': cache,
   'X-Candle-Confirmed': String(confirmed),
   'X-Market-Data-Refresh': refresh,
+  ...(tailState === null ? {} : { 'X-Candle-Tail-State': tailState }),
   'X-Candle-Bar-Count': String(candles.length),
   ...lastCandleTimeHeader(candles),
   ...(confirmedAt === null
@@ -204,6 +221,7 @@ const refreshedResponse = (refreshed: CurrentStockRefreshResult, limit: number) 
       refresh: refreshed.refresh,
       candles,
       confirmedAt: refreshed.confirmedAt,
+      tailState: refreshed.tailState,
     }),
   });
 };

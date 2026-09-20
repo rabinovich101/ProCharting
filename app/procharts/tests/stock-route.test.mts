@@ -1142,3 +1142,42 @@ test('failed cold repair retains its degraded preview without inventing a zero c
     fetchMock.mock.restore();
   }
 });
+
+test('the lake tail state is reported without being acted on', async () => {
+  // `x-market-data-refresh` collapses `fresh-unverified` and `deferred` onto `fresh` so an
+  // older app cannot coerce them to `degraded`. That collapse is also why the app cannot see
+  // a dark upstream at all today -- this header is the channel that makes it observable,
+  // ahead of any decision about what to do with it.
+  requestedUrls.length = 0;
+  lakeStatus = 200;
+  const bar = [[1_787_319_000_000, 597, 597, 515, 559, 448_400]];
+  const cases = [
+    { tailState: 'fresh-unverified', expected: 'fresh-unverified' },
+    { tailState: 'deferred', expected: 'deferred' },
+    // A token this image does not know is a NEWER lake, and an absent one is an older lake.
+    // Both fall back to the legacy value rather than to `degraded`.
+    { tailState: 'invented-later', expected: 'fresh' },
+    { tailState: null, expected: 'fresh' },
+  ];
+  for (const [index, { tailState, expected }] of cases.entries()) {
+    pendingLakeResponse = Promise.resolve(
+      new Response(JSON.stringify(bar), {
+        headers: {
+          'x-market-data-refresh': 'fresh',
+          ...(tailState === null ? {} : { 'x-market-data-tail-state': tailState }),
+        },
+        status: 200,
+      }),
+    );
+    const response = await GET(
+      new Request(`https://app.example.test/api/stocks?symbol=TAIL${index}&interval=1d&limit=100`),
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('x-candle-tail-state'), expected);
+    // Reported only: every case still answers with the same authority it always did.
+    assert.equal(response.headers.get('x-market-data-refresh'), 'fresh');
+    assert.equal(response.headers.get('x-candle-confirmed'), 'true');
+    assert.deepEqual(await response.json(), bar);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+});

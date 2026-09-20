@@ -537,7 +537,10 @@ const handleCandles = async (db: Db, url: URL, res: http.ServerResponse, signal:
       // legacy token here and travel verbatim on `x-market-data-tail-state`, so both
       // deploy orderings are safe. When a reader adopts the new header, an unrecognised
       // value of it must fall back to this one rather than coercing to `degraded`.
-      'x-market-data-refresh': result.refresh === 'fresh-unverified' ? 'fresh' : result.refresh,
+      'x-market-data-refresh':
+        result.refresh === 'fresh-unverified' || result.refresh === 'deferred'
+          ? 'fresh'
+          : result.refresh,
       'x-market-data-tail-state': result.refresh,
       'x-market-data-bars': String(result.candles.length),
     });

@@ -46,9 +46,22 @@ export interface LakeCandlesRequest {
 
 export type LakeRefreshState = 'not-requested' | 'fresh' | 'degraded';
 
+/**
+ * What the lake's live tail leg actually did, before it is collapsed onto the three-token
+ * `LakeRefreshState` the app has always spoken.
+ *
+ * `fresh-unverified` is the only value that carries information the legacy token cannot:
+ * upstream answered and held no bars. `deferred` means this read did no upstream work
+ * because a concurrent one owned the tail-refresh claim -- routine for a charted symbol,
+ * since the claim bucket and the SSE relay's poll share a ten-second period -- and is not
+ * evidence about the tail either way.
+ */
+export type LakeTailState = LakeRefreshState | 'fresh-unverified' | 'deferred';
+
 export interface LakeCandlesResult {
   candles: unknown[];
   refresh: LakeRefreshState;
+  tailState: LakeTailState;
 }
 
 export type LakeCandleTuple = [number, number, number, number, number, number];
@@ -199,6 +212,22 @@ export const isLakeCandleBatchResultForRequest = (
       series.symbol === request.symbols[index] && series.candles.length <= request.limit,
   );
 
+/**
+ * Fails OPEN in both directions, which is what makes the two images independently
+ * deployable: a missing header is an older lake, an unrecognised token is a newer one, and
+ * both fall back to the legacy value rather than to `degraded`. Coercing here would brand a
+ * delisted symbol's complete series stale for as long as the two images disagree -- the
+ * exact failure the lake's own collapse exists to prevent.
+ */
+const parseLakeTailState = (value: string | null, refresh: LakeRefreshState): LakeTailState =>
+  value === 'fresh' ||
+  value === 'degraded' ||
+  value === 'not-requested' ||
+  value === 'fresh-unverified' ||
+  value === 'deferred'
+    ? value
+    : refresh;
+
 const parseLakeRefreshState = (
   value: string | null,
   refreshRequested: boolean,
@@ -235,12 +264,14 @@ export const fetchLakeCandlesResult = async (
     const payload: unknown = await response.json();
     request.signal?.throwIfAborted();
     if (!Array.isArray(payload)) return null;
+    const refresh = parseLakeRefreshState(
+      response.headers.get('x-market-data-refresh'),
+      request.refreshTail === true,
+    );
     return {
       candles: payload,
-      refresh: parseLakeRefreshState(
-        response.headers.get('x-market-data-refresh'),
-        request.refreshTail === true,
-      ),
+      refresh,
+      tailState: parseLakeTailState(response.headers.get('x-market-data-tail-state'), refresh),
     };
   } catch {
     request.signal?.throwIfAborted();

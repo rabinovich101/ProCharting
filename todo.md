@@ -10460,3 +10460,79 @@ alerts. #460 names that as open and app-side — `symbol_directory` is the only 
 them. This change widens the warm-cache repeat shape into that case too, which is worth a
 reviewer's eye and is not something a recency test in this route could fix without reintroducing
 the regression #460 just ruled out.
+
+# 2026-09-20 — live-dark: the signal it needed was drowned in contention
+
+## Ask
+Fix the "live-dark" half of `docs/findings-delisted-symbols-confirmed-fresh.md`: a live symbol
+whose upstream goes transiently dark is served stale rows branded confirmed, drives alerts, and
+advances `confirmedAt`, exactly like a delisted one.
+
+## What the investigation found instead
+The fix as specified could not be built, because its input signal does not mean what it says.
+`fresh-unverified` had **two** producers, not one. Besides "upstream answered and held no bars",
+it also covered a read that did no upstream work at all: `gapfill.ts` returns early when the
+per-bucket tail-refresh claim is already held (`tailClaimToken === null`) or when the bucket was
+recently completed. Neither path touches `tailRows`, so both scored the same verdict — and the
+repo's own test, *"a live tail that loses its claim is fresh-unverified, not fresh"*, pinned that
+as intended.
+
+The collision is not rare, it is the normal case: `config.tailRefreshBucketMs` is capped at 10s and
+`STOCK_STREAM_POLL_MS` is 10s, so for any charted symbol an ordinary `/api/stocks` read routinely
+coincides with the relay and loses the claim. Building the directory probe on top would have parked
+alerts and marked panes unconfirmed for healthy symbols constantly — the same regression #460
+ruled out, arriving by a different door.
+
+## Checklist
+- [x] Verify the conflation from source rather than accepting it: `tailRows` (declared once,
+      incremented once, read once) and both early `return 0` paths
+- [x] Verify the 10s bucket vs the 10s relay poll — the reason it is common, not rare
+- [x] Split `deferred` out of `fresh-unverified` in the lake
+- [x] Make a deferral outrank the empty reading when one request produces both
+- [x] Collapse `deferred` onto `fresh` on the legacy header, same as `fresh-unverified`
+- [x] Plumb `x-market-data-tail-state` into the app, failing open in both directions
+- [x] Re-emit it as `X-Candle-Tail-State` from `/api/stocks`, reported and not acted on
+- [x] Tests: lake scoring, header collapse, app parse and echo
+- [x] End-to-end through a real dev server on every branch
+- [x] Record the measurement recipe and the two design constraints for the behavioural half
+- [ ] The behavioural half — deferred until production says how often the dark case fires
+
+## Review
+- `services/market-data/src/gapfill.ts`: `LakeCandlesResult.refresh` gains `'deferred'`; a
+  `tailDeferred` flag beside `tailRows` is set on both early-return paths; the scoring ternary
+  puts `deferred` ahead of `fresh-unverified` so the actionable token is only ever claimed on
+  direct evidence of an empty upstream.
+- `services/market-data/src/server.ts`: the collapse onto the legacy `x-market-data-refresh`
+  now covers `deferred` too. Same reason as before — an older app coerces unknown tokens to
+  `degraded` — and the true token still travels on `x-market-data-tail-state`.
+- `app/procharts/lib/market-data.ts`: new `LakeTailState` type and `parseLakeTailState`, which
+  fails OPEN in both directions (missing header = older lake, unknown token = newer lake, both
+  fall back to the legacy value). `parseLakeRefreshState` is untouched: it owns the legacy
+  channel and its `degraded` fallback is the mixed-version guard.
+- `app/procharts/app/api/stocks/route.ts`: `tailState` carried on `CurrentStockRefreshResult` and
+  emitted as `X-Candle-Tail-State` on refreshed responses. Deliberately additive — no existing
+  header changed value, no branch changed behaviour.
+- The `live tail refresh obtained no bars` warning needed no change. It sits on the real fetch
+  path, so after the split it covers exactly `fresh-unverified` instead of undercounting a token
+  that meant two things.
+- Tests: market-data 346 pass / 0 fail (up from 345; the claim-lost test now asserts `deferred`
+  and a new server test pins the header collapse for it). app 29/29 stock-route including a new
+  four-case test — `fresh-unverified` and `deferred` echoed, an invented token and an absent
+  header both falling back to `fresh` rather than `degraded` — plus candle-loading 89/89,
+  stock-stream-route 8/8, `tsc --noEmit` clean on both projects.
+- Verified end to end against a real `next dev` with a stub lake that dictates the tail state.
+  All five branches through the actual route: `fresh` -> `fresh`, `fresh-unverified` ->
+  `fresh-unverified`, `deferred` -> `deferred`, `invented-later` -> `fresh`, header omitted ->
+  `fresh`. In every case `x-market-data-refresh` stayed `fresh` and `x-candle-confirmed` stayed
+  `true`, which is the no-behaviour-change claim, measured rather than asserted. AAPL's chart
+  painted normally throughout.
+- **Not done, and why.** The behavioural change — park alerts and stop advancing `confirmedAt`
+  while dark — is designed but not shipped. Two reasons. It needs the base rate, which was
+  unmeasurable until this split because the header reported contention as darkness; the findings
+  doc now carries the one SQL statement that produces it. And the right shape is not
+  `candlesConfirmed: false`: for a dark symbol the rows are still canonical and reconciled, so
+  flipping that flag revokes a claim that is still true in order to revoke one that isn't, which
+  is why #460 read it as a regression. The shape that survives is a separate pane state gating
+  alert evaluation and the `confirmedAt` advance, decided at the snapshot-write boundary so
+  `/api/stocks` and the relay cannot disagree, surfaced through #457's existing
+  `instrument-legend-delayed` chip rather than a second badge.
