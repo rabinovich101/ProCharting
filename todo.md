@@ -10497,3 +10497,63 @@ prevent. Full evidence: `docs/findings-delisted-symbols-confirmed-fresh.md`.
       production today (FONR returns `fresh`), and not fixable without the classifier.
 - [ ] Scanner: prune hysteresis, surface `asOf`, expose directory freshness in `/health`, detect the
       25,000-row truncation.
+
+# 2026-09-20 — Market data: stop re-dating a confirmation the lake never made
+
+## Checklist
+
+- [x] Establish what #460, #458 and #462 already shipped
+- [x] Probe the upstream signal, including the negatives
+- [x] Abandon the lake-side classifier once the probe refuted it
+- [x] Gate the three sites that write the durable `confirmedAt`
+- [x] Tests, mutation-checked
+- [x] docs/findings-delisted-symbols-confirmed-fresh.md, ARCHITECTURE.md
+
+## Review
+
+**I built the wrong thing first and reversed it.** The original branch added a lake-side
+`upstream-absent` state: `parseYahooCandles`'s payload carries `No data found, symbol may be
+delisted` for FONR, ZEUS and SMLR, so a predicate read that clause, `gapfill` scored it ahead of
+`fresh-unverified`, and the app advanced `confirmedAt` on it because "upstream answered, so the
+series is complete." That reasoning was a delisting inference wearing a provider statement.
+
+#462 landed first and rejected the same design. Rather than take it at face value I probed the
+negatives I had never tested: `ZZQQXX9`, `NOTAREALTICKER` and `AAPLZZ` all return that 404
+**byte-identically**. The signal means "Yahoo has no data for this symbol", which covers
+delisted, never-listed and renamed alike, so confirming a series on it is unsound. Dropped the
+predicate, the `upstreamAbsent` field, the gapfill scoring and the server collapse change; the
+lake is untouched. The abandoned design is on `backup/upstream-absent-design` if the reasoning is
+ever wanted.
+
+**What survived is the half neither #460 nor #462 fixed.** `fresh-unverified` is the lake stating
+it obtained no bars -- not a claim about the symbol -- so acting on it is not the classification
+#462 rejected. `x-market-data-refresh` collapses it onto `fresh`, so `/api/stocks` minted
+`confirmedAt = Date.now()` for a refresh that returned nothing, Redis kept it for seven days, and
+the relay re-stamped it every poll. `lakeTailRefreshWasProven` now gates the three sites that
+write it: the route's `storeSnapshot`, its snapshot read-back, and the relay's `mergeTail`.
+
+Nothing else moved. The rows are still served, still persisted, still `confirmed: true` --
+withholding any of those is the forbidden cascade, and an ended series is genuinely complete. Net
+diff is 43 lines of source across three files; the first attempt was ten times that.
+
+**Consequence worth naming.** A dark symbol now ages past the 30s immediacy gate and takes the
+grace branch, where the running refresh still reports `confirmed: true`. Latency, never authority.
+
+**Still open,** unchanged by this: delisted is still indistinguishable from dark, and alerts still
+evaluate on a dark tail because `canEvaluateCandleAlerts` hard-requires `confirmed === true`.
+
+## Tests
+
+stock-route 32 (+2), stock-stream-route 9 (+1). Typecheck clean. Mutation-checked: treating an
+unverified tail as proven -- the pre-fix behaviour -- breaks one test in each file; making nothing
+proven breaks 9 in stock-route.
+
+The relay site nearly shipped untested in the first attempt, and stock-stream-route stayed green
+under the mutation until a test for it existed. Worth remembering that a lever with no test looks
+exactly like a lever that works.
+
+One flake found and fixed by running the suite 12 times rather than once: the confirmation test
+seeded from the response header, but the route stamps that header when it answers while the store
+stamps its own row during the write that follows. Two `Date.now()` calls, 1ms apart often enough
+to fail 1 run in 12. It now reads the seed from the store, which is what the follow-up reports.
+15/15 and 10/10 clean since.

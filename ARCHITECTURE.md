@@ -2081,7 +2081,18 @@ reason to bypass the canonical lake.
   complete authoritative series). `x-market-data-refresh` collapses
   `fresh-unverified` onto `fresh` because the application is a separately
   deployed image that coerces unrecognized tokens to `degraded`; the precise
-  state travels on `x-market-data-tail-state`. Separating a delisted symbol from
+  state travels on `x-market-data-tail-state`.
+- **Only a proven tail re-dates the confirmation.** `lakeTailRefreshWasProven` reads
+  that header and gates the three sites that write the durable `confirmedAt` -- the
+  route's `storeSnapshot`, its snapshot read-back, and the SSE relay's `mergeTail`,
+  which would otherwise re-stamp on every poll. A `fresh-unverified` refresh obtained
+  no bars, so it has neither a confirmation to record nor grounds to discard the last
+  real one. The rows are still served, still persisted and still reported
+  `confirmed: true`: withholding any of those disables alert evaluation and suppresses
+  IndexedDB persistence for every Yahoo venue, and an ended series is genuinely
+  complete. Nothing infers a symbol's status from the verdict -- see
+  docs/findings-delisted-symbols-confirmed-fresh.md for why that classification was
+  evaluated and rejected. Separating a delisted symbol from
   one whose upstream went dark needs `symbol_directory`, which the lake does not
   hold; see docs/findings-delisted-symbols-confirmed-fresh.md.
   Transient connection, response-body, 429, and 5xx failures make up to three

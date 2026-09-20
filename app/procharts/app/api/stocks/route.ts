@@ -2,6 +2,7 @@ import { NextResponse, after } from 'next/server';
 import {
   fetchLakeCandles,
   fetchLakeCandlesResult,
+  lakeTailRefreshWasProven,
   lakeVenueForSymbol,
   type LakeRefreshState,
 } from '@/lib/market-data';
@@ -73,22 +74,35 @@ const refreshCurrentStockSnapshot = (
     const candles = parseCanonicalStockCandleTuples(lakeResult.candles);
     if (!candles) return null;
 
+    // `confirmed` here is what stamps the DURABLE confirmation: the snapshot store writes
+    // `confirmedAt: confirmed ? storedAt : (existing?.confirmedAt ?? null)` into Redis for
+    // seven days, and the SSE relay re-reads it. A refresh the lake scored `fresh-unverified`
+    // obtained no bars at all, so it has neither a confirmation to record nor grounds to
+    // discard the last real one. Everything else about this response is unchanged -- the rows
+    // are still served, still persisted, and still reported `confirmed: true` -- because
+    // withholding any of those is the cascade docs/findings-delisted-symbols-confirmed-fresh.md
+    // forbids, and an ended series is genuinely complete.
+    const confirmationProven = lakeTailRefreshWasProven(lakeResult);
     const persistResult = !allowPartial || lakeResult.refresh === 'fresh';
     const persistence = persistResult
       ? stockCandleSnapshotStore.storeSnapshot(identity, candles, {
-          confirmed: lakeResult.refresh === 'fresh',
+          confirmed: confirmationProven,
           coverageLimit: lakeResult.refresh === 'fresh' ? limit : Math.min(limit, candles.length),
           observedAt,
         })
       : Promise.resolve(null);
     // Fresh canonical rows are already validated. Keep the serialized cache update
     // alive after the response without making first paint wait for Redis I/O.
-    const snapshot = lakeResult.refresh === 'fresh' ? null : await persistence;
+    const snapshot = confirmationProven ? null : await persistence;
+    // The bail-out stays on `refresh`, deliberately narrower than the await above: it exists
+    // for the states whose response is SLICED FROM the snapshot, so a failed store leaves
+    // nothing to answer with. An unverified tail still reports `confirmed: true` and serves
+    // `candles` directly, so widening this would turn a Redis outage into a lost response for
+    // a window that was in hand all along.
     if (lakeResult.refresh !== 'fresh' && persistResult && !snapshot && candles.length > 0) {
       return null;
     }
-    const confirmedAt =
-      lakeResult.refresh === 'fresh' ? Date.now() : (snapshot?.confirmedAt ?? null);
+    const confirmedAt = confirmationProven ? Date.now() : (snapshot?.confirmedAt ?? null);
     return {
       candles,
       refresh: lakeResult.refresh,
