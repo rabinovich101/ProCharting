@@ -233,21 +233,40 @@ test(
         open, high, low, close, volume) values ('stocks', 'MSFT', '1d', 1700000000000, 1, 2, 0.5, 1, 1)`);
       assert.equal(await revisionOf('MSFT'), 1, 'an unbootstrapped series records its first write');
 
-      // The upgrade path: a database that already ran this migration when it seeded 1. Only the
-      // rows the trigger never touched are restated; MSFT's earned revision must survive.
+      // The upgrade path: a database that ran the earlier form, whose first restatement wave the
+      // snapshot worker has since drained. A rebuild copies `revision` into `source_revision` and
+      // does not touch `updated_at`, so a converged series sits at 1/1 still carrying the epoch
+      // sentinel. Replaying this migration must leave it alone: normalising it to 0 would make a
+      // healthy row stale again and re-queue the universe the seed exists to protect.
       await db.query(
         `update public.market_series_revisions set revision = 1, updated_at = to_timestamp(0)
          where symbol = 'AAPL'`,
       );
+      await db.query("update public.scanner_metrics set source_revision = 1 where symbol = 'AAPL'");
+      // MSFT has candles but no snapshot, so it is legitimately reported throughout. Only the
+      // converged series' verdict is under test here.
+      const staleKeys = (result: { issues: Array<{ kind: string }> }): string[] =>
+        result.issues.filter((issue) => issue.kind === 'scanner_snapshot_stale').map((i) => i.kind);
+      const queuedAapl = async (): Promise<number> =>
+        Number(
+          (
+            await db.query(
+              "select count(*)::int as count from public.scanner_refresh_queue where symbol = 'AAPL'",
+            )
+          ).rows[0].count,
+        );
+      await db.query("delete from public.scanner_refresh_queue where symbol = 'AAPL'");
+      assert.deepEqual(staleKeys(await auditScannerReadiness(db, { intervals: ['1d'] })), []);
+      assert.equal(await queuedAapl(), 0, 'the drained wave left this series healthy');
+
       await db.query(migration);
-      assert.equal(await revisionOf('AAPL'), 0, 'an already-migrated database is repaired in place');
-      assert.equal(await revisionOf('MSFT'), 1, 'a series that took a real write keeps its revision');
-      const repaired = await auditScannerReadiness(db, { intervals: ['1d'] });
-      assert.equal(
-        repaired.issues.filter((issue) => issue.details.sampleSymbol === 'AAPL').length,
-        0,
-        'the repaired row is no longer restated',
+      assert.equal(await revisionOf('AAPL'), 1, 'a replay does not restate an already-migrated row');
+      assert.deepEqual(
+        staleKeys(await auditScannerReadiness(db, { intervals: ['1d'] })),
+        [],
+        'a replay cannot re-stale a converged database',
       );
+      assert.equal(await queuedAapl(), 0, 'and cannot re-queue it');
     } finally {
       await db.query(`drop table if exists public.data_quality_jobs, public.data_quality_issues,
         public.data_quality_events, public.data_quality_leases, public.data_quality_github_issues,

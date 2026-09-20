@@ -61,16 +61,26 @@ export const discoverAuditJobs = async (
   return added;
 };
 
-/** Retires jobs an earlier catalogue-wide seeding created for series that do not exist. */
+/**
+ * Retires jobs an earlier catalogue-wide seeding created for series that do not exist.
+ *
+ * Every qualifier sits on the delete itself rather than in an `in (select ...)`: a lease taken
+ * between planning and execution does not change the key, so `EvalPlanQual` would re-check only
+ * the key and delete the row out from under the worker holding it. For the same reason there is
+ * no row cap — draining 200k jobs ten thousand at a time would stretch that race across hours,
+ * and the unbounded delete measures in seconds.
+ *
+ * A retired job's incident can only be closed by a later healthy outcome for that same job, which
+ * can never arrive once the job is gone, so the keys are resolved here. Otherwise the incident
+ * stays open forever and is re-notified every `DATA_QUALITY_ALERT_REPEAT_MS`.
+ */
 export const retireUnseededAuditJobs = async (
   db: Db,
   catalogueIntervals: readonly string[],
 ): Promise<number> => {
-  const result = await db.query(
-    `delete from public.data_quality_jobs
-     where (venue, symbol, interval, mode) in (
-       select job.venue, job.symbol, job.interval, job.mode
-       from public.data_quality_jobs job
+  const result = await db.query<{ issue_key: string }>(
+    `with retired as (
+       delete from public.data_quality_jobs job
        where job.interval <> all($1::text[])
          and (job.locked_until is null or job.locked_until <= now())
          and not exists (select 1 from public.market_series_revisions revision
@@ -79,9 +89,14 @@ export const retireUnseededAuditJobs = async (
          and not exists (select 1 from public.market_ingestion_state state
            where (state.venue, state.symbol, state.interval)
              = (job.venue, job.symbol, job.interval))
-       limit 10000
-     )`,
+       returning job.venue, job.symbol, job.interval, job.mode
+     )
+     select venue || ':' || symbol || ':' || interval || ':' || mode as issue_key from retired`,
     [catalogueIntervals],
+  );
+  await resolveQualityIssues(
+    db,
+    result.rows.map((row) => row.issue_key),
   );
   return result.rowCount ?? 0;
 };
@@ -167,6 +182,20 @@ export const completeAuditJob = async (
   return (result.rowCount ?? 0) > 0;
 };
 
+/** Extends a lease that is already held, so a cadence can be recorded after the work succeeds. */
+export const recordMaintenance = async (
+  db: Db,
+  name: string,
+  durationMs: number,
+): Promise<void> => {
+  await db.query(
+    `insert into public.data_quality_leases (name, locked_until)
+       values ($1, now() + $2::double precision * interval '1 millisecond')
+     on conflict (name) do update set locked_until = excluded.locked_until`,
+    [name, durationMs],
+  );
+};
+
 export const claimMaintenance = async (
   db: Db,
   name: string,
@@ -231,14 +260,25 @@ export const resolveQualityIssues = async (db: Db, keys: readonly string[]): Pro
   );
 };
 
+/**
+ * Recovers scanner incidents the current pass proved absent.
+ *
+ * `passIndependent` narrows that to the checks every pass runs in full regardless of how the
+ * inventory was scoped — the settings registry and fundamentals coverage sit outside the paged
+ * loop — so a partial pass can still close them instead of leaving a recovered condition alerting
+ * until the next full sweep. Inventory-derived keys stay gated on a complete pass.
+ */
 export const resolveScannerIssuesExcept = async (
   db: Db,
   keys: readonly string[],
+  passIndependent = false,
 ): Promise<void> => {
   const result = await db.query<{ issue_key: string }>(
     `select issue_key from public.data_quality_issues
-     where source = 'scanner' and status = 'open' and not (issue_key = any($1::text[]))`,
-    [keys],
+     where source = 'scanner' and status = 'open' and not (issue_key = any($1::text[]))
+       and (not $2::boolean
+         or issue_key = 'scanner:fundamentals' or issue_key like 'scanner:registry:%')`,
+    [keys, passIndependent],
   );
   await resolveQualityIssues(
     db,

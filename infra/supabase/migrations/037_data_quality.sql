@@ -48,13 +48,11 @@ with recursive series as (
 -- migration carries in source_revision. Seeding 1 would restate the entire scanner universe.
 insert into public.market_series_revisions (venue,symbol,interval,revision,updated_at)
 select venue,symbol,interval,0,to_timestamp(0) from series on conflict do nothing;
-
--- `on conflict do nothing` above cannot repair a database that already ran this migration when it
--- seeded 1, so those rows are restated here. The trigger always writes clock_timestamp(), so the
--- epoch sentinel is exactly the set it inserted and nothing has written since; a series that has
--- taken a real candle write keeps the revision it earned.
-update public.market_series_revisions set revision = 0
-where updated_at = to_timestamp(0) and revision = 1;
+-- `on conflict do nothing` deliberately leaves an already-migrated database alone. Restating its
+-- rows to 0 would not repair them: the snapshot worker copies `revision` into
+-- `scanner_metrics.source_revision`, and a rebuild is not a candle write, so a series the first
+-- wave already repaired sits at 1/1 with `updated_at` still at the sentinel. Moving it to 0 makes
+-- a converged row stale again and re-fires the restatement this seed exists to avoid.
 
 create table if not exists public.data_quality_jobs (
   venue text not null check (venue in ('stocks','indices','forex','commodities','bonds')),
