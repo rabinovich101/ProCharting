@@ -44,6 +44,10 @@ cleanup_runner() {
     return 0
   fi
 
+  # Job environment settings must never redirect pruning to a remote daemon.
+  export DOCKER_HOST=unix:///var/run/docker.sock
+  unset DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH
+
   echo 'Cleaning completed ProCharts CI Docker resources.'
   containers="$(docker ps --all --format '{{.ID}} {{.Names}}')"
   while read -r container_id container_name; do

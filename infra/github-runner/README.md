@@ -71,7 +71,8 @@ This hook is synchronous: the next job cannot start until cleanup returns.
 Cleanup has a three-minute timeout and a shared file lock. Failures appear in
 the job's **Complete runner** step.
 
-`cleanup.sh` removes abandoned action-created Buildx containers, stopped
+`cleanup.sh` pins Docker to the VM's local socket, overriding job-supplied remote
+Docker settings. It removes abandoned action-created Buildx containers, stopped
 containers, unused Docker images/networks/build cache, unused anonymous test
 volumes, and unused action-created Buildx volumes. Other named volumes and
 ordinary running containers remain. Local Docker cache is intentionally

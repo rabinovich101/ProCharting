@@ -22,7 +22,8 @@ leaving about 30 GB free. The installed completion hook runs synchronously as
 the daily fallback refuses to compete with an online listener or worker.
 
 Validation: shell tests passed for host/context guards, worker/listener exclusion,
-lock contention, selective builder/volume removal, and Docker failure propagation.
+lock contention, local Docker enforcement, selective builder/volume removal,
+and Docker failure propagation.
 `actionlint` v1.7.12 and systemd unit validation passed. The live
 [Detect changed areas job](https://github.com/rabinovich101/ProCharting/actions/runs/35500065287/job/106050138569)
 passed its `Complete runner` step and logged the installed hook and 30 GB free.
