@@ -46,6 +46,22 @@ export interface LakeCandlesRequest {
 
 export type LakeRefreshState = 'not-requested' | 'fresh' | 'degraded';
 
+/**
+ * Did this refresh actually observe the tail it claims?
+ *
+ * `fresh-unverified` is the lake's own word for a live refresh that completed without
+ * obtaining a single bar -- nothing failed, but nothing was seen either. `refresh` collapses
+ * it onto `fresh` so an older app image cannot mistake it for a failure, which is why the
+ * verdict has to be read off `tailState` here.
+ *
+ * This is not a judgement about the symbol. It says only whether a confirmation was earned,
+ * so a caller may decline to re-date one without withholding the rows or the confirmed flag.
+ */
+export const lakeTailRefreshWasProven = (result: {
+  refresh: LakeRefreshState;
+  tailState: string | null;
+}): boolean => result.refresh === 'fresh' && result.tailState !== 'fresh-unverified';
+
 export interface LakeCandlesResult {
   candles: unknown[];
   refresh: LakeRefreshState;
@@ -56,8 +72,10 @@ export interface LakeCandlesResult {
    * app image which predates them cannot mistake one for a failure. That collapse is what keeps
    * a mixed-version rollout safe, and it is also what makes the newer states invisible: a
    * `fresh-unverified` tail -- a live refresh that obtained no bars at all -- is indistinguishable
-   * from a genuine one on `refresh` alone. This carries the distinction for diagnosis without
-   * giving it any authority. Nothing branches on it; it is echoed to the response and no further.
+   * from a genuine one on `refresh` alone. This carries the distinction without giving it any
+   * authority: it is echoed to the response for diagnosis, and exactly one thing reads it --
+   * `lakeTailRefreshWasProven`, to avoid re-dating a confirmation the lake says it never made.
+   * Nothing infers a delisting from it, which is the interpretation this field must not grow.
    */
   tailState: string | null;
 }

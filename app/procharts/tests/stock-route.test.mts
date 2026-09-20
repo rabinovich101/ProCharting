@@ -1180,3 +1180,80 @@ test('an older lake that sends no tail verdict simply omits the header', async (
   // the collapse something to disagree with.
   assert.equal(response.headers.get('x-market-data-tail-state'), null);
 });
+
+// The half of the #455 defect that survived #460: the lake stopped claiming a freshness it
+// never observed, but `x-market-data-refresh` collapses `fresh-unverified` onto `fresh`, so
+// every such request still minted a durable `confirmedAt` -- written to Redis for seven days
+// and re-stamped by the SSE relay on every poll -- from a refresh that returned no rows.
+
+/** Answers the next lake call with the collapsed token plus an explicit tail verdict. */
+const answerNextLakeCallWith = (tailState: string) => {
+  pendingLakeResponse = Promise.resolve(
+    new Response(JSON.stringify(lakeCandles), {
+      headers: { 'x-market-data-refresh': 'fresh', 'x-market-data-tail-state': tailState },
+      status: 200,
+    }),
+  );
+};
+
+test('a tail refresh that obtained no bars keeps the confirmation it did not make', async () => {
+  lakeStatus = 200;
+  const url = 'https://app.example.test/api/stocks?symbol=TAILSTAMP&interval=1d&limit=100';
+
+  // Seed on the real clock: the snapshot is written after the response through
+  // `continueAfterResponse` and the store does not see `mock.timers`, so a pinned clock here
+  // would stamp `confirmedAt` from the wall clock anyway and leave the timelines apart.
+  const seeded = await GET(new Request(url));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(seeded.headers.get('x-candle-confirmed'), 'true');
+  const confirmedAt = Number(seeded.headers.get('x-candle-confirmed-at-ms'));
+  assert.ok(confirmedAt > 0, 'the seeding refresh must confirm the series');
+
+  // Past the 30s immediacy gate, so the follow-up re-reads the lake rather than being
+  // answered from the snapshot outright.
+  const elapsedMs = 10 * 60_000;
+  mock.timers.enable({ apis: ['Date'], now: confirmedAt });
+  try {
+    mock.timers.setTime(confirmedAt + elapsedMs);
+    answerNextLakeCallWith('fresh-unverified');
+    const unverified = await GET(new Request(url));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    // Unchanged, and deliberately so: withholding the flag or the rows is the cascade
+    // docs/findings-delisted-symbols-confirmed-fresh.md forbids, and for a series that has
+    // simply ended `confirmed: true` is the right answer.
+    assert.equal(unverified.headers.get('x-candle-confirmed'), 'true');
+    assert.equal((await unverified.json()).length, lakeCandles.length);
+    // What changes: the stamp still says when the tail was last actually seen, rather than
+    // when a request last failed to see it.
+    assert.equal(unverified.headers.get('x-candle-confirmed-at-ms'), String(confirmedAt));
+    assert.equal(unverified.headers.get('x-candle-confirmed-age-ms'), String(elapsedMs));
+  } finally {
+    mock.timers.reset();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+});
+
+test('a proven tail still re-dates the confirmation', async () => {
+  lakeStatus = 200;
+  const url = 'https://app.example.test/api/stocks?symbol=TAILFRESH&interval=1d&limit=100';
+  const seeded = await GET(new Request(url));
+  await new Promise((resolve) => setImmediate(resolve));
+  const confirmedAt = Number(seeded.headers.get('x-candle-confirmed-at-ms'));
+
+  const elapsedMs = 10 * 60_000;
+  mock.timers.enable({ apis: ['Date'], now: confirmedAt });
+  try {
+    mock.timers.setTime(confirmedAt + elapsedMs);
+    answerNextLakeCallWith('fresh');
+    const proven = await GET(new Request(url));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.equal(proven.headers.get('x-candle-confirmed'), 'true');
+    assert.equal(proven.headers.get('x-candle-confirmed-at-ms'), String(confirmedAt + elapsedMs));
+    assert.equal(proven.headers.get('x-candle-confirmed-age-ms'), '0');
+  } finally {
+    mock.timers.reset();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+});
