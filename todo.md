@@ -11014,3 +11014,20 @@ collapse onto `fresh`; no other consumer moves.
 - [x] Verify failed-batch recovery, isolated maintenance recovery, and safe SQLSTATE diagnostics.
 - Agent checklist for maintenance recovery: `todo-maintenance-recovery.md`.
 - Startup follow-up verification: all 37 tests passed with real PostgreSQL and Playwright/CDP, including committed-batch survival after injected failure, complete/idempotent retry, cancellation, task-specific incident recovery, and SQLSTATE redaction. Build and scoped ESLint passed. Production evidence confirmed the original bulk insert timed out repeatedly with zero surviving jobs; deployment itself had succeeded.
+
+
+## Scanner API connection isolation (2026-09-20)
+
+- [x] Diagnose production readiness failure after stopping the faulty original auditor.
+- [x] Reserve scanner API connections within the existing total connection budget.
+- [x] Verify saturated background work cannot starve API health and queries.
+- [x] Run scanner, data-quality, and Playwright/CDP regressions.
+- [ ] Commit, push, merge after checks, deploy, and clean task artifacts.
+
+### Review
+
+- PR #469 passed CI and merged, but deployment failed before replacing data-quality because scanner readiness repeatedly exceeded three seconds.
+- The original auditor was stopped cleanly to end its repeated bulk-insert rollback. No environment files or other services were changed by this recovery action.
+- Production probes still showed intermittent scanner health: all five nonleader connections were occupied by background OHLC reads and metadata writes. API and background work shared a pool of six connections, including one reserved by leadership.
+- Browser verification: 20 scanner cases passed; inspected 20 traces (1,640 actions and 512 requests) and screenshots. No page exceptions or HTTP 5xx; expected fixture responses were 401 for scanner preset storage and 404 for the intentionally missing logo. The unchanged quality service passed all 37 tests with three real PostgreSQL databases and Chromium/CDP operations checks.
+- Final verification: all 268 scanner tests passed with every PostgreSQL suite enabled and no skips. Chromium/CDP confirmed HTTP 200 → 503 → 200 on leadership loss/recovery while four background connections stayed occupied; schema removal also returned 503. Service build passed. Scoped ESLint has only the existing console warnings in the startup file. Independent review found no pool routing or shutdown-order issues. Agent checklist: `todo-scanner-api-pool.md`.
