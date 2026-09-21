@@ -13,11 +13,16 @@ itself.
 
 Findings are ordered by blast radius.
 
-**Implementation status (2026-09-21).** Findings 1, 2, 5 and 6 are fixed on
-`claude/stock-data-gap-detection-7af2f5`; finding 3 and one recommendation under finding 2 are
-withdrawn as wrong and marked inline. Finding 4 (the recheck-interval mismatch) and the
-`market_sessions` calendar under "How I would build it" are not done — they are the two pieces
-that need a design decision rather than a patch.
+**Implementation status (2026-09-21).** Findings 1, 2, 4, 5, 6 and 7 are fixed on
+`claude/stock-data-gap-detection-7af2f5`. Finding 3 and one recommendation under finding 2 are
+withdrawn as wrong and marked inline. The only outstanding item is the `market_sessions` calendar
+under "How I would build it", which needs a decision on where session data comes from before it
+can be built — see the note at the end of that section.
+
+An adversarial pass over the fix itself caught four further defects, all corrected: a migration
+repair that re-staled converged snapshots (see finding 1), job retirement that stranded
+unresolvable incidents, a retirement lease guard that `EvalPlanQual` never re-checked, and a
+full-sweep lease booked before the sweep ran.
 
 ---
 
@@ -70,10 +75,14 @@ pre-existing rows carrying `source_revision = 0`. Migration-against-populated-da
 suite. That is a verification gap independent of this finding — the same blind spot would hide
 any future migration whose defaults disagree with live rows.
 
-**Recommendation:** treat this as a migration, not a defect. Either set
-`scanner_metrics.source_revision` from `market_series_revisions` in migration 037 itself, or
-rate-limit `enqueueScannerRepairs` to a fixed budget per tick so the rebuild drains over hours
-instead of arriving as one wave. Backfill `SRVZOK`/`ATLOK` in the same throttled pass.
+**Recommendation:** seed the bootstrap at 0 so a pre-existing snapshot's `source_revision`
+matches. **Do not try to repair an already-migrated database by restating its rows.** I tried
+exactly that and it is worse than doing nothing: the snapshot worker copies `revision` into
+`source_revision` and a rebuild is not a candle write, so a series the first wave already repaired
+sits at 1/1 with `updated_at` still at the epoch sentinel. An `update ... where updated_at =
+to_timestamp(0)` matches precisely those converged rows and makes them stale again — it swaps which
+half is broken rather than fixing either. An already-migrated database is converged at 1/1 or
+converging toward it; leave it alone.
 
 ---
 
@@ -306,6 +315,22 @@ open/close, holidays, half-days) and compute expected bar counts locally. A mism
 the provider about this series"; it never means "there is a gap." That is the highest-leverage
 change available, because it makes detection free at the point of detection and pays for a
 provider call only when one is warranted.
+
+**The open decision (2026-09-21).** Everything else in this review is implemented; this is not,
+because it needs a source of truth chosen first. Two options, and they lead to different systems:
+
+1. **Seeded calendar** — a `market_sessions` table loaded per exchange from published holiday
+   schedules. Exact and auditable, but it is a data dependency somebody has to maintain, and a
+   wrong or stale row invents gaps across the whole universe at once.
+2. **Derived calendar** — infer sessions from the lake itself: a timestamp where a large majority
+   of liquid symbols on an exchange hold a bar was a trading session. Self-maintaining, no
+   external feed, and it degrades toward "ask the provider" rather than toward a false gap. It
+   cannot bootstrap an exchange the lake barely covers, and a market-wide outage looks like a
+   holiday.
+
+Option 2 fits this codebase better — the existing design consistently refuses to assert a gap it
+cannot prove, and a derived calendar preserves that. But it is a real subsystem, not a patch, and
+the choice is the user's.
 
 **(c) Readiness — incremental, and surfaced to the user.**
 Drive the scanner audit off `market_series_revisions.updated_at > last_audit_at` (finding 5).
