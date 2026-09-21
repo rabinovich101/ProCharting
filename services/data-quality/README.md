@@ -14,6 +14,70 @@ This private service compares provider OHLCV against the persisted candle lake, 
 
 `DATA_QUALITY_RECHECK_MS` is a floor on how soon a series may be re-examined, **not a universe-wide freshness guarantee**, and at full scale the two are orders of magnitude apart. Do not read it as a cadence: `/status` reports `coverage`, whose `sweepAgeSeconds` per mode and interval is how long ago the least recently checked series was verified, and is null while any series in that group has never been reached. Provider latency, rate limits, catalogue size, and concurrency determine sweep time. At 13,012 symbols and eleven intervals, two workers with a one-second batch delay need at least 26.5 hours for an ordinary tail sweep even with instant provider calls and no active-series demand. Initial history coverage takes longer. Active series receive priority; `/status` reports due and unchecked jobs so backlog is visible. Repairs start within an audit when a confirmed difference is found. Increase capacity only within provider and database limits.
 
+## Suspecting a gap without a provider
+
+Every audit costs a provider round trip, so the sweep's cost follows the size of the market rather
+than the number of defects. `market_sessions` is a census of the bar times the lake already holds:
+how many distinct symbols share each of the most recent times on a venue. A time most symbols share
+was a trading session, and a series absent from one is worth asking about first.
+
+This is a candidate filter, never a verdict. It cannot prove a gap and never records one — a
+suspect series is pulled into the same `priority_until` lane live charts use, and the ordinary
+audit and the provider still decide. That is what keeps a derived calendar from inventing gaps on
+holidays, halts and untraded sessions: nothing here writes an outcome. A series the census says
+nothing about keeps its ordinary turn; it is never deferred, because the census cannot see a gap
+the whole venue shares.
+
+Daily bars only. The reasoning needs an untraded period to still produce a row, which holds for
+daily stock bars and not intraday, where a minute nobody traded has no bar at all and every thin
+symbol would look gappy. Weekly and monthly bars are excluded for a different reason: their stored
+timestamp is the provider's own rather than a canonical period key, so one calendar week can sit
+under different times for different symbols.
+
+Four bounds keep it honest, and each has a test that fails without it. A time needs three symbols
+*and* half the window's busiest time before it counts as a session — the floor is what carries a
+small venue like `indices`, where half the peak is below three, and the fraction is what carries a
+large one. A series is only measured against the `market_ingestion_state` coverage it actually has,
+so a late listing, a delisting and a partly-held symbol are absences rather than gaps. Nothing
+older than the tail lane's eight-day reach is suspected, because a promotion that lane cannot act
+on is a wasted round trip. And a series the audit has already checked within `DATA_QUALITY_RECHECK_MS`
+is not re-promoted: a permanent absence the provider agrees with would otherwise re-arm itself every
+census tick, since a healthy audit resets the attempt counter.
+
+Two things are suspected, not one. A series missing a bar at a time its venue clearly traded is
+the obvious case. The second matters as much and is easy to miss: a series whose coverage stopped
+while the venue kept going has no expected time left *inside* its own range, so an interior-gap
+test alone could never see it — the failure most worth catching. It is bounded to series still
+reaching into the window, so a symbol that stopped months ago is inactive rather than permanently
+suspect.
+
+## Skipping the provider for a series the lake trusts
+
+A series the census looked at and found complete has its next tail check pushed out by
+`DATA_QUALITY_UNSUSPECTED_DEFER_MS`, so the sweep stops paying a provider round trip per symbol per
+recheck interval and starts paying one per suspect. This is the only place local evidence changes
+what the auditor *does* rather than only what it does first, so it is fenced:
+
+- `DATA_QUALITY_UNSUSPECTED_FLOOR_MS` is a hard ceiling on the deferral, not just an eligibility
+  test. Every series is still provider-audited on that cadence however clean it looks, because the
+  census sees *missing bars* and nothing else — a restated close, an unapplied split and a wrong
+  value are all invisible to it, and only the provider comparison catches them. Deferral trades
+  detection latency for provider budget; it must never trade away detection. `/status` reports both
+  figures under `verification`.
+- A series is never deferred before its first audit, while it is failing, or while a chart is
+  watching it. History keeps its own cadence entirely.
+- Deferral only ever moves a check later, so it cannot pull work in front of a promotion the
+  live-chart lane just made.
+- It runs only when the window holds enough session times to mean something, which an empty census
+  — every fresh deployment's starting state — does not. This also fails safe on its own: if the
+  worker stops censusing, the window moves past every recorded time, the count falls to zero and
+  deferral stops without anything having to notice the worker is behind.
+
+`market_candles` gains `(venue, interval, time desc)`. Every existing index leads with
+`(venue, symbol)` or `(symbol)`, so without it the census reads the whole lake sequentially. The
+census is pruned to its window on every refresh, so the table stays small and one oversized
+generation cannot pin the peak.
+
 ## Scanner readiness
 
 Every turn reads the series whose candles changed in the last three turns; a whole-inventory pass runs on its own `DATA_QUALITY_SCANNER_FULL_AUDIT_MS` lease. A candle write is the only staleness a partial pass can observe, so only the full pass resolves an issue: an algorithm version change, a deleted snapshot, a newly registered settings set and a missing ready marker leave the revision untouched, and absent issues in a partial pass mean unexamined, not recovered. The full pass reads the complete maintained inventory in bounded pages. It checks missing snapshots, algorithm versions, candle values, captured source revisions, default and registered trend-line completion markers, default and registered S/R Vol markers, malformed settings, and stale fundamentals. It inserts missing refresh-queue entries without changing pending work, generations, attempts, or active leases. A queued calculation stays an open issue until a later audit verifies its result. A valid calculation that found no line or zone is ready.
@@ -61,6 +125,10 @@ The existing environment files are not changed by this implementation. Supply th
 | `DATA_QUALITY_HISTORY_RECHECK_MS` | `86400000` after a complete historical pass   |
 | `DATA_QUALITY_FETCH_TIMEOUT_MS`   | `12000`                                       |
 | `DATA_QUALITY_SCANNER_AUDIT_MS`   | `60000`                                       |
+| `DATA_QUALITY_SESSION_CENSUS_MS`  | `300000`; cadence of the provider-free gap census |
+| `DATA_QUALITY_SESSION_PRIORITY_MS` | `900000`; how long a suspect holds the priority lane |
+| `DATA_QUALITY_UNSUSPECTED_DEFER_MS` | `21600000`; how long a trusted series skips the provider |
+| `DATA_QUALITY_UNSUSPECTED_FLOOR_MS` | `86400000`; every series is provider-audited at least this often |
 | `DATA_QUALITY_SCANNER_FULL_AUDIT_MS` | `3600000`; cadence of the whole-inventory pass |
 | `DATA_QUALITY_ALERT_REPEAT_MS`    | `3600000`                                     |
 | `DATA_QUALITY_RETENTION_DAYS`     | `30`                                          |
@@ -69,11 +137,11 @@ The existing Alpaca credential variables are forwarded by deployment. Without th
 
 ## Deployment and verification
 
-Apply migration `037_data_quality.sql` before deploying scanner or data-quality. It adds source revisions, scanner source-version storage, audit jobs, issues, events, and notification mappings with RLS restricted to service roles. Trigger installation precedes indexed inventory bootstrap inside one transaction, so concurrent ingest cannot escape discovery.
+Apply migrations `037_data_quality.sql` and `038_market_sessions.sql` before deploying scanner or data-quality. It adds source revisions, scanner source-version storage, audit jobs, issues, events, and notification mappings with RLS restricted to service roles. Trigger installation precedes indexed inventory bootstrap inside one transaction, so concurrent ingest cannot escape discovery.
 
 VM releases build/start the service, check readiness, and include it in failure recovery and image retention. Kubernetes publishes and verifies its fifth release image. To roll back manually to a release predating this service, stop data-quality and set `PROCHARTS_DATA_QUALITY_DEPLOY=false` while restoring that release; do not run the new worker with the old scanner.
 
-Run `npm test` and `npm run build` in this directory. Real PostgreSQL tests use isolated disposable databases supplied by `DATA_QUALITY_TEST_DATABASE_URL`, `DATA_QUALITY_SCANNER_TEST_DATABASE_URL`, and `DATA_QUALITY_CANDLE_TEST_DATABASE_URL`. Set `DATA_QUALITY_BROWSER_TEST=1` to drive the operations API in Chromium with DevTools network/runtime diagnostics using the web app's installed Playwright. Fixtures never send real GitHub requests. See the project verification feature map for scanner browser checks.
+Run `npm test` and `npm run build` in this directory. Real PostgreSQL tests use isolated disposable databases supplied by `DATA_QUALITY_TEST_DATABASE_URL`, `DATA_QUALITY_SCANNER_TEST_DATABASE_URL`, `DATA_QUALITY_CANDLE_TEST_DATABASE_URL`, and `DATA_QUALITY_SESSION_TEST_DATABASE_URL`. Each needs its own database: the suites create real candle tables and the migrations they apply commit, so sharing one races. Set `DATA_QUALITY_BROWSER_TEST=1` to drive the operations API in Chromium with DevTools network/runtime diagnostics using the web app's installed Playwright. Fixtures never send real GitHub requests. See the project verification feature map for scanner browser checks.
 
 
 ### Numeric comparison

@@ -20,6 +20,16 @@ import { syncGitHubIssues } from './github-issues.ts';
 import { errorCategory, errorCode, logQualityEvent } from './logger.ts';
 import { sendQualityNotifications } from './notifications.ts';
 import { auditScannerReadiness } from './scanner-audit.ts';
+import {
+  countSessionTimes,
+  deferUnsuspectedSeries,
+  MIN_SESSIONS_TO_DEFER,
+  prioritizeGapCandidates,
+  refreshSessionCensus,
+  selectSessionGapCandidates,
+  SESSION_CENSUS_INTERVAL,
+  SUSPECT_WINDOW_MS,
+} from './session-coverage.ts';
 import type { AuditJob, AuditOutcome, WorkerState } from './types.ts';
 
 /** Backoff applies to failures, while unfinished history advances fairly behind other due series. */
@@ -94,6 +104,9 @@ export class QualityWorker {
       );
       await syncGitHubIssues(this.db, this.config.githubRepository, this.config.githubToken);
     });
+    this.startMaintenance('session-census', this.config.sessionCensusMs, () =>
+      this.censusSessions(),
+    );
     this.startMaintenance('retention', 3_600_000, () =>
       pruneQualityEvents(this.db, this.config.retentionDays),
     );
@@ -244,6 +257,77 @@ export class QualityWorker {
         return true;
       }),
     );
+  }
+
+  /**
+   * Suspects a gap from the lake alone and pulls those series forward.
+   *
+   * Costs no provider call, so it can run over the whole universe on a cadence the provider-bound
+   * sweep could never hold. It only reorders the queue: the audit that follows is unchanged, and a
+   * series it says nothing about still gets its ordinary turn. Daily bars only — see
+   * `session-coverage.ts` for why an absent intraday or weekly bar is not evidence.
+   */
+  private async censusSessions(): Promise<void> {
+    if (!this.config.intervals.includes(SESSION_CENSUS_INTERVAL)) return;
+    const since = Date.now() - SUSPECT_WINDOW_MS;
+    for (const venue of ['stocks', 'indices']) {
+      if (this.controller.signal.aborted) return;
+      // Per venue, so one slow or failing venue cannot cost the other its census.
+      try {
+        await refreshSessionCensus(this.db, venue, SESSION_CENSUS_INTERVAL, {
+          signal: this.controller.signal,
+        });
+        const candidates = await selectSessionGapCandidates(
+          this.db,
+          venue,
+          SESSION_CENSUS_INTERVAL,
+          { since, signal: this.controller.signal },
+        );
+        const promoted = await prioritizeGapCandidates(
+          this.db,
+          venue,
+          SESSION_CENSUS_INTERVAL,
+          candidates.map((candidate) => candidate.symbol),
+          this.config.sessionPriorityMs,
+          this.config.recheckMs,
+        );
+        // Deferral is the only place local evidence changes what the auditor does rather than
+        // what it does first, so it runs only against a census populated enough to mean
+        // something. An empty one is every fresh deployment's starting state.
+        const sessions = await countSessionTimes(this.db, venue, SESSION_CENSUS_INTERVAL, {
+          since,
+        });
+        const deferred =
+          sessions >= MIN_SESSIONS_TO_DEFER
+            ? await deferUnsuspectedSeries(
+                this.db,
+                venue,
+                SESSION_CENSUS_INTERVAL,
+                candidates.map((candidate) => candidate.symbol),
+                this.config.unsuspectedDeferMs,
+                this.config.unsuspectedFloorMs,
+              )
+            : 0;
+        logQualityEvent('info', 'session_gap_candidates', {
+          venue,
+          interval: SESSION_CENSUS_INTERVAL,
+          sessions,
+          candidates: candidates.length,
+          promoted,
+          deferred,
+          oldestMissing: candidates.length
+            ? Math.min(...candidates.map((candidate) => candidate.oldestMissing))
+            : null,
+        });
+      } catch (error) {
+        if (this.controller.signal.aborted) return;
+        logQualityEvent('warn', 'session_census_failed', {
+          venue,
+          errorCategory: errorCategory(error),
+          errorCode: errorCode(error),
+        });
+      }
+    }
   }
 
   private async auditScanner(): Promise<void> {

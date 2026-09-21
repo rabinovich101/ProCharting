@@ -11088,3 +11088,48 @@ collapse onto `fresh`; no other consumer moves.
 - The partial scanner pass had no index behind its recency test, so it walked the whole primary-key range each tick to fill a page — measured at ~46ms and 17k buffers to find 500 rows. `market_series_revisions(updated_at)` closes that.
 - One self-inflicted error worth recording: a scripted edit reused the same path variable for two files and wrote the README's contents into `db.ts`. The typecheck caught it immediately and `git checkout HEAD --` restored it; no bad state was committed.
 - Verification: data-quality 48/48 with PostgreSQL enabled, scanner 256/256, both typecheck, eslint clean. The coverage query's two branches were checked against a real PostgreSQL before wiring it up.
+
+## Session-derived gap candidates (2026-09-21)
+
+- [x] Add `market_sessions`, a census of how many symbols hold a bar at each recent venue/interval time.
+- [x] Suspect a series absent from a time its venue shares, bounded to the coverage that series actually has.
+- [x] Promote suspects into the existing live-chart priority lane; never record a gap from local evidence.
+- [x] PostgreSQL tests for the census, both false-positive guards, promotion scoping and repeatability.
+
+### Review
+
+- This is the "how I would build it" item from the architecture review, with the derived option chosen over a seeded holiday calendar. The lake already knows which times its venue traded; inferring sessions from it needs no external feed to maintain and degrades toward "ask the provider" rather than toward a false gap.
+- The design point that makes it safe: it is a candidate filter, not a verdict. `prioritizeGapCandidates` only writes `priority_until`, the same lane `prioritizeActiveSeries` uses. The audit and the provider still decide, so the existing rule that absence is not evidence is untouched, and a series the census says nothing about keeps its ordinary turn rather than being deferred.
+- Two guards carry the false-positive load, and both are tested against a case that would fail without them: a time needs three symbols and half the window's peak before it counts as a session (otherwise one symbol's stray print makes the whole venue look gappy — the test gives AAPL coverage spanning such a print), and a series is only measured against its `market_ingestion_state` range (otherwise every late listing looks like a hole). Weakening either threshold fails the suite.
+- `recentTimes` is the cost knob and is documented as such: the candidate pass probes once per series per expected time, so widening the window multiplies probes across all eleven intervals at once. Default 32 — about six weeks on `1d`, half an hour on `1m`.
+- The session suite needs its own database. It creates the real candle tables and applies a migration that commits, so sharing `DATA_QUALITY_SCANNER_TEST_DATABASE_URL` raced the scanner-audit file when the runner ran both in parallel — 50/50 only after splitting it out.
+- Verification: data-quality 50/50 with PostgreSQL enabled, typecheck and eslint clean. Query semantics were prototyped against a real PostgreSQL 15 before any TypeScript was written.
+
+### Review addendum — adversarial pass on the session census (2026-09-21)
+
+Four lenses attacked the first cut and found one fatal defect and three majors. All fixed:
+
+- **Fatal, measured:** `market_candles` has no index leading with `(venue, interval)` — the primary key, 024's calendar-period index and 030's adjustment-epoch index all lead with `(venue, symbol)` or `(symbol)`. The census asks a question none of them answer, so it read the whole lake sequentially: ~19s per call at the 3.4 GB production heap recorded in `docs/reviews/2026-09-06-chart-infrastructure.md`, against a 5-minute cadence. Migration 038 now adds `(venue, interval, time desc)` concurrently, which measured 245ms → 85ms on a 154 MB fixture and turns both scans into index scans; the gain grows with table size because a sequential scan is O(table) and the index is O(window).
+- **Major:** the census ran on all eleven intervals. Intraday is wrong in principle — an untraded minute has no bar at all, so every thin symbol looks gappy — and weekly/monthly stored timestamps are the provider's own rather than canonical period keys, so one calendar week can sit under different times for different symbols. Scoped to `1d`, which also removes most of the cost above.
+- **Major:** `prioritizeGapCandidates` had no checked-since guard. A permanent absence the provider agrees with is cleared by the audit, which resets `attempts` — the only guard there was — so the next census tick re-promoted it, turning the 15-minute recheck floor into a 5-minute cadence forever. It now skips a series checked within `recheckMs`.
+- **Major:** suspicion reached times the promoted lane cannot fetch. Tail spans `max(8 days, 4 intervals)` while the census window was ~6 weeks, so most suspectable daily times were structurally unreachable — a provider round trip that could not see what it was sent for. Bounded by `SUSPECT_WINDOW_MS`.
+- Also: `peak` and `expected` were unbounded over a table nothing pruned, so one oversized generation could pin the peak permanently; the census now prunes to its window. Added a per-venue try/catch so one venue cannot cost the other its census.
+- Two test weaknesses the same pass found, both now load-bearing under mutation: the `limit` assertion ran after the only candidate was repaired, so it could not fail; and the fixture's peak of 6 made `ceil(6*0.5)` exactly equal the 3-symbol floor, so either constant could be deleted with the suite green. The floor is now covered by a small-venue (`indices`) case where half the peak falls below it — which is the real reason the floor exists.
+- Verification: data-quality 51/51 with PostgreSQL enabled, typecheck and eslint clean. All four guards mutation-tested. The migration was applied and replayed twice through `psql` on a 037 database, which is how the deploy runs it — the `pg` client cannot, because a multi-statement query is an implicit transaction and `create index concurrently` refuses to run in one.
+
+## Deferring the provider for unsuspected series (2026-09-21)
+
+- [x] Suspect a series whose coverage stopped while its venue kept trading, bounded so a long-dead symbol is inactive rather than permanently suspect.
+- [x] Defer the next tail check for a series the census finds complete, under a hard verification floor.
+- [x] Fence deferral: never before a first audit, never while failing or charted, never on a thin census, never moving a check earlier, history untouched.
+- [x] Disclose the deferral window and the floor on `/status`.
+
+### Review
+
+- This is the half of the review's proposal I had deliberately left out, now requested. It is the only place local evidence changes what the auditor *does* rather than only what it does first, so the fences carry real weight.
+- The prerequisite nobody would notice until it bit: a series whose ingestion stalls has no expected session left *inside* its own coverage, so the interior-gap test could never suspect it — and deferral would then have parked exactly the broken series. `selectSessionGapCandidates` now also suspects a series whose `newest_time` trails the venue's latest session while still reaching into the window. Bounded that way so a symbol that stopped months ago is inactive, not a permanent suspect crowding the 500-candidate limit ahead of real ones.
+- `DATA_QUALITY_UNSUSPECTED_FLOOR_MS` is a ceiling on the deferral, not an eligibility test — `least(now() + defer, checked_at + floor)`. The distinction matters: a series audited 20 hours ago may only be pushed to 24 hours after that audit, not a further 6. Mutation-tested both ways.
+- The honest cost, stated in the README and on `/status`: the census sees missing bars and nothing else, so a restated close or an unapplied split on an unsuspected series is now detected up to the floor later than before. That is the trade the deferral buys, and the floor is what keeps it a latency trade rather than a coverage loss. Default 24h; lower it to trade the budget back.
+- Five of six guards are load-bearing under mutation. The sixth — an explicit `checked_at is not null` — was provably dead, because the floor comparison already rejects a null, so it was collapsed into one clause rather than left as decoration.
+- Merged `origin/main` first: #473 had squash-merged the first cut of this branch, so every file conflicted add/add and main was carrying the version with the missing index, the intraday census and the re-promotion loop. Resolved to this branch throughout, since it is that work plus the fixes.
+- Verification: data-quality 53/53 with PostgreSQL enabled, typecheck and eslint clean.
