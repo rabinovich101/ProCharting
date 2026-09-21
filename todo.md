@@ -11133,3 +11133,45 @@ Four lenses attacked the first cut and found one fatal defect and three majors. 
 - Five of six guards are load-bearing under mutation. The sixth — an explicit `checked_at is not null` — was provably dead, because the floor comparison already rejects a null, so it was collapsed into one clause rather than left as decoration.
 - Merged `origin/main` first: #473 had squash-merged the first cut of this branch, so every file conflicted add/add and main was carrying the version with the missing index, the intraday census and the re-promotion loop. Resolved to this branch throughout, since it is that work plus the fixes.
 - Verification: data-quality 53/53 with PostgreSQL enabled, typecheck and eslint clean.
+
+## Candle history loading — performance review (2026-09-21)
+
+- [x] Reproduce the reported slowness from the screen recording (HON 1D zoom-out) and measure it.
+- [x] Measure `/api/stocks` historical page latency, cold vs warm, isolated vs concurrent.
+- [x] Audit the server cold-fill path, the client paging/clamp path, caching, and render cost.
+- [x] Write the design review at `docs/reviews/candle-loading-performance.md`.
+
+### Review
+
+Analysis only — **no code changed**.
+
+- The dominant cost is not in the chart. A historical page the lake already holds answers in
+  0.18–0.31 s; the same page when the lake lacks the rows takes 11.5–12.8 s, or 502s at a
+  hard ceiling. Measured ~70x.
+- The 14.17 s ceiling is `LAKE_TIMEOUT_MS = 14_000` (`app/procharts/lib/market-data.ts:8`),
+  unset in deploy config, with no competing upstream timeout in Caddy.
+- Worst finding: when that deadline fires, `createDisconnectSignal`
+  (`services/market-data/src/server.ts:117`) can abort the lake's in-flight fill before
+  `upsertCandles` runs, so the work is discarded and the next request is equally cold. Two
+  regimes observed: HON recovered (502, 502, then 200 in 0.17 s), while PNR, DOV, CAT, MMM
+  and ETN 502'd repeatedly — for those, deep history was unreachable through the chart for
+  as long as I observed it. Which gap shapes fall into which regime is not established.
+- Architectural mismatch: the chart request path does synchronously, on the critical path,
+  the work `services/data-quality` exists to do out of band — and never hands off.
+  `prioritizeActiveSeries` (`services/data-quality/src/db.ts:155`) filters `job.mode='tail'`,
+  so a live chart waiting on 2022 never promotes the history lane.
+- Client side is a ratchet, not a flat page constant: every zoom path clamps
+  `candlesPerView` to `N + max(120, N/4)`, so max zoom-out from the 300-bar load is ~1.8x.
+  Page size and clamp are one problem; fixing either alone is worth ~3x, both ~14x.
+- Corrected two of my own initial claims under adversarial verification: the 120-bar page
+  constant is not independently "dominant", and indicator recompute on prepend is ~0.5% of
+  a cold page, not a cause.
+- ~24.5 s of the 34.5 s recording is the chart frozen against the zoom-out wall. Blank-region
+  widths (383/306/257 px) match the clamp formula's predictions for N = 300/420/~540 to
+  within ~7%, which is what ties the stalls to the ratchet rather than to paint cost.
+- Method: 5-10 fps frame analysis of the recording (blank-left width per frame), direct
+  latency probes, and a 35-agent source audit where every finding was checked by an
+  independent agent prompted to refute it. 16 of 31 findings survived; 15 were refuted.
+- Probes were issued against production and were themselves load-generating — six
+  concurrent cold fills pushed a warm page from 0.18 s to 4.1 s. Ratios and failure modes
+  are the durable findings; absolute milliseconds are indicative.

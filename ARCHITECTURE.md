@@ -8831,3 +8831,18 @@ The smoke records actions, ARIA transcripts, theme persistence, and Console/Netw
 diagnostics under `.cache/verification/`. Images are inspected then removed, preserving
 textual evidence and the task review in accordance with the project's cleanup rule.
 The original generator's separate maintenance skill is linked but not installed.
+
+## Candle history loading — known gap (2026-09-21)
+
+A historical chart page (`/api/stocks` with `endTime`) that the candle lake cannot satisfy
+performs the provider fetch, canonicalize, upsert and re-read **synchronously inside the HTTP
+request**. `services/data-quality` exists to do exactly that work out of band and has a
+`mode='history'` lane plus a `priority_until` fast path, but `prioritizeActiveSeries`
+(`services/data-quality/src/db.ts`) filters on `job.mode = 'tail'` — so a live chart waiting
+on deep history never promotes the history lane, and the request path fills the gap itself.
+
+Measured consequence: a lake-warm page answers in ~0.2 s; a cold one takes 11.5–12.8 s or
+502s at the app's own `LAKE_TIMEOUT_MS` (14 s), and a timed-out fill can be discarded before
+`upsertCandles` runs, leaving the symbol equally cold on retry.
+
+Full analysis, findings and recommendations: [docs/reviews/candle-loading-performance.md](docs/reviews/candle-loading-performance.md).
