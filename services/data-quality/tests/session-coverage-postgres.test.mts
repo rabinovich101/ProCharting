@@ -3,7 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import pg from 'pg';
 import {
+  countSessionTimes,
   deferUnsuspectedSeries,
+  MIN_SESSIONS_TO_DEFER,
   prioritizeGapCandidates,
   refreshSessionCensus,
   selectSessionGapCandidates,
@@ -438,6 +440,45 @@ test(
       );
     } finally {
       await db.query('drop table if exists public.data_quality_jobs cascade');
+      await db.end();
+    }
+  },
+);
+
+test(
+  'PostgreSQL a census the worker stopped refreshing cannot authorise deferral',
+  { skip: !databaseUrl },
+  async () => {
+    const db = new pg.Client({ connectionString: databaseUrl });
+    await db.connect();
+    const migration = await readFile(
+      new URL('../../../infra/supabase/migrations/038_market_sessions.sql', import.meta.url),
+      'utf8',
+    );
+    try {
+      for (const role of ['anon', 'authenticated', 'service_role']) {
+        await db.query(`do $$ begin create role ${role};
+          exception when duplicate_object then null; end $$;`);
+      }
+      await fixture(db);
+      await applyMigration(db, migration);
+      await refreshSessionCensus(db as never, 'stocks', '1d');
+
+      assert.ok(
+        (await countSessionTimes(db as never, 'stocks', '1d', { since: 800 })) >=
+          MIN_SESSIONS_TO_DEFER,
+        'a current census authorises deferral',
+      );
+      // The worker stops, the window moves on, and every censused time falls out of it. Nothing
+      // is suspected — because nothing was looked at — so the count is what has to say no.
+      assert.equal(
+        await countSessionTimes(db as never, 'stocks', '1d', { since: 6_000 }),
+        0,
+        'a census that no longer reaches the window authorises nothing',
+      );
+    } finally {
+      await db.query(`drop table if exists public.market_sessions, public.market_candles,
+        public.market_ingestion_state, public.data_quality_jobs cascade`);
       await db.end();
     }
   },

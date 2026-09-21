@@ -69,7 +69,9 @@ what the auditor *does* rather than only what it does first, so it is fenced:
 - Deferral only ever moves a check later, so it cannot pull work in front of a promotion the
   live-chart lane just made.
 - It runs only when the window holds enough session times to mean something, which an empty census
-  — every fresh deployment's starting state — does not.
+  — every fresh deployment's starting state — does not. This also fails safe on its own: if the
+  worker stops censusing, the window moves past every recorded time, the count falls to zero and
+  deferral stops without anything having to notice the worker is behind.
 
 `market_candles` gains `(venue, interval, time desc)`. Every existing index leads with
 `(venue, symbol)` or `(symbol)`, so without it the census reads the whole lake sequentially. The
