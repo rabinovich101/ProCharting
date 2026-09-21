@@ -11133,3 +11133,17 @@ Four lenses attacked the first cut and found one fatal defect and three majors. 
 - Five of six guards are load-bearing under mutation. The sixth — an explicit `checked_at is not null` — was provably dead, because the floor comparison already rejects a null, so it was collapsed into one clause rather than left as decoration.
 - Merged `origin/main` first: #473 had squash-merged the first cut of this branch, so every file conflicted add/add and main was carrying the version with the missing index, the intraday census and the re-promotion loop. Resolved to this branch throughout, since it is that work plus the fixes.
 - Verification: data-quality 53/53 with PostgreSQL enabled, typecheck and eslint clean.
+
+## Data-quality runbook (2026-09-21)
+
+- [x] Write `docs/runbooks/data-quality.md`: symptom-driven diagnosis for reported gaps and scanner readiness messages.
+- [x] Cross-link it from the service README and ARCHITECTURE so it is reachable from both.
+- [x] Execute every SQL command in it against the real 006+037+038 schema.
+
+### Review
+
+- The repo had no runbook of any kind, and the service README is a reference — what the service is, its endpoints, its configuration — not a procedure. The gap was the thing that started this whole task: a user hits a data problem and there is nowhere that says what to do about it.
+- Written symptom-first, because that is how it gets used. The entry table maps each message a user can actually quote — "evaluated on the N most-traded", "Auto trend lines are being calculated", "The scanner is rebuilding", "does not cover the X timeframe" — to what it means and which procedure to run. The strings were lifted from `scan.ts` and `refine.ts` rather than paraphrased, so searching for what the user pasted finds the row.
+- Every issue `kind` the service can write is documented, extracted from the source rather than recalled.
+- A "wrong moves" section records the traps this work actually hit: restating `market_series_revisions` to resynchronise it (swaps which half is stale instead of fixing either), raising the trend-line snapshot cap to silence a partial search, reading `DATA_QUALITY_RECHECK_MS` as a freshness figure, and setting `DATA_QUALITY_ALLOW_LARGE_BACKFILL=1` without checking disk.
+- Verification: all 12 SQL commands executed against a throwaway PostgreSQL 15 carrying migrations 006, 037 and 038 — 0 failures. All relative links resolve. Column names, config defaults (`SCANNER_TRENDLINE_MAX_SETS` 4, snapshot cap 15,100), endpoint behaviour (`/live` is genuinely database-independent) and the compose paths were each checked against the code rather than written from memory.

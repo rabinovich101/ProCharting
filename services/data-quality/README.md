@@ -1,5 +1,9 @@
 # Continuous data quality
 
+> **Something is broken right now?** Go to the runbook:
+> [`docs/runbooks/data-quality.md`](../../docs/runbooks/data-quality.md). This page is the
+> reference for how the service works; the runbook is what to do about it.
+
 This private service compares provider OHLCV against the persisted candle lake, repairs verified differences, and supervises scanner readiness. It runs independently of chart requests and scanner calculations.
 
 ## Coverage and repair

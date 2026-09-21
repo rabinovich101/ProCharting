@@ -1,0 +1,323 @@
+# Runbook — missing candles and scanner readiness
+
+## When to use this
+
+Someone reports one of these:
+
+- a chart with a hole in it, a flat spot, or a price that stopped moving
+- a scanner message about results being incomplete, rebuilding, or partial
+- an alert or GitHub issue from the data-quality service
+- a filter that matches nothing you expect it to match
+
+If the complaint is about a **value being wrong** rather than **missing** — a close that disagrees
+with another source, a split that looks unapplied — go to [Wrong values](#wrong-values-not-missing-ones)
+directly. The census that drives most of this service only sees absent bars.
+
+**Not this runbook:** deploy failures (`scripts/deploy-vm.sh` prints its own recovery), scanner
+latency or 502s, or chart rendering. Reference for how the service works, rather than what to do
+about it, is [`services/data-quality/README.md`](../../services/data-quality/README.md).
+
+## Access you need
+
+Port 8095 is loopback-only and there is no public ingress, so every `curl` below runs **on the VM**.
+
+```bash
+ssh-add ~/.ssh/id_ed25519
+```
+
+Connect with the key. There is an `SSH_PASSWORD` in the root `.env`; it is not for interactive use
+and you should not reach for it even if something suggests you should.
+
+For SQL, use the database container rather than a connection string:
+
+```bash
+cd "$PROCHARTING_SUPABASE_RUNTIME_DIR" && docker compose exec -T db psql -U postgres -d postgres
+```
+
+## Triage — 60 seconds
+
+Run these four in order. Most incidents are identified before the fourth.
+
+```bash
+curl -s localhost:8095/health   # is the worker alive and progressing?
+curl -s localhost:8095/metrics  # open issue count, audit and failure counters
+curl -s localhost:8095/status   # sweep age, seeding coverage, grouped issues
+curl -s localhost:8095/issues   # the latest 200 open issues with evidence
+```
+
+What to read:
+
+| Field | Where | Means |
+| --- | --- | --- |
+| `ok: false` | `/health` | The worker is not progressing. Go to [Service is down](#service-is-down-or-stuck). |
+| `data_quality_open_issues` | `/metrics` | Rising over hours = something is not self-healing. |
+| `coverage[].sweepAgeSeconds` | `/status` | How long ago the **least recently checked** series was verified. `null` means no sweep has finished for that mode and interval. |
+| `coverage[].unchecked` | `/status` | Series the auditor has never reached. Non-zero on a fresh deploy is expected; non-zero days later is not. |
+| `seeding` | `/status` | Which intervals are seeded from the catalogue, and which only follow already-ingested series. |
+| `verification` | `/status` | The deferral window and the floor — the guarantee that every series is provider-audited at least that often. |
+
+`DATA_QUALITY_RECHECK_MS` is a floor on re-examination, **not** a cadence. Do not read it as a
+freshness promise; `coverage[].sweepAgeSeconds` is the real figure.
+
+## Symptom → cause
+
+Start here when a user quotes a message.
+
+| What they saw | What it means | Do |
+| --- | --- | --- |
+| *"These conditions were evaluated on the N most-traded of M candidates"* | Not a data gap. A request-time compute budget: the trend-line or zone geometry is not precomputed, so the scan read only the most-traded slice. | [Partial search](#partial-search) |
+| *"Auto trend lines are being calculated for N of M"* / *"SNR levels are still being calculated"* / *"Price high/low data is still being calculated"* | A registered geometry is mid-sweep. Self-healing. | [Waiting on a sweep](#waiting-on-a-sweep) |
+| *"The scanner is rebuilding: N available, M awaiting snapshots"* | Snapshot rows are missing or on an older algorithm version. | [Scanner rebuilding](#scanner-rebuilding) |
+| *"The candle lake does not cover the X timeframe"* / *"The scanner snapshot does not maintain X"* | That interval is genuinely not maintained. Not a fault. | Tell them which timeframes are maintained; see `seeding` on `/status`. |
+| *"Fundamental data is N minutes old"* | The fundamentals worker is behind. | [`scanner_fundamentals_stale`](#issue-kinds) |
+| A hole in a chart, or a price that stopped | A real candle gap, or ingestion stalled for that series. | [A specific symbol has a gap](#a-specific-symbol-has-a-gap) |
+
+## Procedures
+
+### Partial search
+
+The message is a compute budget, not missing data — every candidate has the history. It appears
+when a trend-line geometry is not in the snapshot, which happens in two cases:
+
+1. **The geometry is wider than the snapshot cap.** `SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS` is
+   15,100, which covers the editor's 15,000-bar maximum plus the shared 100-bar ATR warm-up. A
+   lookback beyond that stays on the per-scan path by design.
+2. **The registry is full.** `SCANNER_TRENDLINE_MAX_SETS` (4) per venue/interval, least-recently-used
+   evicted. A fifth concurrent custom geometry falls back to the per-scan path.
+
+Check which:
+
+```sql
+select venue, interval, signature, options, swept_at, last_used_at
+from public.scanner_trendline_settings order by last_used_at desc;
+```
+
+If the geometry is absent and the user's lookback is ≤ 15,000 bars, it was evicted — the next scan
+re-registers it and a sweep starts. Tell them to re-run; the message becomes *"Auto trend lines are
+being calculated for N of M"*, which is progress rather than a dead end.
+
+If the lookback is above 15,000 bars, the message is correct and the answer is to narrow the scan or
+reduce the lookback. Do not raise the cap to make it go away: it exists because a 50,000-bar sweep is
+about 300 ms per symbol, which is hours of worker time per interval.
+
+### Waiting on a sweep
+
+Confirm a sweep is actually moving rather than stuck:
+
+```sql
+select venue, interval, signature, swept_at from public.scanner_trendline_settings;
+select count(*) from public.scanner_refresh_queue;
+```
+
+A queue count that falls over a few minutes is healthy — wait. A count that is flat with
+`swept_at` null means the snapshot worker is not draining; check the scanner service, not this one.
+
+### Scanner rebuilding
+
+Expected after an algorithm version bump or a fresh deploy. Confirm scope:
+
+```sql
+select algo_version, count(*) from public.scanner_metrics group by algo_version;
+select count(*) from public.scanner_refresh_queue;
+```
+
+If a single `algo_version` covers everything and the queue is draining, wait it out.
+
+**If the whole universe is queued unexpectedly**, that is a known failure shape worth stopping for:
+a universe-wide rebuild moves `scanner_metrics.updated_at` on every write, the base-row cache keys
+off `max(updated_at)`, so the cache invalidates continuously and scans start timing out at 20 s.
+Check whether the revision and snapshot sides disagree:
+
+```sql
+select count(*) from public.scanner_metrics s
+join public.market_series_revisions r using (venue, symbol, interval)
+where s.source_revision <> r.revision;
+```
+
+A large count here means something restated the universe. Do not "fix" it by restating
+`market_series_revisions` — see [Wrong moves](#wrong-moves).
+
+### A specific symbol has a gap
+
+```sql
+-- what the auditor knows about it
+select * from public.data_quality_jobs
+where symbol = 'AAPL' and interval = '1d';
+
+-- what the lake holds around the reported hole
+select time, to_timestamp(time/1000) at time zone 'UTC' as utc, open, high, low, close, volume
+from public.market_candles
+where venue='stocks' and symbol='AAPL' and interval='1d'
+order by time desc limit 20;
+
+-- any open incident for it
+select issue_key, kind, status, occurrences, details
+from public.data_quality_issues where symbol = 'AAPL';
+```
+
+Three outcomes:
+
+- **A row exists with zero volume and flat OHLC.** That is a real untraded session, not an
+  artifact. The provider publishes them. Nothing to do.
+- **The row is absent and the auditor has an open `candle_gap`.** It is already being repaired;
+  check `details` for `unresolvedTimes` and whether the provider also lacks the bar.
+- **The row is absent and there is no incident.** Force an audit:
+
+```sql
+update public.data_quality_jobs
+   set next_check_at = now(), attempts = 0, priority_until = now() + interval '15 minutes'
+ where venue='stocks' and symbol='AAPL' and interval='1d' and mode='tail';
+```
+
+Then watch `/issues` for a minute. If the audit comes back `healthy` and the bar is still absent,
+the provider does not have it either — that is not a gap this service can close.
+
+### Ingestion stalled for a symbol
+
+A series that stopped receiving data is caught by the session census as a *behind* suspect, not an
+interior gap. Confirm:
+
+```sql
+select venue, symbol, interval,
+       to_timestamp(newest_time/1000) at time zone 'UTC' as newest
+from public.market_ingestion_state
+where venue='stocks' and interval='1d'
+order by newest_time asc limit 20;
+```
+
+Series at the top with a `newest` far behind the others are stalled. If they are not being
+suspected, the census may not be running — check for `session_census_failed` in the logs and see
+[Census is not running](#census-is-not-running).
+
+### Issue kinds
+
+Everything in `/issues` has a `kind`. What each one means:
+
+| Kind | Means | Action |
+| --- | --- | --- |
+| `candle_gap` | A bar the provider has and the lake does not, or a value that disagrees. | Self-repairing. Watch `details.unresolvedTimes`; persistent means the repair is being rejected. |
+| `provider_unavailable` | The provider failed or returned nothing. | Usually transient; backs off 30 s → 6 h. Persistent across many symbols = provider or credential problem. |
+| `scanner_snapshot_missing` | A series with candles has no snapshot row. | The audit queues it. Check the queue drains. |
+| `scanner_snapshot_stale` | Snapshot is behind its candles, algorithm, or source revision. | As above. If universe-wide, see [Scanner rebuilding](#scanner-rebuilding). |
+| `scanner_snapshot_orphan` | A snapshot exists for a series with no candles. | Its worker removes it; queued automatically. |
+| `scanner_indicator_pending` | A ready marker (`ATLOK`, `SRVZOK`, a registered geometry) is missing. | A sweep has not reached it. Self-healing unless flat for hours. |
+| `scanner_settings_invalid` | A registry row's signature disagrees with its options. | The next scan rewrites it. Persistent = look at `scanner_trendline_settings` / `scanner_volume_zone_settings` by hand. |
+| `scanner_fundamentals_stale` | Fundamentals older than the threshold. | Fundamentals worker in the scanner service, not here. |
+| `worker_failed` | A maintenance action threw. | `details.errorCode` carries the SQLSTATE. Clears only after that same action succeeds. |
+
+Issue keys are grouped by source, kind, venue and interval — one key covers many symbols, and
+`details.sampleSymbol` is an example rather than the whole set.
+
+### Service is down or stuck
+
+```bash
+docker compose -f services/data-quality/docker-compose.yml ps
+docker compose -f services/data-quality/docker-compose.yml logs --tail=200 data-quality
+```
+
+`/live` answers even when the database does not, so:
+
+- `/live` fails → the process is down. Restart the container.
+- `/live` succeeds, `/health` fails → schema or database problem. Check `database_connection_failed`
+  and `startup_failed` in the logs; both carry a SQLSTATE and never raw error text.
+- Both succeed but `lastProgressAt` is not advancing → the worker is wedged on a long statement.
+  Check for `lease_lost` in the logs, then restart.
+
+### Census is not running
+
+The census is what lets the auditor skip provider calls, so if it stops, the system falls back to
+the ordinary rotation — slower, but not wrong. Confirm:
+
+```sql
+select venue, interval, count(*), max(to_timestamp(time/1000)) as newest_session
+from public.market_sessions group by venue, interval;
+```
+
+If `newest_session` is more than a few days old, the census is stale. It **fails safe**: once every
+recorded time falls outside the suspect window, deferral stops on its own and every series returns
+to the ordinary cadence. Nothing needs to detect it. Look for `session_census_failed` in the logs
+for the cause.
+
+### Wrong values, not missing ones
+
+The census sees absent bars and nothing else. A restated close, an unapplied split or a wrong volume
+is invisible to it, and on an unsuspected series is caught only when the deferral floor expires —
+`verification.guaranteedWithinMs` on `/status`, 24 h by default.
+
+To check one now, force the audit as in [A specific symbol has a gap](#a-specific-symbol-has-a-gap);
+the audit compares actual provider values, not just presence.
+
+To shorten the window globally, lower the floor and redeploy:
+
+```bash
+DATA_QUALITY_UNSUSPECTED_FLOOR_MS=21600000   # 6h instead of 24h
+```
+
+That trades provider budget back for detection latency. Raising
+`DATA_QUALITY_UNSUSPECTED_DEFER_MS` does the opposite.
+
+## Turning things off
+
+In increasing order of blast radius. Prefer the narrowest that resolves the incident.
+
+```bash
+# 1. Stop deferring: every series returns to the ordinary recheck cadence.
+DATA_QUALITY_UNSUSPECTED_DEFER_MS=60000
+
+# 2. Stop the census entirely (suspicion and deferral both stop; audits continue).
+DATA_QUALITY_SESSION_CENSUS_MS=86400000
+
+# 3. Stop the worker but keep the operations API answering.
+DATA_QUALITY_ENABLED=0
+
+# 4. Do not deploy the service at all.
+PROCHARTS_DATA_QUALITY_DEPLOY=false
+```
+
+None of these lose data. The audit jobs, cursors and incident history are durable, so the worker
+resumes where it left off.
+
+## Rollback
+
+To return to a release before this service existed: stop data-quality, set
+`PROCHARTS_DATA_QUALITY_DEPLOY=false`, and restore that release.
+
+**Do not run the new worker against an older scanner.** The scanner captures a source revision
+before reading candles and stores it with its result; an older scanner does not, and the audit will
+read every snapshot as stale and requeue the universe.
+
+Migrations are replayable by design — `infra/supabase/scripts/supabase.sh` fingerprints the whole
+phase, so editing any migration re-runs all of them. Migration 037 and 038 are both idempotent.
+Rolling the schema back is not normally necessary and is not the first thing to reach for.
+
+## Wrong moves
+
+Things that look like fixes and are not:
+
+- **Restating `market_series_revisions` to "resynchronise" it with `scanner_metrics`.** The snapshot
+  worker copies `revision` into `source_revision`, and a rebuild is not a candle write, so a series
+  the last wave already repaired sits at matching values with its original timestamp. Restating it
+  makes converged rows stale again — it swaps which half is broken rather than fixing either.
+- **Raising `SCANNER_TRENDLINE_SNAPSHOT_MAX_BARS` to silence a partial search.** It puts an
+  hours-long sweep into the refresh queue.
+- **Reading `DATA_QUALITY_RECHECK_MS` as a freshness figure.** Use `coverage[].sweepAgeSeconds`.
+- **Setting `DATA_QUALITY_ALLOW_LARGE_BACKFILL=1` casually.** It seeds every interval from the full
+  catalogue, which is the full-universe intraday ingestion that
+  `services/market-data/scripts/backfill-us-market.sh` refuses without an explicit acknowledgement
+  and a 200 GB / 1 TB free-disk floor. Check the disk first.
+- **Treating a flat zero-volume daily row as corruption.** Those are real untraded sessions.
+
+## Escalation
+
+1. **A single symbol, provider also lacks the data** — not actionable here. Record it and move on.
+2. **Many symbols across one venue or interval** — likely ingestion or provider credentials, not
+   this service. Check `market-data` logs and Alpaca/Yahoo credentials.
+3. **Scans timing out while the universe is queued** — the base-row cache brownout. Stop the
+   requeue source before anything else; it will not drain faster on its own.
+4. **Anything touching `market_candles` values by hand** — get a second pair of eyes. Every repair
+   path in this service is designed so the provider decides, and manual writes bypass the fencing
+   that keeps a concurrent write from being clobbered.
+
+With `DATA_QUALITY_GITHUB_TOKEN` set, unresolved incidents are grouped and filed automatically, with
+recovery closing them and recurrence reopening them. The service cannot alert while it is itself
+down, which is why `/health` and `/metrics` should be monitored externally as well.
