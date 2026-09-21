@@ -11,6 +11,8 @@ must continue to describe the selected market as saved layouts and data arrive.
 - `chart-feed`: show partial candles, confirmation, and recoverable data errors honestly.
 - `chart-stale`: mark a pane whose feed has stopped vouching for it while its newest bar's
   interval has closed, and clear the mark when the feed resumes.
+- `chart-history-paging`: pull older bars when the view reaches the oldest loaded one, and
+  keep failing or empty pages from either hammering the feed or retiring it early.
 
 ## How to get to it (user POV)
 
@@ -37,6 +39,14 @@ account and mocks candles, saved layouts, quotes, and live transports.
   `tailState: fresh-unverified`) has been held past `page.clock.fastForward(61000)`, and gone
   again after a `live` status; a `live` feed, a forming tail, a `deferred` tail, a tail older
   than a week, a placed replay cursor, and a ratio expression must all stay unmarked.
+- **History paging:** run `tests/e2e/history-backfill-retry.spec.ts`. It answers the opening
+  `/api/binance` load with fewer bars than the pane requires, which puts the paging effect in
+  `belowRequiredDepth` so it pages without a gesture, and moves the cursor to supply the
+  re-renders a live quote poll would. Require: a page that 500s retries no sooner than the
+  2s floor and at most a handful of times in 12s; one empty page is retried and its bars
+  reach the pane (`data-loaded-candles` grows past the opening load); two consecutive empty
+  answers stop the asking at exactly two requests. History pages must be anchored to the
+  requested `endTime` or every returned bar is one the pane already holds and is discarded.
 - **Proof:** compare the requested symbol, rendered selection, URL, and post-restore state.
   Inspect failed requests and Console errors; record intentionally injected failures.
 
@@ -46,3 +56,8 @@ account and mocks candles, saved layouts, quotes, and live transports.
   only when that is a precondition; use auth specs when account entry is the feature.
 - Fixture data proves UI transitions, not live prices, streaming health, or provider accuracy.
 - Do not use store setters as a substitute for choosing a symbol in the UI.
+- The paging effect re-arms on `chartPanes` changes, so a spec that never re-renders the pane
+  cannot observe a retry at all. Supply renders (cursor movement) rather than waiting.
+- `bar-density.spec.ts` at 390px and `candle-long-idle.spec.ts` "reload paints IndexedDB
+  first" fail on a clean checkout. Diff failures by test name against the baseline, not by
+  count.
