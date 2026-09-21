@@ -20,6 +20,11 @@ import { syncGitHubIssues } from './github-issues.ts';
 import { errorCategory, errorCode, logQualityEvent } from './logger.ts';
 import { sendQualityNotifications } from './notifications.ts';
 import { auditScannerReadiness } from './scanner-audit.ts';
+import {
+  prioritizeGapCandidates,
+  refreshSessionCensus,
+  selectSessionGapCandidates,
+} from './session-coverage.ts';
 import type { AuditJob, AuditOutcome, WorkerState } from './types.ts';
 
 /** Backoff applies to failures, while unfinished history advances fairly behind other due series. */
@@ -94,6 +99,9 @@ export class QualityWorker {
       );
       await syncGitHubIssues(this.db, this.config.githubRepository, this.config.githubToken);
     });
+    this.startMaintenance('session-census', this.config.sessionCensusMs, () =>
+      this.censusSessions(),
+    );
     this.startMaintenance('retention', 3_600_000, () =>
       pruneQualityEvents(this.db, this.config.retentionDays),
     );
@@ -244,6 +252,42 @@ export class QualityWorker {
         return true;
       }),
     );
+  }
+
+  /**
+   * Suspects a gap from the lake alone and pulls those series forward.
+   *
+   * Costs no provider call, so it can run over the whole universe on a cadence the provider-bound
+   * sweep could never hold. It only reorders the queue: the audit that follows is unchanged, and a
+   * series it says nothing about still gets its ordinary turn.
+   */
+  private async censusSessions(): Promise<void> {
+    for (const venue of ['stocks', 'indices']) {
+      for (const interval of this.config.intervals) {
+        if (this.controller.signal.aborted) return;
+        await refreshSessionCensus(this.db, venue, interval, {
+          signal: this.controller.signal,
+        });
+        const candidates = await selectSessionGapCandidates(this.db, venue, interval, {
+          signal: this.controller.signal,
+        });
+        if (candidates.length === 0) continue;
+        const promoted = await prioritizeGapCandidates(
+          this.db,
+          venue,
+          interval,
+          candidates.map((candidate) => candidate.symbol),
+          this.config.sessionPriorityMs,
+        );
+        logQualityEvent('info', 'session_gap_candidates', {
+          venue,
+          interval,
+          candidates: candidates.length,
+          promoted,
+          oldestMissing: Math.min(...candidates.map((candidate) => candidate.oldestMissing)),
+        });
+      }
+    }
   }
 
   private async auditScanner(): Promise<void> {
