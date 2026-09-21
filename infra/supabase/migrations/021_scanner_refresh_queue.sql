@@ -105,11 +105,26 @@ for each statement execute function public.enqueue_scanner_refresh_from_old_rows
 -- here because there is no migration ledger -- every deploy re-applies this file, so once the lake
 -- holds a forex/commodities/bonds candle an unfiltered seed reads it back and fails the queue's
 -- CHECK, aborting the run at 021 and never reaching 026's fix.
+--
+-- "First snapshot" is meant literally, and the NOT EXISTS is what makes it so. Without it this
+-- re-queues every series in the lake on every replay -- and because the runner replays the whole
+-- phase whenever any migration's fingerprint changes, editing an unrelated file re-seeds tens of
+-- thousands of series. The snapshot worker then drains that against a multi-gigabyte table, which
+-- pins the disk: measured 94.7% iowait and load 6.6 on 3 vCPUs, with candle reads at 15s and the
+-- deploy's own readiness gates failing on the slowness for hours. A series that already has a
+-- snapshot needs no first one, and the scanner re-queues genuinely stale rows itself at startup
+-- through enqueueStaleSeries.
 insert into public.scanner_refresh_queue (venue, symbol, interval)
-select venue, symbol, interval
-  from public.market_candles
- where venue in ('stocks', 'indices')
- group by venue, symbol, interval
+select candles.venue, candles.symbol, candles.interval
+  from public.market_candles candles
+ where candles.venue in ('stocks', 'indices')
+   and not exists (
+     select 1 from public.scanner_metrics snapshot
+      where snapshot.venue = candles.venue
+        and snapshot.symbol = candles.symbol
+        and snapshot.interval = candles.interval
+   )
+ group by candles.venue, candles.symbol, candles.interval
 on conflict (venue, symbol, interval) do nothing;
 
 alter table public.scanner_refresh_queue enable row level security;

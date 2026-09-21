@@ -11305,3 +11305,17 @@ Two of the 14 findings from `docs/reviews/candle-loading-performance.md`. Server
 - The first version of the regression assertion was decoration: it sat after the `slow_shared_health` case, where the probe fails at `/health` and never reaches `/coverage`, so it passed either way. Moved to the succeeding `image_changed` deploy, where every probed URL reaches the log. Restoring `/coverage` to the probe now fails the suite with `Expected deploy log NOT to contain: 8090/coverage`.
 - The `/coverage` fan-out fix from the previous entry stays: an endpoint must not need more concurrent connections than its pool can lend. It was real, just not what failed the deploy.
 - Verification: `scripts/tests/deploy-vm.test.sh` passes, and fails when the probe is reverted.
+
+## Migration replay re-seeds the whole scanner universe (2026-09-21)
+
+- [x] Confirm the readiness fix worked and identify what the deploy now fails on.
+- [x] Measure the box rather than infer: lake candle reads at 15.3s under I/O saturation.
+- [x] Stop `021`'s bootstrap re-queueing series that already have a snapshot.
+
+### Review
+
+- The scanner gate now passes (`Scanner engine healthy`), so the `/health`-only probe fix did its job. The failure moved to `gate_stock_candles`, which 502s on a cold slot — and the rollback failed the same way, which again says the release is innocent.
+- Measured on the VM: the live slot answers `/api/stocks` with **200 in 14.0s**, and the lake's own `/candles` read takes **15.3s** with `x-market-data-refresh: not-requested`. So it is not an upstream fetch; it is Postgres being I/O-bound — load 8.47, 47.7% iowait. A warm slot survives on its cached snapshot; a cold one has none, the lake cannot answer `fresh` inside the app's budget, and `/api/stocks` returns 502. Production was never down, only slow.
+- The cause is the refresh queue draining. `021`'s seed says "everything already in the lake needs a **first** snapshot", but it queued every series unconditionally. The runner replays the whole phase whenever any migration's fingerprint changes, so editing an unrelated file re-seeded the universe — 7,135 rows on one run, 4,016 on another — and the snapshot worker then drained that against a 3.5 GB table for hours.
+- The seed now honours its own wording with a `not exists` against `scanner_metrics`. Verified on a real PostgreSQL with 500 series of which 480 are snapshotted: the old statement queues **500** on replay, the new one queues **20**, a second replay queues **0**, and a fresh install with no snapshots still queues all **500**. That 20 matches what the scanner already reports at startup (`queued 196 series with no current snapshot row`), so the bootstrap and `enqueueStaleSeries` now agree instead of one undoing the other.
+- No code change drains the queue that is already there. It was at 3,012 and falling 198/min when this was written, so roughly fifteen minutes; the next deploy after that should pass. This fix is about the next migration edit, not this one.
