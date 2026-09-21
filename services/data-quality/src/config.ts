@@ -40,6 +40,10 @@ export const config = {
   historyRecheckMs: integer('DATA_QUALITY_HISTORY_RECHECK_MS', 86_400_000, 604_800_000),
   fetchTimeoutMs: integer('DATA_QUALITY_FETCH_TIMEOUT_MS', 12_000, 30_000),
   scannerAuditMs: integer('DATA_QUALITY_SCANNER_AUDIT_MS', 60_000, 3_600_000),
+  /** Cadence of the provider-free census that pulls locally-suspect series forward. */
+  sessionCensusMs: integer('DATA_QUALITY_SESSION_CENSUS_MS', 5 * 60_000, 86_400_000),
+  /** How long a censused suspect keeps the priority lane; one ordinary recheck window. */
+  sessionPriorityMs: integer('DATA_QUALITY_SESSION_PRIORITY_MS', 15 * 60_000, 86_400_000),
   /** Cadence of the whole-inventory pass; only it can recover an issue the partial pass cannot see. */
   scannerFullAuditMs: integer('DATA_QUALITY_SCANNER_FULL_AUDIT_MS', 3_600_000, 86_400_000),
   alertWebhookUrl: process.env.DATA_QUALITY_ALERT_WEBHOOK_URL?.trim() ?? '',
