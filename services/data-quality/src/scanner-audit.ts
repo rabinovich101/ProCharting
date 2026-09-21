@@ -31,6 +31,15 @@ export interface ScannerAuditOptions {
   intervals: readonly string[];
   batchSize?: number;
   fundamentalsStaleMs?: number;
+  /**
+   * Audit only series whose candles changed within this window instead of the whole inventory.
+   *
+   * A candle write is the only cause of staleness this can observe, because it is the only one
+   * that moves `market_series_revisions.updated_at`. An algorithm version change, a deleted
+   * snapshot, a newly registered settings set and a missing ready marker all leave the revision
+   * untouched, so a partial pass can never prove a group healthy — only the full sweep resolves.
+   */
+  recentOnlyMs?: number;
   signal?: AbortSignal;
 }
 
@@ -38,7 +47,8 @@ export interface ScannerAuditResult {
   checked: number;
   queued: number;
   issues: ScannerReadinessIssue[];
-  complete: true;
+  /** False for a partial pass, whose absent issues are unexamined rather than recovered. */
+  complete: boolean;
 }
 
 interface SnapshotRequirement {
@@ -122,6 +132,12 @@ export const auditScannerReadiness = async (
   let queued = 0;
   let cursor = ['', '', ''];
   const batchSize = Math.max(1, Math.min(2_000, Math.floor(options.batchSize ?? 500)));
+  // Null selects the whole inventory. A non-positive window would silently audit nothing and
+  // report it as a pass, so it is treated as a full sweep rather than trusted.
+  const recentOnlySecs =
+    options.recentOnlyMs !== undefined && options.recentOnlyMs > 0
+      ? options.recentOnlyMs / 1_000
+      : null;
   for (;;) {
     options.signal?.throwIfAborted();
     const page = await db.query(
@@ -129,16 +145,22 @@ export const auditScannerReadiness = async (
          (select venue, symbol, interval from public.market_ingestion_state
           where venue in ('stocks', 'indices') and interval = any($1::text[])
             and (venue, symbol, interval) > ($2, $3, $4)
+            and $6::double precision is null
           order by venue, symbol, interval limit $5)
          union
          (select venue, symbol, interval from public.scanner_metrics
           where venue in ('stocks', 'indices') and interval = any($1::text[])
             and (venue, symbol, interval) > ($2, $3, $4)
+            and $6::double precision is null
           order by venue, symbol, interval limit $5)
          union
+         -- A changed candle always lands here: the revision trigger writes this row on every
+         -- insert, update and delete, so it is the one arm a partial pass can rely on.
          (select venue, symbol, interval from public.market_series_revisions
           where venue in ('stocks', 'indices') and interval = any($1::text[])
             and (venue, symbol, interval) > ($2, $3, $4)
+            and ($6::double precision is null
+              or updated_at > clock_timestamp() - make_interval(secs => $6::double precision))
           order by venue, symbol, interval limit $5)
        ), requested as (
          select venue, symbol, interval from inventory
@@ -163,7 +185,7 @@ export const auditScannerReadiness = async (
        left join public.market_series_revisions source on source.venue = requested.venue
          and source.symbol = requested.symbol and source.interval = requested.interval
        order by requested.venue, requested.symbol, requested.interval`,
-      [[...options.intervals], ...cursor, batchSize],
+      [[...options.intervals], ...cursor, batchSize, recentOnlySecs],
     );
     if (page.rows.length === 0) break;
     const repairs: Array<{ venue: string; symbol: string; interval: string }> = [];
@@ -262,5 +284,5 @@ export const auditScannerReadiness = async (
       },
     });
   }
-  return { checked, queued, issues: [...issues.values()], complete: true as const };
+  return { checked, queued, issues: [...issues.values()], complete: recentOnlySecs === null };
 };

@@ -36,7 +36,7 @@ test('discovery completes the first insert before pausing and does not read the 
     notifyPaused = resolve;
   });
   const elapsed: number[] = [];
-  const discovery = discoverAuditJobs(db as never, ['1d'], undefined, async (databaseElapsedMs) => {
+  const discovery = discoverAuditJobs(db as never, ['1d'], ['1d'], undefined, async (databaseElapsedMs) => {
     elapsed.push(databaseElapsedMs);
     if (elapsed.length === 1) {
       notifyPaused();
@@ -60,7 +60,7 @@ test('already-seeded discovery pages have no productive-batch pauses', async () 
   const { db, state } = discoveryFixture(0);
   let pauses = 0;
   assert.equal(
-    await discoverAuditJobs(db as never, ['1d'], undefined, async () => {
+    await discoverAuditJobs(db as never, ['1d'], ['1d'], undefined, async () => {
       pauses += 1;
     }),
     0,

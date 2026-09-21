@@ -6,10 +6,18 @@ export const auditJobKey = (
   job: Pick<AuditJob, 'venue' | 'symbol' | 'interval' | 'mode'>,
 ): string => `${job.venue}:${job.symbol}:${job.interval}:${job.mode}`;
 
-/** The catalogue seeds series even when no candle has ever been stored for that symbol. */
+/**
+ * The catalogue seeds series even when no candle has ever been stored for that
+ * symbol, but only for `catalogueIntervals`. Every other interval is seeded from
+ * series that already exist: seeding the whole catalogue with intraday jobs is
+ * the full-universe intraday ingestion that
+ * services/market-data/scripts/backfill-us-market.sh refuses without
+ * ALLOW_LARGE_BACKFILL=1.
+ */
 export const discoverAuditJobs = async (
   db: Db,
   intervals: readonly string[],
+  catalogueIntervals: readonly string[],
   signal?: AbortSignal,
   afterProductiveBatch?: (databaseElapsedMs: number) => Promise<void>,
 ): Promise<number> => {
@@ -38,8 +46,15 @@ export const discoverAuditJobs = async (
        from jsonb_to_recordset($1::jsonb) as instruments(venue text, symbol text)
        cross join unnest($2::text[]) timeframe
        cross join unnest(array['tail','history']) mode
+       where timeframe = any($3::text[])
+         or exists (select 1 from public.market_series_revisions revision
+           where (revision.venue, revision.symbol, revision.interval)
+             = (instruments.venue, instruments.symbol, timeframe))
+         or exists (select 1 from public.market_ingestion_state state
+           where (state.venue, state.symbol, state.interval)
+             = (instruments.venue, instruments.symbol, timeframe))
        on conflict do nothing`,
-      [JSON.stringify(page.rows), intervals],
+      [JSON.stringify(page.rows), intervals, catalogueIntervals],
     );
     const inserted = result.rowCount ?? 0;
     added += inserted;
@@ -51,6 +66,46 @@ export const discoverAuditJobs = async (
   }
   signal?.throwIfAborted();
   return added;
+};
+
+/**
+ * Retires jobs an earlier catalogue-wide seeding created for series that do not exist.
+ *
+ * Every qualifier sits on the delete itself rather than in an `in (select ...)`: a lease taken
+ * between planning and execution does not change the key, so `EvalPlanQual` would re-check only
+ * the key and delete the row out from under the worker holding it. For the same reason there is
+ * no row cap — draining 200k jobs ten thousand at a time would stretch that race across hours,
+ * and the unbounded delete measures in seconds.
+ *
+ * A retired job's incident can only be closed by a later healthy outcome for that same job, which
+ * can never arrive once the job is gone, so the keys are resolved here. Otherwise the incident
+ * stays open forever and is re-notified every `DATA_QUALITY_ALERT_REPEAT_MS`.
+ */
+export const retireUnseededAuditJobs = async (
+  db: Db,
+  catalogueIntervals: readonly string[],
+): Promise<number> => {
+  const result = await db.query<{ issue_key: string }>(
+    `with retired as (
+       delete from public.data_quality_jobs job
+       where job.interval <> all($1::text[])
+         and (job.locked_until is null or job.locked_until <= now())
+         and not exists (select 1 from public.market_series_revisions revision
+           where (revision.venue, revision.symbol, revision.interval)
+             = (job.venue, job.symbol, job.interval))
+         and not exists (select 1 from public.market_ingestion_state state
+           where (state.venue, state.symbol, state.interval)
+             = (job.venue, job.symbol, job.interval))
+       returning job.venue, job.symbol, job.interval, job.mode
+     )
+     select venue || ':' || symbol || ':' || interval || ':' || mode as issue_key from retired`,
+    [catalogueIntervals],
+  );
+  await resolveQualityIssues(
+    db,
+    result.rows.map((row) => row.issue_key),
+  );
+  return result.rowCount ?? 0;
 };
 
 export const claimAuditJobs = async (
@@ -79,6 +134,15 @@ export const claimAuditJobs = async (
   return result.rows;
 };
 
+/**
+ * A series a chart is requesting right now is the one whose defects are visible, so failure must
+ * not exclude it from priority. `auditDelayMs` backs a failed check off 30s, 60s, 120s, 240s, so
+ * promoting through the fourth attempt overrides at most four minutes of backoff; past that the
+ * provider is down rather than flaky and the chart's own stale marker carries the disclosure.
+ * The recheck floor grows with attempts so a failing provider is not retried every 15 seconds.
+ */
+const PRIORITY_MAX_ATTEMPTS = 3;
+
 /** Only live request claims identify active series; audit fetch logs never promote themselves. */
 export const prioritizeActiveSeries = async (db: Db): Promise<void> => {
   await db.query(`with active as (
@@ -90,7 +154,8 @@ export const prioritizeActiveSeries = async (db: Db): Promise<void> => {
       next_check_at = least(job.next_check_at, now())
     from active where job.mode = 'tail' and (job.venue,job.symbol,job.interval) =
       (active.venue,active.symbol,active.interval)
-      and job.attempts = 0 and (job.checked_at is null or job.checked_at < now() - interval '15 seconds')`);
+      and job.attempts <= ${PRIORITY_MAX_ATTEMPTS} and (job.checked_at is null
+        or job.checked_at < now() - make_interval(secs => 15 * greatest(job.attempts, 1)))`);
 };
 
 /** A crashed or replaced worker cannot finish a newer owner's job. */
@@ -122,6 +187,20 @@ export const completeAuditJob = async (
     ],
   );
   return (result.rowCount ?? 0) > 0;
+};
+
+/** Extends a lease that is already held, so a cadence can be recorded after the work succeeds. */
+export const recordMaintenance = async (
+  db: Db,
+  name: string,
+  durationMs: number,
+): Promise<void> => {
+  await db.query(
+    `insert into public.data_quality_leases (name, locked_until)
+       values ($1, now() + $2::double precision * interval '1 millisecond')
+     on conflict (name) do update set locked_until = excluded.locked_until`,
+    [name, durationMs],
+  );
 };
 
 export const claimMaintenance = async (
@@ -188,14 +267,25 @@ export const resolveQualityIssues = async (db: Db, keys: readonly string[]): Pro
   );
 };
 
+/**
+ * Recovers scanner incidents the current pass proved absent.
+ *
+ * `passIndependent` narrows that to the checks every pass runs in full regardless of how the
+ * inventory was scoped — the settings registry and fundamentals coverage sit outside the paged
+ * loop — so a partial pass can still close them instead of leaving a recovered condition alerting
+ * until the next full sweep. Inventory-derived keys stay gated on a complete pass.
+ */
 export const resolveScannerIssuesExcept = async (
   db: Db,
   keys: readonly string[],
+  passIndependent = false,
 ): Promise<void> => {
   const result = await db.query<{ issue_key: string }>(
     `select issue_key from public.data_quality_issues
-     where source = 'scanner' and status = 'open' and not (issue_key = any($1::text[]))`,
-    [keys],
+     where source = 'scanner' and status = 'open' and not (issue_key = any($1::text[]))
+       and (not $2::boolean
+         or issue_key = 'scanner:fundamentals' or issue_key like 'scanner:registry:%')`,
+    [keys, passIndependent],
   );
   await resolveQualityIssues(
     db,
@@ -223,17 +313,30 @@ export const qualitySchemaReady = async (db: Db): Promise<void> => {
     full join public.market_series_revisions revision on false limit 0`);
 };
 
+/**
+ * `DATA_QUALITY_RECHECK_MS` is a floor on how soon a series may be re-examined, not a promise
+ * about the universe: provider latency, rate limits and catalogue size set the real cadence, and
+ * at full scale they are orders of magnitude apart. `coverage` carries the figure that is actually
+ * true — how long ago the least recently checked series in each mode and interval was verified.
+ * It is null while any series in that group has never been reached, because no sweep has finished.
+ */
 export const selectQualityStatus = async (db: Db): Promise<Record<string, unknown>> => {
-  const [jobs, issues] = await Promise.all([
+  const [jobs, coverage, issues] = await Promise.all([
     db.query(`select mode, status, count(*)::int as series,
       count(*) filter (where next_check_at <= now())::int as due,
       count(*) filter (where checked_at is null)::int as unchecked,
       min(checked_at) as oldest_check, max(checked_at) as newest_check
       from public.data_quality_jobs group by mode, status order by mode, status`),
+    db.query(`select mode, interval, count(*)::int as series,
+      count(*) filter (where checked_at is null)::int as unchecked,
+      case when count(*) filter (where checked_at is null) > 0 then null
+        else floor(extract(epoch from now() - min(checked_at)))::bigint end as sweep_age_seconds,
+      floor(extract(epoch from now() - max(checked_at)))::bigint as newest_check_age_seconds
+      from public.data_quality_jobs group by mode, interval order by mode, interval`),
     db.query(`select source, kind, status, count(*)::int as issues
       from public.data_quality_issues group by source, kind, status order by source, kind, status`),
   ]);
-  return { jobs: jobs.rows, issues: issues.rows };
+  return { jobs: jobs.rows, coverage: coverage.rows, issues: issues.rows };
 };
 
 export const selectQualityIssues = async (

@@ -44,8 +44,15 @@ with recursive series as (
     order by venue,symbol,interval limit 1
   ) following
 )
-insert into public.market_series_revisions (venue,symbol,interval,updated_at)
-select venue,symbol,interval,to_timestamp(0) from series on conflict do nothing;
+-- Revision 0 is also what an absent row reads as, and what every snapshot predating this
+-- migration carries in source_revision. Seeding 1 would restate the entire scanner universe.
+insert into public.market_series_revisions (venue,symbol,interval,revision,updated_at)
+select venue,symbol,interval,0,to_timestamp(0) from series on conflict do nothing;
+-- `on conflict do nothing` deliberately leaves an already-migrated database alone. Restating its
+-- rows to 0 would not repair them: the snapshot worker copies `revision` into
+-- `scanner_metrics.source_revision`, and a rebuild is not a candle write, so a series the first
+-- wave already repaired sits at 1/1 with `updated_at` still at the sentinel. Moving it to 0 makes
+-- a converged row stale again and re-fires the restatement this seed exists to avoid.
 
 create table if not exists public.data_quality_jobs (
   venue text not null check (venue in ('stocks','indices','forex','commodities','bonds')),
@@ -65,8 +72,15 @@ create table if not exists public.data_quality_jobs (
 );
 create index if not exists data_quality_jobs_due_idx
   on public.data_quality_jobs (mode, next_check_at);
+create index if not exists data_quality_jobs_priority_idx
+  on public.data_quality_jobs (mode, priority_until) where priority_until is not null;
 create index if not exists market_fetch_windows_live_claim_idx
   on public.market_fetch_windows (claim_bucket_start) where claim_bucket_start is not null;
+-- The scanner audit's partial pass selects series by recency. Without this the recency test is a
+-- filter applied after the primary-key scan, so every tick walks the whole key range to fill one
+-- page regardless of how little actually changed.
+create index if not exists market_series_revisions_updated_idx
+  on public.market_series_revisions (updated_at);
 
 create table if not exists public.data_quality_issues (
   issue_key text primary key,

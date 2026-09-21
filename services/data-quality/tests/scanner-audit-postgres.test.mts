@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import pg from 'pg';
 import { SCANNER_ALGO_VERSION } from '../../../packages/scanner-core/src/index.ts';
@@ -139,6 +140,207 @@ test(
         false,
         'migration 037 is required for scanner readiness',
       );
+    } finally {
+      await db.query('rollback');
+      await db.end();
+    }
+  },
+);
+
+test(
+  'PostgreSQL migration 037 leaves an already populated snapshot universe ready',
+  { skip: !databaseUrl },
+  async () => {
+    const db = new pg.Client({ connectionString: databaseUrl });
+    await db.connect();
+    const migration = await readFile(
+      new URL('../../../infra/supabase/migrations/037_data_quality.sql', import.meta.url),
+      'utf8',
+    );
+    const revisionOf = async (symbol: string): Promise<number> =>
+      Number(
+        (
+          await db.query(
+            'select revision from public.market_series_revisions where symbol = $1',
+            [symbol],
+          )
+        ).rows[0]?.revision,
+      );
+    try {
+      // Roles are cluster-wide, so a sibling test file may create them at the same moment.
+      for (const role of ['anon', 'authenticated', 'service_role']) {
+        await db.query(`do $$ begin create role ${role};
+          exception when duplicate_object then null; end $$;`);
+      }
+      // The schema and inventory as they stand before migration 037: no source revision anywhere.
+      await db.query(`
+        create table public.market_candles (
+          venue text, symbol text, interval text, time bigint, ingested_at timestamptz default now(),
+          open float8, high float8, low float8, close float8, volume float8,
+          primary key (venue, symbol, interval, time));
+        create table public.scanner_metrics (
+          venue text, symbol text, interval text, as_of bigint, algo_version text,
+          candle_revision bigint, bars int, open float8, high float8, low float8, close float8,
+          volume float8, values jsonb, previous_values jsonb, updated_at timestamptz,
+          primary key (venue, symbol, interval));
+        create table public.market_ingestion_state (venue text, symbol text, interval text);
+        create table public.market_fetch_windows (venue text, symbol text, interval text,
+          claim_bucket_start bigint);
+        create table public.scanner_refresh_queue (
+          venue text check (venue in ('stocks', 'indices')), symbol text, interval text,
+          enqueued_at timestamptz default now(), locked_until timestamptz, attempts int default 0,
+          primary key (venue, symbol, interval));
+        create table public.scanner_trendline_settings (venue text, interval text, signature text, options jsonb);
+        create table public.scanner_volume_zone_settings (venue text, signature text, options jsonb);
+        create table public.scanner_fundamentals (symbol text, fetched_at timestamptz);
+        create table public.symbol_directory (symbol text primary key);
+        insert into public.symbol_directory values ('AAPL');
+        insert into public.scanner_fundamentals values ('AAPL', now());
+        insert into public.market_candles (venue, symbol, interval, time, ingested_at,
+          open, high, low, close, volume)
+          values ('stocks', 'AAPL', '1d', 1700000000000, now() - interval '1 minute',
+            100, 110, 90, 105, 1000);
+      `);
+      // Ready by every check that existed before migration 037 introduced source revisions.
+      await db.query(
+        `insert into public.scanner_metrics (venue, symbol, interval, as_of, algo_version,
+           candle_revision, bars, open, high, low, close, volume, values, previous_values, updated_at)
+         values ('stocks', 'AAPL', '1d', 1700000000000, $1, 1, 1, 100, 110, 90, 105, 1000,
+           '{"ATLOK":1,"SRVZOK":1}', '{}', now())`,
+        [SCANNER_ALGO_VERSION],
+      );
+
+      await db.query(migration);
+      assert.equal(await revisionOf('AAPL'), 0, 'a bootstrapped series matches source_revision 0');
+      const ready = await auditScannerReadiness(db, { intervals: ['1d'] });
+      assert.deepEqual(ready.issues, [], 'migration 037 alone cannot restate an existing snapshot');
+      assert.equal(ready.queued, 0, 'no pre-existing series is pushed into the refresh queue');
+
+      // An older bar leaves the latest candle untouched, so only the revision can flag this row.
+      await db.query(`insert into public.market_candles (venue, symbol, interval, time,
+        ingested_at, open, high, low, close, volume)
+        values ('stocks', 'AAPL', '1d', 1699913600000, now() - interval '1 minute', 1, 2, 0.5, 1, 1)`);
+      assert.equal(await revisionOf('AAPL'), 1, 'the first write after the bootstrap reaches 1');
+      const restated = await auditScannerReadiness(db, { intervals: ['1d'] });
+      assert.equal(restated.issues[0]?.kind, 'scanner_snapshot_stale');
+      assert.equal(restated.queued, 1);
+
+      await db.query(migration);
+      assert.equal(await revisionOf('AAPL'), 1, 'a replay does not reset an advanced revision');
+
+      // A series first written after the migration stays distinguishable from an absent row.
+      await db.query(`insert into public.market_candles (venue, symbol, interval, time,
+        open, high, low, close, volume) values ('stocks', 'MSFT', '1d', 1700000000000, 1, 2, 0.5, 1, 1)`);
+      assert.equal(await revisionOf('MSFT'), 1, 'an unbootstrapped series records its first write');
+
+      // The upgrade path: a database that ran the earlier form, whose first restatement wave the
+      // snapshot worker has since drained. A rebuild copies `revision` into `source_revision` and
+      // does not touch `updated_at`, so a converged series sits at 1/1 still carrying the epoch
+      // sentinel. Replaying this migration must leave it alone: normalising it to 0 would make a
+      // healthy row stale again and re-queue the universe the seed exists to protect.
+      await db.query(
+        `update public.market_series_revisions set revision = 1, updated_at = to_timestamp(0)
+         where symbol = 'AAPL'`,
+      );
+      await db.query("update public.scanner_metrics set source_revision = 1 where symbol = 'AAPL'");
+      // MSFT has candles but no snapshot, so it is legitimately reported throughout. Only the
+      // converged series' verdict is under test here.
+      const staleKeys = (result: { issues: Array<{ kind: string }> }): string[] =>
+        result.issues.filter((issue) => issue.kind === 'scanner_snapshot_stale').map((i) => i.kind);
+      const queuedAapl = async (): Promise<number> =>
+        Number(
+          (
+            await db.query(
+              "select count(*)::int as count from public.scanner_refresh_queue where symbol = 'AAPL'",
+            )
+          ).rows[0].count,
+        );
+      await db.query("delete from public.scanner_refresh_queue where symbol = 'AAPL'");
+      assert.deepEqual(staleKeys(await auditScannerReadiness(db, { intervals: ['1d'] })), []);
+      assert.equal(await queuedAapl(), 0, 'the drained wave left this series healthy');
+
+      await db.query(migration);
+      assert.equal(await revisionOf('AAPL'), 1, 'a replay does not restate an already-migrated row');
+      assert.deepEqual(
+        staleKeys(await auditScannerReadiness(db, { intervals: ['1d'] })),
+        [],
+        'a replay cannot re-stale a converged database',
+      );
+      assert.equal(await queuedAapl(), 0, 'and cannot re-queue it');
+    } finally {
+      await db.query(`drop table if exists public.data_quality_jobs, public.data_quality_issues,
+        public.data_quality_events, public.data_quality_leases, public.data_quality_github_issues,
+        public.market_series_revisions, public.market_candles, public.scanner_metrics,
+        public.market_ingestion_state, public.market_fetch_windows, public.scanner_refresh_queue,
+        public.scanner_trendline_settings, public.scanner_volume_zone_settings,
+        public.scanner_fundamentals, public.symbol_directory cascade`);
+      await db.query('drop function if exists public.record_market_series_revision() cascade');
+      await db.end();
+    }
+  },
+);
+
+test(
+  'PostgreSQL partial passes read only changed series and never recover an unexamined group',
+  { skip: !databaseUrl },
+  async () => {
+    const db = new pg.Client({ connectionString: databaseUrl });
+    await db.connect();
+    try {
+      await db.query('begin');
+      await db.query(`
+      create table public.market_ingestion_state (venue text, symbol text, interval text);
+      create table public.market_series_revisions (
+        venue text, symbol text, interval text, revision bigint, updated_at timestamptz default now(),
+        primary key (venue, symbol, interval));
+      create table public.market_candles (
+        venue text, symbol text, interval text, time bigint, ingested_at timestamptz default now(),
+        open float8, high float8, low float8, close float8, volume float8,
+        primary key (venue, symbol, interval, time));
+      create table public.scanner_metrics (
+        venue text, symbol text, interval text, as_of bigint, algo_version text,
+        candle_revision bigint, source_revision bigint default 0, bars int,
+        open float8, high float8, low float8, close float8, volume float8,
+        values jsonb, previous_values jsonb, updated_at timestamptz,
+        primary key (venue, symbol, interval));
+      create table public.scanner_refresh_queue (
+        venue text check (venue in ('stocks', 'indices')), symbol text, interval text,
+        enqueued_at timestamptz default now(), locked_until timestamptz, attempts int default 0,
+        primary key (venue, symbol, interval));
+      create table public.scanner_trendline_settings (venue text, interval text, signature text, options jsonb);
+      create table public.scanner_volume_zone_settings (venue text, signature text, options jsonb);
+      create table public.scanner_fundamentals (symbol text, fetched_at timestamptz);
+      create table public.symbol_directory (symbol text primary key);
+      insert into public.symbol_directory values ('AAPL');
+      insert into public.scanner_fundamentals values ('AAPL', now());
+      -- QUIET's candles have not moved in a day; NOISY's moved a moment ago.
+      insert into public.market_series_revisions (venue, symbol, interval, revision, updated_at)
+        values ('stocks', 'QUIET', '1d', 1, now() - interval '1 day'),
+               ('stocks', 'NOISY', '1d', 1, now());
+      insert into public.market_candles (venue, symbol, interval, time, open, high, low, close, volume)
+        values ('stocks', 'QUIET', '1d', 1700000000000, 100, 110, 90, 105, 1000),
+               ('stocks', 'NOISY', '1d', 1700000000000, 100, 110, 90, 105, 1000);
+      `);
+
+      const recent = await auditScannerReadiness(db, {
+        intervals: ['1d'],
+        recentOnlyMs: 60_000,
+      });
+      assert.equal(recent.checked, 1, 'only the series whose revision moved is read');
+      assert.equal(
+        recent.complete,
+        false,
+        'a partial pass must not claim the inventory was covered',
+      );
+
+      const full = await auditScannerReadiness(db, { intervals: ['1d'] });
+      assert.equal(full.checked, 2, 'the full sweep still reads every maintained series');
+      assert.equal(full.complete, true);
+
+      // A non-positive window cannot be allowed to audit nothing and report it as a pass.
+      const degenerate = await auditScannerReadiness(db, { intervals: ['1d'], recentOnlyMs: 0 });
+      assert.equal(degenerate.checked, 2, 'a zero window falls back to the full inventory');
+      assert.equal(degenerate.complete, true);
     } finally {
       await db.query('rollback');
       await db.end();

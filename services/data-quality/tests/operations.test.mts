@@ -9,6 +9,7 @@ import {
   discoverAuditJobs,
   qualitySchemaReady,
   resolveQualityIssues,
+  retireUnseededAuditJobs,
   saveQualityIssue,
   selectQualityStatus,
 } from '../src/db.ts';
@@ -88,8 +89,19 @@ test(
         ),
         2,
       );
-      await discoverAuditJobs(db, ['1d', '1h']);
-      assert.equal(await discoverAuditJobs(db, ['1d', '1h']), 0);
+      await discoverAuditJobs(db, ['1d', '1h'], ['1d']);
+      assert.equal(await discoverAuditJobs(db, ['1d', '1h'], ['1d']), 0);
+      assert.deepEqual(
+        (
+          await db.query(`select venue, symbol, mode from data_quality_jobs
+            where interval='1h' order by venue, symbol, mode`)
+        ).rows,
+        [
+          { venue: 'forex', symbol: 'EURUSD=X', mode: 'history' },
+          { venue: 'forex', symbol: 'EURUSD=X', mode: 'tail' },
+        ],
+        'intraday audits follow ingested series, never the whole catalogue',
+      );
       const [first, second] = await Promise.all([
         claimAuditJobs(db, 'tail', ['1d', '1h'], 1),
         claimAuditJobs(db, 'tail', ['1d', '1h'], 1),
@@ -220,6 +232,25 @@ test(
       });
       await verifyOperationsBrowser(db);
       assert.ok('jobs' in (await selectQualityStatus(db)));
+      // The measured sweep age is what /status offers in place of reading DATA_QUALITY_RECHECK_MS
+      // as a cadence, so a group still holding an unreached series must report no age at all.
+      await db.query(`insert into public.data_quality_jobs (venue, symbol, interval, mode, checked_at)
+        values ('stocks','SWEPT','1w','tail', now() - interval '3 hours'),
+               ('stocks','SWEPT2','1w','tail', now() - interval '1 minute'),
+               ('stocks','UNREACHED','1M','tail', null)`);
+      const coverage = (await selectQualityStatus(db)).coverage as Array<Record<string, unknown>>;
+      const swept = coverage.find((row) => row.interval === '1w');
+      assert.equal(Number(swept?.unchecked), 0);
+      assert.ok(
+        Number(swept?.sweep_age_seconds) >= 10_000,
+        'the sweep age follows the least recently checked series, not the most recent',
+      );
+      assert.equal(
+        coverage.find((row) => row.interval === '1M')?.sweep_age_seconds,
+        null,
+        'a group holding an unreached series has completed no sweep to report',
+      );
+      await db.query("delete from public.data_quality_jobs where symbol in ('SWEPT','SWEPT2','UNREACHED')");
       await verifyWorkerRecovery(db);
       await verifyDiscoveryRecovery(db);
     } finally {
@@ -242,23 +273,53 @@ async function verifyDiscoveryRecovery(db: pg.Pool): Promise<void> {
     create trigger reject_discovery_test_batch before insert on data_quality_jobs
     for each row execute function reject_discovery_test_batch()`);
   try {
-    await assert.rejects(discoverAuditJobs(db, ['1d', '1h']), /injected discovery failure/);
+    await assert.rejects(
+      discoverAuditJobs(db, ['1d', '1h'], ['1d']),
+      /injected discovery failure/,
+    );
     const { rows } = await db.query(`select count(*)::int n from data_quality_jobs
       where symbol like 'ZDISC%'`);
     assert.ok(
-      rows[0].n > 0 && rows[0].n < 820,
+      rows[0].n > 0 && rows[0].n < 410,
       'earlier discovery batches survive a later failure',
     );
   } finally {
     await db.query(`drop trigger reject_discovery_test_batch on data_quality_jobs;
       drop function reject_discovery_test_batch()`);
   }
-  await discoverAuditJobs(db, ['1d', '1h']);
+  await discoverAuditJobs(db, ['1d', '1h'], ['1d']);
+  const intraday = async (): Promise<number> =>
+    (
+      await db.query(`select count(*)::int n from data_quality_jobs
+        where symbol like 'ZDISC%' and interval='1h'`)
+    ).rows[0].n;
   const { rows } = await db.query(`select count(*)::int n from data_quality_jobs
     where symbol like 'ZDISC%'`);
-  assert.equal(rows[0].n, 820, 'retry fills every interval and mode without duplicate jobs');
-  assert.equal(await discoverAuditJobs(db, ['1d', '1h']), 0);
-  await assert.rejects(discoverAuditJobs(db, ['1d'], AbortSignal.abort()), { name: 'AbortError' });
+  assert.equal(rows[0].n, 410, 'retry fills every catalogue interval and mode without duplicates');
+  assert.equal(await intraday(), 0, 'the catalogue never seeds ungated intraday ingestion');
+  await db.query(
+    `insert into market_series_revisions (venue,symbol,interval) values ('stocks','ZDISC001','1h')`,
+  );
+  await discoverAuditJobs(db, ['1d', '1h'], ['1d']);
+  assert.equal(await intraday(), 2, 'an already ingested intraday series is audited');
+  assert.equal(await discoverAuditJobs(db, ['1d', '1h'], ['1d']), 0);
+  await discoverAuditJobs(db, ['1d', '1h'], ['1d', '1h']);
+  assert.equal(
+    (await db.query(`select count(*)::int n from data_quality_jobs where symbol like 'ZDISC%'`))
+      .rows[0].n,
+    820,
+    'an acknowledged large backfill restores catalogue-wide intraday seeding',
+  );
+  assert.equal(
+    await retireUnseededAuditJobs(db, ['1d']),
+    410,
+    'withdrawing the acknowledgement retires intraday jobs for series that do not exist',
+  );
+  assert.equal(await intraday(), 2, 'retirement keeps the ingested intraday series');
+  assert.equal(await retireUnseededAuditJobs(db, ['1d']), 0);
+  await assert.rejects(discoverAuditJobs(db, ['1d'], ['1d'], AbortSignal.abort()), {
+    name: 'AbortError',
+  });
 }
 
 async function verifyWorkerRecovery(db: pg.Pool): Promise<void> {
@@ -331,7 +392,7 @@ async function verifyOperationsBrowser(db: pg.Pool): Promise<void> {
     failed: 0,
     stopping: false,
   };
-  const server = createQualityServer(db, state, true);
+  const server = createQualityServer(db, state, true, config);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   assert.ok(address && typeof address === 'object');

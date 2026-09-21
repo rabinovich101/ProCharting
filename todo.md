@@ -11051,3 +11051,40 @@ collapse onto `fresh`; no other consumer moves.
 - [x] Pace productive discovery batches to leave database capacity for foreground candle reads.
 - The live rollout passed scanner readiness but later failed confirmed stock-candle reads with HTTP 502. Retained market-data logs show connection-pool acquisition timeouts; exact candle probes recovered after rollback stopped the auditor. No provider-rate-limit evidence was found. Discovery pacing now contains startup write pressure with a pause of at least five seconds or four times the previous batch's elapsed database work.
 - Full quality verification passed all 44 tests with all three PostgreSQL databases and Playwright/CDP enabled, with zero failures or skips. The four added pacing tests cover committed-batch ordering, zero-insert pages, pause duration, and prompt cancellation without false recovery. Service build, source ESLint, and independent review passed; test files are outside the repository's typed ESLint project configuration. Pacing is per process, with no unsafe maintenance-lease renewal. Agent checklist: `todo-discovery-pacing.md`.
+## Data-quality architecture review remediation (2026-09-21)
+
+- [x] Review #468/#469 against the reported scanner symptom; publish `docs/reviews/2026-09-20-data-quality-architecture.md`.
+- [x] Seed the migration-037 inventory at revision 0 so a populated database is not restated on the first audit tick.
+- [x] Gate catalogue seeding by interval class and retire jobs an earlier catalogue-wide pass created.
+- [x] Make the scanner readiness audit incremental, with a leased whole-inventory pass that alone resolves issues.
+- [x] Index `priority_until` and keep a live-chart series prioritized through three failed attempts.
+- [x] Add regression tests for all four, each verified to fail without its fix.
+- [x] Report a measured sweep age on `/status` instead of implying `DATA_QUALITY_RECHECK_MS` is a cadence (finding 4).
+- [x] Index `market_series_revisions(updated_at)` so the partial pass stops walking the full key range.
+- [ ] Trading-session calendar and the provider-free candidate pass ("how I would build it") — not started.
+
+### Review
+
+- The migration bootstrap now writes `revision` 0. Every snapshot predating 037 carries `source_revision` 0, so 1 would have flagged the entire universe `scanner_snapshot_stale` on the first tick and requeued it. `on conflict do nothing` keeps the replay safe: a revision that has advanced is not reset.
+- That insert is deliberately a no-op where the earlier form already ran. I first added an `update ... set revision = 0 where updated_at = to_timestamp(0)` to repair those rows and an adversarial review proved it fatal: the snapshot worker copies `revision` into `source_revision` and a rebuild is not a candle write, so a series the first wave already repaired sits at 1/1 still carrying the sentinel. The repair flipped exactly those converged rows to 0/1 and re-fired the restatement. Reproduced on a real PostgreSQL — it swapped which rows were stale — then removed. The test now asserts the invariant that matters: a replay cannot re-stale a converged database.
+- `discoverAuditJobs` takes a second interval list. The catalogue seeds `1d`/`1w`/`1M`; everything shorter is seeded only where `market_ingestion_state` or `market_series_revisions` already holds the series, because seeding it from the catalogue is the full-universe intraday ingestion `backfill-us-market.sh` refuses without `ALLOW_LARGE_BACKFILL=1`. `retireUnseededAuditJobs` removes, in bounded pages and never under a live lease, what the previous behavior left behind. `/status` reports both sets.
+- `auditScannerReadiness` takes `recentOnlyMs`. A partial pass reads only series whose revision moved and returns `complete: false`, which is what stops `resolveScannerIssuesExcept` from recovering a group it never examined — the one trap in this change. A non-positive window falls back to the full inventory rather than auditing nothing and calling it a pass. The whole-inventory pass holds a `scanner-full` lease, so its cadence survives restarts without new state.
+- `prioritizeActiveSeries` promotes through `attempts <= 3`, overriding at most four minutes of the 30s/60s/120s/240s backoff, and its recheck floor is `15s * attempts` so a failing provider is not polled every fifteen seconds.
+- Corrected two findings in the published review. The screenshot's message is already replaced by the existing progress disclosure, because `requiredTrendlineBars` is 15,000 + 100 warmup and the new cap is exactly 15,100. Reverting `DEFAULT_SNAPSHOT_INTERVALS` was withdrawn: `enqueueStaleSeries` selects from `market_candles`, so an interval with no candles produces no work, and reverting would only remove capability.
+- The adversarial review also found three defects in the first cut, all fixed: `retireUnseededAuditJobs` deleted jobs without resolving their incidents, which nothing else can ever close, so they would re-notify forever; its `locked_until` guard sat inside an `in (select ... limit 10000)`, where `EvalPlanQual` re-checks only the key, so a job leased mid-pass was deleted under its worker — every qualifier now sits on the delete itself and the cap is gone, which also closes the 105-minute drain window; and the whole-inventory sweep booked its full cadence before running, so a sweep killed mid-flight blinded the audit for an hour. It now claims for one turn and records the cadence on success.
+- Verification: data-quality 41/41 with PostgreSQL enabled (37 before), scanner 253/253 unchanged, both services typecheck, `eslint services/data-quality/src` clean. The migration and partial-pass tests were each re-run against the unfixed code and confirmed to fail. Provider coverage, GitHub credentials and production capacity are not claimed.
+
+
+## Data-quality review remediation, second pass (2026-09-21)
+
+- [x] Merge `origin/main` (#471, #472) and reconcile `discoverAuditJobs`, which gained a catalogue-interval argument here and a pacing callback there.
+- [x] Report measured sweep age per mode/interval on `/status`; stop presenting the recheck interval as a cadence.
+- [x] Add the `market_series_revisions(updated_at)` index the partial pass needs.
+
+### Review
+
+- The merge was the interesting part: #472 added a fourth positional argument to `discoverAuditJobs` while this branch added a third, and git resolved the text cleanly. Both parameters survive in the right order and the call site passes both, but #472's pacing fixtures still called the old signature and had to be moved onto the new one — a clean auto-merge said nothing about that.
+- `/status` gains `coverage`: per mode and interval, the series count, how many were never reached, and `sweep_age_seconds` taken from the *least* recently checked series. It is null while any series in the group is unreached, because no sweep has finished. That is the honest figure the configured 15-minute recheck cannot be; at 13,012 symbols across eleven intervals the real tail sweep is a day or more.
+- The partial scanner pass had no index behind its recency test, so it walked the whole primary-key range each tick to fill a page — measured at ~46ms and 17k buffers to find 500 rows. `market_series_revisions(updated_at)` closes that.
+- One self-inflicted error worth recording: a scripted edit reused the same path variable for two files and wrote the README's contents into `db.ts`. The typecheck caught it immediately and `git checkout HEAD --` restored it; no bad state was committed.
+- Verification: data-quality 48/48 with PostgreSQL enabled, scanner 256/256, both typecheck, eslint clean. The coverage query's two branches were checked against a real PostgreSQL before wiring it up.

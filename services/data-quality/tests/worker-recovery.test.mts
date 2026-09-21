@@ -62,6 +62,7 @@ test('maintenance failures recover only after the same claimed action succeeds',
         }
         return { rows: [], rowCount: 1 };
       }
+      if (sql.includes('delete from public.data_quality_jobs')) return { rows: [], rowCount: 0 };
       if (sql.includes('with due as')) return { rows: [], rowCount: 0 };
       throw new Error(`Unexpected worker query: ${sql}`);
     },
@@ -105,4 +106,153 @@ test('maintenance failures recover only after the same claimed action succeeds',
   } finally {
     await worker.stop();
   }
+});
+
+test('a partial scanner pass records issues without recovering an unexamined group', async () => {
+  // One inventory-derived key a partial pass cannot vouch for, and one the registry check
+  // re-evaluates in full on every pass.
+  const openIssues = new Set([
+    'scanner:scanner_snapshot_stale:stocks:1w',
+    'scanner:registry:trendline:stocks:1d:P8',
+  ]);
+  const resolved: string[] = [];
+  let fullSweepClaims = 0;
+  const passes: Array<number | undefined> = [];
+  const db = {
+    async query(sql: string, params: unknown[] = []) {
+      if (sql.includes('insert into public.data_quality_leases')) {
+        const name = String(params[0]);
+        // The whole-inventory sweep holds its own lease; deny it so only partial passes run.
+        if (name === 'scanner-full') {
+          fullSweepClaims += 1;
+          return { rows: [], rowCount: 0 };
+        }
+        return name === 'scanner' ? { rows: [{}], rowCount: 1 } : { rows: [], rowCount: 0 };
+      }
+      if (sql.includes("source = 'scanner'") && sql.includes('status = ')) {
+        // Mirror the predicate: a partial pass may only recover the pass-independent families.
+        const passIndependent = params[1] === true;
+        const rows = [...openIssues]
+          .filter(
+            (key) =>
+              !passIndependent ||
+              key === 'scanner:fundamentals' ||
+              key.startsWith('scanner:registry:'),
+          )
+          .map((issue_key) => ({ issue_key }));
+        return { rows, rowCount: rows.length };
+      }
+      if (sql.includes('update public.data_quality_issues')) {
+        for (const key of (params[0] as string[]) ?? []) resolved.push(key);
+        return { rows: [], rowCount: 0 };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  const state: WorkerState = {
+    startedAt: Date.now(),
+    lastProgressAt: Date.now(),
+    lastScannerAuditAt: null,
+    completed: 0,
+    failed: 0,
+    stopping: false,
+  };
+  const worker = new QualityWorker(
+    db as never,
+    { ...config, enabled: true, pollMs: 1, scannerAuditMs: 1_000, scannerFullAuditMs: 3_600_000 },
+    state,
+    {
+      candles: (async () => {
+        throw new Error('candle audits are not part of this test');
+      }) as never,
+      scanner: (async (_db: unknown, options: { recentOnlyMs?: number }) => {
+        passes.push(options.recentOnlyMs);
+        return { checked: 1, queued: 0, issues: [], complete: options.recentOnlyMs === undefined };
+      }) as never,
+    },
+  );
+  worker.start();
+  await eventually(() => passes.length > 0);
+  await worker.stop();
+
+  assert.ok(fullSweepClaims > 0, 'the worker asks for the full sweep lease each turn');
+  assert.equal(passes[0], 3_000, 'a denied full sweep audits three turns of changed series');
+  // `service:*` keys are the worker's own liveness markers and clear on every successful turn.
+  assert.ok(
+    !resolved.includes('scanner:scanner_snapshot_stale:stocks:1w'),
+    'an issue the partial pass never looked at stays open instead of reading as recovered',
+  );
+  assert.ok(
+    resolved.includes('scanner:registry:trendline:stocks:1d:P8'),
+    'a registry check runs in full on every pass, so its recovery is not held for the full sweep',
+  );
+});
+
+test('a full sweep books its cadence only after it completes', async () => {
+  const leaseWrites: Array<{ name: string; ms: number; conditional: boolean }> = [];
+  let sweeps = 0;
+  const run = async (sweep: () => Promise<unknown>): Promise<void> => {
+    const db = {
+      async query(sql: string, params: unknown[] = []) {
+        if (sql.includes('insert into public.data_quality_leases')) {
+          leaseWrites.push({
+            name: String(params[0]),
+            ms: Number(params[1]),
+            // The claim is guarded by an expiry; recording a cadence is not.
+            conditional: sql.includes('where public.data_quality_leases.locked_until <= now()'),
+          });
+          return { rows: [{}], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 0 };
+      },
+    };
+    const state: WorkerState = {
+      startedAt: Date.now(),
+      lastProgressAt: Date.now(),
+      lastScannerAuditAt: null,
+      completed: 0,
+      failed: 0,
+      stopping: false,
+    };
+    const worker = new QualityWorker(
+      db as never,
+      { ...config, enabled: true, pollMs: 1, scannerAuditMs: 1_000, scannerFullAuditMs: 3_600_000 },
+      state,
+      {
+        candles: (async () => {
+          throw new Error('candle audits are not part of this test');
+        }) as never,
+        scanner: (async () => {
+          sweeps += 1;
+          return sweep();
+        }) as never,
+      },
+    );
+    worker.start();
+    await eventually(() => sweeps > 0);
+    await worker.stop();
+  };
+
+  await run(async () => {
+    throw new Error('the sweep died mid-flight');
+  });
+  const afterFailure = leaseWrites.filter((write) => write.name === 'scanner-full');
+  assert.ok(afterFailure.length > 0, 'the sweep claims its lease');
+  assert.deepEqual(
+    [...new Set(afterFailure.map((write) => write.ms))],
+    [1_000],
+    'a killed sweep must not book the whole cadence and blind the audit for an hour',
+  );
+  assert.deepEqual(
+    [...new Set(afterFailure.map((write) => write.conditional))],
+    [true],
+    'the claim is still expiry-guarded',
+  );
+
+  leaseWrites.length = 0;
+  sweeps = 0;
+  await run(async () => ({ checked: 1, queued: 0, issues: [], complete: true }));
+  const afterSuccess = leaseWrites.filter((write) => write.name === 'scanner-full');
+  assert.equal(afterSuccess.at(-1)?.ms, 3_600_000, 'a completed sweep records the full cadence');
+  assert.equal(afterSuccess.at(-1)?.conditional, false, 'and does so unconditionally');
 });

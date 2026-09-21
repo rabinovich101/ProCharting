@@ -1,5 +1,6 @@
 import { createServer as createHttpServer, type Server, type ServerResponse } from 'node:http';
 import type { Db } from '../../market-data/src/db.ts';
+import type { QualityConfig } from './config.ts';
 import { qualitySchemaReady, selectQualityIssues, selectQualityStatus } from './db.ts';
 import { errorCategory, logQualityEvent } from './logger.ts';
 import type { WorkerState } from './types.ts';
@@ -10,7 +11,12 @@ const json = (response: ServerResponse, status: number, value: unknown): void =>
 };
 
 /** Internal operations API: deployments must keep this port off the public ingress. */
-export const createQualityServer = (db: Db, state: WorkerState, enabled: boolean): Server =>
+export const createQualityServer = (
+  db: Db,
+  state: WorkerState,
+  enabled: boolean,
+  coverage: Pick<QualityConfig, 'intervals' | 'catalogueIntervals'>,
+): Server =>
   createHttpServer((request, response) => {
     void (async (): Promise<void> => {
       const url = new URL(request.url ?? '/', 'http://localhost');
@@ -24,7 +30,18 @@ export const createQualityServer = (db: Db, state: WorkerState, enabled: boolean
         return json(response, progressing ? 200 : 503, { ok: progressing, enabled, worker: state });
       }
       if (url.pathname === '/status') {
-        return json(response, 200, { enabled, worker: state, ...(await selectQualityStatus(db)) });
+        // Seeding is bounded, so report which intervals the catalogue does not cover.
+        return json(response, 200, {
+          enabled,
+          worker: state,
+          seeding: {
+            catalogue: coverage.catalogueIntervals,
+            ingestedSeriesOnly: coverage.intervals.filter(
+              (interval) => !coverage.catalogueIntervals.includes(interval),
+            ),
+          },
+          ...(await selectQualityStatus(db)),
+        });
       }
       if (url.pathname === '/issues') {
         const status = url.searchParams.get('status') ?? 'open';

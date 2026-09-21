@@ -9,8 +9,10 @@ import {
   completeAuditJob,
   discoverAuditJobs,
   pruneQualityEvents,
+  recordMaintenance,
   resolveQualityIssues,
   resolveScannerIssuesExcept,
+  retireUnseededAuditJobs,
   saveQualityIssue,
   prioritizeActiveSeries,
 } from './db.ts';
@@ -69,13 +71,20 @@ export class QualityWorker {
       const added = await discoverAuditJobs(
         this.db,
         this.config.intervals,
+        this.config.catalogueIntervals,
         this.controller.signal,
         (databaseElapsedMs) =>
           delay(discoveryPauseMs(databaseElapsedMs), undefined, {
             signal: this.controller.signal,
           }),
       );
-      if (added > 0) logQualityEvent('info', 'series_discovered', { added });
+      const retired = await retireUnseededAuditJobs(this.db, this.config.catalogueIntervals);
+      if (added > 0 || retired > 0)
+        logQualityEvent('info', 'series_discovered', {
+          added,
+          retired,
+          catalogue: this.config.catalogueIntervals,
+        });
     });
     this.startMaintenance('notifications', 60_000, async () => {
       await sendQualityNotifications(
@@ -238,22 +247,32 @@ export class QualityWorker {
   }
 
   private async auditScanner(): Promise<void> {
+    // The full sweep owns its own lease so its cadence survives restarts without new state. Every
+    // other turn reads only series whose candles moved, which is the only staleness a partial pass
+    // can see; the window overlaps three turns so a slow or skipped tick cannot drop a change.
+    // Held only for a turn up front: a sweep killed mid-flight must not book the whole cadence and
+    // leave an hour in which nothing can detect an algorithm change or recover an incident.
+    const full = await claimMaintenance(this.db, 'scanner-full', this.config.scannerAuditMs);
     const result = await this.audits.scanner(this.db, {
       intervals: this.config.scannerIntervals,
+      recentOnlyMs: full ? undefined : this.config.scannerAuditMs * 3,
       signal: this.controller.signal,
     });
     for (const issue of result.issues) await saveQualityIssue(this.db, 'scanner', issue);
-    if (result.complete)
-      await resolveScannerIssuesExcept(
-        this.db,
-        result.issues.map((issue) => issue.key),
-      );
+    await resolveScannerIssuesExcept(
+      this.db,
+      result.issues.map((issue) => issue.key),
+      !result.complete,
+    );
+    if (full && result.complete)
+      await recordMaintenance(this.db, 'scanner-full', this.config.scannerFullAuditMs);
     this.state.lastScannerAuditAt = Date.now();
     if (result.issues.length > 0)
       logQualityEvent('warn', 'scanner_audit', {
         checked: result.checked,
         queued: result.queued,
         issues: result.issues.length,
+        pass: result.complete ? 'full' : 'recent',
       });
   }
 }
