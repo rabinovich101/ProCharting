@@ -11175,3 +11175,59 @@ Analysis only — **no code changed**.
 - Probes were issued against production and were themselves load-generating — six
   concurrent cold fills pushed a warm page from 0.18 s to 4.1 s. Ratios and failure modes
   are the durable findings; absolute milliseconds are indicative.
+
+## Candle history retry storm and premature exhaustion (C2/C3) — fix (2026-09-21)
+
+- [x] Extract the history-backfill retry policy out of `chart-workspace.tsx` into a testable module.
+- [x] Floor the retry after a failed or empty page, growing per consecutive failure.
+- [x] Stop calling a single empty page proof of end-of-data.
+- [x] Do not resurrect a backfill key that was reset while its page was in flight.
+- [x] Unit tests + mutation pass; Playwright proof that each assertion fails without the fix.
+
+### Review
+
+Two of the 14 findings from `docs/reviews/candle-loading-performance.md`. Server findings
+(S1-S6) and the page-size/clamp pair (R3+R5) are untouched and still open.
+
+- **C2.** The `catch` set `{loading:false, exhausted:false}` with no delay, and the paging
+  effect re-arms on every `chartPanes` change — which the quote poll and the cursor both
+  produce continuously. Measured against the unfixed build: retries at **943ms** intervals,
+  not growing. Against `/api/stocks` each of those is a request that can hold for the full
+  14s client timeout before failing.
+- **C3.** `exhausted` was set on `olderCandles.length === 0` and is never cleared for the
+  session. A historical page is answered from the lake alone, so a window that has not been
+  backfilled yet returns zero rows — indistinguishable from a real feed edge. Measured
+  against the unfixed build: **one** empty page ended history for the session. Now two
+  consecutive empties are required, and both shapes share one counter so a flaky series
+  still converges on a verdict instead of alternating forever.
+- The policy moved to `features/chart/lib/history-backfill.ts` as pure functions. It was
+  unreachable by any test while it lived inside a 16k-line component, which is why both bugs
+  survived. 12 unit tests; all six mutations of the guards (drop `exhausted` from the gate,
+  drop the floor, reset failures on re-entry, exhaust on the first empty page, linear instead
+  of exponential floor, remove the floor cap) fail the suite.
+- One soundness gap found while reviewing the diff and closed: a symbol switch deletes the
+  backfill key to hand the series a clean slate, but a page still in flight wrote its state
+  back afterwards, resurrecting the entry with a failure count from the abandoned run.
+  Writes now go through `commitBackfillState`, which drops the write if the key is gone.
+  Pre-existing, and worse before this change (one empty page was enough to resurrect an
+  exhaustion verdict).
+- **Not fixed: the blank region is still the only feedback during a stalled page (C4).** It
+  needs a canvas-side treatment and the design system's `skeleton` is CSS/DOM, so it wants a
+  `design/gallery` entry promoted to `design/DESIGN.md` first, per `docs/guidelines.md`
+  precedence. Not attempted rather than invented outside the system.
+
+### Verification
+
+- `test:history-backfill` 12/12; `test:chart-history` 6/6, `test:bar-density` 18/18,
+  `test:candle-loading` 94/94. Typecheck clean, eslint 0 errors.
+- `tests/e2e/history-backfill-retry.spec.ts` (new, 3 tests) drives the real chart in
+  Chromium with the opening load short of the pane's required depth, so paging runs without
+  a gesture, and the cursor supplies the re-renders a quote poll would. **All three fail on
+  the pre-fix component and pass on the fixed one** — gap 943ms vs the 1800ms floor, and
+  1 request vs 2 in both exhaustion tests.
+- Regression sweep: `bar-density`, `candle-startup`, `loading-states`, `candle-long-idle` —
+  21 passed, 2 failed. Both failures reproduce identically on the pre-fix baseline
+  (`bar-density` at 390px mobile; `candle-long-idle` "reload paints IndexedDB first"), so
+  they are pre-existing and out of scope.
+- The worktree needed `app/procharts/node_modules` linked from the main checkout before
+  typecheck resolved `react`; without it tsc reports hundreds of phantom errors.
