@@ -14,27 +14,6 @@ This private service compares provider OHLCV against the persisted candle lake, 
 
 `DATA_QUALITY_RECHECK_MS` is a floor on how soon a series may be re-examined, **not a universe-wide freshness guarantee**, and at full scale the two are orders of magnitude apart. Do not read it as a cadence: `/status` reports `coverage`, whose `sweepAgeSeconds` per mode and interval is how long ago the least recently checked series was verified, and is null while any series in that group has never been reached. Provider latency, rate limits, catalogue size, and concurrency determine sweep time. At 13,012 symbols and eleven intervals, two workers with a one-second batch delay need at least 26.5 hours for an ordinary tail sweep even with instant provider calls and no active-series demand. Initial history coverage takes longer. Active series receive priority; `/status` reports due and unchecked jobs so backlog is visible. Repairs start within an audit when a confirmed difference is found. Increase capacity only within provider and database limits.
 
-## Suspecting a gap without a provider
-
-Every audit costs a provider round trip, so the sweep's cost follows the size of the market rather
-than the number of defects. `market_sessions` is a census of the bar times the lake already holds:
-how many distinct symbols share each of the most recent times on a venue and interval. A time most
-symbols share was a trading session, and a series absent from one is worth asking about first.
-
-This is a candidate filter, never a verdict. It cannot prove a gap and never records one — a
-suspect series is pulled into the same `priority_until` lane live charts use, and the ordinary
-audit and the provider still decide. That is what keeps a derived calendar from inventing gaps on
-holidays, halts and untraded sessions: nothing here writes an outcome. A series the census says
-nothing about keeps its ordinary turn; it is never deferred, because the census cannot see a gap
-the whole venue shares.
-
-Two rules keep it from crying wolf. A time has to be shared by at least three symbols and by half
-the window's busiest time before it counts as a session, so one symbol's off-hours print does not
-become an expected bar for the venue. And a series is only measured against `market_ingestion_state`
-coverage it actually has, so a late listing, a delisting and a partly-held symbol are absences
-rather than gaps. `DATA_QUALITY_SESSION_CENSUS_MS` sets the cadence; the census reads the most
-recent 32 bar times, which is about six weeks on `1d` and half an hour on `1m`.
-
 ## Scanner readiness
 
 Every turn reads the series whose candles changed in the last three turns; a whole-inventory pass runs on its own `DATA_QUALITY_SCANNER_FULL_AUDIT_MS` lease. A candle write is the only staleness a partial pass can observe, so only the full pass resolves an issue: an algorithm version change, a deleted snapshot, a newly registered settings set and a missing ready marker leave the revision untouched, and absent issues in a partial pass mean unexamined, not recovered. The full pass reads the complete maintained inventory in bounded pages. It checks missing snapshots, algorithm versions, candle values, captured source revisions, default and registered trend-line completion markers, default and registered S/R Vol markers, malformed settings, and stale fundamentals. It inserts missing refresh-queue entries without changing pending work, generations, attempts, or active leases. A queued calculation stays an open issue until a later audit verifies its result. A valid calculation that found no line or zone is ready.
@@ -82,8 +61,6 @@ The existing environment files are not changed by this implementation. Supply th
 | `DATA_QUALITY_HISTORY_RECHECK_MS` | `86400000` after a complete historical pass   |
 | `DATA_QUALITY_FETCH_TIMEOUT_MS`   | `12000`                                       |
 | `DATA_QUALITY_SCANNER_AUDIT_MS`   | `60000`                                       |
-| `DATA_QUALITY_SESSION_CENSUS_MS`  | `300000`; cadence of the provider-free gap census |
-| `DATA_QUALITY_SESSION_PRIORITY_MS` | `900000`; how long a suspect holds the priority lane |
 | `DATA_QUALITY_SCANNER_FULL_AUDIT_MS` | `3600000`; cadence of the whole-inventory pass |
 | `DATA_QUALITY_ALERT_REPEAT_MS`    | `3600000`                                     |
 | `DATA_QUALITY_RETENTION_DAYS`     | `30`                                          |
@@ -92,11 +69,11 @@ The existing Alpaca credential variables are forwarded by deployment. Without th
 
 ## Deployment and verification
 
-Apply migrations `037_data_quality.sql` and `038_market_sessions.sql` before deploying scanner or data-quality. It adds source revisions, scanner source-version storage, audit jobs, issues, events, and notification mappings with RLS restricted to service roles. Trigger installation precedes indexed inventory bootstrap inside one transaction, so concurrent ingest cannot escape discovery.
+Apply migration `037_data_quality.sql` before deploying scanner or data-quality. It adds source revisions, scanner source-version storage, audit jobs, issues, events, and notification mappings with RLS restricted to service roles. Trigger installation precedes indexed inventory bootstrap inside one transaction, so concurrent ingest cannot escape discovery.
 
 VM releases build/start the service, check readiness, and include it in failure recovery and image retention. Kubernetes publishes and verifies its fifth release image. To roll back manually to a release predating this service, stop data-quality and set `PROCHARTS_DATA_QUALITY_DEPLOY=false` while restoring that release; do not run the new worker with the old scanner.
 
-Run `npm test` and `npm run build` in this directory. Real PostgreSQL tests use isolated disposable databases supplied by `DATA_QUALITY_TEST_DATABASE_URL`, `DATA_QUALITY_SCANNER_TEST_DATABASE_URL`, `DATA_QUALITY_CANDLE_TEST_DATABASE_URL`, and `DATA_QUALITY_SESSION_TEST_DATABASE_URL`. Each needs its own database: the suites create real candle tables and the migrations they apply commit, so sharing one races. Set `DATA_QUALITY_BROWSER_TEST=1` to drive the operations API in Chromium with DevTools network/runtime diagnostics using the web app's installed Playwright. Fixtures never send real GitHub requests. See the project verification feature map for scanner browser checks.
+Run `npm test` and `npm run build` in this directory. Real PostgreSQL tests use isolated disposable databases supplied by `DATA_QUALITY_TEST_DATABASE_URL`, `DATA_QUALITY_SCANNER_TEST_DATABASE_URL`, and `DATA_QUALITY_CANDLE_TEST_DATABASE_URL`. Set `DATA_QUALITY_BROWSER_TEST=1` to drive the operations API in Chromium with DevTools network/runtime diagnostics using the web app's installed Playwright. Fixtures never send real GitHub requests. See the project verification feature map for scanner browser checks.
 
 
 ### Numeric comparison
