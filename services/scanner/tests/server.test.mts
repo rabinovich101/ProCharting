@@ -463,3 +463,47 @@ test('a malformed ticker is rejected rather than queried', async () => {
   const payload = (await response.json()) as { error: string };
   assert.match(payload.error, /invalid ticker/);
 });
+
+test('coverage never needs more pool connections at once than the API pool has', async () => {
+  // A pool of one, which is the strongest form of the constraint #471 introduced: the API pool is
+  // deliberately small so background workers and the lifetime advisory-lock client keep theirs.
+  // `/coverage` previously ran its four reads under Promise.all, so it needed four connections for
+  // one request, and the last two waited out connectionTimeoutMillis and threw "timeout exceeded
+  // when trying to connect". That failed the deploy's readiness probe -- and the rollback's too,
+  // since both images carry the same split.
+  let held = 0;
+  let peak = 0;
+  const lease = async <T>(run: () => Promise<T>): Promise<T> => {
+    held += 1;
+    peak = Math.max(peak, held);
+    if (held > 1) {
+      throw new Error(`pool exhausted: ${held} concurrent connections requested, capacity is 1`);
+    }
+    try {
+      return await run();
+    } finally {
+      held -= 1;
+    }
+  };
+  const db = {
+    query: (sql: string) =>
+      lease(async () => {
+        // Yield, so anything started in parallel overlaps this and trips the capacity check.
+        await new Promise((resolve) => setImmediate(resolve));
+        if (sql.includes('scanner_trendline_settings')) return { rows: [] };
+        if (sql.includes('scanner_volume_zone_settings')) return { rows: [] };
+        if (sql.includes('scanner_proscript_signals')) return { rows: [] };
+        return { rows: [{ venue: 'stocks', symbols: 0, fresh: 0, algo_version: null }] };
+      }),
+  };
+  const server = createServer(db as never, OPTIONS as never);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const response = await fetch(`http://127.0.0.1:${port}/coverage?venue=stocks`);
+    assert.equal(response.status, 200, 'coverage answers on a single-connection pool');
+    assert.equal(peak, 1, `coverage held ${peak} connections at once; the pool can lend 1`);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

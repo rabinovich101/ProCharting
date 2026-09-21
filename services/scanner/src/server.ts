@@ -214,12 +214,19 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
           // selectProScriptSweepCoverage. Published ProScript studies carry one more of their own:
           // `readable: false` means the study was edited after registration, so the keys the
           // registry names are not the keys any filter is now asking for.
-          const [coverage, trendlines, volumeZones, indicatorSignals] = await Promise.all([
-            selectSnapshotCoverage(db, venue, SCANNER_ALGO_VERSION),
-            selectTrendlineSweepCoverage(db, venue),
-            selectVolumeZoneSweepCoverage(db, venue),
-            selectProScriptSweepCoverage(db, venue),
-          ]);
+          // Sequential, not `Promise.all`. These four each take their own pool connection, and the
+          // API pool is deliberately small -- `createScannerDatabasePools` leaves the background
+          // workers and the lifetime advisory-lock client their share. Running them together means
+          // one request needs four connections at once, so the last two wait out
+          // `connectionTimeoutMillis` and throw "timeout exceeded when trying to connect" while the
+          // first two are still reading. An endpoint must never need more concurrent connections
+          // than its own pool can hand it: that starves only itself, and it did -- it is what fails
+          // the deploy's readiness probe and then fails the rollback identically, because both
+          // images share the pool split.
+          const coverage = await selectSnapshotCoverage(db, venue, SCANNER_ALGO_VERSION);
+          const trendlines = await selectTrendlineSweepCoverage(db, venue);
+          const volumeZones = await selectVolumeZoneSweepCoverage(db, venue);
+          const indicatorSignals = await selectProScriptSweepCoverage(db, venue);
           return json(res, 200, {
             venue,
             algoVersion: SCANNER_ALGO_VERSION,
