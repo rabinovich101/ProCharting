@@ -18,8 +18,8 @@ This private service compares provider OHLCV against the persisted candle lake, 
 
 Every audit costs a provider round trip, so the sweep's cost follows the size of the market rather
 than the number of defects. `market_sessions` is a census of the bar times the lake already holds:
-how many distinct symbols share each of the most recent times on a venue and interval. A time most
-symbols share was a trading session, and a series absent from one is worth asking about first.
+how many distinct symbols share each of the most recent times on a venue. A time most symbols share
+was a trading session, and a series absent from one is worth asking about first.
 
 This is a candidate filter, never a verdict. It cannot prove a gap and never records one — a
 suspect series is pulled into the same `priority_until` lane live charts use, and the ordinary
@@ -28,12 +28,26 @@ holidays, halts and untraded sessions: nothing here writes an outcome. A series 
 nothing about keeps its ordinary turn; it is never deferred, because the census cannot see a gap
 the whole venue shares.
 
-Two rules keep it from crying wolf. A time has to be shared by at least three symbols and by half
-the window's busiest time before it counts as a session, so one symbol's off-hours print does not
-become an expected bar for the venue. And a series is only measured against `market_ingestion_state`
-coverage it actually has, so a late listing, a delisting and a partly-held symbol are absences
-rather than gaps. `DATA_QUALITY_SESSION_CENSUS_MS` sets the cadence; the census reads the most
-recent 32 bar times, which is about six weeks on `1d` and half an hour on `1m`.
+Daily bars only. The reasoning needs an untraded period to still produce a row, which holds for
+daily stock bars and not intraday, where a minute nobody traded has no bar at all and every thin
+symbol would look gappy. Weekly and monthly bars are excluded for a different reason: their stored
+timestamp is the provider's own rather than a canonical period key, so one calendar week can sit
+under different times for different symbols.
+
+Four bounds keep it honest, and each has a test that fails without it. A time needs three symbols
+*and* half the window's busiest time before it counts as a session — the floor is what carries a
+small venue like `indices`, where half the peak is below three, and the fraction is what carries a
+large one. A series is only measured against the `market_ingestion_state` coverage it actually has,
+so a late listing, a delisting and a partly-held symbol are absences rather than gaps. Nothing
+older than the tail lane's eight-day reach is suspected, because a promotion that lane cannot act
+on is a wasted round trip. And a series the audit has already checked within `DATA_QUALITY_RECHECK_MS`
+is not re-promoted: a permanent absence the provider agrees with would otherwise re-arm itself every
+census tick, since a healthy audit resets the attempt counter.
+
+`market_candles` gains `(venue, interval, time desc)`. Every existing index leads with
+`(venue, symbol)` or `(symbol)`, so without it the census reads the whole lake sequentially. The
+census is pruned to its window on every refresh, so the table stays small and one oversized
+generation cannot pin the peak.
 
 ## Scanner readiness
 

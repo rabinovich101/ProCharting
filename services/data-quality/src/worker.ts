@@ -24,6 +24,8 @@ import {
   prioritizeGapCandidates,
   refreshSessionCensus,
   selectSessionGapCandidates,
+  SESSION_CENSUS_INTERVAL,
+  SUSPECT_WINDOW_MS,
 } from './session-coverage.ts';
 import type { AuditJob, AuditOutcome, WorkerState } from './types.ts';
 
@@ -259,32 +261,47 @@ export class QualityWorker {
    *
    * Costs no provider call, so it can run over the whole universe on a cadence the provider-bound
    * sweep could never hold. It only reorders the queue: the audit that follows is unchanged, and a
-   * series it says nothing about still gets its ordinary turn.
+   * series it says nothing about still gets its ordinary turn. Daily bars only — see
+   * `session-coverage.ts` for why an absent intraday or weekly bar is not evidence.
    */
   private async censusSessions(): Promise<void> {
+    if (!this.config.intervals.includes(SESSION_CENSUS_INTERVAL)) return;
+    const since = Date.now() - SUSPECT_WINDOW_MS;
     for (const venue of ['stocks', 'indices']) {
-      for (const interval of this.config.intervals) {
-        if (this.controller.signal.aborted) return;
-        await refreshSessionCensus(this.db, venue, interval, {
+      if (this.controller.signal.aborted) return;
+      // Per venue, so one slow or failing venue cannot cost the other its census.
+      try {
+        await refreshSessionCensus(this.db, venue, SESSION_CENSUS_INTERVAL, {
           signal: this.controller.signal,
         });
-        const candidates = await selectSessionGapCandidates(this.db, venue, interval, {
-          signal: this.controller.signal,
-        });
+        const candidates = await selectSessionGapCandidates(
+          this.db,
+          venue,
+          SESSION_CENSUS_INTERVAL,
+          { since, signal: this.controller.signal },
+        );
         if (candidates.length === 0) continue;
         const promoted = await prioritizeGapCandidates(
           this.db,
           venue,
-          interval,
+          SESSION_CENSUS_INTERVAL,
           candidates.map((candidate) => candidate.symbol),
           this.config.sessionPriorityMs,
+          this.config.recheckMs,
         );
         logQualityEvent('info', 'session_gap_candidates', {
           venue,
-          interval,
+          interval: SESSION_CENSUS_INTERVAL,
           candidates: candidates.length,
           promoted,
           oldestMissing: Math.min(...candidates.map((candidate) => candidate.oldestMissing)),
+        });
+      } catch (error) {
+        if (this.controller.signal.aborted) return;
+        logQualityEvent('warn', 'session_census_failed', {
+          venue,
+          errorCategory: errorCategory(error),
+          errorCode: errorCode(error),
         });
       }
     }
