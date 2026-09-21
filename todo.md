@@ -11116,3 +11116,20 @@ Four lenses attacked the first cut and found one fatal defect and three majors. 
 - Also: `peak` and `expected` were unbounded over a table nothing pruned, so one oversized generation could pin the peak permanently; the census now prunes to its window. Added a per-venue try/catch so one venue cannot cost the other its census.
 - Two test weaknesses the same pass found, both now load-bearing under mutation: the `limit` assertion ran after the only candidate was repaired, so it could not fail; and the fixture's peak of 6 made `ceil(6*0.5)` exactly equal the 3-symbol floor, so either constant could be deleted with the suite green. The floor is now covered by a small-venue (`indices`) case where half the peak falls below it — which is the real reason the floor exists.
 - Verification: data-quality 51/51 with PostgreSQL enabled, typecheck and eslint clean. All four guards mutation-tested. The migration was applied and replayed twice through `psql` on a 037 database, which is how the deploy runs it — the `pg` client cannot, because a multi-statement query is an implicit transaction and `create index concurrently` refuses to run in one.
+
+## Deferring the provider for unsuspected series (2026-09-21)
+
+- [x] Suspect a series whose coverage stopped while its venue kept trading, bounded so a long-dead symbol is inactive rather than permanently suspect.
+- [x] Defer the next tail check for a series the census finds complete, under a hard verification floor.
+- [x] Fence deferral: never before a first audit, never while failing or charted, never on a thin census, never moving a check earlier, history untouched.
+- [x] Disclose the deferral window and the floor on `/status`.
+
+### Review
+
+- This is the half of the review's proposal I had deliberately left out, now requested. It is the only place local evidence changes what the auditor *does* rather than only what it does first, so the fences carry real weight.
+- The prerequisite nobody would notice until it bit: a series whose ingestion stalls has no expected session left *inside* its own coverage, so the interior-gap test could never suspect it — and deferral would then have parked exactly the broken series. `selectSessionGapCandidates` now also suspects a series whose `newest_time` trails the venue's latest session while still reaching into the window. Bounded that way so a symbol that stopped months ago is inactive, not a permanent suspect crowding the 500-candidate limit ahead of real ones.
+- `DATA_QUALITY_UNSUSPECTED_FLOOR_MS` is a ceiling on the deferral, not an eligibility test — `least(now() + defer, checked_at + floor)`. The distinction matters: a series audited 20 hours ago may only be pushed to 24 hours after that audit, not a further 6. Mutation-tested both ways.
+- The honest cost, stated in the README and on `/status`: the census sees missing bars and nothing else, so a restated close or an unapplied split on an unsuspected series is now detected up to the floor later than before. That is the trade the deferral buys, and the floor is what keeps it a latency trade rather than a coverage loss. Default 24h; lower it to trade the budget back.
+- Five of six guards are load-bearing under mutation. The sixth — an explicit `checked_at is not null` — was provably dead, because the floor comparison already rejects a null, so it was collapsed into one clause rather than left as decoration.
+- Merged `origin/main` first: #473 had squash-merged the first cut of this branch, so every file conflicted add/add and main was carrying the version with the missing index, the intraday census and the re-promotion loop. Resolved to this branch throughout, since it is that work plus the fixes.
+- Verification: data-quality 53/53 with PostgreSQL enabled, typecheck and eslint clean.

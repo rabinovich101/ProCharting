@@ -15,7 +15,10 @@ export const createQualityServer = (
   db: Db,
   state: WorkerState,
   enabled: boolean,
-  coverage: Pick<QualityConfig, 'intervals' | 'catalogueIntervals'>,
+  coverage: Pick<
+    QualityConfig,
+    'intervals' | 'catalogueIntervals' | 'unsuspectedDeferMs' | 'unsuspectedFloorMs'
+  >,
 ): Server =>
   createHttpServer((request, response) => {
     void (async (): Promise<void> => {
@@ -39,6 +42,13 @@ export const createQualityServer = (
             ingestedSeriesOnly: coverage.intervals.filter(
               (interval) => !coverage.catalogueIntervals.includes(interval),
             ),
+          },
+          // A series the census finds complete skips the provider for `deferMs`, but never past
+          // `floorMs` since its last audit. The census sees missing bars, not wrong values, so
+          // the floor is what keeps deferral a latency trade rather than a coverage loss.
+          verification: {
+            unsuspectedDeferMs: coverage.unsuspectedDeferMs,
+            guaranteedWithinMs: coverage.unsuspectedFloorMs,
           },
           ...(await selectQualityStatus(db)),
         });

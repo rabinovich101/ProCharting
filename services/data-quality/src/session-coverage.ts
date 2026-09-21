@@ -64,6 +64,14 @@ export interface GapCandidate {
   oldestMissing: number;
 }
 
+/**
+ * How many session times the window must hold before an absence of suspicion means anything.
+ *
+ * An empty or barely-populated census says nothing about a series, so deferring on it would be
+ * deferring on no evidence — the state every fresh deployment starts in.
+ */
+export const MIN_SESSIONS_TO_DEFER = 3;
+
 export interface GapCandidateOptions {
   minSessionSymbols?: number;
   peakFraction?: number;
@@ -110,13 +118,19 @@ export const refreshSessionCensus = async (
 };
 
 /**
- * Series missing a bar at a recent time their own venue clearly traded.
+ * Series the lake has reason to doubt: one missing a bar at a recent time its venue clearly
+ * traded, or one whose coverage stopped while the venue kept going.
  *
- * Bounded to each series' recorded coverage, so a late listing, a delisting and a symbol the lake
- * only partly holds are absences rather than gaps — the case a naive calendar grid gets wrong, and
- * the reason `market_ingestion_state` is joined instead of scanning every symbol against every
- * session. Bounded by `since` as well, so nothing is suspected that the lane it promotes into
- * could not fetch even if it went looking.
+ * The second class matters as much as the first and is easy to miss. A series whose ingestion
+ * stalls has no expected time *inside* its own coverage any more, so an interior-gap test alone
+ * would never suspect it — the exact failure most worth catching. It is bounded to series whose
+ * coverage still reaches into the suspect window, so a delisted symbol that stopped months ago is
+ * inactive rather than permanently suspect.
+ *
+ * Both classes are bounded to each series' recorded coverage, so a late listing, a delisting and a
+ * symbol the lake only partly holds are absences rather than gaps — the case a naive calendar grid
+ * gets wrong. Both are bounded by `since` as well, so nothing is suspected that the lane it
+ * promotes into could not fetch even if it went looking.
  */
 export const selectSessionGapCandidates = async (
   db: Db,
@@ -134,15 +148,30 @@ export const selectSessionGapCandidates = async (
      ), expected as (
        select windowed.time from windowed, peak
        where windowed.symbols >= greatest($3::int, ceil(peak.symbols * $4::double precision)::int)
+     ), latest as (
+       select max(time) as time from expected
+     ), interior as (
+       select state.symbol, count(*)::bigint as missing, min(expected.time) as oldest_missing
+       from public.market_ingestion_state state
+       join expected on expected.time between state.oldest_time and state.newest_time
+       left join public.market_candles candle
+         on candle.venue = state.venue and candle.symbol = state.symbol
+         and candle.interval = state.interval and candle.time = expected.time
+       where state.venue = $1 and state.interval = $2 and candle.time is null
+       group by state.symbol
+     ), behind as (
+       select state.symbol,
+         (select count(*) from expected where expected.time > state.newest_time)::bigint as missing,
+         (select min(time) from expected where expected.time > state.newest_time) as oldest_missing
+       from public.market_ingestion_state state, latest
+       where state.venue = $1 and state.interval = $2
+         and state.newest_time < latest.time
+         -- Still reaching into the window: a series that stopped before it is inactive, not late.
+         and state.newest_time >= $6
      )
-     select state.symbol, count(*)::text as missing, min(expected.time)::text as oldest_missing
-     from public.market_ingestion_state state
-     join expected on expected.time between state.oldest_time and state.newest_time
-     left join public.market_candles candle
-       on candle.venue = state.venue and candle.symbol = state.symbol
-       and candle.interval = state.interval and candle.time = expected.time
-     where state.venue = $1 and state.interval = $2 and candle.time is null
-     group by state.symbol order by count(*) desc, state.symbol limit $5`,
+     select symbol, sum(missing)::text as missing, min(oldest_missing)::text as oldest_missing
+     from (select * from interior union all select * from behind) suspected
+     group by symbol order by sum(missing) desc, symbol limit $5`,
     [
       venue,
       interval,
@@ -192,6 +221,80 @@ export const prioritizeGapCandidates = async (
        and (job.checked_at is null
          or job.checked_at < now() - $5::double precision * interval '1 millisecond')`,
     [venue, interval, [...symbols], priorityMs, recheckMs],
+  );
+  return result.rowCount ?? 0;
+};
+
+/** How many times in the window currently qualify as sessions. */
+export const countSessionTimes = async (
+  db: Db,
+  venue: string,
+  interval: string,
+  options: Pick<GapCandidateOptions, 'minSessionSymbols' | 'peakFraction' | 'since'> = {},
+): Promise<number> => {
+  const result = await db.query<{ sessions: string }>(
+    `with windowed as (
+       select time, symbols from public.market_sessions
+       where venue = $1 and interval = $2 and time >= $5
+     ), peak as (
+       select max(symbols) as symbols from windowed
+     )
+     select count(*)::text as sessions from windowed, peak
+     where windowed.symbols >= greatest($3::int, ceil(peak.symbols * $4::double precision)::int)`,
+    [
+      venue,
+      interval,
+      options.minSessionSymbols ?? MIN_SESSION_SYMBOLS,
+      options.peakFraction ?? SESSION_PEAK_FRACTION,
+      options.since ?? 0,
+    ],
+  );
+  return Number(result.rows[0]?.sessions ?? 0);
+};
+
+/**
+ * Lets the audit spend its provider budget on series the lake has a reason to doubt.
+ *
+ * A series the census looked at and found complete has its next tail check pushed out, so the
+ * sweep stops paying a round trip per symbol per recheck interval and starts paying one per
+ * suspect. This is the one place local evidence is allowed to change what the auditor does rather
+ * than only what it does first, so it is fenced carefully:
+ *
+ * - `floorMs` is a hard ceiling on the deferral. Every series is still provider-audited on that
+ *   cadence no matter how healthy it looks, because the census only sees *missing bars* — a
+ *   restated close, an unapplied split and a wrong value are all invisible to it, and only the
+ *   provider comparison catches them. Deferral trades detection latency for provider budget; it
+ *   must never trade away detection.
+ * - A series is never deferred before its first audit, while it is failing, or while a chart is
+ *   watching it.
+ * - The caller must confirm the census is populated enough to mean anything first; see
+ *   `MIN_SESSIONS_TO_DEFER`.
+ * - It only ever moves a check later, never earlier, so it cannot pull work forward past a
+ *   promotion the live-chart lane just made.
+ */
+export const deferUnsuspectedSeries = async (
+  db: Db,
+  venue: string,
+  interval: string,
+  suspects: readonly string[],
+  deferMs: number,
+  floorMs: number,
+): Promise<number> => {
+  const result = await db.query(
+    `update public.data_quality_jobs job
+       set next_check_at = greatest(job.next_check_at,
+             least(now() + $4::double precision * interval '1 millisecond',
+                   job.checked_at + $5::double precision * interval '1 millisecond'))
+     where job.mode = 'tail' and job.venue = $1 and job.interval = $2
+       and job.symbol <> all($3::text[])
+       -- Two properties in one comparison: a series the audit has never reached has a null
+       -- checked_at, which fails it, and one past the floor is due for a provider audit however
+       -- clean it looks. Unchecked is not healthy, and healthy is not the same as verified.
+       and job.checked_at > now() - $5::double precision * interval '1 millisecond'
+       -- A failing series is on its own backoff, and a charted one belongs to the live lane.
+       and job.attempts = 0
+       and (job.priority_until is null or job.priority_until <= now())`,
+    [venue, interval, [...suspects], deferMs, floorMs],
   );
   return result.rowCount ?? 0;
 };

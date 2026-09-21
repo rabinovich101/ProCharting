@@ -21,6 +21,9 @@ import { errorCategory, errorCode, logQualityEvent } from './logger.ts';
 import { sendQualityNotifications } from './notifications.ts';
 import { auditScannerReadiness } from './scanner-audit.ts';
 import {
+  countSessionTimes,
+  deferUnsuspectedSeries,
+  MIN_SESSIONS_TO_DEFER,
   prioritizeGapCandidates,
   refreshSessionCensus,
   selectSessionGapCandidates,
@@ -280,7 +283,6 @@ export class QualityWorker {
           SESSION_CENSUS_INTERVAL,
           { since, signal: this.controller.signal },
         );
-        if (candidates.length === 0) continue;
         const promoted = await prioritizeGapCandidates(
           this.db,
           venue,
@@ -289,12 +291,33 @@ export class QualityWorker {
           this.config.sessionPriorityMs,
           this.config.recheckMs,
         );
+        // Deferral is the only place local evidence changes what the auditor does rather than
+        // what it does first, so it runs only against a census populated enough to mean
+        // something. An empty one is every fresh deployment's starting state.
+        const sessions = await countSessionTimes(this.db, venue, SESSION_CENSUS_INTERVAL, {
+          since,
+        });
+        const deferred =
+          sessions >= MIN_SESSIONS_TO_DEFER
+            ? await deferUnsuspectedSeries(
+                this.db,
+                venue,
+                SESSION_CENSUS_INTERVAL,
+                candidates.map((candidate) => candidate.symbol),
+                this.config.unsuspectedDeferMs,
+                this.config.unsuspectedFloorMs,
+              )
+            : 0;
         logQualityEvent('info', 'session_gap_candidates', {
           venue,
           interval: SESSION_CENSUS_INTERVAL,
+          sessions,
           candidates: candidates.length,
           promoted,
-          oldestMissing: Math.min(...candidates.map((candidate) => candidate.oldestMissing)),
+          deferred,
+          oldestMissing: candidates.length
+            ? Math.min(...candidates.map((candidate) => candidate.oldestMissing))
+            : null,
         });
       } catch (error) {
         if (this.controller.signal.aborted) return;

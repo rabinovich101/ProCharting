@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import pg from 'pg';
 import {
+  deferUnsuspectedSeries,
   prioritizeGapCandidates,
   refreshSessionCensus,
   selectSessionGapCandidates,
@@ -113,7 +114,9 @@ test(
         'the census counts distinct symbols per time and asserts nothing about which are sessions',
       );
 
-      const candidates = await selectSessionGapCandidates(db as never, 'stocks', '1d');
+      const candidates = await selectSessionGapCandidates(db as never, 'stocks', '1d', {
+        since: 800,
+      });
       assert.deepEqual(
         candidates,
         [{ symbol: 'HALTED', missing: 1, oldestMissing: 3_000 }],
@@ -137,7 +140,7 @@ test(
       );
       assert.ok(
         !candidates.some((candidate) => candidate.symbol === 'QUIET'),
-        'a series is only ever measured against the window it actually covers',
+        'a series whose last bar predates the window is inactive rather than suspect',
       );
 
       const promoted = await prioritizeGapCandidates(
@@ -211,7 +214,10 @@ test(
         'a repeated census updates rather than duplicating, and the migration replays',
       );
 
-      const bounded = await selectSessionGapCandidates(db as never, 'stocks', '1d', { limit: 1 });
+      const bounded = await selectSessionGapCandidates(db as never, 'stocks', '1d', {
+        since: 800,
+        limit: 1,
+      });
       assert.deepEqual(
         bounded.map((candidate) => candidate.symbol),
         ['HALTED'],
@@ -231,7 +237,7 @@ test(
       );
       await refreshSessionCensus(db as never, 'stocks', '1d');
       assert.deepEqual(
-        await selectSessionGapCandidates(db as never, 'stocks', '1d'),
+        await selectSessionGapCandidates(db as never, 'stocks', '1d', { since: 800 }),
         [],
         'a filled gap leaves nothing to suspect',
       );
@@ -292,6 +298,146 @@ test(
     } finally {
       await db.query(`drop table if exists public.market_sessions, public.market_candles,
         public.market_ingestion_state, public.data_quality_jobs cascade`);
+      await db.end();
+    }
+  },
+);
+
+test(
+  'PostgreSQL suspects a series whose coverage stopped while its venue kept trading',
+  { skip: !databaseUrl },
+  async () => {
+    const db = new pg.Client({ connectionString: databaseUrl });
+    await db.connect();
+    const migration = await readFile(
+      new URL('../../../infra/supabase/migrations/038_market_sessions.sql', import.meta.url),
+      'utf8',
+    );
+    try {
+      for (const role of ['anon', 'authenticated', 'service_role']) {
+        await db.query(`do $$ begin create role ${role};
+          exception when duplicate_object then null; end $$;`);
+      }
+      await fixture(db);
+      await applyMigration(db, migration);
+      await db.query(`
+        -- STALLED traded through 3000 and then stopped getting data while the venue went on.
+        -- Its own coverage no longer spans any recent session, so an interior-gap test alone
+        -- could never see it -- which is the failure most worth catching.
+        insert into public.market_candles values
+          ('stocks','STALLED','1d',1000,1,1,1,1,1), ('stocks','STALLED','1d',2000,1,1,1,1,1),
+          ('stocks','STALLED','1d',3000,1,1,1,1,1),
+          ('stocks','GONE','1d',1000,1,1,1,1,1);
+        insert into public.market_ingestion_state values
+          ('stocks','STALLED','1d',1000,3000), ('stocks','GONE','1d',1000,1000);
+      `);
+      await refreshSessionCensus(db as never, 'stocks', '1d');
+
+      const candidates = await selectSessionGapCandidates(db as never, 'stocks', '1d', {
+        since: 1_500,
+      });
+      const stalled = candidates.find((candidate) => candidate.symbol === 'STALLED');
+      assert.ok(stalled, 'a series whose coverage stopped mid-window is suspected');
+      assert.equal(stalled?.missing, 2, 'it is missing the two sessions after its coverage ends');
+      assert.equal(stalled?.oldestMissing, 4_000);
+
+      // GONE stopped before the window opens, so it is inactive rather than late. Without this
+      // bound every delisted symbol would outrank real suspects forever.
+      assert.ok(
+        !candidates.some((candidate) => candidate.symbol === 'GONE'),
+        'a series that stopped before the window is inactive, not behind',
+      );
+      const narrowed = await selectSessionGapCandidates(db as never, 'stocks', '1d', {
+        since: 3_500,
+      });
+      assert.ok(
+        !narrowed.some((candidate) => candidate.symbol === 'STALLED'),
+        'and STALLED becomes inactive too once the window moves past its coverage',
+      );
+    } finally {
+      await db.query(`drop table if exists public.market_sessions, public.market_candles,
+        public.market_ingestion_state, public.data_quality_jobs cascade`);
+      await db.end();
+    }
+  },
+);
+
+test(
+  'PostgreSQL defers the provider for unsuspected series without ever letting one go unverified',
+  { skip: !databaseUrl },
+  async () => {
+    const db = new pg.Client({ connectionString: databaseUrl });
+    await db.connect();
+    const DEFER = 6 * 3_600_000;
+    const FLOOR = 86_400_000;
+    const jobs = async (): Promise<Record<string, number>> => {
+      const rows = await db.query<{ symbol: string; seconds: string }>(
+        `select symbol, extract(epoch from next_check_at - now())::text as seconds
+         from public.data_quality_jobs where mode = 'tail' order by symbol`,
+      );
+      return Object.fromEntries(rows.rows.map((row) => [row.symbol, Math.round(Number(row.seconds))]));
+    };
+    try {
+      await db.query(`
+        create table public.data_quality_jobs (
+          venue text, symbol text, interval text, mode text,
+          next_check_at timestamptz not null default now(), priority_until timestamptz,
+          checked_at timestamptz, attempts integer not null default 0,
+          primary key (venue, symbol, interval, mode));
+        insert into public.data_quality_jobs
+          (venue, symbol, interval, mode, next_check_at, priority_until, checked_at, attempts) values
+          -- healthy and recently audited: the case deferral exists for
+          ('stocks','CLEAN','1d','tail', now() + interval '15 minutes', null, now(), 0),
+          -- suspected: must keep its ordinary turn
+          ('stocks','SUSPECT','1d','tail', now() + interval '15 minutes', null, now(), 0),
+          -- never audited: unchecked is not the same as healthy
+          ('stocks','UNCHECKED','1d','tail', now() + interval '15 minutes', null, null, 0),
+          -- past the verification floor: due for a provider audit however clean it looks
+          ('stocks','STALE','1d','tail', now() + interval '15 minutes', null, now() - interval '30 hours', 0),
+          -- failing: on its own backoff
+          ('stocks','FAILING','1d','tail', now() + interval '15 minutes', null, now(), 3),
+          -- a chart is watching it
+          ('stocks','CHARTED','1d','tail', now() + interval '15 minutes', now() + interval '2 minutes', now(), 0),
+          -- already scheduled beyond the deferral: must not be pulled earlier
+          ('stocks','FARFUTURE','1d','tail', now() + interval '20 hours', null, now(), 0),
+          -- history is a different lane entirely
+          ('stocks','CLEAN','1d','history', now() + interval '15 minutes', null, now(), 0);
+      `);
+
+      const deferred = await deferUnsuspectedSeries(
+        db as never, 'stocks', '1d', ['SUSPECT'], DEFER, FLOOR,
+      );
+      assert.equal(deferred, 2, 'only CLEAN and FARFUTURE qualify');
+
+      const after = await jobs();
+      assert.ok(after.CLEAN > 5 * 3_600 && after.CLEAN <= 6 * 3_600, 'a clean series skips the provider for the deferral window');
+      assert.ok(after.SUSPECT < 16 * 60, 'a suspect keeps its ordinary turn');
+      assert.ok(after.UNCHECKED < 16 * 60, 'a series the audit has never reached is not deferred');
+      assert.ok(after.STALE < 16 * 60, 'past the floor it is due regardless of how clean it looks');
+      assert.ok(after.FAILING < 16 * 60, 'a failing series stays on its own backoff');
+      assert.ok(after.CHARTED < 16 * 60, 'a charted series belongs to the live lane');
+      assert.ok(after.FARFUTURE > 19 * 3_600, 'deferral only ever moves a check later');
+
+      const history = await db.query(
+        `select extract(epoch from next_check_at - now())::int as seconds
+         from public.data_quality_jobs where mode = 'history'`,
+      );
+      assert.ok(Number(history.rows[0].seconds) < 16 * 60, 'history keeps its own cadence');
+
+      // The floor is a ceiling on the deferral, not just an eligibility test: a series audited
+      // 20 hours ago may only be pushed to 24 hours after that audit, not a further 6.
+      await db.query(
+        `update public.data_quality_jobs set checked_at = now() - interval '20 hours',
+           next_check_at = now() + interval '15 minutes' where symbol = 'CLEAN' and mode = 'tail'`,
+      );
+      await deferUnsuspectedSeries(db as never, 'stocks', '1d', [], DEFER, FLOOR);
+      const capped = (await jobs()).CLEAN;
+      assert.ok(
+        capped > 3 * 3_600 && capped < 5 * 3_600,
+        `deferral is capped at the floor from the last audit, got ${capped}s`,
+      );
+    } finally {
+      await db.query('drop table if exists public.data_quality_jobs cascade');
       await db.end();
     }
   },

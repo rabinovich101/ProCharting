@@ -44,6 +44,33 @@ on is a wasted round trip. And a series the audit has already checked within `DA
 is not re-promoted: a permanent absence the provider agrees with would otherwise re-arm itself every
 census tick, since a healthy audit resets the attempt counter.
 
+Two things are suspected, not one. A series missing a bar at a time its venue clearly traded is
+the obvious case. The second matters as much and is easy to miss: a series whose coverage stopped
+while the venue kept going has no expected time left *inside* its own range, so an interior-gap
+test alone could never see it — the failure most worth catching. It is bounded to series still
+reaching into the window, so a symbol that stopped months ago is inactive rather than permanently
+suspect.
+
+## Skipping the provider for a series the lake trusts
+
+A series the census looked at and found complete has its next tail check pushed out by
+`DATA_QUALITY_UNSUSPECTED_DEFER_MS`, so the sweep stops paying a provider round trip per symbol per
+recheck interval and starts paying one per suspect. This is the only place local evidence changes
+what the auditor *does* rather than only what it does first, so it is fenced:
+
+- `DATA_QUALITY_UNSUSPECTED_FLOOR_MS` is a hard ceiling on the deferral, not just an eligibility
+  test. Every series is still provider-audited on that cadence however clean it looks, because the
+  census sees *missing bars* and nothing else — a restated close, an unapplied split and a wrong
+  value are all invisible to it, and only the provider comparison catches them. Deferral trades
+  detection latency for provider budget; it must never trade away detection. `/status` reports both
+  figures under `verification`.
+- A series is never deferred before its first audit, while it is failing, or while a chart is
+  watching it. History keeps its own cadence entirely.
+- Deferral only ever moves a check later, so it cannot pull work in front of a promotion the
+  live-chart lane just made.
+- It runs only when the window holds enough session times to mean something, which an empty census
+  — every fresh deployment's starting state — does not.
+
 `market_candles` gains `(venue, interval, time desc)`. Every existing index leads with
 `(venue, symbol)` or `(symbol)`, so without it the census reads the whole lake sequentially. The
 census is pruned to its window on every refresh, so the table stays small and one oversized
@@ -98,6 +125,8 @@ The existing environment files are not changed by this implementation. Supply th
 | `DATA_QUALITY_SCANNER_AUDIT_MS`   | `60000`                                       |
 | `DATA_QUALITY_SESSION_CENSUS_MS`  | `300000`; cadence of the provider-free gap census |
 | `DATA_QUALITY_SESSION_PRIORITY_MS` | `900000`; how long a suspect holds the priority lane |
+| `DATA_QUALITY_UNSUSPECTED_DEFER_MS` | `21600000`; how long a trusted series skips the provider |
+| `DATA_QUALITY_UNSUSPECTED_FLOOR_MS` | `86400000`; every series is provider-audited at least this often |
 | `DATA_QUALITY_SCANNER_FULL_AUDIT_MS` | `3600000`; cadence of the whole-inventory pass |
 | `DATA_QUALITY_ALERT_REPEAT_MS`    | `3600000`                                     |
 | `DATA_QUALITY_RETENTION_DAYS`     | `30`                                          |

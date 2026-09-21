@@ -14,6 +14,8 @@ The private service monitors persisted OHLCV and scanner readiness. Its operatio
 
 - Discovery seeds daily-and-above intervals for every catalogued symbol and shorter intervals only for series that already exist; the acknowledged override restores catalogue-wide seeding, and withdrawing it retires the jobs that pass created.
 - Migration 037 applied to an already populated database leaves a healthy snapshot universe ready and queues nothing; a replay does not reset a revision that has advanced.
+- A series whose coverage stopped while its venue kept trading is suspected; one that stopped before the window is inactive.
+- A series the census finds complete skips the provider until the deferral window, but never past the verification floor from its last audit. Unchecked, failing, charted and history jobs are never deferred, and deferral never moves a check earlier.
 - The session census suspects a series absent from a daily time its venue shares, and never suspects a late listing, a delisting, a time too few symbols share on either a large or a small venue, a time older than the tail lane's reach, or a series the audit just cleared. A suspect is promoted in the tail queue and never recorded as a gap.
 - A partial scanner pass reads only series whose candle revision moved, reports itself incomplete, and never resolves an issue it did not examine.
 - `/status` reports a sweep age taken from the least recently checked series, and none at all for a group still holding a series the auditor has never reached.
