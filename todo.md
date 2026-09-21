@@ -11134,6 +11134,36 @@ Four lenses attacked the first cut and found one fatal defect and three majors. 
 - Merged `origin/main` first: #473 had squash-merged the first cut of this branch, so every file conflicted add/add and main was carrying the version with the missing index, the intraday census and the re-promotion loop. Resolved to this branch throughout, since it is that work plus the fixes.
 - Verification: data-quality 53/53 with PostgreSQL enabled, typecheck and eslint clean.
 
+## Data-quality runbook (2026-09-21)
+
+- [x] Write `docs/runbooks/data-quality.md`: symptom-driven diagnosis for reported gaps and scanner readiness messages.
+- [x] Cross-link it from the service README and ARCHITECTURE so it is reachable from both.
+- [x] Execute every SQL command in it against the real 006+037+038 schema.
+
+### Review
+
+- The repo had no runbook of any kind, and the service README is a reference — what the service is, its endpoints, its configuration — not a procedure. The gap was the thing that started this whole task: a user hits a data problem and there is nowhere that says what to do about it.
+- Written symptom-first, because that is how it gets used. The entry table maps each message a user can actually quote — "evaluated on the N most-traded", "Auto trend lines are being calculated", "The scanner is rebuilding", "does not cover the X timeframe" — to what it means and which procedure to run. The strings were lifted from `scan.ts` and `refine.ts` rather than paraphrased, so searching for what the user pasted finds the row.
+- Every issue `kind` the service can write is documented, extracted from the source rather than recalled.
+- A "wrong moves" section records the traps this work actually hit: restating `market_series_revisions` to resynchronise it (swaps which half is stale instead of fixing either), raising the trend-line snapshot cap to silence a partial search, reading `DATA_QUALITY_RECHECK_MS` as a freshness figure, and setting `DATA_QUALITY_ALLOW_LARGE_BACKFILL=1` without checking disk.
+- Verification: all 12 SQL commands executed against a throwaway PostgreSQL 15 carrying migrations 006, 037 and 038 — 0 failures. All relative links resolve. Column names, config defaults (`SCANNER_TRENDLINE_MAX_SETS` 4, snapshot cap 15,100), endpoint behaviour (`/live` is genuinely database-independent) and the compose paths were each checked against the code rather than written from memory.
+
+## Deploy hang on the census index (2026-09-21)
+
+- [x] Diagnose the cancelled `deploy-vm.sh` run: it stopped at 038's `create index concurrently` on `market_candles`.
+- [x] Reproduce the silent-regression trap an interrupted concurrent build leaves behind.
+- [x] Take the build out of the migration, drop invalid leftovers, and gate the census on a valid index.
+- [x] Document the one-time out-of-band build in the runbook.
+
+### Review
+
+- The deploy output ends after 038's second statement, and the next statement is the concurrent index on `market_candles`. Job timeout is 45 minutes; a first-time concurrent build on a 3.4 GB table does two passes and waits on open transactions, so it ran past the remaining budget and GitHub cancelled the job.
+- The cancellation is not the real damage. Reproduced on PostgreSQL 15: an interrupted `create index concurrently` leaves an **invalid** index, `create index concurrently if not exists` then matches that name and prints `already exists, skipping` followed by `CREATE INDEX`, and the planner ignores an invalid index. So the next deploy goes green while the census sequentially scans the whole lake every five minutes, permanently, with nothing saying so. That is the exact defect the earlier review caught, re-entering through a door that looks like success.
+- Fix: 038 no longer builds the index. It drops an invalid leftover so the name is free, and raises a notice. `hasCensusIndex` checks `indisvalid and indisready`, and the worker skips the census with `session_census_index_missing` when it is absent — which is safe, because no census means no suspicion and no deferral, i.e. the ordinary rotation. Building it is an operator step with no job timeout, documented in the runbook with the interrupted-build recovery.
+- Validity is the part that matters in the guard: a presence check would pass on the invalid index and put us straight back in the silent state. Mutation-tested — weakening the guard to presence-only, or removing the migration's cleanup, each fails the suite.
+- The test helper that applies migrations split on every `;`, which broke on the new `do $$ ... $$` block. It is now dollar-quote aware, matching what psql does. Production was never affected; only the helper was naive.
+- 038 now applies in 0.07s against a 3.6M-row table and clears the leftover. Verification: 55/55 with PostgreSQL enabled, typecheck and eslint clean.
+
 ## Candle history loading — performance review (2026-09-21)
 
 - [x] Reproduce the reported slowness from the screen recording (HON 1D zoom-out) and measure it.

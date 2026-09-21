@@ -225,6 +225,28 @@ export const prioritizeGapCandidates = async (
   return result.rowCount ?? 0;
 };
 
+/** The index the census needs; without it every refresh reads the whole candle lake. */
+export const CENSUS_INDEX = 'market_candles_venue_interval_time_idx';
+
+/**
+ * Whether the census index exists *and* is valid.
+ *
+ * Validity is the part that matters. A `create index concurrently` interrupted partway leaves an
+ * invalid index behind, which still occupies the name — so a presence check would pass, the
+ * planner would ignore it anyway, and the census would sequentially scan the lake on every tick
+ * with nothing saying so. Refusing to run is the safe outcome: no census means no suspicion and no
+ * deferral, which is the ordinary rotation rather than a wrong one.
+ */
+export const hasCensusIndex = async (db: Db): Promise<boolean> => {
+  const result = await db.query<{ ready: boolean }>(
+    `select idx.indisvalid and idx.indisready as ready
+     from pg_index idx join pg_class cls on cls.oid = idx.indexrelid
+     where cls.relname = $1`,
+    [CENSUS_INDEX],
+  );
+  return result.rows[0]?.ready === true;
+};
+
 /** How many times in the window currently qualify as sessions. */
 export const countSessionTimes = async (
   db: Db,
