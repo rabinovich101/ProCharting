@@ -1841,4 +1841,120 @@ for invalid_consecutive in 0 -1 invalid 4; do
   assert_log_count 0 "docker run"
 done
 
+# --- settle_shared_services ---------------------------------------------
+# Recreating scanner and data-quality puts their boot work on the database the
+# lake reads, so a lake that answered when it was deployed can be outside the
+# app's readiness budget by the time the gate reads through it. This waits for
+# that to pass, and must never fail a deployment on its own.
+
+settle_probe_state="$TEST_ROOT/settle-probe"
+
+settle_case() {
+  # $1 = number of leading failed probes, $2 = extra env assignments
+  printf '0' > "$settle_probe_state"
+  local failures="$1"
+  (
+    sleep() { :; }
+    scanner_deploy_disabled() { return 0; }
+    curl() {
+      local seen
+      seen="$(cat "$settle_probe_state")"
+      printf '%s' "$((seen + 1))" > "$settle_probe_state"
+      ((seen < failures)) && return 1
+      return 0
+    }
+    MARKET_DATA_PORT=8080
+    SHARED_SETTLE_RETRY_DELAY_SECONDS=0
+    settle_shared_services
+  )
+}
+
+# A quiet lake is not delayed and says nothing.
+settle_output="$(settle_case 0 2>&1)"
+[[ -z "$settle_output" ]] || {
+  echo "Expected a settled lake to print nothing, got: $settle_output" >&2
+  exit 1
+}
+[[ "$(cat "$settle_probe_state")" == "$SHARED_SETTLE_CONSECUTIVE" ]] || {
+  echo "Expected exactly $SHARED_SETTLE_CONSECUTIVE probes when already settled, got $(cat "$settle_probe_state")." >&2
+  exit 1
+}
+
+# A lake busy for a while settles and reports that it did.
+settle_output="$(settle_case 4 2>&1)"
+[[ "$settle_output" == *"Shared services settled after"* ]] || {
+  echo "Expected a recovering lake to report settling, got: $settle_output" >&2
+  exit 1
+}
+
+# A lake that never settles warns, names the contention, and still returns 0 so
+# the app gate stays the authority on whether the slot may take traffic.
+settle_rc=0
+settle_output="$(settle_case 10000 2>&1)" || settle_rc=$?
+[[ "$settle_rc" == 0 ]] || {
+  echo "settle_shared_services must never fail the deployment; exited $settle_rc." >&2
+  exit 1
+}
+[[ "$settle_output" == *"WARNING: shared services never answered"* ]] || {
+  echo "Expected an unsettled lake to warn, got: $settle_output" >&2
+  exit 1
+}
+[[ "$settle_output" == *"rather than for the release"* ]] || {
+  echo "Expected the warning to say the app gate may fail for contention, got: $settle_output" >&2
+  exit 1
+}
+
+# One lucky answer between bursts is not proof: the streak must restart.
+printf '0' > "$settle_probe_state"
+settle_flaky_output="$(
+  sleep() { :; }
+  scanner_deploy_disabled() { return 0; }
+  # Fails on every probe except the 2nd, so no run of SHARED_SETTLE_CONSECUTIVE exists.
+  curl() {
+    local seen
+    seen="$(cat "$settle_probe_state")"
+    printf '%s' "$((seen + 1))" > "$settle_probe_state"
+    ((seen == 1)) && return 0
+    return 1
+  }
+  MARKET_DATA_PORT=8080
+  SHARED_SETTLE_RETRY_DELAY_SECONDS=0
+  settle_shared_services 2>&1
+)"
+[[ "$settle_flaky_output" == *"WARNING: shared services never answered"* ]] || {
+  echo "Expected an isolated healthy answer not to count as settled, got: $settle_flaky_output" >&2
+  exit 1
+}
+
+# The scanner is judged on the same budget, so a busy scanner also holds the gate.
+printf '0' > "$settle_probe_state"
+settle_scanner_output="$(
+  sleep() { :; }
+  scanner_deploy_disabled() { return 1; }
+  probe_scanner_service() { return 1; }
+  curl() { return 0; }
+  MARKET_DATA_PORT=8080
+  SHARED_SETTLE_RETRY_DELAY_SECONDS=0
+  settle_shared_services 2>&1
+)"
+[[ "$settle_scanner_output" == *"WARNING: shared services never answered"* ]] || {
+  echo "Expected a busy scanner to hold the gate, got: $settle_scanner_output" >&2
+  exit 1
+}
+
+# With both engines skipped there is nothing to wait for.
+settle_skipped_output="$(
+  sleep() { :; }
+  scanner_deploy_disabled() { return 0; }
+  curl() { return 1; }
+  PROCHARTS_MARKET_DATA_DEPLOY=skip
+  SHARED_SETTLE_ATTEMPTS=1
+  SHARED_SETTLE_RETRY_DELAY_SECONDS=0
+  settle_shared_services 2>&1
+)"
+[[ -z "$settle_skipped_output" ]] || {
+  echo "Expected nothing to wait for when both engines are skipped, got: $settle_skipped_output" >&2
+  exit 1
+}
+
 echo "deploy-vm tests passed"

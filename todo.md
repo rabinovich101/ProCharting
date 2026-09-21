@@ -11305,3 +11305,47 @@ Two of the 14 findings from `docs/reviews/candle-loading-performance.md`. Server
 - The first version of the regression assertion was decoration: it sat after the `slow_shared_health` case, where the probe fails at `/health` and never reaches `/coverage`, so it passed either way. Moved to the succeeding `image_changed` deploy, where every probed URL reaches the log. Restoring `/coverage` to the probe now fails the suite with `Expected deploy log NOT to contain: 8090/coverage`.
 - The `/coverage` fan-out fix from the previous entry stays: an endpoint must not need more concurrent connections than its pool can lend. It was real, just not what failed the deploy.
 - Verification: `scripts/tests/deploy-vm.test.sh` passes, and fails when the probe is reverted.
+
+## Deploy gate fails on contention the deploy creates (2026-09-21)
+
+- [x] Diagnose four consecutive `deploy-vm` failures, two of them on documentation-only commits.
+- [x] Let the shared services quiet down before the app gate reads through them.
+- [x] Keep the step advisory so it can only remove failures, never add one.
+- [x] Cover it in `scripts/tests/deploy-vm.test.sh` and mutation-test the guards.
+
+### Review
+
+- Four runs in a row failed: `7523a524` and `2d10b967` are documentation-only and failed the
+  same way, which is the deploy-health-gate tell that the release contents are innocent.
+  Production was never affected — the blue/green gate refused to move traffic and kept
+  serving `sha-3d4c92fd`, with `/api/ready` reporting every dependency ok throughout.
+- The cause is ordering, and the timestamps in run 35592997945 show it. Scanner is recreated
+  at 11:28:25 and spends 70s failing its own `/health` nine times while its boot work —
+  `queued 217 series`, a fundamentals refresh, a symbol classification refresh — runs against
+  `supabase-db`. Data-quality is recreated next and adds its own. The app slot starts at
+  11:30:19 and is gated immediately, on the same database.
+- Two symptoms, one cause. `/api/ready` gives each dependency `READINESS_TIMEOUT_MS` (3s) and
+  probes market-data's `/health`, which is a real database round trip, so it reports
+  `{"name":"market-data","status":"unreachable","detail":"timeout"}`. And
+  `/api/stocks?confirm=true` reads through the lake, whose client deadline is
+  `LAKE_TIMEOUT_MS` (14s) — the five candle probes landed 19-22s apart, which is that 14s
+  plus the 5s retry delay.
+- The script already carried the principle this needs: the `SHARED_HEALTH_TIMEOUT_SECONDS`
+  comment records the 2026-09-15 rollback of `2b60af5e` and concludes "both sides must judge
+  on the same budget". That check is correct but runs when each service is deployed, which is
+  before the next one is recreated. `settle_shared_services` asks the same question again at
+  the point it actually matters — after both engines are up, before the gate.
+- Advisory by construction: it returns 0 on every path, so a service that will not settle is
+  reported and then gated exactly as before. It cannot fail a deployment, only stop one
+  failing for contention it caused. Mutating it to fail the deploy is one of the covered cases.
+- Consecutive answers, not one, because a single reply can land between bursts. Spacing
+  between successful probes is `HEALTH_RETRY_DELAY_SECONDS` (1s) rather than the failure
+  backoff, so the step costs ~2s on a quiet VM; the suite is unchanged at 40s, against 79s
+  when both delays were the 3s backoff.
+- Not addressed here, and still open from `docs/reviews/candle-loading-performance.md`: the
+  lake read answering 502 rather than a bounded partial when it times out (S1/S6) is what
+  turns this contention into a hard gate failure rather than a slow one.
+- Verification: `scripts/tests/deploy-vm.test.sh` passes; six new cases cover the settled,
+  recovering, never-settling, flaky, busy-scanner and both-skipped paths. Three mutations —
+  accepting one lucky answer, failing the deploy when unsettled, and not judging the scanner
+  — each fail the suite.
