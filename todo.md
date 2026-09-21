@@ -11163,3 +11163,20 @@ Four lenses attacked the first cut and found one fatal defect and three majors. 
 - Validity is the part that matters in the guard: a presence check would pass on the invalid index and put us straight back in the silent state. Mutation-tested — weakening the guard to presence-only, or removing the migration's cleanup, each fails the suite.
 - The test helper that applies migrations split on every `;`, which broke on the new `do $$ ... $$` block. It is now dollar-quote aware, matching what psql does. Production was never affected; only the helper was naive.
 - 038 now applies in 0.07s against a 3.6M-row table and clears the leftover. Verification: 55/55 with PostgreSQL enabled, typecheck and eslint clean.
+
+## Scanner readiness failure after #471's pool split (2026-09-21)
+
+- [x] Diagnose the deploy that failed readiness and whose rollback failed identically.
+- [x] Prove the release is innocent: #471 is an ancestor of both images.
+- [x] Fix `/coverage` so one request cannot need more connections than its own pool.
+- [x] Pin the invariant with a single-connection regression test.
+
+### Review
+
+- Both `sha-2d10b96` and `sha-3d4c92f` failed the scanner gate the same way, which per the deploy-health-gate notes is the tell that the release contents are innocent. `git merge-base --is-ancestor 1229b90` confirms it: #471's pool split is in both.
+- #471 sets `apiConnections = Math.min(2, total - 2)`, and `DB_POOL_MAX` defaults to 6, so the API pool is **2**. `/coverage` ran its four reads under `Promise.all`, so one request needed **four** connections at once. Two got them, two waited out `connectionTimeoutMillis` (10s) and threw `timeout exceeded when trying to connect` — the logged failure is `selectVolumeZoneSweepCoverage` at `Promise.all (index 2)`, exactly the third of the four.
+- The probe compounds it. `probe_scanner_service` curls `/health` **and** `/coverage` with `--max-time 3`, 15 attempts a second apart, while the server keeps each abandoned request waiting on the pool for the full 10s. So the retries add waiters faster than they drain: the probe manufactures the saturation that makes the probe fail. Every observed timeout was 3002ms, matching `SHARED_HEALTH_TIMEOUT_SECONDS=3`.
+- Fix is the endpoint, not the arithmetic: the four reads run sequentially, so `/coverage` needs one connection and stays correct at any pool size. Rebalancing the split was rejected — background carries four workers plus the lifetime advisory-lock client, so there is nothing spare at `DB_POOL_MAX=6`.
+- The test runs `/coverage` against a pool that refuses a second concurrent lease. It fails on the old code with `pool exhausted: 2 concurrent connections requested, capacity is 1`, and passes on the new.
+- Not changed, reported instead: `/symbols` still runs two reads under `Promise.all`, which exactly equals the API pool, so one request is fine and two concurrent ones have no headroom. Not the proven failure and its queries are short, so it is left alone rather than widened into this fix.
+- Verification: scanner 257/257, data-quality 55/55, both typecheck. Lint on the changed file is clean; the 25 pre-existing problems elsewhere are identical on `origin/main`.
