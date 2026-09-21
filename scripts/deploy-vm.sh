@@ -75,6 +75,27 @@ CANDLE_PROBE_RETRY_DELAY_SECONDS="${PROCHARTS_CANDLE_PROBE_RETRY_DELAY_SECONDS:-
 # budget, so this defaults to the app's and the recreate path below -- which
 # already exists for a failed probe -- is what a slow service gets.
 SHARED_HEALTH_TIMEOUT_SECONDS="${PROCHARTS_SHARED_HEALTH_TIMEOUT_SECONDS:-3}"
+# How long to let a freshly recreated shared service stop competing with the lake
+# before the app gate reads through it, and how many consecutive clean answers
+# prove it has.
+#
+# The budget above is checked when each service is deployed, which is before the
+# next one is recreated. Scanner and data-quality then start their own boot work
+# -- snapshot queueing, a fundamentals refresh, a symbol classification refresh,
+# an audit sweep -- against the same `supabase-db` the lake reads, so the lake can
+# be inside the budget when it is deployed and outside it minutes later when the
+# app slot gates on it. That is run 35592997945: the script printed "reusing
+# healthy services", scanner and data-quality were then recreated, and the new
+# slot reported {"name":"market-data","status":"unreachable","detail":"timeout"}
+# and failed five candle reads in a row. Nothing was wrong with that release --
+# the two before it were documentation-only and failed the same way.
+#
+# Consecutive answers, not one: a single reply can land between bursts. This never
+# fails the deployment on its own; the app gate stays the authority, and a service
+# that will not settle is reported and then gated as before.
+SHARED_SETTLE_ATTEMPTS="${PROCHARTS_SHARED_SETTLE_ATTEMPTS:-40}"
+SHARED_SETTLE_RETRY_DELAY_SECONDS="${PROCHARTS_SHARED_SETTLE_RETRY_DELAY_SECONDS:-3}"
+SHARED_SETTLE_CONSECUTIVE="${PROCHARTS_SHARED_SETTLE_CONSECUTIVE:-3}"
 DATA_QUALITY_COMPOSE="$ROOT_DIR/services/data-quality/docker-compose.yml"
 DATA_QUALITY_PORT="${PROCHARTS_DATA_QUALITY_PORT:-8095}"
 DATA_QUALITY_BUILD_ATTEMPTS="${PROCHARTS_DATA_QUALITY_BUILD_ATTEMPTS:-3}"
@@ -1569,6 +1590,57 @@ probe_stock_candles() {
 #
 # Every other gate step already retries. This gives that one the same treatment,
 # and only a slot that cannot serve candles across the whole budget fails.
+# Wait for the shared services to answer the app's own budget before gating on them.
+#
+# Judges market-data and scanner on `SHARED_HEALTH_TIMEOUT_SECONDS`, which is the
+# app's `READINESS_TIMEOUT_MS`, so this asks exactly the question the slot is about
+# to ask. Deliberately advisory: it returns 0 either way, because the app gate is
+# the authority on whether a slot may take traffic and this must only remove
+# failures caused by measuring during a burst, never add one of its own.
+settle_shared_services() {
+  local attempt streak=0 probed=0
+
+  for ((attempt = 1; attempt <= SHARED_SETTLE_ATTEMPTS; attempt += 1)); do
+    probed=0
+    if [[ "${PROCHARTS_MARKET_DATA_DEPLOY:-auto}" != "skip" ]]; then
+      probed=1
+      if ! curl -fsS --max-time "$SHARED_HEALTH_TIMEOUT_SECONDS" \
+        "http://127.0.0.1:${MARKET_DATA_PORT}/health" >/dev/null 2>&1; then
+        streak=0
+        sleep "$SHARED_SETTLE_RETRY_DELAY_SECONDS"
+        continue
+      fi
+    fi
+    if ! scanner_deploy_disabled; then
+      probed=1
+      if ! probe_scanner_service >/dev/null 2>&1; then
+        streak=0
+        sleep "$SHARED_SETTLE_RETRY_DELAY_SECONDS"
+        continue
+      fi
+    fi
+    if ((probed == 0)); then
+      return 0
+    fi
+
+    streak=$((streak + 1))
+    if ((streak >= SHARED_SETTLE_CONSECUTIVE)); then
+      if ((attempt > SHARED_SETTLE_CONSECUTIVE)); then
+        echo "Shared services settled after ${attempt} checks; gating the app slot."
+      fi
+      return 0
+    fi
+    # Confirming a quiet service is not backing off from a busy one: spacing the
+    # repeat probes is only there so one answer between bursts cannot pass for a
+    # settled lake. On an already-quiet VM this is the whole cost of the step.
+    sleep "$HEALTH_RETRY_DELAY_SECONDS"
+  done
+
+  echo "WARNING: shared services never answered ${SHARED_SETTLE_CONSECUTIVE} consecutive health checks within ${SHARED_HEALTH_TIMEOUT_SECONDS}s across ${SHARED_SETTLE_ATTEMPTS} attempts." >&2
+  echo "WARNING: the app gate reads through them, so it may fail for that contention rather than for the release." >&2
+  return 0
+}
+
 gate_stock_candles() {
   local origin="$1" attempt
   for ((attempt = 1; attempt <= CANDLE_PROBE_ATTEMPTS; attempt += 1)); do
@@ -1869,6 +1941,11 @@ run_post_market_data_migrations || exit 1
 # probe is only meaningful once that side is up.
 deploy_scanner_service || exit 1
 deploy_data_quality_service || exit 1
+
+# Recreating the two engines above puts their boot work on the same database the
+# lake reads, so "healthy when deployed" is not "healthy now". Let them quiet down
+# before the gate reads through them; this cannot fail the deployment.
+settle_shared_services
 
 # The app is released last and behind a readiness gate, so the lake and engine it
 # depends on are already healthy before any traffic moves to the new version.
