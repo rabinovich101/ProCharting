@@ -6,11 +6,16 @@
  * whether another request is due -- it runs far more often than a request should. These
  * helpers own that decision, and the effect only applies them.
  *
- * Two failure shapes, one policy. A thrown fetch and a page that came back empty are both
- * "no older bars arrived", and both must be floored before the next attempt: a cold
- * `/api/stocks` page can hold the request for the full 14s client timeout before it fails,
- * so an unfloored retry keeps one permanently in flight against a series that is already
- * struggling. They differ only in whether repetition proves an end of data.
+ * Two failure shapes, one floor, two counters. A thrown fetch and a page that came back
+ * empty are both "no older bars arrived", and both must be floored before the next attempt:
+ * a cold `/api/stocks` page can hold the request for the full 14s client timeout before it
+ * fails, so an unfloored retry keeps one permanently in flight against a series that is
+ * already struggling.
+ *
+ * They part company on what they prove. Only an empty *answer* is evidence about the feed's
+ * contents, so exhaustion counts empty pages alone. A transport error must never reach that
+ * verdict, however often it repeats -- otherwise a 502 followed by one empty page would
+ * retire a series' history, which is the exact sequence a cold lake produces today.
  */
 
 /** First floor between attempts; doubles per consecutive failure. */
@@ -33,8 +38,10 @@ export interface HistoryBackfillState {
   loading: boolean;
   /** The feed has proven it holds nothing older. Never retried until the key is dropped. */
   exhausted: boolean;
-  /** Consecutive failed or empty pages. Drives the floor and the exhaustion call. */
+  /** Consecutive pages that brought back no bars, by any cause. Drives the floor only. */
   failures: number;
+  /** Consecutive pages that answered with no older bars. The only input to exhaustion. */
+  emptyPages: number;
   /** Epoch ms before which this key must not be retried. */
   retryAt: number;
 }
@@ -43,6 +50,7 @@ export const createHistoryBackfillState = (): HistoryBackfillState => ({
   loading: false,
   exhausted: false,
   failures: 0,
+  emptyPages: 0,
   retryAt: 0,
 });
 
@@ -73,6 +81,7 @@ export const markHistoryBackfillLoading = (
   loading: true,
   exhausted: false,
   failures: state?.failures ?? 0,
+  emptyPages: state?.emptyPages ?? 0,
   retryAt: 0,
 });
 
@@ -90,10 +99,12 @@ export const resolveHistoryBackfillPage = (
   if (olderCandleCount > 0) return createHistoryBackfillState();
 
   const failures = (state?.failures ?? 0) + 1;
+  const emptyPages = (state?.emptyPages ?? 0) + 1;
   return {
     loading: false,
-    exhausted: failures >= HISTORY_BACKFILL_EMPTY_ATTEMPTS,
+    exhausted: emptyPages >= HISTORY_BACKFILL_EMPTY_ATTEMPTS,
     failures,
+    emptyPages,
     retryAt: now + getHistoryBackfillRetryDelayMs(failures),
   };
 };
@@ -101,8 +112,10 @@ export const resolveHistoryBackfillPage = (
 /**
  * The state after a page threw.
  *
- * Never exhausts: a transport failure says nothing about whether the feed holds older bars,
- * so the key stays retryable behind the floor however many times it fails.
+ * Never exhausts, and never moves the empty-page count: a transport failure says nothing
+ * about whether the feed holds older bars, so the key stays retryable behind the floor
+ * however many times it fails. The count is carried rather than reset, so an error landing
+ * between two empty answers neither creates nor destroys evidence about the feed.
  */
 export const failHistoryBackfillPage = (
   state: HistoryBackfillState | undefined,
@@ -113,6 +126,7 @@ export const failHistoryBackfillPage = (
     loading: false,
     exhausted: false,
     failures,
+    emptyPages: state?.emptyPages ?? 0,
     retryAt: now + getHistoryBackfillRetryDelayMs(failures),
   };
 };

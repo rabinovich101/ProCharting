@@ -11197,14 +11197,22 @@ Two of the 14 findings from `docs/reviews/candle-loading-performance.md`. Server
 - **C3.** `exhausted` was set on `olderCandles.length === 0` and is never cleared for the
   session. A historical page is answered from the lake alone, so a window that has not been
   backfilled yet returns zero rows — indistinguishable from a real feed edge. Measured
-  against the unfixed build: **one** empty page ended history for the session. Now two
-  consecutive empties are required, and both shapes share one counter so a flaky series
-  still converges on a verdict instead of alternating forever.
+  against the unfixed build: **one** empty page ended history for the session. Two empty
+  *answers* are now required.
+- **Caught in review of my own fix:** the first cut counted errors and empty pages on one
+  counter, so a 502 followed by one empty page still exhausted the series — which is exactly
+  the sequence prod produces today with S3 unfixed, and it contradicted the module's own
+  docstring. Split into `failures` (drives the floor, both shapes) and `emptyPages` (drives
+  exhaustion, empty answers only). An error neither increments nor resets the evidence, so
+  it can never carry a series to a verdict, and the growing floor — not the verdict — is what
+  stops a flaky series from retrying forever.
 - The policy moved to `features/chart/lib/history-backfill.ts` as pure functions. It was
   unreachable by any test while it lived inside a 16k-line component, which is why both bugs
-  survived. 12 unit tests; all six mutations of the guards (drop `exhausted` from the gate,
-  drop the floor, reset failures on re-entry, exhaust on the first empty page, linear instead
-  of exponential floor, remove the floor cap) fail the suite.
+  survived. 14 unit tests; nine mutations fail the suite — six on the original guards (drop
+  `exhausted` from the gate, drop the floor, reset failures on re-entry, exhaust on the first
+  empty page, linear instead of exponential floor, remove the floor cap) and three on the
+  counter split (exhaustion back on the shared counter, errors incrementing the empty count,
+  errors resetting it).
 - One soundness gap found while reviewing the diff and closed: a symbol switch deletes the
   backfill key to hand the series a clean slate, but a page still in flight wrote its state
   back afterwards, resurrecting the entry with a failure count from the abandoned run.
@@ -11218,7 +11226,7 @@ Two of the 14 findings from `docs/reviews/candle-loading-performance.md`. Server
 
 ### Verification
 
-- `test:history-backfill` 12/12; `test:chart-history` 6/6, `test:bar-density` 18/18,
+- `test:history-backfill` 14/14; `test:chart-history` 6/6, `test:bar-density` 18/18,
   `test:candle-loading` 94/94. Typecheck clean, eslint 0 errors.
 - `tests/e2e/history-backfill-retry.spec.ts` (new, 3 tests) drives the real chart in
   Chromium with the opening load short of the pane's required depth, so paging runs without
@@ -11229,5 +11237,9 @@ Two of the 14 findings from `docs/reviews/candle-loading-performance.md`. Server
   21 passed, 2 failed. Both failures reproduce identically on the pre-fix baseline
   (`bar-density` at 390px mobile; `candle-long-idle` "reload paints IndexedDB first"), so
   they are pre-existing and out of scope.
+- Scope note: this was a targeted sweep of the chart-adjacent specs (26 e2e tests plus the
+  unit suites), not the full Playwright suite.
 - The worktree needed `app/procharts/node_modules` linked from the main checkout before
   typecheck resolved `react`; without it tsc reports hundreds of phantom errors.
+- `.claude/skills/verify-procharting/features/chart.md` gains a `chart-history-paging`
+  sub-feature and records the two pre-existing failures so the next run diffs by name.

@@ -25,10 +25,13 @@ test('a request in flight blocks another', () => {
   assert.equal(canRequestHistoryBackfill(loading, NOW), false);
 });
 
-test('marking loading preserves the failure count so the floor keeps growing', () => {
+test('marking loading preserves both counters', () => {
   const failedTwice = failHistoryBackfillPage(failHistoryBackfillPage(undefined, NOW), NOW);
   assert.equal(failedTwice.failures, 2);
   assert.equal(markHistoryBackfillLoading(failedTwice).failures, 2);
+
+  const afterEmpty = resolveHistoryBackfillPage(undefined, 0, NOW);
+  assert.equal(markHistoryBackfillLoading(afterEmpty).emptyPages, 1);
 });
 
 test('a successful page clears the failure count and the floor', () => {
@@ -43,6 +46,7 @@ test('a thrown page is floored but never exhausts, however many times it fails',
   let state = failHistoryBackfillPage(undefined, NOW);
   for (let attempt = 0; attempt < 10; attempt += 1) {
     assert.equal(state.exhausted, false, 'a transport failure must never prove end-of-data');
+    assert.equal(state.emptyPages, 0);
     state = failHistoryBackfillPage(state, NOW);
   }
   assert.equal(state.failures, 11);
@@ -84,12 +88,35 @@ test('repeated empty pages do exhaust the feed', () => {
   assert.equal(canRequestHistoryBackfill(state, NOW + HISTORY_BACKFILL_RETRY_MAX_MS * 100), false);
 });
 
-test('an empty page after a failure counts toward exhaustion, not against it', () => {
-  // A throw and an empty page share the counter, so a flaky series still converges on a
-  // verdict rather than alternating forever between the two shapes.
-  const state = resolveHistoryBackfillPage(failHistoryBackfillPage(undefined, NOW), 0, NOW);
-  assert.equal(state.failures, 2);
-  assert.equal(state.exhausted, HISTORY_BACKFILL_EMPTY_ATTEMPTS <= 2);
+test('a transport error can never carry a series into exhaustion', () => {
+  // The sequence a cold lake produces today: a 502 that throws, then a fill that fails
+  // inside the route and answers 200 with the nothing it had. Exhaustion counts answers,
+  // so this must stay retryable -- one error plus one empty page is not a feed edge.
+  const afterError = failHistoryBackfillPage(undefined, NOW);
+  const afterEmpty = resolveHistoryBackfillPage(afterError, 0, NOW);
+
+  assert.equal(afterError.emptyPages, 0, 'an error is not evidence about feed contents');
+  assert.equal(afterEmpty.emptyPages, 1);
+  assert.equal(afterEmpty.exhausted, false);
+  // The floor still counts both shapes, so the retry cadence keeps growing.
+  assert.equal(afterEmpty.failures, 2);
+  assert.equal(afterEmpty.retryAt, NOW + getHistoryBackfillRetryDelayMs(2));
+});
+
+test('an error between two empty answers neither creates nor destroys evidence', () => {
+  let state = resolveHistoryBackfillPage(undefined, 0, NOW);
+  state = failHistoryBackfillPage(state, NOW);
+  assert.equal(state.exhausted, false);
+  state = resolveHistoryBackfillPage(state, 0, NOW);
+
+  assert.equal(state.emptyPages, HISTORY_BACKFILL_EMPTY_ATTEMPTS);
+  assert.equal(state.exhausted, true);
+});
+
+test('a successful page clears the empty-page evidence too', () => {
+  const afterEmpty = resolveHistoryBackfillPage(undefined, 0, NOW);
+  assert.equal(afterEmpty.emptyPages, 1);
+  assert.equal(resolveHistoryBackfillPage(afterEmpty, 120, NOW).emptyPages, 0);
 });
 
 test('a page that only echoed already-held bars is empty for this purpose', () => {
