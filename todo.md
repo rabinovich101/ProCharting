@@ -11290,3 +11290,18 @@ Two of the 14 findings from `docs/reviews/candle-loading-performance.md`. Server
   typecheck resolved `react`; without it tsc reports hundreds of phantom errors.
 - `.claude/skills/verify-procharting/features/chart.md` gains a `chart-history-paging`
   sub-feature and records the two pre-existing failures so the next run diffs by name.
+## Scanner readiness gated on a data endpoint (2026-09-21)
+
+- [x] Measure the live scanner instead of inferring: `/health` 200 in 4ms, `/coverage` times out at 25s.
+- [x] Stop `probe_scanner_service` gating readiness on `/coverage`.
+- [x] Pin it with an assertion on a probe that actually succeeds.
+
+### Review
+
+- The `sha-f30a944` deploy failed and its rollback failed too, which normally says the release is innocent. It is — but not for the reason the previous entry recorded. Migrations were `unchanged; already applied` this run, so nothing re-seeded the refresh queue, and it still failed.
+- Measured on the VM: `/health` answers **200 in 0.0045s** while `/coverage?venue=stocks` never answers (25s abort). `probe_scanner_service` curled both, so readiness failed entirely on `/coverage` while the process was serving fine. Queue was 8,307 and draining, iowait 68%.
+- `/coverage` runs four aggregates over the snapshot to answer "how much of the market is described". That is a data question, not a liveness one, and under a draining queue it takes tens of seconds. Worse, curl abandons at `SHARED_HEALTH_TIMEOUT_SECONDS=3` while the server keeps the request alive holding a pool connection, so fifteen retries a second apart starve each other until `/health` starts failing too — which is exactly what the `f30a944` logs show.
+- Readiness now asks `/health` only. The data question already has a better gate: `gate_scanner_scan` runs a real `GET /api/scanner` pre-cutover and separates slow from broken. `/coverage` has no other caller in the repo — grep finds only this probe.
+- The first version of the regression assertion was decoration: it sat after the `slow_shared_health` case, where the probe fails at `/health` and never reaches `/coverage`, so it passed either way. Moved to the succeeding `image_changed` deploy, where every probed URL reaches the log. Restoring `/coverage` to the probe now fails the suite with `Expected deploy log NOT to contain: 8090/coverage`.
+- The `/coverage` fan-out fix from the previous entry stays: an endpoint must not need more concurrent connections than its pool can lend. It was real, just not what failed the deploy.
+- Verification: `scripts/tests/deploy-vm.test.sh` passes, and fails when the probe is reverted.

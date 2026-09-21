@@ -378,6 +378,13 @@ assert_log_contains() {
   fi
 }
 
+assert_log_absent() {
+  if grep -Fq -- "$1" "$DEPLOY_TEST_LOG"; then
+    echo "Expected deploy log NOT to contain: $1" >&2
+    exit 1
+  fi
+}
+
 assert_log_count() {
   local expected="$1"
   local pattern="$2"
@@ -1102,6 +1109,13 @@ fi
 : > "$DEPLOY_TEST_LOG"
 IMAGE_TAG="$head_tag" DEPLOY_TEST_REUSE_MODE=image_changed deploy_scanner_service
 assert_log_count 1 "up -d --no-build --pull never --wait"
+# This probe succeeds, so every URL it asks for reaches the log. Readiness must ask /health and
+# stop there: /coverage runs four aggregates over the snapshot and takes tens of seconds while a
+# refresh queue drains, and because curl abandons the request at the health budget while the
+# server keeps holding a pool connection, the retries starve each other until /health fails too.
+# The data question has a better gate -- gate_scanner_scan runs a real scan pre-cutover.
+assert_log_contains "8090/health"
+assert_log_absent "8090/coverage"
 
 : > "$DEPLOY_TEST_LOG"
 IMAGE_TAG="sha-0000000000000000000000000000000000000000" DEPLOY_TEST_REUSE_MODE=match \
