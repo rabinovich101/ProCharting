@@ -77,7 +77,13 @@ what the auditor *does* rather than only what it does first, so it is fenced:
   worker stops censusing, the window moves past every recorded time, the count falls to zero and
   deferral stops without anything having to notice the worker is behind.
 
-`market_candles` gains `(venue, interval, time desc)`. Every existing index leads with
+The census needs `market_candles_venue_interval_time_idx`; every existing index leads with
+`(venue, symbol)` or `(symbol)`, so without it the census reads the whole lake. Migration 038
+deliberately does **not** build it: `create index concurrently` on a 3.4 GB table outlasts the
+deploy job's budget, and a cancelled build leaves an invalid index whose name then satisfies
+`if not exists` on every later run, so the deploy goes green while the planner ignores it
+forever. The migration drops an invalid leftover, the census refuses to run until a valid index
+exists (logging `session_census_index_missing`), and the runbook has the one-time build command. Every existing index leads with
 `(venue, symbol)` or `(symbol)`, so without it the census reads the whole lake sequentially. The
 census is pruned to its window on every refresh, so the table stays small and one oversized
 generation cannot pin the peak.

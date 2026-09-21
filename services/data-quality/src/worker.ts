@@ -21,10 +21,12 @@ import { errorCategory, errorCode, logQualityEvent } from './logger.ts';
 import { sendQualityNotifications } from './notifications.ts';
 import { auditScannerReadiness } from './scanner-audit.ts';
 import {
+  CENSUS_INDEX,
   countSessionTimes,
   deferUnsuspectedSeries,
   MIN_SESSIONS_TO_DEFER,
   prioritizeGapCandidates,
+  hasCensusIndex,
   refreshSessionCensus,
   selectSessionGapCandidates,
   SESSION_CENSUS_INTERVAL,
@@ -269,6 +271,12 @@ export class QualityWorker {
    */
   private async censusSessions(): Promise<void> {
     if (!this.config.intervals.includes(SESSION_CENSUS_INTERVAL)) return;
+    // Without a valid index this reads the entire candle lake on every tick, so it does not run.
+    // Skipping costs only the census's head start: audits keep their ordinary rotation.
+    if (!(await hasCensusIndex(this.db))) {
+      logQualityEvent('warn', 'session_census_index_missing', { index: CENSUS_INDEX });
+      return;
+    }
     const since = Date.now() - SUSPECT_WINDOW_MS;
     for (const venue of ['stocks', 'indices']) {
       if (this.controller.signal.aborted) return;

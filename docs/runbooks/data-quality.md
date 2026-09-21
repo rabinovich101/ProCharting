@@ -223,6 +223,41 @@ docker compose -f services/data-quality/docker-compose.yml logs --tail=200 data-
 - Both succeed but `lastProgressAt` is not advancing → the worker is wedged on a long statement.
   Check for `lease_lost` in the logs, then restart.
 
+### Building the census index
+
+The census needs `market_candles_venue_interval_time_idx`. It is **not** built by the migration:
+`create index concurrently` on a 3.4 GB table outlasts the deploy job's budget, and a cancelled
+build leaves an *invalid* index whose name then satisfies `if not exists` on every later run — the
+deploy goes green while the planner ignores the index forever. Migration 038 drops an invalid
+leftover so the name is free; building it is a deliberate, one-time operator step.
+
+Check whether it is there and usable:
+
+```sql
+select cls.relname, idx.indisvalid, idx.indisready
+from pg_index idx join pg_class cls on cls.oid = idx.indexrelid
+where cls.relname = 'market_candles_venue_interval_time_idx';
+```
+
+No row, or `indisvalid = f`, means the census is not running. Build it **outside the deploy**, in a
+session that will not be killed — `tmux`, `screen` or `nohup`. It takes tens of minutes on the
+production lake and does not block reads or writes:
+
+```bash
+nohup psql -c "create index concurrently market_candles_venue_interval_time_idx \
+  on public.market_candles (venue, interval, time desc)" > /tmp/census-index.log 2>&1 &
+```
+
+If it is interrupted, drop the invalid index before retrying — otherwise the retry skips:
+
+```sql
+drop index concurrently if exists public.market_candles_venue_interval_time_idx;
+```
+
+Until it exists, the service logs `session_census_index_missing` each tick and skips the census.
+That costs the census's head start on finding gaps; audits keep their ordinary rotation, so nothing
+goes unverified.
+
 ### Census is not running
 
 The census is what lets the auditor skip provider calls, so if it stops, the system falls back to
@@ -233,7 +268,9 @@ select venue, interval, count(*), max(to_timestamp(time/1000)) as newest_session
 from public.market_sessions group by venue, interval;
 ```
 
-If `newest_session` is more than a few days old, the census is stale. It **fails safe**: once every
+First check the index is present and valid — see [Building the census index](#building-the-census-index);
+a missing one is the most likely cause and logs `session_census_index_missing`. If the index is
+fine and `newest_session` is more than a few days old, the census is stale. It **fails safe**: once every
 recorded time falls outside the suspect window, deferral stops on its own and every series returns
 to the ordinary cadence. Nothing needs to detect it. Look for `session_census_failed` in the logs
 for the cause.
