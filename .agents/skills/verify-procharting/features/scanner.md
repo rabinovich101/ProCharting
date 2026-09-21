@@ -67,3 +67,14 @@ candles through the active app, since those deployment gates share the database.
 See `docs/verification/scanner-recovery.md` for the September 21 measurements.
 
 The scanner service PostgreSQL API-pool regression uses `SCANNER_API_POOL_TEST_DATABASE_URL` pointing to an empty disposable `scanner_api_pool_test` database. It leases every background connection and confirms real HTTP health remains available through the reserved API pool. Leadership loss and missing required schema must still return HTTP 503. Set `SCANNER_API_BROWSER_TEST=1` with the web app’s Playwright installed for Chromium/CDP evidence. This complements the scanner UI fixtures; the mocked UI alone does not prove pool isolation.
+
+
+## Support snapshot recovery under write pressure
+
+For the reported case, use Distance to the support trend line, Near <= 1%, daily
+and weekly, with pivot 8, lookback 15,000, 3 touches, 3 lines, ATR tolerance 0.4,
+and lengths 0–15,000. Distinguish a successful empty result from “Scanner unavailable”.
+Check the real service response and per-series completion marker; mocked browser
+rows do not establish that the snapshot worker has completed. PostgreSQL regressions
+cover unchanged snapshot writes and retries that preserve completed custom geometry
+while continuing missing work.

@@ -34,3 +34,14 @@ The PostgreSQL operations test injects a later discovery-batch failure, confirms
 The candle PostgreSQL regression also uses a session with `extra_float_digits=0` to reproduce production wire-format rounding. An unchanged binary float must audit healthy, while genuine small price and volume revisions remain detectable. Audit-local settings must not leak after the transaction.
 
 Discovery pacing tests hold the pause after a productive commit and prove another page cannot begin early. Conflict-only pages must skip the pause, and cancellation must stop before the next page while preserving the earlier commit.
+
+
+## Shared database write pressure
+
+When repairs and scanner snapshots stop advancing together, inspect PostgreSQL
+WAL/IO wait events and disk write/flush latency alongside worker errors. Process
+health does not establish freshness. `scripts/tests/market-data-wal.test.sh` runs
+against its own PostgreSQL container: it compares refresh WAL volume, applies the
+instance settings twice, verifies durability flags, and checks rows/settings after
+a restart. Production configuration reload needs a fresh-connection settings check
+and real chart/scanner requests; never issue a production CHECKPOINT as a benchmark.

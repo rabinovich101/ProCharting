@@ -79,7 +79,7 @@ const installStreamMocks = async (page: Page) => {
   });
 };
 
-const expectCurrentPrice = async (page: Page, price: number) => {
+const expectCurrentPrice = async (page: Page, price: number, candleCount = 180) => {
   const canvas = page.locator('canvas.chart-canvas');
   await expect(canvas).toBeVisible();
   await expect
@@ -91,16 +91,180 @@ const expectCurrentPrice = async (page: Page, price: number) => {
         height: node.getBoundingClientRect().height,
       })),
     )
-    .toMatchObject({ candles: 180, price });
+    .toMatchObject({ candles: candleCount, price });
   const pricePosition = await canvas.evaluate((node) => ({
     y: Number(node.dataset.currentPriceY),
     height: node.getBoundingClientRect().height,
   }));
   expect(pricePosition.y).toBeGreaterThan(0);
   expect(pricePosition.y).toBeLessThan(pricePosition.height);
+  const visibleRange = await canvas.evaluate((node) => ({
+    start: Number(node.dataset.viewStartIndex),
+    length: Number(node.dataset.viewCandlesPerView),
+  }));
+  expect(candleCount - 1).toBeGreaterThanOrEqual(visibleRange.start);
+  expect(candleCount - 1).toBeLessThan(visibleRange.start + visibleRange.length);
   await expect(page.getByLabel(/ OHLC legend pane /)).toContainText(price.toFixed(2));
   await expect(page.getByText('No candles returned')).toHaveCount(0);
 };
+
+test('META streams its daily and weekly price while full-history confirmation is pending', async ({
+  page,
+}) => {
+  const runtimeErrors: string[] = [];
+  const consoleErrors: string[] = [];
+  const requests: string[] = [];
+  const responses: string[] = [];
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Runtime.enable');
+  await cdp.send('Network.enable');
+  cdp.on('Runtime.exceptionThrown', ({ exceptionDetails }) => {
+    runtimeErrors.push(exceptionDetails.exception?.description ?? exceptionDetails.text);
+  });
+  cdp.on('Network.requestWillBeSent', ({ request }) => {
+    if (new URL(request.url).pathname === '/api/stocks') requests.push(request.url);
+  });
+  cdp.on('Network.responseReceived', ({ response }) => {
+    if (new URL(response.url).pathname === '/api/stocks') responses.push(response.url);
+  });
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
+
+  await signInAsTestUser(page);
+  await installStreamMocks(page);
+  await page.route('**/rest/v1/chart_layouts**', (route) => route.fulfill({ json: [] }));
+  let releaseConfirmation = () => {};
+  const confirmationGate = new Promise<void>((resolve) => {
+    releaseConfirmation = resolve;
+  });
+  let releaseWeeklyBootstrap = () => {};
+  const weeklyBootstrapGate = new Promise<void>((resolve) => {
+    releaseWeeklyBootstrap = resolve;
+  });
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/stocks') {
+      const timeframe = url.searchParams.get('interval') ?? '1d';
+      const confirmed = url.searchParams.get('confirm') === 'true';
+      if (url.searchParams.has('endTime')) return route.fulfill({ json: [] });
+      if (confirmed) await confirmationGate;
+      else if (timeframe === '1w') await weeklyBootstrapGate;
+      return route.fulfill({
+        json: createCandles(timeframe, 680),
+        headers: { 'x-candle-confirmed': String(confirmed) },
+      });
+    }
+    if (url.pathname === '/api/indicators') return route.fulfill({ json: { indicators: [] } });
+    if (url.pathname.endsWith('/search')) {
+      return route.fulfill({
+        json: { results: [{ symbol: 'META', name: 'Meta Platforms', exchange: 'NASDAQ' }] },
+      });
+    }
+    return route.fulfill({ json: { tickers: [] } });
+  });
+  await page.route('https://www.googletagmanager.com/**', (route) =>
+    route.fulfill({ body: '', contentType: 'application/javascript' }),
+  );
+  await page.route('https://static.cloudflareinsights.com/**', (route) =>
+    route.fulfill({ body: '', contentType: 'application/javascript' }),
+  );
+
+  const sendStreamMessage = async (timeframe: string, payload: unknown) => {
+    await expect
+      .poll(() =>
+        page.evaluate(
+          ({ interval, message }) => {
+            const streams = (
+              window as unknown as {
+                weeklyPriceTestStreams: Array<{
+                  readyState: number;
+                  url: string;
+                  onmessage: ((event: MessageEvent) => void) | null;
+                }>;
+              }
+            ).weeklyPriceTestStreams;
+            const stream = streams.findLast(
+              (item) =>
+                item.readyState === 1 &&
+                new URL(item.url, window.location.origin).searchParams
+                  .getAll('series')
+                  .includes(`META|${interval}`),
+            );
+            if (!stream?.onmessage) return false;
+            stream.onmessage(new MessageEvent('message', { data: JSON.stringify(message) }));
+            return true;
+          },
+          { interval: timeframe, message: payload },
+        ),
+      )
+      .toBe(true);
+  };
+  try {
+    await page.goto('/?symbol=STOCK:META');
+    await expectCurrentPrice(page, 680);
+    for (const timeframe of ['1d', '1w']) {
+      if (timeframe === '1w') {
+        await page.getByRole('button', { name: 'Timeframe', exact: true }).click();
+        await page.locator('#timeframe-menu [data-menu-value="1w"]').click();
+        await expect(page.getByRole('button', { name: 'Timeframe', exact: true })).toHaveText('1W');
+      }
+      await sendStreamMessage(timeframe, { type: 'subscribed' });
+      const isConfirmationForTimeframe = (value: string) => {
+        const url = new URL(value);
+        return (
+          url.searchParams.get('interval') === timeframe &&
+          url.searchParams.get('confirm') === 'true'
+        );
+      };
+      await expect.poll(() => requests.some(isConfirmationForTimeframe)).toBe(true);
+      await sendStreamMessage(timeframe, {
+        type: 'bars',
+        symbol: 'META',
+        timeframe,
+        candles: createCandles(timeframe, 712.81).slice(-2),
+      });
+      await sendStreamMessage(timeframe, {
+        type: 'status',
+        symbol: 'META',
+        timeframe,
+        state: 'live',
+      });
+      const visibleCandleCount = timeframe === '1w' ? 2 : 180;
+      await expectCurrentPrice(page, 712.81, visibleCandleCount);
+      await expect(page.locator('.chart-overlay')).toBeHidden();
+      await expect(page.getByRole('status', { name: 'Feed live', exact: true })).toHaveCount(0);
+      expect(responses.some(isConfirmationForTimeframe)).toBe(false);
+      if (timeframe === '1w') {
+        const staleResponse = page.waitForResponse((response) => {
+          const url = new URL(response.url());
+          return (
+            url.pathname === '/api/stocks' &&
+            url.searchParams.get('interval') === '1w' &&
+            url.searchParams.get('partial') === 'true'
+          );
+        });
+        releaseWeeklyBootstrap();
+        await staleResponse;
+        await expectCurrentPrice(page, 712.81, visibleCandleCount);
+      }
+    }
+    releaseConfirmation();
+    await expect(page.getByRole('status', { name: 'Feed live', exact: true })).toBeVisible();
+    await expectCurrentPrice(page, 712.81);
+    expect(runtimeErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+    await test.info().attach('stream-repair-devtools.json', {
+      body: JSON.stringify({ requests, responses, runtimeErrors, consoleErrors }, null, 2),
+      contentType: 'application/json',
+    });
+    await page.screenshot({ path: test.info().outputPath('meta-stream-repair.png') });
+  } finally {
+    releaseConfirmation();
+    releaseWeeklyBootstrap();
+    await cdp.detach();
+  }
+});
 
 for (const symbol of ['STOCK:APP', 'STOCK:AAPL', 'BTCUSDT']) {
   test(`${symbol} keeps its current price when switching daily to weekly and back`, async ({

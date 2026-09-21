@@ -61,3 +61,14 @@ account and mocks candles, saved layouts, quotes, and live transports.
 - `bar-density.spec.ts` at 390px and `candle-long-idle.spec.ts` "reload paints IndexedDB
   first" fail on a clean checkout. Diff failures by test name against the baseline, not by
   count.
+
+
+## Current stock candles during history repair
+
+`tests/e2e/weekly-price.spec.ts` includes META with a held full-history confirmation
+request. Streamed canonical rows must update the visible price immediately on daily
+and weekly panes, including when the opening response has not arrived. Releasing
+an older bootstrap must not roll the price backward. The current candle must fall
+inside the visible viewport; a price label on an empty plot is not sufficient.
+The feed remains unconfirmed until the full repair completes. Inspect CDP Runtime
+and Network evidence and remove generated screenshots/traces after inspection.

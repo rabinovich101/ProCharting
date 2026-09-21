@@ -8867,3 +8867,29 @@ Measured consequence: a lake-warm page answers in ~0.2 s; a cold one takes 11.5â
 `upsertCandles` runs, leaving the symbol equally cold on retry.
 
 Full analysis, findings and recommendations: [docs/reviews/candle-loading-performance.md](docs/reviews/candle-loading-performance.md).
+
+
+## Stock price and support scanner recovery (2026-09-21)
+
+Quotes, persisted OHLCV, and scanner snapshots have separate freshness. A live quote
+does not establish that stored candles or scanner support calculations are current.
+The data-quality health endpoint reports process/schema availability; its coverage
+and issues endpoints report incomplete audits and pending scanner calculations.
+
+Production's PostgreSQL data volume is on a rotational disk. On September 21, WAL
+writes and checkpoint flushes blocked candle persistence, scanner refreshes, and
+data-quality maintenance; the exact 15,000-bar support-distance scan timed out.
+`infra/supabase/scripts/market-data-wal.sql` configures reloadable WAL compression
+and smoother, less frequent checkpoints outside schema migrations. It preserves
+`fsync` and full-page writes. See `todo-live-price-diagnosis.md` for measurements.
+
+While full stock history is being confirmed, canonical streamed candles can paint
+immediately. The chart retains the repair buffer, rejects older opening responses,
+and keeps candle-alert authority unconfirmed until the repair completes. An empty
+pane resets its viewport around those first canonical rows.
+
+Scanner snapshot persistence skips identical rows, including their unchanged
+source revision and indicator values. Custom trend-line sweep retries enqueue only
+snapshots lacking the requested completion marker, current algorithm, or current
+source revision. A completed
+calculation with no support line is complete and does not restart the sweep.

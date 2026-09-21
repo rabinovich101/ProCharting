@@ -11397,3 +11397,48 @@ Two of the 14 findings from `docs/reviews/candle-loading-performance.md`. Server
   recovering, never-settling, flaky, busy-scanner and both-skipped paths. Three mutations —
   accepting one lucky answer, failing the deploy when unsettled, and not judging the scanner
   — each fail the suite.
+
+
+## Stock prices and support scanner — 2026-09-21
+
+- [x] Inspect META recording and reproduce initial price delay.
+- [x] Trace chart initial history/quote refresh and data-quality interaction.
+- [x] Fix chart buffering and scanner snapshot retry/write defects (agent checklists below).
+- [x] Add focused regression coverage and verify browser actions with Playwright/CDP.
+- [x] Update architecture and matching feature maps with findings.
+- [x] Apply and verify tested, reloadable PostgreSQL WAL settings without changing .env.
+- [ ] Commit, push, resolve conflicts, and follow merge/deployment checks.
+- [ ] Confirm real scanner recovery after deployment; disk remains slow after WAL reload alone.
+- [ ] Remove task-created browser artifacts and stop owned processes.
+
+### Review
+
+The recording and screenshots showed two separate symptoms: a current quote beside
+stale candles, and an unavailable daily/weekly support-distance scanner. Production
+META snapshots were still September 17 at $682.31 while current candles were near
+$712.81. PostgreSQL writes waited on a saturated rotational disk with roughly
+one-second writes/flushes. The data-quality initial audit and scanner calculations
+were incomplete despite process health.
+
+The chart now paints canonical streamed candles during full-history repair, keeps
+them inside the viewport, rejects older opening responses, and withholds feed/alert
+authority until confirmation. Scanner retries retain completed support snapshots;
+unchanged rows avoid full tuple/JSON/index rewrites. Source/algorithm changes still
+force a write and stale snapshots remain eligible for repair.
+
+Verification: four weekly-price Playwright cases passed with Chromium Runtime and
+Network evidence, including a new META regression that failed before the fix. Five
+Auto Trend Line scanner browser cases passed. App typechecking passed; focused
+stock route/stream and market-data gap/provider tests passed. Scanner PostgreSQL
+regressions verify semantic writes, unchanged tuples, advancing watermarks, missing
+geometry retries, completed no-line cases, and preserved leases.
+
+The owned PostgreSQL WAL regression reduced a 3,000-row refresh from 5,526,840 to
+4,585,280 WAL bytes, applied settings twice, and verified rows/settings after restart.
+Production settings were applied using the existing cluster administrator and
+verified in a fresh connection. Durability remains enabled and no restart was needed.
+Immediate post-reload scans still timed out; this is not evidence of live recovery.
+
+Agent evidence: `todo-chart-delay-review.md`, `todo-scanner-support-price.md`, and
+`todo-live-price-diagnosis.md`. Browser fixtures do not prove provider accuracy.
+Merge/deployment and final live verification remain pending.

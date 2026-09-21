@@ -628,8 +628,8 @@ const registerScanTrendlineSettings = async (
  * snapshot's own state rather than the registry row being new, which is what makes it self-healing:
  * a sweep lost to a restart, to a worker lease, or to the drain loop's settings cache leaves rows
  * without the ready marker, and the next scan that sees them asks again. `claimTrendlineSweep`
- * bounds how often that can happen, and the enqueue itself coalesces on the queue's primary key,
- * so a sweep already draining absorbs a repeat at no cost.
+ * bounds how often that can happen. Each retry queues only snapshots still missing those values,
+ * so a slow sweep does not recompute its completed symbols every retry window.
  */
 const sweepPendingTrendlineSettings = async (
   db: DbQueryExecutor,
@@ -649,7 +649,7 @@ const sweepPendingTrendlineSettings = async (
   for (const [interval, signatures] of byInterval) {
     const claimed = await claimTrendlineSweep(db, venue, interval, [...signatures], retryMs);
     if (claimed.length === 0) continue;
-    await enqueueTrendlineSweep(db, venue, interval);
+    await enqueueTrendlineSweep(db, venue, interval, claimed);
     // The repair is silent otherwise, and a silent repair teaches nobody anything: a set that
     // appears here again and again is a sweep being lost rather than a set filling up, which is
     // the regression this whole mechanism exists to survive. `/coverage` carries the authoritative

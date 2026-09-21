@@ -485,7 +485,7 @@ export const upsertSnapshotRows = async (
 ): Promise<number> => {
   if (rows.length === 0) return 0;
   const result = await db.query(
-    `insert into public.scanner_metrics
+    `insert into public.scanner_metrics as stored
        (venue, symbol, interval, as_of, algo_version, candle_revision, bars,
         open, high, low, close, volume, values, previous_values, updated_at, source_revision)
      select venue, symbol, interval, as_of, algo_version, candle_revision, bars,
@@ -509,7 +509,14 @@ export const upsertSnapshotRows = async (
        volume = excluded.volume,
        values = excluded.values,
        previous_values = excluded.previous_values,
-       updated_at = now()`,
+       updated_at = now()
+     where (stored.as_of, stored.algo_version, stored.candle_revision, stored.source_revision,
+            stored.bars, stored.open, stored.high, stored.low, stored.close, stored.volume,
+            stored.values, stored.previous_values)
+       is distinct from
+           (excluded.as_of, excluded.algo_version, excluded.candle_revision, excluded.source_revision,
+            excluded.bars, excluded.open, excluded.high, excluded.low, excluded.close, excluded.volume,
+            excluded.values, excluded.previous_values)`,
     [
       rows.map((r) => r.venue),
       rows.map((r) => r.symbol),
