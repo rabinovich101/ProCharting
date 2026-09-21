@@ -232,6 +232,25 @@ test(
       });
       await verifyOperationsBrowser(db);
       assert.ok('jobs' in (await selectQualityStatus(db)));
+      // The measured sweep age is what /status offers in place of reading DATA_QUALITY_RECHECK_MS
+      // as a cadence, so a group still holding an unreached series must report no age at all.
+      await db.query(`insert into public.data_quality_jobs (venue, symbol, interval, mode, checked_at)
+        values ('stocks','SWEPT','1w','tail', now() - interval '3 hours'),
+               ('stocks','SWEPT2','1w','tail', now() - interval '1 minute'),
+               ('stocks','UNREACHED','1M','tail', null)`);
+      const coverage = (await selectQualityStatus(db)).coverage as Array<Record<string, unknown>>;
+      const swept = coverage.find((row) => row.interval === '1w');
+      assert.equal(Number(swept?.unchecked), 0);
+      assert.ok(
+        Number(swept?.sweep_age_seconds) >= 10_000,
+        'the sweep age follows the least recently checked series, not the most recent',
+      );
+      assert.equal(
+        coverage.find((row) => row.interval === '1M')?.sweep_age_seconds,
+        null,
+        'a group holding an unreached series has completed no sweep to report',
+      );
+      await db.query("delete from public.data_quality_jobs where symbol in ('SWEPT','SWEPT2','UNREACHED')");
       await verifyWorkerRecovery(db);
       await verifyDiscoveryRecovery(db);
     } finally {

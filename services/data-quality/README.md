@@ -12,7 +12,7 @@ This private service compares provider OHLCV against the persisted candle lake, 
 - Ordinary forming-candle updates are persisted without opening incidents. Missing bars, settled revisions, invalid rows, unavailable providers, rejected repairs, and incomplete provider coverage remain distinct in recorded results.
 - Two of every four scheduling turns prefer series recently requested by live charts; another serves the ordinary tail queue and another serves history. Live request claims identify activity; the auditor cannot promote itself through its own writes. Failed checks retain their cursor and use bounded exponential retry.
 
-`DATA_QUALITY_RECHECK_MS` is a minimum recheck interval, **not a universe-wide freshness guarantee**. Provider latency, rate limits, catalogue size, and concurrency determine sweep time. At 13,012 symbols and eleven intervals, two workers with a one-second batch delay need at least 26.5 hours for an ordinary tail sweep even with instant provider calls and no active-series demand. Initial history coverage takes longer. Active series receive priority; `/status` reports due and unchecked jobs so backlog is visible. Repairs start within an audit when a confirmed difference is found. Increase capacity only within provider and database limits.
+`DATA_QUALITY_RECHECK_MS` is a floor on how soon a series may be re-examined, **not a universe-wide freshness guarantee**, and at full scale the two are orders of magnitude apart. Do not read it as a cadence: `/status` reports `coverage`, whose `sweepAgeSeconds` per mode and interval is how long ago the least recently checked series was verified, and is null while any series in that group has never been reached. Provider latency, rate limits, catalogue size, and concurrency determine sweep time. At 13,012 symbols and eleven intervals, two workers with a one-second batch delay need at least 26.5 hours for an ordinary tail sweep even with instant provider calls and no active-series demand. Initial history coverage takes longer. Active series receive priority; `/status` reports due and unchecked jobs so backlog is visible. Repairs start within an audit when a confirmed difference is found. Increase capacity only within provider and database limits.
 
 ## Scanner readiness
 
@@ -28,7 +28,7 @@ Port 8095 is private: loopback in Compose and no public Kubernetes ingress.
 | ----------------------------- | ---------------------------------------------------------------------- |
 | `GET /live`                   | Process liveness, independent of database availability                 |
 | `GET /health`                 | Required schema and worker progress                                    |
-| `GET /status`                 | Job states, due/unchecked counts, oldest/newest checks, grouped issues |
+| `GET /status`                 | Job states, measured sweep age per mode/interval, seeding coverage, grouped issues |
 | `GET /issues`                 | Latest 200 open issues with evidence and occurrence counts             |
 | `GET /issues?status=resolved` | Latest 200 recovered issues                                            |
 | `GET /metrics`                | Open issue count, audit/failure counters, last progress time           |

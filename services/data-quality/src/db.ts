@@ -313,17 +313,30 @@ export const qualitySchemaReady = async (db: Db): Promise<void> => {
     full join public.market_series_revisions revision on false limit 0`);
 };
 
+/**
+ * `DATA_QUALITY_RECHECK_MS` is a floor on how soon a series may be re-examined, not a promise
+ * about the universe: provider latency, rate limits and catalogue size set the real cadence, and
+ * at full scale they are orders of magnitude apart. `coverage` carries the figure that is actually
+ * true — how long ago the least recently checked series in each mode and interval was verified.
+ * It is null while any series in that group has never been reached, because no sweep has finished.
+ */
 export const selectQualityStatus = async (db: Db): Promise<Record<string, unknown>> => {
-  const [jobs, issues] = await Promise.all([
+  const [jobs, coverage, issues] = await Promise.all([
     db.query(`select mode, status, count(*)::int as series,
       count(*) filter (where next_check_at <= now())::int as due,
       count(*) filter (where checked_at is null)::int as unchecked,
       min(checked_at) as oldest_check, max(checked_at) as newest_check
       from public.data_quality_jobs group by mode, status order by mode, status`),
+    db.query(`select mode, interval, count(*)::int as series,
+      count(*) filter (where checked_at is null)::int as unchecked,
+      case when count(*) filter (where checked_at is null) > 0 then null
+        else floor(extract(epoch from now() - min(checked_at)))::bigint end as sweep_age_seconds,
+      floor(extract(epoch from now() - max(checked_at)))::bigint as newest_check_age_seconds
+      from public.data_quality_jobs group by mode, interval order by mode, interval`),
     db.query(`select source, kind, status, count(*)::int as issues
       from public.data_quality_issues group by source, kind, status order by source, kind, status`),
   ]);
-  return { jobs: jobs.rows, issues: issues.rows };
+  return { jobs: jobs.rows, coverage: coverage.rows, issues: issues.rows };
 };
 
 export const selectQualityIssues = async (

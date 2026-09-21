@@ -11059,7 +11059,9 @@ collapse onto `fresh`; no other consumer moves.
 - [x] Make the scanner readiness audit incremental, with a leased whole-inventory pass that alone resolves issues.
 - [x] Index `priority_until` and keep a live-chart series prioritized through three failed attempts.
 - [x] Add regression tests for all four, each verified to fail without its fix.
-- [ ] Trading-session calendar and a measured sweep-age metric (findings 4 and "how I would build it") — not started.
+- [x] Report a measured sweep age on `/status` instead of implying `DATA_QUALITY_RECHECK_MS` is a cadence (finding 4).
+- [x] Index `market_series_revisions(updated_at)` so the partial pass stops walking the full key range.
+- [ ] Trading-session calendar and the provider-free candidate pass ("how I would build it") — not started.
 
 ### Review
 
@@ -11071,3 +11073,18 @@ collapse onto `fresh`; no other consumer moves.
 - Corrected two findings in the published review. The screenshot's message is already replaced by the existing progress disclosure, because `requiredTrendlineBars` is 15,000 + 100 warmup and the new cap is exactly 15,100. Reverting `DEFAULT_SNAPSHOT_INTERVALS` was withdrawn: `enqueueStaleSeries` selects from `market_candles`, so an interval with no candles produces no work, and reverting would only remove capability.
 - The adversarial review also found three defects in the first cut, all fixed: `retireUnseededAuditJobs` deleted jobs without resolving their incidents, which nothing else can ever close, so they would re-notify forever; its `locked_until` guard sat inside an `in (select ... limit 10000)`, where `EvalPlanQual` re-checks only the key, so a job leased mid-pass was deleted under its worker — every qualifier now sits on the delete itself and the cap is gone, which also closes the 105-minute drain window; and the whole-inventory sweep booked its full cadence before running, so a sweep killed mid-flight blinded the audit for an hour. It now claims for one turn and records the cadence on success.
 - Verification: data-quality 41/41 with PostgreSQL enabled (37 before), scanner 253/253 unchanged, both services typecheck, `eslint services/data-quality/src` clean. The migration and partial-pass tests were each re-run against the unfixed code and confirmed to fail. Provider coverage, GitHub credentials and production capacity are not claimed.
+
+
+## Data-quality review remediation, second pass (2026-09-21)
+
+- [x] Merge `origin/main` (#471, #472) and reconcile `discoverAuditJobs`, which gained a catalogue-interval argument here and a pacing callback there.
+- [x] Report measured sweep age per mode/interval on `/status`; stop presenting the recheck interval as a cadence.
+- [x] Add the `market_series_revisions(updated_at)` index the partial pass needs.
+
+### Review
+
+- The merge was the interesting part: #472 added a fourth positional argument to `discoverAuditJobs` while this branch added a third, and git resolved the text cleanly. Both parameters survive in the right order and the call site passes both, but #472's pacing fixtures still called the old signature and had to be moved onto the new one — a clean auto-merge said nothing about that.
+- `/status` gains `coverage`: per mode and interval, the series count, how many were never reached, and `sweep_age_seconds` taken from the *least* recently checked series. It is null while any series in the group is unreached, because no sweep has finished. That is the honest figure the configured 15-minute recheck cannot be; at 13,012 symbols across eleven intervals the real tail sweep is a day or more.
+- The partial scanner pass had no index behind its recency test, so it walked the whole primary-key range each tick to fill a page — measured at ~46ms and 17k buffers to find 500 rows. `market_series_revisions(updated_at)` closes that.
+- One self-inflicted error worth recording: a scripted edit reused the same path variable for two files and wrote the README's contents into `db.ts`. The typecheck caught it immediately and `git checkout HEAD --` restored it; no bad state was committed.
+- Verification: data-quality 48/48 with PostgreSQL enabled, scanner 256/256, both typecheck, eslint clean. The coverage query's two branches were checked against a real PostgreSQL before wiring it up.

@@ -15,6 +15,7 @@ The private service monitors persisted OHLCV and scanner readiness. Its operatio
 - Discovery seeds daily-and-above intervals for every catalogued symbol and shorter intervals only for series that already exist; the acknowledged override restores catalogue-wide seeding, and withdrawing it retires the jobs that pass created.
 - Migration 037 applied to an already populated database leaves a healthy snapshot universe ready and queues nothing; a replay does not reset a revision that has advanced.
 - A partial scanner pass reads only series whose candle revision moved, reports itself incomplete, and never resolves an issue it did not examine.
+- `/status` reports a sweep age taken from the least recently checked series, and none at all for a group still holding a series the auditor has never reached.
 - A missing interior provider candle and settled OHLC revision repair through canonical persistence, then match a database reread.
 - Unsupported, invalid, degraded, partial and provider-failed ranges do not become healthy coverage; failed historical cursors do not advance.
 - A provider-certified empty historical window does not manufacture weekend/holiday gaps. A forming candle's expected change is not an incident.
