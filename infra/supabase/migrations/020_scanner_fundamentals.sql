@@ -46,19 +46,16 @@ create table if not exists public.scanner_fundamentals (
   constraint scanner_fundamentals_earnings_positive check (
     earnings_date is null or earnings_date > 0
   )
-);
+) with (fillfactor = 50);
 
 comment on column public.scanner_fundamentals.values is 'Numeric fundamentals keyed by ScannerRow field name.';
 comment on column public.scanner_fundamentals.index_ids is 'Canonical scanner index ids; OR-union membership.';
 
-create index if not exists scanner_fundamentals_market_cap_idx
-  on public.scanner_fundamentals (market_cap desc nulls last);
-create index if not exists scanner_fundamentals_sector_idx
-  on public.scanner_fundamentals (sector) where sector is not null;
-create index if not exists scanner_fundamentals_industry_idx
-  on public.scanner_fundamentals (industry) where industry is not null;
-create index if not exists scanner_fundamentals_index_ids_idx
-  on public.scanner_fundamentals using gin (index_ids);
+-- Scans join by symbol, then filter and sort the loaded rows in scanner-core.
+-- Secondary indexes here amplify every minute's full-universe refresh. Leave room
+-- for one replacement generation on each heap page so those updates can stay HOT.
+-- Migration 039 removes the old indexes on existing databases; do not recreate
+-- them when the deployment runner replays this file.
 
 -- One row per refresh attempt, so a silently stale snapshot is impossible to miss: the scan
 -- boundary reads the newest run to decide whether to warn about the fundamentals age.

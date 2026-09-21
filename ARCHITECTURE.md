@@ -1,5 +1,26 @@
 # ProCharting Architecture
 
+## Scanner fundamentals storage (2026-09-21)
+
+The scanner joins fundamentals by `symbol`, then applies filters and sorting in
+`scanner-core`. Migration 039 removes the unused market-cap, sector, industry and
+index-membership indexes; the symbol primary key remains. Migration 020 uses the
+same layout so migration replay does not recreate those indexes.
+
+The fundamentals worker refreshes the whole table in one transaction every minute.
+A fillfactor of 50 reserves space for one replacement generation, allowing updates
+to reuse heap pages and existing primary-key entries through PostgreSQL HOT updates.
+Per-symbol `fetched_at`, provider omissions, stale-data warnings and cache invalidation
+retain their existing semantics. A successful refresh never marks omitted symbols fresh.
+
+Existing bloated tables need a one-time, bounded heap rewrite while scanner and
+data-quality readers and writers are stopped; the replayable migration only changes indexes and storage settings.
+Production PostgreSQL currently uses a rotating disk. The September 21 incident
+showed fundamentals refreshes producing 71% of global WAL and scanner reads taking
+over a minute. The local PostgreSQL regression measured 79–87% less WAL with the new
+layout, including a workload where every market-cap value changes. Recovery evidence
+and operational checks are in `docs/verification/scanner-recovery.md`.
+
 ## Scanner API database isolation (2026-09-20)
 
 The scanner reserves API connections separately from its background workers while keeping `DB_POOL_MAX` as the total per-process connection budget. With the default six connections, two serve HTTP requests and four serve snapshot/metadata workers and the persistent leadership connection. API-only replicas use the full budget for HTTP. A worker replica needs at least three connections (one API, one leader, one background query). Both pools close during shutdown. Health still checks database schema and worker leadership; slow background work cannot consume its reserved connections.
