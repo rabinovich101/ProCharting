@@ -53,4 +53,17 @@ Run the existing Auto Trend Line and S/R Vol browser cases, including custom set
 
 ## Background-work saturation
 
+The fundamentals storage regression uses `SCANNER_FUNDAMENTALS_TEST_DATABASE_URL`
+pointing at an empty disposable database. It applies the real install and upgrade
+migrations, checks replay, and exercises full-table refreshes while preserving
+per-symbol freshness, including provider omissions. The symbol primary key is the
+only fundamentals index; fillfactor 50 reserves room for one replacement generation.
+Production recovery additionally needs real scan timings and disk/database evidence;
+mocked scanner rows cannot prove database contention cleared. In a disposable browser,
+wait for completed scan responses before asserting rows: skeleton rows also use `tbody tr`.
+Verify initial rows, AAPL search, and clearing search against the real service, with CDP
+Runtime and Network evidence. Also check confirmed AAPL daily and MNST five-minute
+candles through the active app, since those deployment gates share the database.
+See `docs/verification/scanner-recovery.md` for the September 21 measurements.
+
 The scanner service PostgreSQL API-pool regression uses `SCANNER_API_POOL_TEST_DATABASE_URL` pointing to an empty disposable `scanner_api_pool_test` database. It leases every background connection and confirms real HTTP health remains available through the reserved API pool. Leadership loss and missing required schema must still return HTTP 503. Set `SCANNER_API_BROWSER_TEST=1` with the web app’s Playwright installed for Chromium/CDP evidence. This complements the scanner UI fixtures; the mocked UI alone does not prove pool isolation.

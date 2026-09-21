@@ -1,3 +1,37 @@
+# Scanner recovery (2026-09-21)
+
+## Checklist
+
+- [x] Reproduce the scanner failure and identify database write amplification.
+- [x] Apply the smallest fix and add a regression check.
+- [x] Verify scanner behavior with Playwright and DevTools evidence.
+- [x] Update architecture and verification notes; review the patch.
+- [ ] Commit, push, check merge conflicts and CI, merge, and clean task artifacts.
+
+## Live diagnostics agent checklist
+
+- [x] Inspect deployment state and scanner health without changing production.
+- [x] Report the failing request, service evidence, and deployed revision.
+
+## Verification agent checklist
+
+- [x] Establish scanner service and Playwright baselines with DevTools evidence.
+- [x] Measure refresh writes in an isolated PostgreSQL database.
+- [x] Add and verify migration replay, freshness and HOT-update regressions.
+
+## Review agent checklist
+
+- [x] Verify fundamentals index consumers and preserve per-symbol freshness.
+- [x] Review migration replay, transaction boundaries and bounded recovery.
+
+## Review
+
+Scanner reads timed out behind saturated PostgreSQL disk writes. Fundamentals refreshes generated about 71% of global WAL. Removed four unused secondary indexes and set fillfactor 50, preserving per-symbol freshness and all query behavior. Real PostgreSQL regression tests cover migration replay, fresh installs, omitted-symbol freshness and repeated HOT updates; the benchmark reduced WAL by 79–87%. Focused scanner tests, service build, scoped lint and migration-runner tests passed. Independent review found no blocking issues.
+
+Production compaction preserved every value across 13,401 rows and reduced storage from about 651 MB to 34 MB. The latest measured refresh took 5.41 seconds with 100% HOT updates. Both original services were restored healthy, with the original autovacuum setting. Warm scanner requests took 2.49–3.66 seconds; real AAPL daily and MNST five-minute candle requests passed.
+
+Playwright and Chromium DevTools verified the real production scanner through a local authenticated fixture: initial 100 rows, AAPL search, and clear-search recovery all returned HTTP 200 with no runtime exceptions. Local saved-preset 401 and indicator catalog 503 responses were recorded as fixture limitations. This does not verify login or account sync. Screenshots and traces were inspected and removed. Full evidence: `docs/verification/scanner-recovery.md`.
+
 # CI runner disk recovery and job cleanup (2026-09-20)
 
 ## Checklist
