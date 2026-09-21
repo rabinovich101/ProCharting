@@ -1193,11 +1193,18 @@ pull_scanner_image() {
 
 # Health alone would pass while the snapshot is still empty, so readiness also
 # requires the engine to report coverage it could actually answer a scan from.
+# Readiness is "can this process serve", which is what /health answers: leadership won and the
+# database reachable. It deliberately does NOT ask /coverage. That endpoint runs four aggregates
+# over the snapshot to answer "how much of the market is described", which is a data question, not
+# a liveness one -- and under a draining refresh queue those reads take tens of seconds while
+# /health still answers in milliseconds. Probing it here fails the deploy on load rather than on
+# brokenness, and the retries make it worse: curl abandons the request at
+# SHARED_HEALTH_TIMEOUT_SECONDS but the server keeps it alive holding a pool connection, so each
+# attempt starves the next until /health starts failing too. The data question already has a better
+# gate -- gate_scanner_scan runs a real GET /api/scanner pre-cutover and separates slow from broken.
 probe_scanner_service() {
   curl -fsS --max-time "$SHARED_HEALTH_TIMEOUT_SECONDS" \
     "http://127.0.0.1:${SCANNER_PORT}/health" >/dev/null || return 1
-  curl -fsS --max-time "$SHARED_HEALTH_TIMEOUT_SECONDS" \
-    "http://127.0.0.1:${SCANNER_PORT}/coverage?venue=stocks" >/dev/null || return 1
   return 0
 }
 
