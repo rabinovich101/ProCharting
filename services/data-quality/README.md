@@ -74,3 +74,12 @@ Apply migration `037_data_quality.sql` before deploying scanner or data-quality.
 VM releases build/start the service, check readiness, and include it in failure recovery and image retention. Kubernetes publishes and verifies its fifth release image. To roll back manually to a release predating this service, stop data-quality and set `PROCHARTS_DATA_QUALITY_DEPLOY=false` while restoring that release; do not run the new worker with the old scanner.
 
 Run `npm test` and `npm run build` in this directory. Real PostgreSQL tests use isolated disposable databases supplied by `DATA_QUALITY_TEST_DATABASE_URL`, `DATA_QUALITY_SCANNER_TEST_DATABASE_URL`, and `DATA_QUALITY_CANDLE_TEST_DATABASE_URL`. Set `DATA_QUALITY_BROWSER_TEST=1` to drive the operations API in Chromium with DevTools network/runtime diagnostics using the web app's installed Playwright. Fixtures never send real GitHub requests. See the project verification feature map for scanner browser checks.
+
+
+### Numeric comparison
+
+Audits request round-trip float8 text output inside their database transaction. This avoids false gaps when the database session uses 15-significant-digit output for a more precise stored value. Comparisons remain exact; genuine small price or volume corrections are still detected. The setting does not change stored data or global database/session configuration.
+
+### Discovery load
+
+After a batch adds jobs, discovery pauses for at least five seconds and four times that batch’s database work duration, leaving time for foreground candle requests. Pages that add no jobs continue immediately. Shutdown cancels the pause without undoing committed jobs. This pacing is per process; the shipped deployment uses one replica. Multiple replicas can overlap an expired discovery lease, so size their combined database load explicitly; inserts remain idempotent.

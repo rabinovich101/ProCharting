@@ -1,6 +1,14 @@
 # ProCharting Architecture
 
+## Scanner API database isolation (2026-09-20)
+
+The scanner reserves API connections separately from its background workers while keeping `DB_POOL_MAX` as the total per-process connection budget. With the default six connections, two serve HTTP requests and four serve snapshot/metadata workers and the persistent leadership connection. API-only replicas use the full budget for HTTP. A worker replica needs at least three connections (one API, one leader, one background query). Both pools close during shutdown. Health still checks database schema and worker leadership; slow background work cannot consume its reserved connections.
+
 ## Continuous data quality service (2026-09-20)
+
+Candle audit transactions request round-trip float8 output with `SET LOCAL extra_float_digits = 3` before reading stored OHLCV values. Supabase may otherwise return only 15 significant digits even when the stored binary value exactly matches the provider. Exact comparisons remain in place, including very small real revisions; the setting applies only within each audit transaction.
+
+Productive catalogue-discovery batches yield for at least five seconds and four times the preceding database work duration. Already-seeded conflict-only pages skip this pause. Workers remain abortable while waiting, and committed batches survive shutdown. Pacing is per process; overlapping expired discovery leases remain idempotent through the job primary key rather than performing unsafe lease renewal.
 
 Active-chart prioritization uses a bigint millisecond cutoff against the fetch-window index. Keeping the cutoff and indexed column types aligned avoids scanning historical request claims on each priority pass. Catalogue discovery uses keyset pages of 100 instruments and commits each page separately (at most 2,200 jobs for eleven intervals), so a statement timeout cannot roll back the entire inventory. Each maintenance task owns its failure and recovery state; unrelated successes cannot clear another task’s incident. Database diagnostics retain SQLSTATE without recording raw queries or error bodies.
 

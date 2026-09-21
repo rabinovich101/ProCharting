@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
+import { test } from 'node:test';
+import { config } from '../src/config.ts';
+import { discoverAuditJobs } from '../src/db.ts';
+import type { WorkerState } from '../src/types.ts';
+import { discoveryPauseMs, QualityWorker } from '../src/worker.ts';
+
+const discoveryFixture = (insertedPerPage: number) => {
+  const state = { reads: 0, completedInserts: 0 };
+  const db = {
+    async query(sql: string, params: unknown[] = []) {
+      if (sql.includes(') instruments') && sql.includes('limit 100')) {
+        const symbol = ['AAPL', 'MSFT'][state.reads++];
+        return { rows: symbol ? [{ venue: 'stocks', symbol }] : [], rowCount: symbol ? 1 : 0 };
+      }
+      if (sql.includes('insert into public.data_quality_jobs')) {
+        assert.equal((JSON.parse(String(params[0])) as unknown[]).length, 1);
+        state.completedInserts += 1;
+        return { rows: [], rowCount: insertedPerPage };
+      }
+      throw new Error(`Unexpected discovery query: ${sql}`);
+    },
+  };
+  return { db, state };
+};
+
+test('discovery completes the first insert before pausing and does not read the next page early', async () => {
+  const { db, state } = discoveryFixture(2);
+  let releasePause!: () => void;
+  let notifyPaused!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releasePause = resolve;
+  });
+  const paused = new Promise<void>((resolve) => {
+    notifyPaused = resolve;
+  });
+  const elapsed: number[] = [];
+  const discovery = discoverAuditJobs(db as never, ['1d'], ['1d'], undefined, async (databaseElapsedMs) => {
+    elapsed.push(databaseElapsedMs);
+    if (elapsed.length === 1) {
+      notifyPaused();
+      await gate;
+    }
+  });
+  await paused;
+  try {
+    assert.equal(state.completedInserts, 1);
+    assert.equal(state.reads, 1, 'next page must wait until the production pause ends');
+  } finally {
+    releasePause();
+  }
+  assert.equal(await discovery, 4);
+  assert.equal(state.completedInserts, 2);
+  assert.equal(elapsed.length, 2, 'each productive insert yields once');
+  assert.ok(elapsed.every((value) => Number.isFinite(value) && value >= 0));
+});
+
+test('already-seeded discovery pages have no productive-batch pauses', async () => {
+  const { db, state } = discoveryFixture(0);
+  let pauses = 0;
+  assert.equal(
+    await discoverAuditJobs(db as never, ['1d'], ['1d'], undefined, async () => {
+      pauses += 1;
+    }),
+    0,
+  );
+  assert.equal(state.completedInserts, 2);
+  assert.equal(pauses, 0);
+});
+
+test('production discovery pauses at least five seconds and four times elapsed database work', () => {
+  assert.equal(discoveryPauseMs(0), 5_000);
+  assert.equal(discoveryPauseMs(1_000), 5_000);
+  assert.equal(discoveryPauseMs(2_000), 8_000);
+  assert.equal(discoveryPauseMs(2_000.2), 8_001);
+});
+
+test(
+  'worker shutdown interrupts the productive discovery pause without starting another page',
+  { timeout: 2_000 },
+  async () => {
+    const discovery = discoveryFixture(2);
+    let discoveryClaimed = false;
+    const resolutions: string[] = [];
+    const db = {
+      async query(sql: string, params: unknown[] = []) {
+        if (sql.includes('insert into public.data_quality_leases')) {
+          if (params[0] === 'discovery' && !discoveryClaimed) {
+            discoveryClaimed = true;
+            return { rows: [{}], rowCount: 1 };
+          }
+          return { rows: [], rowCount: 0 };
+        }
+        if (sql.includes('with due as')) return { rows: [], rowCount: 0 };
+        if (sql.includes('update public.data_quality_issues')) {
+          resolutions.push(...(params[0] as string[]));
+          return { rows: [], rowCount: 0 };
+        }
+        return discovery.db.query(sql, params);
+      },
+    };
+    const state: WorkerState = {
+      startedAt: Date.now(),
+      lastProgressAt: Date.now(),
+      lastScannerAuditAt: null,
+      completed: 0,
+      failed: 0,
+      stopping: false,
+    };
+    const worker = new QualityWorker(db as never, { ...config, pollMs: 5 }, state);
+    worker.start();
+    try {
+      const deadline = Date.now() + 500;
+      while (discovery.state.completedInserts === 0) {
+        assert.ok(Date.now() < deadline, 'discovery did not commit its first batch');
+        await delay(5);
+      }
+      await delay(20);
+      assert.equal(discovery.state.completedInserts, 1);
+      assert.equal(discovery.state.reads, 1, 'the worker is waiting after its committed batch');
+      const stoppingAt = performance.now();
+      await worker.stop();
+      assert.ok(
+        performance.now() - stoppingAt < 500,
+        'shutdown must interrupt the five-second pause',
+      );
+      assert.equal(discovery.state.reads, 1);
+      assert.equal(
+        resolutions.includes('service:maintenance:discovery'),
+        false,
+        'a cancelled partial pass cannot claim discovery recovered',
+      );
+      assert.equal(state.failed, 0);
+    } finally {
+      await worker.stop();
+    }
+  },
+);

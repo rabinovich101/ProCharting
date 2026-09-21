@@ -11016,6 +11016,41 @@ collapse onto `fresh`; no other consumer moves.
 - Startup follow-up verification: all 37 tests passed with real PostgreSQL and Playwright/CDP, including committed-batch survival after injected failure, complete/idempotent retry, cancellation, task-specific incident recovery, and SQLSTATE redaction. Build and scoped ESLint passed. Production evidence confirmed the original bulk insert timed out repeatedly with zero surviving jobs; deployment itself had succeeded.
 
 
+## Scanner API connection isolation (2026-09-20)
+
+- [x] Diagnose production readiness failure after stopping the faulty original auditor.
+- [x] Reserve scanner API connections within the existing total connection budget.
+- [x] Verify saturated background work cannot starve API health and queries.
+- [x] Run scanner, data-quality, and Playwright/CDP regressions.
+- [ ] Commit, push, merge after checks, deploy, and clean task artifacts.
+
+### Review
+
+- PR #469 passed CI and merged, but deployment failed before replacing data-quality because scanner readiness repeatedly exceeded three seconds.
+- The original auditor was stopped cleanly to end its repeated bulk-insert rollback. No environment files or other services were changed by this recovery action.
+- Production probes still showed intermittent scanner health: all five nonleader connections were occupied by background OHLC reads and metadata writes. API and background work shared a pool of six connections, including one reserved by leadership.
+- Browser verification: 20 scanner cases passed; inspected 20 traces (1,640 actions and 512 requests) and screenshots. No page exceptions or HTTP 5xx; expected fixture responses were 401 for scanner preset storage and 404 for the intentionally missing logo. The unchanged quality service passed all 37 tests with three real PostgreSQL databases and Chromium/CDP operations checks.
+- Final verification: all 268 scanner tests passed with every PostgreSQL suite enabled and no skips. Chromium/CDP confirmed HTTP 200 → 503 → 200 on leadership loss/recovery while four background connections stayed occupied; schema removal also returned 503. Service build passed. Scoped ESLint has only the existing console warnings in the startup file. Independent review found no pool routing or shutdown-order issues. Agent checklist: `todo-scanner-api-pool.md`.
+
+
+## Candle audit numeric precision (2026-09-20)
+
+- [x] Identify a production false gap from provider/storage numeric representation.
+- [x] Align comparisons with canonical persistence and transport precision.
+- [x] Verify repeated audits stay healthy while real small price/volume changes remain detectable.
+- [x] Run PostgreSQL and Playwright/CDP quality checks, build, and lint.
+- [ ] Commit, push, merge after checks, deploy, and clean task artifacts.
+
+### Review
+
+- Production scanner pool isolation passed six consecutive health probes in 4–8 ms under live background load. Bounded discovery committed over 37,000 jobs and candle audits began completing, including a healthy stock daily audit.
+- Live bond audits exposed strict numeric comparison of stored `4.85599994659424` with provider `4.855999946594238`, repeatedly treating representational rounding as a revised candle.
+- Fix: request `extra_float_digits=3` only within the existing serializable audit transaction. No tolerance, data rewrite, or global/session setting change. All three new regressions failed on old code and passed with the fix: unchanged stored bytes, a tiny real price correction, and a tiny volume mismatch protected by stronger provenance.
+- Verification: all 40 data-quality tests passed against three isolated PostgreSQL databases with zero skips. Playwright/CDP verified issue recovery with zero runtime exceptions or failed requests; service build and scoped ESLint passed. Agent checklist: `todo-candle-audit-precision.md`.
+
+- [x] Pace productive discovery batches to leave database capacity for foreground candle reads.
+- The live rollout passed scanner readiness but later failed confirmed stock-candle reads with HTTP 502. Retained market-data logs show connection-pool acquisition timeouts; exact candle probes recovered after rollback stopped the auditor. No provider-rate-limit evidence was found. Discovery pacing now contains startup write pressure with a pause of at least five seconds or four times the previous batch's elapsed database work.
+- Full quality verification passed all 44 tests with all three PostgreSQL databases and Playwright/CDP enabled, with zero failures or skips. The four added pacing tests cover committed-batch ordering, zero-insert pages, pause duration, and prompt cancellation without false recovery. Service build, source ESLint, and independent review passed; test files are outside the repository's typed ESLint project configuration. Pacing is per process, with no unsafe maintenance-lease renewal. Agent checklist: `todo-discovery-pacing.md`.
 ## Data-quality architecture review remediation (2026-09-21)
 
 - [x] Review #468/#469 against the reported scanner symptom; publish `docs/reviews/2026-09-20-data-quality-architecture.md`.

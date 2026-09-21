@@ -36,6 +36,10 @@ export const auditDelayMs = (
   return config.recheckMs;
 };
 
+/** Spend at least 80% of productive discovery time between database batches. */
+export const discoveryPauseMs = (databaseElapsedMs: number): number =>
+  Math.max(5_000, Math.ceil(databaseElapsedMs * 4));
+
 export class QualityWorker {
   private readonly controller = new AbortController();
   private readonly tasks: Promise<void>[] = [];
@@ -69,6 +73,10 @@ export class QualityWorker {
         this.config.intervals,
         this.config.catalogueIntervals,
         this.controller.signal,
+        (databaseElapsedMs) =>
+          delay(discoveryPauseMs(databaseElapsedMs), undefined, {
+            signal: this.controller.signal,
+          }),
       );
       const retired = await retireUnseededAuditJobs(this.db, this.config.catalogueIntervals);
       if (added > 0 || retired > 0)

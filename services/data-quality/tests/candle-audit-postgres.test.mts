@@ -73,6 +73,11 @@ test(
       max: 4,
       options: '-c statement_timeout=5000',
     });
+    const roundedOutputDb = new pg.Pool({
+      connectionString: databaseUrl,
+      max: 1,
+      options: '-c extra_float_digits=0 -c statement_timeout=5000',
+    });
     let ownsFixture = false;
     try {
       const existing = await db.query(
@@ -283,7 +288,108 @@ test(
           assert.equal((await stored())[0].source_provider, 'alpaca_sip');
         },
       );
+
+      const auditPrecision = async (provider: SourcedCandle) => {
+        const window = planCandleAuditWindow(job, now);
+        return auditCandleSeries(
+          roundedOutputDb,
+          job,
+          { now, timeoutMs: 1000 },
+          {
+            ...defaultCandleAuditIo,
+            fetch: async () => ({
+              candles: [provider],
+              provider: 'yahoo',
+              providers: ['yahoo'],
+              degraded: false,
+              coverageStart: window.start,
+              coverageEnd: window.end,
+            }),
+            recordCoverage: undefined,
+          },
+        );
+      };
+
+      await context.test(
+        'reduced float text output does not turn unchanged stored bytes into a defect',
+        async () => {
+          await reset();
+          const provider = candle(now - 60 * minute, 4.855999946594238);
+          await upsertCandlesDetailed(roundedOutputDb, job.venue, job.symbol, job.interval, [
+            provider,
+          ]);
+          const before =
+            await roundedOutputDb.query(`select close, current_setting('extra_float_digits') as setting,
+          encode(float8send(close),'hex') as bytes from public.market_candles`);
+          assert.equal(before.rows[0].setting, '0');
+          assert.equal(before.rows[0].close, 4.85599994659424);
+          assert.notEqual(before.rows[0].close, provider.close);
+          assert.equal(before.rows[0].bytes, '40136c8b40000000');
+          const result = await auditPrecision(provider);
+          assert.equal(result.status, 'healthy');
+          assert.equal(result.changed, 0);
+          assert.equal(result.remaining, 0);
+          assert.equal(result.details.revised, 0);
+          assert.equal(result.details.latestStoredClose, provider.close);
+          const after = await roundedOutputDb.query(
+            "select current_setting('extra_float_digits') as setting",
+          );
+          assert.equal(
+            after.rows[0].setting,
+            '0',
+            'precision applies only to the audit transaction',
+          );
+        },
+      );
+
+      await context.test(
+        'an actual tiny price correction is still detected, repaired, and verified exactly',
+        async () => {
+          await reset();
+          const previous = {
+            ...candle(now - 60 * minute),
+            open: 1e-10,
+            high: 1.1e-10,
+            low: 0.9e-10,
+            close: 1e-10,
+          };
+          const provider = { ...previous, close: 1.0000000000000002e-10 };
+          assert.notEqual(provider.close, previous.close);
+          await upsertCandlesDetailed(roundedOutputDb, job.venue, job.symbol, job.interval, [
+            previous,
+          ]);
+          const result = await auditPrecision(provider);
+          assert.equal(result.status, 'repaired');
+          assert.equal(result.changed, 1);
+          assert.equal(result.remaining, 0);
+          assert.equal(result.details.revised, 1);
+          assert.equal(result.details.latestStoredClose, provider.close);
+        },
+      );
+
+      await context.test(
+        'a genuine tiny volume discrepancy remains unresolved when stronger provenance rejects it',
+        async () => {
+          await reset();
+          const provider = { ...candle(now - 60 * minute), volume: 1e-10 };
+          const previous = {
+            ...provider,
+            volume: 1.0000000000000002e-10,
+            sourceProvider: 'alpaca_sip' as const,
+          };
+          assert.notEqual(provider.volume, previous.volume);
+          await upsertCandlesDetailed(roundedOutputDb, job.venue, job.symbol, job.interval, [
+            previous,
+          ]);
+          const result = await auditPrecision(provider);
+          assert.equal(result.status, 'unresolved');
+          assert.equal(result.changed, 0);
+          assert.equal(result.remaining, 1);
+          assert.equal(result.details.revised, 1);
+        },
+      );
     } finally {
+      await roundedOutputDb.end();
       if (ownsFixture) {
         await db.query(`drop table if exists public.data_quality_jobs, public.data_quality_issues,
         public.data_quality_events, public.data_quality_leases, public.data_quality_github_issues,

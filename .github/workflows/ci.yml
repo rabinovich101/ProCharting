@@ -246,6 +246,7 @@ jobs:
       SCANNER_QUEUE_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_queue_test
       SCANNER_EXTREMES_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_extremes_test
       SCANNER_SNR_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_snr_test
+      SCANNER_API_POOL_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_api_pool_test
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -275,7 +276,7 @@ jobs:
           docker exec "${{ job.services.postgres.id }}" \
             psql -U postgres -c "create role $role nologin"
         done
-        for database in scanner_trendline_test scanner_queue_test scanner_extremes_test scanner_snr_test; do
+          for database in scanner_trendline_test scanner_queue_test scanner_extremes_test scanner_snr_test scanner_api_pool_test; do
           docker exec "${{ job.services.postgres.id }}" \
             psql -U postgres -c "create database $database"
         done
