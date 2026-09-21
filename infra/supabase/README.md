@@ -38,6 +38,28 @@ Do not commit `infra/supabase/runtime` or any generated `.env` file.
 
 ## Operate
 
+The candle lake, scanner, and data-quality workers share PostgreSQL. On the production
+database's rotational disk, uncompressed full-page WAL and frequent checkpoints caused
+roughly one-second writes and scanner timeouts. The instance configuration is kept
+separate from schema migrations:
+
+```sh
+docker exec -i supabase-db psql -X -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+  < infra/supabase/scripts/market-data-wal.sql
+```
+
+Use the existing cluster administrator: Supabase's `postgres` application role
+does not have `ALTER SYSTEM` permission. This enables WAL compression, spreads
+checkpoints over 90% of a 15-minute interval,
+and sets the WAL size targets to 256 MB–2 GB. It reloads configuration without a
+database restart; `fsync` and `full_page_writes` remain enabled. PostgreSQL persists
+the settings in its existing data volume's `postgresql.auto.conf`. Verify the effective
+values in a new connection through `pg_settings`, including `pending_restart = false`.
+The previous production values were `wal_compression=off`, `checkpoint_timeout=5min`,
+`checkpoint_completion_target=0.5`, `max_wal_size=1GB`, and `min_wal_size=80MB`.
+To roll back, restore those values with `ALTER SYSTEM SET` and call `pg_reload_conf()`.
+The disposable PostgreSQL regression is `scripts/tests/market-data-wal.test.sh`.
+
 ```sh
 sh infra/supabase/scripts/supabase.sh start
 sh infra/supabase/scripts/supabase.sh status

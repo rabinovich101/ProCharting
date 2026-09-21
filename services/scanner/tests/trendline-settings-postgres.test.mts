@@ -3,7 +3,10 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import pg from 'pg';
 
-import { normalizeAutomaticTrendLineOptions } from '../../../packages/scanner-core/src/index.ts';
+import {
+  normalizeAutomaticTrendLineOptions,
+  SCANNER_ALGO_VERSION,
+} from '../../../packages/scanner-core/src/index.ts';
 import {
   claimTrendlineSweep,
   clearTrendlineSettingsCache,
@@ -51,9 +54,15 @@ test('PostgreSQL keeps the trend-line registry bounded and reports new sets exac
     await db.query(`create table public.scanner_metrics (
       venue text not null, symbol text not null, interval text not null,
       values jsonb not null default '{}'::jsonb,
+      algo_version text not null default '${SCANNER_ALGO_VERSION}',
+      source_revision bigint not null default 0,
       primary key (venue, symbol, interval)
     )`);
 
+    await db.query(`create table public.market_series_revisions (
+      venue text not null, symbol text not null, interval text not null,
+      revision bigint not null, primary key (venue, symbol, interval)
+    )`);
     const settings = { maxSets: 2, idleTtlMs: 7 * 24 * 3_600_000 };
     clearTrendlineSettingsCache();
 
@@ -154,7 +163,7 @@ test('PostgreSQL keeps the trend-line registry bounded and reports new sets exac
       `insert into public.scanner_refresh_queue (venue, symbol, interval, enqueued_at)
        values ('stocks','AAPL','1d', timestamptz '2020-01-01')`,
     );
-    assert.equal(await enqueueTrendlineSweep(db, 'stocks', '1d'), 1, 'AAPL was already queued');
+    assert.equal(await enqueueTrendlineSweep(db, 'stocks', '1d', ['']), 1, 'AAPL was already queued');
     const queued = await db.query(
       `select symbol, enqueued_at from public.scanner_refresh_queue where interval = '1d' order by symbol`,
     );
@@ -173,10 +182,14 @@ test('PostgreSQL keeps the trend-line registry bounded and reports new sets exac
     // it -- and that series would never gain the new set's values.
     await db.query(
       `update public.scanner_refresh_queue
-          set locked_until = now() + interval '2 minutes'
+          set locked_until = now() + interval '2 minutes', attempts = 4, last_error = 'older failure'
         where interval = '1d' and symbol = 'AAPL'`,
     );
-    assert.equal(await enqueueTrendlineSweep(db, 'stocks', '1d'), 1, 'only the held row moves');
+    const lease = (await db.query(
+      `select locked_until, attempts, last_error from public.scanner_refresh_queue
+       where interval = '1d' and symbol = 'AAPL'`,
+    )).rows[0];
+    assert.equal(await enqueueTrendlineSweep(db, 'stocks', '1d', ['']), 1, 'only the held row moves');
     const held = await db.query(
       `select enqueued_at from public.scanner_refresh_queue
         where interval = '1d' and symbol = 'AAPL'`,
@@ -186,6 +199,15 @@ test('PostgreSQL keeps the trend-line registry bounded and reports new sets exac
       2020,
       'a held row keeping its stamp lets its own completion delete this request',
     );
+    assert.deepEqual(
+      (await db.query(
+        `select locked_until, attempts, last_error from public.scanner_refresh_queue
+         where interval = '1d' and symbol = 'AAPL'`,
+      )).rows[0],
+      lease,
+      'a sweep preserves the active lease and retry state',
+    );
+
     // What each registered set has actually reached in the snapshot. This is the number that
     // separates "the sweep is still draining" from "this filter will match nobody forever", and
     // before it existed the only way to tell them apart was for somebody to notice an empty screen.
@@ -203,6 +225,47 @@ test('PostgreSQL keeps the trend-line registry bounded and reports new sets exac
     assert.equal(defaults.readable, true);
     assert.equal(defaults.symbols, 2, 'AAPL and MSFT both hold a 1d snapshot row');
     assert.equal(defaults.missing, 1, 'MSFT carries no ready marker for this set');
+
+    await db.query('delete from public.scanner_refresh_queue');
+    assert.equal(await enqueueTrendlineSweep(db, 'stocks', '1d', ['']), 1);
+    assert.deepEqual(
+      (await db.query('select symbol from public.scanner_refresh_queue')).rows,
+      [{ symbol: 'MSFT' }],
+      'a retry does not reinsert AAPL after its marker was completed',
+    );
+    await db.query(`update public.scanner_metrics set values = '{"ATLOK": 1}'::jsonb
+      where interval = '1d' and symbol = 'MSFT'`);
+    await db.query('delete from public.scanner_refresh_queue');
+    assert.equal(
+      await enqueueTrendlineSweep(db, 'stocks', '1d', ['']),
+      0,
+      'ready snapshots with no line are complete, so repeated sweeps write no queue rows',
+    );
+
+    const customSignature = '@8:15000:3:3:0.4:0:15000';
+    await db.query(
+      `update public.scanner_metrics set values = values || jsonb_build_object($1::text, 1)
+       where interval = '1d' and symbol = 'AAPL'`,
+      [`ATLOK${customSignature}`],
+    );
+    assert.equal(await enqueueTrendlineSweep(db, 'stocks', '1d', ['', customSignature]), 1);
+    assert.deepEqual(
+      (await db.query('select symbol from public.scanner_refresh_queue')).rows,
+      [{ symbol: 'MSFT' }],
+      'only a missing claimed geometry is queued when several settings were requested',
+    );
+
+    await db.query('delete from public.scanner_refresh_queue');
+    await db.query(`insert into public.market_series_revisions
+      values ('stocks', 'AAPL', '1d', 1)`);
+    await db.query(`update public.scanner_metrics set algo_version = 'older-algorithm'
+      where interval = '1d' and symbol = 'MSFT'`);
+    assert.equal(await enqueueTrendlineSweep(db, 'stocks', '1d', ['']), 2);
+    assert.deepEqual(
+      (await db.query('select symbol from public.scanner_refresh_queue order by symbol')).rows,
+      [{ symbol: 'AAPL' }, { symbol: 'MSFT' }],
+      'a ready marker does not suppress source-revision or algorithm repairs',
+    );
 
     // A row whose stored settings no longer derive its signature names no keys at all, so counting
     // it against the keys it claims would invent a number. It is reported as unreadable instead.

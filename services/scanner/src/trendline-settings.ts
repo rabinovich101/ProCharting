@@ -3,6 +3,7 @@ import {
   parseScannerTrendlineOptions,
   scannerTrendlineOptionsSuffix,
   scannerTrendlineReadyColumn,
+  SCANNER_ALGO_VERSION,
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
   type AutomaticTrendLineOptions,
 } from '../../../packages/scanner-core/src/index.ts';
@@ -105,7 +106,7 @@ export const loadTrendlineSettingSets = async (
 };
 
 /**
- * Re-queues every series of one interval, so a newly registered set is computed for all of them.
+ * Queues series still missing a claimed settings set or holding an outdated snapshot.
  *
  * Driven from `scanner_metrics` rather than the candle lake: it already holds exactly one row per
  * series the scanner can answer for, and a series the lake has but the snapshot does not is
@@ -124,15 +125,26 @@ export const enqueueTrendlineSweep = async (
   db: DbQueryExecutor,
   venue: Venue,
   interval: Interval,
+  signatures: readonly string[],
 ): Promise<number> => {
+  if (signatures.length === 0) return 0;
+  const readyColumn = scannerTrendlineReadyColumn(SCANNER_DEFAULT_INDICATOR_TIMEFRAME);
   const result = await db.query(
     `insert into public.scanner_refresh_queue as queue (venue, symbol, interval)
-     select venue, symbol, interval
-       from public.scanner_metrics
-      where venue = $1 and interval = $2
+     select metrics.venue, metrics.symbol, metrics.interval from public.scanner_metrics metrics
+     left join public.market_series_revisions source
+       on source.venue = metrics.venue and source.symbol = metrics.symbol
+       and source.interval = metrics.interval
+     where metrics.venue = $1 and metrics.interval = $2
+       and (metrics.algo_version <> $4
+         or metrics.source_revision < coalesce(source.revision, 0)
+         or exists (
+           select 1 from unnest($3::text[]) requested(marker)
+           where metrics.values ->> requested.marker is distinct from '1'
+         ))
      on conflict (venue, symbol, interval) do update set enqueued_at = clock_timestamp()
       where queue.locked_until > now()`,
-    [venue, interval],
+    [venue, interval, signatures.map((signature) => `${readyColumn}${signature}`), SCANNER_ALGO_VERSION],
   );
   return result.rowCount ?? 0;
 };

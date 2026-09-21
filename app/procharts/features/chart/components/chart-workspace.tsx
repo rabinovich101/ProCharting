@@ -9296,7 +9296,7 @@ function ChartWorkspaceContent() {
       nextCandles: readonly Candle[],
       reset: boolean,
     ) => {
-      if (reset || nextCandles.length === 0) {
+      if (reset || pane.candles.length === 0 || nextCandles.length === 0) {
         return createResetViewRange(nextCandles.length, paneIndex);
       }
 
@@ -9785,7 +9785,13 @@ function ChartWorkspaceContent() {
             bars,
             { maximumLength: MAX_CANDLE_SERIES_LENGTH },
           ).candles;
-          return;
+          if (bars.length > 0) {
+            // A slower opening request must not replace a newer streamed tail.
+            // The repair still reconciles history and grants feed authority.
+            candleSeriesAuthorityTracker.advance(
+              paneCandleSeriesKey(repair.paneSymbol, repair.subscription.timeframe),
+            );
+          }
         }
       }
       if (bars.length === 0 && authoritativeReplaceFrom === null) return;
@@ -9886,6 +9892,8 @@ function ChartWorkspaceContent() {
             candlesConfirmed: nextCandlesConfirmed,
             confirmedThrough: nextConfirmedThrough,
             feedStatus: nextFeedStatus,
+            loading: nextCandles.length === 0 ? pane.loading : false,
+            error: nextCandles.length === 0 ? pane.error : null,
             viewRange: getStockNextViewRange(pane, paneIndex, nextCandles, false),
           };
         });

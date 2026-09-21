@@ -3,6 +3,7 @@ import { beforeEach, test } from 'node:test';
 
 import {
   AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
+  SCANNER_ALGO_VERSION,
   normalizeAutomaticTrendLineOptions,
 } from '../../../packages/scanner-core/src/index.ts';
 import {
@@ -260,7 +261,7 @@ test('registry reads are cached, and a registration publishes immediately', asyn
 
 test('the sweep re-queues one interval from the snapshot, and outlives a worker lease', async () => {
   const recorded = recorder();
-  const queued = await enqueueTrendlineSweep(fakeDb(recorded), 'stocks', '1d');
+  const queued = await enqueueTrendlineSweep(fakeDb(recorded), 'stocks', '1d', ['']);
   assert.equal(queued, 3);
   const [[text, params]] = recorded.sql;
   assert.match(text, /insert into public\.scanner_refresh_queue/);
@@ -270,5 +271,11 @@ test('the sweep re-queues one interval from the snapshot, and outlives a worker 
   // recomputed after the lease instead of silently never gaining the new set's values.
   assert.match(text, /do update set enqueued_at = clock_timestamp\(\)/);
   assert.match(text, /where queue\.locked_until > now\(\)/);
-  assert.deepEqual(params, ['stocks', '1d']);
+  assert.deepEqual(params, ['stocks', '1d', ['ATLOK'], SCANNER_ALGO_VERSION]);
+});
+
+test('a sweep with no claimed settings writes nothing', async () => {
+  const recorded = recorder();
+  assert.equal(await enqueueTrendlineSweep(fakeDb(recorded), 'stocks', '1d', []), 0);
+  assert.deepEqual(recorded.sql, []);
 });
