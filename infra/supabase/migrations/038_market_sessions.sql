@@ -24,12 +24,30 @@ create table if not exists public.market_sessions (
 create index if not exists market_sessions_recent_idx
   on public.market_sessions (venue, interval, time desc);
 
--- Every existing index on market_candles leads with (venue, symbol) or (symbol): the primary key,
--- 024's calendar-period unique index, and 030's adjustment-epoch index. The census asks a question
--- none of them can answer — every symbol at one venue and interval — so without this it reads the
--- whole lake sequentially, which at 3.4 GB is about nineteen seconds a call.
-create index concurrently if not exists market_candles_venue_interval_time_idx
-  on public.market_candles (venue, interval, time desc);
+-- The census needs an index leading with (venue, interval); every existing one on market_candles
+-- leads with (venue, symbol) or (symbol). Building it is NOT done here, and deliberately.
+--
+-- `create index concurrently` on a 3.4 GB table takes longer than a deploy job's remaining budget,
+-- and when the job cancels it, PostgreSQL leaves an INVALID index behind. `if not exists` then
+-- matches that name on every later run and reports "already exists, skipping" followed by
+-- "CREATE INDEX" — so the deploy goes green while the planner ignores the index forever and the
+-- census silently reads the whole lake. A slow deploy is recoverable; that is not.
+--
+-- So: drop an invalid leftover to free the name, and leave building it to an operator with no job
+-- timeout over their head. `docs/runbooks/data-quality.md` has the command, and the census refuses
+-- to run until the index is valid rather than quietly falling back to a sequential scan.
+do $$
+begin
+  if exists (
+    select 1 from pg_index idx
+    join pg_class cls on cls.oid = idx.indexrelid
+    where cls.relname = 'market_candles_venue_interval_time_idx' and not idx.indisvalid
+  ) then
+    -- Dropping an invalid index is catalog work, not a rebuild: it holds its lock momentarily.
+    execute 'drop index if exists public.market_candles_venue_interval_time_idx';
+    raise notice 'dropped an invalid market_candles_venue_interval_time_idx; rebuild it out of band';
+  end if;
+end $$;
 
 alter table public.market_sessions enable row level security;
 revoke all on public.market_sessions from public, anon, authenticated;

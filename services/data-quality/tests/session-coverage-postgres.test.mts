@@ -3,7 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import pg from 'pg';
 import {
+  CENSUS_INDEX,
   countSessionTimes,
+  hasCensusIndex,
   deferUnsuspectedSeries,
   MIN_SESSIONS_TO_DEFER,
   prioritizeGapCandidates,
@@ -25,11 +27,39 @@ const SESSIONS = [1_000, 2_000, 3_000, 4_000, 5_000];
  * test honest about what production executes instead of quietly dropping the concurrency.
  */
 const applyMigration = async (db: pg.Client, sql: string): Promise<void> => {
-  // Comments are stripped before splitting: a semicolon inside one is not a statement boundary.
-  for (const statement of sql.replace(/--[^\n]*/g, '').split(';')) {
-    if (statement.trim() === '') continue;
-    await db.query(statement);
+  // psql splits on statement boundaries; one query carrying the whole file is an implicit
+  // transaction block, which some statements refuse to run inside. Comments are stripped first
+  // because a semicolon inside one is not a boundary, and dollar-quoted bodies are skipped whole
+  // because every semicolon inside a `do $$ ... $$` block belongs to the block.
+  const withoutComments = sql.replace(/--[^\n]*/g, '');
+  const statements: string[] = [];
+  let current = '';
+  let tag: string | null = null;
+  for (let i = 0; i < withoutComments.length; i += 1) {
+    const dollar = tag === null && withoutComments.startsWith('$', i)
+      ? /^\$[A-Za-z_]*\$/.exec(withoutComments.slice(i))
+      : null;
+    if (dollar) {
+      tag = dollar[0];
+      current += tag;
+      i += tag.length - 1;
+      continue;
+    }
+    if (tag !== null && withoutComments.startsWith(tag, i)) {
+      current += tag;
+      i += tag.length - 1;
+      tag = null;
+      continue;
+    }
+    if (tag === null && withoutComments[i] === ';') {
+      if (current.trim()) statements.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += withoutComments[i];
   }
+  if (current.trim()) statements.push(current.trim());
+  for (const statement of statements) await db.query(statement);
 };
 
 const fixture = async (db: pg.Client): Promise<void> => {
@@ -475,6 +505,62 @@ test(
         await countSessionTimes(db as never, 'stocks', '1d', { since: 6_000 }),
         0,
         'a census that no longer reaches the window authorises nothing',
+      );
+    } finally {
+      await db.query(`drop table if exists public.market_sessions, public.market_candles,
+        public.market_ingestion_state, public.data_quality_jobs cascade`);
+      await db.end();
+    }
+  },
+);
+
+test(
+  'PostgreSQL an interrupted index build must not read as a usable census index',
+  { skip: !databaseUrl },
+  async () => {
+    const db = new pg.Client({ connectionString: databaseUrl });
+    await db.connect();
+    const migration = await readFile(
+      new URL('../../../infra/supabase/migrations/038_market_sessions.sql', import.meta.url),
+      'utf8',
+    );
+    try {
+      await fixture(db);
+      assert.equal(await hasCensusIndex(db as never), false, 'absent index is not usable');
+
+      // Exactly what a deploy cancelled mid-build leaves behind. Building it for real and then
+      // forcing indisvalid false reproduces that catalogue state without racing a real build.
+      await db.query(
+        `create index ${CENSUS_INDEX} on public.market_candles (venue, interval, time desc)`,
+      );
+      assert.equal(await hasCensusIndex(db as never), true, 'a completed build is usable');
+
+      await db.query(
+        `update pg_index set indisvalid = false
+         where indexrelid = (select oid from pg_class where relname = $1)`,
+        [CENSUS_INDEX],
+      );
+      assert.equal(
+        await hasCensusIndex(db as never),
+        false,
+        'an invalid index occupies the name but the planner ignores it, so it is not usable',
+      );
+
+      // The migration has to free the name, or `if not exists` skips it on every later deploy and
+      // the census never gets its index back.
+      await applyMigration(db, migration);
+      const left = await db.query('select 1 from pg_class where relname = $1', [CENSUS_INDEX]);
+      assert.equal(left.rowCount, 0, 'the migration drops an invalid leftover');
+
+      // A valid index must survive the same migration untouched.
+      await db.query(
+        `create index ${CENSUS_INDEX} on public.market_candles (venue, interval, time desc)`,
+      );
+      await applyMigration(db, migration);
+      assert.equal(
+        await hasCensusIndex(db as never),
+        true,
+        'a valid index is never dropped by the cleanup',
       );
     } finally {
       await db.query(`drop table if exists public.market_sessions, public.market_candles,
