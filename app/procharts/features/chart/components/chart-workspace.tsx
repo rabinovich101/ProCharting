@@ -228,6 +228,13 @@ import {
 } from '@/features/chart/lib/bar-density';
 import { getIndicatorsWarmupBars } from '@/features/chart/lib/indicator-warmup';
 import {
+  canRequestHistoryBackfill,
+  failHistoryBackfillPage,
+  markHistoryBackfillLoading,
+  resolveHistoryBackfillPage,
+  type HistoryBackfillState,
+} from '@/features/chart/lib/history-backfill';
+import {
   createSeriesRepairRegistry,
   type SeriesRepairRegistry,
 } from '@/features/chart/lib/series-repair-registry';
@@ -3073,7 +3080,7 @@ function ChartWorkspaceContent() {
    */
   const shouldFollowLatestCandle = (viewRange: ViewRange, candleCount: number) =>
     !replayActiveRef.current && isLatestCandleVisible(viewRange, candleCount);
-  const historyBackfillRef = useRef<Map<string, { loading: boolean; exhausted: boolean }>>(new Map());
+  const historyBackfillRef = useRef<Map<string, HistoryBackfillState>>(new Map());
   const paneCandleLoadsRef = useRef<Map<number, PaneCandleLoad>>(new Map());
   const paneCandleLoadGenerationRef = useRef(0);
   /**
@@ -8465,10 +8472,19 @@ function ChartWorkspaceContent() {
 
       const backfillKey = `${pane.symbol}|${pane.timeframe}`;
       const backfillState = historyBackfillRef.current.get(backfillKey);
-      if (backfillState?.loading || backfillState?.exhausted) return;
+      if (!canRequestHistoryBackfill(backfillState, Date.now())) return;
 
       const firstCandleTime = pane.candles[0]!.time;
-      historyBackfillRef.current.set(backfillKey, { loading: true, exhausted: false });
+      historyBackfillRef.current.set(backfillKey, markHistoryBackfillLoading(backfillState));
+
+      // A symbol switch, a refresh or a repair drops this key to hand the series a clean
+      // slate. A page still in flight when that happens must not resurrect the entry --
+      // its failure count belongs to the run that was just abandoned, and writing it back
+      // would carry an exhaustion verdict onto a series the user just reset.
+      const commitBackfillState = (next: HistoryBackfillState) => {
+        if (!historyBackfillRef.current.has(backfillKey)) return;
+        historyBackfillRef.current.set(backfillKey, next);
+      };
 
       const loadOlderCandles = async () => {
         try {
@@ -8487,7 +8503,9 @@ function ChartWorkspaceContent() {
           const olderCandles = batch.candles.filter(
             (candle) => candle.time < firstCandleTime,
           );
-          historyBackfillRef.current.set(backfillKey, { loading: false, exhausted: olderCandles.length === 0 });
+          commitBackfillState(
+            resolveHistoryBackfillPage(backfillState, olderCandles.length, Date.now()),
+          );
           if (olderCandles.length === 0) return;
 
           setChartPanes((current) =>
@@ -8520,8 +8538,9 @@ function ChartWorkspaceContent() {
             })
           );
         } catch {
-          // Leave the key retryable so the next pan/zoom can attempt the fetch again.
-          historyBackfillRef.current.set(backfillKey, { loading: false, exhausted: false });
+          // Leave the key retryable so the next pan/zoom can attempt the fetch again, but
+          // behind a growing floor rather than immediately.
+          commitBackfillState(failHistoryBackfillPage(backfillState, Date.now()));
         }
       };
 

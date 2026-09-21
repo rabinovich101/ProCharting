@@ -11180,3 +11180,113 @@ Four lenses attacked the first cut and found one fatal defect and three majors. 
 - The test runs `/coverage` against a pool that refuses a second concurrent lease. It fails on the old code with `pool exhausted: 2 concurrent connections requested, capacity is 1`, and passes on the new.
 - Not changed, reported instead: `/symbols` still runs two reads under `Promise.all`, which exactly equals the API pool, so one request is fine and two concurrent ones have no headroom. Not the proven failure and its queries are short, so it is left alone rather than widened into this fix.
 - Verification: scanner 257/257, data-quality 55/55, both typecheck. Lint on the changed file is clean; the 25 pre-existing problems elsewhere are identical on `origin/main`.
+
+## Candle history loading — performance review (2026-09-21)
+
+- [x] Reproduce the reported slowness from the screen recording (HON 1D zoom-out) and measure it.
+- [x] Measure `/api/stocks` historical page latency, cold vs warm, isolated vs concurrent.
+- [x] Audit the server cold-fill path, the client paging/clamp path, caching, and render cost.
+- [x] Write the design review at `docs/reviews/candle-loading-performance.md`.
+
+### Review
+
+Analysis only — **no code changed**.
+
+- The dominant cost is not in the chart. A historical page the lake already holds answers in
+  0.18–0.31 s; the same page when the lake lacks the rows takes 11.5–12.8 s, or 502s at a
+  hard ceiling. Measured ~70x.
+- The 14.17 s ceiling is `LAKE_TIMEOUT_MS = 14_000` (`app/procharts/lib/market-data.ts:8`),
+  unset in deploy config, with no competing upstream timeout in Caddy.
+- Worst finding: when that deadline fires, `createDisconnectSignal`
+  (`services/market-data/src/server.ts:117`) can abort the lake's in-flight fill before
+  `upsertCandles` runs, so the work is discarded and the next request is equally cold. Two
+  regimes observed: HON recovered (502, 502, then 200 in 0.17 s), while PNR, DOV, CAT, MMM
+  and ETN 502'd repeatedly — for those, deep history was unreachable through the chart for
+  as long as I observed it. Which gap shapes fall into which regime is not established.
+- Architectural mismatch: the chart request path does synchronously, on the critical path,
+  the work `services/data-quality` exists to do out of band — and never hands off.
+  `prioritizeActiveSeries` (`services/data-quality/src/db.ts:155`) filters `job.mode='tail'`,
+  so a live chart waiting on 2022 never promotes the history lane.
+- Client side is a ratchet, not a flat page constant: every zoom path clamps
+  `candlesPerView` to `N + max(120, N/4)`, so max zoom-out from the 300-bar load is ~1.8x.
+  Page size and clamp are one problem; fixing either alone is worth ~3x, both ~14x.
+- Corrected two of my own initial claims under adversarial verification: the 120-bar page
+  constant is not independently "dominant", and indicator recompute on prepend is ~0.5% of
+  a cold page, not a cause.
+- ~24.5 s of the 34.5 s recording is the chart frozen against the zoom-out wall. Blank-region
+  widths (383/306/257 px) match the clamp formula's predictions for N = 300/420/~540 to
+  within ~7%, which is what ties the stalls to the ratchet rather than to paint cost.
+- Method: 5-10 fps frame analysis of the recording (blank-left width per frame), direct
+  latency probes, and a 35-agent source audit where every finding was checked by an
+  independent agent prompted to refute it. 16 of 31 findings survived; 15 were refuted.
+- Probes were issued against production and were themselves load-generating — six
+  concurrent cold fills pushed a warm page from 0.18 s to 4.1 s. Ratios and failure modes
+  are the durable findings; absolute milliseconds are indicative.
+
+## Candle history retry storm and premature exhaustion (C2/C3) — fix (2026-09-21)
+
+- [x] Extract the history-backfill retry policy out of `chart-workspace.tsx` into a testable module.
+- [x] Floor the retry after a failed or empty page, growing per consecutive failure.
+- [x] Stop calling a single empty page proof of end-of-data.
+- [x] Do not resurrect a backfill key that was reset while its page was in flight.
+- [x] Unit tests + mutation pass; Playwright proof that each assertion fails without the fix.
+
+### Review
+
+Two of the 14 findings from `docs/reviews/candle-loading-performance.md`. Server findings
+(S1-S6) and the page-size/clamp pair (R3+R5) are untouched and still open.
+
+- **C2.** The `catch` set `{loading:false, exhausted:false}` with no delay, and the paging
+  effect re-arms on every `chartPanes` change — which the quote poll and the cursor both
+  produce continuously. Measured against the unfixed build: retries at **943ms** intervals,
+  not growing. Against `/api/stocks` each of those is a request that can hold for the full
+  14s client timeout before failing.
+- **C3.** `exhausted` was set on `olderCandles.length === 0` and is never cleared for the
+  session. A historical page is answered from the lake alone, so a window that has not been
+  backfilled yet returns zero rows — indistinguishable from a real feed edge. Measured
+  against the unfixed build: **one** empty page ended history for the session. Two empty
+  *answers* are now required.
+- **Caught in review of my own fix:** the first cut counted errors and empty pages on one
+  counter, so a 502 followed by one empty page still exhausted the series — which is exactly
+  the sequence prod produces today with S3 unfixed, and it contradicted the module's own
+  docstring. Split into `failures` (drives the floor, both shapes) and `emptyPages` (drives
+  exhaustion, empty answers only). An error neither increments nor resets the evidence, so
+  it can never carry a series to a verdict, and the growing floor — not the verdict — is what
+  stops a flaky series from retrying forever.
+- The policy moved to `features/chart/lib/history-backfill.ts` as pure functions. It was
+  unreachable by any test while it lived inside a 16k-line component, which is why both bugs
+  survived. 14 unit tests; nine mutations fail the suite — six on the original guards (drop
+  `exhausted` from the gate, drop the floor, reset failures on re-entry, exhaust on the first
+  empty page, linear instead of exponential floor, remove the floor cap) and three on the
+  counter split (exhaustion back on the shared counter, errors incrementing the empty count,
+  errors resetting it).
+- One soundness gap found while reviewing the diff and closed: a symbol switch deletes the
+  backfill key to hand the series a clean slate, but a page still in flight wrote its state
+  back afterwards, resurrecting the entry with a failure count from the abandoned run.
+  Writes now go through `commitBackfillState`, which drops the write if the key is gone.
+  Pre-existing, and worse before this change (one empty page was enough to resurrect an
+  exhaustion verdict).
+- **Not fixed: the blank region is still the only feedback during a stalled page (C4).** It
+  needs a canvas-side treatment and the design system's `skeleton` is CSS/DOM, so it wants a
+  `design/gallery` entry promoted to `design/DESIGN.md` first, per `docs/guidelines.md`
+  precedence. Not attempted rather than invented outside the system.
+
+### Verification
+
+- `test:history-backfill` 14/14; `test:chart-history` 6/6, `test:bar-density` 18/18,
+  `test:candle-loading` 94/94. Typecheck clean, eslint 0 errors.
+- `tests/e2e/history-backfill-retry.spec.ts` (new, 3 tests) drives the real chart in
+  Chromium with the opening load short of the pane's required depth, so paging runs without
+  a gesture, and the cursor supplies the re-renders a quote poll would. **All three fail on
+  the pre-fix component and pass on the fixed one** — gap 943ms vs the 1800ms floor, and
+  1 request vs 2 in both exhaustion tests.
+- Regression sweep: `bar-density`, `candle-startup`, `loading-states`, `candle-long-idle` —
+  21 passed, 2 failed. Both failures reproduce identically on the pre-fix baseline
+  (`bar-density` at 390px mobile; `candle-long-idle` "reload paints IndexedDB first"), so
+  they are pre-existing and out of scope.
+- Scope note: this was a targeted sweep of the chart-adjacent specs (26 e2e tests plus the
+  unit suites), not the full Playwright suite.
+- The worktree needed `app/procharts/node_modules` linked from the main checkout before
+  typecheck resolved `react`; without it tsc reports hundreds of phantom errors.
+- `.claude/skills/verify-procharting/features/chart.md` gains a `chart-history-paging`
+  sub-feature and records the two pre-existing failures so the next run diffs by name.
