@@ -14005,13 +14005,15 @@ function ChartWorkspaceContent() {
 
     const latestCandle = pane.candles[pane.candles.length - 1] ?? null;
     const hoverMousePosition = getCurrentHoverMousePosition(paneIndex);
-    const legendIndex =
-      getHoverLegendIndex(paneIndex, pane, hoverMousePosition) ?? pane.candles.length - 1;
+    const hoverIndex = getHoverLegendIndex(paneIndex, pane, hoverMousePosition);
+    const legendIndex = hoverIndex ?? pane.candles.length - 1;
     const legendCandle = legendIndex >= 0 ? pane.candles[legendIndex] ?? latestCandle : latestCandle;
     const sessionVolumeProfileRow = getSessionVolumeProfileLegendRow(
       paneIndex,
       legendCandle,
-      hoverMousePosition,
+      // Only a pointer inside the crosshair area names a price; over the axis or an oscillator
+      // pane it would name one outside the session, dropping the readout back to OHLC.
+      hoverIndex === null ? null : hoverMousePosition,
     );
     const legendChange = legendCandle ? legendCandle.close - legendCandle.open : 0;
     const legendChangePercent =

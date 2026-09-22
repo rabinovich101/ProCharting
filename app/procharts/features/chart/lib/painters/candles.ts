@@ -566,6 +566,7 @@ export const drawSessionVolumeProfile = (
     palette,
     chartArea,
     candleSpacing,
+    renderCandles,
     priceToY,
     xForIndex,
     sessionVolumeProfiles,
@@ -578,10 +579,32 @@ export const drawSessionVolumeProfile = (
   // The pane's own bars decide where a session sits; the profile decides what fills it.
   const spans = new Map<string, { startIndex: number; endIndex: number }>();
   items.forEach(({ candle, index }) => {
-    const span = spans.get(resolveSessionKey(candle.time));
+    const key = resolveSessionKey(candle.time);
+    const span = spans.get(key);
     if (span) span.endIndex = index;
-    else spans.set(resolveSessionKey(candle.time), { startIndex: index, endIndex: index });
+    else spans.set(key, { startIndex: index, endIndex: index });
   });
+
+  // A session straddling a viewport edge still anchors on its own first bar rather than on the
+  // edge, so panning neither re-anchors nor narrows its profile. Only the two edge sessions can
+  // be cut; `xForIndex` happily returns an off-plot x and `drawChart` has already clipped.
+  const firstItem = items[0]!;
+  const lastItem = items[items.length - 1]!;
+  const firstKey = resolveSessionKey(firstItem.candle.time);
+  const lastKey = resolveSessionKey(lastItem.candle.time);
+  const firstSpan = spans.get(firstKey)!;
+  const lastSpan = spans.get(lastKey)!;
+
+  for (let index = firstItem.index - 1; index >= 0; index -= 1) {
+    const candle = renderCandles[index];
+    if (!candle || resolveSessionKey(candle.time) !== firstKey) break;
+    firstSpan.startIndex = index;
+  }
+  for (let index = lastItem.index + 1; index < renderCandles.length; index += 1) {
+    const candle = renderCandles[index];
+    if (!candle || resolveSessionKey(candle.time) !== lastKey) break;
+    lastSpan.endIndex = index;
+  }
 
   const visible = sessionVolumeProfiles.filter((profile) => spans.has(profile.key));
   if (visible.length === 0) return;

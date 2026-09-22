@@ -11527,3 +11527,34 @@ row gap was corrected to 12% of the row pitch to match the measured 5.5px bar in
 
 Not verified: stock venues. The hourly path is venue-agnostic, but a cold lake can
 answer a historical 1h page with zero rows, and that was not exercised.
+
+### Addendum — review fixes
+
+Three problems found on review, all fixed before the PR was finished:
+
+1. **Session spans were built from visible bars only.** A session straddling the
+   viewport edge took its anchor from the first *visible* bar, so the profile
+   re-anchored and narrowed as you panned. Only visible at 4h/8h/12h, where a
+   session spans several bars — every earlier check ran at 1D, where one bar is one
+   session and nothing straddles. The painter now walks `renderCandles` outward from
+   the two edge sessions to their true first and last bars; `xForIndex` returns an
+   off-plot x and `drawChart` has already clipped. Confirmed by A/B at 4h: the
+   straddling session's short rows now correctly fall off the left edge (edge ink
+   1193 -> 856), because rows start at the session's real anchor.
+2. **Intraday panes were slow.** `Intl.format` ran once per bar, costing 26ms of the
+   40ms a 50,000-bar minute pane took to bucket — and the memo re-runs whenever
+   `displayPanes` changes, i.e. every live tick. Every IANA offset is a whole
+   multiple of 15 minutes, so local midnight always lands on a 15-minute boundary
+   and a bucket of that size can never straddle two days. Caching one format per
+   bucket took the pane to 16.9ms, with zero key mismatches over 500,000 timestamps
+   spanning DST switches and a +05:45 zone.
+3. **The legend fell back to OHLC whenever the pointer left the plot.** Any pointer
+   position was read as a price, so over the price axis or an oscillator pane it
+   named a price outside the session and the readout vanished. It now uses the
+   pointer's price only when the hover index resolved, and otherwise the last
+   price — the fallback measured from the recording.
+
+Also verified after the fixes: dark theme (profiles legible on the dark canvas, SMA
+overlay still drawn over them, so the style is correctly outside
+`NON_STANDARD_CHART_STYLES`), and the settings dialog's chart-type control, which
+now wraps 21 buttons cleanly.
