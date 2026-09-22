@@ -11663,13 +11663,18 @@ It does prioritise them, and that was not the problem. The write was being refus
       seeding a 2x volume and watching the close pin at a stale value. Nothing available at
       this layer orders two snapshots of a forming period, so close is not gated at all.
 - [x] Prove it. Four new cases in the PostgreSQL-backed candle harness, keyed to the
-      current calendar week at run time. Two fail against `HEAD` and pass with the change;
-      the key-move and settled-correction controls pass either way, so they are controls
-      rather than tautologies. 15/15 there, 349/0 in market-data, 34/0 in data-quality,
-      both services build.
+      current calendar week at run time. Three fail against `HEAD` and pass with the change
+      (restated open, poorer partition, and the inflated-volume latch); the key-move and
+      settled-correction controls pass either way, so they are controls rather than
+      tautologies. 15/15 there, 349/0 in market-data, 34/0 in data-quality, both services
+      build, and both CI jobs are green on PR #489.
 - [ ] Deploy and re-verify META 1W against production.
 - [ ] Follow-up PR: the cross-timeframe containment detector and the `attempts <= 3`
-      lockout (see the review below).
+      lockout (see the review below). Note the lockout is not purely cosmetic once this
+      ships: META `1w` sits at `attempts = 4` in production, so after deploy the chart is
+      correct on the first relay poll but the *auditor's* record for that series does not
+      clear until it reaches the front of the ordinary FIFO, the period rolls, or someone
+      runs the runbook's force-audit.
 
 ## Review
 
