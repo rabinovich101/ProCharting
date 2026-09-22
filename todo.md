@@ -11572,3 +11572,44 @@ Verified on real BTCUSDT data in both themes. The e2e colour constants were re-m
 off the canvas rather than computed: value-area rows land at `#59d3e3` and `#ee6f9b` over
 the light canvas, rows outside at `#8de1eb` and `#f09ebb`, which the counting tolerance
 keeps apart — so the assertions count value-area rows only.
+
+# 2026-09-22 — menu-item -unavailable promoted to the design system
+
+The Session Volume Profile work introduced an inert menu row (the chart-type row
+above 1D) and shipped it straight to app code. The canvas painter was a legitimate
+carve-out — DESIGN.md:1698 says so outright, because CSS custom properties cannot
+reach a canvas — but the menu row was not: DESIGN.md already specifies
+`menu-item -locked` as its own state, so a new sibling state belonged beside it.
+
+## Plan
+
+- [x] Draw `menu-item -unavailable` in `design/gallery/components/menus.html`
+- [x] Style it in `design/gallery/preview.css` with no new tokens
+- [x] Promote it into DESIGN.md § Menus, next to `-locked`
+- [x] Align the app to the promoted spec
+- [x] Verify in both themes and re-run the gates
+
+## Review
+
+The state is the mirror of `-locked`, and writing it down is what forced the
+distinction to be stated: locked is a door the click opens, so it keeps its hover
+surface and stays clickable. Unavailable has nothing behind it — the reason sits in
+other chart state the user must change first — so it drops the hover surface, keeps
+`cursor: default`, and carries no trailing glyph, because a lock would promise a
+sign-in that would not help. Both keep the check column at `visibility: hidden` so
+rows stay aligned, and neither uses `pointer-events: none`: the row has to stay
+focusable or a keyboard user never meets the explanation.
+
+Writing the spec also caught a real drift. The app had shipped the faded copy at 40%
+while the design system's disabled ink level — used by `-locked` and named in the
+Manage layouts entry — is 45%. That is exactly the kind of unjustified variant the
+promotion step exists to catch, so the app moved to 45% rather than the spec bending
+to the app.
+
+No new tokens. The gallery specimen renders correctly in both themes; the
+hardcoded-colour grep gate is clean on both changed stylesheets; design-token-parity,
+the app typecheck and the four Session Volume Profile Playwright cases all pass.
+
+Deliberately left alone: the other 20 chart-style menu rows and their 16px glyphs
+still have no gallery entry. They predate this work and retro-fitting them is its own
+cleanup, not this task's debt.
