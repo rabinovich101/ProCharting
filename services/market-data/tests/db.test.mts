@@ -363,6 +363,12 @@ test('weekly key movement is serialized and committed as one transaction', async
   // Close is never gated: no field here orders two snapshots of a forming period,
   // and gating it on volume latches the bar whenever a summed partition inflates it.
   assert.match(calls[4]!.text, /close = excluded\.close/);
+  // The change guard compares the merged values: a poorer snapshot that merges back
+  // to the stored bar must not become an identical UPDATE that fires every trigger.
+  assert.match(
+    calls[4]!.text,
+    /is distinct from row\(\s*excluded\.open, case when .* greatest\(existing\.high, excluded\.high\)/s,
+  );
   assert.equal(releasedWith, false);
 });
 

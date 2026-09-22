@@ -11712,3 +11712,57 @@ settled bar at the opening bell, which is the separate forming-daily-row behavio
 Blast radius: 1W and 1M across all five lake venues. Crypto is unaffected. Any symbol
 whose forming weekly or monthly open was restated by Yahoo — a routine correction — held
 a frozen bar until the period rolled.
+
+# Forming 1W/1M merge follow-ups from the PR #489 review (2026-09-23)
+
+## Ask
+
+Review PR #489, then fix what the review found.
+
+## Findings that drove this change
+
+- The upsert's change guard compared the stored row with the raw candle, not the merged
+  values. A poorer forming snapshot rewrote identical values, reported `changed: 1` and bumped
+  `market_series_revisions` (reproduced on a throwaway Postgres: revision 1 -> 2).
+- The auditor's reread required exact equality. After a merge kept the larger high or volume,
+  every repair read back as `unresolved` with `rejected = 0`, and attempts climbed toward the
+  live-chart priority cutoff. Production after the #489 deploy: META 1M `unresolved`,
+  attempts 3, stored close equal to the provider close; ~266 1M tail jobs unresolved only on
+  the forming month. Cause: Yahoo's 1mo response omits the current week's earlier sessions
+  until the weekend (META: provider 288.7M vs stored 309.3M; AAPL, NVDA the same shape).
+- ARCHITECTURE.md still said an earlier period-open key needs a non-regressive envelope and
+  that the richer row wins regardless of completion order. Both became false in #489.
+- Not fixed here (separate PR): forex under BST, European and Asian indices, and thin US
+  symbols still freeze the last 1W/1M bar. Yahoo keys periods at exchange-local midnight, the
+  lake buckets by UTC, the live row is stored alone at its quote time, and the retained
+  key-move rule refuses every later poll. USDTRY=X 1W was frozen at Monday 01:01Z's close
+  after the #489 deploy; 17 of 20 audited forex 1w/1M jobs were `unresolved` with
+  `rejected = 1`.
+
+## Checklist
+
+- [x] `db.ts`: compare the stored row against the merged high/low/volume in the change guard.
+- [x] `candle-audit.ts`: compare a forming Yahoo 1w/1M bar one-sided (stored high/volume at
+      least the provider's, low at most, open/close exact), in both the first read and the reread,
+      so a merged bar is `healthy` in tail and history mode alike.
+- [x] Postgres cases: a merge-back snapshot is not a write and does not bump the revision; the
+      auditor accepts a stored bar holding the provider's extremes. Both fail without the fix.
+- [x] Mock SQL assertion for the merged change guard.
+- [x] ARCHITECTURE.md, runbook, data-quality README, repair-period comment, feature map.
+- [ ] Off-UTC period anchors (separate PR, needs a production probe after deploy).
+
+## Review
+
+- Throwaway postgres:17: `candle-audit-postgres` 17/17. Without the fixes, the two new cases
+  fail (db-only fix: 1 fails; audit-only fix: 2 fail, since the auditor case also asserts no write).
+- market-data 349 pass / 0 fail / 1 skip; data-quality 55 pass / 0 fail / 7 skip with all three
+  Postgres URLs; operations test in Chromium with `DATA_QUALITY_BROWSER_TEST=1` passes.
+- `tsc --noEmit` clean for both services; prettier clean on every changed source file.
+- The earlier-key path (an earlier key replaces a later-keyed row outright) is left as is and
+  documented: it is the mechanism that recovers a live-quote-keyed row, which the off-UTC fix
+  will rely on.
+- Adversarial review (3 lenses, 2 skeptics each): 7 findings survived, all fixed — `before`
+  used exact equality so history-mode audits labelled a merged bar `repaired` with `changed = 0`;
+  the auditor test accepted `repaired`; ARCHITECTURE's open/close wording ignored refused
+  writes; the runbook claimed the off-UTC freeze self-heals (the next period freezes again) and
+  that a wider stored bar is always correct (not when volume was double-counted).

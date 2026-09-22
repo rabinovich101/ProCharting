@@ -480,6 +480,80 @@ test(
         },
       );
 
+      await context.test(
+        'a poorer forming snapshot that merges back to the stored bar is not a write',
+        async () => {
+          await reset();
+          await upsertCandlesDetailed(db, job.venue, job.symbol, '1w', [refreshed()]);
+          const revision = async () =>
+            (
+              await db.query(
+                `select revision from public.market_series_revisions where interval = '1w'`,
+              )
+            ).rows[0].revision;
+          const before = await revision();
+          // Same open and close, less of the period seen: the merge keeps every stored
+          // field, so the UPDATE would rewrite identical values. Postgres still fires
+          // the statement triggers for such a row, bumping the series revision (which
+          // fences concurrent audits) and re-queueing the scanner on every relay poll.
+          const result = await upsertCandlesDetailed(db, job.venue, job.symbol, '1w', [
+            weeklyBar(680.2999877929688, 745, 679.6, 742.10009765625, 30_000_000),
+          ]);
+          assert.deepEqual(result, { changed: 0, rejected: 0 });
+          assert.equal(await revision(), before);
+          assert.equal((await weeklyRow()).volume, 67_012_346);
+        },
+      );
+
+      await context.test(
+        'the auditor accepts a stored forming bar that already holds the provider extremes',
+        async () => {
+          await reset();
+          // The production shape on 2026-09-22 (seen on 1M; this is the weekly
+          // equivalent): Yahoo's forming-period response had seen less of the period,
+          // so the provider reported less volume than the merge had already stored. An
+          // exact reread called that unresolved on every attempt, climbing toward the
+          // live-chart priority cutoff. Nothing needs writing, so the audit is healthy.
+          await upsertCandlesDetailed(db, job.venue, job.symbol, '1w', [
+            weeklyBar(
+              680.2999877929688,
+              757.27001953125,
+              679.5999755859375,
+              742.10009765625,
+              134_024_692,
+            ),
+          ]);
+          const auditNow = Math.max(Date.now(), formingWeek + 3_600_000);
+          // A history cycle's first window also ends at now and holds the forming bar.
+          for (const mode of ['tail', 'history'] as const) {
+            const weeklyJob: CandleAuditJob = { ...job, interval: '1w', mode };
+            const window = planCandleAuditWindow(weeklyJob, auditNow);
+            const result = await auditCandleSeries(
+              db,
+              weeklyJob,
+              { now: auditNow, timeoutMs: 1000 },
+              {
+                ...defaultCandleAuditIo,
+                fetch: async () => ({
+                  candles: [refreshed()],
+                  provider: 'yahoo',
+                  providers: ['yahoo'],
+                  degraded: false,
+                  coverageStart: window.start,
+                  coverageEnd: window.end,
+                }),
+                recordCoverage: undefined,
+              },
+            );
+            assert.equal(result.status, 'healthy', mode);
+            assert.equal(result.remaining, 0, mode);
+            assert.equal(result.changed, 0, mode);
+            assert.equal(result.details.defectCount, 0, mode);
+          }
+          assert.equal((await weeklyRow()).volume, 134_024_692);
+        },
+      );
+
       await context.test('an inflated stored volume cannot latch the forming close', async () => {
         await reset();
         // `canonicalizePeriodCandles` sums partitions across days, so one

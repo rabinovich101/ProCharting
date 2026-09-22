@@ -305,7 +305,9 @@ const upsertCandlesWithExecutor = async (
   // refresh afterwards looks poorer. Gating close on that reproduced exactly the
   // latch this change removes (verified: close pinned at a stale value for the rest
   // of the period). A poorer partition now regresses close for one relay poll and
-  // the next one restores it; extremes and volume never regress at all.
+  // the next one restores it; extremes and volume never regress at the same key. A
+  // candle keyed earlier than the stored row replaces it outright through the
+  // stale-key delete below, because ON CONFLICT only merges an exact key.
   //
   // A settled period is replaced outright, so a withdrawn print can still be
   // corrected out of stored history.
@@ -315,6 +317,12 @@ const upsertCandlesWithExecutor = async (
              timezone('UTC', to_timestamp(excluded.time / 1000.0)))
          = date_trunc(case when $3 = '1w' then 'week' else 'month' end,
              timezone('UTC', statement_timestamp()))`;
+  const mergedHigh = `case when ${forming} then greatest(existing.high, excluded.high)
+                   else excluded.high end`;
+  const mergedLow = `case when ${forming} then least(existing.low, excluded.low)
+                  else excluded.low end`;
+  const mergedVolume = `case when ${forming} then greatest(existing.volume, excluded.volume)
+                     else excluded.volume end`;
   const upsertSql = `insert into public.market_candles as existing
        (venue, symbol, interval, time, open, high, low, close, volume, source_provider)
      select $1, $2, $3, t, o, h, l, c, v, source_provider
@@ -324,13 +332,10 @@ const upsertCandlesWithExecutor = async (
        ) as rows(t, o, h, l, c, v, source_provider)
      on conflict (venue, symbol, interval, time) do update set
        open = excluded.open,
-       high = case when ${forming} then greatest(existing.high, excluded.high)
-                   else excluded.high end,
-       low = case when ${forming} then least(existing.low, excluded.low)
-                  else excluded.low end,
+       high = ${mergedHigh},
+       low = ${mergedLow},
        close = excluded.close,
-       volume = case when ${forming} then greatest(existing.volume, excluded.volume)
-                     else excluded.volume end,
+       volume = ${mergedVolume},
        source_provider = excluded.source_provider
      where case excluded.source_provider
              when 'external' then 0
@@ -346,12 +351,15 @@ const upsertCandlesWithExecutor = async (
              when 'alpaca_sip' then 3
              else 4
            end
+       -- Compare against what the SET list would write, not the raw candle: a
+       -- poorer forming snapshot merges back to the stored values, and an UPDATE
+       -- that writes identical values still fires every revision trigger.
        and row(
              existing.open, existing.high, existing.low, existing.close,
              existing.volume, existing.source_provider
            ) is distinct from row(
-             excluded.open, excluded.high, excluded.low, excluded.close,
-             excluded.volume, excluded.source_provider
+             excluded.open, ${mergedHigh}, ${mergedLow}, excluded.close,
+             ${mergedVolume}, excluded.source_provider
            )`;
   let acceptedIndexes = times.map((_, index) => index);
   let rejected = 0;

@@ -242,9 +242,10 @@ const main = async (): Promise<void> => {
           );
           if (candles.length === 0) return false;
           // A byte-identical canonical bar is still a successful repair, but a
-          // regressive forming-period candidate must remain pending until Yahoo
-          // supplies a complete snapshot. The detailed result distinguishes the
-          // two cases even though both can change zero database rows.
+          // refused forming-period candidate -- a later key move or a lower-ranked
+          // provider -- must remain pending. A poorer same-key snapshot is merged,
+          // not refused. The detailed result distinguishes the cases even though
+          // each can change zero database rows.
           const upsert = await upsertCandlesDetailed(
             db,
             key.venue,

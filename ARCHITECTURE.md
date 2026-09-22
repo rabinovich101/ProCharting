@@ -2367,16 +2367,30 @@ otherwise the whole series fails closed as a possible real schedule regime. A on
   same trap, because `canonicalizePeriodCandles` sums partitions across days and
   one double-counted response inflates the stored figure permanently. The
   data-quality auditor writes through this function too, so a rejected repair
-  left its job on `unresolved` until the period rolled over. An earlier
-  period-open key is accepted only with a non-regressive envelope.
+  left its job on `unresolved` until the period rolled over. The merge applies
+  only to an exact key: an earlier period-open key replaces a later-keyed stored
+  row outright through the stale-key delete, which is how a settled anchor
+  recovers a live-quote-keyed row. The upsert's change guard compares the stored
+  row against the merged values rather than the raw candle, so a poorer snapshot
+  that merges back to the stored bar is not a write — an identical UPDATE would
+  still fire the revision, scanner-queue and series-revision triggers on every
+  relay poll. The auditor's reread applies the same rule one-sided: a forming
+  Yahoo bar whose stored high, low and volume already contain the provider's is
+  verified, while a narrower one is still a defect. Exact equality there reported
+  every landed repair as `unresolved` with `rejected = 0` whenever Yahoo's
+  response had seen less of the period than the lake — the normal mid-week shape
+  of its 1mo response, which omits the current week's earlier sessions until the
+  weekend.
   Historical Yahoo corrections remain unrestricted. Rejected ordinals are
   removed from both the delete and insert arrays, so a mixed batch can still
-  persist its safe rows and the richer forming row wins regardless of concurrent
-  completion order. Callers already inside a transaction (quarantine
+  persist its safe rows. High, low and volume converge regardless of concurrent
+  completion order; open and close belong to whichever accepted write the
+  advisory lock serializes last (a refused later-keyed or lower-ranked candle
+  changes nothing). Callers already inside a transaction (quarantine
   restoration) use the explicit
   in-transaction entry point so its audit update remains atomic too; both repair
-  paths consume the detailed rejection count and never mark a protected snapshot
-  repaired merely because it changed zero rows.
+  paths consume the detailed rejection count, which now reports only a later key
+  move or a lower-ranked provider.
   Migration 023 removes rows written before this and records only the duplicate
   set found by that execution, so replaying the repository's ledgerless migration
   runner cannot delete a candle that repair later restored. Successful provider
