@@ -292,6 +292,29 @@ const upsertCandlesWithExecutor = async (
   // Same-source restatements self-repair, while the explicit rank makes the
   // final row order-independent across concurrent Yahoo, SIP, and external
   // writers. A lower-quality whole row can never downgrade a stored SIP row.
+  //
+  // `forming` is the calendar period a 1w/1M bar is still accumulating. Inside it
+  // the extremes are merged rather than replaced, so a Monday-only partition -- the
+  // regression commit 76d0250 was written for -- cannot narrow a richer stored bar.
+  // The protection is now per field instead of discarding the whole candle.
+  //
+  // Open and close always take the provider's latest word. Nothing available here
+  // orders two snapshots of a forming period reliably: volume looks like a clock
+  // because it only grows, but `canonicalizePeriodCandles` sums partitions across
+  // days, so one double-counted response inflates it permanently and every honest
+  // refresh afterwards looks poorer. Gating close on that reproduced exactly the
+  // latch this change removes (verified: close pinned at a stale value for the rest
+  // of the period). A poorer partition now regresses close for one relay poll and
+  // the next one restores it; extremes and volume never regress at all.
+  //
+  // A settled period is replaced outright, so a withdrawn print can still be
+  // corrected out of stored history.
+  const forming = `$3 in ('1w','1M')
+       and excluded.source_provider = 'yahoo' and existing.source_provider = 'yahoo'
+       and date_trunc(case when $3 = '1w' then 'week' else 'month' end,
+             timezone('UTC', to_timestamp(excluded.time / 1000.0)))
+         = date_trunc(case when $3 = '1w' then 'week' else 'month' end,
+             timezone('UTC', statement_timestamp()))`;
   const upsertSql = `insert into public.market_candles as existing
        (venue, symbol, interval, time, open, high, low, close, volume, source_provider)
      select $1, $2, $3, t, o, h, l, c, v, source_provider
@@ -301,10 +324,13 @@ const upsertCandlesWithExecutor = async (
        ) as rows(t, o, h, l, c, v, source_provider)
      on conflict (venue, symbol, interval, time) do update set
        open = excluded.open,
-       high = excluded.high,
-       low = excluded.low,
+       high = case when ${forming} then greatest(existing.high, excluded.high)
+                   else excluded.high end,
+       low = case when ${forming} then least(existing.low, excluded.low)
+                  else excluded.low end,
        close = excluded.close,
-       volume = excluded.volume,
+       volume = case when ${forming} then greatest(existing.volume, excluded.volume)
+                     else excluded.volume end,
        source_provider = excluded.source_provider
      where case excluded.source_provider
              when 'external' then 0
@@ -338,6 +364,18 @@ const upsertCandlesWithExecutor = async (
     // than an earlier response. Classify every candidate while the series lock
     // is held and before deleting a moved key: ON CONFLICT only sees an exact
     // primary key and therefore cannot protect a richer differently-keyed row.
+    //
+    // Only the *key move* is rejected here. Field-level richness is preserved by
+    // merging inside the upsert instead, because rejecting the whole candle on a
+    // single regressive field latched the forming bar for the rest of the period:
+    // Yahoo restates a forming week's open (observed 2026-09-22, META 1w:
+    // 680.380004882812 -> 680.2999877929688), the old `incoming.o <> stored.open`
+    // clause read that correction as a regression, and every later refresh was
+    // dropped. The stored bar kept a Monday-morning close of 724.33 while the
+    // live quote was 742.10 and its own daily bars had already reached 757.27 --
+    // a weekly high below the daily highs inside that same week. The auditor
+    // could not repair it either: it writes through this function, so its repair
+    // was rejected too and the job sat on `unresolved` until the period rolled.
     const rejectedResult = await db.query(
       `select distinct incoming.ordinality::int as ordinality
          from unnest(
@@ -380,13 +418,7 @@ const upsertCandlesWithExecutor = async (
                        case when $3 = '1w' then 'week' else 'month' end,
                        timezone('UTC', statement_timestamp())
                      )
-                 and (
-                   incoming.t > stored.time
-                   or (incoming.t = stored.time and incoming.o <> stored.open)
-                   or incoming.h < stored.high
-                   or incoming.l > stored.low
-                   or incoming.v < stored.volume
-                 )
+                 and incoming.t > stored.time
                )
              )
         )`,

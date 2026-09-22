@@ -388,6 +388,139 @@ test(
           assert.equal(result.details.revised, 1);
         },
       );
+      // The forming period is whichever calendar week the DATABASE clock is in, so
+      // these have to derive their key at run time. Every other weekly test here
+      // uses a fixed past date, which is exactly how a guard that latches only
+      // inside the current period shipped without coverage.
+      const formingWeek = (() => {
+        const today = new Date();
+        return (
+          Date.UTC(
+            today.getUTCFullYear(),
+            today.getUTCMonth(),
+            today.getUTCDate() - ((today.getUTCDay() + 6) % 7),
+          ) +
+          4 * 3_600_000
+        );
+      })();
+      const weeklyBar = (
+        open: number,
+        high: number,
+        low: number,
+        close: number,
+        volume: number,
+        time = formingWeek,
+      ): SourcedCandle => ({ time, open, high, low, close, volume, sourceProvider: 'yahoo' });
+      const weeklyRow = async () =>
+        (
+          await db.query(
+            `select open, high, low, close, volume from public.market_candles
+               where interval = '1w' order by time desc limit 1`,
+          )
+        ).rows[0];
+      // Production values captured 2026-09-22 while META's 1W chart was frozen.
+      const frozen = () =>
+        weeklyBar(
+          680.380004882812,
+          724.349975585938,
+          679.599975585938,
+          724.330017089844,
+          19_845_680,
+        );
+      const refreshed = () =>
+        weeklyBar(
+          680.2999877929688,
+          757.27001953125,
+          679.5999755859375,
+          742.10009765625,
+          67_012_346,
+        );
+
+      await context.test(
+        'a forming weekly period accepts a restated open and keeps the richer snapshot',
+        async () => {
+          await reset();
+          // Yahoo restated the forming week's open from 680.380004882812 to
+          // 680.2999877929688 -- an 8-cent correction, not a regression. The old
+          // guard rejected the whole candle for it, so the stored bar kept a
+          // Monday-morning close of 724.33 while the quote was 742.10 and the
+          // symbol's own daily bars had already printed a 757.27 high inside that
+          // same week. Nothing could repair it: the auditor writes through here too.
+          await upsertCandlesDetailed(db, job.venue, job.symbol, '1w', [frozen()]);
+          const result = await upsertCandlesDetailed(db, job.venue, job.symbol, '1w', [
+            refreshed(),
+          ]);
+          assert.deepEqual(result, { changed: 1, rejected: 0 });
+          const row = await weeklyRow();
+          assert.equal(row.close, 742.10009765625);
+          assert.equal(row.high, 757.27001953125);
+          assert.equal(row.open, 680.2999877929688);
+          assert.equal(row.volume, 67_012_346);
+        },
+      );
+
+      await context.test(
+        'a poorer forming weekly snapshot cannot narrow the stored period',
+        async () => {
+          await reset();
+          await upsertCandlesDetailed(db, job.venue, job.symbol, '1w', [refreshed()]);
+          // A Monday-only partition -- the regression commit 76d0250 was written
+          // for. The extremes and volume must not narrow. Close is deliberately not
+          // protected: gating it on volume latches the bar whenever a summed
+          // partition inflates the stored figure, so a poorer snapshot is allowed to
+          // move the close and the next relay poll restores it.
+          const result = await upsertCandlesDetailed(db, job.venue, job.symbol, '1w', [
+            weeklyBar(680.2999877929688, 700, 679.6, 695, 30_000_000),
+          ]);
+          assert.equal(result.rejected, 0);
+          const row = await weeklyRow();
+          assert.equal(row.high, 757.27001953125);
+          assert.equal(row.low, 679.5999755859375);
+          assert.equal(row.volume, 67_012_346);
+        },
+      );
+
+      await context.test('an inflated stored volume cannot latch the forming close', async () => {
+        await reset();
+        // `canonicalizePeriodCandles` sums partitions across days, so one
+        // double-counted response can leave the stored volume permanently above
+        // anything the provider will report again for this period. Close must
+        // still track, or the bar freezes exactly as it did before this change.
+        await upsertCandlesDetailed(db, job.venue, job.symbol, '1w', [
+          weeklyBar(680.3, 757.27, 679.6, 700, 134_024_692),
+        ]);
+        await upsertCandlesDetailed(db, job.venue, job.symbol, '1w', [refreshed()]);
+        assert.equal((await weeklyRow()).close, 742.10009765625);
+      });
+
+      await context.test(
+        'a live-quote-keyed weekly row alone is still refused inside the forming period',
+        async () => {
+          await reset();
+          await upsertCandlesDetailed(db, job.venue, job.symbol, '1w', [refreshed()]);
+          const result = await upsertCandlesDetailed(db, job.venue, job.symbol, '1w', [
+            weeklyBar(731, 758, 730, 745, 18_000_000, formingWeek + 36 * 3_600_000),
+          ]);
+          assert.deepEqual(result, { changed: 0, rejected: 1 });
+          assert.equal((await weeklyRow()).close, 742.10009765625);
+        },
+      );
+
+      await context.test('a settled weekly period can still be corrected downward', async () => {
+        await reset();
+        const settled = formingWeek - 7 * 86_400_000;
+        await upsertCandlesDetailed(db, job.venue, job.symbol, '1w', [
+          weeklyBar(657.83, 690.150024414062, 649.219970703125, 665.75, 99_577_300, settled),
+        ]);
+        // A withdrawn print must not become permanent once the period closes.
+        const result = await upsertCandlesDetailed(db, job.venue, job.symbol, '1w', [
+          weeklyBar(657.83, 688, 650, 665.75, 99_000_000, settled),
+        ]);
+        assert.deepEqual(result, { changed: 1, rejected: 0 });
+        const row = await weeklyRow();
+        assert.equal(row.high, 688);
+        assert.equal(row.volume, 99_000_000);
+      });
     } finally {
       await roundedOutputDb.end();
       if (ownsFixture) {

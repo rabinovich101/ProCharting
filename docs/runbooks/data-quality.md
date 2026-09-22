@@ -71,6 +71,7 @@ Start here when a user quotes a message.
 | *"The candle lake does not cover the X timeframe"* / *"The scanner snapshot does not maintain X"* | That interval is genuinely not maintained. Not a fault. | Tell them which timeframes are maintained; see `seeding` on `/status`. |
 | *"Fundamental data is N minutes old"* | The fundamentals worker is behind. | [`scanner_fundamentals_stale`](#issue-kinds) |
 | A hole in a chart, or a price that stopped | A real candle gap, or ingestion stalled for that series. | [A specific symbol has a gap](#a-specific-symbol-has-a-gap) |
+| The last **1W or 1M** candle disagrees with the quote, for hours, while 1D is correct | The forming period's bar stopped accepting refreshes. Check `market-data` logs for `rejected N regressive period candle(s)` and the job's `result->'details'->>'rejected'`. | [A rejected forming period](#a-rejected-forming-period) |
 
 ## Procedures
 
@@ -171,6 +172,40 @@ update public.data_quality_jobs
 
 Then watch `/issues` for a minute. If the audit comes back `healthy` and the bar is still absent,
 the provider does not have it either — that is not a gap this service can close.
+
+**Resetting `attempts` does not unlatch a rejected write.** If the job returns to `unresolved`
+with `details->>'rejected'` at 1 or more, the ingest guard refused the repair rather than the
+provider failing, and forcing the audit only spends the round trip again. See below.
+
+### A rejected forming period
+
+A 1W or 1M bar whose close stops tracking while the same symbol's 1D bar stays correct is the
+signature. Before 2026-09-22 the forming-period guard in `services/market-data/src/db.ts` rejected
+a whole candle when any one field looked regressive, so a provider restatement — Yahoo moving
+META's forming weekly open from `680.380004882812` to `680.2999877929688` — dropped every later
+refresh for the rest of the week. It is now a per-field merge, so this should not recur; these are
+the checks if something like it does.
+
+```sql
+-- the arithmetic tell: a forming weekly high below the daily highs inside the same week
+select w.time, w.high as weekly_high, max(d.high) as daily_high, w.close as weekly_close
+from public.market_candles w
+join public.market_candles d
+  on d.venue = w.venue and d.symbol = w.symbol and d.interval = '1d'
+ and date_trunc('week', timezone('UTC', to_timestamp(d.time/1000.0)))
+   = date_trunc('week', timezone('UTC', to_timestamp(w.time/1000.0)))
+where w.venue='stocks' and w.symbol='META' and w.interval='1w'
+  and date_trunc('week', timezone('UTC', to_timestamp(w.time/1000.0)))
+    = date_trunc('week', timezone('UTC', now()))
+group by w.time, w.high, w.close;
+```
+
+A `weekly_high` below `daily_high` cannot happen in correct data. The discriminator for *why* is
+`data_quality_jobs.result->'details'->>'rejected'` — non-zero means the write was refused, not
+that the provider was wrong — and the market-data log carries it every poll:
+`[market-data] rejected N regressive period candle(s) for stocks:META 1w`. A rejected forming
+period self-heals when the calendar period rolls over, so an unexplained recovery at a week or
+month boundary is evidence for this cause rather than against it.
 
 ### Ingestion stalled for a symbol
 
