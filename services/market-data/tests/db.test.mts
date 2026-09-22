@@ -341,10 +341,28 @@ test('weekly key movement is serialized and committed as one transaction', async
   assert.match(calls[2]!.text, /with ordinality/);
   assert.match(calls[2]!.text, /incoming\.source_provider = 'yahoo'/);
   assert.match(calls[2]!.text, /incoming\.t > stored\.time/);
-  assert.match(calls[2]!.text, /incoming\.h < stored\.high/);
-  assert.match(calls[2]!.text, /incoming\.l > stored\.low/);
-  assert.match(calls[2]!.text, /incoming\.v < stored\.volume/);
+  // Only the key move is rejected. A forming period's fields are merged by the
+  // upsert instead, because rejecting the whole candle on one regressive field
+  // latched the bar until the period rolled over -- see the merge assertions
+  // below and the comment on the classification query.
+  for (const clause of [
+    /incoming\.h < stored\.high/,
+    /incoming\.l > stored\.low/,
+    /incoming\.v < stored\.volume/,
+    /incoming\.o <> stored\.open/,
+  ]) {
+    assert.doesNotMatch(calls[2]!.text, clause);
+  }
   assert.deepEqual(calls[3]!.values, ['stocks', 'APP', '1w', [candle.time], 'week']);
+  assert.match(calls[4]!.text, /high = case when .* greatest\(existing\.high, excluded\.high\)/s);
+  assert.match(calls[4]!.text, /low = case when .* least\(existing\.low, excluded\.low\)/s);
+  assert.match(
+    calls[4]!.text,
+    /volume = case when .* greatest\(existing\.volume, excluded\.volume\)/s,
+  );
+  // Close is never gated: no field here orders two snapshots of a forming period,
+  // and gating it on volume latches the bar whenever a summed partition inflates it.
+  assert.match(calls[4]!.text, /close = excluded\.close/);
   assert.equal(releasedWith, false);
 });
 

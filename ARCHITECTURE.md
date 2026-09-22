@@ -2353,10 +2353,22 @@ otherwise the whole series fails closed as a possible real schedule regime. A on
   is checked. While that lock is held and before any stale-key deletion, every
   incoming row is classified against every stored row in its calendar period.
   Lower-ranked providers cannot replace a higher-ranked row even through a key
-  move. Within the current Yahoo week/month, the stored key cannot move later;
-  high and volume cannot decrease, low cannot increase, and the open cannot
-  change at the same key. Close remains free to track the latest trade. An
-  earlier period-open key is accepted only with a non-regressive envelope.
+  move. Within the current Yahoo week/month the stored key cannot move later,
+  and that is the only reason a candle is refused. Field-level protection is a
+  merge inside the upsert rather than a rejection: high and volume take the
+  larger value, low the smaller, so a partition that has seen less of the period
+  cannot narrow a richer stored bar. Open and close always take the provider's
+  latest word. Refusing a candle because a field looked regressive latched the
+  forming bar for the rest of the period — Yahoo restates a forming week's open
+  (META, 2026-09-22: 680.380004882812 → 680.2999877929688), the old rule read
+  that correction as a regression, and every later refresh was dropped, so the
+  chart held a Monday-morning close of 724.33 against a 742.10 quote and a
+  weekly high below its own daily highs. Gating close on volume instead is the
+  same trap, because `canonicalizePeriodCandles` sums partitions across days and
+  one double-counted response inflates the stored figure permanently. The
+  data-quality auditor writes through this function too, so a rejected repair
+  left its job on `unresolved` until the period rolled over. An earlier
+  period-open key is accepted only with a non-regressive envelope.
   Historical Yahoo corrections remain unrestricted. Rejected ordinals are
   removed from both the delete and insert arrays, so a mixed batch can still
   persist its safe rows and the richer forming row wins regardless of concurrent

@@ -11613,3 +11613,97 @@ the app typecheck and the four Session Volume Profile Playwright cases all pass.
 Deliberately left alone: the other 20 chart-style menu rows and their 16px glyphs
 still have no gallery entry. They predate this work and retro-fitting them is its own
 cleanup, not this task's debt.
+
+# 2026-09-22 — The forming 1W/1M bar stops tracking: a rejected write, not a slow auditor
+
+Reported as "there is a gap between the price and it takes a long time to close, if at
+all", with META still wrong on 1W after hours. The suggested cause was that the
+data-quality service does not prioritise the charts users are actually looking at.
+
+It does prioritise them, and that was not the problem. The write was being refused.
+
+- [x] Reproduce from production rather than from the screenshots. META `1w` for the week
+      of 2026-09-21 held `H 724.35 / C 724.33 / V 19.8M` while its own `1d` bars inside
+      that same week held highs of 753.00 and 757.27 and volumes of 48.8M and 16.7M. A
+      weekly high below the daily highs it contains is arithmetically impossible, so the
+      bar was frozen, not merely late.
+- [x] Rule out the obvious suspects. `market_fetch_windows` showed the live tail refresh
+      claiming `(stocks, META, 1w, yahoo)` and returning 5 bars every ~10s, so the relay,
+      the claim and the provider were all working. A parallel read of four independent
+      angles eliminated canonicalisation, the read path, the tail window, the settlement
+      guard, candle validation, the app-side snapshot cache and provider ranking.
+- [x] Find the root cause: the 1w/1M forming-period guard in
+      `services/market-data/src/db.ts` (commit 76d0250, "preserve richer forming
+      periods"). It classified an incoming candle as regressive and dropped it from both
+      the delete and the insert if any one of five exact float comparisons fired. One of
+      them was `incoming.t = stored.time and incoming.o <> stored.open`.
+- [x] Establish which clause fired, against Yahoo directly rather than by inference.
+      Yahoo's live weekly response canonicalises to
+      `O 680.2999877929688 / H 757.27 / L 679.5999755859375 / C 742.10 / V 67,012,346`.
+      Only the open clause fires: Yahoo restated the forming week's open from
+      `680.380004882812` to `680.2999877929688`, an 8-cent correction. Everything else was
+      equal or richer. An earlier reading of this as a float32-versus-float64 artifact was
+      wrong — both values are float32, the encoding cancels, and the low is identical.
+- [x] Confirm the consequence is a latch, not a delay. The guard only applies inside the
+      current calendar period, so the bar unfreezes when the period rolls: up to 7 days on
+      1W and 31 on 1M. That is the "if at all".
+- [x] Confirm why the auditor could not close it. `services/data-quality` writes through
+      the same function, so its repair was rejected too; it reread unchanged, returned
+      `unresolved`, and climbed to `attempts = 4`. `prioritizeActiveSeries` promotes only
+      `attempts <= 3`, so the series was then barred from the live-chart lane it most
+      needed and fell behind a FIFO the service's own README measures at ≥26.5 hours.
+- [x] Fix the root cause: reject only the key move, and merge the fields instead. High and
+      volume take the larger value, low the smaller — so the Monday-only partition 76d0250
+      was written for still cannot narrow a richer bar, now per field rather than by
+      discarding the candle. Open and close take the provider's latest word.
+- [x] Reject the volume-gated close. Gating close on "the richer snapshot wins, measured by
+      volume" looks right and is the same bug one level down: `canonicalizePeriodCandles`
+      sums partitions across days, so a single double-counted response inflates the stored
+      volume permanently and every honest refresh afterwards looks poorer. Verified by
+      seeding a 2x volume and watching the close pin at a stale value. Nothing available at
+      this layer orders two snapshots of a forming period, so close is not gated at all.
+- [x] Prove it. Four new cases in the PostgreSQL-backed candle harness, keyed to the
+      current calendar week at run time. Two fail against `HEAD` and pass with the change;
+      the key-move and settled-correction controls pass either way, so they are controls
+      rather than tautologies. 15/15 there, 349/0 in market-data, 34/0 in data-quality,
+      both services build.
+- [ ] Deploy and re-verify META 1W against production.
+- [ ] Follow-up PR: the cross-timeframe containment detector and the `attempts <= 3`
+      lockout (see the review below).
+
+## Review
+
+The user's diagnosis was inverted, and worth stating plainly because it is the
+interesting part. Prioritisation was never the bottleneck. A 1W chart does register as
+an active series — the relay claims a fetch window every 10 seconds — and
+`prioritizeActiveSeries` did promote META. The auditor ran, correctly detected the
+difference, attempted the repair, and the ingest guard refused the write. More
+prioritisation would only have rediscovered that faster. Shipping a better detector
+first would have produced more accurate incidents that still never closed.
+
+The verification gap is the part worth keeping. Every test covering this guard was
+mock-based and asserted the SQL *text*, so the predicate's behaviour had never once been
+executed; `services/market-data/tests` imports no `pg` at all. The one PostgreSQL-backed
+weekly test used a hardcoded past date, which means the forming branch — the only branch
+where this guard does anything — was untested in every week but one. Both are addressed:
+the SQL-text assertions now pin the new contract and the new cases derive the current
+week from the clock.
+
+The user's own suggestion is still worth building, and it is a real gap rather than a
+nicety: nothing in the system can detect a stale 1W/1M bar without spending a provider
+round trip, because the session census is deliberately restricted to daily bars. A
+cross-timeframe containment check — a weekly bar must contain the daily bars inside it —
+is free, arithmetically certain rather than heuristic, and would have caught this on the
+first tick. It is held for a separate PR because it needs
+`market_candles_venue_interval_time_idx`, which migration 038 deliberately does not build
+on a 3.4 GB table, and bundling a lake-write fix with a worker task that may refuse to
+start until someone hand-builds an index conflates two deploy risks. The `attempts <= 3`
+lockout belongs with it, since it only matters once repairs can land.
+
+Not this fix: the IBM 1D gap in the first screenshot. That pane was drawing Monday's
+settled bar at the opening bell, which is the separate forming-daily-row behaviour, and
+1D never reaches this guard at all.
+
+Blast radius: 1W and 1M across all five lake venues. Crypto is unaffected. Any symbol
+whose forming weekly or monthly open was restated by Yahoo — a routine correction — held
+a frozen bar until the period rolled.
