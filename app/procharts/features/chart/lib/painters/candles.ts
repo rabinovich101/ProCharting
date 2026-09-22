@@ -11,6 +11,11 @@ import { formatPrice } from '@/features/chart/lib/price-format';
 import { getPriceDeltaForScaleStep, scaleValueToPrice } from '@/features/chart/lib/price-scale';
 import type { PriceScaleMode, ThemeName } from '@/features/chart/types/rendering';
 import {
+  SESSION_VOLUME_PROFILE_DOWN_COLOR,
+  SESSION_VOLUME_PROFILE_UP_COLOR,
+  type SessionVolumeProfile,
+} from '@/lib/sessionVolumeProfile';
+import {
   computeTimePriceOpportunityProfiles,
   getTimePriceOpportunityPeriod,
 } from '@/lib/timePriceOpportunity';
@@ -18,9 +23,9 @@ import { computeVolumeFootprint } from '@/lib/volumeFootprint';
 
 /**
  * The candle family reads a wider slice of `drawChart`'s scope than the nine leaf
- * painters in `./series` do, because volume footprint and TPO both bucket price into
- * rows: they need the padded range, the scale mode and base to size a row, and the
- * timeframe to pick a TPO period. Extends `ChartSeriesPaintEnv` rather than restating
+ * painters in `./series` do, because volume footprint, TPO and the session volume profile all
+ * bucket price into rows: they need the padded range, the scale mode and base to size a row,
+ * and the timeframe to pick a TPO period. Extends `ChartSeriesPaintEnv` rather than restating
  * it, so there is still exactly one env object per draw and one convention.
  */
 export interface ChartCandlePaintEnv extends ChartSeriesPaintEnv {
@@ -33,6 +38,14 @@ export interface ChartCandlePaintEnv extends ChartSeriesPaintEnv {
   maxPaddedPrice: number;
   priceScaleMode: PriceScaleMode;
   priceScaleBase: number;
+  /**
+   * Session Volume Profile only, and null for every other style. Built outside the painter
+   * because the legend reads the same profiles, and rebuilding them per frame would mean
+   * bucketing thousands of hourly bars on every pan.
+   */
+  sessionVolumeProfiles: readonly SessionVolumeProfile[] | null;
+  /** Joins a pane bar to the profile covering it. Same resolver the profiles were grouped by. */
+  resolveSessionKey: ((time: number) => string) | null;
 }
 
 export const drawCandleBodies = (
@@ -534,4 +547,144 @@ export const drawBars = (
     ctx.lineTo(x + tick, priceToY(candle.close));
     ctx.stroke();
   });
+};
+
+/** Rows outside the value area are the same two hues faded, not a second pair of colours. */
+const SESSION_VOLUME_PROFILE_OUTSIDE_ALPHA = 0.45;
+const SESSION_VOLUME_PROFILE_BOX_ALPHA = 0.06;
+/** The longest visible row stops just short of its session's right edge (measured 124 of 126px). */
+const SESSION_VOLUME_PROFILE_WIDTH_RATIO = 0.98;
+
+/**
+ * One volume-by-price histogram per session and no price series at all — the shape TradingView's
+ * chart type of the same name draws. Rows are bucketed in `lib/sessionVolumeProfile.ts`; this
+ * only places them, so every price scale mode works by mapping row prices through `priceToY`.
+ */
+export const drawSessionVolumeProfile = (
+  {
+    ctx,
+    palette,
+    chartArea,
+    candleSpacing,
+    renderCandles,
+    priceToY,
+    xForIndex,
+    sessionVolumeProfiles,
+    resolveSessionKey,
+  }: ChartCandlePaintEnv,
+  items: IndexedCandle[]
+) => {
+  if (!sessionVolumeProfiles || !resolveSessionKey || items.length === 0) return;
+
+  // The pane's own bars decide where a session sits; the profile decides what fills it.
+  const spans = new Map<string, { startIndex: number; endIndex: number }>();
+  items.forEach(({ candle, index }) => {
+    const key = resolveSessionKey(candle.time);
+    const span = spans.get(key);
+    if (span) span.endIndex = index;
+    else spans.set(key, { startIndex: index, endIndex: index });
+  });
+
+  // A session straddling a viewport edge still anchors on its own first bar rather than on the
+  // edge, so panning neither re-anchors nor narrows its profile. Only the two edge sessions can
+  // be cut; `xForIndex` happily returns an off-plot x and `drawChart` has already clipped.
+  const firstItem = items[0]!;
+  const lastItem = items[items.length - 1]!;
+  const firstKey = resolveSessionKey(firstItem.candle.time);
+  const lastKey = resolveSessionKey(lastItem.candle.time);
+  const firstSpan = spans.get(firstKey)!;
+  const lastSpan = spans.get(lastKey)!;
+
+  for (let index = firstItem.index - 1; index >= 0; index -= 1) {
+    const candle = renderCandles[index];
+    if (!candle || resolveSessionKey(candle.time) !== firstKey) break;
+    firstSpan.startIndex = index;
+  }
+  for (let index = lastItem.index + 1; index < renderCandles.length; index += 1) {
+    const candle = renderCandles[index];
+    if (!candle || resolveSessionKey(candle.time) !== lastKey) break;
+    lastSpan.endIndex = index;
+  }
+
+  const visible = sessionVolumeProfiles.filter((profile) => spans.has(profile.key));
+  if (visible.length === 0) return;
+
+  const chartBottom = chartArea.top + chartArea.height;
+  let slotWidth = 0;
+  let maxRowVolume = 0;
+  visible.forEach((profile) => {
+    const span = spans.get(profile.key)!;
+    const width = xForIndex(span.endIndex) - xForIndex(span.startIndex) + candleSpacing;
+    if (width > slotWidth) slotWidth = width;
+    if (profile.maxRowVolume > maxRowVolume) maxRowVolume = profile.maxRowVolume;
+  });
+  if (maxRowVolume <= 0 || slotWidth <= 0) return;
+
+  // One scale across every visible profile, so a quiet session reads short beside a busy one
+  // instead of each profile normalising to its own widest row.
+  const pixelsPerVolume = (slotWidth * SESSION_VOLUME_PROFILE_WIDTH_RATIO) / maxRowVolume;
+
+  ctx.save();
+
+  visible.forEach((profile) => {
+    const span = spans.get(profile.key)!;
+    const left = xForIndex(span.startIndex) - candleSpacing / 2;
+    const right = xForIndex(span.endIndex) + candleSpacing / 2;
+    if (right < chartArea.left || left > chartArea.left + chartArea.width) return;
+
+    const highY = priceToY(profile.high);
+    const lowY = priceToY(profile.low);
+    const boxTop = Math.max(chartArea.top, Math.min(highY, lowY));
+    const boxBottom = Math.min(chartBottom, Math.max(highY, lowY));
+    if (boxBottom > boxTop) {
+      ctx.fillStyle = hexToRgba(SESSION_VOLUME_PROFILE_UP_COLOR, SESSION_VOLUME_PROFILE_BOX_ALPHA);
+      ctx.fillRect(left, boxTop, Math.max(1, right - left), boxBottom - boxTop);
+    }
+
+    const available = Math.max(0, right - left);
+    const rowPitch = Math.abs(lowY - highY) / profile.rows.length;
+    // 12% of the pitch at each end, measured off TradingView (a 5.5px bar in a 7.2px row). A
+    // proportion rather than a fixed gap, so the bars stay separate as the chart zooms in; a
+    // session with a small price range still collapses into one stepped block, as it does there.
+    const barInset = clamp(rowPitch * 0.12, 0.5, 2.5);
+
+    profile.rows.forEach((row, rowIndex) => {
+      if (row.totalVolume <= 0) return;
+
+      const rowTopRaw = priceToY(row.priceHigh);
+      const rowBottomRaw = priceToY(row.priceLow);
+      const top = Math.max(chartArea.top, Math.min(rowTopRaw, rowBottomRaw) + barInset);
+      const bottom = Math.min(chartBottom, Math.max(rowTopRaw, rowBottomRaw) - barInset);
+      if (bottom <= chartArea.top || top >= chartBottom) return;
+
+      const height = Math.max(1, bottom - top);
+      const inValueArea =
+        rowIndex >= profile.valueAreaLowIndex && rowIndex <= profile.valueAreaHighIndex;
+      const alpha = inValueArea ? 1 : SESSION_VOLUME_PROFILE_OUTSIDE_ALPHA;
+      const upWidth = Math.min(available, row.upVolume * pixelsPerVolume);
+      const downWidth = Math.min(available - upWidth, row.downVolume * pixelsPerVolume);
+
+      if (upWidth > 0) {
+        ctx.fillStyle = hexToRgba(SESSION_VOLUME_PROFILE_UP_COLOR, alpha);
+        ctx.fillRect(left, top, Math.max(1, upWidth), height);
+      }
+      if (downWidth > 0) {
+        ctx.fillStyle = hexToRgba(SESSION_VOLUME_PROFILE_DOWN_COLOR, alpha);
+        ctx.fillRect(left + upWidth, top, Math.max(1, downWidth), height);
+      }
+    });
+
+    const pocRow = profile.rows[profile.pocIndex];
+    if (!pocRow) return;
+    const pocY = priceToY((pocRow.priceLow + pocRow.priceHigh) / 2);
+    if (pocY < chartArea.top || pocY > chartBottom) return;
+    ctx.strokeStyle = palette.red;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(left, pocY);
+    ctx.lineTo(right, pocY);
+    ctx.stroke();
+  });
+
+  ctx.restore();
 };

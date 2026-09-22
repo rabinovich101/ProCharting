@@ -1557,11 +1557,14 @@ non-candlestick style painters (`drawAreaFill`, `drawHighLow`, `drawColumns`,
 defines `ChartSeriesPaintEnv`. `painters/candles.ts` has the candle family —
 `drawCandleBodies` (filled and hollow-by-trend, so it serves `candles`,
 `hollow-candles` and `heikin-ashi`), `drawBars`, `drawVolumeScaledCandles`,
-`drawVolumeFootprints` and `drawTimePriceOpportunity`. The last two bucket price
-into rows, so they need the padded range, the scale mode and base, and the
-timeframe; `ChartCandlePaintEnv` extends `ChartSeriesPaintEnv` with those nine
-extra fields rather than restating them, so there is still exactly **one** env
-object built per draw and one convention. Every painter declares the subset it
+`drawVolumeFootprints`, `drawTimePriceOpportunity` and
+`drawSessionVolumeProfile`. The last three bucket price into rows, so they need
+the padded range, the scale mode and base, and the timeframe; the session
+profile additionally takes its pre-built profiles and their session-key resolver,
+because the legend reads the same profiles and rebuilding them per frame would
+stall a pan. `ChartCandlePaintEnv` extends `ChartSeriesPaintEnv` with those
+eleven extra fields rather than restating them, so there is still exactly **one**
+env object built per draw and one convention. Every painter declares the subset it
 destructures, so passing the wider object shares nothing extra — the same
 one-object contract `DrawingSurfacePaintEnv` already uses in the component, and
 the style `switch` in `drawChart` is now a pure dispatch table.
@@ -4249,7 +4252,7 @@ Price-scale width ownership is numeric: visible price ticks, the current formatt
 
 Each standalone chart pane owns its price-scale behavior in `ChartPaneState` and persists it through `SavedChartPaneSnapshot`. The pane-local price-scale settings gear exposes a mutually exclusive TradingView-style mode group (`Regular`, `Percent`, `Indexed to 100`, and `Logarithmic`) above Auto, price-to-bar-ratio, `Scale price chart only`, and `Invert scale`. It also owns a normalized `PriceScaleAppearance` snapshot for the scale side, price-axis labels and lines, and label collision handling. Older saved layouts default the optional mode to Regular and hydrate the appearance layer with the current right-side/current-price defaults; unknown historical appearance keys are ignored during normalization.
 
-Candles, price indicators, OHLC legends, and drawing anchors remain in raw price units. The main Canvas renderer transforms values only at its shared price-coordinate boundary: Regular is linear price, Percent is `(price / firstVisibleClose - 1) * 100`, Indexed to 100 is `price / firstVisibleClose * 100`, and Logarithmic uses `log10(price)` for geometry while formatting ticks as ordinary prices. Percent and Indexed modes take the close of the first candle rendered at the visible range's left edge, including a partially visible candle, so horizontal pan and zoom intentionally rebase them. Axis ticks, drawing price-axis labels, the live-price marker, and the crosshair price label use the active formatter; pointer and drawing interactions use the matching inverse transform so stored anchors remain raw. Pixel-derived Volume Footprint and TPO row steps are converted back to local raw-price deltas before their profile builders run, while Point & Figure sizes each X/O from adjacent transformed box prices; this keeps specialized styles visually consistent in every mode without changing their raw data contracts.
+Candles, price indicators, OHLC legends, and drawing anchors remain in raw price units. The main Canvas renderer transforms values only at its shared price-coordinate boundary: Regular is linear price, Percent is `(price / firstVisibleClose - 1) * 100`, Indexed to 100 is `price / firstVisibleClose * 100`, and Logarithmic uses `log10(price)` for geometry while formatting ticks as ordinary prices. Percent and Indexed modes take the close of the first candle rendered at the visible range's left edge, including a partially visible candle, so horizontal pan and zoom intentionally rebase them. Axis ticks, drawing price-axis labels, the live-price marker, and the crosshair price label use the active formatter; pointer and drawing interactions use the matching inverse transform so stored anchors remain raw. Pixel-derived Volume Footprint and TPO row steps are converted back to local raw-price deltas before their profile builders run, while Point & Figure sizes each X/O from adjacent transformed box prices. Session Volume Profile needs no such conversion: its rows are a fixed 24-way split of the session's own high-low in raw price, so mapping each row's bounds through the shared price transform gives unequal pixel heights in Logarithmic and Percent modes, which is what TradingView draws.  this keeps specialized styles visually consistent in every mode without changing their raw data contracts.
 
 Automatic and manual vertical ranges plus locked price-to-bar ratios are expressed in the active mode's scale units. Changing mode clears a manual range and ratio lock before autoscaling, preventing a dollar range from being reinterpreted as percentage, index, or logarithmic units. Non-positive overlay values are excluded from logarithmic autoscale and break indicator paths/fills because they have no logarithmic coordinate; positive market candles remain authoritative. Symbol and timeframe changes retain the selected per-pane mode.
 
@@ -5640,6 +5643,47 @@ layout, credentials, auth, Redis schema, or renderer-package boundary changes.
 ## Recent Volume Footprint Note
 
 The standalone chart app now includes a `volume-footprint` chart style in `app/procharts/features/chart/components/chart-workspace.tsx`. Rendering remains app-local on the main price canvas: `app/procharts/lib/volumeFootprint.ts` converts existing OHLCV klines into approximate per-candle price rows, buy/sell volume estimates, delta, POC, value area, and diagonal imbalance markers. This is intentionally not a native exchange bid/ask footprint feed; no server route, `.env`, saved-layout schema, auth, or lower-level renderer package changed.
+
+## Recent Session Volume Profile Note
+
+The standalone chart app includes a `session-volume-profile` chart style, matching
+TradingView's chart type of the same name. It replaces the price series outright:
+the pane paints one volume-by-price histogram per trading session and no candles.
+
+`app/procharts/lib/sessionVolumeProfile.ts` holds the math — sessions cut on the
+exchange-local calendar day (`VENUE_TIME_ZONE`, not the chart's display zone),
+24 equal-price rows across each session's high-low, each source bar's volume spread
+across the rows its high-low touches, and TradingView's documented value area: 70%
+expanded one row at a time from the POC, stopping *before* the running total would
+pass the target, which is why a finished value area covers slightly under its
+percentage rather than over. Up and down volume follow TradingView's documented
+rule — the whole of a source bar's volume goes up when it closed at or above its
+open. Deliberately **not** the footprint's taker-buy calibration: that would diverge
+from TradingView and would make Binance behave unlike every venue that cannot
+report aggressor volume.
+
+A session needs more bars than a coarse pane has. TradingView's own lower-timeframe
+table sends every chart resolution of 241 minutes and up to 60-minute source bars,
+so `use-session-volume-profile-sources.ts` fetches an hourly series for `4h`, `8h`,
+`12h` and `1d` panes, independently of the pane's own timeframe and shared through
+the existing `CandleRequestPool`. Panes at `1h` and below profile their own bars.
+Pages land progressively and stop at 250 sessions, TradingView's ~6,000-row cap.
+
+Above `1d` a bar spans several sessions, so there is nothing for a per-session
+profile to attach to — the structural reason TradingView's chart type stops working
+above 1D. The chart-type menu marks the row unavailable at `1w` and `1M` through
+`MenuOption`'s new `getUnavailableReason` prop (inert, unlike `locked`, which stays
+clickable to open the sign-in dialog), and the painter falls back to candles if a
+persisted layout restores the style there, rather than leaving an empty canvas. The
+selection survives the round trip, so dropping back to `1d` restores the profiles.
+
+The style is **not** in `NON_STANDARD_CHART_STYLES`: price indicators still overlay
+the profiles, as they do on TradingView. The top-left legend swaps its OHLC block
+for the hovered row's up, down and total volume, coloured like the two bar segments.
+Geometry and colours were measured off a TradingView recording of BINANCE:BTCUSDT;
+`tests/session-volume-profile.test.mts` pins the math to that render's own rows, and
+`tests/e2e/session-volume-profile.spec.ts` is the first spec in the suite that
+switches chart style at all.
 
 ## Recent Chart Interaction Note
 

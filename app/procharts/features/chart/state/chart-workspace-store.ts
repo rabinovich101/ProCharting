@@ -7,6 +7,7 @@ export type ChartStyle =
   | 'volume-candles'
   | 'volume-footprint'
   | 'time-price-opportunity'
+  | 'session-volume-profile'
   | 'line'
   | 'line-markers'
   | 'step-line'

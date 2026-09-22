@@ -13,6 +13,9 @@ must continue to describe the selected market as saved layouts and data arrive.
   interval has closed, and clear the mark when the feed resumes.
 - `chart-history-paging`: pull older bars when the view reaches the oldest loaded one, and
   keep failing or empty pages from either hammering the feed or retiring it early.
+- `chart-style-session-volume-profile`: paint one volume-by-price histogram per session in
+  place of the price series, borrow an hourly source series when the pane is coarser than
+  `1h`, and degrade to candles above `1D` without losing the selection.
 
 ## How to get to it (user POV)
 
@@ -49,6 +52,28 @@ account and mocks candles, saved layouts, quotes, and live transports.
   requested `endTime` or every returned bar is one the pane already holds and is discarded.
 - **Proof:** compare the requested symbol, rendered selection, URL, and post-restore state.
   Inspect failed requests and Console errors; record intentionally injected failures.
+
+## Session volume profile
+
+`tests/e2e/session-volume-profile.spec.ts` is the only spec in the suite that switches chart
+style, so it is the only coverage the price-series painters have. It reads canvas ink rather
+than the DOM, because the whole feature is painted.
+
+- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/session-volume-profile.spec.ts --trace on`.
+- **Drive:** pick `Session volume profile` from the `Chart type` menu
+  (`#chartStyle-menu [data-menu-value="session-volume-profile"]`).
+- **Require:** profile blue `#517cf9` appears and candle green `#089981` all but disappears;
+  going back to `candles` reverses both. A `1h` kline request is made that no candles-only
+  session makes. At `1w` the menu row carries `data-unavailable="true"` and reads
+  `Not available above 1D`, the canvas shows candles, the trigger still reads `SVP`, and
+  returning to `1d` restores the profiles. The legend shows `.instrument-legend-profile-row`
+  with three values in place of the OHLC block.
+- **Proof:** ink counts before and after each switch, plus the recorded kline intervals.
+
+Count ink inside the plot only. The volume histogram at the bottom of the same canvas and the
+last-price badge on the price axis both paint in the bullish-candle green, and the dashed
+visible-high reference line stays in every style — so "no candles are drawn" is a threshold
+two orders of magnitude below a painted series, never an exact zero.
 
 ## Gotchas
 

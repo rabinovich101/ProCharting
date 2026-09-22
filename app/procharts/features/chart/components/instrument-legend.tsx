@@ -14,6 +14,11 @@ import type {
   Palette,
   SettingsTab,
 } from '@/features/chart/types/rendering';
+import {
+  SESSION_VOLUME_PROFILE_DOWN_COLOR,
+  SESSION_VOLUME_PROFILE_UP_COLOR,
+} from '@/lib/sessionVolumeProfile';
+
 import { useIndicatorLegendCollapse } from './indicator-legend-collapse-context';
 import { MARKET_SESSION_LABEL, MarketSessionGlyph, type MarketSession } from './market-session';
 
@@ -45,6 +50,8 @@ interface PaneLegendSnapshot {
   legendChangePercent: number;
   legendDayChange: number;
   legendDayChangePercent: number;
+  /** Session Volume Profile only: the hovered profile row, in place of the OHLC block. */
+  sessionVolumeProfileRow: { up: number; down: number; total: number } | null;
   legendTone: 'positive' | 'negative';
 }
 
@@ -161,6 +168,7 @@ export function InstrumentLegend({
     legendChangePercent,
     legendDayChange,
     legendDayChangePercent,
+    sessionVolumeProfileRow,
     legendTone,
   } = getPaneLegendSnapshot(paneIndex);
   if (!pane || !legendCandle) return null;
@@ -232,7 +240,23 @@ export function InstrumentLegend({
               Stale
             </span>
           )}
-          {showStatusLine && (
+          {showStatusLine && sessionVolumeProfileRow && (
+            /* TradingView reports the hovered row as three bare numbers, coloured like the two
+               bar segments they measure. No O/H/L/C: this style paints no candles. */
+            <span
+              className="instrument-legend-profile-row"
+              aria-label="Session volume profile row: up, down and total volume"
+            >
+              <em style={{ color: SESSION_VOLUME_PROFILE_UP_COLOR }} title="Up volume">
+                {formatCompact(sessionVolumeProfileRow.up)}
+              </em>
+              <em style={{ color: SESSION_VOLUME_PROFILE_DOWN_COLOR }} title="Down volume">
+                {formatCompact(sessionVolumeProfileRow.down)}
+              </em>
+              <em title="Total volume">{formatCompact(sessionVolumeProfileRow.total)}</em>
+            </span>
+          )}
+          {showStatusLine && !sessionVolumeProfileRow && (
             <>
               <span className="instrument-legend-field">
                 <span>O</span>

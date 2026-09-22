@@ -45,6 +45,13 @@ export interface ToolbarDropdownProps<T extends string> {
   onChange: (value: T) => void;
   /** Called instead of onChange when a `locked` option is picked. */
   onLockedSelect?: (value: T) => void;
+  /**
+   * Why this option cannot be picked right now, or null when it can. Unlike `locked` the row is
+   * inert: the reason depends on other chart state rather than on the account, so there is
+   * nothing for a click to resolve. A prop rather than a field on the option because the option
+   * list is static data that also allow-lists persisted values.
+   */
+  getUnavailableReason?: (value: T) => string | null;
   renderIcon?: (value: T) => ReactNode;
   align?: 'left' | 'right';
   className?: string;
@@ -59,6 +66,7 @@ export function ToolbarDropdown<T extends string>({
   setOpenMenu,
   onChange,
   onLockedSelect,
+  getUnavailableReason,
   renderIcon,
   align = 'left',
   className = '',
@@ -76,6 +84,7 @@ export function ToolbarDropdown<T extends string>({
 
   const selectOption = (nextValue: T) => {
     const option = options.find((candidate) => candidate.value === nextValue);
+    if (getUnavailableReason?.(nextValue)) return;
     if (option?.locked) {
       onLockedSelect?.(nextValue);
       setOpenMenu(null);
@@ -155,33 +164,41 @@ export function ToolbarDropdown<T extends string>({
 
       {isOpen && (
         <div className="toolbar-menu" id={menuId} role="menu" aria-label={label}>
-          {options.map((option, index) => (
-            <Fragment key={option.value}>
-              {option.group && option.group !== options[index - 1]?.group && (
-                <div className="toolbar-menu-divider" role="separator" />
-              )}
-              <button
-                type="button"
-                role="menuitemradio"
-                aria-checked={option.value === value}
-                className="toolbar-menu-item"
-                data-active={option.value === value}
-                data-locked={option.locked ? 'true' : undefined}
-                data-menu-key={menuKey}
-                data-menu-value={option.value}
-                onClick={() => selectOption(option.value)}
-                onKeyDown={(event) => handleOptionKeyDown(event, option, index)}
-              >
-                <span className="menu-check" aria-hidden="true" />
-                {renderIcon?.(option.value)}
-                <span className="menu-item-copy">
-                  <strong>{option.label}</strong>
-                  {option.description && <small>{option.description}</small>}
-                </span>
-                {option.locked && <LockGlyph />}
-              </button>
-            </Fragment>
-          ))}
+          {options.map((option, index) => {
+            const unavailableReason = getUnavailableReason?.(option.value) ?? null;
+            return (
+              <Fragment key={option.value}>
+                {option.group && option.group !== options[index - 1]?.group && (
+                  <div className="toolbar-menu-divider" role="separator" />
+                )}
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={option.value === value}
+                  aria-disabled={unavailableReason ? true : undefined}
+                  title={unavailableReason ?? undefined}
+                  className="toolbar-menu-item"
+                  data-active={option.value === value}
+                  data-locked={option.locked ? 'true' : undefined}
+                  data-unavailable={unavailableReason ? 'true' : undefined}
+                  data-menu-key={menuKey}
+                  data-menu-value={option.value}
+                  onClick={() => selectOption(option.value)}
+                  onKeyDown={(event) => handleOptionKeyDown(event, option, index)}
+                >
+                  <span className="menu-check" aria-hidden="true" />
+                  {renderIcon?.(option.value)}
+                  <span className="menu-item-copy">
+                    <strong>{option.label}</strong>
+                    {(unavailableReason || option.description) && (
+                      <small>{unavailableReason ?? option.description}</small>
+                    )}
+                  </span>
+                  {option.locked && <LockGlyph />}
+                </button>
+              </Fragment>
+            );
+          })}
         </div>
       )}
     </div>

@@ -11442,3 +11442,119 @@ Immediate post-reload scans still timed out; this is not evidence of live recove
 Agent evidence: `todo-chart-delay-review.md`, `todo-scanner-support-price.md`, and
 `todo-live-price-diagnosis.md`. Browser fixtures do not prove provider accuracy.
 Merge/deployment and final live verification remain pending.
+
+# 2026-09-22 — Session volume profile chart type
+
+Add TradingView's Session Volume Profile as a 21st `ChartStyle`, matching the
+behaviour in the user's screen recording of BINANCE:BTCUSDT.
+
+## Plan
+
+- [x] `ChartStyle` += `session-volume-profile`; `CHART_STYLE_OPTIONS` row
+- [x] `app/procharts/lib/sessionVolumeProfile.ts` — sessions, 24 rows, up/down split, POC, value area
+- [x] Unit test pinned to the rows TradingView actually rendered
+- [x] `use-session-volume-profile-sources.ts` — hourly source for panes coarser than 1h
+- [x] `drawSessionVolumeProfile` in `painters/candles.ts`; switch case and paint env
+- [x] `MenuOption.getUnavailableReason` + CSS so the row is inert above 1D
+- [x] `.chart-type-glyph.session-volume-profile` (currentColor only)
+- [x] Legend swaps its OHLC block for the hovered row's up/down/total
+- [x] e2e spec driving the chart-type menu and reading canvas ink
+- [x] ARCHITECTURE.md, candle-rendering-flow README, verify-procharting feature map
+- [x] Full CI chain + typecheck
+
+## Review
+
+The recording is of a paid TradingView account, so the chart type's own defaults
+were not readable from an anonymous session. Every rule below was instead measured
+off the render itself, frame by frame, and then checked against live Binance data.
+
+What the measurements settled:
+
+- One profile per session, 24 equal-price rows across the session's high-low.
+- Each source bar's volume spreads across the rows its high-low touches, in
+  proportion to the overlap. The decisive evidence was a run of five consecutive
+  rows of identical length — a flat plateau only an even spread produces. Against
+  BTCUSDT 1h bars for 2026-09-21 this reproduced the rendered rows with a mean
+  error of 0.61px and a maximum of 2.0px; putting the volume at each bar's close
+  instead gave 15.93px.
+- Up/down is TradingView's documented per-bar rule (`close >= open` sends the whole
+  bar up), not aggressor volume. Using the feed's real taker-buy split scored
+  15.93px against the same render, so the simpler documented rule is also the
+  correct one — and it behaves identically on venues that cannot report aggressors.
+- The value area stops *before* the running total would pass 70%, never after.
+  The three sessions measured covered 66.8%, 67.3% and 69.2% — all just under.
+- Saturated rows are exactly the value area; outside rows are the same two hues at
+  45% alpha. Confirmed by sampling: rows 2..12 saturated, matching the computed
+  value area for that session exactly.
+
+A 1D bar cannot resolve 24 peaked rows on its own, and the recording clearly shows
+it doing so. TradingView's lower-timeframe table explains it: every chart resolution
+of 241 minutes and up reads 60-minute source bars. A new hook fetches that hourly
+series independently of the pane's timeframe, modelled on the support-resistance
+sources hook and sharing the same request pool. Panes at 1h and below use their own
+bars. Coverage stops at 250 sessions, TradingView's ~6,000-row cap.
+
+Above 1D the style is inert in the menu rather than silently wrong: a weekly bar
+spans several sessions, which is the structural reason TradingView's own chart type
+stops working there. `MenuOption` gained `getUnavailableReason` for this — unlike
+`locked`, which stays clickable because a click opens the sign-in dialog, an
+unavailable row has nothing a click could resolve. If a persisted layout restores
+the style at 1w, the painter falls back to candles rather than leaving an empty
+canvas, and the selection survives the round trip.
+
+Deliberate divergences from the recording, all visible rather than silent:
+
+- Colours are the recording's blue/gold, not the cyan/pink an anonymous TradingView
+  session reports as the factory default. The recording is the reference the user
+  gave, and their chart is evidently customised.
+- Sessions are "All" only; the pre/post-market sub-session modes are not implemented.
+- Panes at 1h and below profile their own bars where TradingView would drop to 1m
+  or 5m. At 24+ bars per session the difference is not visible.
+- At 1w/1M we paint candles; TradingView paints nothing at 3D. An empty canvas is
+  worse than the series it replaced.
+
+Verification: 13 unit assertions, including the row-by-row fixture above, now run in
+CI. Four new Playwright cases cover painting profiles instead of candles, fetching
+the hourly series, the 1w gate and round trip, and the legend readout — the first
+spec in the suite to switch chart style at all, so the price-series painters had no
+coverage before this. Ink is counted inside the plot only: the volume histogram and
+the last-price badge share the canvas and paint in the bullish-candle green. The
+same flow was driven through Selenium/Chrome as a second engine, where the legend
+read 461.78 + 167.78 = 629.56. Side-by-side crops of the same session against the
+recording match in row shape, value-area banding, colours, POC line and box; the
+row gap was corrected to 12% of the row pitch to match the measured 5.5px bar in a
+7.2px row. Full CI chain and typecheck pass.
+
+Not verified: stock venues. The hourly path is venue-agnostic, but a cold lake can
+answer a historical 1h page with zero rows, and that was not exercised.
+
+### Addendum — review fixes
+
+Three problems found on review, all fixed before the PR was finished:
+
+1. **Session spans were built from visible bars only.** A session straddling the
+   viewport edge took its anchor from the first *visible* bar, so the profile
+   re-anchored and narrowed as you panned. Only visible at 4h/8h/12h, where a
+   session spans several bars — every earlier check ran at 1D, where one bar is one
+   session and nothing straddles. The painter now walks `renderCandles` outward from
+   the two edge sessions to their true first and last bars; `xForIndex` returns an
+   off-plot x and `drawChart` has already clipped. Confirmed by A/B at 4h: the
+   straddling session's short rows now correctly fall off the left edge (edge ink
+   1193 -> 856), because rows start at the session's real anchor.
+2. **Intraday panes were slow.** `Intl.format` ran once per bar, costing 26ms of the
+   40ms a 50,000-bar minute pane took to bucket — and the memo re-runs whenever
+   `displayPanes` changes, i.e. every live tick. Every IANA offset is a whole
+   multiple of 15 minutes, so local midnight always lands on a 15-minute boundary
+   and a bucket of that size can never straddle two days. Caching one format per
+   bucket took the pane to 16.9ms, with zero key mismatches over 500,000 timestamps
+   spanning DST switches and a +05:45 zone.
+3. **The legend fell back to OHLC whenever the pointer left the plot.** Any pointer
+   position was read as a price, so over the price axis or an oscillator pane it
+   named a price outside the session and the readout vanished. It now uses the
+   pointer's price only when the hover index resolved, and otherwise the last
+   price — the fallback measured from the recording.
+
+Also verified after the fixes: dark theme (profiles legible on the dark canvas, SMA
+overlay still drawn over them, so the style is correctly outside
+`NON_STANDARD_CHART_STYLES`), and the settings dialog's chart-type control, which
+now wraps 21 buttons cleanly.

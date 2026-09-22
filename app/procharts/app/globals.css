@@ -3151,6 +3151,27 @@ button.watchlist-advanced-row:hover {
   color: var(--text-strong);
 }
 
+/* Unavailable is the opposite of locked: the row IS inert, because the reason sits in other
+   chart state and no click can resolve it. The reason replaces the description rather than
+   hiding in a tooltip, so it reads without a hover. */
+.toolbar-menu-item[data-unavailable="true"] {
+  cursor: default;
+}
+
+.toolbar-menu-item[data-unavailable="true"]:hover,
+.toolbar-menu-item[data-unavailable="true"]:focus-visible {
+  background: transparent;
+}
+
+.toolbar-menu-item[data-unavailable="true"] .menu-item-copy,
+.toolbar-menu-item[data-unavailable="true"] .chart-type-glyph {
+  opacity: 0.4;
+}
+
+.toolbar-menu-item[data-unavailable="true"] .menu-check {
+  visibility: hidden;
+}
+
 /* Account-only row for signed-out visitors. Locked is NOT disabled: the row
    keeps its hover surface and stays clickable, because the click is what opens
    the sign-in dialog. Only the copy drops to the disabled ink level.
@@ -3398,6 +3419,30 @@ button.watchlist-advanced-row:hover {
   line-height: 1;
   position: absolute;
   top: 4px;
+}
+
+/* Left-anchored rows of varying length, widest in the middle, with the POC marked. */
+.chart-type-glyph.session-volume-profile::before {
+  background: currentColor;
+  box-shadow: 0 3px 0 -0.5px currentColor, 0 9px 0 -1px currentColor, 0 12px 0 -1.5px currentColor;
+  content: "";
+  height: 2px;
+  left: 2px;
+  opacity: 0.82;
+  position: absolute;
+  top: 1px;
+  width: 6px;
+}
+
+.chart-type-glyph.session-volume-profile::after {
+  background: currentColor;
+  box-shadow: -10px 3px 0 currentColor;
+  content: "";
+  height: 2px;
+  left: 12px;
+  position: absolute;
+  top: 6px;
+  width: 2px;
 }
 
 .chart-type-glyph.line-markers::before {
@@ -4227,6 +4272,18 @@ button.watchlist-advanced-row:hover {
 }
 
 .instrument-legend-field em {
+  font-style: normal;
+}
+
+/* Session volume profile: up, down and total for the hovered row, in the bar colours. */
+.instrument-legend-profile-row {
+  align-items: baseline;
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 6px;
+}
+
+.instrument-legend-profile-row em {
   font-style: normal;
 }
 

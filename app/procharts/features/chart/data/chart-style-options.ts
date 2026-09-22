@@ -9,6 +9,7 @@ export const CHART_STYLE_OPTIONS: Array<MenuOption<ChartStyle>> = [
 { value: 'volume-candles', label: 'Volume candles', shortLabel: 'Vol candle', description: 'Width scaled by volume', group: 'Candlestick' },
   { value: 'volume-footprint', label: 'Volume footprint', shortLabel: 'Footprint', description: 'Buy/sell volume rows', group: 'Candlestick' },
   { value: 'time-price-opportunity', label: 'Time Price Opportunity', shortLabel: 'TPO', description: 'Market Profile time-at-price rows', group: 'Candlestick' },
+  { value: 'session-volume-profile', label: 'Session volume profile', shortLabel: 'SVP', description: 'Volume-at-price per session', group: 'Candlestick' },
 { value: 'line', label: 'Line', shortLabel: 'Line', description: 'Close price line', group: 'Line' },
   { value: 'line-markers', label: 'Line with markers', shortLabel: 'Line+', description: 'Line with point markers', group: 'Line' },
   { value: 'step-line', label: 'Step line', shortLabel: 'Step', description: 'Stepped close price line', group: 'Line' },

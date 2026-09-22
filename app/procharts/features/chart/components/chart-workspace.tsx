@@ -63,6 +63,14 @@ import {
   type ReplayState,
   type SavedReplay,
 } from '@/lib/replay';
+import {
+  computeSessionVolumeProfiles,
+  createSessionKeyResolver,
+  findSessionVolumeProfileRowIndex,
+  getSessionVolumeProfileSourceTimeframe,
+  isSessionVolumeProfileTimeframe,
+  type SessionVolumeProfile,
+} from '@/lib/sessionVolumeProfile';
 import { parseSymbolExpression } from '@/lib/symbolExpressions';
 import {
   DRAWING_DELETIONS_STORAGE_KEY,
@@ -385,6 +393,7 @@ import {
 import {
   drawBars,
   drawCandleBodies,
+  drawSessionVolumeProfile,
   drawTimePriceOpportunity,
   drawVolumeFootprints,
   drawVolumeScaledCandles,
@@ -481,6 +490,7 @@ import {
   fetchMarketCandles,
   type MarketCandleBatch,
 } from '@/features/chart/services/market-data';
+import { useSessionVolumeProfileSources } from '@/features/chart/lib/use-session-volume-profile-sources';
 import { useSupportResistanceSources } from '@/features/chart/lib/use-support-resistance-sources';
 import {
   sendUserTrackingEvent,
@@ -1132,7 +1142,7 @@ const isNativeTextUndoTarget = (target: EventTarget | null) => {
 const QUICK_ACTIONS: QuickAction[] = [
   { id: 'symbol', label: 'Symbol search', description: 'Change market symbol' },
   { id: 'timeframe', label: 'Change interval', description: 'Open timeframe menu' },
-  { id: 'chartStyle', label: 'Chart type', description: 'Switch candles, line, or area' },
+  { id: 'chartStyle', label: 'Chart type', description: 'Switch candles, bars, profiles, or line' },
   { id: 'indicators', label: 'Indicators', description: 'Open indicators and strategies' },
   { id: 'templates', label: 'Indicator templates', description: 'Save or apply indicator sets' },
   { id: 'layout', label: 'Layout setup', description: 'Change layout and sync options' },
@@ -4884,6 +4894,36 @@ function ChartWorkspaceContent() {
         : [],
     ),
     candleRequestPoolRef.current,
+  );
+  // Hourly bars only for panes coarser than 1h: below that the pane's own bars already resolve
+  // a session, and above 1D there is no session for a profile to attach to.
+  const sessionVolumeProfileSources = useSessionVolumeProfileSources(
+    chartStyle === 'session-volume-profile'
+      ? displayPanes.flatMap((pane) =>
+          isSessionVolumeProfileTimeframe(pane.timeframe) &&
+          getSessionVolumeProfileSourceTimeframe(pane.timeframe) !== null
+            ? [{ symbol: pane.symbol, refreshNonce: pane.refreshNonce }]
+            : [],
+        )
+      : [],
+    candleRequestPoolRef.current,
+  );
+  // Built here rather than in the painter because the legend reads the same profiles, and
+  // bucketing thousands of hourly bars on every animation frame would stall the pan.
+  const sessionVolumeProfilesByPane = useMemo(
+    () =>
+      displayPanes.map((pane) => {
+        if (chartStyle !== 'session-volume-profile') return null;
+        if (!isSessionVolumeProfileTimeframe(pane.timeframe)) return null;
+
+        const borrowed = getSessionVolumeProfileSourceTimeframe(pane.timeframe) !== null;
+        const bars = borrowed ? sessionVolumeProfileSources[pane.symbol] : pane.candles;
+        if (!bars || bars.length === 0) return null;
+
+        const resolveSessionKey = createSessionKeyResolver(getSymbolExchangeTimeZone(pane.symbol));
+        return { profiles: computeSessionVolumeProfiles(bars, resolveSessionKey), resolveSessionKey };
+      }),
+    [chartStyle, displayPanes, sessionVolumeProfileSources],
   );
   const supportResistanceLive = replay === null || replay.picking;
   const paneIndicatorSeries = useMemo(() => {
@@ -13151,6 +13191,8 @@ function ChartWorkspaceContent() {
       priceScaleAppearance,
     } = pane;
     const isNonStandardChartStyle = NON_STANDARD_CHART_STYLES.has(chartStyle);
+    // Null above 1D, or before the hourly source has arrived; the style then falls back to candles.
+    const sessionVolumeProfile = sessionVolumeProfilesByPane[paneIndex] ?? null;
     const renderCandles: Candle[] = chartStyle === 'heikin-ashi' ? toHeikinAshi(candles) : candles;
     const latestCandle = renderCandles.length > 0 ? renderCandles[renderCandles.length - 1] : null;
     const activeIndicatorSeries = paneIndicatorSeries[paneIndex] ?? {};
@@ -13494,6 +13536,8 @@ function ChartWorkspaceContent() {
       visibleIndexedCandles,
       priceToY,
       xForIndex,
+      sessionVolumeProfiles: sessionVolumeProfile?.profiles ?? null,
+      resolveSessionKey: sessionVolumeProfile?.resolveSessionKey ?? null,
     };
 
     switch (chartStyle) {
@@ -13541,6 +13585,13 @@ function ChartWorkspaceContent() {
       case 'time-price-opportunity':
         drawTimePriceOpportunity(seriesPaintEnv, visibleIndexedCandles);
         break;
+      case 'session-volume-profile':
+        // Above 1D a bar spans several sessions, so there is no profile to draw. The menu marks
+        // the style unavailable there, but a persisted layout can still restore it, and an empty
+        // canvas would be worse than the candles it replaces (code.md 2.4).
+        if (sessionVolumeProfile) drawSessionVolumeProfile(seriesPaintEnv, visibleIndexedCandles);
+        else drawCandleBodies(seriesPaintEnv, visibleIndexedCandles, 'filled');
+        break;
       case 'renko':
       case 'range':
       case 'line-break':
@@ -13557,8 +13608,8 @@ function ChartWorkspaceContent() {
         drawCandleBodies(seriesPaintEnv, visibleIndexedCandles, 'filled');
         break;
       default: {
-        // All 20 ChartStyle members are handled above; `default` used to sit alongside
-        // `candles`, so a 21st style would have silently painted candles instead of failing.
+        // All 21 ChartStyle members are handled above; `default` used to sit alongside
+        // `candles`, so a 22nd style would have silently painted candles instead of failing.
         // No throw: chartStyle is restored from persisted layouts, and a stale value must
         // still paint something rather than leave an empty canvas (code.md 2.4).
         const unhandled: never = chartStyle;
@@ -13887,6 +13938,7 @@ function ChartWorkspaceContent() {
     drawingTextEditor,
     activeIndicators,
     paneIndicatorSeries,
+    sessionVolumeProfilesByPane,
     pricePaneRowIndexByPane,
     collapsedPaneRowIdsByPane,
     maximizedPaneRowIdByPane,
@@ -13909,6 +13961,31 @@ function ChartWorkspaceContent() {
       hoverState.drawingHoverTarget
     );
   };
+  /**
+   * The profile row the Session Volume Profile legend reports: the one under the crosshair, or
+   * the one holding the last price when the pointer is off the chart. Null for every other
+   * chart style, which leaves the legend showing its usual OHLC block.
+   */
+  const getSessionVolumeProfileLegendRow = (
+    paneIndex: number,
+    legendCandle: Candle | null,
+    mousePos: MousePosition | null,
+  ) => {
+    const entry = sessionVolumeProfilesByPane[paneIndex];
+    if (!entry || !legendCandle) return null;
+
+    const key = entry.resolveSessionKey(legendCandle.time);
+    const profile = entry.profiles.find((candidate) => candidate.key === key);
+    if (!profile) return null;
+
+    const price = mousePos ? mousePos.dataY : legendCandle.close;
+    const rowIndex = findSessionVolumeProfileRowIndex(profile, price);
+    const row = rowIndex === null ? null : profile.rows[rowIndex];
+    if (!row) return null;
+
+    return { up: row.upVolume, down: row.downVolume, total: row.totalVolume };
+  };
+
   const getPaneLegendSnapshot = (paneIndex: number) => {
     // Replay-truncated, so the legend's OHLC is the replay bar's, not the live one's.
     const pane = displayPanes[paneIndex];
@@ -13921,14 +13998,23 @@ function ChartWorkspaceContent() {
         legendChangePercent: 0,
         legendDayChange: 0,
         legendDayChangePercent: 0,
+        sessionVolumeProfileRow: null,
         legendTone: 'positive' as const,
       };
     }
 
     const latestCandle = pane.candles[pane.candles.length - 1] ?? null;
-    const legendIndex =
-      getHoverLegendIndex(paneIndex, pane, getCurrentHoverMousePosition(paneIndex)) ?? pane.candles.length - 1;
+    const hoverMousePosition = getCurrentHoverMousePosition(paneIndex);
+    const hoverIndex = getHoverLegendIndex(paneIndex, pane, hoverMousePosition);
+    const legendIndex = hoverIndex ?? pane.candles.length - 1;
     const legendCandle = legendIndex >= 0 ? pane.candles[legendIndex] ?? latestCandle : latestCandle;
+    const sessionVolumeProfileRow = getSessionVolumeProfileLegendRow(
+      paneIndex,
+      legendCandle,
+      // Only a pointer inside the crosshair area names a price; over the axis or an oscillator
+      // pane it would name one outside the session, dropping the readout back to OHLC.
+      hoverIndex === null ? null : hoverMousePosition,
+    );
     const legendChange = legendCandle ? legendCandle.close - legendCandle.open : 0;
     const legendChangePercent =
       legendCandle && legendCandle.open !== 0 ? (legendChange / legendCandle.open) * 100 : 0;
@@ -13961,6 +14047,7 @@ function ChartWorkspaceContent() {
       legendChangePercent,
       legendDayChange,
       legendDayChangePercent,
+      sessionVolumeProfileRow,
       legendTone: legendChange >= 0 ? ('positive' as const) : ('negative' as const),
     };
   };

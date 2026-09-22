@@ -1,4 +1,5 @@
 import type { ActiveIndicator } from '@/lib/indicators';
+import { isSessionVolumeProfileTimeframe } from '@/lib/sessionVolumeProfile';
 import type { SharedProScriptIndicator } from '@/lib/sharedIndicators';
 
 import { CHART_STYLE_OPTIONS } from '../data/chart-style-options';
@@ -119,6 +120,11 @@ export function ChartPrimaryControls({
         openMenu={openMenu}
         setOpenMenu={setOpenMenu}
         onChange={setChartStyle}
+        getUnavailableReason={(optionValue) =>
+          optionValue === 'session-volume-profile' && !isSessionVolumeProfileTimeframe(activeTimeframe)
+            ? 'Not available above 1D — a bar spans several sessions'
+            : null
+        }
         renderIcon={(optionValue) => <span className={`chart-type-glyph ${optionValue}`} aria-hidden="true" />}
       />
 
