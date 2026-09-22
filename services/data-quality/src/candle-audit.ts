@@ -204,6 +204,27 @@ export const planCandleAuditWindow = (job: CandleAuditJob, now: number): CandleA
   };
 };
 
+/**
+ * Whether a 1w/1M key is the period forming at `now` -- the same test the lake's
+ * merge uses. An exchange east of UTC keys its period at its own midnight, the
+ * last UTC day of the previous UTC period (Sunday 23:00 UTC for London under BST),
+ * so outside the US-only stocks venue the key plus one day names the UTC period
+ * the exchange period overlaps. London-zone periods folded into the previous UTC
+ * period's key (April on 1M, the first BST week on 1W) still read as settled.
+ */
+const isFormingPeriodKey = (
+  time: number,
+  interval: '1w' | '1M',
+  now: number,
+  venue: Venue,
+): boolean => {
+  const current = canonicalPeriodOpen(now, interval);
+  return (
+    canonicalPeriodOpen(time, interval) === current ||
+    (venue !== 'stocks' && canonicalPeriodOpen(time + DAY_MS, interval) === current)
+  );
+};
+
 const hasSameCandleValues = (left: Candle, right: Candle): boolean =>
   left.open === right.open &&
   left.high === right.high &&
@@ -221,12 +242,12 @@ const hasSameCandleValues = (left: Candle, right: Candle): boolean =>
  * still a defect.
  */
 const holdsMergedFormingCandle =
-  (interval: Interval, now: number) =>
+  (interval: Interval, now: number, venue: Venue) =>
   (provider: SourcedCandle, stored: Candle): boolean =>
     hasSameCandleValues(provider, stored) ||
     ((interval === '1w' || interval === '1M') &&
       provider.sourceProvider === 'yahoo' &&
-      canonicalPeriodOpen(provider.time, interval) === canonicalPeriodOpen(now, interval) &&
+      isFormingPeriodKey(provider.time, interval, now, venue) &&
       stored.open === provider.open &&
       stored.close === provider.close &&
       stored.high >= provider.high &&
@@ -444,7 +465,7 @@ export const auditCandleSeries = async (
   }
   // Both reads use the merge's rule, so a stored forming bar that already holds the
   // provider's extremes is neither a defect nor an unresolved repair.
-  const isSameCandle = holdsMergedFormingCandle(job.interval, options.now);
+  const isSameCandle = holdsMergedFormingCandle(job.interval, options.now, job.venue);
   const before = compareCandles(candles, initial, isSameCandle);
   const settledThrough =
     job.venue === 'stocks' || job.venue === 'indices'
@@ -456,11 +477,14 @@ export const auditCandleSeries = async (
       ? candles.filter(
           (candle) =>
             candle.sourceProvider === 'yahoo' &&
-            (job.venue !== 'stocks' &&
-            job.venue !== 'indices' &&
-            (job.interval === '1w' || job.interval === '1M')
-              ? canonicalPeriodOpen(candle.time, job.interval) ===
-                canonicalPeriodOpen(options.now, job.interval)
+            (job.interval === '1w' || job.interval === '1M'
+              ? job.venue !== 'stocks' && job.venue !== 'indices'
+                ? isFormingPeriodKey(candle.time, job.interval, options.now, job.venue)
+                : candle.time > settledThrough ||
+                  // An eastern index's anchor sits before the New York cutoff.
+                  (canonicalPeriodOpen(candle.time, job.interval) !==
+                    canonicalPeriodOpen(options.now, job.interval) &&
+                    isFormingPeriodKey(candle.time, job.interval, options.now, job.venue))
               : candle.time > settledThrough) &&
             revisedTimes.has(candle.time),
         ).length

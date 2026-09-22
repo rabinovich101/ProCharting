@@ -2335,13 +2335,49 @@ otherwise the whole series fails closed as a possible real schedule regime. A on
   onto one bar per calendar period before persistence. The collapse is
   two-level, because duplicates inside a period have opposite arithmetic:
   successive snapshots of the same trading day are cumulative and must not be
-  added, while genuinely disjoint days must be. So the last snapshot per UTC day
-  wins, then those days merge across the period. The merged bar keeps the
-  group's earliest provider timestamp — settled weeks sit at the exchange's own
-  midnight (04:00 UTC under EDT, 05:00 under EST) and re-keying them would
-  rewrite stored history. Periods anchor to UTC Monday / the UTC first, never
-  `floor(time / INTERVAL_MS)`, which would bucket weeks on Thursday because
-  epoch 0 was a Thursday. `getLakeCandles` re-applies the same collapse on read
+  added, while genuinely disjoint days must be. So the last snapshot per
+  exchange-local day wins, then those days merge across the exchange's calendar
+  period (the day and period come from Yahoo's `meta.exchangeTimezoneName`,
+  UTC when absent). The merged bar keeps the group's earliest provider
+  timestamp — settled weeks sit at the exchange's own midnight (04:00 UTC under
+  EDT, 05:00 under EST) and re-keying them would rewrite stored history.
+  Periods anchor to Monday / the first, never `floor(time / INTERVAL_MS)`, which
+  would bucket weeks on Thursday because epoch 0 was a Thursday. The exchange's
+  calendar matters east of UTC, where its midnight is the previous UTC day
+  (Sunday 23:00 UTC for London under BST, 22:00 for Frankfurt, 16:00 for Hong
+  Kong, 15:00 for Tokyo). Grouped by the UTC day, that anchor and the period's
+  live row landed in different UTC periods; the live row was stored alone at its
+  quote time, and the forming-period key rule below refused every later poll, so
+  the chart showed two bars for the period with the last one frozen — every
+  period, not only the first (USDTRY=X 1W on 2026-09-22). The merged bar keeps
+  the anchor's key, so stored history is unchanged. The lake's period index
+  still buckets by UTC, which files such an anchor under the previous UTC week or
+  month; that is consistent for every past period. What it hid is the stale
+  live row in the next UTC period: when `upsertCandles` writes a Yahoo row keyed
+  on the last UTC day of its period, it also deletes the series' rows in the
+  following UTC period other than on that period's last day. Those rows are the
+  same exchange period's leftovers; the last day holds the next exchange
+  period's anchor and is kept, so a batch that stops at an older period cannot
+  remove a newer one. The US-only stocks venue is excluded: it has no eastern
+  anchors, and a thin symbol whose only Yahoo row is keyed at its last trade
+  (AIIOW, 20:00 UTC) can land on a month's last day. The same "key plus one
+  day" test, outside the stocks venue, marks an eastern anchor as forming for
+  the forming merge below and for the data-quality auditor, so London,
+  Frankfurt and Asian series get the per-field protection US ones have. It names
+  the UTC period the exchange period overlaps, so a just-settled eastern period
+  stays forming for the hours between its own rollover and the UTC one. Exchange
+  grouping still ends in one row per UTC period, because the period index is
+  UTC: a zone at UTC+0 in winter and UTC+1 in summer (London, Dublin, Lisbon)
+  has two of its own periods in one UTC period at the spring switch — the last
+  GMT week and the first BST week, and every year March (1st 00:00 UTC) and
+  April (March 31st 23:00 UTC). Those fold as partitions into the earlier key,
+  which is the row UTC grouping always stored, so March still absorbs April for
+  those series. Because that key sits in the earlier UTC period, both the merge
+  and the auditor treat the folded row as settled while it is forming: during
+  UTC April on 1M and the first BST week on 1W it is replaced outright on every
+  write, and a tail audit that sees its close move reports `repaired`. Keying
+  them apart needs the index to bucket by the exchange's calendar.
+  `getLakeCandles` re-applies the same collapse on read
   (over-reading first, since deduplicating after a `limit` slice cannot recover
   displaced history) because `POST /ingest` still accepts external candles at
   arbitrary timestamps. `upsertCandles` additionally drops stale in-period rows,

@@ -11,6 +11,7 @@ import {
   type CandleAuditJob,
 } from '../src/candle-audit.ts';
 import { upsertCandlesDetailed, type Db } from '../../market-data/src/db.ts';
+import { canonicalizePeriodCandles } from '../../market-data/src/upstream/stocks.ts';
 import type { SourcedCandle } from '../../market-data/src/types.ts';
 
 pg.types.setTypeParser(20, (value) => Number(value));
@@ -577,6 +578,205 @@ test(
           ]);
           assert.deepEqual(result, { changed: 0, rejected: 1 });
           assert.equal((await weeklyRow()).close, 742.10009765625);
+        },
+      );
+
+      await context.test(
+        "an eastern exchange's week anchor clears the live row stored after it",
+        async () => {
+          await reset();
+          // London under BST keys each week at Sunday 23:00 UTC, the last UTC day of
+          // the previous UTC week. Before its periods were grouped by the exchange's
+          // calendar, the week's live row was stored alone in the next UTC week at the
+          // quote time (USDTRY=X 1W at Monday 01:01 UTC) and froze the bar.
+          const anchorCurrent = formingWeek - 5 * 3_600_000;
+          const anchorPrevious = anchorCurrent - 7 * 86_400_000;
+          const stub = anchorCurrent + 2 * 3_600_000 + 67_000;
+          await upsertCandlesDetailed(db, 'indices', '^FTSE', '1w', [
+            weeklyBar(48.2, 48.6, 48.1, 48.5, 0, anchorPrevious),
+            weeklyBar(48.5, 48.9, 48.4, 48.8, 0, anchorCurrent),
+          ]);
+          await upsertCandlesDetailed(db, 'indices', '^FTSE', '1w', [
+            weeklyBar(48.76, 48.7913, 48.4625, 48.7745, 0, stub),
+          ]);
+          const times = async () =>
+            (
+              await db.query(
+                `select time from public.market_candles where interval = '1w' order by time`,
+              )
+            ).rows.map((row) => row.time);
+
+          // A batch that stops at an older week (a history window, a chart scrolling
+          // back) must not touch the next week's anchor on its UTC week's last day.
+          await upsertCandlesDetailed(db, 'indices', '^FTSE', '1w', [
+            weeklyBar(48.2, 48.6, 48.1, 48.55, 0, anchorPrevious),
+          ]);
+          assert.deepEqual(await times(), [anchorPrevious, anchorCurrent, stub]);
+
+          // Writing the current week's anchor clears the stub in the UTC week after it.
+          const result = await upsertCandlesDetailed(db, 'indices', '^FTSE', '1w', [
+            weeklyBar(48.2, 48.6, 48.1, 48.55, 0, anchorPrevious),
+            weeklyBar(48.5, 48.9, 48.4, 48.75, 0, anchorCurrent),
+          ]);
+          assert.equal(result.rejected, 0);
+          assert.deepEqual(await times(), [anchorPrevious, anchorCurrent]);
+        },
+      );
+
+      await context.test("an eastern exchange's forming week is merged, not replaced", async () => {
+        await reset();
+        // Keyed Sunday 23:00 UTC, the previous UTC week, yet it is the week forming.
+        const anchor = formingWeek - 5 * 3_600_000;
+        await upsertCandlesDetailed(db, 'indices', '^FTSE', '1w', [
+          weeklyBar(48.5, 48.95, 48.3, 48.8, 1000, anchor),
+        ]);
+        await upsertCandlesDetailed(db, 'indices', '^FTSE', '1w', [
+          weeklyBar(48.5, 48.85, 48.4, 48.75, 600, anchor),
+        ]);
+        const row = await weeklyRow();
+        assert.equal(row.high, 48.95);
+        assert.equal(row.low, 48.3);
+        assert.equal(row.volume, 1000);
+        assert.equal(row.close, 48.75);
+      });
+
+      await context.test(
+        "the auditor treats an eastern exchange's forming week as live",
+        async () => {
+          await reset();
+          const anchor = formingWeek - 5 * 3_600_000;
+          await upsertCandlesDetailed(db, 'indices', '^FTSE', '1w', [
+            weeklyBar(48.5, 48.95, 48.3, 48.8, 1000, anchor),
+          ]);
+          const auditNow = Math.max(Date.now(), formingWeek + 3_600_000);
+          const weeklyJob: CandleAuditJob = {
+            ...job,
+            venue: 'indices',
+            symbol: '^FTSE',
+            interval: '1w',
+          };
+          const window = planCandleAuditWindow(weeklyJob, auditNow);
+          // The provider moved the close and has seen less volume: the merge keeps the
+          // stored extremes, the close is a live update, not a defect.
+          const result = await auditCandleSeries(
+            db,
+            weeklyJob,
+            { now: auditNow, timeoutMs: 1000 },
+            {
+              ...defaultCandleAuditIo,
+              fetch: async () => ({
+                candles: [weeklyBar(48.5, 48.85, 48.4, 48.75, 600, anchor)],
+                provider: 'yahoo',
+                providers: ['yahoo'],
+                degraded: false,
+                coverageStart: window.start,
+                coverageEnd: window.end,
+              }),
+              recordCoverage: undefined,
+            },
+          );
+          assert.equal(result.status, 'healthy');
+          assert.equal(result.remaining, 0);
+          assert.equal(result.changed, 1);
+          assert.equal(result.details.expectedLiveUpdates, 1);
+        },
+      );
+
+      await context.test(
+        'London periods folded at the spring switch write as one row per UTC period',
+        async () => {
+          await reset();
+          for (const [interval, keys] of [
+            [
+              '1w',
+              [
+                '2026-03-16T00:00:00Z',
+                '2026-03-23T00:00:00Z',
+                '2026-03-29T23:00:00Z',
+                '2026-04-05T23:00:00Z',
+              ],
+            ],
+            [
+              '1M',
+              [
+                '2026-02-01T00:00:00Z',
+                '2026-03-01T00:00:00Z',
+                '2026-03-31T23:00:00Z',
+                '2026-04-30T23:00:00Z',
+              ],
+            ],
+          ] as const) {
+            const candles = canonicalizePeriodCandles(
+              keys.map((key) => ({
+                time: Date.parse(key),
+                open: 1.08,
+                high: 1.09,
+                low: 1.07,
+                close: 1.085,
+                volume: 0,
+              })),
+              interval,
+              [],
+              'Europe/London',
+            ).map((candle) => ({ ...candle, sourceProvider: 'yahoo' as const }));
+            const result = await upsertCandlesDetailed(db, 'indices', '^FTSE', interval, candles);
+            assert.equal(result.rejected, 0);
+            const stored = (
+              await db.query(
+                `select time from public.market_candles where interval = $1 order by time`,
+                [interval],
+              )
+            ).rows.map((row) => row.time);
+            assert.deepEqual(stored, [
+              Date.parse(keys[0]),
+              Date.parse(keys[1]),
+              Date.parse(keys[3]),
+            ]);
+          }
+        },
+      );
+
+      await context.test(
+        "a thin US stock's month-end quote key is neither an eastern anchor nor forming",
+        async () => {
+          await reset();
+          // Thin US symbols get one Yahoo row per period keyed at their last trade
+          // (AIIOW 1mo on 2026-09-23: 09-22 20:00 UTC). On a month's last day that key
+          // must not delete the next month's row or make the next month look forming.
+          const today = new Date();
+          const year = today.getUTCFullYear();
+          const month = today.getUTCMonth();
+          const thin = (high: number, time: number): SourcedCandle => ({
+            time,
+            open: 0.015,
+            high,
+            low: 0.011,
+            close: 0.013,
+            volume: 40_000,
+            sourceProvider: 'yahoo',
+          });
+          const rows = async () =>
+            (
+              await db.query(
+                `select time, high from public.market_candles
+                  where interval = '1M' order by time`,
+              )
+            ).rows;
+          const previousMid = Date.UTC(year, month - 1, 15, 20);
+          const earlierMonthEnd = Date.UTC(year, month - 1, 0, 20);
+          await upsertCandlesDetailed(db, 'stocks', 'THIN', '1M', [thin(0.02, previousMid)]);
+          await upsertCandlesDetailed(db, 'stocks', 'THIN', '1M', [thin(0.02, earlierMonthEnd)]);
+          assert.deepEqual(
+            (await rows()).map((row) => row.time),
+            [earlierMonthEnd, previousMid],
+          );
+
+          await reset();
+          const previousMonthEnd = Date.UTC(year, month, 0, 20);
+          await upsertCandlesDetailed(db, 'stocks', 'THIN', '1M', [thin(0.02, previousMonthEnd)]);
+          // A settled month is corrected outright, not merged as if it were forming.
+          await upsertCandlesDetailed(db, 'stocks', 'THIN', '1M', [thin(0.018, previousMonthEnd)]);
+          assert.equal((await rows())[0].high, 0.018);
         },
       );
 

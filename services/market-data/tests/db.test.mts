@@ -353,7 +353,7 @@ test('weekly key movement is serialized and committed as one transaction', async
   ]) {
     assert.doesNotMatch(calls[2]!.text, clause);
   }
-  assert.deepEqual(calls[3]!.values, ['stocks', 'APP', '1w', [candle.time], 'week']);
+  assert.deepEqual(calls[3]!.values, ['stocks', 'APP', '1w', [candle.time], 'week', [], []]);
   assert.match(calls[4]!.text, /high = case when .* greatest\(existing\.high, excluded\.high\)/s);
   assert.match(calls[4]!.text, /low = case when .* least\(existing\.low, excluded\.low\)/s);
   assert.match(
@@ -441,7 +441,7 @@ test('period snapshot rejection filters delete and insert arrays by ordinality',
     changed: 1,
     rejected: 1,
   });
-  assert.deepEqual(calls[3]!.values, ['stocks', 'APP', '1w', [historical.time], 'week']);
+  assert.deepEqual(calls[3]!.values, ['stocks', 'APP', '1w', [historical.time], 'week', [], []]);
   assert.deepEqual(calls[4]!.values?.[3], [historical.time]);
   assert.deepEqual(calls[4]!.values?.[9], ['yahoo']);
 });

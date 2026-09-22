@@ -5,7 +5,13 @@
 
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Candle, SourcedCandle } from '../types.ts';
-import { canonicalPeriodOpen, INTERVAL_MS, utcDayStart, type Interval } from '../intervals.ts';
+import {
+  canonicalPeriodOpen,
+  exchangeDayStart,
+  INTERVAL_MS,
+  utcDayStart,
+  type Interval,
+} from '../intervals.ts';
 
 // Caret prefixes are Yahoo indices and rate series (^GSPC, ^TNX); '=' carries the
 // forex and futures suffixes (EURUSD=X, GC=F, ZN=F). Kept deliberately
@@ -1050,6 +1056,17 @@ export const aggregateCandles = (candles: readonly Candle[], intervalMs: number)
   return Array.from(aggregated.values()).sort((left, right) => left.time - right.time);
 };
 
+/** Yahoo's `meta.exchangeTimezoneName` when the runtime can resolve it, otherwise UTC. */
+export const resolveExchangeTimeZone = (value: unknown): string => {
+  if (typeof value !== 'string' || value === '') return 'UTC';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value });
+    return value;
+  } catch {
+    return 'UTC';
+  }
+};
+
 /**
  * Collapse a weekly/monthly response onto one bar per calendar period.
  *
@@ -1070,27 +1087,37 @@ export const aggregateCandles = (candles: readonly Candle[], intervalMs: number)
  *   - Partitions — genuinely disjoint days of the same week (Yahoo's settled
  *     row is Monday, its live row is Tuesday). Here volume must be added.
  *
- * So: keep the last snapshot per UTC day, then merge those days across the
- * period. The merged bar keeps the group's earliest existing timestamp rather
- * than a synthesized UTC midnight — settled bars are stored at the exchange's
- * own midnight (04:00 UTC under EDT, 05:00 under EST) and re-keying them would
- * rewrite all stored history.
+ * So: keep the last snapshot per exchange-local day, then merge those days
+ * across the exchange's calendar period. The merged bar keeps the group's
+ * earliest existing timestamp rather than a synthesized midnight — settled bars
+ * are stored at the exchange's own midnight (04:00 UTC under EDT, 05:00 under
+ * EST) and re-keying them would rewrite all stored history.
+ *
+ * Grouping by the exchange's calendar matters east of UTC, where the exchange's
+ * midnight is the previous UTC day (Sunday 23:00 UTC for London under BST,
+ * Sunday 15:00 UTC for Tokyo). Grouped by UTC, that anchor and the period's live
+ * row fell in different periods, and the live row was stored alone at the quote
+ * time. The key stays the anchor, so stored history is unchanged.
  */
 export const canonicalizePeriodCandles = (
   candles: readonly Candle[],
   timeframe: '1w' | '1M',
   periodAnchors: readonly number[] = [],
+  timeZone = 'UTC',
 ): Candle[] => {
-  // Level 1: last snapshot wins per UTC day (restatements are cumulative).
+  const periodOf = (time: number) =>
+    canonicalPeriodOpen(exchangeDayStart(time, timeZone), timeframe);
+
+  // Level 1: last snapshot wins per exchange-local day (restatements are cumulative).
   const byDay = new Map<number, Candle>();
   for (const candle of [...candles].sort((left, right) => left.time - right.time)) {
-    byDay.set(utcDayStart(candle.time), candle);
+    byDay.set(exchangeDayStart(candle.time, timeZone), candle);
   }
 
   // Level 2: merge the surviving days into their calendar period (partitions).
   const byPeriod = new Map<number, { time: number; candle: Candle }>();
   for (const candle of [...byDay.values()].sort((left, right) => left.time - right.time)) {
-    const periodOpen = canonicalPeriodOpen(candle.time, timeframe);
+    const periodOpen = periodOf(candle.time);
     const existing = byPeriod.get(periodOpen);
     if (!existing) {
       byPeriod.set(periodOpen, { time: candle.time, candle: { ...candle } });
@@ -1108,13 +1135,34 @@ export const canonicalizePeriodCandles = (
     if (!Number.isSafeInteger(time) || time <= 0 || !Number.isFinite(new Date(time).getTime())) {
       continue;
     }
-    const period = byPeriod.get(canonicalPeriodOpen(time, timeframe));
+    const period = byPeriod.get(periodOf(time));
     if (period) period.time = Math.min(period.time, time);
   }
 
-  return [...byPeriod.values()]
-    .map(({ time, candle }) => ({ ...candle, time }))
-    .sort((left, right) => left.time - right.time);
+  // The lake's period index allows one row per UTC period. A zone that is UTC+0
+  // in winter and UTC+1 in summer (London, Dublin, Lisbon) puts two of its own
+  // periods in one UTC period at the spring switch: the last GMT week and the
+  // first BST week, and every year March (Mar 1 00:00 UTC) and April (Mar 31
+  // 23:00 UTC). They fold as partitions into the earlier key -- the row UTC
+  // grouping always stored, so March still absorbs April for those series. Keying
+  // them apart needs the index to bucket by the exchange's calendar.
+  const byUtcPeriod = new Map<number, Candle>();
+  for (const { time, candle } of [...byPeriod.values()].sort(
+    (left, right) => left.time - right.time,
+  )) {
+    const utcPeriod = canonicalPeriodOpen(time, timeframe);
+    const existing = byUtcPeriod.get(utcPeriod);
+    if (!existing) {
+      byUtcPeriod.set(utcPeriod, { ...candle, time });
+      continue;
+    }
+    existing.high = Math.max(existing.high, candle.high);
+    existing.low = Math.min(existing.low, candle.low);
+    existing.close = candle.close;
+    existing.volume += candle.volume;
+  }
+
+  return [...byUtcPeriod.values()].sort((left, right) => left.time - right.time);
 };
 
 // Bounds the forming-bar recovery well inside `liveTailFetchTimeoutMs`, which covers the
@@ -1277,8 +1325,12 @@ const fetchYahooCandles = async (
       (interval === '1w' || interval === '1M' || candle.time <= sourceEnd),
   );
   const aggregationIntervalMs = AGGREGATED_INTERVAL_MS[interval];
-  const timestamps = (payload as { chart?: { result?: { timestamp?: unknown }[] } })?.chart
-    ?.result?.[0]?.timestamp;
+  const firstResult = (
+    payload as {
+      chart?: { result?: { timestamp?: unknown; meta?: { exchangeTimezoneName?: unknown } }[] };
+    }
+  )?.chart?.result?.[0];
+  const timestamps = firstResult?.timestamp;
   // 1w/1M cannot use the fixed-width aggregator (a week is not floor(t/7d) and
   // a month is not a fixed width), and passing them through untouched is what
   // let Yahoo's live `regularMarketTime` row become a new primary key on every
@@ -1294,6 +1346,7 @@ const fetchYahooCandles = async (
                 .filter((time): time is number => typeof time === 'number')
                 .map((time) => time * 1000)
             : [],
+          resolveExchangeTimeZone(firstResult?.meta?.exchangeTimezoneName),
         )
       : candles;
   // Yahoo leaves the running session's daily row null-filled; recover it from its own
