@@ -48,7 +48,7 @@
     "updatedAt": "number epoch ms",
     "selectedLayoutId": "ChartLayoutOption id",
     "activePaneIndex": "number",
-    "chartStyle": "candles | line | area",
+    "chartStyle": "one of the 21 ChartStyle values, allow-listed from CHART_STYLE_OPTIONS",
     "theme": "dark | light",
     "layoutSync": "Record<LayoutSyncKey, boolean>",
     "chartSettings": "ChartSettingsState",

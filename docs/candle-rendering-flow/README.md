@@ -173,6 +173,8 @@ Inside `drawCandleBodies()`, the renderer draws the wick first with `beginPath()
 
 For **Hollow Candles**, the same painter uses `strokeRect()` for bullish hollow bodies, and color compares close with the previous close. Volume candles and other chart styles have their own painter branches.
 
+**Session Volume Profile** is the one branch that paints no price series at all: `drawSessionVolumeProfile()` replaces the candles with one volume-by-price histogram per trading session, built in `lib/sessionVolumeProfile.ts` from an hourly source series when the pane is coarser than `1h`. Above `1d` it falls back to `drawCandleBodies()`, because a weekly or monthly bar spans several sessions.
+
 ### A concrete example
 
 These are illustrative numbers, not a market quote. Take open `100`, high `110`, low `95`, close `108`; use a regular price range `90–120`, plot top `20`, plot height `300`, spacing `6`, plot left `40`, start index `0`, and candle index `10`.
