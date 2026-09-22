@@ -11,8 +11,11 @@ import { formatPrice } from '@/features/chart/lib/price-format';
 import { getPriceDeltaForScaleStep, scaleValueToPrice } from '@/features/chart/lib/price-scale';
 import type { PriceScaleMode, ThemeName } from '@/features/chart/types/rendering';
 import {
+  SESSION_VOLUME_PROFILE_BOX_ALPHA,
   SESSION_VOLUME_PROFILE_DOWN_COLOR,
+  SESSION_VOLUME_PROFILE_OUTSIDE_ALPHA,
   SESSION_VOLUME_PROFILE_UP_COLOR,
+  SESSION_VOLUME_PROFILE_VALUE_AREA_ALPHA,
   type SessionVolumeProfile,
 } from '@/lib/sessionVolumeProfile';
 import {
@@ -549,9 +552,6 @@ export const drawBars = (
   });
 };
 
-/** Rows outside the value area are the same two hues faded, not a second pair of colours. */
-const SESSION_VOLUME_PROFILE_OUTSIDE_ALPHA = 0.45;
-const SESSION_VOLUME_PROFILE_BOX_ALPHA = 0.06;
 /** The longest visible row stops just short of its session's right edge (measured 124 of 126px). */
 const SESSION_VOLUME_PROFILE_WIDTH_RATIO = 0.98;
 
@@ -660,7 +660,9 @@ export const drawSessionVolumeProfile = (
       const height = Math.max(1, bottom - top);
       const inValueArea =
         rowIndex >= profile.valueAreaLowIndex && rowIndex <= profile.valueAreaHighIndex;
-      const alpha = inValueArea ? 1 : SESSION_VOLUME_PROFILE_OUTSIDE_ALPHA;
+      const alpha = inValueArea
+        ? SESSION_VOLUME_PROFILE_VALUE_AREA_ALPHA
+        : SESSION_VOLUME_PROFILE_OUTSIDE_ALPHA;
       const upWidth = Math.min(available, row.upVolume * pixelsPerVolume);
       const downWidth = Math.min(available - upWidth, row.downVolume * pixelsPerVolume);
 
@@ -678,7 +680,9 @@ export const drawSessionVolumeProfile = (
     if (!pocRow) return;
     const pocY = priceToY((pocRow.priceLow + pocRow.priceHigh) / 2);
     if (pocY < chartArea.top || pocY > chartBottom) return;
-    ctx.strokeStyle = palette.red;
+    // TradingView draws the point of control in the theme's foreground, not in a signal
+    // colour: the row it marks is already the longest one.
+    ctx.strokeStyle = palette.textBright;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(left, pocY);

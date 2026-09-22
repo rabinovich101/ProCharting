@@ -14,9 +14,14 @@ import { E2E_BASE_URL, signInAsTestUser } from './support/session';
  * - the hourly source series is fetched independently of the pane's timeframe.
  */
 
-/** The painter's two hues, from `lib/sessionVolumeProfile.ts`. */
-const PROFILE_UP = { red: 0x51, green: 0x7c, blue: 0xf9 };
-const PROFILE_DOWN = { red: 0xf2, green: 0xc9, blue: 0x60 };
+/**
+ * TradingView's two profile hues as they land on the canvas: `#26c6da` and `#ec407a` at the
+ * 0.75 a value-area row uses, composited over the light canvas. Rows outside the value area
+ * use 0.5 and come out at `#8de1eb` / `#f09ebb`, far enough away that the tolerance below does
+ * not catch them — so these counts are value-area rows only, which is all the assertions need.
+ */
+const PROFILE_UP = { red: 0x59, green: 0xd3, blue: 0xe3 };
+const PROFILE_DOWN = { red: 0xee, green: 0x6f, blue: 0x9b };
 /** `PALETTES.*.green` — a bullish candle body, and nothing a profile ever paints. */
 const CANDLE_UP = { red: 0x08, green: 0x99, blue: 0x81 };
 /**
@@ -28,10 +33,12 @@ const CANDLE_UP = { red: 0x08, green: 0x99, blue: 0x81 };
 const SERIES_INK = 10_000;
 const CHROME_ONLY_INK = 1_000;
 /**
- * Profile ink is counted in the same window but covers less of it than a candle series does, so
- * it gets its own floor. Measured around 9,700 with profiles and exactly 0 without.
+ * Profile ink is counted in the same window but covers less of it than a candle series does,
+ * and only value-area rows are counted, so it gets its own floors. Measured around 8,700 up and
+ * 1,850 down with profiles, and exactly 0 of either without.
  */
 const PROFILE_INK = 3_000;
+const PROFILE_DOWN_INK = 800;
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -275,7 +282,7 @@ test.describe('session volume profile chart style', () => {
     await page.waitForTimeout(3000);
 
     expect(await countInk(page, PROFILE_UP)).toBeGreaterThan(PROFILE_INK);
-    expect(await countInk(page, PROFILE_DOWN)).toBeGreaterThan(2_000);
+    expect(await countInk(page, PROFILE_DOWN)).toBeGreaterThan(PROFILE_DOWN_INK);
     // The style replaces the price series outright; a candle body would mean it painted twice.
     expect(await countInk(page, CANDLE_UP)).toBeLessThan(CHROME_ONLY_INK);
 
