@@ -2115,6 +2115,22 @@ Playwright. This behavior adds no tokens or new app component styling.
 - Locked is not disabled. Never reach for `button-disabled` /
   `pointer-events: none` here; that would swallow the prompt.
 
+**`menu-item -unavailable`** — drawn in
+`gallery/components/menus.html#menu-item-unavailable`. The mirror of `-locked`, for a
+row the user cannot pick **right now** because of other chart state rather than their
+account (Session volume profile above 1D, for example, where a bar spans several
+sessions).
+- Copy and any leading glyph drop to the same **45% opacity** as locked, and the
+  check square is `visibility: hidden` so rows stay aligned.
+- The row is **inert**: no hover or focus fill, `cursor: default`, and
+  `aria-disabled="true"`. Locked is a door the click opens; this one has nothing
+  behind it, so there is no prompt to swallow.
+- **No trailing glyph.** A lock would promise a sign-in that would not help.
+- The **reason replaces the row's description** — it reads without a hover, and the
+  same string is the `title`. Never leave the reason in a tooltip alone.
+- Still focusable. Never `pointer-events: none`: a keyboard user has to be able to
+  reach the row and meet the same explanation.
+
 **`button-toolbar -locked`** — same idea on a trigger (the Indicators button).
 Resting skin unchanged, label at 45%, trailing lock glyph muted → accent on
 hover.

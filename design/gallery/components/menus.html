@@ -67,6 +67,30 @@
     <p class="spec-note">Locked ≠ disabled. The row keeps its hover surface and stays clickable because the click is what opens the sign-in dialog; only the copy drops to the 45% disabled ink level. Never use <code>.is-disabled</code> here — pointer-events:none would swallow the prompt.</p>
   </section>
 
+  <section class="spec-section" id="menu-item-unavailable">
+    <h2>menu-item -unavailable — inert row, with the reason in place of the description</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item">
+        <div class="pc-menu" style="min-width: 244px;">
+          <button class="pc-menu-item" type="button"><span class="pc-menu-check"></span><span class="pc-menu-copy"><strong>Candles</strong><small>OHLC candles</small></span></button>
+          <button class="pc-menu-item is-active" type="button"><span class="pc-menu-check"></span><span class="pc-menu-copy"><strong>Volume footprint</strong><small>Buy/sell volume rows</small></span></button>
+          <button class="pc-menu-item is-unavailable" type="button" aria-disabled="true"><span class="pc-menu-check"></span><span class="pc-menu-copy"><strong>Session volume profile</strong><small>Not available above 1D — a bar spans several sessions</small></span></button>
+          <button class="pc-menu-item is-unavailable is-hover" type="button" aria-disabled="true"><span class="pc-menu-check"></span><span class="pc-menu-copy"><strong>Session volume profile</strong><small>Not available above 1D — a bar spans several sessions</small></span></button>
+        </div>
+        <span class="spec-tag">rest · active · unavailable · unavailable + pointer (identical — no hover surface)</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-menu" style="min-width: 208px;">
+          <button class="pc-menu-item is-locked" type="button"><span class="pc-menu-check"></span><span class="pc-menu-label">1 minute</span><svg class="pc-menu-lock" viewBox="0 0 12 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.2" d="M3.6 5.2V3.6a2.4 2.4 0 0 1 4.8 0v1.6M2.9 5.2h6.2v5H2.9z"/></svg></button>
+          <button class="pc-menu-item is-unavailable" type="button" aria-disabled="true"><span class="pc-menu-check"></span><span class="pc-menu-label">1 minute</span></button>
+        </div>
+        <span class="spec-tag">the pair, side by side: locked (lock glyph, clickable) · unavailable (no glyph, inert)</span>
+      </div>
+    </div>
+    <p class="spec-note">The mirror image of <code>-locked</code>. Locked is a door the click opens; unavailable is a door with nothing behind it — the reason lives in other state the user must change first (a timeframe, a symbol), so there is nothing a click could resolve. It therefore drops the hover surface, keeps the cursor at <code>default</code>, and carries no trailing glyph — a lock would promise a sign-in that would not help. Copy and any leading glyph sit at the same 45% disabled ink as locked, and the check column stays <code>visibility: hidden</code> so rows keep their alignment. The reason replaces the row's description rather than hiding in a tooltip, so it reads without a hover, and <code>aria-disabled</code> announces it. Never <code>pointer-events: none</code>: the row must still accept focus so a keyboard user meets the same explanation.</p>
+  </section>
+
   <section class="spec-section" id="community-scripts">
     <h2>Community indicator rows — language · ownership</h2>
     <div class="spec-row" style="align-items: flex-start;">

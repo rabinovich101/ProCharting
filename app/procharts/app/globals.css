@@ -3153,7 +3153,8 @@ button.watchlist-advanced-row:hover {
 
 /* Unavailable is the opposite of locked: the row IS inert, because the reason sits in other
    chart state and no click can resolve it. The reason replaces the description rather than
-   hiding in a tooltip, so it reads without a hover. */
+   hiding in a tooltip, so it reads without a hover.
+   Spec: DESIGN.md § Menus → menu-item -unavailable. */
 .toolbar-menu-item[data-unavailable="true"] {
   cursor: default;
 }
@@ -3163,9 +3164,10 @@ button.watchlist-advanced-row:hover {
   background: transparent;
 }
 
+/* The same disabled ink level locked uses, so the two states read as one family. */
 .toolbar-menu-item[data-unavailable="true"] .menu-item-copy,
 .toolbar-menu-item[data-unavailable="true"] .chart-type-glyph {
-  opacity: 0.4;
+  opacity: 0.45;
 }
 
 .toolbar-menu-item[data-unavailable="true"] .menu-check {
