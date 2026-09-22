@@ -5680,10 +5680,17 @@ selection survives the round trip, so dropping back to `1d` restores the profile
 The style is **not** in `NON_STANDARD_CHART_STYLES`: price indicators still overlay
 the profiles, as they do on TradingView. The top-left legend swaps its OHLC block
 for the hovered row's up, down and total volume, coloured like the two bar segments.
-Geometry and colours were measured off a TradingView recording of BINANCE:BTCUSDT;
+Geometry was measured off a TradingView recording of BINANCE:BTCUSDT;
 `tests/session-volume-profile.test.mts` pins the math to that render's own rows, and
 `tests/e2e/session-volume-profile.spec.ts` is the first spec in the suite that
 switches chart style at all.
+
+Colours are TradingView's factory values rather than the recording's, which came from
+a customised chart: Material Cyan 400 `#26c6da` for up volume and Material Pink 400
+`#ec407a` for down, at 0.75 inside the value area and 0.5 outside, with the session
+box the up hue at 0.05. The point of control takes the theme's own foreground
+(`palette.textBright`), matching TradingView's `#0F0F0F` on light — the row it marks
+is already the longest one, so it needs no signal colour.
 
 ## Recent Chart Interaction Note
 

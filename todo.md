@@ -11558,3 +11558,17 @@ Also verified after the fixes: dark theme (profiles legible on the dark canvas, 
 overlay still drawn over them, so the style is correctly outside
 `NON_STANDARD_CHART_STYLES`), and the settings dialog's chart-type control, which
 now wraps 21 buttons cleanly.
+
+### Addendum — TradingView factory colours
+
+The first pass matched the recording's blue/gold. That chart was customised; asked for
+stock TradingView colours, the palette moved to the factory values read from
+TradingView's own chart model: `#26c6da` up, `#ec407a` down, 0.75 inside the value area
+and 0.5 outside, the session box at 0.05, and the point of control in the theme's
+foreground rather than red. The value-area step is deliberately milder than the
+recording's — that is what the factory setting looks like.
+
+Verified on real BTCUSDT data in both themes. The e2e colour constants were re-measured
+off the canvas rather than computed: value-area rows land at `#59d3e3` and `#ee6f9b` over
+the light canvas, rows outside at `#8de1eb` and `#f09ebb`, which the counting tolerance
+keeps apart — so the assertions count value-area rows only.

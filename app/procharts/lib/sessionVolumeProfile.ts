@@ -70,13 +70,24 @@ export const SESSION_VOLUME_PROFILE_SOURCE_TIMEFRAME = '1h';
 export const SESSION_VOLUME_PROFILE_MAX_SESSIONS = 250;
 
 /**
- * Measured off TradingView's own Session Volume Profile render (BINANCE:BTCUSDT, session
- * 2026-09-21). Literal rather than palette entries for the same reason the bull/bear pair is
- * literal: a canvas cannot read CSS tokens, and these two hues carry meaning in both themes.
- * Shared with the legend, which reports the hovered row in the colours of its two segments.
+ * TradingView's factory colours for this chart type, read from its own chart model
+ * (`mainSeries().properties().state().svpStyle.volumeProfile`): Material Cyan 400 for up
+ * volume and Material Pink 400 for down. Literal rather than palette entries for the same
+ * reason the bull/bear pair is literal: a canvas cannot read CSS tokens, and these two hues
+ * carry meaning in both themes. Shared with the legend, which reports the hovered row in the
+ * colours of its two segments.
  */
-export const SESSION_VOLUME_PROFILE_UP_COLOR = '#517cf9';
-export const SESSION_VOLUME_PROFILE_DOWN_COLOR = '#f2c960';
+export const SESSION_VOLUME_PROFILE_UP_COLOR = '#26c6da';
+export const SESSION_VOLUME_PROFILE_DOWN_COLOR = '#ec407a';
+
+/**
+ * Also TradingView's: rows inside the value area are the same two hues at 0.75, rows outside
+ * at 0.5, and the session box is the up hue at 0.05. A mild step rather than a dramatic one —
+ * the value area reads as a band, not as a different colour.
+ */
+export const SESSION_VOLUME_PROFILE_VALUE_AREA_ALPHA = 0.75;
+export const SESSION_VOLUME_PROFILE_OUTSIDE_ALPHA = 0.5;
+export const SESSION_VOLUME_PROFILE_BOX_ALPHA = 0.05;
 
 /** Panes whose own bars already resolve a session finely enough to profile directly. */
 const PANE_SOURCE_TIMEFRAMES: ReadonlySet<string> = new Set(['1m', '5m', '15m', '30m', '1h']);
