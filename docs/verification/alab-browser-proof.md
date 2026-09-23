@@ -8,6 +8,8 @@ rtk pnpm --dir app/procharts exec playwright test tests/e2e/stock-daily-change.s
 
 Result: **1 passed**, 7.9 seconds total; the test took 2.2 seconds.
 
+Repeated after merging the latest `origin/main` drawing changes from PR #492 into the task branch (`b89899b`): **1 passed**, 9.4 seconds total; the test took 2.6 seconds. The unchanged spec passed every assertion, the weekly screenshot was inspected again, and the DevTools results below were unchanged.
+
 ## Checks
 
 - Opened `/?symbol=STOCK:ALAB` in an authenticated test browser.

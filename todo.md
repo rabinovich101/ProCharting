@@ -5,7 +5,9 @@
 - [x] Correct the shared calculation and add regression coverage.
 - [x] Verify the affected quote displays with Playwright and DevTools.
 - [x] Update architecture, feature map, and review evidence.
-- [ ] Commit, push, check conflicts and CI, merge, and clean task artifacts.
+- [x] Commit and push; merge the latest main branch without conflicts.
+- [x] Clean task-created browser artifacts and temporary audit files.
+- [ ] Wait for PR #493 checks and merge.
 
 ## Live quote audit agent checklist
 - [x] Compare production snapshots against timestamped provider daily candles.
@@ -11997,4 +11999,3 @@ keeps that start when its end is dragged.
 - The parallel channel fill uses a white tint, which reads paler than TradingView's 20% fill in
   the dark theme.
 - The `SessionVolumeProfile` unused-import lint error predates this work.
-
