@@ -11,7 +11,13 @@ const REGULAR_PRICE = 243.475;
 const PREVIOUS_CLOSE = 250.35;
 const PRICE_LABEL = '243.48';
 const TIMEFRAMES = ['1d', '1w', '1m'] as const;
+const STOCKS = [
+  { symbol: 'MCD', name: "McDonald's Corporation", exchange: 'NYSE' },
+  { symbol: 'AAPL', name: 'Apple Inc.', exchange: 'NASDAQ' },
+  { symbol: 'NVDA', name: 'NVIDIA Corporation', exchange: 'NASDAQ' },
+] as const;
 type TestTimeframe = (typeof TIMEFRAMES)[number];
+type TestStock = (typeof STOCKS)[number];
 
 const createHistory = (timeframe: '1d' | '1w'): Candle[] => {
   const interval = timeframe === '1w' ? 7 * DAY_MS : DAY_MS;
@@ -30,7 +36,7 @@ const createHistory = (timeframe: '1d' | '1w'): Candle[] => {
   });
 };
 
-const createRecoveredProviderFixtures = async () => {
+const createRecoveredProviderFixtures = async (symbol: string) => {
   const dailyCandles = createHistory('1d');
   dailyCandles[179] = {
     time: SESSION_OPEN,
@@ -61,7 +67,7 @@ const createRecoveredProviderFixtures = async () => {
     globalThis.fetch = async (input) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       expect(url.hostname).toBe('query2.finance.yahoo.com');
-      expect(url.pathname).toBe('/v8/finance/chart/MCD');
+      expect(url.pathname).toBe(`/v8/finance/chart/${symbol}`);
       providerRequests.push(url.toString());
       const interval = url.searchParams.get('interval') as keyof typeof fixtureCandles;
       const candles = fixtureCandles[interval];
@@ -100,7 +106,7 @@ const createRecoveredProviderFixtures = async () => {
     };
     for (const timeframe of TIMEFRAMES) {
       const result = await fetchStockCandlesWithProvider(
-        'MCD',
+        symbol,
         timeframe,
         SESSION_OPEN - 1_300 * DAY_MS,
         SESSION_NOW,
@@ -135,7 +141,11 @@ const createRecoveredProviderFixtures = async () => {
   }
 };
 
-const installMarketMocks = async (page: Page, rows: Record<TestTimeframe, number[][]>) => {
+const installMarketMocks = async (
+  page: Page,
+  stock: TestStock,
+  rows: Record<TestTimeframe, number[][]>,
+) => {
   await page.clock.install({ time: new Date(SESSION_NOW) });
   await page.addInitScript(() => {
     class MockTransport extends EventTarget {
@@ -169,6 +179,7 @@ const installMarketMocks = async (page: Page, rows: Record<TestTimeframe, number
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/stocks') {
+      expect(url.searchParams.get('symbol')).toBe(stock.symbol);
       const timeframe = (url.searchParams.get('interval') ?? '1d') as TestTimeframe;
       return route.fulfill({
         json: url.searchParams.has('endTime') ? [] : rows[timeframe],
@@ -180,7 +191,7 @@ const installMarketMocks = async (page: Page, rows: Record<TestTimeframe, number
         json: {
           tickers: [
             {
-              symbol: 'MCD',
+              symbol: stock.symbol,
               lastPrice: REGULAR_PRICE,
               priceChange: REGULAR_PRICE - PREVIOUS_CLOSE,
               priceChangePercent: ((REGULAR_PRICE - PREVIOUS_CLOSE) / PREVIOUS_CLOSE) * 100,
@@ -195,14 +206,14 @@ const installMarketMocks = async (page: Page, rows: Record<TestTimeframe, number
     }
     if (url.pathname.endsWith('/search')) {
       return route.fulfill({
-        json: { results: [{ symbol: 'MCD', name: "McDonald's Corporation", exchange: 'NYSE' }] },
+        json: { results: [stock] },
       });
     }
     if (url.pathname === '/api/indicators') return route.fulfill({ json: { indicators: [] } });
     if (url.pathname === '/api/finnhub/profile') {
       return route.fulfill({
         json: {
-          profile: { currency: 'USD', exchange: 'NYSE', name: "McDonald's Corporation", logo: '' },
+          profile: { currency: 'USD', exchange: stock.exchange, name: stock.name, logo: '' },
         },
       });
     }
@@ -224,105 +235,123 @@ const installMarketMocks = async (page: Page, rows: Record<TestTimeframe, number
   );
 };
 
-test('MCD recovers an impossible opening daily candle and matches its quote across timeframes', async ({
-  page,
-}) => {
-  const { rows, providerRequests } = await createRecoveredProviderFixtures();
-  const runtimeErrors: string[] = [];
-  const consoleErrors: string[] = [];
-  const marketRequests: string[] = [];
-  const marketResponses: Array<{ url: string; status: number }> = [];
-  const requestFailures: string[] = [];
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Runtime.enable');
-  await cdp.send('Network.enable');
-  cdp.on('Runtime.exceptionThrown', ({ exceptionDetails }) => {
-    runtimeErrors.push(exceptionDetails.exception?.description ?? exceptionDetails.text);
-  });
-  cdp.on('Network.requestWillBeSent', ({ request }) => {
-    if (new URL(request.url).pathname.startsWith('/api/stocks')) marketRequests.push(request.url);
-  });
-  cdp.on('Network.responseReceived', ({ response }) => {
-    if (new URL(response.url).pathname.startsWith('/api/stocks')) {
-      marketResponses.push({ url: response.url, status: response.status });
-    }
-  });
-  cdp.on('Network.loadingFailed', ({ errorText, canceled }) => {
-    if (!canceled) requestFailures.push(errorText);
-  });
-  page.on('console', (message) => {
-    if (message.type() === 'error') consoleErrors.push(message.text());
-  });
-  try {
-    await signInAsTestUser(page);
-    await installMarketMocks(page, rows);
-    await page.goto('/?symbol=STOCK:MCD');
-    await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('MCD');
-    await expect(page.locator('.wb-details-price')).toHaveText(PRICE_LABEL);
-    await page.getByRole('button', { name: 'Add symbol', exact: true }).click();
-    await page.getByLabel('Search symbols').fill('MCD');
-    await page.getByRole('option').filter({ hasText: "McDonald's" }).click();
-    await page.keyboard.press('Escape');
-    const row = page.locator('.wb-row', {
-      has: page.locator('.wb-row-name', { hasText: /^MCD$/ }),
+for (const stock of STOCKS) {
+  test(`${stock.symbol} recovers an impossible opening daily candle and matches its quote across timeframes`, async ({
+    page,
+  }) => {
+    const { rows, providerRequests } = await createRecoveredProviderFixtures(stock.symbol);
+    const runtimeErrors: string[] = [];
+    const consoleErrors: string[] = [];
+    const marketRequests: string[] = [];
+    const marketResponses: Array<{ url: string; status: number }> = [];
+    const requestFailures: string[] = [];
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Runtime.enable');
+    await cdp.send('Network.enable');
+    cdp.on('Runtime.exceptionThrown', ({ exceptionDetails }) => {
+      runtimeErrors.push(exceptionDetails.exception?.description ?? exceptionDetails.text);
     });
-    await row.scrollIntoViewIfNeeded();
-    for (const [index, timeframe] of [...TIMEFRAMES, '1d' as const].entries()) {
-      if (index > 0) {
-        await page.getByRole('button', { name: 'Timeframe', exact: true }).click();
-        await page.locator(`#timeframe-menu [data-menu-value="${timeframe}"]`).click();
+    cdp.on('Network.requestWillBeSent', ({ request }) => {
+      if (new URL(request.url).pathname.startsWith('/api/stocks')) marketRequests.push(request.url);
+    });
+    cdp.on('Network.responseReceived', ({ response }) => {
+      if (new URL(response.url).pathname.startsWith('/api/stocks')) {
+        marketResponses.push({ url: response.url, status: response.status });
       }
-      const canvas = page.locator('canvas.chart-canvas');
-      await expect(canvas).toHaveAttribute('aria-label', `MCD ${timeframe} chart pane 1`);
-      await expect(canvas).toHaveAttribute('data-price-scale-current-value', String(REGULAR_PRICE));
-      await expect(canvas).toHaveAttribute('data-candle-count', String(rows[timeframe].length));
-      const viewport = await canvas.evaluate((node) => ({
-        currentPriceY: Number(node.dataset.currentPriceY),
-        height: node.getBoundingClientRect().height,
-        start: Number(node.dataset.viewStartIndex),
-        length: Number(node.dataset.viewCandlesPerView),
-      }));
-      expect(viewport.currentPriceY).toBeGreaterThan(0);
-      expect(viewport.currentPriceY).toBeLessThan(viewport.height);
-      expect(rows[timeframe].length - 1).toBeGreaterThanOrEqual(viewport.start);
-      expect(rows[timeframe].length - 1).toBeLessThan(viewport.start + viewport.length);
-      await expect(page.getByLabel(/ OHLC legend pane /)).toContainText(PRICE_LABEL);
-      await expect(row.locator('.wb-col-last')).toHaveText(PRICE_LABEL);
-      await expect(page.locator('.wb-details-price')).toHaveText(PRICE_LABEL);
-      await expect(page.getByText('No candles returned')).toHaveCount(0);
-      if (index === 0)
-        await page.screenshot({ path: test.info().outputPath('mcd-recovered-daily.png') });
-    }
-    for (const timeframe of TIMEFRAMES) {
-      expect(
-        marketRequests.some(
-          (request) => new URL(request).searchParams.get('interval') === timeframe,
-        ),
-      ).toBe(true);
-    }
-    expect(
-      marketResponses.some(({ url }) => new URL(url).pathname === '/api/stocks/snapshots'),
-    ).toBe(true);
-    expect(marketResponses.every(({ status }) => status === 200)).toBe(true);
-    expect(runtimeErrors).toEqual([]);
-    expect(consoleErrors).toEqual([]);
-    expect(requestFailures).toEqual([]);
-  } finally {
-    await test.info().attach('opening-bell-devtools.json', {
-      body: JSON.stringify(
-        {
-          providerRequests,
-          marketRequests,
-          marketResponses,
-          runtimeErrors,
-          consoleErrors,
-          requestFailures,
-        },
-        null,
-        2,
-      ),
-      contentType: 'application/json',
     });
-    if (!page.isClosed()) await cdp.detach();
-  }
-});
+    cdp.on('Network.loadingFailed', ({ errorText, canceled }) => {
+      if (!canceled) requestFailures.push(errorText);
+    });
+    page.on('console', (message) => {
+      if (message.type() === 'error') consoleErrors.push(message.text());
+    });
+    try {
+      await signInAsTestUser(page);
+      await installMarketMocks(page, stock, rows);
+      await page.goto(`/?symbol=STOCK:${stock.symbol}`);
+      await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText(stock.symbol);
+      expect(new URL(page.url()).searchParams.get('symbol')).toBe(`STOCK:${stock.symbol}`);
+      await expect(page.locator('.wb-details-symbol-name')).toHaveText(stock.symbol);
+      await expect(page.locator('.wb-details-name')).toContainText(stock.name);
+      await expect(page.locator('.wb-details-price')).toHaveText(PRICE_LABEL);
+      await page.getByRole('button', { name: 'Add symbol', exact: true }).click();
+      await page.getByLabel('Search symbols').fill(stock.symbol);
+      await page.getByRole('option').filter({ hasText: stock.name }).click();
+      await page.keyboard.press('Escape');
+      const row = page.locator('.wb-row', {
+        has: page.locator('.wb-row-name', { hasText: new RegExp(`^${stock.symbol}$`) }),
+      });
+      await row.scrollIntoViewIfNeeded();
+      for (const [index, timeframe] of [...TIMEFRAMES, '1d' as const].entries()) {
+        if (index > 0) {
+          await page.getByRole('button', { name: 'Timeframe', exact: true }).click();
+          await page.locator(`#timeframe-menu [data-menu-value="${timeframe}"]`).click();
+        }
+        const canvas = page.locator('canvas.chart-canvas');
+        await expect(canvas).toHaveAttribute(
+          'aria-label',
+          `${stock.symbol} ${timeframe} chart pane 1`,
+        );
+        await expect(canvas).toHaveAttribute(
+          'data-price-scale-current-value',
+          String(REGULAR_PRICE),
+        );
+        await expect(canvas).toHaveAttribute('data-candle-count', String(rows[timeframe].length));
+        const viewport = await canvas.evaluate((node) => ({
+          currentPriceY: Number(node.dataset.currentPriceY),
+          height: node.getBoundingClientRect().height,
+          start: Number(node.dataset.viewStartIndex),
+          length: Number(node.dataset.viewCandlesPerView),
+        }));
+        expect(viewport.currentPriceY).toBeGreaterThan(0);
+        expect(viewport.currentPriceY).toBeLessThan(viewport.height);
+        expect(rows[timeframe].length - 1).toBeGreaterThanOrEqual(viewport.start);
+        expect(rows[timeframe].length - 1).toBeLessThan(viewport.start + viewport.length);
+        await expect(page.getByLabel(/ OHLC legend pane /)).toContainText(PRICE_LABEL);
+        await expect(row.locator('.wb-col-last')).toHaveText(PRICE_LABEL);
+        await expect(page.locator('.wb-details-price')).toHaveText(PRICE_LABEL);
+        await expect(page.getByText('No candles returned')).toHaveCount(0);
+        if (index === 0)
+          await page.screenshot({
+            path: test.info().outputPath(`${stock.symbol.toLowerCase()}-recovered-daily.png`),
+          });
+      }
+      for (const timeframe of TIMEFRAMES) {
+        expect(
+          marketRequests.some((request) => {
+            const url = new URL(request);
+            return (
+              url.searchParams.get('symbol') === stock.symbol &&
+              url.searchParams.get('interval') === timeframe
+            );
+          }),
+        ).toBe(true);
+      }
+      expect(
+        marketResponses.some(({ url }) => new URL(url).pathname === '/api/stocks/snapshots'),
+      ).toBe(true);
+      expect(marketResponses.every(({ status }) => status === 200)).toBe(true);
+      expect(runtimeErrors).toEqual([]);
+      expect(consoleErrors).toEqual([]);
+      expect(requestFailures).toEqual([]);
+    } finally {
+      await test.info().attach('opening-bell-devtools.json', {
+        body: JSON.stringify(
+          {
+            symbol: stock.symbol,
+            providerRequests,
+            marketRequests,
+            marketResponses,
+            runtimeErrors,
+            consoleErrors,
+            requestFailures,
+          },
+          null,
+          2,
+        ),
+        contentType: 'application/json',
+      });
+      if (!page.isClosed()) await cdp.detach();
+    }
+  });
+}

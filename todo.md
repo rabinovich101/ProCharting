@@ -1,3 +1,37 @@
+# Stock recovery symbol coverage (2026-09-23)
+
+## Checklist
+- [x] Confirm recovery runs in the shared provider path without ticker-specific branches.
+- [x] Exercise unrelated stocks, symbol formats, and exchange session times.
+- [x] Verify multiple stocks in Playwright with DevTools evidence.
+- [x] Document the shared scope and review the patch.
+- [x] Clean task-created verification artifacts.
+
+## Browser regression agent checklist
+- [x] Parameterize the provider-backed browser test for MCD, AAPL, and NVDA.
+- [x] Verify each stock across daily, weekly, and minute views with clean diagnostics.
+- [x] Update evidence and clean owned artifacts.
+
+## Scope review agent checklist
+- [x] Verify recovery has no ticker-specific runtime condition.
+- [x] Review symbol routing and exchange-session regression assertions.
+
+## Review
+The deployed recovery function accepts the requested symbol and uses that
+provider response's regular-session boundaries. MCD is a reproduction fixture,
+not a runtime condition. This follow-up makes cross-symbol and exchange-session
+coverage explicit; it does not add a ticker list to the recovery path.
+
+The full market-data suite passed 375 tests with one database-dependent skip.
+Eight provider cases verify the selected symbol on both Yahoo requests, valid
+OHLCV recovery, preservation of earlier history, and New York/Tokyo/Hong Kong
+session keys. Independent review found no ticker-specific behavior or ineffective
+test assertions. All three Playwright cases passed across daily, weekly, minute,
+and daily views. Each stock produced 13 successful market-data responses with
+no runtime exceptions, console errors, or non-canceled request failures. Screenshots
+were inspected and removed; the browser server stopped and the original TypeScript
+configuration was preserved.
+
 # Opening-bell chart freshness (2026-09-23)
 
 ## Checklist
@@ -6,7 +40,7 @@
 - [x] Fix the proven cause and add targeted regression coverage.
 - [x] Verify affected chart behavior with Playwright and DevTools.
 - [x] Update architecture, feature map, and review evidence.
-- [ ] Commit, push, check conflicts and CI, wait for merge, and clean owned artifacts.
+- [x] Commit, push, check conflicts and CI, wait for merge, and clean owned artifacts.
 
 ## Live comparison agent checklist
 - [x] Capture timestamped production candle and quote responses.

@@ -21,6 +21,13 @@ venue-specific positivity policy into provider recovery and persistence, so
 stocks, indices, and forex reject nonpositive prices while commodities and
 yields can retain legitimate negative values.
 
+Recovery is shared by all requested stock symbols. There is no ticker allowlist
+or MCD-specific runtime branch: the requested symbol is used in both upstream
+requests, and the provider's session start/end determine the recovered candle
+key. Regression coverage includes MCD, AAPL, NVDA, STRL, BRK-B, Tokyo's 7203.T,
+Hong Kong's 9988.HK, and a synthetic index. This covers missing/invalid current
+daily rows; it does not claim every possible stale-data cause is resolved.
+
 Active chart tails already receive direct refresh requests and preferential
 background audits: recent `market_fetch_windows` claims promote matching tail
 jobs, and two of each four audit turns try active jobs first. Ordinary tail and
