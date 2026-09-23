@@ -48,6 +48,13 @@ export const DRAWING_DEFAULT_TEXT_COLOR = '#ffffff';
 // DRAWING_CHANNEL_FILL_TINT before applying this.
 export const DRAWING_DEFAULT_BACKGROUND_TRANSPARENCY = 50;
 export const DRAWING_CHANNEL_FILL_TINT = 0.55;
+// TradingView's dashed line style as measured in its recordings: an 11px period, dash and gap
+// close to even. The parallel channel's midline and the regression trend's base line use it.
+export const DRAWING_TV_DASH_PATTERN = [6, 5];
+// TradingView's regression trend: bands at +-2 standard deviations of the residuals, and a
+// `transparency` of 70 on both band fills (30% opacity).
+export const REGRESSION_TREND_DEVIATION = 2;
+export const REGRESSION_TREND_BACKGROUND_TRANSPARENCY = 70;
 const DRAWING_DEFAULT_OPACITY = 1;
 export const DRAWING_HANDLE_RADIUS = 4.5;
 export const DRAWING_HIT_TOLERANCE = 8;
@@ -293,6 +300,7 @@ export const PRICE_PANE_ONLY_DRAWING_TOOLS: ReadonlySet<DrawingToolId> = new Set
   'anchored-vwap',
   'fixed-volume-profile',
   'anchored-volume-profile',
+  'regression-trend',
 ] as DrawingToolId[]);
 export const isClassicLineDrawingTool = (kind: DrawingToolId) =>
   !isFibDrawingTool(kind) &&
@@ -367,6 +375,8 @@ export const getRequiredDrawingAnchorCount = (kind: DrawingToolId) =>
       FORECAST_DRAWING_ANCHOR_COUNTS[kind] ??
       (kind === 'disjoint-channel'
         ? 4
+        : kind === 'regression-trend'
+          ? 2
         : isChannelDrawingTool(kind) || isThreeAnchorFibDrawingTool(kind)
           ? 3
           : isTwoAnchorDrawingTool(kind) || isFibDrawingTool(kind)
@@ -467,7 +477,7 @@ export const isDrawingTextAlignment = (value: unknown): value is DrawingTextAlig
 export const isDrawingTextVerticalAlignment = (value: unknown): value is DrawingTextVerticalAlignment =>
   value === 'top' || value === 'middle' || value === 'bottom';
 export const isDrawingStatsPosition = (value: unknown): value is DrawingStatsPosition =>
-  value === 'above' || value === 'below' || value === 'right';
+  value === 'above' || value === 'below' || value === 'right' || value === 'center';
 export const isDrawingAlertCondition = (value: unknown): value is DrawingAlertCondition =>
   value === 'crossing' ||
   value === 'crossing-up' ||
@@ -505,6 +515,31 @@ export const createDefaultDrawingStats = (): DrawingStatsState => ({
   alwaysShow: false,
   position: 'right',
 });
+/**
+ * A new drawing's stats. TradingView's info line ships with every stat on, always shown and
+ * centred on the segment; its trend angle shows the angle alone. Shared by drawing creation and
+ * the placement preview so the label a user sees while placing is the one the drawing keeps.
+ */
+export const createDefaultDrawingStatsForKind = (kind: DrawingToolId): DrawingStatsState =>
+  kind === 'info-line'
+    ? {
+        priceRange: true,
+        percentChange: true,
+        change: true,
+        barsRange: true,
+        dateTimeRange: true,
+        distance: true,
+        angle: true,
+        alwaysShow: true,
+        position: 'center',
+      }
+    : kind === 'trend-angle'
+      ? { ...createDefaultDrawingStats(), angle: true, alwaysShow: true }
+      : createDefaultDrawingStats();
+// TradingView's parallel channel draws its 0.5 level (a dashed midline) by default.
+export const getDefaultDrawingShowMidline = (kind: DrawingToolId) => kind === 'parallel-channel';
+export const getDefaultDrawingBackgroundTransparency = (kind: DrawingToolId) =>
+  kind === 'regression-trend' ? REGRESSION_TREND_BACKGROUND_TRANSPARENCY : DRAWING_DEFAULT_BACKGROUND_TRANSPARENCY;
 export const createDefaultDrawingTimeframeVisibility = () =>
   DRAWING_TIMEFRAME_VALUES.reduce<Record<string, boolean>>((visibilityByTimeframe, timeframe) => {
     visibilityByTimeframe[timeframe] = true;

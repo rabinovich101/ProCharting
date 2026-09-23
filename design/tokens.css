@@ -71,6 +71,11 @@
   --chart-badge-ink: #ffffff; /* ink on both saturated fills, both themes      */
   --chart-axis-ink: #b8b8b8;  /* ordinary price/time tick text                 */
   --chart-axis-bg: #1b132d;   /* neutral badge skin: crosshair, symbol, prev   */
+  /* The trend-line / info-line stats card: TradingView's own grey card, not a
+   * surface token, so the label reads the same as in TradingView. Mirrors
+   * DRAWING_STATS_CARD_COLORS in app/procharts/features/chart/lib/drawing-stats.ts. */
+  --chart-drawing-stats-bg: rgba(70, 70, 70, 0.9);
+  --chart-drawing-stats-ink: #ffffff;
 
   /* Modal scrim — the same 50% black in both polarities (DESIGN.md § Modal).
    * Tinting it with a surface token washes light dialogs out instead of
@@ -332,10 +337,12 @@
   --negative-dense: #ad285b;
   --warn-dense: #7a5a00;
 
-  /* Chart canvas marks — only the two neutrals re-declare; the bull/bear pair and
+  /* Chart canvas marks — only the neutrals re-declare; the bull/bear pair and
    * the badge ink are theme-independent by rule. */
   --chart-axis-ink: #0f0f0f;
   --chart-axis-bg: #f0eef6;
+  --chart-drawing-stats-bg: rgba(242, 242, 242, 0.9);
+  --chart-drawing-stats-ink: #0f0f0f;
 
   --shadow-menu:
     0 18px 52px rgba(31, 22, 51, 0.18),

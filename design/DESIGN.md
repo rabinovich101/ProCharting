@@ -106,6 +106,8 @@ colors:
   chart-badge-ink: "#ffffff"
   chart-axis-ink: "#b8b8b8"
   chart-axis-bg: "#1b132d"
+  chart-drawing-stats-bg: "rgba(70, 70, 70, 0.9)"
+  chart-drawing-stats-ink: "#ffffff"
   skeleton-base: "{colors.surface-2}"
   skeleton-sheen: "{colors.surface-3}"
 
@@ -135,6 +137,8 @@ colors-light:
   chart-badge-ink: "#ffffff"
   chart-axis-ink: "#0f0f0f"
   chart-axis-bg: "#f0eef6"
+  chart-drawing-stats-bg: "rgba(242, 242, 242, 0.9)"
+  chart-drawing-stats-ink: "#0f0f0f"
 
 typography:
   display-hero:
@@ -890,6 +894,24 @@ components:
     opacity: 1
   axis-badge-drawing-rest:
     opacity: 0.86
+  drawing-stats-card:
+    backgroundColor: "{colors.chart-drawing-stats-bg}"
+    textColor: "{colors.chart-drawing-stats-ink}"
+    iconColor: "{colors.chart-drawing-stats-ink}"
+    typography: "12px/400, the chart's canvas face"
+    padding: 12px
+    rowHeight: 18px
+    rowGap: 8px
+    iconSize: 18px
+    iconGap: 12px
+    rounded: "{rounded.xs}"
+    border: none
+    width: "widest row + 54px, rounded up to an even number"
+    placement: "Center: segment midpoint + 12px right; above when the line falls to the right, below otherwise"
+  regression-pearson-label:
+    textColor: "the drawing's own colour"
+    typography: "12px/400"
+    anchor: "centred on the start bar, baseline 21px below the lower band's start"
   axis-tick:
     textColor: "{colors.chart-axis-ink}"
     typography: "14px/400 desktop, 13px/400 compact"
@@ -2827,6 +2849,33 @@ change as the eye moves between them.
 **Absent while something else owns the pointer** — a drawing tool armed, a drawing or the
 chart being dragged, the pointer off the plot. Vertical lines never answer it: a bar column
 of a vertical line has no single value to name.
+
+### Drawing stats card (`drawing-stats-card`) and regression label (`regression-pearson-label`)
+
+> Drawn in `gallery/components/drawing-stats-card.html`.
+
+The label the info line always shows and a trend line shows when its stats are on. It is
+TradingView's card, reproduced rather than re-skinned: a trader who moves between the two
+charts reads the same rows in the same places.
+
+**Three rows, each led by an 18px icon.** Price range, percent change and change in ticks
+(`−195.60 (−48.20%), −19,560`); bars, the calendar span and the on-screen length
+(`232 bars (337d), distance: 540 px`); the on-screen angle (`-25.7º`, TradingView's U+00BA).
+Row 1 writes its minus as U+2212, rows 2 and 3 as a hyphen, as TradingView does. A row whose stats are all off is left
+out, and at zero length the span and the angle go too. Distance and angle are screen
+quantities, so they change with zoom.
+
+**Its own grey, not a surface token.** `{colors.chart-drawing-stats-bg}` is TradingView's
+grey at 90% and `{colors.chart-drawing-stats-ink}` its ink, in both themes; the candles show
+through it. No border and no shadow: it is part of the drawing, not floating chrome.
+
+**Placed by the segment, not the pointer.** 12px right of the midpoint, above it when the line
+falls to the right or rises to the left and below it otherwise, so it sits on the side the
+segment does not cross. It is not clamped to the plot. Pointing at the card grabs the line.
+
+**The regression trend's Pearson's R** is printed unrounded (`0.7389899566819221`) in the
+drawing's colour at 12px/400, centred on the start bar with its baseline 21px below the lower
+band's start. No background: it sits on the plot like an axis number.
 
 ## Workbench — full-page surfaces
 

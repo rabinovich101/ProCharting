@@ -122,7 +122,21 @@ export interface OscillatorPaneArea extends ChartCanvasArea {
 
 export type ChartPointerArea = 'plot' | 'price-scale' | 'time-scale' | 'outside';
 
-export type DrawingDragMode = 'none' | 'body' | 'start' | 'end' | 'third' | 'fourth' | 'fifth' | 'sixth' | 'seventh';
+// The `channel-*` targets are parallel-channel handles that are not stored anchors: the right
+// end of the offset rail and the two rail midpoints (TradingView's anchors 3, 4 and 5).
+export type DrawingDragMode =
+  | 'none'
+  | 'body'
+  | 'start'
+  | 'end'
+  | 'third'
+  | 'fourth'
+  | 'fifth'
+  | 'sixth'
+  | 'seventh'
+  | 'channel-upper-end'
+  | 'channel-upper-mid'
+  | 'channel-base-mid';
 export type DrawingHitTarget = Exclude<DrawingDragMode, 'none'>;
 export type DrawingHoverTarget = DrawingHitTarget | null;
 
