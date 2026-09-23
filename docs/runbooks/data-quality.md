@@ -71,7 +71,7 @@ Start here when a user quotes a message.
 | *"The candle lake does not cover the X timeframe"* / *"The scanner snapshot does not maintain X"* | That interval is genuinely not maintained. Not a fault. | Tell them which timeframes are maintained; see `seeding` on `/status`. |
 | *"Fundamental data is N minutes old"* | The fundamentals worker is behind. | [`scanner_fundamentals_stale`](#issue-kinds) |
 | A hole in a chart, or a price that stopped | A real candle gap, or ingestion stalled for that series. | [A specific symbol has a gap](#a-specific-symbol-has-a-gap) |
-| The last **1W or 1M** candle disagrees with the quote, for hours, while 1D is correct | The forming period's bar stopped accepting refreshes — today that is a live-quote-keyed row (forex, non-US indices, thin symbols). Check `market-data` logs for `rejected N regressive period candle(s)` and the job's `result->'details'->>'rejected'`. | [A rejected forming period](#a-rejected-forming-period) |
+| The last **1W or 1M** candle disagrees with the quote, for hours, while 1D is correct | The forming period's bar stopped accepting refreshes — today that is a live-quote-keyed row, for a symbol whose Yahoo response has no period anchor. Check `market-data` logs for `rejected N regressive period candle(s)` and the job's `result->'details'->>'rejected'`. | [A rejected forming period](#a-rejected-forming-period) |
 
 ## Procedures
 
@@ -186,15 +186,21 @@ META's forming weekly open from `680.380004882812` to `680.2999877929688` — dr
 refresh for the rest of the week. That guard is now a per-field merge. One refusal remains: inside
 the current UTC week or month a Yahoo candle may not move the stored key later.
 
-That remaining refusal still freezes a series whose stored forming row is itself keyed at a live
-quote time. Yahoo keys a 1wk/1mo bar at the exchange's local midnight, and the lake buckets
-periods by UTC, so for London forex under BST (`Sun 23:00Z`), continental European indices and
-Asian indices the settled anchor lands in the *previous* UTC period. The live row then canonicalizes
-alone, is stored at its quote time, and every later poll carries a later key. On the chart this is
-two bars for the current period, the last one frozen (USDTRY=X 1W on 2026-09-22 held Monday
-01:01Z's close). Thin US symbols whose Yahoo weekly response has no anchor row (AIIOW) reach the
-same state. It does not self-heal: at the UTC rollover the frozen row is replaced, but the new
-period's first live row is stored alone and every later poll is refused again.
+That remaining refusal freezes a series whose stored forming row is itself keyed at a live quote
+time: every later poll carries a later key. On the chart this is two bars for the current period,
+the last one frozen, and it does not self-heal — at the UTC rollover the frozen row is replaced,
+but the new period's first live row is stored alone again. Until 2026-09-23 this was the state of
+every exchange east of UTC — London forex under BST, continental European and Asian indices —
+because Yahoo keys a 1wk/1mo bar at the exchange's own midnight (`Sun 23:00Z` for London), the lake
+grouped by UTC, and the anchor landed in the previous UTC period while the live row was stored
+alone (USDTRY=X 1W on 2026-09-22 held Monday 01:01Z's close). Those periods are now grouped by the
+exchange's calendar, the live row merges into the anchor, and writing the anchor deletes the stale
+live row in the next UTC period. Thin US symbols whose Yahoo weekly response has no anchor row at
+all (AIIOW) can still reach this state. For London-zone series (forex, ^FTSE) a missing April 1M
+bar, or a first BST week joined to the last GMT week, is expected: the lake's period index is UTC
+and those periods share a UTC period, so they fold into one row (ARCHITECTURE.md). The folded row is
+keyed in the earlier UTC period, so during UTC April (1M) and the first BST week (1W) its tail audits
+report `repaired` whenever the close moved. That is the fold, not a data defect.
 
 ```sql
 -- the arithmetic tell: a forming weekly high below the daily highs inside the same week
@@ -214,8 +220,8 @@ A `weekly_high` below `daily_high` cannot happen in correct data. The discrimina
 `data_quality_jobs.result->'details'->>'rejected'` — non-zero means the write was refused, not
 that the provider was wrong — and the market-data log carries it every poll:
 `[market-data] rejected N regressive period candle(s) for stocks:META 1w`. Compare the stored
-row's key (`latestStoredTime`) with Yahoo's anchor timestamp: a stored key that is not at a local
-midnight is the live-quote-keyed row above. A rejected forming period self-heals when the calendar
+row's key (`latestStoredTime`) with the period's open: a stored key that is neither at the
+exchange's midnight nor at the UTC period open is the live-quote-keyed row above. A rejected forming period self-heals when the calendar
 period rolls over, so an unexplained recovery at a week or month boundary is evidence for this
 cause rather than against it.
 

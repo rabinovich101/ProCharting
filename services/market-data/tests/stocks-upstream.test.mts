@@ -17,6 +17,7 @@ import {
   omitYahooIntradayLiveQuote,
   omitYahooTerminalLiveQuote,
   realignYahooDailyLiveQuote,
+  resolveExchangeTimeZone,
   parseAlpacaPage,
   parseYahooCandles,
   supportsAlpacaIntradayHistory,
@@ -1928,6 +1929,135 @@ test('months collapse on the calendar, not on a fixed 31-day width', () => {
   );
 });
 
+// Yahoo keys a period at the exchange's own midnight. East of UTC that is the
+// previous UTC day, so UTC grouping split the period: the anchor went to the
+// previous UTC week/month and the live row was stored alone at its quote time,
+// where the key-move rule then refused every later poll (USDTRY=X 1W froze at
+// Monday 01:01 UTC's close on 2026-09-22). The merged bar keeps the anchor's key.
+for (const { name, timeZone, interval, anchor, live } of [
+  {
+    name: 'a London week under BST',
+    timeZone: 'Europe/London',
+    interval: '1w' as const,
+    anchor: '2026-09-20T23:00:00Z',
+    live: '2026-09-22T21:31:00Z',
+  },
+  {
+    name: 'a London month under BST',
+    timeZone: 'Europe/London',
+    interval: '1M' as const,
+    anchor: '2026-08-31T23:00:00Z',
+    live: '2026-09-22T21:31:00Z',
+  },
+  {
+    name: 'a Tokyo week',
+    timeZone: 'Asia/Tokyo',
+    interval: '1w' as const,
+    anchor: '2026-09-13T15:00:00Z',
+    live: '2026-09-18T06:45:00Z',
+  },
+]) {
+  test(`${name} merges its live row into the anchor's period`, () => {
+    const rows = [
+      { time: utc(anchor), open: 10, high: 12, low: 9, close: 11, volume: 100 },
+      { time: utc(live), open: 11, high: 14, low: 8, close: 13, volume: 40 },
+    ];
+    assert.equal(canonicalizePeriodCandles(rows, interval).length, 2, 'the UTC split being fixed');
+    const canonical = canonicalizePeriodCandles(rows, interval, [], timeZone);
+    assert.deepEqual(
+      canonical.map((candle) => ({ ...candle })),
+      [{ time: utc(anchor), open: 10, high: 14, low: 8, close: 13, volume: 140 }],
+    );
+    assert.deepEqual(canonicalizePeriodCandles(canonical, interval, [], timeZone), canonical);
+  });
+}
+
+test('exchange-local grouping leaves New York and winter London periods unchanged', () => {
+  const newYork = [
+    { time: utc('2026-09-21T04:00:00Z'), open: 680, high: 753, low: 679, close: 741, volume: 48 },
+    { time: utc('2026-09-22T20:00:00Z'), open: 731, high: 757, low: 730, close: 736, volume: 27 },
+  ];
+  assert.deepEqual(
+    canonicalizePeriodCandles(newYork, '1w', [], 'America/New_York'),
+    canonicalizePeriodCandles(newYork, '1w'),
+  );
+  // London in winter is UTC: its Monday anchor is already the UTC week open.
+  const londonWinter = [
+    { time: utc('2026-01-12T00:00:00Z'), open: 1, high: 2, low: 0.5, close: 1.5, volume: 0 },
+    { time: utc('2026-01-13T21:00:00Z'), open: 1.5, high: 2.5, low: 1, close: 2, volume: 0 },
+  ];
+  assert.equal(
+    canonicalizePeriodCandles(londonWinter, '1w', [], 'Europe/London')[0].time,
+    utc('2026-01-12T00:00:00Z'),
+  );
+});
+
+for (const { interval, keys } of [
+  {
+    interval: '1w' as const,
+    keys: ['2026-03-23T00:00:00Z', '2026-03-29T23:00:00Z', '2026-04-05T23:00:00Z'],
+  },
+  {
+    interval: '1M' as const,
+    keys: ['2026-03-01T00:00:00Z', '2026-03-31T23:00:00Z', '2026-04-30T23:00:00Z'],
+  },
+]) {
+  test(`${interval} London periods that share a UTC period at the spring switch fold into one`, () => {
+    // Yahoo EURUSD=X keys: the last GMT period and the first BST period land in one
+    // UTC period, and the lake's period index allows one row per UTC period.
+    const rows = keys.map((key, index) => ({
+      time: utc(key),
+      open: 10 + index,
+      high: 12 + index,
+      low: 9 + index,
+      close: 11 + index,
+      volume: 100,
+    }));
+    const london = canonicalizePeriodCandles(rows, interval, [], 'Europe/London');
+    assert.deepEqual(
+      london.map((candle) => candle.time),
+      [utc(keys[0]), utc(keys[2])],
+    );
+    assert.deepEqual(london, canonicalizePeriodCandles(rows, interval));
+  });
+}
+
+test('restatements of one exchange day across UTC midnight are not summed', () => {
+  // Monday 00:30 and 11:00 in London under BST: one trading day, two UTC days.
+  const early = {
+    time: utc('2026-09-20T23:30:00Z'),
+    open: 1,
+    high: 2,
+    low: 1,
+    close: 2,
+    volume: 10,
+  };
+  const later = {
+    time: utc('2026-09-21T10:00:00Z'),
+    open: 1,
+    high: 3,
+    low: 1,
+    close: 3,
+    volume: 25,
+  };
+  // The fetch passes every provider timestamp as a period anchor, as here.
+  const [candle] = canonicalizePeriodCandles(
+    [early, later],
+    '1w',
+    [early.time, later.time],
+    'Europe/London',
+  );
+  assert.equal(candle.volume, 25);
+  assert.equal(candle.time, early.time);
+});
+
+test('an unresolvable exchange time zone falls back to UTC', () => {
+  assert.equal(resolveExchangeTimeZone('Europe/London'), 'Europe/London');
+  assert.equal(resolveExchangeTimeZone('Not/AZone'), 'UTC');
+  assert.equal(resolveExchangeTimeZone(undefined), 'UTC');
+  assert.equal(resolveExchangeTimeZone(''), 'UTC');
+});
+
 for (const { interval, anchor, live } of [
   { interval: '1w' as const, anchor: '2026-09-07T04:00:00Z', live: '2026-09-08T15:30:00Z' },
   { interval: '1M' as const, anchor: '2026-09-01T04:00:00Z', live: '2026-09-01T15:30:00Z' },
@@ -2103,6 +2233,65 @@ test('a calendar-period fetch keeps Yahoo live rows newer than its frozen reques
         low: 297.5,
         close: 309.08,
         volume: 7_727_237,
+        sourceProvider: 'yahoo',
+      },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
+test('a London calendar-period fetch merges the live row into its week', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const anchor = utc('2026-09-20T23:00:00Z');
+  const liveTime = utc('2026-09-22T21:31:00Z');
+  Date.now = () => liveTime + 5_000;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              meta: { exchangeTimezoneName: 'Europe/London' },
+              timestamp: [anchor / 1_000, liveTime / 1_000],
+              indicators: {
+                quote: [
+                  {
+                    open: [48.7785, 48.8099],
+                    high: [48.8416, 48.8198],
+                    low: [48.7489, 48.7037],
+                    close: [48.8073, 48.7505],
+                    volume: [0, 0],
+                  },
+                ],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    )) as typeof fetch;
+
+  try {
+    const result = await fetchStockCandlesForPersistence(
+      'USDTRY=X',
+      '1w',
+      utc('2026-09-14T00:00:00Z'),
+      liveTime + 5_000,
+      8,
+      1_000,
+    );
+    assert.deepEqual(result.candles, [
+      {
+        time: anchor,
+        open: 48.7785,
+        high: 48.8416,
+        low: 48.7037,
+        close: 48.7505,
+        volume: 0,
         sourceProvider: 'yahoo',
       },
     ]);

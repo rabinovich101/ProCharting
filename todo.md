@@ -11766,3 +11766,74 @@ Review PR #489, then fix what the review found.
   the auditor test accepted `repaired`; ARCHITECTURE's open/close wording ignored refused
   writes; the runbook claimed the off-UTC freeze self-heals (the next period freezes again) and
   that a wider stored bar is always correct (not when volume was double-counted).
+
+# Weekly/monthly periods for exchanges east of UTC (2026-09-23)
+
+## Ask
+
+Fix the remaining frozen 1W/1M bar found in the PR #489 review: forex under BST and European
+and Asian indices showed two bars for the current period, the last one frozen.
+
+## Cause
+
+Yahoo keys a 1wk/1mo bar at the exchange's own midnight: Sunday 23:00 UTC for London under
+BST, 22:00 for Frankfurt, 16:00 for Hong Kong, 15:00 for Tokyo. `canonicalizePeriodCandles`
+grouped by the UTC day and UTC period, so the anchor went to the previous UTC week/month and
+the live row was stored alone at its quote time. The retained key-move rule then refused every
+later poll, and the next period repeated it. Production after the #489 deploy: USDTRY=X 1W last
+bar keyed Monday 01:01Z and frozen; 17 of 20 audited forex 1w/1M jobs `unresolved`,
+`rejected = 1`.
+
+Rejected designs:
+- A database-side offset (bucket by `time + gmtoffset`): index 024 is unique per UTC period,
+  and at the spring DST switch London's Monday-00:00 and Sunday-23:00 anchors share a UTC week,
+  so the second insert would violate it.
+- Re-keying eastern periods to the UTC period open: stored history would carry mixed keys until
+  rewritten, and any batch not reaching the present (history audits, chart scroll-back) would
+  delete the next period's old anchor in the same UTC week.
+- Exchange grouping without a final fold by UTC period (the first version of this change, caught
+  in review): London's last GMT and first BST periods share a UTC period at the spring switch
+  (week) and every March (month), so the batch violated index 024 and failed outright.
+
+## Checklist
+
+- [x] `exchangeDayStart` (intervals.ts): exchange-local calendar day as a UTC midnight.
+- [x] `canonicalizePeriodCandles`: group days and periods by the exchange calendar
+      (`meta.exchangeTimezoneName`, UTC when absent); the merged bar keeps the anchor's key; a
+      final pass folds periods that share a UTC period (London's spring switch, March/April).
+- [x] Forming merge (`db.ts`) and auditor (`isFormingPeriodKey`): outside the US-only stocks
+      venue, a key whose next day is in the current period is forming, so eastern anchors get
+      the per-field merge and their live changes are not reported as repairs.
+- [x] The stale-row delete and the forming rule skip the stocks venue: a thin US symbol keyed at
+      its last trade (AIIOW 20:00 UTC) on a month's last day would otherwise delete the next
+      month's row and make the next month look forming.
+- [x] `upsertCandles`: a Yahoo row keyed on the last UTC day of its period also deletes the
+      series' rows in the following UTC period except on that period's last day (the stale live
+      row; the last day holds the next exchange period's anchor).
+- [x] Unit tests (London week/month, Tokyo week, New York and London-winter unchanged,
+      restatements across UTC midnight, time zone fallback, fetch) and a Postgres case covering
+      the stub cleanup and a batch that stops at an older week. Fails without the delete.
+- [x] ARCHITECTURE.md, runbook, chart feature map.
+- [ ] After deploy: USDTRY=X, EURUSD=X, ^GDAXI, ^HSI 1W/1M via `/api/stocks`: one row per
+      period, last close equal to the quote; forex 1w/1M auditor jobs no longer `rejected`.
+
+## Review
+
+- Live Yahoo, old vs new canonicalization: META, GC=F, ^TNX identical. USDTRY=X, EURUSD=X,
+  ^GDAXI, ^HSI 1W went from 6 rows (one a live-quote row) to 5, one per week, the last carrying
+  the live close; 1M the same.
+- Adversarial review (3 lenses, 2 skeptics each) of the first version: the spring-switch index
+  024 violation (high, all lenses), the docs that called it unchanged, eastern forming bars not
+  merged, and eastern live changes reported as repairs. All fixed; the three new Postgres cases
+  fail on the first version (the London one with the same 23505).
+- Second review of the fold (2 lenses, 2 skeptics each): the thin-stock month-end case (fixed,
+  Postgres case fails without it); London's folded row treated as settled by the merge and the
+  auditor (documented, needs index 024 to change); the eastern forming overlap of a few hours at
+  rollover (documented).
+- Not covered: a thin symbol whose Yahoo weekly response has no anchor row at all (AIIOW) is
+  still stored at its quote time. London-zone March still absorbs April (1M), and the first BST
+  week joins the last GMT week (1W), exactly as UTC grouping stored them; during those periods
+  the folded row is replaced outright and its tail audits report `repaired`. Keying them apart
+  needs index 024 to bucket by the exchange's calendar.
+- `repair-period-candles` filters by `canonicalPeriodOpen(candle.time) === key.periodOpen`; its
+  queue is drained, so the new grouping does not reach it.

@@ -7,9 +7,10 @@ import {
   type SourcedCandle,
   type Venue,
 } from './types.ts';
-import type { Interval } from './intervals.ts';
+import { canonicalPeriodOpen, type Interval } from './intervals.ts';
 
 const { Pool } = pg;
+const DAY_MS = 86_400_000;
 
 // int8 (time columns) comes back as a string by default; epoch-millisecond
 // values fit safely in a JS number.
@@ -311,12 +312,27 @@ const upsertCandlesWithExecutor = async (
   //
   // A settled period is replaced outright, so a withdrawn print can still be
   // corrected out of stored history.
+  //
+  // An exchange east of UTC keys its period at its own midnight, the last UTC day
+  // of the previous UTC period (Sunday 23:00 UTC for London under BST), so for
+  // those venues the key plus one day names the UTC period the exchange period
+  // overlaps. The just-settled exchange period therefore stays forming for the
+  // hours between its own rollover and the UTC one. The US-only stocks venue has
+  // no such anchors -- a thin symbol's quote-time key can fall on a month's last
+  // day and must not make the next month look forming.
   const forming = `$3 in ('1w','1M')
        and excluded.source_provider = 'yahoo' and existing.source_provider = 'yahoo'
-       and date_trunc(case when $3 = '1w' then 'week' else 'month' end,
+       and (
+         date_trunc(case when $3 = '1w' then 'week' else 'month' end,
+             timezone('UTC', statement_timestamp()))
+           = date_trunc(case when $3 = '1w' then 'week' else 'month' end,
              timezone('UTC', to_timestamp(excluded.time / 1000.0)))
-         = date_trunc(case when $3 = '1w' then 'week' else 'month' end,
-             timezone('UTC', statement_timestamp()))`;
+         or ($1 <> 'stocks'
+           and date_trunc(case when $3 = '1w' then 'week' else 'month' end,
+                 timezone('UTC', statement_timestamp()))
+             = date_trunc(case when $3 = '1w' then 'week' else 'month' end,
+                 timezone('UTC', to_timestamp(excluded.time / 1000.0)) + interval '1 day'))
+       )`;
   const mergedHigh = `case when ${forming} then greatest(existing.high, excluded.high)
                    else excluded.high end`;
   const mergedLow = `case when ${forming} then least(existing.low, excluded.low)
@@ -446,15 +462,59 @@ const upsertCandlesWithExecutor = async (
     if (acceptedIndexes.length === 0) return { changed: 0, rejected };
 
     const acceptedTimes = acceptedIndexes.map((index) => times[index]);
+    // An exchange east of UTC keys each period at its own midnight, which is the
+    // last UTC day of the previous UTC period (Sunday 23:00 UTC for London under
+    // BST). Its live row used to be stored alone in the next UTC period at the
+    // quote time, where the period match cannot see it, and the forming-period
+    // key rule then refused every later poll. When such an anchor is written, the
+    // rest of that next UTC period belongs to the same exchange period, so a row
+    // there is a stale live-quote row -- except on the period's last UTC day,
+    // which holds the following exchange period's anchor. The US-only stocks venue
+    // has no eastern anchors; a thin symbol keyed at its last trade on a month's
+    // last day would otherwise delete the next month's row.
+    const followingRanges = acceptedIndexes
+      .filter((index) => venue !== 'stocks' && sourceProviders[index] === 'yahoo')
+      .map((index) => times[index])
+      .filter(
+        (time) =>
+          canonicalPeriodOpen(time + DAY_MS, interval) !== canonicalPeriodOpen(time, interval),
+      )
+      .map((time) => {
+        const start = canonicalPeriodOpen(time + DAY_MS, interval);
+        const opened = new Date(start);
+        const end =
+          interval === '1w'
+            ? start + 7 * DAY_MS
+            : Date.UTC(opened.getUTCFullYear(), opened.getUTCMonth() + 1, 1);
+        return { start, end: end - DAY_MS };
+      });
     await db.query(
       `delete from public.market_candles
         where venue = $1 and symbol = $2 and interval = $3
           and time <> all($4::bigint[])
-          and date_trunc($5, timezone('UTC', to_timestamp(time / 1000.0))) in (
-            select date_trunc($5, timezone('UTC', to_timestamp(t / 1000.0)))
-              from unnest($4::bigint[]) as incoming(t)
+          and (
+            date_trunc($5, timezone('UTC', to_timestamp(time / 1000.0))) in (
+              select date_trunc($5, timezone('UTC', to_timestamp(t / 1000.0)))
+                from unnest($4::bigint[]) as incoming(t)
+            )
+            or (
+              source_provider in ('external', 'legacy', 'yahoo')
+              and exists (
+                select 1
+                  from unnest($6::bigint[], $7::bigint[]) as following(start_time, end_time)
+                 where time >= following.start_time and time < following.end_time
+              )
+            )
           )`,
-      [venue, symbol, interval, acceptedTimes, interval === '1w' ? 'week' : 'month'],
+      [
+        venue,
+        symbol,
+        interval,
+        acceptedTimes,
+        interval === '1w' ? 'week' : 'month',
+        followingRanges.map((range) => range.start),
+        followingRanges.map((range) => range.end),
+      ],
     );
   }
 

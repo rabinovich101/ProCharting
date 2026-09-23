@@ -97,3 +97,16 @@ an older bootstrap must not roll the price backward. The current candle must fal
 inside the visible viewport; a price label on an empty plot is not sufficient.
 The feed remains unconfirmed until the full repair completes. Inspect CDP Runtime
 and Network evidence and remove generated screenshots/traces after inspection.
+
+## Weekly and monthly bars east of UTC
+
+London forex under BST and European/Asian indices draw one 1W/1M bar per period, keyed at
+the exchange's own midnight as Yahoo sends it (Sunday 23:00 UTC for London), and the last
+bar tracks the quote. Before 2026-09-23 the period's live row was stored separately at its
+quote time and froze, so the chart showed two bars for the current period. The grouping is
+covered by `services/market-data/tests/stocks-upstream.test.mts` (London week and month,
+Tokyo week, New York unchanged) and the stale-row cleanup by the Postgres case in
+`services/data-quality/tests/candle-audit-postgres.test.mts`. For a live check compare
+`/api/stocks?symbol=USDTRY%3DX&interval=1w` with Yahoo's `1wk` response: one row per week,
+no row at a quote time, last close equal to the quote. The exception is London's spring switch:
+the first BST week joins the last GMT week, and on 1M March absorbs April.

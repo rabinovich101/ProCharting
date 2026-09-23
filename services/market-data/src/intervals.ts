@@ -61,3 +61,38 @@ export const utcDayStart = (time: number): number => {
   const date = new Date(time);
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 };
+
+const exchangeDayFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * The exchange-local calendar day a time falls in, returned as that date's UTC
+ * midnight so `canonicalPeriodOpen` can bucket it.
+ *
+ * Yahoo keys a weekly or monthly bar at the exchange's own midnight: 04:00 UTC
+ * for New York under EDT, but Sunday 23:00 UTC for London under BST and Sunday
+ * 15:00 UTC for Tokyo. Grouped by the UTC day, an eastern exchange's period
+ * anchor falls in the previous UTC week or month and its live row is left alone
+ * in the next one. The local date names the period the exchange means.
+ */
+export const exchangeDayStart = (time: number, timeZone: string): number => {
+  if (timeZone === 'UTC') return utcDayStart(time);
+  let formatter = exchangeDayFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+    });
+    exchangeDayFormatters.set(timeZone, formatter);
+  }
+  let year = 0;
+  let month = 0;
+  let day = 0;
+  for (const part of formatter.formatToParts(time)) {
+    if (part.type === 'year') year = Number(part.value);
+    else if (part.type === 'month') month = Number(part.value);
+    else if (part.type === 'day') day = Number(part.value);
+  }
+  return Date.UTC(year, month - 1, day);
+};
