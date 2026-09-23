@@ -1,5 +1,33 @@
 # ProCharting Architecture
 
+## Invalid opening-session daily candles (2026-09-23)
+
+Yahoo can return finite but invalid current daily OHLCV. MCD's September 23
+opening response had an open above its high. Parsing retained that row, its
+timestamp suppressed minute-based recovery, and persistence validation then
+discarded it. Historical rows still made the lake report a fresh response while
+the chart remained on yesterday's close. The timestamped eleven-timeframe
+comparison is in `docs/verification/opening-bell-candle-audit.md`.
+
+`recoverFormingDailyCandle` now checks OHLCV validity before accepting an existing
+session row. A missing or invalid current row can be rebuilt from Yahoo's valid
+regular-session minute candles. Recovery replaces only that session's row and
+keeps historical rows. Invalid minute OHLCV fails recovery rather than producing
+an incomplete aggregate. Failed recovery, or an invalid daily row with no usable
+minutes, marks the provider result degraded; the lake cannot freshly confirm
+the old tail. Existing valid daily rows, historical pages, closed sessions, and
+the bounded recovery deadline retain their behavior. Callers pass the same
+venue-specific positivity policy into provider recovery and persistence, so
+stocks, indices, and forex reject nonpositive prices while commodities and
+yields can retain legitimate negative values.
+
+Active chart tails already receive direct refresh requests and preferential
+background audits: recent `market_fetch_windows` claims promote matching tail
+jobs, and two of each four audit turns try active jobs first. Ordinary tail and
+history work keep turns, and repeated provider failures keep bounded backoff.
+This fix does not introduce a second scheduler or fetch all timeframes on each
+chart open.
+
 ## Daily quote integrity monitoring (2026-09-23)
 
 The data-quality service now checks the actual `/api/stocks/snapshots` response,

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { config } from './config.ts';
 import { createDb, type DbQueryExecutor } from './db.ts';
 import { INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
-import { validateCandle, type SourcedCandle } from './types.ts';
+import { validateCandle, venueAllowsNonPositivePrices, type SourcedCandle } from './types.ts';
 import { fetchStockCandlesForPersistence } from './upstream/stocks.ts';
 
 const BATCH_SIZE = 1_000;
@@ -266,6 +266,8 @@ const main = async (): Promise<void> => {
               endTime,
               FETCH_LIMIT,
               config.fetchTimeoutMs,
+              undefined,
+              { allowNonPositivePrices: venueAllowsNonPositivePrices('stocks') },
             )
           ).candles,
         apply: (key, replacements) => applyAdjustmentRepair(db, key, replacements),

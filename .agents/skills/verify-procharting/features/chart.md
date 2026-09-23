@@ -94,6 +94,20 @@ two orders of magnitude below a painted series, never an exact zero.
 
 ## Current stock candles during history repair
 
+`tests/e2e/opening-bell-freshness.spec.ts` covers an invalid MCD daily provider
+row whose open is above its high. Its chart response comes from the market-data
+provider function using daily/minute fixtures. Verify the recovered current
+daily candle is visible, agrees with the watchlist/details quote, and remains
+correct through timeframe selection. Provider regressions in
+`services/market-data/tests/stocks-upstream.test.mts` also cover failed recovery,
+invalid minute OHLCV, and the valid-row/historical/closed-session guards.
+Production comparisons must record candle keys and quote timestamps: small price
+differences across separately sampled requests do not prove stale candles.
+
+The existing data-quality PostgreSQL operations test proves recent live-chart
+claims promote the corresponding tail job into the active audit lane. This is
+background audit priority; browser fixtures do not prove production capacity.
+
 `tests/e2e/weekly-price.spec.ts` includes META with a held full-history confirmation
 request. Streamed canonical rows must update the visible price immediately on daily
 and weekly panes, including when the opening response has not arrived. Releasing

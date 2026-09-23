@@ -30,7 +30,13 @@ import {
   YAHOO_SYMBOL_PATTERN,
   type StockCandleFetchResult,
 } from './upstream/stocks.ts';
-import { dedupeAndSort, filterValidProviderCandles, isVenue, type Venue } from './types.ts';
+import {
+  dedupeAndSort,
+  filterValidProviderCandles,
+  isVenue,
+  venueAllowsNonPositivePrices,
+  type Venue,
+} from './types.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HISTORY_WINDOW_MS = 5 * 365 * DAY_MS;
@@ -245,6 +251,8 @@ export const backfillSeries = async (
         end,
         10_000,
         config.fetchTimeoutMs,
+        undefined,
+        { allowNonPositivePrices: venueAllowsNonPositivePrices(args.venue) },
       );
       return {
         ...result,

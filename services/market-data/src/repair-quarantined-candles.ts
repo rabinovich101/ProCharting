@@ -329,6 +329,8 @@ const main = async (): Promise<void> => {
             end,
             FETCH_LIMIT,
             config.fetchTimeoutMs,
+            undefined,
+            { allowNonPositivePrices: venueAllowsNonPositivePrices(key.venue) },
           ),
         restore: (key, candle, provider) => restoreQuarantinedCandle(db, key, candle, provider),
         markUnresolved: (key, provider, error) =>
