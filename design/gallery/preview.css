@@ -5069,3 +5069,18 @@ html, body {
 .pc-native-symbol-states > p { color: var(--mobile-muted); font-size: var(--mobile-detail-size); }
 .pc-native-symbol-specimen { border: 1px solid var(--mobile-divider); height: 180px; margin-bottom: var(--mobile-item-gap); position: relative; }
 .pc-native-symbol-specimen svg { display: block; height: 100%; width: 100%; }
+
+/* ===========================================================================
+ * Drawing stats card (`drawing-stats-card`) and Pearson's R (`regression-pearson-label`)
+ * ---------------------------------------------------------------------------
+ * TradingView's trend-line / info-line card: its grey at 90%, 12px rows led by an 18px
+ * icon, 12px padding, 8px between rows, no border. The drawing's own colour stands in
+ * as --accent here, as on the probe page: it is the user's colour, not a token.
+ * ========================================================================= */
+.pc-stats-stage { background: var(--surface-0); border: 1px solid var(--border-subtle); font-family: var(--font-ui); height: 230px; overflow: hidden; position: relative; width: 460px; --drawing-line: var(--accent); }
+.pc-stats-segment { background: var(--drawing-line); height: 2px; position: absolute; transform-origin: left center; }
+.pc-stats-card { background: var(--chart-drawing-stats-bg); border-radius: var(--radius-xs); color: var(--chart-drawing-stats-ink); display: grid; font-size: 12px; font-weight: 400; line-height: 18px; padding: 12px; position: absolute; row-gap: 8px; }
+.pc-stats-row { align-items: center; display: flex; gap: 12px; height: 18px; white-space: nowrap; }
+.pc-stats-icon { fill: none; flex: none; height: 18px; stroke: currentColor; stroke-linecap: round; stroke-width: 1; width: 18px; }
+.pc-pearson-label { color: var(--drawing-line); font-size: 12px; font-weight: 400; position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.pc-pearson-band { position: absolute; }

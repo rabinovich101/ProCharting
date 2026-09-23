@@ -6,8 +6,8 @@ import {
 } from '@/features/chart/lib/drawing-tools';
 import { clamp } from '@/features/chart/lib/math';
 import type { DrawingToolId } from '@/features/chart/types/drawing-tools';
-import type { ChartDrawing } from '@/features/chart/types/drawings';
-import type { ChartCanvasArea } from '@/features/chart/types/rendering';
+import type { ChartDrawing, DrawingExtendMode } from '@/features/chart/types/drawings';
+import type { ChartCanvasArea, DrawingHitTarget } from '@/features/chart/types/rendering';
 
 /**
  * Screen-space geometry for drawings: where a ray leaves the pane, what a channel's
@@ -19,6 +19,8 @@ export interface DrawingRenderedSegment {
   start: { x: number; y: number };
   end: { x: number; y: number };
   muted?: boolean;
+  // The parallel channel's midline: 1px, dashed, in the full line colour, whatever the rails use.
+  midline?: boolean;
 }
 export const getDistanceToSegment = (
   x: number,
@@ -130,12 +132,110 @@ export const getProjectedChannelOffset = (
 };
 // The two segments bounding a channel's filled interior. Shared by the painter and the hit
 // test so the clickable area is exactly the area that gets filled.
-export const getChannelFillSegments = (drawing: ChartDrawing, segments: DrawingRenderedSegment[]) =>
-  drawing.kind === 'regression-trend' && segments[1] && segments[2]
-    ? [segments[1], segments[2]]
-    : segments[0] && segments[1]
-      ? [segments[0], segments[1]]
-      : null;
+export const getChannelFillSegments = (segments: DrawingRenderedSegment[]) =>
+  segments[0] && segments[1] ? [segments[0], segments[1]] : null;
+/**
+ * A parallel channel's width as a vertical screen offset: how far the third point sits above or
+ * below the base line at its own x. TradingView's rails share the base line's two times, so the
+ * offset is vertical rather than perpendicular; measuring it at the third point's x means a third
+ * point anywhere along the rail describes the same channel.
+ */
+export const getParallelChannelOffsetY = (
+  start: { x: number; y: number },
+  end: { x: number; y: number },
+  control: { x: number; y: number }
+) => {
+  const dx = end.x - start.x;
+  if (Math.abs(dx) < 0.01) return control.y - start.y;
+  return control.y - (start.y + ((end.y - start.y) * (control.x - start.x)) / dx);
+};
+export type ParallelChannelHandleShape = 'circle' | 'square';
+export interface ParallelChannelHandle {
+  target: DrawingHitTarget;
+  point: { x: number; y: number };
+  shape: ParallelChannelHandleShape;
+}
+/**
+ * TradingView's six parallel-channel handles: circles at the four rail ends and rounded squares
+ * at the two rail midpoints. The offset rail's left end is the third stored anchor (it sits at
+ * the first anchor's time); its right end and both midpoints are derived. The midpoints are left
+ * out when the two base anchors share an x, as TradingView disables them there.
+ */
+export const getParallelChannelHandles = (points: Array<{ x: number; y: number }>): ParallelChannelHandle[] => {
+  const [start, end, control] = points;
+  if (!start || !end) return [];
+  const handles: ParallelChannelHandle[] = [
+    { target: 'start', point: start, shape: 'circle' },
+    { target: 'end', point: end, shape: 'circle' },
+  ];
+  if (!control) return handles;
+
+  const offsetY = getParallelChannelOffsetY(start, end, control);
+  const upperStart = { x: start.x, y: start.y + offsetY };
+  const upperEnd = { x: end.x, y: end.y + offsetY };
+  handles.push(
+    { target: 'third', point: upperStart, shape: 'circle' },
+    { target: 'channel-upper-end', point: upperEnd, shape: 'circle' }
+  );
+  if (Math.abs(end.x - start.x) >= 0.01) {
+    const baseMid = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+    handles.push(
+      { target: 'channel-upper-mid', point: { x: baseMid.x, y: baseMid.y + offsetY }, shape: 'square' },
+      { target: 'channel-base-mid', point: baseMid, shape: 'square' }
+    );
+  }
+  return handles;
+};
+/**
+ * The screen form of a regression trend (`computeRegressionTrend` holds the numbers): the base
+ * line, the two deviation lines, the band fills between them, and where the handles and the
+ * Pearson's R label go. The handles and the label stay at the fitted ends when the lines are
+ * extended; the lines and fills run to the pane edge.
+ */
+export interface RegressionTrendScreenModel {
+  base: DrawingRenderedSegment;
+  up: DrawingRenderedSegment;
+  down: DrawingRenderedSegment;
+  upperFill: Array<{ x: number; y: number }>;
+  lowerFill: Array<{ x: number; y: number }>;
+  baseStart: { x: number; y: number };
+  baseEnd: { x: number; y: number };
+  upStart: { x: number; y: number };
+  upEnd: { x: number; y: number };
+  downStart: { x: number; y: number };
+}
+export const getRegressionTrendScreenModel = (
+  lines: {
+    base: [{ x: number; y: number }, { x: number; y: number }];
+    up: [{ x: number; y: number }, { x: number; y: number }];
+    down: [{ x: number; y: number }, { x: number; y: number }];
+  },
+  extend: DrawingExtendMode,
+  chartArea: ChartCanvasArea
+): RegressionTrendScreenModel => {
+  const extendLeft = extend === 'left' || extend === 'both';
+  const extendRight = extend === 'right' || extend === 'both';
+  const toSegment = ([start, end]: [{ x: number; y: number }, { x: number; y: number }]) => ({
+    start: extendLeft ? getRayBoundaryPoint(end, start, chartArea) : start,
+    end: extendRight ? getRayBoundaryPoint(start, end, chartArea) : end,
+  });
+  const base = toSegment(lines.base);
+  const up = toSegment(lines.up);
+  const down = toSegment(lines.down);
+
+  return {
+    base,
+    up,
+    down,
+    upperFill: [up.start, up.end, base.end, base.start],
+    lowerFill: [base.start, base.end, down.end, down.start],
+    baseStart: lines.base[0],
+    baseEnd: lines.base[1],
+    upStart: lines.up[0],
+    upEnd: lines.up[1],
+    downStart: lines.down[0],
+  };
+};
 const getPolylineHit = (
   points: Array<{ x: number; y: number }>,
   x: number,
@@ -540,45 +640,39 @@ export const getDrawingRenderedSegments = (
   // in-progress channel visible instead of blanking the preview.
   if (!third) return [{ start, end: second }];
 
-  // The offset comes from the raw anchors, before any extension: it is the perpendicular
-  // component, which is invariant along the base line, so extending first would not change
-  // it. Both lines are then extended by the same amount or the channel stops looking
-  // parallel at the pane edges.
-  const offset = getProjectedChannelOffset(start, second, third);
-  const baseStart =
-    drawing.extend === 'left' || drawing.extend === 'both'
-      ? getRayBoundaryPoint(second, start, chartArea)
-      : start;
-  const baseEnd =
-    drawing.extend === 'right' || drawing.extend === 'both'
-      ? getRayBoundaryPoint(start, second, chartArea)
-      : second;
-  const upperStart = { x: baseStart.x + offset.x, y: baseStart.y + offset.y };
-  const upperEnd = { x: baseEnd.x + offset.x, y: baseEnd.y + offset.y };
-
-  if (drawing.kind === 'regression-trend') {
-    const lowerStart = { x: baseStart.x - offset.x, y: baseStart.y - offset.y };
-    const lowerEnd = { x: baseEnd.x - offset.x, y: baseEnd.y - offset.y };
-
-    return [
-      { start: baseStart, end: baseEnd },
-      { start: upperStart, end: upperEnd },
-      { start: lowerStart, end: lowerEnd },
-    ];
-  }
+  // The offset comes from the raw anchors and is vertical: both rails end at the base anchors'
+  // times. Each level (base, midline, offset rail) is the base shifted by part of it and is
+  // extended across the pane on its own, as TradingView does: extending the base first and
+  // shifting its ends would stop the other rail where the base left through the top or bottom.
+  const offsetY = getParallelChannelOffsetY(start, second, third);
+  const extendStart = drawing.extend === 'left' || drawing.extend === 'both';
+  const extendEnd = drawing.extend === 'right' || drawing.extend === 'both';
+  const dx = second.x - start.x;
+  const getLevel = (shift: number): DrawingRenderedSegment => {
+    const levelStart = { x: start.x, y: start.y + shift };
+    const levelEnd = { x: second.x, y: second.y + shift };
+    if (Math.abs(dx) < 0.01) {
+      return {
+        start: extendStart ? getRayBoundaryPoint(levelEnd, levelStart, chartArea) : levelStart,
+        end: extendEnd ? getRayBoundaryPoint(levelStart, levelEnd, chartArea) : levelEnd,
+      };
+    }
+    const slope = (second.y - start.y) / dx;
+    // Carries `point` on to the pane edge on the side away from `from`, never back inside it.
+    const toEdge = (point: { x: number; y: number }, from: { x: number; y: number }) => {
+      const x = point.x > from.x ? Math.max(point.x, right) : Math.min(point.x, chartArea.left);
+      return { x, y: point.y + slope * (x - point.x) };
+    };
+    return {
+      start: extendStart ? toEdge(levelStart, levelEnd) : levelStart,
+      end: extendEnd ? toEdge(levelEnd, levelStart) : levelEnd,
+    };
+  };
 
   return [
-    { start: baseStart, end: baseEnd },
-    { start: upperStart, end: upperEnd },
-    // TradingView's `showMidline` defaults to false; we used to draw this unconditionally.
-    ...(drawing.showMidline
-      ? [
-          {
-            start: { x: (baseStart.x + upperStart.x) / 2, y: (baseStart.y + upperStart.y) / 2 },
-            end: { x: (baseEnd.x + upperEnd.x) / 2, y: (baseEnd.y + upperEnd.y) / 2 },
-            muted: true,
-          },
-        ]
-      : []),
+    getLevel(0),
+    getLevel(offsetY),
+    // TradingView's 0.5 level. `muted` keeps it out of the line probe as before.
+    ...(drawing.showMidline ? [{ ...getLevel(offsetY / 2), muted: true, midline: true }] : []),
   ];
 };
