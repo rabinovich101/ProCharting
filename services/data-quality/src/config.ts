@@ -17,6 +17,31 @@ const intervals = (name: string): string[] => {
   return selected;
 };
 
+export const isQuoteAuditSymbol = (symbol: string): boolean =>
+  /^[A-Z]{1,5}(?:[.-][A-Z])?$/.test(symbol);
+
+const quoteSymbols = (): string[] => {
+  const raw =
+    process.env.DATA_QUALITY_QUOTE_SYMBOLS?.trim() ||
+    'ALAB,SPY,QQQ,IWM,APP,VST,STRL,NVDA,CRM,SKHY,MU,AAOI,MRNA,META,SMCI,AMZN,WDC,AAPL,MSFT';
+  const symbols = [...new Set(raw.split(',').map((symbol) => symbol.trim().toUpperCase()))];
+  if (symbols.length > 50 || !symbols.every(isQuoteAuditSymbol)) {
+    throw new Error('DATA_QUALITY_QUOTE_SYMBOLS must contain at most 50 US stock symbols.');
+  }
+  return symbols;
+};
+
+const quoteSnapshotUrl = (): string => {
+  const raw =
+    process.env.DATA_QUALITY_QUOTE_SNAPSHOT_URL?.trim() ||
+    'https://procharts.thefiscalwire.com/api/stocks/snapshots';
+  const url = new URL(raw);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    throw new Error('DATA_QUALITY_QUOTE_SNAPSHOT_URL must be an HTTP(S) URL without credentials.');
+  }
+  return url.toString();
+};
+
 // backfill-us-market.sh refuses full-universe intraday stock ingestion unless
 // ALLOW_LARGE_BACKFILL=1 acknowledges its storage scale. Everything below 1d is
 // intraday there, so only these three are seeded for uningested symbols.
@@ -40,6 +65,10 @@ export const config = {
   historyRecheckMs: integer('DATA_QUALITY_HISTORY_RECHECK_MS', 86_400_000, 604_800_000),
   fetchTimeoutMs: integer('DATA_QUALITY_FETCH_TIMEOUT_MS', 12_000, 30_000),
   scannerAuditMs: integer('DATA_QUALITY_SCANNER_AUDIT_MS', 60_000, 3_600_000),
+  quoteAuditEnabled: process.env.DATA_QUALITY_QUOTE_AUDIT_ENABLED !== '0',
+  quoteSnapshotUrl: quoteSnapshotUrl(),
+  quoteAuditMs: integer('DATA_QUALITY_QUOTE_AUDIT_MS', 5 * 60_000, 86_400_000),
+  quoteSymbols: quoteSymbols(),
   /** Cadence of the provider-free census that pulls locally-suspect series forward. */
   sessionCensusMs: integer('DATA_QUALITY_SESSION_CENSUS_MS', 5 * 60_000, 86_400_000),
   /** How long a censused suspect keeps the priority lane; one ordinary recheck window. */

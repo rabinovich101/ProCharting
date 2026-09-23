@@ -341,7 +341,14 @@ async function verifyWorkerRecovery(db: pg.Pool): Promise<void> {
   };
   const worker = new QualityWorker(
     db,
-    { ...config, pollMs: 5, intervals: ['1d', '1h'], githubToken: '', alertWebhookUrl: '' },
+    {
+      ...config,
+      pollMs: 5,
+      intervals: ['1d', '1h'],
+      githubToken: '',
+      alertWebhookUrl: '',
+      quoteAuditEnabled: false,
+    },
     state,
     {
       candles: async (_db, job) => ({

@@ -1,3 +1,33 @@
+# Daily quote data-quality monitoring (2026-09-23)
+
+## Checklist
+- [x] Define an independent previous-session check for the actual snapshot API.
+- [x] Expose dated snapshot provenance without changing displayed price calculations.
+- [x] Implement exact-session reference validation, mismatch incidents, and unavailable outcomes.
+- [x] Schedule sentinel batches and eligible daily stock tail checks; expose monitoring status.
+- [x] Test ALAB, missing references, market holidays, metadata, and incident recovery.
+- [x] Complete service, deployment, and integration verification; review the patch.
+- [ ] Update architecture and verification maps; commit, push, check CI, merge, and clean.
+
+## Snapshot and runtime agent checklist
+- [x] Add snapshot provenance and regression tests.
+- [x] Wire configurable, supervised quote checks and latest-batch status.
+- [x] Verify config and worker scheduling/recovery tests.
+
+## Operations proof agent checklist
+- [x] Exercise real snapshot HTTP and PostgreSQL incident persistence.
+- [x] Verify unavailable evidence does not resolve the incident, and verified recovery does.
+- [x] Inspect operations endpoints with Playwright and DevTools; clean owned artifacts.
+
+## Independent review agent checklist
+- [x] Review exact-session completeness, market calendars, and unsupported evidence policy.
+- [x] Review the implemented monitoring and regression coverage.
+
+## Review
+The service now checks the actual snapshot API against an independent trading calendar and the exact prior-session daily close. It compares baseline date/value, dollar change, and percentage. Missing or unsupported evidence remains unavailable and cannot resolve an incident. Nineteen sentinel symbols run every five minutes; additional eligible US stocks and ETFs run after their existing daily tail audits. This is not a five-minute whole-universe guarantee.
+
+The ALAB regression rejects +19.85% and accepts +6.67%. The service suite passed 61 tests with 13 database-dependent skips; the new PostgreSQL/HTTP integration separately passed with Playwright and CDP enabled. That proof covers stable GitHub incident grouping, unavailable evidence, verified recovery, and delayed audits fenced from overwriting newer failures. Browser diagnostics were clean. Service and app TypeScript checks, snapshot/provider/stream tests, Docker Compose, deployment-script tests, and all 167 Kubernetes manifest validations passed. Independent final review found no remaining actionable issues. Owned database and browser artifacts were cleaned. CI and merge remain pending.
+
 # ALAB daily percentage investigation (2026-09-23)
 
 ## Checklist
@@ -7,7 +37,7 @@
 - [x] Update architecture, feature map, and review evidence.
 - [x] Commit and push; merge the latest main branch without conflicts.
 - [x] Clean task-created browser artifacts and temporary audit files.
-- [ ] Wait for PR #493 checks and merge.
+- [x] Wait for PR #493 checks and merge (merged as `4c89e54`).
 
 ## Live quote audit agent checklist
 - [x] Compare production snapshots against timestamped provider daily candles.

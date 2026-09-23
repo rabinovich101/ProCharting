@@ -6,6 +6,52 @@
 
 This private service compares provider OHLCV against the persisted candle lake, repairs verified differences, and supervises scanner readiness. It runs independently of chart requests and scanner calculations.
 
+## Daily quote consistency
+
+The service also audits the actual stock snapshot API used by watchlists and
+selected-symbol details. It independently identifies the quote's preceding US
+trading session with Alpaca's calendar, fetches that exact daily close from Yahoo,
+and verifies the reported baseline, dollar change, and percentage. It does not call
+the app's calculation helper or infer the previous session from whichever candles
+happen to be present.
+
+The default five-minute pass checks ALAB and 18 other liquid stock/ETF sentinels.
+Eligible non-sentinel `stocks/1d/tail` jobs audit their quote after completing the
+existing candle audit. Those checks follow the candle queue's measured backlog and
+deferral; the five-minute setting is not a universe-wide coverage guarantee.
+`/status.verification.quotes` reports the scope, configured symbols/cadence, and
+latest completed batch. US-listed `EQUITY`/`ETF` instruments in
+`America/New_York` are supported. Other calendars and overnight futures are
+explicitly unverified. Existing Alpaca credentials are required for the calendar.
+
+Snapshots expose the regular quote time and selected previous-close time in epoch
+milliseconds. Missing timestamps, missing exact prior closes, provider failure,
+and unresolved split adjustments create unavailable outcomes. Both unavailable
+and mismatched outcomes keep the same `quote_consistency` incident group open;
+only independently verified healthy data resolves it. Half-cent and 0.005
+percentage-point tolerances allow display rounding, without comparing
+dividend-adjusted closes. Per-symbol ownership fences reject expired or superseded
+results, including late healthy responses. Auditing reports problems; it does not
+rewrite provider quotes.
+
+| Variable | Default |
+| --- | --- |
+| `DATA_QUALITY_QUOTE_AUDIT_ENABLED` | `1` |
+| `DATA_QUALITY_QUOTE_SNAPSHOT_URL` | `https://procharts.thefiscalwire.com/api/stocks/snapshots` |
+| `DATA_QUALITY_QUOTE_AUDIT_MS` | `300000` |
+| `DATA_QUALITY_QUOTE_SYMBOLS` | `ALAB,SPY,QQQ,IWM,APP,VST,STRL,NVDA,CRM,SKHY,MU,AAOI,MRNA,META,SMCI,AMZN,WDC,AAPL,MSFT` |
+
+The symbol list is limited to 50 US-style symbols. The existing fetch timeout
+bounds each request; reference calls run in pairs, and calendar windows are cached
+for six hours. Configure a different snapshot URL for a non-production deployment.
+No environment files are edited by the implementation.
+
+Run the unit tests with `npm test`. The real PostgreSQL quote integration test uses
+its own empty `DATA_QUALITY_QUOTE_TEST_DATABASE_URL` ending in
+`/data_quality_quote_test`. Set `DATA_QUALITY_BROWSER_TEST=1` to verify incident
+lifecycle through the private operations API with Chromium/DevTools. See
+[`daily-quote-monitor.md`](../../docs/verification/daily-quote-monitor.md).
+
 ## Coverage and repair
 
 - The instrument catalogue, existing ingestion state, scanner snapshots, and per-series candle revisions seed durable audit jobs for `1d`, `1w` and `1M`. A symbol with no daily history is included.

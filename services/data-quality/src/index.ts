@@ -32,6 +32,7 @@ const state: WorkerState = {
   startedAt: Date.now(),
   lastProgressAt: Date.now(),
   lastScannerAuditAt: null,
+  lastQuoteAuditAt: null,
   completed: 0,
   failed: 0,
   stopping: false,

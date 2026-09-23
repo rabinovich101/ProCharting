@@ -1,6 +1,26 @@
 # Data-quality operations
 
-The private service monitors persisted OHLCV and scanner readiness. Its operations API is not a public account endpoint.
+The private service monitors persisted OHLCV, daily quote consistency, and scanner readiness. Its operations API is not a public account endpoint.
+
+## Daily quote consistency
+
+- Run `rtk proxy node --experimental-strip-types --test services/data-quality/tests/quote-audit.test.mts services/data-quality/tests/quote-config.test.mts services/data-quality/tests/quote-worker.test.mts`.
+- The regression must flag ALAB's $363.46 / +19.85% response using September 18's
+  $303.25 baseline and accept +6.67% against the calendar-verified September 21
+  close of $340.74. Missing the exact prior close is unavailable evidence.
+- Run `quote-operations.test.mts` with an owned empty
+  `DATA_QUALITY_QUOTE_TEST_DATABASE_URL` named `data_quality_quote_test` and
+  `DATA_QUALITY_BROWSER_TEST=1`. It uses real loopback snapshot/operations HTTP
+  and PostgreSQL; only Yahoo, Alpaca, and GitHub responses are fixtures.
+- Verify mismatch, provider outage, missing prior close, and healthy recovery.
+  Unavailable evidence must preserve the same open GitHub incident. A delayed
+  healthy result with an expired lease must not resolve a newer mismatch.
+- Inspect `/status.verification.quotes`, open `/issues`, reload after recovery,
+  and `/issues?status=resolved` with clean CDP Runtime/Network evidence. The
+  status describes configured sentinels and the latest batch, not every stock's
+  freshness. Unsupported calendars remain unverified.
+- Stop only the test-owned database and remove any generated artifacts. Textual
+  evidence belongs in `docs/verification/daily-quote-monitor.md`.
 
 ## Verification
 

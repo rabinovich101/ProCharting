@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Db } from '../../market-data/src/db.ts';
 import { auditCandleSeries } from './candle-audit.ts';
-import type { QualityConfig } from './config.ts';
+import { isQuoteAuditSymbol, type QualityConfig } from './config.ts';
 import {
   auditJobKey,
   claimAuditJobs,
@@ -19,6 +19,7 @@ import {
 import { syncGitHubIssues } from './github-issues.ts';
 import { errorCategory, errorCode, logQualityEvent } from './logger.ts';
 import { sendQualityNotifications } from './notifications.ts';
+import { auditStockQuotes } from './quote-audit.ts';
 import { auditScannerReadiness } from './scanner-audit.ts';
 import {
   CENSUS_INDEX,
@@ -61,23 +62,33 @@ export class QualityWorker {
   private readonly audits: {
     candles: typeof auditCandleSeries;
     scanner: typeof auditScannerReadiness;
+    quotes: typeof auditStockQuotes;
   };
 
   constructor(
     db: Db,
     config: QualityConfig,
     state: WorkerState,
-    audits = { candles: auditCandleSeries, scanner: auditScannerReadiness },
+    audits: {
+      candles: typeof auditCandleSeries;
+      scanner: typeof auditScannerReadiness;
+      quotes?: typeof auditStockQuotes;
+    } = { candles: auditCandleSeries, scanner: auditScannerReadiness },
   ) {
     this.db = db;
     this.config = config;
     this.state = state;
-    this.audits = audits;
+    this.audits = { ...audits, quotes: audits.quotes ?? auditStockQuotes };
   }
 
   start(): void {
     if (this.tasks.length > 0) return;
     this.tasks.push(this.supervise('candles', () => this.auditCandles()));
+    if (this.config.quoteAuditEnabled) {
+      this.startMaintenance('quotes', this.config.quoteAuditMs, () =>
+        this.auditQuotes(this.config.quoteSymbols),
+      );
+    }
     this.startMaintenance('active-series', 10_000, () => prioritizeActiveSeries(this.db));
     this.startMaintenance('discovery', 5 * 60_000, async () => {
       const added = await discoverAuditJobs(
@@ -224,6 +235,7 @@ export class QualityWorker {
         series: auditJobKey(job),
         reason: 'concurrent-change',
       });
+      await this.auditSeriesQuote(job);
       return;
     }
     if (outcome.status === 'healthy') await resolveQualityIssues(this.db, [auditJobKey(job)]);
@@ -249,14 +261,69 @@ export class QualityWorker {
         status: outcome.status,
         ...details,
       });
+    await this.auditSeriesQuote(job);
   }
 
-  private startMaintenance(name: string, intervalMs: number, action: () => Promise<void>): void {
+  private async auditQuotes(symbols: string[]): Promise<boolean> {
+    const summary = await this.audits.quotes(this.db, {
+      snapshotUrl: this.config.quoteSnapshotUrl,
+      symbols,
+      timeoutMs: this.config.fetchTimeoutMs,
+      signal: this.controller.signal,
+    });
+    if (summary.checked === 0) return false;
+    this.state.quoteAudit = { symbols: [...symbols], ...summary };
+    this.state.lastQuoteAuditAt = Date.now();
+    if (summary.mismatched > 0 || summary.unavailable > 0) {
+      logQualityEvent('warn', 'quote_audit', { symbols, ...summary });
+    }
+    return true;
+  }
+
+  private async auditSeriesQuote(job: AuditJob): Promise<void> {
+    if (
+      !this.config.quoteAuditEnabled ||
+      this.controller.signal.aborted ||
+      job.venue !== 'stocks' ||
+      job.interval !== '1d' ||
+      job.mode !== 'tail' ||
+      !isQuoteAuditSymbol(job.symbol) ||
+      this.config.quoteSymbols.includes(job.symbol)
+    ) {
+      return;
+    }
+    try {
+      if (await this.auditQuotes([job.symbol])) {
+        await resolveQualityIssues(this.db, [`service:quote-worker:${job.symbol}`]);
+      }
+    } catch (error) {
+      if (this.controller.signal.aborted) return;
+      this.state.failed += 1;
+      logQualityEvent('warn', 'quote_audit_failed', {
+        symbol: job.symbol,
+        errorCategory: errorCategory(error),
+        errorCode: errorCode(error),
+      });
+      await saveQualityIssue(this.db, 'service', {
+        key: `service:quote-worker:${job.symbol}`,
+        kind: 'worker_failed',
+        venue: job.venue,
+        symbol: job.symbol,
+        interval: job.interval,
+        details: { reason: 'audit_failed', errorCategory: errorCategory(error) },
+      }).catch(() => undefined);
+    }
+  }
+
+  private startMaintenance(
+    name: string,
+    intervalMs: number,
+    action: () => Promise<void | boolean>,
+  ): void {
     this.tasks.push(
       this.supervise(`maintenance:${name}`, async () => {
         if (!(await claimMaintenance(this.db, name, intervalMs))) return false;
-        await action();
-        return true;
+        return (await action()) !== false;
       }),
     );
   }

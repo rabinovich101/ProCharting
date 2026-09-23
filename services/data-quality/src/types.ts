@@ -36,6 +36,15 @@ export interface WorkerState {
   startedAt: number;
   lastProgressAt: number;
   lastScannerAuditAt: number | null;
+  lastQuoteAuditAt?: number | null;
+  /** Latest completed batch only; this is not whole-universe coverage or freshness. */
+  quoteAudit?: {
+    symbols: string[];
+    checked: number;
+    healthy: number;
+    mismatched: number;
+    unavailable: number;
+  };
   completed: number;
   failed: number;
   stopping: boolean;
