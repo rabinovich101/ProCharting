@@ -66,25 +66,32 @@ failures have separate keys. Existing quality lease/issue/event tables are reuse
 
 ## Daily quote change baseline (2026-09-23)
 
-`/api/stocks/snapshots` combines Yahoo's regular-market quote with the preceding
-daily close. Yahoo can publish the current quote while the matching OHLC row is
-null; after invalid rows are filtered, the penultimate array entry is no longer
-necessarily the previous session. `getPreviousClose` selects the latest usable
-candle before the quote's exchange-local trading date. When quote metadata is
-missing, the latest usable candle supplies both the displayed price and its date.
+`/api/stocks/snapshots` reads Yahoo's regular-market price and explicit
+`meta.previousClose` from the same hourly chart response. This is the official
+quote baseline; `chartPreviousClose` describes the requested history window and
+must not supply a daily return. Missing previous-session OHLC rows no longer
+cause the watchlist to compare against an older session.
 
-The parser preserves the latest raw candle timestamp even when that row has null
-OHLC. Futures can label an evening session with the following trading date; their
-live quotes use that later raw date as the reference. Equity premarket placeholders
-do not advance yesterday's regular quote to today's date. The existing
-`chartPreviousClose` fallback remains for insufficient history; it is a range
-baseline, so it cannot guarantee a daily return when no preceding close is available.
+Each symbol requests hourly quote metadata and optional daily provenance in
+parallel over the existing five-day window. Empty candle arrays remain usable
+when quote metadata is valid. Missing or invalid official baselines fail that
+symbol through the existing partial-response/cache path. Daily request failure
+only removes provenance; it does not discard a valid quote.
 
-The watchlist and selected-symbol details share this daily snapshot independently
-of the chart timeframe. The weekly OHLC legend continues to describe its weekly
-candle. Evidence and coverage: `docs/verification/alab-quote-audit.md`,
-`docs/verification/alab-browser-proof.md`, and `tests/stock-snapshots.test.mts` in
-`app/procharts`.
+Daily rows support `previousCloseTime` only when the immediately preceding raw
+session row is usable and its close matches the official close after float32
+rounding. The parser preserves raw timestamps, so an incomplete row cannot be
+skipped to date the baseline with an older candle. Missing or conflicting
+evidence returns a null timestamp, which the data-quality monitor treats as
+unavailable. Session selection uses the regular quote's exchange-local date;
+futures retain their raw trading-date labels. The response cache is versioned.
+
+The watchlist and selected-symbol details share this daily return independently
+of chart timeframe. Extended-hour moves remain relative to the latest regular
+close. Yahoo/TradingView feeds can still differ in observation time, and rounded
+FX metadata can differ slightly. Live evidence is in
+`docs/verification/watchlist-percentage-audit.md`; browser proof is in
+`docs/verification/watchlist-percentage-browser-proof.md`.
 
 ## Scanner fundamentals storage (2026-09-21)
 

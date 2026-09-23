@@ -1,3 +1,46 @@
+# Watchlist previous-close accuracy (2026-09-23)
+
+## Checklist
+- [x] Trace shared watchlist quote calculations and compare live providers.
+- [x] Fix the baseline when the previous daily candle is incomplete.
+- [x] Add regression coverage for missing previous-session data and session boundaries.
+- [x] Verify watchlist and details with Playwright and DevTools.
+- [x] Update architecture and feature map; review the complete patch.
+- [ ] Commit, push, check conflicts and CI, merge, and clean owned artifacts.
+
+## Live audit agent checklist
+- [x] Compare production snapshots with Yahoo and TradingView across stocks.
+- [x] Verify exact previous-close metadata and record timestamped evidence.
+
+## Snapshot regression agent checklist
+- [x] Verify provider metadata and choose the authoritative quote contract.
+- [x] Test six incident stocks, sessions, empty candles, failed requests, and invalid baselines.
+- [x] Run the snapshot suite and review dated provenance.
+
+## Browser regression agent checklist
+- [x] Generate browser tickers through the actual snapshot route with mocked Yahoo responses.
+- [x] Verify uncharted rows, symbol details, and timeframe switching with DevTools.
+- [x] Inspect screenshots and clean owned browser artifacts.
+
+## Independent review agent checklist
+- [x] Check baseline selection, missing-data behavior, provenance, and cache versioning.
+- [x] Match regression coverage to live evidence; no actionable findings remain.
+
+## Review
+All six sampled stocks used September 21 closes for September 23 quotes because
+September 22 daily candles were incomplete. ALAB and MSFT showed the wrong direction.
+Snapshots now pair the regular price with Yahoo's explicit previous close from
+hourly metadata. Optional daily candles supply a date only when the immediately
+preceding raw row supports that price; they cannot replace the official baseline.
+The response cache uses a new version. Live execution of the updated API returned
+the correct six baselines. TypeScript, focused lint, stock provider/route/stream
+suites, and all 27 snapshot regressions passed. The Playwright regression passed
+for ALAB, MSFT, and MCD across uncharted rows, selected details, and daily/weekly
+views, with no CDP console/runtime/request errors. Three screenshots were inspected.
+Owned screenshots, traces, and test results were removed; the browser server stopped.
+Evidence and feed-timing/FX limits are in
+`docs/verification/watchlist-percentage-audit.md`.
+
 # Stock recovery symbol coverage (2026-09-23)
 
 ## Checklist

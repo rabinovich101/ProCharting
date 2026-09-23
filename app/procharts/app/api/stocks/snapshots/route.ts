@@ -51,22 +51,28 @@ interface Ticker24Entry {
 let cache: { key: string; expiresAt: number; entries: Ticker24Entry[] } | null = null;
 
 const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry> => {
-  const chartData = await fetchYahooChartData(symbol, '1d', now, now - SNAPSHOT_LOOKBACK_MS);
-  const latestCandle = chartData.candles[chartData.candles.length - 1];
-  if (!latestCandle) throw new Error(`Stock data service returned no snapshot for ${symbol}.`);
-
-  const lastPrice = chartData.meta.regularMarketPrice ?? latestCandle.close;
-  const closeReference = getPreviousCloseReference(chartData);
-  const previousClose = closeReference?.price ?? lastPrice;
+  // Intraday metadata supplies the official previous close, independently of
+  // missing daily OHLC rows and the request window's chartPreviousClose.
+  const [chartData, dailyChart] = await Promise.all([
+    fetchYahooChartData(symbol, '1h', now, now - SNAPSHOT_LOOKBACK_MS, { allowEmptyCandles: true }),
+    fetchYahooChartData(symbol, '1d', now, now - SNAPSHOT_LOOKBACK_MS, {
+      allowEmptyCandles: true,
+    }).catch(() => null),
+  ]);
+  const lastPrice = chartData.meta.regularMarketPrice;
+  const previousClose = chartData.meta.previousClose;
+  if (lastPrice === undefined || previousClose === undefined || previousClose <= 0) {
+    throw new Error(`Stock data service returned no quote baseline for ${symbol}.`);
+  }
+  const closeReference =
+    dailyChart && chartData.meta.regularMarketTime !== undefined
+      ? getPreviousCloseReference({ ...dailyChart, meta: chartData.meta })
+      : undefined;
   const quoteTime =
-    chartData.meta.regularMarketPrice === undefined
-      ? latestCandle.time
-      : chartData.meta.regularMarketTime === undefined
-        ? null
-        : chartData.meta.regularMarketTime * 1000;
-  const highPrice = chartData.meta.regularMarketDayHigh ?? latestCandle.high;
-  const lowPrice = chartData.meta.regularMarketDayLow ?? latestCandle.low;
-  const volume = chartData.meta.regularMarketVolume ?? latestCandle.volume;
+    chartData.meta.regularMarketTime === undefined ? null : chartData.meta.regularMarketTime * 1000;
+  const highPrice = chartData.meta.regularMarketDayHigh ?? lastPrice;
+  const lowPrice = chartData.meta.regularMarketDayLow ?? lastPrice;
+  const volume = chartData.meta.regularMarketVolume ?? 0;
   const priceChange = lastPrice - previousClose;
 
   return {
@@ -78,7 +84,7 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
     exchangeTimezoneName: chartData.meta.exchangeTimezoneName ?? null,
     instrumentType: chartData.meta.instrumentType ?? null,
     priceChange,
-    priceChangePercent: previousClose ? (priceChange / previousClose) * 100 : 0,
+    priceChangePercent: (priceChange / previousClose) * 100,
     highPrice,
     lowPrice,
     volume,
@@ -126,7 +132,7 @@ export async function GET(request: Request) {
     return apiErrorResponse('Provide symbols as a comma separated list.', 400);
   }
 
-  const key = `v2:${extended ? 'x' : 'r'}:${symbols.join(',')}`;
+  const key = `v3:${extended ? 'x' : 'r'}:${symbols.join(',')}`;
   const now = Date.now();
   if (cache && cache.key === key && cache.expiresAt > now) {
     return NextResponse.json({ tickers: cache.entries });
