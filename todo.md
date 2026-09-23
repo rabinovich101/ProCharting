@@ -1,3 +1,45 @@
+# ALAB daily percentage investigation (2026-09-23)
+
+## Checklist
+- [x] Reproduce ALAB's incorrect previous-close baseline and audit other tickers.
+- [x] Correct the shared calculation and add regression coverage.
+- [x] Verify the affected quote displays with Playwright and DevTools.
+- [x] Update architecture, feature map, and review evidence.
+- [x] Commit and push; merge the latest main branch without conflicts.
+- [x] Clean task-created browser artifacts and temporary audit files.
+- [ ] Wait for PR #493 checks and merge.
+
+## Live quote audit agent checklist
+- [x] Compare production snapshots against timestamped provider daily candles.
+- [x] Report affected symbols, correct changes, and audit limits.
+
+## Browser agent checklist
+- [x] Add deterministic ALAB watchlist/details coverage through daily and weekly chart selection.
+- [x] Inspect the screenshot and CDP Runtime/Network evidence; clean generated artifacts.
+
+## Review agent checklist
+- [x] Review stock, timezone, premarket, and overnight-futures baseline selection.
+- [x] Cover the overnight trading-date and missing-price fallback cases identified in review.
+
+## Review
+Yahoo supplied ALAB's September 22 price but a null daily OHLC row. After that row
+was filtered, positional previous-close selection skipped September 21's $340.74
+and used September 18's $303.25. Correct change: +$22.72 (+6.67%). All 17 returned
+screenshot stocks had the same error; six had the wrong direction. The separate
+SKHYNIX provider row remains unverified. Full values and limitations are in
+`docs/verification/alab-quote-audit.md`.
+
+The baseline now follows the quote's exchange-local trading date. Raw daily dates
+are retained for overnight futures, and a missing quote keeps the fallback
+candle's own date. Twelve snapshot tests plus provider and stream regressions
+pass (25 test-runner results). TypeScript passes; scoped source lint has only
+pre-existing non-null assertion warnings. Existing unrelated formatting and the
+test-file exclusion from ESLint's project configuration were left unchanged.
+The Playwright regression passed daily/weekly/daily quote assertions with zero
+Runtime exceptions, console errors, or request failures. See
+`docs/verification/alab-browser-proof.md`. Screenshots and traces were inspected
+and removed; pre-existing build output and user edits were preserved.
+
 # Scanner recovery (2026-09-21)
 
 ## Checklist
@@ -11957,4 +11999,3 @@ keeps that start when its end is dragged.
 - The parallel channel fill uses a white tint, which reads paler than TradingView's 20% fill in
   the dark theme.
 - The `SessionVolumeProfile` unused-import lint error predates this work.
-

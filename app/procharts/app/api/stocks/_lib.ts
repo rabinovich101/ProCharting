@@ -115,6 +115,8 @@ export interface YahooChartMeta {
   currency?: string;
   regularMarketPrice?: number;
   regularMarketTime?: number;
+  exchangeTimezoneName?: string;
+  instrumentType?: string;
   regularMarketDayHigh?: number;
   regularMarketDayLow?: number;
   regularMarketVolume?: number;
@@ -140,6 +142,7 @@ export interface MarketSessionQuote {
 export interface YahooChartData {
   candles: StockCandle[];
   meta: YahooChartMeta;
+  latestCandleTime?: number;
 }
 
 interface YahooSearchQuote {
@@ -905,9 +908,13 @@ const parseYahooChartData = (
   const close = (candleValues as { close?: unknown }).close;
   const volume = (candleValues as { volume?: unknown }).volume;
   const candles: StockCandle[] = [];
+  let latestCandleTime: number | undefined;
 
   candleTimestamps.forEach((rawTimestamp, index) => {
     const time = toFiniteNumber(rawTimestamp);
+    if (time !== undefined) {
+      latestCandleTime = Math.max(latestCandleTime ?? -Infinity, time * 1000);
+    }
     const candleOpen = Array.isArray(open) ? toFiniteNumber(open[index]) : undefined;
     const candleHigh = Array.isArray(high) ? toFiniteNumber(high[index]) : undefined;
     const candleLow = Array.isArray(low) ? toFiniteNumber(low[index]) : undefined;
@@ -947,6 +954,14 @@ const parseYahooChartData = (
     regularMarketTime: toFiniteNumber(
       (rawMeta as { regularMarketTime?: unknown }).regularMarketTime,
     ),
+    exchangeTimezoneName:
+      typeof (rawMeta as { exchangeTimezoneName?: unknown }).exchangeTimezoneName === 'string'
+        ? (rawMeta as { exchangeTimezoneName: string }).exchangeTimezoneName
+        : undefined,
+    instrumentType:
+      typeof (rawMeta as { instrumentType?: unknown }).instrumentType === 'string'
+        ? (rawMeta as { instrumentType: string }).instrumentType
+        : undefined,
     regularMarketDayHigh: toFiniteNumber(
       (rawMeta as { regularMarketDayHigh?: unknown }).regularMarketDayHigh,
     ),
@@ -989,7 +1004,7 @@ const parseYahooChartData = (
     throw new Error(`Stock data service returned no usable candles for ${symbol}.`);
   }
 
-  return { candles, meta: parsedMeta };
+  return { candles, meta: parsedMeta, latestCandleTime };
 };
 
 const aggregateCandles = (candles: readonly StockCandle[], intervalMs: number): StockCandle[] => {
@@ -1053,9 +1068,36 @@ export const limitCandles = (candles: readonly StockCandle[], limit = 1000) => {
   return candles.slice(-safeLimit);
 };
 
-export const getPreviousClose = (candles: readonly StockCandle[], fallback?: number) => {
-  if (candles.length >= 2) return candles[candles.length - 2]!.close;
-  return fallback;
+export const getPreviousClose = ({ candles, meta, latestCandleTime }: YahooChartData) => {
+  // Yahoo can publish a fresh quote while its matching daily OHLC row is null.
+  // Anchor the baseline to the quote's trading date, not the filtered array's position.
+  const quoteTime =
+    meta.regularMarketPrice !== undefined && meta.regularMarketTime !== undefined
+      ? meta.regularMarketTime * 1000
+      : candles.at(-1)?.time;
+  if (quoteTime === undefined) return meta.chartPreviousClose;
+
+  let dateFormatter: Intl.DateTimeFormat;
+  try {
+    dateFormatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: meta.exchangeTimezoneName ?? 'UTC',
+    });
+  } catch {
+    dateFormatter = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC' });
+  }
+  // Futures can label the evening session with tomorrow's date, even on a null row.
+  const tradingTime =
+    meta.instrumentType === 'FUTURE' && meta.regularMarketPrice !== undefined
+      ? Math.max(quoteTime, latestCandleTime ?? quoteTime)
+      : quoteTime;
+  const quoteDate = dateFormatter.format(tradingTime);
+  for (let index = candles.length - 1; index >= 0; index -= 1) {
+    const candle = candles[index];
+    if (candle && candle.time < tradingTime && dateFormatter.format(candle.time) !== quoteDate) {
+      return candle.close;
+    }
+  }
+  return meta.chartPreviousClose;
 };
 
 export const buildYahooSearchUrl = (query: string) => {

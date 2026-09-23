@@ -1,5 +1,27 @@
 # ProCharting Architecture
 
+## Daily quote change baseline (2026-09-23)
+
+`/api/stocks/snapshots` combines Yahoo's regular-market quote with the preceding
+daily close. Yahoo can publish the current quote while the matching OHLC row is
+null; after invalid rows are filtered, the penultimate array entry is no longer
+necessarily the previous session. `getPreviousClose` selects the latest usable
+candle before the quote's exchange-local trading date. When quote metadata is
+missing, the latest usable candle supplies both the displayed price and its date.
+
+The parser preserves the latest raw candle timestamp even when that row has null
+OHLC. Futures can label an evening session with the following trading date; their
+live quotes use that later raw date as the reference. Equity premarket placeholders
+do not advance yesterday's regular quote to today's date. The existing
+`chartPreviousClose` fallback remains for insufficient history; it is a range
+baseline, so it cannot guarantee a daily return when no preceding close is available.
+
+The watchlist and selected-symbol details share this daily snapshot independently
+of the chart timeframe. The weekly OHLC legend continues to describe its weekly
+candle. Evidence and coverage: `docs/verification/alab-quote-audit.md`,
+`docs/verification/alab-browser-proof.md`, and `tests/stock-snapshots.test.mts` in
+`app/procharts`.
+
 ## Scanner fundamentals storage (2026-09-21)
 
 The scanner joins fundamentals by `symbol`, then applies filters and sorting in

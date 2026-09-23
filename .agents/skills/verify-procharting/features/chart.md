@@ -5,6 +5,10 @@ must continue to describe the selected market as saved layouts and data arrive.
 
 ## Sub-features
 
+- `chart-daily-quote-change`: selected-symbol details keep the daily snapshot's
+  change across chart timeframes. See [daily stock percentage](watchlists.md#daily-stock-percentage)
+  for `stock-daily-change.spec.ts` and the separate provider-route coverage.
+
 - `chart-direct`: open the default chart at `/`.
 - `chart-deep-link`: retain the requested symbol when an account layout restores.
 - `chart-search`: select a symbol through the search dialog and update the URL.
