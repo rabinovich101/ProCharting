@@ -12,7 +12,7 @@ import type { ChartDrawingAnchor, DrawingPatternBar } from '@/features/chart/typ
 /**
  * The candle math behind the drawings that read the series rather than only the
  * pointer: ghost feed, bars pattern, anchored VWAP, the volume profile's rows and
- * value area, and the forecast/projection curves. All pure over `Candle[]` plus
+ * value area, the regression trend's fit, and the forecast/projection curves. All pure over `Candle[]` plus
  * anchors, so the painter and the hit tests get the same numbers.
  */
 const mulberry32 = (seed: number) => {
@@ -194,6 +194,76 @@ export const computeAnchoredVwap = (candles: Candle[], anchorIndex: number): Arr
   }
   return series;
 };
+/**
+ * TradingView's regression trend, in the form its `RegressionTrend@tv-basicstudies` study
+ * returns: an ordinary least-squares fit of the close over the bars from `fromIndex` to
+ * `toIndex` inclusive (bar offsets 0..n-1, so session gaps do not count), the fit's value at the
+ * first and last bar, the sample standard deviation (n - 1) of the residuals that sets the band
+ * width, and Pearson's R as |r|. It reproduces the study to ~1e-13 on TradingView's demo, and on
+ * AVGO 1D from 30 Apr 2025 to 23 Mar 2026 gives 255.13 -> 373.63, R 0.7389899566716333 — the
+ * values its recording shows.
+ */
+export interface RegressionTrendResult {
+  startIndex: number;
+  endIndex: number;
+  startPrice: number;
+  endPrice: number;
+  deviation: number;
+  pearson: number;
+}
+export const computeRegressionTrend = (
+  candles: Candle[],
+  fromIndex: number,
+  toIndex: number
+): RegressionTrendResult | null => {
+  if (candles.length === 0) return null;
+
+  const lastIndex = candles.length - 1;
+  const startIndex = clamp(Math.floor(Math.min(fromIndex, toIndex)), 0, lastIndex);
+  const endIndex = clamp(Math.floor(Math.max(fromIndex, toIndex)), 0, lastIndex);
+  const count = endIndex - startIndex + 1;
+  if (count < 2) return null;
+
+  const meanX = (count - 1) / 2;
+  let meanY = 0;
+  for (let index = startIndex; index <= endIndex; index += 1) meanY += candles[index]!.close;
+  meanY /= count;
+
+  let sumXX = 0;
+  let sumXY = 0;
+  let sumYY = 0;
+  for (let offset = 0; offset < count; offset += 1) {
+    const dx = offset - meanX;
+    const dy = candles[startIndex + offset]!.close - meanY;
+    sumXX += dx * dx;
+    sumXY += dx * dy;
+    sumYY += dy * dy;
+  }
+  const slope = sumXY / sumXX;
+  const intercept = meanY - slope * meanX;
+
+  let sumResidualSquares = 0;
+  for (let offset = 0; offset < count; offset += 1) {
+    const residual = candles[startIndex + offset]!.close - (intercept + slope * offset);
+    sumResidualSquares += residual * residual;
+  }
+
+  return {
+    startIndex,
+    endIndex,
+    startPrice: intercept,
+    endPrice: intercept + slope * (count - 1),
+    deviation: Math.sqrt(sumResidualSquares / (count - 1)),
+    // A flat series has no correlation: report 0 rather than 0/0.
+    pearson: sumYY > 0 ? Math.abs(sumXY / Math.sqrt(sumXX * sumYY)) : 0,
+  };
+};
+/**
+ * Where a regression trend anchor lands: the centre of the bar under it, held to the loaded bars.
+ * TradingView stores the tool by bar, and a point past the last bar clamps to the last bar.
+ */
+export const snapRegressionTrendLogicalIndex = (logicalIndex: number, candleCount: number) =>
+  clamp(Math.floor(logicalIndex), 0, Math.max(0, candleCount - 1)) + 0.5;
 interface VolumeProfileRow {
   priceLow: number;
   priceHigh: number;

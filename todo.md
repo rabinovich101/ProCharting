@@ -11837,3 +11837,52 @@ Rejected designs:
   needs index 024 to bucket by the exchange's calendar.
 - `repair-period-candles` filters by `canonicalPeriodOpen(candle.time) === key.periodOpen`; its
   queue is drained, so the new grouping does not reach it.
+
+# 2026-09-23 — Parallel channel, info line and regression trend match TradingView
+
+Source: two screen recordings of tradingview.com (AVGO 1D). Ground truth was taken from the
+frames (10–25 fps extractions, pixel measurements) and from TradingView's own shipped defaults
+(`createProperties().state()` read from the site's JS; the regression formula verified on
+TradingView's public charting-library demo to ~1e-13). The regression formula also reproduces
+the recording exactly on AVGO daily closes: 30 Apr '25 → 23 Mar '26 gives 255.13 → 373.63,
+R 0.738989956…
+
+## Parallel channel
+- [ ] Width is a vertical offset in scale space; both rails end at the two anchor times
+      (a parallelogram with vertical ends, not a perpendicular strip)
+- [ ] Third point is stored at the first point's time (TradingView `_correctLastPoint`)
+- [ ] Six handles: four corner circles, two rounded-square rail midpoints
+- [ ] Drag rules: a corner moves its side's pair and keeps the width; a rail midpoint moves
+      only that rail so it passes through the pointer; the base midpoint moves the base only
+- [ ] `ns-resize` cursor over the rail midpoints
+- [ ] Dashed 1px midline on by default for new channels, full line colour
+- [ ] Default width 1px (the recording's toolbar reads 1px)
+- [ ] Four price-axis labels when selected, one per corner
+- [ ] Placement preview: bare line after click 1, four corners and no midpoints after click 2
+- [ ] Retire the paint-only middle point on channels
+
+## Info line
+- [ ] Three-row label: `Δ (Δ%), ticks` / `N bars (span), distance: P px` / `θ°`, screen-space
+      distance and angle, U+2212 in row 1, two rows at zero length
+- [ ] TradingView card: 12px text, 18px icons, 12px padding, 8px row gap, 4px radius, grey
+      90% background, no border; anchored at the segment midpoint +12px, above when the line
+      falls to the right
+- [ ] Live label during placement, handle only at the first point
+- [ ] Card colours promoted through the design system (gallery page, DESIGN.md, tokens,
+      parity test)
+
+## Regression trend
+- [ ] Two time anchors; least squares over closes of the inclusive bar range, bands at
+      ±2 sample standard deviations of the residuals, Pearson's R = |r|
+- [ ] Anchors snap to bar centres and clamp to the loaded bars; stored prices follow the fit
+- [ ] Blue 2px up/down lines, red dashed 1px base, blue upper fill and red lower fill at 30%
+- [ ] Pearson's R printed unrounded, centred under the start of the lower line, always shown
+- [ ] Handles on the base-line ends, small rings on the upper-line ends
+- [ ] Placement preview: grey guides at both bars and a grey segment, no channel
+- [ ] Price pane only; hit test, line probe and axis labels read the computed model
+- [ ] Old three-anchor drawings keep their first two anchors
+
+## Verification and docs
+- [ ] Unit tests for the regression math, channel drag rules and info-line label
+- [ ] Browser check on AVGO 1D against the recording frames, both themes
+- [ ] ARCHITECTURE.md, verify-procharting drawings feature file, memory note

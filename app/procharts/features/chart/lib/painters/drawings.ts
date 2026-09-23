@@ -1,22 +1,24 @@
 import { getCanvasFont, getUiFontStack } from '@/features/chart/lib/canvas-text';
 import { hexToRgba } from '@/features/chart/lib/color';
 import {
-  createDefaultDrawingStats,
+  createDefaultDrawingStatsForKind,
   createDefaultDrawingTimeframeVisibility,
   createDefaultFibLevels,
-  DRAWING_DEFAULT_BACKGROUND_TRANSPARENCY,
   DRAWING_DEFAULT_COLOR,
   DRAWING_DEFAULT_LINE_STYLE,
   DRAWING_DEFAULT_TEXT_COLOR,
   DRAWING_HANDLE_RADIUS,
+  DRAWING_TV_DASH_PATTERN,
   FIB_DEFAULT_TREND_COLOR,
   formatPositionQty,
   getChannelFillColor,
+  getDefaultDrawingBackgroundTransparency,
   getDefaultDrawingColor,
   getDefaultDrawingLeftEnd,
   getDefaultDrawingLineWidth,
   getDefaultDrawingOpacity,
   getDefaultDrawingRightEnd,
+  getDefaultDrawingShowMidline,
   getRequiredDrawingAnchorCount,
   getTextDrawingImage,
   isChannelDrawingTool,
@@ -35,6 +37,7 @@ import {
   MEASURE_UP_COLOR,
   POSITION_PRICE_TICK,
   POSITION_RISK_AMOUNT,
+  REGRESSION_TREND_DEVIATION,
   shouldRenderDrawingForSymbol,
   shouldRenderDrawingForTimeframe,
 } from '@/features/chart/lib/drawing-tools';
@@ -44,22 +47,36 @@ import {
   getChannelFillSegments,
   getDrawingRenderedSegments,
   getEllipseGeometry,
+  getParallelChannelHandles,
   getRectangleCorners,
+  getRegressionTrendScreenModel,
   getRotatedRectangleCorners,
   getShapeCurvePoints,
+  type ParallelChannelHandleShape,
 } from '@/features/chart/lib/drawing-geometry';
 import {
   buildGhostFeedCandles,
   buildProjectionSectorPolygon,
   captureBarsPatternData,
   computeAnchoredVwap,
+  computeRegressionTrend,
   computeVolumeProfile,
   sampleForecastCurve,
 } from '@/features/chart/lib/drawing-analytics';
 import {
   getDrawingAnchorLogicalIndex,
   getDrawingAnchorTime,
+  getTimeAtVirtualIndex,
 } from '@/features/chart/lib/drawing-anchors';
+import {
+  buildDrawingStatsRows,
+  DRAWING_STATS_CARD_COLORS,
+  DRAWING_STATS_CARD_FONT_SIZE,
+  DRAWING_STATS_CARD_ICON_SIZE,
+  DRAWING_STATS_CARD_RADIUS,
+  getDrawingStatsCardLayout,
+  type DrawingStatsIcon,
+} from '@/features/chart/lib/drawing-stats';
 import { clamp } from '@/features/chart/lib/math';
 import { formatCompact } from '@/features/chart/lib/number-format';
 import { getFibRenderModel } from '@/features/chart/lib/painters/fib-model';
@@ -117,6 +134,10 @@ export interface DrawingSurfacePaintEnv {
   viewRange: ViewRange;
   candleSpacing: number;
   priceToY: (price: number) => number;
+  /** The inverse of `priceToY`, unclamped: names the price at a derived point such as a channel corner. */
+  yToPrice: (y: number) => number;
+  /** The pane's minimum price step, for the stats card's tick count. */
+  priceTick?: number;
   xForIndex: (index: number) => number;
   formatValue: (value: number) => string;
   timeframe: string;
@@ -199,6 +220,8 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     viewRange,
     candleSpacing,
     priceToY,
+    yToPrice,
+    priceTick = POSITION_PRICE_TICK,
     xForIndex,
     formatValue,
     timeframe,
@@ -247,14 +270,39 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     ctx.fill();
     ctx.restore();
   };
-  const drawDrawingHandle = (point: { x: number; y: number }, selected: boolean) => {
+  const drawDrawingHandle = (
+    point: { x: number; y: number },
+    selected: boolean,
+    shape: ParallelChannelHandleShape = 'circle'
+  ) => {
     if (!selected) return;
 
     ctx.fillStyle = theme === 'dark' ? '#150f23' : '#ffffff';
     ctx.strokeStyle = DRAWING_DEFAULT_COLOR;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(point.x, point.y, DRAWING_HANDLE_RADIUS, 0, Math.PI * 2);
+    if (shape === 'square') {
+      // TradingView's rail-midpoint handle: a rounded square as wide as the circle handles.
+      const side = DRAWING_HANDLE_RADIUS * 2;
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(point.x - side / 2, point.y - side / 2, side, side, 2.5);
+      } else {
+        ctx.rect(point.x - side / 2, point.y - side / 2, side, side);
+      }
+    } else {
+      ctx.arc(point.x, point.y, DRAWING_HANDLE_RADIUS, 0, Math.PI * 2);
+    }
+    ctx.fill();
+    ctx.stroke();
+  };
+  // The small rings TradingView puts on a selected regression trend's upper-line ends. They are
+  // not grab targets.
+  const drawDrawingMinorHandle = (point: { x: number; y: number }) => {
+    ctx.fillStyle = theme === 'dark' ? '#150f23' : '#ffffff';
+    ctx.strokeStyle = palette.text;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, DRAWING_HANDLE_RADIUS - 1, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   };
@@ -330,6 +378,126 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     lines.forEach((line, index) => {
       ctx.fillText(line, labelX + paddingX, labelY + paddingY + 11 + index * lineHeight);
     });
+  };
+  const DAY_MS = 86_400_000;
+  // TradingView's three stats icons, drawn into an 18px box in the card's ink.
+  const drawStatsIcon = (icon: DrawingStatsIcon, left: number, centerY: number, color: string) => {
+    const cx = left + DRAWING_STATS_CARD_ICON_SIZE / 2;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 1;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (icon === 'price-range') {
+      // Bars at the top and bottom of the range, a double-headed arrow between them.
+      const top = centerY - 7;
+      const bottom = centerY + 7;
+      ctx.moveTo(cx - 5, top);
+      ctx.lineTo(cx + 5, top);
+      ctx.moveTo(cx - 5, bottom);
+      ctx.lineTo(cx + 5, bottom);
+      ctx.moveTo(cx, top + 2.5);
+      ctx.lineTo(cx, bottom - 2.5);
+      ctx.moveTo(cx - 2.5, top + 5);
+      ctx.lineTo(cx, top + 2.5);
+      ctx.lineTo(cx + 2.5, top + 5);
+      ctx.moveTo(cx - 2.5, bottom - 5);
+      ctx.lineTo(cx, bottom - 2.5);
+      ctx.lineTo(cx + 2.5, bottom - 5);
+      ctx.stroke();
+    } else if (icon === 'bars-range') {
+      // Two bars at the ends of the span, a double-headed arrow between them.
+      ctx.moveTo(cx - 7.5, centerY - 6);
+      ctx.lineTo(cx - 7.5, centerY + 6);
+      ctx.moveTo(cx + 7.5, centerY - 6);
+      ctx.lineTo(cx + 7.5, centerY + 6);
+      ctx.moveTo(cx - 4.5, centerY);
+      ctx.lineTo(cx + 4.5, centerY);
+      ctx.moveTo(cx - 2, centerY - 2.5);
+      ctx.lineTo(cx - 4.5, centerY);
+      ctx.lineTo(cx - 2, centerY + 2.5);
+      ctx.moveTo(cx + 2, centerY - 2.5);
+      ctx.lineTo(cx + 4.5, centerY);
+      ctx.lineTo(cx + 2, centerY + 2.5);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    } else {
+      // An angle: a base, a leg rising to the right, and the arc between them.
+      const vertexX = cx - 6;
+      const vertexY = centerY + 6;
+      ctx.moveTo(vertexX + 12, vertexY);
+      ctx.lineTo(vertexX, vertexY);
+      ctx.lineTo(vertexX + 7, vertexY - 12);
+      ctx.moveTo(vertexX + 6, vertexY);
+      ctx.arc(vertexX, vertexY, 6, 0, Math.atan2(-12, 7), true);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+  /**
+   * TradingView's stats card for the trend line and the info line: see `drawing-stats.ts` for the
+   * rows and the placement. `start` and `end` are the two anchors on screen.
+   */
+  const drawTrendStatsCard = (
+    drawing: ChartDrawing,
+    start: { x: number; y: number },
+    end: { x: number; y: number },
+    selected: boolean
+  ) => {
+    if (!selected && !drawing.stats.alwaysShow) return;
+    const [firstAnchor, secondAnchor] = drawing.anchors;
+    if (!firstAnchor || !secondAnchor) return;
+
+    const firstBar = Math.floor(logicalIndexForDrawingAnchor(firstAnchor));
+    const secondBar = Math.floor(logicalIndexForDrawingAnchor(secondAnchor));
+    const rows = buildDrawingStatsRows({
+      stats: drawing.stats,
+      firstPrice: firstAnchor.price,
+      secondPrice: secondAnchor.price,
+      firstBar,
+      secondBar,
+      spanMs:
+        getTimeAtVirtualIndex(secondBar, candles, intervalMs) - getTimeAtVirtualIndex(firstBar, candles, intervalMs),
+      spanInDays: intervalMs >= DAY_MS,
+      start,
+      end,
+      priceTick,
+      formatPrice: formatValue,
+    });
+    if (rows.length === 0) return;
+
+    ctx.save();
+    ctx.font = getCanvasFont(DRAWING_STATS_CARD_FONT_SIZE);
+    const layout = getDrawingStatsCardLayout(
+      rows.map((row) => ctx.measureText(row.text).width),
+      start,
+      end,
+      drawing.stats.position,
+      chartArea
+    );
+    if (!layout) {
+      ctx.restore();
+      return;
+    }
+    const colors = DRAWING_STATS_CARD_COLORS[theme];
+    ctx.fillStyle = colors.background;
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(layout.x, layout.y, layout.width, layout.height, DRAWING_STATS_CARD_RADIUS);
+    } else {
+      ctx.rect(layout.x, layout.y, layout.width, layout.height);
+    }
+    ctx.fill();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    rows.forEach((row, index) => {
+      const rowLayout = layout.rows[index]!;
+      drawStatsIcon(row.icon, rowLayout.iconX, rowLayout.centerY, colors.ink);
+      ctx.fillStyle = colors.ink;
+      ctx.fillText(row.text, rowLayout.textX, rowLayout.centerY);
+    });
+    ctx.restore();
   };
   const drawDrawingText = (drawing: ChartDrawing, start: { x: number; y: number }, end: { x: number; y: number }) => {
     const text = drawing.showText ? drawing.text.trim() : '';
@@ -1707,8 +1875,135 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
       drawMeasureDrawing(drawing, points, selected);
     }
   };
-  const drawDrawing = (drawing: ChartDrawing, selected: boolean) => {
+  // A regression trend's fit, projected. Recomputed on every paint from the pane's candles, so a
+  // forming bar moves it live; nothing is written back to the stored anchors.
+  const getRegressionTrendModel = (drawing: ChartDrawing) => {
+    const [firstAnchor, secondAnchor] = drawing.anchors;
+    if (!firstAnchor || !secondAnchor) return null;
+    const regression = computeRegressionTrend(
+      candles,
+      logicalIndexForDrawingAnchor(firstAnchor),
+      logicalIndexForDrawingAnchor(secondAnchor)
+    );
+    if (!regression) return null;
+
+    const band = REGRESSION_TREND_DEVIATION * regression.deviation;
+    const at = (index: number, price: number) => pointForDrawingAnchor({ logicalIndex: index + 0.5, price });
+    const { startIndex, endIndex, startPrice, endPrice } = regression;
+    return {
+      regression,
+      screen: getRegressionTrendScreenModel(
+        {
+          base: [at(startIndex, startPrice), at(endIndex, endPrice)],
+          up: [at(startIndex, startPrice + band), at(endIndex, endPrice + band)],
+          down: [at(startIndex, startPrice - band), at(endIndex, endPrice - band)],
+        },
+        drawing.extend,
+        chartArea
+      ),
+    };
+  };
+  // TradingView prints Pearson's R with its alphabetic baseline this far below the lower line's
+  // left end (measured in its recording).
+  const REGRESSION_PEARSON_BASELINE_OFFSET = 21;
+  const drawRegressionTrendDrawing = (
+    drawing: ChartDrawing,
+    points: Array<{ x: number; y: number }>,
+    selected: boolean
+  ) => {
+    const model = getRegressionTrendModel(drawing);
+    if (!model) {
+      points.forEach((point) => drawDrawingHandle(point, selected));
+      return;
+    }
+    const { regression, screen } = model;
+    const strokeSegment = (segment: { start: { x: number; y: number }; end: { x: number; y: number } }) => {
+      ctx.beginPath();
+      ctx.moveTo(segment.start.x, segment.start.y);
+      ctx.lineTo(segment.end.x, segment.end.y);
+      ctx.stroke();
+    };
+    const fillPolygon = (polygon: Array<{ x: number; y: number }>, color: string) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      polygon.forEach((point, index) => (index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y)));
+      ctx.closePath();
+      ctx.fill();
+    };
+
+    ctx.save();
+    // TradingView fills the upper band in the line colour and the lower band in the base
+    // line's red, both at the drawing's transparency (70 by default, so 30% opacity).
+    if (drawing.fillBackground) {
+      const fillAlpha = clamp(1 - drawing.backgroundTransparency / 100, 0, 1) * drawing.opacity;
+      fillPolygon(screen.upperFill, hexToRgba(drawing.color, fillAlpha));
+      fillPolygon(screen.lowerFill, hexToRgba(palette.red, fillAlpha));
+    }
+    ctx.strokeStyle = getDrawingStrokeColor(drawing);
+    ctx.lineWidth = drawing.lineWidth;
+    applyDrawingLineStyle(drawing);
+    strokeSegment(screen.up);
+    strokeSegment(screen.down);
+    ctx.strokeStyle = hexToRgba(palette.red, drawing.opacity);
+    ctx.lineWidth = 1;
+    ctx.setLineDash(DRAWING_TV_DASH_PATTERN);
+    strokeSegment(screen.base);
+    ctx.setLineDash([]);
+
+    // Pearson's R, unrounded as TradingView prints it, centred under the lower line's start.
+    ctx.font = getCanvasFont(12);
+    ctx.fillStyle = getDrawingStrokeColor(drawing);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(
+      String(regression.pearson),
+      screen.baseStart.x,
+      screen.downStart.y + REGRESSION_PEARSON_BASELINE_OFFSET
+    );
+    ctx.restore();
+
+    if (selected) {
+      drawDrawingMinorHandle(screen.upStart);
+      drawDrawingMinorHandle(screen.upEnd);
+    }
+    drawDrawingHandle(screen.baseStart, selected);
+    drawDrawingHandle(screen.baseEnd, selected);
+
+    if (drawing.showPriceLabels || selected) {
+      drawingPriceLabels.push({ y: screen.baseStart.y, price: regression.startPrice, color: drawing.color, selected });
+      drawingPriceLabels.push({ y: screen.baseEnd.y, price: regression.endPrice, color: drawing.color, selected });
+    }
+  };
+  // While a regression trend is being placed TradingView shows no channel yet: a grey guide down
+  // the pane at each bar, a grey segment between the two points, and the two handles.
+  const drawRegressionTrendPlacement = (points: Array<{ x: number; y: number }>) => {
+    ctx.save();
+    ctx.strokeStyle = palette.text;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    points.forEach((point) => {
+      const x = Math.round(point.x) + 0.5;
+      ctx.moveTo(x, chartArea.top);
+      ctx.lineTo(x, chartArea.top + chartArea.height);
+    });
+    if (points[0] && points[1]) {
+      ctx.moveTo(points[0].x, points[0].y);
+      ctx.lineTo(points[1].x, points[1].y);
+    }
+    ctx.stroke();
+    ctx.restore();
+    points.forEach((point) => drawDrawingHandle(point, true));
+  };
+  const drawDrawing = (drawing: ChartDrawing, selected: boolean, pending = false) => {
     const points = drawing.anchors.map(pointForDrawingAnchor);
+    if (drawing.kind === 'regression-trend') {
+      if (points.length < 2) return;
+
+      if (pending) drawRegressionTrendPlacement(points);
+      else drawRegressionTrendDrawing(drawing, points, selected);
+      return;
+    }
     if (isPatternDrawingTool(drawing.kind)) {
       if (points.length < 2) return;
 
@@ -1759,7 +2054,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     if (!primarySegment) return;
 
     if (isChannelDrawingTool(drawing.kind) && drawing.fillBackground) {
-      const fillSegments = getChannelFillSegments(drawing, renderedSegments);
+      const fillSegments = getChannelFillSegments(renderedSegments);
       if (fillSegments) {
         ctx.save();
         ctx.fillStyle = getChannelFillColor(drawing);
@@ -1775,6 +2070,18 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     }
 
     renderedSegments.forEach((segment) => {
+      if (segment.midline) {
+        // TradingView's 0.5 level: 1px and dashed in the full line colour, whatever the rails use.
+        ctx.strokeStyle = getDrawingStrokeColor(drawing);
+        ctx.lineWidth = 1;
+        ctx.setLineDash(DRAWING_TV_DASH_PATTERN);
+        ctx.beginPath();
+        ctx.moveTo(segment.start.x, segment.start.y);
+        ctx.lineTo(segment.end.x, segment.end.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        return;
+      }
       ctx.strokeStyle = segment.muted ? hexToRgba(drawing.color, drawing.opacity * 0.56) : getDrawingStrokeColor(drawing);
       ctx.lineWidth = selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
       applyDrawingLineStyle(drawing);
@@ -1793,21 +2100,53 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
       drawDrawingArrowEnd(drawing, primarySegment.end, primarySegment.start, drawing.rightEnd);
     }
 
-    points.forEach((point) => drawDrawingHandle(point, selected));
-    if (drawing.showMiddlePoint && points[0] && points[1]) {
+    if (drawing.kind === 'parallel-channel') {
+      // TradingView shows no handles until the base line is placed, and no midpoints until the
+      // width is.
+      getParallelChannelHandles(points)
+        .filter((handle) => !pending || (points.length >= 3 && handle.shape === 'circle'))
+        .forEach((handle) => drawDrawingHandle(handle.point, selected, handle.shape));
+    } else if (pending && drawing.kind === 'info-line') {
+      // The info line's moving end has no handle while it is being placed.
+      if (points[0]) drawDrawingHandle(points[0], selected);
+    } else {
+      points.forEach((point) => drawDrawingHandle(point, selected));
+    }
+    // The channel's own midpoint handles replace the generic middle point.
+    if (drawing.showMiddlePoint && drawing.kind !== 'parallel-channel' && points[0] && points[1]) {
       drawDrawingHandle({ x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 }, true);
     }
 
     if ((drawing.showPriceLabels || (selected && !isVerticalDrawingTool(drawing.kind))) && !isVerticalDrawingTool(drawing.kind)) {
-      drawing.anchors.forEach((anchor, index) => {
-        const point = points[index];
-        if (!point) return;
-        drawingPriceLabels.push({ y: point.y, price: anchor.price, color: drawing.color, selected });
-      });
+      if (drawing.kind === 'parallel-channel' && points.length >= 3) {
+        // One label per corner, as TradingView does; the offset rail's prices are read off the
+        // scale because only its left end is stored.
+        getParallelChannelHandles(points)
+          .filter((handle) => handle.shape === 'circle')
+          .forEach((handle) => {
+            const price =
+              handle.target === 'start'
+                ? drawing.anchors[0]!.price
+                : handle.target === 'end'
+                  ? drawing.anchors[1]!.price
+                  : yToPrice(handle.point.y);
+            drawingPriceLabels.push({ y: handle.point.y, price, color: drawing.color, selected });
+          });
+      } else {
+        drawing.anchors.forEach((anchor, index) => {
+          const point = points[index];
+          if (!point) return;
+          drawingPriceLabels.push({ y: point.y, price: anchor.price, color: drawing.color, selected });
+        });
+      }
     }
 
     drawDrawingText(drawing, primarySegment.start, primarySegment.end);
-    drawDrawingStats(drawing, primarySegment.start, primarySegment.end, selected);
+    if ((drawing.kind === 'info-line' || drawing.kind === 'trend-line') && points[0] && points[1]) {
+      drawTrendStatsCard(drawing, points[0], points[1], selected);
+    } else {
+      drawDrawingStats(drawing, primarySegment.start, primarySegment.end, selected);
+    }
   };
 
   const visiblePaneDrawings = drawings.filter(
@@ -1852,16 +2191,16 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
         textAlignment: 'center',
         textVerticalAlignment: 'top',
         showMiddlePoint: false,
-        showMidline: false,
+        showMidline: getDefaultDrawingShowMidline(pendingDrawing.tool),
         fillBackground: true,
-        backgroundTransparency: DRAWING_DEFAULT_BACKGROUND_TRANSPARENCY,
+        backgroundTransparency: getDefaultDrawingBackgroundTransparency(pendingDrawing.tool),
         showPriceLabels: false,
         fibLevels: createDefaultFibLevels(pendingDrawing.tool),
         fibShowLevelLabels: true,
         fibShowPriceLabels: true,
         fibBackground: true,
         fibReverse: false,
-        stats: createDefaultDrawingStats(),
+        stats: createDefaultDrawingStatsForKind(pendingDrawing.tool),
         timeframeVisibility: createDefaultDrawingTimeframeVisibility(),
         alertEnabled: false,
         alertCondition: 'crossing',
@@ -1873,6 +2212,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
         createdAt: 0,
         updatedAt: 0,
       },
+      true,
       true
     );
   }
@@ -1908,6 +2248,14 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
       getShapeProbeOutline(drawing.kind, points).forEach(([from, to]) => {
         probeSegments.push({ start: from, end: to, color });
       });
+      return;
+    }
+    if (drawing.kind === 'regression-trend') {
+      const model = getRegressionTrendModel(drawing);
+      if (!model) return;
+      probeSegments.push({ ...model.screen.up, color });
+      probeSegments.push({ ...model.screen.down, color });
+      probeSegments.push({ ...model.screen.base, color: palette.red });
       return;
     }
 

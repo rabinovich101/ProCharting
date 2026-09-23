@@ -84,6 +84,7 @@ const DRAWING_STATS_POSITION_OPTIONS: Array<{ value: DrawingStatsPosition; label
   { value: 'above', label: 'Above' },
   { value: 'below', label: 'Below' },
   { value: 'right', label: 'Right' },
+  { value: 'center', label: 'Center' },
 ];
 const DRAWING_SETTINGS_TABS: Array<{ value: DrawingSettingsTab; label: string }> = [
   { value: 'style', label: 'Style' },
@@ -652,7 +653,11 @@ export function SelectedDrawingToolbar({
               )}
             </>
           )}
-          {isClassicLineDrawingTool(drawing.kind) && (
+          {/* The parallel channel has its own rail-midpoint handles and the regression trend has
+              none, so neither offers TradingView's trend-line Middle point option. */}
+          {isClassicLineDrawingTool(drawing.kind) &&
+            drawing.kind !== 'parallel-channel' &&
+            drawing.kind !== 'regression-trend' && (
             <label className="drawing-settings-checkbox-row">
               <input
                 type="checkbox"
@@ -706,54 +711,60 @@ export function SelectedDrawingToolbar({
             />
             <span>Price labels</span>
           </label>
-          <span className="drawing-settings-section-label">Info</span>
-          <label className="drawing-settings-row">
-            <span>Stats</span>
-            <select
-              value={getDrawingStatsSelectValue(drawing.stats)}
-              onChange={(event) =>
-                patchSelectedDrawing({
-                  stats: createDrawingStatsFromSelectValue(
-                    drawing.stats,
-                    event.target.value as DrawingStatsSelectValue
-                  ),
-                })
-              }
-            >
-              {DRAWING_STATS_SELECT_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="drawing-settings-row">
-            <span>Stats position</span>
-            <select
-              value={drawing.stats.position}
-              onChange={(event) =>
-                patchSelectedDrawing({
-                  stats: { ...drawing.stats, position: event.target.value as DrawingStatsPosition },
-                })
-              }
-            >
-              {DRAWING_STATS_POSITION_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="drawing-settings-checkbox-row">
-            <input
-              type="checkbox"
-              checked={drawing.stats.alwaysShow}
-              onChange={(event) =>
-                patchSelectedDrawing({ stats: { ...drawing.stats, alwaysShow: event.target.checked } })
-              }
-            />
-            <span>Always show stats</span>
-          </label>
+          {/* The regression trend has no stats (TradingView's has none), and its painter draws
+              no card, so these controls would do nothing there. */}
+          {drawing.kind !== 'regression-trend' && (
+            <>
+              <span className="drawing-settings-section-label">Info</span>
+              <label className="drawing-settings-row">
+                <span>Stats</span>
+                <select
+                  value={getDrawingStatsSelectValue(drawing.stats)}
+                  onChange={(event) =>
+                    patchSelectedDrawing({
+                      stats: createDrawingStatsFromSelectValue(
+                        drawing.stats,
+                        event.target.value as DrawingStatsSelectValue
+                      ),
+                    })
+                  }
+                >
+                  {DRAWING_STATS_SELECT_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="drawing-settings-row">
+                <span>Stats position</span>
+                <select
+                  value={drawing.stats.position}
+                  onChange={(event) =>
+                    patchSelectedDrawing({
+                      stats: { ...drawing.stats, position: event.target.value as DrawingStatsPosition },
+                    })
+                  }
+                >
+                  {DRAWING_STATS_POSITION_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="drawing-settings-checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={drawing.stats.alwaysShow}
+                  onChange={(event) =>
+                    patchSelectedDrawing({ stats: { ...drawing.stats, alwaysShow: event.target.checked } })
+                  }
+                />
+                <span>Always show stats</span>
+              </label>
+            </>
+          )}
         </div>
       );
     }

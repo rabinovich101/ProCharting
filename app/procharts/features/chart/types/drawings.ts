@@ -16,7 +16,9 @@ export type DrawingSettingsTab = 'style' | 'text' | 'coordinates' | 'visibility'
 export type DrawingArrowEnd = 'none' | 'arrow';
 export type DrawingTextAlignment = 'left' | 'center' | 'right';
 export type DrawingTextVerticalAlignment = 'top' | 'middle' | 'bottom';
-export type DrawingStatsPosition = 'above' | 'below' | 'right';
+// `center` is TradingView's Center: the stats card hangs off the segment midpoint on the side
+// the line does not cover. It is the info line's default.
+export type DrawingStatsPosition = 'above' | 'below' | 'right' | 'center';
 export type DrawingStatsSelectValue =
   | 'hidden'
   | 'priceRange'
@@ -96,8 +98,8 @@ export interface ChartDrawing {
   textVerticalAlignment: DrawingTextVerticalAlignment;
   showMiddlePoint: boolean;
   // Channel tools only, mirroring TradingView's `linetoolparallelchannel` properties:
-  // showMidline defaults false (we used to always draw it), fillBackground defaults true,
-  // and backgroundTransparency is TV's 0-100 scale where its default is 50.
+  // showMidline defaults true on a new parallel channel (TradingView's level at 0.5, dashed),
+  // fillBackground defaults true, and backgroundTransparency is TV's 0-100 scale.
   showMidline: boolean;
   fillBackground: boolean;
   backgroundTransparency: number;

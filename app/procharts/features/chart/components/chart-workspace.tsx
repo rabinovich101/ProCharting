@@ -287,6 +287,7 @@ import {
   CONTENT_IMAGE_MAX_DIMENSION,
   CONTENT_IMAGE_MAX_PLACED_WIDTH,
   createDefaultDrawingStats,
+  createDefaultDrawingStatsForKind,
   createDefaultDrawingTimeframeVisibility,
   createDefaultFibLevels,
   createDefaultTableCells,
@@ -301,11 +302,13 @@ import {
   formatFibLevelValue,
   FREEHAND_DRAWING_MAX_ANCHORS,
   FREEHAND_DRAWING_MIN_SAMPLE_DISTANCE,
+  getDefaultDrawingBackgroundTransparency,
   getDefaultDrawingColor,
   getDefaultDrawingLeftEnd,
   getDefaultDrawingLineWidth,
   getDefaultDrawingOpacity,
   getDefaultDrawingRightEnd,
+  getDefaultDrawingShowMidline,
   getDrawingAnchorIndexForHitTarget,
   getDrawingHitTargetForAnchorIndex,
   getFibLevelColor,
@@ -344,7 +347,9 @@ import {
   isTextMenuDrawingTool,
   isTwoAnchorDrawingTool,
   isVariableAnchorShapeDrawingTool,
+  POSITION_PRICE_TICK,
   PRICE_PANE_ONLY_DRAWING_TOOLS,
+  REGRESSION_TREND_DEVIATION,
   resizeTableCells,
   shouldRenderDrawingForSymbol,
   shouldRenderDrawingForTimeframe,
@@ -355,6 +360,8 @@ import {
   getDefaultShapeCurveControls,
   getDistanceToSegment,
   getDrawingRenderedSegments,
+  getParallelChannelHandles,
+  getRegressionTrendScreenModel,
   hitTestPolygonBody,
   hitTestShapeDrawingAt,
   isPointInPolygon,
@@ -363,11 +370,23 @@ import {
   buildProjectionSectorPolygon,
   captureBarsPatternData,
   computeAnchoredVwap,
+  computeRegressionTrend,
   computeVolumeProfile,
   createPositionDrawingAnchors,
   normalizePositionDrawingAnchors,
   sampleForecastCurve,
+  snapRegressionTrendLogicalIndex,
 } from '@/features/chart/lib/drawing-analytics';
+import {
+  buildDrawingStatsRows,
+  DRAWING_STATS_CARD_FONT_SIZE,
+  getDrawingStatsCardLayout,
+} from '@/features/chart/lib/drawing-stats';
+import {
+  dragParallelChannelHandle,
+  normalizeParallelChannelAnchors,
+  type ChannelScale,
+} from '@/features/chart/lib/parallel-channel';
 import {
   getDrawingAnchorLogicalIndex,
   getTimeAtVirtualIndex,
@@ -1738,6 +1757,14 @@ const cloneChartHistorySnapshot = (snapshot: ChartHistorySnapshot): ChartHistory
   chartSettings: { ...snapshot.chartSettings },
   priceScaleAppearances: snapshot.priceScaleAppearances.map((appearance) => ({ ...appearance })),
 });
+// Measures stats-card text for hit testing in the painter's font, off any visible canvas.
+let drawingStatsMeasureContext: CanvasRenderingContext2D | null = null;
+const measureDrawingStatsText = (text: string) => {
+  drawingStatsMeasureContext ??= document.createElement('canvas').getContext('2d');
+  if (!drawingStatsMeasureContext) return text.length * 7;
+  drawingStatsMeasureContext.font = getCanvasFont(DRAWING_STATS_CARD_FONT_SIZE);
+  return drawingStatsMeasureContext.measureText(text).width;
+};
 const getDrawingHistoryLabel = (action: string, drawing: ChartDrawing) =>
   `${action} ${(DRAWING_TOOL_LABELS[drawing.kind] ?? 'drawing').toLowerCase()}`;
 const CHART_HISTORY_COALESCE_MS = 450;
@@ -5775,6 +5802,7 @@ function ChartWorkspaceContent() {
       viewRange,
       candleSpacing,
       priceToY: valueToY,
+      yToPrice: (y: number) => maxValue - ((y - chartArea.top) / chartArea.height) * valueRange,
       xForIndex,
       formatValue: formatIndicatorNumber,
       timeframe,
@@ -6827,6 +6855,8 @@ function ChartWorkspaceContent() {
           ? getCursorToolCanvasCursor()
         : drawingHoverTarget === 'body'
           ? 'grab'
+          : drawingHoverTarget === 'channel-upper-mid' || drawingHoverTarget === 'channel-base-mid'
+            ? 'ns-resize'
           : drawingHoverTarget
             ? 'pointer'
         : pointerArea === 'price-scale'
@@ -10245,6 +10275,37 @@ function ChartWorkspaceContent() {
       ...anchor,
       logicalIndex: getCurrentAnchorLogicalIndex(paneIndex, anchor),
     }));
+  // A surface's price scale as the parallel channel's anchor math needs it: the channel keeps its
+  // offset in scale space, so its rails stay straight on log and percent scales too.
+  const getDrawingChannelScale = (paneIndex: number, indicatorId: string | null): ChannelScale => {
+    const pane = paneStatesRef.current[paneIndex];
+    const bounds = chartBoundsRefs.current[paneIndex] ?? createDefaultChartBounds();
+    const mode = indicatorId ? DEFAULT_PRICE_SCALE_MODE : pane?.priceScaleMode ?? DEFAULT_PRICE_SCALE_MODE;
+    return {
+      toScale: (price) => priceToScaleValue(price, mode, bounds.priceScaleBase),
+      fromScale: (value) => scaleValueToPrice(value, mode, bounds.priceScaleBase),
+    };
+  };
+  // TradingView stores a regression trend by bar: both anchors snap to their bar's centre and are
+  // held to the loaded bars, and they take the fitted prices so the Coordinates tab and the axis
+  // name the line's own values. The painter still recomputes the fit on every frame.
+  const fitRegressionTrendAnchors = (paneIndex: number, anchors: ChartDrawingAnchor[]) => {
+    const candles = paneStatesRef.current[paneIndex]?.candles ?? [];
+    if (candles.length === 0) return anchors;
+
+    const snapped = anchors.map((anchor) => ({
+      logicalIndex: snapRegressionTrendLogicalIndex(anchor.logicalIndex, candles.length),
+      price: anchor.price,
+    }));
+    const [first, second] = snapped;
+    const regression = first && second ? computeRegressionTrend(candles, first.logicalIndex, second.logicalIndex) : null;
+    const firstIsStart = !first || !second || first.logicalIndex <= second.logicalIndex;
+    return snapped.map((anchor, index) => {
+      const atStart = (index === 0) === firstIsStart;
+      const price = regression ? (atStart ? regression.startPrice : regression.endPrice) : anchor.price;
+      return attachAnchorTime(paneIndex, { ...anchor, price });
+    });
+  };
 
   useEffect(() => {
     if (!drawingsStorageLoadedRef.current) return;
@@ -10435,6 +10496,110 @@ function ChartWorkspaceContent() {
         indicatorId === null && pane.invertPriceScale
       ),
     };
+  };
+
+  // The regression trend's fit on this surface, projected, for hit testing. The same model the
+  // painter draws, from the same candles.
+  const getRegressionTrendHitModel = (paneIndex: number, drawing: ChartDrawing, indicatorId: string | null) => {
+    const pane = paneStatesRef.current[paneIndex];
+    const [firstAnchor, secondAnchor] = drawing.anchors;
+    if (!pane || !firstAnchor || !secondAnchor) return null;
+
+    const firstIndex = getCurrentAnchorLogicalIndex(paneIndex, firstAnchor);
+    const secondIndex = getCurrentAnchorLogicalIndex(paneIndex, secondAnchor);
+    const regression = computeRegressionTrend(pane.candles, firstIndex, secondIndex);
+    if (!regression) return null;
+
+    const band = REGRESSION_TREND_DEVIATION * regression.deviation;
+    const at = (index: number, price: number) =>
+      getDrawingPointForAnchor(paneIndex, { logicalIndex: index + 0.5, price }, indicatorId);
+    const { startIndex, endIndex, startPrice, endPrice } = regression;
+    const baseStart = at(startIndex, startPrice);
+    const baseEnd = at(endIndex, endPrice);
+    const upStart = at(startIndex, startPrice + band);
+    const upEnd = at(endIndex, endPrice + band);
+    const downStart = at(startIndex, startPrice - band);
+    const downEnd = at(endIndex, endPrice - band);
+    if (!baseStart || !baseEnd || !upStart || !upEnd || !downStart || !downEnd) return null;
+
+    const screen = getRegressionTrendScreenModel(
+      { base: [baseStart, baseEnd], up: [upStart, upEnd], down: [downStart, downEnd] },
+      drawing.extend,
+      getSurfaceChartArea(paneIndex, indicatorId)
+    );
+    // The handles sit on the fitted line at each anchor's bar: anchor 0 is `start` whichever end
+    // of the fit it is on.
+    const firstIsStart = firstIndex <= secondIndex;
+    const handles: Array<{ target: DrawingHitTarget; point: { x: number; y: number } }> = [
+      { target: 'start', point: firstIsStart ? screen.baseStart : screen.baseEnd },
+      { target: 'end', point: firstIsStart ? screen.baseEnd : screen.baseStart },
+    ];
+    return { screen, handles };
+  };
+  // The grab targets a drawing offers: its anchors, except where the tool derives its handles.
+  const getDrawingHandleTargets = (
+    paneIndex: number,
+    drawing: ChartDrawing,
+    points: Array<{ x: number; y: number }>,
+    indicatorId: string | null
+  ): Array<{ target: DrawingHitTarget; point: { x: number; y: number } }> => {
+    if (drawing.kind === 'parallel-channel') return getParallelChannelHandles(points);
+    if (drawing.kind === 'regression-trend') {
+      const model = getRegressionTrendHitModel(paneIndex, drawing, indicatorId);
+      if (model) return model.handles;
+    }
+    return points.flatMap((point, index) => {
+      const target = getDrawingHitTargetForAnchorIndex(index);
+      return target ? [{ target, point }] : [];
+    });
+  };
+  // A surface's value format, as its paint pass hands it to the drawings.
+  const getSurfaceValueFormat = (paneIndex: number, indicatorId: string | null) => {
+    if (indicatorId) return { formatValue: formatIndicatorNumber, priceTick: POSITION_PRICE_TICK };
+
+    const pane = paneStatesRef.current[paneIndex];
+    const decimals = getPriceDecimals(pane?.symbol ?? '', pane?.candles.at(-1)?.close ?? 0);
+    return { formatValue: (value: number) => formatPrice(value, decimals), priceTick: 10 ** -decimals };
+  };
+  // Where the trend line's stats card sits, for hit testing: TradingView treats the card as part
+  // of the drawing, so pointing at it grabs the line.
+  const getTrendStatsCardRect = (
+    paneIndex: number,
+    drawing: ChartDrawing,
+    points: Array<{ x: number; y: number }>,
+    indicatorId: string | null
+  ) => {
+    const pane = paneStatesRef.current[paneIndex];
+    const [firstAnchor, secondAnchor] = drawing.anchors;
+    const [start, end] = points;
+    if (!pane || !firstAnchor || !secondAnchor || !start || !end) return null;
+
+    const intervalMs = timeframeToMilliseconds(pane.timeframe);
+    const firstBar = Math.floor(getCurrentAnchorLogicalIndex(paneIndex, firstAnchor));
+    const secondBar = Math.floor(getCurrentAnchorLogicalIndex(paneIndex, secondAnchor));
+    const { formatValue, priceTick } = getSurfaceValueFormat(paneIndex, indicatorId);
+    const rows = buildDrawingStatsRows({
+      stats: drawing.stats,
+      firstPrice: firstAnchor.price,
+      secondPrice: secondAnchor.price,
+      firstBar,
+      secondBar,
+      spanMs:
+        getTimeAtVirtualIndex(secondBar, pane.candles, intervalMs) -
+        getTimeAtVirtualIndex(firstBar, pane.candles, intervalMs),
+      spanInDays: intervalMs >= 86_400_000,
+      start,
+      end,
+      priceTick,
+      formatPrice: formatValue,
+    });
+    return getDrawingStatsCardLayout(
+      rows.map((row) => measureDrawingStatsText(row.text)),
+      start,
+      end,
+      drawing.stats.position,
+      getSurfaceChartArea(paneIndex, indicatorId)
+    );
   };
 
   const getTextDrawingModelForHitTest = (drawing: ChartDrawing, points: Array<{ x: number; y: number }>) =>
@@ -10665,11 +10830,9 @@ function ChartWorkspaceContent() {
       const selectedPoints = selectedDrawing.anchors
         .map((anchor) => getDrawingPointForAnchor(paneIndex, anchor, indicatorId))
         .filter((point): point is { x: number; y: number } => point !== null);
-      for (let anchorIndex = 0; anchorIndex < selectedPoints.length; anchorIndex += 1) {
-        const point = selectedPoints[anchorIndex]!;
-        const target = getDrawingHitTargetForAnchorIndex(anchorIndex);
-        if (target && Math.hypot(x - point.x, y - point.y) <= DRAWING_HIT_TOLERANCE) {
-          return { drawing: selectedDrawing, target };
+      for (const handle of getDrawingHandleTargets(paneIndex, selectedDrawing, selectedPoints, indicatorId)) {
+        if (Math.hypot(x - handle.point.x, y - handle.point.y) <= DRAWING_HIT_TOLERANCE) {
+          return { drawing: selectedDrawing, target: handle.target };
         }
       }
     }
@@ -10692,11 +10855,34 @@ function ChartWorkspaceContent() {
         .filter((point): point is { x: number; y: number } => point !== null);
       if (points.length < getRequiredDrawingAnchorCount(drawing.kind)) continue;
 
-      for (let anchorIndex = 0; anchorIndex < points.length; anchorIndex += 1) {
-        const point = points[anchorIndex]!;
-        const target = getDrawingHitTargetForAnchorIndex(anchorIndex);
-        if (target && Math.hypot(x - point.x, y - point.y) <= DRAWING_HIT_TOLERANCE) {
-          return { drawing, target };
+      for (const handle of getDrawingHandleTargets(paneIndex, drawing, points, indicatorId)) {
+        if (Math.hypot(x - handle.point.x, y - handle.point.y) <= DRAWING_HIT_TOLERANCE) {
+          return { drawing, target: handle.target };
+        }
+      }
+
+      if (drawing.kind === 'regression-trend') {
+        const model = getRegressionTrendHitModel(paneIndex, drawing, indicatorId);
+        if (
+          model &&
+          ([model.screen.base, model.screen.up, model.screen.down].some(
+            (segment) => getDistanceToSegment(x, y, segment.start, segment.end) <= DRAWING_HIT_TOLERANCE
+          ) ||
+            (drawing.fillBackground &&
+              (isPointInPolygon(x, y, model.screen.upperFill) || isPointInPolygon(x, y, model.screen.lowerFill))))
+        ) {
+          return { drawing, target: 'body' };
+        }
+        continue;
+      }
+
+      if (
+        (drawing.kind === 'info-line' || drawing.kind === 'trend-line') &&
+        (drawing.stats.alwaysShow || drawing.id === selectedDrawingIdRef.current)
+      ) {
+        const card = getTrendStatsCardRect(paneIndex, drawing, points, indicatorId);
+        if (card && x >= card.x && x <= card.x + card.width && y >= card.y && y <= card.y + card.height) {
+          return { drawing, target: 'body' };
         }
       }
 
@@ -10747,7 +10933,7 @@ function ChartWorkspaceContent() {
       const renderedSegments = getDrawingRenderedSegments(drawing, points, chartArea);
       // A filled channel is grabbable anywhere inside the band, not just on its lines.
       if (isChannelDrawingTool(drawing.kind) && drawing.fillBackground) {
-        const fillSegments = getChannelFillSegments(drawing, renderedSegments);
+        const fillSegments = getChannelFillSegments(renderedSegments);
         if (
           fillSegments &&
           hitTestPolygonBody(
@@ -11125,12 +11311,6 @@ function ChartWorkspaceContent() {
     indicatorId: string | null = null
   ): ChartDrawing => {
     const now = Date.now();
-    const defaultStats =
-      kind === 'info-line'
-        ? { ...createDrawingStatsFromSelectValue(createDefaultDrawingStats(), 'all'), alwaysShow: true }
-        : kind === 'trend-angle'
-          ? { ...createDefaultDrawingStats(), angle: true, alwaysShow: true }
-          : createDefaultDrawingStats();
 
     return {
       id: createDrawingId(kind),
@@ -11161,17 +11341,17 @@ function ChartWorkspaceContent() {
       textItalic: false,
       textAlignment: 'center',
       textVerticalAlignment: 'top',
-      showMiddlePoint: kind === 'parallel-channel' || kind === 'regression-trend',
-      showMidline: false,
+      showMiddlePoint: false,
+      showMidline: getDefaultDrawingShowMidline(kind),
       fillBackground: true,
-      backgroundTransparency: DRAWING_DEFAULT_BACKGROUND_TRANSPARENCY,
+      backgroundTransparency: getDefaultDrawingBackgroundTransparency(kind),
       showPriceLabels: kind === 'horizontal-line' || kind === 'horizontal-ray' || kind === 'cross-line',
       fibLevels: createDefaultFibLevels(kind),
       fibShowLevelLabels: true,
       fibShowPriceLabels: true,
       fibBackground: true,
       fibReverse: false,
-      stats: defaultStats,
+      stats: createDefaultDrawingStatsForKind(kind),
       timeframeVisibility: createDefaultDrawingTimeframeVisibility(),
       alertEnabled: false,
       alertCondition: 'crossing',
@@ -12077,12 +12257,14 @@ function ChartWorkspaceContent() {
         }
       } else if (isMultiAnchorDrawingTool(activeDrawingTool)) {
         const requiredAnchorCount = getRequiredDrawingAnchorCount(activeDrawingTool);
+        const placedAnchor =
+          activeDrawingTool === 'regression-trend' ? (fitRegressionTrendAnchors(paneIndex, [anchor])[0] ?? anchor) : anchor;
         if (
           pendingDrawing?.tool === activeDrawingTool &&
           pendingDrawing.paneIndex === paneIndex &&
           (pendingDrawing.indicatorId ?? null) === surfaceId
         ) {
-          const nextAnchors = [...pendingDrawing.anchors, anchor];
+          const nextAnchors = [...pendingDrawing.anchors, placedAnchor];
           if (nextAnchors.length >= requiredAnchorCount) {
             // Curve tools finish on the second click; their bend anchors are derived
             // from the default bow so they can be dragged afterwards (TradingView behavior).
@@ -12096,7 +12278,15 @@ function ChartWorkspaceContent() {
                 });
               }
             }
-            const completedDrawing = createChartDrawing(paneIndex, activeDrawingTool, nextAnchors, surfaceId);
+            // TradingView stores the channel's width point at the first point's time, and the
+            // regression trend by bar with its fitted prices.
+            const completedAnchors =
+              activeDrawingTool === 'parallel-channel'
+                ? normalizeParallelChannelAnchors(nextAnchors, getDrawingChannelScale(paneIndex, surfaceId))
+                : activeDrawingTool === 'regression-trend'
+                  ? fitRegressionTrendAnchors(paneIndex, nextAnchors)
+                  : nextAnchors;
+            const completedDrawing = createChartDrawing(paneIndex, activeDrawingTool, completedAnchors, surfaceId);
             if (activeDrawingTool === 'bars-pattern') {
               completedDrawing.patternBars = captureBarsPatternData(pane.candles, nextAnchors);
             }
@@ -12114,7 +12304,7 @@ function ChartWorkspaceContent() {
               paneIndex,
               ...(surfaceId ? { indicatorId: surfaceId } : {}),
               anchors: nextAnchors,
-              preview: anchor,
+              preview: placedAnchor,
             });
           }
         } else {
@@ -12122,8 +12312,8 @@ function ChartWorkspaceContent() {
             tool: activeDrawingTool,
             paneIndex,
             ...(surfaceId ? { indicatorId: surfaceId } : {}),
-            anchors: [anchor],
-            preview: anchor,
+            anchors: [placedAnchor],
+            preview: placedAnchor,
           });
           setSelectedDrawingId(null);
           setActiveDrawingToolbarMenu(null);
@@ -12467,7 +12657,11 @@ function ChartWorkspaceContent() {
       (pendingDrawing.indicatorId ?? null) === surfaceId &&
       area === 'plot'
     ) {
-      const preview = getDrawingAnchorAtPoint(paneIndex, x, y, getEffectiveDrawingMagnetMode(event), surfaceId);
+      const pointerAnchor = getDrawingAnchorAtPoint(paneIndex, x, y, getEffectiveDrawingMagnetMode(event), surfaceId);
+      const preview =
+        pointerAnchor && activeDrawingTool === 'regression-trend'
+          ? fitRegressionTrendAnchors(paneIndex, [pointerAnchor])[0]
+          : pointerAnchor;
       if (preview) {
         setPendingDrawing((current) => (current ? { ...current, preview } : current));
       }
@@ -12511,6 +12705,13 @@ function ChartWorkspaceContent() {
                 priceScaleBase,
               ),
             }));
+          } else if (drawing.kind === 'parallel-channel') {
+            nextAnchors = dragParallelChannelHandle(
+              nextAnchors,
+              drawingDrag.mode,
+              currentAnchor,
+              getDrawingChannelScale(paneIndex, surfaceId)
+            );
           } else {
             const anchorIndex = getDrawingAnchorIndexForHitTarget(drawingDrag.mode);
             if (anchorIndex !== null && nextAnchors[anchorIndex]) {
@@ -12533,6 +12734,10 @@ function ChartWorkspaceContent() {
                 }
               }
             }
+          }
+
+          if (drawing.kind === 'regression-trend') {
+            nextAnchors = fitRegressionTrendAnchors(paneIndex, nextAnchors);
           }
 
           return {
@@ -13402,6 +13607,15 @@ function ChartWorkspaceContent() {
       priceToChartY(value, activePriceRange, chartArea, invertPriceScale);
     const priceToY = (price: number) =>
       scaleValueToY(priceToScaleValue(price, priceScaleMode, priceScaleBase));
+    // `priceToY` inverted without `chartYToPrice`'s clamp: a channel corner off the pane still
+    // has a price.
+    const yToPrice = (y: number) => {
+      const ratio = (y - chartArea.top) / chartArea.height;
+      const scaleValue =
+        activePriceRange.minPrice +
+        (invertPriceScale ? ratio : 1 - ratio) * (activePriceRange.maxPrice - activePriceRange.minPrice || 1);
+      return scaleValueToPrice(scaleValue, priceScaleMode, priceScaleBase);
+    };
 
     canvas.dataset.priceScaleMin = minPaddedPrice.toString();
     canvas.dataset.priceScaleMax = maxPaddedPrice.toString();
@@ -13762,6 +13976,8 @@ function ChartWorkspaceContent() {
       viewRange,
       candleSpacing,
       priceToY,
+      yToPrice,
+      priceTick: 10 ** -priceDecimals,
       xForIndex,
       formatValue: (value: number) => formatPrice(value, priceDecimals),
       timeframe: pane.timeframe,
