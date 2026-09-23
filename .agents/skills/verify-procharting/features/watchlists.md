@@ -9,6 +9,7 @@ panel layout to remain after a reload.
 - `watchlist-duplicate`: prevent adding a listed symbol twice.
 - `watchlist-remove`: remove a symbol from its row.
 - `watchlist-persistence`: retain symbols, collapse state, width, and split after reload.
+- `watchlist-daily-change`: use the official previous regular-session close, including when daily candles are incomplete.
 
 ## How to get to it (user POV)
 
@@ -48,6 +49,9 @@ and complete provider rows, premarket placeholders, exchange dates, and overnigh
 futures. Live provider evidence is recorded in `docs/verification/alab-quote-audit.md`.
 
 ## Gotchas
+
+- **Missing previous-session candle regression:** run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/watchlist-previous-close.spec.ts --trace on`. The fixture obtains tickers from the actual snapshot route with mocked Yahoo hourly metadata and incomplete daily rows. Verify ALAB, MSFT, and MCD watchlist prices and signed changes, including uncharted rows, selected-symbol details, and timeframe changes. Inspect CDP Console/Network diagnostics and screenshots, then clean generated artifacts. Live comparisons and feed-delay limits are recorded in `docs/verification/watchlist-percentage-audit.md`.
+- Snapshot baselines come from hourly `meta.previousClose`, never the request-window `chartPreviousClose` or an older valid daily candle. Missing daily evidence yields an undated baseline; missing official quote metadata leaves that symbol unavailable or on its existing cached quote.
 
 - `Add symbol` and `Symbol search` share a dialog but have different user outcomes.
 - Remove controls appear on hover; assert their accessibility label after hovering.

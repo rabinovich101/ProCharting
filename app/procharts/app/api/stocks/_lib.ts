@@ -120,6 +120,7 @@ export interface YahooChartMeta {
   regularMarketDayHigh?: number;
   regularMarketDayLow?: number;
   regularMarketVolume?: number;
+  previousClose?: number;
   chartPreviousClose?: number;
   shortName?: string;
   longName?: string;
@@ -143,6 +144,7 @@ export interface YahooChartData {
   candles: StockCandle[];
   meta: YahooChartMeta;
   latestCandleTime?: number;
+  candleTimes?: number[];
 }
 
 interface YahooSearchQuote {
@@ -908,11 +910,13 @@ const parseYahooChartData = (
   const close = (candleValues as { close?: unknown }).close;
   const volume = (candleValues as { volume?: unknown }).volume;
   const candles: StockCandle[] = [];
+  const candleTimes: number[] = [];
   let latestCandleTime: number | undefined;
 
   candleTimestamps.forEach((rawTimestamp, index) => {
     const time = toFiniteNumber(rawTimestamp);
     if (time !== undefined) {
+      candleTimes.push(time * 1000);
       latestCandleTime = Math.max(latestCandleTime ?? -Infinity, time * 1000);
     }
     const candleOpen = Array.isArray(open) ? toFiniteNumber(open[index]) : undefined;
@@ -971,6 +975,7 @@ const parseYahooChartData = (
     regularMarketVolume: toFiniteNumber(
       (rawMeta as { regularMarketVolume?: unknown }).regularMarketVolume,
     ),
+    previousClose: toFiniteNumber((rawMeta as { previousClose?: unknown }).previousClose),
     chartPreviousClose: toFiniteNumber(
       (rawMeta as { chartPreviousClose?: unknown }).chartPreviousClose,
     ),
@@ -1004,7 +1009,12 @@ const parseYahooChartData = (
     throw new Error(`Stock data service returned no usable candles for ${symbol}.`);
   }
 
-  return { candles, meta: parsedMeta, latestCandleTime };
+  return {
+    candles,
+    meta: parsedMeta,
+    latestCandleTime,
+    candleTimes: candleTimes.sort((a, b) => a - b),
+  };
 };
 
 const aggregateCandles = (candles: readonly StockCandle[], intervalMs: number): StockCandle[] => {
@@ -1072,11 +1082,14 @@ export const limitCandles = (candles: readonly StockCandle[], limit = 1000) => {
  * Preserve the selected baseline's provenance for quote consistency audits.
  * @returns The close and its candle time in milliseconds, or an undated provider fallback.
  */
-export const getPreviousCloseReference = ({ candles, meta, latestCandleTime }: YahooChartData) => {
-  const fallback =
-    meta.chartPreviousClose === undefined
-      ? undefined
-      : { price: meta.chartPreviousClose, time: null };
+export const getPreviousCloseReference = ({
+  candles,
+  meta,
+  latestCandleTime,
+  candleTimes,
+}: YahooChartData) => {
+  const previousClose = meta.previousClose ?? meta.chartPreviousClose;
+  const fallback = previousClose === undefined ? undefined : { price: previousClose, time: null };
   // Yahoo can publish a fresh quote while its matching daily OHLC row is null.
   // Anchor the baseline to the quote's trading date, not the filtered array's position.
   const quoteTime =
@@ -1099,10 +1112,21 @@ export const getPreviousCloseReference = ({ candles, meta, latestCandleTime }: Y
       ? Math.max(quoteTime, latestCandleTime ?? quoteTime)
       : quoteTime;
   const quoteDate = dateFormatter.format(tradingTime);
-  for (let index = candles.length - 1; index >= 0; index -= 1) {
-    const candle = candles[index];
-    if (candle && candle.time < tradingTime && dateFormatter.format(candle.time) !== quoteDate) {
-      return { price: candle.close, time: candle.time };
+  const times = candleTimes ?? candles.map((candle) => candle.time);
+  for (let index = times.length - 1; index >= 0; index -= 1) {
+    const time = times[index];
+    if (time !== undefined && time < tradingTime && dateFormatter.format(time) !== quoteDate) {
+      const candle = candles.find((candidate) => candidate.time === time);
+      // Never date the official close with an older candle when the previous row
+      // is incomplete. Yahoo serializes daily closes as float32 values.
+      if (
+        candle &&
+        (meta.previousClose === undefined ||
+          Math.fround(candle.close) === Math.fround(meta.previousClose))
+      ) {
+        return { price: meta.previousClose ?? candle.close, time };
+      }
+      return fallback;
     }
   }
   return fallback;
