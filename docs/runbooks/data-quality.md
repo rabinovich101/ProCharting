@@ -71,7 +71,7 @@ Start here when a user quotes a message.
 | *"The candle lake does not cover the X timeframe"* / *"The scanner snapshot does not maintain X"* | That interval is genuinely not maintained. Not a fault. | Tell them which timeframes are maintained; see `seeding` on `/status`. |
 | *"Fundamental data is N minutes old"* | The fundamentals worker is behind. | [`scanner_fundamentals_stale`](#issue-kinds) |
 | A hole in a chart, or a price that stopped | A real candle gap, or ingestion stalled for that series. | [A specific symbol has a gap](#a-specific-symbol-has-a-gap) |
-| The last **1W or 1M** candle disagrees with the quote, for hours, while 1D is correct | The forming period's bar stopped accepting refreshes. Check `market-data` logs for `rejected N regressive period candle(s)` and the job's `result->'details'->>'rejected'`. | [A rejected forming period](#a-rejected-forming-period) |
+| The last **1W or 1M** candle disagrees with the quote, for hours, while 1D is correct | The forming period's bar stopped accepting refreshes — today that is a live-quote-keyed row (forex, non-US indices, thin symbols). Check `market-data` logs for `rejected N regressive period candle(s)` and the job's `result->'details'->>'rejected'`. | [A rejected forming period](#a-rejected-forming-period) |
 
 ## Procedures
 
@@ -183,8 +183,18 @@ A 1W or 1M bar whose close stops tracking while the same symbol's 1D bar stays c
 signature. Before 2026-09-22 the forming-period guard in `services/market-data/src/db.ts` rejected
 a whole candle when any one field looked regressive, so a provider restatement — Yahoo moving
 META's forming weekly open from `680.380004882812` to `680.2999877929688` — dropped every later
-refresh for the rest of the week. It is now a per-field merge, so this should not recur; these are
-the checks if something like it does.
+refresh for the rest of the week. That guard is now a per-field merge. One refusal remains: inside
+the current UTC week or month a Yahoo candle may not move the stored key later.
+
+That remaining refusal still freezes a series whose stored forming row is itself keyed at a live
+quote time. Yahoo keys a 1wk/1mo bar at the exchange's local midnight, and the lake buckets
+periods by UTC, so for London forex under BST (`Sun 23:00Z`), continental European indices and
+Asian indices the settled anchor lands in the *previous* UTC period. The live row then canonicalizes
+alone, is stored at its quote time, and every later poll carries a later key. On the chart this is
+two bars for the current period, the last one frozen (USDTRY=X 1W on 2026-09-22 held Monday
+01:01Z's close). Thin US symbols whose Yahoo weekly response has no anchor row (AIIOW) reach the
+same state. It does not self-heal: at the UTC rollover the frozen row is replaced, but the new
+period's first live row is stored alone and every later poll is refused again.
 
 ```sql
 -- the arithmetic tell: a forming weekly high below the daily highs inside the same week
@@ -203,9 +213,21 @@ group by w.time, w.high, w.close;
 A `weekly_high` below `daily_high` cannot happen in correct data. The discriminator for *why* is
 `data_quality_jobs.result->'details'->>'rejected'` — non-zero means the write was refused, not
 that the provider was wrong — and the market-data log carries it every poll:
-`[market-data] rejected N regressive period candle(s) for stocks:META 1w`. A rejected forming
-period self-heals when the calendar period rolls over, so an unexplained recovery at a week or
-month boundary is evidence for this cause rather than against it.
+`[market-data] rejected N regressive period candle(s) for stocks:META 1w`. Compare the stored
+row's key (`latestStoredTime`) with Yahoo's anchor timestamp: a stored key that is not at a local
+midnight is the live-quote-keyed row above. A rejected forming period self-heals when the calendar
+period rolls over, so an unexplained recovery at a week or month boundary is evidence for this
+cause rather than against it.
+
+A forming 1W/1M job that is `unresolved` with `rejected = 0` and the stored close equal to the
+provider close was, until 2026-09-23, the auditor comparing exactly against a bar the lake had
+merged: Yahoo's response had seen less of the period (its 1mo response omits the current week's
+earlier sessions until the weekend), so the stored high or volume was larger and never matched.
+The reread now accepts a stored forming bar that contains the provider's high, low and volume.
+If it recurs, compare the stored bar with the provider's field by field — stored *narrower* than
+the provider is a real defect. Stored wider is what the merge keeps, and it is correct unless the
+stored volume is far above the sum of the period's daily bars: that is a double-counted response,
+which the merge keeps until the period settles and is replaced outright.
 
 ### Ingestion stalled for a symbol
 
@@ -230,7 +252,7 @@ Everything in `/issues` has a `kind`. What each one means:
 
 | Kind | Means | Action |
 | --- | --- | --- |
-| `candle_gap` | A bar the provider has and the lake does not, or a value that disagrees. | Self-repairing. Watch `details.unresolvedTimes`; persistent means the repair is being rejected. |
+| `candle_gap` | A bar the provider has and the lake does not, or a value that disagrees. | Self-repairing. Watch `details.unresolvedTimes`; persistent with `details.rejected` above 0 means the repair is being refused ([A rejected forming period](#a-rejected-forming-period)). |
 | `provider_unavailable` | The provider failed or returned nothing. | Usually transient; backs off 30 s → 6 h. Persistent across many symbols = provider or credential problem. |
 | `scanner_snapshot_missing` | A series with candles has no snapshot row. | The audit queues it. Check the queue drains. |
 | `scanner_snapshot_stale` | Snapshot is behind its candles, algorithm, or source revision. | As above. If universe-wide, see [Scanner rebuilding](#scanner-rebuilding). |

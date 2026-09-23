@@ -211,9 +211,32 @@ const hasSameCandleValues = (left: Candle, right: Candle): boolean =>
   left.close === right.close &&
   left.volume === right.volume;
 
-const compareCandles = (
-  expected: readonly Candle[],
+/**
+ * The lake merges a forming Yahoo 1w/1M bar instead of replacing it
+ * (`upsertCandlesWithExecutor` in market-data): high and volume keep the larger
+ * value, low the smaller, open and close take the provider's. A stored bar that
+ * already holds the provider's extremes is that merge's result, so exact equality
+ * would report a landed repair as unresolved on every attempt until the period
+ * rolls over. The test is one-sided: a stored bar narrower than the provider's is
+ * still a defect.
+ */
+const holdsMergedFormingCandle =
+  (interval: Interval, now: number) =>
+  (provider: SourcedCandle, stored: Candle): boolean =>
+    hasSameCandleValues(provider, stored) ||
+    ((interval === '1w' || interval === '1M') &&
+      provider.sourceProvider === 'yahoo' &&
+      canonicalPeriodOpen(provider.time, interval) === canonicalPeriodOpen(now, interval) &&
+      stored.open === provider.open &&
+      stored.close === provider.close &&
+      stored.high >= provider.high &&
+      stored.low <= provider.low &&
+      stored.volume >= provider.volume);
+
+const compareCandles = <T extends Candle>(
+  expected: readonly T[],
   stored: readonly Candle[],
+  isSame: (expected: T, stored: Candle) => boolean = hasSameCandleValues,
 ): {
   missing: number[];
   revised: number[];
@@ -225,7 +248,7 @@ const compareCandles = (
   for (const candle of expected) {
     const persisted = storedByTime.get(candle.time);
     if (!persisted) missing.push(candle.time);
-    else if (!hasSameCandleValues(candle, persisted)) revised.push(candle.time);
+    else if (!isSame(candle, persisted)) revised.push(candle.time);
   }
   return { missing, revised, remaining: missing.length + revised.length };
 };
@@ -419,7 +442,10 @@ export const auditCandleSeries = async (
     persisted = await io.upsert(db, job.venue, job.symbol, job.interval, candles);
     final = await io.read(db, job.venue, job.symbol, job.interval, window.start, window.end);
   }
-  const before = compareCandles(candles, initial);
+  // Both reads use the merge's rule, so a stored forming bar that already holds the
+  // provider's extremes is neither a defect nor an unresolved repair.
+  const isSameCandle = holdsMergedFormingCandle(job.interval, options.now);
+  const before = compareCandles(candles, initial, isSameCandle);
   const settledThrough =
     job.venue === 'stocks' || job.venue === 'indices'
       ? settledCandleBatchEndTime(job.interval, options.now, options.now)
@@ -440,7 +466,7 @@ export const auditCandleSeries = async (
         ).length
       : 0;
   const defectCount = before.remaining - expectedLiveUpdates;
-  const after = compareCandles(candles, final);
+  const after = compareCandles(candles, final, isSameCandle);
   const isUnresolved =
     after.remaining > 0 || batch.degraded || valid.length !== inRange.length || incompleteCoverage;
   if (!isUnresolved) await io.recordCoverage?.(db, job, batch, candles);
