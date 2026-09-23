@@ -1,5 +1,34 @@
 # ProCharting Architecture
 
+## Daily quote integrity monitoring (2026-09-23)
+
+The data-quality service now checks the actual `/api/stocks/snapshots` response,
+independently of the app's baseline-selection helper. Snapshot entries include
+`quoteTime`, `previousCloseTime` (epoch milliseconds), `previousClose`, exchange
+timezone, and instrument type. Undated fallbacks expose null timestamps instead
+of inventing provenance. The response cache is versioned to exclude older shapes.
+
+For US-listed equities and ETFs, Alpaca's market calendar identifies the exact
+preceding regular session; a separate Yahoo daily request must contain that
+session's unadjusted close. The audit checks the baseline date/value, dollar change,
+and percentage using half-cent and 0.005-percentage-point tolerances. A missing
+required close, missing provenance, unavailable calendar/provider, unsupported
+market, or unresolved split basis is unavailable evidence, never healthy coverage.
+
+A leased five-minute maintenance pass checks 19 configurable sentinel symbols.
+Other eligible stock symbols are checked after their existing daily tail audit;
+their coverage inherits that queue's priority, backlog, and deferral. This is not
+a five-minute guarantee for every stock. `/status` exposes the configured scope,
+cadence, and latest completed batch, not a whole-universe freshness claim.
+
+Each symbol is leased before requesting its snapshot. Incident writes and recovery
+lock and verify the same unexpired lease in one SQL statement, so delayed results
+cannot overwrite a newer audit. Both mismatches and unavailable evidence use the
+stable `service/quote_consistency/stocks` incident group; their details distinguish
+the outcomes. Only a verified healthy result resolves the symbol's issue and allows
+the existing GitHub/webhook integration to report recovery. Unexpected worker
+failures have separate keys. Existing quality lease/issue/event tables are reused.
+
 ## Daily quote change baseline (2026-09-23)
 
 `/api/stocks/snapshots` combines Yahoo's regular-market quote with the preceding

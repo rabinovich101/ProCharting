@@ -159,7 +159,14 @@ test('a partial scanner pass records issues without recovering an unexamined gro
   };
   const worker = new QualityWorker(
     db as never,
-    { ...config, enabled: true, pollMs: 1, scannerAuditMs: 1_000, scannerFullAuditMs: 3_600_000 },
+    {
+      ...config,
+      enabled: true,
+      quoteAuditEnabled: false,
+      pollMs: 1,
+      scannerAuditMs: 1_000,
+      scannerFullAuditMs: 3_600_000,
+    },
     state,
     {
       candles: (async () => {
@@ -216,7 +223,14 @@ test('a full sweep books its cadence only after it completes', async () => {
     };
     const worker = new QualityWorker(
       db as never,
-      { ...config, enabled: true, pollMs: 1, scannerAuditMs: 1_000, scannerFullAuditMs: 3_600_000 },
+      {
+        ...config,
+        enabled: true,
+        quoteAuditEnabled: false,
+        pollMs: 1,
+        scannerAuditMs: 1_000,
+        scannerFullAuditMs: 3_600_000,
+      },
       state,
       {
         candles: (async () => {

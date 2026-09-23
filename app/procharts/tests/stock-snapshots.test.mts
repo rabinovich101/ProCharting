@@ -27,8 +27,9 @@ const dailyFixtures = new Map<
     timestamps: number[];
     closes: (number | null)[];
     price?: number;
-    quoteTime: number;
-    timezone: string;
+    quoteTime?: number;
+    timezone?: string;
+    chartPreviousClose?: number;
     instrumentType?: string;
   }
 >();
@@ -59,7 +60,7 @@ const chartPayload = (symbol: string, intraday: boolean) => {
             regularMarketDayHigh: 310.42,
             regularMarketDayLow: 301.32,
             regularMarketVolume: 1_000,
-            chartPreviousClose: 303.42,
+            chartPreviousClose: fixture ? fixture.chartPreviousClose : 303.42,
             currentTradingPeriod: windows,
           },
           timestamp: timestamps,
@@ -100,7 +101,7 @@ const snapshots = async (query: string) => {
   requestedUrls.length = 0;
   const response = await GET(new Request(`https://app.example.test/api/stocks/snapshots?${query}`));
   assert.equal(response.status, 200);
-  const body = (await response.json()) as { tickers: Record<string, number | string>[] };
+  const body = (await response.json()) as { tickers: Record<string, number | string | null>[] };
   return body.tickers;
 };
 
@@ -125,6 +126,11 @@ for (const [symbol, closes] of [
     assert.equal(ticker!.lastPrice, 363.46);
     assert.equal((ticker!.priceChange as number).toFixed(2), '22.72');
     assert.equal((ticker!.priceChangePercent as number).toFixed(2), '6.67');
+    assert.equal(ticker!.previousClose, 340.739990234375);
+    assert.equal(ticker!.previousCloseTime, Date.parse('2026-09-21T13:30:00Z'));
+    assert.equal(ticker!.quoteTime, Date.parse('2026-09-22T20:00:01Z'));
+    assert.equal(ticker!.exchangeTimezoneName, 'America/New_York');
+    assert.equal(ticker!.instrumentType, 'EQUITY');
     assert.equal(requestedUrls.length, 1);
   });
 }
@@ -142,6 +148,9 @@ test('daily change uses the exchange date when its midnight is on the prior UTC 
   const [ticker] = await snapshots('symbols=TOKYO');
   assert.equal(ticker!.priceChange, 20);
   assert.equal(ticker!.priceChangePercent, 20);
+  assert.equal(ticker!.previousCloseTime, Date.parse('2026-09-21T15:00:00Z'));
+  assert.equal(ticker!.quoteTime, Date.parse('2026-09-23T01:00:00Z'));
+  assert.equal(ticker!.exchangeTimezoneName, 'Asia/Tokyo');
 });
 
 test('pre-market ignores a newer daily row when the regular quote is still from yesterday', async () => {
@@ -156,6 +165,8 @@ test('pre-market ignores a newer daily row when the regular quote is still from 
   const [ticker] = await snapshots('symbols=PREVIOUS');
   assert.equal(ticker!.session, 'pre');
   assert.equal((ticker!.priceChangePercent as number).toFixed(2), '6.67');
+  assert.equal(ticker!.quoteTime, Date.parse('2026-09-22T20:00:01Z'));
+  assert.equal(ticker!.previousCloseTime, Date.parse('2026-09-21T13:30:00Z'));
 });
 
 for (const [symbol, currentClose] of [
@@ -176,6 +187,10 @@ for (const [symbol, currentClose] of [
     const [ticker] = await snapshots(`symbols=${symbol}`);
     assert.equal(ticker!.priceChange, 3.25);
     assert.equal((ticker!.priceChangePercent as number).toFixed(2), '0.04');
+    assert.equal(ticker!.previousClose, 7831.75);
+    assert.equal(ticker!.previousCloseTime, Date.parse('2026-09-22T04:00:00Z'));
+    assert.equal(ticker!.quoteTime, Date.parse('2026-09-23T00:00:00Z'));
+    assert.equal(ticker!.instrumentType, 'FUTURE');
   });
 }
 
@@ -192,6 +207,51 @@ test('a missing futures quote compares the fallback candle price against its own
   const [ticker] = await snapshots('symbols=CL=F');
   assert.equal(ticker!.lastPrice, 7831.75);
   assert.equal(ticker!.priceChange, -1.75);
+  assert.equal(ticker!.previousClose, 7833.5);
+  assert.equal(ticker!.previousCloseTime, Date.parse('2026-09-21T04:00:00Z'));
+  assert.equal(ticker!.quoteTime, Date.parse('2026-09-22T04:00:00Z'));
+});
+
+test('a quote without a provider timestamp carries no inferred quote time', async () => {
+  dailyFixtures.set('UNDATED', {
+    timestamps: dailyTimes.map((time) => Date.parse(time) / 1000),
+    closes: [303.25, 340.739990234375, 363.46],
+    price: 363.46,
+    timezone: 'America/New_York',
+  });
+  const [ticker] = await snapshots('symbols=UNDATED');
+  assert.equal(ticker!.lastPrice, 363.46);
+  assert.equal(ticker!.quoteTime, null);
+  assert.equal(ticker!.previousCloseTime, Date.parse('2026-09-21T13:30:00Z'));
+});
+
+test('a range-close fallback preserves the price but has no baseline timestamp', async () => {
+  dailyFixtures.set('RANGE', {
+    timestamps: [Date.parse('2026-09-22T13:30:00Z') / 1000],
+    closes: [363.46],
+    price: 363.46,
+    quoteTime: Date.parse('2026-09-22T20:00:01Z') / 1000,
+    timezone: 'America/New_York',
+    chartPreviousClose: 340.74,
+  });
+  const [ticker] = await snapshots('symbols=RANGE');
+  assert.equal(ticker!.previousClose, 340.74);
+  assert.equal(ticker!.previousCloseTime, null);
+  assert.equal((ticker!.priceChangePercent as number).toFixed(2), '6.67');
+});
+
+test('a last-price baseline fallback has no timestamp and dates only the displayed candle price', async () => {
+  dailyFixtures.set('FALLBACK', {
+    timestamps: [Date.parse('2026-09-22T13:30:00Z') / 1000],
+    closes: [363.46],
+  });
+  const [ticker] = await snapshots('symbols=FALLBACK');
+  assert.equal(ticker!.lastPrice, 363.46);
+  assert.equal(ticker!.previousClose, 363.46);
+  assert.equal(ticker!.previousCloseTime, null);
+  assert.equal(ticker!.quoteTime, Date.parse('2026-09-22T13:30:00Z'));
+  assert.equal(ticker!.exchangeTimezoneName, null);
+  assert.equal(ticker!.priceChangePercent, 0);
 });
 
 test('extended=1 attaches the pre-market move measured off the regular close', async () => {

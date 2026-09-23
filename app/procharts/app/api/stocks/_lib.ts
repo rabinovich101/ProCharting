@@ -1068,14 +1068,22 @@ export const limitCandles = (candles: readonly StockCandle[], limit = 1000) => {
   return candles.slice(-safeLimit);
 };
 
-export const getPreviousClose = ({ candles, meta, latestCandleTime }: YahooChartData) => {
+/**
+ * Preserve the selected baseline's provenance for quote consistency audits.
+ * @returns The close and its candle time in milliseconds, or an undated provider fallback.
+ */
+export const getPreviousCloseReference = ({ candles, meta, latestCandleTime }: YahooChartData) => {
+  const fallback =
+    meta.chartPreviousClose === undefined
+      ? undefined
+      : { price: meta.chartPreviousClose, time: null };
   // Yahoo can publish a fresh quote while its matching daily OHLC row is null.
   // Anchor the baseline to the quote's trading date, not the filtered array's position.
   const quoteTime =
     meta.regularMarketPrice !== undefined && meta.regularMarketTime !== undefined
       ? meta.regularMarketTime * 1000
       : candles.at(-1)?.time;
-  if (quoteTime === undefined) return meta.chartPreviousClose;
+  if (quoteTime === undefined) return fallback;
 
   let dateFormatter: Intl.DateTimeFormat;
   try {
@@ -1094,11 +1102,14 @@ export const getPreviousClose = ({ candles, meta, latestCandleTime }: YahooChart
   for (let index = candles.length - 1; index >= 0; index -= 1) {
     const candle = candles[index];
     if (candle && candle.time < tradingTime && dateFormatter.format(candle.time) !== quoteDate) {
-      return candle.close;
+      return { price: candle.close, time: candle.time };
     }
   }
-  return meta.chartPreviousClose;
+  return fallback;
 };
+
+export const getPreviousClose = (chartData: YahooChartData) =>
+  getPreviousCloseReference(chartData)?.price;
 
 export const buildYahooSearchUrl = (query: string) => {
   const url = new URL(YAHOO_SEARCH_URL);

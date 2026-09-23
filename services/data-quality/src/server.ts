@@ -18,7 +18,8 @@ export const createQualityServer = (
   coverage: Pick<
     QualityConfig,
     'intervals' | 'catalogueIntervals' | 'unsuspectedDeferMs' | 'unsuspectedFloorMs'
-  >,
+  > &
+    Partial<Pick<QualityConfig, 'quoteAuditEnabled' | 'quoteAuditMs' | 'quoteSymbols'>>,
 ): Server =>
   createHttpServer((request, response) => {
     void (async (): Promise<void> => {
@@ -49,6 +50,17 @@ export const createQualityServer = (
           verification: {
             unsuspectedDeferMs: coverage.unsuspectedDeferMs,
             guaranteedWithinMs: coverage.unsuspectedFloorMs,
+            quotes: {
+              enabled: coverage.quoteAuditEnabled ?? null,
+              sentinelCadenceMs: coverage.quoteAuditMs ?? null,
+              sentinelSymbols: coverage.quoteSymbols ?? null,
+              additionalCoverage: 'eligible_daily_stock_tail_jobs',
+              instruments: ['EQUITY', 'ETF'],
+              exchangeTimezone: 'America/New_York',
+              unsupported: 'unavailable',
+              lastCompletedAt: state.lastQuoteAuditAt ?? null,
+              latestBatch: state.quoteAudit ?? null,
+            },
           },
           ...(await selectQualityStatus(db)),
         });

@@ -5,7 +5,7 @@ import {
   deriveMarketSessionQuote,
   fetchYahooChartData,
   getMarketSession,
-  getPreviousClose,
+  getPreviousCloseReference,
   isValidStockSymbol,
   normalizeStockSymbol,
   type MarketSession,
@@ -25,6 +25,12 @@ const EXTENDED_CONCURRENCY = 8;
 interface Ticker24Entry {
   symbol: string;
   lastPrice: number;
+  previousClose: number;
+  // Timestamps are epoch milliseconds; null means the provider supplied no dated evidence.
+  previousCloseTime: number | null;
+  quoteTime: number | null;
+  exchangeTimezoneName: string | null;
+  instrumentType: string | null;
   priceChange: number;
   priceChangePercent: number;
   highPrice: number;
@@ -50,7 +56,14 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
   if (!latestCandle) throw new Error(`Stock data service returned no snapshot for ${symbol}.`);
 
   const lastPrice = chartData.meta.regularMarketPrice ?? latestCandle.close;
-  const previousClose = getPreviousClose(chartData) ?? lastPrice;
+  const closeReference = getPreviousCloseReference(chartData);
+  const previousClose = closeReference?.price ?? lastPrice;
+  const quoteTime =
+    chartData.meta.regularMarketPrice === undefined
+      ? latestCandle.time
+      : chartData.meta.regularMarketTime === undefined
+        ? null
+        : chartData.meta.regularMarketTime * 1000;
   const highPrice = chartData.meta.regularMarketDayHigh ?? latestCandle.high;
   const lowPrice = chartData.meta.regularMarketDayLow ?? latestCandle.low;
   const volume = chartData.meta.regularMarketVolume ?? latestCandle.volume;
@@ -59,6 +72,11 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
   return {
     symbol,
     lastPrice,
+    previousClose,
+    previousCloseTime: closeReference?.time ?? null,
+    quoteTime,
+    exchangeTimezoneName: chartData.meta.exchangeTimezoneName ?? null,
+    instrumentType: chartData.meta.instrumentType ?? null,
     priceChange,
     priceChangePercent: previousClose ? (priceChange / previousClose) * 100 : 0,
     highPrice,
@@ -108,7 +126,7 @@ export async function GET(request: Request) {
     return apiErrorResponse('Provide symbols as a comma separated list.', 400);
   }
 
-  const key = `${extended ? 'x' : 'r'}:${symbols.join(',')}`;
+  const key = `v2:${extended ? 'x' : 'r'}:${symbols.join(',')}`;
   const now = Date.now();
   if (cache && cache.key === key && cache.expiresAt > now) {
     return NextResponse.json({ tickers: cache.entries });
