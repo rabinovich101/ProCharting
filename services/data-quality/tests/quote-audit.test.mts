@@ -135,6 +135,48 @@ test('ALAB null latest candle: accept +6.67% against the independently verified 
   assert.equal(new URL(requests[0]!).searchParams.has('extended'), false);
 });
 
+test('empty preferred Alpaca credentials fall back to forwarded legacy aliases', async () => {
+  const credentialNames = [
+    'ALPACA_API_KEY',
+    'ALPACA_SECRET_KEY',
+    'ALPACA_API_KEY_ID',
+    'ALPACA_API_SECRET_KEY',
+  ];
+  const previousCredentials = new Map(credentialNames.map((name) => [name, process.env[name]]));
+  const fixtureFetch = globalThis.fetch;
+  let calendarRequests = 0;
+  process.env.ALPACA_API_KEY = '';
+  process.env.ALPACA_SECRET_KEY = '';
+  process.env.ALPACA_API_KEY_ID = 'legacy-test-key';
+  process.env.ALPACA_API_SECRET_KEY = 'legacy-test-secret';
+  quote.quoteTime = time('2026-09-24T20:00:01Z');
+  quote.previousCloseTime = time('2026-09-23T13:30:00Z');
+  calendarDates = ['2026-09-22', '2026-09-23', '2026-09-24'];
+  referenceDates = ['2026-09-23T13:30:00Z', '2026-09-24T13:30:00Z'];
+  referenceCloses = [close, null];
+  globalThis.fetch = async (input, init) => {
+    if (new URL(String(input)).hostname === 'api.alpaca.markets') {
+      calendarRequests += 1;
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get('APCA-API-KEY-ID'), 'legacy-test-key');
+      assert.equal(headers.get('APCA-API-SECRET-KEY'), 'legacy-test-secret');
+    }
+    return fixtureFetch(input, init);
+  };
+  try {
+    assert.deepEqual(await audit(), { checked: 1, healthy: 1, mismatched: 0, unavailable: 0 });
+    assert.equal(calendarRequests, 1, 'the audit must verify a fresh calendar using the aliases');
+    assert.deepEqual(resolved, ['quote:stocks:ALAB']);
+    assert.equal(saved.length, 0);
+  } finally {
+    globalThis.fetch = fixtureFetch;
+    for (const [name, value] of previousCredentials) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
 test('ALAB internally consistent +19.85% using September 18 is a persisted mismatch', async () => {
   quote.previousClose = 303.25;
   quote.previousCloseTime = time('2026-09-18T13:30:00Z');

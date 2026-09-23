@@ -133,8 +133,8 @@ const fetchJson = async (
 };
 
 const loadCalendar = async (sessionDate: string, options: QuoteAuditOptions): Promise<string[]> => {
-  const key = process.env.ALPACA_API_KEY ?? process.env.ALPACA_API_KEY_ID;
-  const secret = process.env.ALPACA_SECRET_KEY ?? process.env.ALPACA_API_SECRET_KEY;
+  const key = process.env.ALPACA_API_KEY || process.env.ALPACA_API_KEY_ID;
+  const secret = process.env.ALPACA_SECRET_KEY || process.env.ALPACA_API_SECRET_KEY;
   if (!key || !secret) throw new Error('calendar_credentials_missing');
   const cached = calendarCache.get(sessionDate);
   if (cached && cached.expiresAt > Date.now()) return cached.dates;
