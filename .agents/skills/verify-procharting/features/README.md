@@ -22,9 +22,10 @@ not a claim that every ProCharting feature is covered.
 | [Watchlists](watchlists.md) | Chart right panel, Add symbol, row remove control | `watchlist-add-symbol.spec.ts`, `watchlist-layout-persistence.spec.ts`, account-sync suites |
 | [Scanner](scanner.md) | Screeners rail button, `/scanner`, saved presets | `scanner.spec.ts` |
 | [Documentation](documentation.md) | Backtester documentation link, `/docs`, desktop sidebar, mobile Menu | `docs.spec.ts`, `docs-smoke.mjs` |
+| [Chart drawings: parallel channel, regression trend, info line](drawings.md) | Chart left rail, line-tools menu | `drawing-tv-parity.spec.ts`, `test:drawing-tv-parity` |
 | [GitHub Actions runner cleanup](github-actions.md) | Actions job logs, Runners settings, VM 104 administration | `scripts/tests/github-runner-cleanup.test.sh`, live job logs and disk measurements |
 
-Native mobile, chart drawings and indicators, alerts, replay, custom strategies,
+Native mobile, the other chart drawings and indicators, alerts, replay, custom strategies,
 backtesting, admin, and MCP/service operations have additional tests elsewhere in the repo.
 Add a feature file when a task needs their reusable user-flow verification.
 

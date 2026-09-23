@@ -77,7 +77,7 @@
     "test:chart-sr-volume-settings": "npx -y tsx --test tests/chart-sr-volume-settings.test.mts",
     "test:watchlist-persistence": "npx -y tsx --test tests/watchlist-persistence.test.mts",
     "test:line-probe": "npx -y tsx --tsconfig tests/tsconfig.json --test tests/line-probe.test.mts",
-    "test:drawing-tv-parity": "npx -y tsx --test tests/drawing-tv-parity.test.mts"
+    "test:drawing-tv-parity": "npx -y tsx --tsconfig tests/tsconfig.json --test tests/drawing-tv-parity.test.mts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",

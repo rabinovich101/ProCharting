@@ -112,7 +112,8 @@ the probe is a highlight and does not inherit the line's alpha.
 `paintDrawingsOnSurface` returns the straight lines it painted when `collectProbeSegments`
 is set, so the probe reuses the painter's own projection instead of re-deriving it. Fib
 levels and pattern legs come from `getFibRenderModel`/`getPatternRenderModel`, which
-`getDrawingRenderedSegments` deliberately does not cover. Shapes are not covered by it
+`getDrawingRenderedSegments` deliberately does not cover; the regression trend's three lines
+come from its fitted model (`getRegressionTrendScreenModel`). Shapes are not covered by it
 either — they are hit-tested as areas — so `getShapeProbeOutline` lists their straight
 edges: arrow and arrow-marker (a trend line wearing an arrowhead), the rectangle, rotated
 rectangle and triangle outlines, and polyline/path chains. Circle, ellipse, arc and curve
@@ -811,10 +812,49 @@ indicator pane render one unconditionally. Note that committing an _empty_ Text
 drawing deletes it, matching TradingView; that is intended, not a lost edit.
 
 No spec covers any of this: the only drawing kinds the e2e suite ever picks are
-Trendline and Arrow, so no text drawing exists during a run and the model never
-executes. Verify changes here by placing one through the "Text and notes" menu
+Trendline, Arrow, the trend-based fib extension and the three tools below, so no text
+drawing exists during a run and the model never executes. Verify changes here by placing one through the "Text and notes" menu
 and asserting the editor's box is non-trivial and that the committed text raises
 the plot's non-background pixel count.
+
+The parallel channel, the regression trend and the info line follow TradingView's own
+models (ground truth: its recordings and the defaults its site ships; pinned by
+`tests/drawing-tv-parity.test.mts` and `tests/e2e/drawing-tv-parity.spec.ts`):
+
+- **Parallel channel** (`features/chart/lib/parallel-channel.ts`). Three stored anchors,
+  the third at the first one's time. The width is a vertical offset in price-scale space,
+  so both rails end at the base anchors' times and stay straight on log and percent scales;
+  `getParallelChannelOffsetY` measures it at the third point's x, so channels saved before
+  the third point was normalised keep their rails. `getParallelChannelHandles` (in
+  `drawing-geometry.ts`) derives six handles: four corner circles and two rounded-square
+  rail midpoints, which are new `DrawingDragMode` targets (`channel-upper-end`,
+  `channel-upper-mid`, `channel-base-mid`). `dragParallelChannelHandle` applies
+  TradingView's rules — a corner moves its side's pair and keeps the width, a rail midpoint
+  moves only that rail through the pointer — and the workspace hands it the surface's scale
+  (`getDrawingChannelScale`), falling back to price space where a log scale has no value. When
+  extended, every level runs to the pane edge on its own. The dashed 1px midline is on for new
+  channels, the painter labels all four corners on the price axis through the env's `yToPrice`,
+  and a Coordinates edit of #1's bar carries the width point with it.
+- **Regression trend** (`computeRegressionTrend` in `drawing-analytics.ts`). Two anchors
+  stored as whole bars, so their time is the bar's open and a newer intraday bar cannot take
+  one over; a placed or dragged end never goes past the last bar, a body drag keeps its span,
+  an end that did not move keeps its time even outside the loaded history, and two ends on one
+  bar are refused (`fitRegressionTrendAnchors`). The fit is ordinary least squares of the closes over the inclusive bar range, with bands at
+  ±2 sample standard deviations of the residuals and Pearson's R printed as |r|, unrounded.
+  The painter recomputes it from `env.candles` on every frame and the hit test from the
+  pane's candles (`getRegressionTrendHitModel`); stored anchor prices are set to the fitted
+  ends for the Coordinates tab and the axis, and nothing reads them back into the fit. It is
+  a price-pane-only tool: saved three-anchor regressions keep their first two anchors, and
+  one saved on an indicator pane moves to the price pane.
+- **Stats card** (`features/chart/lib/drawing-stats.ts`). The info line's always-on label,
+  also used by a trend line whose stats are on: three rows (price range / percent / ticks,
+  bars / calendar span / on-screen distance, on-screen angle) laid out and placed as
+  TradingView does (`center`: 12px right of the midpoint, on the side the segment does not
+  cross; only these two tools offer that position). `buildDrawingStatsRows` and
+  `getDrawingStatsCardLayout` are shared by the painter and the workspace hit test, so pointing
+  at the card grabs the line. Info lines last saved before the card shipped move from the old
+  default position, `right`, to `center` on load. Its colours are the
+  `--chart-drawing-stats-*` tokens (`design/gallery/components/drawing-stats-card.html`).
 
 `components/pane-overlays.tsx` is what sits on top of one pane's canvas, and it
 is the fan-out point for everything above: the instrument and indicator legends
@@ -7317,8 +7357,8 @@ The chart app supports:
   VWAP/profile calculations, and coordinate labels. Horizontal line,
   Horizontal ray,
   Vertical line, and Cross line use one anchor; Trendline, Ray, Info line,
-  Extended line, and Trend angle use two anchors; Parallel channel, Regression
-  trend, and Flat top/bottom use three anchors; Disjoint channel uses four
+  Extended line, Trend angle, and Regression trend use two anchors; Parallel
+  channel and Flat top/bottom use three anchors; Disjoint channel uses four
   anchors. Shape tools use the same anchor model: Brush/Highlighter sample
   anchors while dragging, Path/Polyline collect variable anchors until Escape,
   double-click, or their cap, marker arrows use one anchor, Arrow,
@@ -7329,9 +7369,11 @@ The chart app supports:
   endpoint. Extended line renders the same two anchors infinitely in both
   directions, while one-anchor line tools render full-width/full-height guide
   segments from their anchor. Channel drawings render their rails from shared
-  segment geometry and shape drawings use shared canvas-space polygon, curve,
-  ellipse, and polyline hit-test helpers so canvas drawing, hit-testing, text
-  placement, and body drag agree on the same visible shape.
+  segment geometry (the parallel channel's width is a vertical offset, and the
+  regression trend draws a fitted model instead) and shape drawings use shared
+  canvas-space polygon, curve, ellipse, and polyline hit-test helpers so canvas
+  drawing, hit-testing, text placement, and body drag agree on the same visible
+  shape.
   The left drawing rail also has a TradingView-style Icons group after the Text
   and notes / Content annotation tools. Its menu keeps the emoji-first
   bottom-tab pattern for Emojis, Stickers, and Icons, and creates a one-anchor

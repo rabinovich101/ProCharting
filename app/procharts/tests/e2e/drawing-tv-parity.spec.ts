@@ -247,9 +247,9 @@ test('the regression trend fits the closes between its two bars', async ({ page 
   const drawing = await waitForDrawing(page, 'regression-trend');
   expect(drawing.anchors).toHaveLength(2);
   const [start, end] = drawing.anchors;
-  // Both anchors sit on bar centres, and the click heights are replaced by the fit.
-  expect(start!.logicalIndex % 1).toBeCloseTo(0.5, 9);
-  expect(end!.logicalIndex % 1).toBeCloseTo(0.5, 9);
+  // Both anchors are stored as whole bars, and the click heights are replaced by the fit.
+  expect(Number.isInteger(start!.logicalIndex)).toBe(true);
+  expect(Number.isInteger(end!.logicalIndex)).toBe(true);
 
   const from = Math.floor(start!.logicalIndex);
   const to = Math.floor(end!.logicalIndex);

@@ -17,6 +17,12 @@ export interface ChannelScale {
   fromScale: (value: number) => number;
 }
 
+const LINEAR_SCALE: ChannelScale = { toScale: (price) => price, fromScale: (value) => value };
+// A log scale has no value for a price at or below zero; fall back to price space rather than
+// write NaN into an anchor, as `translatePriceByScaleDelta` does for a body drag.
+const getUsableScale = (anchors: ChartDrawingAnchor[], scale: ChannelScale) =>
+  anchors.every((anchor) => Number.isFinite(scale.toScale(anchor.price))) ? scale : LINEAR_SCALE;
+
 const baseScaleAt = (
   first: ChartDrawingAnchor,
   second: ChartDrawingAnchor,
@@ -51,8 +57,9 @@ export const normalizeParallelChannelAnchors = (
   const [first, second, third] = anchors;
   if (!first || !second || !third) return anchors;
 
-  const offset = scale.toScale(third.price) - baseScaleAt(first, second, third.logicalIndex, scale);
-  return [first, second, shiftAnchor(first, first.logicalIndex, offset, scale)];
+  const usableScale = getUsableScale(anchors, scale);
+  const offset = usableScale.toScale(third.price) - baseScaleAt(first, second, third.logicalIndex, usableScale);
+  return [first, second, shiftAnchor(first, first.logicalIndex, offset, usableScale)];
 };
 
 /**
@@ -67,8 +74,9 @@ export const dragParallelChannelHandle = (
   startAnchors: ChartDrawingAnchor[],
   target: DrawingDragMode,
   pointer: ChartDrawingAnchor,
-  scale: ChannelScale
+  channelScale: ChannelScale
 ): ChartDrawingAnchor[] => {
+  const scale = getUsableScale([...startAnchors, pointer], channelScale);
   const [first, second, third] = normalizeParallelChannelAnchors(startAnchors, scale);
   if (!first || !second || !third) return startAnchors;
 

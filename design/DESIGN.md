@@ -2860,8 +2860,8 @@ charts reads the same rows in the same places.
 
 **Three rows, each led by an 18px icon.** Price range, percent change and change in ticks
 (`−195.60 (−48.20%), −19,560`); bars, the calendar span and the on-screen length
-(`232 bars (337d), distance: 540 px`); the on-screen angle (`-25.7°`). Row 1 writes its minus
-as U+2212, rows 2 and 3 as a hyphen, as TradingView does. A row whose stats are all off is left
+(`232 bars (337d), distance: 540 px`); the on-screen angle (`-25.7º`, TradingView's U+00BA).
+Row 1 writes its minus as U+2212, rows 2 and 3 as a hyphen, as TradingView does. A row whose stats are all off is left
 out, and at zero length the span and the angle go too. Distance and angle are screen
 quantities, so they change with zoom.
 

@@ -5,13 +5,14 @@ import {
   computeRegressionTrend,
   snapRegressionTrendLogicalIndex,
 } from '../features/chart/lib/drawing-analytics.ts';
+import { getDrawingRenderedSegments } from '../features/chart/lib/drawing-geometry.ts';
 import { buildDrawingStatsRows, getDrawingStatsCardLayout } from '../features/chart/lib/drawing-stats.ts';
 import {
   dragParallelChannelHandle,
   normalizeParallelChannelAnchors,
   type ChannelScale,
 } from '../features/chart/lib/parallel-channel.ts';
-import type { DrawingStatsState } from '../features/chart/types/drawings.ts';
+import type { ChartDrawing, DrawingStatsState } from '../features/chart/types/drawings.ts';
 import type { Candle } from '../features/chart/types/market.ts';
 
 /**
@@ -88,11 +89,12 @@ test('regression trend holds anchors to the loaded bars and needs two of them', 
   assert.equal(flat.deviation, 0);
 });
 
-test('regression trend anchors snap to the centre of the bar under them, inside the loaded bars', () => {
-  assert.equal(snapRegressionTrendLogicalIndex(12.93, 50), 12.5);
-  assert.equal(snapRegressionTrendLogicalIndex(12, 50), 12.5);
-  assert.equal(snapRegressionTrendLogicalIndex(71.2, 50), 49.5);
-  assert.equal(snapRegressionTrendLogicalIndex(-3, 50), 0.5);
+test('regression trend anchors snap to the bar under them and never past the last one', () => {
+  assert.equal(snapRegressionTrendLogicalIndex(12.93, 50), 12);
+  assert.equal(snapRegressionTrendLogicalIndex(12, 50), 12);
+  assert.equal(snapRegressionTrendLogicalIndex(71.2, 50), 49);
+  // Older than the loaded history is still a real bar; it is not pulled onto the first one.
+  assert.equal(snapRegressionTrendLogicalIndex(-3.4, 50), -4);
 });
 
 const linear: ChannelScale = { toScale: (price) => price, fromScale: (value) => value };
@@ -162,6 +164,47 @@ test('parallel channel rail midpoints move one rail through the pointer', () => 
   close(baseThird!.price, 370);
 });
 
+test('parallel channel falls back to price space rather than write NaN on a log scale', () => {
+  const belowZero = [
+    { logicalIndex: 100, price: 2 },
+    { logicalIndex: 200, price: 5 },
+    { logicalIndex: 100, price: -1 },
+  ];
+  for (const target of ['start', 'end', 'third', 'channel-upper-end', 'channel-upper-mid', 'channel-base-mid'] as const) {
+    const anchors = dragParallelChannelHandle(belowZero, target, { logicalIndex: 150, price: 4 }, logarithmic);
+    assert.ok(anchors.every((anchor) => Number.isFinite(anchor.price)), target);
+  }
+});
+
+const channelDrawing = (extend: ChartDrawing['extend']) =>
+  ({ kind: 'parallel-channel', extend, showMidline: true }) as ChartDrawing;
+const pane = { left: 0, top: 0, width: 1000, height: 500 };
+
+test('an extended parallel channel runs every rail to the pane edge on its own', () => {
+  // A rising base that leaves through the top at x=700 while the offset rail below carries on.
+  const points = [
+    { x: 400, y: 300 },
+    { x: 500, y: 200 },
+    { x: 400, y: 380 },
+  ];
+  const [base, upper, midline] = getDrawingRenderedSegments(channelDrawing('right'), points, pane);
+  assert.deepEqual(base!.start, { x: 400, y: 300 });
+  assert.equal(base!.end.x, 1000);
+  assert.deepEqual(upper!.end, { x: 1000, y: -220 });
+  assert.equal(midline!.end.x, 1000);
+  assert.equal(midline!.midline, true);
+
+  const [leftBase, leftUpper] = getDrawingRenderedSegments(channelDrawing('left'), points, pane);
+  assert.deepEqual(leftBase!.start, { x: 0, y: 700 });
+  assert.deepEqual(leftUpper!.start, { x: 0, y: 780 });
+  assert.deepEqual(leftUpper!.end, { x: 500, y: 280 });
+
+  // Unextended, both rails end at the anchors' times: a parallelogram with vertical ends.
+  const [plainBase, plainUpper] = getDrawingRenderedSegments(channelDrawing('none'), points, pane);
+  assert.equal(plainBase!.start.x, plainUpper!.start.x);
+  assert.equal(plainBase!.end.x, plainUpper!.end.x);
+});
+
 test('parallel channel keeps its offset in scale space on a log scale', () => {
   const pointer = { logicalIndex: 190, price: 800 };
   const [first, , third] = dragParallelChannelHandle(channel, 'start', pointer, logarithmic);
@@ -195,22 +238,23 @@ const rowsFor = (overrides: Partial<Parameters<typeof buildDrawingStatsRows>[0]>
     end: { x: 1183, y: 284.81 },
     priceTick: 0.01,
     formatPrice: format,
+    locale: 'en-US',
     ...overrides,
   }).map((row) => row.text);
 
 test('info line stats read like TradingView for a rising line', () => {
-  assert.deepEqual(rowsFor({}), ['40.00 (10.00%), 4,000', '60 bars (89d), distance: 387 px', '21.57°']);
+  assert.deepEqual(rowsFor({}), ['40.00 (10.00%), 4,000', '60 bars (89d), distance: 387 px', '21.57º']);
 });
 
 test('info line stats read like TradingView for falling and leftward lines', () => {
   assert.deepEqual(rowsFor({ firstPrice: 440, secondPrice: 400, start: { x: 823, y: 284.81 }, end: { x: 1183, y: 427.15 } }), [
     '−40.00 (−9.09%), −4,000',
     '60 bars (89d), distance: 387 px',
-    '-21.57°',
+    '-21.57º',
   ]);
   assert.deepEqual(
     rowsFor({ firstBar: 260, secondBar: 200, spanMs: -89 * DAY, start: { x: 1183, y: 427.15 }, end: { x: 823, y: 284.81 } }),
-    ['40.00 (10.00%), 4,000', '-60 bars (-89d), distance: 387 px', '158.43°']
+    ['40.00 (10.00%), 4,000', '-60 bars (-89d), distance: 387 px', '158.43º']
   );
 });
 
@@ -225,8 +269,13 @@ test('info line stats match the AVGO recording', () => {
       start: { x: 645.7, y: 245.5 },
       end: { x: 1132, y: 479.6 },
     }),
-    ['−195.60 (−48.20%), −19,560', '232 bars (337d), distance: 540 px', '-25.71°']
+    ['−195.60 (−48.20%), −19,560', '232 bars (337d), distance: 540 px', '-25.71º']
   );
+});
+
+test('a flat info line drawn leftward reads 180, as TradingView does', () => {
+  const [, , angle] = rowsFor({ secondPrice: 400, secondBar: 199, spanMs: -DAY, start: { x: 724, y: 600 }, end: { x: 718, y: 600 } });
+  assert.equal(angle, '180º');
 });
 
 test('info line stats drop the span and the angle at zero length', () => {
@@ -259,6 +308,9 @@ test('stats card is sized and placed like TradingView', () => {
   // Falling to the right, the card goes above: floor(355.98 - 12 - 94) = 249.
   const falling = getDrawingStatsCardLayout([180, 176.2, 40], { x: 823, y: 284.81 }, { x: 1183, y: 427.15 }, 'center', bounds);
   assert.equal(falling?.y, 249);
+  // Its leftward card measured 190.541 + 54 and was drawn 245.54 wide: rounding decides, not flooring.
+  const leftward = getDrawingStatsCardLayout([190.541], { x: 1183, y: 427.15 }, { x: 823, y: 284.81 }, 'center', bounds);
+  close(leftward!.width, 245.541);
   const twoRows = getDrawingStatsCardLayout([120, 100], { x: 10, y: 10 }, { x: 10, y: 10 }, 'center', bounds);
   assert.equal(twoRows?.height, 68);
   assert.equal(twoRows?.width, 174);

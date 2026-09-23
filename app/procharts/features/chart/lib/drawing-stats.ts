@@ -7,12 +7,13 @@ import type { ThemeName } from '@/features/chart/types/rendering';
  *
  *   −195.60 (−48.20%), −19,560           price range, percent change, change in ticks
  *   232 bars (337d), distance: 540 px    bars range, date/time range, distance
- *   -25.7°                               angle
+ *   -25.7º                               angle
  *
  * Distance and angle are screen quantities (CSS px, and degrees with up positive), so they change
  * with zoom exactly as TradingView's do. Row 1 prints negatives with U+2212, rows 2 and 3 with an
- * ASCII hyphen, as TradingView does. A row whose stats are all off is left out, and at zero
- * length the angle row goes too.
+ * ASCII hyphen, and the angle ends in TradingView's U+00BA. A row whose stats are all off is left
+ * out, and at zero length the angle row goes too. Numbers follow `locale` (the browser's when
+ * unset), the same way the pane formats its prices.
  *
  * Pure: the painter and the workspace hit test build the same card from it.
  */
@@ -36,13 +37,12 @@ export interface DrawingStatsInput {
   priceTick: number;
   /** Formats a non-negative price magnitude with the pane's precision. */
   formatPrice: (value: number) => string;
+  locale?: string;
 }
 
 const UNICODE_MINUS = '−';
 const DAY_MS = 86_400_000;
-const groupThousands = (value: number) => value.toLocaleString('en-US');
-
-const formatSpan = (spanMs: number, spanInDays: boolean) => {
+const formatSpan = (spanMs: number, spanInDays: boolean, groupThousands: (value: number) => string) => {
   const sign = spanMs < 0 ? '-' : '';
   const magnitude = Math.abs(spanMs);
   if (spanInDays) {
@@ -76,13 +76,17 @@ export const buildDrawingStatsRows = ({
   end,
   priceTick,
   formatPrice,
+  locale,
 }: DrawingStatsInput): DrawingStatsRow[] => {
   const rows: DrawingStatsRow[] = [];
+  const groupThousands = (value: number) => value.toLocaleString(locale);
+  const formatPercent = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const formatAngle = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, useGrouping: false });
 
   const priceDelta = secondPrice - firstPrice;
   const priceSign = priceDelta < 0 ? UNICODE_MINUS : '';
   const percent = firstPrice !== 0 ? (Math.abs(priceDelta) / Math.abs(firstPrice)) * 100 : 0;
-  const percentText = `${priceSign}${percent.toFixed(2)}%`;
+  const percentText = `${priceSign}${formatPercent.format(percent)}%`;
   const ticks = priceTick > 0 ? Math.round(Math.abs(priceDelta) / priceTick) : 0;
   const priceHead = stats.priceRange ? `${priceSign}${formatPrice(Math.abs(priceDelta))}` : '';
   const priceBody = stats.percentChange ? (priceHead ? `${priceHead} (${percentText})` : percentText) : priceHead;
@@ -92,7 +96,7 @@ export const buildDrawingStatsRows = ({
   if (priceRow) rows.push({ icon: 'price-range', text: priceRow });
 
   const bars = secondBar - firstBar;
-  const span = stats.dateTimeRange ? formatSpan(spanMs, spanInDays) : '';
+  const span = stats.dateTimeRange ? formatSpan(spanMs, spanInDays, groupThousands) : '';
   const dx = end.x - start.x;
   const dy = end.y - start.y;
   const distance = Math.round(Math.hypot(dx, dy));
@@ -104,9 +108,10 @@ export const buildDrawingStatsRows = ({
   if (barsRow) rows.push({ icon: 'bars-range', text: barsRow });
 
   if (stats.angle && distance > 0) {
-    // Screen y grows downward, so a line rising on screen has a positive angle.
-    const degrees = (Math.atan2(-dy, dx) * 180) / Math.PI;
-    rows.push({ icon: 'angle', text: `${Math.round(degrees * 100) / 100}°` });
+    // Screen y grows downward, so a line rising on screen has a positive angle. A flat line
+    // drawn leftward is 180, not -180: TradingView's range is (-180, 180].
+    const degrees = (Math.atan2(dy === 0 ? 0 : -dy, dx) * 180) / Math.PI;
+    rows.push({ icon: 'angle', text: `${formatAngle.format(Math.round(degrees * 100) / 100)}\u00ba` });
   }
 
   return rows;
@@ -150,8 +155,8 @@ export const getDrawingStatsCardLayout = (
   if (textWidths.length === 0) return null;
 
   let width = Math.max(...textWidths) + CARD_PADDING + DRAWING_STATS_CARD_ICON_SIZE + CARD_ICON_GAP + CARD_PADDING;
-  // TradingView keeps the card an even number of pixels wide.
-  if (Math.floor(width) % 2 === 1) width += 1;
+  // TradingView keeps the card an even number of pixels wide, rounding to decide.
+  if (Math.round(width) % 2 !== 0) width += 1;
   const height =
     textWidths.length * CARD_ROW_HEIGHT + (textWidths.length - 1) * CARD_ROW_GAP + CARD_PADDING * 2;
   const midX = (start.x + end.x) / 2;

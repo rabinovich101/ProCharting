@@ -254,6 +254,11 @@ export function SelectedDrawingToolbar({
   const toolbarColorValue = toolbarColorTargetsText ? drawing.textColor : drawing.color;
   const patchToolbarColor = (value: string) =>
     patchSelectedDrawing(toolbarColorTargetsText ? { textColor: value } : { color: value });
+  // TradingView's Center placement belongs to the trend-line stats card; the older stats box the
+  // other tools draw has no centre rule, so they are not offered it.
+  const statsPositionOptions = DRAWING_STATS_POSITION_OPTIONS.filter(
+    (option) => option.value !== 'center' || drawing.kind === 'info-line' || drawing.kind === 'trend-line'
+  );
   const drawingCoordinatePoints = drawing.anchors.map((anchor) => ({
     ...anchor,
     logicalIndex: getCurrentAnchorLogicalIndex(paneIndex, anchor),
@@ -746,7 +751,7 @@ export function SelectedDrawingToolbar({
                     })
                   }
                 >
-                  {DRAWING_STATS_POSITION_OPTIONS.map((option) => (
+                  {statsPositionOptions.map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}
                     </option>
@@ -863,14 +868,17 @@ export function SelectedDrawingToolbar({
         <div className="drawing-settings-tab-panel">
           {drawingCoordinatePoints.map((point, index) => (
             <div key={index} className="drawing-settings-coordinate-row">
-              <span>#{index + 1} (price, bar)</span>
-              <input
-                type="number"
-                aria-label={`Point ${index + 1} price`}
-                value={Number(point.price.toFixed(2))}
-                step="0.01"
-                onChange={(event) => updateSelectedDrawingAnchor(index, { price: Number(event.target.value) })}
-              />
+              {/* A regression trend's prices come from its fit, so only its bars are editable. */}
+              <span>#{index + 1} {drawing.kind === 'regression-trend' ? '(bar)' : '(price, bar)'}</span>
+              {drawing.kind !== 'regression-trend' && (
+                <input
+                  type="number"
+                  aria-label={`Point ${index + 1} price`}
+                  value={Number(point.price.toFixed(2))}
+                  step="0.01"
+                  onChange={(event) => updateSelectedDrawingAnchor(index, { price: Number(event.target.value) })}
+                />
+              )}
               <input
                 type="number"
                 aria-label={`Point ${index + 1} bar`}
@@ -1327,7 +1335,7 @@ export function SelectedDrawingToolbar({
                   patchSelectedDrawing({ stats: { ...drawing.stats, position: event.target.value as DrawingStatsPosition } })
                 }
               >
-                {DRAWING_STATS_POSITION_OPTIONS.map((option) => (
+                {statsPositionOptions.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>

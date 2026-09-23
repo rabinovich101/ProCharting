@@ -1975,8 +1975,10 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     }
   };
   // While a regression trend is being placed TradingView shows no channel yet: a grey guide down
-  // the pane at each bar, a grey segment between the two points, and the two handles.
-  const drawRegressionTrendPlacement = (points: Array<{ x: number; y: number }>) => {
+  // the pane at each bar, a grey segment between the two points, and the two handles. The anchors
+  // are bar indices, so each point moves to its bar's centre.
+  const drawRegressionTrendPlacement = (anchorPoints: Array<{ x: number; y: number }>) => {
+    const points = anchorPoints.map((point) => ({ x: point.x + candleSpacing / 2, y: point.y }));
     ctx.save();
     ctx.strokeStyle = palette.text;
     ctx.lineWidth = 1;

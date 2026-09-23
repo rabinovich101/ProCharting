@@ -11848,41 +11848,113 @@ the recording exactly on AVGO daily closes: 30 Apr '25 → 23 Mar '26 gives 255.
 R 0.738989956…
 
 ## Parallel channel
-- [ ] Width is a vertical offset in scale space; both rails end at the two anchor times
+- [x] Width is a vertical offset in scale space; both rails end at the two anchor times
       (a parallelogram with vertical ends, not a perpendicular strip)
-- [ ] Third point is stored at the first point's time (TradingView `_correctLastPoint`)
-- [ ] Six handles: four corner circles, two rounded-square rail midpoints
-- [ ] Drag rules: a corner moves its side's pair and keeps the width; a rail midpoint moves
+- [x] Third point is stored at the first point's time (TradingView `_correctLastPoint`)
+- [x] Six handles: four corner circles, two rounded-square rail midpoints
+- [x] Drag rules: a corner moves its side's pair and keeps the width; a rail midpoint moves
       only that rail so it passes through the pointer; the base midpoint moves the base only
-- [ ] `ns-resize` cursor over the rail midpoints
-- [ ] Dashed 1px midline on by default for new channels, full line colour
-- [ ] Default width 1px (the recording's toolbar reads 1px)
-- [ ] Four price-axis labels when selected, one per corner
-- [ ] Placement preview: bare line after click 1, four corners and no midpoints after click 2
-- [ ] Retire the paint-only middle point on channels
+- [x] `ns-resize` cursor over the rail midpoints
+- [x] Dashed 1px midline on by default for new channels, full line colour
+- [x] Default width stays TradingView's factory 2px (the recording's 1px is that user's
+      remembered style, not the default)
+- [x] Four price-axis labels when selected, one per corner
+- [x] Placement preview: bare line after click 1, four corners and no midpoints after click 2
+- [x] Retire the paint-only middle point on channels
 
 ## Info line
-- [ ] Three-row label: `Δ (Δ%), ticks` / `N bars (span), distance: P px` / `θ°`, screen-space
+- [x] Three-row label: `Δ (Δ%), ticks` / `N bars (span), distance: P px` / `θ°`, screen-space
       distance and angle, U+2212 in row 1, two rows at zero length
-- [ ] TradingView card: 12px text, 18px icons, 12px padding, 8px row gap, 4px radius, grey
+- [x] TradingView card: 12px text, 18px icons, 12px padding, 8px row gap, 4px radius, grey
       90% background, no border; anchored at the segment midpoint +12px, above when the line
       falls to the right
-- [ ] Live label during placement, handle only at the first point
-- [ ] Card colours promoted through the design system (gallery page, DESIGN.md, tokens,
+- [x] Live label during placement, handle only at the first point
+- [x] Card colours promoted through the design system (gallery page, DESIGN.md, tokens,
       parity test)
 
 ## Regression trend
-- [ ] Two time anchors; least squares over closes of the inclusive bar range, bands at
+- [x] Two time anchors; least squares over closes of the inclusive bar range, bands at
       ±2 sample standard deviations of the residuals, Pearson's R = |r|
-- [ ] Anchors snap to bar centres and clamp to the loaded bars; stored prices follow the fit
-- [ ] Blue 2px up/down lines, red dashed 1px base, blue upper fill and red lower fill at 30%
-- [ ] Pearson's R printed unrounded, centred under the start of the lower line, always shown
-- [ ] Handles on the base-line ends, small rings on the upper-line ends
-- [ ] Placement preview: grey guides at both bars and a grey segment, no channel
-- [ ] Price pane only; hit test, line probe and axis labels read the computed model
-- [ ] Old three-anchor drawings keep their first two anchors
+- [x] Anchors are stored as whole bars (time = the bar's open), never past the last bar;
+      stored prices follow the fit
+- [x] Blue 2px up/down lines, red dashed 1px base, blue upper fill and red lower fill at 30%
+- [x] Pearson's R printed unrounded, centred under the start of the lower line, always shown
+- [x] Handles on the base-line ends, small rings on the upper-line ends
+- [x] Placement preview: grey guides at both bars and a grey segment, no channel
+- [x] Price pane only; hit test, line probe and axis labels read the computed model
+- [x] Old three-anchor drawings keep their first two anchors
 
 ## Verification and docs
-- [ ] Unit tests for the regression math, channel drag rules and info-line label
-- [ ] Browser check on AVGO 1D against the recording frames, both themes
-- [ ] ARCHITECTURE.md, verify-procharting drawings feature file, memory note
+- [x] Unit tests for the regression math, channel drag rules and info-line label
+- [x] Browser check on AVGO 1D against the recording frames, both themes
+- [x] ARCHITECTURE.md, verify-procharting drawings feature file, memory note
+
+## Review
+
+**What changed.** The parallel channel's width is now a vertical offset in price-scale space,
+so its rails end at the anchor times, and it has TradingView's six handles and drag rules. The
+info line (and a trend line with stats on) draws TradingView's three-row card. The regression
+trend is a least-squares fit of the closes between two bars instead of a hand-placed channel.
+New modules: `lib/parallel-channel.ts`, `lib/drawing-stats.ts`; the regression math is in
+`lib/drawing-analytics.ts`.
+
+**How it was established.** Five read-only agents built the spec:
+- One agent per recording (10–25 fps frames, pixel measurements).
+- A live TradingView probe. Anonymous drawing is gated, so the exact defaults were read from the
+  site's own `createProperties().state()`, and the regression formula was checked on its
+  charting-library demo.
+- A code map of the old implementation.
+
+The formula reproduces the recording on AVGO closes: 255.13 → 373.63 and R 0.738989956681922
+(TradingView prints …6819221; only the last float digit differs, from summation order).
+
+**Proof.**
+- `test:drawing-tv-parity`: 18 unit tests on TradingView's own numbers.
+- `tests/e2e/drawing-tv-parity.spec.ts`: 3 tests with real pointer input. They fail on the
+  previous code and pass now.
+- 34 drawing-related e2e tests pass: persistence, thickness, timeframe anchors, fib extension,
+  undo/redo and the new spec.
+- `test:design-token-parity`, `test:line-probe`, `test:drawing-storage` and `tsc` pass.
+- Browser (Playwright, port 3300, AVGO 1D through a stub that proxies prod candles):
+  - Placement stages match the recording.
+  - Each channel drag rule holds to within pixel rounding.
+  - The info card reads `−195.60 (−48.20%), −19,560 / 232 bars (337d)` at the recording's anchors.
+  - Both themes render.
+
+**Adversarial review** (4 lenses, a skeptic per lens) confirmed 16 distinct findings and
+refuted 2. 15 were fixed and one was deferred (below). The fixed ones:
+- A regression drag clamped and re-timed the end that was not dragged.
+- A pending regression point was misread after backfill.
+- Bar-centre times on the last intraday bar drifted onto new bars. Anchors are now stored as
+  whole bars.
+- An extended channel's other rail stopped where the base left the pane.
+- A flat leftward angle read -180.
+- Old info lines kept the `right` position.
+- The card-width rounding.
+- `º`.
+- Mixed number locales.
+- `center` was offered to tools that ignore it.
+- Old regressions on indicator panes.
+- Duplicate and Coordinates edits skipped the fit.
+- Two clicks on one bar.
+- Channel Coordinates edits.
+- NaN on a log scale.
+
+The browser re-check after the fixes: a regression whose start is older than the loaded history
+keeps that start when its end is dragged.
+
+**Left for follow-up** (global to every drawing tool, seen in the recordings, not changed here):
+- Info-line and trend-line points are not snapped to bar centres, unlike TradingView, so the
+  card's px distance and angle can disagree with its bar count on very short lines. This was the
+  one deferred review finding.
+- Handle radius 5.5/stroke 2 against our 4.5/1.6, the hover halo, thin rings on hovering an
+  unselected drawing.
+- Hiding the dragged handle and the floating toolbar during a drag.
+- The selected-line width bump.
+- Time-axis labels and axis bands for selected drawings.
+- The toolbar button set per tool.
+- A regression Inputs tab (deviation, source).
+- The parallel channel fill uses a white tint, which reads paler than TradingView's 20% fill in
+  the dark theme.
+- The `SessionVolumeProfile` unused-import lint error predates this work.
+

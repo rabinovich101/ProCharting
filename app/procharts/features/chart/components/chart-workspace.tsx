@@ -1785,6 +1785,20 @@ const sanitizeDrawingStats = (stats: unknown): DrawingStatsState => {
     position: isDrawingStatsPosition(candidate.position) ? candidate.position : defaults.position,
   };
 };
+// Info lines last saved before TradingView's stats card shipped carry the old default position,
+// 'right', which would now put the card over the line; they take TradingView's 'center'. A
+// position chosen after that date is kept.
+const INFO_LINE_CENTER_STATS_SINCE = Date.UTC(2026, 8, 24);
+const migrateInfoLineStatsPosition = (
+  kind: DrawingToolId,
+  stats: DrawingStatsState,
+  updatedAt: number | undefined
+): DrawingStatsState =>
+  kind === 'info-line' &&
+  stats.position === 'right' &&
+  !(Number.isFinite(updatedAt) && updatedAt! >= INFO_LINE_CENTER_STATS_SINCE)
+    ? { ...stats, position: 'center' }
+    : stats;
 const DRAWING_STATS_SELECT_KEYS: Array<Exclude<DrawingStatsSelectValue, 'hidden' | 'all'>> = [
   'priceRange',
   'percentChange',
@@ -1884,7 +1898,12 @@ const sanitizeSavedDrawings = (drawings: unknown, paneCount: number): ChartDrawi
         kind: drawing.kind,
         paneIndex: drawing.paneIndex,
         symbol: typeof drawing.symbol === 'string' ? drawing.symbol : '',
-        ...(typeof drawing.indicatorId === 'string' && drawing.indicatorId.length > 0
+        // A candle-reading tool saved on an indicator pane before it was restricted to the price
+        // pane (the regression trend) moves there, instead of fitting prices onto the
+        // indicator's scale.
+        ...(typeof drawing.indicatorId === 'string' &&
+        drawing.indicatorId.length > 0 &&
+        !PRICE_PANE_ONLY_DRAWING_TOOLS.has(drawing.kind)
           ? { indicatorId: drawing.indicatorId }
           : {}),
         anchors,
@@ -1927,7 +1946,7 @@ const sanitizeSavedDrawings = (drawings: unknown, paneCount: number): ChartDrawi
         fibShowPriceLabels: drawing.fibShowPriceLabels !== false,
         fibBackground: drawing.fibBackground !== false,
         fibReverse: drawing.fibReverse === true,
-        stats: sanitizeDrawingStats(drawing.stats),
+        stats: migrateInfoLineStatsPosition(drawing.kind, sanitizeDrawingStats(drawing.stats), drawing.updatedAt),
         timeframeVisibility: sanitizeDrawingTimeframeVisibility(drawing.timeframeVisibility),
         alertEnabled: drawing.alertEnabled === true,
         alertCondition: isDrawingAlertCondition(drawing.alertCondition) ? drawing.alertCondition : 'crossing',
@@ -10286,24 +10305,46 @@ function ChartWorkspaceContent() {
       fromScale: (value) => scaleValueToPrice(value, mode, bounds.priceScaleBase),
     };
   };
-  // TradingView stores a regression trend by bar: both anchors snap to their bar's centre and are
-  // held to the loaded bars, and they take the fitted prices so the Coordinates tab and the axis
-  // name the line's own values. The painter still recomputes the fit on every frame.
-  const fitRegressionTrendAnchors = (paneIndex: number, anchors: ChartDrawingAnchor[]) => {
+  // TradingView stores a regression trend by bar. The anchors that moved snap to the bar under
+  // them, and every anchor takes the fitted price at its end so the Coordinates tab and the axis
+  // name the line's own values; the painter still refits on every frame. An anchor that did not
+  // move keeps its stored time, even outside the loaded bars. Returns null when both ends land on
+  // one bar, which leaves nothing to fit.
+  const fitRegressionTrendAnchors = (
+    paneIndex: number,
+    anchors: ChartDrawingAnchor[],
+    { moved, keepSpan = false }: { moved?: number; keepSpan?: boolean } = {}
+  ): ChartDrawingAnchor[] | null => {
     const candles = paneStatesRef.current[paneIndex]?.candles ?? [];
     if (candles.length === 0) return anchors;
 
-    const snapped = anchors.map((anchor) => ({
-      logicalIndex: snapRegressionTrendLogicalIndex(anchor.logicalIndex, candles.length),
-      price: anchor.price,
-    }));
-    const [first, second] = snapped;
-    const regression = first && second ? computeRegressionTrend(candles, first.logicalIndex, second.logicalIndex) : null;
-    const firstIsStart = !first || !second || first.logicalIndex <= second.logicalIndex;
-    return snapped.map((anchor, index) => {
-      const atStart = (index === 0) === firstIsStart;
+    const isMoved = (position: number) => moved === undefined || moved === position;
+    // Read through each anchor's time: a pending point placed before older history loaded still
+    // names the bar that was clicked.
+    let bars = anchors.map((anchor, position) => {
+      const index = getCurrentAnchorLogicalIndex(paneIndex, anchor);
+      if (!isMoved(position)) return index;
+      return keepSpan ? Math.floor(index) : snapRegressionTrendLogicalIndex(index, candles.length);
+    });
+    if (keepSpan) {
+      // A body drag keeps its span: past the last bar it stops instead of squeezing one end.
+      const overshoot = Math.max(...bars) - (candles.length - 1);
+      if (overshoot > 0) bars = bars.map((bar) => bar - overshoot);
+    }
+    const [first, second] = bars;
+    if (first !== undefined && second !== undefined && Math.floor(first) === Math.floor(second)) return null;
+
+    const regression =
+      first !== undefined && second !== undefined ? computeRegressionTrend(candles, first, second) : null;
+    const firstIsStart = first === undefined || second === undefined || first <= second;
+    return anchors.map((anchor, position) => {
+      const atStart = (position === 0) === firstIsStart;
       const price = regression ? (atStart ? regression.startPrice : regression.endPrice) : anchor.price;
-      return attachAnchorTime(paneIndex, { ...anchor, price });
+      // An anchor that did not move is only rebased onto this timeframe's index, which maps
+      // back to the same time wherever the caller re-attaches it.
+      return isMoved(position)
+        ? attachAnchorTime(paneIndex, { logicalIndex: bars[position]!, price })
+        : { ...anchor, logicalIndex: bars[position]!, price };
     });
   };
 
@@ -11630,6 +11671,15 @@ function ChartWorkspaceContent() {
       anchors[anchorIndex] = Number.isFinite(updates.logicalIndex)
         ? attachAnchorTime(drawing.paneIndex, nextAnchor)
         : nextAnchor;
+      // The channel's width point lives at the first point's time (TradingView's restorePoints):
+      // it follows #1's bar and keeps its price, and its own bar cannot be moved away.
+      if (drawing.kind === 'parallel-channel' && Number.isFinite(updates.logicalIndex) && anchors[0] && anchors[2]) {
+        anchors[2] = { ...anchors[2], logicalIndex: anchors[0].logicalIndex, time: anchors[0].time };
+      }
+      if (drawing.kind === 'regression-trend') {
+        const fitted = fitRegressionTrendAnchors(drawing.paneIndex, anchors, { moved: anchorIndex });
+        return fitted ? { ...drawing, anchors: fitted, updatedAt: Date.now() } : drawing;
+      }
       return { ...drawing, anchors, updatedAt: Date.now() };
     });
   };
@@ -11713,15 +11763,20 @@ function ChartWorkspaceContent() {
       : sourcePane?.priceScaleMode ?? DEFAULT_PRICE_SCALE_MODE;
     const priceScaleBase = chartBoundsRefs.current[sourceDrawing.paneIndex]?.priceScaleBase ?? 1;
     const sourceAnchors = getCurrentTimeframeAnchors(sourceDrawing.paneIndex, sourceDrawing.anchors);
+    const shiftedAnchors = sourceAnchors.map((anchor) =>
+      attachAnchorTime(sourceDrawing.paneIndex, {
+        logicalIndex: anchor.logicalIndex + 3,
+        price: translatePriceByScaleDelta(anchor.price, priceOffset, priceScaleMode, priceScaleBase),
+      })
+    );
     const duplicate: ChartDrawing = {
       ...sourceDrawing,
       id: createDrawingId(sourceDrawing.kind),
-      anchors: sourceAnchors.map((anchor) =>
-        attachAnchorTime(sourceDrawing.paneIndex, {
-          logicalIndex: anchor.logicalIndex + 3,
-          price: translatePriceByScaleDelta(anchor.price, priceOffset, priceScaleMode, priceScaleBase),
-        })
-      ),
+      // A regression copy is refitted and kept out of the future like any regression.
+      anchors:
+        sourceDrawing.kind === 'regression-trend'
+          ? (fitRegressionTrendAnchors(sourceDrawing.paneIndex, shiftedAnchors, { keepSpan: true }) ?? shiftedAnchors)
+          : shiftedAnchors,
       locked: false,
       visible: true,
       createdAt: Date.now(),
@@ -12258,7 +12313,7 @@ function ChartWorkspaceContent() {
       } else if (isMultiAnchorDrawingTool(activeDrawingTool)) {
         const requiredAnchorCount = getRequiredDrawingAnchorCount(activeDrawingTool);
         const placedAnchor =
-          activeDrawingTool === 'regression-trend' ? (fitRegressionTrendAnchors(paneIndex, [anchor])[0] ?? anchor) : anchor;
+          activeDrawingTool === 'regression-trend' ? (fitRegressionTrendAnchors(paneIndex, [anchor])?.[0] ?? anchor) : anchor;
         if (
           pendingDrawing?.tool === activeDrawingTool &&
           pendingDrawing.paneIndex === paneIndex &&
@@ -12284,8 +12339,13 @@ function ChartWorkspaceContent() {
               activeDrawingTool === 'parallel-channel'
                 ? normalizeParallelChannelAnchors(nextAnchors, getDrawingChannelScale(paneIndex, surfaceId))
                 : activeDrawingTool === 'regression-trend'
-                  ? fitRegressionTrendAnchors(paneIndex, nextAnchors)
+                  ? fitRegressionTrendAnchors(paneIndex, nextAnchors, { moved: nextAnchors.length - 1 })
                   : nextAnchors;
+            // A regression needs two bars: a second click on the first one's bar is ignored.
+            if (!completedAnchors) {
+              event.preventDefault();
+              return;
+            }
             const completedDrawing = createChartDrawing(paneIndex, activeDrawingTool, completedAnchors, surfaceId);
             if (activeDrawingTool === 'bars-pattern') {
               completedDrawing.patternBars = captureBarsPatternData(pane.candles, nextAnchors);
@@ -12660,7 +12720,7 @@ function ChartWorkspaceContent() {
       const pointerAnchor = getDrawingAnchorAtPoint(paneIndex, x, y, getEffectiveDrawingMagnetMode(event), surfaceId);
       const preview =
         pointerAnchor && activeDrawingTool === 'regression-trend'
-          ? fitRegressionTrendAnchors(paneIndex, [pointerAnchor])[0]
+          ? fitRegressionTrendAnchors(paneIndex, [pointerAnchor])?.[0]
           : pointerAnchor;
       if (preview) {
         setPendingDrawing((current) => (current ? { ...current, preview } : current));
@@ -12737,7 +12797,15 @@ function ChartWorkspaceContent() {
           }
 
           if (drawing.kind === 'regression-trend') {
-            nextAnchors = fitRegressionTrendAnchors(paneIndex, nextAnchors);
+            const draggedAnchorIndex = getDrawingAnchorIndexForHitTarget(drawingDrag.mode);
+            const fitted = fitRegressionTrendAnchors(
+              paneIndex,
+              nextAnchors,
+              drawingDrag.mode === 'body' ? { keepSpan: true } : { moved: draggedAnchorIndex ?? undefined }
+            );
+            // Dragging one end onto the other's bar is refused; the drawing stays where it was.
+            if (!fitted) return drawing;
+            nextAnchors = fitted;
           }
 
           return {

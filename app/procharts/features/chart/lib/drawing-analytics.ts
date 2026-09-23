@@ -259,11 +259,14 @@ export const computeRegressionTrend = (
   };
 };
 /**
- * Where a regression trend anchor lands: the centre of the bar under it, held to the loaded bars.
- * TradingView stores the tool by bar, and a point past the last bar clamps to the last bar.
+ * The bar a regression trend anchor stands for: the bar under it, never one past the last loaded
+ * bar (TradingView stores the tool by bar and clamps a point in the future to the last bar).
+ * It is stored as the bar's own index, so its time is the bar's open: a bar-centre time can lie
+ * past the next intraday bar's open across a session gap, and that bar would take the anchor
+ * over. Bars older than the loaded history are left as they are.
  */
 export const snapRegressionTrendLogicalIndex = (logicalIndex: number, candleCount: number) =>
-  clamp(Math.floor(logicalIndex), 0, Math.max(0, candleCount - 1)) + 0.5;
+  Math.min(Math.floor(logicalIndex), Math.max(0, candleCount - 1));
 interface VolumeProfileRow {
   priceLow: number;
   priceHigh: number;

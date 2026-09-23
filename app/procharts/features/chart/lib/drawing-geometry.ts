@@ -640,34 +640,39 @@ export const getDrawingRenderedSegments = (
   // in-progress channel visible instead of blanking the preview.
   if (!third) return [{ start, end: second }];
 
-  // The offset comes from the raw anchors, before any extension, and is vertical: both rails
-  // end at the base anchors' times. Both lines are then extended by the same amount or the
-  // channel stops looking parallel at the pane edges.
-  const offset = { x: 0, y: getParallelChannelOffsetY(start, second, third) };
-  const baseStart =
-    drawing.extend === 'left' || drawing.extend === 'both'
-      ? getRayBoundaryPoint(second, start, chartArea)
-      : start;
-  const baseEnd =
-    drawing.extend === 'right' || drawing.extend === 'both'
-      ? getRayBoundaryPoint(start, second, chartArea)
-      : second;
-  const upperStart = { x: baseStart.x + offset.x, y: baseStart.y + offset.y };
-  const upperEnd = { x: baseEnd.x + offset.x, y: baseEnd.y + offset.y };
+  // The offset comes from the raw anchors and is vertical: both rails end at the base anchors'
+  // times. Each level (base, midline, offset rail) is the base shifted by part of it and is
+  // extended across the pane on its own, as TradingView does: extending the base first and
+  // shifting its ends would stop the other rail where the base left through the top or bottom.
+  const offsetY = getParallelChannelOffsetY(start, second, third);
+  const extendStart = drawing.extend === 'left' || drawing.extend === 'both';
+  const extendEnd = drawing.extend === 'right' || drawing.extend === 'both';
+  const dx = second.x - start.x;
+  const getLevel = (shift: number): DrawingRenderedSegment => {
+    const levelStart = { x: start.x, y: start.y + shift };
+    const levelEnd = { x: second.x, y: second.y + shift };
+    if (Math.abs(dx) < 0.01) {
+      return {
+        start: extendStart ? getRayBoundaryPoint(levelEnd, levelStart, chartArea) : levelStart,
+        end: extendEnd ? getRayBoundaryPoint(levelStart, levelEnd, chartArea) : levelEnd,
+      };
+    }
+    const slope = (second.y - start.y) / dx;
+    // Carries `point` on to the pane edge on the side away from `from`, never back inside it.
+    const toEdge = (point: { x: number; y: number }, from: { x: number; y: number }) => {
+      const x = point.x > from.x ? Math.max(point.x, right) : Math.min(point.x, chartArea.left);
+      return { x, y: point.y + slope * (x - point.x) };
+    };
+    return {
+      start: extendStart ? toEdge(levelStart, levelEnd) : levelStart,
+      end: extendEnd ? toEdge(levelEnd, levelStart) : levelEnd,
+    };
+  };
 
   return [
-    { start: baseStart, end: baseEnd },
-    { start: upperStart, end: upperEnd },
+    getLevel(0),
+    getLevel(offsetY),
     // TradingView's 0.5 level. `muted` keeps it out of the line probe as before.
-    ...(drawing.showMidline
-      ? [
-          {
-            start: { x: (baseStart.x + upperStart.x) / 2, y: (baseStart.y + upperStart.y) / 2 },
-            end: { x: (baseEnd.x + upperEnd.x) / 2, y: (baseEnd.y + upperEnd.y) / 2 },
-            muted: true,
-            midline: true,
-          },
-        ]
-      : []),
+    ...(drawing.showMidline ? [{ ...getLevel(offsetY / 2), muted: true, midline: true }] : []),
   ];
 };
