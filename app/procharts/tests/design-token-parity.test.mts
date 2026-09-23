@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import { DRAWING_STATS_CARD_COLORS } from '../features/chart/lib/drawing-stats.ts';
 import { AXIS_BADGE_HEIGHT } from '../features/chart/lib/painters/axis-badge.ts';
 import { PALETTES } from '../features/chart/lib/palettes.ts';
 import { LAST_PRICE_TEXT_COLOR, PRICE_AXIS_TEXT_INSET, PRICE_SCALE_TEXT_COLORS } from '../features/chart/lib/price-axis.ts';
 
 /**
- * `design/tokens.css` carries seven `--chart-*` tokens the app never reads, because CSS
+ * `design/tokens.css` carries nine `--chart-*` tokens the app never reads, because CSS
  * custom properties cannot reach a canvas — the chart paints from the TypeScript constants
  * below instead. The gallery needs them as CSS to draw the same chrome in HTML, so the two
  * are a deliberate mirror rather than a fork.
@@ -64,6 +65,12 @@ assertColour('chart-axis-ink', 2, PRICE_SCALE_TEXT_COLORS.light, 'PRICE_SCALE_TE
 // Ink on both saturated fills, in both themes — so it is declared once and never overridden.
 assertColour('chart-badge-ink', 1, LAST_PRICE_TEXT_COLOR, 'LAST_PRICE_TEXT_COLOR');
 
+// ---- trend-line / info-line stats card ---------------------------------------------
+assertColour('chart-drawing-stats-bg', 1, DRAWING_STATS_CARD_COLORS.dark.background, 'DRAWING_STATS_CARD_COLORS.dark.background');
+assertColour('chart-drawing-stats-bg', 2, DRAWING_STATS_CARD_COLORS.light.background, 'DRAWING_STATS_CARD_COLORS.light.background');
+assertColour('chart-drawing-stats-ink', 1, DRAWING_STATS_CARD_COLORS.dark.ink, 'DRAWING_STATS_CARD_COLORS.dark.ink');
+assertColour('chart-drawing-stats-ink', 2, DRAWING_STATS_CARD_COLORS.light.ink, 'DRAWING_STATS_CARD_COLORS.light.ink');
+
 // ---- badge geometry ---------------------------------------------------------------
 assert.equal(
   readToken('chart-axis-badge-height'),
@@ -118,5 +125,5 @@ assert.ok(
 );
 
 console.log(
-  `design token parity: 7 canvas-chrome tokens match the app constants; ${bareReferences.length} bare var() references all declared`
+  `design token parity: 9 canvas-chrome tokens match the app constants; ${bareReferences.length} bare var() references all declared`
 );

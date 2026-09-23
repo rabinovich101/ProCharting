@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Drawing stats card — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Drawing stats card</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+    <symbol id="stats-price-range" viewBox="0 0 18 18"><path d="M4 2h10M4 16h10M9 4.5v9M6.5 7 9 4.5 11.5 7M6.5 11 9 13.5 11.5 11" /></symbol>
+    <symbol id="stats-bars-range" viewBox="0 0 18 18"><path d="M1.5 3v12M16.5 3v12M4.5 9h9M7 6.5 4.5 9 7 11.5M11 6.5 13.5 9 11 11.5" /></symbol>
+    <symbol id="stats-angle" viewBox="0 0 18 18"><path d="M15 15H3l7-12M9 15A6 6 0 0 0 6 9.8" /></symbol>
+  </svg>
+
+  <section class="spec-section">
+    <h2>drawing-stats-card — the info line's label, always shown</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-stats-stage">
+          <span class="pc-stats-segment" style="left: 30px; top: 40px; width: 360px; transform: rotate(25.7deg)"></span>
+          <div class="pc-stats-card" style="left: 204px; top: 12px">
+            <div class="pc-stats-row"><svg class="pc-stats-icon"><use href="#stats-price-range" /></svg><span>−195.60 (−48.20%), −19,560</span></div>
+            <div class="pc-stats-row"><svg class="pc-stats-icon"><use href="#stats-bars-range" /></svg><span>232 bars (337d), distance: 540 px</span></div>
+            <div class="pc-stats-row"><svg class="pc-stats-icon"><use href="#stats-angle" /></svg><span>-25.7°</span></div>
+          </div>
+        </div>
+        <span class="spec-tag">falling to the right — the card sits above the midpoint, 12px right of it</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-stats-stage">
+          <span class="pc-stats-segment" style="left: 40px; top: 190px; width: 390px; transform: rotate(-21.57deg)"></span>
+          <div class="pc-stats-card" style="left: 233px; top: 129px">
+            <div class="pc-stats-row"><svg class="pc-stats-icon"><use href="#stats-price-range" /></svg><span>40.00 (10.00%), 4,000</span></div>
+            <div class="pc-stats-row"><svg class="pc-stats-icon"><use href="#stats-bars-range" /></svg><span>60 bars (89d), distance: 387 px</span></div>
+            <div class="pc-stats-row"><svg class="pc-stats-icon"><use href="#stats-angle" /></svg><span>21.57°</span></div>
+          </div>
+        </div>
+        <span class="spec-tag">rising — below the midpoint, so the card never sits on the segment</span>
+      </div>
+
+      <div class="spec-item">
+        <div class="pc-stats-stage" style="height: 120px">
+          <div class="pc-stats-card" style="left: 60px; top: 24px">
+            <div class="pc-stats-row"><svg class="pc-stats-icon"><use href="#stats-price-range" /></svg><span>0.00 (0.00%), 0</span></div>
+            <div class="pc-stats-row"><svg class="pc-stats-icon"><use href="#stats-bars-range" /></svg><span>0 bars, distance: 0 px</span></div>
+          </div>
+        </div>
+        <span class="spec-tag">zero length — the span and the angle row drop out (68px tall)</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      <code>--chart-drawing-stats-bg</code> is TradingView's grey at 90% and
+      <code>--chart-drawing-stats-ink</code> its ink; the candles show through. 12px/400 in the
+      chart's canvas face, 18px icons 12px from the text, 12px padding, 8px between rows,
+      <code>--radius-xs</code>, no border. Width is the widest row plus 54px, rounded up to an even
+      number of pixels. Row 1 writes its minus as U+2212; rows 2 and 3 use a hyphen.
+    </p>
+  </section>
+
+  <section class="spec-section">
+    <h2>regression-pearson-label — Pearson's R, unrounded</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-stats-stage" style="height: 200px">
+          <svg class="pc-pearson-band" width="460" height="200" viewBox="0 0 460 200" aria-hidden="true">
+            <polygon points="90,70 400,10 400,55 90,115" fill="color-mix(in srgb, var(--accent) 30%, transparent)" />
+            <polygon points="90,115 400,55 400,100 90,160" fill="color-mix(in srgb, var(--chart-bear) 30%, transparent)" />
+            <line x1="90" y1="70" x2="400" y2="10" stroke="var(--accent)" stroke-width="2" />
+            <line x1="90" y1="160" x2="400" y2="100" stroke="var(--accent)" stroke-width="2" />
+            <line x1="90" y1="115" x2="400" y2="55" stroke="var(--chart-bear)" stroke-width="1" stroke-dasharray="6 5" />
+          </svg>
+          <span class="pc-pearson-label" style="left: 90px; top: 168px">0.7389899566819221</span>
+        </div>
+        <span class="spec-tag">the drawing's colour, centred on the start bar, baseline 21px below the lower band</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      Printed exactly as the number comes out of the fit, with no rounding, as TradingView prints
+      it. No background: it reads like an axis number sitting on the plot.
+    </p>
+  </section>
+
+  <script src="../preview.js"></script>
+</body>
+</html>
