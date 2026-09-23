@@ -11863,7 +11863,7 @@ R 0.738989956…
 - [x] Retire the paint-only middle point on channels
 
 ## Info line
-- [x] Three-row label: `Δ (Δ%), ticks` / `N bars (span), distance: P px` / `θ°`, screen-space
+- [x] Three-row label: `Δ (Δ%), ticks` / `N bars (span), distance: P px` / `θº`, screen-space
       distance and angle, U+2212 in row 1, two rows at zero length
 - [x] TradingView card: 12px text, 18px icons, 12px padding, 8px row gap, 4px radius, grey
       90% background, no border; anchored at the segment midpoint +12px, above when the line

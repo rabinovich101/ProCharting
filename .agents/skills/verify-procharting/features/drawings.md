@@ -46,9 +46,12 @@ below come from its recordings (AVGO 1D, 2026-09-23) and the defaults its site s
   Wed 30 Apr 2025 to Mon 23 Mar 2026 stores 255.13 and 373.63 and prints R 0.738989956681922
   (TradingView: 0.7389899566819221); an info line from 21 Apr 2025 @405.81 to 24 Mar 2026 @210.21
   reads `−195.60 (−48.20%), −19,560` and `232 bars (337d)`. Distance and angle depend on zoom.
-  A local AVGO chart needs a market-data stub (see the local stock chart notes in the repo's
-  verification history); the unit test `tests/drawing-tv-parity.test.mts` pins the same numbers
-  without it.
+  A local AVGO chart needs candles: `/api/stocks` reads `MARKET_DATA_URL`, so run a small Node
+  server that answers `GET /candles` by proxying `https://procharts.thefiscalwire.com/api/stocks`
+  (pass `symbol`, `interval`, `limit`, `endTime`, `startTime`, add `confirm=true`, return the
+  tuple array with `x-market-data-refresh: fresh`) and point `MARKET_DATA_URL` at it in
+  `app/procharts/.env.local`; remove both afterwards. The unit test
+  `tests/drawing-tv-parity.test.mts` pins the same numbers without it.
 - **Unit:** `rtk pnpm --dir app/procharts run test:drawing-tv-parity`.
 - **Proof:** screenshots of each placement stage and the selected state beside the TradingView
   frames, in both themes (switch the theme through the saved layout and reload, not by
