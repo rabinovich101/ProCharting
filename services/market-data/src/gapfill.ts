@@ -22,7 +22,13 @@ import {
   fetchStockCandlesForPersistence,
   getStockProviderMode,
 } from './upstream/stocks.ts';
-import { dedupeAndSort, filterValidProviderCandles, type Candle, type Venue } from './types.ts';
+import {
+  dedupeAndSort,
+  filterValidProviderCandles,
+  venueAllowsNonPositivePrices,
+  type Candle,
+  type Venue,
+} from './types.ts';
 
 // ---------------------------------------------------------------------------
 // Pure coverage planning (unit-tested without a database)
@@ -411,6 +417,7 @@ export const getLakeCandles = async (
             request.limit,
             fetchTimeoutMs,
             fetchSignal,
+            { allowNonPositivePrices: venueAllowsNonPositivePrices(request.venue) },
           );
           if (result.degraded) degraded = true;
           request.signal?.throwIfAborted();

@@ -4,7 +4,12 @@
 // so this duplication is deliberate and bounded here.
 
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Candle, SourcedCandle } from '../types.ts';
+import {
+  validateCandle,
+  type Candle,
+  type SourcedCandle,
+  type ValidateCandleOptions,
+} from '../types.ts';
 import {
   canonicalPeriodOpen,
   exchangeDayStart,
@@ -1196,8 +1201,13 @@ export const foldSessionCandles = (bars: readonly Candle[], time: number): Candl
   return { time, open, high, low, close, volume };
 };
 
+interface DailyCandleRecovery {
+  candle: Candle | null;
+  degraded: boolean;
+}
+
 /**
- * Rebuilds the forming daily bar Yahoo has not filled in yet.
+ * Rebuilds a missing or invalid forming daily bar from Yahoo's minute candles.
  *
  * Yahoo publishes the running session's daily row as a placeholder: the session-open key
  * is already in `timestamp` while every OHLCV array holds `null` at that index, so
@@ -1229,14 +1239,18 @@ const recoverFormingDailyCandle = async (
   timeoutMs: number,
   now: number,
   signal?: AbortSignal,
-): Promise<Candle | null> => {
+  validationOptions: ValidateCandleOptions = {},
+): Promise<DailyCandleRecovery | null> => {
   const session = readRegularSessionWindow(payload);
   if (!session) return null;
   // Only the session running right now forms a bar, and only when the caller's window
   // actually wants that key -- historical pagination must not pay for this fetch.
   if (now < session.start || now >= session.end) return null;
   if (session.start < startTime || session.start > endTime) return null;
-  if (candles.some((candle) => candle.time === session.start)) return null;
+  // A finite provider row can still have impossible OHLCV. It must not block
+  // recovery before the persistence boundary rejects it.
+  const currentCandle = candles.find((candle) => candle.time === session.start);
+  if (currentCandle && validateCandle(currentCandle, validationOptions) === null) return null;
 
   const url = new URL(`${YAHOO_CHART_BASE}/${encodeURIComponent(symbol)}`);
   url.searchParams.set('period1', String(Math.floor(session.start / 1000)));
@@ -1262,13 +1276,18 @@ const recoverFormingDailyCandle = async (
       symbol,
       '1m',
     ).filter((candle) => candle.time >= session.start && candle.time < session.end);
-    return foldSessionCandles(minutes, session.start);
+    // Dropping one malformed minute would invent a partial session aggregate.
+    if (minutes.some((candle) => validateCandle(candle, validationOptions) !== null)) {
+      return { candle: null, degraded: true };
+    }
+    const candle = foldSessionCandles(minutes, session.start);
+    return { candle, degraded: candle === null && currentCandle !== undefined };
   } catch {
     // Our own bound, a transport failure or a malformed payload all just mean no forming
     // bar, which is the behaviour every caller already handles. A caller that genuinely
     // aborted still gets its abort.
-    if (!deadline.aborted) signal?.throwIfAborted();
-    return null;
+    signal?.throwIfAborted();
+    return { candle: null, degraded: true };
   }
 };
 
@@ -1279,6 +1298,7 @@ const fetchYahooCandles = async (
   endTime: number,
   timeoutMs: number,
   signal?: AbortSignal,
+  validationOptions: ValidateCandleOptions = {},
 ): Promise<StockCandleFetchResult> => {
   signal?.throwIfAborted();
   const yahooInterval =
@@ -1349,9 +1369,9 @@ const fetchYahooCandles = async (
           resolveExchangeTimeZone(firstResult?.meta?.exchangeTimezoneName),
         )
       : candles;
-  // Yahoo leaves the running session's daily row null-filled; recover it from its own
-  // one-minute bars so the chart's newest candle is the day being traded.
-  const formingDaily =
+  // Yahoo can return a null or impossible running-session row. Recover from its
+  // minute candles before downstream validation can leave yesterday as the tail.
+  const dailyRecovery =
     interval === '1d'
       ? await recoverFormingDailyCandle(
           symbol,
@@ -1362,17 +1382,27 @@ const fetchYahooCandles = async (
           timeoutMs,
           now,
           signal,
+          validationOptions,
         )
       : null;
+  const recoveredSessionStart = dailyRecovery
+    ? readRegularSessionWindow(payload)?.start
+    : undefined;
+  const recoveredCandles = dailyRecovery
+    ? [
+        ...canonicalCandles.filter((candle) => candle.time !== recoveredSessionStart),
+        ...(dailyRecovery.candle ? [dailyRecovery.candle] : []),
+      ]
+    : canonicalCandles;
   return {
-    candles: (formingDaily ? [...canonicalCandles, formingDaily] : canonicalCandles)
+    candles: recoveredCandles
       .filter((candle) => candle.time >= startTime && candle.time <= endTime)
       .map((candle) => ({ ...candle, sourceProvider: 'yahoo' })),
     provider: 'yahoo',
     providers: ['yahoo'],
     coverageStart: start,
     coverageEnd: endTime,
-    degraded: false,
+    degraded: dailyRecovery?.degraded ?? false,
   };
 };
 
@@ -1412,6 +1442,7 @@ export const fetchStockCandlesForPersistence = async (
   limit: number,
   timeoutMs: number,
   signal?: AbortSignal,
+  validationOptions: ValidateCandleOptions = {},
 ): Promise<StockCandleFetchResult> => {
   signal?.throwIfAborted();
   const alpacaAvailable = hasAlpacaIntradayAccess(symbol, interval);
@@ -1425,10 +1456,19 @@ export const fetchStockCandlesForPersistence = async (
       limit,
       timeoutMs,
       signal,
+      validationOptions,
     );
   }
 
-  const yahooPromise = fetchYahooCandles(symbol, interval, startTime, endTime, timeoutMs, signal);
+  const yahooPromise = fetchYahooCandles(
+    symbol,
+    interval,
+    startTime,
+    endTime,
+    timeoutMs,
+    signal,
+    validationOptions,
+  );
   const alpacaPromise =
     startTime < now - ALPACA_SIP_DELAY_MS
       ? fetchAlpacaCandles(symbol, interval, startTime, endTime, limit, timeoutMs, signal)
@@ -1495,6 +1535,7 @@ export const fetchStockCandlesWithProvider = async (
   limit: number,
   timeoutMs: number,
   signal?: AbortSignal,
+  validationOptions: ValidateCandleOptions = {},
 ): Promise<StockCandleFetchResult> => {
   signal?.throwIfAborted();
   const safeLimit = Math.max(1, Math.min(10_000, Math.floor(limit)));
@@ -1528,6 +1569,7 @@ export const fetchStockCandlesWithProvider = async (
               endTime,
               timeoutMs,
               signal,
+              validationOptions,
             );
             const merged = mergeStockCandleSources(
               yahooResult.candles,
@@ -1573,6 +1615,7 @@ export const fetchStockCandlesWithProvider = async (
     endTime,
     timeoutMs,
     signal,
+    validationOptions,
   );
   if (yahooResult.candles.length === 0) {
     const yahooCoverage = yahooResult.coverageEnd - yahooResult.coverageStart;
@@ -1600,6 +1643,7 @@ export const fetchStockCandles = async (
   limit: number,
   timeoutMs: number,
   signal?: AbortSignal,
+  validationOptions: ValidateCandleOptions = {},
 ): Promise<Candle[]> =>
   (
     await fetchStockCandlesWithProvider(
@@ -1610,5 +1654,6 @@ export const fetchStockCandles = async (
       limit,
       timeoutMs,
       signal,
+      validationOptions,
     )
   ).candles.map(({ sourceProvider: _sourceProvider, ...candle }) => candle);

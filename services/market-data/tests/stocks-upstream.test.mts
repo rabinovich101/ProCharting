@@ -2712,6 +2712,18 @@ const dailyPayloadWithNullFormingRow = () => ({
   },
 });
 
+const dailyPayloadWithMalformedFormingRow = () => {
+  const payload = dailyPayloadWithNullFormingRow();
+  const quote = payload.chart.result[0]!.indicators.quote[0]!;
+  // MCD's opening-bell daily response put the open above the session high.
+  quote.open[1] = 250.67999267578125;
+  quote.high[1] = 250.32;
+  quote.low[1] = 249.24;
+  quote.close[1] = 250.1;
+  quote.volume[1] = 146_353;
+  return payload;
+};
+
 const minutePayload = () => ({
   chart: {
     result: [
@@ -2723,7 +2735,7 @@ const minutePayload = () => ({
             {
               open: [510, 512.4, 498.2],
               high: [516, 513.1, 499.6],
-              low: [509.3, 495.09, 495.5],
+              low: [509.3, 495.09, 495.24],
               close: [512.4, 498.2, 495.24],
               volume: [80_000, 41_344, 20_000],
             },
@@ -2734,6 +2746,217 @@ const minutePayload = () => ({
     error: null,
   },
 });
+
+test('a malformed current daily row is replaced by validated session minutes', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const now = (SESSION_START_S + 2_400) * 1000;
+  const requested: string[] = [];
+  Date.now = () => now;
+  globalThis.fetch = (async (input) => {
+    const interval = new URL(String(input)).searchParams.get('interval') ?? '';
+    requested.push(interval);
+    return new Response(
+      JSON.stringify(interval === '1m' ? minutePayload() : dailyPayloadWithMalformedFormingRow()),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  try {
+    const result = await fetchStockCandlesWithProvider(
+      '^TESTX',
+      '1d',
+      now - 8 * DAY,
+      now,
+      300,
+      1_000,
+    );
+    assert.deepEqual(requested, ['1d', '1m']);
+    assert.equal(result.degraded, false);
+    assert.deepEqual(
+      result.candles.map((candle) => candle.time),
+      [PREVIOUS_SESSION_S * 1000, SESSION_START_S * 1000],
+    );
+    assert.deepEqual(result.candles.at(-1), {
+      time: SESSION_START_S * 1000,
+      open: 510,
+      high: 516,
+      low: 495.09,
+      close: 495.24,
+      volume: 141_344,
+      sourceProvider: 'yahoo',
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
+for (const recoveryOutcome of ['failed', 'empty'] as const) {
+  test(`${recoveryOutcome} recovery omits a malformed current daily row and marks the history degraded`, async () => {
+    const originalFetch = globalThis.fetch;
+    const originalNow = Date.now;
+    const now = (SESSION_START_S + 2_400) * 1000;
+    const requested: string[] = [];
+    Date.now = () => now;
+    globalThis.fetch = (async (input) => {
+      const interval = new URL(String(input)).searchParams.get('interval') ?? '';
+      requested.push(interval);
+      if (interval !== '1m') {
+        return new Response(JSON.stringify(dailyPayloadWithMalformedFormingRow()), { status: 200 });
+      }
+      if (recoveryOutcome === 'failed') return new Response('gateway timeout', { status: 504 });
+      return new Response(
+        JSON.stringify({
+          chart: { result: [{ timestamp: [], indicators: { quote: [{}] } }], error: null },
+        }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    try {
+      const result = await fetchStockCandlesWithProvider(
+        '^TESTX',
+        '1d',
+        now - 8 * DAY,
+        now,
+        300,
+        50,
+      );
+      assert.ok(requested.includes('1m'));
+      assert.deepEqual(
+        result.candles.map((candle) => candle.time),
+        [PREVIOUS_SESSION_S * 1000],
+      );
+      assert.equal(result.degraded, true);
+    } finally {
+      globalThis.fetch = originalFetch;
+      Date.now = originalNow;
+    }
+  });
+}
+
+for (const invalidField of ['high', 'volume', 'zero-price'] as const) {
+  test(`invalid session minute ${invalidField} cannot become a recovered daily candle`, async () => {
+    const originalFetch = globalThis.fetch;
+    const originalNow = Date.now;
+    const now = (SESSION_START_S + 2_400) * 1000;
+    Date.now = () => now;
+    globalThis.fetch = (async (input) => {
+      const payload = minutePayload();
+      const quote = payload.chart.result[0]!.indicators.quote[0]!;
+      if (invalidField === 'zero-price') {
+        for (const field of ['open', 'high', 'low', 'close'] as const) quote[field].fill(0);
+      } else {
+        quote[invalidField] = quote.open.map((open) => (invalidField === 'high' ? open - 1 : -1));
+      }
+      return new Response(
+        JSON.stringify(
+          String(input).includes('interval=1m') ? payload : dailyPayloadWithNullFormingRow(),
+        ),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    try {
+      const result = await fetchStockCandlesWithProvider(
+        '^TESTX',
+        '1d',
+        now - 8 * DAY,
+        now,
+        300,
+        1_000,
+      );
+      assert.deepEqual(
+        result.candles.map((candle) => candle.time),
+        [PREVIOUS_SESSION_S * 1000],
+      );
+      assert.equal(result.degraded, true);
+    } finally {
+      globalThis.fetch = originalFetch;
+      Date.now = originalNow;
+    }
+  });
+}
+
+for (const symbol of ['MCD', '^GSPC']) {
+  test(`${symbol} recovers a zero-price current daily row with strict validation by default`, async () => {
+    const originalFetch = globalThis.fetch;
+    const originalNow = Date.now;
+    const now = (SESSION_START_S + 2_400) * 1000;
+    const requested: string[] = [];
+    Date.now = () => now;
+    globalThis.fetch = (async (input) => {
+      const interval = new URL(String(input)).searchParams.get('interval') ?? '';
+      requested.push(interval);
+      const payload = dailyPayloadWithMalformedFormingRow();
+      const quote = payload.chart.result[0]!.indicators.quote[0]!;
+      for (const field of ['open', 'high', 'low', 'close'] as const) quote[field][1] = 0;
+      return new Response(JSON.stringify(interval === '1m' ? minutePayload() : payload));
+    }) as typeof fetch;
+
+    try {
+      const result = await fetchStockCandlesWithProvider(
+        symbol,
+        '1d',
+        now - 8 * DAY,
+        now,
+        300,
+        1_000,
+      );
+      assert.deepEqual(requested, ['1d', '1m']);
+      assert.equal(result.degraded, false);
+      assert.equal(result.candles.at(-1)?.time, SESSION_START_S * 1000);
+      assert.equal(result.candles.at(-1)?.close, 495.24);
+    } finally {
+      globalThis.fetch = originalFetch;
+      Date.now = originalNow;
+    }
+  });
+}
+
+for (const [symbol, venue] of [
+  ['CL=F', 'commodities'],
+  ['^DE10Y', 'bonds'],
+] as const) {
+  test(`${venue} keep valid negative daily prices when venue policy explicitly allows them`, async () => {
+    const originalFetch = globalThis.fetch;
+    const originalNow = Date.now;
+    const now = (SESSION_START_S + 2_400) * 1000;
+    const requested: string[] = [];
+    Date.now = () => now;
+    globalThis.fetch = (async (input) => {
+      requested.push(new URL(String(input)).searchParams.get('interval') ?? '');
+      const payload = dailyPayloadWithMalformedFormingRow();
+      const quote = payload.chart.result[0]!.indicators.quote[0]!;
+      quote.open[1] = -1;
+      quote.high[1] = -0.2;
+      quote.low[1] = -2;
+      quote.close[1] = -0.7;
+      return new Response(JSON.stringify(payload));
+    }) as typeof fetch;
+
+    try {
+      const result = await fetchStockCandlesWithProvider(
+        symbol,
+        '1d',
+        now - 8 * DAY,
+        now,
+        300,
+        1_000,
+        undefined,
+        { allowNonPositivePrices: true },
+      );
+      assert.deepEqual(requested, ['1d']);
+      assert.equal(result.degraded, false);
+      assert.equal(result.candles.at(-1)?.time, SESSION_START_S * 1000);
+      assert.equal(result.candles.at(-1)?.close, -0.7);
+    } finally {
+      globalThis.fetch = originalFetch;
+      Date.now = originalNow;
+    }
+  });
+}
 
 test("Yahoo's null-filled forming daily row is rebuilt from its own one-minute bars", async () => {
   const originalFetch = globalThis.fetch;
@@ -2761,6 +2984,7 @@ test("Yahoo's null-filled forming daily row is rebuilt from its own one-minute b
     );
     assert.deepEqual(requested, ['1d', '1m']);
     assert.equal(result.candles.length, 2);
+    assert.equal(result.degraded, false);
     assert.deepEqual(result.candles.at(-1), {
       time: SESSION_START_S * 1000,
       open: 510,
@@ -2838,6 +3062,7 @@ test('a daily row Yahoo has already filled is never rebuilt and costs no extra r
     const result = await fetchStockCandlesWithProvider('^TESTX', '1d', now - 8 * DAY, now, 300, 1_000);
     assert.deepEqual(requested, ['1d']);
     assert.equal(result.candles.at(-1)?.close, 495.08);
+    assert.equal(result.degraded, false);
   } finally {
     globalThis.fetch = originalFetch;
     Date.now = originalNow;
@@ -2900,6 +3125,7 @@ test('a failed or malformed minute response costs the caller nothing but the for
     const result = await fetchStockCandlesWithProvider('^TESTX', '1d', now - 8 * DAY, now, 300, 50);
     assert.equal(result.candles.length, 1);
     assert.equal(result.candles.at(-1)?.time, PREVIOUS_SESSION_S * 1000);
+    assert.equal(result.degraded, true);
   }
 
   globalThis.fetch = originalFetch;

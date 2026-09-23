@@ -28,7 +28,7 @@ import { config } from './config.ts';
 import { createDb, upsertCandlesDetailed, type Db } from './db.ts';
 import { canonicalPeriodOpen, INTERVAL_MS, isInterval, type Interval } from './intervals.ts';
 import { fetchStockCandlesForPersistence } from './upstream/stocks.ts';
-import { isVenue, type Venue } from './types.ts';
+import { isVenue, venueAllowsNonPositivePrices, type Venue } from './types.ts';
 
 const DEFAULT_LIMIT = 1_000;
 const DEFAULT_SLEEP_MS = 250;
@@ -235,6 +235,8 @@ const main = async (): Promise<void> => {
             // A period is one bar; ask for a small margin, not a page.
             8,
             FETCH_TIMEOUT_MS,
+            undefined,
+            { allowNonPositivePrices: venueAllowsNonPositivePrices(key.venue) },
           );
           // Only bars belonging to this period may be written back.
           const candles = result.candles.filter(

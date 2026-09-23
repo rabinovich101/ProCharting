@@ -1,3 +1,55 @@
+# Opening-bell chart freshness (2026-09-23)
+
+## Checklist
+- [x] Compare MCD candle tails across timeframes with the current watchlist quote.
+- [x] Trace stale-data recovery and priority for charts users are viewing.
+- [x] Fix the proven cause and add targeted regression coverage.
+- [x] Verify affected chart behavior with Playwright and DevTools.
+- [x] Update architecture, feature map, and review evidence.
+- [ ] Commit, push, check conflicts and CI, wait for merge, and clean owned artifacts.
+
+## Live comparison agent checklist
+- [x] Capture timestamped production candle and quote responses.
+- [x] Report mismatches, freshness metadata, and comparison limits.
+
+## Provider regression agent checklist
+- [x] Review provider and browser fixtures for the reproduced defect.
+- [x] Add invalid current-row, failed recovery, and invalid minute regressions.
+- [x] Match recovery validation to each caller's venue policy and test both policies.
+
+## Browser regression agent checklist
+- [x] Build chart responses through the actual provider function with fixture upstreams.
+- [x] Verify current candle, watchlist, details, timeframe switching, and held history.
+- [x] Inspect DevTools diagnostics and clean task-created browser artifacts.
+
+## Independent review agent checklist
+- [x] Review validation order, recovery, history, and existing active-chart priority.
+- [x] Review the completed venue-policy correction and final patch.
+
+## Review
+Production comparison covered all eleven MCD timeframes. At 13:43 UTC the daily
+tail was still September 22 at 250.35 while the other intervals and quote were
+around 243.18-243.35. Yahoo supplied an impossible current daily row (open above
+high); its timestamp suppressed minute recovery before persistence rejected it.
+The fix validates before suppressing recovery and marks failed recovery degraded.
+The live audit is in `docs/verification/opening-bell-candle-audit.md`.
+
+The final market-data suite passed 368 tests with one database-only skip.
+Data-quality passed 62 tests with 13 database-dependent skips; its existing
+active-chart priority/operations integration separately passed against a real,
+task-owned PostgreSQL database. Both services passed TypeScript checks. Review
+found and resolved a venue-policy mismatch; no actionable findings remain.
+
+All five Playwright cases passed. The new test obtains its candle fixtures from
+the actual provider function, verifies daily/weekly/minute/daily chart and quote
+agreement, and checks the current candle is visible. Existing held-history
+streaming coverage passed. MCD's 13 market responses were HTTP 200; DevTools
+recorded no runtime exceptions, console errors, or non-cancelled request failures.
+See `docs/verification/opening-bell-browser-proof.md` for mocks and limits.
+Screenshots were inspected, then removed with traces. The owned database and
+browser server were stopped; pre-existing output and user changes were preserved.
+CI and merge results are recorded on the pull request.
+
 # Daily quote data-quality monitoring (2026-09-23)
 
 ## Checklist

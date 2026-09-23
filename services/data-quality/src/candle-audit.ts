@@ -349,6 +349,7 @@ export const auditCandleSeries = async (
       AUDIT_FETCH_LIMIT,
       options.timeoutMs,
       signal,
+      { allowNonPositivePrices: venueAllowsNonPositivePrices(job.venue) },
     );
     signal.throwIfAborted();
   } catch (error) {
