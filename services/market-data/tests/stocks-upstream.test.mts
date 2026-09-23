@@ -2747,50 +2747,86 @@ const minutePayload = () => ({
   },
 });
 
-test('a malformed current daily row is replaced by validated session minutes', async () => {
-  const originalFetch = globalThis.fetch;
-  const originalNow = Date.now;
-  const now = (SESSION_START_S + 2_400) * 1000;
-  const requested: string[] = [];
-  Date.now = () => now;
-  globalThis.fetch = (async (input) => {
-    const interval = new URL(String(input)).searchParams.get('interval') ?? '';
-    requested.push(interval);
-    return new Response(
-      JSON.stringify(interval === '1m' ? minutePayload() : dailyPayloadWithMalformedFormingRow()),
-      { status: 200 },
-    );
-  }) as typeof fetch;
+for (const { symbol, sessionStart, timeZone, offsetSeconds } of [
+  ...['MCD', 'AAPL', 'NVDA', 'STRL', 'BRK-B', '^TESTX'].map((symbol) => ({
+    symbol,
+    sessionStart: SESSION_START_S,
+    timeZone: 'America/New_York',
+    offsetSeconds: -14_400,
+  })),
+  {
+    symbol: '7203.T',
+    sessionStart: Date.parse('2026-09-17T00:00:00Z') / 1000,
+    timeZone: 'Asia/Tokyo',
+    offsetSeconds: 32_400,
+  },
+  {
+    symbol: '9988.HK',
+    sessionStart: Date.parse('2026-09-17T01:30:00Z') / 1000,
+    timeZone: 'Asia/Hong_Kong',
+    offsetSeconds: 28_800,
+  },
+]) {
+  test(`${symbol} recovers a malformed daily row using its ${timeZone} session`, async () => {
+    const originalFetch = globalThis.fetch;
+    const originalNow = Date.now;
+    const sessionShift = sessionStart - SESSION_START_S;
+    const now = (sessionStart + 2_400) * 1000;
+    const requested: string[] = [];
+    Date.now = () => now;
+    globalThis.fetch = (async (input) => {
+      const url = new URL(String(input));
+      assert.equal(decodeURIComponent(url.pathname.split('/').at(-1)!), symbol);
+      const interval = url.searchParams.get('interval') ?? '';
+      requested.push(interval);
+      const payload = interval === '1m' ? minutePayload() : dailyPayloadWithMalformedFormingRow();
+      const chart = payload.chart.result[0]!;
+      chart.timestamp = chart.timestamp.map((time) => time + sessionShift);
+      chart.meta.regularMarketTime += sessionShift;
+      Object.assign(chart.meta, { exchangeTimezoneName: timeZone });
+      Object.assign(chart.meta.currentTradingPeriod.regular, {
+        start: sessionStart,
+        end: SESSION_END_S + sessionShift,
+        timezone: timeZone,
+        gmtoffset: offsetSeconds,
+      });
+      if (interval === '1m') {
+        assert.equal(Number(url.searchParams.get('period1')), sessionStart);
+        assert.equal(url.searchParams.get('includePrePost'), 'false');
+      }
+      return new Response(JSON.stringify(payload), { status: 200 });
+    }) as typeof fetch;
 
-  try {
-    const result = await fetchStockCandlesWithProvider(
-      '^TESTX',
-      '1d',
-      now - 8 * DAY,
-      now,
-      300,
-      1_000,
-    );
-    assert.deepEqual(requested, ['1d', '1m']);
-    assert.equal(result.degraded, false);
-    assert.deepEqual(
-      result.candles.map((candle) => candle.time),
-      [PREVIOUS_SESSION_S * 1000, SESSION_START_S * 1000],
-    );
-    assert.deepEqual(result.candles.at(-1), {
-      time: SESSION_START_S * 1000,
-      open: 510,
-      high: 516,
-      low: 495.09,
-      close: 495.24,
-      volume: 141_344,
-      sourceProvider: 'yahoo',
-    });
-  } finally {
-    globalThis.fetch = originalFetch;
-    Date.now = originalNow;
-  }
-});
+    try {
+      const result = await fetchStockCandlesWithProvider(
+        symbol,
+        '1d',
+        now - 8 * DAY,
+        now,
+        300,
+        1_000,
+      );
+      assert.deepEqual(requested, ['1d', '1m']);
+      assert.equal(result.degraded, false);
+      assert.deepEqual(
+        result.candles.map((candle) => candle.time),
+        [(PREVIOUS_SESSION_S + sessionShift) * 1000, sessionStart * 1000],
+      );
+      assert.deepEqual(result.candles.at(-1), {
+        time: sessionStart * 1000,
+        open: 510,
+        high: 516,
+        low: 495.09,
+        close: 495.24,
+        volume: 141_344,
+        sourceProvider: 'yahoo',
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+      Date.now = originalNow;
+    }
+  });
+}
 
 for (const recoveryOutcome of ['failed', 'empty'] as const) {
   test(`${recoveryOutcome} recovery omits a malformed current daily row and marks the history degraded`, async () => {
