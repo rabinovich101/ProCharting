@@ -50,8 +50,7 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
   if (!latestCandle) throw new Error(`Stock data service returned no snapshot for ${symbol}.`);
 
   const lastPrice = chartData.meta.regularMarketPrice ?? latestCandle.close;
-  const previousClose =
-    getPreviousClose(chartData.candles, chartData.meta.chartPreviousClose) ?? lastPrice;
+  const previousClose = getPreviousClose(chartData) ?? lastPrice;
   const highPrice = chartData.meta.regularMarketDayHigh ?? latestCandle.high;
   const lowPrice = chartData.meta.regularMarketDayLow ?? latestCandle.low;
   const volume = chartData.meta.regularMarketVolume ?? latestCandle.volume;

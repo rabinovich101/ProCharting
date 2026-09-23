@@ -35,6 +35,18 @@ Symbol-add tests use the bundled catalog and stub remote search responses.
 - **Proof:** capture the action, visible rows, unchanged chart, and post-reload result.
   Use the suite's `watchlistSymbols` read as corroborating storage evidence.
 
+## Daily stock percentage
+
+Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/stock-daily-change.spec.ts --trace on`.
+The authenticated fixture opens ALAB, adds it through **Add symbol**, and switches
+daily to weekly and back. Require the watchlist and selected details to keep
+`363.46`, `+22.72`, and `6.67%` while the weekly legend reports its separate weekly
+move. Inspect the attached CDP Runtime/Network diagnostics and weekly screenshot,
+then clean the generated screenshot and trace. Quotes and candles are mocked;
+`tests/stock-snapshots.test.mts` verifies the actual route against null, missing,
+and complete provider rows, premarket placeholders, exchange dates, and overnight
+futures. Live provider evidence is recorded in `docs/verification/alab-quote-audit.md`.
+
 ## Gotchas
 
 - `Add symbol` and `Symbol search` share a dialog but have different user outcomes.
