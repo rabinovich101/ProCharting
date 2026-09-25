@@ -1,3 +1,33 @@
+# Candlestick scanner reference updates — 2026-09-25
+
+## Checklist
+- [x] Read both requested documents and the merged candlestick implementation record.
+- [x] Update the gap status, counts, roadmap, and remaining support limits.
+- [x] List all 44 exact pattern labels, ten intervals, and shipped filter behavior.
+- [x] Verify documentation consistency and the candlestick browser flow.
+- [x] Review and clean task artifacts; prepare changes for commit, push, and merge.
+
+## Gap documentation agent checklist
+- [x] Correct candlestick status and dated scorecard without re-auditing unrelated filters.
+- [x] Remove completed candlestick roadmap work and preserve remaining pivot work.
+
+## Review
+Both requested references now document the merged 44-pattern checklist, ten interval
+choices, OR/AND selection, saved presets, published detection rules, and provider/session
+limits. The gap scorecard adds one filter: Technicals 16/39, total 78/261, with 183
+remaining gaps. Counts are explicitly the September 5 baseline plus this candlestick
+update. Completed candlestick work was removed from the roadmap; pivot work remains.
+The exact 44 menu labels match the shipped catalog in order.
+
+Both candlestick Playwright cases passed again. The checklist screenshot was inspected;
+CDP reported no runtime exceptions or console errors and six successful scanner
+responses. Fixtures verify UI/query wiring and local persistence, not live feeds or
+account sync. Textual evidence is in `.cache/verification/candlestick-docs`; generated
+screenshots and traces were removed, port 3100 is free, and tsconfig is unchanged.
+No runtime code or architecture changed. Publication is tracked in the documentation PR.
+
+---
+
 # Scanner candlestick patterns — 2026-09-25
 
 ## Main implementation checklist
@@ -7,7 +37,7 @@
 - [x] Wire validation, query columns, matching, persistence, exports, and market providers.
 - [x] Test detection and backend integration; test scanner UI with Playwright and DevTools.
 - [x] Review changes, update architecture and feature map, clean generated artifacts.
-- [ ] Commit, push, check conflicts/checks, and complete merge workflow.
+- [x] Commit, push, check conflicts/checks, and complete merge workflow.
 
 ## Reference agent checklist
 - [x] Reconcile the recording, official documentation, labels, and public detector source.
@@ -60,7 +90,9 @@ custom high/low windows. Known nonmatches still narrow the candidate set.
 Task-created browser screenshots, traces, and downloads were removed after review;
 textual evidence remains in `.cache/verification/candlestick-patterns`. Port 3100
 is free. Pre-existing `.next-e2e` and Pagefind assets were preserved, and the original
-TypeScript config is unchanged. Final commit/merge checks are pending.
+TypeScript config is unchanged. PR #498 merged as `f784005` after all required CI
+checks passed. The checkout returned to clean `main`; local and remote task
+branches were removed.
 
 ---
 

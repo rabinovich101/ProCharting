@@ -3,6 +3,11 @@
 Source: [TradingView Stock Screener](https://www.tradingview.com/screener/) and official help articles  
 Last reviewed: September 2026
 
+Candlestick pattern options and ProCharting support were verified on 2026-09-25
+against the supplied recording, TradingView's official catalog, and the merged
+[implementation (#498)](https://github.com/rabinovich101/ProCharting/pull/498).
+Other sections retain their earlier reference scope; this update is not a full catalog audit.
+
 This file lists the **filter groups and options** available on the **Stocks** scanner / screener page.  
 Add a filter with the **+** button (or `Shift + F`). Many filters also appear as default chips on the top bar.
 
@@ -191,8 +196,81 @@ Many support **timeframe** (1m, 5m, 15m, 30m, 1h, 2h, 4h, 1D, 1W, 1M) and **Manu
 - Technical Rating (aggregate: Strong buy → Strong sell)  
 - Oscillators rating  
 - Moving averages rating  
-- Candlestick patterns (engulfing, hammer, doji, morning/evening star, harami, etc.)  
+- [Candlestick pattern](#candlestick-pattern) — all 44 options below
 - Pivot points (Classic / Fibonacci / Camarilla / Woodie — S/R levels)  
+
+### Candlestick pattern
+
+One filter contains the following **44 options**, using the exact recorded menu labels:
+
+- Abandoned Baby - Bearish
+- Abandoned Baby - Bullish
+- Dark Cloud Cover - Bearish
+- Doji
+- Doji Star - Bearish
+- Doji Star - Bullish
+- Downside Tasuki Gap - Bearish
+- Dragonfly Doji - Bullish
+- Engulfing - Bearish
+- Engulfing - Bullish
+- Evening Doji Star - Bearish
+- Evening Star - Bearish
+- Falling Three Methods - Bearish
+- Falling Window - Bearish
+- Gravestone Doji - Bearish
+- Hammer - Bullish
+- Hanging Man - Bearish
+- Harami - Bearish
+- Harami - Bullish
+- Harami Cross - Bearish
+- Harami Cross - Bullish
+- Inverted Hammer - Bullish
+- Kicking - Bearish
+- Kicking - Bullish
+- Long Lower Shadow - Bullish
+- Long Upper Shadow - Bearish
+- Marubozu Black - Bearish
+- Marubozu White - Bullish
+- Morning Doji Star - Bullish
+- Morning Star - Bullish
+- On Neck - Bearish
+- Piercing - Bullish
+- Rising Three Methods - Bullish
+- Rising Window - Bullish
+- Shooting Star - Bearish
+- Spinning Top Black
+- Spinning Top White
+- Three Black Crows - Bearish
+- Three White Soldiers - Bullish
+- Tri-Star - Bearish
+- Tri-Star - Bullish
+- Tweezer Bottom - Bullish
+- Tweezer Top - Bearish
+- Upside Tasuki Gap - Bullish
+
+**Intervals:** 1 minute, 5 minutes, 15 minutes, 30 minutes, 1 hour, 2 hours,
+4 hours, 1 day (default), 1 week, and 1 month.
+
+**ProCharting behavior:** Open `Add filter` → `Candlestick pattern`. Search narrows
+the visible checklist while retaining selections. Checking a pattern filters
+immediately and keeps the menu open. Selections within one interval use OR;
+separate interval chips use AND. `Select all` selects all 44 options, including
+hidden search results, and becomes `Clear all`. Clearing the last selection
+removes the condition. Saved presets retain the patterns and interval.
+
+Detection runs locally on scanner OHLC snapshots using TradingView's published
+All Candlestick Patterns v37.0 defaults (EMA14 candle body and SMA50 trend).
+The 2-hour and 4-hour series use the US regular-session anchor and require a
+verified US exchange listing. These two intervals are unavailable for indices
+and foreign/unknown stock sessions. Other maintained intervals support stocks
+and indices. Spot crypto and perpetual futures use ticker-only feeds and cannot
+evaluate these patterns. Missing coverage is disclosed; strict exports and MCP
+scans reject incomplete results. Data feeds, sessions, and available history can
+produce different live matches from TradingView.
+
+Sources: [TradingView's official 44-pattern catalog](https://www.tradingview.com/support/solutions/43000752737-candlestick-pattern-in-screener/)
+and the [recording/source inventory](docs/tradingview-candlestick-reference.md).
+See the [gap document](tradingview-stock-screener-gap.md) for remaining scanner work.
 
 ---
 

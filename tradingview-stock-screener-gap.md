@@ -1,6 +1,8 @@
 # ProCharting Scanner vs. TradingView Stock Screener — Filter Gap
 
-Rewritten 2026-09-05 against **ground truth**, not a summary.
+Baseline audit: **2026-09-05**. Candlestick status updated **2026-09-25** after
+[PR #498](https://github.com/rabinovich101/ProCharting/pull/498) shipped. This update changes
+the candlestick row and its coverage counts; other filters have not been re-audited.
 
 Two sources, both captured directly:
 
@@ -15,18 +17,20 @@ is a hand-written summary and is **not** authoritative — it invents rows Tradi
 (ISIN, Issuer, OBV, short interest, ex-dividend date) and omits whole families it does. Where the
 two disagree, this file follows the dialog.
 
-> **Our catalog today:** 102 field ids in `SCANNER_FILTER_FIELDS`
+> **Catalog recorded in the baseline audit:** 102 field ids in `SCANNER_FILTER_FIELDS`
 > ([query.ts:124](packages/scanner-core/src/query.ts:124)), of which **95 are visible** in
 > `FILTER_CATALOG` across 13 groups
 > ([scanner-config.ts:136](app/procharts/features/scanner/lib/scanner-config.ts:136)). The other 7
 > are legacy aliases (`sma20`…`ema200`, `relativeVolume10d`) that still work in saved presets and
-> table columns but no longer appear in **+ Add filter**.
+> table columns but no longer appear in **+ Add filter**. These catalog-wide counts are
+> historical; the candlestick update below does not refresh them.
 
 ---
 
 ## Scorecard
 
-Counted filter-for-filter against the dialog. A TradingView filter with a parameter selector
+Counted filter-for-filter against the baseline dialog, with the shipped candlestick filter
+added on 2026-09-25. A TradingView filter with a parameter selector
 ("Performance %", "Average volume", "Volatility") counts as **one** row, matching how TV counts it.
 
 | TradingView category | TV filters | We have | Missing | Coverage |
@@ -34,7 +38,7 @@ Counted filter-for-filter against the dialog. A TradingView filter with a parame
 | Security info | 25 | 11 | 14 | 44% |
 | Market data — regular hours | 23 | 17 | 6 | 74% |
 | Market data — extended hours | 17 | 4 | 13 | 24% |
-| Technicals | 39 | 15 | 24 | 38% |
+| Technicals | 39 | 16 | 23 | 41% |
 | Financials — income statement | 22 | 4 | 18 | 18% |
 | Financials — cash flow | 10 | 0 | 10 | 0% |
 | Financials — balance sheet | 15 | 0 | 15 | 0% |
@@ -42,7 +46,7 @@ Counted filter-for-filter against the dialog. A TradingView filter with a parame
 | Growth | 9 | 4 | 5 | 44% |
 | Margins | 69 | 10 | 59 | 14% |
 | Dividends | 8 | 3 | 5 | 38% |
-| **Total** | **261** | **77** | **184** | **30%** |
+| **Total** | **261** | **78** | **183** | **30%** |
 
 A 🟡 row counts as *have* (shipped but narrower); a 🟢 row counts as *missing* (derivable, but not
 a filter today).
@@ -69,10 +73,11 @@ category in the product — Margins, at 69 filters — was scored as if it had 2
 | 🟣 **Auth-gated** | The column exists but returns `null` on our anonymous request. | Needs a TradingView entitlement, or another provider |
 | 🟠 **Snapshot math** | Genuinely not available upstream; must be computed from bars we store. | `metrics.ts` + an `algo_version` bump |
 
-**The single most important correction in this rewrite: almost nothing is 🟠.** The previous
-version marked the entire oscillator family, candlestick patterns, pivot points, 5Y/all-time
-performance and 90-day average volume as 🟠 "needs a rebuild window." Every one of them came back
-with a real value on one anonymous POST. They are 🔵.
+The baseline audit corrected the upstream availability classification for the oscillator family,
+candlestick patterns, pivot points, 5Y/all-time performance and 90-day average volume: each
+returned a real value on an anonymous POST, despite previously being marked 🟠 "needs a rebuild
+window." Candlestick screening has since shipped using local OHLC detection and a snapshot
+version refresh; the historical upstream probe below is not its runtime data source.
 
 Verified in a single request against AAPL:
 
@@ -209,7 +214,7 @@ TradingView ships a full extended-hours OHLC. We have change % and volume only.
 
 ---
 
-## 3. Technicals — 15 of 39
+## 3. Technicals — 16 of 39
 
 Our timeframe and length coverage on what we *do* have is broader than TradingView's:
 **10 timeframes** (1 / 5 / 15 / 30 / 60 / 120 / 240 / 1D / 1W / 1M), **31 moving-average lengths**,
@@ -238,7 +243,7 @@ cross-timeframe.
 | Average daily range % | 🔵 | Same — and it is a staple of momentum screening |
 | Awesome oscillator | 🔵 | `AO` |
 | Bull bear power | 🔵 | `BBPower` — neither previous document mentioned it |
-| Candlestick pattern | 🔵 | `Candle.*` — ~55 patterns × 8 timeframes = 440 columns |
+| Candlestick pattern | 🟡 | `candlestickPattern` — all 44 recorded patterns and 10 interval choices shipped. Local OHLC detection; 2h/4h require verified US stock session metadata. See scope below. |
 | Chaikin money flow | 🔵 | `ChaikinMoneyFlow` |
 | Commodity channel index | 🔵 | `CCI20` |
 | Directional movement index | 🔵 | `ADX+DI` / `ADX-DI` |
@@ -253,6 +258,35 @@ cross-timeframe.
 | Technical rating | 🔵 | `Recommend.All` — AAPL 0.35 |
 | Ultimate oscillator | 🔵 | `UO` |
 | Williams percent range | 🔵 | `W.R` |
+
+### Candlestick pattern — shipped 2026-09-25
+
+The searchable checklist contains all **44 patterns** in the recorded TradingView Stock
+Screener, with candle diagrams, immediate multi-selection, Select all/Clear all, and saved-preset
+support. It offers **1m, 5m, 15m, 30m, 1h, 2h, 4h, 1D, 1W, and 1M**. Selections match with OR
+within one checklist; separate filters, including different candlestick timeframes, combine
+with AND. Empty selections are inactive.
+
+The local detector follows TradingView's published **All Candlestick Patterns v37.0** source,
+including SMA50 trend and EMA14 body defaults. Snapshots store `Candle.*` flags and a
+`Candle.Ready` marker; selected pattern columns use a separate bounded collector outside the
+16-column numeric-indicator budget. Missing snapshots produce incomplete-coverage warnings;
+strict scans, including exports, reject incomplete coverage. Short history omits patterns
+whose required operands are unavailable.
+
+Native intervals use the maintained stock/indices candle lake. **2h and 4h** are derived from
+hourly bars anchored at **09:30 America/New_York**, with daylight-saving changes, current
+forming candles, and short final session buckets handled. These derived intervals require a
+confirmed US exchange in `symbol_directory`; foreign or unknown listings and indices without
+exchange-session metadata report incomplete coverage. Spot crypto and perpetual futures use
+a ticker-only provider and do not support candlestick screening; interactive scans disclose
+the limitation and strict requests reject those asset groups.
+
+TradingView's screener backend is unpublished. The matching catalog and published detector
+rules do not guarantee identical live results across feeds, adjustments, sessions, and
+available history. The exact catalog and sources are in
+[`docs/tradingview-candlestick-reference.md`](docs/tradingview-candlestick-reference.md);
+the implementation is documented in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 > **Not TradingView filters:** On-Balance Volume, Accumulation/Distribution, Volume Oscillator,
 > Chaikin Oscillator, Connors RSI, Supertrend, BB-inside-KC squeeze, "MA cross" as a standalone
@@ -511,7 +545,7 @@ absent from the live filter dialog.
 
 One request, one worker, no new dependency, **no `algo_version` bump**
 ([tradingview.ts](services/scanner/src/tradingview.ts)). This tier is now the bulk of the gap —
-roughly **150 of the 185 missing filters**. Batch by column budget, not by theme.
+roughly **150 of the 183 missing filters**. Batch by column budget, not by theme.
 
 12. **The oscillator family** — `Stoch.K/D`, `Stoch.RSI.K/D`, `CCI20`, `W.R`, `Mom`, `ROC`, `AO`,
     `UO`, `MoneyFlow`, `ChaikinMoneyFlow`, `Aroon.Up/Down`, `ADX+DI`/`ADX-DI`, `BBPower`.
@@ -531,7 +565,7 @@ roughly **150 of the 185 missing filters**. Batch by column budget, not by theme
 20. **Dividend continuity** — `continuous_dividend_growth`, `continuous_dividend_payout`, DPS growth.
 21. **Forward multiples and estimates** — the `_estimate` family in Financials and the 7 forward
     ratios in Valuation.
-22. **Candlestick patterns and pivot points** — large column counts (440 and 310); gate behind the
+22. **Pivot points** — 310 columns; gate behind the
     dynamic-column budget (`SCANNER_MAX_DYNAMIC_INDICATOR_COLUMNS = 16`) rather than the base scan.
 
 ### Tier 3 — 🟣 entitlement-gated
@@ -565,7 +599,7 @@ roughly **150 of the 185 missing filters**. Batch by column budget, not by theme
 - `scanner.tradingview.com/america/scan` — every column value quoted above, verified against
   AAPL / NVDA / GOOGL.
 
-**Ours:**
+**Ours (baseline audit references and counts):**
 
 - `packages/scanner-core/src/query.ts` — `SCANNER_FILTER_FIELDS` (102), `SCANNER_FILTER_OPERATORS`
   (16), `ScannerRow`, `matchesScannerFieldFilter`, `INDICATOR_LINE_COLUMNS`,
@@ -582,3 +616,15 @@ roughly **150 of the 185 missing filters**. Batch by column budget, not by theme
 - `infra/supabase/migrations/019_scanner_metrics.sql`, `020_scanner_fundamentals.sql`,
   `022`/`027_symbol_directory*.sql`
 - `packages/scanner-core/src/indexes.ts` — the 50 index ids
+
+**Candlestick update (2026-09-25):**
+
+- [PR #498](https://github.com/rabinovich101/ProCharting/pull/498) — shipped catalog, checklist,
+  local detection, interval handling, presets, and coverage reporting.
+- [`docs/tradingview-candlestick-reference.md`](docs/tradingview-candlestick-reference.md) —
+  recorded 44-pattern catalog, ten interval choices, official documentation and Pine v37.0 source.
+- [`packages/scanner-core/src/candlestick-patterns.ts`](packages/scanner-core/src/candlestick-patterns.ts)
+  and [`packages/scanner-core/src/query.ts`](packages/scanner-core/src/query.ts) — detection and
+  selection semantics.
+- [`services/scanner/src/candlestick-timeframes.ts`](services/scanner/src/candlestick-timeframes.ts)
+  and [`ARCHITECTURE.md`](ARCHITECTURE.md) — derived US-session intervals and coverage limitations.
