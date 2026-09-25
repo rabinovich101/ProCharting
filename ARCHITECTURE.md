@@ -1296,7 +1296,7 @@ The "+" and the toolbar's symbol button open the **same** dialog, and for a long
 time that was the bug: `openSymbolSearch` carried no notion of a target, so
 picking a result from the watchlist swapped the charted symbol and added nothing.
 `symbolSearchMode` (`'chart' | 'watchlist'`) now names the verb.
-`openWatchlistSymbolSearch` sets it and opens on an *empty* query, and
+`openWatchlistSymbolSearch` sets it, both entry points open on an *empty* query, and
 `handleSymbolSearchSelect` is the only caller that branches — watchlist rows and
 the advanced view keep calling `selectSymbolSearchOption`, because clicking a row
 you already own has only ever meant "chart this". In watchlist mode the dialog
@@ -5656,7 +5656,17 @@ listings and exact single-symbol identity. Both merge into the same catalog unde
 Each request carries an `AbortController` so a superseded keystroke frees its socket, and a query
 already resolved this session is skipped outright -- its rows are still in the catalog, so re-asking
 would only flip the status back to "Searching...". A query that already has an exact non-equity
-ticker match, which is how the dialog opens, issues no request at all.
+ticker match, such as a typed `BTCUSDT`, issues no request at all.
+
+Both entry points open the dialog on an empty query. An empty query lists the last 20 symbols
+picked in the dialog, newest first and filtered by the active category tab, and the status row
+reads "Recent searches"; with no recent pick for the tab it falls back to the curated catalog.
+`handleSymbolSearchSelect` records every pick, in chart and watchlist mode, through
+`features/chart/lib/symbol-search-recents.ts` (`addRecentSymbol`: dedupe, newest first, cap
+`MAX_RECENT_SYMBOLS`) and stores the whole `SymbolSearchOption` under
+`procharting:symbol-search-recents:v1` in localStorage, because live search rows are kept in memory
+only and a reload could not otherwise restore their names and logos. The list is per browser; it is
+not synced to the account and is kept on sign-out.
 
 Search ranking lives in `features/chart/lib/symbol-search-ranking.ts` and is unit tested. Tiers, in
 order: exact ticker or base, exact name, **ticker prefix**, name-initials acronym, name prefix,

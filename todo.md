@@ -1,3 +1,22 @@
+# Symbol search recent symbols — 2026-09-25
+
+## Main checklist
+
+- [x] Add a pure helper module for the recent-symbol list (newest first, deduped, capped at 20) with unit tests.
+- [x] Record every symbol picked in the Symbol search dialog and persist the list in localStorage.
+- [x] Open the chart Symbol search on an empty query and list the recent symbols there, filtered by the category tab.
+- [x] Show "Recent searches" in the status row while the recent list is on screen.
+- [x] Add a Playwright case: pick symbols, reopen, reload, and check order and persistence.
+- [ ] Run unit tests, typecheck, lint, and the affected Playwright suites with DevTools evidence.
+- [x] Update ARCHITECTURE.md and the chart feature map; add the review below.
+- [ ] Commit, push, open PR, wait for CI and merge, clean artifacts.
+
+## Agent checklists
+
+- [ ] Main agent: implementation, tests, verification, docs.
+
+---
+
 # Fix candlestick parity gaps — 2026-09-25
 
 ## Main checklist

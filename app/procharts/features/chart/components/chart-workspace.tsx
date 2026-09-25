@@ -174,6 +174,7 @@ import {
   rankSymbolOptions,
   type RankedSymbolOptions,
 } from '@/features/chart/lib/symbol-search-ranking';
+import { addRecentSymbol, sanitizeRecentSymbols } from '@/features/chart/lib/symbol-search-recents';
 import {
   SYMBOL_SEARCH_DEBOUNCE_MS,
   coversLongTail,
@@ -2989,6 +2990,8 @@ const WATCHLIST_DEFAULT_SYMBOLS = SYMBOL_SEARCH_OPTIONS.map((option) => option.s
 // search results only ever live in memory, so without this a reload turns an added
 // stock back into a bare ticker. See `watchlist-symbols.ts`.
 const WATCHLIST_SYMBOL_META_STORAGE_KEY = 'procharting:watchlist-symbol-meta:v1';
+// The last symbols picked in the Symbol search dialog. See `symbol-search-recents.ts`.
+const RECENT_SYMBOLS_STORAGE_KEY = 'procharting:symbol-search-recents:v1';
 const DEFAULT_WATCHLIST_ID = 'default';
 
 const createDefaultWatchlistList = (): WatchlistList => {
@@ -4102,6 +4105,7 @@ function ChartWorkspaceContent() {
   const [symbolSearchMode, setSymbolSearchMode] = useState<SymbolSearchMode>('chart');
   const [symbolSearchCategory, setSymbolSearchCategory] = useState<SymbolSearchCategory>('all');
   const [symbolSearchPending, setSymbolSearchPending] = useState(false);
+  const [recentSymbols, setRecentSymbols] = useState<SymbolSearchOption[]>([]);
   /**
    * Raw highlight position. It is clamped to the current result list during
    * render rather than by an effect: two effects used to reset and re-clamp
@@ -5355,6 +5359,14 @@ function ChartWorkspaceContent() {
       drawingsRef.current.find((drawing) => drawing.id === transaction.drawingId) ?? null;
     return JSON.stringify(before) !== JSON.stringify(after);
   };
+  const visibleRecentSymbols = useMemo(
+    () =>
+      recentSymbols.filter(
+        (option) =>
+          symbolSearchCategory === 'all' || option.categories.includes(symbolSearchCategory),
+      ),
+    [recentSymbols, symbolSearchCategory],
+  );
   /**
    * Scoring and sorting the whole catalogue — which grows without bound as live
    * search appends — sits on the keystroke path of an input inside a very large
@@ -5363,6 +5375,11 @@ function ChartWorkspaceContent() {
    */
   const rankSymbolSearchOptions = useCallback(
     (query: string): RankedSymbolOptions => {
+      // An empty query lists the recent picks; with none, the curated catalog is shown.
+      if (query.trim().length === 0 && visibleRecentSymbols.length > 0) {
+        return { options: visibleRecentSymbols, total: visibleRecentSymbols.length };
+      }
+
       const expression = parseSymbolExpression(query);
       const expressionOptions =
         expression && (symbolSearchCategory === 'all' || symbolSearchCategory === 'crypto')
@@ -5383,7 +5400,7 @@ function ChartWorkspaceContent() {
         total: ranked.total + expressionOptions.length,
       };
     },
-    [symbolSearchCategory, symbolSearchOptions],
+    [symbolSearchCategory, symbolSearchOptions, visibleRecentSymbols],
   );
   const buildSymbolSearchOptions = useCallback(
     (query: string) => rankSymbolSearchOptions(query).options,
@@ -6354,6 +6371,15 @@ function ChartWorkspaceContent() {
     widgetbarPageRef.current = null;
     storeSetWidgetbarPage(null);
   }, [authResolved, isAuthenticated, storeSetWidgetbarPage]);
+
+  useEffect(() => {
+    try {
+      const rawRecentSymbols = window.localStorage.getItem(RECENT_SYMBOLS_STORAGE_KEY);
+      if (rawRecentSymbols) setRecentSymbols(sanitizeRecentSymbols(JSON.parse(rawRecentSymbols)));
+    } catch {
+      // ignore storage failures and corrupt entries; the list starts empty
+    }
+  }, []);
 
   useEffect(() => {
     if (headerPanel !== 'symbolSearch') return;
@@ -14472,7 +14498,8 @@ function ChartWorkspaceContent() {
     setMoreTarget(null);
     setSnapshotStatus('');
     setSymbolSearchMode('chart');
-    setSymbolSearchQuery(stripExchangePrefix(activeSymbol));
+    // Empty so the dialog opens on the recent picks rather than on the charted symbol.
+    setSymbolSearchQuery('');
     setSymbolSearchCategory('all');
     setActiveSymbolSearchIndex(0);
     setHeaderPanel('symbolSearch');
@@ -14480,9 +14507,7 @@ function ChartWorkspaceContent() {
 
   /**
    * The watchlist's "+". Same dialog as the toolbar's symbol picker, but picking a
-   * result adds to the list instead of charting it — so it opens on an *empty* query
-   * rather than seeded with the charted symbol, which is a starting point for
-   * "what do I want to chart", not for "what do I want to add".
+   * result adds to the list instead of charting it.
    */
   const openWatchlistSymbolSearch = () => {
     if (!requireWatchlistAuth()) return;
@@ -14528,6 +14553,24 @@ function ChartWorkspaceContent() {
   };
 
   /**
+   * Moves a symbol picked in the dialog to the top of the recent list and persists it.
+   * Ratio expressions are not in the catalog, so they take the fallback row the dialog
+   * already shows for them.
+   */
+  const rememberRecentSymbol = (symbol: string) => {
+    const resolvedSymbol = parseSymbolExpression(symbol)?.symbol ?? symbol;
+    const option =
+      resolveSymbolSearchOption(resolvedSymbol) ?? createFallbackSymbolSearchOption(resolvedSymbol);
+    const nextRecentSymbols = addRecentSymbol(recentSymbols, option);
+    setRecentSymbols(nextRecentSymbols);
+    try {
+      window.localStorage.setItem(RECENT_SYMBOLS_STORAGE_KEY, JSON.stringify(nextRecentSymbols));
+    } catch {
+      // ignore storage failures (private browsing, quota, etc.)
+    }
+  };
+
+  /**
    * The dialog's own selection handler, which is the only caller that has to care
    * which entry point opened it. Watchlist rows and the advanced view keep calling
    * `selectSymbolSearchOption` directly, because clicking a row you already own has
@@ -14538,6 +14581,7 @@ function ChartWorkspaceContent() {
    * picker between each one is the slow path.
    */
   const handleSymbolSearchSelect = (nextSymbol: string) => {
+    rememberRecentSymbol(nextSymbol);
     if (symbolSearchMode !== 'watchlist') {
       selectSymbolSearchOption(nextSymbol);
       return;
@@ -16270,6 +16314,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               setSymbolSearchCategory={setSymbolSearchCategory}
               symbolSearchPending={symbolSearchPending}
               symbolSearchMatchTotal={symbolSearchMatchTotal}
+              hasRecentSymbols={visibleRecentSymbols.length > 0}
               symbolSearchInputRef={symbolSearchInputRef}
               filteredSymbolOptions={filteredSymbolOptions}
               buildSymbolSearchOptions={buildSymbolSearchOptions}

@@ -12,6 +12,8 @@ must continue to describe the selected market as saved layouts and data arrive.
 - `chart-direct`: open the default chart at `/`.
 - `chart-deep-link`: retain the requested symbol when an account layout restores.
 - `chart-search`: select a symbol through the search dialog and update the URL.
+- `chart-search-recents`: the dialog opens on an empty query listing the last 20 symbols picked
+  in it, newest first, filtered by the category tab, and the list survives a reload.
 - `chart-feed`: show partial candles, confirmation, and recoverable data errors honestly.
 - `chart-stale`: mark a pane whose feed has stopped vouching for it while its newest bar's
   interval has closed, and clear the mark when the feed resumes.
@@ -37,6 +39,13 @@ account and mocks candles, saved layouts, quotes, and live transports.
   `.state-panel strong` to read `No candles returned`; the URL still names `STOCK:AMTC`.
 - **Search:** click the `Symbol search` button, fill the textbox `Search symbols` with
   `BTCUSDT`, and click the matching option. Require the button and URL to identify BTC.
+- **Recent symbols:** run the `stock-symbols.spec.ts` case "the dialog opens on the recently
+  picked symbols". Pick symbols through the dialog, reopen it, and require an empty textbox,
+  `.symbol-search-status` reading `Recent searches`, and options newest first; the `Crypto`
+  tab narrows the list, a typed query searches as before, and after a reload the order and
+  names are unchanged and `procharting:symbol-search-recents:v1` holds the same symbols. With
+  no pick yet the status reads `Search by ticker or company name` over the curated catalog.
+  `watchlist-add-symbol.spec.ts` checks that a watchlist add also lands first in the list.
 - **Feed:** follow the suite's partial/confirmation case. Require the OHLC legend,
   disappearance of `.chart-overlay`, and the status `Feed live` after confirmation.
 - **Stale:** run `tests/e2e/pane-stale.spec.ts`. It installs Playwright's fake clock before

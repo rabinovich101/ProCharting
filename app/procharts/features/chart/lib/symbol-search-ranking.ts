@@ -179,8 +179,7 @@ export const marketCapPopularity = (marketCap: number | undefined) =>
 
 /**
  * True when the catalog already holds an exact ticker match no equity lookup can improve on -- a
- * crypto pair or a future. The dialog opens pre-filled with the active symbol, so without this
- * check every open fired a company-name lookup for something like `BTCUSDT`.
+ * crypto pair or a future. Without this check a typed `BTCUSDT` fired a company-name lookup.
  */
 export const hasExactNonEquityMatch = (
   options: readonly SymbolSearchOption[],

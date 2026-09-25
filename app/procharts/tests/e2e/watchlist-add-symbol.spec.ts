@@ -76,9 +76,14 @@ test('the dialog stays open so several symbols can be added in a run', async ({ 
   await page.click(ADD_BUTTON);
 
   await addSymbol(page, 'MSFT');
-  // Still open, and reset ready for the next one.
+  // Still open, and reset ready for the next one, with the pick at the top of the recent list.
   await expect(page.locator('.symbol-search-dialog')).toBeVisible();
   await expect(page.locator('input[aria-label="Search symbols"]')).toHaveValue('');
+  await expect(page.locator('.symbol-search-status')).toHaveText('Recent searches');
+  await expect(page.locator(RESULT).first()).toHaveAttribute(
+    'aria-label',
+    'MSFT on NASDAQ is already in Watchlist',
+  );
 
   await addSymbol(page, 'GOOGL');
 
