@@ -436,23 +436,32 @@
     "packages/scanner-core/src/candlestick-patterns.ts": "575da28c2816b223b4a328114fa37703492b88db2af928a7d60efa144084ba3f",
     "packages/scanner-core/src/version.ts": "eb6a2c1dfa9589a55be3fe3b988f3d15f1c9e3c079916ee145fc9f4309d46404",
     "services/scanner/src/rows.ts": "d2848587bd26de3ce318b27bf43a93b6c1356534d8345ac3457d5afe9bd9bd2f",
-    "services/market-data/src/upstream/stocks.ts": "4f77fce1c520619d8308d52991f570e3e3597cf20669c0307908f9213e68185e",
+    "services/market-data/src/upstream/stocks.ts": "9a99a56c512b39dcd788ee464a702c65834d97081586c4d9e69d46a93bdf723b",
     "services/market-data/src/repair-terminal-quotes.ts": "4415703197c3f222b6c73a3bc854e6b5dbf09732a0032ef10407bdcf203b6aed"
   },
   "localEvidenceHashes": {
     ".cache/verification/candlestick-tv-fix/before.json": "4b1425c45c9a4df0eb9ae4e352e265b29a94e5bb63682b06e4ddd7c3c972416a",
     ".cache/verification/candlestick-tv-fix/after-final-midpoint.json": "9185b925f7cf07c2a3faeb262b80d73c3d38032dcc8ef2ffa9c9a39beb62570b",
     ".cache/verification/candlestick-tv-fix/parser-before.json": "3e563c96a5935fcdb2ae796e6f071b9ed35c1837b041455b67591279c3ddae81",
-    ".cache/verification/candlestick-tv-fix/parser-after-final-provider.json": "4b6cd01ab22f54b6f8b548156440ed97909066845c5bf493a881f81616575c1a",
-    ".cache/verification/candlestick-tv-fix/ui-trace-summary.json": "7e59cf3dd5eb8fc7b66751745a0ae90d8fcf27edffd003369ea0d82f75fa9020"
+    ".cache/verification/candlestick-tv-fix/ui-trace-summary.json": "7e59cf3dd5eb8fc7b66751745a0ae90d8fcf27edffd003369ea0d82f75fa9020",
+    ".cache/verification/candlestick-tv-fix/parser-after-final-annotation.json": "40c07fc7fa137bf67e06a73377733476895396231810f7b8da00a7f534de1bbc"
   },
   "serviceChecks": {
     "scanner": {
-      "tests": 371,
-      "passed": 370,
-      "failed": 0,
-      "skipped": 1,
-      "skipReason": "Optional S/R volume-zone PostgreSQL URL absent; separate run pending."
+      "fullSuite": {
+        "tests": 371,
+        "passed": 370,
+        "failed": 0,
+        "skipped": 1,
+        "skipReason": "Optional S/R volume-zone PostgreSQL URL absent during full suite."
+      },
+      "separateOptionalPostgresCase": {
+        "tests": 1,
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "totalCasesCovered": 371
     },
     "marketData": {
       "tests": 390,
@@ -467,6 +476,16 @@
       "failed": 0,
       "postgresScope": "Conditional deletion and concurrent-row guards using isolated PostgreSQL tables; existing scanner tests separately cover trigger refresh."
     },
-    "marketDataBuild": "passed"
+    "marketDataBuild": "passed",
+    "providerAfterFinalTypeAnnotation": {
+      "tests": 106,
+      "passed": 106,
+      "failed": 0
+    },
+    "typescript": {
+      "marketData": "passed",
+      "scanner": "passed",
+      "app": "passed"
+    }
   }
 }
