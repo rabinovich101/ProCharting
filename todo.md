@@ -1,3 +1,44 @@
+# Candlestick results against TradingView — 2026-09-25
+
+## Audit checklist
+
+- [x] Inspect the shipped detector, reference sources, and TradingView MCP capabilities.
+- [x] Compare all 44 daily pattern flags against current TradingView results using real ProCharting candles.
+- [x] Separate candle/provider differences, bar alignment, and detector/backend differences.
+- [x] Probe TradingView shape-only predicates on its own OHLC (independent agent).
+- [x] Verify candlestick UI with Playwright and DevTools (independent agent).
+- [x] Record reproducible evidence, review findings, and clean temporary browser artifacts.
+- [x] Commit and push the reviewed audit; track checks, merge, and cleanup in PR #500.
+
+## Review
+
+The report and structured evidence are in
+`docs/verification/candlestick-tradingview-audit.md` and its linked JSON.
+TradingView MCP supplied quotes; named flags required its read-only scanner API
+because the MCP candle tool checks consecutive candle growth instead.
+
+Daily: 200 symbols, all 44 flags, 8,800 comparisons, 42 positives, zero mismatches.
+Other intervals: 12 symbols across nine intervals; 12 intraday differences all
+disappear when excluding a trailing flat, zero-volume session-end quote. The
+production Yahoo parser retains it because the bar is at 16:00:00 while metadata
+is at 16:00:01. Actual AAPL scanner filters confirm the missed Marubozu signals.
+
+The independent same-OHLC audit and the actual detector each find 14 differing
+flags in 36,365 comparisons. Pine's nine-decimal comparison rounding removes
+all of them in the independent evaluator. Targeted live scans confirm 12
+different flags across 10 stocks. No runtime code or persisted data changed;
+the architecture now documents both proven gaps and links their evidence.
+
+Focused detector/session tests: 61 passed. Playwright: both tests passed with
+zero CDP runtime/console errors and all six scanner responses HTTP 200. Browser
+fixtures prove UI/filter wiring, not live parity. Generated images, traces, and
+test-results were removed; pre-existing build files and tsconfig were preserved.
+Port 3100 is free. The independent evidence review verified counts and hashes,
+and corrected the META coverage caveat to two evaluated / 277 unavailable.
+Publication is tracked in PR #500.
+
+---
+
 # Candlestick scanner reference updates — 2026-09-25
 
 ## Checklist

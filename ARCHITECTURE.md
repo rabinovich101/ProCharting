@@ -10,6 +10,15 @@ are in `docs/tradingview-candlestick-reference.md`. TradingView's screener backe
 is separate and unpublished; provider prices and session boundaries can also change
 signals, so the implementation does not assert identical live screener results.
 
+The [September 25 live comparison](docs/verification/candlestick-tradingview-audit.md)
+found two concrete parity gaps: recognition compares raw JavaScript doubles
+instead of Pine's nine-decimal comparison operands, and Yahoo's terminal
+zero-volume quote can survive cleanup when its timestamp differs by one second
+from `regularMarketTime`. The persisted intraday tail then makes that marker
+the detector's current candle. Session-derived 2-hour/4-hour grouping excludes
+the marker. These are documented findings; this audit did not change runtime
+behavior or repair existing snapshots.
+
 The scanner filter stores `field: candlestickPattern`, `operator: is`, an empty
 scalar `value`, a validated `patterns` array, and a timeframe. Selections use OR
 within one checklist; separate timeframe filters combine with the existing AND

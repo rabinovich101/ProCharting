@@ -1,0 +1,2195 @@
+{
+  "auditedRevision": "19c21ef8e6a593f511efad766c8e89a46b0661a4",
+  "productionBehaviorChanged": false,
+  "sources": {
+    "namedFlags": "https://scanner.tradingview.com/america/scan",
+    "productionApp": "https://procharts.thefiscalwire.com",
+    "pineComparisonSemantics": "https://www.tradingview.com/pine-script-docs/language/type-system/"
+  },
+  "mcpPrices": {
+    "requested": 5,
+    "returned": 5,
+    "rows": [
+      {
+        "ticker": "NASDAQ:AAPL",
+        "symbol": "AAPL",
+        "description": "Apple Inc.",
+        "exchange": "NASDAQ",
+        "price": 335.92,
+        "open": 336.72,
+        "high": 338.91,
+        "low": 334.3,
+        "currency": "USD",
+        "change_percent": -0.3263901252151106
+      },
+      {
+        "ticker": "NASDAQ:LLYVA",
+        "symbol": "LLYVA",
+        "description": "Liberty Live Holdings, Inc. - Series A Liberty Live Group",
+        "exchange": "NASDAQ",
+        "price": 96.425,
+        "open": 95.79,
+        "high": 96.55,
+        "low": 93.51,
+        "currency": "USD",
+        "change_percent": 1.510685335298455
+      },
+      {
+        "ticker": "NYSE:LXFR",
+        "symbol": "LXFR",
+        "description": "Luxfer Holdings PLC",
+        "exchange": "NYSE",
+        "price": 17.25,
+        "open": 17.25,
+        "high": 17.27,
+        "low": 17.24,
+        "currency": "USD",
+        "change_percent": -0.11580775911985858
+      },
+      {
+        "ticker": "NASDAQ:MVBF",
+        "symbol": "MVBF",
+        "description": "MVB Financial Corp.",
+        "exchange": "NASDAQ",
+        "price": 29.8,
+        "open": 29.77,
+        "high": 30.155,
+        "low": 29.555,
+        "currency": "USD",
+        "change_percent": 0.37049511620073905
+      },
+      {
+        "ticker": "NASDAQ:XPON",
+        "symbol": "XPON",
+        "description": "Expion Energy, Inc.",
+        "exchange": "NASDAQ",
+        "price": 4.77,
+        "open": 4.78,
+        "high": 4.86,
+        "low": 4.66,
+        "currency": "USD",
+        "change_percent": 1.273885350318463
+      }
+    ],
+    "not_found": []
+  },
+  "daily": {
+    "capturedAt": "2026-09-25T09:11:36.119Z",
+    "completedAt": "2026-09-25T09:12:25.502Z",
+    "symbols": 200,
+    "comparisons": 8800,
+    "mismatches": 0,
+    "positiveFlags": 42,
+    "matchingOhlcWithin1e6": 197,
+    "sampleTickers": [
+      "NASDAQ:AAPL",
+      "NASDAQ:ABNB",
+      "NASDAQ:ADBE",
+      "NASDAQ:ADI",
+      "NASDAQ:ADP",
+      "NASDAQ:AMAT",
+      "NASDAQ:AMD",
+      "NASDAQ:AMGN",
+      "NASDAQ:AMZN",
+      "NASDAQ:APP",
+      "NASDAQ:AVGO",
+      "NASDAQ:BKNG",
+      "NASDAQ:CDNS",
+      "NASDAQ:CEG",
+      "NASDAQ:CMCSA",
+      "NASDAQ:CME",
+      "NASDAQ:COST",
+      "NASDAQ:CRWD",
+      "NASDAQ:CSCO",
+      "NASDAQ:CSX",
+      "NASDAQ:CTAS",
+      "NASDAQ:DASH",
+      "NASDAQ:DDOG",
+      "NASDAQ:EQIX",
+      "NASDAQ:FTNT",
+      "NASDAQ:GILD",
+      "NASDAQ:GOOG",
+      "NASDAQ:GOOGL",
+      "NASDAQ:HOOD",
+      "NASDAQ:IBKR",
+      "NASDAQ:INTC",
+      "NASDAQ:INTU",
+      "NASDAQ:ISRG",
+      "NASDAQ:KLAC",
+      "NASDAQ:LIN",
+      "NASDAQ:LITE",
+      "NASDAQ:LRCX",
+      "NASDAQ:MAR",
+      "NASDAQ:MDLZ",
+      "NASDAQ:MELI",
+      "NASDAQ:META",
+      "NASDAQ:MNST",
+      "NASDAQ:MRNA",
+      "NASDAQ:MRVL",
+      "NASDAQ:MSFT",
+      "NASDAQ:MU",
+      "NASDAQ:NFLX",
+      "NASDAQ:NVDA",
+      "NASDAQ:PANW",
+      "NASDAQ:PEP",
+      "NASDAQ:PLTR",
+      "NASDAQ:QCOM",
+      "NASDAQ:REGN",
+      "NASDAQ:ROST",
+      "NASDAQ:SBUX",
+      "NASDAQ:SHOP",
+      "NASDAQ:SNDK",
+      "NASDAQ:SNPS",
+      "NASDAQ:SPCX",
+      "NASDAQ:STX",
+      "NASDAQ:TMUS",
+      "NASDAQ:TSLA",
+      "NASDAQ:TXN",
+      "NASDAQ:VRTX",
+      "NASDAQ:WBD",
+      "NASDAQ:WDC",
+      "NASDAQ:WMT",
+      "NYSE:ABBV",
+      "NYSE:ABT",
+      "NYSE:ACN",
+      "NYSE:AEM",
+      "NYSE:AMT",
+      "NYSE:ANET",
+      "NYSE:APH",
+      "NYSE:APO",
+      "NYSE:AXP",
+      "NYSE:AZN",
+      "NYSE:BA",
+      "NYSE:BAC",
+      "NYSE:BAM",
+      "NYSE:BE",
+      "NYSE:BLK",
+      "NYSE:BMO",
+      "NYSE:BMY",
+      "NYSE:BN",
+      "NYSE:BNS",
+      "NYSE:BNY",
+      "NYSE:BRK.A",
+      "NYSE:BRK.B",
+      "NYSE:BX",
+      "NYSE:C",
+      "NYSE:CAT",
+      "NYSE:CB",
+      "NYSE:CM",
+      "NYSE:CMI",
+      "NYSE:CNI",
+      "NYSE:CNQ",
+      "NYSE:COF",
+      "NYSE:COP",
+      "NYSE:CP",
+      "NYSE:CRM",
+      "NYSE:CVS",
+      "NYSE:CVX",
+      "NYSE:DE",
+      "NYSE:DELL",
+      "NYSE:DHR",
+      "NYSE:DIS",
+      "NYSE:DUK",
+      "NYSE:ECL",
+      "NYSE:ELV",
+      "NYSE:EMR",
+      "NYSE:ENB",
+      "NYSE:EOG",
+      "NYSE:EPD",
+      "NYSE:ETN",
+      "NYSE:FCX",
+      "NYSE:GD",
+      "NYSE:GE",
+      "NYSE:GEV",
+      "NYSE:GLW",
+      "NYSE:GS",
+      "NYSE:HCA",
+      "NYSE:HD",
+      "NYSE:HPE",
+      "NYSE:HWM",
+      "NYSE:IBM",
+      "NYSE:ICE",
+      "NYSE:ITW",
+      "NYSE:JCI",
+      "NYSE:JNJ",
+      "NYSE:JPM",
+      "NYSE:KKR",
+      "NYSE:KO",
+      "NYSE:LLY",
+      "NYSE:LMT",
+      "NYSE:LOW",
+      "NYSE:MA",
+      "NYSE:MCD",
+      "NYSE:MCK",
+      "NYSE:MCO",
+      "NYSE:MDT",
+      "NYSE:MFC",
+      "NYSE:MMM",
+      "NYSE:MO",
+      "NYSE:MPC",
+      "NYSE:MRK",
+      "NYSE:MRSH",
+      "NYSE:MS",
+      "NYSE:MSI",
+      "NYSE:NEE",
+      "NYSE:NEM",
+      "NYSE:NET",
+      "NYSE:NOC",
+      "NYSE:NOW",
+      "NYSE:ORCL",
+      "NYSE:PFE",
+      "NYSE:PG",
+      "NYSE:PGR",
+      "NYSE:PH",
+      "NYSE:PLD",
+      "NYSE:PM",
+      "NYSE:PNC",
+      "NYSE:PSX",
+      "NYSE:PWR",
+      "NYSE:RACE",
+      "NYSE:RTX",
+      "NYSE:RY",
+      "NYSE:SCCO",
+      "NYSE:SCHW",
+      "NYSE:SHW",
+      "NYSE:SLB",
+      "NYSE:SNOW",
+      "NYSE:SO",
+      "NYSE:SPGI",
+      "NYSE:SPOT",
+      "NYSE:SU",
+      "NYSE:SYK",
+      "NYSE:T",
+      "NYSE:TD",
+      "NYSE:TGT",
+      "NYSE:TJX",
+      "NYSE:TMO",
+      "NYSE:TRV",
+      "NYSE:TT",
+      "NYSE:TTE",
+      "NYSE:UBER",
+      "NYSE:UBS",
+      "NYSE:UNH",
+      "NYSE:UNP",
+      "NYSE:UPS",
+      "NYSE:USB",
+      "NYSE:V",
+      "NYSE:VLO",
+      "NYSE:VRT",
+      "NYSE:VZ",
+      "NYSE:WELL",
+      "NYSE:WFC",
+      "NYSE:WM",
+      "NYSE:WMB",
+      "NYSE:XOM"
+    ],
+    "positiveFlagsByTicker": {
+      "NASDAQ:AAPL": ["Candle.SpinningTop.Black"],
+      "NASDAQ:ABNB": ["Candle.Harami.Bullish"],
+      "NASDAQ:AMGN": ["Candle.Doji"],
+      "NASDAQ:APP": ["Candle.SpinningTop.Black"],
+      "NASDAQ:AVGO": ["Candle.FallingWindow.Bearish"],
+      "NASDAQ:BKNG": ["Candle.SpinningTop.White", "Candle.TweezerBottom.Bullish"],
+      "NASDAQ:CEG": ["Candle.Doji"],
+      "NASDAQ:DASH": ["Candle.SpinningTop.Black"],
+      "NASDAQ:FTNT": ["Candle.Doji"],
+      "NASDAQ:GOOG": ["Candle.Marubozu.White"],
+      "NASDAQ:MNST": ["Candle.Marubozu.Black"],
+      "NASDAQ:NFLX": ["Candle.SpinningTop.White"],
+      "NASDAQ:SBUX": ["Candle.SpinningTop.Black"],
+      "NASDAQ:WMT": ["Candle.Marubozu.Black"],
+      "NYSE:ABBV": ["Candle.SpinningTop.Black"],
+      "NYSE:AEM": ["Candle.LongShadow.Lower"],
+      "NYSE:BMO": ["Candle.Hammer"],
+      "NYSE:BMY": ["Candle.LongShadow.Lower"],
+      "NYSE:BN": ["Candle.FallingWindow.Bearish"],
+      "NYSE:BRK.A": ["Candle.Harami.Bearish"],
+      "NYSE:CMI": ["Candle.SpinningTop.White"],
+      "NYSE:CNQ": ["Candle.InvertedHammer", "Candle.LongShadow.Upper"],
+      "NYSE:COF": ["Candle.LongShadow.Lower"],
+      "NYSE:ECL": ["Candle.SpinningTop.Black"],
+      "NYSE:ELV": ["Candle.SpinningTop.White"],
+      "NYSE:GS": ["Candle.FallingWindow.Bearish"],
+      "NYSE:ICE": ["Candle.LongShadow.Lower"],
+      "NYSE:ITW": ["Candle.SpinningTop.Black"],
+      "NYSE:JPM": ["Candle.DownsideTasukiGap.Bearish"],
+      "NYSE:LMT": ["Candle.LongShadow.Upper"],
+      "NYSE:MRK": ["Candle.LongShadow.Upper"],
+      "NYSE:MRSH": ["Candle.SpinningTop.Black"],
+      "NYSE:PLD": ["Candle.LongShadow.Upper"],
+      "NYSE:SNOW": ["Candle.SpinningTop.White"],
+      "NYSE:SU": ["Candle.RisingWindow.Bullish"],
+      "NYSE:TRV": ["Candle.LongShadow.Upper"],
+      "NYSE:TTE": ["Candle.SpinningTop.White"],
+      "NYSE:UNP": ["Candle.SpinningTop.Black"],
+      "NYSE:V": ["Candle.Marubozu.White"],
+      "NYSE:VRT": ["Candle.FallingWindow.Bearish"]
+    }
+  },
+  "intervals": {
+    "capturedAt": "2026-09-25T09:19:11.145Z",
+    "completedAt": "2026-09-25T09:19:15.524Z",
+    "summaries": [
+      {
+        "timeframe": "1",
+        "symbols": 12,
+        "comparisons": 528,
+        "positiveFlags": 1,
+        "mismatches": 1,
+        "matchingOhlcWithin1e6": 2,
+        "maximumAbsoluteOhlcDifference": 0.7500097656250091
+      },
+      {
+        "timeframe": "5",
+        "symbols": 12,
+        "comparisons": 528,
+        "positiveFlags": 4,
+        "mismatches": 4,
+        "matchingOhlcWithin1e6": 2,
+        "maximumAbsoluteOhlcDifference": 1.549873144531034
+      },
+      {
+        "timeframe": "15",
+        "symbols": 12,
+        "comparisons": 528,
+        "positiveFlags": 3,
+        "mismatches": 3,
+        "matchingOhlcWithin1e6": 2,
+        "maximumAbsoluteOhlcDifference": 2.229173144531046
+      },
+      {
+        "timeframe": "30",
+        "symbols": 12,
+        "comparisons": 528,
+        "positiveFlags": 3,
+        "mismatches": 2,
+        "matchingOhlcWithin1e6": 2,
+        "maximumAbsoluteOhlcDifference": 2.8600097656250227
+      },
+      {
+        "timeframe": "60",
+        "symbols": 12,
+        "comparisons": 528,
+        "positiveFlags": 3,
+        "mismatches": 2,
+        "matchingOhlcWithin1e6": 8,
+        "maximumAbsoluteOhlcDifference": 2.790026855469023
+      },
+      {
+        "timeframe": "120",
+        "symbols": 12,
+        "comparisons": 528,
+        "positiveFlags": 3,
+        "mismatches": 0,
+        "matchingOhlcWithin1e6": 12,
+        "maximumAbsoluteOhlcDifference": 0
+      },
+      {
+        "timeframe": "240",
+        "symbols": 12,
+        "comparisons": 528,
+        "positiveFlags": 2,
+        "mismatches": 0,
+        "matchingOhlcWithin1e6": 12,
+        "maximumAbsoluteOhlcDifference": 0
+      },
+      {
+        "timeframe": "1W",
+        "symbols": 12,
+        "comparisons": 528,
+        "positiveFlags": 5,
+        "mismatches": 0,
+        "matchingOhlcWithin1e6": 0,
+        "maximumAbsoluteOhlcDifference": 15.074987792968955
+      },
+      {
+        "timeframe": "1M",
+        "symbols": 12,
+        "comparisons": 528,
+        "positiveFlags": 3,
+        "mismatches": 0,
+        "matchingOhlcWithin1e6": 0,
+        "maximumAbsoluteOhlcDifference": 0.010021972655977152
+      }
+    ],
+    "mismatches": [
+      {
+        "symbol": "AAPL",
+        "timeframe": "5",
+        "lastCandle": {
+          "time": 1790280000000,
+          "open": 335.920013427734,
+          "high": 335.920013427734,
+          "low": 335.920013427734,
+          "close": 335.920013427734,
+          "volume": 0
+        },
+        "tradingViewOhlc": {
+          "open": 336.73,
+          "high": 336.731,
+          "low": 335.86,
+          "close": 335.89
+        },
+        "flags": [
+          {
+            "id": "marubozuBlackBearish",
+            "column": "Candle.Marubozu.Black|5",
+            "local": 0,
+            "reference": 1
+          }
+        ]
+      },
+      {
+        "symbol": "AAPL",
+        "timeframe": "30",
+        "lastCandle": {
+          "time": 1790280000000,
+          "open": 335.920013427734,
+          "high": 335.920013427734,
+          "low": 335.920013427734,
+          "close": 335.920013427734,
+          "volume": 0
+        },
+        "tradingViewOhlc": {
+          "open": 337.64,
+          "high": 337.665,
+          "low": 335.86,
+          "close": 335.89
+        },
+        "flags": [
+          {
+            "id": "marubozuBlackBearish",
+            "column": "Candle.Marubozu.Black|30",
+            "local": 0,
+            "reference": 1
+          }
+        ]
+      },
+      {
+        "symbol": "AAPL",
+        "timeframe": "60",
+        "lastCandle": {
+          "time": 1790280000000,
+          "open": 335.920013427734,
+          "high": 335.920013427734,
+          "low": 335.920013427734,
+          "close": 335.920013427734,
+          "volume": 0
+        },
+        "tradingViewOhlc": {
+          "open": 337.64,
+          "high": 337.665,
+          "low": 335.86,
+          "close": 335.89
+        },
+        "flags": [
+          {
+            "id": "marubozuBlackBearish",
+            "column": "Candle.Marubozu.Black|60",
+            "local": 0,
+            "reference": 1
+          }
+        ]
+      },
+      {
+        "symbol": "NVDA",
+        "timeframe": "1",
+        "lastCandle": {
+          "time": 1790280000000,
+          "open": 224.580001831055,
+          "high": 224.580001831055,
+          "low": 224.580001831055,
+          "close": 224.580001831055,
+          "volume": 0
+        },
+        "tradingViewOhlc": {
+          "open": 224.53,
+          "high": 224.64,
+          "low": 224.41,
+          "close": 224.54
+        },
+        "flags": [
+          {
+            "id": "doji",
+            "column": "Candle.Doji|1",
+            "local": 0,
+            "reference": 1
+          }
+        ]
+      },
+      {
+        "symbol": "MSFT",
+        "timeframe": "15",
+        "lastCandle": {
+          "time": 1790280000000,
+          "open": 497.929992675781,
+          "high": 497.929992675781,
+          "low": 497.929992675781,
+          "close": 497.929992675781,
+          "volume": 0
+        },
+        "tradingViewOhlc": {
+          "open": 497.33,
+          "high": 498.9,
+          "low": 497.31,
+          "close": 497.585
+        },
+        "flags": [
+          {
+            "id": "longUpperShadowBearish",
+            "column": "Candle.LongShadow.Upper|15",
+            "local": 0,
+            "reference": 1
+          }
+        ]
+      },
+      {
+        "symbol": "AMZN",
+        "timeframe": "5",
+        "lastCandle": {
+          "time": 1790280000000,
+          "open": 249.380004882812,
+          "high": 249.380004882812,
+          "low": 249.380004882812,
+          "close": 249.380004882812,
+          "volume": 0
+        },
+        "tradingViewOhlc": {
+          "open": 249.35,
+          "high": 249.78,
+          "low": 249.21,
+          "close": 249.32
+        },
+        "flags": [
+          {
+            "id": "longUpperShadowBearish",
+            "column": "Candle.LongShadow.Upper|5",
+            "local": 0,
+            "reference": 1
+          }
+        ]
+      },
+      {
+        "symbol": "META",
+        "timeframe": "15",
+        "lastCandle": {
+          "time": 1790280000000,
+          "open": 777.590026855469,
+          "high": 777.590026855469,
+          "low": 777.590026855469,
+          "close": 777.590026855469,
+          "volume": 0
+        },
+        "tradingViewOhlc": {
+          "open": 777.71,
+          "high": 779.8192,
+          "low": 777.24,
+          "close": 777.44
+        },
+        "flags": [
+          {
+            "id": "longUpperShadowBearish",
+            "column": "Candle.LongShadow.Upper|15",
+            "local": 0,
+            "reference": 1
+          }
+        ]
+      },
+      {
+        "symbol": "META",
+        "timeframe": "30",
+        "lastCandle": {
+          "time": 1790280000000,
+          "open": 777.590026855469,
+          "high": 777.590026855469,
+          "low": 777.590026855469,
+          "close": 777.590026855469,
+          "volume": 0
+        },
+        "tradingViewOhlc": {
+          "open": 777.22,
+          "high": 779.8192,
+          "low": 774.8,
+          "close": 777.44
+        },
+        "flags": [
+          {
+            "id": "doji",
+            "column": "Candle.Doji|30",
+            "local": 0,
+            "reference": 1
+          }
+        ]
+      },
+      {
+        "symbol": "META",
+        "timeframe": "60",
+        "lastCandle": {
+          "time": 1790280000000,
+          "open": 777.590026855469,
+          "high": 777.590026855469,
+          "low": 777.590026855469,
+          "close": 777.590026855469,
+          "volume": 0
+        },
+        "tradingViewOhlc": {
+          "open": 777.22,
+          "high": 779.8192,
+          "low": 774.8,
+          "close": 777.44
+        },
+        "flags": [
+          {
+            "id": "doji",
+            "column": "Candle.Doji|60",
+            "local": 0,
+            "reference": 1
+          }
+        ]
+      },
+      {
+        "symbol": "XOM",
+        "timeframe": "5",
+        "lastCandle": {
+          "time": 1790280000000,
+          "open": 162.139999389648,
+          "high": 162.139999389648,
+          "low": 162.139999389648,
+          "close": 162.139999389648,
+          "volume": 0
+        },
+        "tradingViewOhlc": {
+          "open": 162.04,
+          "high": 162.21,
+          "low": 161.82,
+          "close": 162.06
+        },
+        "flags": [
+          {
+            "id": "spinningTopWhite",
+            "column": "Candle.SpinningTop.White|5",
+            "local": 0,
+            "reference": 1
+          }
+        ]
+      },
+      {
+        "symbol": "UNH",
+        "timeframe": "5",
+        "lastCandle": {
+          "time": 1790280000000,
+          "open": 375.010009765625,
+          "high": 375.010009765625,
+          "low": 375.010009765625,
+          "close": 375.010009765625,
+          "volume": 0
+        },
+        "tradingViewOhlc": {
+          "open": 374.99,
+          "high": 375.23,
+          "low": 374,
+          "close": 375.1
+        },
+        "flags": [
+          {
+            "id": "longLowerShadowBullish",
+            "column": "Candle.LongShadow.Lower|5",
+            "local": 0,
+            "reference": 1
+          }
+        ]
+      },
+      {
+        "symbol": "AMD",
+        "timeframe": "15",
+        "lastCandle": {
+          "time": 1790280000000,
+          "open": 629.260009765625,
+          "high": 629.260009765625,
+          "low": 629.260009765625,
+          "close": 629.260009765625,
+          "volume": 0
+        },
+        "tradingViewOhlc": {
+          "open": 628.8,
+          "high": 630.8,
+          "low": 627.1944,
+          "close": 629.02
+        },
+        "flags": [
+          {
+            "id": "spinningTopWhite",
+            "column": "Candle.SpinningTop.White|15",
+            "local": 0,
+            "reference": 1
+          }
+        ]
+      }
+    ]
+  },
+  "precision": {
+    "capturedAt": "2026-09-25T09:13:30.099498+00:00",
+    "productionDetectorOnTradingViewOhlc": {
+      "rows": 5195,
+      "columns": [
+        "Candle.Doji",
+        "Candle.Doji.Dragonfly",
+        "Candle.Doji.Gravestone",
+        "Candle.LongShadow.Lower",
+        "Candle.LongShadow.Upper",
+        "Candle.SpinningTop.Black",
+        "Candle.SpinningTop.White"
+      ],
+      "comparisons": 36365,
+      "differences": [
+        {
+          "ticker": "NASDAQ:LLYVA",
+          "column": "Candle.LongShadow.Lower",
+          "local": 1,
+          "tradingView": 0
+        },
+        {
+          "ticker": "NYSE:AEXA",
+          "column": "Candle.LongShadow.Upper",
+          "local": 1,
+          "tradingView": 0
+        },
+        {
+          "ticker": "NYSE:LXFR",
+          "column": "Candle.Doji",
+          "local": 1,
+          "tradingView": 0
+        },
+        {
+          "ticker": "NASDAQ:MVBF",
+          "column": "Candle.Doji",
+          "local": 0,
+          "tradingView": 1
+        },
+        {
+          "ticker": "NASDAQ:MVBF",
+          "column": "Candle.SpinningTop.White",
+          "local": 1,
+          "tradingView": 0
+        },
+        {
+          "ticker": "NASDAQ:EFSI",
+          "column": "Candle.Doji.Gravestone",
+          "local": 0,
+          "tradingView": 1
+        },
+        {
+          "ticker": "NASDAQ:AREC",
+          "column": "Candle.LongShadow.Lower",
+          "local": 1,
+          "tradingView": 0
+        },
+        {
+          "ticker": "NYSE:FC",
+          "column": "Candle.LongShadow.Lower",
+          "local": 1,
+          "tradingView": 0
+        },
+        {
+          "ticker": "NASDAQ:PLYX",
+          "column": "Candle.LongShadow.Lower",
+          "local": 1,
+          "tradingView": 0
+        },
+        {
+          "ticker": "NASDAQ:PETS",
+          "column": "Candle.LongShadow.Upper",
+          "local": 1,
+          "tradingView": 0
+        },
+        {
+          "ticker": "NASDAQ:RNAZ",
+          "column": "Candle.LongShadow.Upper",
+          "local": 1,
+          "tradingView": 0
+        },
+        {
+          "ticker": "NYSE:PRT",
+          "column": "Candle.LongShadow.Upper",
+          "local": 1,
+          "tradingView": 0
+        },
+        {
+          "ticker": "NASDAQ:XPON",
+          "column": "Candle.Doji",
+          "local": 0,
+          "tradingView": 1
+        },
+        {
+          "ticker": "NASDAQ:XPON",
+          "column": "Candle.SpinningTop.Black",
+          "local": 1,
+          "tradingView": 0
+        }
+      ]
+    },
+    "independentPineSemantics": {
+      "summaries": {
+        "Candle.Doji": {
+          "matches": 5195,
+          "mismatches": 0,
+          "scanner_true": 139,
+          "pine_true": 139,
+          "false_positive": 0,
+          "false_negative": 0,
+          "missing": 0,
+          "examples": []
+        },
+        "Candle.Doji.Dragonfly": {
+          "matches": 5195,
+          "mismatches": 0,
+          "scanner_true": 31,
+          "pine_true": 31,
+          "false_positive": 0,
+          "false_negative": 0,
+          "missing": 0,
+          "examples": []
+        },
+        "Candle.Doji.Gravestone": {
+          "matches": 5195,
+          "mismatches": 0,
+          "scanner_true": 38,
+          "pine_true": 38,
+          "false_positive": 0,
+          "false_negative": 0,
+          "missing": 0,
+          "examples": []
+        },
+        "Candle.LongShadow.Lower": {
+          "matches": 5195,
+          "mismatches": 0,
+          "scanner_true": 213,
+          "pine_true": 213,
+          "false_positive": 0,
+          "false_negative": 0,
+          "missing": 0,
+          "examples": []
+        },
+        "Candle.LongShadow.Upper": {
+          "matches": 5195,
+          "mismatches": 0,
+          "scanner_true": 169,
+          "pine_true": 169,
+          "false_positive": 0,
+          "false_negative": 0,
+          "missing": 0,
+          "examples": []
+        },
+        "Candle.SpinningTop.Black": {
+          "matches": 5195,
+          "mismatches": 0,
+          "scanner_true": 158,
+          "pine_true": 158,
+          "false_positive": 0,
+          "false_negative": 0,
+          "missing": 0,
+          "examples": []
+        },
+        "Candle.SpinningTop.White": {
+          "matches": 5195,
+          "mismatches": 0,
+          "scanner_true": 142,
+          "pine_true": 142,
+          "false_positive": 0,
+          "false_negative": 0,
+          "missing": 0,
+          "examples": []
+        }
+      },
+      "mismatches": [],
+      "skipped": []
+    },
+    "live": {
+      "capturedAt": "2026-09-25T09:21:09.084Z",
+      "differingFlags": [
+        {
+          "ticker": "NYSE:LXFR",
+          "column": "Candle.Doji",
+          "tradingView": 0,
+          "proCharting": 1
+        },
+        {
+          "ticker": "NASDAQ:MVBF",
+          "column": "Candle.Doji",
+          "tradingView": 1,
+          "proCharting": 0
+        },
+        {
+          "ticker": "NASDAQ:MVBF",
+          "column": "Candle.SpinningTop.White",
+          "tradingView": 0,
+          "proCharting": 1
+        },
+        {
+          "ticker": "NASDAQ:XPON",
+          "column": "Candle.Doji",
+          "tradingView": 1,
+          "proCharting": 0
+        },
+        {
+          "ticker": "NASDAQ:XPON",
+          "column": "Candle.SpinningTop.Black",
+          "tradingView": 0,
+          "proCharting": 1
+        },
+        {
+          "ticker": "NASDAQ:AREC",
+          "column": "Candle.LongShadow.Lower",
+          "tradingView": 0,
+          "proCharting": 1
+        },
+        {
+          "ticker": "NYSE:FC",
+          "column": "Candle.LongShadow.Lower",
+          "tradingView": 0,
+          "proCharting": 1
+        },
+        {
+          "ticker": "NASDAQ:PLYX",
+          "column": "Candle.LongShadow.Lower",
+          "tradingView": 0,
+          "proCharting": 1
+        },
+        {
+          "ticker": "NYSE:AEXA",
+          "column": "Candle.LongShadow.Upper",
+          "tradingView": 0,
+          "proCharting": 1
+        },
+        {
+          "ticker": "NASDAQ:PETS",
+          "column": "Candle.LongShadow.Upper",
+          "tradingView": 0,
+          "proCharting": 1
+        },
+        {
+          "ticker": "NASDAQ:RNAZ",
+          "column": "Candle.LongShadow.Upper",
+          "tradingView": 0,
+          "proCharting": 1
+        },
+        {
+          "ticker": "NYSE:PRT",
+          "column": "Candle.LongShadow.Upper",
+          "tradingView": 0,
+          "proCharting": 1
+        }
+      ],
+      "queries": [
+        {
+          "ticker": "NYSE:LXFR",
+          "httpStatus": 200,
+          "coverage": {
+            "candidates": 1,
+            "evaluated": 1,
+            "complete": true
+          },
+          "warnings": [],
+          "chartCandle": {
+            "time": 1790256600000,
+            "open": 17.25,
+            "high": 17.27,
+            "low": 17.24,
+            "close": 17.25,
+            "volume": 271452
+          },
+          "flags": [
+            {
+              "column": "Candle.Doji",
+              "tradingView": 0,
+              "calculated": 1,
+              "live": 1,
+              "sameChartAndTvOhlc": true
+            }
+          ]
+        },
+        {
+          "ticker": "NASDAQ:MVBF",
+          "httpStatus": 200,
+          "coverage": {
+            "candidates": 1,
+            "evaluated": 1,
+            "complete": true
+          },
+          "warnings": [],
+          "chartCandle": {
+            "time": 1790256600000,
+            "open": 29.77,
+            "high": 30.155,
+            "low": 29.555,
+            "close": 29.8,
+            "volume": 30599
+          },
+          "flags": [
+            {
+              "column": "Candle.Doji",
+              "tradingView": 1,
+              "calculated": 0,
+              "live": 0,
+              "sameChartAndTvOhlc": true
+            },
+            {
+              "column": "Candle.SpinningTop.White",
+              "tradingView": 0,
+              "calculated": 1,
+              "live": 1,
+              "sameChartAndTvOhlc": true
+            }
+          ]
+        },
+        {
+          "ticker": "NASDAQ:XPON",
+          "httpStatus": 200,
+          "coverage": {
+            "candidates": 3,
+            "evaluated": 3,
+            "complete": true
+          },
+          "warnings": [],
+          "chartCandle": {
+            "time": 1790256600000,
+            "open": 4.78,
+            "high": 4.86,
+            "low": 4.66,
+            "close": 4.77,
+            "volume": 34509
+          },
+          "flags": [
+            {
+              "column": "Candle.Doji",
+              "tradingView": 1,
+              "calculated": 0,
+              "live": 0,
+              "sameChartAndTvOhlc": true
+            },
+            {
+              "column": "Candle.SpinningTop.Black",
+              "tradingView": 0,
+              "calculated": 1,
+              "live": 1,
+              "sameChartAndTvOhlc": true
+            }
+          ]
+        },
+        {
+          "ticker": "NASDAQ:EFSI",
+          "httpStatus": 200,
+          "coverage": {
+            "candidates": 1,
+            "evaluated": 1,
+            "complete": true
+          },
+          "warnings": [],
+          "chartCandle": {
+            "time": 1790256600000,
+            "open": 45.38,
+            "high": 46,
+            "low": 45.36,
+            "close": 45.4,
+            "volume": 26970
+          },
+          "flags": [
+            {
+              "column": "Candle.Doji.Gravestone",
+              "tradingView": 1,
+              "calculated": 0,
+              "live": 1,
+              "sameChartAndTvOhlc": true
+            }
+          ]
+        },
+        {
+          "ticker": "NASDAQ:LLYVA",
+          "httpStatus": 200,
+          "coverage": {
+            "candidates": 1,
+            "evaluated": 1,
+            "complete": true
+          },
+          "warnings": [],
+          "chartCandle": {
+            "time": 1790256600000,
+            "open": 95.79,
+            "high": 96.55,
+            "low": 93.51,
+            "close": 96.425,
+            "volume": 57660
+          },
+          "flags": [
+            {
+              "column": "Candle.LongShadow.Lower",
+              "tradingView": 0,
+              "calculated": 1,
+              "live": 0,
+              "sameChartAndTvOhlc": true
+            }
+          ]
+        },
+        {
+          "ticker": "NASDAQ:AREC",
+          "httpStatus": 200,
+          "coverage": {
+            "candidates": 2,
+            "evaluated": 2,
+            "complete": true
+          },
+          "warnings": [],
+          "chartCandle": {
+            "time": 1790256600000,
+            "open": 1.87,
+            "high": 1.89,
+            "low": 1.81,
+            "close": 1.88,
+            "volume": 1773808
+          },
+          "flags": [
+            {
+              "column": "Candle.LongShadow.Lower",
+              "tradingView": 0,
+              "calculated": 1,
+              "live": 1,
+              "sameChartAndTvOhlc": true
+            }
+          ]
+        },
+        {
+          "ticker": "NYSE:FC",
+          "httpStatus": 200,
+          "coverage": {
+            "candidates": 120,
+            "evaluated": 120,
+            "complete": true
+          },
+          "warnings": [],
+          "chartCandle": {
+            "time": 1790256600000,
+            "open": 17.29,
+            "high": 17.4,
+            "low": 16.88,
+            "close": 17.27,
+            "volume": 60181
+          },
+          "flags": [
+            {
+              "column": "Candle.LongShadow.Lower",
+              "tradingView": 0,
+              "calculated": 1,
+              "live": 1,
+              "sameChartAndTvOhlc": true
+            }
+          ]
+        },
+        {
+          "ticker": "NASDAQ:PLYX",
+          "httpStatus": 200,
+          "coverage": {
+            "candidates": 1,
+            "evaluated": 1,
+            "complete": true
+          },
+          "warnings": [],
+          "chartCandle": {
+            "time": 1790256600000,
+            "open": 2.12,
+            "high": 2.15,
+            "low": 2.03,
+            "close": 2.14,
+            "volume": 28142
+          },
+          "flags": [
+            {
+              "column": "Candle.LongShadow.Lower",
+              "tradingView": 0,
+              "calculated": 1,
+              "live": 1,
+              "sameChartAndTvOhlc": true
+            }
+          ]
+        },
+        {
+          "ticker": "NYSE:AEXA",
+          "httpStatus": 200,
+          "coverage": {
+            "candidates": 2,
+            "evaluated": 2,
+            "complete": true
+          },
+          "warnings": [],
+          "chartCandle": {
+            "time": 1790256600000,
+            "open": 11.2,
+            "high": 11.35,
+            "low": 11.15,
+            "close": 11.19,
+            "volume": 109879
+          },
+          "flags": [
+            {
+              "column": "Candle.LongShadow.Upper",
+              "tradingView": 0,
+              "calculated": 1,
+              "live": 1,
+              "sameChartAndTvOhlc": true
+            }
+          ]
+        },
+        {
+          "ticker": "NASDAQ:PETS",
+          "httpStatus": 200,
+          "coverage": {
+            "candidates": 2,
+            "evaluated": 2,
+            "complete": true
+          },
+          "warnings": [],
+          "chartCandle": {
+            "time": 1790256600000,
+            "open": 1.55,
+            "high": 1.57,
+            "low": 1.55,
+            "close": 1.555,
+            "volume": 83679
+          },
+          "flags": [
+            {
+              "column": "Candle.LongShadow.Upper",
+              "tradingView": 0,
+              "calculated": 1,
+              "live": 1,
+              "sameChartAndTvOhlc": true
+            }
+          ]
+        },
+        {
+          "ticker": "NASDAQ:RNAZ",
+          "httpStatus": 200,
+          "coverage": {
+            "candidates": 1,
+            "evaluated": 1,
+            "complete": true
+          },
+          "warnings": [],
+          "chartCandle": {
+            "time": 1790256600000,
+            "open": 1.62,
+            "high": 1.74,
+            "low": 1.62,
+            "close": 1.65,
+            "volume": 28662
+          },
+          "flags": [
+            {
+              "column": "Candle.LongShadow.Upper",
+              "tradingView": 0,
+              "calculated": 1,
+              "live": 1,
+              "sameChartAndTvOhlc": true
+            }
+          ]
+        },
+        {
+          "ticker": "NYSE:PRT",
+          "httpStatus": 200,
+          "coverage": {
+            "candidates": 14,
+            "evaluated": 14,
+            "complete": true
+          },
+          "warnings": [],
+          "chartCandle": {
+            "time": 1790256600000,
+            "open": 2.01,
+            "high": 2.04,
+            "low": 2,
+            "close": 2.01,
+            "volume": 10329
+          },
+          "flags": [
+            {
+              "column": "Candle.LongShadow.Upper",
+              "tradingView": 0,
+              "calculated": 1,
+              "live": 1,
+              "sameChartAndTvOhlc": true
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "intraday": {
+    "upstreamTails": [
+      {
+        "interval": "5m",
+        "regularMarketTime": 1790280001,
+        "currentTradingPeriod": {
+          "pre": {
+            "timezone": "EDT",
+            "start": 1790323200,
+            "end": 1790343000,
+            "gmtoffset": -14400
+          },
+          "regular": {
+            "timezone": "EDT",
+            "start": 1790343000,
+            "end": 1790366400,
+            "gmtoffset": -14400
+          },
+          "post": {
+            "timezone": "EDT",
+            "start": 1790366400,
+            "end": 1790380800,
+            "gmtoffset": -14400
+          }
+        },
+        "tail": [
+          {
+            "time": 1790279400,
+            "open": 336.82000732421875,
+            "high": 337.42999267578125,
+            "volume": 374180,
+            "low": 336.69049072265625,
+            "close": 336.7300109863281
+          },
+          {
+            "time": 1790279700,
+            "open": 336.7300109863281,
+            "high": 336.7309875488281,
+            "volume": 1439321,
+            "low": 335.8599853515625,
+            "close": 335.8699951171875
+          },
+          {
+            "time": 1790280000,
+            "open": 335.9200134277344,
+            "high": 335.9200134277344,
+            "volume": 0,
+            "low": 335.9200134277344,
+            "close": 335.9200134277344
+          }
+        ]
+      },
+      {
+        "interval": "60m",
+        "regularMarketTime": 1790280001,
+        "currentTradingPeriod": {
+          "pre": {
+            "timezone": "EDT",
+            "end": 1790343000,
+            "start": 1790323200,
+            "gmtoffset": -14400
+          },
+          "regular": {
+            "timezone": "EDT",
+            "end": 1790366400,
+            "start": 1790343000,
+            "gmtoffset": -14400
+          },
+          "post": {
+            "timezone": "EDT",
+            "end": 1790380800,
+            "start": 1790366400,
+            "gmtoffset": -14400
+          }
+        },
+        "tail": [
+          {
+            "time": 1790274600,
+            "close": 337.6400146484375,
+            "volume": 1623096,
+            "open": 337.5299987792969,
+            "low": 336.9512939453125,
+            "high": 338.0400085449219
+          },
+          {
+            "time": 1790278200,
+            "close": 335.8699951171875,
+            "volume": 2702443,
+            "open": 337.6499938964844,
+            "low": 335.8599853515625,
+            "high": 337.6650085449219
+          },
+          {
+            "time": 1790280000,
+            "close": 335.9200134277344,
+            "volume": 0,
+            "open": 335.9200134277344,
+            "low": 335.9200134277344,
+            "high": 335.9200134277344
+          }
+        ]
+      }
+    ],
+    "parserExperiment": [
+      {
+        "interval": "5m",
+        "capturedAt": "2026-09-25T09:20:20.468369+00:00",
+        "testedAt": "2026-09-25T09:21:11.858Z",
+        "regularMarketTimeSeconds": 1790280001,
+        "terminalTimestampSeconds": 1790280000,
+        "clockDifferenceMs": 1000,
+        "actual": {
+          "count": 391,
+          "lastTwo": [
+            {
+              "time": 1790279700000,
+              "open": 336.7300109863281,
+              "high": 336.7309875488281,
+              "low": 335.8599853515625,
+              "close": 335.8699951171875,
+              "volume": 1439321
+            },
+            {
+              "time": 1790280000000,
+              "open": 335.9200134277344,
+              "high": 335.9200134277344,
+              "low": 335.9200134277344,
+              "close": 335.9200134277344,
+              "volume": 0
+            }
+          ]
+        },
+        "metadataAlignedDiagnostic": {
+          "count": 390,
+          "lastTwo": [
+            {
+              "time": 1790279400000,
+              "open": 336.82000732421875,
+              "high": 337.42999267578125,
+              "low": 336.69049072265625,
+              "close": 336.7300109863281,
+              "volume": 374180
+            },
+            {
+              "time": 1790279700000,
+              "open": 336.7300109863281,
+              "high": 336.7309875488281,
+              "low": 335.8599853515625,
+              "close": 335.8699951171875,
+              "volume": 1439321
+            }
+          ]
+        },
+        "terminalKeptActual": true,
+        "terminalKeptAlignedMetadata": false
+      },
+      {
+        "interval": "1h",
+        "capturedAt": "2026-09-25T09:20:20.408107+00:00",
+        "testedAt": "2026-09-25T09:21:11.860Z",
+        "regularMarketTimeSeconds": 1790280001,
+        "terminalTimestampSeconds": 1790280000,
+        "clockDifferenceMs": 1000,
+        "actual": {
+          "count": 36,
+          "lastTwo": [
+            {
+              "time": 1790278200000,
+              "open": 337.6499938964844,
+              "high": 337.6650085449219,
+              "low": 335.8599853515625,
+              "close": 335.8699951171875,
+              "volume": 2702443
+            },
+            {
+              "time": 1790280000000,
+              "open": 335.9200134277344,
+              "high": 335.9200134277344,
+              "low": 335.9200134277344,
+              "close": 335.9200134277344,
+              "volume": 0
+            }
+          ]
+        },
+        "metadataAlignedDiagnostic": {
+          "count": 35,
+          "lastTwo": [
+            {
+              "time": 1790274600000,
+              "open": 337.5299987792969,
+              "high": 338.0400085449219,
+              "low": 336.9512939453125,
+              "close": 337.6400146484375,
+              "volume": 1623096
+            },
+            {
+              "time": 1790278200000,
+              "open": 337.6499938964844,
+              "high": 337.6650085449219,
+              "low": 335.8599853515625,
+              "close": 335.8699951171875,
+              "volume": 2702443
+            }
+          ]
+        },
+        "terminalKeptActual": true,
+        "terminalKeptAlignedMetadata": false
+      }
+    ],
+    "recomputation": {
+      "sourceCapturedAt": "2026-09-25T09:17:17.383Z",
+      "computedAt": "2026-09-25T09:18:57.989Z",
+      "series": 60,
+      "comparisons": 2640,
+      "beforeMismatches": 12,
+      "afterDropLastMismatches": 0,
+      "affectedSeries": [
+        {
+          "symbol": "AAPL",
+          "timeframe": "5",
+          "referenceOhlc": {
+            "open": 336.73,
+            "high": 336.731,
+            "low": 335.86,
+            "close": 335.89
+          },
+          "terminalCount": 4,
+          "before": {
+            "count": 600,
+            "last": {
+              "time": 1790280000000,
+              "open": 335.920013427734,
+              "high": 335.920013427734,
+              "low": 335.920013427734,
+              "close": 335.920013427734,
+              "volume": 0
+            },
+            "differences": [
+              {
+                "id": "marubozuBlackBearish",
+                "column": "Candle.Marubozu.Black|5",
+                "local": 0,
+                "reference": 1
+              }
+            ]
+          },
+          "after": {
+            "count": 599,
+            "last": {
+              "time": 1790279700000,
+              "open": 336.73,
+              "high": 336.731,
+              "low": 335.86,
+              "close": 335.89,
+              "volume": 1442457
+            },
+            "differences": []
+          }
+        },
+        {
+          "symbol": "AAPL",
+          "timeframe": "30",
+          "referenceOhlc": {
+            "open": 337.64,
+            "high": 337.665,
+            "low": 335.86,
+            "close": 335.89
+          },
+          "terminalCount": 8,
+          "before": {
+            "count": 600,
+            "last": {
+              "time": 1790280000000,
+              "open": 335.920013427734,
+              "high": 335.920013427734,
+              "low": 335.920013427734,
+              "close": 335.920013427734,
+              "volume": 0
+            },
+            "differences": [
+              {
+                "id": "marubozuBlackBearish",
+                "column": "Candle.Marubozu.Black|30",
+                "local": 0,
+                "reference": 1
+              }
+            ]
+          },
+          "after": {
+            "count": 599,
+            "last": {
+              "time": 1790278200000,
+              "open": 337.64,
+              "high": 337.665,
+              "low": 335.86,
+              "close": 335.89,
+              "volume": 2706893
+            },
+            "differences": []
+          }
+        },
+        {
+          "symbol": "AAPL",
+          "timeframe": "60",
+          "referenceOhlc": {
+            "open": 337.64,
+            "high": 337.665,
+            "low": 335.86,
+            "close": 335.89
+          },
+          "terminalCount": 7,
+          "before": {
+            "count": 600,
+            "last": {
+              "time": 1790280000000,
+              "open": 335.920013427734,
+              "high": 335.920013427734,
+              "low": 335.920013427734,
+              "close": 335.920013427734,
+              "volume": 0
+            },
+            "differences": [
+              {
+                "id": "marubozuBlackBearish",
+                "column": "Candle.Marubozu.Black|60",
+                "local": 0,
+                "reference": 1
+              }
+            ]
+          },
+          "after": {
+            "count": 599,
+            "last": {
+              "time": 1790278200000,
+              "open": 337.64,
+              "high": 337.665,
+              "low": 335.86,
+              "close": 335.89,
+              "volume": 2706893
+            },
+            "differences": []
+          }
+        },
+        {
+          "symbol": "NVDA",
+          "timeframe": "1",
+          "referenceOhlc": {
+            "open": 224.53,
+            "high": 224.64,
+            "low": 224.41,
+            "close": 224.54
+          },
+          "terminalCount": 1,
+          "before": {
+            "count": 600,
+            "last": {
+              "time": 1790280000000,
+              "open": 224.580001831055,
+              "high": 224.580001831055,
+              "low": 224.580001831055,
+              "close": 224.580001831055,
+              "volume": 0
+            },
+            "differences": [
+              {
+                "id": "doji",
+                "column": "Candle.Doji|1",
+                "local": 0,
+                "reference": 1
+              }
+            ]
+          },
+          "after": {
+            "count": 599,
+            "last": {
+              "time": 1790279940000,
+              "open": 224.53,
+              "high": 224.64,
+              "low": 224.41,
+              "close": 224.54,
+              "volume": 1818144
+            },
+            "differences": []
+          }
+        },
+        {
+          "symbol": "MSFT",
+          "timeframe": "15",
+          "referenceOhlc": {
+            "open": 497.33,
+            "high": 498.9,
+            "low": 497.31,
+            "close": 497.585
+          },
+          "terminalCount": 5,
+          "before": {
+            "count": 600,
+            "last": {
+              "time": 1790280000000,
+              "open": 497.929992675781,
+              "high": 497.929992675781,
+              "low": 497.929992675781,
+              "close": 497.929992675781,
+              "volume": 0
+            },
+            "differences": [
+              {
+                "id": "longUpperShadowBearish",
+                "column": "Candle.LongShadow.Upper|15",
+                "local": 0,
+                "reference": 1
+              }
+            ]
+          },
+          "after": {
+            "count": 599,
+            "last": {
+              "time": 1790279100000,
+              "open": 497.33,
+              "high": 498.9,
+              "low": 497.31,
+              "close": 497.585,
+              "volume": 1378536
+            },
+            "differences": []
+          }
+        },
+        {
+          "symbol": "AMZN",
+          "timeframe": "5",
+          "referenceOhlc": {
+            "open": 249.35,
+            "high": 249.78,
+            "low": 249.21,
+            "close": 249.32
+          },
+          "terminalCount": 1,
+          "before": {
+            "count": 600,
+            "last": {
+              "time": 1790280000000,
+              "open": 249.380004882812,
+              "high": 249.380004882812,
+              "low": 249.380004882812,
+              "close": 249.380004882812,
+              "volume": 0
+            },
+            "differences": [
+              {
+                "id": "longUpperShadowBearish",
+                "column": "Candle.LongShadow.Upper|5",
+                "local": 0,
+                "reference": 1
+              }
+            ]
+          },
+          "after": {
+            "count": 599,
+            "last": {
+              "time": 1790279700000,
+              "open": 249.35,
+              "high": 249.78,
+              "low": 249.21,
+              "close": 249.32,
+              "volume": 1310737
+            },
+            "differences": []
+          }
+        },
+        {
+          "symbol": "META",
+          "timeframe": "15",
+          "referenceOhlc": {
+            "open": 777.71,
+            "high": 779.8192,
+            "low": 777.24,
+            "close": 777.44
+          },
+          "terminalCount": 1,
+          "before": {
+            "count": 600,
+            "last": {
+              "time": 1790280000000,
+              "open": 777.590026855469,
+              "high": 777.590026855469,
+              "low": 777.590026855469,
+              "close": 777.590026855469,
+              "volume": 0
+            },
+            "differences": [
+              {
+                "id": "longUpperShadowBearish",
+                "column": "Candle.LongShadow.Upper|15",
+                "local": 0,
+                "reference": 1
+              }
+            ]
+          },
+          "after": {
+            "count": 599,
+            "last": {
+              "time": 1790279100000,
+              "open": 777.71,
+              "high": 779.8192,
+              "low": 777.24,
+              "close": 777.44,
+              "volume": 1833271
+            },
+            "differences": []
+          }
+        },
+        {
+          "symbol": "META",
+          "timeframe": "30",
+          "referenceOhlc": {
+            "open": 777.22,
+            "high": 779.8192,
+            "low": 774.8,
+            "close": 777.44
+          },
+          "terminalCount": 1,
+          "before": {
+            "count": 600,
+            "last": {
+              "time": 1790280000000,
+              "open": 777.590026855469,
+              "high": 777.590026855469,
+              "low": 777.590026855469,
+              "close": 777.590026855469,
+              "volume": 0
+            },
+            "differences": [
+              {
+                "id": "doji",
+                "column": "Candle.Doji|30",
+                "local": 0,
+                "reference": 1
+              }
+            ]
+          },
+          "after": {
+            "count": 599,
+            "last": {
+              "time": 1790278200000,
+              "open": 777.22,
+              "high": 779.8192,
+              "low": 774.8,
+              "close": 777.44,
+              "volume": 2922225
+            },
+            "differences": []
+          }
+        },
+        {
+          "symbol": "META",
+          "timeframe": "60",
+          "referenceOhlc": {
+            "open": 777.22,
+            "high": 779.8192,
+            "low": 774.8,
+            "close": 777.44
+          },
+          "terminalCount": 5,
+          "before": {
+            "count": 600,
+            "last": {
+              "time": 1790280000000,
+              "open": 777.590026855469,
+              "high": 777.590026855469,
+              "low": 777.590026855469,
+              "close": 777.590026855469,
+              "volume": 0
+            },
+            "differences": [
+              {
+                "id": "doji",
+                "column": "Candle.Doji|60",
+                "local": 0,
+                "reference": 1
+              }
+            ]
+          },
+          "after": {
+            "count": 599,
+            "last": {
+              "time": 1790278200000,
+              "open": 777.22,
+              "high": 779.8192,
+              "low": 774.8,
+              "close": 777.44,
+              "volume": 2922225
+            },
+            "differences": []
+          }
+        },
+        {
+          "symbol": "XOM",
+          "timeframe": "5",
+          "referenceOhlc": {
+            "open": 162.04,
+            "high": 162.21,
+            "low": 161.82,
+            "close": 162.06
+          },
+          "terminalCount": 1,
+          "before": {
+            "count": 600,
+            "last": {
+              "time": 1790280000000,
+              "open": 162.139999389648,
+              "high": 162.139999389648,
+              "low": 162.139999389648,
+              "close": 162.139999389648,
+              "volume": 0
+            },
+            "differences": [
+              {
+                "id": "spinningTopWhite",
+                "column": "Candle.SpinningTop.White|5",
+                "local": 0,
+                "reference": 1
+              }
+            ]
+          },
+          "after": {
+            "count": 599,
+            "last": {
+              "time": 1790279700000,
+              "open": 162.04,
+              "high": 162.21,
+              "low": 161.82,
+              "close": 162.06,
+              "volume": 695360
+            },
+            "differences": []
+          }
+        },
+        {
+          "symbol": "UNH",
+          "timeframe": "5",
+          "referenceOhlc": {
+            "open": 374.99,
+            "high": 375.23,
+            "low": 374,
+            "close": 375.1
+          },
+          "terminalCount": 1,
+          "before": {
+            "count": 600,
+            "last": {
+              "time": 1790280000000,
+              "open": 375.010009765625,
+              "high": 375.010009765625,
+              "low": 375.010009765625,
+              "close": 375.010009765625,
+              "volume": 0
+            },
+            "differences": [
+              {
+                "id": "longLowerShadowBullish",
+                "column": "Candle.LongShadow.Lower|5",
+                "local": 0,
+                "reference": 1
+              }
+            ]
+          },
+          "after": {
+            "count": 599,
+            "last": {
+              "time": 1790279700000,
+              "open": 374.99,
+              "high": 375.23,
+              "low": 374,
+              "close": 375.1,
+              "volume": 283266
+            },
+            "differences": []
+          }
+        },
+        {
+          "symbol": "AMD",
+          "timeframe": "15",
+          "referenceOhlc": {
+            "open": 628.8,
+            "high": 630.8,
+            "low": 627.1944,
+            "close": 629.02
+          },
+          "terminalCount": 1,
+          "before": {
+            "count": 600,
+            "last": {
+              "time": 1790280000000,
+              "open": 629.260009765625,
+              "high": 629.260009765625,
+              "low": 629.260009765625,
+              "close": 629.260009765625,
+              "volume": 0
+            },
+            "differences": [
+              {
+                "id": "spinningTopWhite",
+                "column": "Candle.SpinningTop.White|15",
+                "local": 0,
+                "reference": 1
+              }
+            ]
+          },
+          "after": {
+            "count": 599,
+            "last": {
+              "time": 1790279100000,
+              "open": 628.8,
+              "high": 630.8,
+              "low": 627.1944,
+              "close": 629.02,
+              "volume": 1977296
+            },
+            "differences": []
+          }
+        }
+      ]
+    },
+    "liveQueries": [
+      {
+        "symbol": "AAPL",
+        "url": "https://procharts.thefiscalwire.com/api/scanner?assets=stocks&query=AAPL&limit=100",
+        "capturedAt": "2026-09-25T09:18:58.745Z",
+        "status": 200,
+        "total": 1,
+        "coverage": {
+          "candidates": 0,
+          "evaluated": 0,
+          "complete": true
+        },
+        "warnings": [],
+        "targetRows": [
+          {
+            "symbol": "AAPL",
+            "asOf": 1790256600000,
+            "patternFlags": {}
+          }
+        ]
+      },
+      {
+        "symbol": "META",
+        "url": "https://procharts.thefiscalwire.com/api/scanner?assets=stocks&query=META&limit=100",
+        "capturedAt": "2026-09-25T09:18:59.380Z",
+        "status": 200,
+        "total": 279,
+        "coverage": {
+          "candidates": 0,
+          "evaluated": 0,
+          "complete": true
+        },
+        "warnings": [],
+        "targetRows": [
+          {
+            "symbol": "META",
+            "asOf": 1790256600000,
+            "patternFlags": {}
+          }
+        ]
+      },
+      {
+        "symbol": "AAPL",
+        "timeframe": "5",
+        "pattern": "marubozuBlackBearish",
+        "url": "https://procharts.thefiscalwire.com/api/scanner?assets=stocks&query=AAPL&limit=100&filters=%5B%7B%22field%22%3A%22candlestickPattern%22%2C%22operator%22%3A%22is%22%2C%22value%22%3A%22%22%2C%22patterns%22%3A%5B%22marubozuBlackBearish%22%5D%2C%22timeframe%22%3A%225%22%7D%5D",
+        "capturedAt": "2026-09-25T09:18:59.966Z",
+        "status": 200,
+        "total": 0,
+        "coverage": {
+          "candidates": 1,
+          "evaluated": 1,
+          "complete": true
+        },
+        "warnings": [],
+        "targetRows": []
+      },
+      {
+        "symbol": "AAPL",
+        "timeframe": "30",
+        "pattern": "marubozuBlackBearish",
+        "url": "https://procharts.thefiscalwire.com/api/scanner?assets=stocks&query=AAPL&limit=100&filters=%5B%7B%22field%22%3A%22candlestickPattern%22%2C%22operator%22%3A%22is%22%2C%22value%22%3A%22%22%2C%22patterns%22%3A%5B%22marubozuBlackBearish%22%5D%2C%22timeframe%22%3A%2230%22%7D%5D",
+        "capturedAt": "2026-09-25T09:19:01.585Z",
+        "status": 200,
+        "total": 0,
+        "coverage": {
+          "candidates": 1,
+          "evaluated": 1,
+          "complete": true
+        },
+        "warnings": [],
+        "targetRows": []
+      },
+      {
+        "symbol": "AAPL",
+        "timeframe": "60",
+        "pattern": "marubozuBlackBearish",
+        "url": "https://procharts.thefiscalwire.com/api/scanner?assets=stocks&query=AAPL&limit=100&filters=%5B%7B%22field%22%3A%22candlestickPattern%22%2C%22operator%22%3A%22is%22%2C%22value%22%3A%22%22%2C%22patterns%22%3A%5B%22marubozuBlackBearish%22%5D%2C%22timeframe%22%3A%2260%22%7D%5D",
+        "capturedAt": "2026-09-25T09:19:02.325Z",
+        "status": 200,
+        "total": 0,
+        "coverage": {
+          "candidates": 1,
+          "evaluated": 1,
+          "complete": true
+        },
+        "warnings": [],
+        "targetRows": []
+      },
+      {
+        "symbol": "META",
+        "timeframe": "30",
+        "pattern": "doji",
+        "url": "https://procharts.thefiscalwire.com/api/scanner?assets=stocks&query=META&limit=100&filters=%5B%7B%22field%22%3A%22candlestickPattern%22%2C%22operator%22%3A%22is%22%2C%22value%22%3A%22%22%2C%22patterns%22%3A%5B%22doji%22%5D%2C%22timeframe%22%3A%2230%22%7D%5D",
+        "capturedAt": "2026-09-25T09:19:02.914Z",
+        "status": 200,
+        "total": 0,
+        "coverage": {
+          "candidates": 279,
+          "evaluated": 2,
+          "complete": false
+        },
+        "warnings": [
+          "Candlestick pattern data is unavailable for 277 of 279 candidates on the selected timeframes. Results exclude those symbols and are incomplete."
+        ],
+        "targetRows": []
+      },
+      {
+        "symbol": "META",
+        "timeframe": "60",
+        "pattern": "doji",
+        "url": "https://procharts.thefiscalwire.com/api/scanner?assets=stocks&query=META&limit=100&filters=%5B%7B%22field%22%3A%22candlestickPattern%22%2C%22operator%22%3A%22is%22%2C%22value%22%3A%22%22%2C%22patterns%22%3A%5B%22doji%22%5D%2C%22timeframe%22%3A%2260%22%7D%5D",
+        "capturedAt": "2026-09-25T09:19:03.505Z",
+        "status": 200,
+        "total": 0,
+        "coverage": {
+          "candidates": 279,
+          "evaluated": 2,
+          "complete": false
+        },
+        "warnings": [
+          "Candlestick pattern data is unavailable for 277 of 279 candidates on the selected timeframes. Results exclude those symbols and are incomplete."
+        ],
+        "targetRows": []
+      }
+    ]
+  },
+  "verification": {
+    "focusedUnitTestsPassed": 61,
+    "playwrightTestsPassed": 2,
+    "cdpRuntimeExceptions": 0,
+    "cdpConsoleErrors": 0,
+    "scannerHttpStatuses": [200, 200, 200, 200, 200, 200],
+    "mockedBrowserRows": 3,
+    "rawBrowserArtifactsCleaned": true
+  },
+  "localRawEvidenceHashes": {
+    ".cache/verification/candlestick-tv/comparison.json": "e746f2eb90a1c0bc1f08054a2b9fe0c58ee0d8b33fe1fafcb405b3b06b73967e",
+    ".cache/verification/candlestick-tv/tradingview.json": "08b0f446a1c2d6dbeab2b04ad54da1d62f8cf9f8e06c243ff9e9454c76103f4b",
+    ".cache/verification/candlestick-tv/intervals/comparison.json": "e20a404107f592512508807db084144bba29454be0d390560a0abc166b167444",
+    ".cache/verification/candlestick-tv/intervals/tradingview.json": "4882a9acde00863128b40b6d13c73c39a58fcec98f214daf697a29bb18aa0e46",
+    ".cache/verification/candlestick-tv/edge-comparison.json": "434fafcf998e8833106c4ca55defdacf5204f4e70e6a365d1ef3cc239c170fb8",
+    ".cache/verification/candlestick-tv-backend/scanner-full-raw.json": "421daff2172eed5d379fbffd9b942988dc66eaa842249b1881c37fc4ed3958f0",
+    ".cache/verification/candlestick-tv-backend/request-full.json": "f11422288475e99dcde1185f47d0fbc1b19d8668d3d42509dd83b1c92aff3fc0",
+    ".cache/verification/candlestick-tv-backend/terminal-proof/parser-proof.json": "19f5a9fcc300165d09599762b6b3c3c4005e444b663a4eee937d07e60f7bb74a",
+    ".cache/verification/candlestick-tv-backend/terminal-proof/recomputed.json": "f234dbf0c174e5e5aad922863ed48580010051d57304a8cf691ebe8c7b6253b7"
+  }
+}
