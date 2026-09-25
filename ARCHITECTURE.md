@@ -803,10 +803,10 @@ so `features/auth` can consume it without crossing into another feature.
 Loading is a first-class state across the app rather than a per-surface
 improvisation. `EmailConfirmationGuard` and `AuthGate` render their
 destination's own frame while `getSession()` is in flight — the guard reads the
-pathname so `/scanner` and `/backtester` get the workbench frame and its light
-polarity instead of the chart's. Surfaces that could not distinguish "not
-fetched yet" from "fetched, no value" were given the missing flag rather than
-being styled around it: `watchlistStockQuotesSettled` /
+pathname so `/scanner` and `/backtester` get the workbench frame instead of the
+chart's, in the chart's theme for `/scanner` and light for `/backtester`.
+Surfaces that could not distinguish "not fetched yet" from "fetched, no value"
+were given the missing flag rather than being styled around it: `watchlistStockQuotesSettled` /
 `watchlistCryptoQuotesSettled` and `assetDetailsLoading` in `ChartWorkspace`,
 consumed through `isQuotePending()` and rendered by
 `features/chart/components/widgetbar-value.tsx`, whose `WbValue` makes the fork
@@ -5526,7 +5526,20 @@ company name, falling back to the per-asset-class description (`Stocks · Equity
 for crypto, forex, futures and anything the directory does not carry. See
 `design/DESIGN.md` § Symbol classification.
 
-The light scanner UI owns a searchable TradingView-style filter catalog and
+The scanner renders in the chart's theme. `useChartTheme`
+(`features/chart/lib/use-chart-theme.ts`) reads `theme` from the
+`procharting.chartPresentation:v1` cache, the same cache the chart restores its first
+paint from, and subscribes to `storage` so a layout saved in another tab repaints the page.
+The key lives in `chart-presentation-storage-key.ts` so the hook, which the root layout's
+`EmailConfirmationGuard` also loads, does not pull the chart's timezone and style catalogues
+into every route.
+The server snapshot is `DEFAULT_CHART_THEME` (light), which the chart's own default also
+references. `ScannerClient` passes the theme to `AuthGate` and puts `.chart-terminal` plus
+`data-theme` on its root for the design tokens; `.shell` then undoes the terminal's canvas
+layout (flex column, `overflow: hidden`, viewport height on mobile) so the document scrolls
+under the sticky topbar. `scanner.module.css` has no palette of its own.
+
+The scanner UI owns a searchable TradingView-style filter catalog and
 operator/value editor. Common market, currency, price, change, high/low, volume,
 and traded-value fields remain usable across normalized asset groups. The stock
 provider additionally supplies optional classification, liquidity, extended-hours,
@@ -8164,10 +8177,8 @@ reference, both themes) plus a no-hardcoded-colors grep gate on changed CSS.
 `--skeleton-base` and `--skeleton-sheen` — and both are **aliases** of the
 surface ladder (the hover fill, and the rung above it) rather than new values.
 They exist as named roles so a surface with its own palette can re-point them
-locally instead of forking the recipe; `features/scanner/scanner.module.css`
-does exactly that on `.shell`, since that page still carries its
-pre-migration light palette. Because a custom property substitutes in the scope
-where it is *declared*, both must be declared in every block that declares the
+locally instead of forking the recipe. Because a custom property substitutes in
+the scope where it is *declared*, both must be declared in every block that declares the
 ladder — `:root`/`[data-theme="light"]` in `tokens.css`, and `.chart-terminal`
 plus `.chart-terminal[data-theme="light"]` in `globals.css`.
 
@@ -8423,7 +8434,8 @@ Three mechanisms, all funnelling into one dialog:
   clickable — the click is what opens the dialog. `pointer-events: none` would swallow the
   prompt. Spec: `design/DESIGN.md § Menus → menu-item -locked`.
 - **`AuthGate`** (`features/auth/components/AuthGate.tsx`) wraps a whole route. It renders the real
-  page behind `filter: blur(6px)` + `inert` + `aria-hidden` and floats a card over it.
+  page behind `filter: blur(6px)` + `inert` + `aria-hidden` and floats a card over it. Its `theme`
+  prop (default light) sets the wall's and the loading frame's polarity; `/scanner` passes the chart's.
   Route-level middleware is not an option: the Supabase session lives in `localStorage`
   (plain `createClient`, no `@supabase/ssr` cookies), so the server cannot see it —
   `middleware.ts` stays scoped to `/admin`.

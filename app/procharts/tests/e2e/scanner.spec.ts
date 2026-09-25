@@ -3476,6 +3476,44 @@ test('uses the light theme and supports filter discovery, editing, and removal',
   await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
 });
 
+test('opens in the chart theme and follows a theme saved in another tab', async ({ page }) => {
+  const presentationKey = 'procharting.chartPresentation:v1';
+  const presentation = (theme: 'dark' | 'light') =>
+    JSON.stringify({ theme, panes: [{ symbol: 'BTCUSDT', timeframe: '1d' }] });
+  await installMocks(page);
+  await page.addInitScript(
+    ([key, value]) => {
+      if (!window.localStorage.getItem(key)) window.localStorage.setItem(key, value);
+    },
+    [presentationKey, presentation('dark')] as const,
+  );
+  await page.goto('/scanner');
+
+  const shell = page.locator('main');
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(shell).toHaveAttribute('data-theme', 'dark');
+  await expect(shell).toHaveCSS('background-color', 'rgb(31, 22, 51)');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCSS(
+    'background-color',
+    'rgb(194, 239, 78)',
+  );
+
+  // The chart root's canvas layout is undone: the document scrolls under a sticky topbar.
+  await page.mouse.wheel(0, 400);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  expect((await page.locator('header').first().boundingBox())?.y).toBe(0);
+
+  const chartTab = await page.context().newPage();
+  await chartTab.goto('/favicon.ico');
+  await chartTab.evaluate(([key, value]) => window.localStorage.setItem(key, value), [
+    presentationKey,
+    presentation('light'),
+  ] as const);
+  await expect(shell).toHaveAttribute('data-theme', 'light');
+  await expect(shell).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await chartTab.close();
+});
+
 /**
  * A knowingly partial result must never be presented as the whole answer. The engine truncates the
  * conditions it rebuilds per scan when they are expensive, and before this the footer went on saying

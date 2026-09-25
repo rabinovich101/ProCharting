@@ -628,11 +628,11 @@ components:
     commandHeight: 34px
     laneGap: 6px
   scanner-filter-chip:
-    backgroundColor: "#2a2e39"
-    hoverBackgroundColor: "#363a45"
-    textColor: "#ffffff"
-    border: "1px solid #2a2e39"
-    divider: "1px solid #454955"
+    backgroundColor: "{colors.accent-soft}"
+    hoverBackgroundColor: "{colors.accent-soft} on the hovered button, over the chip's own; the chip holds"
+    textColor: "{colors.text-strong}"
+    border: "1px solid color-mix(in srgb, {colors.accent} 40%, transparent)"
+    divider: "1px solid color-mix(in srgb, {colors.accent} 40%, transparent)"
     rounded: "{rounded.sm}"
     height: 34px
   scanner-filter-panel:
@@ -2268,9 +2268,8 @@ the 1D chart plus drawing; everything else lands here.
   `{typography.label-dense}` muted "← Back to chart" link beneath.
 - Renders **nothing** until the auth session has resolved — a signed-in reload
   must never flash the wall.
-- **In the app the gate renders in the light theme** on both `/scanner` and
-  `/backtester`, matching those pages' chrome. The dark values above are the
-  system reference, exercised by the gallery toggle.
+- **The gate takes the gated page's theme.** On `/scanner` that is the chart's
+  theme; on `/backtester` it is light, matching that page's chrome.
 
 ### Inputs (`text-input`, search rows)
 
@@ -2903,7 +2902,7 @@ band's start. No background: it sits on the plot like an axis number.
 > `code-editor.html`, `scanner-filter-builder.html`.
 
 Everything above frames a *canvas*. A workbench frames a *page*: `/backtester`
-today, `/scanner` next. The chart's grammar carries over unchanged — same tokens,
+and `/scanner`. The chart's grammar carries over unchanged — same tokens,
 same states, same density — but the page needs three things the chart never did:
 a title that anchors, a rail that groups, and tables that can be read at speed.
 
@@ -2911,6 +2910,29 @@ a title that anchors, a rail that groups, and tables that can be read at speed.
 one filled accent button; a rail whose clusters are legible at a glance; a results
 pane with exactly one emphasised metric band. Promote a fourth and the page
 flattens back into the undifferentiated grey it started as.
+
+### Scanner theme
+
+`/scanner` renders in the theme the chart at `/` opens in, read from the chart's stored
+layout presentation, and repaints when another tab saves a different one. It has no palette
+of its own; every colour is a token already listed above:
+
+- **Page** `{colors.surface-1}`, the command bar the chart's `chart-topbar` recipe
+  (`surface-1` mixed 4% toward black, `border-subtle` hairline, 12% accent edge).
+- **Controls** (asset groups, Add filter, export, pagination) `surface-1` with a
+  `border-subtle` hairline; Add filter keeps its dashed edge in `border-strong`.
+  Hover is `surface-2`.
+- **Wells** follow `text-input`: search and preset fields on `surface-0`, editor fields on
+  the panel's `surface-1`, all with a `border-strong` hairline and an accent focus border.
+- **Committed state** (the selected asset group, applied filter chips, an active index
+  universe, the pressed view mode, the selected column tab) is `accent-soft` with a 40% accent
+  hairline. The index count badge is the chart's `indicator-count` recipe.
+- **Primary actions** (Save, Apply) are `button-primary`. Floating panels are
+  `scanner-filter-panel`. Row hover is `data-table-row-hover`; change values use the dense
+  positive/negative tones; asset-type pills are neutral, since their label names the type.
+
+Only colour follows the chart. The page keeps its canvas-density type until it gets the
+workbench density pass described in § Typography.
 
 ### Scanner filter builder (`scanner-filter-deck`, `scanner-filter-chip`, `scanner-filter-panel`)
 
@@ -2929,8 +2951,8 @@ within one condition match **any** selected pattern; conditions on different int
 remain separate chips. An empty selection removes that condition. One pattern is named
 in the chip; multiple patterns show their count, and selecting all shows **All patterns**.
 Every chip states the interval. Candle glyphs use the existing chart-bull/chart-bear
-and muted neutral data roles. The app retains the scanner's current light palette,
-while the gallery proves both theme token mappings. No new tokens are introduced.
+and muted neutral data roles. The app renders these tokens in the chart's theme, which
+the gallery proves in both polarities. No new tokens are introduced.
 
 **Auto Trend Lines** has a dedicated draft editor with the same 340px panel, 48px
 header, 30px Back/Close controls, 14px body padding/gaps, labeled field wells, and
@@ -3100,9 +3122,9 @@ range columns use an 8px gap. Captions remain muted uppercase; numeric inputs us
 The inline hint states that percentages compare the last price with the period's high or low,
 including the current daily candle, and explains why price cannot exceed that high or fall below
 that low. For All time it also states the available-history boundary.
-Its palette uses design tokens in both themes; the scanner retains its existing light workbench
-palette. The gallery includes normal high, interactive low range, Across, focus, invalid and
-disabled states, reviewed in dark and light themes.
+Its palette uses design tokens in both themes, and the app renders it in the chart's theme. The
+gallery includes normal high, interactive low range, Across, focus, invalid and disabled states,
+reviewed in dark and light themes.
 
 **In a one-tap condition list the selected row leads on reopen.** Hover and selection share a fill
 there, so position and the check are what carry the reader's current answer. This is scoped to lists

@@ -1,3 +1,75 @@
+# Scanner matches the chart theme and design — 2026-09-25
+
+## Checklist
+
+- [x] Capture chart and scanner screenshots in light and dark to confirm the mismatch.
+- [x] Read the chart's theme from its stored presentation (`useChartTheme`) and apply it to the scanner root, `AuthGate` and the `/scanner` loading frame.
+- [x] Replace the scanner's local light palette and raw colours with design tokens and DESIGN.md recipes.
+- [x] Point the candlestick glyphs at the chart's candle pair.
+- [x] Add a regression test for the stored theme, cross-tab updates and the sticky topbar.
+- [x] Update DESIGN.md, gallery recipe and notes, ARCHITECTURE.md and the scanner feature map.
+- [x] Verify with Playwright and DevTools, run the scanner/backtester/auth suites, clean artifacts.
+- [x] Commit and push PR #504, pass CI, merge, and clean the branch.
+
+## Review
+
+`/scanner` had its own TradingView light palette (white page, blue `#2962ff` actions,
+graphite applied chips) and ignored the chart's theme. It rendered outside any
+`.chart-terminal`, so even its few token-based rules resolved to nothing for signed-in users.
+
+Changes:
+- `features/chart/lib/use-chart-theme.ts`: `useChartTheme()` reads `theme` from the
+  chart's `procharting.chartPresentation:v1` cache (the one the chart restores its first
+  paint from), follows `storage` events from other tabs, and renders `DEFAULT_CHART_THEME`
+  (light) on the server. The chart's own default now references that constant. The storage
+  key moved to `chart-presentation-storage-key.ts` so the root layout's guard does not load
+  the chart's timezone and style catalogues.
+- `ScannerClient` puts `.chart-terminal` and `data-theme` on its root and passes the theme
+  to `AuthGate` (new optional `theme` prop, default light, so `/backtester` is unchanged).
+  `EmailConfirmationGuard` paints the `/scanner` loading frame in the same theme.
+- `scanner.module.css`: the 13 local colour aliases and every raw colour were replaced with
+  DESIGN.md tokens and recipes (chart topbar, `text-input` wells, `button-primary`,
+  `scanner-filter-panel`, `accent-soft` committed state, `data-table-row-hover`, dense
+  positive/negative tones, the chart's `indicator-count` badge). `.shell` undoes the
+  terminal's canvas layout so the page still scrolls under a sticky topbar and sets
+  `color-scheme` per theme. Only the shared brand-logo glow keeps literal colours.
+- Candlestick glyphs use the chart's candle pair from `PALETTES`.
+- DESIGN.md (`scanner-filter-chip`, auth gate, a new "Scanner theme" spec), the gallery
+  chip recipe and two notes, ARCHITECTURE.md and the scanner feature map were updated.
+
+Known limit: the chart persists its theme only when the layout is saved (or autosave is
+on). A theme toggled and left unsaved is not stored, so the scanner, like the chart on its
+next load, opens in the saved theme.
+
+Verification:
+- New e2e case "opens in the chart theme and follows a theme saved in another tab" fails
+  on the old code (`data-theme` missing) and passes now.
+- `scanner.spec.ts`, `scanner-candlestick`, `scanner-peg`, `scanner-proscript-signals`,
+  `backtester.spec.ts` and `email-auth.spec.ts`: 161 passed, 5 failed. All 5 failures are
+  backtester cases (symbol search, CSV import, Python beta, pagination) that fail
+  identically with this change stashed.
+- Unit: `test:design-token-parity`, `test:scanner`, `test:chart-layout-persistence`,
+  `test:workspace-ui-state` passed; `tsc --noEmit` passed; the hardcoded-colour grep gate
+  found nothing new; changed hunks are prettier-clean (lint errors reported in
+  `ScannerClient.tsx` are pre-existing lines).
+- User flow, dev and production build (`next build --no-lint`; the local lint step fails on
+  an untouched `lib/indicators.ts` under the repo-root ESLint config, which the Docker build
+  does not copy): chart Settings > Canvas > Dark > Save layout > rail Screeners. The scanner
+  root was `dark`, and its topbar, `--accent`, `--surface-1` and Save button computed
+  identically to the chart's topbar and Publish button. The same held after switching to
+  Light, and survived a reload. At 390px the document scrolled with the topbar at 0 and no
+  horizontal overflow. The signed-out gate rendered dark; `/backtester` stayed light.
+  CDP: 0 runtime exceptions, 0 HTTP >= 400; the only failed loads were two external crypto
+  logo CDNs blocked by the sandbox proxy.
+- Screenshots, traces, harness specs, temporary configs, `.next-e2e`,
+  `.next-verification-build` and `test-results` were removed; `tsconfig.json` was restored.
+
+Not changed: `/scanner` still uses canvas-density type (the workbench density pass is
+separate), and the row hairline under the sticky Symbol column still breaks because that
+`<td>` is `display: flex`.
+
+---
+
 # Symbol search recent symbols — 2026-09-25
 
 ## Main checklist

@@ -4,9 +4,9 @@ import type {
   ChartLayoutStorageReader,
   ChartLayoutStorageWriter,
 } from '../types/chart-layout-storage.ts';
+import { CHART_PRESENTATION_STORAGE_KEY } from './chart-presentation-storage-key.ts';
 import { isSupportedChartTimezone } from './timezones.ts';
 
-const PRESENTATION_KEY = 'procharting.chartPresentation:v1';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
@@ -40,7 +40,7 @@ export const readChartLayoutPresentation = (
 ): ChartLayoutPresentation | null => {
   try {
     const target = storage ?? (typeof window === 'undefined' ? null : window.localStorage);
-    const raw = target?.getItem(PRESENTATION_KEY);
+    const raw = target?.getItem(CHART_PRESENTATION_STORAGE_KEY);
     return raw ? projectPresentation(JSON.parse(raw)) : null;
   } catch {
     return null;
@@ -55,7 +55,7 @@ export const writeChartLayoutPresentation = (
     const presentation = projectPresentation(layout);
     const target = storage ?? (typeof window === 'undefined' ? null : window.localStorage);
     if (!presentation || !target) return false;
-    target.setItem(PRESENTATION_KEY, JSON.stringify(presentation));
+    target.setItem(CHART_PRESENTATION_STORAGE_KEY, JSON.stringify(presentation));
     return true;
   } catch {
     return false;

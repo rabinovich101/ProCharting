@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { ChartShellSkeleton, WorkbenchShellSkeleton } from '@/components/app-shell-skeleton';
+import { useChartTheme } from '@/features/chart/lib/use-chart-theme';
 
 import {
   EMAIL_CONFIRMATION_PATH,
@@ -35,6 +36,9 @@ const isWorkbenchPath = (pathname: string) =>
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );
 
+const isScannerPath = (pathname: string) =>
+  pathname === '/scanner' || pathname.startsWith('/scanner/');
+
 /**
  * Every page but /admin, /docs and /auth/reset-password waits behind this while
  * getSession() is in flight, so the screen it shows is the first thing a refresh
@@ -47,12 +51,15 @@ const isWorkbenchPath = (pathname: string) =>
  * than the blank it replaced.
  */
 const ConfirmationGuardLoading = ({ pathname }: { pathname: string }) => {
+  const chartTheme = useChartTheme();
   const workbench = isWorkbenchPath(pathname);
+  // The screener follows the chart's theme; the backtester stays light.
+  const workbenchTheme = isScannerPath(pathname) ? chartTheme : 'light';
 
   return (
     <main
       className="chart-terminal"
-      data-theme={workbench ? 'light' : 'dark'}
+      data-theme={workbench ? workbenchTheme : 'dark'}
       aria-busy="true"
     >
       {workbench ? <WorkbenchShellSkeleton /> : <ChartShellSkeleton />}

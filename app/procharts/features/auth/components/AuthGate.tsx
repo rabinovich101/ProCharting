@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from 'react';
 
 import { WorkbenchShellSkeleton } from '@/components/app-shell-skeleton';
+import type { ThemeName } from '@/features/chart/types/rendering';
 
 import { useSupabaseAuthUser } from '../lib/useSupabaseAuthUser';
 import type { AuthMode } from '../lib/authProviders';
@@ -11,6 +12,8 @@ import { AuthDialog } from './AuthDialog';
 interface AuthGateProps {
   /** Reads as "Sign in to use {feature}", e.g. "the Screener". */
   feature: string;
+  /** The gated page's polarity, so the wall and its loading frame never flip it. */
+  theme?: ThemeName;
   children: ReactNode;
 }
 
@@ -21,7 +24,7 @@ interface AuthGateProps {
  * The gated page stays mounted behind a blur so the visitor can see what an
  * account buys them, but it is inert and hidden from assistive tech.
  */
-export function AuthGate({ feature, children }: AuthGateProps) {
+export function AuthGate({ feature, theme = 'light', children }: AuthGateProps) {
   const { user, resolved } = useSupabaseAuthUser();
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
 
@@ -30,7 +33,7 @@ export function AuthGate({ feature, children }: AuthGateProps) {
   // wait shows the workbench's own frame instead (design/DESIGN.md § States).
   if (!resolved) {
     return (
-      <div className="auth-gate-loading chart-terminal" data-theme="light" aria-busy="true">
+      <div className="auth-gate-loading chart-terminal" data-theme={theme} aria-busy="true">
         <WorkbenchShellSkeleton />
         <span className="sr-only" role="status">
           Checking your account
@@ -41,7 +44,7 @@ export function AuthGate({ feature, children }: AuthGateProps) {
   if (user) return <>{children}</>;
 
   return (
-    <div className="auth-gate chart-terminal" data-theme="light">
+    <div className="auth-gate chart-terminal" data-theme={theme}>
       <div className="auth-gate-behind" aria-hidden="true" inert>
         {children}
       </div>
