@@ -339,7 +339,9 @@ pnpm --filter @procharting/market-data repair-terminal-quotes \
 In the runtime container, use `node dist/services/market-data/src/repair-terminal-quotes.js`
 with the same arguments and an audit path on a durable mounted directory. The JSONL file
 backs up every planned original tuple, provider, exact ingestion timestamp, and calendar
-proof. It is created exclusively with mode `0600` and flushed before each delete batch;
+proof. OHLCV values are read from stored float bits so low-precision PostgreSQL text
+settings cannot change the audited tuple. The file is created exclusively with mode
+`0600` and flushed before each delete batch;
 keep it after the repair. Deletes compare the original tuple and ingestion timestamp so
 concurrent replacements survive. Batches contain at most 200 rows, and normal delete
 triggers update source revisions and queue scanner refreshes.

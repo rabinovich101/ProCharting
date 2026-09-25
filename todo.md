@@ -4,21 +4,21 @@
 
 - [x] Implement Pine comparison precision with equality-boundary regressions.
 - [x] Correct Yahoo terminal quote recognition while preserving real candles.
-- [ ] Repair affected persisted data safely and refresh scanner snapshots.
-- [ ] Repeat saved-data and fresh TradingView comparisons.
+- [x] Repair affected persisted data safely and refresh scanner snapshots.
+- [x] Repeat saved-data and fresh TradingView comparisons.
 - [x] Run focused service checks plus Playwright and DevTools verification.
-- [ ] Review changes, update architecture/feature map and comparison evidence, clean artifacts.
-- [ ] Commit, push, check conflicts and CI, merge, verify rollout, and clean the branch.
+- [x] Review changes, update architecture/feature map and comparison evidence, clean artifacts.
+- [x] Commit and push fix PR #501, pass CI, merge, verify deployment, and clean its branch.
 
 ## Agent checklists
 
 - [x] Precision agent: implement and test Pine comparison semantics.
 - [x] Provider agent: implement and test terminal quote cleanup.
-- [ ] Verification agent: independently compare all affected live/saved results and exercise the UI.
+- [x] Verification agent: independently compare all affected live/saved results and exercise the UI.
 
 ## Review
 
-Pine comparison precision and midpoint arithmetic now match the captured TradingView reference. Yahoo parsing recognizes provider-declared session-close quote observations. A dry-run-first, calendar-backed repair CLI durably audits exact original rows before conditional deletion. Scanner v11 rebuilds patterns and withholds pre-fix pattern fields during rollout. Saved precision comparison: 0/36,365 mismatches; daily: 0/8,800. Saved intraday markers require the pending persisted-data repair. Scanner tests: all 371 passed (370 in the full suite plus the optional PostgreSQL case separately); market-data: 389 passed, one macOS flock skip. Playwright: 2 passed; DevTools recorded no console/runtime/request failures with mocked rows. Market-data build and scanner/app typechecks passed. Live deployment, repair, and repeat comparison remain pending; see docs/verification/candlestick-tradingview-fix.md.
+Pine comparison precision and midpoint arithmetic now match the captured TradingView reference. Yahoo parsing recognizes provider-declared session-close quote observations. A dry-run-first, calendar-backed repair CLI durably audits exact original rows before conditional deletion. Scanner v11 rebuilds patterns and withholds pre-fix pattern fields during rollout. Saved precision comparison: 0/36,365 mismatches; daily: 0/8,800. The saved intraday captures retain the original markers; the fresh production comparison after repair matches. Scanner tests: all 371 passed (370 in the full suite plus the optional PostgreSQL case separately); market-data: 389 passed, one macOS flock skip. Playwright: 2 passed; DevTools recorded no console/runtime/request failures with mocked rows. Market-data build and scanner/app typechecks passed. PR #501 merged and deployment passed. Removed 910 calendar-confirmed quote artifacts across 108 symbols with durable backups; a final dry-run found zero remaining. Fresh production daily/interval comparison: 0 differences in 13,552 flags. A repair-only follow-up now decodes stored float8 bits because production extra_float_digits=0 caused conservative false conflicts in the first exact-delete pass. Regression and full market-data suite passed; All 15 targeted scanner flags match with complete single-symbol coverage; PR #502 carries the repair-command precision hardening and completed live evidence. All 412 repair/comparison snapshots have v11, matching source revisions and latest timestamps; broader-universe refresh continues automatically with pre-v11 pattern fields withheld. See docs/verification/candlestick-tradingview-fix.md.
 
 ---
 

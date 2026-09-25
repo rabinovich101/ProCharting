@@ -234,12 +234,13 @@ test('audit creation is exclusive and preserves the full original microsecond ti
 
 const databaseUrl = process.env.TERMINAL_QUOTE_REPAIR_TEST_DATABASE_URL;
 test(
-  'Postgres deletes only the audited tuple, preserves rewrites and is idempotent',
+  'Postgres low-precision output preserves exact audit/delete tuples, rewrites and idempotency',
   { skip: !databaseUrl },
   async () => {
     const client = new pg.Client({ connectionString: databaseUrl });
     await client.connect();
     try {
+      await client.query('set extra_float_digits = 0');
       await client.query(`create temporary table market_candles (
       venue text, symbol text, interval text, time bigint, open float8, high float8,
       low float8, close float8, volume float8, source_provider text, ingested_at timestamptz,
@@ -257,13 +258,25 @@ test(
         ]);
         await client.query(
           `insert into pg_temp.market_candles values
-        ('stocks', $1, '5m', $2, 335.92, 335.92, 335.92, 335.92, 0, 'yahoo', $3::timestamptz)`,
+        ('stocks', $1, '5m', $2, 335.9200134277344, 335.9200134277344,
+         335.9200134277344, 335.9200134277344, 0, 'yahoo', $3::timestamptz)`,
           [symbol, symbol === 'MIDDAY' ? sessions[1]!.openTime : row().time, row().ingestedAt],
         );
       }
+      const lossy = await client.query<{ close: number }>(
+        "select close from pg_temp.market_candles where symbol = 'AAPL'",
+      );
+      assert.notEqual(lossy.rows[0]!.close, 335.9200134277344);
       const selected = await selectTerminalQuoteRows(db, null);
       assert.equal(selected.length, 6);
       assert.equal(selected[0]!.ingestedAt.includes('.123456'), true);
+      for (const selectedRow of selected) {
+        for (const field of ['open', 'high', 'low', 'close'] as const) {
+          assert.equal(selectedRow[field], 335.9200134277344);
+        }
+        assert.equal(selectedRow.volume, 0);
+      }
+      assert.deepEqual(JSON.parse(JSON.stringify(selected)), selected);
       const planned = planTerminalQuoteRepair(selected, sessions);
       assert.equal(planned.length, 5);
       await client.query(`update pg_temp.market_candles set open = 336, high = 336,
