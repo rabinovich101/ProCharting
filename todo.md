@@ -9,7 +9,7 @@
 - [x] Add a regression test for the stored theme, cross-tab updates and the sticky topbar.
 - [x] Update DESIGN.md, gallery recipe and notes, ARCHITECTURE.md and the scanner feature map.
 - [x] Verify with Playwright and DevTools, run the scanner/backtester/auth suites, clean artifacts.
-- [ ] Commit, push, open the PR, merge and clean the branch.
+- [x] Commit and push PR #504, pass CI, merge, and clean the branch.
 
 ## Review
 
