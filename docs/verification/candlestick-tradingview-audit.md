@@ -121,8 +121,8 @@ those samples avoid the problem. A correction needs to recognize the quote
 using provider/session semantics, preserve genuine zero-volume bars, repair
 affected persisted tails, and refresh scanner snapshots.
 
-META's live text query also omitted the expected Doji, but matched 279
-candidates and reported two missing evaluations. It is not used as the clean
+META's live text query also omitted the expected Doji, but evaluated only two
+of 279 candidates (277 unavailable). It is not used as the clean
 production proof; AAPL's single-candidate queries have complete coverage.
 
 ## Precision defect and cause

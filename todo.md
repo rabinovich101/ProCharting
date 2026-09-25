@@ -8,7 +8,7 @@
 - [x] Probe TradingView shape-only predicates on its own OHLC (independent agent).
 - [x] Verify candlestick UI with Playwright and DevTools (independent agent).
 - [x] Record reproducible evidence, review findings, and clean temporary browser artifacts.
-- [ ] Commit, push, check conflicts/checks, merge, and clean the task branch.
+- [x] Commit and push the reviewed audit; track checks, merge, and cleanup in PR #500.
 
 ## Review
 
@@ -33,7 +33,9 @@ Focused detector/session tests: 61 passed. Playwright: both tests passed with
 zero CDP runtime/console errors and all six scanner responses HTTP 200. Browser
 fixtures prove UI/filter wiring, not live parity. Generated images, traces, and
 test-results were removed; pre-existing build files and tsconfig were preserved.
-Port 3100 is free. Publication is tracked in this audit's PR.
+Port 3100 is free. The independent evidence review verified counts and hashes,
+and corrected the META coverage caveat to two evaluated / 277 unavailable.
+Publication is tracked in PR #500.
 
 ---
 
