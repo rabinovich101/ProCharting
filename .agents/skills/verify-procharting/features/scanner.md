@@ -66,6 +66,38 @@ Runtime exceptions, console errors and scanner Network response statuses, and ca
 the app checklist. The design gallery `scanner-candlestick-patterns.html` supplies dark
 and light token states; the app scanner currently keeps its documented light palette.
 
+### Pattern calculations and repaired source data
+
+The detector follows Pine's nine-decimal comparison operands while keeping
+arithmetic at full precision. Run the candlestick detector and timeframe suites
+alongside the UI proof:
+
+```sh
+rtk proxy node --experimental-strip-types --test services/scanner/tests/candlestick-patterns.test.mts services/scanner/tests/candlestick-timeframes.test.mts
+```
+
+`scanner-v11` pattern reads must reject older `Candle.*` snapshots until refreshed;
+other compatible indicator fields remain available. The rows and PostgreSQL
+snapshot-persistence suites cover this distinction. For a real comparison, record
+the symbol, interval, provider OHLC and candle timestamp with TradingView's named
+flag from the same response. Separate actual `/api/scanner` results from running
+the detector locally on captured candles.
+
+Yahoo terminal-quote regressions use provider-declared regular-session ends,
+including historical sessions after the current session metadata has rolled over.
+Test genuine zero-volume bars and outside-session markers separately. The
+`@procharting/market-data` `repair-terminal-quotes` command defaults to a dry run;
+`--apply` requires a new `--audit-file=PATH`. Its tests cover authoritative calendar
+boundaries, exact tuple/ingestion guards, audit persistence, and conditional deletion
+in PostgreSQL. Existing scanner tests separately cover trigger-driven refreshes.
+A successful parser replay does not prove existing stored tails were
+repaired. After an authorized repair and snapshot refresh, repeat the live scanner
+queries and verify complete coverage before treating an absent result as false.
+
+See [the saved comparison and fix proof](../../../../docs/verification/candlestick-tradingview-fix.md).
+Keep any diagnostic removal of a captured marker explicitly separate from live
+results; never alter live bars in the verification script to force a match.
+
 ## Gotchas
 
 - The scanner route requires an account; fixture session seeding is not login verification.

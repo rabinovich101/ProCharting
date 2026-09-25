@@ -1,0 +1,287 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import pg from 'pg';
+import {
+  applyTerminalQuoteRepair,
+  getTerminalRepairHeaders,
+  openTerminalQuoteAudit,
+  parseTerminalRepairArgs,
+  planTerminalQuoteRepair,
+  repairTerminalQuotes,
+  selectTerminalQuoteRows,
+  type TerminalQuoteRow,
+} from '../src/repair-terminal-quotes.ts';
+import type { DbQueryExecutor } from '../src/db.ts';
+
+const sessions = [
+  {
+    date: '2026-03-06',
+    openTime: Date.parse('2026-03-06T14:30:00Z'),
+    closeTime: Date.parse('2026-03-06T21:00:00Z'),
+  },
+  {
+    date: '2026-03-09',
+    openTime: Date.parse('2026-03-09T13:30:00Z'),
+    closeTime: Date.parse('2026-03-09T20:00:00Z'),
+  },
+  {
+    date: '2026-11-27',
+    openTime: Date.parse('2026-11-27T14:30:00Z'),
+    closeTime: Date.parse('2026-11-27T18:00:00Z'),
+  },
+];
+const row = (overrides: Partial<TerminalQuoteRow> = {}): TerminalQuoteRow => ({
+  venue: 'stocks',
+  symbol: 'AAPL',
+  interval: '5m',
+  exchange: 'NASDAQ',
+  time: sessions[1]!.closeTime,
+  open: 335.92,
+  high: 335.92,
+  low: 335.92,
+  close: 335.92,
+  volume: 0,
+  sourceProvider: 'yahoo',
+  ingestedAt: '2026-03-10 09:00:00.123456+00',
+  ...overrides,
+});
+
+test('calendar proof handles DST and half-day closes without assuming a clock hour', () => {
+  const rows = sessions.map((session) => row({ time: session.closeTime }));
+  assert.deepEqual(planTerminalQuoteRepair(rows, sessions), rows);
+  const ordinaryCloseOnHalfDay = row({ time: Date.parse('2026-11-27T21:00:00Z') });
+  assert.deepEqual(planTerminalQuoteRepair([ordinaryCloseOnHalfDay], sessions), []);
+});
+
+test('unproven dates, holidays, valid zero-volume session bars and adjoining sessions are preserved', () => {
+  const preserved = [
+    row({ time: Date.parse('2026-11-26T21:00:00Z') }),
+    row({ time: sessions[1]!.openTime }),
+    row({ time: sessions[1]!.closeTime - 300_000 }),
+  ];
+  assert.deepEqual(planTerminalQuoteRepair(preserved, sessions), []);
+  assert.deepEqual(planTerminalQuoteRepair([row()], []), []);
+  assert.deepEqual(
+    planTerminalQuoteRepair(
+      [row()],
+      [...sessions, { date: '2026-03-09', openTime: row().time, closeTime: row().time + 60_000 }],
+    ),
+    [],
+  );
+  assert.throws(
+    () => planTerminalQuoteRepair([row()], [{ ...sessions[1]!, closeTime: Number.NaN }]),
+    /Invalid calendar/,
+  );
+});
+
+test('repair protects other venues, intervals, providers, unknown exchanges and actual OHLCV', () => {
+  const preserved = [
+    row({ venue: 'indices' }),
+    row({ interval: '1d' }),
+    row({ interval: '4h' }),
+    row({ sourceProvider: 'alpaca_sip' }),
+    row({ sourceProvider: 'external' }),
+    row({ exchange: 'OTC' }),
+    row({ exchange: 'LSE' }),
+    row({ exchange: '' }),
+    row({ high: 336 }),
+    row({ volume: 1 }),
+    row({ ingestedAt: '' }),
+  ];
+  assert.deepEqual(planTerminalQuoteRepair(preserved, sessions), []);
+  assert.equal(planTerminalQuoteRepair([row({ sourceProvider: 'legacy' })], sessions).length, 1);
+});
+
+test('CLI defaults to dry-run and requires an explicit new audit path for apply', () => {
+  assert.deepEqual(parseTerminalRepairArgs([]), {
+    apply: false,
+    symbols: null,
+    auditFile: undefined,
+  });
+  assert.deepEqual(
+    parseTerminalRepairArgs(['--apply', '--symbols=aapl,MSFT', '--audit-file=/tmp/new.jsonl']),
+    {
+      apply: true,
+      symbols: ['AAPL', 'MSFT'],
+      auditFile: '/tmp/new.jsonl',
+    },
+  );
+  for (const args of [['--apply'], ['--apply=true'], ['--symbols=AAPL,'], ['--apply', '--apply']]) {
+    assert.throws(() => parseTerminalRepairArgs(args));
+  }
+});
+
+test('calendar configuration fails before work and accepts the existing credential aliases', () => {
+  for (const environment of [
+    {},
+    { ALPACA_API_KEY: 'key' },
+    { ALPACA_API_KEY: ' ', ALPACA_SECRET_KEY: 'secret' },
+  ]) {
+    assert.throws(() => getTerminalRepairHeaders(environment), /credentials are required/);
+  }
+  assert.deepEqual(
+    getTerminalRepairHeaders({ ALPACA_API_KEY_ID: 'key', ALPACA_API_SECRET_KEY: 'secret' }),
+    {
+      'APCA-API-KEY-ID': 'key',
+      'APCA-API-SECRET-KEY': 'secret',
+    },
+  );
+});
+
+test('dry-run audits originals and complete session proof without calling the delete boundary', async () => {
+  const events: Record<string, unknown>[] = [];
+  const summary = await repairTerminalQuotes([row()], sessions, {
+    audit: async (event) => {
+      events.push(event);
+    },
+    apply: async () => {
+      throw new Error('Dry-run must not write');
+    },
+  });
+  assert.deepEqual(summary, { checked: 1, planned: 1, applied: 0, conflicts: 0 });
+  assert.deepEqual(events[0], { type: 'calendar', provider: 'alpaca', sessions });
+  assert.deepEqual(events[1], { type: 'planned', offset: 0, rows: [row()] });
+});
+
+test('apply waits for audit completion, bounds batches at 200 and reports concurrent changes', async () => {
+  const candidates = Array.from({ length: 401 }, (_, index) => row({ symbol: `STOCK${index}` }));
+  const order: string[] = [];
+  const sizes: number[] = [];
+  const summary = await repairTerminalQuotes(
+    candidates,
+    sessions,
+    {
+      audit: async (event) => {
+        order.push(String(event.type));
+      },
+      apply: async (batch) => {
+        assert.equal(order.at(-1), 'planned');
+        order.push('delete');
+        sizes.push(batch.length);
+        return batch.slice(1);
+      },
+    },
+    true,
+  );
+  assert.deepEqual(sizes, [200, 200, 1]);
+  assert.deepEqual(summary, { checked: 401, planned: 401, applied: 398, conflicts: 3 });
+});
+
+test('an audit failure stops all deletes and later batches', async () => {
+  let writes = 0;
+  await assert.rejects(
+    repairTerminalQuotes(
+      [row()],
+      sessions,
+      {
+        audit: async (event) => {
+          if (event.type === 'planned') throw new Error('Disk full');
+        },
+        apply: async () => {
+          writes += 1;
+          return [];
+        },
+      },
+      true,
+    ),
+    /Disk full/,
+  );
+  assert.equal(writes, 0);
+});
+
+test('write boundary rejects an unproven, duplicate or oversized plan before any SQL', async () => {
+  const db = {
+    query: async () => {
+      throw new Error('Database must not be reached');
+    },
+  };
+  const invalidBatches = [
+    [row({ sourceProvider: 'alpaca_sip' })],
+    [row({ volume: 1 })],
+    [row({ time: sessions[1]!.openTime })],
+    [row(), row()],
+    Array.from({ length: 201 }, (_, index) => row({ symbol: `STOCK${index}` })),
+  ];
+  for (const batch of invalidBatches) {
+    await assert.rejects(
+      applyTerminalQuoteRepair(db as never, batch, sessions),
+      /invalid or oversized/,
+    );
+  }
+});
+
+test('audit creation is exclusive and preserves the full original microsecond timestamp', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'terminal-quote-audit-'));
+  const path = join(directory, 'audit.jsonl');
+  try {
+    const file = await openTerminalQuoteAudit(path);
+    try {
+      await file.audit({ type: 'planned', rows: [row()] });
+      const saved = JSON.parse(await readFile(path, 'utf8'));
+      assert.equal(saved.rows[0].ingestedAt, row().ingestedAt);
+      assert.equal((await stat(path)).mode & 0o777, 0o600);
+      await assert.rejects(openTerminalQuoteAudit(path), { code: 'EEXIST' });
+    } finally {
+      await file.close();
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+const databaseUrl = process.env.TERMINAL_QUOTE_REPAIR_TEST_DATABASE_URL;
+test(
+  'Postgres deletes only the audited tuple, preserves rewrites and is idempotent',
+  { skip: !databaseUrl },
+  async () => {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    try {
+      await client.query(`create temporary table market_candles (
+      venue text, symbol text, interval text, time bigint, open float8, high float8,
+      low float8, close float8, volume float8, source_provider text, ingested_at timestamptz,
+      primary key (venue, symbol, interval, time));
+      create temporary table symbol_directory (symbol text primary key, exchange text);`);
+      const db: DbQueryExecutor = {
+        query: ((sql: string, values: unknown[]) =>
+          client.query(sql.replaceAll('public.', 'pg_temp.'), values)) as DbQueryExecutor['query'],
+      };
+      const symbols = ['AAPL', 'PRICE', 'CLOCK', 'SOURCE', 'EXCHANGE', 'OTC', 'MIDDAY'];
+      for (const symbol of symbols) {
+        await client.query('insert into pg_temp.symbol_directory values ($1, $2)', [
+          symbol,
+          symbol === 'OTC' ? 'OTC' : 'NASDAQ',
+        ]);
+        await client.query(
+          `insert into pg_temp.market_candles values
+        ('stocks', $1, '5m', $2, 335.92, 335.92, 335.92, 335.92, 0, 'yahoo', $3::timestamptz)`,
+          [symbol, symbol === 'MIDDAY' ? sessions[1]!.openTime : row().time, row().ingestedAt],
+        );
+      }
+      const selected = await selectTerminalQuoteRows(db, null);
+      assert.equal(selected.length, 6);
+      assert.equal(selected[0]!.ingestedAt.includes('.123456'), true);
+      const planned = planTerminalQuoteRepair(selected, sessions);
+      assert.equal(planned.length, 5);
+      await client.query(`update pg_temp.market_candles set open = 336, high = 336,
+      low = 336, close = 336 where symbol = 'PRICE';
+      update pg_temp.market_candles set ingested_at = ingested_at + interval '1 microsecond' where symbol = 'CLOCK';
+      update pg_temp.market_candles set source_provider = 'alpaca_sip' where symbol = 'SOURCE';
+      update pg_temp.symbol_directory set exchange = 'OTC' where symbol = 'EXCHANGE';`);
+      assert.deepEqual(await applyTerminalQuoteRepair(db, planned, sessions), [
+        { symbol: 'AAPL', interval: '5m', time: row().time },
+      ]);
+      assert.deepEqual(await applyTerminalQuoteRepair(db, planned, sessions), []);
+      assert.equal(
+        Number((await client.query('select count(*) from pg_temp.market_candles')).rows[0].count),
+        6,
+      );
+      assert.equal((await selectTerminalQuoteRows(db, ['AAPL'])).length, 0);
+    } finally {
+      await client.end();
+    }
+  },
+);

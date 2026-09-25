@@ -120,6 +120,113 @@ test('SKHY 30m omits Yahoo terminal live-quote time before persistence', () => {
   assert.equal(candles.at(-1)!.close, 160.8801);
 });
 
+test('Yahoo session-close observations tolerate later quote clocks using historical session metadata', () => {
+  const regularSession = { start: 1_790_256_600, end: 1_790_280_000 };
+  const currentSession = { start: 1_790_343_000, end: 1_790_366_400 };
+  for (const interval of ['5m', '1h'] as const) {
+    const lastBarTime = interval === '5m' ? 1_790_279_700 : 1_790_278_200;
+    const payload = {
+      chart: {
+        result: [
+          {
+            meta: {
+              regularMarketTime: regularSession.end + 1,
+              currentTradingPeriod: { regular: currentSession },
+              tradingPeriods: [[regularSession]],
+            },
+            timestamp: [lastBarTime, regularSession.end],
+            indicators: {
+              quote: [
+                {
+                  open: [336.7300109863281, 335.9200134277344],
+                  high: [336.7309875488281, 335.9200134277344],
+                  low: [335.8599853515625, 335.9200134277344],
+                  close: [335.8699951171875, 335.9200134277344],
+                  volume: [1_439_321, 0],
+                },
+              ],
+            },
+          },
+        ],
+      },
+    };
+
+    const candles = parseYahooCandles(payload, 'AAPL', interval);
+    assert.equal(candles.length, 1, interval);
+    assert.equal(candles[0]!.time, lastBarTime * 1000, interval);
+    assert.equal(candles[0]!.close, 335.8699951171875, interval);
+
+    payload.chart.result[0]!.meta.currentTradingPeriod.regular = regularSession;
+    payload.chart.result[0]!.meta.tradingPeriods = [];
+    assert.deepEqual(parseYahooCandles(payload, 'AAPL', interval), candles);
+  }
+});
+
+test('Yahoo session-close recognition requires valid provider boundaries and a settled quote clock', () => {
+  const session = { start: 1_790_256_600, end: 1_790_280_000 };
+  const terminal = {
+    time: session.end * 1000,
+    open: 335.92,
+    high: 335.92,
+    low: 335.92,
+    close: 335.92,
+    volume: 0,
+  };
+  const rows = [terminal];
+  const quoteTime = session.end + 1;
+
+  for (const periods of [
+    undefined,
+    [],
+    [null],
+    [{ end: session.end }],
+    [{ start: session.end, end: session.start }],
+    [{ start: session.start, end: session.end + 1 }],
+    [{ start: 'invalid', end: session.end }],
+  ]) {
+    assert.deepEqual(omitYahooIntradayLiveQuote(rows, '5m', quoteTime, periods), rows);
+  }
+  for (const quoteClock of [undefined, Number.NaN, session.end - 1]) {
+    assert.deepEqual(omitYahooIntradayLiveQuote(rows, '5m', quoteClock, [session]), rows);
+  }
+  assert.deepEqual(omitYahooIntradayLiveQuote(rows, '5m', quoteTime, [session]), []);
+  assert.deepEqual(omitYahooIntradayLiveQuote(rows, '5m', quoteTime * 1000, [session]), []);
+  assert.deepEqual(omitYahooIntradayLiveQuote(rows, '1d', quoteTime, [session]), rows);
+  assert.deepEqual(omitYahooIntradayLiveQuote(rows, '1w', quoteTime, [session]), rows);
+});
+
+test('Yahoo session-close recognition preserves real zero-volume and forming candles', () => {
+  const session = { start: 1_790_256_600, end: 1_790_280_000 };
+  const terminal = {
+    time: session.end * 1000,
+    open: 335.92,
+    high: 335.92,
+    low: 335.92,
+    close: 335.92,
+    volume: 0,
+  };
+  const quoteTime = session.end + 1;
+  for (const candle of [
+    { ...terminal, time: session.start * 1000 },
+    { ...terminal, time: (session.end - 300) * 1000 },
+    { ...terminal, high: 336 },
+    { ...terminal, volume: 10 },
+  ]) {
+    assert.deepEqual(omitYahooIntradayLiveQuote([candle], '5m', quoteTime, [session]), [candle]);
+  }
+
+  const adjoiningSession = { start: session.end, end: session.end + 23_400 };
+  assert.deepEqual(
+    omitYahooIntradayLiveQuote([terminal], '5m', quoteTime, [session, adjoiningSession]),
+    [terminal],
+  );
+  const laterCandle = { ...terminal, time: (session.end + 300) * 1000, volume: 10 };
+  assert.deepEqual(
+    omitYahooIntradayLiveQuote([terminal, laterCandle], '5m', quoteTime, [session]),
+    [terminal, laterCandle],
+  );
+});
+
 test('successive Yahoo quote clocks cannot mint intraday candle keys', () => {
   const realCandles = [
     {

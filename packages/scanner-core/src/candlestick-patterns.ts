@@ -1,3 +1,10 @@
+import {
+  isPineEqual,
+  isPineLess,
+  isPineAtMost,
+  isPineGreater,
+  isPineAtLeast,
+} from './pine-float-comparison.ts';
 import type { Candle } from './indicators.ts';
 
 /**
@@ -145,9 +152,9 @@ export const scannerCandlestickReadyColumn = (timeframe?: string): string =>
 const BODY_PERIOD = 14;
 const TREND_PERIOD = 50;
 const SHADOW_RATIO = 0.05;
-const DOJI_RATIO = 0.05;
-const LONG_SHADOW_RATIO = 0.75;
-const SPINNING_SHADOW_RATIO = 0.34;
+const DOJI_BODY_PERCENT = 5;
+const LONG_SHADOW_PERCENT = 75;
+const SPINNING_SHADOW_PERCENT = 34;
 
 const isValidCandle = (candle: Candle): boolean =>
   [candle.open, candle.high, candle.low, candle.close].every(Number.isFinite) &&
@@ -195,35 +202,36 @@ const candleShapes = (candles: readonly Candle[]): CandleShape[] => {
     const lowerShadow = bodyLow - candle.low;
     const range = candle.high - candle.low;
     const trendAverage = index >= TREND_PERIOD - 1 ? closeTotal / TREND_PERIOD : null;
-    const isDojiBody = range > 0 && body <= range * DOJI_RATIO;
+    const isDojiBody =
+      isPineGreater(range, 0) && isPineAtMost(body, (range * DOJI_BODY_PERCENT) / 100);
     const equalShadows =
-      upperShadow === lowerShadow ||
-      (Math.abs(upperShadow - lowerShadow) < lowerShadow &&
-        Math.abs(lowerShadow - upperShadow) < upperShadow);
+      isPineEqual(upperShadow, lowerShadow) ||
+      (isPineLess((Math.abs(upperShadow - lowerShadow) / lowerShadow) * 100, 100) &&
+        isPineLess((Math.abs(lowerShadow - upperShadow) / upperShadow) * 100, 100));
     shapes.push({
       ...candle,
       bodyHigh,
       bodyLow,
       body,
       bodyAverage,
-      bodyMiddle: (bodyHigh + bodyLow) / 2,
+      bodyMiddle: body / 2 + bodyLow,
       upperShadow,
       lowerShadow,
       range,
-      isWhite: candle.close > candle.open,
-      isBlack: candle.close < candle.open,
-      isSmall: body < bodyAverage,
-      isLong: body > bodyAverage,
-      isUptrend: trendAverage !== null && candle.close > trendAverage,
-      isDowntrend: trendAverage !== null && candle.close < trendAverage,
-      hasUpperShadow: upperShadow > SHADOW_RATIO * body,
-      hasLowerShadow: lowerShadow > SHADOW_RATIO * body,
+      isWhite: isPineGreater(candle.close, candle.open),
+      isBlack: isPineLess(candle.close, candle.open),
+      isSmall: isPineLess(body, bodyAverage),
+      isLong: isPineGreater(body, bodyAverage),
+      isUptrend: trendAverage !== null && isPineGreater(candle.close, trendAverage),
+      isDowntrend: trendAverage !== null && isPineLess(candle.close, trendAverage),
+      hasUpperShadow: isPineGreater(upperShadow, SHADOW_RATIO * body),
+      hasLowerShadow: isPineGreater(lowerShadow, SHADOW_RATIO * body),
       isDojiBody,
       isDoji: isDojiBody && equalShadows,
       isMarubozu:
-        body > bodyAverage &&
-        upperShadow <= SHADOW_RATIO * body &&
-        lowerShadow <= SHADOW_RATIO * body,
+        isPineGreater(body, bodyAverage) &&
+        isPineAtMost(upperShadow, SHADOW_RATIO * body) &&
+        isPineAtMost(lowerShadow, SHADOW_RATIO * body),
     });
   }
   return shapes;
@@ -250,41 +258,42 @@ export const scannerCandlestickPatternValues = (
   const middleThree = [fourth, earlier, previous];
   const hammer =
     current.isSmall &&
-    current.body > 0 &&
-    current.bodyLow > (current.high + current.low) / 2 &&
-    current.lowerShadow >= 2 * current.body &&
+    isPineGreater(current.body, 0) &&
+    isPineGreater(current.bodyLow, (current.high + current.low) / 2) &&
+    isPineAtLeast(current.lowerShadow, 2 * current.body) &&
     !current.hasUpperShadow;
   const invertedHammer =
     current.isSmall &&
-    current.body > 0 &&
-    current.bodyHigh < (current.high + current.low) / 2 &&
-    current.upperShadow >= 2 * current.body &&
+    isPineGreater(current.body, 0) &&
+    isPineLess(current.bodyHigh, (current.high + current.low) / 2) &&
+    isPineAtLeast(current.upperShadow, 2 * current.body) &&
     !current.hasLowerShadow;
   const morningStar =
     earlier.isLong &&
     current.isLong &&
     current.isDowntrend &&
     earlier.isBlack &&
-    previous.bodyHigh < earlier.bodyLow &&
+    isPineLess(previous.bodyHigh, earlier.bodyLow) &&
     current.isWhite &&
-    current.bodyHigh >= earlier.bodyMiddle &&
-    current.bodyHigh < earlier.bodyHigh &&
-    previous.bodyHigh < current.bodyLow;
+    isPineAtLeast(current.bodyHigh, earlier.bodyMiddle) &&
+    isPineLess(current.bodyHigh, earlier.bodyHigh) &&
+    isPineLess(previous.bodyHigh, current.bodyLow);
   const eveningStar =
     earlier.isLong &&
     current.isLong &&
     current.isUptrend &&
     earlier.isWhite &&
-    previous.bodyLow > earlier.bodyHigh &&
+    isPineGreater(previous.bodyLow, earlier.bodyHigh) &&
     current.isBlack &&
-    current.bodyLow <= earlier.bodyMiddle &&
-    current.bodyLow > earlier.bodyLow &&
-    previous.bodyLow > current.bodyHigh;
-  const insidePrevious = current.high <= previous.bodyHigh && current.low >= previous.bodyLow;
+    isPineAtMost(current.bodyLow, earlier.bodyMiddle) &&
+    isPineGreater(current.bodyLow, earlier.bodyLow) &&
+    isPineGreater(previous.bodyLow, current.bodyHigh);
+  const insidePrevious =
+    isPineAtMost(current.high, previous.bodyHigh) && isPineAtLeast(current.low, previous.bodyLow);
   const spinningTop =
     !current.isDojiBody &&
-    current.lowerShadow >= current.range * SPINNING_SHADOW_RATIO &&
-    current.upperShadow >= current.range * SPINNING_SHADOW_RATIO;
+    isPineAtLeast(current.lowerShadow, (current.range / 100) * SPINNING_SHADOW_PERCENT) &&
+    isPineAtLeast(current.upperShadow, (current.range / 100) * SPINNING_SHADOW_PERCENT);
   const tweezerBody = !current.isDojiBody || (current.hasUpperShadow && current.hasLowerShadow);
 
   const matches: Record<ScannerCandlestickPattern, boolean> = {
@@ -292,67 +301,69 @@ export const scannerCandlestickPatternValues = (
       earlier.isUptrend &&
       earlier.isWhite &&
       previous.isDojiBody &&
-      earlier.high < previous.low &&
+      isPineLess(earlier.high, previous.low) &&
       current.isBlack &&
-      previous.low > current.high,
+      isPineGreater(previous.low, current.high),
     abandonedBabyBullish:
       earlier.isDowntrend &&
       earlier.isBlack &&
       previous.isDojiBody &&
-      earlier.low > previous.high &&
+      isPineGreater(earlier.low, previous.high) &&
       current.isWhite &&
-      previous.high < current.low,
+      isPineLess(previous.high, current.low),
     darkCloudCoverBearish:
       previous.isUptrend &&
       previous.isWhite &&
       previous.isLong &&
       current.isBlack &&
-      current.open >= previous.high &&
-      current.close < previous.bodyMiddle &&
-      current.close > previous.open,
+      isPineAtLeast(current.open, previous.high) &&
+      isPineLess(current.close, previous.bodyMiddle) &&
+      isPineGreater(current.close, previous.open),
     doji:
-      current.isDoji && current.upperShadow > current.body && current.lowerShadow > current.body,
+      current.isDoji &&
+      isPineGreater(current.upperShadow, current.body) &&
+      isPineGreater(current.lowerShadow, current.body),
     dojiStarBearish:
       current.isUptrend &&
       previous.isWhite &&
       previous.isLong &&
       current.isDojiBody &&
-      current.bodyLow > previous.bodyHigh,
+      isPineGreater(current.bodyLow, previous.bodyHigh),
     dojiStarBullish:
       current.isDowntrend &&
       previous.isBlack &&
       previous.isLong &&
       current.isDojiBody &&
-      current.bodyHigh < previous.bodyLow,
+      isPineLess(current.bodyHigh, previous.bodyLow),
     downsideTasukiGapBearish:
       earlier.isLong &&
       previous.isSmall &&
       current.isDowntrend &&
       earlier.isBlack &&
-      previous.bodyHigh < earlier.bodyLow &&
+      isPineLess(previous.bodyHigh, earlier.bodyLow) &&
       previous.isBlack &&
       current.isWhite &&
-      current.bodyHigh <= earlier.bodyLow &&
-      current.bodyHigh >= previous.bodyHigh,
-    dragonflyDojiBullish: current.isDojiBody && current.upperShadow <= current.body,
+      isPineAtMost(current.bodyHigh, earlier.bodyLow) &&
+      isPineAtLeast(current.bodyHigh, previous.bodyHigh),
+    dragonflyDojiBullish: current.isDojiBody && isPineAtMost(current.upperShadow, current.body),
     engulfingBearish:
       current.isUptrend &&
       current.isBlack &&
       current.isLong &&
       previous.isWhite &&
       previous.isSmall &&
-      current.close <= previous.open &&
-      current.open >= previous.close &&
-      (current.close < previous.open || current.open > previous.close),
+      isPineAtMost(current.close, previous.open) &&
+      isPineAtLeast(current.open, previous.close) &&
+      (isPineLess(current.close, previous.open) || isPineGreater(current.open, previous.close)),
     engulfingBullish:
       current.isDowntrend &&
       current.isWhite &&
       current.isLong &&
       previous.isBlack &&
       previous.isSmall &&
-      current.close >= previous.open &&
-      current.open <= previous.close &&
-      (current.close > previous.open || current.open < previous.close),
+      isPineAtLeast(current.close, previous.open) &&
+      isPineAtMost(current.open, previous.close) &&
+      (isPineGreater(current.close, previous.open) || isPineLess(current.open, previous.close)),
     eveningDojiStarBearish: eveningStar && previous.isDojiBody,
     eveningStarBearish: eveningStar && previous.isSmall,
     fallingThreeMethodsBearish:
@@ -361,17 +372,20 @@ export const scannerCandlestickPatternValues = (
       fifth.isBlack &&
       middleThree.every(
         (candle) =>
-          candle.isSmall && candle.isWhite && candle.open > fifth.low && candle.close < fifth.high,
+          candle.isSmall &&
+          candle.isWhite &&
+          isPineGreater(candle.open, fifth.low) &&
+          isPineLess(candle.close, fifth.high),
       ) &&
       current.isLong &&
       current.isBlack &&
-      current.close < fifth.close,
+      isPineLess(current.close, fifth.close),
     fallingWindowBearish:
       previous.isDowntrend &&
-      current.range > 0 &&
-      previous.range > 0 &&
-      current.high < previous.low,
-    gravestoneDojiBearish: current.isDojiBody && current.lowerShadow <= current.body,
+      isPineGreater(current.range, 0) &&
+      isPineGreater(previous.range, 0) &&
+      isPineLess(current.high, previous.low),
+    gravestoneDojiBearish: current.isDojiBody && isPineAtMost(current.lowerShadow, current.body),
     hammerBullish: hammer && current.isDowntrend,
     hangingManBearish: hammer && current.isUptrend,
     haramiBearish:
@@ -406,15 +420,21 @@ export const scannerCandlestickPatternValues = (
       previous.isWhite &&
       current.isMarubozu &&
       current.isBlack &&
-      previous.low > current.high,
+      isPineGreater(previous.low, current.high),
     kickingBullish:
       previous.isMarubozu &&
       previous.isBlack &&
       current.isMarubozu &&
       current.isWhite &&
-      previous.high < current.low,
-    longLowerShadowBullish: current.lowerShadow > current.range * LONG_SHADOW_RATIO,
-    longUpperShadowBearish: current.upperShadow > current.range * LONG_SHADOW_RATIO,
+      isPineLess(previous.high, current.low),
+    longLowerShadowBullish: isPineGreater(
+      current.lowerShadow,
+      (current.range / 100) * LONG_SHADOW_PERCENT,
+    ),
+    longUpperShadowBearish: isPineGreater(
+      current.upperShadow,
+      (current.range / 100) * LONG_SHADOW_PERCENT,
+    ),
     marubozuBlackBearish: current.isMarubozu && current.isBlack,
     marubozuWhiteBullish: current.isMarubozu && current.isWhite,
     morningDojiStarBullish: morningStar && previous.isDojiBody,
@@ -424,66 +444,76 @@ export const scannerCandlestickPatternValues = (
       previous.isBlack &&
       previous.isLong &&
       current.isWhite &&
-      current.open < previous.close &&
+      isPineLess(current.open, previous.close) &&
       current.isSmall &&
-      current.range > 0 &&
-      Math.abs(current.close - previous.low) <= current.bodyAverage * SHADOW_RATIO,
+      isPineGreater(current.range, 0) &&
+      isPineAtMost(Math.abs(current.close - previous.low), current.bodyAverage * SHADOW_RATIO),
     piercingBullish:
       previous.isDowntrend &&
       previous.isBlack &&
       previous.isLong &&
       current.isWhite &&
-      current.open <= previous.low &&
-      current.close > previous.bodyMiddle &&
-      current.close < previous.open,
+      isPineAtMost(current.open, previous.low) &&
+      isPineGreater(current.close, previous.bodyMiddle) &&
+      isPineLess(current.close, previous.open),
     risingThreeMethodsBullish:
       fifth.isUptrend &&
       fifth.isLong &&
       fifth.isWhite &&
       middleThree.every(
         (candle) =>
-          candle.isSmall && candle.isBlack && candle.open < fifth.high && candle.close > fifth.low,
+          candle.isSmall &&
+          candle.isBlack &&
+          isPineLess(candle.open, fifth.high) &&
+          isPineGreater(candle.close, fifth.low),
       ) &&
       current.isLong &&
       current.isWhite &&
-      current.close > fifth.close,
+      isPineGreater(current.close, fifth.close),
     risingWindowBullish:
-      previous.isUptrend && current.range > 0 && previous.range > 0 && current.low > previous.high,
+      previous.isUptrend &&
+      isPineGreater(current.range, 0) &&
+      isPineGreater(previous.range, 0) &&
+      isPineGreater(current.low, previous.high),
     shootingStarBearish: invertedHammer && current.isUptrend,
     spinningTopBlack: spinningTop && current.isBlack,
     spinningTopWhite: spinningTop && current.isWhite,
     threeBlackCrowsBearish:
       lastThree.every(
         (candle) =>
-          candle.isLong && candle.isBlack && candle.lowerShadow < candle.range * SHADOW_RATIO,
+          candle.isLong &&
+          candle.isBlack &&
+          isPineLess(candle.lowerShadow, candle.range * SHADOW_RATIO),
       ) &&
-      current.close < previous.close &&
-      previous.close < earlier.close &&
-      current.open > previous.close &&
-      current.open < previous.open &&
-      previous.open > earlier.close &&
-      previous.open < earlier.open,
+      isPineLess(current.close, previous.close) &&
+      isPineLess(previous.close, earlier.close) &&
+      isPineGreater(current.open, previous.close) &&
+      isPineLess(current.open, previous.open) &&
+      isPineGreater(previous.open, earlier.close) &&
+      isPineLess(previous.open, earlier.open),
     threeWhiteSoldiersBullish:
       lastThree.every(
         (candle) =>
-          candle.isLong && candle.isWhite && candle.upperShadow < candle.range * SHADOW_RATIO,
+          candle.isLong &&
+          candle.isWhite &&
+          isPineLess(candle.upperShadow, candle.range * SHADOW_RATIO),
       ) &&
-      current.close > previous.close &&
-      previous.close > earlier.close &&
-      current.open < previous.close &&
-      current.open > previous.open &&
-      previous.open < earlier.close &&
-      previous.open > earlier.open,
+      isPineGreater(current.close, previous.close) &&
+      isPineGreater(previous.close, earlier.close) &&
+      isPineLess(current.open, previous.close) &&
+      isPineGreater(current.open, previous.open) &&
+      isPineLess(previous.open, earlier.close) &&
+      isPineGreater(previous.open, earlier.open),
     triStarBearish:
       lastThree.every((candle) => candle.isDoji) &&
       earlier.isUptrend &&
-      earlier.bodyHigh < previous.bodyLow &&
-      previous.bodyLow > current.bodyHigh,
+      isPineLess(earlier.bodyHigh, previous.bodyLow) &&
+      isPineGreater(previous.bodyLow, current.bodyHigh),
     triStarBullish:
       lastThree.every((candle) => candle.isDoji) &&
       earlier.isDowntrend &&
-      earlier.bodyLow > previous.bodyHigh &&
-      previous.bodyHigh < current.bodyLow,
+      isPineGreater(earlier.bodyLow, previous.bodyHigh) &&
+      isPineLess(previous.bodyHigh, current.bodyLow),
     // TradingView's official definition requires a downtrend for a Tweezer Bottom.
     tweezerBottomBullish:
       previous.isDowntrend &&
@@ -491,24 +521,24 @@ export const scannerCandlestickPatternValues = (
       previous.isBlack &&
       current.isWhite &&
       previous.isLong &&
-      Math.abs(current.low - previous.low) <= current.bodyAverage * SHADOW_RATIO,
+      isPineAtMost(Math.abs(current.low - previous.low), current.bodyAverage * SHADOW_RATIO),
     tweezerTopBearish:
       previous.isUptrend &&
       tweezerBody &&
       previous.isWhite &&
       current.isBlack &&
       previous.isLong &&
-      Math.abs(current.high - previous.high) <= current.bodyAverage * SHADOW_RATIO,
+      isPineAtMost(Math.abs(current.high - previous.high), current.bodyAverage * SHADOW_RATIO),
     upsideTasukiGapBullish:
       earlier.isLong &&
       previous.isSmall &&
       current.isUptrend &&
       earlier.isWhite &&
-      previous.bodyLow > earlier.bodyHigh &&
+      isPineGreater(previous.bodyLow, earlier.bodyHigh) &&
       previous.isWhite &&
       current.isBlack &&
-      current.bodyLow >= earlier.bodyHigh &&
-      current.bodyLow <= previous.bodyLow,
+      isPineAtLeast(current.bodyLow, earlier.bodyHigh) &&
+      isPineAtMost(current.bodyLow, previous.bodyLow),
   };
 
   const values: Record<string, number> = { [scannerCandlestickReadyColumn(timeframe)]: 1 };
