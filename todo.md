@@ -1,3 +1,69 @@
+# Scanner candlestick patterns — 2026-09-25
+
+## Main implementation checklist
+- [x] Inspect scanner structure and verification requirements.
+- [x] Assign reference, detector, and UI work with separate checklists.
+- [x] Match all 44 TradingView screener patterns and the recorded checklist flow.
+- [x] Wire validation, query columns, matching, persistence, exports, and market providers.
+- [x] Test detection and backend integration; test scanner UI with Playwright and DevTools.
+- [x] Review changes, update architecture and feature map, clean generated artifacts.
+- [ ] Commit, push, check conflicts/checks, and complete merge workflow.
+
+## Reference agent checklist
+- [x] Reconcile the recording, official documentation, labels, and public detector source.
+- [x] Verify session-aligned 2-hour/4-hour stock snapshots and column reads.
+
+## Detector agent checklist
+- [x] Implement the shared catalog, all recognition rules, snapshot version, and fixtures.
+- [x] Independently review query validation, readiness coverage, and filter interactions.
+
+## UI agent checklist
+- [x] Promote gallery/spec, implement checklist and chips, and update the feature map.
+- [x] Verify search, selections, persistence, intervals, compact layout, and DevTools.
+- [x] Independently compare detector predicates with the official Pine source.
+
+## Review
+All 44 catalog entries use TradingView's published All Candlestick Patterns v37.0
+predicates. The recorded stock-screener checklist has searchable named selections,
+intervals, diagrams, immediate filtering, Select all/Clear all, and saved presets.
+Patterns combine with OR within an interval and AND across interval chips. Snapshot
+flags are evaluated before pagination; missing coverage is disclosed and refused
+for strict exports/MCP. Crypto ticker feeds cannot supply pattern history. The
+2-hour/4-hour stock flags use regular-session aggregation rather than hourly
+substitution or UTC-aligned native 4-hour bars; indices lack the session metadata
+needed for these derived intervals.
+
+Playwright passed both new cases and six scanner regressions (chart rail entry,
+asset groups, presets/chart navigation, CSV/PDF download content, Supertrend,
+catalog viewports, and light-theme editing). The checklist screenshot and traces
+were inspected. CDP recorded no runtime exceptions or console errors and six
+successful scanner responses. These suites use isolated account, scanner-row,
+storage, and export fixtures; they prove UI/query wiring and local persistence,
+not live provider parity or account sync. Official catalog/source evidence is in
+`docs/tradingview-candlestick-reference.md`.
+
+An independent evaluator parsed 170 assignments and their enclosing conditions
+directly from the official Pine source. Across 3,544 histories and 87,614 pattern
+readings it found no mismatch, with positive cases for all 44 patterns. Short
+histories, perturbed fixture closes, random histories, warmup, and trend offsets
+were included. The permanent detector suite separately checks all 44 patterns,
+thresholds, invalid bars, and negative cases.
+
+Final scanner service suite: 334 passed, nine database-dependent skips, no failures.
+App scanner query/extreme/pattern tests, 21 pending/export cases, design token
+parity, and app/core/service TypeScript checks passed. New-file lint passed;
+existing ScannerClient import/unused-symbol and query non-null assertion errors
+remain outside this task. Review reproduced and fixed incomplete-data interactions
+between patterns and pending custom zones, trend lines, ProScript studies, and
+custom high/low windows. Known nonmatches still narrow the candidate set.
+
+Task-created browser screenshots, traces, and downloads were removed after review;
+textual evidence remains in `.cache/verification/candlestick-patterns`. Port 3100
+is free. Pre-existing `.next-e2e` and Pagefind assets were preserved, and the original
+TypeScript config is unchanged. Final commit/merge checks are pending.
+
+---
+
 # Watchlist previous-close accuracy (2026-09-23)
 
 ## Checklist

@@ -6,6 +6,7 @@ Users filter markets, save a screen, reopen it, and export matching results.
 
 - `scanner-entry`: enter from the chart or directly and switch asset groups.
 - `scanner-filter`: apply filters and inspect matching rows or the empty state.
+- `scanner-candlestick`: search all 44 candlestick patterns, choose an interval and match any selected pattern.
 - `scanner-presets`: save and reopen a named screen.
 - `scanner-export`: download results as CSV or PDF and inspect the content.
 
@@ -35,6 +36,35 @@ responses. Read its fixtures and selected cases before running a focused subset.
   Remove only the download created by this run after recording proof.
 - **Proof:** capture entry point, filter action, rows or explicit empty/error state,
   reopened preset, and export content. Inspect browser Console and Network responses.
+
+## Candlestick pattern checklist
+
+Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner-candlestick.spec.ts --trace on`.
+The suite supplies a local account and three mocked quote rows with explicit daily and
+weekly pattern results, then uses the real field-filter evaluator for the response.
+Account preset REST requests return a successful empty fixture list; reloading the saved
+screen proves local persistence, not account synchronization.
+It proves UI/filter wiring and persistence, not live pattern calculations or provider coverage.
+The scanner-core detector tests cover the OHLC calculations separately.
+
+Service tests also verify session-aligned 2-hour/4-hour stock aggregation and
+snapshot column projection. These pattern intervals use the hourly source with
+the US regular-session anchor. Indices without session metadata and the ticker-only
+crypto providers disclose unsupported coverage; strict exports reject it.
+
+Open `Add filter` → `Candlestick pattern`. The dialog `Candlestick pattern filter`
+contains 44 named checkboxes, `Search candlestick patterns`, `Candlestick pattern interval`
+(default `1 day`), and a fixed `Select all` button. Checking a row applies immediately
+while keeping the menu open. Search retains hidden selections. Multiple patterns within
+one interval use OR; separate interval chips combine with AND. `Select all` includes
+hidden rows, changes to `Clear all`, and clearing the last selection removes the condition.
+
+Verify Hammer - Bullish and Engulfing - Bearish return the union of matching fixtures,
+switch to weekly, save/reload the selected patterns and interval, then clear all. Check
+the 390px viewport and independent daily/weekly chips. The browser test attaches CDP
+Runtime exceptions, console errors and scanner Network response statuses, and captures
+the app checklist. The design gallery `scanner-candlestick-patterns.html` supplies dark
+and light token states; the app scanner currently keeps its documented light palette.
 
 ## Gotchas
 

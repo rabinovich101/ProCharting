@@ -12,6 +12,13 @@ import {
 } from './indicators.ts';
 import { SCANNER_INDEXES, isScannerIndexId, type ScannerIndexId } from './indexes.ts';
 import { SNR_DEFAULT_PERIOD, SNR_TIMEFRAMES } from './multi-timeframe-support-resistance.ts';
+import {
+  SCANNER_CANDLESTICK_PATTERNS,
+  isScannerCandlestickPattern,
+  scannerCandlestickPatternColumn,
+  scannerCandlestickReadyColumn,
+  type ScannerCandlestickPattern,
+} from './candlestick-patterns.ts';
 
 export const SCANNER_ASSET_GROUPS = ['stocks', 'indices', 'spot', 'futures'] as const;
 const USD_EQUIVALENT_QUOTES = new Set(['USD', 'USDT', 'USDC', 'FDUSD', 'TUSD', 'DAI']);
@@ -228,6 +235,7 @@ export const SCANNER_FILTER_FIELDS = [
   'stochasticRsi',
   'mfi',
   'supertrend',
+  'candlestickPattern',
   'proscriptSignal',
   'srResistanceDistance',
   'srSupportDistance',
@@ -360,6 +368,26 @@ export const SCANNER_INDICATOR_TIMEFRAMES = [
 ] as const;
 export type ScannerIndicatorTimeframe = (typeof SCANNER_INDICATOR_TIMEFRAMES)[number];
 export const SCANNER_DEFAULT_INDICATOR_TIMEFRAME: ScannerIndicatorTimeframe = '1D';
+
+export const SCANNER_CANDLESTICK_TIMEFRAMES = SCANNER_INDICATOR_TIMEFRAMES;
+export const isScannerCandlestickPatternField = (
+  field: ScannerFilterField,
+): field is 'candlestickPattern' => field === 'candlestickPattern';
+
+/** Selected patterns share one snapshot read per timeframe, including its readiness marker. */
+export const collectScannerCandlestickColumns = (
+  filters: readonly ScannerFieldFilter[] = [],
+): string[] => {
+  const columns = new Set<string>();
+  for (const filter of filters) {
+    if (filter.field !== 'candlestickPattern' || !isScannerFieldFilterActive(filter)) continue;
+    columns.add(scannerCandlestickReadyColumn(filter.timeframe));
+    for (const pattern of filter.patterns ?? []) {
+      columns.add(scannerCandlestickPatternColumn(pattern, filter.timeframe));
+    }
+  }
+  return [...columns];
+};
 
 /** The chart indicator's pivot divergence, rebuilt from local bars. */
 export const SCANNER_MACD_DIVERGENCE_FIELDS = ['macdDivergence'] as const;
@@ -1277,6 +1305,7 @@ export const hasActiveScannerIndicatorFilters = (
 ): boolean =>
   fieldFilters.some(
     (filter) =>
+      (filter.field === 'candlestickPattern' && isScannerFieldFilterActive(filter)) ||
       (isScannerMacdDivergenceField(filter.field) && isScannerFieldFilterActive(filter)) ||
       ((isScannerIndicatorField(filter.field) ||
         SCANNER_LEGACY_INDICATOR_FIELDS.includes(filter.field as ScannerLegacyIndicatorField)) &&
@@ -2023,6 +2052,7 @@ const NUMERIC_FILTER_FIELDS = new Set<ScannerFilterField>([
 export const scannerFilterOperatorsFor = (
   field: ScannerFilterField,
 ): readonly ScannerFilterOperator[] => {
+  if (field === 'candlestickPattern') return ['is'];
   if (field === 'atrPercent') return SCANNER_ATR_PERCENT_OPERATORS;
   if (isScannerNewExtremeField(field)) return SCANNER_NEW_EXTREME_OPERATORS;
   if (isScannerComparableIndicatorField(field)) return SCANNER_MOVING_AVERAGE_OPERATORS;
@@ -2054,6 +2084,8 @@ export interface ScannerFieldFilter {
   field: ScannerFilterField;
   operator: ScannerFilterOperator;
   value: string;
+  /** Any selected candlestick pattern may match the latest bar of this filter's timeframe. */
+  patterns?: ScannerCandlestickPattern[];
   valueTo?: string;
   /** Indicator period, only for parameterized fields that expose a length. */
   length?: string;
@@ -2352,6 +2384,9 @@ const parseScannerNumberUncached = (value: string): number | null => {
 };
 
 export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean {
+  if (filter.field === 'candlestickPattern') {
+    return filter.operator === 'is' && (filter.patterns?.length ?? 0) > 0;
+  }
   if (isScannerExtremeDistanceField(filter.field)) {
     return isScannerExtremeDistanceFilterActive(filter);
   }
@@ -3092,6 +3127,9 @@ const matchesScannerSlopeCondition = (row: ScannerRow, filter: ScannerFieldFilte
 };
 
 export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
+  if (filter.field === 'candlestickPattern') {
+    return `${filter.field}:${scannerLevelTimeframe(filter)}`;
+  }
   if (isScannerProScriptSignalField(filter.field)) {
     // No source hash: refreshing a chip's fingerprint after its study was edited must edit that
     // chip, not leave the stale one behind and open a second one beside it. Buy and Sell on one
@@ -3267,6 +3305,22 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
     (candidate.trendAge === undefined || typeof candidate.trendAge === 'string') &&
     (candidate.allTimeframes === undefined || typeof candidate.allTimeframes === 'boolean');
   if (!hasValidShape) return false;
+  if (candidate.patterns !== undefined && candidate.field !== 'candlestickPattern') return false;
+  if (candidate.field === 'candlestickPattern') {
+    const allowedKeys = new Set(['field', 'operator', 'value', 'patterns', 'timeframe']);
+    return (
+      Object.keys(candidate).every((key) => allowedKeys.has(key)) &&
+      candidate.operator === 'is' &&
+      candidate.value === '' &&
+      (candidate.timeframe === undefined ||
+        SCANNER_CANDLESTICK_TIMEFRAMES.includes(candidate.timeframe as ScannerIndicatorTimeframe)) &&
+      (candidate.patterns === undefined ||
+        (Array.isArray(candidate.patterns) &&
+          candidate.patterns.length <= SCANNER_CANDLESTICK_PATTERNS.length &&
+          candidate.patterns.every(isScannerCandlestickPattern) &&
+          new Set(candidate.patterns).size === candidate.patterns.length))
+    );
+  }
   if (!isScannerSlopedFilter(candidate)) return false;
   const field = candidate.field as ScannerFilterField;
   if (
@@ -3605,12 +3659,18 @@ export const normalizeScannerFieldFilters = (
 ): ScannerFieldFilter[] => {
   const filters: ScannerFieldFilter[] = [];
   const activeIndicatorFilters = new Set<string>();
+  const activeCandlestickFilters = new Set<string>();
   const activeMacdDivergenceFilters = new Set<string>();
   const activeSupertrendFilters = new Set<string>();
   const activeExtremeFilters = new Set<string>();
   const dynamicIndicatorColumns = new Set<string>();
   for (const candidate of values) {
     if (!isScannerFieldFilter(candidate)) continue;
+    if (candidate.field === 'candlestickPattern') {
+      const identity = scannerFilterIdentity(candidate);
+      if (activeCandlestickFilters.has(identity)) continue;
+      activeCandlestickFilters.add(identity);
+    }
     if (isScannerExtremeDistanceField(candidate.field) && isScannerFieldFilterActive(candidate)) {
       const identity = scannerFilterIdentity(candidate);
       if (activeExtremeFilters.has(identity)) continue;
@@ -3756,6 +3816,11 @@ export const matchesScannerFieldFilter = (row: ScannerRow, filter: ScannerFieldF
   // The slope stacks on top of the chip's own condition, and can also stand on its own.
   if (isScannerSlopeFilterActive(filter) && !matchesScannerSlopeCondition(row, filter)) return false;
   if (!isScannerFieldFilterActive(filter)) return true;
+  if (filter.field === 'candlestickPattern') {
+    return (filter.patterns ?? []).some(
+      (pattern) => row.technicals?.[scannerCandlestickPatternColumn(pattern, filter.timeframe)] === 1,
+    );
+  }
   if (isScannerProScriptSignalField(filter.field)) {
     return matchesScannerProScriptSignalFilter(row, filter);
   }

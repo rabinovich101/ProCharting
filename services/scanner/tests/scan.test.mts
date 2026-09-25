@@ -5,6 +5,8 @@ import {
   DEFAULT_SCANNER_FILTERS,
   SCANNER_ALGO_VERSION,
   scannerTrendlineOptionsSuffix,
+  scannerCandlestickPatternColumn,
+  scannerCandlestickReadyColumn,
   scannerTrendlineSnapshotValues,
   type ScannerQuery,
 } from '../../../packages/scanner-core/src/index.ts';
@@ -1382,4 +1384,167 @@ test('a daily study still counts every base row, because the base rows are the d
     result.warnings.some((warning) => warning.includes('does not maintain')),
     false,
   );
+});
+
+
+test('candlestick selections read all requested snapshot keys before filtering and pagination', async () => {
+  const ready = scannerCandlestickReadyColumn();
+  const doji = scannerCandlestickPatternColumn('doji');
+  const hammer = scannerCandlestickPatternColumn('hammerBullish');
+  state.technicals = {
+    AAPL: { [ready]: 1, [doji]: 0, [hammer]: 1 },
+    MSFT: { [ready]: 1, [doji]: 1, [hammer]: 0 },
+  };
+  const result = await runScan(fakeDb(state), query({
+    fieldFilters: [{ field: 'candlestickPattern', operator: 'is', value: '', patterns: ['doji', 'hammerBullish'] }],
+    limit: 1,
+  }), { ...OPTIONS, strict: true });
+  assert.equal(result.total, 2);
+  assert.equal(result.rows.length, 1);
+  assert.deepEqual(state.technicalReads[0][1].slice(3), [ready, doji, hammer]);
+  assert.ok(!result.warnings.some((warning) => warning.includes('Candlestick')));
+});
+
+test('candlestick filters use their interval and do not silently accept unready snapshots', async () => {
+  const ready = scannerCandlestickReadyColumn();
+  const doji = scannerCandlestickPatternColumn('doji');
+  state.technicalsByInterval['1h'] = { AAPL: { [ready]: 1, [doji]: 1 }, MSFT: {} };
+  const request = query({
+    fieldFilters: [{ field: 'candlestickPattern', operator: 'is', value: '', patterns: ['doji'], timeframe: '60' }],
+  });
+  const result = await runScan(fakeDb(state), request, OPTIONS);
+  assert.deepEqual(result.rows.map((row) => row.symbol), ['AAPL']);
+  assert.equal(state.technicalReads[0][1][1], '1h');
+  assert.deepEqual(result.coverage.localSeries, { candidates: 2, evaluated: 1, complete: false });
+  assert.ok(result.warnings.some((warning) => warning.includes('Candlestick pattern data is unavailable for 1 of 2')));
+  await assert.rejects(() => runScan(fakeDb(state), request, { ...OPTIONS, strict: true }), /Candlestick pattern data is unavailable/);
+});
+
+test('a ready candlestick snapshot with no qualifying pattern is a complete empty result', async () => {
+  const ready = scannerCandlestickReadyColumn();
+  const doji = scannerCandlestickPatternColumn('doji');
+  state.technicals = { AAPL: { [ready]: 1, [doji]: 0 }, MSFT: { [ready]: 1 } };
+  const result = await runScan(fakeDb(state), query({
+    fieldFilters: [{ field: 'candlestickPattern', operator: 'is', value: '', patterns: ['doji'] }],
+  }), { ...OPTIONS, strict: true });
+  assert.equal(result.total, 0);
+  assert.ok(!result.warnings.some((warning) => warning.includes('Candlestick')));
+});
+
+test('pending candle and custom zone snapshots cannot hide each other from coverage', async () => {
+  const request = dialledZoneQuery();
+  request.fieldFilters!.push({
+    field: 'candlestickPattern', operator: 'is', value: '', patterns: ['doji'],
+  });
+  const result = await runScan(fakeDb(state), request, WEEKLY_OPTIONS);
+  assert.equal(result.total, 0);
+  assert.equal(result.coverage.localSeries.complete, false);
+  assert.ok(result.warnings.some((warning) => warning.includes('Candlestick pattern data is unavailable for 2 of 2')));
+  assert.ok(result.warnings.some((warning) => warning.includes('S/R Vol zones are being calculated')));
+  assert.ok(state.writes.some(([text]) =>
+    text.includes('update public.scanner_volume_zone_settings') && text.includes('swept_at')));
+  await assert.rejects(() => runScan(fakeDb(state), request, { ...WEEKLY_OPTIONS, strict: true }),
+    /Candlestick pattern data is unavailable/);
+});
+
+test('pending candle snapshots do not prevent trendline or ProScript sweeps', async () => {
+  publishStudy();
+  const request = proscriptQuery('1D');
+  request.fieldFilters!.push(
+    { field: 'candlestickPattern', operator: 'is', value: '', patterns: ['doji'] },
+    { field: 'trendlineResistanceDistance', operator: 'near', value: '5', timeframe: '1D' },
+  );
+  const result = await runScan(fakeDb(state), request, WEEKLY_OPTIONS);
+  assert.equal(result.coverage.localSeries.complete, false);
+  assert.ok(result.warnings.some((warning) => warning.includes('Candlestick pattern data is unavailable')));
+  assert.ok(result.warnings.some((warning) => warning.includes('Auto trend lines are being calculated')));
+  assert.ok(result.warnings.some((warning) => warning.includes('Indicator signals are being calculated')));
+  for (const table of ['scanner_trendline_settings', 'scanner_proscript_signals']) {
+    assert.ok(state.writes.some(([text]) => text.includes(`update public.${table}`) && text.includes('swept_at')));
+  }
+});
+
+test('ready candle nonmatches still narrow custom zone coverage', async () => {
+  state.technicals = {
+    AAPL: { 'Candle.Ready': 1, 'Candle.Doji': 1 },
+    MSFT: { 'Candle.Ready': 1, 'Candle.Doji': 0 },
+  };
+  const request = dialledZoneQuery();
+  request.fieldFilters!.push({
+    field: 'candlestickPattern', operator: 'is', value: '', patterns: ['doji'],
+  });
+  const result = await runScan(fakeDb(state), request, WEEKLY_OPTIONS);
+  assert.deepEqual(result.coverage.localSeries, { candidates: 1, evaluated: 0, complete: false });
+  assert.ok(result.warnings.some((warning) => warning.includes('1 of 1 candidates')));
+  assert.ok(!result.warnings.some((warning) => warning.includes('Candlestick')));
+});
+
+test('known custom zone nonmatches do not block exports on irrelevant pending candles', async () => {
+  state.technicals = {
+    AAPL: { [`SRVZOK${ZONE_SIGNATURE}`]: 1, [`SRVZS${ZONE_SIGNATURE}`]: 80 },
+    MSFT: { [`SRVZOK${ZONE_SIGNATURE}`]: 1, [`SRVZS${ZONE_SIGNATURE}`]: 80 },
+  };
+  const request = dialledZoneQuery();
+  request.fieldFilters!.push({
+    field: 'candlestickPattern', operator: 'is', value: '', patterns: ['doji'],
+  });
+  const result = await runScan(fakeDb(state), request, { ...WEEKLY_OPTIONS, strict: true });
+  assert.equal(result.total, 0);
+  assert.equal(result.coverage.localSeries.complete, true);
+  assert.ok(!result.warnings.some((warning) => warning.includes('Candlestick')));
+});
+
+test('unsupported session-aligned index candles stay unavailable even with no candidates', async () => {
+  for (const timeframe of ['120', '240']) {
+    const request = query({
+      query: 'NO_MATCHING_SYMBOL',
+      fieldFilters: [{
+        field: 'candlestickPattern', operator: 'is', value: '', patterns: ['doji'], timeframe,
+      }],
+    });
+    const options = { ...OPTIONS, venue: 'indices' as const };
+    const result = await runScan(fakeDb(state), request, options);
+    assert.equal(result.total, 0);
+    assert.equal(result.coverage.localSeries.complete, false);
+    assert.ok(result.warnings.some((warning) =>
+      warning.includes('candlestick patterns are unavailable for indices')));
+    assert.ok(!result.warnings.some((warning) => warning.includes('until their snapshots are ready')));
+    await assert.rejects(() => runScan(fakeDb(state), request, { ...options, strict: true }),
+      /candlestick patterns are unavailable for indices/);
+  }
+});
+
+test('unresolved custom high and low windows cannot conceal missing candlestick snapshots', async () => {
+  for (const field of ['newHigh', 'newLow'] as const) {
+    const request = query({
+      fieldFilters: [
+        { field, operator: 'is', value: '2Y' },
+        { field: 'candlestickPattern', operator: 'is', value: '', patterns: ['doji'] },
+      ],
+    });
+    const result = await runScan(fakeDb(state), request, OPTIONS);
+    assert.equal(result.total, 0);
+    assert.equal(result.coverage.localSeries.complete, false);
+    assert.ok(result.warnings.some((warning) => warning.includes('Candlestick pattern data is unavailable for 2 of 2')));
+    await assert.rejects(() => runScan(fakeDb(state), request, { ...OPTIONS, strict: true }),
+      /Candlestick pattern data is unavailable/);
+  }
+});
+
+test('known extreme nonmatches do not block exports on irrelevant pending candles', async () => {
+  state.baseRows = state.baseRows.map((row) => ({
+    ...row, metric_values: { 'High.52W': 120, 'Low.52W': 80 },
+  }));
+  for (const field of ['newHigh', 'newLow'] as const) {
+    const request = query({
+      fieldFilters: [
+        { field, operator: 'is', value: '52W' },
+        { field: 'candlestickPattern', operator: 'is', value: '', patterns: ['doji'] },
+      ],
+    });
+    const result = await runScan(fakeDb(state), request, { ...OPTIONS, strict: true });
+    assert.equal(result.total, 0);
+    assert.equal(result.coverage.localSeries.complete, true);
+    assert.ok(!result.warnings.some((warning) => warning.includes('Candlestick')));
+  }
 });

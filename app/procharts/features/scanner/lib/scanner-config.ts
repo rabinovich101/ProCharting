@@ -1,4 +1,5 @@
 import {
+  SCANNER_CANDLESTICK_PATTERNS,
   SCANNER_DATE_FILTER_FIELDS,
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
   SCANNER_EXTREME_PERIODS,
@@ -123,6 +124,7 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   macd: 'Moving Average Convergence Divergence (MACD)',
   macdDivergence: 'MACD Divergence',
   proscriptSignal: 'Indicator signal',
+  candlestickPattern: 'Candlestick pattern',
   adx: 'Average Directional Index (ADX)',
   atr: 'Average True Range (ATR)',
   atrPercent: 'Average True Range Percent (ATR %)',
@@ -207,6 +209,7 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
       'atrPercent',
       'adx',
       'bollingerBands',
+      'candlestickPattern',
       'cci',
       'dmi',
       'donchianChannels',
@@ -1929,6 +1932,11 @@ const filterFieldMatchesSearch = (field: ScannerFilterField, search: string): bo
   const needle = search.trim().toLocaleLowerCase();
   if (!needle) return true;
   if (FILTER_LABELS[field].toLocaleLowerCase().includes(needle)) return true;
+  if (field === 'candlestickPattern') {
+    return SCANNER_CANDLESTICK_PATTERNS.some((pattern) =>
+      pattern.label.toLocaleLowerCase().includes(needle),
+    );
+  }
   return (contextualFilterPresetSet(field)?.presets ?? []).some((preset) =>
     preset.title.toLocaleLowerCase().includes(needle),
   );

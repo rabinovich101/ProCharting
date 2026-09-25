@@ -12,3 +12,4 @@ export * from './volume-support-resistance-zones.ts';
 export * from './trendlines.ts';
 export * from './supertrend.ts';
 export * from './macd-pivot-divergence.ts';
+export * from './candlestick-patterns.ts';

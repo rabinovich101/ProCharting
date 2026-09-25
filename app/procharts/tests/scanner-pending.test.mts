@@ -76,3 +76,14 @@ test('scanner route preserves pending status and serves rows only after completi
   assert.equal(completed.status, 200);
   assert.deepEqual((await completed.json()).rows, []);
 });
+
+
+test('candlestick scans disclose crypto-only coverage and strict exports reject it', async () => {
+  const filters = [{ field: 'candlestickPattern', operator: 'is', value: '', patterns: ['doji'] }];
+  const cryptoQuery = parseScannerSearchParams(new URLSearchParams({ assets: 'spot,futures', filters: JSON.stringify(filters) }));
+  const result = await executeScannerQuery(cryptoQuery);
+  assert.equal(result.total, 0);
+  assert.ok(result.warnings.some((warning) => warning.includes('Spot crypto and perpetual futures are not evaluated')));
+  await assert.rejects(executeScannerQuery(cryptoQuery, { strictProviders: true }),
+    (error: unknown) => error instanceof ScannerDataError && error.status === 422);
+});

@@ -1,5 +1,6 @@
 import {
   applyScannerQuery,
+  isScannerFieldFilterActive,
   type ScannerAssetGroup,
   type ScannerLocalSeriesCoverage,
   type ScannerQuery,
@@ -79,6 +80,16 @@ export const executeScannerQuery = async (
 
   const lakeGroups = assetGroups.filter(isLakeGroup);
   const directGroups = assetGroups.filter((group) => !isLakeGroup(group));
+  const hasCandlestickFilter = (query.fieldFilters ?? []).some(
+    (filter) => filter.field === 'candlestickPattern' && isScannerFieldFilterActive(filter),
+  );
+  if (hasCandlestickFilter && directGroups.length > 0 && (options.strictProviders || options.completeLocalSeries)) {
+    throw new ScannerDataError(
+      'Candlestick pattern scans support stocks and indices. Select those markets before exporting.',
+      [],
+      422,
+    );
+  }
 
   const results = await Promise.allSettled([
     ...lakeGroups.map(async (group) => {
@@ -88,7 +99,7 @@ export const executeScannerQuery = async (
       });
       return result;
     }),
-    ...directGroups.map(async (group) => ({
+    ...(hasCandlestickFilter ? [] : directGroups).map(async (group) => ({
       rows: await loadScannerAssetGroup(group, {
         signal: options.signal,
         strict: options.strictProviders,
@@ -120,6 +131,9 @@ export const executeScannerQuery = async (
       ? [reason.message]
       : [`${groupOrder[index]} data is temporarily unavailable.`];
   });
+  if (hasCandlestickFilter && directGroups.length > 0) {
+    warnings.push('Candlestick patterns are available for stocks and indices. Spot crypto and perpetual futures are not evaluated.');
+  }
 
   if (options.strictProviders || options.completeLocalSeries) {
     const failure = results.find((result) => result.status === 'rejected');
@@ -136,7 +150,7 @@ export const executeScannerQuery = async (
     }
   }
 
-  if (rows.length === 0 && results.every((result) => result.status === 'rejected')) {
+  if (rows.length === 0 && results.length > 0 && results.every((result) => result.status === 'rejected')) {
     const first = results[0];
     throw new ScannerDataError(
       first && first.status === 'rejected' && first.reason instanceof ScannerServiceError

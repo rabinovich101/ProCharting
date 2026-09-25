@@ -1,5 +1,50 @@
 # ProCharting Architecture
 
+## Scanner candlestick patterns (2026-09-25)
+
+`packages/scanner-core/src/candlestick-patterns.ts` owns the 44-pattern catalog,
+TradingView-compatible column names, and local OHLC recognition. The predicates
+follow TradingView's published All Candlestick Patterns v37.0 source with its
+SMA50 trend and EMA14 body defaults. The source inventory and recording timestamps
+are in `docs/tradingview-candlestick-reference.md`. TradingView's screener backend
+is separate and unpublished; provider prices and session boundaries can also change
+signals, so the implementation does not assert identical live screener results.
+
+The scanner filter stores `field: candlestickPattern`, `operator: is`, an empty
+scalar `value`, a validated `patterns` array, and a timeframe. Selections use OR
+within one checklist; separate timeframe filters combine with the existing AND
+semantics. Empty selections are inactive. The shared query boundary validates all
+44 identifiers and the ten supported timeframes, preserves them in URL/preset/export
+requests, and deduplicates checklist filters by timeframe. Candlestick columns have
+their own bounded collector, outside the 16-column numeric-indicator budget.
+
+The snapshot worker computes all patterns once per maintained series and writes
+`Candle.*` values plus a `Candle.Ready` marker. `scanner-v10` triggers an additive
+refresh while compatible older snapshots remain usable for existing filters.
+The scan service loads only selected pattern keys and their readiness marker,
+filters the whole candidate universe before pagination, and discloses unavailable
+snapshots; strict scans refuse incomplete results. Short history omits patterns
+whose operands cannot be evaluated, while the ready marker records that evaluation
+ran. The stock/indices lake serves this feature. Crypto's ticker-only provider
+path reports that candlestick screening is unavailable and rejects strict exports.
+
+The hourly snapshot also derives session-aligned 2-hour and 4-hour pattern values
+for stocks with a confirmed US exchange in `symbol_directory`. A batched directory
+lookup excludes foreign or unknown listings. Their `Candle.*|120` and
+`Candle.*|240` keys stay distinct from hourly
+values; the column loader routes only these pattern keys to the hourly snapshot.
+Aggregation anchors at 09:30 America/New_York, follows daylight-saving changes,
+and includes the current forming candle and short final session bucket. Native
+4-hour indicator metrics retain their existing source. Indices without exchange
+session metadata cannot provide these two derived pattern intervals and disclose
+that limitation instead of substituting hourly values.
+
+The scanner UI uses a searchable checklist with immediate selection, a fixed
+Select all footer, miniature candle diagrams, and the recorded interval menu.
+Its gallery and token specification live in
+`design/gallery/components/scanner-candlestick-patterns.html` and `design/DESIGN.md`.
+
+
 ## Invalid opening-session daily candles (2026-09-23)
 
 Yahoo can return finite but invalid current daily OHLCV. MCD's September 23

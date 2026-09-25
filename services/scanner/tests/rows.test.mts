@@ -89,6 +89,38 @@ test('a derived two-hour timeframe is unsupported until it is stored', () => {
   assert.equal(parseTechnicalColumn('RSI|120').interval, '1h');
 });
 
+test('session-derived candle fields read separate keys from the hourly snapshot', async () => {
+  assert.deepEqual(parseTechnicalColumn('Candle.Doji|120'), {
+    column: 'Candle.Doji|120',
+    interval: '1h',
+    key: 'Candle.Doji|120',
+    previous: false,
+    unsupported: false,
+  });
+  assert.equal(parseTechnicalColumn('Candle.Ready|120').key, 'Candle.Ready|120');
+  assert.equal(parseTechnicalColumn('Candle.Doji|60').key, 'Candle.Doji');
+  assert.equal(parseTechnicalColumn('Candle.Doji|240').interval, '1h');
+  assert.equal(parseTechnicalColumn('Candle.Doji|240').key, 'Candle.Doji|240');
+  assert.equal(parseTechnicalColumn('ATR|240').interval, '4h');
+  const db = fakeDb([[{ symbol: 'AAPL', c0: '1', c1: '1', c2: '0', c3: '1' }]]);
+  const result = await loadScannerTechnicals(
+    db,
+    'stocks',
+    ['Candle.Doji|120', 'Candle.Ready|120', 'Candle.Doji|240', 'Candle.Ready|240'],
+    SCANNER_ALGO_VERSION,
+    ['1h'],
+  );
+  assert.deepEqual(db.calls[0].params.slice(3), [
+    'Candle.Doji|120', 'Candle.Ready|120', 'Candle.Doji|240', 'Candle.Ready|240',
+  ]);
+  assert.deepEqual(result.bySymbol.AAPL, {
+    'Candle.Doji|120': 1,
+    'Candle.Ready|120': 1,
+    'Candle.Doji|240': 0,
+    'Candle.Ready|240': 1,
+  });
+});
+
 test('technicals are read once per interval and projected key by key', async () => {
   const db = fakeDb([
     [{ symbol: 'AAPL', c0: '190.5', c1: '188.25' }],

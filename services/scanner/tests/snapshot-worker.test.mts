@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
   SCANNER_ALGO_VERSION,
+  type Candle,
 } from '../../../packages/scanner-core/src/index.ts';
 import { drainSnapshotQueue } from '../src/snapshot-worker.ts';
 import { clearTrendlineSettingsCache } from '../src/trendline-settings.ts';
@@ -38,6 +39,8 @@ const fakeDb = (
   queue: Array<{ venue: string; symbol: string; interval: string }>,
   bars: Record<string, number>,
   trendlineSets: Array<{ signature: string; options: Record<string, number> }> = [],
+  candlesBySymbol: Record<string, Candle[]> = {},
+  usSessionSymbols?: string[],
 ) => {
   clearTrendlineSettingsCache();
   const recorded: Recorded = {
@@ -74,6 +77,9 @@ const fakeDb = (
       if (text.includes('from public.scanner_trendline_settings')) {
         return { rows: trendlineSets, rowCount: trendlineSets.length };
       }
+      if (text.includes('from public.symbol_directory')) {
+        return { rows: (usSessionSymbols ?? (params[0] as string[])).map((symbol) => ({ symbol })) };
+      }
       if (text.includes('max(high) as high')) {
         recorded.extremeIntervals.push(String(params[2]));
         return { rows: (params[1] as string[]).map((symbol) => ({ symbol, high: 999, low: 3 })) };
@@ -86,7 +92,12 @@ const fakeDb = (
           throw new Error('candle read failed');
         }
         const symbols = params[1] as string[];
-        return { rows: symbols.flatMap((symbol) => candleRows(symbol, bars[symbol] ?? 0)) };
+        return {
+          rows: symbols.flatMap((symbol) =>
+            candlesBySymbol[symbol]?.map((candle) => ({ symbol, ...candle })) ??
+            candleRows(symbol, bars[symbol] ?? 0),
+          ),
+        };
       }
       if (text.includes('insert into public.scanner_metrics')) {
         const symbols = params[1] as string[];
@@ -162,6 +173,64 @@ test('each row is stamped with the version and the revision it was computed from
   // Without this a restatement of old history would look identical to a current snapshot.
   assert.equal(row.candleRevision, 42);
   assert.equal(row.bars, 300);
+});
+
+test('hourly stock snapshots carry distinct session-aligned two-hour and four-hour pattern flags', async () => {
+  const source: Candle[] = [
+    [10, 12], [12, 14], [14, 12], [12, 10],
+  ].map(([open, close], hour) => ({
+    time: Date.parse('2026-09-24T13:30:00Z') + hour * 60 * 60_000,
+    open,
+    close,
+    high: 16,
+    low: 4,
+    volume: 100,
+  }));
+  const db = fakeDb(
+    [{ venue: 'stocks', symbol: 'AAPL', interval: '1h' }],
+    {},
+    [],
+    { AAPL: source },
+  );
+  await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1h'] });
+  const values = db.recorded.upserted[0].values as Record<string, number>;
+  assert.equal(values['Candle.Doji'], 0);
+  assert.equal(values['Candle.Doji|120'], 0);
+  assert.equal(values['Candle.Doji|240'], 1);
+  assert.equal(values['Candle.Ready|120'], 1);
+  assert.equal(values['Candle.Ready|240'], 1);
+  assert.ok((db.recorded.tailLimits[0] ?? 0) >= OPTIONS.bars * 4 + 4);
+});
+
+test('index hourly snapshots do not claim unknown session alignment is ready', async () => {
+  const db = fakeDb([{ venue: 'indices', symbol: '^GSPC', interval: '1h' }], { '^GSPC': 100 });
+  await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1h'] });
+  const values = db.recorded.upserted[0].values as Record<string, number>;
+  assert.equal(values['Candle.Ready'], 1);
+  assert.equal(values['Candle.Ready|120'], undefined);
+  assert.equal(values['Candle.Ready|240'], undefined);
+});
+
+test('stock symbols without verified US exchange metadata leave derived readiness absent', async () => {
+  const db = fakeDb(
+    [{ venue: 'stocks', symbol: 'SAP.DE', interval: '1h' }],
+    { 'SAP.DE': 100 },
+    [],
+    {},
+    [],
+  );
+  await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1h'] });
+  const values = db.recorded.upserted[0].values as Record<string, number>;
+  assert.equal(values['Candle.Ready'], 1);
+  assert.equal(values['Candle.Ready|120'], undefined);
+  assert.equal(values['Candle.Ready|240'], undefined);
+});
+
+test('single-bar listings still carry native candlestick readiness', async () => {
+  const db = fakeDb([{ venue: 'stocks', symbol: 'NEW', interval: '1d' }], { NEW: 1 });
+  await drainSnapshotQueue(db as never, OPTIONS);
+  const values = db.recorded.upserted[0].values as Record<string, number>;
+  assert.equal(values['Candle.Ready'], 1);
 });
 
 test('source revision is captured before candles, exposing rewrites during computation', async () => {
@@ -332,10 +401,10 @@ test('a 15,000-bar trendline reads its complete lookback and ATR warmup', async 
 });
 
 test('a set whose lookback outruns the snapshot window widens the history read', async () => {
-  const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1h' }], { AAPL: 300 }, [
+  const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '5m' }], { AAPL: 300 }, [
     { signature: '@5:1500:3:3:0.35:0:0', options: { ...AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS, lookbackBars: 1_500 } },
   ]);
-  await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1h'] });
+  await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['5m'] });
   // 1,500 lookback plus the ATR warmup. Reading only the snapshot's own 1,000 would silently
   // compute a different geometry from the one a per-scan rebuild produced.
   assert.deepEqual(db.recorded.tailLimits, [1_600]);

@@ -21,6 +21,7 @@ import {
   calculateVwapValues,
   exponentialMovingAverageValues,
   hullMovingAverageValues,
+  scannerCandlestickPatternValues,
   scannerIndicatorColumn,
   scannerMacdPivotDivergenceValues,
   scannerSupertrendValues,
@@ -480,6 +481,7 @@ export const computeSeriesMetrics = (
   // uptrend line is active, which they invert). Passing the default timeframe yields the bare keys
   // the snapshot stores; the row's `interval` carries the timeframe.
   Object.assign(values, scannerSupertrendValues(candles, { timeframe: '1D' }));
+  Object.assign(values, scannerCandlestickPatternValues(candles));
   Object.assign(
     values,
     scannerMacdPivotDivergenceValues(candles, { field: 'macdDivergence', timeframe: '1D' }),

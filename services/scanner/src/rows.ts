@@ -326,10 +326,14 @@ const COLUMN_PATTERN = /^(?<key>.+?)(?<offset>\[\d+\])?(?:\|(?<timeframe>[^|]+))
  */
 export const parseTechnicalColumn = (column: string): TechnicalColumnRequest => {
   const match = COLUMN_PATTERN.exec(column);
-  const key = match?.groups?.key ?? column;
+  const bareKey = match?.groups?.key ?? column;
   const offset = match?.groups?.offset;
   const timeframe = match?.groups?.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME;
-  const interval = SCANNER_TIMEFRAME_TO_INTERVAL[timeframe];
+  const isSessionCandlestick =
+    (timeframe === '120' || timeframe === '240') && bareKey.startsWith('Candle.');
+  // Derived candle bars keep the US session anchor, unlike the native UTC-aligned 4h source.
+  const interval = isSessionCandlestick ? '1h' : SCANNER_TIMEFRAME_TO_INTERVAL[timeframe];
+  const key = isSessionCandlestick ? `${bareKey}|${timeframe}` : bareKey;
   return {
     column,
     interval: interval ?? '1d',
