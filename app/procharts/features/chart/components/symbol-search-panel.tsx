@@ -39,6 +39,8 @@ interface SymbolSearchPanelProps {
   filteredSymbolOptions: SymbolSearchOption[];
   /** Every match, including the ones past the visible cap. */
   symbolSearchMatchTotal: number;
+  /** An empty query lists recent picks for the active tab instead of the catalog. */
+  hasRecentSymbols: boolean;
   buildSymbolSearchOptions: (query: string) => SymbolSearchOption[];
   activeSymbolSearchIndex: number;
   setActiveSymbolSearchIndex: Dispatch<SetStateAction<number>>;
@@ -75,6 +77,7 @@ export function SymbolSearchPanel({
   symbolSearchInputRef,
   filteredSymbolOptions,
   symbolSearchMatchTotal,
+  hasRecentSymbols,
   buildSymbolSearchOptions,
   activeSymbolSearchIndex,
   setActiveSymbolSearchIndex,
@@ -207,7 +210,9 @@ export function SymbolSearchPanel({
             ? 'Searching company listings…'
             : symbolSearchQuery.trim().length > 0
               ? `${symbolSearchMatchTotal} matching symbols`
-              : 'Search by ticker or company name'}
+              : hasRecentSymbols
+                ? 'Recent searches'
+                : 'Search by ticker or company name'}
         </div>
         <div
           id="symbol-search-results"

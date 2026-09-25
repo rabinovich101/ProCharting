@@ -798,6 +798,78 @@ test('a query with no match still reports it, once the lookup has finished', asy
   await expect(page.locator('.symbol-search-empty')).toHaveText('No symbols found');
 });
 
+test('the dialog opens on the recently picked symbols, newest first, across reloads', async ({
+  page,
+}) => {
+  await installMarketMocks(page);
+  await page.goto('/');
+  await expect(page.getByLabel('BTC/USDT 1D OHLC legend pane 1')).toBeVisible();
+
+  const symbolButton = page.getByRole('button', { name: 'Symbol search' });
+  const dialog = page.locator('.symbol-search-dialog');
+  const searchInput = page.getByLabel('Search symbols');
+  const status = page.locator('.symbol-search-status');
+  const options = page.getByRole('option');
+  const pick = async (query: string, name: RegExp) => {
+    await symbolButton.click();
+    await searchInput.fill(query);
+    await options.filter({ hasText: name }).first().click();
+    await expect(dialog).toBeHidden();
+  };
+
+  // Nothing picked yet: the empty query falls back to the curated catalog.
+  await symbolButton.click();
+  await expect(searchInput).toHaveValue('');
+  await expect(status).toHaveText('Search by ticker or company name');
+  await page.keyboard.press('Escape');
+
+  await pick('AAPL', /Apple Inc/);
+  // The fixture's crypto catalog holds only BTCUSDT and SKHYNIXUSDT.
+  await pick('SKHYNIXUSDT.P', /Perpetual/);
+  await pick('AAPL', /Apple Inc/);
+
+  await symbolButton.click();
+  await expect(searchInput).toHaveValue('');
+  await expect(status).toHaveText('Recent searches');
+  await expect(options).toHaveCount(2);
+  await expect(options.nth(0)).toContainText('AAPL');
+  await expect(options.nth(0)).toHaveAttribute('data-current', 'true');
+  await expect(options.nth(1)).toContainText('SKHYNIXUSDT');
+
+  // The category tab filters the recent list, and a typed query searches the catalog as before.
+  await page.getByRole('tab', { name: 'Stocks' }).click();
+  await expect(options).toHaveCount(1);
+  await expect(options.first()).toContainText('AAPL');
+  await page.getByRole('tab', { name: 'All' }).click();
+  await searchInput.fill('BTCUSDT');
+  await expect(status).not.toHaveText('Recent searches');
+  await expect(options.first()).toContainText('BTCUSDT');
+  await page.getByRole('button', { name: 'Clear symbol search' }).click();
+  await expect(status).toHaveText('Recent searches');
+
+  // Picking a recent row charts it.
+  await options.filter({ hasText: 'SKHYNIXUSDT' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(symbolButton).toContainText('SKHYNIXUSDT');
+
+  await page.reload();
+  await expect(symbolButton).toBeVisible();
+  await symbolButton.click();
+  await expect(status).toHaveText('Recent searches');
+  await expect(options).toHaveCount(2);
+  await expect(options.nth(0)).toContainText('SKHYNIXUSDT');
+  await expect(options.nth(1)).toContainText('AAPL');
+  await expect(options.nth(1)).toContainText('Apple Inc.');
+  const storedSymbols = await page.evaluate(() =>
+    JSON.parse(window.localStorage.getItem('procharting:symbol-search-recents:v1') ?? '[]').map(
+      (option: { symbol: string }) => option.symbol,
+    ),
+  );
+  expect(storedSymbols).toHaveLength(2);
+  expect(storedSymbols[0]).toMatch(/SKHYNIXUSDT$/);
+  expect(storedSymbols[1]).toBe('STOCK:AAPL');
+});
+
 test('a ticker prefix outranks a company whose name merely starts the same way', async ({
   page,
 }) => {

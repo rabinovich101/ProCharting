@@ -1,3 +1,52 @@
+# Symbol search recent symbols — 2026-09-25
+
+## Main checklist
+
+- [x] Add a pure helper module for the recent-symbol list (newest first, deduped, capped at 20) with unit tests.
+- [x] Record every symbol picked in the Symbol search dialog and persist the list in localStorage.
+- [x] Open the chart Symbol search on an empty query and list the recent symbols there, filtered by the category tab.
+- [x] Show "Recent searches" in the status row while the recent list is on screen.
+- [x] Add a Playwright case: pick symbols, reopen, reload, and check order and persistence.
+- [x] Run unit tests, typecheck, lint, and the affected Playwright suites with DevTools evidence.
+- [x] Update ARCHITECTURE.md and the chart feature map; add the review below.
+- [ ] Commit, push, open PR, wait for CI and merge, clean artifacts.
+
+## Agent checklists
+
+- [x] Main agent: implementation, tests, verification, docs.
+
+## Review
+
+Symbol search now opens with an empty box and lists the last 20 symbols picked in it, newest
+first, under the status "Recent searches". The active category tab filters the list, and typing
+searches as before. Picks from the watchlist "+" (same dialog) are recorded too. When the tab has
+no recent pick, the curated catalog is shown with the old status text. The list lives in
+localStorage (`procharting:symbol-search-recents:v1`) with the whole option, so names and logos
+survive a reload. It is per browser, not synced to the account, and kept on sign-out. The web app
+only; the native app's search sheet is unchanged.
+
+Code: new `features/chart/lib/symbol-search-recents.ts` (`addRecentSymbol`,
+`sanitizeRecentSymbols` reusing the watchlist meta parser). `chart-workspace.tsx` holds
+`recentSymbols`, returns them from the empty-query branch of `rankSymbolSearchOptions`, seeds
+`openSymbolSearch` with an empty query, and records picks in `handleSymbolSearchSelect`.
+`symbol-search-panel.tsx` takes `hasRecentSymbols` for the status text.
+
+Verification: unit tests `test:symbol-search-recents` (3), `test:watchlist-symbols` and
+`test:symbol-search-ranking` pass; `tsc --noEmit` clean; ESLint shows no new findings. Playwright
+(local Chromium via a scratch config, since the installed Playwright expects a newer browser build):
+`stock-symbols`, `watchlist-add-symbol`, `deep-link-symbol`, `dismiss-layer` all 30 pass (the new
+case after its fixture symbols were corrected to ones the mocked catalog serves), including the
+new recent-symbols case (order, tab filter, typed search, clear, pick, reload,
+stored value) and a watchlist-mode assertion. Trace review: no page errors; console errors are
+only blocked external assets and unmocked local APIs; opening on an empty query sends no search
+request. In `chart-alerts`, `signed-out-auth`, `undo-redo`, `opening-bell-freshness`,
+`stock-daily-change` and `watchlist-previous-close`, 29 pass and 17 fail; the same 17 fail on
+the unchanged `main` code (blocked external hosts trip zero-console-error checks; chart geometry
+in `signed-out-auth`), so none come from this change. Test output, traces and screenshots were
+deleted after review.
+
+---
+
 # Fix candlestick parity gaps — 2026-09-25
 
 ## Main checklist
