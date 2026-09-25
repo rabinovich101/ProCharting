@@ -2,9 +2,12 @@ import {
   SCANNER_ALGO_VERSION,
   applyScannerQuery,
   collectScannerIndicatorColumns,
+  collectScannerCandlestickColumns,
   collectScannerMacdDivergenceRequests,
   collectScannerMultiTimeframeLevelRequests,
   filterScannerRows,
+  matchesScannerFieldFilter,
+  resolveScannerExtremeLevel,
   scannerMultiTimeframeLevelColumn,
   stripScannerLocalFilters,
   SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
@@ -24,6 +27,8 @@ import {
   scannerSupertrendAgeColumn,
   scannerSupertrendDirectionColumn,
   scannerSupertrendTimeframes,
+  scannerCandlestickReadyColumn,
+  isScannerFieldFilterActive,
   scannerTrendlineColumns,
   scannerTrendlineOptionsSuffix,
   scannerTrendlineReadyColumn,
@@ -825,6 +830,7 @@ export const runScan = async (
   );
   const columns = [
     ...collectScannerIndicatorColumns(query.fieldFilters),
+    ...collectScannerCandlestickColumns(query.fieldFilters),
     ...collectScannerMacdDivergenceRequests(query.fieldFilters).map((request) =>
       scannerMacdDivergenceColumn('macdDivergence', request.timeframe),
     ),
@@ -869,6 +875,73 @@ export const runScan = async (
 
   const rows = mergeTechnicals(base.rows, technicals.bySymbol);
 
+  const candlestickFilters = (query.fieldFilters ?? []).filter(
+    (filter) => filter.field === 'candlestickPattern' && isScannerFieldFilterActive(filter),
+  );
+  const hasUnsupportedCandlestickSession =
+    options.venue === 'indices' &&
+    candlestickFilters.some((filter) => filter.timeframe === '120' || filter.timeframe === '240');
+  if (hasUnsupportedCandlestickSession) {
+    const message =
+      'Session-aligned 2-hour and 4-hour candlestick patterns are unavailable for indices. ' +
+      'Choose stocks or another timeframe.';
+    if (options.strict) throw new ScanUnavailableError(message);
+    warnings.push(message);
+  }
+  // A pending candle snapshot cannot disqualify a row from another condition's readiness check.
+  // Keep narrowing by patterns that have run, so known nonmatches never demand unrelated sweeps.
+  const matchesKnownCandlesticks = (row: ScannerRow): boolean =>
+    candlestickFilters.every(
+      (filter) =>
+        row.technicals?.[scannerCandlestickReadyColumn(filter.timeframe)] !== 1 ||
+        matchesScannerFieldFilter(row, filter),
+    );
+  const candlestickCoverage: RefineCoverage = {
+    candidates: 0, evaluated: 0, complete: !hasUnsupportedCandlestickSession,
+  };
+  if (candlestickFilters.length > 0) {
+    const candidateFilters = stripScannerLocalFilters(zoneQuery.fieldFilters).filter(
+      (filter) => filter.field !== 'candlestickPattern',
+    );
+    const deferredFilters = candidateFilters.filter(
+      (filter) =>
+        isScannerExtremeField(filter.field) ||
+        (isScannerVolumeLevelField(filter.field) &&
+          scannerVolumeZoneReadyColumn(filter.volumeZoneOptions) !== null),
+    );
+    const candidates = filterScannerRows(rows, {
+      ...zoneQuery,
+      fieldFilters: candidateFilters.filter((filter) => !deferredFilters.includes(filter)),
+    }).filter((row) =>
+      deferredFilters.every((filter) => {
+        if (isScannerExtremeField(filter.field)) {
+          return (
+            resolveScannerExtremeLevel(row, filter.field, scannerExtremePeriodOf(filter)) === undefined ||
+            matchesScannerFieldFilter(row, filter)
+          );
+        }
+        const ready = scannerVolumeZoneReadyColumn(filter.volumeZoneOptions);
+        return (
+          (ready !== null && !Number.isFinite(row.technicals?.[ready])) ||
+          matchesScannerFieldFilter(row, filter)
+        );
+      }),
+    );
+    const missing = candidates.filter((row) =>
+      candlestickFilters.some(
+        (filter) => row.technicals?.[scannerCandlestickReadyColumn(filter.timeframe)] !== 1,
+      ),
+    ).length;
+    candlestickCoverage.candidates = candidates.length;
+    candlestickCoverage.evaluated = candidates.length - missing;
+    candlestickCoverage.complete = missing === 0 && !hasUnsupportedCandlestickSession;
+    if (missing > 0 && !hasUnsupportedCandlestickSession) {
+      const message = `Candlestick pattern data is unavailable for ${missing} of ${candidates.length} candidates on the selected timeframes. Results exclude those symbols and are incomplete.`;
+      if (options.strict) throw new ScanUnavailableError(message);
+      warnings.push(message);
+    }
+  }
+
   // Default SNR is rebuilt by the daily snapshot job, so thinly traded names and missing native
   // weekly/monthly series receive the same six levels. A rollout must disclose rows awaiting SNR.
   const defaultSnrRequests = collectScannerMultiTimeframeLevelRequests(query.fieldFilters).filter(
@@ -892,10 +965,11 @@ export const runScan = async (
       ...zoneQuery,
       fieldFilters: stripScannerLocalFilters(zoneQuery.fieldFilters).filter(
         (filter) =>
-          !isScannerVolumeLevelField(filter.field) ||
-          scannerVolumeZoneReadyColumn(filter.volumeZoneOptions) === null,
+          filter.field !== 'candlestickPattern' &&
+          (!isScannerVolumeLevelField(filter.field) ||
+            scannerVolumeZoneReadyColumn(filter.volumeZoneOptions) === null),
       ),
-    }));
+    }).filter(matchesKnownCandlesticks));
   const defaultSnrCandidates =
     defaultSnrRequests.length === 0 ? [] : candidatesWithoutLocalFilters();
   const defaultSnrMissing = defaultSnrCandidates.filter((row) =>
@@ -982,9 +1056,10 @@ export const runScan = async (
       : filterScannerRows(rows, {
           ...zoneQuery,
           fieldFilters: stripScannerLocalFilters(zoneQuery.fieldFilters).filter(
-            (filter) => !isScannerVolumeLevelField(filter.field),
+            (filter) =>
+              filter.field !== 'candlestickPattern' && !isScannerVolumeLevelField(filter.field),
           ),
-        });
+        }).filter(matchesKnownCandlesticks);
   const unreadyZoneRequests = zoneSettings.served.filter((request) => {
     const column = scannerVolumeZoneReadyColumn(request.options);
     return (
@@ -1124,11 +1199,14 @@ export const runScan = async (
                 ? proscriptCoverage
                 : defaultSnrCoverage.candidates > 0
                   ? defaultSnrCoverage
-                  : extremes.coverage),
+                  : candlestickCoverage.candidates > 0
+                    ? candlestickCoverage
+                    : extremes.coverage),
         complete:
           refined.coverage.complete &&
           extremes.coverage.complete &&
           defaultSnrCoverage.complete &&
+          candlestickCoverage.complete &&
           trendlineCoverage.complete &&
           volumeZoneCoverage.complete &&
           proscriptCoverage.complete,

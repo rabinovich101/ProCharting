@@ -643,6 +643,26 @@ components:
     width: 340px
     maxHeight: 560px
     viewportGutter: "20px desktop / 12px compact"
+  scanner-candlestick-patterns:
+    inherits: scanner-filter-panel
+    reference: "gallery/components/scanner-candlestick-patterns.html"
+    anatomy: "Existing Back/title/Close header; interval/help/clear row; Search; alphabetical checklist; fixed Select all footer"
+    options: "All 44 TradingView candlestick patterns; 10 intervals from 1 minute through 1 month; 1 day default"
+    rowHeight: 32px
+    checkboxSize: 16px
+    glyphSize: 20px
+    searchHeight: 36px
+    listMaxHeight: 384px
+    footerHeight: 40px
+    rowGap: 8px
+  scanner-candlestick-patterns-hover:
+    fill: "{colors.surface-2}"
+  scanner-candlestick-patterns-active:
+    fill: "{colors.accent-soft}"
+  scanner-candlestick-patterns-focus:
+    outline: "2px {colors.focus-ring}"
+  scanner-candlestick-patterns-disabled:
+    opacity: 0.45
   scanner-filter-value:
     backgroundColor: "{colors.surface-0}"
     border: "1px solid {colors.border-strong}"
@@ -2893,6 +2913,24 @@ pane with exactly one emphasised metric band. Promote a fourth and the page
 flattens back into the undifferentiated grey it started as.
 
 ### Scanner filter builder (`scanner-filter-deck`, `scanner-filter-chip`, `scanner-filter-panel`)
+
+**Candlestick pattern** is one catalog entry containing the 44 patterns in the user's
+TradingView recording. The gallery is `scanner-candlestick-patterns.html`, reviewed in
+dark and light with Playwright. It reuses the existing panel and Back/Close header;
+an interval row provides the ten recording intervals, a help link and a clear action.
+The default interval is **1 day**. A 36px Search field filters alphabetical 32px checkbox
+rows, each with a 16px checkbox, 20px candle diagram and 8px gaps. The list scrolls
+within 384px and the 40px Select all footer remains visible. Checked rows retain
+their alphabetic position. Search never discards a selection. Select all operates on
+all 44 patterns, including filtered-out rows, and becomes Clear all when all are checked.
+
+Checkboxes and interval changes apply immediately without closing the menu. Patterns
+within one condition match **any** selected pattern; conditions on different intervals
+remain separate chips. An empty selection removes that condition. One pattern is named
+in the chip; multiple patterns show their count, and selecting all shows **All patterns**.
+Every chip states the interval. Candle glyphs use the existing chart-bull/chart-bear
+and muted neutral data roles. The app retains the scanner's current light palette,
+while the gallery proves both theme token mappings. No new tokens are introduced.
 
 **Auto Trend Lines** has a dedicated draft editor with the same 340px panel, 48px
 header, 30px Back/Close controls, 14px body padding/gaps, labeled field wells, and

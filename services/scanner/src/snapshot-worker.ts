@@ -2,6 +2,7 @@ import {
   AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
   SCANNER_ALGO_VERSION,
   requiredTrendlineBars,
+  scannerCandlestickPatternValues,
   scannerDefaultMultiTimeframeLevelValues,
   scannerTrendlineSnapshotValues,
   scannerVolumeLevelSnapshotValues,
@@ -24,6 +25,10 @@ import {
   type SnapshotRow,
 } from './db.ts';
 import { CancellableSleep } from './cancellable-sleep.ts';
+import {
+  scannerSessionCandlestickValues,
+  selectScannerUsSessionSymbols,
+} from './candlestick-timeframes.ts';
 import type { Interval, Venue } from './intervals.ts';
 import { computeSeriesMetrics, type SeriesMetrics } from './metrics.ts';
 import {
@@ -146,6 +151,8 @@ export const drainSnapshotQueue = async (
     // to the one a per-scan rebuild produced from the same candles.
     const bars = Math.max(
       options.bars,
+      // Four source hours per derived bar, plus a possibly truncated leading bucket.
+      ...(unit.interval === '1h' && unit.venue === 'stocks' ? [options.bars * 4 + 4] : []),
       ...sets.map((set) => requiredTrendlineBars([{ timeframe: '1D', options: set.options }])),
       // A study reads its own window, which is wider than the base metrics'. Without this an
       // intraday tail would be read too short and the study would answer off a fraction of the
@@ -161,10 +168,13 @@ export const drainSnapshotQueue = async (
       );
       // Price-extreme filters always read daily base rows. Aggregating the unused intraday
       // histories on every refresh adds a full-history read to the hottest queue entries.
-      const [series, allTime] = await Promise.all([
+      const [series, allTime, usSessionSymbols] = await Promise.all([
         selectCandleTails(db, unit.venue, symbols, unit.interval, unit.interval === '1d' ? null : bars),
         unit.interval === '1d'
           ? selectCandleExtremes(db, unit.venue, symbols, unit.interval)
+          : undefined,
+        unit.interval === '1h' && unit.venue === 'stocks'
+          ? selectScannerUsSessionSymbols(db, symbols)
           : undefined,
       ]);
       const rows: SnapshotRow[] = [];
@@ -184,6 +194,7 @@ export const drainSnapshotQueue = async (
             close: candle.close,
             volume: candle.volume,
             values: {
+              ...scannerCandlestickPatternValues(entry.candles),
               open: candle.open,
               high: candle.high,
               low: candle.low,
@@ -199,6 +210,12 @@ export const drainSnapshotQueue = async (
         if (!metrics) {
           gone.push(key);
           continue;
+        }
+        if (unit.interval === '1h' && usSessionSymbols?.has(entry.symbol)) {
+          Object.assign(
+            metrics.values,
+            scannerSessionCandlestickValues(entry.candles, unit.venue, options.bars),
+          );
         }
         if (unit.interval === '1d') {
           Object.assign(metrics.values, scannerDefaultMultiTimeframeLevelValues(entry.candles));

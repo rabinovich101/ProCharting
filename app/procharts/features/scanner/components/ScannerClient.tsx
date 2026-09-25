@@ -53,6 +53,7 @@ import {
   SCANNER_TARGET_LENGTHS,
   SCANNER_TARGET_LINES,
   isScannerBreakLevelField,
+  isScannerCandlestickPatternField,
   isScannerCrossField,
   isScannerCrossOperator,
   isScannerComparableIndicatorField,
@@ -204,6 +205,7 @@ import {
   type ScannerExportFormat,
 } from '../services/scanner-client-service';
 import { ScannerExtremeEditor } from './scanner-extreme-editor';
+import { ScannerCandlestickEditor, candlestickFilterSummary } from './scanner-candlestick-editor';
 import { ScannerTrendlineEditor } from './scanner-trendline-editor';
 import {
   SCANNER_VOLUME_ZONE_DEFAULT_OPTIONS,
@@ -877,6 +879,7 @@ function ScannerWorkspace() {
     const existing = filterIdentity
       ? activeFieldFilters.find((filter) => scannerFilterIdentity(filter) === filterIdentity)
       : isScannerMacdDivergenceField(field) ||
+          isScannerCandlestickPatternField(field) ||
           isScannerProScriptSignalField(field) ||
           isScannerMultiTimeframeLevelField(field) ||
           isScannerTrendlineLevelField(field)
@@ -1383,6 +1386,7 @@ function ScannerWorkspace() {
   };
 
   const filterSummary = (filter: ScannerFieldFilter) => {
+    if (isScannerCandlestickPatternField(filter.field)) return candlestickFilterSummary(filter);
     if (
       isScannerTrendlineLevelField(filter.field) &&
       (filter.operator === 'near' ||
@@ -2090,6 +2094,25 @@ function ScannerWorkspace() {
                         );
                       })}
                     </div>
+                  ) : isScannerCandlestickPatternField(editingField) ? (
+                    <ScannerCandlestickEditor
+                      filter={editingExistingFilter}
+                      onChange={(nextFilter) => {
+                        const hasPatterns = (nextFilter.patterns?.length ?? 0) > 0;
+                        if (!hasPatterns && !editingFilterIdentity) return;
+                        const nextIdentity = scannerFilterIdentity(nextFilter);
+                        const remainingFilters = activeFieldFilters.filter((filter) => {
+                          const identity = scannerFilterIdentity(filter);
+                          return identity !== editingFilterIdentity && identity !== nextIdentity;
+                        });
+                        updateFilters({
+                          fieldFilters: hasPatterns
+                            ? [...remainingFilters, nextFilter]
+                            : remainingFilters,
+                        });
+                        setEditingFilterIdentity(hasPatterns ? nextIdentity : null);
+                      }}
+                    />
                   ) : isScannerTrendlineLevelField(editingField) && editingManual ? (
                     // Keyed without the side: the side is chosen inside this editor, and
                     // remounting there would throw away the settings being typed.

@@ -10,6 +10,7 @@ import {
   scannerFilterIdentity,
   scannerSupertrendAgeColumn,
   SCANNER_ASSET_GROUPS,
+  SCANNER_CANDLESTICK_PATTERNS,
   SCANNER_FILTER_FIELDS,
   SCANNER_FILTER_OPERATORS,
   SCANNER_FILTER_TARGETS,
@@ -194,6 +195,7 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
             field: candidate.field as ScannerFieldFilter['field'],
             operator: candidate.operator as ScannerFieldFilter['operator'],
             value: candidate.value.slice(0, 80),
+            ...(candidate.patterns !== undefined ? { patterns: candidate.patterns } : {}),
             ...(typeof candidate.valueTo === 'string'
               ? { valueTo: candidate.valueTo.slice(0, 80) }
               : {}),
@@ -1118,6 +1120,14 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
               field: { type: 'string', enum: [...SCANNER_FILTER_FIELDS] },
               operator: { type: 'string', enum: [...SCANNER_FILTER_OPERATORS] },
               value: { type: 'string' },
+              patterns: {
+                type: 'array',
+                items: { type: 'string', enum: SCANNER_CANDLESTICK_PATTERNS.map(({ id }) => id) },
+                maxItems: SCANNER_CANDLESTICK_PATTERNS.length,
+                uniqueItems: true,
+                description:
+                  'For candlestickPattern only: match any selected pattern on the latest bar. Use operator "is", value "", and optional timeframe (default 1D). Stocks and indices only.',
+              },
               valueTo: {
                 type: 'string',
                 description:

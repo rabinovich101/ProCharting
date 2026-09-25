@@ -731,6 +731,139 @@
 .filterEditor .catalogSearch {
   margin-bottom: 0;
 }
+.candlestickControls {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+  padding: 6px 10px;
+}
+.candlestickControls select {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--type-body-dense-size);
+  min-height: 28px;
+}
+.candlestickControls a {
+  color: var(--muted);
+  display: flex;
+  margin-left: auto;
+  text-decoration: none;
+}
+.candlestickControls button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+  display: flex;
+  height: 28px;
+  justify-content: center;
+  width: 28px;
+}
+.candlestickControls button:hover {
+  background: var(--surface-soft);
+}
+.candlestickControls select:focus-visible,
+.candlestickControls button:focus-visible,
+.candlestickControls a:focus-visible,
+.candlestickFooter button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.candlestickSearch {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  display: flex;
+  flex: 0 0 auto;
+  height: 36px;
+  margin: 0 10px 6px;
+  padding: 0 9px;
+}
+.candlestickSearch input {
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--type-body-dense-size);
+  min-width: 0;
+  outline: 0;
+  width: 100%;
+}
+.candlestickSearch:focus-within {
+  outline: 2px solid var(--focus-ring);
+}
+.candlestickList {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 384px;
+  overflow-y: auto;
+  padding: 0 6px;
+}
+.candlestickRow {
+  align-items: center;
+  border-radius: 4px;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  font-size: var(--type-body-dense-size);
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 6px;
+}
+.candlestickRow:hover {
+  background: var(--surface-soft);
+}
+.candlestickSelected {
+  background: var(--blue-soft);
+}
+.candlestickRow input {
+  accent-color: var(--blue);
+  flex: 0 0 auto;
+  height: 16px;
+  margin: 0;
+  width: 16px;
+}
+.candlestickGlyph {
+  flex: 0 0 auto;
+  height: 20px;
+  width: 20px;
+}
+.candlestickRow:focus-within {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+}
+.candlestickFooter {
+  border-top: 1px solid var(--line-soft);
+  flex: 0 0 auto;
+  padding: 4px 6px;
+}
+.candlestickFooter button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  font-size: var(--type-body-dense-size);
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 6px;
+  text-align: left;
+  width: 100%;
+}
+.candlestickFooter button:hover {
+  background: var(--surface-soft);
+}
+.candlestickEmpty {
+  color: var(--muted);
+  font-size: var(--type-body-dense-size);
+  padding: 8px 6px;
+}
 .conditionList {
   display: grid;
   margin: -6px -6px 0;

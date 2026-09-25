@@ -5,6 +5,7 @@
 export {
   DEFAULT_SCANNER_FILTERS,
   SCANNER_ASSET_GROUPS,
+  SCANNER_CANDLESTICK_TIMEFRAMES,
   SCANNER_ATR_PERCENT_OPERATORS,
   SCANNER_BREAK_LEVEL_FIELDS,
   SCANNER_COMPARABLE_INDICATOR_FIELDS,
@@ -65,6 +66,7 @@ export {
   applyScannerQuery,
   createScannerSortValueResolver,
   collectScannerIndicatorColumns,
+  collectScannerCandlestickColumns,
   collectScannerLevelRequests,
   collectScannerMultiTimeframeLevelRequests,
   collectScannerMacdDivergenceRequests,
@@ -76,6 +78,7 @@ export {
   filterScannerRows,
   hasActiveScannerIndicatorFilters,
   isScannerBreakLevelField,
+  isScannerCandlestickPatternField,
   isScannerComparableIndicatorField,
   isScannerConstantCrossField,
   isScannerCrossField,
@@ -266,3 +269,11 @@ export type {
   ScannerVolumeLevelTier,
   ScannerVolumeZoneRequest,
 } from '../../../packages/scanner-core/src/query.ts';
+
+export {
+  SCANNER_CANDLESTICK_PATTERNS,
+  isScannerCandlestickPattern,
+  scannerCandlestickPatternColumn,
+  scannerCandlestickReadyColumn,
+} from '../../../packages/scanner-core/src/candlestick-patterns.ts';
+export type { ScannerCandlestickPattern } from '../../../packages/scanner-core/src/candlestick-patterns.ts';
