@@ -22,6 +22,17 @@ export interface TerminalQuoteRow extends SourcedCandle {
   ingestedAt: string;
 }
 
+type TerminalQuoteSnapshot = Omit<
+  TerminalQuoteRow,
+  'open' | 'high' | 'low' | 'close' | 'volume'
+> & {
+  open: string;
+  high: string;
+  low: string;
+  close: string;
+  volume: string;
+};
+
 interface TerminalRepairOptions {
   apply: boolean;
   symbols: string[] | null;
@@ -110,9 +121,13 @@ export const selectTerminalQuoteRows = async (
   db: DbQueryExecutor,
   symbols: readonly string[] | null,
 ): Promise<TerminalQuoteRow[]> => {
-  const result = await db.query<TerminalQuoteRow>(
+  const result = await db.query<TerminalQuoteSnapshot>(
     `select candle.venue, candle.symbol, candle.interval, candle.time,
-            candle.open, candle.high, candle.low, candle.close, candle.volume,
+            encode(float8send(candle.open), 'hex') as open,
+            encode(float8send(candle.high), 'hex') as high,
+            encode(float8send(candle.low), 'hex') as low,
+            encode(float8send(candle.close), 'hex') as close,
+            encode(float8send(candle.volume), 'hex') as volume,
             candle.source_provider as "sourceProvider", candle.ingested_at::text as "ingestedAt",
             directory.exchange
        from public.market_candles as candle
@@ -126,7 +141,16 @@ export const selectTerminalQuoteRows = async (
       order by candle.time, candle.symbol, candle.interval`,
     [NATIVE_INTERVALS, US_EXCHANGES, symbols],
   );
-  return result.rows;
+  // extra_float_digits=0 truncates float8 text before pg can parse it. Decode the
+  // stored bits so the audit and exact DELETE guard retain the original tuple.
+  return result.rows.map((row) => ({
+    ...row,
+    open: Buffer.from(row.open, 'hex').readDoubleBE(),
+    high: Buffer.from(row.high, 'hex').readDoubleBE(),
+    low: Buffer.from(row.low, 'hex').readDoubleBE(),
+    close: Buffer.from(row.close, 'hex').readDoubleBE(),
+    volume: Buffer.from(row.volume, 'hex').readDoubleBE(),
+  }));
 };
 
 /** One atomic DELETE compares every stored field; a concurrent replacement survives. */

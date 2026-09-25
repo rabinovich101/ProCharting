@@ -1,13 +1,14 @@
 {
-  "recordedAt": "2026-09-25T12:49:26.477Z",
+  "recordedAt": "2026-09-25T13:30:14.048Z",
   "baselineRevision": "19c21ef8e6a593f511efad766c8e89a46b0661a4",
   "status": {
     "localVerification": "passed",
-    "productionDeployment": "pending",
-    "persistedDataRepair": "pending",
-    "freshLiveComparison": "pending"
+    "productionDeployment": "passed",
+    "persistedDataRepair": "completed",
+    "freshLiveComparison": "passed",
+    "widerSnapshotRebuild": "in progress at 2026-09-25T13:23:00Z"
   },
-  "scope": "Saved same-OHLC and saved production-candle comparisons, actual Yahoo parser replay, and mocked browser checks. No fresh post-deployment live results yet.",
+  "scope": "Saved-reference replays, parser and browser checks, deployed production repair, fresh raw-candle comparisons and actual live scanner checks. Broader rebuild remains in progress.",
   "references": {
     "originalAudit": "candlestick-tradingview-audit.md",
     "officialPine": "https://pine-facade.tradingview.com/pine-facade/get/STD%3BCandlestick%251Pattern%251All%251Candlestick%251Patterns/37.0",
@@ -444,7 +445,19 @@
     ".cache/verification/candlestick-tv-fix/after-final-midpoint.json": "9185b925f7cf07c2a3faeb262b80d73c3d38032dcc8ef2ffa9c9a39beb62570b",
     ".cache/verification/candlestick-tv-fix/parser-before.json": "3e563c96a5935fcdb2ae796e6f071b9ed35c1837b041455b67591279c3ddae81",
     ".cache/verification/candlestick-tv-fix/ui-trace-summary.json": "7e59cf3dd5eb8fc7b66751745a0ae90d8fcf27edffd003369ea0d82f75fa9020",
-    ".cache/verification/candlestick-tv-fix/parser-after-final-annotation.json": "40c07fc7fa137bf67e06a73377733476895396231810f7b8da00a7f534de1bbc"
+    ".cache/verification/candlestick-tv-fix/parser-after-final-annotation.json": "40c07fc7fa137bf67e06a73377733476895396231810f7b8da00a7f534de1bbc",
+    ".cache/verification/candlestick-tv-fix/live-postrepair-20260925-1320/summary.json": "78c456f6ab4b1f0e66db9753965a77172a32527b33182b389a5e03feaaf77c72",
+    ".cache/verification/candlestick-tv-fix/live-postrepair-20260925-1320/daily-comparison.json": "ad239f5bc42e1cea27796cc527b6fedeb4985bf29d8de0cc407f5a606d9dd8ac",
+    ".cache/verification/candlestick-tv-fix/live-postrepair-20260925-1320/interval-comparison.json": "b4ced2d648655323cc32a2607f209671178c34bf70bbb71515cd9412d3111e81",
+    ".cache/verification/candlestick-tv-fix/live-postrepair-20260925-1320/live-scanner-comparison.json": "d48fd7bd4b206769b587851289474700e34c5bf934bebf85385afa7de3a4c5de",
+    ".cache/verification/candlestick-tv-fix/live-postrepair-20260925-1320/assessment.json": "012f2a9fa57339dc73a9f47e23429fa7af739f063d88fb40936157267c9d7caf",
+    ".cache/verification/candlestick-tv-fix/live-postrepair-20260925-1320/scoped-retry/summary.json": "3aceb823a60cdb710230115e34bc15cf0a75c7ed8835692fdcbe078ae4056ca7",
+    ".cache/verification/candlestick-tv-fix/live-postrepair-20260925-1320/tradingview-daily.json": "a6d5d185553579efb50130327bbf87e646006384a0d6180958b59cf0fd0600e8",
+    ".cache/verification/candlestick-tv-fix/live-postrepair-20260925-1320/tradingview-intervals.json": "be2ae5c0b0fff08dc1068a736969423b1ade1d14dd60d229754a94a0d22b6066",
+    ".cache/verification/candlestick-tv-fix/readiness/summary-final.json": "1c386eafc56aee9b43acab7d34b598822a38c92582328b8ca7198ffd8f55c73a",
+    ".cache/verification/candlestick-tv-fix/mcp-repeat-stock_prices.json": "1ad69d3efc1a5e9e71395f5eeaac932adffb0a8aeca71a90d5cca438463c5174",
+    ".cache/verification/candlestick-tv-fix/mcp-repeat-advanced_candle_pattern.json": "ae82652ded1debc812d85c9492465c4bb38bedbf0fb8fcf1011c66e23f9ab8d8",
+    ".cache/verification/candlestick-tv-fix/mcp-repeat-aexa-exchange-correction.json": "a305edd0bddc3d5313fbbbd9314522d03b576519c0e932aa70ff3083bb6b5a37"
   },
   "serviceChecks": {
     "scanner": {
@@ -487,5 +500,394 @@
       "scanner": "passed",
       "app": "passed"
     }
+  },
+  "deployment": {
+    "revision": "38a7cb0e14ed3b2f2e0bb7d2e20ff34073c350e7",
+    "workflowRun": "36138574484",
+    "status": "success",
+    "url": "https://github.com/rabinovich101/ProCharting/actions/runs/36138574484",
+    "comparisonSourceHashes": {
+      "packages/scanner-core/src/candlestick-patterns.ts": {
+        "deployed": "575da28c2816b223b4a328114fa37703492b88db2af928a7d60efa144084ba3f",
+        "collectorSource": "575da28c2816b223b4a328114fa37703492b88db2af928a7d60efa144084ba3f"
+      },
+      "services/market-data/src/upstream/stocks.ts": {
+        "deployed": "9a99a56c512b39dcd788ee464a702c65834d97081586c4d9e69d46a93bdf723b",
+        "collectorSource": "9a99a56c512b39dcd788ee464a702c65834d97081586c4d9e69d46a93bdf723b"
+      }
+    }
+  },
+  "repair": {
+    "deleted": 910,
+    "symbols": 108,
+    "nativeSeries": 365,
+    "initialDeleted": 124,
+    "precisionCorrectedDeleted": 786,
+    "initialFalseConflicts": 786,
+    "finalConflicts": 0,
+    "cause": "Existing extra_float_digits=0 rounded text values; lossless session-only PGOPTIONS used for second pass without changing environment files or server settings.",
+    "hardening": "Repair CLI decodes float8send bytes independently of session text precision.",
+    "finalDryRun": {
+      "checked": 86,
+      "planned": 0
+    },
+    "deployedExecution": "Revision38a7cb0originalCLI; second pass used per-process lossless PGOPTIONS. No global server or environment-file change.",
+    "deployedCliSha256": "4415703197c3f222b6c73a3bc854e6b5dbf09732a0032ef10407bdcf203b6aed",
+    "followupSourceHardening": {
+      "status": "verified source; separate follow-up release",
+      "path": "services/market-data/src/repair-terminal-quotes.ts",
+      "sha256": "e2b1ec2c7daf64cbdb50498ebfda1ff2dba6abd39b5ff14a69a957a610267666",
+      "behavior": "Decode float8send bytes independently of extra_float_digits.",
+      "testsPassed": 11
+    }
+  },
+  "fresh": {
+    "startedAt": "2026-09-25T13:21:05.330Z",
+    "completedAt": "2026-09-25T13:22:59.780Z",
+    "scopedRetriesCompletedAt": "2026-09-25T13:26:35.219Z",
+    "daily": {
+      "series": 200,
+      "errors": [],
+      "comparisons": 8800,
+      "mismatches": 0
+    },
+    "intervals": [
+      {
+        "timeframe": "1",
+        "series": 12,
+        "errors": [],
+        "comparisons": 528,
+        "mismatches": 0
+      },
+      {
+        "timeframe": "5",
+        "series": 12,
+        "errors": [],
+        "comparisons": 528,
+        "mismatches": 0
+      },
+      {
+        "timeframe": "15",
+        "series": 12,
+        "errors": [],
+        "comparisons": 528,
+        "mismatches": 0
+      },
+      {
+        "timeframe": "30",
+        "series": 12,
+        "errors": [],
+        "comparisons": 528,
+        "mismatches": 0
+      },
+      {
+        "timeframe": "60",
+        "series": 12,
+        "errors": [],
+        "comparisons": 528,
+        "mismatches": 0
+      },
+      {
+        "timeframe": "120",
+        "series": 12,
+        "errors": [],
+        "comparisons": 528,
+        "mismatches": 0
+      },
+      {
+        "timeframe": "240",
+        "series": 12,
+        "errors": [],
+        "comparisons": 528,
+        "mismatches": 0
+      },
+      {
+        "timeframe": "1W",
+        "series": 12,
+        "errors": [],
+        "comparisons": 528,
+        "mismatches": 0
+      },
+      {
+        "timeframe": "1M",
+        "series": 12,
+        "errors": [],
+        "comparisons": 528,
+        "mismatches": 0
+      }
+    ],
+    "assessment": {
+      "initialKnownMismatches": 0,
+      "initialUnknownFlags": 5,
+      "finalUniqueChecks": 13,
+      "finalFlags": 15,
+      "finalKnownMismatches": [],
+      "finalUnknownFlags": [],
+      "allResolvedQueriesComplete": true
+    },
+    "flags": [
+      {
+        "ticker": "NYSE:LXFR",
+        "timeframe": "1D",
+        "column": "Candle.Doji",
+        "reference": 0,
+        "calculated": 0,
+        "live": 0,
+        "inferredZeroFromAbsentRow": true
+      },
+      {
+        "ticker": "NASDAQ:MVBF",
+        "timeframe": "1D",
+        "column": "Candle.Doji",
+        "reference": 1,
+        "calculated": 1,
+        "live": 1,
+        "inferredZeroFromAbsentRow": false
+      },
+      {
+        "ticker": "NASDAQ:MVBF",
+        "timeframe": "1D",
+        "column": "Candle.SpinningTop.White",
+        "reference": 0,
+        "calculated": 0,
+        "live": 0,
+        "inferredZeroFromAbsentRow": false
+      },
+      {
+        "ticker": "NASDAQ:XPON",
+        "timeframe": "1D",
+        "column": "Candle.Doji",
+        "reference": 1,
+        "calculated": 1,
+        "live": 1,
+        "inferredZeroFromAbsentRow": false
+      },
+      {
+        "ticker": "NASDAQ:XPON",
+        "timeframe": "1D",
+        "column": "Candle.SpinningTop.Black",
+        "reference": 0,
+        "calculated": 0,
+        "live": 0,
+        "inferredZeroFromAbsentRow": false
+      },
+      {
+        "ticker": "NASDAQ:AREC",
+        "timeframe": "1D",
+        "column": "Candle.LongShadow.Lower",
+        "reference": 0,
+        "calculated": 0,
+        "live": 0,
+        "inferredZeroFromAbsentRow": true
+      },
+      {
+        "ticker": "NYSE:FC",
+        "timeframe": "1D",
+        "column": "Candle.LongShadow.Lower",
+        "reference": 0,
+        "calculated": 0,
+        "live": 0,
+        "inferredZeroFromAbsentRow": true
+      },
+      {
+        "ticker": "NASDAQ:PLYX",
+        "timeframe": "1D",
+        "column": "Candle.LongShadow.Lower",
+        "reference": 0,
+        "calculated": 0,
+        "live": 0,
+        "inferredZeroFromAbsentRow": true
+      },
+      {
+        "ticker": "NASDAQ:PETS",
+        "timeframe": "1D",
+        "column": "Candle.LongShadow.Upper",
+        "reference": 0,
+        "calculated": 0,
+        "live": 0,
+        "inferredZeroFromAbsentRow": true
+      },
+      {
+        "ticker": "NASDAQ:RNAZ",
+        "timeframe": "1D",
+        "column": "Candle.LongShadow.Upper",
+        "reference": 0,
+        "calculated": 0,
+        "live": 0,
+        "inferredZeroFromAbsentRow": true
+      },
+      {
+        "ticker": "NYSE:AEXA",
+        "timeframe": "1D",
+        "column": "Candle.LongShadow.Upper",
+        "reference": 0,
+        "calculated": 0,
+        "live": 0,
+        "inferredZeroFromAbsentRow": true
+      },
+      {
+        "ticker": "NASDAQ:AAPL",
+        "timeframe": "30",
+        "column": "Candle.Marubozu.Black|30",
+        "reference": 1,
+        "calculated": 1,
+        "live": 1,
+        "inferredZeroFromAbsentRow": false
+      },
+      {
+        "ticker": "NASDAQ:AAPL",
+        "timeframe": "5",
+        "column": "Candle.Marubozu.Black|5",
+        "reference": 1,
+        "calculated": 1,
+        "live": 1,
+        "inferredZeroFromAbsentRow": false
+      },
+      {
+        "ticker": "NYSE:PRT",
+        "timeframe": "1D",
+        "column": "Candle.LongShadow.Upper",
+        "reference": 0,
+        "calculated": 0,
+        "live": 0,
+        "inferredZeroFromAbsentRow": true
+      },
+      {
+        "ticker": "NASDAQ:AAPL",
+        "timeframe": "60",
+        "column": "Candle.Marubozu.Black|60",
+        "reference": 1,
+        "calculated": 1,
+        "live": 1,
+        "inferredZeroFromAbsentRow": false
+      }
+    ],
+    "scopeQueries": [
+      {
+        "ticker": "NYSE:FC",
+        "query": "FC Franklin Covey Company",
+        "status": 200,
+        "scope": {
+          "total": 1,
+          "symbol": "FC",
+          "asOf": 1790256600000
+        },
+        "coverage": {
+          "candidates": 1,
+          "evaluated": 1,
+          "complete": true
+        },
+        "requestedAt": "2026-09-25T13:26:10.738Z",
+        "receivedAt": "2026-09-25T13:26:20.599Z"
+      },
+      {
+        "ticker": "NASDAQ:XPON",
+        "query": "XPON Expion Energy, Inc.",
+        "status": 200,
+        "scope": {
+          "total": 1,
+          "symbol": "XPON",
+          "asOf": 1790256600000
+        },
+        "coverage": {
+          "candidates": 1,
+          "evaluated": 1,
+          "complete": true
+        },
+        "requestedAt": "2026-09-25T13:26:10.720Z",
+        "receivedAt": "2026-09-25T13:26:20.884Z"
+      },
+      {
+        "ticker": "NASDAQ:AREC",
+        "query": "AREC American Resources Corporation",
+        "status": 200,
+        "scope": {
+          "total": 1,
+          "symbol": "AREC",
+          "asOf": 1790256600000
+        },
+        "coverage": {
+          "candidates": 1,
+          "evaluated": 1,
+          "complete": true
+        },
+        "requestedAt": "2026-09-25T13:26:11.025Z",
+        "receivedAt": "2026-09-25T13:26:21.212Z"
+      },
+      {
+        "ticker": "NYSE:PRT",
+        "query": "PRT PermRock Royalty Trust Trust",
+        "status": 200,
+        "scope": {
+          "total": 1,
+          "symbol": "PRT",
+          "asOf": 1790256600000
+        },
+        "coverage": {
+          "candidates": 1,
+          "evaluated": 1,
+          "complete": true
+        },
+        "requestedAt": "2026-09-25T13:26:29.179Z",
+        "receivedAt": "2026-09-25T13:26:34.737Z"
+      },
+      {
+        "ticker": "NASDAQ:PETS",
+        "query": "PETS PetMed Express, Inc.",
+        "status": 200,
+        "scope": {
+          "total": 1,
+          "symbol": "PETS",
+          "asOf": 1790256600000
+        },
+        "coverage": {
+          "candidates": 1,
+          "evaluated": 1,
+          "complete": true
+        },
+        "requestedAt": "2026-09-25T13:26:28.816Z",
+        "receivedAt": "2026-09-25T13:26:34.981Z"
+      },
+      {
+        "ticker": "NYSE:AEXA",
+        "query": "AEXA American Exceptionalism Acquisition Corp. A",
+        "status": 200,
+        "scope": {
+          "total": 1,
+          "symbol": "AEXA",
+          "asOf": 1790256600000
+        },
+        "coverage": {
+          "candidates": 1,
+          "evaluated": 1,
+          "complete": true
+        },
+        "requestedAt": "2026-09-25T13:26:29.196Z",
+        "receivedAt": "2026-09-25T13:26:35.217Z"
+      }
+    ],
+    "readiness": {
+      "capturedAt": "2026-09-25T13:25:03.683846+00:00",
+      "targetSeries": 412,
+      "v11": 412,
+      "matchingRevision": 412,
+      "matchingTimestamp": 412,
+      "readyFlags": 412,
+      "auditedRowsRemaining": 0,
+      "maxOhlcvDifference": 5.11590769747272e-13,
+      "exactOhlcvMatches": 172
+    },
+    "broaderSnapshotRebuild": {
+      "capturedAt": "2026-09-25T13:23:00Z",
+      "v11": 12298,
+      "total": 68371
+    },
+    "ohlcCaveat": "84 intraday/session-derived current tuples exactly match; 197/200 daily match within1e-6. Weekly/monthly provider prices and timestamp anchors still differ."
+  },
+  "mcpRepeat": {
+    "capturedAround": "2026-09-25T13:07:00Z",
+    "tools": ["mcp__tradingview__stock_prices", "mcp__tradingview__advanced_candle_pattern"],
+    "exchangeCorrection": "AEXA is NYSE:AEXA; initial AMEX lookup corrected.",
+    "limitation": "Advanced candle tool supplies growth/body ratios rather than44namedflags. Namedflag comparison uses read-only TradingView scan API."
   }
 }

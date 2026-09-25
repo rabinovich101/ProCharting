@@ -89,10 +89,17 @@ Test genuine zero-volume bars and outside-session markers separately. The
 `@procharting/market-data` `repair-terminal-quotes` command defaults to a dry run;
 `--apply` requires a new `--audit-file=PATH`. Its tests cover authoritative calendar
 boundaries, exact tuple/ingestion guards, audit persistence, and conditional deletion
-in PostgreSQL. Existing scanner tests separately cover trigger-driven refreshes.
+in PostgreSQL, including `extra_float_digits=0` with binary `float8send` decoding.
+Existing scanner tests separately cover trigger-driven refreshes.
 A successful parser replay does not prove existing stored tails were
 repaired. After an authorized repair and snapshot refresh, repeat the live scanner
 queries and verify complete coverage before treating an absent result as false.
+
+Text search can include unrelated symbols whose pattern snapshots are still
+rebuilding. For a targeted negative result, use the supported `SYMBOL full company
+name` query and first verify that the unfiltered response contains exactly the
+intended stock. Require one candidate, one evaluation, and complete coverage from
+the filtered response. Preserve the original incomplete response as unknown.
 
 See [the saved comparison and fix proof](../../../../docs/verification/candlestick-tradingview-fix.md).
 Keep any diagnostic removal of a captured marker explicitly separate from live

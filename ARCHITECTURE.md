@@ -25,10 +25,18 @@ separately. It defaults to a dry run, restricts candidates to Yahoo/legacy nativ
 intraday rows for confirmed US stock exchanges, and requires an exact Alpaca
 calendar close outside all regular sessions. Applying requires a new audit file;
 the complete source tuple and microsecond ingestion timestamp are flushed before
-each conditional deletion. Concurrent rewrites are preserved, and existing
+each conditional deletion. Numeric fields are decoded from PostgreSQL `float8send`
+bytes so session text precision cannot create false concurrency conflicts.
+Concurrent rewrites are preserved, and existing
 candle-deletion triggers advance source revisions and queue snapshot refreshes.
 The [fix verification](docs/verification/candlestick-tradingview-fix.md) separates
 saved-payload replay from deployment, persisted-data repair, and live comparison.
+
+After deployment and removal of 910 persisted markers, the September 25 comparison
+matched all 13,552 sampled candle-based flags and 15 targeted live scanner flags.
+All 412 comparison/repair target series had current v11 snapshots and source
+revisions; the wider snapshot rebuild was still running. Weekly/monthly provider
+prices and timestamp anchors remain distinct despite matching sampled flags.
 
 The scanner filter stores `field: candlestickPattern`, `operator: is`, an empty
 scalar `value`, a validated `patterns` array, and a timeframe. Selections use OR
