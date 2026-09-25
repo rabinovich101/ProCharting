@@ -8,7 +8,7 @@
 - [x] Repeat saved-data and fresh TradingView comparisons.
 - [x] Run focused service checks plus Playwright and DevTools verification.
 - [x] Review changes, update architecture/feature map and comparison evidence, clean artifacts.
-- [ ] Commit, push, check conflicts and CI, merge, verify rollout, and clean the branch.
+- [x] Commit and push fix PR #501, pass CI, merge, verify deployment, and clean its branch.
 
 ## Agent checklists
 
