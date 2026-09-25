@@ -1,0 +1,472 @@
+{
+  "recordedAt": "2026-09-25T12:49:26.477Z",
+  "baselineRevision": "19c21ef8e6a593f511efad766c8e89a46b0661a4",
+  "status": {
+    "localVerification": "passed",
+    "productionDeployment": "pending",
+    "persistedDataRepair": "pending",
+    "freshLiveComparison": "pending"
+  },
+  "scope": "Saved same-OHLC and saved production-candle comparisons, actual Yahoo parser replay, and mocked browser checks. No fresh post-deployment live results yet.",
+  "references": {
+    "originalAudit": "candlestick-tradingview-audit.md",
+    "officialPine": "https://pine-facade.tradingview.com/pine-facade/get/STD%3BCandlestick%251Pattern%251All%251Candlestick%251Patterns/37.0",
+    "pineFloatSemantics": "https://www.tradingview.com/pine-script-docs/language/type-system/"
+  },
+  "precision": {
+    "beforeComputedAt": "2026-09-25T12:32:16.379Z",
+    "afterComputedAt": "2026-09-25T12:46:33.814Z",
+    "rows": 5195,
+    "comparisons": 36365,
+    "beforeMismatches": 14,
+    "afterMismatches": 0,
+    "beforeDifferences": [
+      {
+        "ticker": "NASDAQ:LLYVA",
+        "column": "Candle.LongShadow.Lower",
+        "calculated": 1,
+        "reference": 0
+      },
+      {
+        "ticker": "NYSE:AEXA",
+        "column": "Candle.LongShadow.Upper",
+        "calculated": 1,
+        "reference": 0
+      },
+      {
+        "ticker": "NYSE:LXFR",
+        "column": "Candle.Doji",
+        "calculated": 1,
+        "reference": 0
+      },
+      {
+        "ticker": "NASDAQ:MVBF",
+        "column": "Candle.Doji",
+        "calculated": 0,
+        "reference": 1
+      },
+      {
+        "ticker": "NASDAQ:MVBF",
+        "column": "Candle.SpinningTop.White",
+        "calculated": 1,
+        "reference": 0
+      },
+      {
+        "ticker": "NASDAQ:EFSI",
+        "column": "Candle.Doji.Gravestone",
+        "calculated": 0,
+        "reference": 1
+      },
+      {
+        "ticker": "NASDAQ:AREC",
+        "column": "Candle.LongShadow.Lower",
+        "calculated": 1,
+        "reference": 0
+      },
+      {
+        "ticker": "NYSE:FC",
+        "column": "Candle.LongShadow.Lower",
+        "calculated": 1,
+        "reference": 0
+      },
+      {
+        "ticker": "NASDAQ:PLYX",
+        "column": "Candle.LongShadow.Lower",
+        "calculated": 1,
+        "reference": 0
+      },
+      {
+        "ticker": "NASDAQ:PETS",
+        "column": "Candle.LongShadow.Upper",
+        "calculated": 1,
+        "reference": 0
+      },
+      {
+        "ticker": "NASDAQ:RNAZ",
+        "column": "Candle.LongShadow.Upper",
+        "calculated": 1,
+        "reference": 0
+      },
+      {
+        "ticker": "NYSE:PRT",
+        "column": "Candle.LongShadow.Upper",
+        "calculated": 1,
+        "reference": 0
+      },
+      {
+        "ticker": "NASDAQ:XPON",
+        "column": "Candle.Doji",
+        "calculated": 0,
+        "reference": 1
+      },
+      {
+        "ticker": "NASDAQ:XPON",
+        "column": "Candle.SpinningTop.Black",
+        "calculated": 1,
+        "reference": 0
+      }
+    ],
+    "afterDifferences": []
+  },
+  "daily": {
+    "rows": 200,
+    "comparisons": 8800,
+    "beforeMismatches": 0,
+    "afterMismatches": 0
+  },
+  "intervals": {
+    "note": "Original immutable saved candle files still contain terminal quote observations. Diagnostic marker removal is an audit-only copy, not production processing or live proof.",
+    "before": [
+      {
+        "timeframe": "1",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 1,
+        "diagnosticMarkersRemoved": 10,
+        "diagnosticMismatches": 0
+      },
+      {
+        "timeframe": "5",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 4,
+        "diagnosticMarkersRemoved": 10,
+        "diagnosticMismatches": 0
+      },
+      {
+        "timeframe": "15",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 3,
+        "diagnosticMarkersRemoved": 10,
+        "diagnosticMismatches": 0
+      },
+      {
+        "timeframe": "30",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 2,
+        "diagnosticMarkersRemoved": 10,
+        "diagnosticMismatches": 0
+      },
+      {
+        "timeframe": "60",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 2,
+        "diagnosticMarkersRemoved": 4,
+        "diagnosticMismatches": 0
+      },
+      {
+        "timeframe": "120",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 0,
+        "diagnosticMarkersRemoved": 0,
+        "diagnosticMismatches": 0
+      },
+      {
+        "timeframe": "240",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 0,
+        "diagnosticMarkersRemoved": 0,
+        "diagnosticMismatches": 0
+      },
+      {
+        "timeframe": "1W",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 0,
+        "diagnosticMarkersRemoved": 0,
+        "diagnosticMismatches": 0
+      },
+      {
+        "timeframe": "1M",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 0,
+        "diagnosticMarkersRemoved": 0,
+        "diagnosticMismatches": 0
+      }
+    ],
+    "after": [
+      {
+        "timeframe": "1",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 1,
+        "diagnosticMarkersRemoved": 10,
+        "diagnosticMismatches": 0
+      },
+      {
+        "timeframe": "5",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 4,
+        "diagnosticMarkersRemoved": 10,
+        "diagnosticMismatches": 0
+      },
+      {
+        "timeframe": "15",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 3,
+        "diagnosticMarkersRemoved": 10,
+        "diagnosticMismatches": 0
+      },
+      {
+        "timeframe": "30",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 2,
+        "diagnosticMarkersRemoved": 10,
+        "diagnosticMismatches": 0
+      },
+      {
+        "timeframe": "60",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 2,
+        "diagnosticMarkersRemoved": 4,
+        "diagnosticMismatches": 0
+      },
+      {
+        "timeframe": "120",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 0,
+        "diagnosticMarkersRemoved": 0,
+        "diagnosticMismatches": 0
+      },
+      {
+        "timeframe": "240",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 0,
+        "diagnosticMarkersRemoved": 0,
+        "diagnosticMismatches": 0
+      },
+      {
+        "timeframe": "1W",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 0,
+        "diagnosticMarkersRemoved": 0,
+        "diagnosticMismatches": 0
+      },
+      {
+        "timeframe": "1M",
+        "rows": 12,
+        "comparisons": 528,
+        "originalMismatches": 0,
+        "diagnosticMarkersRemoved": 0,
+        "diagnosticMismatches": 0
+      }
+    ]
+  },
+  "parser": {
+    "note": "Actual parseYahooCandles on unchanged saved Yahoo payloads and metadata. Does not prove repair of persisted rows.",
+    "before": [
+      {
+        "interval": "5m",
+        "sourcePath": ".cache/verification/candlestick-tv-backend/terminal-proof/yahoo-AAPL-5m.json",
+        "sourceSha256": "43be71ba0a4374ed78eab7ff5984274bf93471a8bff35f978a9bcdf3be957832",
+        "capturedAt": "2026-09-25T09:20:20.468369+00:00",
+        "candleCount": 391,
+        "regularMarketTime": 1790280001,
+        "sourceTerminalTimestamp": 1790280000000,
+        "terminalRetained": true,
+        "lastTwo": [
+          {
+            "time": 1790279700000,
+            "open": 336.7300109863281,
+            "high": 336.7309875488281,
+            "low": 335.8599853515625,
+            "close": 335.8699951171875,
+            "volume": 1439321
+          },
+          {
+            "time": 1790280000000,
+            "open": 335.9200134277344,
+            "high": 335.9200134277344,
+            "low": 335.9200134277344,
+            "close": 335.9200134277344,
+            "volume": 0
+          }
+        ]
+      },
+      {
+        "interval": "1h",
+        "sourcePath": ".cache/verification/candlestick-tv-backend/terminal-proof/yahoo-AAPL-60m.json",
+        "sourceSha256": "deb0a2b78a362b0600b9df381e2d801f4fba65cff6f63b04d11694e2f94afa6f",
+        "capturedAt": "2026-09-25T09:20:20.408107+00:00",
+        "candleCount": 36,
+        "regularMarketTime": 1790280001,
+        "sourceTerminalTimestamp": 1790280000000,
+        "terminalRetained": true,
+        "lastTwo": [
+          {
+            "time": 1790278200000,
+            "open": 337.6499938964844,
+            "high": 337.6650085449219,
+            "low": 335.8599853515625,
+            "close": 335.8699951171875,
+            "volume": 2702443
+          },
+          {
+            "time": 1790280000000,
+            "open": 335.9200134277344,
+            "high": 335.9200134277344,
+            "low": 335.9200134277344,
+            "close": 335.9200134277344,
+            "volume": 0
+          }
+        ]
+      }
+    ],
+    "after": [
+      {
+        "interval": "5m",
+        "sourcePath": ".cache/verification/candlestick-tv-backend/terminal-proof/yahoo-AAPL-5m.json",
+        "sourceSha256": "43be71ba0a4374ed78eab7ff5984274bf93471a8bff35f978a9bcdf3be957832",
+        "capturedAt": "2026-09-25T09:20:20.468369+00:00",
+        "candleCount": 390,
+        "regularMarketTime": 1790280001,
+        "sourceTerminalTimestamp": 1790280000000,
+        "terminalRetained": false,
+        "lastTwo": [
+          {
+            "time": 1790279400000,
+            "open": 336.82000732421875,
+            "high": 337.42999267578125,
+            "low": 336.69049072265625,
+            "close": 336.7300109863281,
+            "volume": 374180
+          },
+          {
+            "time": 1790279700000,
+            "open": 336.7300109863281,
+            "high": 336.7309875488281,
+            "low": 335.8599853515625,
+            "close": 335.8699951171875,
+            "volume": 1439321
+          }
+        ]
+      },
+      {
+        "interval": "1h",
+        "sourcePath": ".cache/verification/candlestick-tv-backend/terminal-proof/yahoo-AAPL-60m.json",
+        "sourceSha256": "deb0a2b78a362b0600b9df381e2d801f4fba65cff6f63b04d11694e2f94afa6f",
+        "capturedAt": "2026-09-25T09:20:20.408107+00:00",
+        "candleCount": 35,
+        "regularMarketTime": 1790280001,
+        "sourceTerminalTimestamp": 1790280000000,
+        "terminalRetained": false,
+        "lastTwo": [
+          {
+            "time": 1790274600000,
+            "open": 337.5299987792969,
+            "high": 338.0400085449219,
+            "low": 336.9512939453125,
+            "close": 337.6400146484375,
+            "volume": 1623096
+          },
+          {
+            "time": 1790278200000,
+            "open": 337.6499938964844,
+            "high": 337.6650085449219,
+            "low": 335.8599853515625,
+            "close": 335.8699951171875,
+            "volume": 2702443
+          }
+        ]
+      }
+    ]
+  },
+  "browser": {
+    "testsPassed": 2,
+    "durationSeconds": 13.7,
+    "command": "rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner-candlestick.spec.ts --trace on",
+    "mockedScannerRows": 3,
+    "mockedAccountStorage": true,
+    "proves": "UI/filter wiring and local saved-screen persistence",
+    "rawArtifactsCleaned": true,
+    "port3100Released": true,
+    "tsconfigUnchanged": true,
+    "traces": [
+      {
+        "case": "scanner-candlestick-candle-ce300-klist-stays-in-the-viewport-chromium",
+        "consoleErrors": [],
+        "pageErrors": [],
+        "networkStatusCounts": {
+          "101": 1,
+          "200": 21
+        },
+        "httpFailures": [],
+        "requestFailures": [],
+        "scannerResponseCount": 1
+      },
+      {
+        "case": "scanner-candlestick-candle-01890--OR-selections-and-interval-chromium",
+        "consoleErrors": [],
+        "pageErrors": [],
+        "networkStatusCounts": {
+          "101": 2,
+          "200": 48
+        },
+        "httpFailures": [],
+        "requestFailures": [],
+        "scannerResponseCount": 6,
+        "cdp": {
+          "runtimeExceptions": [],
+          "consoleErrors": [],
+          "scannerResponses": [200, 200, 200, 200, 200, 200]
+        }
+      }
+    ]
+  },
+  "inputPayloadsUnchanged": true,
+  "sourceHashesAtReplay": {
+    "packages/scanner-core/src/candlestick-patterns.ts": "575da28c2816b223b4a328114fa37703492b88db2af928a7d60efa144084ba3f",
+    "services/scanner/src/candlestick-timeframes.ts": "ed7cde5f418aa5ae6e1b2db9bb6d6dcf96b73f9e11fb89c5009465953d6ab4cd",
+    "services/market-data/src/upstream/stocks.ts": "4f77fce1c520619d8308d52991f570e3e3597cf20669c0307908f9213e68185e"
+  },
+  "sourceHashesAtEvidence": {
+    "packages/scanner-core/src/candlestick-patterns.ts": "575da28c2816b223b4a328114fa37703492b88db2af928a7d60efa144084ba3f",
+    "packages/scanner-core/src/version.ts": "eb6a2c1dfa9589a55be3fe3b988f3d15f1c9e3c079916ee145fc9f4309d46404",
+    "services/scanner/src/rows.ts": "d2848587bd26de3ce318b27bf43a93b6c1356534d8345ac3457d5afe9bd9bd2f",
+    "services/market-data/src/upstream/stocks.ts": "4f77fce1c520619d8308d52991f570e3e3597cf20669c0307908f9213e68185e",
+    "services/market-data/src/repair-terminal-quotes.ts": "4415703197c3f222b6c73a3bc854e6b5dbf09732a0032ef10407bdcf203b6aed"
+  },
+  "localEvidenceHashes": {
+    ".cache/verification/candlestick-tv-fix/before.json": "4b1425c45c9a4df0eb9ae4e352e265b29a94e5bb63682b06e4ddd7c3c972416a",
+    ".cache/verification/candlestick-tv-fix/after-final-midpoint.json": "9185b925f7cf07c2a3faeb262b80d73c3d38032dcc8ef2ffa9c9a39beb62570b",
+    ".cache/verification/candlestick-tv-fix/parser-before.json": "3e563c96a5935fcdb2ae796e6f071b9ed35c1837b041455b67591279c3ddae81",
+    ".cache/verification/candlestick-tv-fix/parser-after-final-provider.json": "4b6cd01ab22f54b6f8b548156440ed97909066845c5bf493a881f81616575c1a",
+    ".cache/verification/candlestick-tv-fix/ui-trace-summary.json": "7e59cf3dd5eb8fc7b66751745a0ae90d8fcf27edffd003369ea0d82f75fa9020"
+  },
+  "serviceChecks": {
+    "scanner": {
+      "tests": 371,
+      "passed": 370,
+      "failed": 0,
+      "skipped": 1,
+      "skipReason": "Optional S/R volume-zone PostgreSQL URL absent; separate run pending."
+    },
+    "marketData": {
+      "tests": 390,
+      "passed": 389,
+      "failed": 0,
+      "skipped": 1,
+      "skipReason": "Real flock unavailable on macOS."
+    },
+    "terminalQuoteRepair": {
+      "tests": 11,
+      "passed": 11,
+      "failed": 0,
+      "postgresScope": "Conditional deletion and concurrent-row guards using isolated PostgreSQL tables; existing scanner tests separately cover trigger refresh."
+    },
+    "marketDataBuild": "passed"
+  }
+}

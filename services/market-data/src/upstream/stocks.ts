@@ -150,20 +150,49 @@ export const isYahooIntradayInterval = (interval: Interval): boolean =>
   YAHOO_INTRADAY_INTERVAL_MS[interval] !== undefined;
 
 /**
- * Yahoo appends one quote observation to active intraday responses. Its key is
- * `regularMarketTime` (the live trade clock), not a candle start, so persisting
- * repeated polls mints a new row every few seconds. Yahoo's live observation
- * is flat with exactly zero volume; that signature plus the exact metadata
- * clock is strong enough even when a market-close quote lands on a valid phase.
+ * Yahoo appends a flat zero-volume quote observation to intraday responses. Its
+ * key normally matches `regularMarketTime`; after close it can instead equal the
+ * regular-session end while the quote clock records a later closing trade. Use
+ * provider session boundaries, including history when the current period already
+ * describes tomorrow, because a regular candle starts before its session ends.
  */
 export const omitYahooIntradayLiveQuote = <T extends Candle>(
   candles: readonly T[],
   interval: Interval,
   regularMarketTime: unknown,
-): T[] =>
-  isYahooIntradayInterval(interval)
-    ? omitYahooTerminalLiveQuote(candles, regularMarketTime)
-    : [...candles];
+  regularTradingPeriods: unknown = [],
+): T[] => {
+  if (!isYahooIntradayInterval(interval)) return [...candles];
+
+  const canonical = omitYahooTerminalLiveQuote(candles, regularMarketTime);
+  const candidate = canonical[canonical.length - 1];
+  const liveQuoteTime = toEpochMs(regularMarketTime);
+  if (
+    canonical.length !== candles.length ||
+    candidate === undefined ||
+    liveQuoteTime === undefined ||
+    liveQuoteTime < candidate.time ||
+    !isFlatZeroVolumeCandle(candidate)
+  ) {
+    return canonical;
+  }
+
+  const periods: unknown[] = Array.isArray(regularTradingPeriods)
+    ? regularTradingPeriods.flat(2)
+    : [];
+  let isRegularSessionEnd = false;
+  for (const period of periods) {
+    if (!period || typeof period !== 'object') continue;
+    const start = toEpochMs('start' in period ? period.start : undefined);
+    const end = toEpochMs('end' in period ? period.end : undefined);
+    if (start === undefined || end === undefined || end <= start) continue;
+    // An adjoining session can legitimately start at the previous session's end.
+    if (candidate.time >= start && candidate.time < end) return canonical;
+    if (candidate.time === end) isRegularSessionEnd = true;
+  }
+
+  return isRegularSessionEnd ? canonical.slice(0, -1) : canonical;
+};
 
 /**
  * Drop a terminal row that is Yahoo's quote observation rather than a candle.
@@ -362,7 +391,7 @@ const newYorkDateTimeToEpoch = (
   return candidate;
 };
 
-interface AlpacaTradingSession {
+export interface AlpacaTradingSession {
   date: string;
   openTime: number;
   closeTime: number;
@@ -473,7 +502,7 @@ const getAlpacaHeaders = (): Record<string, string> | null => {
   };
 };
 
-const fetchAlpacaCalendar = async (
+export const fetchAlpacaCalendar = async (
   startTime: number,
   endTime: number,
   timeoutMs: number,
@@ -1030,7 +1059,10 @@ export const parseYahooCandles = (
         regularMarketTime,
         regularSessionStart,
       )
-    : omitYahooIntradayLiveQuote(candles, sourceInterval, regularMarketTime);
+    : omitYahooIntradayLiveQuote(candles, sourceInterval, regularMarketTime, [
+        regularPeriod,
+        metaRecord?.tradingPeriods,
+      ]);
 };
 
 export const aggregateCandles = (candles: readonly Candle[], intervalMs: number): Candle[] => {

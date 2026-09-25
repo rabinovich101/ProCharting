@@ -1,6 +1,7 @@
 import {
   scannerCompatibleAlgoVersions,
   SCANNER_ACCURATE_EXTREME_VERSIONS,
+  SCANNER_ACCURATE_CANDLESTICK_VERSIONS,
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
   SCANNER_DEFAULT_MULTI_TIMEFRAME_LEVEL_COLUMNS,
   SCANNER_EXTREME_COLUMNS,
@@ -398,10 +399,16 @@ export const loadScannerTechnicals = async (
     // so selecting `values` wholesale would move two orders of magnitude more data than the scan
     // can use. The key is a bound parameter, never interpolated.
     const params: unknown[] = [venue, interval, scannerCompatibleAlgoVersions(algoVersion)];
+    const candlestickGuard = requests.some((request) => request.key.startsWith('Candle.'))
+      ? `algo_version = any($${params.push(SCANNER_ACCURATE_CANDLESTICK_VERSIONS)}::text[])`
+      : null;
     const projections = requests.map((request, index) => {
       params.push(request.key);
       const source = request.previous ? 'previous_values' : 'values';
-      return `${source} ->> $${params.length} as "c${index}"`;
+      const value = `${source} ->> $${params.length}`;
+      return request.key.startsWith('Candle.')
+        ? `case when ${candlestickGuard} then ${value} end as "c${index}"`
+        : `${value} as "c${index}"`;
     });
     const result = await db.query(
       `select symbol, ${projections.join(', ')}

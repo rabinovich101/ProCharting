@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import {
@@ -12,9 +13,25 @@ import {
   type Candle,
   type ScannerCandlestickPattern,
 } from '../../../packages/scanner-core/src/index.ts';
+import {
+  isPineAtLeast,
+  isPineAtMost,
+  isPineEqual,
+  isPineGreater,
+  isPineLess,
+} from '../../../packages/scanner-core/src/pine-float-comparison.ts';
 import { computeSeriesMetrics } from '../src/metrics.ts';
 
 type Ohlc = readonly [open: number, high: number, low: number, close: number];
+
+const boundaryReference: {
+  rows: { symbol: string; ohlc: Ohlc; expected: Record<string, number> }[];
+} = JSON.parse(
+  readFileSync(
+    new URL('./fixtures/candlestick-tradingview-boundaries.json', import.meta.url),
+    'utf8',
+  ),
+);
 
 const series = (bars: readonly Ohlc[], baseline = 120): Candle[] =>
   [
@@ -280,6 +297,139 @@ test('Doji uses a 5% body limit and distinguishes dragonfly and gravestone', () 
     0,
   );
 });
+for (const { symbol, ohlc, expected } of boundaryReference.rows) {
+  test(`${symbol}: matches captured TradingView flags at decimal boundaries`, () => {
+    const values = scannerCandlestickPatternValues(series([ohlc]));
+    for (const [column, reference] of Object.entries(expected)) {
+      assert.equal(values[column], reference, column);
+    }
+  });
+}
+test('Pine comparisons round each operand rather than applying a distance tolerance', () => {
+  const sameRoundedValue = 1.0000000004;
+  assert.equal(isPineEqual(sameRoundedValue, 1), true);
+  assert.equal(isPineLess(sameRoundedValue, 1), false);
+  assert.equal(isPineGreater(sameRoundedValue, 1), false);
+  assert.equal(isPineAtMost(sameRoundedValue, 1), true);
+  assert.equal(isPineAtLeast(sameRoundedValue, 1), true);
+  assert.equal(isPineEqual(1.00000000049, 1.00000000051), false);
+  assert.equal(isPineLess(1.00000000049, 1.00000000051), true);
+  assert.equal(isPineGreater(-1.00000000049, -1.00000000051), true);
+  for (const compare of [isPineEqual, isPineLess, isPineGreater, isPineAtMost, isPineAtLeast]) {
+    assert.equal(compare(Number.NaN, 1), false);
+    assert.equal(compare(1, Number.NaN), false);
+  }
+});
+test('Pine comparisons preserve large representable values without scaling overflow', () => {
+  assert.equal(isPineEqual(Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER - 1), false);
+  assert.equal(isPineGreater(Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER - 1), true);
+  assert.equal(isPineLess(1e300, 1.000000000000001e300), true);
+});
+test('strict and inclusive shadow thresholds use rounded operands', () => {
+  for (const [difference, expected] of [
+    [0.4e-9, 0],
+    [0.6e-9, 1],
+  ] as const) {
+    const values = scannerCandlestickPatternValues(series([[3 + difference, 4, 0, 3.5]]));
+    assert.equal(values['Candle.LongShadow.Lower'], expected);
+    const spinning = scannerCandlestickPatternValues(
+      series([[1.36 - difference, 4, 0, 2.64 + difference]]),
+    );
+    assert.equal(spinning['Candle.SpinningTop.White'], 1 - expected);
+  }
+});
+test('Doji compares relative shadow percentages before rounding, including zero shadows', () => {
+  const closeToRatioBoundary = series([[1_000, 2_999.999999996, 0, 1_000]]);
+  assert.equal(scannerCandlestickPatternValues(closeToRatioBoundary)['Candle.Doji'], 0);
+  const smallBalancedShadows = series([[1e-9, 2.9999e-9, 0, 1e-9]]);
+  assert.equal(scannerCandlestickPatternValues(smallBalancedShadows)['Candle.Doji'], 1);
+  assert.equal(
+    scannerCandlestickPatternValues(series([[100, 101, 100, 100]]))['Candle.Doji.Gravestone'],
+    1,
+  );
+  assert.equal(scannerCandlestickPatternValues(series([[100, 100, 100, 100]]))['Candle.Doji'], 0);
+});
+test('historical gap and containment predicates share Pine precision semantics', () => {
+  for (const [difference, expected] of [
+    [0.4e-9, 0],
+    [0.6e-9, 1],
+  ] as const) {
+    const narrowGap = window.map((candle) => ({ ...candle }));
+    narrowGap.at(-1)!.high = narrowGap.at(-2)!.low - difference;
+    assert.equal(
+      scannerCandlestickPatternValues(narrowGap)['Candle.FallingWindow.Bearish'],
+      expected,
+    );
+    const nearContained = harami.map((candle) => ({ ...candle }));
+    nearContained.at(-1)!.high = nearContained.at(-2)!.open + difference;
+    assert.equal(
+      scannerCandlestickPatternValues(nearContained)['Candle.Harami.Bullish'],
+      1 - expected,
+    );
+  }
+});
+test('strict midpoint comparisons retain the official body-middle arithmetic order', () => {
+  const bodyLow = 10_000.000000013;
+  const bodyHigh = 30_000.000000051998;
+  const midpoint = (bodyHigh - bodyLow) / 2 + bodyLow;
+  const candles = series(
+    [
+      [bodyHigh, bodyHigh + 1, bodyLow - 1, bodyLow],
+      [9_999, midpoint + 1, 9_998, midpoint],
+    ],
+    50_000,
+  );
+  const column = scannerCandlestickPatternColumn('piercingBullish');
+  assert.equal(scannerCandlestickPatternValues(candles)[column], 0);
+  candles.at(-1)!.close = midpoint + 1e-9;
+  assert.equal(scannerCandlestickPatternValues(candles)[column], 1);
+});
+test('body averages retain full precision until the long-body comparison', () => {
+  const candles = Array.from(
+    { length: 61 },
+    (_, index): Candle => ({
+      time: index * 86_400_000,
+      open: 0,
+      high: index === 60 ? 1.6e-9 : 1.49e-9,
+      low: 0,
+      close: index === 60 ? 1.6e-9 : 1.49e-9,
+      volume: 1,
+    }),
+  );
+  // EMA14 is 1.504666...e-9: both operands round to 2e-9, so the body is not long.
+  assert.equal(scannerCandlestickPatternValues(candles)['Candle.Marubozu.White'], 0);
+  const smallerBodies = candles.map((candle, index) =>
+    index === 60 ? candle : { ...candle, high: 1.01e-9, close: 1.01e-9 },
+  );
+  assert.equal(scannerCandlestickPatternValues(smallerBodies)['Candle.Marubozu.White'], 1);
+});
+test('trend averages retain full precision until the current-price comparison', () => {
+  const candles = Array.from(
+    { length: 60 },
+    (_, index): Candle => ({
+      time: index * 86_400_000,
+      open: -2e-9,
+      high: 1.499e-9,
+      low: -3e-9,
+      close: 1.499e-9,
+      volume: 1,
+    }),
+  );
+  candles.push({
+    time: 60 * 86_400_000,
+    open: 0.6e-9,
+    high: 1.6e-9,
+    low: -1.4e-9,
+    close: 1.6e-9,
+    volume: 1,
+  });
+  // SMA50 is 1.50102e-9, equal to the 1.6e-9 close after comparison rounding.
+  assert.equal(scannerCandlestickPatternValues(candles)['Candle.HangingMan'], 0);
+  const lowerCloses = candles.map((candle, index) =>
+    index === 60 ? candle : { ...candle, high: 1.49e-9, close: 1.49e-9 },
+  );
+  assert.equal(scannerCandlestickPatternValues(lowerCloses)['Candle.HangingMan'], 1);
+});
 
 test('snapshot metrics evaluate the current candle without duplicating unused previous flags', () => {
   const last = hammer.at(-1)!;
@@ -296,6 +446,6 @@ test('snapshot metrics evaluate the current candle without duplicating unused pr
 });
 
 test('additive algorithm version schedules a rebuild while retaining older compatible rows', () => {
-  assert.equal(SCANNER_ALGO_VERSION, 'scanner-v10');
-  assert.ok(scannerCompatibleAlgoVersions(SCANNER_ALGO_VERSION).includes('scanner-v9'));
+  assert.equal(SCANNER_ALGO_VERSION, 'scanner-v11');
+  assert.ok(scannerCompatibleAlgoVersions(SCANNER_ALGO_VERSION).includes('scanner-v10'));
 });

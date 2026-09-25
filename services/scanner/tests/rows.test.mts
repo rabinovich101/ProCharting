@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { scannerIndicatorColumn } from '../../../packages/scanner-core/src/index.ts';
 import {
   SCANNER_ACCURATE_EXTREME_VERSIONS,
+  SCANNER_ACCURATE_CANDLESTICK_VERSIONS,
   SCANNER_ALGO_VERSION,
   scannerCompatibleAlgoVersions,
 } from '../../../packages/scanner-core/src/index.ts';
@@ -111,6 +112,7 @@ test('session-derived candle fields read separate keys from the hourly snapshot'
     ['1h'],
   );
   assert.deepEqual(db.calls[0].params.slice(3), [
+    SCANNER_ACCURATE_CANDLESTICK_VERSIONS,
     'Candle.Doji|120', 'Candle.Ready|120', 'Candle.Doji|240', 'Candle.Ready|240',
   ]);
   assert.deepEqual(result.bySymbol.AAPL, {

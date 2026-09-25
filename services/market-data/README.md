@@ -317,6 +317,39 @@ then explicitly retry or accept each reported empty/failed period. Empty and
 failed runs exit nonzero and remain pending; a byte-identical provider candle
 still counts as a successful repair and is marked complete.
 
+### Repair session-end quote observations
+
+After deploying the provider fix, `repair-terminal-quotes` removes stored flat,
+zero-volume Yahoo/legacy observations exactly at an authoritative Alpaca regular-session
+close. It checks only `stocks` rows at `1m`, `5m`, `15m`, `30m`, and `1h` for symbols
+whose directory exchange is NASDAQ, NYSE, AMEX, ARCA, NYSEARCA, BATS, or CBOE.
+Session-open and in-session rows, other providers, and unverified exchanges are preserved.
+The calendar accounts for early closes and DST; a missing session is not deletion proof.
+
+`DATABASE_URL` and the existing Alpaca credential pair are required. Run a dry-run first;
+`--symbols` is optional. Every audit path must be new:
+
+```sh
+pnpm --filter @procharting/market-data repair-terminal-quotes \
+  --symbols=AAPL --audit-file=/durable/repairs/terminal-preview.jsonl
+pnpm --filter @procharting/market-data repair-terminal-quotes \
+  --symbols=AAPL --apply --audit-file=/durable/repairs/terminal-applied.jsonl
+```
+
+In the runtime container, use `node dist/services/market-data/src/repair-terminal-quotes.js`
+with the same arguments and an audit path on a durable mounted directory. The JSONL file
+backs up every planned original tuple, provider, exact ingestion timestamp, and calendar
+proof. It is created exclusively with mode `0600` and flushed before each delete batch;
+keep it after the repair. Deletes compare the original tuple and ingestion timestamp so
+concurrent replacements survive. Batches contain at most 200 rows, and normal delete
+triggers update source revisions and queue scanner refreshes.
+
+Without `--apply`, the command only reads and reports. Apply requires `--audit-file`.
+The final record reports checked, planned, applied, and conflict counts. Configuration,
+calendar, audit, or database errors exit nonzero, as do concurrent-write conflicts.
+Completed batches remain committed if a later batch fails; rerun with a new audit path
+to inspect remaining rows. Repeating the repair does not delete already-removed rows.
+
 ## Run locally
 
 Prereqs: the Supabase stack is installed and running

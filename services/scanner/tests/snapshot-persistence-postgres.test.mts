@@ -4,6 +4,7 @@ import pg from 'pg';
 
 import { SCANNER_ALGO_VERSION } from '../../../packages/scanner-core/src/index.ts';
 import { upsertSnapshotRows, type SnapshotRow } from '../src/db.ts';
+import { loadScannerTechnicals } from '../src/rows.ts';
 
 const databaseUrl = process.env.SCANNER_SNAPSHOT_TEST_DATABASE_URL;
 
@@ -96,6 +97,31 @@ test(
         1,
         'mixed batches insert new symbols without rewriting unchanged ones',
       );
+      snapshot = {
+        ...snapshot,
+        algoVersion: 'scanner-v10',
+        values: { RSI: 55, 'Candle.Doji': 1, 'Candle.Ready': 1 },
+      };
+      await upsertSnapshotRows(db, [snapshot]);
+      const columns = ['RSI', 'Candle.Doji', 'Candle.Ready'];
+      const oldPatterns = await loadScannerTechnicals(db, 'stocks', columns, SCANNER_ALGO_VERSION, [
+        '1d',
+      ]);
+      assert.deepEqual(oldPatterns.bySymbol.META, { RSI: 55 });
+      assert.ok(oldPatterns.symbolsByInterval.get('1d')?.has('META'));
+      await upsertSnapshotRows(db, [{ ...snapshot, algoVersion: SCANNER_ALGO_VERSION }]);
+      const correctedPatterns = await loadScannerTechnicals(
+        db,
+        'stocks',
+        columns,
+        SCANNER_ALGO_VERSION,
+        ['1d'],
+      );
+      assert.deepEqual(correctedPatterns.bySymbol.META, {
+        RSI: 55,
+        'Candle.Doji': 1,
+        'Candle.Ready': 1,
+      });
     } finally {
       await db.query('rollback').catch(() => {});
       await db.end();

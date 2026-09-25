@@ -1,3 +1,27 @@
+# Fix candlestick parity gaps — 2026-09-25
+
+## Main checklist
+
+- [x] Implement Pine comparison precision with equality-boundary regressions.
+- [x] Correct Yahoo terminal quote recognition while preserving real candles.
+- [ ] Repair affected persisted data safely and refresh scanner snapshots.
+- [ ] Repeat saved-data and fresh TradingView comparisons.
+- [x] Run focused service checks plus Playwright and DevTools verification.
+- [ ] Review changes, update architecture/feature map and comparison evidence, clean artifacts.
+- [ ] Commit, push, check conflicts and CI, merge, verify rollout, and clean the branch.
+
+## Agent checklists
+
+- [x] Precision agent: implement and test Pine comparison semantics.
+- [x] Provider agent: implement and test terminal quote cleanup.
+- [ ] Verification agent: independently compare all affected live/saved results and exercise the UI.
+
+## Review
+
+Pine comparison precision and midpoint arithmetic now match the captured TradingView reference. Yahoo parsing recognizes provider-declared session-close quote observations. A dry-run-first, calendar-backed repair CLI durably audits exact original rows before conditional deletion. Scanner v11 rebuilds patterns and withholds pre-fix pattern fields during rollout. Saved precision comparison: 0/36,365 mismatches; daily: 0/8,800. Saved intraday markers require the pending persisted-data repair. Scanner tests: all 371 passed (370 in the full suite plus the optional PostgreSQL case separately); market-data: 389 passed, one macOS flock skip. Playwright: 2 passed; DevTools recorded no console/runtime/request failures with mocked rows. Market-data build and scanner/app typechecks passed. Live deployment, repair, and repeat comparison remain pending; see docs/verification/candlestick-tradingview-fix.md.
+
+---
+
 # Candlestick results against TradingView — 2026-09-25
 
 ## Audit checklist

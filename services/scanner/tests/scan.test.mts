@@ -3,6 +3,7 @@ import { beforeEach, test } from 'node:test';
 
 import {
   DEFAULT_SCANNER_FILTERS,
+  SCANNER_ACCURATE_CANDLESTICK_VERSIONS,
   SCANNER_ALGO_VERSION,
   scannerTrendlineOptionsSuffix,
   scannerCandlestickPatternColumn,
@@ -128,13 +129,18 @@ const baseRow = (symbol: string, overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+/** Version guards add non-key parameters, so projection bindings determine the columns. */
+const parseTechnicalProjectionKeys = (sql: string, params: readonly unknown[]): string[] =>
+  [...sql.matchAll(/(?:previous_values|values) ->> \$(\d+)/g)].map(([, parameter]) =>
+    String(params[Number(parameter) - 1]),
+  );
+
 const fakeDb = (state: FakeState) =>
   ({
     query: async (text: string, params: unknown[] = []) => {
       if (text.includes('from public.scanner_metrics') && text.includes(' as "c0"')) {
         state.technicalReads.push([text, params]);
-        // The projection binds one key per column as $4, $5, ... and aliases them c0, c1, ...
-        const keys = params.slice(3).map(String);
+        const keys = parseTechnicalProjectionKeys(text, params);
         const interval = String(params[1]);
         // Postgres hands back one row per snapshot row, values or not, so the row set is what the
         // interval holds rather than what happens to carry a value. The daily set is the base set;
@@ -700,8 +706,7 @@ const withTechnicals = (
     query: async (text: string, params: unknown[] = []) => {
       if (text.includes('from public.scanner_metrics') && text.includes(' as "c0"')) {
         base.technicalReads.push([text, params]);
-        // Params are [venue, interval, algoVersion, ...projected keys], mirroring `loadScannerTechnicals`.
-        const keys = params.slice(3) as string[];
+        const keys = parseTechnicalProjectionKeys(text, params);
         return {
           rows: Object.entries(bySymbol).map(([symbol, values]) => {
             const row: Record<string, unknown> = { symbol };
@@ -1401,7 +1406,12 @@ test('candlestick selections read all requested snapshot keys before filtering a
   }), { ...OPTIONS, strict: true });
   assert.equal(result.total, 2);
   assert.equal(result.rows.length, 1);
-  assert.deepEqual(state.technicalReads[0][1].slice(3), [ready, doji, hammer]);
+  assert.deepEqual(state.technicalReads[0][1].slice(3), [
+    SCANNER_ACCURATE_CANDLESTICK_VERSIONS,
+    ready,
+    doji,
+    hammer,
+  ]);
   assert.ok(!result.warnings.some((warning) => warning.includes('Candlestick')));
 });
 

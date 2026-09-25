@@ -1,0 +1,164 @@
+{
+  "capturedAt": "2026-09-25T09:13:30.099498+00:00",
+  "source": "https://scanner.tradingview.com/america/scan",
+  "pineVersion": "37.0",
+  "pineSourceSha256": "e851e8e852c00cecaeacf638644a349582cf646fdbd49d1eafbc97496241ca5c",
+  "rows": [
+    {
+      "symbol": "NASDAQ:LLYVA",
+      "ohlc": [95.79, 96.55, 93.51, 96.425],
+      "expected": {
+        "Candle.Doji": 0,
+        "Candle.Doji.Dragonfly": 0,
+        "Candle.Doji.Gravestone": 0,
+        "Candle.LongShadow.Lower": 0,
+        "Candle.LongShadow.Upper": 0,
+        "Candle.SpinningTop.Black": 0,
+        "Candle.SpinningTop.White": 0
+      }
+    },
+    {
+      "symbol": "NYSE:AEXA",
+      "ohlc": [11.2, 11.35, 11.15, 11.19],
+      "expected": {
+        "Candle.Doji": 0,
+        "Candle.Doji.Dragonfly": 0,
+        "Candle.Doji.Gravestone": 0,
+        "Candle.LongShadow.Lower": 0,
+        "Candle.LongShadow.Upper": 0,
+        "Candle.SpinningTop.Black": 0,
+        "Candle.SpinningTop.White": 0
+      }
+    },
+    {
+      "symbol": "NYSE:LXFR",
+      "ohlc": [17.25, 17.27, 17.24, 17.25],
+      "expected": {
+        "Candle.Doji": 0,
+        "Candle.Doji.Dragonfly": 0,
+        "Candle.Doji.Gravestone": 0,
+        "Candle.LongShadow.Lower": 0,
+        "Candle.LongShadow.Upper": 0,
+        "Candle.SpinningTop.Black": 0,
+        "Candle.SpinningTop.White": 0
+      }
+    },
+    {
+      "symbol": "NASDAQ:MVBF",
+      "ohlc": [29.77, 30.155, 29.555, 29.8],
+      "expected": {
+        "Candle.Doji": 1,
+        "Candle.Doji.Dragonfly": 0,
+        "Candle.Doji.Gravestone": 0,
+        "Candle.LongShadow.Lower": 0,
+        "Candle.LongShadow.Upper": 0,
+        "Candle.SpinningTop.Black": 0,
+        "Candle.SpinningTop.White": 0
+      }
+    },
+    {
+      "symbol": "NASDAQ:EFSI",
+      "ohlc": [45.38, 46, 45.36, 45.4],
+      "expected": {
+        "Candle.Doji": 0,
+        "Candle.Doji.Dragonfly": 0,
+        "Candle.Doji.Gravestone": 1,
+        "Candle.LongShadow.Lower": 0,
+        "Candle.LongShadow.Upper": 1,
+        "Candle.SpinningTop.Black": 0,
+        "Candle.SpinningTop.White": 0
+      }
+    },
+    {
+      "symbol": "NASDAQ:AREC",
+      "ohlc": [1.87, 1.89, 1.81, 1.88],
+      "expected": {
+        "Candle.Doji": 0,
+        "Candle.Doji.Dragonfly": 0,
+        "Candle.Doji.Gravestone": 0,
+        "Candle.LongShadow.Lower": 0,
+        "Candle.LongShadow.Upper": 0,
+        "Candle.SpinningTop.Black": 0,
+        "Candle.SpinningTop.White": 0
+      }
+    },
+    {
+      "symbol": "NYSE:FC",
+      "ohlc": [17.29, 17.4, 16.88, 17.27],
+      "expected": {
+        "Candle.Doji": 0,
+        "Candle.Doji.Dragonfly": 0,
+        "Candle.Doji.Gravestone": 0,
+        "Candle.LongShadow.Lower": 0,
+        "Candle.LongShadow.Upper": 0,
+        "Candle.SpinningTop.Black": 0,
+        "Candle.SpinningTop.White": 0
+      }
+    },
+    {
+      "symbol": "NASDAQ:PLYX",
+      "ohlc": [2.12, 2.15, 2.03, 2.14],
+      "expected": {
+        "Candle.Doji": 0,
+        "Candle.Doji.Dragonfly": 0,
+        "Candle.Doji.Gravestone": 0,
+        "Candle.LongShadow.Lower": 0,
+        "Candle.LongShadow.Upper": 0,
+        "Candle.SpinningTop.Black": 0,
+        "Candle.SpinningTop.White": 0
+      }
+    },
+    {
+      "symbol": "NASDAQ:PETS",
+      "ohlc": [1.55, 1.57, 1.55, 1.555],
+      "expected": {
+        "Candle.Doji": 0,
+        "Candle.Doji.Dragonfly": 0,
+        "Candle.Doji.Gravestone": 0,
+        "Candle.LongShadow.Lower": 0,
+        "Candle.LongShadow.Upper": 0,
+        "Candle.SpinningTop.Black": 0,
+        "Candle.SpinningTop.White": 0
+      }
+    },
+    {
+      "symbol": "NASDAQ:RNAZ",
+      "ohlc": [1.62, 1.74, 1.62, 1.65],
+      "expected": {
+        "Candle.Doji": 0,
+        "Candle.Doji.Dragonfly": 0,
+        "Candle.Doji.Gravestone": 0,
+        "Candle.LongShadow.Lower": 0,
+        "Candle.LongShadow.Upper": 0,
+        "Candle.SpinningTop.Black": 0,
+        "Candle.SpinningTop.White": 0
+      }
+    },
+    {
+      "symbol": "NYSE:PRT",
+      "ohlc": [2.01, 2.04, 2, 2.01],
+      "expected": {
+        "Candle.Doji": 0,
+        "Candle.Doji.Dragonfly": 0,
+        "Candle.Doji.Gravestone": 0,
+        "Candle.LongShadow.Lower": 0,
+        "Candle.LongShadow.Upper": 0,
+        "Candle.SpinningTop.Black": 0,
+        "Candle.SpinningTop.White": 0
+      }
+    },
+    {
+      "symbol": "NASDAQ:XPON",
+      "ohlc": [4.78, 4.86, 4.66, 4.77],
+      "expected": {
+        "Candle.Doji": 1,
+        "Candle.Doji.Dragonfly": 0,
+        "Candle.Doji.Gravestone": 0,
+        "Candle.LongShadow.Lower": 0,
+        "Candle.LongShadow.Upper": 0,
+        "Candle.SpinningTop.Black": 0,
+        "Candle.SpinningTop.White": 0
+      }
+    }
+  ]
+}

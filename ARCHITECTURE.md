@@ -11,13 +11,24 @@ is separate and unpublished; provider prices and session boundaries can also cha
 signals, so the implementation does not assert identical live screener results.
 
 The [September 25 live comparison](docs/verification/candlestick-tradingview-audit.md)
-found two concrete parity gaps: recognition compares raw JavaScript doubles
-instead of Pine's nine-decimal comparison operands, and Yahoo's terminal
-zero-volume quote can survive cleanup when its timestamp differs by one second
-from `regularMarketTime`. The persisted intraday tail then makes that marker
-the detector's current candle. Session-derived 2-hour/4-hour grouping excludes
-the marker. These are documented findings; this audit did not change runtime
-behavior or repair existing snapshots.
+identified comparison precision and terminal-quote gaps. The detector now rounds
+comparison operands to nine decimal places, preserving full-precision arithmetic
+and Pine's midpoint and relative-shadow formulas. Yahoo parsing also removes a
+terminal flat, zero-volume observation at a provider-declared regular-session end
+when the quote clock has advanced beyond that boundary. Historical
+`tradingPeriods` supplies the ended session when `currentTradingPeriod` already
+describes the next day. The added session-boundary rule retains in-session rows;
+the existing exact quote-clock check remains separate.
+
+`services/market-data/src/repair-terminal-quotes.ts` repairs persisted observations
+separately. It defaults to a dry run, restricts candidates to Yahoo/legacy native
+intraday rows for confirmed US stock exchanges, and requires an exact Alpaca
+calendar close outside all regular sessions. Applying requires a new audit file;
+the complete source tuple and microsecond ingestion timestamp are flushed before
+each conditional deletion. Concurrent rewrites are preserved, and existing
+candle-deletion triggers advance source revisions and queue snapshot refreshes.
+The [fix verification](docs/verification/candlestick-tradingview-fix.md) separates
+saved-payload replay from deployment, persisted-data repair, and live comparison.
 
 The scanner filter stores `field: candlestickPattern`, `operator: is`, an empty
 scalar `value`, a validated `patterns` array, and a timeframe. Selections use OR
@@ -28,8 +39,9 @@ requests, and deduplicates checklist filters by timeframe. Candlestick columns h
 their own bounded collector, outside the 16-column numeric-indicator budget.
 
 The snapshot worker computes all patterns once per maintained series and writes
-`Candle.*` values plus a `Candle.Ready` marker. `scanner-v10` triggers an additive
-refresh while compatible older snapshots remain usable for existing filters.
+`Candle.*` values plus a `Candle.Ready` marker. `scanner-v11` refreshes corrected
+pattern results. Readers withhold `Candle.*` fields from earlier algorithm
+versions until rebuilt; compatible older snapshots remain usable for other filters.
 The scan service loads only selected pattern keys and their readiness marker,
 filters the whole candidate universe before pagination, and discloses unavailable
 snapshots; strict scans refuse incomplete results. Short history omits patterns
