@@ -56,7 +56,7 @@
         <span class="spec-tag">page behind blurs 6px + desaturates; veil is 62% surface-0; card floats on shadow-modal</span>
       </div>
     </div>
-    <p class="spec-note">The page behind stays mounted (blurred, <code>inert</code>, <code>aria-hidden</code>) so the visitor can see what they are signing up for. Card is 380px max, centred, 24px padding, 14px stack gap. Primary is <strong>Log in</strong> (returning users are the common case on a gate); <strong>Sign up</strong> is the ghost sibling. Nothing renders at all until the Supabase session has resolved — a signed-in reload must never flash the wall. In the app both <code>/scanner</code> and <code>/backtester</code> mount the <strong>light</strong> theme of this card to match their chrome — use the toggle above to check it.</p>
+    <p class="spec-note">The page behind stays mounted (blurred, <code>inert</code>, <code>aria-hidden</code>) so the visitor can see what they are signing up for. Card is 380px max, centred, 24px padding, 14px stack gap. Primary is <strong>Log in</strong> (returning users are the common case on a gate); <strong>Sign up</strong> is the ghost sibling. Nothing renders at all until the Supabase session has resolved — a signed-in reload must never flash the wall. In the app the card takes the gated page's theme: <code>/scanner</code> follows the chart's theme and <code>/backtester</code> mounts the <strong>light</strong> one — use the toggle above to check both.</p>
   </section>
 
 <script src="../preview.js"></script>

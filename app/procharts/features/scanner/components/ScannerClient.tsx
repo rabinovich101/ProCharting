@@ -127,6 +127,8 @@ import {
 } from '@/lib/scanner';
 import { AuthGate } from '@/features/auth/components/AuthGate';
 import { useSupabaseAuthUser } from '@/features/auth/lib/useSupabaseAuthUser';
+import { useChartTheme } from '@/features/chart/lib/use-chart-theme';
+import type { ThemeName } from '@/features/chart/types/rendering';
 import { readChartAutomaticTrendLineOptions } from '@/lib/chart-auto-trend-line-settings';
 import { readChartVolumeZoneOptions } from '@/lib/chart-sr-volume-settings';
 import {
@@ -280,7 +282,7 @@ const repairProScriptSignalFilters = (
   return changed ? normalizeScannerSort({ ...state, fieldFilters: next }) : state;
 };
 
-function ScannerWorkspace() {
+function ScannerWorkspace({ theme }: { theme: ThemeName }) {
   /**
    * `AuthGate` already drives a session subscription through this hook, and the
    * Supabase browser client is a per-tab singleton — a second
@@ -1880,7 +1882,7 @@ function ScannerWorkspace() {
         (isScannerRangeOperator(editingOperator) && parseScannerNumber(editingValueTo) === null)),
   );
   return (
-    <main className={styles.shell}>
+    <main className={`chart-terminal ${styles.shell}`} data-theme={theme}>
       <ScannerHeader />
 
       <section className={styles.workspace} aria-labelledby="scanner-title">
@@ -3260,11 +3262,13 @@ function ScannerWorkspace() {
 /**
  * The screener sits outside the free tier — a signed-out visitor gets the daily
  * chart and drawing tools on `/`, and this page behind an account wall.
+ * Both render in the chart's own theme, so leaving the chart never changes polarity.
  */
 export function ScannerClient() {
+  const theme = useChartTheme();
   return (
-    <AuthGate feature="the Screener">
-      <ScannerWorkspace />
+    <AuthGate feature="the Screener" theme={theme}>
+      <ScannerWorkspace theme={theme} />
     </AuthGate>
   );
 }

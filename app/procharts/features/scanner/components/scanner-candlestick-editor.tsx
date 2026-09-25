@@ -11,6 +11,7 @@ import {
   type ScannerFieldFilter,
   type ScannerIndicatorTimeframe,
 } from '@/lib/scanner';
+import { PALETTES } from '@/features/chart/lib/palettes';
 import { INDICATOR_TIMEFRAME_LABELS, INDICATOR_TIMEFRAME_SUMMARIES } from '../lib/scanner-config';
 import styles from '../scanner.module.css';
 
@@ -135,8 +136,13 @@ function CandlestickPatternGlyph({ pattern }: { pattern: PatternDefinition }) {
     <svg viewBox="0 0 20 20" aria-hidden="true" className={styles.candlestickGlyph}>
       {candles.map(([open, close, high, low], index) => {
         const position = 1 + spacing * (index + 0.5);
+        // The chart's own candle pair, identical in both themes.
         const color =
-          open === close ? 'var(--muted)' : close < open ? 'var(--green)' : 'var(--red)';
+          open === close
+            ? 'var(--text-muted)'
+            : close < open
+              ? PALETTES.light.green
+              : PALETTES.light.red;
         return (
           <g key={index} fill={color} stroke={color}>
             <path d={`M${position} ${high + 1}V${low + 1}`} strokeWidth="0.8" />

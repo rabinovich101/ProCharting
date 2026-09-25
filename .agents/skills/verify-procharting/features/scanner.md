@@ -64,7 +64,7 @@ switch to weekly, save/reload the selected patterns and interval, then clear all
 the 390px viewport and independent daily/weekly chips. The browser test attaches CDP
 Runtime exceptions, console errors and scanner Network response statuses, and captures
 the app checklist. The design gallery `scanner-candlestick-patterns.html` supplies dark
-and light token states; the app scanner currently keeps its documented light palette.
+and light token states; the app scanner renders them in the chart's theme (see Theme below).
 
 ### Pattern calculations and repaired source data
 
@@ -104,6 +104,21 @@ the filtered response. Preserve the original incomplete response as unknown.
 See [the saved comparison and fix proof](../../../../docs/verification/candlestick-tradingview-fix.md).
 Keep any diagnostic removal of a captured marker explicitly separate from live
 results; never alter live bars in the verification script to force a match.
+
+## Theme
+
+`scanner-theme`: `/scanner` opens in the theme the chart at `/` opens in, read from the
+`procharting.chartPresentation:v1` cache the chart writes when its layout is saved.
+A theme toggled on the chart but not saved is not persisted, so neither page reopens in it.
+
+- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner.spec.ts -g "chart theme" --trace on`.
+  It seeds a dark presentation, requires `main[data-theme="dark"]` on `rgb(31, 22, 51)` with a lime
+  Save button, scrolls the document to prove the topbar stays sticky, then writes a light
+  presentation from a second tab and requires the open page to repaint white.
+- **User flow:** on `/`, open Settings → Canvas → Dark, Save the layout, choose `Screeners`, and
+  require the dark scanner. Check the signed-out gate (`Sign in to use the Screener`) in the same
+  theme and `/backtester` still light.
+- The light theme keeps `main` at `rgb(255, 255, 255)`, which the older light-theme cases assert.
 
 ## Gotchas
 

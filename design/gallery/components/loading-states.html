@@ -338,7 +338,8 @@
       </div>
     </div>
     <p class="spec-note"><code>/scanner</code> and <code>/backtester</code> are not shaped like the chart — a
-      taller bar, a filter rail, a results table — and they render in the light polarity. The guard therefore
+      taller bar, a filter rail, a results table — and they set their own polarity: the screener follows the
+      chart's theme, the backtester renders light. The guard therefore
       reads the pathname and picks the frame that matches the destination: painting the terminal's frame in
       front of the screener would swap one shape for a different one a second later, which is a worse lie than
       the blank it replaced.</p>

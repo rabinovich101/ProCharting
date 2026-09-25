@@ -1,27 +1,19 @@
 .shell {
-  --bg: #ffffff;
-  --surface: #ffffff;
-  --surface-soft: #f7f8fa;
-  --line: #e1e3e8;
-  --line-soft: #eceef1;
-  --text: #131722;
-  --muted: #6a6d78;
-  --blue: #2962ff;
-  --blue-soft: #eaf0ff;
-  --blue-ring: rgba(41, 98, 255, 0.16);
-  --green: #089981;
-  --red: #f23645;
-  --amber: #b45309;
-  /* This page still carries its own light palette (DESIGN.md: "/backtester today,
-     /scanner next"), so the two skeleton roles are re-pointed here instead of the
-     shared recipe being forked. Same rule as the terminal: the sheen is one rung
-     along from the base. */
-  --skeleton-base: var(--line-soft);
-  --skeleton-sheen: var(--line);
-  background: var(--bg);
-  color: var(--text);
+  /* The root also carries .chart-terminal for the chart's tokens and theme. That class
+     is the chart's fixed canvas (a flex column, clipped, exactly the viewport on mobile);
+     this page scrolls the document and keeps its topbar sticky, so the canvas layout is
+     undone here. */
+  background: var(--surface-1);
+  color: var(--text-strong);
+  color-scheme: dark;
+  display: block;
   font-family: var(--font-ui);
+  height: auto;
   min-height: 100vh;
+  overflow: visible;
+}
+.shell[data-theme='light'] {
+  color-scheme: light;
 }
 
 .shell,
@@ -31,8 +23,9 @@
 
 .topbar {
   align-items: center;
-  background: rgba(255, 255, 255, 0.96);
-  border-bottom: 1px solid var(--line-soft);
+  background: color-mix(in srgb, var(--surface-1) 96%, #000000);
+  border-bottom: 1px solid var(--border-subtle);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--accent) 12%, transparent);
   display: flex;
   height: 64px;
   justify-content: space-between;
@@ -63,14 +56,14 @@
   line-height: 1.05;
 }
 .brandLockup div span {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--type-micro-cap-size);
 }
 
 .backLink {
   align-items: center;
   border-radius: 6px;
-  color: var(--muted);
+  color: var(--text-muted);
   display: inline-flex;
   font-size: var(--type-control-size);
   gap: 6px;
@@ -78,8 +71,8 @@
   text-decoration: none;
 }
 .backLink:hover {
-  background: var(--surface-soft);
-  color: var(--text);
+  background: var(--surface-2);
+  color: var(--text-strong);
 }
 
 .workspace {
@@ -106,7 +99,7 @@
   align-items: center;
   background: transparent;
   border: 0;
-  color: var(--text);
+  color: var(--text-strong);
   display: inline-flex;
   font: inherit;
   font-size: var(--type-body-dense-size);
@@ -122,19 +115,19 @@
 }
 .syncState {
   align-items: center;
-  color: var(--muted);
+  color: var(--text-muted);
   display: flex;
   font-size: var(--type-label-dense-size);
   gap: 6px;
 }
 .syncState > span {
-  background: #b2b5be;
+  background: var(--text-muted);
   border-radius: 50%;
   height: 6px;
   width: 6px;
 }
 .syncState[data-synced='true'] > span {
-  background: var(--green);
+  background: var(--positive-dense);
 }
 
 .refreshButton,
@@ -144,10 +137,10 @@
 .resultsFooter button,
 .tableState button {
   align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
   border-radius: 6px;
-  color: var(--text);
+  color: var(--text-strong);
   cursor: pointer;
   display: inline-flex;
   font: inherit;
@@ -162,12 +155,12 @@
 .iconButton:hover,
 .resultsFooter button:hover:not(:disabled),
 .tableState button:hover {
-  background: var(--surface-soft);
+  background: var(--surface-2);
 }
 
 .controlDeck {
-  border-bottom: 1px solid var(--line);
-  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--border-subtle);
   margin: 0 -20px;
   padding: 0 20px;
   position: relative;
@@ -186,10 +179,10 @@
 }
 .assetChip {
   align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
   border-radius: 6px;
-  color: var(--muted);
+  color: var(--text-muted);
   cursor: pointer;
   display: inline-flex;
   flex: 0 0 auto;
@@ -200,13 +193,13 @@
   padding: 0 10px;
 }
 .assetChip:hover {
-  background: var(--surface-soft);
-  color: var(--text);
+  background: var(--surface-2);
+  color: var(--text-strong);
 }
 .assetChip[data-checked='true'] {
-  background: var(--blue-soft);
-  border-color: #b9c9ff;
-  color: #1848cc;
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--text-strong);
   font-weight: var(--type-body-dense-strong-weight);
 }
 
@@ -229,10 +222,10 @@
 }
 .searchField {
   align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--surface-0);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
-  color: var(--muted);
+  color: var(--text-muted);
   display: flex;
   flex: 0 0 194px;
   gap: 7px;
@@ -247,7 +240,7 @@
 .presetRow select {
   background: transparent;
   border: 0;
-  color: var(--text);
+  color: var(--text-strong);
   font: inherit;
   min-width: 0;
   outline: 0;
@@ -262,14 +255,14 @@
 .editorField:focus-within,
 .presetRow input:focus,
 .presetRow select:focus {
-  border-color: var(--blue);
-  box-shadow: 0 0 0 2px rgba(41, 98, 255, 0.1);
+  border-color: var(--accent);
+  box-shadow: var(--glow-accent);
 }
 
 .activeFilter {
   align-items: stretch;
-  background: #2a2e39;
-  border: 1px solid #2a2e39;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
   border-radius: 6px;
   display: flex;
   flex: 0 0 auto;
@@ -281,7 +274,7 @@
 .activeFilter button {
   background: transparent;
   border: 0;
-  color: #ffffff;
+  color: var(--text-strong);
   cursor: pointer;
   font: inherit;
   font-size: var(--type-body-dense-size);
@@ -294,18 +287,18 @@
   white-space: nowrap;
 }
 .activeFilter button:last-child {
-  border-left: 1px solid #454955;
-  color: #ffffff;
+  border-left: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--text-strong);
   display: grid;
   padding: 0 7px;
   place-items: center;
 }
-.activeFilter:hover {
-  background: #363a45;
-  border-color: #363a45;
+/* Committed state holds on hover; the hovered half takes a second accent-soft layer. */
+.activeFilter button:hover {
+  background: var(--accent-soft);
 }
 .activeFilter:has(button:focus-visible) {
-  box-shadow: 0 0 0 2px var(--blue);
+  box-shadow: 0 0 0 2px var(--focus-ring);
 }
 .activeFilter button:focus-visible {
   outline: 0;
@@ -317,10 +310,10 @@
 }
 .addFilterButton {
   align-items: center;
-  background: var(--surface);
-  border: 1px dashed #b8bbc5;
+  background: var(--surface-1);
+  border: 1px dashed var(--border-strong);
   border-radius: 6px;
-  color: var(--text);
+  color: var(--text-strong);
   cursor: pointer;
   display: inline-flex;
   font: inherit;
@@ -331,12 +324,12 @@
 }
 .addFilterButton:hover,
 .addFilterButton[aria-expanded='true'] {
-  background: var(--surface-soft);
+  background: var(--surface-2);
   border-style: solid;
 }
 .resetButton {
   border-color: transparent;
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--type-control-size);
   height: 34px;
   margin-left: auto;
@@ -344,10 +337,10 @@
 }
 
 .filterDialog {
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--surface-1);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
-  box-shadow: 0 8px 28px rgba(19, 23, 34, 0.16);
+  box-shadow: var(--shadow-menu);
   display: flex;
   flex-direction: column;
   left: var(--filter-dialog-left, 12px);
@@ -361,7 +354,7 @@
 }
 .filterDialogHeader {
   align-items: center;
-  border-bottom: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--border-subtle);
   display: grid;
   grid-template-columns: 30px 1fr 30px;
   flex: 0 0 auto;
@@ -381,7 +374,7 @@
   white-space: nowrap;
 }
 .filterDialogTitle span {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--type-label-dense-size);
 }
 .filterDialogHeader button {
@@ -389,7 +382,7 @@
   background: transparent;
   border: 0;
   border-radius: 5px;
-  color: var(--muted);
+  color: var(--text-muted);
   cursor: pointer;
   display: flex;
   height: 30px;
@@ -405,8 +398,8 @@
   grid-row: 1;
 }
 .filterDialogHeader button:hover {
-  background: var(--surface-soft);
-  color: var(--text);
+  background: var(--surface-2);
+  color: var(--text-strong);
 }
 
 .filterCatalog {
@@ -417,9 +410,9 @@
 }
 .catalogSearch {
   align-items: center;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
-  color: var(--muted);
+  color: var(--text-muted);
   display: flex;
   gap: 7px;
   height: 36px;
@@ -436,7 +429,7 @@
 }
 .filterCatalog h2 {
   align-items: center;
-  color: var(--muted);
+  color: var(--text-muted);
   display: flex;
   font-size: var(--type-label-dense-size);
   font-weight: var(--type-body-dense-strong-weight);
@@ -446,7 +439,7 @@
   text-transform: uppercase;
 }
 .filterCatalog h2 span {
-  color: #9598a1;
+  color: var(--text-muted);
   font-weight: var(--type-body-dense-weight);
 }
 .filterCatalog section > button {
@@ -454,7 +447,7 @@
   background: transparent;
   border: 0;
   border-radius: 5px;
-  color: var(--text);
+  color: var(--text-strong);
   cursor: pointer;
   display: flex;
   font: inherit;
@@ -470,10 +463,10 @@
   min-width: 0;
 }
 .filterCatalog section > button:hover {
-  background: var(--surface-soft);
+  background: var(--surface-2);
 }
 .filterCatalog section > button svg {
-  color: var(--blue);
+  color: var(--accent);
 }
 
 .filterEditor {
@@ -495,10 +488,10 @@
 }
 .extremeCustom .editorField[data-invalid],
 .extremeCustom .editorField[data-invalid] .valueInput {
-  border-color: var(--red);
+  border-color: var(--negative-dense);
 }
 .extremeCustom .extremeError {
-  color: var(--red);
+  color: var(--negative-dense);
 }
 .trendlineSettings {
   border-top: 1px solid var(--border-subtle);
@@ -552,7 +545,7 @@
   background: var(--surface-2);
 }
 .indicatorParameters {
-  border-bottom: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--border-subtle);
   display: flex;
   gap: 8px;
   padding-bottom: 12px;
@@ -564,7 +557,7 @@
   min-width: 0;
 }
 .parameterField span {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--type-micro-cap-size);
   font-weight: var(--type-body-dense-strong-weight);
   text-transform: uppercase;
@@ -574,10 +567,10 @@
    the flex row open past the 340px card, and `overflow: hidden` then slices the labels. */
 .parameterField input,
 .parameterField select {
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--surface-1);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
-  color: var(--text);
+  color: var(--text-strong);
   font: inherit;
   font-size: var(--type-body-dense-size);
   height: 34px;
@@ -596,17 +589,17 @@
   min-width: 0;
 }
 .parameterFixed span {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--type-micro-cap-size);
   font-weight: var(--type-body-dense-strong-weight);
   text-transform: uppercase;
 }
 .parameterFixed strong {
   align-items: center;
-  background: var(--surface);
+  background: var(--surface-1);
   border: 1px solid transparent;
   border-radius: 6px;
-  color: var(--text);
+  color: var(--text-strong);
   display: flex;
   font: inherit;
   font-size: var(--type-body-dense-size);
@@ -620,12 +613,12 @@
 }
 .parameterField input:focus-visible,
 .parameterField select:focus-visible {
-  border-color: var(--blue);
-  outline: 2px solid var(--blue-ring);
+  border-color: var(--accent);
+  outline: 2px solid var(--accent-soft);
   outline-offset: 1px;
 }
 .editorField {
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   display: grid;
   gap: 2px;
@@ -633,7 +626,7 @@
   padding: 6px 9px 5px;
 }
 .editorField > span {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--type-micro-cap-size);
   text-transform: uppercase;
 }
@@ -647,8 +640,8 @@
    The unit sits inside because it is part of the number -- outside it reads as a caption. */
 .valueInput {
   align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--surface-1);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   display: flex;
   gap: 6px;
@@ -657,14 +650,14 @@
   padding: 0 6px 0 8px;
 }
 .valueInput:focus-within {
-  border-color: var(--blue);
-  outline: 2px solid var(--blue-ring);
+  border-color: var(--accent);
+  outline: 2px solid var(--accent-soft);
   outline-offset: 1px;
 }
 .valueInput input {
   background: transparent;
   border: 0;
-  color: var(--text);
+  color: var(--text-strong);
   flex: 1;
   font: inherit;
   font-size: var(--type-body-dense-size);
@@ -674,7 +667,7 @@
   padding: 0;
 }
 .valueUnit {
-  color: var(--muted);
+  color: var(--text-muted);
   flex: none;
   font-size: var(--type-body-dense-size);
   line-height: 22px;
@@ -693,7 +686,7 @@
   background: transparent;
   border: 0;
   border-radius: 4px;
-  color: var(--muted);
+  color: var(--text-muted);
   cursor: pointer;
   display: flex;
   justify-content: center;
@@ -701,11 +694,11 @@
   padding: 0;
 }
 .valueStepper button:hover {
-  background: var(--surface-soft);
-  color: var(--text);
+  background: var(--surface-2);
+  color: var(--text-strong);
 }
 .valueStepper button:focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 .valueFields {
@@ -741,13 +734,13 @@
 .candlestickControls select {
   background: transparent;
   border: 0;
-  color: var(--muted);
+  color: var(--text-muted);
   font: inherit;
   font-size: var(--type-body-dense-size);
   min-height: 28px;
 }
 .candlestickControls a {
-  color: var(--muted);
+  color: var(--text-muted);
   display: flex;
   margin-left: auto;
   text-decoration: none;
@@ -757,7 +750,7 @@
   background: transparent;
   border: 0;
   border-radius: 4px;
-  color: var(--muted);
+  color: var(--text-muted);
   cursor: pointer;
   display: flex;
   height: 28px;
@@ -765,7 +758,7 @@
   width: 28px;
 }
 .candlestickControls button:hover {
-  background: var(--surface-soft);
+  background: var(--surface-2);
 }
 .candlestickControls select:focus-visible,
 .candlestickControls button:focus-visible,
@@ -775,7 +768,7 @@
   outline-offset: 1px;
 }
 .candlestickSearch {
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   display: flex;
   flex: 0 0 auto;
@@ -786,7 +779,7 @@
 .candlestickSearch input {
   background: transparent;
   border: 0;
-  color: var(--text);
+  color: var(--text-strong);
   font: inherit;
   font-size: var(--type-body-dense-size);
   min-width: 0;
@@ -806,7 +799,7 @@
 .candlestickRow {
   align-items: center;
   border-radius: 4px;
-  color: var(--text);
+  color: var(--text-strong);
   cursor: pointer;
   display: flex;
   font-size: var(--type-body-dense-size);
@@ -815,13 +808,13 @@
   padding: 4px 6px;
 }
 .candlestickRow:hover {
-  background: var(--surface-soft);
+  background: var(--surface-2);
 }
 .candlestickSelected {
-  background: var(--blue-soft);
+  background: var(--accent-soft);
 }
 .candlestickRow input {
-  accent-color: var(--blue);
+  accent-color: var(--accent);
   flex: 0 0 auto;
   height: 16px;
   margin: 0;
@@ -836,7 +829,7 @@
   box-shadow: inset 0 0 0 2px var(--focus-ring);
 }
 .candlestickFooter {
-  border-top: 1px solid var(--line-soft);
+  border-top: 1px solid var(--border-subtle);
   flex: 0 0 auto;
   padding: 4px 6px;
 }
@@ -845,7 +838,7 @@
   background: transparent;
   border: 0;
   border-radius: 4px;
-  color: var(--text);
+  color: var(--text-strong);
   cursor: pointer;
   display: flex;
   font: inherit;
@@ -857,10 +850,10 @@
   width: 100%;
 }
 .candlestickFooter button:hover {
-  background: var(--surface-soft);
+  background: var(--surface-2);
 }
 .candlestickEmpty {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--type-body-dense-size);
   padding: 8px 6px;
 }
@@ -885,42 +878,42 @@
 }
 .conditionRow:hover,
 .conditionRow[aria-pressed='true'] {
-  background: var(--surface-soft);
+  background: var(--surface-2);
 }
 .conditionRow strong {
-  color: var(--text);
+  color: var(--text-strong);
   font-size: var(--type-body-dense-size);
   font-weight: var(--type-body-dense-weight);
   grid-column: 1;
 }
 .conditionRow span {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--type-label-dense-size);
   grid-column: 1;
 }
 .conditionRow svg {
   align-self: center;
-  color: var(--blue);
+  color: var(--accent);
   grid-column: 2;
   grid-row: 1 / span 2;
 }
 .manualLink {
   align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  color: var(--text);
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-strong);
   display: flex;
   gap: 7px;
 }
 .numericHint {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--type-label-dense-size);
   line-height: 1.35;
   margin: -6px 1px 0;
 }
 .editorActions {
   align-items: center;
-  border-top: 1px solid var(--line-soft);
+  border-top: 1px solid var(--border-subtle);
   display: flex;
   gap: 8px;
   justify-content: flex-end;
@@ -936,15 +929,16 @@
   padding: 0 14px;
 }
 .removeFilterButton {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  color: var(--red);
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  color: var(--negative-dense);
   margin-right: auto;
 }
 .applyFilterButton {
-  background: var(--blue);
-  border: 1px solid var(--blue);
-  color: white;
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  color: var(--accent-contrast);
+  font-weight: var(--type-control-weight);
 }
 .applyFilterButton:disabled {
   cursor: default;
@@ -953,15 +947,15 @@
 
 .presetRow {
   align-items: center;
-  color: var(--muted);
+  color: var(--text-muted);
   display: flex;
   gap: 7px;
   min-width: 0;
 }
 .presetRow select,
 .presetRow input {
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--surface-0);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   font-size: var(--type-control-size);
   height: 32px;
@@ -974,9 +968,10 @@
   width: 150px;
 }
 .saveButton {
-  background: var(--blue);
-  border-color: var(--blue);
-  color: white;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: var(--type-control-weight);
   font-size: var(--type-control-size);
   gap: 5px;
   height: 32px;
@@ -1005,10 +1000,10 @@
  * and the left rule is what separates it at a glance from the merely informational `.notice`.
  */
 .warning {
-  background: color-mix(in srgb, var(--amber) 7%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--amber) 34%, var(--line));
-  border-left: 3px solid var(--amber);
-  color: var(--text);
+  background: color-mix(in srgb, var(--warn-dense) 7%, var(--surface-1));
+  border: 1px solid color-mix(in srgb, var(--warn-dense) 34%, var(--border-subtle));
+  border-left: 3px solid var(--warn-dense);
+  color: var(--text-strong);
   display: flex;
   font-size: var(--type-control-size);
   gap: 8px;
@@ -1017,7 +1012,7 @@
 }
 
 .warning strong {
-  color: var(--amber);
+  color: var(--warn-dense);
   white-space: nowrap;
 }
 
@@ -1027,9 +1022,9 @@
  * giving stale-by-three-minutes the same emphasis as a partial search taught users to skim both.
  */
 .notice {
-  background: var(--surface-soft);
-  border: 1px solid var(--line);
-  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
   display: flex;
   flex-direction: column;
   font-size: var(--type-control-size);
@@ -1038,10 +1033,10 @@
   padding: 8px 11px;
 }
 .exportError {
-  background: color-mix(in srgb, var(--red) 7%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--red) 34%, var(--line));
-  border-left: 3px solid var(--red);
-  color: var(--text);
+  background: color-mix(in srgb, var(--negative-dense) 7%, var(--surface-1));
+  border: 1px solid color-mix(in srgb, var(--negative-dense) 34%, var(--border-subtle));
+  border-left: 3px solid var(--negative-dense);
+  color: var(--text-strong);
   display: flex;
   font-size: var(--type-control-size);
   gap: 8px;
@@ -1049,11 +1044,11 @@
   padding: 8px 11px;
 }
 .exportError strong {
-  color: #991b29;
+  color: var(--negative-dense);
 }
 .viewBar {
   align-items: center;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border-subtle);
   display: flex;
   height: 48px;
   margin: 0 -20px;
@@ -1062,7 +1057,7 @@
 }
 .viewMode {
   align-items: center;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--border-subtle);
   display: flex;
   gap: 2px;
   margin-right: 10px;
@@ -1074,7 +1069,7 @@
   background: transparent;
   border: 0;
   border-radius: 6px;
-  color: var(--muted);
+  color: var(--text-muted);
   cursor: pointer;
   display: inline-flex;
   height: 34px;
@@ -1082,10 +1077,15 @@
   width: 34px;
 }
 .viewMode button:hover,
-.viewMode button[aria-pressed='true'],
 .viewActions button:hover {
-  background: var(--surface-soft);
-  color: var(--text);
+  background: var(--surface-2);
+  color: var(--text-strong);
+}
+.viewMode button[aria-pressed='true'],
+.viewTabs button[aria-selected='true'] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--text-strong);
 }
 .viewTabs {
   align-items: center;
@@ -1102,7 +1102,7 @@
   background: transparent;
   border: 0;
   border-radius: 6px;
-  color: var(--text);
+  color: var(--text-strong);
   cursor: pointer;
   flex: 0 0 auto;
   font: inherit;
@@ -1111,15 +1111,14 @@
   padding: 0 12px;
 }
 .viewTabs button:hover {
-  background: var(--surface-soft);
+  background: var(--surface-2);
 }
 .viewTabs button[aria-selected='true'] {
-  background: #f0f1f3;
   font-weight: var(--type-body-dense-strong-weight);
 }
 .exportActions {
   align-items: center;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--border-subtle);
   display: flex;
   flex: 0 0 auto;
   gap: 4px;
@@ -1129,10 +1128,10 @@
 .exportButton {
   align-items: center;
   appearance: none;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
   border-radius: 6px;
-  color: var(--muted);
+  color: var(--text-muted);
   cursor: pointer;
   display: inline-flex;
   font: inherit;
@@ -1145,11 +1144,11 @@
   white-space: nowrap;
 }
 .exportButton:hover:not(:disabled) {
-  background: var(--surface-soft);
-  color: var(--text);
+  background: var(--surface-2);
+  color: var(--text-strong);
 }
 .exportButton:focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 .exportButton:disabled {
@@ -1167,7 +1166,7 @@
   margin-left: 0;
 }
 .viewActions > span {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--type-micro-cap-size);
   margin-right: 4px;
   white-space: nowrap;
@@ -1184,9 +1183,9 @@
 }
 
 .tablePanel {
-  border-bottom: 1px solid var(--line);
-  border-left: 1px solid var(--line);
-  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--border-subtle);
+  border-left: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
   margin: 0 -20px;
   min-height: 520px;
 }
@@ -1202,9 +1201,9 @@
   width: 100%;
 }
 .table th {
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-muted);
   font-size: var(--type-label-dense-size);
   font-weight: var(--type-input-weight);
   height: 48px;
@@ -1227,7 +1226,7 @@
   padding: 0;
 }
 .sortArrow {
-  color: #a0a3ab;
+  color: var(--text-muted);
 }
 .table th > span,
 .headerLabel {
@@ -1236,14 +1235,14 @@
 }
 .table th small,
 .headerLabel small {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--type-micro-cap-size);
   font-weight: var(--type-body-dense-weight);
   margin-top: 2px;
 }
 .table td {
-  border-bottom: 1px solid var(--line-soft);
-  color: var(--text);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-strong);
   font-size: var(--type-control-size);
   height: 41px;
   padding: 0 12px;
@@ -1263,20 +1262,20 @@
 }
 .table tbody tr:hover,
 .table tbody tr:focus-visible {
-  background: #f5f7fb;
+  background: var(--surface-2);
 }
 .numeric {
   font-variant-numeric: tabular-nums;
   text-align: right !important;
 }
 .table [data-tone='positive'] {
-  color: var(--green) !important;
+  color: var(--positive-dense) !important;
 }
 .table [data-tone='negative'] {
-  color: var(--red) !important;
+  color: var(--negative-dense) !important;
 }
 .table [data-tone='flat'] {
-  color: var(--muted) !important;
+  color: var(--text-muted) !important;
 }
 
 .symbolCell {
@@ -1288,7 +1287,7 @@
   position: sticky;
   left: 0;
   z-index: 2;
-  background: var(--surface);
+  background: var(--surface-1);
   width: 330px;
 }
 .table th:first-child {
@@ -1297,7 +1296,7 @@
 }
 .table tbody tr:hover .symbolCell,
 .table tbody tr:focus-visible .symbolCell {
-  background: #f5f7fb;
+  background: var(--surface-2);
 }
 .symbolCell > span:last-child {
   align-items: center;
@@ -1306,15 +1305,15 @@
   min-width: 0;
 }
 .symbolCell strong {
-  background: #f0f1f3;
+  background: var(--surface-2);
   border-radius: 5px;
-  color: var(--text);
+  color: var(--text-strong);
   font-size: var(--type-label-dense-size);
   letter-spacing: 0.04em;
   padding: 4px 9px;
 }
 .symbolCell small {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: var(--type-control-size);
   max-width: 210px;
   overflow: hidden;
@@ -1322,10 +1321,10 @@
 }
 .assetBadge {
   align-items: center;
-  background: color-mix(in srgb, var(--asset-color) 12%, white);
-  border: 1px solid color-mix(in srgb, var(--asset-color) 34%, #d9dce3);
+  background: color-mix(in srgb, var(--asset-color) 12%, var(--surface-1));
+  border: 1px solid color-mix(in srgb, var(--asset-color) 34%, var(--border-subtle));
   border-radius: 50%;
-  color: color-mix(in srgb, var(--asset-color) 75%, #131722);
+  color: color-mix(in srgb, var(--asset-color) 75%, var(--text-strong));
   display: flex;
   flex: 0 0 auto;
   font-size: var(--type-micro-cap-size);
@@ -1351,40 +1350,24 @@
   width: 100%;
 }
 .marketCell {
-  color: var(--muted) !important;
+  color: var(--text-muted) !important;
   max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .typePill {
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-subtle);
   border-radius: 4px;
-  color: var(--muted);
+  color: var(--text-muted);
   display: inline-flex;
   font-size: var(--type-micro-cap-size);
   font-weight: var(--type-body-dense-strong-weight);
   padding: 3px 5px;
 }
-.typePill[data-type='stocks'] {
-  border-color: #b9c9ff;
-  color: #1848cc;
-}
-.typePill[data-type='indices'] {
-  border-color: #d1bbf8;
-  color: #7541bd;
-}
-.typePill[data-type='spot'] {
-  border-color: #a9dfd2;
-  color: #087d6b;
-}
-.typePill[data-type='futures'] {
-  border-color: #ead2a7;
-  color: #93621a;
-}
 
 .tableState {
   align-items: center;
-  color: var(--muted);
+  color: var(--text-muted);
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -1395,7 +1378,7 @@
   text-align: center;
 }
 .tableState strong {
-  color: var(--text);
+  color: var(--text-strong);
   font-size: var(--type-eyebrow-size);
 }
 .tableState span {
@@ -1407,8 +1390,8 @@
 }
 .resultsFooter {
   align-items: center;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-muted);
   display: flex;
   font-size: var(--type-label-dense-size);
   height: 48px;
@@ -1569,27 +1552,27 @@
 }
 .indexSelectorTriggerGroup {
   align-items: stretch;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
   border-radius: 6px;
   display: flex;
   height: 34px;
   overflow: hidden;
 }
 .indexSelectorTriggerGroup[data-active='true'] {
-  background: #2a2e39;
-  border-color: #2a2e39;
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
 }
-.indexSelectorTriggerGroup[data-active='true']:hover {
-  background: #363a45;
-  border-color: #363a45;
+.indexSelectorTriggerGroup[data-active='true'] .indexSelectorTrigger:hover,
+.indexSelectorTriggerGroup[data-active='true'] .indexSelectorClear:hover {
+  background: var(--accent-soft);
 }
 .indexSelectorTrigger,
 .indexSelectorClear {
   align-items: center;
   background: transparent;
   border: 0;
-  color: var(--muted);
+  color: var(--text-muted);
   cursor: pointer;
   display: inline-flex;
   font: inherit;
@@ -1603,7 +1586,7 @@
 }
 .indexSelectorTriggerGroup[data-active='true'] .indexSelectorTrigger,
 .indexSelectorTriggerGroup[data-active='true'] .indexSelectorClear {
-  color: #ffffff;
+  color: var(--text-strong);
 }
 .indexSelectorTriggerGroup[data-active='true'] .indexSelectorTrigger {
   gap: 8px;
@@ -1613,11 +1596,11 @@
 .indexSelectorTriggerGroup:not([data-active='true']):has(
     .indexSelectorTrigger[aria-expanded='true']
   ) {
-  background: var(--surface-soft);
+  background: var(--surface-2);
 }
 .indexSelectorTrigger:focus-visible,
 .indexSelectorClear:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--blue);
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
   outline: 0;
 }
 .indexSelectorTriggerLabel {
@@ -1627,9 +1610,9 @@
 }
 .indexSelectorCount {
   align-items: center;
-  background: #ffffff;
+  background: var(--accent);
   border-radius: 8px;
-  color: #2a2e39;
+  color: var(--accent-contrast);
   display: inline-flex;
   font-size: 10px;
   font-variant-numeric: tabular-nums;
@@ -1640,16 +1623,16 @@
   padding: 0 4px;
 }
 .indexSelectorClear {
-  border-left: 1px solid #454955;
+  border-left: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
   justify-content: center;
   padding: 0;
   width: 32px;
 }
 .indexSelectorLogo {
   align-items: center;
-  background: #e8eaed;
+  background: var(--surface-3);
   border-radius: 50%;
-  color: #4b4f5c;
+  color: var(--text-muted);
   display: inline-flex;
   flex: 0 0 auto;
   font-size: 9px;
@@ -1668,10 +1651,10 @@
   width: 100%;
 }
 .indexSelectorDialog {
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--surface-1);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
-  box-shadow: 0 8px 28px rgba(19, 23, 34, 0.16);
+  box-shadow: var(--shadow-menu);
   display: flex;
   flex-direction: column;
   left: 0;
@@ -1684,8 +1667,8 @@
 }
 .indexSelectorHeader {
   align-items: center;
-  background: var(--surface);
-  border-bottom: 1px solid var(--line-soft);
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--border-subtle);
   display: flex;
   height: 42px;
   justify-content: space-between;
@@ -1699,7 +1682,7 @@
   gap: 4px;
 }
 .indexSelectorHeader > strong svg {
-  color: var(--muted);
+  color: var(--text-muted);
 }
 .indexSelectorHeader > div {
   align-items: center;
@@ -1711,7 +1694,7 @@
   background: transparent;
   border: 0;
   border-radius: 5px;
-  color: var(--muted);
+  color: var(--text-muted);
   cursor: pointer;
   display: inline-flex;
   font: inherit;
@@ -1724,8 +1707,8 @@
   width: 28px;
 }
 .indexSelectorHeader button:hover:not(:disabled) {
-  background: var(--surface-soft);
-  color: var(--text);
+  background: var(--surface-2);
+  color: var(--text-strong);
 }
 .indexSelectorHeader button:disabled {
   cursor: default;
@@ -1735,12 +1718,12 @@
 .indexSelectorSearch input:focus-visible,
 .indexSelectorOption:has(input:focus-visible),
 .indexSelectorFooter:has(input:focus-visible) {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 .indexSelectorSearch {
   align-items: center;
-  background: var(--surface);
+  background: var(--surface-1);
   display: flex;
   flex: 0 0 auto;
   height: 44px;
@@ -1748,10 +1731,10 @@
 }
 .indexSelectorSearch input {
   appearance: none;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--surface-0);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
-  color: var(--text);
+  color: var(--text-strong);
   font: inherit;
   font-size: var(--type-control-size);
   height: 100%;
@@ -1764,7 +1747,7 @@
   cursor: pointer;
 }
 .indexSelectorList {
-  background: var(--surface);
+  background: var(--surface-1);
   flex: 1 1 auto;
   min-height: 32px;
   overflow-y: auto;
@@ -1773,7 +1756,7 @@
 }
 .indexSelectorOption {
   align-items: center;
-  color: var(--text);
+  color: var(--text-strong);
   cursor: pointer;
   display: flex;
   font-size: var(--type-body-dense-size);
@@ -1782,10 +1765,10 @@
   padding: 0 12px;
 }
 .indexSelectorOption:hover {
-  background: var(--surface-soft);
+  background: var(--surface-2);
 }
 .indexSelectorOption > input {
-  accent-color: #2a2e39;
+  accent-color: var(--accent);
   cursor: pointer;
   flex: 0 0 auto;
   height: 18px;
@@ -1802,11 +1785,11 @@
   font-weight: var(--type-body-dense-strong-weight);
 }
 .indexSelectorOption span span {
-  color: var(--muted);
+  color: var(--text-muted);
 }
 .indexSelectorEmpty {
   align-items: center;
-  color: var(--muted);
+  color: var(--text-muted);
   display: flex;
   font-size: var(--type-control-size);
   height: 64px;
@@ -1814,8 +1797,8 @@
 }
 .indexSelectorFooter {
   align-items: center;
-  background: var(--surface);
-  border-top: 1px solid var(--line-soft);
+  background: var(--surface-1);
+  border-top: 1px solid var(--border-subtle);
   bottom: 0;
   cursor: pointer;
   display: flex;
@@ -1826,7 +1809,7 @@
   padding: 0 12px;
 }
 .indexSelectorFooter > svg {
-  color: var(--muted);
+  color: var(--text-muted);
   flex: 0 0 auto;
 }
 

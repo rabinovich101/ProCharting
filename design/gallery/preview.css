@@ -2792,8 +2792,8 @@ html, body {
 }
 .pc-scanner-filter-chip {
   align-items: stretch;
-  background: #2a2e39;
-  border: 1px solid #2a2e39;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
   border-radius: var(--radius-sm);
   display: flex;
   height: 34px;
@@ -2804,7 +2804,7 @@ html, body {
 .pc-scanner-filter-chip > button {
   background: transparent;
   border: 0;
-  color: #ffffff;
+  color: var(--text-strong);
   cursor: pointer;
   font: inherit;
   font-size: var(--type-body-dense-size);
@@ -2816,12 +2816,13 @@ html, body {
 }
 .pc-scanner-filter-chip > button:first-child { max-width: 410px; }
 .pc-scanner-filter-chip > button:last-child {
-  border-left: 1px solid #454955;
+  border-left: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
   flex: 0 0 30px;
   padding: 0;
 }
-.pc-scanner-filter-chip:hover,
-.pc-scanner-filter-chip.is-hover { background: #363a45; }
+/* Committed state holds on hover; the hovered button takes a second accent-soft layer. */
+.pc-scanner-filter-chip > button:hover,
+.pc-scanner-filter-chip.is-hover > button:first-child { background: var(--accent-soft); }
 .pc-scanner-filter-chip.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); }
 
 .pc-scanner-filter-boundary {

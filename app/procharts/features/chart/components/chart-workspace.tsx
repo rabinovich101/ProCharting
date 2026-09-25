@@ -626,6 +626,7 @@ import { useDismissLayer } from '@/lib/useDismissLayer';
 import { useChartLayoutPersistence } from '@/features/chart/lib/use-chart-layout-persistence';
 import { useWatchlistPersistence } from '@/features/chart/lib/use-watchlist-persistence';
 import { readChartLayoutPresentation } from '@/features/chart/lib/chart-layout-presentation';
+import { DEFAULT_CHART_THEME } from '@/features/chart/lib/use-chart-theme';
 import type {
   SavedChartLayout,
   SavedChartPaneSnapshot,
@@ -1003,7 +1004,7 @@ const DEFAULT_ACCOUNT_LAYOUT_TIMEFRAME = '1d';
 // The free tier is the daily chart: a signed-out visitor can browse any symbol
 // on 1D and draw on it, and every other interval prompts for an account.
 const GUEST_TIMEFRAME = '1d';
-const DEFAULT_ACCOUNT_LAYOUT_THEME: ThemeName = 'light';
+const DEFAULT_ACCOUNT_LAYOUT_THEME: ThemeName = DEFAULT_CHART_THEME;
 
 const DEFAULT_LAYOUT_SYNC: Record<LayoutSyncKey, boolean> = {
   symbol: false,
