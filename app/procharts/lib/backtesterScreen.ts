@@ -1,5 +1,6 @@
 import 'server-only';
 
+import type { MarketBreadthUniverseId } from '@/lib/market-breadth';
 import { redisJsonCache } from '@/lib/redis-cache';
 import type { MarketCapFilter, MarketCapOperator, UniverseIndexId } from '@/lib/universeFilters';
 
@@ -25,8 +26,13 @@ const TRADINGVIEW_CAP_OPERATIONS: Record<Exclude<MarketCapOperator, 'between'>, 
  */
 const SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.^-]{0,29}$/;
 
-const TRADINGVIEW_SYMBOLSETS: Partial<Record<UniverseIndexId, string>> = {
+/** The backtester's universes plus the indexes only market breadth screens (S&P 400 and 600). */
+export type ScreenIndexId = UniverseIndexId | MarketBreadthUniverseId;
+
+const TRADINGVIEW_SYMBOLSETS: Partial<Record<ScreenIndexId, string>> = {
   sp500: 'SYML:SP;SPX',
+  sp400: 'SYML:SP;MID',
+  sp600: 'SYML:SP;SP600',
   nasdaq100: 'SYML:NASDAQ;NDX',
   russell2000: 'SYML:TVC;RUT',
   russell3000: 'SYML:TVC;RUA',
@@ -41,7 +47,7 @@ export interface ScreenedSecurity {
 }
 
 interface ScreenRequest {
-  index: UniverseIndexId | null;
+  index: ScreenIndexId | null;
   cap: MarketCapFilter | null;
 }
 

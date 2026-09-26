@@ -18,7 +18,7 @@ not a claim that every ProCharting feature is covered.
 
 | Feature | User entry points | Existing harness |
 | --- | --- | --- |
-| [Chart and symbol selection](chart.md) | `/`, `/?symbol=...`, Symbol search | `deep-link-symbol.spec.ts`, `stock-symbols.spec.ts` |
+| [Chart and symbol selection](chart.md) | `/`, `/?symbol=...`, Symbol search | `deep-link-symbol.spec.ts`, `stock-symbols.spec.ts`, `market-breadth.spec.ts` |
 | [Watchlists](watchlists.md) | Chart right panel, Add symbol, row remove control | `watchlist-add-symbol.spec.ts`, `watchlist-layout-persistence.spec.ts`, account-sync suites |
 | [Scanner](scanner.md) | Screeners rail button, `/scanner`, saved presets, Strategies control | `scanner.spec.ts`, `scanner-proscript-signals.spec.ts` |
 | [Documentation](documentation.md) | Backtester documentation link, `/docs`, desktop sidebar, mobile Menu | `docs.spec.ts`, `docs-smoke.mjs` |

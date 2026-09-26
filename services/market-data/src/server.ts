@@ -23,6 +23,15 @@ import {
   upsertCandles,
   type Db,
 } from './db.ts';
+import {
+  BREADTH_MAX_BODY_BYTES,
+  BREADTH_MAX_IN_FLIGHT,
+  BreadthValidationError,
+  parseBreadthRequest,
+  readBreadthPayload,
+  type BreadthPayload,
+  type BreadthRequest,
+} from './breadth.ts';
 import { getLakeCandles } from './gapfill.ts';
 import { isInterval, type Interval } from './intervals.ts';
 import { settledCandleBatchEndTime } from './candle-batch-settlement.ts';
@@ -62,6 +71,8 @@ export const CANDLE_BATCH_MAX_WORK = 50_000;
 export const CANDLE_BATCH_MAX_IN_FLIGHT = 4;
 let candleBatchesInFlight = 0;
 const candleBatchReads = new WeakMap<Db, Map<string, Promise<unknown>>>();
+let breadthReadsInFlight = 0;
+const breadthReads = new WeakMap<Db, Map<string, Promise<BreadthPayload>>>();
 const PROSCRIPT_SCREEN_MAX_IN_FLIGHT = 2;
 let proscriptScreensInFlight = 0;
 // The runner admits four concurrent compiles and answers 503 beyond that. Stay
@@ -416,6 +427,63 @@ const handleCandleBatch = async (
     if (signal.aborted) return;
     console.error('[market-data] candle batch read failed:', error);
     return sendCandleBatchJson(res, 502, { error: 'Failed to read candle batch.' });
+  }
+};
+
+const handleBreadth = async (
+  db: Db,
+  request: http.IncomingMessage,
+  res: http.ServerResponse,
+  signal: AbortSignal,
+): Promise<void> => {
+  let breadth: BreadthRequest;
+  try {
+    const raw = await readBody(request, BREADTH_MAX_BODY_BYTES);
+    breadth = parseBreadthRequest(JSON.parse(raw) as unknown);
+  } catch (error) {
+    if (error instanceof RequestBodyTooLargeError) {
+      return sendCandleBatchJson(res, 413, {
+        error: `Breadth requests are limited to ${BREADTH_MAX_BODY_BYTES.toLocaleString('en-US')} bytes.`,
+      });
+    }
+    if (error instanceof BreadthValidationError) {
+      return sendCandleBatchJson(res, 400, { error: error.message });
+    }
+    return sendCandleBatchJson(res, 400, { error: 'Invalid JSON body.' });
+  }
+
+  try {
+    signal.throwIfAborted();
+    const key = JSON.stringify(breadth);
+    let reads = breadthReads.get(db);
+    if (!reads) {
+      reads = new Map();
+      breadthReads.set(db, reads);
+    }
+    let reading = reads.get(key);
+    if (!reading) {
+      if (breadthReadsInFlight >= BREADTH_MAX_IN_FLIGHT) {
+        return sendJson(
+          res,
+          429,
+          { error: 'The breadth reader is busy. Retry shortly.' },
+          { 'cache-control': 'private, no-store', 'retry-after': '2' },
+        );
+      }
+      breadthReadsInFlight += 1;
+      reading = readBreadthPayload(db, breadth).finally(() => {
+        breadthReadsInFlight -= 1;
+        reads?.delete(key);
+      });
+      reads.set(key, reading);
+    }
+    const payload = await reading;
+    signal.throwIfAborted();
+    return sendCandleBatchJson(res, 200, payload);
+  } catch (error) {
+    if (signal.aborted) return;
+    console.error('[market-data] breadth read failed:', error);
+    return sendCandleBatchJson(res, 502, { error: 'Failed to read market breadth.' });
   }
 };
 
@@ -928,6 +996,9 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
           createDisconnectSignal(request, res),
           url.pathname.endsWith('/v2'),
         );
+      }
+      if (url.pathname === '/breadth' && request.method === 'POST') {
+        return await handleBreadth(db, request, res, createDisconnectSignal(request, res));
       }
       if (url.pathname === '/ingest' && request.method === 'POST') {
         return await handleIngest(db, request, res);

@@ -1,0 +1,69 @@
+/**
+ * TradingView's market breadth symbols: the share of an index's constituents trading above
+ * their own simple moving average (INDEX:S5FI is the S&P 500 over 50 days). The two-letter
+ * prefix names the index and the suffix names the average, both as TradingView spells them.
+ *
+ * Shared by the chart (symbol search, venue routing) and `/api/breadth`, so it stays free of
+ * server-only imports. The series itself is computed by the market-data service from stored
+ * daily candles; see `services/market-data/src/breadth.ts`.
+ */
+
+/** Index universes, keyed like the TradingView screen that lists their constituents. */
+export type MarketBreadthUniverseId = 'sp500' | 'sp400' | 'sp600';
+
+export interface MarketBreadthSymbol {
+  /** TradingView ticker, e.g. `S5FI`. */
+  ticker: string;
+  universeId: MarketBreadthUniverseId;
+  /** Moving-average length in sessions. */
+  period: number;
+  /** TradingView's description, e.g. `S&P 500 Stocks Above 50-Day Average`. */
+  name: string;
+}
+
+const MARKET_BREADTH_UNIVERSES = [
+  { prefix: 'S5', universeId: 'sp500', label: 'S&P 500' },
+  { prefix: 'S4', universeId: 'sp400', label: 'S&P 400' },
+  { prefix: 'S6', universeId: 'sp600', label: 'S&P 600' },
+] as const satisfies ReadonlyArray<{
+  prefix: string;
+  universeId: MarketBreadthUniverseId;
+  label: string;
+}>;
+
+const MARKET_BREADTH_PERIODS = [
+  { suffix: 'FD', period: 5 },
+  { suffix: 'TW', period: 20 },
+  { suffix: 'FI', period: 50 },
+  { suffix: 'OH', period: 100 },
+  { suffix: 'OF', period: 150 },
+  { suffix: 'TH', period: 200 },
+] as const;
+
+export const MARKET_BREADTH_SYMBOLS: readonly MarketBreadthSymbol[] =
+  MARKET_BREADTH_UNIVERSES.flatMap(({ prefix, universeId, label }) =>
+    MARKET_BREADTH_PERIODS.map(({ suffix, period }) => ({
+      ticker: `${prefix}${suffix}`,
+      universeId,
+      period,
+      name: `${label} Stocks Above ${period}-Day Average`,
+    })),
+  );
+
+/** Breadth charts carry TradingView's own exchange prefix: `INDEX:S5FI`. */
+export const MARKET_BREADTH_SYMBOL_PREFIX = 'INDEX:';
+
+/** Breadth is built from daily closes, so it exists at daily and coarser timeframes only. */
+export const MARKET_BREADTH_TIMEFRAMES: readonly string[] = ['1d', '1w', '1M'];
+
+const MARKET_BREADTH_BY_TICKER: ReadonlyMap<string, MarketBreadthSymbol> = new Map(
+  MARKET_BREADTH_SYMBOLS.map((symbol) => [symbol.ticker, symbol]),
+);
+
+export const findMarketBreadthSymbol = (ticker: string): MarketBreadthSymbol | undefined =>
+  MARKET_BREADTH_BY_TICKER.get(ticker.trim().toUpperCase());
+
+/** Whether a chart symbol such as `INDEX:S5FI` names a breadth series. */
+export const isMarketBreadthChartSymbol = (symbol: string): boolean =>
+  symbol.startsWith(MARKET_BREADTH_SYMBOL_PREFIX) &&
+  MARKET_BREADTH_BY_TICKER.has(symbol.slice(MARKET_BREADTH_SYMBOL_PREFIX.length));

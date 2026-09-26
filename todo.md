@@ -1,3 +1,90 @@
+# Market breadth symbols S4FI, S5FI, S6FI — 2026-09-26
+
+TradingView's `INDEX:S5FI` is the share of S&P 500 stocks above their 50-day average. The same
+family covers S&P 400 (`S4`) and S&P 600 (`S6`) over 5/20/50/100/150/200 days (`FD`, `TW`, `FI`,
+`OH`, `OF`, `TH`). Yahoo does not carry these series and TradingView serves them only over its
+chart websocket, which the app does not use, so the series is computed from the daily candles the
+market-data lake already stores.
+
+## Checklist
+
+- [x] Shared catalog `lib/market-breadth.ts`: 3 universes x 6 periods, `INDEX:` symbol parsing, names.
+- [x] Constituents: add S&P 400 (`SYML:SP;MID`) and S&P 600 (`SYML:SP;SP600`) to the TradingView screen fetcher.
+- [x] market-data `POST /breadth`: per-session percent above SMA from stored daily candles, coverage rule, weekly/monthly aggregation.
+- [x] Unit tests and a real-Postgres test for the SQL.
+- [x] App route `GET /api/breadth` with Redis cache, and the lake client call.
+- [x] Chart: `breadth` venue, search catalog rows, no quote/stream/asset-detail requests, history paging.
+- [x] `chartsgap.md`: the TradingView statistical symbols still missing, grouped for later sessions.
+- [x] ARCHITECTURE.md, chart feature map, this review.
+- [x] Playwright + DevTools verification, artifact cleanup.
+- [ ] Commit, push, PR, merge, branch cleanup.
+
+## Review
+
+What shipped: 18 chart symbols, `INDEX:S5FI` style, for the S&P 500, 400 and 600 over 5, 20, 50,
+100, 150 and 200 days. They are listed under Indices in Symbol search and deep-link as
+`/?symbol=INDEX:S5FI`.
+
+Changes:
+- `services/market-data/src/breadth.ts`, `POST /breadth`: reads each constituent's latest daily
+  rows and counts, per session, the constituents with a full N - 1 close history and how many
+  opened, traded, bottomed and closed above the mean of those closes (the same test as "above an
+  SMA that includes the price"). The mean is a difference of float8 running sums; a sliding
+  `avg()` frame took 25 s for 600 names at 200 days because float8 `avg` has no inverse
+  transition. A session is served only if at least half the constituents count there and it
+  covers 95% of the best of the previous 20 sessions. Weekly and monthly bars roll up the daily
+  readings. Two reads in flight per process, identical reads shared.
+- `app/api/breadth/route.ts`: constituents from the TradingView symbolset screen
+  (`lib/backtesterScreen.ts`, now also `SYML:SP;MID` and `SYML:SP;SP600`), lake call through
+  `fetchLakeBreadth` in `lib/market-data.ts`, Redis cache 60 s (latest) / 10 min (history page).
+  Intraday timeframes answer 400; missing constituents or lake answer 503 with the reason.
+- Chart: `lib/market-breadth.ts` catalog; venue `breadth` in `symbol-venue.ts` on the `INDEX:`
+  prefix, checked before the Yahoo indices. `isDerivedVenue` groups it with ratio expressions for
+  quote polling, asset details, the logo lookup and the opening-load merge. It pages history.
+  Search rows, the fallback option, the snapshot-cache venue list, the watchlist details (index
+  treatment) and a percent glyph were added.
+- `chartsgap.md`: the TradingView statistics symbols still missing, grouped by build cost, with
+  a suggested session split. ARCHITECTURE.md and the chart feature map were updated.
+
+Verification:
+- Service: `tests/breadth.test.mts` 9/9 including a real PostgreSQL case that matches a JS
+  reference applying the textbook SMA definition; `/breadth` server case added. Full service
+  suite 396 pass, 0 fail, 4 skipped (pre-existing env-gated); `tsc` and `npm run build` clean.
+- App: `tests/market-breadth.test.mts` 6/6 (catalog, venue routing, 0-100 payload parsing, route
+  with TradingView and the lake mocked). `tsc --noEmit` clean; ESLint shows only pre-existing
+  warnings. Related suites pass: candle-loading 94, stock-route 34, symbol-search, asset-details,
+  watchlist-symbols, mcp-backtester, mcp-candles, backtester-service, history-backfill,
+  chart-history.
+- E2E: `tests/e2e/market-breadth.spec.ts` 2/2 (search, URL, legend, loaded bars, no leaked
+  quote/stream/detail requests, 1W request, intraday message). `stock-symbols`, `deep-link-symbol`,
+  `watchlist-add-symbol`, `history-backfill-retry` and `pane-stale` pass except `pane-stale`
+  "a ratio expression is never called stale", which fails identically without this change (it
+  deep-links `AAPL/MSFT`, which the URL sanitizer drops). Filed as a follow-up.
+- Full stack, no mocks between browser and database: local PostgreSQL seeded with 60 real S&P 500
+  tickers x 736 sessions of synthetic daily candles (Yahoo is unreachable from the sandbox), the
+  real market-data service, Redis holding the constituent list (TradingView is unreachable), and
+  `next dev`. Chromium over CDP: Symbol search -> S5FI -> `/api/breadth` 200 with 60/60
+  constituents; newest bar `[13.33, 20, 11.67, 20]` equals an independent computation from the
+  seed; the Friday stored for 30 of 60 names was withheld; legend `O 13.33 H 20.00 L 11.67 C 20.00`;
+  URL `symbol=INDEX:S5FI`; pane held all 300 served bars. `INDEX:S5TH` charted 0% bars.
+  `INDEX:S4FI` answered 503 and the state panel read "S4FI constituents are unavailable right
+  now." 0 console errors, 0 exceptions, no request outside `/api/breadth` and search named a
+  breadth ticker. The only failing requests were the sandbox's blocked crypto and search providers.
+- Read cost on 600 names x 2,800 rows in memory: 1D 0.9-1.7 s, 1W 2.8 s, 1M 3.8 s.
+- `tests/market-breadth.test.mts` was added to the app's aggregate `test` script, but that
+  script already stops at `test:multi-asset-venues`, which fails on the default branch (a
+  migration check on `021_scanner_refresh_queue.sql`). Filed as a follow-up with the e2e case.
+
+Not verified: live TradingView values (unreachable here), and whether `SYML:SP;SP600` returns the
+S&P 600 list; if it does not, `INDEX:S6*` shows the 503 message. Production read time depends on
+the database's storage and cache.
+
+Cleanup: temporary Playwright config, `test-results`, `.next-e2e`, `.next-verification`,
+`services/market-data/dist`, screenshots, and the scratch PostgreSQL and Redis instances were
+removed; `app/procharts/tsconfig.json` was restored.
+
+---
+
 # Scanner Strategies from Community scripts — 2026-09-26
 
 ## Checklist
@@ -71,6 +158,7 @@ Known limits: the list and the scan results are mocked in the browser proofs; li
 come from the scanner service's existing precompute path, which this change does not alter. Long
 strategy names truncate in the editor's three-column row, as the old picker did.
 
+---
 
 # Scanner matches the chart theme and design — 2026-09-25
 

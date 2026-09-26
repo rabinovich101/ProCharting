@@ -68,7 +68,7 @@ const getBaseVolumeLabel = (symbol: string, option: SymbolSearchOption) =>
     ? 'Expression volume'
     : getSymbolVenue(symbol) === 'stocks'
       ? 'Volume (shares)'
-      : getSymbolVenue(symbol) === 'indices'
+      : getSymbolVenue(symbol) === 'indices' || getSymbolVenue(symbol) === 'breadth'
         ? 'Volume'
       : `Volume (${option.base})`;
 
@@ -254,7 +254,8 @@ export function WatchlistPage({
     [selectedAssetDetails?.classification?.sector, selectedAssetDetails?.classification?.industry]
       .filter((part): part is string => Boolean(part))
       .join(' · ') || null;
-  const isSelectedIndex = getSymbolVenue(activeSymbol) === 'indices';
+  const isSelectedIndex =
+    getSymbolVenue(activeSymbol) === 'indices' || getSymbolVenue(activeSymbol) === 'breadth';
   const selectedAssetType = getSymbolAssetType(activeSymbol);
   const selectedAssetStandard = ASSET_DETAIL_STANDARDS[selectedAssetType];
   const resolveWatchlistOption = resolveWatchlistSymbolOption;
