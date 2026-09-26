@@ -80,9 +80,11 @@ const FUNDAMENTAL_FIELDS = [
   'enterpriseValue',
   'floatShares',
   'sharesOutstanding',
+  'floatSharesPercent',
   'employees',
   'peRatio',
   'pegRatio',
+  'earningsYield',
   'priceToBook',
   'priceToSales',
   'priceToFreeCashFlow',
@@ -96,6 +98,14 @@ const FUNDAMENTAL_FIELDS = [
   'grossProfitGrowth',
   'netIncome',
   'netIncomeGrowth',
+  'bookValuePerShare',
+  'revenuePerShare',
+  'freeCashFlowPerShare',
+  'operatingCashFlow',
+  'investingCashFlow',
+  'financingCashFlow',
+  'freeCashFlow',
+  'capitalExpenditures',
   'grossMargin',
   'operatingMargin',
   'netMargin',
@@ -178,6 +188,7 @@ export const loadScannerBaseRows = async (
             metrics.high,
             metrics.low,
             metrics.volume,
+            metrics.previous_values ->> 'volume' as previous_volume,
             metrics.quote_volume,
             metrics.values as metric_values,
             metrics.updated_at,
@@ -289,6 +300,20 @@ export const loadScannerBaseRows = async (
     for (const [prop, key] of BASE_METRIC_FIELDS) {
       const value = finite(metricValues[key]);
       if (value !== undefined) optional[prop] = value;
+    }
+    // The absolute moves are read off the bars the snapshot stored, so they need no metric key and no
+    // rebuild. A missing or zero open gives no change from open, as for `change_from_open`; a zero
+    // previous volume has no percentage, as upstream.
+    const close = finite(raw.close);
+    const open = finite(metricValues.open);
+    if (close !== undefined && open !== undefined && open > 0) optional.changeFromOpen = close - open;
+    const lastVolume = finite(raw.volume);
+    const previousVolume = finite(raw.previous_volume);
+    if (lastVolume !== undefined && previousVolume !== undefined) {
+      optional.volumeChange = lastVolume - previousVolume;
+      if (previousVolume > 0) {
+        optional.volumeChangePercent = ((lastVolume - previousVolume) / previousVolume) * 100;
+      }
     }
     for (const prop of FUNDAMENTAL_FIELDS) {
       const value = finite(fundamentalValues[prop]);

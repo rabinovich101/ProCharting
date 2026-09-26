@@ -4,9 +4,26 @@ import { test } from 'node:test';
 import pg from 'pg';
 
 import { upsertFundamentals, type FundamentalsRow } from '../src/db.ts';
+import { FUNDAMENTAL_COLUMNS, normalizeFundamentalsPayload } from '../src/tradingview.ts';
 
 const databaseUrl = process.env.SCANNER_FUNDAMENTALS_TEST_DATABASE_URL;
 const migrationDirectory = new URL('../../../infra/supabase/migrations/', import.meta.url);
+
+/**
+ * Every numeric prop the 60s refresh stores, at full float width, so the HOT-update check below
+ * measures the row the production writer rewrites. Built through the normalizer, so widening
+ * `FUNDAMENTAL_COLUMNS` widens this fixture with it.
+ */
+const productionWidthValues = (index: number): Record<string, number> => {
+  const fields = FUNDAMENTAL_COLUMNS.map((column, position) => {
+    if (column === 'name') return 'WIDTH';
+    if (column === 'type') return 'stock';
+    return (position + 1) * 1_234.567_890_123_4 + index / 7;
+  });
+  const [row] = normalizeFundamentalsPayload({ data: [{ s: 'NASDAQ:WIDTH', d: fields }] });
+  assert.ok(row);
+  return row.values;
+};
 
 const createFundamentalsRows = (count: number): FundamentalsRow[] =>
   Array.from({ length: count }, (_, index) => ({
@@ -22,6 +39,7 @@ const createFundamentalsRows = (count: number): FundamentalsRow[] =>
     earningsNextDate: 1_790_000_000_000,
     earningsDate: 1_782_000_000_000,
     values: {
+      ...productionWidthValues(index),
       marketCap: 1_000_000_000 + index * 12_345,
       peRatio: 25.125,
       revenueGrowth: 10.2,

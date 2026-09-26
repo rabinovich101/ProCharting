@@ -104,6 +104,55 @@ test('an unusable payload throws instead of emptying the snapshot', () => {
   );
 });
 
+test('per-share, yield, float and cash-flow columns map onto their props', () => {
+  // AAPL's values from america/scan on 2026-09-25.
+  const [row] = normalizeFundamentalsPayload({
+    data: [
+      buildRow({
+        name: 'AAPL',
+        type: 'stock',
+        earnings_yield: 2.5576,
+        book_value_per_share_fq: 7.35987,
+        revenue_per_share_ttm: 31.725,
+        free_cash_flow_per_share_ttm: 9.2889,
+        float_shares_percent_current: 99.8811,
+        cash_f_operating_activities_ttm: 146_720_000_000,
+        cash_f_investing_activities_ttm: -21_400_000_000,
+        cash_f_financing_activities_ttm: -122_050_000_000,
+        free_cash_flow_ttm: 136_683_000_000,
+        neg_capital_expenditures_ttm: 10_040_000_000,
+      }),
+    ],
+  });
+  assert.ok(row);
+  assert.deepEqual(
+    {
+      earningsYield: row.values.earningsYield,
+      bookValuePerShare: row.values.bookValuePerShare,
+      revenuePerShare: row.values.revenuePerShare,
+      freeCashFlowPerShare: row.values.freeCashFlowPerShare,
+      floatSharesPercent: row.values.floatSharesPercent,
+      operatingCashFlow: row.values.operatingCashFlow,
+      investingCashFlow: row.values.investingCashFlow,
+      financingCashFlow: row.values.financingCashFlow,
+      freeCashFlow: row.values.freeCashFlow,
+      capitalExpenditures: row.values.capitalExpenditures,
+    },
+    {
+      earningsYield: 2.5576,
+      bookValuePerShare: 7.35987,
+      revenuePerShare: 31.725,
+      freeCashFlowPerShare: 9.2889,
+      floatSharesPercent: 99.8811,
+      operatingCashFlow: 146_720_000_000,
+      investingCashFlow: -21_400_000_000,
+      financingCashFlow: -122_050_000_000,
+      freeCashFlow: 136_683_000_000,
+      capitalExpenditures: 10_040_000_000,
+    },
+  );
+});
+
 test('a missing numeric is absent rather than zero', () => {
   const [row] = normalizeFundamentalsPayload({
     data: [buildRow({ name: 'NEW', type: 'stock', market_cap_basic: 100 })],

@@ -47,6 +47,9 @@ export const SCANNER_SORT_KEYS = [
   'volatility',
   'gapPercent',
   'changeFromOpenPercent',
+  'changeFromOpen',
+  'volumeChange',
+  'volumeChangePercent',
   'premarketChangePercent',
   'postmarketChangePercent',
   'premarketVolume',
@@ -55,9 +58,11 @@ export const SCANNER_SORT_KEYS = [
   'enterpriseValue',
   'floatShares',
   'sharesOutstanding',
+  'floatSharesPercent',
   'employees',
   'peRatio',
   'pegRatio',
+  'earningsYield',
   'priceToBook',
   'priceToSales',
   'priceToFreeCashFlow',
@@ -71,6 +76,14 @@ export const SCANNER_SORT_KEYS = [
   'grossProfitGrowth',
   'netIncome',
   'netIncomeGrowth',
+  'bookValuePerShare',
+  'revenuePerShare',
+  'freeCashFlowPerShare',
+  'operatingCashFlow',
+  'investingCashFlow',
+  'financingCashFlow',
+  'freeCashFlow',
+  'capitalExpenditures',
   'grossMargin',
   'operatingMargin',
   'netMargin',
@@ -162,6 +175,9 @@ export const SCANNER_FILTER_FIELDS = [
   'volatility',
   'gapPercent',
   'changeFromOpenPercent',
+  'changeFromOpen',
+  'volumeChange',
+  'volumeChangePercent',
   'premarketChangePercent',
   'postmarketChangePercent',
   'premarketVolume',
@@ -170,9 +186,11 @@ export const SCANNER_FILTER_FIELDS = [
   'enterpriseValue',
   'floatShares',
   'sharesOutstanding',
+  'floatSharesPercent',
   'employees',
   'peRatio',
   'pegRatio',
+  'earningsYield',
   'priceToBook',
   'priceToSales',
   'priceToFreeCashFlow',
@@ -186,6 +204,14 @@ export const SCANNER_FILTER_FIELDS = [
   'grossProfitGrowth',
   'netIncome',
   'netIncomeGrowth',
+  'bookValuePerShare',
+  'revenuePerShare',
+  'freeCashFlowPerShare',
+  'operatingCashFlow',
+  'investingCashFlow',
+  'financingCashFlow',
+  'freeCashFlow',
+  'capitalExpenditures',
   'grossMargin',
   'operatingMargin',
   'netMargin',
@@ -1946,6 +1972,9 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'volatility',
   'gapPercent',
   'changeFromOpenPercent',
+  'changeFromOpen',
+  'volumeChange',
+  'volumeChangePercent',
   'premarketChangePercent',
   'postmarketChangePercent',
   'premarketVolume',
@@ -1954,9 +1983,11 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'enterpriseValue',
   'floatShares',
   'sharesOutstanding',
+  'floatSharesPercent',
   'employees',
   'peRatio',
   'pegRatio',
+  'earningsYield',
   'priceToBook',
   'priceToSales',
   'priceToFreeCashFlow',
@@ -1970,6 +2001,14 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'grossProfitGrowth',
   'netIncome',
   'netIncomeGrowth',
+  'bookValuePerShare',
+  'revenuePerShare',
+  'freeCashFlowPerShare',
+  'operatingCashFlow',
+  'investingCashFlow',
+  'financingCashFlow',
+  'freeCashFlow',
+  'capitalExpenditures',
   'grossMargin',
   'operatingMargin',
   'netMargin',
@@ -2210,6 +2249,11 @@ export interface ScannerRow {
   volatility?: number;
   gapPercent?: number;
   changeFromOpenPercent?: number;
+  /** Session close minus open, in price units. */
+  changeFromOpen?: number;
+  /** Volume minus the previous daily bar's volume. */
+  volumeChange?: number;
+  volumeChangePercent?: number;
   premarketChangePercent?: number;
   postmarketChangePercent?: number;
   premarketVolume?: number;
@@ -2218,9 +2262,11 @@ export interface ScannerRow {
   enterpriseValue?: number;
   floatShares?: number;
   sharesOutstanding?: number;
+  floatSharesPercent?: number;
   employees?: number;
   peRatio?: number;
   pegRatio?: number;
+  earningsYield?: number;
   priceToBook?: number;
   priceToSales?: number;
   priceToFreeCashFlow?: number;
@@ -2234,6 +2280,15 @@ export interface ScannerRow {
   grossProfitGrowth?: number;
   netIncome?: number;
   netIncomeGrowth?: number;
+  bookValuePerShare?: number;
+  revenuePerShare?: number;
+  freeCashFlowPerShare?: number;
+  operatingCashFlow?: number;
+  investingCashFlow?: number;
+  financingCashFlow?: number;
+  freeCashFlow?: number;
+  /** Positive, as TradingView shows it. */
+  capitalExpenditures?: number;
   grossMargin?: number;
   operatingMargin?: number;
   netMargin?: number;

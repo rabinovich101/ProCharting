@@ -7,6 +7,7 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - `scanner-entry`: enter from the chart or directly and switch asset groups.
 - `scanner-filter`: apply filters and inspect matching rows or the empty state.
 - `scanner-candlestick`: search all 44 candlestick patterns, choose an interval and match any selected pattern.
+- `scanner-fundamental-fields`: per-share, earnings yield, float, volume change and cash-flow filters.
 - `scanner-presets`: save and reopen a named screen.
 - `scanner-export`: download results as CSV or PDF and inspect the content.
 
@@ -104,6 +105,29 @@ the filtered response. Preserve the original incomplete response as unknown.
 See [the saved comparison and fix proof](../../../../docs/verification/candlestick-tradingview-fix.md).
 Keep any diagnostic removal of a captured marker explicitly separate from live
 results; never alter live bars in the verification script to force a match.
+
+## Per-share, cash-flow and volume-change filters
+
+`scanner-fundamental-fields`: Free float %, Change from open, Volume change / Volume change %,
+Earnings yield %, Book value / Revenue / Free cash flow per share, and the five cash-flow lines.
+
+- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner-per-share-cash-flow.spec.ts --trace on`.
+  Four mocked rows carry TradingView's own values (AAPL, NVDA, JPM, Ford) and go through the real
+  field-filter evaluator. It checks the dialog names and the `Cash flow · Stocks 5` and
+  `Per share · Stocks 3` groups, the Earnings yield chip (`Trailing 12 months`, six bands),
+  a negative yield for Ford, `Free cash flow` < `130B` in compact USD, which Ford (no data) must not match,
+  Volume change % on the Change % bands, and a negative Change from open.
+- **Service:** `services/scanner/tests/tradingview.test.mts` (column mapping) and
+  `rows.test.mts` (close − open, volume against `previous_volume`, no percentage on a zero
+  previous volume). The fundamentals storage regression builds its fixture from
+  `FUNDAMENTAL_COLUMNS`, so it runs at production row width.
+- **Live parity:** run the local scanner service (see [data-quality operations](data-quality.md)
+  and `services/scanner/scripts/local-env.sh`), let one fundamentals refresh land at
+  `tradingview-fundamentals-v3`, then compare `POST /scan` rows and filter result sets with
+  `america/scan` for the same symbols. For the derived fields, compare against TradingView's
+  `change_from_open_abs[1]` / `volume_change[1]` when the lake's last bar is the previous session.
+  Yahoo volumes differ slightly from TradingView's, so volume change % can differ in the second
+  decimal.
 
 ## Theme
 
