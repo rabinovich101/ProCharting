@@ -12687,3 +12687,149 @@ at some concurrencies. With the pre-fix test, `--test-concurrency` 2 and 3 passe
 
 A harness note: in zsh an unquoted `$files` holding a newline-separated file list is one
 argument, so the first "whole suite" attempts ran the fundamentals file alone. Use an array.
+
+# 2026-09-26 — VWAP: TradingView parity on the chart, and a configurable VWAP scanner filter
+
+The user recorded TradingView's VWAP settings (`design/qa/2026-09-26-vwap/`) and asked for the
+same configuration on our chart, plus a scanner filter that uses it. Our VWAP had one line, a
+Source select and a UTC-day reset. TradingView's built-in (`STD;VWAP`, Pine v6, source saved as
+`design/qa/2026-09-26-vwap/tv-vwap-builtin.pine`) has: Hide on 1D or above, Anchor Period
+(Session, Week, Month, Quarter, Year, Decade, Century, Earnings, Dividends, Splits), Source
+(8 price sources plus other indicators' outputs), Offset, Bands Calculation Mode (Standard
+Deviation / Percentage), three bands with toggle + multiplier, Timeframe, Wait for timeframe
+closes, and Style rows for VWAP, Upper/Lower Band #1-3 and Bands Fill #1-3.
+TradingView's own study output for 13 settings combinations on NVDA 1D is the oracle:
+`app/procharts/tests/fixtures/tradingview-vwap-nvda-1d.json`.
+
+Decisions:
+- Other indicators' outputs as Source: deferred. Our indicators compute independently per pane;
+  Pine's source list is a language feature. The 8 price sources ship with TradingView's labels,
+  including the missing (H + L + C + C)/4.
+- Event anchors on the chart: dividends and splits from Yahoo's chart API
+  (`range=max&interval=3mo&events=div,splits`; 56 NVDA dividends, 6 splits, dates match
+  TradingView's reset bars). Yahoo returns no earnings. Earnings come from SEC EDGAR 8-K Item 2.02
+  filing dates (NVDA: 2025-08-27, 2025-11-19, 2026-02-25, 2026-05-20, 2026-08-26, identical to
+  TradingView's reset bars). With no events (non-stock venues) the VWAP accumulates from the first
+  bar, as Pine does.
+- Timeframe: "Chart" plus our chart timeframes. The pane's candles are aggregated into the
+  calculation timeframe and mapped back without lookahead; options below the chart timeframe are
+  disabled. Tick and second data do not exist here.
+- Scanner: snapshot keys for (H+L+C)/3 across the calendar anchors (VWAP and its standard
+  deviation, current and previous bar); band mode and multiplier are applied at evaluation time.
+  `SCANNER_ALGO_VERSION` bump with the previous version kept compatible. Source is stated, not
+  offered. Offset, Hide on 1D and Wait for timeframe closes have no meaning in a snapshot.
+- The bare `VWAP` scanner column and `calculateVwapValues` stay bit-identical.
+- VWAP is no longer a singleton; TradingView allows several.
+- Generic Style-tab controls that are dialog-local today (precision, labels on price scale,
+  visibility ranges) stay out of scope. VWAP's band toggles and colours persist in settings.
+
+- [x] Extract the recording, capture TradingView ground truth (inputs, style, legend, math,
+      MTF, offset, hide, screener), save QA frames and the oracle fixture.
+- [x] Design: gallery specimens + DESIGN.md for the VWAP Inputs sections (section header, inline
+      checkbox + number row with disabled state, info note), and the scanner VWAP settings.
+- [x] scanner-core: `vwap.ts` (anchor resolver in exchange time, anchored VWAP + stdev in
+      TradingView's accumulation order, timeframe aggregation + mapping), `hlcc4` source,
+      settings fields. Oracle tests against the fixture.
+- [x] Chart: definition + defaults, 7 fixed lines with hidden disabled bands, 3 fills, offset,
+      hide on 1D+, legend "VWAP <anchor>", Timeframe/Wait, events context, singleton removed.
+- [x] Chart dialog: VWAP Inputs sections in TradingView's order; Style rows for enabled bands with
+      persisted colours.
+- [x] `/api/stocks/events`: Yahoo dividends/splits + SEC earnings, cached, lenient parsing.
+- [x] Scanner service: anchored VWAP keys in the snapshot, version bump, readiness marker.
+- [x] Scanner query + UI: `vwapOptions` (anchor, bands mode, multiplier), `line` VWAP/upper/lower,
+      presets, chip summary, seeding from the chart's VWAP, MCP allowlist and schema.
+- [x] Tests: indicators oracle, scanner query, service keys, e2e for the dialog and the scanner.
+- [x] Verify in the browser against the TradingView frames (Playwright + Selenium), both themes.
+- [x] ARCHITECTURE.md, verify-procharting feature maps, review section below.
+
+## Review
+
+**What changed.**
+- `packages/scanner-core/src/vwap.ts` (new) is the one VWAP engine for chart and scanner.
+  - All ten anchors, with period boundaries in exchange time.
+  - Pine's accumulation and band arithmetic in literal order.
+  - Offset, including negative values.
+  - Hide on 1D or above, judged on the calculation timeframe.
+  - The calculation timeframe, built by aggregating the chart's own bars under a nesting rule, and
+    mapped back without lookahead in both "Wait for timeframe closes" modes.
+  - Weekly and monthly bar close dates for event anchors.
+- `calculateVwapValues` and the bare scanner `VWAP` column are unchanged.
+- **Chart:**
+  - Seven plots at fixed indexes; a disabled band is hidden and has no fill.
+  - Fills stop at gaps: Pine's `fillgaps` defaults to false.
+  - Legend "VWAP <anchor>", and "VWAP · 1W" only when the values come from that timeframe. The
+    default "VWAP Session" name, and so existing alert ids, are unchanged.
+  - With no crosshair, the legend reads the latest computed value under an offset.
+  - VWAP is no longer a singleton.
+  - Style rows, colours and plot visibility persist in settings.
+- **Settings dialog:** a VWAP-only Inputs block and Style layout, measured against TradingView's
+  frames. Tall dialogs now move up instead of scrolling.
+- **Events:** `GET /api/stocks/events` (`app/api/stocks/stock-events.ts`) returns dividends and
+  splits from Yahoo, and earnings from SEC 8-K Item 2.02 filings. The client refetches hourly and
+  retries partial or failed answers.
+- **Scanner:**
+  - New snapshot keys: `VWAP.sd`, `VWAP@<W|M|Q|Y|10Y|100Y|E>`, `VWAP.sd@…`, and the `VWAPOK`
+    readiness marker.
+  - Keys are written only when their period start is in reach.
+  - `scanner-v12`, with v11 compatible.
+  - Bands are derived at evaluation time.
+  - Query fields `vwapOptions` and `line`; old bare chips are untouched.
+  - The editor has presets, Manual setup with Plot, a VWAP settings disclosure, and seeding from
+    the chart's VWAP.
+  - The MCP allowlist and schema are updated.
+
+**Corrections to the plan above.**
+- Yahoo `range=max&interval=3mo` drops dividends (KO returned 137 of 259). The route uses daily
+  bars with `period1`/`period2`.
+- Earnings are dated by the 8-K's `reportDate` when its only items are 2.02 (+9.01), and by
+  `filingDate` otherwise, not by `acceptanceDateTime`. Evening-before filers (PEP, DUK, DHR) made
+  the acceptance date wrong. The rule was checked on 2,707 filings; NVDA's TradingView reset bars
+  are unchanged.
+- The scanner also serves Earnings, from `scanner_fundamentals.earnings_date`. Dividends and
+  Splits are shown disabled there, with the reason.
+
+**Evidence.**
+- **Oracle:** TradingView's own study output for 13 settings combinations on NVDA 1D is matched
+  with `===`, from the first boundary inside the window, on all 7 plots (`npm run test:vwap`,
+  38 + 9). The plain `vwap ± stdev·mult` form mismatched 32-642 bars and `v*src*src` left 2.7e-6,
+  so the literal Pine order is required.
+- **Unit suites:** indicators 117,969 checks. test:snr 45, test:scanner 51, trendlines 19,
+  volume-zones 6, scanner-export 17, chart-alerts 22, chart-layout-persistence 21,
+  auto-trend-line-settings 7, stock-events 30, scanner-vwap 13, scanner-vwap-mcp 3, and
+  design-token-parity. services/scanner: 395 tests, 386 pass, 9 skipped, build clean.
+  data-quality: 62 pass, build clean. App `tsc`: 0 errors.
+- **e2e against main e56a218**, measured in a detached worktree:
+  - `chart-vwap-settings` 7/7 (14/14 with `--repeat-each 2`).
+  - `scanner.spec` 103/103 (main: 101/101).
+  - `snr-multi-timeframe` 16/16.
+  - `signed-out-auth` fails the same 10 tests as main, by name.
+  - `auto-trend-lines` fails "ON keeps one rising support" on main too.
+  - `production-main-page-repairs` fails QA-03 on main too.
+  - Plus custom-indicators, drawing-persistence, indicator-pane-sizes, mobile-chart-shell,
+    undo-redo and stock-symbols, all green.
+- **Live:**
+  - The local scanner service (second instance on :8091) stored values equal to an independent
+    Pine recomputation: 1,479 values, 0 mismatches. `POST /scan` result sets equal their
+    predictions.
+  - NVDA Year VWAP on 2026-09-25: 199.34725 against TradingView's 199.34765. The gap is feed
+    volume.
+  - `/api/stocks/events` for NVDA returned 94 earnings dates, 56 dividends and 6 splits.
+- **Visual:** the dialog, the chart and the scanner editor were compared with TradingView's frames
+  and the gallery, in Playwright and Selenium, dark and light, plus 390px for the scanner. The
+  crops are `design/qa/2026-09-26-vwap/app-*.png` and `gallery-*.png`. All measured dialog
+  geometry is within 0.6px of TradingView's.
+
+**Known limits.**
+- Other indicators' outputs are not offered as a Source.
+- Tick and second timeframes, and timeframes below the chart's, are not available.
+- The daily lake history is assumed complete for Decade and Century, as ATH/ATL already assume.
+- Non-US indices use New York dates.
+- A few filers' SEC earnings dates are wrong: non-quarterly 2.02 filings, wrong `reportDate`
+  values, and 6-K issuers, which have no earnings list.
+- The scanner Source is fixed to (H+L+C)/3.
+- The first anchored period on a short intraday load is partial until older history loads.
+- The shared dialog footer is 14px taller than TradingView's, and the dialog sits 34px lower at a
+  1008px viewport.
+
+**Local state touched.** The scanner agent rebuilt the local `scanner_metrics` to v12 and
+backfilled NVDA 1d for 2026-09-25. A v11 scanner started from main will rewrite those rows.

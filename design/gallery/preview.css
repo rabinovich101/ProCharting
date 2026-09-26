@@ -599,6 +599,126 @@ html, body {
 .pc-auto-trend-length-fields input:focus-visible, .pc-auto-trend-length-fields input.is-focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .pc-auto-trend-length-fields input:disabled { opacity: 0.45; }
 .pc-auto-trend-length-fields > p { color: var(--text-muted); font-size: var(--type-control-size); margin: 0; }
+
+/* ---------- indicator settings dialog: sections, info column, style rows ----------
+ * Parity rule: heights, wells, sections and the style row mirror the VWAP-scoped
+ * `.indicator-settings-*` and `.indicator-style-row*` rules in app/procharts/app/globals.css.
+ * `.has-info-column` is the VWAP Inputs grid, placed where TradingView places it: a label column up
+ * to 170px and a 6px gap put every control 176px from the content edge, and the trailing 24px info
+ * cell puts the glyph 10px after the control. A row without an info button leaves the cell empty;
+ * on a narrow phone the label column gives way first. */
+.pc-indicator-settings { display: flex; flex-direction: column; max-width: 100%; overflow: visible; width: 380px; }
+.pc-indicator-settings > .pc-modal-header { border-bottom: 0; min-height: 55px; padding: 10px 18px 0; }
+.pc-indicator-settings > .pc-modal-header h3 { font-size: var(--type-heading-sm-size); font-weight: var(--type-body-dense-strong-weight); line-height: 1.2; }
+.pc-indicator-settings > .pc-modal-header .pc-icon-btn { border-radius: var(--radius-sm); color: var(--text-strong); height: 32px; width: 32px; }
+.pc-indicator-settings > .pc-modal-header .pc-icon-btn svg { height: 21px; width: 21px; }
+.pc-indicator-settings-tabs { border-bottom: 1px solid var(--border-subtle); display: flex; gap: 24px; margin: 0 18px; }
+.pc-indicator-settings-tabs button { background: transparent; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: var(--text-muted); cursor: pointer; font: inherit; font-size: var(--type-eyebrow-size); font-weight: var(--type-input-weight); height: 43px; outline: 0; padding: 0; }
+.pc-indicator-settings-tabs button[aria-selected="true"] { border-bottom-color: var(--text-strong); color: var(--text-strong); }
+.pc-indicator-settings-tabs button:hover { color: var(--text-strong); }
+.pc-indicator-settings-body { display: flex; flex-direction: column; gap: 8px; padding: 18px 20px 22px; }
+.pc-indicator-settings-body[hidden],
+.pc-indicator-style-row[hidden] { display: none; }
+/* VWAP's sections draw no hairline, as in TradingView. TradingView's Inputs rhythm, measured on
+   tv-02 (title ink to control and checkbox centres): the first title sits 41.5px under the tab
+   strip, a title is 41px above a checkbox row and 48.5px above a control row, rows repeat every
+   50px, and a section's last row sits 67px above the next title. Titles take the label-dense
+   leading. Other indicators' Style sections keep their hairline in the app. */
+.pc-indicator-settings-section { display: flex; flex-direction: column; gap: 5px; margin-top: 12px; padding-top: 19px; }
+.pc-indicator-settings-section:first-child { margin-top: 0; padding-top: 18px; }
+.pc-indicator-settings-section-title { color: var(--text-muted); font-size: var(--type-label-dense-size); font-weight: var(--type-micro-cap-weight); letter-spacing: var(--type-micro-cap-tracking); line-height: var(--type-label-dense-leading); margin-bottom: 12px; text-transform: uppercase; }
+.pc-indicator-settings-row { align-items: center; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 100px; min-height: 45px; position: relative; }
+.pc-indicator-settings-row.has-info-column { column-gap: 6px; grid-template-columns: minmax(0, 170px) 100px 24px; }
+/* A paired row (Bands Multiplier) is one inline run in TradingView: checkbox, 16px, label, then the
+   number 9px left of the select column (167px from the content edge). */
+.pc-indicator-settings-row.has-info-column.is-paired { grid-template-columns: minmax(0, 161px) 100px 24px; }
+.pc-indicator-settings-row.is-paired > .pc-indicator-settings-check { gap: 16px; }
+.pc-indicator-settings-row > span,
+.pc-indicator-settings-row > label { color: var(--text-strong); font-size: var(--type-input-size); font-weight: var(--type-body-dense-weight); }
+.pc-indicator-settings-row select,
+.pc-indicator-settings-row input[type="number"] { background: var(--surface-0); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); color: var(--text-strong); font: inherit; font-size: var(--type-input-size); height: 35px; min-width: 0; outline: 0; overflow: hidden; padding: 0 8px; text-overflow: ellipsis; white-space: nowrap; width: 100px; }
+.pc-indicator-settings-row select:focus-visible,
+.pc-indicator-settings-row select.is-focus,
+.pc-indicator-settings-row input[type="number"]:focus-visible,
+.pc-indicator-settings-row input[type="number"].is-focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pc-indicator-settings-row select:disabled,
+.pc-indicator-settings-row input[type="number"]:disabled { cursor: default; opacity: 0.45; }
+.pc-indicator-settings-check { align-items: center; color: var(--text-strong); cursor: pointer; display: flex; font-size: var(--type-input-size); gap: 8px; min-height: 29px; min-width: 0; }
+.pc-indicator-settings-check input[type="checkbox"] { accent-color: color-mix(in srgb, var(--text-strong) 88%, transparent); flex: 0 0 auto; height: 18px; margin: 0; width: 18px; }
+.pc-indicator-settings-check input[type="checkbox"]:focus-visible,
+.pc-indicator-settings-check input[type="checkbox"].is-focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.pc-indicator-settings-footer { align-items: center; justify-content: space-between; min-height: 64px; padding: 12px 20px; }
+.pc-indicator-settings-footer > div { display: flex; gap: 8px; }
+.pc-indicator-settings-footer button { font-size: var(--type-input-size); font-weight: var(--type-input-weight); min-height: 35px; }
+.pc-indicator-settings-footer svg { height: 15px; width: 15px; }
+/* The native select's popup, drawn with the menu recipe so its order, its selected row and its
+   unavailable rows can be reviewed statically. The platform draws the real one. */
+.pc-indicator-settings-popup { grid-column: 2; grid-row: 1; left: 0; min-width: 132px; position: absolute; top: calc(100% - 2px); z-index: 3; }
+.pc-indicator-settings-popup .pc-menu-item { min-height: 30px; padding: 4px 8px; }
+.pc-indicator-settings-popup .pc-menu-eyebrow { padding-top: 8px; }
+.pc-sr-only { border: 0; clip: rect(0, 0, 0, 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; white-space: nowrap; width: 1px; }
+
+/* The info button and its tooltip. The tooltip is explanatory text, never a disabled reason:
+   it is a real role=tooltip node that the control it explains and the button both reference with
+   aria-describedby, so a screen reader hears it without finding the button. */
+.pc-info-tip { display: inline-flex; position: relative; }
+.pc-info-button { align-items: center; background: transparent; border: 0; border-radius: var(--radius-circle); color: var(--text-muted); cursor: pointer; display: inline-flex; height: 24px; justify-content: center; outline: 0; padding: 0; width: 24px; }
+.pc-info-button svg { height: 16px; width: 16px; }
+/* TradingView's mark: a filled circle in the button's ink with the i or ? knocked out in the
+   dialog's surface, so it reads in both themes. */
+.pc-info-button .pc-info-glyph { fill: none; stroke: var(--surface-1); }
+.pc-info-button .pc-info-glyph-dot { fill: var(--surface-1); }
+.pc-info-button:hover,
+.pc-info-button.is-hover,
+.pc-info-tip.is-open > .pc-info-button { background: var(--surface-2); color: var(--text-strong); }
+.pc-info-button:focus-visible,
+.pc-info-button.is-focus { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.pc-info-tooltip { background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-menu); color: var(--text-strong); font-size: var(--type-body-dense-size); font-weight: var(--type-body-dense-weight); line-height: var(--type-body-dense-leading); max-width: 240px; padding: 8px 10px; position: absolute; right: 0; top: calc(100% + 6px); width: max-content; z-index: 4; }
+.pc-info-tooltip[hidden] { display: none; }
+
+/* VWAP's Style tab, as TradingView lays it out: every control starts in one column 144px from the
+   content edge, right after the labels, and the Precision select shares that column. */
+.pc-indicator-style-rows { display: flex; flex-direction: column; gap: 8px; }
+.pc-indicator-style-row { align-items: center; display: grid; grid-template-columns: minmax(0, 144px) auto; justify-content: start; min-height: 42px; }
+.pc-indicator-style-row-controls { align-items: center; display: flex; gap: 8px; }
+.pc-indicator-style-rows ~ .pc-indicator-settings-section > .pc-indicator-settings-row { grid-template-columns: minmax(0, 128px) 100px; }
+/* The Style tab's bottom, measured on tv-03 and tv-10: the last plot row sits 58px above OUTPUT
+   VALUES, a title is 40px above Precision and 32.5px above a checkbox row, Precision is 42px above
+   Labels on price scale, checkbox rows repeat every 34px, and Values in status line sits 34px
+   above INPUT VALUES. */
+.pc-indicator-style-rows ~ .pc-indicator-settings-section { padding-top: 12px; }
+.pc-indicator-style-rows ~ .pc-indicator-settings-section.is-compact { margin-top: 4px; padding-top: 2px; }
+.pc-indicator-style-rows ~ .pc-indicator-settings-section > .pc-indicator-settings-section-title { margin-bottom: 3px; }
+/* A line's colour control: one 75x35 button holding a 24px colour square and a 30px line sample in
+   the plot's colour (solid, 1px: the line style and width the app draws). The native colour input
+   covers the button, transparent, so a click opens the platform picker and the input keeps its
+   accessible name. The plot-style trigger follows 8px later. */
+.pc-style-color,
+.pc-style-fill-swatch { align-items: center; background: var(--surface-0); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); box-sizing: border-box; cursor: pointer; display: inline-flex; height: 35px; position: relative; }
+.pc-style-color { gap: 8px; padding: 0 7px 0 4px; width: 75px; }
+.pc-style-color-swatch { border-radius: var(--radius-xs); flex: 0 0 24px; height: 24px; }
+.pc-style-color-line { border-top: 1px solid; flex: 0 0 30px; height: 0; }
+/* A fill's control: a 35px square whose 24px checkerboard (6px cells) shows the fill colour at its
+   real opacity, so the 5% default reads as transparent. */
+.pc-style-fill-swatch { padding-left: 4px; width: 35px; }
+.pc-style-fill-swatch-checker { background: repeating-conic-gradient(var(--surface-0) 0 25%, color-mix(in srgb, var(--text-muted) 60%, var(--surface-0)) 0 50%) 0 0 / 12px 12px; border-radius: var(--radius-xs); display: block; height: 24px; overflow: hidden; width: 24px; }
+.pc-style-fill-swatch-color { display: block; height: 100%; width: 100%; }
+.pc-style-color > input[type="color"],
+.pc-style-fill-swatch > input[type="color"] { block-size: 100%; border: 0; cursor: pointer; inline-size: 100%; inset: 0; margin: 0; opacity: 0; padding: 0; position: absolute; }
+.pc-style-color:hover,
+.pc-style-color.is-hover,
+.pc-style-fill-swatch:hover,
+.pc-style-fill-swatch.is-hover { background: var(--surface-2); }
+.pc-style-color:has(> input:focus-visible),
+.pc-style-color.is-focus,
+.pc-style-fill-swatch:has(> input:focus-visible),
+.pc-style-fill-swatch.is-focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.pc-style-color:has(> input:disabled),
+.pc-style-color.is-disabled,
+.pc-style-fill-swatch:has(> input:disabled),
+.pc-style-fill-swatch.is-disabled { cursor: default; opacity: 0.45; }
+.pc-style-color:has(> input:disabled) > input,
+.pc-style-fill-swatch:has(> input:disabled) > input { cursor: default; }
 .pc-field > label {
   color: var(--text-muted);
   font-size: var(--type-label-dense-size);
@@ -4372,6 +4492,84 @@ html, body {
   font-size: var(--type-label-dense-size);
   line-height: 1.35;
 }
+
+/* ---------- scanner VWAP filter ---------- */
+/* The app smooths text on html and body, and form controls inherit it; without it Chromium draws
+   select and button text visibly heavier than their computed body-dense 400. */
+.pc-scanner-vwap-page { -webkit-font-smoothing: antialiased; }
+/* The app's filter dialog: capped at 560px, the header fixed and the body scrolling under it. */
+.pc-scanner-filter-panel.pc-scanner-vwap-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: 560px;
+  overflow: hidden;
+}
+.pc-scanner-vwap-panel > .pc-scanner-filter-panel-head { flex: 0 0 auto; }
+.pc-scanner-vwap-panel > .pc-scanner-extreme-body { min-height: 0; overflow-y: auto; }
+.pc-scanner-vwap-panel .pc-scanner-filter-panel-search { margin-bottom: 0; }
+/* The one-tap list: widened 6px past the body padding, scrolling inside 320px. */
+.pc-scanner-vwap-presets {
+  display: grid;
+  margin: -6px -6px 0;
+  max-height: 320px;
+  overflow-y: auto;
+}
+/* A one-tap preset with its subtitle, as the app's condition rows draw it: title in body ink,
+   subtitle muted, the check centred on both lines; 49px at the editor's 1.43 leading. The row's
+   minimum is its content, so a squeezed list scrolls instead of shrinking the rows. */
+.pc-scanner-filter-option.is-described {
+  align-items: center;
+  display: flex;
+  gap: var(--space-4);
+  justify-content: space-between;
+  min-height: auto;
+  padding: 7px var(--space-4);
+}
+.pc-scanner-filter-option.is-described .pc-scanner-filter-option-check { float: none; }
+/* Manual setup is the footer's quiet button with the sliders icon, not a list row. */
+.pc-scanner-extreme-actions > .pc-scanner-vwap-manual {
+  align-items: center;
+  background: var(--surface-1);
+  border-color: var(--border-subtle);
+  color: var(--text-strong);
+  display: flex;
+  gap: 7px;
+}
+.pc-scanner-vwap-manual > svg { flex: 0 0 auto; }
+/* A stated parameter inside the settings grid: the field box keeps its caption and drops its
+   border and control, like scanner-filter-parameter-fixed does in the parameters row. */
+.pc-scanner-extreme-field.is-fixed {
+  background: var(--surface-0);
+  border-color: transparent;
+}
+.pc-scanner-extreme-field.is-fixed > strong {
+  font-weight: inherit;
+  line-height: 22px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pc-scanner-extreme-field > input[type="number"] {
+  background: transparent;
+  border: 0;
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: var(--type-body-dense-size);
+  height: 22px;
+  min-width: 0;
+  padding: 0;
+  width: 100%;
+}
+.pc-scanner-extreme-field > input[type="number"]:focus { outline: 0; }
+.pc-scanner-extreme-field.is-dependent-off { opacity: 0.45; }
+/* A caption that wraps (Bands Calculation Mode) must not lift its neighbour's control out of line,
+   and a long selected option ellipsizes the way TradingView's own 100px selects do. */
+.pc-scanner-vwap-grid > .pc-scanner-extreme-field { align-content: space-between; }
+.pc-scanner-vwap-grid > .pc-scanner-extreme-field > select { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-scanner-vwap-popup-stage { position: relative; }
+.pc-scanner-vwap-popup-stage > .pc-menu { left: 0; min-width: 188px; position: absolute; top: calc(100% + 4px); z-index: 3; }
+.pc-scanner-vwap-popup-stage .pc-menu-item { min-height: 30px; padding: 4px 8px; }
+.pc-scanner-vwap-popup-stage .pc-menu-eyebrow { padding-top: 8px; }
 
 /* ---------- mobile account menu and shared sign-in chooser ---------- */
 .pc-account-symbols { height: 0; overflow: hidden; position: absolute; width: 0; }

@@ -159,10 +159,13 @@ const setColorInputValue = async (locator: Locator, value: string) => {
   }, value);
 };
 
+// Most rows nest their control in the label; VWAP's rows pair a `for` label with a sibling
+// control, as its three-column Inputs grid needs.
 const settingControlByLabel = (settings: Locator, label: string) =>
   settings
     .locator('label', { hasText: label })
     .locator('input, select')
+    .or(settings.getByLabel(label, { exact: true }))
     .first();
 
 const INDICATOR_SETTINGS_AUDIT: readonly IndicatorSettingsAuditItem[] = [
@@ -192,9 +195,18 @@ const INDICATOR_SETTINGS_AUDIT: readonly IndicatorSettingsAuditItem[] = [
     expectedLabels: ['Basis color', 'Upper color', 'Lower color', 'Fill color', 'Length', 'Source', 'StdDev'],
   },
   {
-    menuName: 'VWAP Session volume weighted average price VWAP',
+    menuName: 'VWAP Anchored volume weighted average price with bands VWAP',
     settingsName: 'VWAP',
-    expectedLabels: ['Color', 'Source'],
+    expectedLabels: [
+      'Hide VWAP on 1D or Above',
+      'Anchor Period',
+      'Source',
+      'Offset',
+      'Bands Calculation Mode',
+      'Bands Multiplier #1',
+      'Timeframe',
+      'Wait for timeframe closes',
+    ],
   },
   {
     menuName: 'Donchian Channels High and low price channels DC',

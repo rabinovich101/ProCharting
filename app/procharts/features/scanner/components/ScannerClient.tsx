@@ -107,6 +107,9 @@ import {
   scannerTargetDefaultLength,
   scannerTargetDefaultLine,
   serializeScannerPresetDefinition,
+  SCANNER_VWAP_DEFAULT_OPTIONS,
+  isScannerVwapBandLine,
+  parseScannerVwapOptions,
   type ScannerAssetGroup,
   type ScannerComparableIndicatorField,
   type ScannerFieldFilter,
@@ -131,6 +134,7 @@ import { useChartTheme } from '@/features/chart/lib/use-chart-theme';
 import type { ThemeName } from '@/features/chart/types/rendering';
 import { readChartAutomaticTrendLineOptions } from '@/lib/chart-auto-trend-line-settings';
 import { readChartVolumeZoneOptions } from '@/lib/chart-sr-volume-settings';
+import { readChartVwapOptions } from '@/lib/chart-vwap-settings';
 import {
   fetchSharedProScriptIndicators,
   proScriptIndicatorSourceHash,
@@ -141,6 +145,10 @@ import {
   VOLUME_ZONE_INPUT_LIMITS,
   isVolumeZoneIntegerOption,
 } from '../../../../../packages/scanner-core/src/indicators';
+import {
+  VWAP_BANDS_MODES,
+  type VwapBandsMode,
+} from '../../../../../packages/scanner-core/src/vwap';
 import { SCANNER_ASSET_LABELS, type ScannerTableColumn } from '@/lib/scannerTable';
 import type { ScannerIndexId } from '@/lib/scannerIndexes';
 import styles from '../scanner.module.css';
@@ -202,6 +210,26 @@ import {
 } from '../lib/scanner-preset-storage';
 import { migrateScannerFilters, SCANNER_PAGE_SIZE } from '../lib/scanner-client';
 import { isScannerStrategySource } from '../lib/scanner-strategies';
+import {
+  VWAP_ANCHOR_LABELS,
+  VWAP_ANCHOR_NOTE,
+  VWAP_BANDS_MODE_LABELS,
+  VWAP_BANDS_NOTE,
+  VWAP_CALENDAR_ANCHORS,
+  VWAP_PLOT_LABELS,
+  VWAP_PRESETS,
+  describeVwapPlot,
+  isCustomVwapDraft,
+  isDefaultVwapOptions,
+  parseVwapBandMultiplier,
+  vwapDraftError,
+  vwapFilterSubject,
+  vwapOptionDraft,
+  vwapOptionsFromDraft,
+  vwapPresetMatchingFilter,
+  vwapSettingsSubtitle,
+  type VwapOptionDraft,
+} from '../lib/scanner-vwap-editor';
 import {
   downloadScannerExport,
   fetchScannerPage,
@@ -364,6 +392,21 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
   );
   /** Collapsed unless a saved chip carries a geometry, which is numbers worth showing on sight. */
   const [volumeZoneSettingsOpen, setVolumeZoneSettingsOpen] = useState(false);
+  /**
+   * The VWAP filter's settings, three ways: what Reset defaults restores (the chart's own VWAP
+   * when it has one), what the editor opened with, and the text the panel holds now. The one-tap
+   * list applies whatever the panel holds, and its subtitle says so.
+   */
+  const [editingVwapSeed, setEditingVwapSeed] = useState<VwapOptionDraft>(() =>
+    vwapOptionDraft(SCANNER_VWAP_DEFAULT_OPTIONS),
+  );
+  const [editingVwapOpening, setEditingVwapOpening] = useState<VwapOptionDraft>(() =>
+    vwapOptionDraft(SCANNER_VWAP_DEFAULT_OPTIONS),
+  );
+  const [editingVwapDraft, setEditingVwapDraft] = useState<VwapOptionDraft>(() =>
+    vwapOptionDraft(SCANNER_VWAP_DEFAULT_OPTIONS),
+  );
+  const [vwapSettingsOpen, setVwapSettingsOpen] = useState(false);
   const [editingTarget, setEditingTarget] = useState<ScannerFilterTarget>('value');
   const [editingTargetLength, setEditingTargetLength] = useState('');
   const [editingTargetLine, setEditingTargetLine] = useState('');
@@ -989,6 +1032,20 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
         (existing?.timeframe as ScannerIndicatorTimeframe | undefined) ??
           SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
       );
+      if (field === 'vwap') {
+        // Read for a saved chip too: it keeps its own settings, but "Reset defaults" inside it
+        // means the chart's VWAP, as it does for a new chip.
+        const seed = vwapOptionDraft(
+          readChartVwapOptions(authUser?.id ?? null) ?? SCANNER_VWAP_DEFAULT_OPTIONS,
+        );
+        const opening = existing
+          ? vwapOptionDraft(parseScannerVwapOptions(existing.vwapOptions) ?? undefined)
+          : seed;
+        setEditingVwapSeed(seed);
+        setEditingVwapOpening(opening);
+        setEditingVwapDraft(opening);
+        setVwapSettingsOpen(Boolean(existing && !isDefaultVwapOptions(existing.vwapOptions)));
+      }
     } else if (isScannerBreakLevelField(field)) {
       setEditingLine('');
       // The pivot geometry: Left Bars and Right Bars, on the indicator's own defaults.
@@ -1073,11 +1130,17 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
     setEditingTargetLength(existing?.targetLength ?? scannerTargetDefaultLength(target) ?? '');
     setEditingTargetLine(existing?.targetLine ?? scannerTargetDefaultLine(target) ?? '');
     setEditingTargetTimeframe(existing?.targetTimeframe ?? '');
-    const availablePresets = isScannerMovingAverageField(field)
-      ? movingAveragePresets(field, length)
-      : field === 'bollingerBands'
-        ? bollingerBandsPresets(length)
-        : (contextualFilterPresetSet(field)?.presets ?? []);
+    const availablePresets: FilterPreset[] =
+      field === 'vwap'
+        ? [...VWAP_PRESETS]
+        : isScannerMovingAverageField(field)
+          ? movingAveragePresets(field, length)
+          : field === 'bollingerBands'
+            ? bollingerBandsPresets(length)
+            : (contextualFilterPresetSet(field)?.presets ?? []);
+    // A VWAP chip saved before the plots existed names none, and screens the average.
+    const presetMatchingFilter =
+      existing && field === 'vwap' ? vwapPresetMatchingFilter(existing) : existing;
     // Every available subject preset stays reachable from the catalog. Fields without presets and
     // existing custom conditions open directly in the manual editor.
     setEditingManual(
@@ -1090,7 +1153,8 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
         (existing !== undefined &&
           isScannerVolumeLevelField(field) &&
           showsCustomVolumeZoneGeometry(existing)) ||
-        (Boolean(existing) && !matchingPresetId(existing!, availablePresets)),
+        (presetMatchingFilter !== undefined &&
+          !matchingPresetId(presetMatchingFilter, availablePresets)),
     );
   };
 
@@ -1204,6 +1268,11 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
     // A slope can carry the chip on its own, so the main condition may stay empty.
     if (needsValue && !value && !slope) return;
     if (isScannerCrossField(editingField) && editingLength === editingLength2) return;
+    // A preset names its own plot, so the band check reads the line being applied.
+    const vwapLine = overrides?.line || editingLine || scannerIndicatorDefaultLine('vwap');
+    if (editingField === 'vwap' && vwapDraftError(editingVwapDraft, vwapLine) !== null) return;
+    const vwapOptions =
+      editingField === 'vwap' ? vwapOptionsFromDraft(editingVwapDraft, vwapLine) : undefined;
     if (
       isScannerBreakLevelField(editingField) &&
       (parseScannerPivotBars(editingLength) === null ||
@@ -1277,6 +1346,8 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                 ? { length2: editingLength2 }
                 : {}),
               timeframe: editingTimeframe,
+              // Absent for TradingView's defaults, so such a chip keeps the shape it always had.
+              ...(vwapOptions ? { vwapOptions } : {}),
             }
           : {}),
       // S/R Breaks carries its pivot geometry; every local level family carries timeframe.
@@ -1420,6 +1491,17 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
       setPresetSearch('');
       setEditingManual(false);
     } else if (hasPresetList && editingManual) {
+      // The one-tap list applies the settings the panel holds, so a multiplier left unreadable
+      // goes back to the one the editor opened with rather than blocking every band preset.
+      if (
+        editingField === 'vwap' &&
+        parseVwapBandMultiplier(editingVwapDraft.bandMultiplier) === null
+      ) {
+        setEditingVwapDraft((current) => ({
+          ...current,
+          bandMultiplier: editingVwapOpening.bandMultiplier,
+        }));
+      }
       setEditingManual(false);
     } else {
       setEditingField(null);
@@ -1528,6 +1610,14 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
           : isScannerRangeOperator(filter.operator)
             ? `${filter.operator === 'outside' ? 'outside ' : ''}${filter.value}–${filter.valueTo ?? ''}`
             : `${operatorLabel(filter.operator, isScannerComparableIndicatorField(filter.field)).toLocaleLowerCase()} ${filter.value}`;
+    if (filter.field === 'vwap') {
+      const timeframe =
+        (filter.timeframe as ScannerIndicatorTimeframe | undefined) ??
+        SCANNER_DEFAULT_INDICATOR_TIMEFRAME;
+      return [vwapFilterSubject(filter), INDICATOR_TIMEFRAME_SUMMARIES[timeframe], suffix]
+        .filter(Boolean)
+        .join(' ');
+    }
     if (isScannerIndicatorField(filter.field)) {
       const length = filter.length ?? SCANNER_INDICATOR_DEFAULT_LENGTH[filter.field];
       const line = filter.line
@@ -1722,19 +1812,34 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
     editingField && !movingAverageField && editingField !== 'bollingerBands'
       ? contextualFilterPresetSet(editingField)
       : null;
-  const availableEditingPresets = movingAverageField
-    ? movingAveragePresets(movingAverageField, editingLength)
-    : editingField === 'bollingerBands'
-      ? bollingerBandsPresets(editingLength)
-      : (contextualPresetSet?.presets ?? []);
+  const availableEditingPresets: FilterPreset[] =
+    editingField === 'vwap'
+      ? [...VWAP_PRESETS]
+      : movingAverageField
+        ? movingAveragePresets(movingAverageField, editingLength)
+        : editingField === 'bollingerBands'
+          ? bollingerBandsPresets(editingLength)
+          : (contextualPresetSet?.presets ?? []);
   const hasPresetList = availableEditingPresets.length > 0;
   const showingPresetList = hasPresetList && !editingManual;
   const editingExistingFilter = editingFilterIdentity
     ? activeFieldFilters.find((filter) => scannerFilterIdentity(filter) === editingFilterIdentity)
     : undefined;
   const selectedPresetId = editingExistingFilter
-    ? matchingPresetId(editingExistingFilter, availableEditingPresets)
+    ? matchingPresetId(
+        editingField === 'vwap'
+          ? vwapPresetMatchingFilter(editingExistingFilter)
+          : editingExistingFilter,
+        availableEditingPresets,
+      )
     : null;
+  /** The correction the VWAP panel shows, which also disables Apply. */
+  const editingVwapError =
+    editingField === 'vwap' ? vwapDraftError(editingVwapDraft, editingLine) : null;
+  const editingVwapCustom = isCustomVwapDraft(editingVwapDraft, editingVwapSeed);
+  const isEditingVwapBand = isScannerVwapBandLine(editingLine);
+  /** Earnings dates exist for stocks only, so the anchor is offered only while stocks are scanned. */
+  const isVwapEarningsAvailable = filters.assetGroups.includes('stocks');
   /**
    * The geometry a trend-line chip carries.
    *
@@ -1804,7 +1909,11 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
   const editingDialogContext =
     editingField === 'changePercent'
       ? INDICATOR_TIMEFRAME_LABELS[editingTimeframe]
-      : contextualPresetSet?.context;
+      : editingField === 'vwap'
+        ? showingPresetList
+          ? vwapSettingsSubtitle(editingVwapDraft)
+          : 'Manual setup'
+        : contextualPresetSet?.context;
   const manualLabel = comparableIndicatorField ? 'Manual setup' : contextualPresetSet?.manualLabel;
   /**
    * The targets this field offers, split the way the reference screener does. An oscillator
@@ -2295,22 +2404,27 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                               <strong>{INDICATOR_FIXED_PARAMETERS[editingField]}</strong>
                             </div>
                           ) : null}
-                          {SCANNER_INDICATOR_LINES[editingField] && (
-                            <label className={styles.parameterField}>
-                              <span>Plot</span>
-                              <select
-                                aria-label="Plot"
-                                value={editingLine}
-                                onChange={(event) => setEditingLine(event.target.value)}
-                              >
-                                {SCANNER_INDICATOR_LINES[editingField]?.map((line) => (
-                                  <option key={line} value={line}>
-                                    {TARGET_LINE_LABELS[line] ?? line}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                          )}
+                          {/* Each VWAP preset chooses its own plot, so the one-tap list shows
+                              only Timeframe; Plot joins it in Manual setup. */}
+                          {SCANNER_INDICATOR_LINES[editingField] &&
+                            !(editingField === 'vwap' && showingPresetList) && (
+                              <label className={styles.parameterField}>
+                                <span>Plot</span>
+                                <select
+                                  aria-label="Plot"
+                                  value={editingLine}
+                                  onChange={(event) => setEditingLine(event.target.value)}
+                                >
+                                  {SCANNER_INDICATOR_LINES[editingField]?.map((line) => (
+                                    <option key={line} value={line}>
+                                      {(editingField === 'vwap'
+                                        ? VWAP_PLOT_LABELS[line]
+                                        : TARGET_LINE_LABELS[line]) ?? line}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            )}
                           <label className={styles.parameterField}>
                             <span>Timeframe</span>
                             <select
@@ -3168,6 +3282,147 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                               </button>
                             </details>
                           )}
+                          {editingField === 'vwap' && (
+                            <>
+                              <p className={styles.numericHint}>
+                                {describeVwapPlot(editingLine, editingVwapDraft)}
+                              </p>
+                              <details
+                                className={styles.trendlineSettings}
+                                open={vwapSettingsOpen}
+                                onToggle={(event) => setVwapSettingsOpen(event.currentTarget.open)}
+                              >
+                                <summary>
+                                  VWAP settings
+                                  <span className={styles.trendlineStatus}>
+                                    {editingVwapCustom ? 'Custom' : 'Defaults'}
+                                  </span>
+                                </summary>
+                                <div className={`${styles.trendlineGrid} ${styles.vwapGrid}`}>
+                                  <label className={styles.editorField}>
+                                    <span>Anchor Period</span>
+                                    <select
+                                      aria-label="Anchor Period"
+                                      aria-describedby="scanner-vwap-anchor-note"
+                                      value={editingVwapDraft.anchor}
+                                      onChange={(event) =>
+                                        setEditingVwapDraft((current) => ({
+                                          ...current,
+                                          anchor: event.target.value as VwapOptionDraft['anchor'],
+                                        }))
+                                      }
+                                    >
+                                      {VWAP_CALENDAR_ANCHORS.map((anchor) => (
+                                        <option key={anchor} value={anchor}>
+                                          {VWAP_ANCHOR_LABELS[anchor]}
+                                        </option>
+                                      ))}
+                                      {isVwapEarningsAvailable ? (
+                                        <option value="earnings">Earnings (stocks only)</option>
+                                      ) : (
+                                        <optgroup label="Stocks only" disabled>
+                                          <option value="earnings" disabled>
+                                            {VWAP_ANCHOR_LABELS.earnings}
+                                          </option>
+                                        </optgroup>
+                                      )}
+                                      <optgroup label="No dividend or split history" disabled>
+                                        <option value="dividends" disabled>
+                                          {VWAP_ANCHOR_LABELS.dividends}
+                                        </option>
+                                        <option value="splits" disabled>
+                                          {VWAP_ANCHOR_LABELS.splits}
+                                        </option>
+                                      </optgroup>
+                                    </select>
+                                  </label>
+                                  {/* Stated, not offered: the snapshot stores (H + L + C)/3 only. */}
+                                  <div
+                                    className={`${styles.editorField} ${styles.vwapFixed}`}
+                                    role="note"
+                                    aria-label="Source (H + L + C)/3"
+                                  >
+                                    <span>Source</span>
+                                    <strong>(H + L + C)/3</strong>
+                                  </div>
+                                  <label
+                                    className={`${styles.editorField} ${
+                                      isEditingVwapBand ? '' : styles.vwapDependentOff
+                                    }`}
+                                  >
+                                    <span>Bands Calculation Mode</span>
+                                    <select
+                                      aria-label="Bands Calculation Mode"
+                                      aria-describedby="scanner-vwap-band-note"
+                                      disabled={!isEditingVwapBand}
+                                      value={editingVwapDraft.bandsMode}
+                                      onChange={(event) =>
+                                        setEditingVwapDraft((current) => ({
+                                          ...current,
+                                          bandsMode: event.target.value as VwapBandsMode,
+                                        }))
+                                      }
+                                    >
+                                      {VWAP_BANDS_MODES.map((mode) => (
+                                        <option key={mode} value={mode}>
+                                          {VWAP_BANDS_MODE_LABELS[mode]}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                  <label
+                                    className={`${styles.editorField} ${
+                                      isEditingVwapBand ? '' : styles.vwapDependentOff
+                                    }`}
+                                    data-invalid={Boolean(editingVwapError) || undefined}
+                                  >
+                                    <span>Bands Multiplier</span>
+                                    <input
+                                      aria-label="Bands Multiplier"
+                                      aria-describedby={
+                                        editingVwapError
+                                          ? 'scanner-vwap-band-note scanner-vwap-error'
+                                          : 'scanner-vwap-band-note'
+                                      }
+                                      aria-invalid={Boolean(editingVwapError) || undefined}
+                                      disabled={!isEditingVwapBand}
+                                      type="number"
+                                      inputMode="decimal"
+                                      min="0"
+                                      step="0.5"
+                                      value={editingVwapDraft.bandMultiplier}
+                                      onChange={(event) =>
+                                        setEditingVwapDraft((current) => ({
+                                          ...current,
+                                          bandMultiplier: event.target.value,
+                                        }))
+                                      }
+                                    />
+                                  </label>
+                                </div>
+                                <p className={styles.numericHint}>
+                                  <span id="scanner-vwap-band-note">{VWAP_BANDS_NOTE}</span>{' '}
+                                  <span id="scanner-vwap-anchor-note">{VWAP_ANCHOR_NOTE}</span>
+                                </p>
+                                <button
+                                  className={styles.trendlineReset}
+                                  type="button"
+                                  onClick={() => setEditingVwapDraft(editingVwapSeed)}
+                                >
+                                  Reset defaults
+                                </button>
+                              </details>
+                              {editingVwapError && (
+                                <p
+                                  className={`${styles.numericHint} ${styles.vwapError}`}
+                                  role="alert"
+                                  id="scanner-vwap-error"
+                                >
+                                  {editingVwapError}
+                                </p>
+                              )}
+                            </>
+                          )}
                           {isScannerTrendlineLevelField(editingField) && (
                             <p className={styles.numericHint}>
                               {editingTrendlineCross
@@ -3218,6 +3473,7 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                                 editingMultiTimeframeValueIncomplete ||
                                 editingSupertrendAgeIncomplete ||
                                 editingVolumeZoneIncomplete ||
+                                editingVwapError !== null ||
                                 (isScannerCrossField(editingField) &&
                                   editingLength === editingLength2) ||
                                 (isScannerRangeOperator(editingOperator) && !editingValueTo.trim())

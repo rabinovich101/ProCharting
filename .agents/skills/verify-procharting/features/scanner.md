@@ -9,6 +9,8 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - `scanner-candlestick`: search all 44 candlestick patterns, choose an interval and match any selected pattern.
 - `scanner-fundamental-fields`: per-share, earnings yield, float, volume change and cash-flow filters.
 - `scanner-strategies`: screen stocks by a Community strategy's buy or sell marker.
+- `scanner-vwap`: screen price against an anchored VWAP or its bands with the chart study's
+  Anchor Period, Bands Calculation Mode and multiplier.
 - `scanner-presets`: save and reopen a named screen.
 - `scanner-export`: download results as CSV or PDF and inspect the content.
 
@@ -155,6 +157,66 @@ Earnings yield %, Book value / Revenue / Free cash flow per share, and the five 
   `change_from_open_abs[1]` / `volume_change[1]` when the lake's last bar is the previous session.
   Yahoo volumes differ slightly from TradingView's, so volume change % can differ in the second
   decimal.
+
+## VWAP
+
+`scanner-vwap`: `Add filter` → `Volume-Weighted Average Price (VWAP)`. The filter screens the VWAP,
+its Upper Band or its Lower Band on (H + L + C)/3 with the chart study's anchor and band settings.
+Snapshot keys: bare `VWAP` (Session), `VWAP.sd`, `VWAP@<W|M|Q|Y|10Y|100Y|E>`, `VWAP.sd@<…>`,
+plus the `VWAPOK` readiness marker (`scanner-v12`).
+
+- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner.spec.ts -g "VWAP" --trace on`.
+  Two cases. The AAPL mock row carries `VWAP: 205`, `VWAP@Y: 190` and `VWAP.sd@Y: 5`, and the real
+  field-filter evaluator answers the request, so the Year upper band at ×2 is 200, under AAPL's
+  210 close, and NVIDIA drops out. It proves UI wiring, the request payload and persistence, not
+  snapshot values.
+- **Drive:** the dialog `Volume-Weighted Average Price (VWAP) filter` opens on eight presets in
+  this order: `Price above VWAP`, `Price below VWAP`, `Price crosses up VWAP`,
+  `Price crosses down VWAP`, `Price above Upper Band`, `Price below Lower Band`,
+  `Price crosses up Upper Band`, `Price crosses down Lower Band`. The line
+  `Session anchor · bands at 1 standard deviation` states what a tap applies, and only the
+  `Timeframe` select (`1D`) shows. `Manual setup` adds `Plot`, `Condition` and `Target`. Choose
+  Plot `upper`, Condition `lt`, Target `price`, open the `VWAP settings` summary (badge
+  `Defaults`), require the note `Source (H + L + C)/3` and disabled `dividends`/`splits` options
+  in `Anchor Period`, choose `year` (badge `Custom`), and set `Bands Multiplier` to 2. Apply.
+- **Require:**
+  - The `/api/scanner` `filters` payload
+    `{field: 'vwap', operator: 'lt', value: '', line: 'upper', timeframe: '1D', target: 'price', vwapOptions: {anchor: 'year', bandsMode: 'stdev', bandMultiplier: 2}}`.
+  - The chip `VWAP Year upper ×2 1D below price`, and AAPL without NVIDIA in the results.
+  - After Save, reload and reselect, the chip reopens on `Price above Upper Band` with
+    `Year anchor · bands at 2 standard deviations`; Manual setup shows Plot `upper`, Anchor
+    Period `year` and multiplier `2`; `Reset defaults` returns to `session` and `Defaults`.
+- **States:**
+  - Multiplier `-1` shows the alert `Bands Multiplier: enter 0 or more.` and disables Apply;
+    `0.3` is valid (0.5 is only the stepper's increment).
+  - The plot line under the condition reads, for example,
+    `Upper Band is VWAP plus 2 standard deviations, anchored at the first bar of each year.`
+  - Earnings is offered only while `Stocks` is a selected asset group.
+  - A chip saved before the settings existed (`{field: 'vwap', operator: 'lt', value: '', target: 'price', timeframe: '1D'}`)
+    is sent unchanged, with no `vwapOptions`, reads `VWAP Session 1D below price` and reopens on
+    `Price above VWAP`.
+  - A new filter opens on the chart's VWAP settings (`lib/chart-vwap-settings.ts`, this
+    browser's layout cache); with no VWAP on the chart it opens on the defaults.
+  - Service warnings shown above the results: `Anchored VWAP values are being calculated for N of M candidates…`
+    while the v12 rebuild runs (strict exports refuse), and one
+    `VWAP <Anchor> <tf> has no value for N of M candidates: …` per chip whose rows cannot reach
+    the anchor; Earnings on indices has its own sentence.
+- **Service tests:**
+  - `rtk proxy node --experimental-strip-types --test services/scanner/tests/vwap-snapshot.test.mts services/scanner/tests/snapshot-worker.test.mts services/scanner/tests/scan.test.mts services/scanner/tests/snapshot-keys.test.mts`:
+    key writing, honest absence on every tail length, the Earnings report bar on daily, weekly
+    and monthly bars, the 1w/1M completeness rule (including the ^GSPC case), readiness warnings
+    and the pinned key set. `vwap-snapshot.test.mts` also checks the chart engine and the writer
+    restart Earnings on the same weekly and monthly bar.
+  - `rtk pnpm --dir app/procharts run test:scanner-vwap` (query validation, identity, band
+    evaluation) and `rtk pnpm --dir app/procharts run test:scanner-vwap-mcp` (`scan_market`
+    passes `vwapOptions` and rejects bad ones).
+  - `services/data-quality` `scanner-audit` tests count `VWAPOK` as a readiness marker.
+- **Live parity:** run the local scanner service (see [data-quality operations](data-quality.md)),
+  let the snapshot worker rebuild rows to `scanner-v12`, then compare `POST /scan` result sets
+  with values recomputed from the lake's candles. Decade and Century depend on how far the
+  lake's daily history reaches; the local lake starts most daily series in 2021.
+- **Theme and width:** check the dialog in dark and light and at 390px; the gallery reference is
+  `design/gallery/components/scanner-vwap-editor.html`.
 
 ## Theme
 

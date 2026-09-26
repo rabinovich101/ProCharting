@@ -19,6 +19,14 @@ import {
   scannerCandlestickReadyColumn,
   type ScannerCandlestickPattern,
 } from './candlestick-patterns.ts';
+import { VWAP_BANDS_MODES, calculateVwapBand, type VwapBandsMode } from './vwap.ts';
+import {
+  SCANNER_VWAP_READY_KEY,
+  isScannerVwapAnchor,
+  scannerVwapKey,
+  type ScannerVwapAnchor,
+  type ScannerVwapStatistic,
+} from './vwap-snapshot.ts';
 
 export const SCANNER_ASSET_GROUPS = ['stocks', 'indices', 'spot', 'futures'] as const;
 const USD_EQUIVALENT_QUOTES = new Set(['USD', 'USDT', 'USDC', 'FDUSD', 'TUSD', 'DAI']);
@@ -810,6 +818,9 @@ export const SCANNER_INDICATOR_LINES: Partial<Record<ScannerIndicatorField, read
   dmi: DMI_LINES,
   stochastic: STOCHASTIC_LINES,
   stochasticRsi: STOCHASTIC_RSI_LINES,
+  // `vwap` is first, so a saved chip without a line keeps screening the average itself. The bands
+  // are derived at evaluation time from the average and its deviation; see `resolveScannerVwapValue`.
+  vwap: ['vwap', 'upper', 'lower'],
 };
 
 export const SCANNER_INDICATOR_LINE_VALUES = Array.from(
@@ -976,6 +987,87 @@ export const scannerIndicatorColumn = (
   if (field === 'relativeVolume') return `relative_volume_10d_calc${history}${suffix}`;
   if (field === 'adx') return `ADX${history}${suffix}`;
   return `MACD.macd${history}${suffix}`;
+};
+
+/**
+ * The VWAP chart settings a scanner filter can screen: which period the average restarts on, and
+ * how its bands are drawn. Source is always (H + L + C)/3, the only one the snapshot stores.
+ */
+export interface ScannerVwapOptions {
+  anchor: ScannerVwapAnchor;
+  bandsMode: VwapBandsMode;
+  /** Band width, in standard deviations or in percent of the VWAP by `bandsMode`. */
+  bandMultiplier: number;
+}
+
+/** TradingView's defaults, and what a filter without `vwapOptions` means. */
+export const SCANNER_VWAP_DEFAULT_OPTIONS: ScannerVwapOptions = {
+  anchor: 'session',
+  bandsMode: 'stdev',
+  bandMultiplier: 1,
+};
+
+const SCANNER_VWAP_OPTION_KEYS: readonly string[] = ['anchor', 'bandsMode', 'bandMultiplier'];
+
+/**
+ * Reject malformed settings instead of screening something else. Absent is legal and means the
+ * defaults, and so is an absent field inside the object. The multiplier takes any finite number
+ * from 0 up: TradingView's 0.5 is only its stepper's increment.
+ */
+export const parseScannerVwapOptions = (value: unknown): ScannerVwapOptions | null => {
+  if (value === undefined) return { ...SCANNER_VWAP_DEFAULT_OPTIONS };
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const options = value as Record<string, unknown>;
+  if (!Object.keys(options).every((key) => SCANNER_VWAP_OPTION_KEYS.includes(key))) return null;
+  const anchor = options.anchor ?? SCANNER_VWAP_DEFAULT_OPTIONS.anchor;
+  const bandsMode = options.bandsMode ?? SCANNER_VWAP_DEFAULT_OPTIONS.bandsMode;
+  const bandMultiplier = options.bandMultiplier ?? SCANNER_VWAP_DEFAULT_OPTIONS.bandMultiplier;
+  if (!isScannerVwapAnchor(anchor)) return null;
+  if (!(VWAP_BANDS_MODES as readonly unknown[]).includes(bandsMode)) return null;
+  if (typeof bandMultiplier !== 'number' || !Number.isFinite(bandMultiplier) || bandMultiplier < 0)
+    return null;
+  return { anchor, bandsMode: bandsMode as VwapBandsMode, bandMultiplier };
+};
+
+/** Validation has already refused anything unreadable, so evaluation only fills the defaults. */
+const resolveScannerVwapOptions = (value: unknown): ScannerVwapOptions =>
+  parseScannerVwapOptions(value) ?? SCANNER_VWAP_DEFAULT_OPTIONS;
+
+export const isScannerVwapBandLine = (line: string | undefined): line is 'upper' | 'lower' =>
+  line === 'upper' || line === 'lower';
+
+/** One stored VWAP statistic on one bar and interval: `VWAP.sd@Y[1]|1W`. */
+export const scannerVwapColumn = (
+  anchor: ScannerVwapAnchor,
+  statistic: ScannerVwapStatistic,
+  timeframe?: string,
+  offset = 0,
+): string =>
+  `${scannerVwapKey(anchor, statistic)}${offset > 0 ? `[${offset}]` : ''}${indicatorTimeframeSuffix(timeframe)}`;
+
+/**
+ * The stored columns one VWAP filter's plot is built from, on one bar. The deviation is read only
+ * for a band in Standard Deviation mode; a Percentage band is the average times a constant.
+ */
+const scannerVwapSourceColumns = (filter: ScannerFieldFilter, offset: number): string[] => {
+  const options = resolveScannerVwapOptions(filter.vwapOptions);
+  const average = scannerVwapColumn(options.anchor, 'average', filter.timeframe, offset);
+  return isScannerVwapBandLine(filter.line) && options.bandsMode === 'stdev'
+    ? [average, scannerVwapColumn(options.anchor, 'deviation', filter.timeframe, offset)]
+    : [average];
+};
+
+/**
+ * The marker a VWAP filter has to find before a missing value can mean "no match", or null for a
+ * filter that reads only the bare `VWAP` key, which every row has carried for longer than the
+ * marker has existed.
+ */
+export const scannerVwapReadyColumn = (filter: ScannerFieldFilter): string | null => {
+  if (filter.field !== 'vwap') return null;
+  const bare = scannerIndicatorColumn('vwap', undefined, filter.timeframe);
+  return scannerVwapSourceColumns(filter, 0).some((column) => column !== bare)
+    ? `${SCANNER_VWAP_READY_KEY}${indicatorTimeframeSuffix(filter.timeframe)}`
+    : null;
 };
 
 /**
@@ -1170,17 +1262,27 @@ const BASE_INDICATOR_COLUMN_PROPS: Record<string, keyof ScannerRow> = {
   relative_volume_10d_calc: 'relativeVolume10d',
 };
 
+/** The columns the filter's own plot is read from, on the current (0) or previous (1) bar. */
+const scannerSourceColumns = (filter: ScannerFieldFilter, offset: number): string[] =>
+  filter.field === 'vwap'
+    ? scannerVwapSourceColumns(filter, offset)
+    : [
+        scannerIndicatorColumn(
+          filter.field as ScannerIndicatorField,
+          filter.length,
+          filter.timeframe,
+          offset,
+          filter.line,
+        ),
+      ];
+
 const scannerIndicatorColumns = (filter: ScannerFieldFilter): string[] => {
   if (!isScannerIndicatorField(filter.field)) return [];
   if (!isScannerCrossField(filter.field)) {
-    const columns = [
-      scannerIndicatorColumn(filter.field, filter.length, filter.timeframe, 0, filter.line),
-    ];
+    const columns = scannerSourceColumns(filter, 0);
     // Every cross needs the bar before it, whether the other side is a series or a constant.
     if (isScannerCrossOperator(filter.operator)) {
-      columns.push(
-        scannerIndicatorColumn(filter.field, filter.length, filter.timeframe, 1, filter.line),
-      );
+      columns.push(...scannerSourceColumns(filter, 1));
     }
     const target = filter.target ?? 'value';
     if (target === 'value') return columns;
@@ -1223,11 +1325,44 @@ const resolveScannerIndicatorColumnValue = (
       : undefined;
 };
 
+/**
+ * A VWAP filter's plot on one bar: the average, or a band built from it exactly as the chart's
+ * engine builds it, so a hit is the line the chart draws with the same settings.
+ */
+const resolveScannerVwapValue = (
+  row: ScannerRow,
+  filter: ScannerFieldFilter,
+  offset: number,
+): number | undefined => {
+  const options = resolveScannerVwapOptions(filter.vwapOptions);
+  const average = resolveScannerIndicatorColumnValue(
+    row,
+    scannerVwapColumn(options.anchor, 'average', filter.timeframe, offset),
+  );
+  if (average === undefined || !isScannerVwapBandLine(filter.line)) return average;
+  // Percentage mode never reads the deviation, which is why it is not requested for it either.
+  const deviation =
+    options.bandsMode === 'stdev'
+      ? resolveScannerIndicatorColumnValue(
+          row,
+          scannerVwapColumn(options.anchor, 'deviation', filter.timeframe, offset),
+        )
+      : 0;
+  if (deviation === undefined) return undefined;
+  const band = calculateVwapBand(
+    { vwap: [average], stdev: [deviation] },
+    options.bandsMode,
+    options.bandMultiplier,
+  );
+  return (filter.line === 'upper' ? band.upper[0] : band.lower[0]) ?? undefined;
+};
+
 export const resolveScannerIndicatorValue = (
   row: ScannerRow,
   filter: ScannerFieldFilter,
 ): number | undefined => {
   if (!isScannerIndicatorField(filter.field) || isScannerCrossField(filter.field)) return undefined;
+  if (filter.field === 'vwap') return resolveScannerVwapValue(row, filter, 0);
   const column = scannerIndicatorColumn(
     filter.field,
     filter.length,
@@ -1249,6 +1384,7 @@ const resolveScannerPreviousIndicatorValue = (
   filter: ScannerFieldFilter,
 ): number | undefined => {
   if (!isScannerIndicatorField(filter.field) || isScannerCrossField(filter.field)) return undefined;
+  if (filter.field === 'vwap') return resolveScannerVwapValue(row, filter, 1);
   const column = scannerIndicatorColumn(
     filter.field,
     filter.length,
@@ -2150,6 +2286,8 @@ export interface ScannerFieldFilter {
   trendlineOptions?: Partial<AutomaticTrendLineOptions>;
   /** S/R Vol zone calculation settings, shared with the chart's `sr-volume` study. */
   volumeZoneOptions?: Partial<VolumeZoneOptions>;
+  /** VWAP anchor and band settings, shared with the chart's `vwap` study. Absent means Session. */
+  vwapOptions?: Partial<ScannerVwapOptions>;
   /** Selected output plot for a multi-line source indicator. */
   line?: string;
   /** What a comparable indicator is measured against. Defaults to the typed `value`. */
@@ -2479,6 +2617,9 @@ export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean 
     isScannerVolumeLevelField(filter.field) &&
     parseScannerVolumeZoneOptions(filter.volumeZoneOptions) === null
   ) {
+    return false;
+  }
+  if (filter.field === 'vwap' && parseScannerVwapOptions(filter.vwapOptions) === null) {
     return false;
   }
   if (isScannerTrendlineLevelField(filter.field)) {
@@ -3262,9 +3403,19 @@ export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
     return `${filter.field}:${fastLength}:${slowLength}:${filter.timeframe || SCANNER_DEFAULT_INDICATOR_TIMEFRAME}`;
   }
   const target = scannerFilterTargetColumn(filter);
+  const vwapOptions =
+    filter.field === 'vwap' ? resolveScannerVwapOptions(filter.vwapOptions) : undefined;
   return [
     filter.field,
-    scannerIndicatorColumn(filter.field, filter.length, filter.timeframe, 0, filter.line),
+    // The anchor rides in the column. A band's width is no column at all, so it is spelled out:
+    // two chips that differ only by their multiplier are two conditions, not one. A chip on the
+    // average itself keeps the bare identity every saved Session chip already has.
+    vwapOptions
+      ? scannerVwapColumn(vwapOptions.anchor, 'average', filter.timeframe)
+      : scannerIndicatorColumn(filter.field, filter.length, filter.timeframe, 0, filter.line),
+    ...(vwapOptions && isScannerVwapBandLine(filter.line)
+      ? [`${filter.line}@${vwapOptions.bandsMode}*${vwapOptions.bandMultiplier}`]
+      : []),
     ...(target ? [target] : []),
     // Two chips may screen the same column, one of them on its slope. Keeping the slope in
     // the identity stops the deduplication from swallowing the second condition.
@@ -3406,6 +3557,13 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
     (!isScannerVolumeLevelField(field) ||
       parseScannerVolumeZoneOptions(candidate.volumeZoneOptions) === null)
   ) return false;
+  // Only guarded when present: a saved VWAP chip from before the settings existed carries none,
+  // and refusing it would drop every saved preset holding one (`isScannerFilterState`).
+  if (
+    candidate.vwapOptions !== undefined &&
+    (field !== 'vwap' || parseScannerVwapOptions(candidate.vwapOptions) === null)
+  )
+    return false;
   if (candidate.operator === 'near' || candidate.operator === 'touches') {
     if (!isScannerTrendlineLevelField(field) || candidate.valueTo !== undefined) return false;
     if (candidate.operator === 'near' && candidate.value?.trim()) {

@@ -1,0 +1,176 @@
+{
+ "took": 158,
+ "timed_out": false,
+ "_shards": {
+  "total": 1,
+  "successful": 1,
+  "skipped": 0,
+  "failed": 0
+ },
+ "hits": {
+  "total": {
+   "value": 26,
+   "relation": "eq"
+  },
+  "max_score": 608.9398,
+  "hits": [
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "1577552",
+    "_score": 608.9398,
+    "_source": {
+     "entity": "Alibaba Group Holding Ltd (BABA, BBAAY, BABAF)",
+     "entity_words": "Alibaba Group Holding Ltd (BABA, BBAAY, BABAF)",
+     "tickers": "BABA, BBAAY, BABAF",
+     "rank": 64902651
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "1208255",
+    "_score": 27.291332,
+    "_source": {
+     "entity": "BABALU LLC",
+     "entity_words": "BABALU LLC",
+     "rank": 40
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "1822193",
+    "_score": 27.291332,
+    "_source": {
+     "entity": "Azad Babak",
+     "entity_words": "Azad Babak",
+     "rank": 28008
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "2000353",
+    "_score": 27.291332,
+    "_source": {
+     "entity": "Baba Ryoji",
+     "entity_words": "Baba Ryoji",
+     "rank": 28065
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "1660243",
+    "_score": 26.60746,
+    "_source": {
+     "entity": "Babay Karim",
+     "entity_words": "Babay Karim",
+     "rank": 2954
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "1975277",
+    "_score": 26.60746,
+    "_source": {
+     "entity": "Babai Tomer",
+     "entity_words": "Babai Tomer",
+     "rank": 8922
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "2076862",
+    "_score": 26.60746,
+    "_source": {
+     "entity": "Ghias Babar",
+     "entity_words": "Ghias Babar",
+     "rank": 5443
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "2114270",
+    "_score": 26.60746,
+    "_source": {
+     "entity": "Baba Hajime",
+     "entity_words": "Baba Hajime",
+     "rank": 4057
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "1207041",
+    "_score": 25.957016,
+    "_source": {
+     "entity": "HABIBI BABAK",
+     "entity_words": "HABIBI BABAK",
+     "rank": 2758
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "1270229",
+    "_score": 25.957016,
+    "_source": {
+     "entity": "BABANI SUSIE",
+     "entity_words": "BABANI SUSIE",
+     "rank": 1195
+    }
+   }
+  ]
+ },
+ "query": {
+  "query": {
+   "bool": {
+    "should": [
+     {
+      "match": {
+       "entity": {
+        "query": "BABA",
+        "operator": "and"
+       }
+      }
+     },
+     {
+      "match": {
+       "tickers": {
+        "query": "BABA",
+        "operator": "and",
+        "boost": 100
+       }
+      }
+     },
+     {
+      "exists": {
+       "field": "tickers",
+       "boost": 10
+      }
+     }
+    ],
+    "must": [
+     {
+      "bool": {
+       "should": [
+        {
+         "match": {
+          "entity": {
+           "query": "BABA",
+           "operator": "and"
+          }
+         }
+        },
+        {
+         "match": {
+          "_id": {
+           "query": "BABA"
+          }
+         }
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "from": 0,
+  "size": 10
+ }
+}

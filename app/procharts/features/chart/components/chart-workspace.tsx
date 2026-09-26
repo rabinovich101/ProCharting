@@ -18,12 +18,16 @@ import {
   AUTOMATIC_TREND_LINE_SETTINGS_VERSION,
   INDICATOR_DEFINITIONS,
   computeIndicatorSeries,
+  getIndicatorComputedValueIndex,
   getIndicatorDefinition,
   getIndicatorLegendSuffix,
+  getIndicatorLegendTitle,
   getIndicatorPane,
   hasIndicatorDefinition,
+  isVwapEventAnchor,
   migrateActiveIndicatorSettings,
   PROSCRIPT_INDICATOR_DEFINITION_ID,
+  resolveVwapSettings,
   type ActiveIndicator,
   type IndicatorComputedSeries,
   type IndicatorDefinition,
@@ -162,6 +166,7 @@ import {
   VENUE_EXCHANGE_LABEL,
   VENUE_PREFIXES,
   getSymbolExchangeTimeZone,
+  getSymbolSessionOpenMinutes,
   getSymbolVenue,
   isYahooFinanceVenue,
   stripExchangePrefix,
@@ -512,6 +517,7 @@ import {
 } from '@/features/chart/services/market-data';
 import { useSessionVolumeProfileSources } from '@/features/chart/lib/use-session-volume-profile-sources';
 import { useSupportResistanceSources } from '@/features/chart/lib/use-support-resistance-sources';
+import { useVwapEventDates } from '@/features/chart/lib/use-vwap-event-dates';
 import {
   sendUserTrackingEvent,
   type UserTrackingEventType,
@@ -810,6 +816,7 @@ interface PaneIndicatorSeriesCache {
   indicators: ActiveIndicator[];
   seriesById: Record<string, IndicatorComputedSeries>;
   supportResistanceSources?: ReturnType<typeof useSupportResistanceSources>[string];
+  vwapEventDates?: ReturnType<typeof useVwapEventDates>[string];
   live?: boolean;
   replayCutoff?: number;
 }
@@ -2901,29 +2908,36 @@ const projectSavedChartLayoutForGuest = (layout: SavedChartLayout): SavedChartLa
   panes: layout.panes.map((pane) => ({ ...pane, timeframe: GUEST_TIMEFRAME })),
 });
 
-const getIndicatorLegendName = (indicator: ActiveIndicator, symbol: string) => {
+const getIndicatorLegendName = (indicator: ActiveIndicator, symbol: string, chartTimeframe?: string) => {
   if (indicator.proScript) return indicator.proScript.title;
 
   const definition = getIndicatorDefinition(indicator.definitionId);
 
   if (definition.formula === 'volume') return `Vol · ${formatSymbol(symbol).split('/')[0]}`;
-  if (definition.formula === 'vwap') return 'VWAP Session';
 
+  const title = getIndicatorLegendTitle(
+    definition,
+    indicator.settings,
+    formatTimeframeLabel,
+    chartTimeframe,
+  );
   const suffix = getIndicatorLegendSuffix(definition, indicator.settings);
-  return suffix ? `${definition.shortName} ${suffix}` : definition.shortName;
+  return suffix ? `${title} ${suffix}` : title;
 };
 
 // Title and inputs (parameter suffix) as separate pieces so the legend can
 // toggle them independently like TradingView's "Indicator titles"/"Indicator inputs".
-const getIndicatorLegendParts = (indicator: ActiveIndicator, symbol: string) => {
+const getIndicatorLegendParts = (indicator: ActiveIndicator, symbol: string, chartTimeframe?: string) => {
   if (indicator.proScript) return { title: indicator.proScript.title, inputs: '' };
 
   const definition = getIndicatorDefinition(indicator.definitionId);
 
   if (definition.formula === 'volume') return { title: `Vol · ${formatSymbol(symbol).split('/')[0]}`, inputs: '' };
-  if (definition.formula === 'vwap') return { title: 'VWAP Session', inputs: '' };
 
-  return { title: definition.shortName, inputs: getIndicatorLegendSuffix(definition, indicator.settings) };
+  return {
+    title: getIndicatorLegendTitle(definition, indicator.settings, formatTimeframeLabel, chartTimeframe),
+    inputs: getIndicatorLegendSuffix(definition, indicator.settings),
+  };
 };
 
 const getIndicatorLegendValues = ({
@@ -2931,6 +2945,7 @@ const getIndicatorLegendValues = ({
   definition,
   computed,
   legendIndex,
+  isHoveringBar,
   legendCandle,
   defaultColor,
   positiveColor,
@@ -2940,6 +2955,7 @@ const getIndicatorLegendValues = ({
   definition: IndicatorDefinition;
   computed: IndicatorComputedSeries | undefined;
   legendIndex: number;
+  isHoveringBar: boolean;
   legendCandle: Candle | null;
   defaultColor: string;
   positiveColor: string;
@@ -2959,15 +2975,21 @@ const getIndicatorLegendValues = ({
     ];
   }
 
+  // A hovered bar shows the value drawn on it; with no crosshair a plot Offset still shows the
+  // latest computed value, as TradingView's legend does.
+  const valueIndex =
+    legendIndex >= 0 && !isHoveringBar
+      ? getIndicatorComputedValueIndex(computed, legendIndex)
+      : legendIndex;
   const values: IndicatorLegendValue[] =
     computed?.lines
       .filter((line) => !line.hidden)
       .map((line) => ({
         label: line.label,
         color: line.color,
-        value: legendIndex >= 0 ? line.values[legendIndex] : null,
+        value: valueIndex >= 0 ? line.values[valueIndex] : null,
       })) ?? [];
-  const histogramValue = legendIndex >= 0 ? computed?.histogram?.[legendIndex] : null;
+  const histogramValue = valueIndex >= 0 ? computed?.histogram?.[valueIndex] : null;
 
   if (computed?.histogram) {
     values.push({
@@ -4946,6 +4968,26 @@ function ChartWorkspaceContent() {
     ),
     candleRequestPoolRef.current,
   );
+  // Event dates only for stocks with a visible VWAP on an event anchor; every other anchor is a
+  // calendar period the bars' own dates resolve.
+  const vwapEventDates = useVwapEventDates(
+    displayPanes.flatMap((pane, paneIndex) =>
+      getSymbolVenue(pane.symbol) === 'stocks' &&
+      (paneIndicatorsByPane[paneIndex] ?? []).some(
+        (indicator) =>
+          indicator.visible &&
+          getIndicatorDefinition(indicator.definitionId).formula === 'vwap' &&
+          isVwapEventAnchor(
+            resolveVwapSettings(
+              indicator.settings,
+              getIndicatorDefinition(indicator.definitionId).defaults,
+            ).anchor,
+          ),
+      )
+        ? [pane.symbol]
+        : [],
+    ),
+  );
   // Hourly bars only for panes coarser than 1h: below that the pane's own bars already resolve
   // a session, and above 1D there is no session for a profile to attach to.
   const sessionVolumeProfileSources = useSessionVolumeProfileSources(
@@ -4982,6 +5024,7 @@ function ChartWorkspaceContent() {
       const paneIndicators = paneIndicatorsByPane[paneIndex] ?? [];
       const cached = indicatorSeriesCacheRef.current[paneIndex];
       const sources = supportResistanceSources[pane.symbol];
+      const eventDates = vwapEventDates[pane.symbol];
       const terminalCandle = pane.candles[pane.candles.length - 1];
       const subBars =
         replay?.updateInterval && replay.cursorTime !== null
@@ -5005,6 +5048,7 @@ function ChartWorkspaceContent() {
         cached?.candles === pane.candles &&
         cached.indicators === paneIndicators &&
         cached.supportResistanceSources === sources &&
+        cached.vwapEventDates === eventDates &&
         cached.live === supportResistanceLive &&
         cached.replayCutoff === replayCutoff
       ) {
@@ -5015,6 +5059,7 @@ function ChartWorkspaceContent() {
         candles: pane.candles,
         indicators: paneIndicators,
         supportResistanceSources: sources,
+        vwapEventDates: eventDates,
         live: supportResistanceLive,
         replayCutoff,
         seriesById: paneIndicators.reduce<Record<string, IndicatorComputedSeries>>((seriesById, indicator) => {
@@ -5023,6 +5068,10 @@ function ChartWorkspaceContent() {
             timeframe: pane.timeframe,
             live: supportResistanceLive,
             asOfTime: replayCutoff ?? Date.now(),
+            // The symbol and timeframe ride on the pane, so the cache's candles check covers them.
+            timeZone: getSymbolExchangeTimeZone(pane.symbol),
+            sessionOpenMinutes: getSymbolSessionOpenMinutes(pane.symbol),
+            vwapEventDates: eventDates,
           });
           return seriesById;
         }, {}),
@@ -5035,6 +5084,7 @@ function ChartWorkspaceContent() {
     displayPanes,
     paneIndicatorsByPane,
     supportResistanceSources,
+    vwapEventDates,
     supportResistanceLive,
     replay,
     replaySubBars,
@@ -5062,7 +5112,11 @@ function ChartWorkspaceContent() {
         if (!indicator.visible) continue;
         const computed = computedByIndicatorId[indicator.id];
         if (!computed) continue;
-        const indicatorLabel = getIndicatorLegendName(indicator, pane.symbol);
+        const indicatorLabel = getIndicatorLegendName(indicator, pane.symbol, pane.timeframe);
+        // Pine's plot offset only moves where a value is drawn, so an alert compares each bar's
+        // price with the value computed on that bar.
+        const currentValueIndex = getIndicatorComputedValueIndex(computed, currentIndex);
+        const previousValueIndex = currentValueIndex - 1;
 
         computed.lines.forEach((line, lineIndex) => {
           if (line.hidden) return;
@@ -5078,8 +5132,8 @@ function ChartWorkspaceContent() {
             indicatorId: indicator.id,
             lineIndex,
           });
-          currentValues[sourceId] = line.values[currentIndex];
-          previousValues[sourceId] = line.values[previousIndex];
+          currentValues[sourceId] = line.values[currentValueIndex];
+          previousValues[sourceId] = line.values[previousValueIndex];
         });
 
         if (computed.histogram) {
@@ -5096,8 +5150,8 @@ function ChartWorkspaceContent() {
             indicatorId: indicator.id,
             lineIndex,
           });
-          currentValues[sourceId] = computed.histogram[currentIndex];
-          previousValues[sourceId] = computed.histogram[previousIndex];
+          currentValues[sourceId] = computed.histogram[currentValueIndex];
+          previousValues[sourceId] = computed.histogram[previousValueIndex];
         }
       }
 
@@ -14304,6 +14358,7 @@ function ChartWorkspaceContent() {
       return {
         pane,
         legendIndex: -1,
+        isHoveringBar: false,
         legendCandle: null,
         legendChange: 0,
         legendChangePercent: 0,
@@ -14353,6 +14408,7 @@ function ChartWorkspaceContent() {
     return {
       pane,
       legendIndex,
+      isHoveringBar: hoverIndex !== null,
       legendCandle,
       legendChange,
       legendChangePercent,
@@ -15297,6 +15353,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       indicatorStyleRowsEnabled={indicatorStyleRowsEnabled}
       setIndicatorStyleRowsEnabled={setIndicatorStyleRowsEnabled}
       updateIndicatorSettings={updateIndicatorSettings}
+      chartTimeframe={
+        settingsTarget ? displayPanes[settingsTarget.paneIndex]?.timeframe : undefined
+      }
     />
   );
 
@@ -15949,7 +16008,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       setSelectedDrawingId={setSelectedDrawingId}
       isDrawingOnPaneSymbol={isDrawingOnPaneSymbol}
       getIndicatorsForPane={getIndicatorsForPane}
-      getIndicatorLegendName={getIndicatorLegendName}
+      getIndicatorLegendName={(indicator, symbol) =>
+        getIndicatorLegendName(indicator, symbol, activeTimeframe)
+      }
       toggleIndicatorVisibility={toggleIndicatorVisibility}
       removeIndicator={removeIndicator}
     />
@@ -15968,7 +16029,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       paneIndicatorSeries={paneIndicatorSeries}
       getPaneLegendSnapshot={getPaneLegendSnapshot}
       getIndicatorsForPane={getIndicatorsForPane}
-      getIndicatorLegendName={getIndicatorLegendName}
+      getIndicatorLegendName={(indicator, symbol) =>
+        getIndicatorLegendName(indicator, symbol, activeTimeframe)
+      }
       getIndicatorLegendValues={getIndicatorLegendValues}
     />
   );

@@ -161,7 +161,11 @@ interface ChartStageProps<TPane extends ChartStagePane> {
   getCollapsedPaneRowIds: (paneIndex: number) => ReadonlySet<string>;
   getCurrentPriceRange: (paneIndex: number, indicatorId?: string | null) => PriceRange | null;
   getCursorToolCanvasCursor: () => string;
-  getIndicatorLegendName: (indicator: ActiveIndicator, symbol: string) => string;
+  getIndicatorLegendName: (
+    indicator: ActiveIndicator,
+    symbol: string,
+    chartTimeframe?: string,
+  ) => string;
   getIndicatorPaneDrawingCount: (paneIndex: number, indicatorId: string) => number;
   getPaneDrawingCount: (paneIndex: number) => number;
   getPaneIndicatorCount: (paneIndex: number) => number;
@@ -474,7 +478,7 @@ export function ChartStage<TPane extends ChartStagePane>({
             const getPaneRowLabel = (rowId: string) =>
               rowId === PRICE_PANE_STACK_ID
                 ? formatSymbol(pane.symbol, symbolSearchOptions)
-                : getIndicatorLegendName(indicatorById.get(rowId)!, pane.symbol);
+                : getIndicatorLegendName(indicatorById.get(rowId)!, pane.symbol, pane.timeframe);
             const paneResizeHandles = orderedRowIds.slice(1).map((afterRowId, boundaryIndex) => {
               const beforeRowId = orderedRowIds[boundaryIndex]!;
               const disabled =
@@ -505,7 +509,7 @@ export function ChartStage<TPane extends ChartStagePane>({
                   const hiddenByMaximize =
                     maximizedRowId !== null && maximizedRowId !== indicator.id;
                   const ownsTimeScale = timeScaleOwnerRowId === indicator.id;
-                  const indicatorName = getIndicatorLegendName(indicator, pane.symbol);
+                  const indicatorName = getIndicatorLegendName(indicator, pane.symbol, pane.timeframe);
 
                   return (
                     <div

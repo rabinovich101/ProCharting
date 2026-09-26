@@ -41,6 +41,7 @@ interface WidgetbarDataWindowProps {
   getPaneLegendSnapshot: (paneIndex: number) => {
     pane: { candles: Candle[] } | undefined;
     legendIndex: number;
+    isHoveringBar: boolean;
     legendCandle: Candle | null;
   };
   getIndicatorsForPane: (paneIndex: number) => ActiveIndicator[];
@@ -50,6 +51,7 @@ interface WidgetbarDataWindowProps {
     definition: IndicatorDefinition;
     computed: IndicatorComputedSeries | undefined;
     legendIndex: number;
+    isHoveringBar: boolean;
     legendCandle: Candle | null;
     defaultColor: string;
     positiveColor: string;
@@ -82,7 +84,7 @@ export function WidgetbarDataWindow({
   getIndicatorLegendName,
   getIndicatorLegendValues,
 }: WidgetbarDataWindowProps) {
-  const { pane, legendIndex, legendCandle } = getPaneLegendSnapshot(activePaneIndex);
+  const { pane, legendIndex, isHoveringBar, legendCandle } = getPaneLegendSnapshot(activePaneIndex);
   if (!pane || !legendCandle) {
     return <div className="wb-datawindow" />;
   }
@@ -162,6 +164,7 @@ export function WidgetbarDataWindow({
           definition,
           computed,
           legendIndex,
+          isHoveringBar,
           legendCandle,
           defaultColor: palette.text,
           positiveColor: palette.green,

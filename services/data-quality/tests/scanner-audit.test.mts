@@ -28,7 +28,7 @@ const snapshot = (symbol: string, overrides: Record<string, unknown> = {}) => ({
   snapshot_low: 90,
   snapshot_close: 105,
   snapshot_volume: 1_000,
-  values: { ATLOK: 1, SRVZOK: 1 },
+  values: { ATLOK: 1, SRVZOK: 1, VWAPOK: 1 },
   ...overrides,
 });
 
@@ -104,6 +104,7 @@ test('missing snapshots and default/custom marker drift repair across bounded pa
   assert.ok(result.issues.some((issue) => issue.details.marker === `ATLOK${signature}`));
   assert.ok(result.issues.some((issue) => issue.details.marker === `SRVZOK${zoneSignature}`));
   assert.ok(result.issues.some((issue) => issue.details.marker === 'SRVZOK'));
+  assert.ok(result.issues.some((issue) => issue.details.marker === 'VWAPOK'));
 
   const pending = await auditScannerReadiness(db, { intervals: ['1d'], batchSize: 1 });
   assert.equal(pending.queued, 0);
@@ -119,6 +120,7 @@ test('missing snapshots and default/custom marker drift repair across bounded pa
       values: {
         ATLOK: 1,
         SRVZOK: 1,
+        VWAPOK: 1,
         [`ATLOK${signature}`]: 1,
         [`SRVZOK${zoneSignature}`]: 1,
       },

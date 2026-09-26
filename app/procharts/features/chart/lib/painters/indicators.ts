@@ -342,6 +342,8 @@ export const drawIndicatorFills = (
         !Number.isFinite(upperValue) ||
         !Number.isFinite(lowerValue)
       ) {
+        // An empty bar ends the fill even where its lines join across it: Pine's fill() leaves
+        // gaps unfilled by default (fillgaps = false).
         flushRun();
         continue;
       }
