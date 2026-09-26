@@ -115,28 +115,21 @@ for each statement execute function public.enqueue_scanner_refresh_from_old_rows
 -- snapshot needs no first one, and the scanner re-queues genuinely stale rows itself at startup
 -- through enqueueStaleSeries.
 --
--- The series come from a walk of the primary key, one probe per series as in 037, rather than from
--- grouping every stored bar, which a replay would otherwise read in full.
-with recursive candles as (
-  (select venue, symbol, interval from public.market_candles
-    order by venue, symbol, interval limit 1)
-  union all
-  select following.* from candles previous cross join lateral (
-    select venue, symbol, interval from public.market_candles
-     where (venue, symbol, interval) > (previous.venue, previous.symbol, previous.interval)
-     order by venue, symbol, interval limit 1
-  ) following
-)
+-- That sweep queues every series without a current snapshot, first install included, so once the
+-- scanner has written any snapshot this seed has nothing to add and only reads the whole lake: on
+-- 2026-09-26 reads like it held a deploy for most of its 30 minutes.
 insert into public.scanner_refresh_queue (venue, symbol, interval)
 select candles.venue, candles.symbol, candles.interval
-  from candles
+  from public.market_candles candles
  where candles.venue in ('stocks', 'indices')
+   and not exists (select 1 from public.scanner_metrics)
    and not exists (
      select 1 from public.scanner_metrics snapshot
       where snapshot.venue = candles.venue
         and snapshot.symbol = candles.symbol
         and snapshot.interval = candles.interval
    )
+ group by candles.venue, candles.symbol, candles.interval
 on conflict (venue, symbol, interval) do nothing;
 
 alter table public.scanner_refresh_queue enable row level security;

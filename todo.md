@@ -1,3 +1,30 @@
+# Deploy migration replays, second pass — 2026-09-26
+
+The #516 deploy (run 36262602670) got past 013 in 0.2 s, then spent 17.8 minutes in 018's new
+primary-key walk on a cold cache, and failed in 037 with `deadlock detected` against the running
+data-quality service (the same error #613's first attempt hit on 2026-09-21). The #517 deploy
+(run 36258415739), on the unfixed files, stalled in 013's scan for its full 30 minutes, as run
+36252107689 had.
+
+## Checklist
+
+- [x] 018, 021 and 037 seed on a first install only (guard on their target table being empty); no replay reads `market_candles`.
+- [x] Retry a migration file that fails with `deadlock detected`, up to three attempts.
+- [x] Replay test: zero index scans too; first-install seeding checked; no second seeding.
+- [x] Deploy test: a deadlock once is retried and recorded; a deadlock every time fails after three attempts.
+- [x] ARCHITECTURE.md replay section.
+- [ ] Commit, push, PR, CI green, merge; watch the deploy.
+
+## Review
+
+- 021: the scanner's `enqueueStaleSeries` already queues every series without a current snapshot,
+  first install included, so the seed only matters before the scanner has written a snapshot.
+- 037: an absent `market_series_revisions` row reads as revision 0, which is what the seed inserts.
+- 018: after the first run the statement triggers keep one row per (venue, interval).
+- Checks: each of the three `main` files alone fails the replay test (67 index scans); market-data
+  447 tests (443 pass, 4 skipped), data-quality 96/96, `test:multi-asset-venues` 7/7, deploy-vm
+  tests pass and fail with the retry count set to 1.
+
 # Market breadth group 1b and the R1, R2, R3, MM families — 2026-09-26
 
 `chartsgap.md` group 1b: store each breadth universe's daily session counts in a table the

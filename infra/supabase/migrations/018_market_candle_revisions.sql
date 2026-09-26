@@ -16,21 +16,13 @@ create table if not exists public.market_candle_revisions (
   constraint market_candle_revisions_nonnegative check (revision >= 0)
 );
 
--- Every deploy that changes any migration replays this seed. Walk the primary key once per series,
--- as 037 does, instead of grouping every stored bar.
-with recursive series as (
-  (select venue, symbol, interval from public.market_candles
-    order by venue, symbol, interval limit 1)
-  union all
-  select following.* from series previous cross join lateral (
-    select venue, symbol, interval from public.market_candles
-     where (venue, symbol, interval) > (previous.venue, previous.symbol, previous.interval)
-     order by venue, symbol, interval limit 1
-  ) following
-)
+-- Seeds a first install only. Every deploy that changes any migration replays this file, and after
+-- the first run the triggers below keep the counters, so a replay must not read the lake: on
+-- 2026-09-26 a walk of it took 18 minutes of a 30-minute deploy on a cold cache.
 insert into public.market_candle_revisions (venue, interval, revision)
 select venue, interval, 1
-  from series
+  from public.market_candles
+ where not exists (select 1 from public.market_candle_revisions)
  group by venue, interval
 on conflict (venue, interval) do nothing;
 

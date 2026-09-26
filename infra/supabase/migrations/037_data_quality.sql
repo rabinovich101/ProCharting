@@ -53,8 +53,12 @@ with recursive series as (
 )
 -- Revision 0 is also what an absent row reads as, and what every snapshot predating this
 -- migration carries in source_revision. Seeding 1 would restate the entire scanner universe.
+-- It runs only while the table is empty: after the first run the triggers above record every new
+-- series, and a replay's walk of a cold lake took minutes on 2026-09-26.
 insert into public.market_series_revisions (venue,symbol,interval,revision,updated_at)
-select venue,symbol,interval,0,to_timestamp(0) from series on conflict do nothing;
+select venue,symbol,interval,0,to_timestamp(0) from series
+ where not exists (select 1 from public.market_series_revisions)
+on conflict do nothing;
 -- `on conflict do nothing` deliberately leaves an already-migrated database alone. Restating its
 -- rows to 0 would not repair them: the snapshot worker copies `revision` into
 -- `scanner_metrics.source_revision`, and a rebuild is not a candle write, so a series the first

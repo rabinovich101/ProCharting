@@ -33,6 +33,14 @@ if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "migration_reload_fail" &&
   "$*" == *"notify pgrst"* ]]; then
   exit 1
 fi
+# PostgreSQL picks a replayed migration as a deadlock victim: once, or on every attempt.
+if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == migration_deadlock_* &&
+  "$*" == *"compose exec -T db psql"* && "$*" != *" -q"* && "$*" != *"notify pgrst"* ]] &&
+  [[ "$DEPLOY_TEST_DOCKER_MODE" == migration_deadlock_always || ! -e "$DEPLOY_TEST_LOG.deadlock" ]]; then
+  : > "$DEPLOY_TEST_LOG.deadlock"
+  echo 'ERROR:  deadlock detected' >&2
+  exit 3
+fi
 
 if [[ "${DEPLOY_TEST_RECOVERY_FAILURE:-}" == post_migration &&
   "$*" == *"compose exec -T db psql"* && "$*" != *" -q"* ]] &&
@@ -505,6 +513,45 @@ if grep -Fq "recorded-migration-fingerprint" "$DEPLOY_TEST_LOG"; then
   echo "A failed migration phase still recorded its fingerprint." >&2
   exit 1
 fi
+
+# A deadlock victim rolls back, and every migration file is replayable, so the
+# same file is retried; a deadlock on every attempt still fails the phase.
+: > "$DEPLOY_TEST_LOG"
+rm -f "$DEPLOY_TEST_LOG.deadlock"
+deadlock_retry_output="$(
+  record_migration_phase_fingerprint() {
+    printf 'recorded-migration-fingerprint\n' >> "$DEPLOY_TEST_LOG"
+  }
+  export DEPLOY_TEST_DOCKER_MODE=migration_deadlock_once
+  MIGRATION_DEADLOCK_RETRY_SECONDS=0
+  apply_migrations pre-market-data
+)"
+if [[ "$deadlock_retry_output" != \
+  *"001_chart_layouts.sql was a deadlock victim; retrying in 0s (attempt 2 of 3)..."* ]] ||
+  ! grep -Fq "recorded-migration-fingerprint" "$DEPLOY_TEST_LOG"; then
+  echo "Expected a deadlocked migration to be retried and the phase recorded." >&2
+  exit 1
+fi
+
+: > "$DEPLOY_TEST_LOG"
+if deadlock_fail_output="$(
+  record_migration_phase_fingerprint() {
+    printf 'recorded-migration-fingerprint\n' >> "$DEPLOY_TEST_LOG"
+  }
+  export DEPLOY_TEST_DOCKER_MODE=migration_deadlock_always
+  MIGRATION_DEADLOCK_RETRY_SECONDS=0
+  apply_migrations pre-market-data 2>&1
+)"; then
+  echo "Expected a migration that deadlocks on every attempt to fail the phase." >&2
+  exit 1
+fi
+if [[ "$deadlock_fail_output" != *"(attempt 3 of 3)..."* ||
+  "$deadlock_fail_output" == *"(attempt 4 of 3)"* ]] ||
+  grep -Fq "recorded-migration-fingerprint" "$DEPLOY_TEST_LOG"; then
+  echo "Expected three attempts and no recorded fingerprint after repeated deadlocks." >&2
+  exit 1
+fi
+rm -f "$DEPLOY_TEST_LOG.deadlock"
 
 # The fingerprint is recorded after the schema reload, so that step guards the
 # ledger too: a stale PostgREST cache must be retried, not skipped forever.
