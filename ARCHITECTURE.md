@@ -3,21 +3,31 @@
 ## Migration replays read no candles (2026-09-26)
 
 `infra/supabase/scripts/supabase.sh` replays every pre-market-data migration whenever any of
-them changes (one fingerprint per phase). Deploy run 36252107689 was cancelled at its 30-minute
-limit inside 013's quarantine scan, a statement that takes 10-12 s on a quiet database. On a replay
-five migrations read all of `market_candles`. Each now skips work that is already done:
+them changes (one fingerprint per phase). Deploy runs 36252107689 and 36258415739 were cancelled at
+their 30-minute limit inside 013's quarantine scan, a statement that took 10-12 s on 2026-09-21. In
+run 36262602670 a walk of the primary key in 018, meant as a cheap replacement, took 18 minutes on
+the cold cache. So a replay reads no `market_candles` rows at all:
 
 | Migration | Replay behavior |
 |---|---|
 | 013 | The quarantine CTE runs only while one of the four integrity checks is missing or not validated. Its positivity test predates 026's venue-scoped rule, so every earlier replay moved valid negative commodity and zero bond prints (CL=F 2020-04-20, `^IRX`) into `market_candles_quarantine`. |
-| 018, 021 | The seeds walk the primary key once per series, as 037 does, instead of grouping every bar. Same rows. |
+| 018 | The revision seed runs only while `market_candle_revisions` is empty; afterwards its triggers record every (venue, interval). |
+| 021 | The queue seed runs only while `scanner_metrics` is empty; afterwards the scanner's `enqueueStaleSeries` queues every series without a current snapshot. |
+| 037 | The series inventory runs only while `market_series_revisions` is empty; an absent row already reads as the revision 0 it would insert. |
 | 023 | The dedupe runs only while 024's unique index is missing or invalid. |
 | 026 | A constraint is dropped and re-added only when its definition lacks the widened venues. Re-adding held ACCESS EXCLUSIVE through the whole-lake validation. |
 
 `infra/supabase/tests/market_candles_replay.test.sql` (run by
 `scripts/tests/supabase-migrations.test.sh`) replays the migrations over a seeded lake. It requires
-zero sequential scans of `market_candles`, unchanged rows, quarantine, constraint OIDs and seeds.
-A new migration that touches `market_candles` must keep that true.
+zero sequential and zero index scans of `market_candles`, unchanged rows, quarantine and
+constraint OIDs, and no second seeding. A new migration that touches `market_candles` must keep that
+true.
+
+A replay also runs DDL on tables the live services use, so PostgreSQL can pick the migration as a
+deadlock victim (037 on 2026-09-21 and in run 36262602670). The runner retries a file that fails
+with `deadlock detected` up to three times, 10 s apart
+(`PROCHARTS_MIGRATION_DEADLOCK_RETRY_SECONDS`); every file is replayable and the victim's
+transaction has rolled back. Any other failure still fails the phase at once.
 
 ## VWAP: TradingView parity and a configurable scanner filter (2026-09-26)
 

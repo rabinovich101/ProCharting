@@ -50,6 +50,18 @@ begin
   if (select count(*) from public.market_candles where symbol = 'DUP') <> 1 then
     raise exception 'First install did not collapse the duplicate weekly row';
   end if;
+  -- DUP predates 018, 021 and 037, so only their seeds can have recorded it.
+  if not exists (
+    select 1 from public.market_candle_revisions where venue = 'stocks' and interval = '1w'
+  ) or not exists (
+    select 1 from public.scanner_refresh_queue
+     where venue = 'stocks' and symbol = 'DUP' and interval = '1w'
+  ) or not exists (
+    select 1 from public.market_series_revisions
+     where venue = 'stocks' and symbol = 'DUP' and interval = '1w' and revision = 0
+  ) then
+    raise exception 'First install did not seed the series already in the lake';
+  end if;
 end
 $first_install$;
 
@@ -68,8 +80,8 @@ values
   ('commodities', 'CL=F', '1d', 1587355200000, 17.73, 17.85, -40.32, -37.63, 247947),
   ('bonds', '^IRX', '1d', 1584331200000, 0.01, 0.02, 0, 0, 0);
 
--- The seeds must still fill what is missing: one series already has a snapshot, the queue is
--- drained, and one revision row is gone.
+-- The seeds run on a first install only: the scanner has written a snapshot, the queue is drained,
+-- and one revision row is gone. A replay must leave all three as they are.
 insert into public.scanner_metrics (
   venue, symbol, interval, as_of, algo_version, candle_revision, bars, open, high, low, close
 ) values ('stocks', 'S001', '1d', 1634560000000, 'test', 1, 400, 100, 102, 98, 101);
@@ -87,7 +99,7 @@ select (select count(*) from public.market_candles) as candles,
 
 do $flush$ begin perform pg_stat_force_next_flush(); end $flush$;
 create temporary table replay_scans as
-select seq_scan, seq_tup_read
+select seq_scan, seq_tup_read, idx_scan
   from pg_catalog.pg_stat_user_tables
  where relid = 'public.market_candles'::regclass;
 
@@ -112,16 +124,24 @@ do $replay$
 declare
   scans_before bigint;
   rows_read_before bigint;
+  probes_before bigint;
   scans_after bigint;
   rows_read_after bigint;
+  probes_after bigint;
 begin
-  select seq_scan, seq_tup_read into scans_before, rows_read_before from replay_scans;
-  select seq_scan, seq_tup_read into scans_after, rows_read_after
+  select seq_scan, seq_tup_read, idx_scan into scans_before, rows_read_before, probes_before
+    from replay_scans;
+  select seq_scan, seq_tup_read, idx_scan into scans_after, rows_read_after, probes_after
     from pg_catalog.pg_stat_user_tables
    where relid = 'public.market_candles'::regclass;
   if scans_after <> scans_before or rows_read_after <> rows_read_before then
     raise exception 'Replay read market_candles sequentially: % scans, % rows',
       scans_after - scans_before, rows_read_after - rows_read_before;
+  end if;
+  -- A walk of the primary key is no cheaper on a cold production cache: 18 minutes on 2026-09-26.
+  if probes_after <> probes_before then
+    raise exception 'Replay read market_candles through an index: % scans',
+      probes_after - probes_before;
   end if;
 
   if (select count(*) from public.market_candles) <> (select candles from replay_baseline)
@@ -149,27 +169,12 @@ begin
     raise exception 'Replay left a candle constraint unvalidated';
   end if;
 
-  if not exists (
-    select 1 from public.market_candle_revisions
-     where venue = 'indices' and interval = '1d' and revision = 1
-  ) then
-    raise exception 'Replay did not seed a missing revision row';
-  end if;
-
+  -- The next write to indices/1d records it again; the scanner's own sweep queues series
+  -- without a snapshot.
   if exists (
-    select venue, symbol, interval from public.scanner_refresh_queue
-    except
-    select distinct venue, symbol, interval from public.market_candles
-     where venue in ('stocks', 'indices')
-       and (venue, symbol, interval) <> ('stocks', 'S001', '1d')
-  ) or exists (
-    select distinct venue, symbol, interval from public.market_candles
-     where venue in ('stocks', 'indices')
-       and (venue, symbol, interval) <> ('stocks', 'S001', '1d')
-    except
-    select venue, symbol, interval from public.scanner_refresh_queue
-  ) then
-    raise exception 'Replay queued a different set of series than those without a snapshot';
+    select 1 from public.market_candle_revisions where venue = 'indices' and interval = '1d'
+  ) or exists (select 1 from public.scanner_refresh_queue) then
+    raise exception 'Replay seeded again';
   end if;
 end
 $replay$;
