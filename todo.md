@@ -1,3 +1,70 @@
+# Market breadth group 1: ND, S1, DI, DT, DU, DC — 2026-09-26
+
+`chartsgap.md` group 1 (session A): the Nasdaq 100, S&P 100 and the four Dow averages over the
+same six periods, on the pipeline PR #511 shipped. Research (web search, two skeptics per family)
+confirmed every family on TradingView; DTOF and DCOF were not found there and are kept for
+consistency. Constituent symbolsets were not reachable from the sandbox.
+
+## Checklist
+
+- [x] Catalog: six universes x six periods with TradingView's labels and a full index name for search.
+- [x] Symbolsets: `nasdaq100` reused; `sp100` `SYML:SP;OEX`, `djia` `SYML:DJ;DJI`, `djta` `SYML:DJ;DJT`, `djua` `SYML:DJ;DJU`, `djca` `SYML:DJ;DJA`; every breadth id must have one at compile time.
+- [x] Search: breadth rows rank below real instruments in the same match tier; index-name tag.
+- [x] Coverage: keep the 95% rule; tests for 15- and 30-name universes; document the small-universe behavior.
+- [x] Unit, route, service and e2e tests for the new families.
+- [x] Review workflow over the diff; fix confirmed findings.
+- [x] Full-stack check with a 15-name Dow Utilities universe.
+- [x] chartsgap.md, ARCHITECTURE.md, chart feature map, this review.
+- [x] Commit and push PR #513, pass CI, merge, and clean the branch.
+
+## Review
+
+What shipped: 36 more breadth symbols (`ND`, `S1`, `DI`, `DT`, `DU`, `DC` x six periods), 54 in
+all, on the #511 pipeline without service changes beyond a comment and tests.
+
+Changes:
+- `lib/market-breadth.ts`: six universes with TradingView's labels ("Dow Indu" etc.) and each
+  index's full name. `lib/backtesterScreen.ts`: `nasdaq100` reused, `sp100`/`djia`/`djta`/`djua`/
+  `djca` symbolsets; the map's type requires a list for every breadth universe.
+- Search: breadth rows carry popularity -1 and the full index name as a tag. Name matching in
+  `symbol-search-ranking.ts` folds `-` into a space, so "Nasdaq 100" finds Yahoo's "NASDAQ-100"
+  before the ND rows (tickers keep the hyphen). `types/market.ts` documents negative popularity.
+- `resolveWatchlistImportSymbols` (`watchlist-symbols.ts`): an uploaded list never resolves a bare
+  ticker to a breadth row. `DCTH` is also Delcath Systems, the only collision among the 54, and a
+  test pins that set against `services/market-data/symbols/us-stocks.txt`.
+- Coverage rule unchanged; tests pin 15/20/30-name behavior. Docs: chartsgap.md (shipped table,
+  verification state, DCTH row, production check SQL with a `fetched_at` filter), ARCHITECTURE.md,
+  chart feature map.
+
+Review workflow (4 dimensions, 2 skeptics per finding): 11 confirmed, 5 refuted. Fixed: DCTH
+watchlist import (medium), "Nasdaq 100" never matching ^NDX, the vacuous `^NDX` e2e check (found
+3 times), the feature-map wording, the stale `popularity` doc, the chartsgap historical-day
+sentence and the stale-row count in the follow-up SQL. Kept and documented: Enter on `DCTH`
+before the directory answers charts the breadth row (the same precedence local crypto matches
+already have), and family-wide queries hitting the 50-row cap.
+
+Verification:
+- Unit: market-breadth 7/7, service breadth 9/9 (+ Postgres case when `BREADTH_TEST_DATABASE_URL`
+  is set), symbol-search-ranking, watchlist-symbols 16/16, watchlist-persistence 11/11,
+  symbol-search suites, multi-asset-venues, mcp-backtester, candle-loading; `tsc` clean.
+- E2E: market-breadth 2/2 (NASDAQ and Nasdaq 100 ordering, dow jones -> DUFI charted, no leaked
+  requests); the ordering assertion fails with `popularity: -1` removed. stock-symbols,
+  watchlist-add-symbol, deep-link-symbol and pane-stale pass.
+- Full stack (seeded PostgreSQL, real market-data service, Redis holding a 15-name `djua` list,
+  `next dev`, Chromium over CDP): "dow jones" listed ^DJI first; DUFI charted with 15 of 15
+  constituents; a Friday stored for 14 of 15 names was withheld and Thursday matched an
+  independent SMA computation; after the 15th row landed and the page reloaded, Friday was served
+  and matched. 0 console errors, 0 exceptions, no leaked requests. The first drive runs timed out
+  on `page.reload()` waiting for `load`; with `waitUntil: 'commit'` the same drive passed and a
+  plain reload of the same flow re-requested `/api/breadth`, so it was the harness, not the app.
+
+Not verified: the S&P 100 and Dow symbolsets against TradingView (blocked from the sandbox).
+Cleanup: scratch PostgreSQL/Redis, `.next-verification`, `.next-e2e`, `test-results`, screenshots
+and temporary configs removed; `tsconfig.json` restored.
+
+
+---
+
 # Market breadth symbols S4FI, S5FI, S6FI — 2026-09-26
 
 TradingView's `INDEX:S5FI` is the share of S&P 500 stocks above their 50-day average. The same

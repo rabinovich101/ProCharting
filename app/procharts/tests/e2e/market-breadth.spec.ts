@@ -133,11 +133,14 @@ const recordRequests = (page: Page) => {
   return urls;
 };
 
-const mentionsBreadthTicker = (url: URL) => /S[456](FD|TW|FI|OH|OF|TH)/.test(url.search);
+const mentionsBreadthTicker = (url: URL) =>
+  /(S[1456]|ND|DI|DT|DU|DC)(FD|TW|FI|OH|OF|TH)/.test(url.search);
 /** The dialog looks the typed text up; that is a search, not a feed for the charted symbol. */
 const SEARCH_PATHS = new Set(['/api/symbols/search', '/api/stocks/search']);
 
-test('S5FI is found in Symbol search and charted from the breadth route', async ({ page }) => {
+test('S5FI and DUFI are found in Symbol search and charted from the breadth route', async ({
+  page,
+}) => {
   await installMocks(page);
   const requests = recordRequests(page);
   await page.goto('/');
@@ -172,7 +175,38 @@ test('S5FI is found in Symbol search and charted from the breadth route', async 
   await expect(
     page.getByRole('option', { name: /S4TH.*S&P 400 Stocks Above 200-Day Average/ }),
   ).toBeVisible();
-  await page.keyboard.press('Escape');
+
+  // Real indices outrank breadth rows that match the same way.
+  await page.getByRole('tab', { name: 'Indices' }).click();
+  await page.getByLabel('Search symbols').fill('NASDAQ');
+  await expect(page.getByRole('option', { name: /NDFI/ })).toBeVisible();
+  const nasdaqOrder = await page.getByRole('option').allTextContents();
+  const nasdaqPosition = (ticker: string) => nasdaqOrder.findIndex((text) => text.includes(ticker));
+  expect(nasdaqPosition('IXIC')).toBeGreaterThanOrEqual(0);
+  expect(nasdaqPosition('NDX')).toBeGreaterThanOrEqual(0);
+  expect(nasdaqPosition('IXIC')).toBeLessThan(nasdaqPosition('NDFI'));
+  expect(nasdaqPosition('NDX')).toBeLessThan(nasdaqPosition('NDFI'));
+
+  // Yahoo names the index "NASDAQ-100" and TradingView names the breadth family "Nasdaq 100";
+  // either spelling puts the index first, so Enter charts ^NDX rather than NDFD.
+  await page.getByLabel('Search symbols').fill('Nasdaq 100');
+  await expect(page.getByRole('option').first()).toContainText('NDX');
+  await expect(page.getByRole('option', { name: /NDFD/ })).toBeVisible();
+
+  // TradingView abbreviates the Dow labels; the full index name still finds them.
+  await page.getByLabel('Search symbols').fill('dow jones');
+  await expect(page.getByRole('option').first()).toContainText('DJI');
+  await expect(
+    page.getByRole('option', { name: /DUFI.*Dow Util Stocks Above 50-Day Average/ }),
+  ).toBeVisible();
+  const dowResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/breadth' && url.searchParams.get('symbol') === 'DUFI';
+  });
+  await page.getByRole('option', { name: /DUFI.*Dow Util Stocks Above 50-Day Average/ }).click();
+  await dowResponse;
+  await expect(page.getByLabel('DUFI 1D OHLC legend pane 1')).toBeVisible();
+  await expect(page).toHaveURL(/symbol=INDEX%3ADUFI|symbol=INDEX:DUFI/);
 
   // A breadth symbol has no provider quote, ticker, stream or profile to ask for.
   const leaked = requests.filter(

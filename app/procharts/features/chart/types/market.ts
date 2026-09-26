@@ -58,7 +58,8 @@ export interface SymbolSearchOption {
   /**
    * Relevance weight used only to break ties inside a search match tier. Log-scaled so one number
    * compares across asset classes: `log10(marketCap)` for stocks, a curated weight in the same band
-   * for the crypto majors. Absent means "unranked", which sorts last.
+   * for the crypto majors. Absent means "unranked" and counts as 0. Negative ranks below that:
+   * market breadth rows use -1 so a real instrument matching the same way lists first.
    */
   popularity?: number;
 }

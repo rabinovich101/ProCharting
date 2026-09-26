@@ -25,7 +25,7 @@ export const BREADTH_INTERVALS = ['1d', '1w', '1M'] as const;
 export type BreadthInterval = (typeof BREADTH_INTERVALS)[number];
 
 export const BREADTH_MAX_BODY_BYTES = 64 * 1024;
-/** Room for a Russell 3000 universe; the S&P families are 400 to 600 names. */
+/** Room for a Russell 3000 universe; the families charted today are 15 to 600 names. */
 export const BREADTH_MAX_SYMBOLS = 3_000;
 export const BREADTH_MAX_BARS = 1_000;
 export const BREADTH_MAX_IN_FLIGHT = 2;
@@ -227,8 +227,9 @@ export const selectBreadthSessions = async (
  * The newest session is the usual casualty: until every constituent's tail is stored, a count
  * over the few that are would be a different sample, not an early reading. So a session must
  * cover `BREADTH_COVERAGE_RATIO` of the best-covered of the previous `BREADTH_COVERAGE_WINDOW`
- * sessions. The floor on requested constituents drops early history, where only a handful of
- * today's members had listed yet.
+ * sessions. Below 20 constituents that means every one: one missing Dow Utilities name moves the
+ * reading 6.7 points. The floor on requested constituents drops early history, where only a
+ * handful of today's members had listed yet.
  */
 export const selectCoveredSessions = (
   sessions: readonly BreadthSession[],

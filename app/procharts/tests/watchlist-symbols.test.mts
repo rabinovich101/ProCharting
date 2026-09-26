@@ -7,6 +7,7 @@ import {
   moveWatchlistSymbol,
   reorderWatchlistSection,
   removeWatchlistSymbol,
+  resolveWatchlistImportSymbols,
   sanitizeWatchlistSymbolMeta,
   upsertWatchlistSymbolMeta,
   watchlistHasSymbol,
@@ -209,4 +210,34 @@ test('sanitizeWatchlistSymbolMeta survives whatever localStorage holds', () => {
   assert.equal(parsed[0]!.base, 'STOCK:NVDA', 'missing fields fall back to the symbol');
   assert.equal(parsed[0]!.quote, '');
   assert.equal('iconUrl' in parsed[0]!, false, 'absent optionals stay absent');
+});
+
+test('an uploaded list reaches breadth rows only through their INDEX: symbol', () => {
+  const row = (symbol: string, base: string): SymbolSearchOption => ({
+    symbol,
+    base,
+    quote: '',
+    name: base,
+    exchange: '',
+    tags: [],
+    categories: [],
+    color: '#fff',
+  });
+  // Breadth rows sit before remote stock rows in the live catalog, as they do in the workspace.
+  const catalog = [
+    row('STOCK:AAPL', 'AAPL'),
+    row('INDEX:DCTH', 'DCTH'),
+    row('INDEX:S5FI', 'S5FI'),
+    row('STOCK:DCTH', 'DCTH'),
+  ];
+
+  // DCTH is Delcath Systems as well as the Dow Composite 200-day breadth code.
+  assert.deepEqual(
+    resolveWatchlistImportSymbols(
+      ['DCTH', 'AAPL', 'S5FI', 'INDEX:S5FI', 'INDEX:DCTH', 'DCTH'],
+      catalog,
+    ),
+    ['STOCK:DCTH', 'STOCK:AAPL', 'INDEX:S5FI', 'INDEX:DCTH'],
+  );
+  assert.deepEqual(resolveWatchlistImportSymbols(['DCTH'], catalog.slice(0, 3)), []);
 });
