@@ -14,7 +14,7 @@ data-quality service (the same error #613's first attempt hit on 2026-09-21). Th
 - [x] Replay test: zero index scans too; first-install seeding checked; no second seeding.
 - [x] Deploy test (`run_supabase_migrations`): a deadlock once runs the phase again and records it; a deadlock every time fails after three attempts; any other failure is not retried.
 - [x] ARCHITECTURE.md replay section.
-- [ ] Commit, push, PR, CI green, merge; watch the deploy.
+- [x] Commit, push, PR, CI green, merge; watch the deploy.
 
 ## Review
 
@@ -25,6 +25,14 @@ data-quality service (the same error #613's first attempt hit on 2026-09-21). Th
 - Checks: each of the three `main` files alone fails the replay test (67 index scans); market-data
   447 tests (443 pass, 4 skipped), data-quality 96/96, `test:multi-asset-venues` 7/7, deploy-vm
   tests pass and fail with the retry count set to 1.
+- Deploy run 36267725806 (main `b4b1f85`, PR #519) succeeded and released `sha-b4b1f85`.
+  - Pre-market-data phase: 92 s with no deadlock retry.
+  - Of that, 73 s was 006's `alter table public.market_candles enable row level security` waiting
+    for its lock behind live candle readers. It is a lock wait, not a read.
+  - 013, 018, 021, 023 and 026 each took under 2.5 s; 037 took 1.1 s and inserted 0 rows.
+  - Post-market-data phase: "unchanged; already applied", so 025 was not replayed.
+  - market-data, scanner and data-quality came up healthy. The app passed readiness on its third
+    scanner probe (13 s and 14 s against a 12 s budget) and passed the cutover.
 
 # Market breadth group 1b and the R1, R2, R3, MM families — 2026-09-26
 
@@ -66,7 +74,7 @@ Decisions (the sandbox cannot reach TradingView or production, so none of these 
 - [x] Full-stack check: worker builds a local universe, stored reads equal on-demand reads, Playwright and DevTools on `INDEX:R2TH`, `INDEX:R2FI` and `INDEX:MMFI`.
 - [x] Docs: ARCHITECTURE.md, chartsgap.md, `services/market-data/README.md`, chart feature map, this review.
 - [x] Deploy run 36252107689 (main `d676d42`, PR #515) was cancelled at 30 minutes in migration 013: make replays of 013, 018, 021, 023 and 026 skip whole-lake work; add a replay test.
-- [ ] Commit, push, PR, CI green, merge, clean.
+- [x] Commit, push, PR, CI green, merge, clean.
 
 ## Review
 
