@@ -398,6 +398,45 @@ the Valuation column set, with the seven presets above.
 `FUNDAMENTALS_SOURCE_VERSION` moved to `tradingview-fundamentals-v2`; the value lands for the whole
 universe on the next fundamentals refresh, with no `SCANNER_ALGO_VERSION` bump.
 
+### Per share, earnings yield, float, volume change and cash flow — verified 2026-09-26
+
+Names are the live **+ Add filter** dialog's; periods and preset bands come from TradingView's
+screener bundle. Only the Earnings yield chip was opened live (an anonymous session is cut off by
+an upgrade prompt after that).
+
+| TradingView filter | Category | API column | ProCharting field |
+|---|---|---|---|
+| Free float % | Security info | `float_shares_percent_current` | `floatSharesPercent` |
+| Change from open | Market data (regular hours) | `change_from_open_abs` = close − open | `changeFromOpen` (derived) |
+| Volume change % | Market data (regular hours) | `volume_change`, 1D | `volumeChangePercent` (derived) |
+| Volume change | Market data (regular hours) | `volume_change_abs`, 1D | `volumeChange` (derived) |
+| Earnings yield % | Valuation | `earnings_yield` (TTM) | `earningsYield` |
+| Book value per share | Margins | `book_value_per_share_fq` | `bookValuePerShare` |
+| Revenue per share | Margins | `revenue_per_share_ttm` | `revenuePerShare` |
+| Free cash flow per share | Margins | `free_cash_flow_per_share_ttm` | `freeCashFlowPerShare` |
+| Cash flow from operating activities | Cash flow | `cash_f_operating_activities_ttm` | `operatingCashFlow` |
+| Cash flow from investing activities | Cash flow | `cash_f_investing_activities_ttm` | `investingCashFlow` |
+| Cash flow from financing activities | Cash flow | `cash_f_financing_activities_ttm` | `financingCashFlow` |
+| Free cash flow | Cash flow | `free_cash_flow_ttm` | `freeCashFlow` |
+| Capital expenditures | Cash flow | `neg_capital_expenditures_ttm` (positive) | `capitalExpenditures` |
+
+Earnings yield % chip, subtitled **Trailing 12 months**: **20% and above** (Exceptional) ·
+**6.67% to 20%** (Very high) · **4% to 6.67%** (High) · **2.86% to 4%** (Moderate) ·
+**2% to 2.86%** (Low) · **0% to 2%** (Very low), then Manual setup. Volume change % uses the same
+twelve bands and descriptions as Change %. The other eleven open on Manual setup: TradingView has
+no presets for the per-share, float and cash-flow filters, and ProCharting's Change sibling ships
+without the four unlabelled Change from open bands.
+
+> Four of these were once listed as derivable. `price / priceToBook` and `price / priceToSales`
+> return fiscal-year figures (AAPL 4.99 and 27.74 against TradingView's 7.36 FQ and 31.73 TTM),
+> `1 / peRatio` drops every loss-maker (TradingView's P/E is null there; Ford's yield is −13.62),
+> and `price / priceToFreeCashFlow` loses negative free cash flow. The columns are fetched.
+
+**ProCharting:** filterable and sortable, no table column yet. `FUNDAMENTALS_SOURCE_VERSION` is
+`tradingview-fundamentals-v3`. The three derived fields read the stored bar pair at base-row
+assembly and need no `SCANNER_ALGO_VERSION` bump. On a live local scan the fetched values matched
+`america/scan` on 100 of 100 cells and 11 filter result sets matched TradingView's own values.
+
 ---
 
 ## 7. Growth

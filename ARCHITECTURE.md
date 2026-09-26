@@ -1,5 +1,24 @@
 # ProCharting Architecture
 
+## Scanner per-share, cash-flow and volume-change fields (2026-09-26)
+
+Thirteen filters, none of which touches `scanner_metrics` or `SCANNER_ALGO_VERSION`.
+
+- **Fetched** on the 60s fundamentals POST (`FUNDAMENTAL_COLUMNS`, now 60, source version
+  `tradingview-fundamentals-v3`): earnings yield, book value / revenue / free cash flow per share,
+  free float %, and the five TTM cash-flow lines. Capex is `neg_capital_expenditures_ttm`, the
+  positive figure TradingView shows. These are stored columns, not derivations: the ratio
+  arithmetic returns fiscal-year figures or drops loss-makers.
+- **Derived at read time** in `loadScannerBaseRows`: change from open (close − open) and volume
+  change / volume change % against `previous_values.volume`, projected as `previous_volume` by the
+  same SQL the full and delta reads share. They exist only on the default (1D) row, matching
+  TradingView's default resolution; a zero previous volume has no percentage.
+- The fundamentals rows grow to 48 numeric values (~1.6 KB of jsonb). The storage regression now
+  builds its fixture through the normalizer from `FUNDAMENTAL_COLUMNS`, so it measures the row the
+  per-minute writer actually rewrites; HOT updates still reuse heap pages above 0.9.
+- Filter-only: no table view shows them yet. TradingView's Cash flow and Per share column sets
+  are the natural home.
+
 ## Scanner candlestick patterns (2026-09-25)
 
 `packages/scanner-core/src/candlestick-patterns.ts` owns the 44-pattern catalog,

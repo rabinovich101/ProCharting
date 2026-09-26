@@ -1,8 +1,10 @@
 # ProCharting Scanner vs. TradingView Stock Screener — Filter Gap
 
 Baseline audit: **2026-09-05**. Candlestick status updated **2026-09-25** after
-[PR #498](https://github.com/rabinovich101/ProCharting/pull/498) shipped. This update changes
-the candlestick row and its coverage counts; other filters have not been re-audited.
+[PR #498](https://github.com/rabinovich101/ProCharting/pull/498) shipped. Re-scored
+**2026-09-26**: Technicals corrected for the five oscillators that shipped on 2026-09-06, and 13
+filters added (Free float %, Change from open, Volume change and Volume change %, Earnings
+yield %, three per-share values, five cash-flow lines). Other rows were not re-audited.
 
 Two sources, both captured directly:
 
@@ -17,36 +19,40 @@ is a hand-written summary and is **not** authoritative — it invents rows Tradi
 (ISIN, Issuer, OBV, short interest, ex-dividend date) and omits whole families it does. Where the
 two disagree, this file follows the dialog.
 
-> **Catalog recorded in the baseline audit:** 102 field ids in `SCANNER_FILTER_FIELDS`
-> ([query.ts:124](packages/scanner-core/src/query.ts:124)), of which **95 are visible** in
-> `FILTER_CATALOG` across 13 groups
-> ([scanner-config.ts:136](app/procharts/features/scanner/lib/scanner-config.ts:136)). The other 7
-> are legacy aliases (`sma20`…`ema200`, `relativeVolume10d`) that still work in saved presets and
-> table columns but no longer appear in **+ Add filter**. These catalog-wide counts are
-> historical; the candlestick update below does not refresh them.
+> **Catalog on 2026-09-26:** 127 field ids in `SCANNER_FILTER_FIELDS`
+> ([query.ts:144](packages/scanner-core/src/query.ts:144)), of which **113 are visible** in
+> `FILTER_CATALOG` across 16 groups
+> ([scanner-config.ts](app/procharts/features/scanner/lib/scanner-config.ts)). The other 14 are
+> the 7 legacy aliases (`sma20`…`ema200`, `relativeVolume10d`), the 6 `percent*` readings behind
+> the New high / New low editor, and `trendlineSupportDistance` behind the Auto Trend Line Side
+> control. The baseline audit recorded 102 fields, 95 visible, 13 groups.
 
 ---
 
 ## Scorecard
 
-Counted filter-for-filter against the baseline dialog, with the shipped candlestick filter
-added on 2026-09-25. A TradingView filter with a parameter selector
+Counted filter-for-filter against the baseline dialog, updated on 2026-09-26. A TradingView
+filter with a parameter selector
 ("Performance %", "Average volume", "Volatility") counts as **one** row, matching how TV counts it.
 
 | TradingView category | TV filters | We have | Missing | Coverage |
 |---|---:|---:|---:|---:|
-| Security info | 25 | 11 | 14 | 44% |
-| Market data — regular hours | 23 | 17 | 6 | 74% |
+| Security info | 25 | 12 | 13 | 48% |
+| Market data — regular hours | 23 | 20 | 3 | 87% |
 | Market data — extended hours | 17 | 4 | 13 | 24% |
-| Technicals | 39 | 16 | 23 | 41% |
+| Technicals | 39 | 21 | 18 | 54% |
 | Financials — income statement | 22 | 4 | 18 | 18% |
-| Financials — cash flow | 10 | 0 | 10 | 0% |
+| Financials — cash flow | 10 | 5 | 5 | 50% |
 | Financials — balance sheet | 15 | 0 | 15 | 0% |
-| Valuation | 24 | 9 | 15 | 38% |
+| Valuation | 24 | 10 | 14 | 42% |
 | Growth | 9 | 4 | 5 | 44% |
-| Margins | 69 | 10 | 59 | 14% |
+| Margins | 69 | 13 | 56 | 19% |
 | Dividends | 8 | 3 | 5 | 38% |
-| **Total** | **261** | **78** | **183** | **30%** |
+| **Total** | **261** | **96** | **165** | **37%** |
+
+The previous scorecard read 78. Five of the 18 are a correction, not new work: CCI, DMI,
+Stochastic, Stochastic RSI and MFI shipped on 2026-09-06 and were still scored missing. The other
+13 shipped on 2026-09-26.
 
 A 🟡 row counts as *have* (shipped but narrower); a 🟢 row counts as *missing* (derivable, but not
 a filter today).
@@ -68,7 +74,7 @@ category in the product — Margins, at 69 filters — was scored as if it had 2
 |---|---|---|
 | ✅ **Have** | Shipped. Our field id is named. | — |
 | 🟡 **Partial** | Shipped but narrower. The narrowing is named. | Usually UI only |
-| 🟢 **Derivable** | Inputs already on `ScannerRow` or in `scanner_metrics.values`. | Catalog entry + arithmetic |
+| 🟢 **Derivable** | Inputs already on `ScannerRow` or in `scanner_metrics.values`. **Probe before trusting one** — 4 of the 5 fundamental 🟢 marks were wrong (see §7). | Catalog entry + arithmetic |
 | 🔵 **One column** | Returned by the `america/scan` POST we already make. `FUNDAMENTAL_COLUMNS` is just a list. | Widen the list + the jsonb map |
 | 🟣 **Auth-gated** | The column exists but returns `null` on our anonymous request. | Needs a TradingView entitlement, or another provider |
 | 🟠 **Snapshot math** | Genuinely not available upstream; must be computed from bars we store. | `metrics.ts` + an `algo_version` bump |
@@ -126,7 +132,7 @@ universe rebuild.
 
 ---
 
-## 1. Security info — 11 of 25
+## 1. Security info — 12 of 25
 
 | TradingView filter | Status | Ours / blocker |
 |---|---|---|
@@ -137,7 +143,7 @@ universe rebuild.
 | Exchange | ✅ | `market` (label reads "Market" — a naming mismatch worth fixing) |
 | Exchange market | 🔵 | Likely `submarket` on the scan response — mapping unverified, confirm before adding |
 | Free float | ✅ | `floatShares` |
-| Free float % | 🟢 | `floatShares / sharesOutstanding`, both stored. Also `float_shares_percent` upstream. |
+| Free float % | ✅ | `floatSharesPercent` from `float_shares_percent_current`. `100 × floatShares / sharesOutstanding` is exact too (10,843 of 10,843 stocks); fetching keeps one data path. |
 | Index | 🟡 | 50 indexes via `ScannerIndexSelector` ([indexes.ts](packages/scanner-core/src/indexes.ts)), OR-union. A **universe selector, not a filter** — no "not in the S&P 500", and selecting one forces `assetGroups: ['stocks']`. |
 | Industry | 🟡 | `industry`, free text. No enum list to pick from. |
 | IPO deal amount | 🔵 | `ipo_deal_amount` |
@@ -161,16 +167,16 @@ universe rebuild.
 
 ---
 
-## 2. Market data — 21 of 40
+## 2. Market data — 24 of 40
 
-### Regular hours — 17 of 23
+### Regular hours — 20 of 23
 
 | TradingView filter | Status | Ours / blocker |
 |---|---|---|
 | Average volume | ✅ | `averageVolume10d`, `averageVolume30d`. TV's selector also offers 90d — `average_volume_90d_calc` is 🔵. |
 | Beta | ✅ | `beta1y` |
 | Change from open % | ✅ | `changeFromOpenPercent` |
-| Change from open | 🟢 | `values.close − values.open`, both stored |
+| Change from open | ✅ | `changeFromOpen`, derived in `loadScannerBaseRows` as close − open. Upstream `change_from_open_abs` is exactly that on 11,852 of 11,852 stocks. |
 | Gap % | ✅ | `gapPercent` |
 | High / Low / Open | ✅ | `high`, `low`, `open` (session) |
 | Last trade time | 🔵 | Not fetched |
@@ -186,7 +192,7 @@ universe rebuild.
 | Relative volume at time | 🔵 | Intraday-anchored variant. Not fetched. |
 | Volatility | 🟡 | `volatility` is 1-day only (`Volatility.D`). `Volatility.W` / `.M` are 🔵. |
 | Volume | ✅ | `volume` |
-| Volume change / Volume change % | 🟢 | `previous_values.volume` is already stored alongside every metric |
+| Volume change / Volume change % | ✅ | `volumeChange` / `volumeChangePercent`, derived in `loadScannerBaseRows` against `previous_values.volume` (the previous daily bar, TradingView's 1D default). No percentage when the previous volume is 0. Daily only; TradingView's other resolutions are not offered. |
 
 > **Not TradingView filters:** 52-week high/low as a value, all-time high/low as a value, distance
 > from 52-week high/low, number of trades, short interest, days to cover. The previous version
@@ -214,12 +220,18 @@ TradingView ships a full extended-hours OHLC. We have change % and volume only.
 
 ---
 
-## 3. Technicals — 16 of 39
+## 3. Technicals — 21 of 39
 
 Our timeframe and length coverage on what we *do* have is broader than TradingView's:
 **10 timeframes** (1 / 5 / 15 / 30 / 60 / 120 / 240 / 1D / 1W / 1M), **31 moving-average lengths**,
-**11 RSI lengths**, and any indicator comparable against any of **18 target series** — including
+**11 RSI lengths**, and any indicator comparable against any of **24 target series** — including
 cross-timeframe.
+
+The oscillators that shipped (CCI, DMI, Stochastic, Stochastic RSI, MFI) are computed in the
+snapshot ([metrics.ts](services/scanner/src/metrics.ts)), not fetched: indicator filters read only
+`scanner_metrics`, which is what gives them 10 timeframes, crosses and targets. Every remaining 🔵
+row in this section goes the same way, with a `SCANNER_ALGO_VERSION` bump. For them 🔵 means the
+upstream column exists to check parity against, not "widen `FUNDAMENTAL_COLUMNS`".
 
 | TradingView filter | Status | Ours / blocker |
 |---|---|---|
@@ -232,7 +244,7 @@ cross-timeframe.
 | Hull moving average | ✅ | `hma` (9 / 20 / 200) |
 | Ichimoku cloud | ✅ | `ichimokuCloud` — `conversion` / `base` / `lead1` / `lead2` |
 | Keltner channels | ✅ | `keltnerChannels` |
-| MACD | 🟡 | `macd`, lines `level` and `signal`. **`MACD.hist` is computed and stored** ([metrics.ts:388](services/scanner/src/metrics.ts:388)) but `INDICATOR_LINE_COLUMNS.macd` maps only two lines ([query.ts:558](packages/scanner-core/src/query.ts:558)) — 🟢, one map entry. |
+| MACD | ✅ | `macd`, lines `level` and `signal` — the two plots TradingView's screener filter offers. `MACD.hist` is stored ([metrics.ts:456](services/scanner/src/metrics.ts:456)) but TradingView has no histogram filter, so exposing it would be surplus, not a gap. |
 | Parabolic SAR | ✅ | `psar` |
 | Relative strength index | ✅ | `rsi` — 11 lengths, 10 TFs, constant-cross and series-target |
 | Simple moving average | ✅ | `sma` / `smaCross`, plus `slopeOperator` + `slopeLookback` (1–400 bars) |
@@ -245,16 +257,16 @@ cross-timeframe.
 | Bull bear power | 🔵 | `BBPower` — neither previous document mentioned it |
 | Candlestick pattern | 🟡 | `candlestickPattern` — all 44 recorded patterns and 10 interval choices shipped. Local OHLC detection; 2h/4h require verified US stock session metadata. See scope below. |
 | Chaikin money flow | 🔵 | `ChaikinMoneyFlow` |
-| Commodity channel index | 🔵 | `CCI20` |
-| Directional movement index | 🔵 | `ADX+DI` / `ADX-DI` |
+| Commodity channel index | ✅ | `cci` (20), snapshot-computed |
+| Directional movement index | ✅ | `dmi`, lines `plusDi` / `minusDi`, snapshot-computed |
 | Momentum | 🔵 | `Mom` |
-| Money flow index | 🔵 | `MoneyFlow` |
+| Money flow index | ✅ | `mfi`, snapshot-computed |
 | Moving averages rating | 🔵 | `Recommend.MA` — AAPL 0.80 |
 | Oscillators rating | 🔵 | `Recommend.Other` — AAPL −0.09 |
 | Pivot points Camarilla / Classic / DeMark / Fibonacci / Woodie | 🔵 ×5 | `Pivot.M.*` — 310 columns. Not to be confused with our `srResistanceDistance`, which uses **swing pivots**. Different tool. |
 | Rate of change | 🔵 | `ROC` |
-| Stochastic | 🔵 | `Stoch.K` / `Stoch.D` |
-| Stochastic RSI | 🔵 | `Stoch.RSI.K` / `.D` |
+| Stochastic | ✅ | `stochastic`, lines `k` / `d`, snapshot-computed |
+| Stochastic RSI | ✅ | `stochasticRsi`, lines `srK` / `srD`, snapshot-computed |
 | Technical rating | 🔵 | `Recommend.All` — AAPL 0.35 |
 | Ultimate oscillator | 🔵 | `UO` |
 | Williams percent range | 🔵 | `W.R` |
@@ -295,15 +307,15 @@ the implementation is documented in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ---
 
-## 4. Financials — 4 of 47
+## 4. Financials — 9 of 47
 
 **The weakest area, and weak in two dimensions at once.**
 
 **Dimension 1 — no period selector.** Every fundamental we hold is a single fixed TTM or FQ column
 in `scanner_fundamentals.values`. 🟠 structural.
 
-**Dimension 2 — we hold ratios, not statements.** 37 numeric fundamentals; the balance sheet and
-cash flow contribute **zero line items** between them.
+**Dimension 2 — we hold ratios, not statements.** 48 numeric fundamentals; the cash flow
+statement contributes five line items and the balance sheet **none**.
 
 TradingView also weaves **estimates inline** into this category — there is no separate "Forecasts"
 filter group. `_estimate` variants exist for cost of sales, DPS, EPS, EBITDA, EBIT, gross profit,
@@ -321,12 +333,15 @@ operations · Net revenue · Net revenue after provision · R&D — plus 9 `_est
 `earnings_per_share_forecast_next_fq` returned **1.98** for AAPL, so the estimate family is live on
 the anonymous tier. `eps_surprise_percent` and `revenue_surprise_percent` are 🟣.
 
-### Cash flow — 0 of 10
+### Cash flow — 5 of 10
 
-Capex · CFF · CFI · CFO · Free cash flow — each with an `_estimate` twin. **All 🔵.**
-Confirmed live for AAPL: CFO 146.7B, FCF 136.7B, capex −10.0B.
+✅ `operatingCashFlow` · `investingCashFlow` · `financingCashFlow` · `freeCashFlow` ·
+`capitalExpenditures` — the TTM columns TradingView's Cash flow set shows
+(`cash_f_*_activities_ttm`, `free_cash_flow_ttm`). Capex is `neg_capital_expenditures_ttm`, the
+positive figure the screener shows; `capital_expenditures_ttm` is its negative twin. Banks return
+null cash lines and a capex of 0 (JPM). TradingView has no preset bands for these five.
 
-We hold only `priceToFreeCashFlow`.
+🔵 The five `_estimate` twins.
 
 ### Balance sheet — 0 of 15
 
@@ -344,7 +359,7 @@ We hold only their derivatives: `debtToEquity`, `currentRatio`, `quickRatio`, `p
 
 ---
 
-## 5. Valuation — 9 of 24
+## 5. Valuation — 10 of 24
 
 | TradingView filter | Status | Ours / blocker |
 |---|---|---|
@@ -357,7 +372,7 @@ We hold only their derivatives: `debtToEquity`, `currentRatio`, `quickRatio`, `p
 | Price to free cash flow ratio | ✅ | `priceToFreeCashFlow` |
 | Price to sales ratio | ✅ | `priceToSales` |
 | **Price to earning to growth (PEG)** | ✅ | `pegRatio` from `price_earnings_growth_ttm`, with TradingView's seven preset bands. **Not** `peRatio / epsGrowth` — that denominator is a different growth series and drifts ~1–3% (see [`stock-screener-filters.md`](stock-screener-filters.md)). |
-| Earnings yield % | 🟢 | `1 / peRatio` |
+| Earnings yield % | ✅ | `earningsYield` from `earnings_yield`, with the six chip bands captured live. **Not** `1 / peRatio`: that is a fraction, and TradingView's P/E is null for every loss-maker while the yield stays negative (F −13.62, RIVN −16.68), so the division dropped about half the universe. |
 | EV to EBIT ratio | 🔵 | |
 | EV to free cash flow | 🔵 | |
 | EV to gross profit ratio | 🔵 | |
@@ -392,7 +407,7 @@ grammar §4 lacks.
 
 ---
 
-## 7. Margins — 10 of 69
+## 7. Margins — 13 of 69
 
 **The most understated category in the previous version, by a factor of three.** It was scored as
 21 items. TradingView ships **69**, and it is the largest group in the product.
@@ -400,8 +415,13 @@ grammar §4 lacks.
 ✅ `currentRatio` · `debtToEquity` · `employees` (= TV "Number of employees") · `grossMargin` ·
 `netMargin` · `operatingMargin` · `quickRatio` · `roa` · `roe` · `roic`
 
-🟢 **Book value per share** (`price / priceToBook`) · **Revenue per share** (`price / priceToSales`) ·
-**Free cash flow per share** (`price / priceToFreeCashFlow`)
+✅ `bookValuePerShare` (`book_value_per_share_fq`) · `revenuePerShare` (`revenue_per_share_ttm`) ·
+`freeCashFlowPerShare` (`free_cash_flow_per_share_ttm`) — the periods TradingView's Per share set
+uses. The derivations this file used to suggest were wrong:
+
+- `price / priceToBook` and `price / priceToSales` reproduce the **fiscal-year** figures exactly
+  (10,264 and 8,086 stocks), not FQ and TTM. AAPL BVPS 4.99 against 7.36; MU RPS 33.22 against 78.84.
+- `price / priceToFreeCashFlow` loses every negative-FCF stock (4,405) and misses JPM by 12.7%.
 
 🔵 — everything else. Grouped:
 
@@ -476,8 +496,9 @@ Profitability · Income statement.
 TradingView's 12: Overview · Performance · Technicals · Extended hours · Forecasts · Valuation ·
 Dividends · Profitability · Income statement · Balance sheet · Cash flow · Per share.
 
-Missing: **Forecasts · Balance sheet · Cash flow · Per share** — all four blocked by the same
-column list, not by the table layer.
+Missing: **Forecasts · Balance sheet · Cash flow · Per share**. Cash flow and Per share have their
+data since 2026-09-26 (the filters shipped); only the table views are unbuilt. Forecasts and
+Balance sheet are still blocked by the column list.
 
 ### Operator gaps
 
@@ -527,15 +548,15 @@ absent from the live filter dialog.
 
 1. ~~**PEG**~~ — **done 2026-09-14.** Not derivable after all: shipped as `pegRatio` by fetching
    TradingView's own `price_earnings_growth_ttm`, one column wider on `FUNDAMENTAL_COLUMNS`.
-2. **Earnings yield %** — `1 / peRatio`
-3. **Book value per share** — `price / priceToBook`
-4. **Revenue per share** — `price / priceToSales`
-5. **Free cash flow per share** — `price / priceToFreeCashFlow`
-6. **Free float %** — `floatShares / sharesOutstanding`
-7. **MACD histogram** — add `hist: 'MACD.hist'` to `INDICATOR_LINE_COLUMNS.macd`
-   ([query.ts:558](packages/scanner-core/src/query.ts:558)); the value is already stored.
-8. **Volume change and Volume change %** — `previous_values.volume` is already there.
-9. **Change from open (absolute)** — `values.close − values.open`.
+2. ~~**Earnings yield %**~~ — **done 2026-09-26**, fetched (`earnings_yield`); `1 / peRatio` drops
+   every loss-maker.
+3. ~~**Book value per share**~~ — **done 2026-09-26**, fetched (`book_value_per_share_fq`).
+4. ~~**Revenue per share**~~ — **done 2026-09-26**, fetched (`revenue_per_share_ttm`).
+5. ~~**Free cash flow per share**~~ — **done 2026-09-26**, fetched (`free_cash_flow_per_share_ttm`).
+6. ~~**Free float %**~~ — **done 2026-09-26**, fetched (`float_shares_percent_current`).
+7. ~~**MACD histogram**~~ — **not a gap**: TradingView's MACD filter offers only Level and Signal.
+8. ~~**Volume change and Volume change %**~~ — **done 2026-09-26**, derived from `previous_values.volume`.
+9. ~~**Change from open (absolute)**~~ — **done 2026-09-26**, derived as close − open.
 10. **A "popular screens" gallery** — Top gainers / losers, Volume leaders, Unusual volume,
     Overbought / Oversold, Pre-market gappers, High dividend, Undervalued, High growth. Every one is
     already expressible with shipped fields. Packaging, and the most visible item in this document.
@@ -547,13 +568,17 @@ One request, one worker, no new dependency, **no `algo_version` bump**
 ([tradingview.ts](services/scanner/src/tradingview.ts)). This tier is now the bulk of the gap —
 roughly **150 of the 183 missing filters**. Batch by column budget, not by theme.
 
-12. **The oscillator family** — `Stoch.K/D`, `Stoch.RSI.K/D`, `CCI20`, `W.R`, `Mom`, `ROC`, `AO`,
-    `UO`, `MoneyFlow`, `ChaikinMoneyFlow`, `Aroon.Up/Down`, `ADX+DI`/`ADX-DI`, `BBPower`.
-    **Nine TradingView filters closed by ~16 strings.**
+12. **The oscillator family** — Stochastic, Stochastic RSI, CCI, MFI and DMI shipped
+    (snapshot-computed). Remaining: `W.R`, `Mom`, `ROC`, `AO`, `UO`, `ChaikinMoneyFlow`,
+    `Aroon.Up/Down`, `BBPower`, ADR / ADR %. These belong in `metrics.ts` with one batched
+    `SCANNER_ALGO_VERSION` bump, not in `FUNDAMENTAL_COLUMNS`; the chart formulas already exist
+    and agree with the upstream `[1]` columns to 1e-4 or better on 7 symbols.
 13. **The three ratings** — `Recommend.All`, `Recommend.MA`, `Recommend.Other`.
 14. **Extended-hours OHLC** — 13 filters; `premarket_close` / `postmarket_close` confirmed live.
-15. **Balance sheet (15) and cash flow (10)** — unblocks two whole column sets, and
-    `FUNDAMENTAL_SPECS` on the chart side at the same time.
+15. **Balance sheet (15)** — cash flow's five non-estimate filters shipped 2026-09-26. Balance
+    sheet needs a period decision first: TradingView's column set uses FQ but several preset bands
+    use FY. Neither this nor the cash-flow columns can feed the chart's `FUNDAMENTAL_SPECS`, which
+    needs per-quarter history (`*_fq_h`), not one scalar.
 16. **Income statement remainder** — EBITDA, operating income, basic EPS, R&D. Unblocks EBITDA
     margin, EV/EBIT, net-debt/EBITDA, ROCE.
 17. **The Margins long tail (59 filters)** — per-share, per-employee, turnover, coverage, buyback.
@@ -607,7 +632,7 @@ roughly **150 of the 183 missing filters**. Batch by column budget, not by theme
 - `app/procharts/features/scanner/lib/scanner-config.ts` — `FILTER_CATALOG` (95 fields, 13 groups),
   `TABLE_VIEWS`, `STATIC_FILTER_PRESET_SETS`, `SECTOR_OPTIONS` (21)
 - `app/procharts/features/scanner/components/ScannerViewBar.tsx`, `ScannerIndexSelector.tsx`
-- `services/scanner/src/tradingview.ts` — `FUNDAMENTAL_COLUMNS` (49), the one upstream call
+- `services/scanner/src/tradingview.ts` — `FUNDAMENTAL_COLUMNS` (49 at baseline, 60 on 2026-09-26), the one upstream call
 - `services/scanner/src/metrics.ts` — `computeSeriesMetrics`, `PERFORMANCE_WINDOWS`, `EXTREME_PERIODS`
 - `services/scanner/src/rows.ts`, `refine.ts`, `db.ts` — tiering, `BASE_TECHNICAL_COLUMNS`,
   `loadScannerBaseRows`, `selectCandleExtremes`
