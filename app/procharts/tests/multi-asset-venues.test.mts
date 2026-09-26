@@ -114,10 +114,12 @@ test('every write into scanner_refresh_queue is filtered to the venues its CHECK
     for (const statement of statements) {
       if (!/insert\s+into\s+public\.scanner_refresh_queue/i.test(statement)) continue;
       writes += 1;
-      const filter = statement.match(/where\s+venue\s+in\s*\(([^)]*)\)/i);
+      // The column may be qualified: 021's seed reads `market_candles` as `candles`, because
+      // its NOT EXISTS joins scanner_metrics on the same column names.
+      const filter = statement.match(/where\s+(?:\w+\.)?venue\s+in\s*\(([^)]*)\)/i);
       assert.ok(
         filter,
-        `${name}: a write into scanner_refresh_queue has no "where venue in (...)" filter. ` +
+        `${name}: a write into scanner_refresh_queue has no "where [alias.]venue in (...)" filter. ` +
           `Every deploy re-applies this file, so an unfiltered write fails the queue's CHECK ` +
           `once the lake holds a non-scanner venue.`
       );

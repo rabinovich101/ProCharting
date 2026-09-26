@@ -12687,3 +12687,61 @@ at some concurrencies. With the pre-fix test, `--test-concurrency` 2 and 3 passe
 
 A harness note: in zsh an unquoted `$files` holding a newline-separated file list is one
 argument, so the first "whole suite" attempts ran the fundamentals file alone. Use an array.
+
+# Two red tests on main: ratio-expression stale chip, scanner queue venue guard (2026-09-26)
+
+## Ask
+
+Two `app/procharts` tests fail on the default branch, independent of feature work:
+`pane-stale.spec.ts` > "a ratio expression is never called stale", and
+`test:multi-asset-venues` > "every write into scanner_refresh_queue is filtered to the venues its
+CHECK allows". Find the root cause of each and fix the real defect.
+
+- [x] Reproduce both on a clean worktree off `origin/main` (e56a218)
+- [x] Ratio test: find what the chart really opens
+- [x] Ratio test: open the expression through a saved-layout restore; tighten the title check
+- [x] Queue test: decide between a bad migration and a stale parser
+- [x] Queue test: verify migration 021 against a real Postgres holding forex/commodities/bonds rows
+- [x] Mutation checks for both tests
+- [x] Full `pane-stale.spec.ts` and `test:multi-asset-venues` green
+
+## Review
+
+**Ratio test.** It opened `/?symbol=AAPL%2FMSFT`. `asDeepLinkableSymbol` in `chart-workspace.tsx`
+rejects symbol expressions by design (since 6b4a180, 2026-08-25), so the chart booted on the
+default BTCUSDT. The test was added in #467 on 2026-09-20 and never opened the expression. On a
+machine with network it passed vacuously: the legend title `BTC/USDT` satisfied
+`toContainText('/')`, and a Binance pane opens no relay stream. With no network, the default
+chart never loads and the test times out on `getByLabel(/ OHLC legend pane /)`, which is the
+reported failure. Both were reproduced: a copy of the old spec with unstubbed `/api` and Binance
+aborted fails with that error; the fixed spec passes under the same conditions.
+
+Expressions stay out of `?symbol=`. The deep-link code documents that decision and no product
+reason to change it came up. The test now opens the STRL chart, rewrites the active stored
+layout's first pane to `STOCK:AAPL/STOCK:MSFT` (the form the symbol search persists), clears
+`?symbol=`, and reloads. The reload also gives a fresh stream list, so the "never subscribed"
+check reads only the expression page. The title assertion now requires `STOCK:AAPL/STOCK:MSFT`.
+`openChart` lost its `symbol` parameter, which only this test used.
+
+Mutation note: removing the `expression` venue guard in `isPaneTailStale` does not turn the e2e
+red, because the pane fold never stamps a lapse on an expression (it has no transport). The
+guard itself is covered by the unit test `candle-series.test.mts` > "replay and expression panes
+are never called stale"; the e2e covers the wiring around it.
+
+**Queue test.** Migration 021 is correct. #480 (1d30716, 2026-09-21) aliased the seed's source
+table as `candles`, so its filter became `where candles.venue in ('stocks', 'indices')`. The
+test's regex only accepted an unqualified `where venue in (`. The regex now takes an optional
+`alias.` qualifier; the assertion and its message are otherwise unchanged. Mutations: an
+unfiltered seed fails with the "no filter" message, and a seed filtered to `('stocks', 'forex')`
+fails with `filter admits "forex"`.
+
+Real-Postgres check (throwaway `postgres:15`, minimal `market_candles`/`scanner_metrics`): with
+stocks, indices, forex, commodities and bonds candles in the lake, 021 applied twice without
+error, the seed queued only `stocks:AAPL` and `indices:^GSPC`, and later forex/bonds/commodities
+inserts, updates and deletes did not abort (only the new stocks row was queued).
+
+Neither test runs in CI, which is why both sat on main for days: the `admin-security` job runs
+a fixed list of 13 `app/procharts` node tests that does not include `test:multi-asset-venues`,
+no job runs Playwright, and root `pnpm -r test` skips `app/procharts` (outside the workspace).
+
+**Results.** `pane-stale.spec.ts` 8/8. `test:multi-asset-venues` 7/7. `tsc --noEmit` clean.
