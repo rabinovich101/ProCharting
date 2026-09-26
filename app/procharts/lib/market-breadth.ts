@@ -9,7 +9,16 @@
  */
 
 /** Index universes, keyed like the TradingView screen that lists their constituents. */
-export type MarketBreadthUniverseId = 'sp500' | 'sp400' | 'sp600';
+export type MarketBreadthUniverseId =
+  | 'sp500'
+  | 'sp400'
+  | 'sp600'
+  | 'nasdaq100'
+  | 'sp100'
+  | 'djia'
+  | 'djta'
+  | 'djua'
+  | 'djca';
 
 export interface MarketBreadthSymbol {
   /** TradingView ticker, e.g. `S5FI`. */
@@ -19,16 +28,43 @@ export interface MarketBreadthSymbol {
   period: number;
   /** TradingView's description, e.g. `S&P 500 Stocks Above 50-Day Average`. */
   name: string;
+  /** The index's full name, which TradingView's abbreviated label ("Dow Indu") omits. */
+  indexName: string;
 }
 
+// `label` is TradingView's own wording, abbreviations included; `indexName` lets search reach
+// the Dow rows by "Dow Jones" or "Industrial". New universes go last: the empty Indices tab
+// lists breadth rows in this order after the index seeds.
 const MARKET_BREADTH_UNIVERSES = [
-  { prefix: 'S5', universeId: 'sp500', label: 'S&P 500' },
-  { prefix: 'S4', universeId: 'sp400', label: 'S&P 400' },
-  { prefix: 'S6', universeId: 'sp600', label: 'S&P 600' },
+  { prefix: 'S5', universeId: 'sp500', label: 'S&P 500', indexName: 'S&P 500' },
+  { prefix: 'S4', universeId: 'sp400', label: 'S&P 400', indexName: 'S&P MidCap 400' },
+  { prefix: 'S6', universeId: 'sp600', label: 'S&P 600', indexName: 'S&P SmallCap 600' },
+  { prefix: 'ND', universeId: 'nasdaq100', label: 'Nasdaq 100', indexName: 'Nasdaq-100' },
+  { prefix: 'S1', universeId: 'sp100', label: 'S&P 100', indexName: 'S&P 100' },
+  {
+    prefix: 'DI',
+    universeId: 'djia',
+    label: 'Dow Indu',
+    indexName: 'Dow Jones Industrial Average',
+  },
+  {
+    prefix: 'DT',
+    universeId: 'djta',
+    label: 'Dow Tran',
+    indexName: 'Dow Jones Transportation Average',
+  },
+  { prefix: 'DU', universeId: 'djua', label: 'Dow Util', indexName: 'Dow Jones Utility Average' },
+  {
+    prefix: 'DC',
+    universeId: 'djca',
+    label: 'Dow Comp',
+    indexName: 'Dow Jones Composite Average',
+  },
 ] as const satisfies ReadonlyArray<{
   prefix: string;
   universeId: MarketBreadthUniverseId;
   label: string;
+  indexName: string;
 }>;
 
 const MARKET_BREADTH_PERIODS = [
@@ -41,12 +77,13 @@ const MARKET_BREADTH_PERIODS = [
 ] as const;
 
 export const MARKET_BREADTH_SYMBOLS: readonly MarketBreadthSymbol[] =
-  MARKET_BREADTH_UNIVERSES.flatMap(({ prefix, universeId, label }) =>
+  MARKET_BREADTH_UNIVERSES.flatMap(({ prefix, universeId, label, indexName }) =>
     MARKET_BREADTH_PERIODS.map(({ suffix, period }) => ({
       ticker: `${prefix}${suffix}`,
       universeId,
       period,
       name: `${label} Stocks Above ${period}-Day Average`,
+      indexName,
     })),
   );
 

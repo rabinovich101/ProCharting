@@ -82,14 +82,32 @@ const { GET } = await import('../app/api/breadth/route.ts');
 
 const row = (symbol: string) => ({ s: `NYSE:${symbol}`, d: [symbol, symbol, 1e10, 'NYSE'] });
 
-test('the catalog spells every S&P 500, 400 and 600 average the way TradingView does', () => {
-  assert.equal(MARKET_BREADTH_SYMBOLS.length, 18);
+test('the catalog spells every breadth family and average the way TradingView does', () => {
+  assert.equal(MARKET_BREADTH_SYMBOLS.length, 54);
+  assert.equal(new Set(MARKET_BREADTH_SYMBOLS.map(({ ticker }) => ticker)).size, 54);
   assert.deepEqual(findMarketBreadthSymbol('S5FI'), {
     ticker: 'S5FI',
     universeId: 'sp500',
     period: 50,
     name: 'S&P 500 Stocks Above 50-Day Average',
+    indexName: 'S&P 500',
   });
+  // TradingView keeps Barchart's abbreviated Dow labels.
+  assert.deepEqual(
+    ['NDFI', 'S1TH', 'DIFD', 'DTTW', 'DUOH', 'DCOF'].map((ticker) => {
+      const breadth = findMarketBreadthSymbol(ticker);
+      return [breadth?.universeId, breadth?.period, breadth?.name];
+    }),
+    [
+      ['nasdaq100', 50, 'Nasdaq 100 Stocks Above 50-Day Average'],
+      ['sp100', 200, 'S&P 100 Stocks Above 200-Day Average'],
+      ['djia', 5, 'Dow Indu Stocks Above 5-Day Average'],
+      ['djta', 20, 'Dow Tran Stocks Above 20-Day Average'],
+      ['djua', 100, 'Dow Util Stocks Above 100-Day Average'],
+      ['djca', 150, 'Dow Comp Stocks Above 150-Day Average'],
+    ],
+  );
+  assert.equal(findMarketBreadthSymbol('DIFI')?.indexName, 'Dow Jones Industrial Average');
   assert.equal(findMarketBreadthSymbol('s4fi')?.universeId, 'sp400');
   assert.equal(findMarketBreadthSymbol('S6FI')?.name, 'S&P 600 Stocks Above 50-Day Average');
   assert.deepEqual(
@@ -99,6 +117,7 @@ test('the catalog spells every S&P 500, 400 and 600 average the way TradingView 
     [5, 20, 50, 100, 150, 200],
   );
   assert.equal(findMarketBreadthSymbol('MMFI'), undefined);
+  assert.equal(findMarketBreadthSymbol('R2FI'), undefined);
   assert.equal(isMarketBreadthChartSymbol('INDEX:S6TH'), true);
   assert.equal(isMarketBreadthChartSymbol('S6TH'), false);
   assert.equal(isMarketBreadthChartSymbol('INDEX:^MID'), false);
@@ -208,4 +227,25 @@ test('the route answers 503 when constituents or the lake are unavailable', asyn
   assert.equal(lakeDown.status, 503);
   assert.deepEqual(requests[0]?.body.symbols, { symbolset: ['SYML:SP;SPX'] });
   assert.equal(requests[1]?.body.period, 200);
+});
+
+test('each new family screens its own TradingView constituent list', async () => {
+  lakeResponse = () => Response.json({ candles: [], requested: 1, counted: null });
+  constituentRows = [row('XOM')];
+  const expected: Array<[string, string, number]> = [
+    ['NDFI', 'SYML:NASDAQ;NDX', 50],
+    ['S1TW', 'SYML:SP;OEX', 20],
+    ['DITH', 'SYML:DJ;DJI', 200],
+    ['DTOH', 'SYML:DJ;DJT', 100],
+    ['DUFD', 'SYML:DJ;DJU', 5],
+    ['DCOF', 'SYML:DJ;DJA', 150],
+  ];
+  for (const [ticker, symbolset, period] of expected) {
+    requests.length = 0;
+    const response = await GET(new Request(`https://app.test/api/breadth?symbol=${ticker}`));
+    assert.equal(response.status, 200, ticker);
+    assert.deepEqual(await response.json(), [], ticker);
+    assert.deepEqual(requests[0]?.body.symbols, { symbolset: [symbolset] }, ticker);
+    assert.equal(requests[1]?.body.period, period, ticker);
+  }
 });

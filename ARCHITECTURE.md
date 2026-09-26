@@ -4,12 +4,15 @@
 
 TradingView's breadth symbols chart as `INDEX:S5FI` and siblings: the share of an index's
 constituents above their own 5/20/50/100/150/200-day SMA (`FD`, `TW`, `FI`, `OH`, `OF`, `TH`) for
-the S&P 500, 400 and 600 (`S5`, `S4`, `S6`). Yahoo does not carry these series, so they are
+the S&P 500, 400, 600 and 100, the Nasdaq 100 and the four Dow averages (`S5`, `S4`, `S6`, `S1`,
+`ND`, `DI`, `DT`, `DU`, `DC`). Yahoo does not carry these series, so they are
 computed from the daily candles the lake already stores. The remaining TradingView statistics
 symbols are listed in [chartsgap.md](chartsgap.md).
 
-- **Catalog.** `lib/market-breadth.ts` holds the 18 symbols, their TradingView names and the
-  `INDEX:` parsing. The chart venue `breadth` shares the `INDEX:` prefix with Yahoo indices;
+- **Catalog.** `lib/market-breadth.ts` holds the 54 symbols, their TradingView names (Barchart's
+  abbreviated Dow labels included), each index's full name and the `INDEX:` parsing. Search rows
+  carry popularity −1 and the full name as a tag, so a real index outranks a breadth row that
+  matches a query the same way and "Dow Jones" still reaches "Dow Indu". The chart venue `breadth` shares the `INDEX:` prefix with Yahoo indices;
   `getSymbolVenue` checks the breadth tickers first, so `INDEX:^MID` stays an index.
 - **Chart.** `breadth` is a derived venue, like a ratio expression (`isDerivedVenue`): no quote
   poll, ticker socket, SSE stream or asset-details request, and its HTTP response is the whole
@@ -17,8 +20,10 @@ symbols are listed in [chartsgap.md](chartsgap.md).
   Unlike expressions it pages history with `endTime`. Its request ceiling is the non-Yahoo 1,000
   bars. The watchlist details treat it as an index.
 - **Route.** `GET /api/breadth?symbol=S5FI&interval=1d|1w|1M&limit&endTime` takes today's
-  constituents from the TradingView symbolset screen in `lib/backtesterScreen.ts` (`SYML:SP;SPX`,
-  `SYML:SP;MID`, `SYML:SP;SP600`; 10-minute cache with stale fallback), asks the lake, and caches
+  constituents from the TradingView symbolset screen in `lib/backtesterScreen.ts`
+  (`SYML:SP;SPX|MID|SP600|OEX`, `SYML:NASDAQ;NDX`, `SYML:DJ;DJI|DJT|DJU|DJA`; 10-minute cache with
+  stale fallback; the map's type requires a symbolset for every breadth universe, because a
+  missing one would screen the whole market), asks the lake, and caches
   the answer in Redis for 60 seconds (latest window) or 10 minutes (an `endTime` page). Concurrent
   identical reads share one lake call. Intraday timeframes answer 400; no constituents or no lake
   answer 503 with the reason, which the chart's state panel shows.
@@ -30,13 +35,14 @@ symbols are listed in [chartsgap.md](chartsgap.md).
   sliding frame re-adds every row and a 600-name 200-day read took 25 s instead of 4 s.
 - **Coverage.** A session is served only when at least half of today's constituents count there
   and it covers 95% of the best-covered of the previous 20 sessions, so a forming session stored
-  for part of the index is withheld instead of drawn from a different sample. Weekly and monthly
+  for part of the index is withheld instead of drawn from a different sample. Below 20 members that
+  means every member (Dow Utilities waits for all 15); 20 and 30 tolerate one. Weekly and monthly
   bars roll the daily readings up (first open, max high, min low, last close) keyed to their first
   session; the oldest bucket, cut by the lookback, is dropped. Reads are bounded to ten years of
   sessions per constituent, two concurrent reads per process, with in-flight dedupe.
 - **Limits.** Today's constituents apply to all history. High and low bound the intraday reading
   rather than record it. There is no live stream, quote row, MCP or ratio-expression support, and
-  the S&P 600 symbolset was not verifiable from the build sandbox.
+  the S&P 600, S&P 100 and Dow symbolsets were not verifiable from the build sandbox.
 
 ## Scanner per-share, cash-flow and volume-change fields (2026-09-26)
 

@@ -112,6 +112,25 @@ test('selectCoveredSessions only looks back twenty sessions for its reference', 
   assert.equal(kept.includes(21), true);
 });
 
+test('selectCoveredSessions needs every name below 20 and tolerates one at 20 and 30', () => {
+  const trailing = (requested: number, newest: number) =>
+    selectCoveredSessions([session(1, requested), session(2, newest)], requested).map(
+      ({ time }) => time,
+    );
+  // Dow Utilities: 15 names, so the newest session waits for the 15th tail.
+  assert.deepEqual(trailing(15, 14), [1]);
+  assert.deepEqual(trailing(15, 15), [1, 2]);
+  // Dow Transports: 19 of 20 is exactly 95%.
+  assert.deepEqual(trailing(20, 19), [1, 2]);
+  assert.deepEqual(trailing(20, 18), [1]);
+  // Dow Industrials: 29 of 30 clears 95%, 28 does not.
+  assert.deepEqual(trailing(30, 29), [1, 2]);
+  assert.deepEqual(trailing(30, 28), [1]);
+  // The floor: fewer than half of 15 requested names never stands for the index.
+  assert.deepEqual(selectCoveredSessions([session(1, 7)], 15), []);
+  assert.deepEqual(selectCoveredSessions([session(1, 8)], 15), [session(1, 8)]);
+});
+
 test('aggregateBreadthCandles rolls daily bars into weeks and months', () => {
   const daily: CandleTuple[] = [
     [FIRST_SESSION, 50, 60, 40, 55, 0],

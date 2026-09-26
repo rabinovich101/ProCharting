@@ -26,13 +26,21 @@ const TRADINGVIEW_CAP_OPERATIONS: Record<Exclude<MarketCapOperator, 'between'>, 
  */
 const SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.^-]{0,29}$/;
 
-/** The backtester's universes plus the indexes only market breadth screens (S&P 400 and 600). */
+/** The backtester's universes plus the indexes only market breadth screens. */
 export type ScreenIndexId = UniverseIndexId | MarketBreadthUniverseId;
 
-const TRADINGVIEW_SYMBOLSETS: Partial<Record<ScreenIndexId, string>> = {
+// Every breadth universe must name its list: without one, `buildScanBody` falls back to the
+// whole US market, which the lake's breadth read rejects as too many symbols.
+const TRADINGVIEW_SYMBOLSETS: Partial<Record<ScreenIndexId, string>> &
+  Record<MarketBreadthUniverseId, string> = {
   sp500: 'SYML:SP;SPX',
   sp400: 'SYML:SP;MID',
   sp600: 'SYML:SP;SP600',
+  sp100: 'SYML:SP;OEX',
+  djia: 'SYML:DJ;DJI',
+  djta: 'SYML:DJ;DJT',
+  djua: 'SYML:DJ;DJU',
+  djca: 'SYML:DJ;DJA',
   nasdaq100: 'SYML:NASDAQ;NDX',
   russell2000: 'SYML:TVC;RUT',
   russell3000: 'SYML:TVC;RUA',

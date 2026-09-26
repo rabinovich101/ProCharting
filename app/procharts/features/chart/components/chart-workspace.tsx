@@ -1442,6 +1442,8 @@ const INDEX_SEED_SYMBOL_OPTIONS: SymbolSearchOption[] = INDEX_SEEDS.map(([symbol
 
 // TradingView's breadth symbols (INDEX:S5FI and siblings), filed under Indices as TradingView
 // files them. Every row is known up front, so a pane or deep link always resolves to one.
+// Popularity -1 ranks them below unranked real instruments in the same match tier, so
+// "Nasdaq" still lists ^IXIC before NDFI; the index name tag lets "Dow Jones" reach "Dow Indu".
 const MARKET_BREADTH_SEARCH_OPTIONS: SymbolSearchOption[] = MARKET_BREADTH_SYMBOLS.map(
   (breadth, index) => ({
     symbol: `${MARKET_BREADTH_SYMBOL_PREFIX}${breadth.ticker}`,
@@ -1449,9 +1451,10 @@ const MARKET_BREADTH_SEARCH_OPTIONS: SymbolSearchOption[] = MARKET_BREADTH_SYMBO
     quote: '',
     name: breadth.name,
     exchange: 'INDEX',
-    tags: ['index', 'indices', 'breadth', 'market breadth'],
+    tags: ['index', 'indices', 'breadth', 'market breadth', breadth.indexName.toLowerCase()],
     categories: ['indices'],
     color: INDEX_SYMBOL_COLORS[index % INDEX_SYMBOL_COLORS.length]!,
+    popularity: -1,
   }),
 );
 const MARKET_BREADTH_SEARCH_OPTION_BY_SYMBOL = new Map(

@@ -1,3 +1,24 @@
+# Market breadth group 1: ND, S1, DI, DT, DU, DC — 2026-09-26
+
+`chartsgap.md` group 1 (session A): the Nasdaq 100, S&P 100 and the four Dow averages over the
+same six periods, on the pipeline PR #511 shipped. Research (web search, two skeptics per family)
+confirmed every family on TradingView; DTOF and DCOF were not found there and are kept for
+consistency. Constituent symbolsets were not reachable from the sandbox.
+
+## Checklist
+
+- [ ] Catalog: six universes x six periods with TradingView's labels and a full index name for search.
+- [ ] Symbolsets: `nasdaq100` reused; `sp100` `SYML:SP;OEX`, `djia` `SYML:DJ;DJI`, `djta` `SYML:DJ;DJT`, `djua` `SYML:DJ;DJU`, `djca` `SYML:DJ;DJA`; every breadth id must have one at compile time.
+- [ ] Search: breadth rows rank below real instruments in the same match tier; index-name tag.
+- [ ] Coverage: keep the 95% rule; tests for 15- and 30-name universes; document the small-universe behavior.
+- [ ] Unit, route, service and e2e tests for the new families.
+- [ ] Review workflow over the diff; fix confirmed findings.
+- [ ] Full-stack check with a 15-name Dow Utilities universe.
+- [ ] chartsgap.md, ARCHITECTURE.md, chart feature map, this review.
+- [ ] Commit, push, PR, merge, clean.
+
+---
+
 # Market breadth symbols S4FI, S5FI, S6FI — 2026-09-26
 
 TradingView's `INDEX:S5FI` is the share of S&P 500 stocks above their 50-day average. The same
