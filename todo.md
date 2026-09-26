@@ -27,17 +27,67 @@ Decisions (the sandbox cannot reach TradingView or production, so none of these 
 
 ## Checklist
 
-- [ ] Migrations: `changed_from` column and function body in 037; new 040 (universes, sessions, leases, marks index).
-- [ ] `services/market-data/src/breadth.ts`: exact kernel for the live and stored row sources, `BREADTH_UNIVERSES`, request parsing with a universe, `buildBreadthPayload`, stored read, membership recording.
-- [ ] `server.ts` universe branches and `GET /breadth/status`; `db.ts` health check for 040 and the 037 function.
-- [ ] `breadth-worker.ts`: lease, marks, tail passes, full builds, night window, pacing, backoff; `config.ts`, `index.ts`.
-- [ ] `verify-breadth.ts` and its npm script.
-- [ ] App: `R1`, `R2`, `R3`, `MM` catalog rows and names; breadth screens with symbolset lists and the `MM` filter; `?universe=` on the lake call; universe-only fallback when the screen fails.
-- [ ] Tests: unit, worker, server, db, real-Postgres equivalence/incremental/race/replay, app, e2e.
-- [ ] Adversarial review workflow over the diff; fix confirmed findings.
-- [ ] Full-stack check: worker builds a local universe, stored reads equal on-demand reads, Playwright and DevTools on `INDEX:R2FI` and `INDEX:MMTH`.
-- [ ] Docs: ARCHITECTURE.md, chartsgap.md, `services/market-data/README.md`, chart feature map, this review.
+- [x] Migrations: `changed_from` column and function body in 037; new 040 (universes, sessions, leases, marks index).
+- [x] `services/market-data/src/breadth.ts`: exact kernel for the live and stored row sources, `BREADTH_UNIVERSES`, request parsing with a universe, `buildBreadthPayload`, stored read, membership recording.
+- [x] `server.ts` universe branches and `GET /breadth/status`; `db.ts` health check for 040 and the 037 function.
+- [x] `breadth-worker.ts`: lease, marks, tail passes, full builds, night window, pacing, backoff; `config.ts`, `index.ts`.
+- [x] `verify-breadth.ts` and its npm script.
+- [x] App: `R1`, `R2`, `R3`, `MM` catalog rows and names; breadth screens with symbolset lists and the `MM` filter; `?universe=` on the lake call; universe-only fallback when the screen fails.
+- [x] Tests: unit, worker, server, db, real-Postgres equivalence/incremental/race/replay, app, e2e.
+- [x] Adversarial review workflow over the diff; fix confirmed findings.
+- [x] Full-stack check: worker builds a local universe, stored reads equal on-demand reads, Playwright and DevTools on `INDEX:R2TH`, `INDEX:R2FI` and `INDEX:MMFI`.
+- [x] Docs: ARCHITECTURE.md, chartsgap.md, `services/market-data/README.md`, chart feature map, this review.
+- [x] Deploy run 36252107689 (main `d676d42`, PR #515) was cancelled at 30 minutes in migration 013: make replays of 013, 018, 021, 023 and 026 skip whole-lake work; add a replay test.
 - [ ] Commit, push, PR, CI green, merge, clean.
+
+## Review
+
+What shipped: 24 more breadth symbols (`R1`, `R2`, `R3`, `MM` x six periods), 78 in all, and a
+stored breadth table with its worker, so a chart read of a built universe is one indexed range
+scan. PR #515 merged the first commit of this work before review. Its deploy was cancelled in
+migrations, so production still runs the previous release, and this PR carries the review fixes
+and the migration fix.
+
+Changes:
+- Lake: `breadth.ts` exact-sum kernel for live and range reads, universes allowlist, stored read,
+  membership recording; `breadth-worker.ts` (lease, change marks, tail passes, full builds, night
+  window, backoff); `verify-breadth.ts`; `server.ts` `POST /breadth?universe=` branches and
+  `GET /breadth/status`; `db.ts` health checks; `config.ts`/`index.ts`/compose `BREADTH_*`.
+- Migrations: 037 records `changed_from` (column added after its trigger DDL, the writers' lock
+  order); new 040 tables (lease table locked first on replay).
+- App: `R1`-`MM` catalog rows; `screenBreadthConstituents` (symbolset lists, `R3` = RUI + RUT,
+  `MM` filter scan, fails on an empty set or a truncated scan), separate from the backtester's
+  screen; `?universe=` on the lake call with a universe-only fallback.
+- Deploy fix: replays of 013, 018, 021, 023 and 026 no longer read all of `market_candles`.
+  013's replay had also been moving valid negative commodity and zero bond prints into quarantine
+  (chartsgap follow-up 3 restores them). `infra/supabase/tests/market_candles_replay.test.sql`
+  fails on the previous files with 5 sequential scans and passes now.
+- CI: the market-data job runs a Postgres service for the two breadth database suites.
+
+Review workflow (5 dimensions, one skeptic per finding): 8 confirmed and fixed, 3 refuted. The
+high one was a lock-order deadlock between the 037 replay and live candle writers. The others:
+capped weekly/monthly stored reads dropping the oldest bar when a key held by only some members
+fell in the window, exact ties at periods 20-200, a pending list adopted before it settled, the
+040 replay lock order, and `BREADTH_*` not reaching the VM container (two findings).
+
+Verification:
+- market-data 447 tests (443 pass, 4 skipped on other databases) with both breadth databases;
+  data-quality 96/96 against the edited migrations; app `test:market-breadth`,
+  `test:multi-asset-venues` and related suites; the replay SQL test on PostgreSQL 16.
+- Full stack (local Postgres, Redis, lake with the worker, Next, Playwright with DevTools), 106
+  assertions:
+  - `INDEX:R2TH` equals a textbook SMA at 300 sessions on the live path, then from storage after the worker's build.
+  - `INDEX:MMFI` answers 503 until built, and nothing builds while another owner holds the lease. After the build it equals the textbook with the 126-row minimum.
+  - 81 stored-vs-live lake comparisons over 1D/1W/1M, three limits, three periods and three `endTime` pages.
+  - A tail pass stores a completed session and the chart shows it.
+  - Search finds the new families.
+  - No console errors, exceptions or breadth-ticker leaks.
+
+Not verified: the `RUI` symbolset, the `MM` filter fields and the member counts (TradingView and
+production are unreachable from the sandbox; chartsgap follow-up 1), and the stall's cause. 013's
+scan normally takes 10-12 s, and it waited 28 minutes; without production access it could not be
+told apart from a lock wait or disk contention (the fix removes the scan either way).
+
 
 # Market breadth group 1: ND, S1, DI, DT, DU, DC — 2026-09-26
 

@@ -22,12 +22,13 @@ must continue to describe the selected market as saved layouts and data arrive.
 - `chart-style-session-volume-profile`: paint one volume-by-price histogram per session in
   place of the price series, borrow an hourly source series when the pane is coarser than
   `1h`, and degrade to candles above `1D` without losing the selection.
-- `chart-market-breadth`: `INDEX:S5FI` and its 53 siblings (S&P 500/400/600/100, Nasdaq 100 and
-  Dow share above a 5-200 day SMA) are listed under Indices in Symbol search below real indices
+- `chart-market-breadth`: `INDEX:S5FI` and its 77 siblings (S&P 500/400/600/100, Nasdaq 100, Dow,
+  Russell 1000/2000/3000 and all-US-stocks share above a 5-200 day SMA) are listed under Indices
+  in Symbol search below real indices
   that match a query the same way (same match tier; a ticker prefix such as `ND` still lists the
   breadth rows first), chart from `/api/breadth` on 1D, 1W and 1M, and never reach a quote,
   ticker, stream or asset-details request. Family-wide queries (`breadth`, `stocks`) hit the
-  50-row search cap and list 50 of 54.
+  50-row search cap and list 50 of 78.
 
 ## How to get to it (user POV)
 
@@ -96,9 +97,11 @@ two orders of magnitude below a painted series, never an exact zero.
 
 ## Market breadth
 
-`tests/e2e/market-breadth.spec.ts` mocks `/api/breadth`; the route is covered by
-`tests/market-breadth.test.mts` and the SQL by `services/market-data/tests/breadth.test.mts`
-(its Postgres case runs when `BREADTH_TEST_DATABASE_URL` is set).
+`tests/e2e/market-breadth.spec.ts` mocks `/api/breadth`; the route and the constituent screens
+are covered by `tests/market-breadth.test.mts`, the kernel by
+`services/market-data/tests/breadth.test.mts` (Postgres cases with `BREADTH_TEST_DATABASE_URL`),
+and the stored sessions and worker by `services/market-data/tests/breadth-store-postgres.test.mts`
+(with `BREADTH_STORE_TEST_DATABASE_URL` pointing at an empty `breadth_store_test` database).
 
 - **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/market-breadth.spec.ts --trace on`.
 - **Search:** Symbol search, fill `S5FI`, pick the option matching
@@ -109,16 +112,26 @@ two orders of magnitude below a painted series, never an exact zero.
   before `NDFI`, and `Nasdaq 100` must list `^NDX` first; `dow jones` must list `^DJI` first and
   reach `DUFI … Dow Util Stocks Above 50-Day Average`, which charts with the legend
   `DUFI 1D OHLC legend pane 1`. A watchlist upload resolves a bare `DCTH` to the stock, never the
-  breadth row (`tests/watchlist-symbols.test.mts`).
+  breadth row (`tests/watchlist-symbols.test.mts`). `R2FI` and `MMTH` are found by ticker and chart
+  with their legends; on the Indices tab `russell` lists `^RUT` first.
 - **Timeframes:** signed in, `/?symbol=INDEX:S4FI` then `#timeframe-menu [data-menu-value="1w"]`
   requests `interval=1w`; `1h` shows the route's message in `.state-panel`:
   `S5FI is built from daily closes and charts on 1D, 1W and 1M only.`
-- **Full stack:** the mocked spec does not prove the SQL or the constituent lookup. Seed
-  `market_candles` daily rows for a constituent list, run `services/market-data` against that
-  database, put the list in Redis under `procharting:v1:backtester:screen:sp500:all` (TradingView
-  is unreachable from the sandbox), start Next with `MARKET_DATA_URL` and `REDIS_URL`, and compare
-  the newest served bar with an SMA computed independently from the seed. A universe with no
-  cached list answers 503 and the state panel reads `S4FI constituents are unavailable right now.`
+- **Full stack:** the mocked spec does not prove the kernel, the store or the constituent
+  lookup. Build a database from every pre-market-data migration (stub `auth.users` with
+  `raw_user_meta_data`), seed `market_candles` daily rows, put each list in Redis under
+  `procharting:v1:breadth:screen:<universe>` as `[{symbol, name, exchange, type, marketCap}]`
+  (TradingView is unreachable from the sandbox), run `services/market-data` with
+  `BACKTEST_WORKER_ENABLED=0 BREADTH_WORKER_ENABLED=1 BREADTH_POLL_MS=3000
+  BREADTH_TAIL_INTERVAL_MS=10000`, and start Next with `MARKET_DATA_URL` and `REDIS_URL`. Then:
+  the first chart of a universe answers from the live path and registers the list; `GET
+  /breadth/status` on the lake shows `rebuiltAt` a few seconds later; after clearing the route's
+  `procharting:v1:breadth:v1:*` keys the same chart must return identical candles from storage;
+  `INDEX:MMFI` answers 503 (state panel: `Market breadth data is temporarily unavailable.`) until
+  `us-stocks` is built; and a direct `POST /breadth?universe=` must deep-equal `POST /breadth`
+  with the same `symbols` for 1D/1W/1M and `endTime` pages. Compare served closes with an SMA
+  computed independently from the seed. A universe with no cached list and no stored list answers
+  503 and the state panel reads `S4FI constituents are unavailable right now.`
 
 ## Gotchas
 
