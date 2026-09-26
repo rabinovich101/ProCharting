@@ -180,6 +180,49 @@ const setTheme = async (page: Page, theme: 'dark' | 'light') => {
   await expect(page.locator('.chart-terminal')).toHaveAttribute('data-theme', theme);
 };
 
+/**
+ * Reloads the chart onto `symbol` through the saved layout. `?symbol=` only deep-links plain
+ * venue symbols -- `asDeepLinkableSymbol` rejects expressions -- so an expression reaches a
+ * fresh page the way a returning trader's does: from the stored active layout.
+ */
+const restoreSymbol = async (page: Page, symbol: string) => {
+  const keys = [GUEST_LAYOUT_STORAGE_KEY, TEST_ACCOUNT_LAYOUT_STORAGE_KEY];
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (storageKeys) =>
+          storageKeys.some((key) => {
+            const snapshot = JSON.parse(localStorage.getItem(key) ?? '{}');
+            return Array.isArray(snapshot.layouts) && snapshot.layouts.length > 0;
+          }),
+        keys,
+      ),
+    )
+    .toBe(true);
+  await page.evaluate(
+    ({ storageKeys, value }) => {
+      for (const key of storageKeys) {
+        const snapshot = JSON.parse(localStorage.getItem(key) ?? '{}') as {
+          activeId?: string;
+          layouts?: Array<{ id: string; panes: Array<{ symbol: string }> }>;
+        };
+        if (!Array.isArray(snapshot.layouts)) continue;
+        const layout =
+          snapshot.layouts.find((item) => item.id === snapshot.activeId) ?? snapshot.layouts[0];
+        if (!layout?.panes[0]) continue;
+        layout.panes[0].symbol = value;
+        localStorage.setItem(key, JSON.stringify(snapshot));
+      }
+      // The chart mirrors its symbol into `?symbol=`, and that param outranks the stored
+      // layout on the next load. Clear it so the reload is a layout restore.
+      window.history.replaceState(window.history.state, '', window.location.pathname);
+    },
+    { storageKeys: keys, value: symbol },
+  );
+  await page.reload();
+  await expect(page.getByLabel(/ OHLC legend pane /)).toBeVisible();
+};
+
 const stubApi = async (page: Page, tailAgeMs: number) => {
   await page.route('**/rest/v1/chart_layouts**', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/**', async (route) => {
@@ -223,13 +266,13 @@ const stubApi = async (page: Page, tailAgeMs: number) => {
   );
 };
 
-const openChart = async (page: Page, tailAgeMs: number, symbol = 'STOCK%3ASTRL') => {
+const openChart = async (page: Page, tailAgeMs: number) => {
   // Before boot, so the legend's freshness tick and the lapse stamps are both under it.
   await page.clock.install();
   await signInAsTestUser(page);
   await installStreamMocks(page);
   await stubApi(page, tailAgeMs);
-  await page.goto(`/?symbol=${symbol}`);
+  await page.goto('/?symbol=STOCK%3ASTRL');
   await expect(page.getByLabel(/ OHLC legend pane /)).toBeVisible();
 };
 
@@ -407,11 +450,15 @@ test('a ratio expression is never called stale', async ({ page }) => {
   // AAPL/MSFT parses to an expression, which has no feed of its own: it is never
   // subscribed to the relay and holds no socket. "Nothing vouched" is true of it by
   // construction and says nothing about its legs, so it is never judged.
-  await openChart(page, 2 * DAY_MS, 'AAPL%2FMSFT');
+  await openChart(page, 2 * DAY_MS);
+  await restoreSymbol(page, 'STOCK:AAPL/STOCK:MSFT');
 
-  // Not vacuous: the legend really rendered, with the same two-day-stale tail that
-  // makes a plain STOCK: pane light the chip above.
-  await expect(page.locator(`${LEGEND} .instrument-legend-title`)).toContainText('/');
+  // Not vacuous: the legend really rendered the expression, with the same two-day-stale
+  // tail that makes a plain STOCK: pane light the chip above. The full name, because the
+  // default chart's `BTC/USDT` also contains a slash.
+  await expect(page.locator(`${LEGEND} .instrument-legend-title`)).toContainText(
+    'STOCK:AAPL/STOCK:MSFT',
+  );
   await expect(page.locator(`${LEGEND} .instrument-legend-field`).first()).toBeVisible();
 
   // And no relay stream exists to report anything for it.
