@@ -567,8 +567,10 @@ absent from the live filter dialog.
 
 One request, one worker, no new dependency, **no `algo_version` bump**
 ([tradingview.ts](services/scanner/src/tradingview.ts)). This tier is most of the 165 missing
-filters. Batch by column budget, not by theme. Items 12, 13 and 22 are the exception: they are
-technicals, and the upstream column is a parity check, not the data source (see §3).
+filters. Batch by column budget, not by theme. Items 12 and 22 are the exception: they are
+technicals, and the upstream column is a parity check, not the data source (see §3). Item 13 is
+undecided: fetch the ratings on this POST as a 1D-only exception, or compute them in the snapshot
+once item 12 lands.
 
 12. **The oscillator family** — Stochastic, Stochastic RSI, CCI, MFI and DMI shipped
     (snapshot-computed). Remaining: `W.R`, `Mom`, `ROC`, `AO`, `UO`, `ChaikinMoneyFlow`,

@@ -12499,6 +12499,9 @@ every loss-maker. `price / priceToFreeCashFlow` loses negative-FCF stocks.
   suites and scanner-export pass.
 - The fundamentals storage regression passes on a throwaway Postgres 17 at production row width
   (60 columns, 48 numeric values, ~1.6 KB); HOT updates stay above 0.9.
+- Cost: on 11,484 local rows the average `scanner_fundamentals` tuple grows from ~1,150 to
+  ~1,432 bytes (+25%). That writer rewrites every row each minute, so its WAL grows by about
+  that much.
 - e2e: `scanner-per-share-cash-flow.spec.ts` (6), `scanner-peg.spec.ts` and `scanner.spec.ts`,
   108 tests, all pass.
 - Live, local scanner service after one v3 refresh:
