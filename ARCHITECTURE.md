@@ -197,6 +197,11 @@ same layout so migration replay does not recreate those indexes.
 The fundamentals worker refreshes the whole table in one transaction every minute.
 A fillfactor of 50 reserves space for one replacement generation, allowing updates
 to reuse heap pages and existing primary-key entries through PostgreSQL HOT updates.
+That space frees only when the replaced generation is removed, by autovacuum or by reads
+pruning the page. A transaction left open in this database blocks both. A write
+transaction left open in any other database on the server blocks pruning by reads, but
+not VACUUM. Refreshes made while the space is still occupied move rows to new pages
+instead of updating them HOT.
 Per-symbol `fetched_at`, provider omissions, stale-data warnings and cache invalidation
 retain their existing semantics. A successful refresh never marks omitted symbols fresh.
 

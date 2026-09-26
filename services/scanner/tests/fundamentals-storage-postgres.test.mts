@@ -145,8 +145,42 @@ await test(
           await db.query(
             "select pg_stat_reset_single_table_counters('public.scanner_fundamentals'::regclass)",
           );
+          // A refresh fits on its rows' pages only once the generation the previous refresh
+          // replaced is removed, which vacuum and reads do in the minute between production
+          // refreshes. The test's own reads cannot be relied on to prune it: their snapshots count
+          // any older write transaction still open on the server as running, including a concurrent
+          // suite's fixture in another database. VACUUM's horizon counts only this database, so run
+          // it before each refresh, and retry while a snapshot here (an autovacuum worker passing
+          // through) keeps tuples pinned.
+          const reclaimReplacedGeneration = async (): Promise<void> => {
+            let report = '';
+            const collectReport = (notice: { message?: string }): void => {
+              report += `${notice.message}\n`;
+            };
+            db.on('notice', collectReport);
+            try {
+              for (let attempt = 1; ; attempt++) {
+                report = '';
+                await db.query('vacuum (verbose) public.scanner_fundamentals');
+                const notYetRemovable = report.match(/(\d+) are dead but not yet removable/)?.[1];
+                assert.ok(
+                  notYetRemovable,
+                  `VACUUM VERBOSE reported no unremovable count: ${report}`,
+                );
+                if (notYetRemovable === '0') return;
+                assert.ok(
+                  attempt < 20,
+                  `${notYetRemovable} dead tuples stayed pinned by a snapshot in this database`,
+                );
+                await new Promise((resolve) => setTimeout(resolve, 100));
+              }
+            } finally {
+              db.off('notice', collectReport);
+            }
+          };
           const rounds = 5;
           for (let round = 1; round <= rounds; round++) {
+            await reclaimReplacedGeneration();
             const previousRefresh = await db.query<{ fetched_at: string }>(
               'select max(fetched_at)::text as fetched_at from public.scanner_fundamentals',
             );
