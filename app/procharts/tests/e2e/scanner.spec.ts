@@ -3289,7 +3289,8 @@ test('keeps the filter catalog stable, removable, and inside every viewport', as
   const dialogOpeners = page.locator('button[aria-controls="scanner-filter-dialog"]');
   const addFilter = page.getByRole('button', { name: 'Add filter' });
   const addBefore = await addFilter.boundingBox();
-  await expect(dialogOpeners).toHaveCount(1);
+  // Add filter and Strategies, the two first-lane controls that open the filter panel.
+  await expect(dialogOpeners).toHaveCount(2);
   await expect(page.getByLabel('Applied filters')).toHaveCount(0);
 
   await addFilter.click();
@@ -3305,7 +3306,7 @@ test('keeps the filter catalog stable, removable, and inside every viewport', as
 
   const marketFilter = page.getByRole('button', { name: `Market is ${longMarket}` });
   await expect(marketFilter).toBeVisible();
-  await expect(dialogOpeners).toHaveCount(2);
+  await expect(dialogOpeners).toHaveCount(3);
   const addAfter = await addFilter.boundingBox();
   expect(Math.round(addAfter!.x)).toBe(Math.round(addBefore!.x));
   expect(
@@ -3363,7 +3364,7 @@ test('keeps the filter catalog stable, removable, and inside every viewport', as
   await removeMarket.focus();
   await removeMarket.press('Enter');
   await expect(page.getByLabel('Applied filters')).toHaveCount(0);
-  await expect(dialogOpeners).toHaveCount(1);
+  await expect(dialogOpeners).toHaveCount(2);
   await expect(addFilter).toBeFocused();
 
   await addScannerFilter(page, 'Market');
@@ -3431,8 +3432,9 @@ test('uses the light theme and supports filter discovery, editing, and removal',
   await expect(page.locator('main')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(page.getByText('Apple Inc.')).toBeVisible();
   const initialFilterOpeners = page.locator('button[aria-controls="scanner-filter-dialog"]');
-  await expect(initialFilterOpeners).toHaveCount(1);
-  await expect(initialFilterOpeners).toHaveAccessibleName('Add filter');
+  await expect(initialFilterOpeners).toHaveCount(2);
+  await expect(initialFilterOpeners.nth(0)).toHaveAccessibleName('Add filter');
+  await expect(initialFilterOpeners.nth(1)).toHaveAccessibleName('Strategies');
   await expect(page.getByLabel('Applied filters')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Valuation', exact: true }).click();
   await expect(page.getByRole('columnheader', { name: 'Enterprise value' })).toBeVisible();
