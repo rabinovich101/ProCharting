@@ -28,6 +28,7 @@ jobs:
       python_runner: ${{ steps.filter.outputs.python_runner }}
       kubernetes: ${{ steps.filter.outputs.kubernetes }}
       mobile: ${{ steps.filter.outputs.mobile }}
+      migrations: ${{ steps.filter.outputs.migrations }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -45,7 +46,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          keys=(packages market_data scanner data_quality app python_runner kubernetes mobile)
+          keys=(packages market_data scanner data_quality app python_runner kubernetes mobile migrations)
 
           run_everything() {
             echo "Running all areas: $1"
@@ -90,6 +91,7 @@ jobs:
             '^services/python-runner/'
             '^(infra/kubernetes/|scripts/validate-kubernetes\.py$|scripts/tests/kubernetes-manifests\.test\.sh$)'
             '^(app/mobile/|app/procharts/(features/auth/lib/|types/))'
+            '^infra/supabase/migrations/'
           )
 
           echo "Resolved areas:"
@@ -361,7 +363,10 @@ jobs:
 
   admin-security:
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    # `migrations` too, because test:multi-asset-venues reads infra/supabase/migrations: a
+    # migration-only PR (#480) is exactly the change its queue guard exists for. Not folded
+    # into `app`, which also gates the app-image build the migrations are not part of.
+    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.migrations == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 15
 
@@ -395,7 +400,27 @@ jobs:
         npm run test:chart-layout-persistence &&
         npm run test:chart-auto-trend-line-settings &&
         npm run test:auth-middleware &&
+        npm run test:multi-asset-venues &&
         npx tsc -p tsconfig.json --noEmit --pretty false
+
+    # The app's first e2e spec in CI. It runs inside Playwright's image for the reason the
+    # `mobile` job gives: `playwright install --with-deps` needs sudo, which the `gha` account
+    # does not have. Same image, tag and digest, because app/procharts/package-lock.json pins
+    # @playwright/test to that same 1.60.0; bump both together. The node_modules from `npm ci`
+    # above is used as mounted (runner and image are both Linux x64). The config's webServer
+    # probes `/`, so `next dev`'s cold compile of the chart page lands inside its 120s start
+    # timeout rather than inside a test.
+    - name: Run the stale-chip end-to-end spec
+      run: |
+        docker run --rm \
+          --user "$(id -u):$(id -g)" \
+          --ipc=host \
+          --env CI=true \
+          --env HOME=/tmp \
+          --volume "$PWD:/workspace" \
+          --workdir /workspace/app/procharts \
+          mcr.microsoft.com/playwright:v1.60.0-noble@sha256:9bd26ad900bb5e0f4dee75839e957a89ae89c2b7ab1e76050e559790e946b948 \
+          node_modules/.bin/playwright test tests/e2e/pane-stale.spec.ts
 
   app-image:
     needs: changes

@@ -12991,3 +12991,45 @@ a fixed list of 13 `app/procharts` node tests that does not include `test:multi-
 no job runs Playwright, and root `pnpm -r test` skips `app/procharts` (outside the workspace).
 
 **Results.** `pane-stale.spec.ts` 8/8. `test:multi-asset-venues` 7/7. `tsc --noEmit` clean.
+
+# CI: run the two formerly red app/procharts tests in admin-security (2026-09-26)
+
+## Ask
+
+Add `test:multi-asset-venues` and `tests/e2e/pane-stale.spec.ts` (fixed in #510) to the CI
+`admin-security` job.
+
+- [x] Add `npm run test:multi-asset-venues` to the job's node test list
+- [x] Run `pane-stale.spec.ts` in the pinned Playwright image (runner has no sudo)
+- [x] Run the job on migration-only changes too (new `migrations` area)
+- [x] Rehearse the container step locally; run the resolver on #480's diff under bash 3.2
+- [x] ARCHITECTURE.md CI section
+
+## Review
+
+**Node test.** `npm run test:multi-asset-venues` joins the list before the app typecheck.
+
+**Trigger.** `admin-security` ran only on the `app` area. #480, the change that broke the queue
+guard, touched only `infra/supabase/migrations/021_scanner_refresh_queue.sql` and `todo.md`, so
+the job would not have run on it even with the test listed. A new `migrations` area
+(`^infra/supabase/migrations/`) now also gates `admin-security`. It is separate from `app`
+because `app` also gates `app-image`, a Docker build that does not contain the migrations, on a
+runner whose disk has filled before. The `keys` and `patterns` arrays are positionally paired;
+both got their entry appended at the end. The full resolver step, run under macOS bash 3.2 with
+#480's diff, emits `app=false`, `migrations=true`, `market_data=true`, all other areas false.
+This PR edits `.github/workflows/`, so its own CI runs every area and does not exercise the new
+pattern.
+
+**E2E spec.** The step reuses the `mobile` job's image line verbatim
+(`mcr.microsoft.com/playwright:v1.60.0-noble@sha256:9bd26ad9...`). The manifest-list digest was
+re-checked against the tag, and `app/procharts/package-lock.json` pins `@playwright/test`
+1.60.0, the same version. Same flags as `mobile`: runner uid/gid, `--ipc=host`, `HOME=/tmp`,
+`CI=true`. The `node_modules` from the job's `npm ci` is mounted as is. The config's webServer
+readiness probe requests `/`, so `next dev`'s cold compile of the chart page happens inside the
+120s webServer timeout, not inside a test.
+
+**Rehearsal.** In a fresh worktree on this Mac (arm64 variant of the same manifest list),
+`npm ci` inside the container then the spec: 8/8 passed in 32.4s including the dev server
+start; Node 24.15.0 in the image. Files written to the mount are owned by the host user. This
+proves the flags and mounts, not the amd64 runner's speed; the PR's CI run is the first
+measurement on the runner.
