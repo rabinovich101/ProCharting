@@ -205,6 +205,11 @@ export {
   serializeScannerPresetDefinition,
   stripScannerLocalFilters,
   stripScannerSlopes,
+  SCANNER_VWAP_DEFAULT_OPTIONS,
+  isScannerVwapBandLine,
+  parseScannerVwapOptions,
+  scannerVwapColumn,
+  scannerVwapReadyColumn,
 } from '../../../packages/scanner-core/src/query.ts';
 export type {
   ScannerAssetGroup,
@@ -269,6 +274,7 @@ export type {
   ScannerVolumeLevelStrengthColumn,
   ScannerVolumeLevelTier,
   ScannerVolumeZoneRequest,
+  ScannerVwapOptions,
 } from '../../../packages/scanner-core/src/query.ts';
 
 export {
@@ -278,3 +284,11 @@ export {
   scannerCandlestickReadyColumn,
 } from '../../../packages/scanner-core/src/candlestick-patterns.ts';
 export type { ScannerCandlestickPattern } from '../../../packages/scanner-core/src/candlestick-patterns.ts';
+
+export {
+  SCANNER_VWAP_ANCHORS,
+  SCANNER_VWAP_READY_KEY,
+  isScannerVwapAnchor,
+  scannerVwapKey,
+} from '../../../packages/scanner-core/src/vwap-snapshot.ts';
+export type { ScannerVwapAnchor } from '../../../packages/scanner-core/src/vwap-snapshot.ts';

@@ -12,6 +12,8 @@ export const SYMBOL_SEARCH_ENDPOINT = '/api/symbols/search';
 /** Yahoo-only lookup, still the authority for exact identity of a single stock symbol. */
 export const STOCK_SEARCH_ENDPOINT = '/api/stocks/search';
 export const STOCK_SNAPSHOTS_ENDPOINT = '/api/stocks/snapshots';
+/** Earnings, dividend and split dates of one stock, for VWAP's event anchors. */
+export const STOCK_EVENTS_ENDPOINT = '/api/stocks/events';
 export const STOCK_STREAM_ENDPOINT = '/api/stocks/stream';
 export const FINNHUB_PROFILE_ENDPOINT = '/api/finnhub/profile';
 export const ASSET_DETAILS_ENDPOINT = '/api/asset-details';
@@ -159,3 +161,18 @@ export const stripExchangePrefix = (symbol: string) =>
 
 /** The exchange clock for a symbol — what the chart's `Exchange` time zone resolves to. */
 export const getSymbolExchangeTimeZone = (symbol: string) => VENUE_TIME_ZONE[getSymbolVenue(symbol)];
+
+/**
+ * Minutes after local midnight when a venue's regular session opens, for venues whose hourly bars
+ * count from that open rather than from the hour: US equities and their indices open at 09:30,
+ * so their 1h bars start at :30 and their 4h-12h bars are UTC floors of those session hours.
+ * Crypto bars are UTC floors. Forex, commodities and bonds are left out: their trading day opens
+ * the evening before, which no session-open offset describes.
+ */
+const VENUE_SESSION_OPEN_MINUTES: Partial<Record<Venue, number>> = {
+  stocks: 570,
+  indices: 570,
+};
+
+export const getSymbolSessionOpenMinutes = (symbol: string): number | undefined =>
+  VENUE_SESSION_OPEN_MINUTES[getSymbolVenue(symbol)];

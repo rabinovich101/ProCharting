@@ -1,0 +1,24 @@
+{
+ "chart": {
+  "result": [
+   {
+    "meta": {
+     "symbol": "BRK-B",
+     "exchangeTimezoneName": "America/New_York",
+     "instrumentType": "EQUITY"
+    },
+    "events": {
+     "splits": {
+      "1264084200": {
+       "date": 1264084200,
+       "numerator": 50.0,
+       "denominator": 1.0,
+       "splitRatio": "50:1"
+      }
+     }
+    }
+   }
+  ],
+  "error": null
+ }
+}

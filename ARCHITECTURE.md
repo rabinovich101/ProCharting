@@ -19,6 +19,257 @@ five migrations read all of `market_candles`. Each now skips work that is alread
 zero sequential scans of `market_candles`, unchanged rows, quarantine, constraint OIDs and seeds.
 A new migration that touches `market_candles` must keep that true.
 
+## VWAP: TradingView parity and a configurable scanner filter (2026-09-26)
+
+The chart's VWAP now follows TradingView's built-in `STD;VWAP` (Pine v6, source saved as
+`design/qa/2026-09-26-vwap/tv-vwap-builtin.pine`): Hide on 1D or Above, Anchor Period (Session,
+Week, Month, Quarter, Year, Decade, Century, Earnings, Dividends, Splits), Source, Offset, Bands
+Calculation Mode, three bands, Timeframe and Wait for timeframe closes. Before this it had one
+line, a Source select and a UTC-day reset. `/scanner` gained a VWAP filter with the anchor and
+band settings. One engine serves both.
+
+**Engine** (`packages/scanner-core/src/vwap.ts`, no runtime imports outside the package):
+
+- **Anchors in exchange time.** `resolveExchangeDays` dates each bar in the exchange's zone through
+  one cached `Intl.DateTimeFormat` per zone, with the offset cached per 15-minute bucket; UTC
+  zones skip Intl and no zone means UTC. `getCalendarPeriodKey` keys Session by day, Week by its
+  Monday, and Month/Quarter/Year by calendar. `markPeriodStarts` is Pine's `isNewPeriod`: the
+  first bar opens a calendar period; Decade and Century reset only when the year changes into a
+  multiple of 10 or 100; an event anchor opens a period on the first bar whose close date reaches
+  the next pending event, so a weekend or holiday event lands on the next bar and several events
+  between two bars open one period. The first bar never opens an event period, and with no event
+  dates the VWAP never resets, as Pine does for a symbol without events.
+- **Pine's accumulation order and literal band form.** `sumSquaredPriceVolume += price * price *
+  volume`, left to right. Bands are `basis = (vwap + stdev * 1) - vwap` (Standard Deviation) or
+  `vwap * 0.01` (Percentage), then `vwap ± basis * multiplier` (`calculateVwapBand`). Both are
+  load-bearing: against TradingView's output on 300 NVDA daily bars, `volume * price * price`
+  missed 45 band values (by up to 2.7e-6) and the plain `vwap ± stdev * multiplier` band missed 32
+  to 642 values per anchor. The forms kept match bit for bit.
+- **Calculation timeframe.** `getCalculationTimeframeStatus` returns `chart`, `available`,
+  `not-above-chart`, `not-nesting` or `unsupported`. Only nesting pairs aggregate: an intraday
+  target must be a whole multiple of the chart's length, a day must divide evenly by it, 1d builds
+  1w and 1M, and 8h→12h and 1w→1M are refused because a chart bar would straddle two calculation
+  bars. `aggregateTimeframeCandles` takes the venue's bucket rule as data (`CandleBucketRule
+  { timeZone, sessionOpenMinutes }`): crypto uses UTC floors; US stocks count 1h from 09:30 and
+  take 4h-12h as UTC floors of that session hour, as `app/api/stocks/_lib.ts` and market-data
+  build native bars. It also receives the chart timeframe, so native 4h/8h bars, already keyed at
+  UTC floors, are floored directly instead of being re-read as session hours.
+- **No lookahead.** `mapTimeframeSeries` is `request.security` with `lookahead_off`: a bucket's
+  value sits on its last chart bar; before it the bar is empty with Wait on and holds the previous
+  bucket's value with Wait off. The final chart bar always shows its own, possibly forming,
+  bucket: the buckets are built from the chart's own bars, and without an exchange calendar a
+  Friday bar cannot know it closes its week.
+- **Offset sign.** `shiftSeries` is Pine's plot `offset`: a positive count shifts right into the
+  future (the series grows by that count), a negative count shifts left and leaves the last bars
+  empty. Clamped to ±500 (`VWAP_MAX_PLOT_OFFSET`).
+- **Hide on 1D or Above** is judged on the calculation timeframe when one applies, otherwise on
+  the chart's (`timeframe.isdwm` inside the script's context). The seven series come back empty,
+  so the legend shows blank values rather than "No data".
+- **Weekly and monthly close dates.** Native 1w/1M bars are keyed at their period's open. For
+  event anchors `resolveBarCloseDays` gives a weekly bar its Friday and a monthly bar the last
+  weekday of its month (`VwapBarPeriod`), so a release inside the period restarts the bar whose
+  week or month holds it rather than the next bar. The oracle has Earnings on 1D only; the 1W/1M
+  event reset is not checked against TradingView. Aggregated buckets carry their own
+  `bucketCloseDays`.
+- **Shared helpers.** `vwap-snapshot.ts` uses the same `calculateAnchoredVwap`,
+  `getCalendarPeriodKey`, `markPeriodStarts`, `resolveBarCloseDays` and `resolveExchangeDays`, so
+  chart and scanner agree on every date and every restart.
+- **Settings shape.** `IndicatorSettings` gains flat, independently optional fields
+  (`vwapAnchor`, `vwapBandsMode`, `isVwapBand{1,2,3}Enabled`, `vwapBand{1,2,3}Multiplier`,
+  `plotOffset`, `calculationTimeframe`, `shouldWaitForTimeframeCloses`, `isHiddenOnDailyPlus`,
+  `plotColors`), because edits shallow-merge and a reset stores `{}`. `resolveVwapSettings` fills
+  each from `VWAP_DEFAULT_SETTINGS` and replaces unknown values with the default.
+  `IndicatorComputedSeries` gains `plotOffset`. `hlcc4`, `(H + L + C + C)/4`, joins
+  `IndicatorSource` for every indicator. `indicators.ts` and `vwap.ts` import each other's types
+  only; the cycle disappears at runtime.
+
+**TradingView oracle.** `app/procharts/tests/fixtures/tradingview-vwap-nvda-1d.json` holds
+TradingView's own study output on NVDA 1D for 13 settings combinations (Session, Week, Month,
+Quarter, Year, Decade, Percentage, Offset 5, Earnings, Dividends, Hide, 1W with and without
+waiting). `tests/vwap-tradingview.test.mts` (`npm run test:vwap`) compares all seven columns with
+`===` from each variant's first period boundary inside the window and finds no mismatch. Decade is
+compared by behaviour only, because TradingView's history reached further back than the fixture.
+The file also covers calendar edges (Monday week across New Year, quarter/decade/century
+boundaries, Tokyo midnight keys, New York DST), US and crypto bucket rules (including native
+4h→8h/12h in summer and winter and the Memorial Day week), nesting, offset sign and the
+weekly/monthly close-date rule.
+
+**Chart integration** (`lib/indicators.ts`, `chart-workspace.tsx`):
+
+- `VWAP_PLOTS` defines seven lines at fixed indexes (VWAP, Upper/Lower Band #1-#3) and
+  `VWAP_FILLS` three fills. A switched-off band keeps its index with `hidden: true`, as TradingView
+  keeps the plot with display none, so alert sources and fills keep pointing at the same plot; the
+  legend, Data window, line probe, autoscale and alerts skip hidden lines. A fill is dropped with
+  its band or its Style checkbox.
+- Lines join across empty bars (`connectNulls` unless the style ends in `-breaks`), which is
+  Pine's `plot.style_line`. Fills are not carried over gaps: `drawIndicatorFills` ends the run on
+  every empty bar, because Pine's `fill()` defaults `fillgaps` to false. With a Timeframe waiting
+  for closes only bucket closes hold values, so there is no fill.
+- `getVwapPlotColor`: the VWAP line keeps the `color` slot older layouts stored it in; bands and
+  fills read `plotColors[key]`, defaulting to TradingView's colours with fills at 5% opacity. A new
+  fill hue keeps 5%.
+- Style rows persist each plot's visibility, line style and price line in `lineVisibility`,
+  `lineStyles` and `linePriceLines`, as SNR's do (`hasPersistedPlotStyles` in
+  `indicator-settings-fields.tsx`); other indicators' row checkboxes stay dialog-local. The Style
+  tab lists only the enabled bands' rows.
+- Legend: the title is `VWAP` and the inputs are the anchor label (`getIndicatorLegendSuffix`), so
+  a default study still reads `VWAP Session` and its alert source id stays `VWAP Session · VWAP`;
+  another anchor changes the id, as an SMA period does. `getIndicatorLegendTitle` appends the
+  calculation timeframe (`VWAP · 1W`) only when the values come from it: status `available`, or the
+  chart's own timeframe selected. A timeframe the chart can no longer build (the chart moved above
+  it) computes on the chart's bars and keeps the plain title. The pane legend passes the pane's
+  timeframe; the Object tree and Data window pass the active one.
+- With no crosshair, the legend, Data window and alerts read `getIndicatorComputedValueIndex`
+  (`candleIndex + plotOffset`): the latest computed value, as TradingView's legend shows it with an
+  Offset. A hovered bar shows the value drawn on it (`getPaneLegendSnapshot` reports
+  `isHoveringBar`). Alerts compare each bar's price with the value computed on that bar, since
+  Pine's offset only moves the plot.
+- `singleton` is removed: several VWAPs can be charted (a Session and a Year). Saved layouts
+  naming the legacy `vwap-session` id still resolve.
+- `IndicatorSeriesContext` gains `timeZone` (`getSymbolExchangeTimeZone`), `sessionOpenMinutes`
+  (`getSymbolSessionOpenMinutes`: 570 for stocks and indices; none for forex, commodities and
+  bonds, whose trading day opens the evening before) and `vwapEventDates`. The event dates are
+  part of the pane series cache identity.
+- No extra warmup (`indicator-warmup.ts`): the first period opens at the first loaded bar, as on
+  TradingView, and its values change as history paging prepends bars.
+
+**Settings dialog.** `features/chart/components/vwap-settings-inputs.tsx` renders the Inputs tab
+in TradingView's order and wording, with a third 24px column for info buttons
+(`settings-info-tip.tsx`, a fixed-layer tooltip re-placed on scroll and resize). Timeframe lists
+Chart and the chart timeframes; disabled runs sit under an `optgroup` naming the reason (`Below the
+chart's 1D timeframe`, `Not built from whole 8H bars`), and the chart's own timeframe stays
+selectable with the Chart result. The dialog moves up instead of scrolling: `.indicator-settings-backdrop`
+is a column whose `::before` spacer (`flex: 0 1 clamp(112px, 28.5vh, 288px)`) shrinks, so a
+dialog that fits opens where it always did and a taller one climbs; only a dialog taller than the
+viewport scrolls its body. The 715px cap is gone. Gallery:
+`design/gallery/components/dialogs.html#vwap-settings`.
+
+**Corporate events for the event anchors.**
+
+- `GET /api/stocks/events?symbol=` (`app/api/stocks/events/route.ts`) answers
+  `{ symbol, timeZone, earnings, dividends, splits, unavailable? }`: ascending, de-duplicated
+  `YYYY-MM-DD` dates in the venue's exchange clock (`VENUE_TIME_ZONE`), the clock the engine dates
+  bars in. `symbol` is the chart's prefixed key (`STOCK:NVDA`) or a bare Yahoo ticker. Only the
+  `stocks` venue has events; other venues get empty lists with no upstream call. 400 for an
+  unusable symbol; 502 only when every list failed with nothing cached. Requests pass
+  `admitAnonymousRequest` (group `stock-events`, 100 per minute per IP; an unknown address is
+  admitted).
+- `app/api/stocks/stock-events.ts` (`server-only`) loads them. Dividends and splits come from
+  Yahoo's chart API over daily bars with `period1` = 1900-01-01, `period2` = now,
+  `events=div,splits`. `range=max` coarsens the bars and drops events without saying so (KO's
+  dividends stopped in 2003), and bars wider than a day merge events. Each entry's `date` field is
+  read, not the map key (a bar start). `BRK.B` is retried as `BRK-B` on a 404.
+- Earnings come from SEC EDGAR 8-K filings carrying Item 2.02 (Results of Operations). The CIK is
+  found by exact ticker on `efts.sec.gov/LATEST/search-index`; filings come from
+  `data.sec.gov/submissions` plus at most five archive pages back to 2004-08-23, when Item 2.02
+  took effect. Form `8-K` exactly (not `8-K/A`) and item `2.02` exactly. The date is the filing's
+  `reportDate` when its only items are 2.02 and 9.01 (the exhibit list) and `reportDate` is not
+  after `filingDate`; otherwise `filingDate`, because with other items `reportDate` is the
+  earliest, possibly unrelated, event. The acceptance time is not used: it dates evening-before
+  filers (PepsiCo, Duke, Danaher) a day early and late filers (Berkshire's Saturday releases) days
+  late. NVDA's last five dates equal TradingView's reset bars.
+- Events after today on the exchange clock are skipped.
+- Caching and freshness: each upstream is cached on its own, so one failing leaves the other's
+  list intact. An in-process map sits in front of `redisJsonCache` (`CACHE_VERSION` `v2`) and
+  concurrent requests share one upstream call. A list is fresh for one hour
+  (`STOCK_EVENTS_FRESH_MS`; five minutes when an archive page failed), an expired list is served
+  stale for up to seven days while its upstream fails, and a failed upstream is left alone for
+  60 s. SEC requests are spaced 150 ms apart per process and fail after a 15 s wait.
+- Partial answers: a list that could not be read is named in `unavailable` and sent empty, never
+  passed off as "no events". The route sets `s-maxage` to the remaining freshness with
+  `stale-while-revalidate=60`, and `no-store` for a partial or stale answer.
+- `SEC_EDGAR_USER_AGENT` sets the SEC User-Agent (default `ProCharting/1.0`). Production should set
+  it to `<App name> <contact email>`: `www.sec.gov` refuses requests without a contact, while
+  `data.sec.gov` and `efts.sec.gov` accept the default. On the VM it goes in
+  `/etc/procharts/app.env`; on Kubernetes in `procharting-app-secrets`.
+- Client: `features/chart/lib/use-vwap-event-dates.ts`. `ChartWorkspace` asks only for `stocks`
+  panes with a visible VWAP on an event anchor. `syncVwapEventDates` keeps a `complete` and a
+  `latest` cache per symbol. A partial answer is used at once but asked again; failed or partial
+  symbols retry after 90 s, 3, 6 and 12 min (the first clears the route's 60 s backoff); a complete
+  answer is asked again after an hour (`VWAP_EVENT_DATES_REFRESH_MS`), so an 8-K filed after the
+  chart opened reaches it. A partial refresh never replaces complete dates, unchanged dates keep
+  their object so the panes do not recompute, and a request cancelled by a change of the requested
+  set is asked again at once.
+
+**Scanner.**
+
+- **Key grammar** (`packages/scanner-core/src/vwap-snapshot.ts`, called by the snapshot worker on
+  the whole tail it already reads). Only (H + L + C)/3 is stored. The bare `VWAP` key is unchanged
+  (`calculateVwapValues`, UTC-day sessions, written by `computeSeriesMetrics`) and is the Session
+  average. The writer adds `VWAP.sd` (Session deviation), `VWAP@<W|M|Q|Y|10Y|100Y|E>` and
+  `VWAP.sd@<…>`, each with a `[1]` previous-bar value; `|` and `[` belong to the column grammar
+  (`parseTechnicalColumn`), `@` does not. Bands are not stored: `calculateVwapBand` builds them at
+  evaluation time from the average and deviation, for any mode and multiplier. On the lake's
+  regular-session intraday bars the UTC day and the New York day are the same session, so the
+  bare average and `VWAP.sd` describe one session.
+- **`VWAPOK`** is written on every row the writer ran on, whether or not any anchor was reachable,
+  so a scan can tell "computed, out of reach" from "not rebuilt yet".
+- **Honest absence.** An anchor's value is written only when its period start is inside the tail
+  (index 1 or later) or the tail is the whole history; current and previous bar are checked
+  separately. `isCompleteVwapHistory` (`services/scanner/src/snapshot-worker.ts`): 1d is complete
+  (the stored daily series is taken as the listing's history, as All-time high/low take it);
+  intraday never is (provider retention); 1w/1M only when the read returned fewer bars than its
+  limit and its first bar's New York week or month is the period of the symbol's first daily bar
+  (`selectFirstDailyCandleTimes` in `db.ts`, one primary-key probe per symbol, 1w/1M batches
+  only). A short read alone proves nothing: market-data backfills 1w/1M in five-year windows, and
+  AAPL's 1w series from 2016 stored a Century VWAP six times the daily one. The rule is "same
+  period", not "precedes", because of ^GSPC on the local lake: 1w from April 2025, 1d five bars
+  from August 2026, which shows the daily series is not the whole history either.
+- **Earnings.** `selectLatestEarningsTimes` reads `scanner_fundamentals.earnings_date` once per
+  batch, stocks only. The report bar is the first bar whose close date reaches the release's New
+  York date (`barPeriod` gives weekly and monthly bars their close dates). Only the latest release
+  is known, so on the report bar the previous-bar value is left out rather than accumulated across
+  the report. A new release reaches the snapshot on the symbol's next candle change.
+- **Version.** `SCANNER_ALGO_VERSION` is `scanner-v12`, with v11 compatible. v12 is in both
+  `SCANNER_ACCURATE_EXTREME_VERSIONS` and `SCANNER_ACCURATE_CANDLESTICK_VERSIONS`; missing from the
+  second, every candlestick filter would stop matching on rebuilt rows.
+- **Query** (`query.ts`). `ScannerFieldFilter.vwapOptions { anchor, bandsMode, bandMultiplier }`
+  and `line` `vwap | upper | lower`, with `vwap` first so a chip without a line keeps screening the
+  average. `parseScannerVwapOptions` rejects unknown keys, bad types, negative multipliers and
+  Dividends/Splits (absent from `SCANNER_VWAP_ANCHORS`); the multiplier is any finite number from
+  0. Absent options mean the defaults, and `isScannerFieldFilter` checks them only when present,
+  so saved chips from before stay valid. The deviation column is requested only for a Standard
+  Deviation band. Identity carries the anchor in the column (`VWAP@Y`) and, for a band,
+  `upper@stdev*2`; a chip on the Session average keeps the bare identity. A VWAP target is still
+  the bare Session VWAP.
+- **Readiness** (`services/scanner/src/scan.ts`). A filter reading a new key also loads
+  `VWAPOK|<tf>` (`scannerVwapReadyColumn`; null for bare-key chips). Rows without the marker are
+  counted in a candidate pass that leaves those VWAP chips out, otherwise the waiting rows would be
+  the ones filtered away and the count would read zero. Interactive scans warn `Anchored VWAP
+  values are being calculated for N of M candidates…` and mark coverage incomplete; strict scans
+  refuse. A computed row with no value gets one permanent warning per chip, and Earnings on
+  indices its own sentence. `services/data-quality/src/scanner-audit.ts` checks `VWAPOK` on every
+  interval.
+- **MCP.** `scan_market` passes `vwapOptions` through to `isScannerFieldFilter` and documents it in
+  the tool's schema and description.
+- **Editor** (`features/scanner/lib/scanner-vwap-editor.ts`, `ScannerClient.tsx`). Eight presets
+  worded from the price's side and stored as the plot against price (Price above VWAP is `lt`,
+  Price crosses up VWAP is `crossesDown`), then Manual setup with a Plot select. The VWAP settings
+  disclosure holds Anchor Period (Dividends and Splits disabled, Earnings only while stocks are
+  selected), Source stated as (H + L + C)/3, Bands Calculation Mode and Bands Multiplier (dimmed
+  while Plot is VWAP), a Defaults/Custom badge and Reset defaults. Chips read `VWAP Year upper ×2
+  1D below price`. Default settings are not stored, so such chips keep the bare shape. A new
+  filter is seeded from the chart's VWAP by `lib/chart-vwap-settings.ts` (`readChartVwapOptions`:
+  the active pane's first VWAP in this browser's layout cache; Dividends and Splits fall back to
+  Session). Gallery: `design/gallery/components/scanner-vwap-editor.html`.
+
+**Known limitations.**
+
+- Other indicators' outputs as Source are not offered; the eight price sources are.
+- Decade and Century assume the stored daily history is complete, as All-time high/low do. A
+  symbol whose daily series starts late gets Decade and Century values from that start.
+- Non-US indices (^N225, ^HSI) use New York dates on the chart and in the scanner.
+- SEC earnings dates are wrong or missing for a few filers: non-quarterly Item 2.02 filings
+  (delivery reports), filers whose `reportDate` is wrong, 6-K foreign issuers (no dates),
+  releases before 2004-08-23, and frequent filers whose five archive pages reach back only about
+  18 months.
+- Tick and second timeframes do not exist here, and timeframes below the chart's are not
+  available.
+- The scanner's Source is fixed to (H + L + C)/3, and the Dividends and Splits anchors are not
+  available there: the lake holds no dividend or split history.
+- On a short intraday load the first anchored period is partial until older history loads, as on
+  TradingView with limited history.
+
 ## Market breadth symbols (2026-09-26)
 
 TradingView's breadth symbols chart as `INDEX:S5FI` and siblings: the share of an index's
@@ -1561,6 +1812,17 @@ is the automatic trend-line overlay, whose five inputs would fight the user's
 typing if each keystroke were normalized, so those keep a draft string in
 `automaticTrendLineInputDrafts` and normalize on blur or Enter.
 
+VWAP is the second exception: its Inputs tab is `components/vwap-settings-inputs.tsx`, sections
+in TradingView's order with a trailing 24px info column (`settings-info-tip.tsx`) and Timeframe
+options judged against the pane's `chartTimeframe`, which `ChartWorkspace` passes in. Its Style
+rows, like SNR's, persist visibility, line style and price line in the indicator's settings
+(`hasPersistedPlotStyles`); every other indicator's row checkboxes are dialog-local. See "VWAP:
+TradingView parity and a configurable scanner filter" at the top of this file.
+
+The backdrop is a flex column whose `::before` spacer shrinks before the dialog does: a dialog
+that fits opens `clamp(112px, 28.5vh, 288px)` from the top as before, a taller one moves up, and
+only a dialog taller than the viewport scrolls its body. The earlier 715px cap is gone.
+
 `createDefaultIndicatorVisibilityControls` and
 `DEFAULT_INDICATOR_STYLE_DIALOG_OPTIONS` deliberately stay in `ChartWorkspace`:
 they are read by the `useState` initializers and the dialog's Defaults button,
@@ -1574,7 +1836,8 @@ the widget bar above and in "Chart Render Loop Contract" below.
 all style choices, independent saved settings, Cancel/Defaults, keyboard dismissal,
 visibility and both themes on desktop and compact viewports. Canvas behavior is
 covered separately by `indicator-plot-styles.test.mts`; control text alone is not
-accepted as evidence that the renderer changed.
+accepted as evidence that the renderer changed. `chart-vwap-settings.spec.ts` covers the VWAP
+Inputs and Style tabs, their persistence across a reload, the info tooltip and Cancel.
 
 ### The pane legends
 
@@ -2998,6 +3261,12 @@ These are TradingView's own column names, chosen deliberately so a stored value 
 comparing it against a TradingView scan expects — including where the bare key is *not* the set the
 filter defaults to (see the Stochastic note under the unified scanner).
 
+Anchored VWAPs are the exception to "parameters flattened with `_`": the anchor rides after `@`
+(`VWAP@Y`, `VWAP.sd@10Y`, `VWAP@E[1]|1W` in a query column), because `|` and `[` belong to the
+column grammar and the bare `VWAP` already means the Session anchor. Their writer
+(`scannerVwapSnapshotValues`) also stamps `VWAPOK` on every row, the readiness marker a scan reads
+to tell a row the v12 rebuild has not reached from one whose history does not reach the anchor.
+
 **Adding a metric key is additive, but it still needs a `SCANNER_ALGO_VERSION` bump — for a
 different reason than a formula change does.** No existing value moves, so compatible older rows
 stay readable throughout and there is no rebuild window. What the bump buys is the *rewrite*:
@@ -3015,7 +3284,10 @@ Suppressing a column while a row is older is a separate decision from compatibil
 `SCANNER_ACCURATE_EXTREME_VERSIONS` names the versions whose price extremes are the current
 calendar-window definition, and `loadScannerBaseRows` withholds extremes on that basis rather than
 on "not the newest" — otherwise every additive bump would take the New high / New low filters dark
-for the whole of its rebuild.
+for the whole of its rebuild. `SCANNER_ACCURATE_CANDLESTICK_VERSIONS` does the same for `Candle.*`.
+A bump that does not change those families adds its version to both lists: the current
+`scanner-v12` (anchored VWAP keys, v11 compatible) is in both, and leaving it out of the
+candlestick list would have stopped every pattern filter matching on rebuilt rows.
 
 Indicator settings are the chart's shipped defaults from `INDICATOR_DEFINITIONS`. That is the point
 of `packages/scanner-core`: a scanner hit describes the same event the chart draws. Changing one is a
@@ -4911,7 +5183,9 @@ does not become an availability dependency for the chart app.
 Existing route-local caches remain the L1 cache and stale fallback. The Redis
 L2 cache shares the same TTLs for Binance/Bybit instrument catalogs, asset
 details, Finnhub profiles, Yahoo stock search, Binance 24-hour ticker batches,
-and Yahoo stock snapshots. Historical candle, live quote-stream/SSE, admin,
+and Yahoo stock snapshots. `/api/stocks/events` (VWAP's corporate event dates) keeps its
+Yahoo and SEC lists there too, with its own freshness and stale window; see the VWAP section at
+the top of this file. Historical candle, live quote-stream/SSE, admin,
 auth, user-tracking, and request-specific endpoints intentionally do not use
 Redis because their data is live, private, or request-bound.
 
@@ -5050,7 +5324,9 @@ the field name: `sma`, `smaCross`, `ema`, `emaCross`, `hma`, `vwma`, `vwap`,
 `rsi`, `macd`, `adx`, `atr`, and `atrPercent`, plus timeframe-aware
 `relativeVolume`. `ScannerFieldFilter` carries optional validated `length` and
 `timeframe` parameters; SMA Cross and EMA Cross also use `length2` for the slow
-average, while a multi-line overlay uses `line` to select its source plot.
+average, while a multi-line overlay uses `line` to select its source plot. `vwap` has the lines
+`vwap`, `upper` and `lower` and carries its chart settings in `vwapOptions` (anchor, bands mode,
+multiplier); see the VWAP section at the top of this file.
 
 Selectable lengths are bounded by what TradingView serves, not by preference.
 `MOVING_AVERAGE_LENGTHS` in `lib/scanner.ts` mirrors the provider's full moving-average
@@ -5065,7 +5341,8 @@ provider grid ever moves. Supporting arbitrary integers would require computing 
 averages locally from bar history (Alpaca for stocks) rather than reading provider
 columns. The other averages have narrower grids for the same reason: Hull is served only
 at `9 20 200` (`HullMA9`), while VWMA and VWAP have no length variants at all and are sent
-as the bare `VWMA` and `VWAP` columns. Bollinger Bands exposes the served 20- and
+as the bare `VWMA` and `VWAP` columns. The bare `VWAP` is the Session anchor; other anchors and
+the band deviations are local snapshot keys (`VWAP@Y`, `VWAP.sd@Y`). Bollinger Bands exposes the served 20- and
 50-period variants: 20 uses `BB.upper`, `BB.basis`, and `BB.lower`, while 50 adds
 the `_50` suffix before any history or timeframe modifier. Donchian 20, Keltner,
 Ichimoku, and Parabolic SAR are fixed provider calculations and therefore expose no
@@ -5154,8 +5431,10 @@ whichever of the two views produced it. Inside Manual setup `Above %` / `Below %
 typed `From %` / `To %` pair — the same `.valueFields` recipe the numeric `between` already
 draws — under a hint naming the direction and the open-ended case. The preset list keeps
 its own one-click percentage conditions (`Below Price by 0% to 10%`, `… by 20% or more`),
-so the common bands stay one tap away while any other band is typed. Averages without a length grid (VWMA, VWAP) list
-only the ten price-relative presets.
+so the common bands stay one tap away while any other band is typed. VWMA, which has no length
+grid, lists only the ten price-relative presets. VWAP has its own eight (price against VWAP and
+against its upper and lower bands, from `scanner-vwap-editor.ts`), then Manual setup with a Plot
+select and the VWAP settings disclosure.
 
 Bollinger Bands uses the same preset-first flow with the 20/50 length, source Plot, and
 timeframe controls kept visible above the list. Its curated rules mirror the supplied
@@ -7587,7 +7866,7 @@ The chart app supports:
   shown.
 - A TradingView-style Indicators picker with search, built-in category filters,
   active count, and support for the app's local technical-indicator registry:
-  Volume, SMA, EMA, Bollinger Bands, VWAP Session, RSI, MACD, Stochastic,
+  Volume, SMA, EMA, Bollinger Bands, VWAP (anchored, with bands), RSI, MACD, Stochastic,
   Donchian Channels, WMA, Momentum, Rate of Change, Accumulation/Distribution,
   ATR, Bollinger %B, and Bollinger BandWidth.
 - Header command SVG icons are registered in the local `HeaderIcon` map in

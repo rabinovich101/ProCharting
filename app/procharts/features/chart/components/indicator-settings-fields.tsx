@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { Minus } from 'lucide-react';
 import { IndicatorPlotStyleMenu } from '@/features/chart/components/indicator-plot-style-menu';
+import { VwapSettingsInputs } from '@/features/chart/components/vwap-settings-inputs';
 
 import {
   AUTOMATIC_TREND_LINE_INPUT_LIMITS,
@@ -12,8 +13,12 @@ import {
   getIndicatorColorLabel,
   getIndicatorDefinition,
   getIndicatorSettingLabel,
+  getVwapPlotColor,
   normalizeAutomaticTrendLineOptions,
+  resolveVwapSettings,
   sanitizePeriod,
+  VWAP_FILLS,
+  VWAP_PLOTS,
   type ActiveIndicator,
   type IndicatorMaType,
   type IndicatorSettings,
@@ -30,6 +35,72 @@ import type {
   IndicatorVisibilityRangeKey,
 } from '@/features/chart/types/indicator-settings';
 
+interface PlotColorControlProps {
+  label: string;
+  /** The `#rrggbb` value the native colour input edits. */
+  value: string;
+  /** The stored colour with its opacity; without one the bare colour well renders. */
+  swatchColor?: string;
+  isFill: boolean;
+  disabled: boolean;
+  onChange: (color: string) => void;
+}
+
+/**
+ * A plot's colour control on the Style tab. With a swatch colour it is VWAP's TradingView
+ * control (DESIGN.md `indicator-style-row`): a line's button shows a colour square and a solid
+ * 1px line sample, a fill's shows a checkerboard under the colour at its stored opacity. The
+ * native colour input lies over the control, transparent, so a click still opens the platform
+ * picker and the input keeps the accessible name.
+ */
+function PlotColorControl({
+  label,
+  value,
+  swatchColor,
+  isFill,
+  disabled,
+  onChange,
+}: PlotColorControlProps) {
+  const input = (
+    <input
+      aria-label={`${label} color`}
+      type="color"
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  );
+  if (swatchColor === undefined) return input;
+  if (isFill) {
+    return (
+      <span className="indicator-style-fill-swatch">
+        <span className="indicator-style-fill-swatch-checker" aria-hidden="true">
+          <span
+            className="indicator-style-fill-swatch-color"
+            style={{ backgroundColor: swatchColor }}
+          />
+        </span>
+        {input}
+      </span>
+    );
+  }
+  return (
+    <span className="indicator-style-color">
+      <span
+        className="indicator-style-color-swatch"
+        aria-hidden="true"
+        style={{ backgroundColor: swatchColor }}
+      />
+      <span
+        className="indicator-style-color-line"
+        aria-hidden="true"
+        style={{ borderTopColor: swatchColor }}
+      />
+      {input}
+    </span>
+  );
+}
+
 interface IndicatorSettingsFieldsProps {
   indicator: ActiveIndicator;
   tab: IndicatorSettingsTab;
@@ -44,6 +115,8 @@ interface IndicatorSettingsFieldsProps {
   indicatorStyleRowsEnabled: Record<string, boolean>;
   setIndicatorStyleRowsEnabled: Dispatch<SetStateAction<Record<string, boolean>>>;
   updateIndicatorSettings: (indicatorId: string, settings: IndicatorSettings) => void;
+  /** The timeframe of the pane the indicator's settings were opened from. */
+  chartTimeframe?: string;
 }
 
 /**
@@ -69,6 +142,7 @@ export function IndicatorSettingsFields({
   indicatorStyleRowsEnabled,
   setIndicatorStyleRowsEnabled,
   updateIndicatorSettings,
+  chartTimeframe,
 }: IndicatorSettingsFieldsProps) {
   const definition = getIndicatorDefinition(indicator.definitionId);
   const settings = indicator.settings;
@@ -222,6 +296,10 @@ export function IndicatorSettingsFields({
       : null;
   const canEditHistogramColors = defaults.histogramPositiveColor !== undefined;
   const canEditPrimaryColor = !isFundamental && defaults.color !== undefined;
+  const isVwap = definition.formula === 'vwap';
+  // SNR and VWAP persist each plot's visibility, style and price line in settings; the other
+  // indicators' row checkboxes are dialog-local.
+  const hasPersistedPlotStyles = definition.formula === 'snr' || isVwap;
 
   const styleColorRows: Array<{
     key: string;
@@ -229,8 +307,48 @@ export function IndicatorSettingsFields({
     value: string;
     update: (color: string) => void;
     fill?: boolean;
+    /** The stored plot colour with its opacity, painted on VWAP's colour button or fill swatch. */
+    swatchColor?: string;
   }> = [];
-  if (canEditPrimaryColor) {
+  if (isVwap) {
+    // TradingView lists only the plots the Inputs produce: VWAP, each switched-on band's upper and
+    // lower lines, then their fills. The VWAP line keeps the `color` slot.
+    const bands = resolveVwapSettings(settings, defaults).bands;
+    for (const plot of VWAP_PLOTS) {
+      if (plot.bandIndex !== null && !bands[plot.bandIndex].isEnabled) continue;
+      const plotColor = getVwapPlotColor(settings, defaults, plot.key);
+      styleColorRows.push({
+        key: plot.key,
+        label: plot.label,
+        value: colorToInputValue(plotColor),
+        swatchColor: plotColor,
+        update: (color) =>
+          updateIndicatorSettings(
+            indicator.id,
+            plot.bandIndex === null
+              ? { color }
+              : { plotColors: { ...settings.plotColors, [plot.key]: color } },
+          ),
+      });
+    }
+    for (const fill of VWAP_FILLS) {
+      if (!bands[fill.bandIndex].isEnabled) continue;
+      const fillColor = getVwapPlotColor(settings, defaults, fill.key);
+      styleColorRows.push({
+        key: fill.key,
+        label: fill.label,
+        value: colorToInputValue(fillColor),
+        swatchColor: fillColor,
+        // A new hue keeps TradingView's 95% transparency.
+        update: (color) =>
+          updateIndicatorSettings(indicator.id, {
+            plotColors: { ...settings.plotColors, [fill.key]: hexToRgba(color, 0.05) },
+          }),
+        fill: true,
+      });
+    }
+  }
+  if (canEditPrimaryColor && !isVwap) {
     styleColorRows.push({
       key: 'color',
       label: primaryColorLabel,
@@ -313,12 +431,15 @@ export function IndicatorSettingsFields({
   if (tab === 'style') {
     return (
       <>
-        <div className="indicator-style-rows">
+        <div
+          className={
+            isVwap ? 'indicator-style-rows indicator-style-rows--aligned' : 'indicator-style-rows'
+          }
+        >
           {styleColorRows.map((row) => {
-            const enabled =
-              definition.formula === 'snr'
-                ? settings.lineVisibility?.[row.key] ?? true
-                : indicatorStyleRowsEnabled[row.key] ?? true;
+            const enabled = hasPersistedPlotStyles
+              ? (settings.lineVisibility?.[row.key] ?? true)
+              : (indicatorStyleRowsEnabled[row.key] ?? true);
 
             return (
               <div className="indicator-style-row" key={row.key}>
@@ -327,7 +448,7 @@ export function IndicatorSettingsFields({
                     type="checkbox"
                     checked={enabled}
                     onChange={(event) =>
-                      definition.formula === 'snr'
+                      hasPersistedPlotStyles
                         ? updateIndicatorSettings(indicator.id, {
                             lineVisibility: {
                               ...settings.lineVisibility,
@@ -343,14 +464,15 @@ export function IndicatorSettingsFields({
                   <span>{row.label}</span>
                 </label>
                 <div className="indicator-style-row-controls">
-                  <input
-                    aria-label={`${row.label} color`}
-                    type="color"
+                  <PlotColorControl
+                    label={row.label}
                     value={row.value}
+                    swatchColor={row.swatchColor}
+                    isFill={row.fill === true}
                     disabled={!enabled}
-                    onChange={(event) => row.update(event.target.value)}
+                    onChange={row.update}
                   />
-                  {!row.fill && definition.formula === 'snr' ? (
+                  {!row.fill && hasPersistedPlotStyles ? (
                     <IndicatorPlotStyleMenu
                       label={row.label}
                       style={settings.lineStyles?.[row.key]}
@@ -582,6 +704,16 @@ export function IndicatorSettingsFields({
           <span>Ranges</span>
         </label>
       </div>
+    );
+  }
+
+  if (isVwap) {
+    return (
+      <VwapSettingsInputs
+        indicator={indicator}
+        chartTimeframe={chartTimeframe}
+        updateIndicatorSettings={updateIndicatorSettings}
+      />
     );
   }
 

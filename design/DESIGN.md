@@ -589,6 +589,89 @@ components:
     range: "0–1500 in steps of 1; minimum 0 = Auto, maximum 0 = Any"
     measure: "Bars between first and last confirmed touches; excludes projected extension"
     reference: "gallery/components/dialogs.html#auto-trend-line-length"
+  indicator-settings-section:
+    extends: "the Style tab's Output values / Input values sections"
+    reference: "gallery/components/dialogs.html#vwap-settings"
+    borderTop: "none in VWAP's dialog (Inputs and Style), as in TradingView; other indicators' Style sections keep 1px solid {colors.border-subtle}; never on the first section of a tab"
+    marginTop: "12px; 0 on the first section; 4px on VWAP's Input values section"
+    paddingTop: "VWAP Inputs: 19px, 18px on the first section (its title 41.5px under the tab strip); VWAP Style: 12px on Output values, 2px on Input values; other indicators: 17px under the hairline, 0 on the first section"
+    gap: 5px
+    titleColor: "{colors.text-muted}"
+    titleTypography: "{typography.label-dense} size, micro-cap weight and tracking, uppercase; VWAP's titles take the label-dense leading"
+    titleMarginBottom: "VWAP Inputs 12px, VWAP Style 3px, other indicators 4px"
+    vwapRhythm: "TradingView's, measured on tv-02, tv-03 and tv-10 from title ink to control and checkbox centres: Inputs title to a checkbox row 41px, to a control row 48.5px, control rows every 50px, last row to the next title 67px; Style last plot row to OUTPUT VALUES 58px, title to Precision 40px, Precision to a checkbox row 42px, checkbox rows every 34px, Values in status line to INPUT VALUES 34px"
+  indicator-settings-inputs-row:
+    extends: auto-trend-line-length-inputs
+    reference: "gallery/components/dialogs.html#vwap-settings"
+    minHeight: "42px; 45px in VWAP's dialog (rows every 50px, as in TradingView)"
+    columns: "minmax(0, 1fr) 100px with a 16px gap; with an info column (VWAP): minmax(0, 170px) 100px 24px with a 6px gap, so every control starts 176px from the content edge and the info glyph 10px after it, TradingView's measured positions; on a narrow phone the label column gives way first"
+    labelTypography: "{typography.input} size at body-dense weight, {colors.text-strong}"
+    controlSize: 100px x 35px
+    controlBackground: "{colors.surface-0}"
+    controlBorder: "1px solid {colors.border-subtle}"
+    controlRounded: "{rounded.sm}"
+    controlPadding: "0 8px"
+    controlOverflow: "a long selected option ellipsizes"
+    checkboxRowMinHeight: "34px; 29px in VWAP's dialog"
+    checkboxSize: 18px
+    checkboxAccent: "color-mix(in srgb, {colors.text-strong} 88%, transparent)"
+    checkboxGap: 8px
+    pairedRow: "one inline run, as in TradingView: checkbox, 16px, label in a label cell up to 161px, then the number it gates 167px from the content edge (9px left of the select column)"
+  indicator-settings-inputs-row-focus:
+    controlBorder: "1px solid {colors.accent}"
+    controlShadow: "0 0 0 1px {colors.accent}"
+    checkboxOutline: "2px solid {colors.focus-ring}, 2px offset"
+  indicator-settings-inputs-row-disabled:
+    opacity: 0.45
+    value: "stays visible"
+    description: "aria-describedby to a visually hidden note naming the checkbox that re-enables it"
+  settings-info:
+    reference: "gallery/components/dialogs.html#vwap-settings"
+    size: 24px
+    rounded: "{rounded.circle}"
+    backgroundColor: transparent
+    glyph: "TradingView's mark: a 16px filled circle in the button's ink holding an i (Bands Calculation Mode) or a ? (Timeframe) knocked out in {colors.surface-1}, 1.6px stroke"
+    textColor: "{colors.text-muted}, the circle's fill"
+    accessibleName: "About <control label>"
+  settings-info-hover:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-strong}, the circle's fill; the glyph stays {colors.surface-1}"
+  settings-info-open:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-strong}"
+  settings-info-focus:
+    outline: "2px solid {colors.focus-ring}"
+    outlineOffset: 1px
+  settings-tooltip:
+    backgroundColor: "{colors.surface-1}"
+    border: "1px solid {colors.border-strong}"
+    rounded: "{rounded.md}"
+    shadow: "{shadow-menu}"
+    padding: 8px 10px
+    maxWidth: 240px
+    typography: "{typography.body-dense}"
+    textColor: "{colors.text-strong}"
+    placement: "fixed layer 6px below the button, right edges aligned; flips above when there is no room below; never clipped by the dialog's scrolling body"
+    semantics: "role=tooltip, always in the DOM, referenced by aria-describedby from the button and from the control it explains"
+    opensOn: "hover, keyboard focus, click or tap; stays open while hovered; Escape and blur close it"
+  indicator-style-row:
+    extends: "the Style tab's existing plot rows"
+    reference: "gallery/components/dialogs.html#vwap-settings"
+    minHeight: 42px
+    rowGap: 8px
+    controlsColumn: "144px from the content edge, right after the labels, shared by the Precision select (label cell up to 128px, 16px gap); the label columns shrink on a narrow phone; VWAP only (the --aligned row modifier), other indicators keep their rows"
+    colorButton: "75px x 35px, {colors.surface-0}, 1px {colors.border-subtle}, {rounded.sm}, padding 0 7px 0 4px: a 24px {rounded.xs} colour square, 8px, a 30px x 1px solid line sample, both in the plot colour"
+    colorInput: "the native colour input covers the button at opacity 0: a click opens the platform picker; it keeps the accessible name '<plot> color'"
+    trigger: "35px plot-style trigger 8px after the colour button (menus.html#snr-plot-style-menu)"
+    fillRow: "35px square swatch, padding-left 4px: a 24px {rounded.xs} checkerboard (6px cells of color-mix(in srgb, {colors.text-muted} 60%, {colors.surface-0}) and {colors.surface-0}) under the fill colour at its stored opacity"
+    vwapRows: "VWAP, Upper Band #1, Lower Band #1, #2 and #3 pairs, then Bands Fill #1-#3; only bands switched on in Inputs"
+    seriesDefaults: "VWAP #2962FF, band 1 #4CAF50, band 2 #808000, band 3 #089981, each fill its band colour at 5% opacity: plot data, not chrome"
+  indicator-style-row-hover:
+    colorButtonBackground: "{colors.surface-2}"
+  indicator-style-row-focus:
+    colorButtonOutline: "2px solid {colors.focus-ring}, 2px offset, drawn while the covering colour input has keyboard focus"
+  indicator-style-row-disabled:
+    opacity: 0.45
   menu-item:
     backgroundColor: "transparent"
     textColor: "{colors.text-strong}"
@@ -756,6 +839,37 @@ components:
     summary: "S/R Vol settings"
     settingsOrder: "Pivot lookback bars / Max zones / Min strength / History bars per timeframe / Fib confirmation % / Merge distance %, as the chart's own Inputs dialog renders them"
     placement: "Inside the shared filter editor, after the condition's explanation and before Apply; the Min strength floor stays above in the parameters row"
+  scanner-vwap-editor:
+    inherits: scanner-extreme-editor
+    reference: "gallery/components/scanner-vwap-editor.html"
+    presets: "Price above VWAP, Price below VWAP, Price crosses up VWAP, Price crosses down VWAP, Price above Upper Band, Price below Lower Band, Price crosses up Upper Band, Price crosses down Lower Band"
+    presetHeader: "back arrow (Back to filter list) / title over the settings line / close"
+    presetRow: "scanner-filter-option, 49px: {typography.body-dense} title over a {typography.label-dense} {colors.text-muted} subtitle, 7px 8px padding at the editor's 1.43 leading, check centred on both lines; the row's minimum height is its content"
+    presetList: "widened 6px past the body padding on each side, max-height 320px, scrolls inside itself"
+    manualButton: "Manual setup is the footer's right-aligned button, not a list row: 14px sliders icon, gap 7px, {colors.surface-1} fill, 1px {colors.border-subtle} border, {colors.text-strong}, {typography.control.fontSize} at weight 400, 32px tall, 0 14px padding, {rounded.sm}"
+    panel: "max-height 560px; the header stays fixed and the body scrolls under it"
+    selectWeight: "{typography.body-dense}, weight 400"
+    presetParameters: "Timeframe only; each preset chooses its plot"
+    presetTitle: "filter name over a label-dense line stating the anchor and band width the presets carry"
+    order: "Plot + Timeframe (parameters row) / Condition / Target / Value in USD (Value target only) / plot explanation / VWAP settings / validation / Apply"
+    plots: "VWAP | Upper Band | Lower Band"
+    chip: "[VWAP] [anchor] [band and width] [timeframe] [condition] [target], for example VWAP Year upper ×2 1D below price; Percentage mode reads upper +1.5%; a percentage range reads by 0%–2%, the range format every average's chip uses"
+  scanner-vwap-settings:
+    inherits: scanner-trendline-settings
+    summary: "VWAP settings"
+    settingsOrder: "Anchor Period / Source / Bands Calculation Mode / Bands Multiplier, the chart dialog's order"
+    anchorOptions: "Session, Week, Month, Quarter, Year, Decade, Century, Earnings (stocks only); Dividends and Splits disabled under the optgroup label No dividend or split history"
+    source: "stated, not offered: (H + L + C)/3 in a borderless {colors.surface-0} field, full ink"
+    multiplier: "number, min 0, step 0.5, 22px mono"
+    captionWrap: "a wrapped caption keeps its row's controls on one baseline (fields align their control to the bottom)"
+    placement: "collapsed; after the plot explanation and before Apply"
+  scanner-vwap-settings-disabled:
+    opacity: 0.45
+    appliesTo: "Bands Calculation Mode and Bands Multiplier while Plot is VWAP; values kept; the visible note is referenced by aria-describedby"
+  scanner-vwap-settings-invalid:
+    border: "1px solid {colors.negative}"
+    message: "Bands Multiplier: enter 0 or more."
+    apply: disabled
   modal:
     backgroundColor: "color-mix(in srgb, {colors.surface-1} 97%, #000000)"
     border: "1px solid {colors.border-strong}"
@@ -2832,6 +2946,100 @@ keyboard, type-ahead and colour picker come along.
   the select's default option is then the way back. Making the user say "custom"
   before they are allowed to choose a colour is a toll on the common path.
 
+### Indicator settings: Inputs sections, info tip, style rows (`indicator-settings-section`, `indicator-settings-inputs-row`, `settings-info`, `settings-tooltip`, `indicator-style-row`)
+
+> Drawn in `gallery/components/dialogs.html#vwap-settings`, reviewed against
+> `design/qa/2026-09-26-vwap/` (`gallery-vwap-*.png`) with Playwright and Selenium, dark and light.
+
+The indicator settings dialog keeps its shell: 380px, title row, Inputs / Style / Visibility
+tabs, footer Defaults · Cancel · Ok. VWAP is the first indicator whose Inputs tab has
+sections, and it follows TradingView's sections, order and wording:
+
+- **VWAP Settings**: Hide VWAP on 1D or Above (checkbox), Anchor Period (Session, Week, Month,
+  Quarter, Year, Decade, Century, Earnings, Dividends, Splits), Source (Open, High, Low, Close,
+  (H + L)/2, (H + L + C)/3, (O + H + L + C)/4, (H + L + C + C)/4), Offset (whole number; negative shifts left, as in TradingView).
+- **Bands Settings**: Bands Calculation Mode (Standard Deviation, Percentage) with an info
+  button, then Bands Multiplier #1, #2 and #3, each a checkbox and a number (step 0.5, min 0) on
+  one row. Defaults: #1 on at 1, #2 off at 2, #3 off at 3.
+- **Calculation**: Timeframe (Chart, then the chart's own timeframes from 1 minute to 1 month)
+  with an info button, then Wait for timeframe closes (checkbox, on).
+
+**Sections.** `indicator-settings-section` is the Style tab's Output values / Input values
+section: 12px above, an 11px muted uppercase title. TradingView draws no hairline between
+sections, so VWAP's dialog draws none on either tab. Other indicators' Style sections keep the
+`{colors.border-subtle}` hairline and their spacing until they get the same review.
+
+**Vertical rhythm (VWAP).** Measured on `tv-02-inputs.png`, `tv-03-style.png` and
+`tv-10-style-all-bands.png` from title ink to control and checkbox centres, and matched within 1px.
+VWAP's section titles take the label-dense leading.
+
+- Inputs: the first section title sits 41.5px under the tab strip (18px inside the first section).
+  A title sits 41px above a checkbox row and 48.5px above a control row (12px under the title).
+  Control rows are 45px and repeat every 50px; checkbox rows are 29px. A section's last row sits
+  67px above the next title (12px above, 19px inside). The dialog is 850px tall, as TradingView's
+  is, and fits a 1008px window without scrolling.
+- Style: plot rows repeat every 50px. The last plot row sits 58px above OUTPUT VALUES (12px above,
+  12px inside), the title 40px above Precision (3px under the title), Precision 42px above Labels
+  on price scale, checkbox rows every 34px, and Values in status line 34px above INPUT VALUES (4px
+  above, 2px inside).
+
+**Rows.** `indicator-settings-inputs-row` is the existing Inputs row (42px, 45px in VWAP's
+dialog, label left, 100×35 well on `{colors.surface-0}` with a `{colors.border-subtle}` hairline,
+focus as an accent edge plus a 1px accent ring). VWAP's rows sit where TradingView's do (measured on `tv-02-inputs.png`): a
+label column up to 170px, a 6px gap, the 100px control and a 24px info cell, so every control starts
+176px from the content edge and an info glyph sits 10px after its control. A row without an info
+button leaves the cell empty. A long selected option ellipsizes inside the 100px well, as
+TradingView's does. A paired row is TradingView's inline run: checkbox, 16px, label, then the
+number the checkbox gates 167px from the content edge, 9px left of the select column (a label
+cell up to 161px). On a narrow phone the label columns give way first, so no row overflows the
+dialog. The number is disabled at 45% while the checkbox is off, keeps its value, and is
+described (`aria-describedby`) by a visually hidden note naming the checkbox; the rule in Settings
+rows applies unchanged. Options that do not apply stay in the list, disabled: Timeframe values
+below the chart's sit in a disabled `optgroup` whose label states the reason ("Below the chart's
+1D timeframe"), and values the chart's bars cannot build whole (8 hours from 12-hour bars, 1 month
+from weekly bars) sit in a second one ("Not built from whole 8H bars"), so the reason is visible
+where the options are. Other indicators' outputs are not
+offered as a Source.
+
+**Info button and tooltip.** `settings-info` is a 24px circular button holding TradingView's mark:
+a 16px filled circle in `{colors.text-muted}` with the glyph knocked out in `{colors.surface-1}`,
+"i" for Bands Calculation Mode and "?" for Timeframe. Hover and open fill the button with
+`{colors.surface-2}` and raise the circle to `{colors.text-strong}`; the glyph keeps the dialog's
+surface, so it reads in both themes. Keyboard focus draws the 2px `{colors.focus-ring}`. Its accessible name is
+"About <control label>". `settings-tooltip` is the elevation table's tooltip: `{colors.surface-1}`,
+`{colors.border-strong}` hairline, `{rounded.md}`, `{shadow-menu}`, 8px 10px, 240px wide at most,
+body-dense ink. It is a fixed layer placed 6px below the button with right edges aligned, flipping
+above when there is no room, so the dialog's scrolling body never clips it. It opens on hover and on
+keyboard focus, stays open while the pointer is over it, toggles on click or tap, and closes on
+Escape and blur. The text is explanation, never a disabled reason, and it is always in the DOM
+with `role="tooltip"`; both the button and the control it explains reference it with
+`aria-describedby`, so a screen reader hears it from the select itself. The Bands Calculation Mode
+text is TradingView's: "Determines the units used to calculate the distance of the bands. When
+'Percentage' is selected, a multiplier of 1 means 1%." The Timeframe text: "Calculates on this
+timeframe's bars and places each value on the chart bar where that bar closes."
+
+**Style rows.** `indicator-style-row` is the existing plot row, laid out as TradingView's
+(measured on `tv-03-style.png` and `tv-10-style-all-bands.png`; VWAP only, through the `--aligned`
+modifier; other indicators' Style tabs keep their current layout until they get the same review):
+18px checkbox and label, then every control in one column 144px from the content edge, right
+after the labels. The Precision select under Output values uses the same column. A line row's
+colour control is one 75×35 button: a 24px colour square, 8px, and a 30px line sample, both in the
+plot's colour. The sample is solid and 1px because that is the only line style and width the chart
+stores for VWAP. The 35px plot-style trigger follows 8px later. A fill row's control is a 35px
+square whose 24px checkerboard (6px cells) shows the fill colour at its stored opacity, so the 5%
+default reads as nearly clear, as TradingView's does. Both are the native colour input, laid over
+the control at opacity 0: a click opens the platform picker, keyboard focus draws the 2px
+`{colors.focus-ring}` on the control, hover fills it with `{colors.surface-2}`, a row switched off
+drops it to 45%, and the input keeps its accessible name ("VWAP color"). The Style tab lists the plots
+the Inputs produce: VWAP, Upper Band #1, Lower Band #1, the #2 and #3 pairs, then Bands Fill #1 to
+#3, and only for bands that are on. This is not a dependent row disappearing: the band's plot does
+not exist while its checkbox is off, and the checkbox lives on the Inputs tab. Default plot
+colours are series data, like every indicator's defaults, not chrome tokens: VWAP #2962FF, band #1
+#4CAF50, band #2 #808000, band #3 #089981, each fill its band colour at 5% opacity. The gallery
+carries them only as colour-input values, and the square, the line sample and the fill swatch take
+their colour inline from the stored value, never from a stylesheet. A fill keeps its 5% opacity
+when a new hue is picked. No new tokens.
+
 ### Hovered-line value probe (`probe-dot`, `probe-chip`)
 
 > Drawn in `gallery/components/line-probe.html`.
@@ -3055,6 +3263,59 @@ settings rather than the one-tap list. Unlike the trend-line panel, this one ope
 for a new filter however custom its geometry, and expanded only for a saved chip that carries one:
 the explanation above it is six lines long in this editor, and opening six inputs under that would
 push Apply out of the 560px panel on arrival.
+
+**The VWAP filter** (`scanner-vwap-editor`, `scanner-vwap-settings`) is drawn in
+`scanner-vwap-editor.html` and reviewed with Playwright and Selenium in both themes and at 390px
+(`design/qa/2026-09-26-vwap/gallery-scanner-vwap-*.png`). TradingView's screener has no anchor or
+band settings, so the parameters come from the chart's VWAP dialog and the editor is our shared
+comparable-indicator editor. The one-tap list offers, worded from the price's side: **Price above
+VWAP**, **Price below VWAP**, **Price crosses up VWAP**, **Price crosses down VWAP**, **Price above
+Upper Band**, **Price below Lower Band**, **Price crosses up Upper Band** and **Price crosses down
+Lower Band**. Each row carries a muted subtitle (Bullish bias, Bearish bias, Bullish crossover,
+Bearish crossover, Stretched above the band, Stretched below the band, Upside breakout, Downside
+breakdown), drawn as the app's condition rows are: 49px, a body-dense title over a label-dense
+subtitle. The list is at most 320px tall and scrolls inside itself. **Manual setup** is not a row: it is the footer's
+right-aligned button with the sliders icon, `{colors.surface-1}` with a `{colors.border-subtle}`
+hairline, at weight 400. The header has a back arrow to the filter list. Each preset chooses its own
+plot, so the parameters row above the list holds only Timeframe. A preset carries the VWAP settings
+the editor is holding (the chart's VWAP when there is one, TradingView's defaults otherwise), and
+the panel title's second line states them ("Session anchor · bands at 1 standard deviation").
+
+Manual setup adds **Plot** (VWAP, Upper Band, Lower Band) beside Timeframe in the parameters row,
+then the Condition and Target every average has (a new filter opens on "Above or equal" and a
+Value target, as every average's Manual setup does), a USD Value well for a Value target, and a line
+that explains the chosen plot in words ("Upper Band is VWAP plus 2 standard deviations, anchored at
+the first bar of each year."). **VWAP settings** is the trend-line disclosure: collapsed, a
+Defaults/Custom badge measured against what Reset defaults restores, two equal columns, a quiet
+Reset defaults, and no new tokens. It holds the chart dialog's order: **Anchor Period**, **Source**,
+**Bands Calculation Mode**, **Bands Multiplier**. Anchor Period offers Session, Week, Month,
+Quarter, Year, Decade, Century and Earnings (stocks only); Dividends and Splits stay in the list,
+disabled, under an `optgroup` labelled "No dividend or split history", and the note under the
+settings repeats the reason in full, because the scanner keeps no dividend or split history. On a
+venue without earnings, Earnings moves into a disabled group labelled "Stocks only". Source is
+stated, not offered: "(H + L + C)/3" in a borderless `{colors.surface-0}` field at full ink, the
+rule of `scanner-filter-parameter-fixed` applied inside the grid. Bands Multiplier is a 22px mono
+number, min 0; the stepper moves by 0.5 and any typed value of 0 or more is valid, as in
+TradingView. While Plot is VWAP, Bands Calculation Mode and Bands Multiplier drop to
+45%, keep their values, and are described by the visible note "Bands Calculation Mode and Bands
+Multiplier apply to the Upper Band and Lower Band plots." A caption that wraps to two lines (Bands
+Calculation Mode) keeps its row's controls on one line: grid fields align their control to the
+bottom. An invalid multiplier keeps what was typed, turns its field `{colors.negative}`, shows
+"Bands Multiplier: enter 0 or more." and disables Apply. Only an empty, non-numeric or negative
+value is invalid. Offset, Hide VWAP on 1D or
+Above and Wait for timeframe closes are left out: a snapshot has no plot shift, no chart and no
+forming bar. Every VWAP panel, the one-tap list included, stops at 560px: the header stays fixed
+and the body scrolls under it. Select values are body-dense at weight 400.
+
+The chip follows the comparable-indicator grammar, `[VWAP] [anchor] [band and width] [timeframe]
+[condition] [target]`, like `BB 20 upper 1D below price`: `VWAP Session 1D below price`,
+`VWAP Year upper ×2 1D below price` (two standard deviations), `VWAP Month upper +1.5% 1D below
+price` (Percentage mode; a lower band reads `−1.5%`). The anchor always shows, because a bare VWAP
+used to mean Session. The chip words the stored comparison, the VWAP plot against price, so
+**Price above VWAP** reads `VWAP Session 1D below price`, as every average's chip does. A
+percentage range uses the range format every average's chip uses: `by 0%–2%`. Summaries
+ellipsize; the full text is the summary button's title. At 390px the panel keeps its 340px, its 12px
+gutters and its 560px cap, the settings keep two columns, and the chip lane scrolls inside itself.
 
 **SNR multi-timeframe support and resistance** reuses this editor, its numeric parameter well,
 percentage condition field and applied chip. Its lookback defaults to 34 whole bars (1-500);

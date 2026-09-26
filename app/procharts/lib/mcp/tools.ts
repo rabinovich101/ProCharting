@@ -22,6 +22,7 @@ import {
   SCANNER_PIVOT_BARS_DEFAULT,
   SCANNER_SLOPE_OPERATORS,
   SCANNER_SORT_KEYS,
+  SCANNER_VWAP_ANCHORS,
   type ScannerAssetGroup,
   type ScannerFieldFilter,
   type ScannerQuery,
@@ -228,6 +229,8 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
               ? { trendAge: candidate.trendAge.slice(0, 80) }
               : {}),
             ...(allTimeframes ? { allTimeframes: true as const } : {}),
+            // Passed through as sent: `isScannerFieldFilter` refuses unknown keys and bad values.
+            ...(candidate.vwapOptions !== undefined ? { vwapOptions: candidate.vwapOptions } : {}),
           };
           return isScannerFieldFilter(normalized) ? [normalized] : [];
         })
@@ -1101,6 +1104,13 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       '"no more than 3% off the 52-week low" is {field: "percentAboveLow", operator: "lte", ' +
       'value: "3"}. A window is a calendar span, never a timeframe, and a symbol whose history ' +
       'does not reach back through it matches nothing rather than answering on a shorter one. ' +
+      "vwap is TradingView's VWAP on (H + L + C)/3. line picks the plot: vwap (default), upper or " +
+      "lower band. vwapOptions sets the chart dialog's Anchor Period (session by default, week, " +
+      'month, quarter, year, decade, century, or earnings for stocks with a known release date), ' +
+      'bandsMode (stdev or percent) and bandMultiplier (any number from 0; default 1). "Price above ' +
+      'the yearly upper band at 2 standard deviations" is {field: "vwap", operator: "lt", value: "", ' +
+      'target: "price", line: "upper", vwapOptions: {anchor: "year", bandsMode: "stdev", ' +
+      'bandMultiplier: 2}}. A vwap target is always the Session VWAP. ' +
       'Technical indicator filters support length/timeframe parameters, multi-line overlays ' +
       'also support line, and all are stock-only. ' +
       'Crypto scans are fast; stocks/indices scans fan out to slower public providers.',
@@ -1155,7 +1165,31 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
                 type: 'string',
                 enum: [...SCANNER_INDICATOR_LINE_VALUES],
                 description:
-                  'Source plot of a multi-line indicator: upper/basis/lower, upper/middle/lower, or conversion/base/lead1/lead2.',
+                  'Source plot of a multi-line indicator: upper/basis/lower, upper/middle/lower, conversion/base/lead1/lead2, or vwap/upper/lower for vwap.',
+              },
+              vwapOptions: {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                  anchor: {
+                    type: 'string',
+                    enum: [...SCANNER_VWAP_ANCHORS],
+                    description: 'Where the VWAP restarts. Defaults to session.',
+                  },
+                  bandsMode: {
+                    type: 'string',
+                    enum: ['stdev', 'percent'],
+                    description:
+                      'Band width unit: standard deviations of (H + L + C)/3, or percent of the VWAP. Defaults to stdev.',
+                  },
+                  bandMultiplier: {
+                    type: 'number',
+                    minimum: 0,
+                    description: 'Band width in that unit, any number from 0. Defaults to 1.',
+                  },
+                },
+                description:
+                  "For vwap only: the anchor and band settings of the chart's VWAP study. Omit for the Session VWAP.",
               },
               target: {
                 type: 'string',

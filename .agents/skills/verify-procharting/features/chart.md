@@ -22,6 +22,10 @@ must continue to describe the selected market as saved layouts and data arrive.
 - `chart-style-session-volume-profile`: paint one volume-by-price histogram per session in
   place of the price series, borrow an hourly source series when the pane is coarser than
   `1h`, and degrade to candles above `1D` without losing the selection.
+- `chart-vwap`: TradingView's VWAP study: anchor periods including Earnings, Dividends and
+  Splits from `/api/stocks/events`, source, offset, three bands, calculation timeframe, Hide on
+  1D or Above, persisted Style rows, and several VWAPs per chart. See [VWAP](#vwap).
+
 - `chart-market-breadth`: `INDEX:S5FI` and its 77 siblings (S&P 500/400/600/100, Nasdaq 100, Dow,
   Russell 1000/2000/3000 and all-US-stocks share above a 5-200 day SMA) are listed under Indices
   in Symbol search below real indices
@@ -94,6 +98,69 @@ Count ink inside the plot only. The volume histogram at the bottom of the same c
 last-price badge on the price axis both paint in the bullish-candle green, and the dashed
 visible-high reference line stays in every style — so "no candles are drawn" is a threshold
 two orders of magnitude below a painted series, never an exact zero.
+
+## VWAP
+
+`chart-vwap`: the built-in VWAP follows TradingView's `STD;VWAP`. The engine is
+`packages/scanner-core/src/vwap.ts`, shared with the scanner; the recording and TradingView
+frames are in `design/qa/2026-09-26-vwap/`.
+
+- **Run:**
+  - `rtk pnpm --dir app/procharts run test:vwap`: the TradingView oracle
+    (`tests/vwap-tradingview.test.mts` against `tests/fixtures/tradingview-vwap-nvda-1d.json`, all
+    seven columns compared with `===`) and the event-dates client
+    (`tests/chart-vwap-event-dates.test.mts`, mocked timers).
+  - `rtk pnpm --dir app/procharts run test:stock-events`: the `/api/stocks/events` loader and
+    route against recorded Yahoo and SEC fixtures, no network.
+  - `rtk pnpm --dir app/procharts run test:snr`: includes the VWAP canvas cases in
+    `tests/indicator-plot-styles.test.mts` (hidden bands, lines joined over gaps, no fill over
+    gaps).
+  - `rtk pnpm --dir app/procharts exec playwright test tests/e2e/chart-vwap-settings.spec.ts --trace on`.
+- **Drive:** `Indicators, N active` → search `VWAP` → the `menuitemcheckbox` whose name starts
+  `VWAP Anchored volume weighted`. Hover the legend row and click `Settings for VWAP`; the dialog
+  is the one with `Close VWAP settings`. The spec pins TradingView's ten Inputs rows, ten anchors,
+  eight sources (`(H + L + C + C)/4` last) and twelve Timeframe options, the section titles
+  `VWAP Settings`, `Bands Settings` and `Calculation`, and the Style rows (VWAP, each enabled
+  band's upper and lower line, then their fills).
+- **States to require:**
+  - Default legend title `VWAP Session` with three values; `VWAP Year` after choosing Year. A
+    Timeframe other than Chart that the chart's bars can build adds it to the title
+    (`VWAP · 1W`; unit case in `tests/indicators.test.mts`).
+  - On a 1D chart the Timeframe options below 1D are disabled under the optgroup
+    `Below the chart's 1D timeframe`; non-nesting ones sit under `Not built from whole … bars`.
+  - Info buttons (`About Bands Calculation Mode`, `About Timeframe`): the tooltip opens on focus,
+    Escape closes it without closing the dialog, a click pins it and a second click unpins it,
+    and it stays 6px from its button while the dialog body scrolls at 1280×600.
+  - Band #2 and #3 checkboxes enable their multipliers and add or remove their Style rows; a 0.3
+    multiplier is accepted; the settings survive a reload.
+  - Hide VWAP on 1D or Above blanks all three values on a 1D chart; Cancel restores them.
+  - Two VWAPs can be added.
+  - On `/?symbol=STOCK%3ANVDA` the Earnings anchor requests
+    `/api/stocks/events?symbol=STOCK%3ANVDA` once, and the value restarts on the mocked
+    earnings date. Offset 5 and -5 leave the no-crosshair legend on the latest computed value.
+  - A partial answer (`unavailable: ['earnings']`) or a 502 is asked again after 90 s
+    (`page.clock`), then anchors the VWAP; no third request follows.
+  - A crypto chart with an event anchor sends no events request and accumulates from the first
+    bar.
+  - Not in the spec: at a viewport tall enough for the Inputs tab (TradingView's frames are
+    1008px high) the dialog moves up and shows the whole tab without a scrollbar; only a shorter
+    viewport scrolls the body.
+- **Proof:** legend titles and values, the stored `settings` in the account layout
+  (`TEST_ACCOUNT_LAYOUT_STORAGE_KEY`), the recorded `/api/stocks/events` requests, and the spec's
+  CDP Runtime and Log error list staying empty.
+- **Theme and width:** check the dialog in dark and light; the gallery reference is
+  `design/gallery/components/dialogs.html#vwap-settings`.
+- **Gotchas:**
+  - The spec signs in with `signInAsTestUser`, because signed-out charts restrict account-only
+    timeframes and indicators. It mocks `/api/stocks`, `/api/stocks/events`, `/api/binance` and
+    the live transports, so it proves the client flow, not SEC or Yahoo coverage.
+  - Events are requested only for `stocks` panes with a visible VWAP on an event anchor. Index,
+    crypto, forex and expression panes never ask, and their event-anchored VWAP never resets.
+  - A live `/api/stocks/events` call reaches Yahoo and SEC EDGAR. Keep live probes to a few
+    symbols; the loader spaces SEC requests 150 ms apart and caches each list for an hour.
+  - The VWAP entry in the `signed-out-auth.spec.ts` settings audit runs after "adds every
+    built-in indicator", which was failing before it reached VWAP when this map was written.
+    Check that test's state before reading its result as VWAP evidence.
 
 ## Market breadth
 

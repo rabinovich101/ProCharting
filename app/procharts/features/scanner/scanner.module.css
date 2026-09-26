@@ -1853,3 +1853,44 @@
     width: min(360px, calc(100vw - 20px));
   }
 }
+
+/* scanner VWAP: `scanner-vwap-settings` in design/DESIGN.md, drawn in
+   design/gallery/components/scanner-vwap-editor.html. The disclosure itself is the trend-line
+   recipe above; these rules add only what the VWAP grid holds that the others do not. */
+.vwapGrid > .editorField {
+  /* A caption that wraps (Bands Calculation Mode) keeps its row's controls on one baseline. */
+  align-content: space-between;
+}
+.vwapGrid > .editorField > select {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vwapGrid input {
+  font-family: var(--font-mono);
+  min-width: 0;
+}
+/* Source is stated, not offered: the field keeps its caption and drops its border and control. */
+.vwapFixed {
+  background: var(--surface-0);
+  border-color: transparent;
+}
+.vwapFixed > strong {
+  color: var(--text-strong);
+  font-size: var(--type-body-dense-size);
+  font-weight: inherit;
+  line-height: 22px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Band settings while Plot is VWAP: they keep their values and drop to the disabled state. */
+.vwapDependentOff {
+  opacity: 0.45;
+}
+.vwapGrid > .editorField[data-invalid] {
+  border-color: var(--negative);
+}
+.vwapError {
+  color: var(--negative);
+}

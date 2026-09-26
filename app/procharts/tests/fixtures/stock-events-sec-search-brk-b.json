@@ -1,0 +1,179 @@
+{
+ "took": 5,
+ "timed_out": false,
+ "_shards": {
+  "total": 1,
+  "successful": 1,
+  "skipped": 0,
+  "failed": 0
+ },
+ "hits": {
+  "total": {
+   "value": 10,
+   "relation": "eq"
+  },
+  "max_score": 1173.927,
+  "hits": [
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "1067983",
+    "_score": 1173.927,
+    "_source": {
+     "entity": "BERKSHIRE HATHAWAY INC (BRK-B, BRK-A)",
+     "entity_words": "BERKSHIRE HATHAWAY INC (BRK-B, BRK-A)",
+     "tickers": "BRK-B, BRK-A",
+     "rank": 62771349
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "1109354",
+    "_score": 48.72793,
+    "_source": {
+     "entity": "BRUKER CORP (BRKR, BRKRP)",
+     "entity_words": "BRUKER CORP (BRKR, BRKRP)",
+     "tickers": "BRKR, BRKRP",
+     "rank": 37649289
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "2098707",
+    "_score": 46.522423,
+    "_source": {
+     "entity": "Burtech Acquisition Corp II (BRKH, BRKHW, BRKHU)",
+     "entity_words": "Burtech Acquisition Corp II (BRKH, BRKHW, BRKHU)",
+     "tickers": "BRKH, BRKHW, BRKHU",
+     "rank": 5887968
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "1019742",
+    "_score": 35.524437,
+    "_source": {
+     "entity": "BARKSDALE RESOURCES CORP. (BRKCF)",
+     "entity_words": "BARKSDALE RESOURCES CORP. (BRKCF)",
+     "tickers": "BRKCF",
+     "rank": 23575
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "1871770",
+    "_score": 35.059433,
+    "_source": {
+     "entity": "BRKR.IO, Inc.",
+     "entity_words": "BRKR.IO, Inc.",
+     "rank": 1027
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "1387495",
+    "_score": 33.998535,
+    "_source": {
+     "entity": "BRK Brands, Inc.",
+     "entity_words": "BRK Brands, Inc.",
+     "rank": 2542611
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "1799675",
+    "_score": 31.791012,
+    "_source": {
+     "entity": "Brkovich Davor",
+     "entity_words": "Brkovich Davor",
+     "rank": 24389
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "1456736",
+    "_score": 23.969917,
+    "_source": {
+     "entity": "Summer Street BRK Investors, LLC",
+     "entity_words": "Summer Street BRK Investors, LLC",
+     "rank": 18174
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "1482029",
+    "_score": 23.55598,
+    "_source": {
+     "entity": "Robert Brkich Construction Corp.",
+     "entity_words": "Robert Brkich Construction Corp.",
+     "rank": 293
+    }
+   },
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "2054037",
+    "_score": 22.395718,
+    "_source": {
+     "entity": "BRK International Holding Group Ltd",
+     "entity_words": "BRK International Holding Group Ltd",
+     "rank": 329039
+    }
+   }
+  ]
+ },
+ "query": {
+  "query": {
+   "bool": {
+    "should": [
+     {
+      "match": {
+       "entity": {
+        "query": "BRK-B",
+        "operator": "and"
+       }
+      }
+     },
+     {
+      "match": {
+       "tickers": {
+        "query": "BRK-B",
+        "operator": "and",
+        "boost": 100
+       }
+      }
+     },
+     {
+      "exists": {
+       "field": "tickers",
+       "boost": 10
+      }
+     }
+    ],
+    "must": [
+     {
+      "bool": {
+       "should": [
+        {
+         "match": {
+          "entity": {
+           "query": "BRK-B",
+           "operator": "and"
+          }
+         }
+        },
+        {
+         "match": {
+          "_id": {
+           "query": "BRK-B"
+          }
+         }
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "from": 0,
+  "size": 10
+ }
+}

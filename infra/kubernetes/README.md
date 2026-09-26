@@ -117,6 +117,12 @@ The app Secret may also carry only the server-side keys required by enabled feat
 never expose service-role, admin, or provider credentials through `NEXT_PUBLIC_*` keys. The two
 keys in the table remain the minimum deployment contract.
 
+`SEC_EDGAR_USER_AGENT` is optional and not a secret, but it belongs in the same app environment.
+It is the User-Agent `/api/stocks/events` sends to SEC EDGAR for the VWAP Earnings anchor, and
+defaults to `ProCharting/1.0`. Set it to `<App name> <contact email>` in production:
+`www.sec.gov` refuses requests without a contact, while `data.sec.gov` and `efts.sec.gov` accept
+the default.
+
 Bootstrap the namespace separately from application releases. This is the only layer that needs
 permission to create or update the cluster-scoped Namespace, and its restricted Pod Security
 labels are pinned to Kubernetes v1.29 so control-plane upgrades cannot silently change policy:

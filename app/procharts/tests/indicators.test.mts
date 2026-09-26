@@ -37,7 +37,9 @@ import {
   mcginleyDynamicValues,
   calculateVwapValues,
   getIndicatorColorLabel,
+  getIndicatorComputedValueIndex,
   getIndicatorLegendSuffix,
+  getIndicatorLegendTitle,
   getIndicatorSettingLabel,
   migrateActiveIndicatorSettings,
   migrateAutomaticTrendLineSettings,
@@ -45,8 +47,17 @@ import {
   AUTOMATIC_TREND_LINE_INPUT_LIMITS,
   AUTOMATIC_TREND_LINE_SETTINGS_VERSION,
   normalizeAutomaticTrendLineOptions,
+  VWAP_FILLS,
+  VWAP_PLOTS,
+  type ActiveIndicator,
   type Candle,
+  type IndicatorSettings,
 } from '../lib/indicators';
+import {
+  calculateAnchoredVwap,
+  calculateVwapBand,
+} from '../../../packages/scanner-core/src/vwap.ts';
+import { TIMEFRAME_OPTIONS } from '../features/chart/data/timeframe-options';
 import {
   VOLUME_SR_ZONE_DEFAULTS,
   VOLUME_SR_ZONE_TIERS,
@@ -2878,6 +2889,270 @@ assert(getIndicatorDefinition('bb-20').id === 'bb', 'legacy bb-20 → bb');
 assert(hasIndicatorDefinition('rsi'), 'current indicator id is registered');
 assert(hasIndicatorDefinition('rsi-14'), 'legacy indicator id is recognized');
 assert(!hasIndicatorDefinition('retired-indicator'), 'retired indicator id is not registered');
+
+// ---------- VWAP on the chart: seven fixed plots, fills, offset, hide, legend ----------
+
+console.log('VWAP chart series');
+{
+  const vwapDefinition = getIndicatorDefinition('vwap');
+  const createVwap = (settings: IndicatorSettings = {}): ActiveIndicator => ({
+    id: 'vwap-test',
+    definitionId: 'vwap',
+    visible: true,
+    settings: { ...vwapDefinition.defaults, ...settings },
+  });
+  const labels = [
+    'VWAP',
+    'Upper Band #1',
+    'Lower Band #1',
+    'Upper Band #2',
+    'Lower Band #2',
+    'Upper Band #3',
+    'Lower Band #3',
+  ];
+
+  assert(vwapDefinition.singleton !== true, 'VWAP is not a singleton: TradingView charts several');
+  assert(
+    vwapDefinition.defaults.vwapAnchor === 'session',
+    'VWAP defaults carry the engine defaults',
+  );
+  assert(vwapDefinition.defaults.color === '#2962FF', 'VWAP line defaults to #2962FF');
+
+  const defaults = computeIndicatorSeries(createVwap(), candles);
+  assert(
+    JSON.stringify(defaults.lines.map((line) => line.label)) === JSON.stringify(labels),
+    'VWAP emits its seven plots in TradingView order',
+  );
+  assert(
+    JSON.stringify(VWAP_PLOTS.map((plot) => plot.label)) === JSON.stringify(labels),
+    'the plot table and the computed lines agree',
+  );
+  assert(
+    JSON.stringify(defaults.lines.map((line) => line.hidden)) ===
+      JSON.stringify([false, false, false, true, true, true, true]),
+    'only band #1 is shown by default; bands #2 and #3 keep their indexes, hidden',
+  );
+  assert(
+    JSON.stringify(defaults.lines.map((line) => line.color)) ===
+      JSON.stringify(['#2962FF', '#4CAF50', '#4CAF50', '#808000', '#808000', '#089981', '#089981']),
+    'plot colours are TradingView defaults',
+  );
+  assert(
+    JSON.stringify(defaults.fills) ===
+      JSON.stringify([{ upper: 1, lower: 2, color: 'rgba(76, 175, 80, 0.05)' }]),
+    'only the enabled band gets a fill, at 5% of its colour',
+  );
+  // Without a context (no time zone) the VWAP line is the UTC session VWAP.
+  assertSeriesEqual(
+    defaults.lines[0].values,
+    calculateVwapValues(candles, 'hlc3'),
+    'VWAP line, no context',
+  );
+
+  const reference = calculateAnchoredVwap(candles, {
+    anchor: 'week',
+    source: 'hlcc4',
+    timeZone: 'America/New_York',
+  });
+  const allBands = computeIndicatorSeries(
+    createVwap({
+      vwapAnchor: 'week',
+      source: 'hlcc4',
+      vwapBandsMode: 'percent',
+      isVwapBand2Enabled: true,
+      isVwapBand3Enabled: true,
+      vwapBand3Multiplier: 0.3,
+    }),
+    candles,
+    { timeframe: '1h', timeZone: 'America/New_York' },
+  );
+  assert(
+    allBands.lines.every((line) => !line.hidden),
+    'all bands on: every plot is shown',
+  );
+  assert(
+    JSON.stringify(allBands.fills?.map((fill) => [fill.upper, fill.lower])) ===
+      JSON.stringify(VWAP_FILLS.map((fill) => [fill.upper, fill.lower])),
+    'three fills, each between its band pair',
+  );
+  assertSeriesEqual(
+    allBands.lines[0].values,
+    reference.vwap,
+    'VWAP line follows anchor, source and zone',
+  );
+  const thirdBand = calculateVwapBand(reference, 'percent', 0.3);
+  assertSeriesEqual(allBands.lines[5].values, thirdBand.upper, 'Upper Band #3 at a 0.3 multiplier');
+  assertSeriesEqual(allBands.lines[6].values, thirdBand.lower, 'Lower Band #3 at a 0.3 multiplier');
+
+  // New York sessions cut at 04:00 or 05:00 UTC, so a Session VWAP in the exchange's zone differs
+  // from the UTC one; the zone comes through the context.
+  const newYorkSession = computeIndicatorSeries(createVwap(), candles, {
+    timeframe: '1h',
+    timeZone: 'America/New_York',
+  });
+  assert(
+    newYorkSession.lines[0].values.some(
+      (value, index) => value !== defaults.lines[0].values[index],
+    ),
+    'the exchange time zone moves the session boundary',
+  );
+
+  const styled = computeIndicatorSeries(
+    createVwap({
+      lineVisibility: { upperBand1: false, bandsFill1: false },
+      lineStyles: { vwap: 'line-breaks' },
+      linePriceLines: { vwap: true },
+      plotColors: { lowerBand1: '#123456' },
+      color: '#abcdef',
+    }),
+    candles,
+  );
+  assert(styled.lines[1].hidden === true, 'an unchecked Style row hides its plot');
+  assert(styled.lines[2].hidden === false, 'the other band line stays');
+  assert(styled.fills === undefined, 'an unchecked fill row removes the fill');
+  assert(styled.lines[0].style === 'line-breaks', 'a plot style applies to its plot');
+  assert(styled.lines[0].connectNulls === false, 'Line with breaks leaves gaps');
+  assert(styled.lines[1].connectNulls === true, 'Line joins across empty bars, as Pine style_line');
+  assert(styled.lines[0].priceLine === true, 'the price line applies to its plot');
+  assert(styled.lines[0].color === '#abcdef', 'the VWAP line keeps the color slot');
+  assert(styled.lines[2].color === '#123456', 'a band colour comes from plotColors');
+
+  const shifted = computeIndicatorSeries(createVwap({ plotOffset: 5 }), candles);
+  assert(
+    shifted.lines.every((line) => line.values.length === candles.length + 5),
+    'a positive Offset extends every plot 5 bars into the future',
+  );
+  assert(
+    shifted.lines[0].values[candles.length + 4] === defaults.lines[0].values[candles.length - 1],
+    'the last value moves 5 bars right',
+  );
+  const shiftedLeft = computeIndicatorSeries(createVwap({ plotOffset: -2 }), candles);
+  assert(
+    shiftedLeft.lines[0].values[0] === defaults.lines[0].values[2] &&
+      shiftedLeft.lines[0].values[candles.length - 1] === null,
+    'a negative Offset shifts left and empties the last bars',
+  );
+  // The legend with no crosshair and alerts read the latest computed value, wherever Offset drew it.
+  const lastCandleIndex = candles.length - 1;
+  const latestVwap = defaults.lines[0].values[lastCandleIndex];
+  assert(
+    getIndicatorComputedValueIndex(defaults, lastCandleIndex) === lastCandleIndex,
+    'without Offset the latest value sits on the last candle',
+  );
+  assert(
+    shifted.lines.every(
+      (line, lineIndex) =>
+        line.values[getIndicatorComputedValueIndex(shifted, lastCandleIndex)] ===
+        defaults.lines[lineIndex].values[lastCandleIndex],
+    ) && shifted.lines[0].values[lastCandleIndex] !== latestVwap,
+    'Offset 5: the latest computed value is read 5 bars past the last candle, not bar N-5',
+  );
+  assert(
+    shiftedLeft.lines[0].values[getIndicatorComputedValueIndex(shiftedLeft, lastCandleIndex)] ===
+      latestVwap,
+    'Offset -2: the latest computed value is read 2 bars before the last candle',
+  );
+
+  const hidden = computeIndicatorSeries(createVwap({ isHiddenOnDailyPlus: true }), candles, {
+    timeframe: '1d',
+  });
+  assert(hidden.noData !== true, 'Hide on 1D is not "No data"');
+  assert(
+    hidden.lines.every((line) => line.values.every((value) => value === null)),
+    'Hide on 1D empties every plot',
+  );
+  assert(
+    hidden.lines.filter((line) => !line.hidden).length === 3,
+    'Hide on 1D keeps VWAP and band #1 in the legend, blank',
+  );
+  const notHiddenIntraday = computeIndicatorSeries(
+    createVwap({ isHiddenOnDailyPlus: true }),
+    candles,
+    {
+      timeframe: '1h',
+    },
+  );
+  assert(
+    notHiddenIntraday.lines[0].values.some((value) => value !== null),
+    'Hide on 1D leaves 1h alone',
+  );
+
+  // Earnings reset the average on the event's bar; without dates it never resets.
+  const eventDate = new Date(candles[300].time).toISOString().slice(0, 10);
+  const firstBarOfEventDay = candles.findIndex(
+    (candle) => new Date(candle.time).toISOString().slice(0, 10) === eventDate,
+  );
+  const earnings = computeIndicatorSeries(createVwap({ vwapAnchor: 'earnings' }), candles, {
+    timeframe: '1h',
+    vwapEventDates: { earnings: [eventDate] },
+  });
+  const unanchored = computeIndicatorSeries(createVwap({ vwapAnchor: 'earnings' }), candles, {
+    timeframe: '1h',
+  });
+  const eventBar = candles[firstBarOfEventDay];
+  const eventBarPrice = (eventBar.high + eventBar.low + eventBar.close) / 3;
+  assert(
+    close(earnings.lines[0].values[firstBarOfEventDay], eventBarPrice),
+    'an earnings date restarts the VWAP on its first bar',
+  );
+  assert(
+    unanchored.lines[0].values[firstBarOfEventDay] !== earnings.lines[0].values[firstBarOfEventDay],
+    'without event dates the VWAP keeps accumulating',
+  );
+
+  // The status line reads "VWAP <anchor>"; the default stays "VWAP Session", which chart alert
+  // source ids are built from.
+  assert(
+    getIndicatorLegendSuffix(vwapDefinition, {}) === 'Session',
+    'legend input: Session by default',
+  );
+  assert(
+    getIndicatorLegendSuffix(vwapDefinition, { vwapAnchor: 'year' }) === 'Year',
+    'legend input: the Anchor Period',
+  );
+
+  // A Timeframe other than Chart joins the title as the chart toolbar labels it: "VWAP · 1W".
+  const formatToolbarLabel = (timeframe: string) =>
+    TIMEFRAME_OPTIONS.find((option) => option.value === timeframe)?.label ?? timeframe;
+  const vwapTitle = (settings: IndicatorSettings) =>
+    getIndicatorLegendTitle(vwapDefinition, settings, formatToolbarLabel);
+  assert(vwapTitle({}) === 'VWAP', 'legend title: VWAP by default');
+  assert(
+    vwapTitle({ calculationTimeframe: 'chart', vwapAnchor: 'year' }) === 'VWAP',
+    'legend title: Timeframe Chart keeps the bare title',
+  );
+  assert(vwapTitle({ calculationTimeframe: '1w' }) === 'VWAP · 1W', 'legend title: VWAP · 1W');
+  assert(vwapTitle({ calculationTimeframe: '4h' }) === 'VWAP · 4H', 'legend title: VWAP · 4H');
+  assert(vwapTitle({ calculationTimeframe: '1M' }) === 'VWAP · 1M', 'legend title: VWAP · 1M');
+  assert(
+    vwapTitle({ calculationTimeframe: '3D' }) === 'VWAP',
+    'legend title: an unknown timeframe reads as Chart, as the calculation does',
+  );
+  const vwapTitleOnChart = (settings: IndicatorSettings, chartTimeframe: string) =>
+    getIndicatorLegendTitle(vwapDefinition, settings, formatToolbarLabel, chartTimeframe);
+  assert(
+    vwapTitleOnChart({ calculationTimeframe: '1w' }, '1d') === 'VWAP · 1W',
+    'legend title: a timeframe the chart builds is named',
+  );
+  assert(
+    vwapTitleOnChart({ calculationTimeframe: '1d' }, '1d') === 'VWAP · 1D',
+    "legend title: the chart's own timeframe is named, it gives the same bars",
+  );
+  assert(
+    vwapTitleOnChart({ calculationTimeframe: '1M' }, '1w') === 'VWAP',
+    'legend title: a timeframe the chart cannot build is not named, the values use chart bars',
+  );
+  assert(
+    vwapTitleOnChart({ calculationTimeframe: '1d' }, '1w') === 'VWAP',
+    "legend title: a timeframe below the chart's is not named",
+  );
+  const rsiDefinition = getIndicatorDefinition('rsi');
+  assert(
+    getIndicatorLegendTitle(rsiDefinition, { calculationTimeframe: '1w' }, formatToolbarLabel) ===
+      rsiDefinition.shortName,
+    'legend title: other studies keep their short name',
+  );
+}
 
 const technicalCount = INDICATOR_DEFINITIONS.filter((d) => d.category !== 'Fundamental').length;
 const fundamentalCount = INDICATOR_DEFINITIONS.filter((d) => d.category === 'Fundamental').length;

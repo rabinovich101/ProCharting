@@ -37,12 +37,13 @@ interface IndicatorLegendProps {
   chartSettings: ChartSettingsState;
   palette: Palette;
   /**
-   * Structural on purpose: the legend reads `symbol` off the pane, so it never has to name
-   * `ChartPaneState`, which still lives in `chart-workspace.tsx`.
+   * Structural on purpose: the legend reads `symbol` and `timeframe` off the pane, so it never
+   * has to name `ChartPaneState`, which still lives in `chart-workspace.tsx`.
    */
   getPaneLegendSnapshot: (paneIndex: number) => {
-    pane: { symbol: string } | undefined;
+    pane: { symbol: string; timeframe: string } | undefined;
     legendIndex: number;
+    isHoveringBar: boolean;
     legendCandle: Candle | null;
   };
   paneIndicatorSeries: Array<Record<string, IndicatorComputedSeries>>;
@@ -52,13 +53,15 @@ interface IndicatorLegendProps {
   getValidMaximizedPaneRowId: (paneIndex: number) => string | null;
   getIndicatorLegendParts: (
     indicator: ActiveIndicator,
-    symbol: string
+    symbol: string,
+    chartTimeframe?: string,
   ) => { title: string; inputs: string };
   getIndicatorLegendValues: (args: {
     indicator: ActiveIndicator;
     definition: IndicatorDefinition;
     computed: IndicatorComputedSeries | undefined;
     legendIndex: number;
+    isHoveringBar: boolean;
     legendCandle: Candle | null;
     defaultColor: string;
     positiveColor: string;
@@ -262,7 +265,7 @@ export function IndicatorLegend({
   // The row the open menu hangs off. A state-backed callback ref rather than `useRef`
   // because the menu is portalled away and has to re-position once the row is mounted.
   const [moreAnchorRow, setMoreAnchorRow] = useState<HTMLDivElement | null>(null);
-  const { pane, legendIndex, legendCandle } = getPaneLegendSnapshot(paneIndex);
+  const { pane, legendIndex, isHoveringBar, legendCandle } = getPaneLegendSnapshot(paneIndex);
   const activeIndicatorSeries = paneIndicatorSeries[paneIndex] ?? {};
   const paneIndicators = getIndicatorsForPane(paneIndex);
 
@@ -317,6 +320,7 @@ export function IndicatorLegend({
       definition,
       computed,
       legendIndex,
+      isHoveringBar,
       legendCandle,
       defaultColor: palette.text,
       positiveColor: palette.green,
@@ -325,7 +329,7 @@ export function IndicatorLegend({
     const visualGroupIndex = visualGroupIds.indexOf(indicator.id);
     const canMoveUp = visualGroupIndex > 0;
     const canMoveDown = visualGroupIndex >= 0 && visualGroupIndex < visualGroupIds.length - 1;
-    const legendParts = getIndicatorLegendParts(indicator, pane.symbol);
+    const legendParts = getIndicatorLegendParts(indicator, pane.symbol, pane.timeframe);
     const showLegendTitle =
       chartSettings.showIndicatorLegendTitles ||
       (chartSettings.showIndicatorLegendInputs && legendParts.inputs !== '');

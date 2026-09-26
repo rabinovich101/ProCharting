@@ -153,6 +153,295 @@
     <p class="spec-note">Reuse the existing Inputs rows and note. 0–1500 bars; saved values survive reload and Defaults restores both to 0.</p>
   </section>
 
+
+  <section class="spec-section" id="vwap-settings">
+    <h2>VWAP — Inputs in TradingView's sections and order</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item">
+      <div class="pc-modal pc-indicator-settings" role="dialog" aria-labelledby="vwap-title" data-vwap-dialog>
+        <div class="pc-modal-header"><h3 id="vwap-title">VWAP</h3><button class="pc-icon-btn" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <div class="pc-indicator-settings-tabs" role="tablist" aria-label="VWAP settings"><button type="button" role="tab" aria-selected="true" data-tab="inputs">Inputs</button><button type="button" role="tab" aria-selected="false" data-tab="style">Style</button><button type="button" role="tab" aria-selected="false" data-tab="visibility">Visibility</button></div>
+        <div class="pc-indicator-settings-body" role="tabpanel" data-panel="inputs">
+          <div class="pc-indicator-settings-section">
+            <span class="pc-indicator-settings-section-title">VWAP Settings</span>
+            <label class="pc-indicator-settings-check"><input type="checkbox" /><span>Hide VWAP on 1D or Above</span></label>
+            <div class="pc-indicator-settings-row has-info-column"><label for="vwap-anchor">Anchor Period</label><select id="vwap-anchor"><option>Session</option><option>Week</option><option>Month</option><option>Quarter</option><option selected>Year</option><option>Decade</option><option>Century</option><option>Earnings</option><option>Dividends</option><option>Splits</option></select></div>
+            <div class="pc-indicator-settings-row has-info-column"><label for="vwap-source">Source</label><select id="vwap-source"><option>Open</option><option>High</option><option>Low</option><option>Close</option><option>(H + L)/2</option><option selected>(H + L + C)/3</option><option>(O + H + L + C)/4</option><option>(H + L + C + C)/4</option></select></div>
+            <div class="pc-indicator-settings-row has-info-column"><label for="vwap-offset">Offset</label><input id="vwap-offset" type="number" min="0" step="1" value="0" /></div>
+          </div>
+          <div class="pc-indicator-settings-section">
+            <span class="pc-indicator-settings-section-title">Bands Settings</span>
+            <div class="pc-indicator-settings-row has-info-column"><label for="vwap-mode">Bands Calculation Mode</label><select id="vwap-mode" aria-describedby="vwap-mode-tip"><option selected>Standard Deviation</option><option>Percentage</option></select><span class="pc-info-tip" data-info-tip><button class="pc-info-button" type="button" aria-label="About Bands Calculation Mode" aria-describedby="vwap-mode-tip"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="currentColor"/><path class="pc-info-glyph" d="M8 7.2v4.3" stroke-width="1.6" stroke-linecap="round"/><circle class="pc-info-glyph-dot" cx="8" cy="4.7" r="1"/></svg></button><span class="pc-info-tooltip" role="tooltip" id="vwap-mode-tip" hidden>Determines the units used to calculate the distance of the bands. When 'Percentage' is selected, a multiplier of 1 means 1%.</span></span></div>
+            <div class="pc-indicator-settings-row has-info-column is-paired" data-band-row="1"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Bands Multiplier #1</span></label><input type="number" aria-label="Bands Multiplier #1 value" min="0" step="0.5" value="1" /><span class="pc-sr-only" id="vwap-band-1-note">Turn on Bands Multiplier #1 to edit this value.</span></div><div class="pc-indicator-settings-row has-info-column is-paired" data-band-row="2"><label class="pc-indicator-settings-check"><input type="checkbox" /><span>Bands Multiplier #2</span></label><input type="number" aria-label="Bands Multiplier #2 value" min="0" step="0.5" value="2" disabled aria-describedby="vwap-band-2-note" /><span class="pc-sr-only" id="vwap-band-2-note">Turn on Bands Multiplier #2 to edit this value.</span></div><div class="pc-indicator-settings-row has-info-column is-paired" data-band-row="3"><label class="pc-indicator-settings-check"><input type="checkbox" /><span>Bands Multiplier #3</span></label><input type="number" aria-label="Bands Multiplier #3 value" min="0" step="0.5" value="3" disabled aria-describedby="vwap-band-3-note" /><span class="pc-sr-only" id="vwap-band-3-note">Turn on Bands Multiplier #3 to edit this value.</span></div>
+          </div>
+          <div class="pc-indicator-settings-section">
+            <span class="pc-indicator-settings-section-title">Calculation</span>
+            <div class="pc-indicator-settings-row has-info-column"><label for="vwap-timeframe">Timeframe</label><select id="vwap-timeframe" aria-describedby="vwap-timeframe-tip"><option selected>Chart</option><optgroup label="Below the chart's 1D timeframe" disabled><option disabled>1 minute</option><option disabled>5 minutes</option><option disabled>15 minutes</option><option disabled>30 minutes</option><option disabled>1 hour</option><option disabled>4 hours</option><option disabled>8 hours</option><option disabled>12 hours</option></optgroup><option>1 day</option><option>1 week</option><option>1 month</option></select><span class="pc-info-tip" data-info-tip><button class="pc-info-button" type="button" aria-label="About Timeframe" aria-describedby="vwap-timeframe-tip"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="currentColor"/><path class="pc-info-glyph" d="M6 6.2a2 2 0 1 1 2.8 1.8c-.5.25-.8.6-.8 1.2v.4" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle class="pc-info-glyph-dot" cx="8" cy="11.7" r="1"/></svg></button><span class="pc-info-tooltip" role="tooltip" id="vwap-timeframe-tip" hidden>Calculates on this timeframe's bars and places each value on the chart bar where that bar closes.</span></span></div>
+            <label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Wait for timeframe closes</span></label>
+          </div>
+        </div>
+        <div class="pc-indicator-settings-body" role="tabpanel" data-panel="style" hidden>
+          <div class="pc-indicator-style-rows">
+            <div class="pc-indicator-style-row"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>VWAP</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#2962ff" aria-label="VWAP color" /></span><button class="pc-plot-style-trigger" type="button" aria-label="VWAP plot style" aria-haspopup="menu"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg></button></div></div>
+            <div class="pc-indicator-style-row" data-style-band="1"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Upper Band #1</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#4caf50" aria-label="Upper Band #1 color" /></span><button class="pc-plot-style-trigger" type="button" aria-label="Upper Band #1 plot style" aria-haspopup="menu"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg></button></div></div>
+            <div class="pc-indicator-style-row" data-style-band="1"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Lower Band #1</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#4caf50" aria-label="Lower Band #1 color" /></span><button class="pc-plot-style-trigger" type="button" aria-label="Lower Band #1 plot style" aria-haspopup="menu"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg></button></div></div>
+            <div class="pc-indicator-style-row" data-style-band="2"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Upper Band #2</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#808000" aria-label="Upper Band #2 color" /></span><button class="pc-plot-style-trigger" type="button" aria-label="Upper Band #2 plot style" aria-haspopup="menu"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg></button></div></div>
+            <div class="pc-indicator-style-row" data-style-band="2"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Lower Band #2</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#808000" aria-label="Lower Band #2 color" /></span><button class="pc-plot-style-trigger" type="button" aria-label="Lower Band #2 plot style" aria-haspopup="menu"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg></button></div></div>
+            <div class="pc-indicator-style-row" data-style-band="3"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Upper Band #3</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#089981" aria-label="Upper Band #3 color" /></span><button class="pc-plot-style-trigger" type="button" aria-label="Upper Band #3 plot style" aria-haspopup="menu"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg></button></div></div>
+            <div class="pc-indicator-style-row" data-style-band="3"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Lower Band #3</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#089981" aria-label="Lower Band #3 color" /></span><button class="pc-plot-style-trigger" type="button" aria-label="Lower Band #3 plot style" aria-haspopup="menu"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg></button></div></div>
+            <div class="pc-indicator-style-row" data-style-band="1"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Bands Fill #1</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-fill-swatch"><span class="pc-style-fill-swatch-checker" aria-hidden="true"><span class="pc-style-fill-swatch-color"></span></span><input type="color" value="#4caf50" data-fill-alpha="0.05" aria-label="Bands Fill #1 color" /></span></div></div>
+            <div class="pc-indicator-style-row" data-style-band="2"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Bands Fill #2</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-fill-swatch"><span class="pc-style-fill-swatch-checker" aria-hidden="true"><span class="pc-style-fill-swatch-color"></span></span><input type="color" value="#808000" data-fill-alpha="0.05" aria-label="Bands Fill #2 color" /></span></div></div>
+            <div class="pc-indicator-style-row" data-style-band="3"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Bands Fill #3</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-fill-swatch"><span class="pc-style-fill-swatch-checker" aria-hidden="true"><span class="pc-style-fill-swatch-color"></span></span><input type="color" value="#089981" data-fill-alpha="0.05" aria-label="Bands Fill #3 color" /></span></div></div>
+          </div>
+          <div class="pc-indicator-settings-section">
+            <span class="pc-indicator-settings-section-title">Output values</span>
+            <div class="pc-indicator-settings-row"><span>Precision</span><select aria-label="Precision"><option selected>Default</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
+            <label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Labels on price scale</span></label>
+            <label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Values in status line</span></label>
+          </div>
+          <div class="pc-indicator-settings-section is-compact">
+            <span class="pc-indicator-settings-section-title">Input values</span>
+            <label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Inputs in status line</span></label>
+          </div>
+        </div>
+        <div class="pc-modal-footer pc-indicator-settings-footer">
+          <button class="pc-btn-ghost" type="button" aria-haspopup="menu">Defaults <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <div><button class="pc-btn-ghost" type="button">Cancel</button><button class="pc-btn-primary" type="button">Ok</button></div>
+        </div>
+      </div>
+        <span class="spec-tag">interactive &middot; Anchor Period set to Year as in the reference frame (default Session)</span>
+      </div>
+    </div>
+    <p class="spec-note">Three sections in TradingView's order: <b>VWAP Settings</b> (Hide VWAP on 1D or
+      Above, Anchor Period, Source, Offset), <b>Bands Settings</b> (Bands Calculation Mode, three
+      Bands Multiplier rows), <b>Calculation</b> (Timeframe, Wait for timeframe closes). Section
+      titles reuse the Style tab's <code>indicator-settings-section</code> without its hairline, as
+      TradingView draws none. The vertical rhythm is TradingView's, measured on tv-02 from title
+      ink to control and checkbox centres: the first title sits 41.5px under the tab strip; a title
+      sits 41px above a checkbox row and 48.5px above a control row (12px under the title, which
+      takes the label-dense leading); control rows are 45px and repeat every 50px, checkbox rows are
+      29px; a section's last row sits 67px above the next title (12px above, 19px inside). Every row
+      is a three-column grid (a label column up to 170px, 6px gap, 100px control, 24px info cell),
+      so every control starts 176px from the content edge and an info glyph sits 10px after its control,
+      where TradingView puts them; the info cell is empty unless the row carries an info button. A
+      band row is TradingView's inline run: checkbox, 16px, label, then the multiplier 9px left of
+      the select column (a label cell up to 161px). On a narrow phone the label column gives way
+      first, so no row overflows the dialog. While the checkbox is off the multiplier is disabled
+      at 45%, keeps its value, and is described by a visually hidden note naming the checkbox. Source lists the eight price sources with
+      TradingView's labels; other indicators' outputs are not offered. Offset is a whole number; a
+      negative value shifts the plots left, as in TradingView. The multiplier steppers move by 0.5
+      and any value of 0 or more is valid. Timeframe offers Chart and the chart's own timeframes;
+      those below the chart's, and those the chart's bars cannot build whole, are disabled inside
+      native <code>optgroup</code>s whose labels state why.</p>
+
+    <h2>States</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item">
+        <div class="pc-modal pc-indicator-settings"><div class="pc-indicator-settings-body"><div class="pc-indicator-settings-row has-info-column"><label for="state-rest-mode">Bands Calculation Mode</label><select id="state-rest-mode" aria-describedby="state-rest-mode-tip"><option selected>Standard Deviation</option><option>Percentage</option></select><span class="pc-info-tip" data-info-tip><button class="pc-info-button" type="button" aria-label="About Bands Calculation Mode" aria-describedby="state-rest-mode-tip"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="currentColor"/><path class="pc-info-glyph" d="M8 7.2v4.3" stroke-width="1.6" stroke-linecap="round"/><circle class="pc-info-glyph-dot" cx="8" cy="4.7" r="1"/></svg></button><span class="pc-info-tooltip" role="tooltip" id="state-rest-mode-tip" hidden>Determines the units used to calculate the distance of the bands. When 'Percentage' is selected, a multiplier of 1 means 1%.</span></span></div></div></div>
+        <span class="spec-tag">rest</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-modal pc-indicator-settings"><div class="pc-indicator-settings-body"><div class="pc-indicator-settings-row has-info-column"><label for="state-hover-mode">Bands Calculation Mode</label><select id="state-hover-mode" aria-describedby="state-hover-mode-tip"><option selected>Standard Deviation</option><option>Percentage</option></select><span class="pc-info-tip" data-info-tip data-static="true"><button class="pc-info-button is-hover" type="button" aria-label="About Bands Calculation Mode" aria-describedby="state-hover-mode-tip"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="currentColor"/><path class="pc-info-glyph" d="M8 7.2v4.3" stroke-width="1.6" stroke-linecap="round"/><circle class="pc-info-glyph-dot" cx="8" cy="4.7" r="1"/></svg></button><span class="pc-info-tooltip" role="tooltip" id="state-hover-mode-tip" hidden>Determines the units used to calculate the distance of the bands. When 'Percentage' is selected, a multiplier of 1 means 1%.</span></span></div></div></div>
+        <span class="spec-tag">hover &middot; info button on surface-2</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-modal pc-indicator-settings"><div class="pc-indicator-settings-body"><div class="pc-indicator-settings-row has-info-column"><label for="state-focus-mode">Bands Calculation Mode</label><select id="state-focus-mode" aria-describedby="state-focus-mode-tip"><option selected>Standard Deviation</option><option>Percentage</option></select><span class="pc-info-tip" data-info-tip data-static="true"><button class="pc-info-button is-focus" type="button" aria-label="About Bands Calculation Mode" aria-describedby="state-focus-mode-tip"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="currentColor"/><path class="pc-info-glyph" d="M8 7.2v4.3" stroke-width="1.6" stroke-linecap="round"/><circle class="pc-info-glyph-dot" cx="8" cy="4.7" r="1"/></svg></button><span class="pc-info-tooltip" role="tooltip" id="state-focus-mode-tip" hidden>Determines the units used to calculate the distance of the bands. When 'Percentage' is selected, a multiplier of 1 means 1%.</span></span></div></div></div>
+        <span class="spec-tag">keyboard focus &middot; 2px focus-ring</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-modal pc-indicator-settings"><div class="pc-indicator-settings-body"><div class="pc-indicator-settings-row has-info-column"><label for="state-anchor-focus">Anchor Period</label><select id="state-anchor-focus" class="is-focus"><option selected>Session</option><option>Week</option><option>Month</option><option>Quarter</option><option>Year</option><option>Decade</option><option>Century</option><option>Earnings</option><option>Dividends</option><option>Splits</option></select></div><div class="pc-indicator-settings-row has-info-column is-paired" data-band-row="1"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Bands Multiplier #1</span></label><input type="number" class="is-focus" aria-label="Bands Multiplier #1 value" min="0" step="0.5" value="1" /><span class="pc-sr-only" id="state-band-band-1-note">Turn on Bands Multiplier #1 to edit this value.</span></div></div></div>
+        <span class="spec-tag">keyboard focus &middot; well: accent edge + 1px accent ring</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-modal pc-indicator-settings"><div class="pc-indicator-settings-body"><div class="pc-indicator-settings-row has-info-column is-paired" data-band-row="2"><label class="pc-indicator-settings-check"><input type="checkbox" /><span>Bands Multiplier #2</span></label><input type="number" aria-label="Bands Multiplier #2 value" min="0" step="0.5" value="2" disabled aria-describedby="state-off-band-2-note" /><span class="pc-sr-only" id="state-off-band-2-note">Turn on Bands Multiplier #2 to edit this value.</span></div><div class="pc-indicator-settings-row has-info-column is-paired" data-band-row="3"><label class="pc-indicator-settings-check"><input type="checkbox" /><span>Bands Multiplier #3</span></label><input type="number" aria-label="Bands Multiplier #3 value" min="0" step="0.5" value="3" disabled aria-describedby="state-off-band-3-note" /><span class="pc-sr-only" id="state-off-band-3-note">Turn on Bands Multiplier #3 to edit this value.</span></div></div></div>
+        <span class="spec-tag">disabled multiplier &middot; 45%, value kept, described by its toggle</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-modal pc-indicator-settings"><div class="pc-indicator-settings-body"><div style="padding-bottom: 92px;"><div class="pc-indicator-settings-row has-info-column"><label for="state-open-mode">Bands Calculation Mode</label><select id="state-open-mode" aria-describedby="state-open-mode-tip"><option selected>Standard Deviation</option><option>Percentage</option></select><span class="pc-info-tip is-open" data-info-tip data-static="true"><button class="pc-info-button" type="button" aria-label="About Bands Calculation Mode" aria-describedby="state-open-mode-tip"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="currentColor"/><path class="pc-info-glyph" d="M8 7.2v4.3" stroke-width="1.6" stroke-linecap="round"/><circle class="pc-info-glyph-dot" cx="8" cy="4.7" r="1"/></svg></button><span class="pc-info-tooltip" role="tooltip" id="state-open-mode-tip">Determines the units used to calculate the distance of the bands. When 'Percentage' is selected, a multiplier of 1 means 1%.</span></span></div></div></div></div>
+        <span class="spec-tag">tooltip open &middot; hover, focus or click; Escape closes</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-modal pc-indicator-settings"><div class="pc-indicator-settings-body"><div class="pc-indicator-settings-row has-info-column" style="margin-bottom: 330px;"><label for="state-anchor-open">Anchor Period</label><select id="state-anchor-open" class="is-focus"><option>Session</option><option>Week</option><option>Month</option><option>Quarter</option><option selected>Year</option><option>Decade</option><option>Century</option><option>Earnings</option><option>Dividends</option><option>Splits</option></select><span></span><div class="pc-menu pc-indicator-settings-popup" role="listbox" aria-label="Anchor Period options"><span class="pc-menu-item" role="option" aria-selected="false">Session</span><span class="pc-menu-item" role="option" aria-selected="false">Week</span><span class="pc-menu-item" role="option" aria-selected="false">Month</span><span class="pc-menu-item" role="option" aria-selected="false">Quarter</span><span class="pc-menu-item is-active" role="option" aria-selected="true">Year</span><span class="pc-menu-item" role="option" aria-selected="false">Decade</span><span class="pc-menu-item" role="option" aria-selected="false">Century</span><span class="pc-menu-item" role="option" aria-selected="false">Earnings</span><span class="pc-menu-item" role="option" aria-selected="false">Dividends</span><span class="pc-menu-item is-hover" role="option" aria-selected="false">Splits</span></div></div></div></div>
+        <span class="spec-tag">select open &middot; Anchor Period, Year selected</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-modal pc-indicator-settings"><div class="pc-indicator-settings-body"><div class="pc-indicator-settings-row has-info-column" style="margin-bottom: 450px;"><label for="state-timeframe-open">Timeframe</label><select id="state-timeframe-open" class="is-focus"><option selected>Chart</option><optgroup label="Below the chart's 1D timeframe" disabled><option disabled>1 minute</option><option disabled>5 minutes</option><option disabled>15 minutes</option><option disabled>30 minutes</option><option disabled>1 hour</option><option disabled>4 hours</option><option disabled>8 hours</option><option disabled>12 hours</option></optgroup><option>1 day</option><option>1 week</option><option>1 month</option></select><span></span><div class="pc-menu pc-indicator-settings-popup" role="listbox" aria-label="Timeframe options"><span class="pc-menu-item is-active" role="option" aria-selected="true">Chart</span><span class="pc-menu-eyebrow" role="presentation">Below the chart's 1D timeframe</span><span class="pc-menu-item is-unavailable" role="option" aria-disabled="true"><span class="pc-menu-label">1 minute</span></span><span class="pc-menu-item is-unavailable" role="option" aria-disabled="true"><span class="pc-menu-label">5 minutes</span></span><span class="pc-menu-item is-unavailable" role="option" aria-disabled="true"><span class="pc-menu-label">15 minutes</span></span><span class="pc-menu-item is-unavailable" role="option" aria-disabled="true"><span class="pc-menu-label">30 minutes</span></span><span class="pc-menu-item is-unavailable" role="option" aria-disabled="true"><span class="pc-menu-label">1 hour</span></span><span class="pc-menu-item is-unavailable" role="option" aria-disabled="true"><span class="pc-menu-label">4 hours</span></span><span class="pc-menu-item is-unavailable" role="option" aria-disabled="true"><span class="pc-menu-label">8 hours</span></span><span class="pc-menu-item is-unavailable" role="option" aria-disabled="true"><span class="pc-menu-label">12 hours</span></span><hr class="pc-menu-sep" /><span class="pc-menu-item" role="option" aria-selected="false">1 day</span><span class="pc-menu-item" role="option" aria-selected="false">1 week</span><span class="pc-menu-item" role="option" aria-selected="false">1 month</span></div></div></div></div>
+        <span class="spec-tag">select open on a 1D chart &middot; lower timeframes unavailable, reason as the group label</span>
+      </div>
+    </div>
+    <p class="spec-note">The info button is a 24px circle holding TradingView's mark: a 16px filled
+      circle in <code>text-muted</code> with the glyph knocked out in <code>surface-1</code>, an "i"
+      for Bands Calculation Mode and a "?" for Timeframe; hover and open fill the button with
+      <code>surface-2</code> and raise the circle to <code>text-strong</code>; keyboard focus draws the 2px <code>focus-ring</code>. The tooltip is
+      a floating layer: <code>surface-1</code>, <code>border-strong</code> hairline, 8px radius,
+      <code>shadow-menu</code>, 8px 10px padding, 240px max width, body-dense ink. It opens on hover
+      and on keyboard focus, stays open while the pointer is over it, toggles on click or tap, and
+      closes on Escape and blur. It is explanatory text, not a disabled reason: the element is always in
+      the DOM with <code>role="tooltip"</code>, and both the button and the control it explains
+      reference it with <code>aria-describedby</code>, so a screen reader hears it from the select
+      itself. The select popups are the platform's; the two open states are drawn with the menu
+      recipe only so their order, selection and unavailable rows can be reviewed.</p>
+
+    <h2>Style tab — band #1 on (default), and all three bands on</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item">
+      <div class="pc-modal pc-indicator-settings" role="dialog" aria-labelledby="vwap-style-one-title">
+        <div class="pc-modal-header"><h3 id="vwap-style-one-title">VWAP</h3><button class="pc-icon-btn" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <div class="pc-indicator-settings-tabs" role="tablist" aria-label="VWAP settings"><button type="button" role="tab" aria-selected="false" data-tab="inputs">Inputs</button><button type="button" role="tab" aria-selected="true" data-tab="style">Style</button><button type="button" role="tab" aria-selected="false" data-tab="visibility">Visibility</button></div>
+        <div class="pc-indicator-settings-body">
+          <div class="pc-indicator-style-rows">
+            <div class="pc-indicator-style-row"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>VWAP</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#2962ff" aria-label="VWAP color" /></span><button class="pc-plot-style-trigger is-hover" type="button" aria-label="VWAP plot style" aria-haspopup="menu"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg></button></div></div>
+            <div class="pc-indicator-style-row" data-style-band="1"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Upper Band #1</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#4caf50" aria-label="Upper Band #1 color" /></span><button class="pc-plot-style-trigger" type="button" aria-label="Upper Band #1 plot style" aria-haspopup="menu"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg></button></div></div>
+            <div class="pc-indicator-style-row" data-style-band="1"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Lower Band #1</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#4caf50" aria-label="Lower Band #1 color" /></span><button class="pc-plot-style-trigger" type="button" aria-label="Lower Band #1 plot style" aria-haspopup="menu"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg></button></div></div>
+            <div class="pc-indicator-style-row" data-style-band="1"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Bands Fill #1</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-fill-swatch"><span class="pc-style-fill-swatch-checker" aria-hidden="true"><span class="pc-style-fill-swatch-color"></span></span><input type="color" value="#4caf50" data-fill-alpha="0.05" aria-label="Bands Fill #1 color" /></span></div></div>
+          </div>
+          <div class="pc-indicator-settings-section">
+            <span class="pc-indicator-settings-section-title">Output values</span>
+            <div class="pc-indicator-settings-row"><span>Precision</span><select aria-label="Precision"><option selected>Default</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
+            <label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Labels on price scale</span></label>
+            <label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Values in status line</span></label>
+          </div>
+          <div class="pc-indicator-settings-section is-compact">
+            <span class="pc-indicator-settings-section-title">Input values</span>
+            <label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Inputs in status line</span></label>
+          </div>
+        </div>
+        <div class="pc-modal-footer pc-indicator-settings-footer">
+          <button class="pc-btn-ghost" type="button" aria-haspopup="menu">Defaults <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <div><button class="pc-btn-ghost" type="button">Cancel</button><button class="pc-btn-primary" type="button">Ok</button></div>
+        </div>
+      </div>
+        <span class="spec-tag">band #1 only &middot; first plot-style trigger hovered</span>
+      </div>
+      <div class="spec-item">
+      <div class="pc-modal pc-indicator-settings" role="dialog" aria-labelledby="vwap-style-all-title">
+        <div class="pc-modal-header"><h3 id="vwap-style-all-title">VWAP</h3><button class="pc-icon-btn" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <div class="pc-indicator-settings-tabs" role="tablist" aria-label="VWAP settings"><button type="button" role="tab" aria-selected="false" data-tab="inputs">Inputs</button><button type="button" role="tab" aria-selected="true" data-tab="style">Style</button><button type="button" role="tab" aria-selected="false" data-tab="visibility">Visibility</button></div>
+        <div class="pc-indicator-settings-body">
+          <div class="pc-indicator-style-rows">
+            <div class="pc-indicator-style-row"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>VWAP</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#2962ff" aria-label="VWAP color" /></span><button class="pc-plot-style-trigger" type="button" aria-label="VWAP plot style" aria-haspopup="menu"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg></button></div></div>
+            <div class="pc-indicator-style-row" data-style-band="1"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Upper Band #1</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#4caf50" aria-label="Upper Band #1 color" /></span><button class="pc-plot-style-trigger" type="button" aria-label="Upper Band #1 plot style" aria-haspopup="menu"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg></button></div></div>
+            <div class="pc-indicator-style-row" data-style-band="1"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Lower Band #1</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#4caf50" aria-label="Lower Band #1 color" /></span><button class="pc-plot-style-trigger" type="button" aria-label="Lower Band #1 plot style" aria-haspopup="menu"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg></button></div></div>
+            <div class="pc-indicator-style-row" data-style-band="2"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Upper Band #2</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#808000" aria-label="Upper Band #2 color" /></span><button class="pc-plot-style-trigger" type="button" aria-label="Upper Band #2 plot style" aria-haspopup="menu"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg></button></div></div>
+            <div class="pc-indicator-style-row" data-style-band="2"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Lower Band #2</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#808000" aria-label="Lower Band #2 color" /></span><button class="pc-plot-style-trigger" type="button" aria-label="Lower Band #2 plot style" aria-haspopup="menu"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg></button></div></div>
+            <div class="pc-indicator-style-row" data-style-band="3"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Upper Band #3</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#089981" aria-label="Upper Band #3 color" /></span><button class="pc-plot-style-trigger" type="button" aria-label="Upper Band #3 plot style" aria-haspopup="menu"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg></button></div></div>
+            <div class="pc-indicator-style-row" data-style-band="3"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Lower Band #3</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#089981" aria-label="Lower Band #3 color" /></span><button class="pc-plot-style-trigger" type="button" aria-label="Lower Band #3 plot style" aria-haspopup="menu"><svg class="pc-plot-style-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 17L9 8L15 14L21 5"/></svg></button></div></div>
+            <div class="pc-indicator-style-row" data-style-band="1"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Bands Fill #1</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-fill-swatch"><span class="pc-style-fill-swatch-checker" aria-hidden="true"><span class="pc-style-fill-swatch-color"></span></span><input type="color" value="#4caf50" data-fill-alpha="0.05" aria-label="Bands Fill #1 color" /></span></div></div>
+            <div class="pc-indicator-style-row" data-style-band="2"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Bands Fill #2</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-fill-swatch"><span class="pc-style-fill-swatch-checker" aria-hidden="true"><span class="pc-style-fill-swatch-color"></span></span><input type="color" value="#808000" data-fill-alpha="0.05" aria-label="Bands Fill #2 color" /></span></div></div>
+            <div class="pc-indicator-style-row" data-style-band="3"><label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Bands Fill #3</span></label><div class="pc-indicator-style-row-controls"><span class="pc-style-fill-swatch"><span class="pc-style-fill-swatch-checker" aria-hidden="true"><span class="pc-style-fill-swatch-color"></span></span><input type="color" value="#089981" data-fill-alpha="0.05" aria-label="Bands Fill #3 color" /></span></div></div>
+          </div>
+          <div class="pc-indicator-settings-section">
+            <span class="pc-indicator-settings-section-title">Output values</span>
+            <div class="pc-indicator-settings-row"><span>Precision</span><select aria-label="Precision"><option selected>Default</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
+            <label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Labels on price scale</span></label>
+            <label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Values in status line</span></label>
+          </div>
+          <div class="pc-indicator-settings-section is-compact">
+            <span class="pc-indicator-settings-section-title">Input values</span>
+            <label class="pc-indicator-settings-check"><input type="checkbox" checked /><span>Inputs in status line</span></label>
+          </div>
+        </div>
+        <div class="pc-modal-footer pc-indicator-settings-footer">
+          <button class="pc-btn-ghost" type="button" aria-haspopup="menu">Defaults <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <div><button class="pc-btn-ghost" type="button">Cancel</button><button class="pc-btn-primary" type="button">Ok</button></div>
+        </div>
+      </div>
+        <span class="spec-tag">bands #1&ndash;#3 on &middot; VWAP, U1, L1, U2, L2, U3, L3, Fill #1&ndash;#3</span>
+      </div>
+    </div>
+    <p class="spec-note">TradingView's style row: checkbox and label, then every control in one
+      column 144px from the content edge (a label column up to 144px), the column the Precision
+      select also uses. A line row has
+      one 75&times;35 colour button (a 24px colour square, 8px, a 30px line sample, both in the
+      plot's colour; the sample is solid and 1px, the style and width the chart draws) and the 35px
+      plot-style trigger 8px after it. A fill row has a 35px swatch whose 24px checkerboard (6px
+      cells) shows the fill colour at its stored opacity, so the 5% default reads as nearly clear.
+      The native colour input covers each control, transparent: a click opens the platform picker,
+      and the input keeps its accessible name ("VWAP color"). No hairline above Output values or
+      Input values, as in TradingView, and TradingView's spacing (tv-03, tv-10): the last plot row
+      sits 58px above OUTPUT VALUES (12px above, 12px inside), a title sits 40px above Precision and
+      32.5px above a checkbox row (3px under the title), Precision is 45px and 42px above Labels on
+      price scale, checkbox rows are 29px and repeat every 34px, and Values in status line sits 34px
+      above INPUT VALUES (4px above, 2px inside). Rows exist only for plots the Inputs tab
+      produces: turning a band on adds its upper, lower and fill rows; turning it off removes them. Default plot colours
+      are series data, not chrome: VWAP #2962FF, band #1 #4CAF50, band #2 #808000, band #3 #089981,
+      each fill the band colour at 5% opacity. They appear only as colour-input values; the square,
+      the line sample and the fill take their colour from that value, never from a stylesheet. A
+      fill keeps its 5% opacity when a new hue is picked.</p>
+
+    <h2>Style controls — states</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#2962ff" aria-label="Rest example color" /></span><span class="spec-tag">rest</span></div>
+      <div class="spec-item"><span class="pc-style-color is-hover"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#2962ff" aria-label="Hover example color" /></span><span class="spec-tag">hover &middot; surface-2</span></div>
+      <div class="spec-item"><span class="pc-style-color is-focus"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#2962ff" aria-label="Focus example color" /></span><span class="spec-tag">keyboard focus &middot; 2px focus-ring</span></div>
+      <div class="spec-item"><span class="pc-style-color"><span class="pc-style-color-swatch" aria-hidden="true"></span><span class="pc-style-color-line" aria-hidden="true"></span><input type="color" value="#2962ff" aria-label="Disabled example color" disabled /></span><span class="spec-tag">row off &middot; 45%</span></div>
+      <div class="spec-item"><span class="pc-style-fill-swatch"><span class="pc-style-fill-swatch-checker" aria-hidden="true"><span class="pc-style-fill-swatch-color"></span></span><input type="color" value="#4caf50" data-fill-alpha="0.05" aria-label="Fill rest example color" /></span><span class="spec-tag">fill &middot; 5% default</span></div>
+      <div class="spec-item"><span class="pc-style-fill-swatch is-hover"><span class="pc-style-fill-swatch-checker" aria-hidden="true"><span class="pc-style-fill-swatch-color"></span></span><input type="color" value="#4caf50" data-fill-alpha="0.05" aria-label="Fill hover example color" /></span><span class="spec-tag">fill hover</span></div>
+      <div class="spec-item"><span class="pc-style-fill-swatch is-focus"><span class="pc-style-fill-swatch-checker" aria-hidden="true"><span class="pc-style-fill-swatch-color"></span></span><input type="color" value="#4caf50" data-fill-alpha="0.05" aria-label="Fill focus example color" /></span><span class="spec-tag">fill focus</span></div>
+      <div class="spec-item"><span class="pc-style-fill-swatch"><span class="pc-style-fill-swatch-checker" aria-hidden="true"><span class="pc-style-fill-swatch-color"></span></span><input type="color" value="#4caf50" data-fill-alpha="0.05" aria-label="Fill disabled example color" disabled /></span><span class="spec-tag">fill, row off &middot; 45%</span></div>
+      <div class="spec-item"><span class="pc-style-fill-swatch"><span class="pc-style-fill-swatch-checker" aria-hidden="true"><span class="pc-style-fill-swatch-color"></span></span><input type="color" value="#4caf50" data-fill-alpha="0.6" aria-label="Fill opaque example color" /></span><span class="spec-tag">fill at 60%, for contrast</span></div>
+    </div>
+  </section>
+
+<script>
+  // VWAP dialog: tab switching, band toggles gating their multipliers and their Style rows, and
+  // the info tooltips. Static specimens opt out with data-static.
+  document.querySelectorAll('[data-vwap-dialog]').forEach((dialog) => {
+    const tabs = [...dialog.querySelectorAll('[role="tab"]')];
+    const showPanel = (name) => {
+      tabs.forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.tab === name)));
+      dialog.querySelectorAll('[data-panel]').forEach((panel) => { panel.hidden = panel.dataset.panel !== name; });
+    };
+    tabs.forEach((tab) => tab.addEventListener('click', () => { if (tab.dataset.tab !== 'visibility') showPanel(tab.dataset.tab); }));
+    dialog.querySelectorAll('[data-band-row]').forEach((row) => {
+      const toggle = row.querySelector('input[type="checkbox"]');
+      const multiplier = row.querySelector('input[type="number"]');
+      const note = row.querySelector('.pc-sr-only');
+      const syncBandState = () => {
+        multiplier.disabled = !toggle.checked;
+        if (toggle.checked) multiplier.removeAttribute('aria-describedby');
+        else multiplier.setAttribute('aria-describedby', note.id);
+        dialog.querySelectorAll('[data-style-band="' + row.dataset.bandRow + '"]').forEach((styleRow) => { styleRow.hidden = !toggle.checked; });
+      };
+      toggle.addEventListener('change', syncBandState);
+      syncBandState();
+    });
+  });
+  // Each colour control paints its square, line sample or fill from its own input's value; a
+  // fill uses the stored opacity (data-fill-alpha), as the app does.
+  document.querySelectorAll('.pc-style-color, .pc-style-fill-swatch').forEach((control) => {
+    const input = control.querySelector('input[type="color"]');
+    const paint = () => {
+      const [red, green, blue] = [1, 3, 5].map((index) => parseInt(input.value.slice(index, index + 2), 16));
+      const color = 'rgba(' + red + ', ' + green + ', ' + blue + ', ' + (input.dataset.fillAlpha ?? 1) + ')';
+      control.querySelectorAll('.pc-style-color-swatch, .pc-style-fill-swatch-color').forEach((swatch) => { swatch.style.backgroundColor = color; });
+      control.querySelectorAll('.pc-style-color-line').forEach((line) => { line.style.borderTopColor = color; });
+    };
+    input.addEventListener('input', paint);
+    paint();
+  });
+  document.querySelectorAll('[data-info-tip]').forEach((tip) => {
+    if (tip.dataset.static === 'true') return;
+    const tooltip = tip.querySelector('[role="tooltip"]');
+    let isPinned = false;
+    const showTooltip = () => { tooltip.hidden = false; tip.classList.add('is-open'); };
+    const hideTooltip = () => { tooltip.hidden = true; tip.classList.remove('is-open'); };
+    tip.addEventListener('mouseenter', showTooltip);
+    tip.addEventListener('mouseleave', () => { if (!isPinned) hideTooltip(); });
+    tip.addEventListener('focusin', showTooltip);
+    tip.addEventListener('focusout', () => { isPinned = false; hideTooltip(); });
+    tip.querySelector('button').addEventListener('click', () => {
+      isPinned = !isPinned;
+      if (isPinned) showTooltip();
+      else hideTooltip();
+    });
+    tip.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      isPinned = false;
+      hideTooltip();
+    });
+  });
+</script>
 <script src="../preview.js"></script>
 </body>
 </html>
