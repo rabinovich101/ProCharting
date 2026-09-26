@@ -1647,3 +1647,76 @@ test('a deferred live tail also keeps the legacy token, and is not reported as u
     }
   }
 });
+test('breadth answers percent candles, validates before database access and maps failures', async () => {
+  const queries: unknown[][] = [];
+  let failing = false;
+  const db = {
+    query: async (_sql: string, values: unknown[]) => {
+      queries.push(values);
+      if (failing) throw new Error('database down');
+      return {
+        rowCount: 1,
+        rows: [
+          {
+            time: '1767623400000',
+            counted: 4,
+            above_open: 1,
+            above_high: 4,
+            above_low: 0,
+            above_close: 3,
+          },
+        ],
+      };
+    },
+  } as unknown as Db;
+  const server = createServer(db);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const post = (body: unknown) =>
+      fetch(`http://127.0.0.1:${address.port}/breadth`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    const body = {
+      symbols: ['aapl', 'msft', 'nvda', 'brk-b'],
+      period: 50,
+      interval: '1d',
+      limit: 300,
+      endTime: 1_790_000_000_000,
+    };
+
+    const response = await post(body);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.deepEqual(await response.json(), {
+      candles: [[1_767_623_400_000, 25, 100, 0, 75, 0]],
+      requested: 4,
+      counted: 4,
+    });
+    assert.deepEqual(queries[0], [['AAPL', 'MSFT', 'NVDA', 'BRK-B'], 1_790_000_000_000, 369, 49]);
+
+    for (const invalid of [
+      { ...body, period: 30 },
+      { ...body, interval: '1h' },
+      { ...body, symbols: [] },
+    ]) {
+      const rejected = await post(invalid);
+      assert.equal(rejected.status, 400);
+    }
+    assert.equal(queries.length, 1);
+
+    failing = true;
+    const failed = await post(body);
+    assert.equal(failed.status, 502);
+    assert.deepEqual(await failed.json(), { error: 'Failed to read market breadth.' });
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+});

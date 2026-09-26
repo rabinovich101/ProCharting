@@ -22,6 +22,9 @@ must continue to describe the selected market as saved layouts and data arrive.
 - `chart-style-session-volume-profile`: paint one volume-by-price histogram per session in
   place of the price series, borrow an hourly source series when the pane is coarser than
   `1h`, and degrade to candles above `1D` without losing the selection.
+- `chart-market-breadth`: `INDEX:S5FI` and its 17 siblings (S&P 500/400/600 share above a
+  5-200 day SMA) are listed under Indices in Symbol search, chart from `/api/breadth` on 1D,
+  1W and 1M, and never reach a quote, ticker, stream or asset-details request.
 
 ## How to get to it (user POV)
 
@@ -87,6 +90,28 @@ Count ink inside the plot only. The volume histogram at the bottom of the same c
 last-price badge on the price axis both paint in the bullish-candle green, and the dashed
 visible-high reference line stays in every style — so "no candles are drawn" is a threshold
 two orders of magnitude below a painted series, never an exact zero.
+
+## Market breadth
+
+`tests/e2e/market-breadth.spec.ts` mocks `/api/breadth`; the route is covered by
+`tests/market-breadth.test.mts` and the SQL by `services/market-data/tests/breadth.test.mts`
+(its Postgres case runs when `BREADTH_TEST_DATABASE_URL` is set).
+
+- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/market-breadth.spec.ts --trace on`.
+- **Search:** Symbol search, fill `S5FI`, pick the option matching
+  `S5FI … S&P 500 Stocks Above 50-Day Average`. Require the `/api/breadth` request with
+  `symbol=S5FI&interval=1d`, the URL `symbol=INDEX:S5FI`, the legend `S5FI 1D OHLC legend pane 1`,
+  a nonzero `data-loaded-candles`, and no other request whose query names a breadth ticker
+  (Symbol search's own lookups excepted).
+- **Timeframes:** signed in, `/?symbol=INDEX:S4FI` then `#timeframe-menu [data-menu-value="1w"]`
+  requests `interval=1w`; `1h` shows the route's message in `.state-panel`:
+  `S5FI is built from daily closes and charts on 1D, 1W and 1M only.`
+- **Full stack:** the mocked spec does not prove the SQL or the constituent lookup. Seed
+  `market_candles` daily rows for a constituent list, run `services/market-data` against that
+  database, put the list in Redis under `procharting:v1:backtester:screen:sp500:all` (TradingView
+  is unreachable from the sandbox), start Next with `MARKET_DATA_URL` and `REDIS_URL`, and compare
+  the newest served bar with an SMA computed independently from the seed. A universe with no
+  cached list answers 503 and the state panel reads `S4FI constituents are unavailable right now.`
 
 ## Gotchas
 

@@ -1,15 +1,28 @@
 import type { CSSProperties } from 'react';
-import { Banknote, Building2, ChartNoAxesCombined, Coins, Divide, Landmark, Package } from 'lucide-react';
+import {
+  Banknote,
+  Building2,
+  ChartNoAxesCombined,
+  Coins,
+  Divide,
+  Landmark,
+  Package,
+  Percent,
+} from 'lucide-react';
 
 import { getAssetIconFallback, getAssetIconUrl, getTradingViewAssetIconUrl } from '@/lib/assetIcons';
-import { getSymbolVenue, isYahooFinanceVenue } from '@/features/chart/lib/symbol-venue';
+import {
+  getSymbolVenue,
+  isDerivedVenue,
+  isYahooFinanceVenue,
+} from '@/features/chart/lib/symbol-venue';
 import type { SymbolSearchOption } from '@/features/chart/types/market';
 
 export const SymbolLogo = ({ option, className }: { option: SymbolSearchOption; className: string }) => {
   const venue = getSymbolVenue(option.symbol);
   // Crypto icon CDNs are keyed by asset ticker, so asking them for a Yahoo instrument just
   // 404s (assets.coincap.io/assets/icons/eurusd=x@2x.png). Only crypto venues have logos there.
-  const supportsCryptoLogo = !isYahooFinanceVenue(venue) && venue !== 'expression';
+  const supportsCryptoLogo = !isYahooFinanceVenue(venue) && !isDerivedVenue(venue);
   const iconSources = Array.from(
     new Set(
       [
@@ -35,6 +48,8 @@ export const SymbolLogo = ({ option, className }: { option: SymbolSearchOption; 
           <ChartNoAxesCombined />
         ) : venue === 'expression' ? (
           <Divide />
+        ) : venue === 'breadth' ? (
+          <Percent />
         ) : venue === 'forex' ? (
           <Banknote />
         ) : venue === 'commodities' ? (
