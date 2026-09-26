@@ -32,6 +32,7 @@
           <button class="pc-scanner-filter-add is-open" type="button">
             <span aria-hidden="true">＋</span>Add filter
           </button>
+          <button class="pc-scanner-filter-control" type="button">Strategies⌄</button>
           <button class="pc-scanner-filter-reset" type="button">Reset</button>
         </div>
         <div class="pc-scanner-filter-applied" aria-label="Applied filters">
@@ -53,6 +54,75 @@
         The Add filter action never follows chip width. Inactive starter filters are absent:
         removing a chip removes it from the lane, and the catalog is the single path for adding it
         again. Long summaries ellipsize before they can widen the page.
+      </p>
+    </section>
+
+    <section class="spec-section" id="strategies">
+      <h2>Strategies — Community scripts that draw a buy or sell marker</h2>
+      <div class="pc-scanner-filter-command">
+        <button class="pc-scanner-filter-control" type="button">Strategies⌄</button>
+        <button class="pc-scanner-filter-control is-hover" type="button">Strategies⌄</button>
+        <button class="pc-scanner-filter-control is-open" type="button" aria-expanded="true">Strategies⌄</button>
+        <button class="pc-scanner-filter-control is-focus" type="button">Strategies⌄</button>
+      </div>
+      <div class="pc-scanner-extreme-gallery">
+        <div class="pc-scanner-filter-panel" role="dialog" aria-label="Strategies" style="position: static">
+          <div class="pc-scanner-filter-panel-head">
+            <strong>Strategies</strong><button type="button" aria-label="Close filters">×</button>
+          </div>
+          <label class="pc-scanner-filter-panel-search"
+            ><span aria-hidden="true">⌕</span
+            ><input aria-label="Search strategies" placeholder="Search strategies"
+          /></label>
+          <span class="pc-scanner-filter-section-label">Strategies · Stocks <b>3</b></span>
+          <button class="pc-scanner-filter-option" type="button">
+            Boris Roitbreg 50/150<span class="pc-scanner-filter-option-check" aria-hidden="true">✓</span>
+          </button>
+          <button class="pc-scanner-filter-option is-hover" type="button">EMA pullback</button>
+          <button class="pc-scanner-filter-option is-focus" type="button">Volatility squeeze</button>
+        </div>
+        <div class="pc-scanner-filter-panel" role="dialog" aria-label="Strategies loading" style="position: static">
+          <div class="pc-scanner-filter-panel-head">
+            <strong>Strategies</strong><button type="button" aria-label="Close filters">×</button>
+          </div>
+          <span class="pc-scanner-filter-section-label">Strategies · Stocks</span>
+          <p class="pc-scanner-filter-status" role="status">Loading Community strategies…</p>
+        </div>
+        <div class="pc-scanner-filter-panel" role="dialog" aria-label="No strategies" style="position: static">
+          <div class="pc-scanner-filter-panel-head">
+            <strong>Strategies</strong><button type="button" aria-label="Close filters">×</button>
+          </div>
+          <span class="pc-scanner-filter-section-label">Strategies · Stocks <b>0</b></span>
+          <p class="pc-scanner-filter-status">No Community script draws a buy or sell marker yet.</p>
+        </div>
+        <div class="pc-scanner-filter-panel" role="dialog" aria-label="Strategies unavailable" style="position: static">
+          <div class="pc-scanner-filter-panel-head">
+            <strong>Strategies</strong><button type="button" aria-label="Close filters">×</button>
+          </div>
+          <span class="pc-scanner-filter-section-label">Strategies · Stocks</span>
+          <p class="pc-scanner-filter-status">Community strategies are unavailable. Reload the page to try again.</p>
+        </div>
+      </div>
+      <div class="pc-scanner-filter-applied" aria-label="Strategy filter example">
+        <div class="pc-scanner-filter-chip">
+          <button type="button">Boris Roitbreg 50/150 1D · Buy signal · last 30 days</button>
+          <button type="button" aria-label="Remove Strategy signal filter">×</button>
+        </div>
+      </div>
+      <p class="spec-note">
+        A strategy is a Community script from the chart's Indicators menu that draws a
+        <code>triangle_up</code> (buy) or <code>triangle_down</code> (sell) marker. Scripts that only
+        plot lines are left out, because the scanner could never match them. The same list appears
+        in two places: the <b>Strategies · Stocks</b> group of Add filter, and the <b>Strategies</b>
+        control, which opens it on its own. Both use the filter panel, its search well and its
+        option rows; a check marks a strategy already applied. Choosing a row opens the
+        <b>Strategy signal</b> editor on that strategy (Buy or Sell, 1 day or 1 week, a window in
+        days); Back returns to the list it came from. Loading, empty and unavailable are stated as a
+        muted line (<code>pc-scanner-filter-status</code>) in the list's place, never as an empty
+        picker; the count appears once the library has answered. The control is a plain
+        <code>pc-scanner-filter-control</code>: rest <code>surface-1</code>, hover and open
+        <code>surface-2</code>, focus ring on keyboard focus. Applied strategies show as ordinary
+        chips, so the control carries no committed state.
       </p>
     </section>
 

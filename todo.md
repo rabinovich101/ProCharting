@@ -1,3 +1,20 @@
+# Scanner Strategies from Community scripts — 2026-09-26
+
+## Checklist
+
+- [x] Draw the Strategies control and list in `design/gallery/components/scanner-filter-builder.html` (both themes, all states).
+- [x] Promote the spec into `design/DESIGN.md` (first lane, `scanner-strategies` entry, prose).
+- [x] Move the plotshape-to-side contract (`scannerProScriptSignalOfShape`) into `packages/scanner-core` so the service and the screen share one definition.
+- [x] Keep only Community scripts that draw a buy or sell marker in the scanner's library list.
+- [x] Add a `Strategies · Stocks` catalog group listing each strategy by name; a row opens the signal editor on that strategy.
+- [x] Add a `Strategies` control to the first lane that opens the same list on its own.
+- [x] Rename the filter to `Strategy signal` and its picker to `Community strategy`; show an unavailable state when the library fails to load.
+- [x] Update the e2e suite `scanner-proscript-signals.spec.ts` and the unit tests.
+- [x] Update ARCHITECTURE.md and the scanner feature map.
+- [x] Fix the preset-repair race found while running the suite (`applyPreset` read a stale library).
+- [ ] Verify with Playwright and DevTools in both themes and at 390px; clean artifacts.
+- [ ] Commit, push, open the PR, pass CI, merge, clean the branch.
+
 # Scanner matches the chart theme and design — 2026-09-25
 
 ## Checklist

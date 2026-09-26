@@ -1,4 +1,4 @@
-// The "Indicator signal" filter: screening a published Community study's buy/sell markers.
+// The "Strategy signal" filter: screening a published Community strategy's buy/sell markers.
 //
 // What these protect is mostly what the filter must NOT do. It names a row in another table by id,
 // so it is the one filter whose subject can be deleted or rewritten while a saved preset still
@@ -24,10 +24,15 @@ import {
   scannerFilterIdentity,
   scannerProScriptReadyColumn,
   scannerProScriptSignalColumn,
+  scannerProScriptSignalOfShape,
   stripScannerLocalFilters,
   type ScannerFieldFilter,
   type ScannerRow,
 } from '../lib/scanner';
+import {
+  isScannerStrategySource,
+  scannerStrategyMatchesSearch,
+} from '../features/scanner/lib/scanner-strategies';
 
 const ID = '710cde01-38c7-47e7-b2f7-753ccf4a0169';
 const GONE = 'deadbeef-0000-4000-8000-000000000000';
@@ -197,5 +202,26 @@ assert.deepEqual(
 );
 assert.equal(collectScannerProScriptSignalRequests([chip(), chip({ timeframe: '1W' })]).length, 2);
 assert.deepEqual(collectScannerProScriptSignalRequests([chip({ indicatorId: 'x' })]), []);
+
+// --- which studies are strategies -------------------------------------------------------------
+
+// The marker is the contract the snapshot worker computes with, so the screen reads the same one.
+assert.equal(scannerProScriptSignalOfShape('triangle_up'), 'buy');
+assert.equal(scannerProScriptSignalOfShape('triangle_down'), 'sell');
+assert.equal(scannerProScriptSignalOfShape('cross'), undefined);
+
+const study = (body: string) =>
+  `indicator "Study"\noverlay = true\nfast = sma(close, 5)\nup = crossover(close, fast)\n${body}`;
+assert.equal(isScannerStrategySource(study('plotshape up triangle_up')), true);
+assert.equal(isScannerStrategySource(study('plotshape up triangle_down')), true);
+// Plots and crosses never fire a buy or a sell, so the scanner could never match them.
+assert.equal(isScannerStrategySource(study('plot fast')), false);
+assert.equal(isScannerStrategySource(study('plotshape up cross')), false);
+
+assert.equal(scannerStrategyMatchesSearch('Boris Roitbreg 50/150', ''), true);
+assert.equal(scannerStrategyMatchesSearch('Boris Roitbreg 50/150', ' roitBREG '), true);
+// The filter's own name reaches every strategy, as it would any other catalog row.
+assert.equal(scannerStrategyMatchesSearch('Boris Roitbreg 50/150', 'strategy'), true);
+assert.equal(scannerStrategyMatchesSearch('Boris Roitbreg 50/150', 'macd'), false);
 
 console.log('scanner ProScript signal filter: all assertions passed');

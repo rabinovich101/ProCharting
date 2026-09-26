@@ -8,6 +8,7 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - `scanner-filter`: apply filters and inspect matching rows or the empty state.
 - `scanner-candlestick`: search all 44 candlestick patterns, choose an interval and match any selected pattern.
 - `scanner-fundamental-fields`: per-share, earnings yield, float, volume change and cash-flow filters.
+- `scanner-strategies`: screen stocks by a Community strategy's buy or sell marker.
 - `scanner-presets`: save and reopen a named screen.
 - `scanner-export`: download results as CSV or PDF and inspect the content.
 
@@ -16,6 +17,7 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - From `/`, choose the rail button `Screeners`.
 - Open `/scanner` directly.
 - Use `Saved scanner presets` to reopen a saved screen.
+- Choose the first-lane control `Strategies`, or `Add filter` → `Strategies · Stocks`.
 
 ## Driving it with Playwright
 
@@ -105,6 +107,31 @@ the filtered response. Preserve the original incomplete response as unknown.
 See [the saved comparison and fix proof](../../../../docs/verification/candlestick-tradingview-fix.md).
 Keep any diagnostic removal of a captured marker explicitly separate from live
 results; never alter live bars in the verification script to force a match.
+
+## Strategies
+
+`scanner-strategies`: a strategy is a Community script (chart → Indicators → Community) that draws
+a `triangle_up` (buy) or `triangle_down` (sell) `plotshape` marker. Plot-only scripts are not listed.
+
+- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner-proscript-signals.spec.ts --trace on`.
+  The suite mocks `/api/indicators` with two strategies and one plot-only study and returns empty
+  scan rows; it proves the list, the request payload and chip repair, not live signal values.
+- **Add filter:** the `Strategies · Stocks` group lists `Boris Roitbreg 50/150` and
+  `Community momentum`, not `EMA ribbon`. A title search and the word `strategy` reach the rows.
+  A row opens the dialog `Strategy signal filter` with `Community strategy` set to that row.
+- **Strategies control:** click `Strategies` (`aria-expanded="true"`), require the dialog
+  `Strategies` with the one group, search `roit`, pick the strategy, `Back to strategies` returns to
+  the list, then Sell, 1 week, 45 days, Apply. Require the chip
+  `Boris Roitbreg 50/150 1W · Sell signal · last 45 days`, the `/api/scanner` `filters` payload with
+  the id, the 12-character source hash and `withinDays: "45"`, and the check on the applied row.
+- **States:** a 503 from `/api/indicators` shows `Community strategies are unavailable. Reload the
+  page to try again.`; a search with no match shows `No strategies match your search.`
+- **Saved screens:** a chip whose study was deleted, or rewritten to plot only, is dropped and the
+  other filters stay; an edited study's chip gets the new hash.
+- **Service:** `services/scanner/tests/proscript-signals.test.mts` covers the marker contract
+  (`scannerProScriptSignalOfShape`, now in `packages/scanner-core`) and the precomputed values.
+- **Theme and width:** check the control and panel in dark and light and at 390px; the gallery
+  reference is `design/gallery/components/scanner-filter-builder.html#strategies`.
 
 ## Per-share, cash-flow and volume-change filters
 

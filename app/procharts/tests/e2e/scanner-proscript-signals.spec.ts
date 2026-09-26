@@ -40,10 +40,20 @@ const EDITED_STUDY_SOURCE = STUDY_SOURCE.replace('sma(close, 150)', 'sma(close, 
 const OTHER_STUDY_SOURCE = `indicator "Community momentum"
 overlay = false
 value = ema(close, 3)
-plot value`;
+up = crossover(close, value)
+plot value
+plotshape up triangle_up below`;
+
+/** Plots only: it can never fire a buy or a sell, so it is not a strategy. */
+const PLOT_ONLY_SOURCE = `indicator "EMA ribbon"
+overlay = true
+fast = ema(close, 9)
+plot fast`;
 
 const STUDY_TITLE = 'Boris Roitbreg 50/150';
 const OTHER_STUDY_TITLE = 'Community momentum';
+const PLOT_ONLY_TITLE = 'EMA ribbon';
+const PLOT_ONLY_ID = '9b2d4e11-7a3c-4f58-b6e0-5c1a2d3e4f60';
 
 /**
  * The fingerprint a chip carries, reproduced independently of the app: the first 12 hex characters
@@ -55,7 +65,8 @@ const sourceHash = (source: string) =>
   createHash('sha256').update(source).digest('hex').slice(0, SCANNER_PROSCRIPT_SOURCE_HASH_LENGTH);
 
 const PRESET_NAME = 'Roitbreg buys';
-const FILTER_NAME = 'Indicator signal';
+const FILTER_NAME = 'Strategy signal';
+const STRATEGY_GROUP = 'Strategies · Stocks';
 const FILTER_DIALOG = `${FILTER_NAME} filter`;
 
 const fulfillApi = async (route: Route) => {
@@ -97,7 +108,7 @@ interface LibraryStudy {
 /**
  * The Community library the editor reads. Registered after `installMocks`, because Playwright tries
  * route handlers most-recently-registered first and the `**\/api/**` catch-all above would
- * otherwise answer `{}` — an empty library, which the picker reports as "No published indicators".
+ * otherwise answer `{}` — an empty library, which the list reports as having no strategies.
  */
 const mockIndicatorLibrary = async (page: Page, studies: LibraryStudy[]) => {
   await page.route(
@@ -117,6 +128,7 @@ const mockIndicatorLibrary = async (page: Page, studies: LibraryStudy[]) => {
 const STUDY: LibraryStudy = { id: STUDY_ID, source: STUDY_SOURCE };
 const EDITED_STUDY: LibraryStudy = { id: STUDY_ID, source: EDITED_STUDY_SOURCE };
 const OTHER_STUDY: LibraryStudy = { id: OTHER_STUDY_ID, source: OTHER_STUDY_SOURCE };
+const PLOT_ONLY_STUDY: LibraryStudy = { id: PLOT_ONLY_ID, source: PLOT_ONLY_SOURCE };
 
 /** A saved screen, written the way the app persists one, before the page loads. */
 const seedPreset = async (page: Page, fieldFilters: ScannerFieldFilter[]) => {
@@ -177,69 +189,88 @@ const openSavedScreen = async (page: Page) => {
     .selectOption({ label: PRESET_NAME });
 };
 
-test('offers the Community library, both signals, two timeframes and a window', async ({ page }) => {
+test('lists Community strategies in Add filter and opens the editor on the chosen one', async ({
+  page,
+}) => {
   await installMocks(page);
-  await mockIndicatorLibrary(page, [STUDY, OTHER_STUDY]);
+  await mockIndicatorLibrary(page, [STUDY, OTHER_STUDY, PLOT_ONLY_STUDY]);
   await page.goto('/scanner');
 
   await page.getByRole('button', { name: 'Add filter' }).click();
   const catalog = page.getByRole('dialog', { name: 'Filters' });
-  // Its own catalog group: what it screens is whatever the library holds, not an app indicator.
-  await expect(catalog.getByRole('heading', { name: /Indicators · Stocks/ })).toBeVisible();
-  await catalog.getByRole('button', { name: FILTER_NAME, exact: true }).click();
+  // One row per strategy, under its own title. The plot-only study draws no marker, so it is absent.
+  const group = catalog.locator('section').filter({
+    has: page.getByRole('heading', { name: STRATEGY_GROUP }),
+  });
+  await expect(group.getByRole('heading')).toHaveText(`${STRATEGY_GROUP}2`);
+  await expect(group.getByRole('button')).toHaveText([STUDY_TITLE, OTHER_STUDY_TITLE]);
+  await expect(catalog.getByRole('button', { name: PLOT_ONLY_TITLE })).toHaveCount(0);
 
+  // A title search reaches its strategy, and the filter name reaches all of them.
+  await catalog.getByRole('searchbox', { name: 'Search available filters' }).fill('roitbreg');
+  await expect(group.getByRole('button')).toHaveText([STUDY_TITLE]);
+  await catalog.getByRole('searchbox', { name: 'Search available filters' }).fill('strategy');
+  await expect(group.getByRole('button')).toHaveText([STUDY_TITLE, OTHER_STUDY_TITLE]);
+  await catalog.getByRole('searchbox', { name: 'Search available filters' }).fill('');
+
+  await group.getByRole('button', { name: OTHER_STUDY_TITLE, exact: true }).click();
   const editor = page.getByRole('dialog', { name: FILTER_DIALOG });
-  const picker = editor.getByRole('combobox', { name: 'Community indicator' });
-  // Both published studies are offered, by the title compiled out of their source.
+  const picker = editor.getByRole('combobox', { name: 'Community strategy' });
   await expect(picker.getByRole('option')).toHaveText([
-    'Choose an indicator',
+    'Choose a strategy',
     STUDY_TITLE,
     OTHER_STUDY_TITLE,
   ]);
-  // Two studies, so nothing is chosen for the person: the editor opens on the empty option.
-  await expect(picker).toHaveValue('');
+  // The row chose the strategy, so the editor opens on it.
+  await expect(picker).toHaveValue(OTHER_STUDY_ID);
 
-  const signal = editor.getByRole('combobox', { name: 'Indicator signal', exact: true });
+  const signal = editor.getByRole('combobox', { name: FILTER_NAME, exact: true });
   await expect(signal.getByRole('option')).toHaveText(['Buy signal', 'Sell signal']);
   await expect(signal).toHaveValue('buy');
 
   // Only the two intervals a study with a 150-bar warm-up can honestly be evaluated on.
-  const timeframe = editor.getByRole('combobox', { name: 'Indicator signal timeframe' });
+  const timeframe = editor.getByRole('combobox', { name: `${FILTER_NAME} timeframe` });
   await expect(timeframe.getByRole('option')).toHaveText(['1 day', '1 week']);
   await expect(timeframe).toHaveValue('1D');
 
   await expect(editor.getByRole('textbox', { name: 'Days since the signal' })).toHaveValue('30');
+
+  await editor.getByRole('button', { name: 'Back to filter list' }).click();
+  await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
 });
 
-test('applies the filter and sends the study, its fingerprint and the window to the scan', async ({
+test('applies a strategy from the Strategies control and sends its fingerprint and window', async ({
   page,
 }) => {
   await installMocks(page);
-  await mockIndicatorLibrary(page, [STUDY, OTHER_STUDY]);
+  await mockIndicatorLibrary(page, [STUDY, OTHER_STUDY, PLOT_ONLY_STUDY]);
   const submitted = collectSubmittedFilters(page);
   await page.goto('/scanner');
 
-  await page.getByRole('button', { name: 'Add filter' }).click();
-  await page
-    .getByRole('dialog', { name: 'Filters' })
-    .getByRole('button', { name: FILTER_NAME, exact: true })
-    .click();
+  const control = page.getByRole('button', { name: 'Strategies', exact: true });
+  await control.click();
+  await expect(control).toHaveAttribute('aria-expanded', 'true');
+  const list = page.getByRole('dialog', { name: 'Strategies' });
+  // The strategy group alone, not the whole catalog.
+  await expect(list.getByRole('heading')).toHaveText([`${STRATEGY_GROUP}2`]);
+  await list.getByRole('searchbox', { name: 'Search strategies' }).fill('zzz');
+  await expect(list.getByRole('status')).toHaveText('No strategies match your search.');
+  await list.getByRole('searchbox', { name: 'Search strategies' }).fill('roit');
+  await list.getByRole('button', { name: STUDY_TITLE, exact: true }).click();
 
   const editor = page.getByRole('dialog', { name: FILTER_DIALOG });
-  await editor
-    .getByRole('combobox', { name: 'Community indicator' })
-    .selectOption({ label: STUDY_TITLE });
-  await editor
-    .getByRole('combobox', { name: 'Indicator signal', exact: true })
-    .selectOption('sell');
-  await editor.getByRole('combobox', { name: 'Indicator signal timeframe' }).selectOption('1W');
+  await expect(editor.getByRole('combobox', { name: 'Community strategy' })).toHaveValue(STUDY_ID);
+  // Back returns to the list the strategy was chosen from.
+  await editor.getByRole('button', { name: 'Back to strategies' }).click();
+  await list.getByRole('button', { name: STUDY_TITLE, exact: true }).click();
+
+  await editor.getByRole('combobox', { name: FILTER_NAME, exact: true }).selectOption('sell');
+  await editor.getByRole('combobox', { name: `${FILTER_NAME} timeframe` }).selectOption('1W');
   await editor.getByRole('textbox', { name: 'Days since the signal' }).fill('45');
   await editor.getByRole('button', { name: 'Apply' }).click();
 
-  // The chip names the study the person picked, not the field and not the uuid.
-  await expect(appliedChips(page)).toHaveText([
-    `${STUDY_TITLE} 1W · Sell signal · last 45 days`,
-  ]);
+  // The chip names the strategy the person picked, not the field and not the uuid.
+  await expect(appliedChips(page)).toHaveText([`${STUDY_TITLE} 1W · Sell signal · last 45 days`]);
 
   await expect
     .poll(() => lastSignalFilter(submitted))
@@ -252,6 +283,27 @@ test('applies the filter and sends the study, its fingerprint and the window to 
       indicatorHash: sourceHash(STUDY_SOURCE),
       withinDays: '45',
     });
+
+  // Reopened, the applied strategy carries the check and the other does not.
+  await control.click();
+  await expect(list.getByRole('button', { name: STUDY_TITLE }).locator('svg')).toHaveCount(1);
+  await expect(list.getByRole('button', { name: OTHER_STUDY_TITLE }).locator('svg')).toHaveCount(0);
+  await control.click();
+  await expect(list).toBeHidden();
+});
+
+test('says the strategies are unavailable when the library fails to load', async ({ page }) => {
+  await installMocks(page);
+  await page.route(
+    (url) => url.pathname === '/api/indicators',
+    (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }),
+  );
+  await page.goto('/scanner');
+
+  await page.getByRole('button', { name: 'Strategies', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Strategies' }).getByRole('status')).toHaveText(
+    'Community strategies are unavailable. Reload the page to try again.',
+  );
 });
 
 test('drops a saved chip whose study was deleted and keeps the rest of the screen', async ({
@@ -294,4 +346,18 @@ test('rewrites a saved chip fingerprint when the study it names was edited', asy
   await expect
     .poll(() => lastSignalFilter(submitted)?.indicatorHash)
     .toBe(sourceHash(EDITED_STUDY_SOURCE));
+});
+
+test('drops a saved chip whose study no longer draws a buy or sell marker', async ({ page }) => {
+  await installMocks(page);
+  // Same id, rewritten to plot lines only: nothing left for the filter to match.
+  await mockIndicatorLibrary(page, [{ id: STUDY_ID, source: PLOT_ONLY_SOURCE }, OTHER_STUDY]);
+  const submitted = collectSubmittedFilters(page);
+  await seedPreset(page, [savedSignalFilter(sourceHash(STUDY_SOURCE)), SURVIVING_FILTER]);
+
+  await page.goto('/scanner');
+  await openSavedScreen(page);
+
+  await expect(appliedChips(page)).toHaveText([SURVIVING_CHIP]);
+  await expect.poll(() => submitted.at(-1)?.map((filter) => filter.field)).toEqual(['price']);
 });

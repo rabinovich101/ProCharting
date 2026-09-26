@@ -201,6 +201,7 @@ import {
   type ScannerPresetRow,
 } from '../lib/scanner-preset-storage';
 import { migrateScannerFilters, SCANNER_PAGE_SIZE } from '../lib/scanner-client';
+import { isScannerStrategySource } from '../lib/scanner-strategies';
 import {
   downloadScannerExport,
   fetchScannerPage,
@@ -208,6 +209,7 @@ import {
 } from '../services/scanner-client-service';
 import { ScannerExtremeEditor } from './scanner-extreme-editor';
 import { ScannerCandlestickEditor, candlestickFilterSummary } from './scanner-candlestick-editor';
+import { ScannerStrategyList } from './scanner-strategy-list';
 import { ScannerTrendlineEditor } from './scanner-trendline-editor';
 import {
   SCANNER_VOLUME_ZONE_DEFAULT_OPTIONS,
@@ -230,6 +232,9 @@ type SupertrendAgeMode = 'current' | 'first' | 'exact';
 /** Above this many targets the list splits into Target/Indicators, as the reference does. */
 const TARGET_GROUPING_THRESHOLD = 5;
 
+/** The filter panel's opener when the Strategies control opened it on the strategy list alone. */
+const STRATEGIES_OPENER = 'strategies';
+
 const SUPERTREND_DIRECTION_LABELS = {
   up: 'Up trend',
   down: 'Down trend',
@@ -243,15 +248,15 @@ interface SignalIndicator {
 }
 
 /**
- * Reconciles a filter set against the Community library.
+ * Reconciles a filter set against the Community strategies.
  *
  * Two different repairs, and they are deliberately in the same place, because both are answers to a
  * study changing under a filter that was saved earlier:
  *
- * - A study that has been **deleted** can no longer be scanned for. Its chip is dropped. Only its
- *   chip: `isScannerFilterState` accepts a saved filter set only when every filter in it validates,
- *   so leaving a dead chip in place to fail validation later would take the whole preset with it --
- *   every other filter the person had set as well.
+ * - A study that has been **deleted**, or no longer draws a buy or sell marker, can no longer be
+ *   scanned for. Its chip is dropped. Only its chip: `isScannerFilterState` accepts a saved filter
+ *   set only when every filter in it validates, so leaving a dead chip in place to fail validation
+ *   later would take the whole preset with it -- every other filter the person had set as well.
  * - A study that has been **edited** keeps its id and changes its source, and its chip still names
  *   the fingerprint it was saved against. That chip is rewritten to the current one rather than
  *   dropped, because the person asked to scan for *this study* and it still exists. The scan then
@@ -389,6 +394,14 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
   const [signalIndicators, setSignalIndicators] = useState<
     { id: string; title: string; hash: string }[] | null
   >(null);
+  /** The library request failed, so `signalIndicators` stays null and is not still loading. */
+  const [signalLibraryFailed, setSignalLibraryFailed] = useState(false);
+  /**
+   * The same library, readable by `applyPreset` before React re-renders with it. Read from state, a
+   * preset picked between the library landing and that re-render saw null, seated its chips
+   * unrepaired, and overwrote the repair the loading effect had just queued.
+   */
+  const signalIndicatorsRef = useRef<SignalIndicator[] | null>(null);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const exportControllerRef = useRef<AbortController | null>(null);
   const addFilterButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -514,7 +527,8 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
   }, [activePresetId]);
 
   /**
-   * Loads the Community library once, and keeps the chips on screen honest about it.
+   * Loads the Community library once, keeps only its strategies (studies that draw a buy or sell
+   * marker), and keeps the chips on screen honest about them.
    *
    * What "honest" means is `repairProScriptSignalFilters`. It is called from here *and* from
    * `applyPreset`, because those are the two ways a chip and the library can meet: the library can
@@ -526,16 +540,23 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
     let cancelled = false;
     void (async () => {
       const indicators = await fetchSharedProScriptIndicators().catch(() => null);
-      if (cancelled || indicators === null) return;
+      if (cancelled) return;
+      if (indicators === null) {
+        setSignalLibraryFailed(true);
+        return;
+      }
       const resolved = (
         await Promise.all(
-          indicators.map(async (indicator) => {
-            const hash = await proScriptIndicatorSourceHash(indicator.source);
-            return hash === null ? null : { id: indicator.id, title: indicator.title, hash };
-          }),
+          indicators
+            .filter((indicator) => isScannerStrategySource(indicator.source))
+            .map(async (indicator) => {
+              const hash = await proScriptIndicatorSourceHash(indicator.source);
+              return hash === null ? null : { id: indicator.id, title: indicator.title, hash };
+            }),
         )
       ).filter((entry): entry is { id: string; title: string; hash: string } => entry !== null);
       if (cancelled) return;
+      signalIndicatorsRef.current = resolved;
       setSignalIndicators(resolved);
       // Repairs a screen that was already open when the library landed. A saved screen opened later
       // is repaired by `applyPreset`, because this effect runs once and never sees it.
@@ -816,7 +837,7 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
     // reconciled against the library on the way in rather than seated stale.
     const migrated = repairProScriptSignalFilters(
       migrateScannerFilters(preset.filters),
-      signalIndicators,
+      signalIndicatorsRef.current,
     );
     setFilters({
       ...migrated,
@@ -877,6 +898,14 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
   const retryLoadMore = useCallback(() => setRefreshNonce((value) => value + 1), []);
 
   const activeFieldFilters = filters.fieldFilters ?? [];
+  const strategiesOnly = filterMenuOpener === STRATEGIES_OPENER;
+  /** The Strategies control opens the panel on the strategies group alone. */
+  const catalogGroups = strategiesOnly
+    ? FILTER_CATALOG.filter((category) => category.fields.some(isScannerProScriptSignalField))
+    : FILTER_CATALOG;
+  const appliedStrategyIds = activeFieldFilters.flatMap((filter) =>
+    isScannerProScriptSignalField(filter.field) && filter.indicatorId ? [filter.indicatorId] : [],
+  );
   const openFilterEditor = (field: ScannerFilterField, filterIdentity?: string) => {
     const existing = filterIdentity
       ? activeFieldFilters.find((filter) => scannerFilterIdentity(filter) === filterIdentity)
@@ -1063,6 +1092,29 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
           showsCustomVolumeZoneGeometry(existing)) ||
         (Boolean(existing) && !matchingPresetId(existing!, availablePresets)),
     );
+  };
+
+  /** A strategy row opens a new Strategy signal chip already set to that strategy. */
+  const openStrategyEditor = (strategyId: string) => {
+    openFilterEditor('proscriptSignal');
+    setEditingIndicatorId(strategyId);
+  };
+
+  /**
+   * Opens the filter panel on a list -- the whole catalog from Add filter, or only the strategies
+   * from the Strategies control -- or closes it when the same control opened it.
+   */
+  const toggleFilterList = (opener: string, trigger: HTMLButtonElement) => {
+    if (filterMenuOpen && filterMenuOpener === opener) {
+      closeFilterMenu(false);
+      return;
+    }
+    filterMenuTriggerRef.current = trigger;
+    setFilterMenuOpen(true);
+    setFilterMenuOpener(opener);
+    setEditingField(null);
+    setEditingFilterIdentity(null);
+    setFilterSearch('');
   };
 
   /**
@@ -1746,7 +1798,9 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
       ? isScannerExtremeDistanceField(editingField)
         ? FILTER_LABELS[newExtremeFieldForDistance(editingField)]
         : FILTER_LABELS[editingField]
-      : 'Filters');
+      : strategiesOnly
+        ? 'Strategies'
+        : 'Filters');
   const editingDialogContext =
     editingField === 'changePercent'
       ? INDICATOR_TIMEFRAME_LABELS[editingTimeframe]
@@ -1994,19 +2048,7 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                 aria-expanded={filterMenuOpen && filterMenuOpener === 'catalog'}
                 aria-controls={FILTER_DIALOG_ID}
                 aria-haspopup="dialog"
-                onClick={(event) => {
-                  const opening = !filterMenuOpen || filterMenuOpener !== 'catalog';
-                  if (!opening) {
-                    closeFilterMenu(false);
-                    return;
-                  }
-                  filterMenuTriggerRef.current = event.currentTarget;
-                  setFilterMenuOpen(true);
-                  setFilterMenuOpener('catalog');
-                  setEditingField(null);
-                  setEditingFilterIdentity(null);
-                  setFilterSearch('');
-                }}
+                onClick={(event) => toggleFilterList('catalog', event.currentTarget)}
               >
                 <Plus size={15} />
                 Add filter
@@ -2017,7 +2059,13 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                   id={FILTER_DIALOG_ID}
                   className={styles.filterDialog}
                   role="dialog"
-                  aria-label={editingField ? `${FILTER_LABELS[editingField]} filter` : 'Filters'}
+                  aria-label={
+                    editingField
+                      ? `${FILTER_LABELS[editingField]} filter`
+                      : strategiesOnly
+                        ? 'Strategies'
+                        : 'Filters'
+                  }
                 >
                   <div className={styles.filterDialogHeader}>
                     {editingField && (
@@ -2027,7 +2075,9 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                           (hasPresetList && editingManual) ||
                           isScannerExtremeDistanceField(editingField)
                             ? 'Back to preset conditions'
-                            : 'Back to filter list'
+                            : strategiesOnly
+                              ? 'Back to strategies'
+                              : 'Back to filter list'
                         }
                         onClick={handleFilterBack}
                       >
@@ -2053,14 +2103,30 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                         <Search size={15} />
                         <input
                           type="search"
-                          aria-label="Search available filters"
-                          placeholder="Search filters"
+                          aria-label={
+                            strategiesOnly ? 'Search strategies' : 'Search available filters'
+                          }
+                          placeholder={strategiesOnly ? 'Search strategies' : 'Search filters'}
                           value={filterSearch}
                           onChange={(event) => setFilterSearch(event.target.value)}
                           autoFocus
                         />
                       </label>
-                      {FILTER_CATALOG.map((category) => {
+                      {catalogGroups.map((category) => {
+                        // The strategies group lists each Community strategy, not the field.
+                        if (category.fields.some(isScannerProScriptSignalField)) {
+                          return (
+                            <ScannerStrategyList
+                              key={category.title}
+                              strategies={signalIndicators}
+                              libraryFailed={signalLibraryFailed}
+                              search={filterSearch}
+                              appliedIds={appliedStrategyIds}
+                              standalone={strategiesOnly}
+                              onSelect={openStrategyEditor}
+                            />
+                          );
+                        }
                         const fields = category.fields.filter((field) =>
                           filterFieldMatchesSearch(field, filterSearch),
                         );
@@ -2481,9 +2547,9 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                             <>
                               <div className={styles.valueFields}>
                                 <label className={styles.editorField}>
-                                  <span>Indicator</span>
+                                  <span>Strategy</span>
                                   <select
-                                    aria-label="Community indicator"
+                                    aria-label="Community strategy"
                                     value={editingIndicatorId}
                                     disabled={!signalIndicators?.length}
                                     onChange={(event) =>
@@ -2492,11 +2558,13 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                                     autoFocus
                                   >
                                     <option value="">
-                                      {signalIndicators === null
-                                        ? 'Loading…'
-                                        : signalIndicators.length === 0
-                                          ? 'No published indicators'
-                                          : 'Choose an indicator'}
+                                      {signalLibraryFailed
+                                        ? 'Unavailable'
+                                        : signalIndicators === null
+                                          ? 'Loading…'
+                                          : signalIndicators.length === 0
+                                            ? 'No published strategies'
+                                            : 'Choose a strategy'}
                                     </option>
                                     {(signalIndicators ?? []).map((indicator) => (
                                       <option key={indicator.id} value={indicator.id}>
@@ -2508,7 +2576,7 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                                 <label className={styles.editorField}>
                                   <span>Signal</span>
                                   <select
-                                    aria-label="Indicator signal"
+                                    aria-label="Strategy signal"
                                     value={editingValue}
                                     onChange={(event) => setEditingValue(event.target.value)}
                                   >
@@ -2522,7 +2590,7 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                                 <label className={styles.editorField}>
                                   <span>Timeframe</span>
                                   <select
-                                    aria-label="Indicator signal timeframe"
+                                    aria-label="Strategy signal timeframe"
                                     value={editingTimeframe}
                                     onChange={(event) =>
                                       changeEditingTimeframe(
@@ -3166,6 +3234,17 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                 </div>
               )}
             </div>
+            <button
+              className={styles.strategiesButton}
+              type="button"
+              aria-expanded={filterMenuOpen && strategiesOnly}
+              aria-controls={FILTER_DIALOG_ID}
+              aria-haspopup="dialog"
+              onClick={(event) => toggleFilterList(STRATEGIES_OPENER, event.currentTarget)}
+            >
+              Strategies
+              <ChevronDown size={13} strokeWidth={2} aria-hidden="true" />
+            </button>
             <button
               className={styles.resetButton}
               type="button"

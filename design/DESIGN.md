@@ -663,6 +663,14 @@ components:
     outline: "2px {colors.focus-ring}"
   scanner-candlestick-patterns-disabled:
     opacity: 0.45
+  scanner-strategies:
+    inherits: scanner-filter-panel
+    reference: "gallery/components/scanner-filter-builder.html#strategies"
+    anatomy: "Strategies control in the first lane; panel with Close header, Search, one Strategies · Stocks section of option rows; the same section inside the Add filter catalog"
+    options: "Community scripts that draw a triangle_up (buy) or triangle_down (sell) plotshape marker"
+    trigger: "scanner-filter-control: surface-1, border-subtle hairline, 34px; hover and open surface-2; keyboard focus 2px focus-ring"
+    rowCheck: "{colors.accent} check on a strategy already applied"
+    status: "text-muted, body-dense, 8px 6px — loading, empty and unavailable"
   scanner-filter-value:
     backgroundColor: "{colors.surface-0}"
     border: "1px solid {colors.border-strong}"
@@ -2919,7 +2927,7 @@ of its own; every colour is a token already listed above:
 
 - **Page** `{colors.surface-1}`, the command bar the chart's `chart-topbar` recipe
   (`surface-1` mixed 4% toward black, `border-subtle` hairline, 12% accent edge).
-- **Controls** (asset groups, Add filter, export, pagination) `surface-1` with a
+- **Controls** (asset groups, Add filter, Strategies, export, pagination) `surface-1` with a
   `border-subtle` hairline; Add filter keeps its dashed edge in `border-strong`.
   Hover is `surface-2`.
 - **Wells** follow `text-input`: search and preset fields on `surface-0`, editor fields on
@@ -2953,6 +2961,20 @@ in the chip; multiple patterns show their count, and selecting all shows **All p
 Every chip states the interval. Candle glyphs use the existing chart-bull/chart-bear
 and muted neutral data roles. The app renders these tokens in the chart's theme, which
 the gallery proves in both polarities. No new tokens are introduced.
+
+**Strategies** (`scanner-strategies`) are the Community scripts from the chart's Indicators
+menu that draw a `triangle_up` (buy) or `triangle_down` (sell) `plotshape` marker; a script that
+only plots lines is left out, because the scanner could never match it. The list appears in two
+places: the **Strategies · Stocks** group of the Add filter catalog, one option row per strategy
+under its own title, and the **Strategies** control after Add filter, which opens the same list
+alone in the filter panel with a **Search strategies** well. The control is a plain
+`scanner-filter-control` (no dashed edge: it opens a list, it does not add a blank condition) and
+carries no committed state; applied strategies are ordinary chips. A row already applied carries
+the accent check. Choosing a row opens the **Strategy signal** editor on that strategy — Buy or
+Sell, 1 day or 1 week, a window in days — and Back returns to the list it came from. Loading,
+empty and unavailable are one muted status line in the list's place; the section count appears
+only once the library has answered. The gallery specimen is `scanner-filter-builder.html#strategies`,
+in both themes. No new tokens are introduced.
 
 **Auto Trend Lines** has a dedicated draft editor with the same 340px panel, 48px
 header, 30px Back/Close controls, 14px body padding/gaps, labeled field wells, and
@@ -3052,7 +3074,7 @@ The plot-style menu recipe above supplies the same eleven choices and Price line
 
 The scanner separates commands from committed state. Its first lane is stable:
 
-`[Search symbols] [Choose indices] [+ Add filter] ······ [Reset]`
+`[Search symbols] [Choose indices] [+ Add filter] [Strategies] ······ [Reset]`
 
 The second lane contains **only applied conditions**, never permanent starter shortcuts. Applied
 chips wrap on desktop and scroll inside their lane on compact screens; each carries one summary

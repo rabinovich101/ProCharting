@@ -449,6 +449,18 @@ export const SCANNER_PROSCRIPT_SIGNALS = ['buy', 'sell'] as const;
 export type ScannerProScriptSignal = (typeof SCANNER_PROSCRIPT_SIGNALS)[number];
 
 /**
+ * Which `plotshape` marker means which side.
+ *
+ * The scanner cannot read intent from a series name: `buy_signal` is just an identifier, and a
+ * study is free to call it anything. The marker is the contract instead, and it is the same one
+ * the chart paints -- a triangle under the bar is an entry, a triangle over it is an exit. The
+ * snapshot worker computes values with it, and the screen uses it to list only studies that can
+ * fire at all, so both read this one definition.
+ */
+export const scannerProScriptSignalOfShape = (shape: string): ScannerProScriptSignal | undefined =>
+  shape === 'triangle_up' ? 'buy' : shape === 'triangle_down' ? 'sell' : undefined;
+
+/**
  * Only the two timeframes a study can honestly be evaluated on.
  *
  * A `plotshape` condition is worth nothing until every series feeding it is finite, and the studies
