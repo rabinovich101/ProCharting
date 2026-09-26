@@ -9,9 +9,10 @@ data-quality service (the same error #613's first attempt hit on 2026-09-21). Th
 ## Checklist
 
 - [x] 018, 021 and 037 seed on a first install only (guard on their target table being empty); no replay reads `market_candles`.
-- [x] Retry a migration file that fails with `deadlock detected`, up to three attempts.
+- [x] Retry a migration phase that fails with `deadlock detected`, up to three attempts, in `scripts/deploy-vm.sh`.
+- [x] Run 36265372922: the pre-market-data phase and the new market-data passed; editing `supabase.sh` changed the post-market-data fingerprint, 025's whole-lake sweep hit its 10-minute timeout and the release rolled back. `supabase.sh` restored byte for byte, the retry moved to the deployer.
 - [x] Replay test: zero index scans too; first-install seeding checked; no second seeding.
-- [x] Deploy test: a deadlock once is retried and recorded; a deadlock every time fails after three attempts.
+- [x] Deploy test (`run_supabase_migrations`): a deadlock once runs the phase again and records it; a deadlock every time fails after three attempts; any other failure is not retried.
 - [x] ARCHITECTURE.md replay section.
 - [ ] Commit, push, PR, CI green, merge; watch the deploy.
 

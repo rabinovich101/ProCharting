@@ -123,6 +123,9 @@ SCANNER_PROBE_ATTEMPTS="${PROCHARTS_SCANNER_PROBE_ATTEMPTS:-6}"
 SCANNER_PROBE_RETRY_DELAY_SECONDS="${PROCHARTS_SCANNER_PROBE_RETRY_DELAY_SECONDS:-10}"
 SCANNER_PROBE_BUDGET_SECONDS="${PROCHARTS_SCANNER_PROBE_BUDGET_SECONDS:-12}"
 SCANNER_PROBE_CEILING_SECONDS="${PROCHARTS_SCANNER_PROBE_CEILING_SECONDS:-20}"
+# A replayed migration can lose a deadlock to a live service; see run_supabase_migrations.
+MIGRATION_DEADLOCK_ATTEMPTS=3
+MIGRATION_DEADLOCK_RETRY_SECONDS="${PROCHARTS_MIGRATION_DEADLOCK_RETRY_SECONDS:-10}"
 
 configure_caddy_public_host() {
   CADDY_PUBLIC_HOST="${PROCHARTS_PUBLIC_HOST:-procharts.thefiscalwire.com}"
@@ -1814,9 +1817,32 @@ run_supabase_migrations() {
   if force_deploy_enabled || [[ "$migrations_mode" == "force" ]]; then
     migration_force=1
   fi
-  PROCHARTING_SUPABASE_RUNTIME_DIR="$runtime_dir" \
-    PROCHARTS_MIGRATION_FORCE="$migration_force" \
-    sh "$ROOT_DIR/infra/supabase/scripts/supabase.sh" migrate "$migration_phase"
+  # A replay runs DDL on tables the live services use, so PostgreSQL can choose the migration as a
+  # deadlock victim (037 on 2026-09-21 and 2026-09-26). The victim rolls back and every file is
+  # replayable, so the phase runs again. The retry lives here, not in supabase.sh: each phase's
+  # fingerprint hashes that file, and a new fingerprint replays 025, whose sweep of the whole lake
+  # outlasts its 10-minute statement timeout.
+  local migration_output migration_status attempt
+  migration_output="$(mktemp)"
+  for ((attempt = 1; ; attempt += 1)); do
+    migration_status=0
+    {
+      PROCHARTING_SUPABASE_RUNTIME_DIR="$runtime_dir" \
+        PROCHARTS_MIGRATION_FORCE="$migration_force" \
+        sh "$ROOT_DIR/infra/supabase/scripts/supabase.sh" migrate "$migration_phase" 2>&1 |
+        tee "$migration_output"
+      migration_status="${PIPESTATUS[0]}"
+    } || true
+    if [[ "$migration_status" == 0 ]] ||
+      ((attempt >= MIGRATION_DEADLOCK_ATTEMPTS)) ||
+      ! grep -q 'deadlock detected' "$migration_output"; then
+      break
+    fi
+    echo "Supabase $migration_phase migrations lost a deadlock; retrying in ${MIGRATION_DEADLOCK_RETRY_SECONDS}s (attempt $((attempt + 1)) of $MIGRATION_DEADLOCK_ATTEMPTS)..."
+    sleep "$MIGRATION_DEADLOCK_RETRY_SECONDS"
+  done
+  rm -f "$migration_output"
+  return "$migration_status"
 }
 
 run_post_market_data_migrations() {

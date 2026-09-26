@@ -24,10 +24,15 @@ constraint OIDs, and no second seeding. A new migration that touches `market_can
 true.
 
 A replay also runs DDL on tables the live services use, so PostgreSQL can pick the migration as a
-deadlock victim (037 on 2026-09-21 and in run 36262602670). The runner retries a file that fails
-with `deadlock detected` up to three times, 10 s apart
-(`PROCHARTS_MIGRATION_DEADLOCK_RETRY_SECONDS`); every file is replayable and the victim's
-transaction has rolled back. Any other failure still fails the phase at once.
+deadlock victim (037 on 2026-09-21 and in run 36262602670). `run_supabase_migrations` in
+`scripts/deploy-vm.sh` runs a phase again when it fails with `deadlock detected`, up to three
+attempts 10 s apart (`PROCHARTS_MIGRATION_DEADLOCK_RETRY_SECONDS`); every file is replayable and
+the victim's transaction has rolled back. Any other failure still fails the phase at once.
+
+Each phase's fingerprint also hashes `infra/supabase/scripts/supabase.sh`, so editing that file
+replays the post-market-data phase too. Its only file, 025, sweeps the whole lake for intraday
+live-quote artifacts and hit its 10-minute statement timeout in run 36265372922, which rolled the
+release back. Keep changes out of `supabase.sh` until 025's replay is made cheap.
 
 ## VWAP: TradingView parity and a configurable scanner filter (2026-09-26)
 

@@ -589,41 +589,6 @@ set fingerprint = excluded.fingerprint,
 SQL
 }
 
-# A replay runs DDL on tables the live services are using, so PostgreSQL can choose the migration's
-# transaction as a deadlock victim (037 on 2026-09-21 and 2026-09-26). The victim rolls back and
-# every file is written to be replayed, so the same file is tried again after a pause. Any other
-# failure fails at once.
-MIGRATION_DEADLOCK_ATTEMPTS=3
-MIGRATION_DEADLOCK_RETRY_SECONDS="${PROCHARTS_MIGRATION_DEADLOCK_RETRY_SECONDS:-10}"
-
-apply_migration_file() (
-  migration_file="$1"
-  migration_output=$(mktemp)
-  migration_status_file=$(mktemp)
-  trap 'rm -f "$migration_output" "$migration_status_file"' EXIT
-  migration_attempt=1
-  while :; do
-    # tee keeps the log streaming while the copy is checked for a deadlock.
-    {
-      if (
-        cd "$RUNTIME_DIR"
-        docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$migration_file"
-      ) 2>&1; then
-        echo 0 > "$migration_status_file"
-      else
-        echo "$?" > "$migration_status_file"
-      fi
-    } | tee "$migration_output"
-    migration_status=$(cat "$migration_status_file")
-    [ "$migration_status" = 0 ] && return 0
-    grep -q 'deadlock detected' "$migration_output" || return "$migration_status"
-    [ "$migration_attempt" -lt "$MIGRATION_DEADLOCK_ATTEMPTS" ] || return "$migration_status"
-    migration_attempt=$((migration_attempt + 1))
-    echo "$(basename "$migration_file") was a deadlock victim; retrying in ${MIGRATION_DEADLOCK_RETRY_SECONDS}s (attempt $migration_attempt of $MIGRATION_DEADLOCK_ATTEMPTS)..."
-    sleep "$MIGRATION_DEADLOCK_RETRY_SECONDS"
-  done
-)
-
 apply_migrations() {
   phase="${1:-all}"
   [ "$#" -le 1 ] || die "migrate accepts at most one phase."
@@ -674,7 +639,10 @@ apply_migrations() {
     # whenever a caller runs this function inside a condition, and the ledger
     # below turns a missed failure from "replayed next deploy" into "never
     # applied again".
-    if ! apply_migration_file "$migration"; then
+    if ! (
+      cd "$RUNTIME_DIR"
+      docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$migration"
+    ); then
       echo "ERROR: $migration_name failed; not recording the $phase fingerprint." >&2
       return 1
     fi
