@@ -17,7 +17,7 @@ market-data lake already stores.
 - [x] `chartsgap.md`: the TradingView statistical symbols still missing, grouped for later sessions.
 - [x] ARCHITECTURE.md, chart feature map, this review.
 - [x] Playwright + DevTools verification, artifact cleanup.
-- [ ] Commit, push, PR, merge, branch cleanup.
+- [x] Commit and push PR #511, pass CI, merge, and clean the branch.
 
 ## Review
 
