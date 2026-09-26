@@ -115,7 +115,7 @@ Earnings yield %, Book value / Revenue / Free cash flow per share, and the five 
   Four mocked rows carry TradingView's own values (AAPL, NVDA, JPM, Ford) and go through the real
   field-filter evaluator. It checks the dialog names and the `Cash flow · Stocks 5` and
   `Per share · Stocks 3` groups, the Earnings yield chip (`Trailing 12 months`, six bands),
-  a negative yield for Ford, `Free cash flow` ≥ `130B` in compact USD skipping Ford (no data),
+  a negative yield for Ford, `Free cash flow` < `130B` in compact USD, which Ford (no data) must not match,
   Volume change % on the Change % bands, and a negative Change from open.
 - **Service:** `services/scanner/tests/tradingview.test.mts` (column mapping) and
   `rows.test.mts` (close − open, volume against `previous_volume`, no percentage on a zero

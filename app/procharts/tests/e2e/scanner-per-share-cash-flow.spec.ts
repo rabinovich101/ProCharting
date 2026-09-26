@@ -178,11 +178,13 @@ test('Free cash flow filters in compact USD and skips symbols without a value', 
   await expect(
     editor.getByText('Use K, M, B, or T for thousands, millions, billions, or trillions.'),
   ).toBeVisible();
+  // "Less than" is the condition that would catch a missing value read as 0.
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('lt');
   await editor.getByRole('textbox', { name: 'Value' }).fill('130B');
   await editor.getByRole('button', { name: 'Apply' }).click();
 
-  // AAPL 136.68B and JPM 153.75B pass; NVDA 127.01B fails; Ford has no cash-flow data.
-  await expectVisibleCompanies(page, ['Apple Inc.', 'JPMorgan Chase & Co.']);
+  // NVDA 127.01B passes; AAPL 136.68B and JPM 153.75B do not; Ford has no cash-flow data.
+  await expectVisibleCompanies(page, ['NVIDIA Corporation']);
 });
 
 test('Volume change % uses the Change % bands', async ({ page }) => {

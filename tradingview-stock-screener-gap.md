@@ -20,7 +20,7 @@ is a hand-written summary and is **not** authoritative — it invents rows Tradi
 two disagree, this file follows the dialog.
 
 > **Catalog on 2026-09-26:** 127 field ids in `SCANNER_FILTER_FIELDS`
-> ([query.ts:144](packages/scanner-core/src/query.ts:144)), of which **113 are visible** in
+> ([query.ts:157](packages/scanner-core/src/query.ts:157)), of which **113 are visible** in
 > `FILTER_CATALOG` across 16 groups
 > ([scanner-config.ts](app/procharts/features/scanner/lib/scanner-config.ts)). The other 14 are
 > the 7 legacy aliases (`sma20`…`ema200`, `relativeVolume10d`), the 6 `percent*` readings behind
@@ -339,7 +339,8 @@ the anonymous tier. `eps_surprise_percent` and `revenue_surprise_percent` are �
 `capitalExpenditures` — the TTM columns TradingView's Cash flow set shows
 (`cash_f_*_activities_ttm`, `free_cash_flow_ttm`). Capex is `neg_capital_expenditures_ttm`, the
 positive figure the screener shows; `capital_expenditures_ttm` is its negative twin. Banks return
-null cash lines and a capex of 0 (JPM). TradingView has no preset bands for these five.
+all four cash lines; capex is 0 for some of them (JPM, BAC, WFC, USB). TradingView has no preset
+bands for these five.
 
 🔵 The five `_estimate` twins.
 
@@ -355,7 +356,7 @@ We hold only their derivatives: `debtToEquity`, `currentRatio`, `quickRatio`, `p
 > `FUNDAMENTAL_SPECS` at [indicators.ts:3117](app/procharts/lib/indicators.ts:3117) declares **26**
 > chart fundamental indicators — operating income, EBITDA, total assets/liabilities/equity/debt,
 > cash, FCF, CFO, capex — with `formula: 'fundamental'`. **They have no data source and no
-> consumer; they render nothing.** One widened column list fills the scanner gap and those at once.
+> consumer; they render nothing.** Widening `FUNDAMENTAL_COLUMNS` does not fill them: those are scalar TTM/FQ values, and a chart series needs per-quarter history (`*_fq_h`).
 
 ---
 
@@ -565,8 +566,9 @@ absent from the live filter dialog.
 ### Tier 2 — 🔵 widen `FUNDAMENTAL_COLUMNS`
 
 One request, one worker, no new dependency, **no `algo_version` bump**
-([tradingview.ts](services/scanner/src/tradingview.ts)). This tier is now the bulk of the gap —
-roughly **150 of the 183 missing filters**. Batch by column budget, not by theme.
+([tradingview.ts](services/scanner/src/tradingview.ts)). This tier is most of the 165 missing
+filters. Batch by column budget, not by theme. Items 12, 13 and 22 are the exception: they are
+technicals, and the upstream column is a parity check, not the data source (see §3).
 
 12. **The oscillator family** — Stochastic, Stochastic RSI, CCI, MFI and DMI shipped
     (snapshot-computed). Remaining: `W.R`, `Mom`, `ROC`, `AO`, `UO`, `ChaikinMoneyFlow`,
@@ -581,7 +583,7 @@ roughly **150 of the 183 missing filters**. Batch by column budget, not by theme
     needs per-quarter history (`*_fq_h`), not one scalar.
 16. **Income statement remainder** — EBITDA, operating income, basic EPS, R&D. Unblocks EBITDA
     margin, EV/EBIT, net-debt/EBITDA, ROCE.
-17. **The Margins long tail (59 filters)** — per-share, per-employee, turnover, coverage, buyback.
+17. **The Margins long tail (56 filters)** — per-share, per-employee, turnover, coverage, buyback.
     Largest single win by count in the whole document.
 18. **`Perf.5Y` / `Perf.All`, `Volatility.W/.M`, `average_volume_90d_calc`** — three filters the
     previous version priced as a rebuild.

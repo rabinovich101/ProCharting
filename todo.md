@@ -12461,12 +12461,75 @@ The gap doc's formulas were wrong for 4 of the 5 fundamentals. `price / priceToB
 `price / priceToSales` return the FY figures while TradingView uses FQ/TTM. `1 / peRatio` drops
 every loss-maker. `price / priceToFreeCashFlow` loses negative-FCF stocks.
 
-- [ ] tradingview.ts: 10 columns + NUMERIC_FIELDS; fundamentals-worker.ts source version v3
-- [ ] rows.ts: FUNDAMENTAL_FIELDS + project `previous_values ->> 'volume'` + 3 derived fields
-- [ ] query.ts: ScannerRow, SCANNER_SORT_KEYS, SCANNER_FILTER_FIELDS, SCANNER_NUMERIC_FILTER_FIELDS
-- [ ] scanner-config.ts: labels (TradingView dialog names), catalog groups, input units, EY + volume change % presets
-- [ ] scannerTable.ts export keys/formats for any column placed in a table view
-- [ ] Unit tests: tradingview.test.mts mapping, rows.test.mts derivation, fundamentals storage fixture
-- [ ] e2e spec modeled on scanner-peg.spec.ts
-- [ ] Live verification against america/scan on the local scanner service + verify-procharting
-- [ ] Docs: gap doc rows + stale scorecard, stock-screener-filters.md, ARCHITECTURE.md, feature map
+- [x] tradingview.ts: 10 columns + NUMERIC_FIELDS; fundamentals-worker.ts source version v3
+- [x] rows.ts: FUNDAMENTAL_FIELDS + project `previous_values ->> 'volume'` + 3 derived fields
+- [x] query.ts: ScannerRow, SCANNER_SORT_KEYS, SCANNER_FILTER_FIELDS, SCANNER_NUMERIC_FILTER_FIELDS
+- [x] scanner-config.ts: labels (TradingView dialog names), catalog groups, input units, EY + volume change % presets
+- [x] scannerTable.ts: not needed. The filters are filter-only; no table column or view was added
+- [x] Unit tests: tradingview.test.mts mapping, rows.test.mts derivation, fundamentals storage fixture
+- [x] e2e spec modeled on scanner-peg.spec.ts
+- [x] Live verification against america/scan on the local scanner service + verify-procharting
+- [x] Docs: gap doc rows + stale scorecard, stock-screener-filters.md, ARCHITECTURE.md, feature map
+- [ ] Follow-up: Cash flow and Per share table views (TradingView's column sets)
+
+## Review
+
+**What changed.**
+- `services/scanner/src/tradingview.ts`: 10 more columns on the 60s fundamentals POST (50 → 60).
+  `fundamentals-worker.ts` source version is v3.
+- `rows.ts` projects `previous_values ->> 'volume'` and derives change from open, volume change
+  and volume change % at base-row assembly. No `scanner_metrics` key, no `SCANNER_ALGO_VERSION`
+  bump, no migration.
+- `packages/scanner-core/src/query.ts` registers the 13 ids in `ScannerRow`, `SCANNER_SORT_KEYS`,
+  `SCANNER_FILTER_FIELDS` and `SCANNER_NUMERIC_FILTER_FIELDS`.
+- `scanner-config.ts` adds TradingView's dialog names, two catalog groups (`Cash flow · Stocks`,
+  `Per share · Stocks`), units and compact hints. Earnings yield has the six live-captured bands;
+  Volume change % reuses the Change % bands, which TradingView's preset data shares.
+
+**Choices.**
+- Capex is `neg_capital_expenditures_ttm` (positive, as TradingView shows).
+- The four 🟢 formulas in the gap doc were replaced by fetched columns. The formulas return
+  fiscal-year per-share values, drop loss-makers, or lose negative free cash flow.
+- Change from open and volume change are 1D only, which is TradingView's default resolution.
+- No table views. That was the scope picked for this session.
+
+**Proof.**
+- `tsc --noEmit` is clean for `app/procharts` and `services/scanner`.
+- Service tests: 356 pass, 9 skipped (the Postgres suites without a URL). App scanner unit
+  suites and scanner-export pass.
+- The fundamentals storage regression passes on a throwaway Postgres 17 at production row width
+  (60 columns, 48 numeric values, ~1.6 KB); HOT updates stay above 0.9.
+- e2e: `scanner-per-share-cash-flow.spec.ts` (6), `scanner-peg.spec.ts` and `scanner.spec.ts`,
+  108 tests, all pass.
+- Live, local scanner service after one v3 refresh:
+  - 100 of 100 fundamental cells equal `america/scan` for 10 symbols.
+  - 11 filter result sets over the 53-symbol local universe equal the sets computed from
+    TradingView's values.
+  - Change from open equals TradingView's `change_from_open_abs[1]` on all 10 symbols.
+  - Volume change % matches `volume_change[1]` on 6 of 10. JPM, KO, TSLA and AMZN differ by
+    0.003–0.05 points because Yahoo's volumes differ slightly from TradingView's.
+- Browser pane, dev app against that service: `Add filter` → `Free cash flow` → `100B` → `Apply`
+  sent `{"field":"freeCashFlow","operator":"gte","value":"100B"}` (200) and showed NVDA, AAPL,
+  JPM and GS. That is the same set as TradingView's values. The Earnings yield panel showed
+  `Trailing 12 months` and the six bands. The only console errors were a 401 on
+  `scanner_presets` from the fabricated session and blocked analytics/logo requests.
+
+**Adversarial review.** Four lenses with a skeptic per finding. 8 findings were confirmed, all in
+docs or comments, and all fixed:
+- A stale `query.ts` anchor.
+- A false "banks return null cash lines" claim.
+- Three stale shortlist counts.
+- The `FUNDAMENTAL_SPECS` claim.
+- The ARCHITECTURE wording on free float %.
+- The unchecked checklist.
+
+A rows.ts comment overstated that the absolute and percent change-from-open chips cover the same
+rows. A single-bar snapshot has `open` but no `change_from_open`. The comment and the fixture now
+match the real row shape, and the e2e missing-value check now uses a condition that would catch a
+missing value read as 0.
+
+**Local state touched.**
+- `supabase.sh migrate` ran against the local Supabase, which lacked `scanner_volume_zone_settings` (036).
+- 10 symbols were backfilled at 1d.
+- The throwaway Postgres, dev server, scanner service, Playwright files, `.next` and the copied
+  `.env.local` were removed.

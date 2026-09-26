@@ -7,8 +7,9 @@ Thirteen filters, none of which touches `scanner_metrics` or `SCANNER_ALGO_VERSI
 - **Fetched** on the 60s fundamentals POST (`FUNDAMENTAL_COLUMNS`, now 60, source version
   `tradingview-fundamentals-v3`): earnings yield, book value / revenue / free cash flow per share,
   free float %, and the five TTM cash-flow lines. Capex is `neg_capital_expenditures_ttm`, the
-  positive figure TradingView shows. These are stored columns, not derivations: the ratio
-  arithmetic returns fiscal-year figures or drops loss-makers.
+  positive figure TradingView shows. These are stored columns, not derivations: for earnings
+  yield and the per-share values the ratio arithmetic returns fiscal-year figures or drops
+  loss-makers. Free float % would derive exactly; it is fetched to keep one data path.
 - **Derived at read time** in `loadScannerBaseRows`: change from open (close − open) and volume
   change / volume change % against `previous_values.volume`, projected as `previous_volume` by the
   same SQL the full and delta reads share. They exist only on the default (1D) row, matching

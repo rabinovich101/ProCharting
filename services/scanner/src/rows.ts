@@ -301,9 +301,9 @@ export const loadScannerBaseRows = async (
       const value = finite(metricValues[key]);
       if (value !== undefined) optional[prop] = value;
     }
-    // The absolute moves are read off the same two bars the snapshot stored, so they need no metric
-    // key and no rebuild. The open guard matches `change_from_open`, so the absolute and percent
-    // chips cover the same rows; a zero previous volume has no percentage, as upstream.
+    // The absolute moves are read off the bars the snapshot stored, so they need no metric key and no
+    // rebuild. A missing or zero open gives no change from open, as for `change_from_open`; a zero
+    // previous volume has no percentage, as upstream.
     const close = finite(raw.close);
     const open = finite(metricValues.open);
     if (close !== undefined && open !== undefined && open > 0) optional.changeFromOpen = close - open;
