@@ -327,6 +327,29 @@
   background: var(--surface-2);
   border-style: solid;
 }
+.strategiesButton {
+  align-items: center;
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-strong);
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: var(--type-body-dense-size);
+  gap: var(--space-3);
+  height: 34px;
+  padding: 0 var(--space-4);
+}
+.strategiesButton:hover,
+.strategiesButton[aria-expanded='true'] {
+  background: var(--surface-2);
+}
+.strategiesButton:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  outline: 0;
+}
 .resetButton {
   border-color: transparent;
   color: var(--text-muted);
@@ -467,6 +490,12 @@
 }
 .filterCatalog section > button svg {
   color: var(--accent);
+}
+.strategyStatus {
+  color: var(--text-muted);
+  font-size: var(--type-body-dense-size);
+  margin: 0;
+  padding: 8px 6px;
 }
 
 .filterEditor {

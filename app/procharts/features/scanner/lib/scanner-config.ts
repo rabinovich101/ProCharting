@@ -136,7 +136,7 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   rsi: 'Relative Strength Index (RSI)',
   macd: 'Moving Average Convergence Divergence (MACD)',
   macdDivergence: 'MACD Divergence',
-  proscriptSignal: 'Indicator signal',
+  proscriptSignal: 'Strategy signal',
   candlestickPattern: 'Candlestick pattern',
   adx: 'Average Directional Index (ADX)',
   atr: 'Average True Range (ATR)',
@@ -167,6 +167,9 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   earningsNextDate: 'Next earnings date',
   earningsDate: 'Most recent earnings date',
 };
+
+/** The catalog group of Community strategies, which the Strategies control also opens alone. */
+const STRATEGY_GROUP_TITLE = 'Strategies · Stocks';
 
 const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
   {
@@ -257,8 +260,9 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
   },
   {
     // Its own group rather than a line in Technicals: what this screens is not one of the app's
-    // indicators, it is whatever the Community library happens to hold when the menu opens.
-    title: 'Indicators · Stocks',
+    // indicators, it is whatever the Community library happens to hold when the menu opens. The
+    // screen renders one row per strategy here instead of one row for the field.
+    title: STRATEGY_GROUP_TITLE,
     fields: ['proscriptSignal'],
   },
   {
@@ -1923,7 +1927,7 @@ const PROSCRIPT_SIGNAL_LABELS: Record<ScannerProScriptSignal, string> = {
  * here is what stops the filter looking as though it knows what a series called `buy_signal` means.
  */
 const PROSCRIPT_SIGNAL_HINT =
-  'Matches stocks where the chosen Community indicator drew that marker inside the window \u2014 a ' +
+  'Matches stocks where the chosen Community strategy drew that marker inside the window \u2014 a ' +
   'triangle below the bar is a buy, one above it is a sell. The window counts calendar days back ' +
   'from the last session, whichever timeframe the signal is read on.';
 
@@ -2043,6 +2047,7 @@ export {
   NUMERIC_FILTERS,
   PRICE_TARGETS,
   SLOPE_OPERATOR_LABELS,
+  STRATEGY_GROUP_TITLE,
   TABLE_COLUMNS,
   TABLE_VIEWS,
   TARGET_LABELS,

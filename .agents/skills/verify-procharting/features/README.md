@@ -20,7 +20,7 @@ not a claim that every ProCharting feature is covered.
 | --- | --- | --- |
 | [Chart and symbol selection](chart.md) | `/`, `/?symbol=...`, Symbol search | `deep-link-symbol.spec.ts`, `stock-symbols.spec.ts` |
 | [Watchlists](watchlists.md) | Chart right panel, Add symbol, row remove control | `watchlist-add-symbol.spec.ts`, `watchlist-layout-persistence.spec.ts`, account-sync suites |
-| [Scanner](scanner.md) | Screeners rail button, `/scanner`, saved presets | `scanner.spec.ts` |
+| [Scanner](scanner.md) | Screeners rail button, `/scanner`, saved presets, Strategies control | `scanner.spec.ts`, `scanner-proscript-signals.spec.ts` |
 | [Documentation](documentation.md) | Backtester documentation link, `/docs`, desktop sidebar, mobile Menu | `docs.spec.ts`, `docs-smoke.mjs` |
 | [Chart drawings: parallel channel, regression trend, info line](drawings.md) | Chart left rail, line-tools menu | `drawing-tv-parity.spec.ts`, `test:drawing-tv-parity` |
 | [GitHub Actions runner cleanup](github-actions.md) | Actions job logs, Runners settings, VM 104 administration | `scripts/tests/github-runner-cleanup.test.sh`, live job logs and disk measurements |

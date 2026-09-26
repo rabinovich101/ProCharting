@@ -8911,6 +8911,30 @@ and left to match nobody.
 `/coverage` reports `indicatorSignals` beside `trendlines`, with `missing` per study and
 `readable: false` when a registered study was edited after registration.
 
+### Strategies in the scanner (2026-09-26)
+
+The screen calls these studies **strategies**: a Community script from the chart's Indicators menu
+that draws a `triangle_up` (buy) or `triangle_down` (sell) marker. The field is still
+`proscriptSignal`, labelled **Strategy signal**; saved presets and service keys are unchanged.
+
+- **One marker contract.** `scannerProScriptSignalOfShape` moved from
+  `services/scanner/src/proscript-signals.ts` to `packages/scanner-core/src/query.ts`; the service
+  re-exports it. `features/scanner/lib/scanner-strategies.ts` (`isScannerStrategySource`) compiles
+  each library study with it, and `ScannerClient` keeps only the studies that can fire. A study that
+  only plots lines is not offered, and a saved chip naming one is dropped by
+  `repairProScriptSignalFilters`, the same way a deleted study's chip is.
+- **Two entry points, one list.** `scanner-strategy-list.tsx` renders the `Strategies · Stocks`
+  group: one row per strategy in the Add filter catalog, and the same group alone when the
+  **Strategies** control in the first lane opens the filter panel (opener `strategies`). A row opens
+  the existing editor with `editingIndicatorId` set to that strategy; Back returns to the list it
+  came from. A failed `/api/indicators` request sets `signalLibraryFailed`, so the list and picker
+  say "unavailable" instead of loading forever.
+- **Preset repair reads a ref.** `applyPreset` used the library from its render closure. A preset
+  picked after the library request resolved but before React re-rendered saw `null`, seated its
+  chips unrepaired and overwrote the repair the loading effect had queued, so a deleted study's chip
+  survived (3 of 10 e2e runs on the old code). `signalIndicatorsRef` is set before the state update
+  and `applyPreset` reads it.
+
 ### A trend-line filter opens on the chart's own geometry (2026-09-16)
 
 The seven settings are the chart's `auto-trend-lines` study, so a new `trendlineSupportDistance` or

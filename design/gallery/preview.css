@@ -2784,7 +2784,11 @@ html, body {
 .pc-scanner-filter-add { border-style: dashed; }
 .pc-scanner-filter-add:hover,
 .pc-scanner-filter-add.is-open,
-.pc-scanner-filter-control:hover { background: var(--surface-2); border-style: solid; }
+.pc-scanner-filter-control:hover,
+.pc-scanner-filter-control.is-hover,
+.pc-scanner-filter-control.is-open { background: var(--surface-2); border-style: solid; }
+.pc-scanner-filter-control:focus-visible,
+.pc-scanner-filter-control.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 .pc-scanner-filter-reset {
   border-color: transparent;
   color: var(--text-muted);
@@ -3034,6 +3038,12 @@ html, body {
 .pc-scanner-filter-option-check {
   color: var(--accent);
   float: right;
+}
+.pc-scanner-filter-status {
+  color: var(--text-muted);
+  font-size: var(--type-body-dense-size);
+  margin: 0;
+  padding: 8px 6px;
 }
 
 @media (max-width: 720px) {

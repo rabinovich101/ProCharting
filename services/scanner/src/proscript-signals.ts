@@ -16,13 +16,13 @@
 
 import {
   runProScriptIndicator,
-  type ProScriptShapeKind,
   type StrategyCandle,
 } from '../../../packages/proscript/src/index.ts';
 import {
   SCANNER_PROSCRIPT_SOURCE_HASH_LENGTH,
   scannerProScriptReadyColumn,
   scannerProScriptSignalColumn,
+  scannerProScriptSignalOfShape,
   scannerProScriptSignature,
   type ScannerProScriptSignal,
 } from '../../../packages/scanner-core/src/index.ts';
@@ -40,21 +40,11 @@ export interface ProScriptSignalSet {
 }
 
 /**
- * Which `plotshape` marker means which side.
- *
- * The scanner cannot read intent from a series name: `buy_signal` is just an identifier, and a
- * study is free to call it anything. The marker is the contract instead, and it is the same one
- * the chart paints -- a triangle under the bar is an entry, a triangle over it is an exit. A study
- * drawing several of one kind has them merged: any of them firing is that side firing.
+ * Which `plotshape` marker means which side, defined in scanner-core so the screen lists exactly
+ * the studies this worker can compute. A study drawing several of one kind has them merged: any of
+ * them firing is that side firing.
  */
-const SIGNAL_BY_SHAPE: Partial<Record<ProScriptShapeKind, ScannerProScriptSignal>> = {
-  triangle_up: 'buy',
-  triangle_down: 'sell',
-};
-
-export const scannerProScriptSignalOfShape = (
-  shape: ProScriptShapeKind,
-): ScannerProScriptSignal | undefined => SIGNAL_BY_SHAPE[shape];
+export { scannerProScriptSignalOfShape };
 
 /**
  * Bars a study is evaluated over. Deep enough that the longest window a filter can name still sits

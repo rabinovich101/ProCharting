@@ -1,3 +1,77 @@
+# Scanner Strategies from Community scripts — 2026-09-26
+
+## Checklist
+
+- [x] Draw the Strategies control and list in `design/gallery/components/scanner-filter-builder.html` (both themes, all states).
+- [x] Promote the spec into `design/DESIGN.md` (first lane, `scanner-strategies` entry, prose).
+- [x] Move the plotshape-to-side contract (`scannerProScriptSignalOfShape`) into `packages/scanner-core` so the service and the screen share one definition.
+- [x] Keep only Community scripts that draw a buy or sell marker in the scanner's library list.
+- [x] Add a `Strategies · Stocks` catalog group listing each strategy by name; a row opens the signal editor on that strategy.
+- [x] Add a `Strategies` control to the first lane that opens the same list on its own.
+- [x] Rename the filter to `Strategy signal` and its picker to `Community strategy`; show an unavailable state when the library fails to load.
+- [x] Update the e2e suite `scanner-proscript-signals.spec.ts` and the unit tests.
+- [x] Update ARCHITECTURE.md and the scanner feature map.
+- [x] Fix the preset-repair race found while running the suite (`applyPreset` read a stale library).
+- [x] Verify with Playwright and DevTools in both themes and at 390px; clean artifacts.
+- [ ] Commit, push, open the PR, pass CI, merge, clean the branch.
+
+## Review
+
+Request: add strategies to the scanner, so stocks can be filtered by the Community scripts in the
+chart's Indicators menu. Chosen with the user: a `Strategies · Stocks` group in Add filter plus a
+`Strategies` control; Community scripts only (no publishing of Backtester strategies).
+
+The scanner already screened a Community script's `plotshape` markers ("Indicator signal", one
+catalog row with a script dropdown). This change makes them reachable as strategies:
+
+- `design/`: gallery specimen `scanner-filter-builder.html#strategies` (control states, list,
+  loading/empty/unavailable, chip) in both themes; `DESIGN.md` first lane, `scanner-strategies`
+  entry and prose. Recipes added: `.pc-scanner-filter-control` hover/open/focus states and
+  `.pc-scanner-filter-status`. No new tokens.
+- `packages/scanner-core`: `scannerProScriptSignalOfShape` (triangle_up = buy, triangle_down =
+  sell) moved here from the scanner service, which re-exports it. No service behaviour change.
+- `features/scanner/lib/scanner-strategies.ts`: `isScannerStrategySource` and
+  `scannerStrategyMatchesSearch`. `components/scanner-strategy-list.tsx`: the group, shared by the
+  catalog and the Strategies control.
+- `ScannerClient`: only studies with a buy or sell marker are listed; the `Strategies` control
+  opens the panel on that group alone (opener `strategies`, Back returns to it); a row opens the
+  editor on that strategy; applied strategies carry the check; a failed library request shows
+  "unavailable". The field label is now `Strategy signal`, the picker `Community strategy`.
+  Saved presets and stored keys are unchanged.
+- Bug found and fixed: `applyPreset` repaired saved chips with the library from its render
+  closure. A preset picked after the library request resolved but before the re-render kept a
+  deleted study's chip. Reproduced on the old code (3 of 10 runs of the existing saved-screen
+  cases); after the fix 15 of 15, and the full spec 18 of 18.
+
+Verification:
+- Unit: `test:scanner-proscript-signals` (new marker, strategy and search assertions),
+  `test:scanner`, `test:shared-indicators`, `test:design-token-parity`, `test:scanner-trendlines`,
+  `test:scanner-volume-zones` passed. `tsc --noEmit` (app, service, packages), root `pnpm build`
+  and `pnpm test` passed. Scanner service suite: 356 passed, 9 skipped (database cases), 0 failed.
+  New files lint-clean; ESLint counts on the edited files are unchanged (13 pre-existing).
+- E2E `scanner-proscript-signals.spec.ts`: 6 cases (catalog group and search, Strategies control
+  with payload/chip/check/Back, unavailable state, deleted, edited, plot-only chips), 3 repeats.
+- Regression run of `scanner`, `scanner-candlestick`, `scanner-peg`,
+  `scanner-per-share-cash-flow`, `snr-multi-timeframe`, `loading-states`: 124 passed, 11 failed.
+  Two scanner cases asserted Add filter was the only panel opener; updated to include Strategies
+  and passing. Nine `snr-multi-timeframe` chart cases fail on `ERR_TUNNEL_CONNECTION_FAILED`
+  console errors from this sandbox's proxy; they fail identically on `origin/main` code.
+- User flow with CDP Runtime/Network capture (temporary spec, not committed), dark and light:
+  Add filter → search "strateg" → group `Strategies · Stocks 2` without the plot-only script;
+  Strategies control → Boris Roitbreg 50/150 → Apply → chip
+  `Boris Roitbreg 50/150 1D · Buy signal · last 30 days`, and the real field-filter evaluator on
+  mocked rows left only AAPL. No runtime exceptions or console errors; `/api/indicators` and
+  `/api/scanner` all 200. Control computed 34px, 6px radius, 13px, solid `border-subtle`.
+  At 390px the panel sits at x=12, width 340, document width 390. Screenshots matched the gallery
+  specimen and were deleted after review.
+- Playwright 1.60 wants a browser build this sandbox lacks, so runs used a scratch wrapper config
+  with `executablePath: /opt/pw-browsers/chromium`; the repo config is unchanged.
+
+Known limits: the list and the scan results are mocked in the browser proofs; live signal values
+come from the scanner service's existing precompute path, which this change does not alter. Long
+strategy names truncate in the editor's three-column row, as the old picker did.
+
+
 # Scanner matches the chart theme and design — 2026-09-25
 
 ## Checklist

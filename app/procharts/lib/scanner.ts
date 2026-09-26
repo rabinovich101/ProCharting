@@ -105,6 +105,7 @@ export {
   resolveScannerProScriptSignalTime,
   scannerProScriptReadyColumn,
   scannerProScriptSignalColumn,
+  scannerProScriptSignalOfShape,
   scannerProScriptSignature,
   isScannerMacdDivergenceField,
   isScannerMacdDivergenceTimeframe,
