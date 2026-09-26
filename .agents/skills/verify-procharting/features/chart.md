@@ -26,6 +26,13 @@ must continue to describe the selected market as saved layouts and data arrive.
   Splits from `/api/stocks/events`, source, offset, three bands, calculation timeframe, Hide on
   1D or Above, persisted Style rows, and several VWAPs per chart. See [VWAP](#vwap).
 
+- `chart-market-breadth`: `INDEX:S5FI` and its 53 siblings (S&P 500/400/600/100, Nasdaq 100 and
+  Dow share above a 5-200 day SMA) are listed under Indices in Symbol search below real indices
+  that match a query the same way (same match tier; a ticker prefix such as `ND` still lists the
+  breadth rows first), chart from `/api/breadth` on 1D, 1W and 1M, and never reach a quote,
+  ticker, stream or asset-details request. Family-wide queries (`breadth`, `stocks`) hit the
+  50-row search cap and list 50 of 54.
+
 ## How to get to it (user POV)
 
 - Open `/` or a link such as `/?symbol=STOCK:AMTC`.
@@ -153,6 +160,32 @@ frames are in `design/qa/2026-09-26-vwap/`.
   - The VWAP entry in the `signed-out-auth.spec.ts` settings audit runs after "adds every
     built-in indicator", which was failing before it reached VWAP when this map was written.
     Check that test's state before reading its result as VWAP evidence.
+
+## Market breadth
+
+`tests/e2e/market-breadth.spec.ts` mocks `/api/breadth`; the route is covered by
+`tests/market-breadth.test.mts` and the SQL by `services/market-data/tests/breadth.test.mts`
+(its Postgres case runs when `BREADTH_TEST_DATABASE_URL` is set).
+
+- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/market-breadth.spec.ts --trace on`.
+- **Search:** Symbol search, fill `S5FI`, pick the option matching
+  `S5FI … S&P 500 Stocks Above 50-Day Average`. Require the `/api/breadth` request with
+  `symbol=S5FI&interval=1d`, the URL `symbol=INDEX:S5FI`, the legend `S5FI 1D OHLC legend pane 1`,
+  a nonzero `data-loaded-candles`, and no other request whose query names a breadth ticker
+  (Symbol search's own lookups excepted). On the Indices tab `NASDAQ` must list `^NDX` and `^IXIC`
+  before `NDFI`, and `Nasdaq 100` must list `^NDX` first; `dow jones` must list `^DJI` first and
+  reach `DUFI … Dow Util Stocks Above 50-Day Average`, which charts with the legend
+  `DUFI 1D OHLC legend pane 1`. A watchlist upload resolves a bare `DCTH` to the stock, never the
+  breadth row (`tests/watchlist-symbols.test.mts`).
+- **Timeframes:** signed in, `/?symbol=INDEX:S4FI` then `#timeframe-menu [data-menu-value="1w"]`
+  requests `interval=1w`; `1h` shows the route's message in `.state-panel`:
+  `S5FI is built from daily closes and charts on 1D, 1W and 1M only.`
+- **Full stack:** the mocked spec does not prove the SQL or the constituent lookup. Seed
+  `market_candles` daily rows for a constituent list, run `services/market-data` against that
+  database, put the list in Redis under `procharting:v1:backtester:screen:sp500:all` (TradingView
+  is unreachable from the sandbox), start Next with `MARKET_DATA_URL` and `REDIS_URL`, and compare
+  the newest served bar with an SMA computed independently from the seed. A universe with no
+  cached list answers 503 and the state panel reads `S4FI constituents are unavailable right now.`
 
 ## Gotchas
 

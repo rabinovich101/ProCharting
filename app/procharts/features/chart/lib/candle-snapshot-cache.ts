@@ -31,6 +31,7 @@ const CANDLE_SNAPSHOT_VENUES = new Set<Venue>([
   'forex',
   'commodities',
   'bonds',
+  'breadth',
   'expression',
 ]);
 

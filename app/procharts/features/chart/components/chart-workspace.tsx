@@ -89,6 +89,7 @@ import {
   stockCompanyNamesMatch,
   stockSymbolsMatch,
 } from '@/lib/stockIdentity';
+import { MARKET_BREADTH_SYMBOLS, MARKET_BREADTH_SYMBOL_PREFIX } from '@/lib/market-breadth';
 import { INDEX_SEEDS, STOCK_SEEDS, YAHOO_INSTRUMENT_SEEDS } from '@/lib/marketCatalog';
 import {
   applyCanonicalStockCandle,
@@ -168,6 +169,7 @@ import {
   getSymbolExchangeTimeZone,
   getSymbolSessionOpenMinutes,
   getSymbolVenue,
+  isDerivedVenue,
   isYahooFinanceVenue,
   stripExchangePrefix,
   type Venue,
@@ -198,6 +200,7 @@ import {
   moveWatchlistSymbol,
   reorderWatchlistSection,
   removeWatchlistSymbol,
+  resolveWatchlistImportSymbols,
   sanitizeWatchlistSymbolMeta,
   upsertWatchlistSymbolMeta,
   watchlistSymbolSet,
@@ -1445,6 +1448,27 @@ const INDEX_SEED_SYMBOL_OPTIONS: SymbolSearchOption[] = INDEX_SEEDS.map(([symbol
   color: INDEX_SYMBOL_COLORS[index % INDEX_SYMBOL_COLORS.length]!,
 }));
 
+// TradingView's breadth symbols (INDEX:S5FI and siblings), filed under Indices as TradingView
+// files them. Every row is known up front, so a pane or deep link always resolves to one.
+// Popularity -1 ranks them below unranked real instruments in the same match tier, so
+// "Nasdaq" still lists ^IXIC before NDFI; the index name tag lets "Dow Jones" reach "Dow Indu".
+const MARKET_BREADTH_SEARCH_OPTIONS: SymbolSearchOption[] = MARKET_BREADTH_SYMBOLS.map(
+  (breadth, index) => ({
+    symbol: `${MARKET_BREADTH_SYMBOL_PREFIX}${breadth.ticker}`,
+    base: breadth.ticker,
+    quote: '',
+    name: breadth.name,
+    exchange: 'INDEX',
+    tags: ['index', 'indices', 'breadth', 'market breadth', breadth.indexName.toLowerCase()],
+    categories: ['indices'],
+    color: INDEX_SYMBOL_COLORS[index % INDEX_SYMBOL_COLORS.length]!,
+    popularity: -1,
+  }),
+);
+const MARKET_BREADTH_SEARCH_OPTION_BY_SYMBOL = new Map(
+  MARKET_BREADTH_SEARCH_OPTIONS.map((option) => [option.symbol, option]),
+);
+
 /**
  * Forex, commodities and bond instruments. `commodities` maps to the `futures` search tab
  * because SymbolSearchCategory has no `commodities` member -- TradingView files them the same
@@ -1529,6 +1553,7 @@ const VENUE_QUOTE_SUFFIXES: Record<Venue, readonly string[]> = {
   forex: [],
   commodities: [],
   bonds: [],
+  breadth: [],
   expression: [],
 };
 
@@ -2419,6 +2444,9 @@ const createFallbackSymbolSearchOption = (symbol: string): SymbolSearchOption =>
     };
   }
 
+  const breadthOption = MARKET_BREADTH_SEARCH_OPTION_BY_SYMBOL.get(symbol);
+  if (breadthOption) return breadthOption;
+
   const venue = getSymbolVenue(symbol);
   const ticker = stripExchangePrefix(symbol);
   const quote = findSymbolQuote(ticker, VENUE_QUOTE_SUFFIXES[venue]);
@@ -2625,6 +2653,7 @@ const getSymbolAssetType = (symbol: string): AssetType =>
 
 const VENUE_MARKET_DESCRIPTION: Partial<Record<Venue, string>> = {
   indices: 'Indices · Market',
+  breadth: 'Indices · Market breadth',
   forex: 'Forex · Spot',
   commodities: 'Commodities · Futures',
   bonds: 'Bonds · Rates',
@@ -3924,15 +3953,7 @@ function ChartWorkspaceContent() {
         .map((token) => token.trim().toUpperCase())
         .filter(Boolean);
       const catalog = symbolSearchOptions.length > 0 ? symbolSearchOptions : SYMBOL_SEARCH_OPTIONS;
-      const seen = new Set<string>();
-      const symbols: string[] = [];
-      for (const token of tokens) {
-        const match = catalog.find((option) => option.symbol === token || option.base === token);
-        if (match && !seen.has(match.symbol)) {
-          seen.add(match.symbol);
-          symbols.push(match.symbol);
-        }
-      }
+      const symbols = resolveWatchlistImportSymbols(tokens, catalog);
       const now = Date.now();
       const created: WatchlistList = {
         id: `list-${now}`,
@@ -4113,6 +4134,7 @@ function ChartWorkspaceContent() {
     ...SYMBOL_SEARCH_OPTIONS,
     ...STOCK_SEED_OPTIONS,
     ...INDEX_SEED_SYMBOL_OPTIONS,
+    ...MARKET_BREADTH_SEARCH_OPTIONS,
     ...YAHOO_INSTRUMENT_SEED_OPTIONS,
   ]);
   // Read by the search effect, which must not re-run when the catalog it merges into changes.
@@ -4364,7 +4386,7 @@ function ChartWorkspaceContent() {
     const byVenue = new Map<Venue, string[]>();
     for (const symbol of symbols) {
       const venue = getSymbolVenue(symbol);
-      if (isYahooFinanceVenue(venue) || venue === 'expression') continue;
+      if (isYahooFinanceVenue(venue) || isDerivedVenue(venue)) continue;
       const list = byVenue.get(venue) ?? [];
       list.push(symbol);
       byVenue.set(venue, list);
@@ -4642,8 +4664,8 @@ function ChartWorkspaceContent() {
   }, [activeSymbol]);
   useEffect(() => {
     if (widgetbarPage !== 'watchlist') return;
-    if (getSymbolVenue(activeSymbol) === 'expression' || getSymbolVenue(activeSymbol) === 'indices') {
-      // These two venues have no provider metadata at all, so their rows are not
+    if (isDerivedVenue(getSymbolVenue(activeSymbol)) || getSymbolVenue(activeSymbol) === 'indices') {
+      // These venues have no provider metadata at all, so their rows are not
       // waiting on anything and must not shimmer.
       setAssetDetailsLoading(false);
       return;
@@ -4691,7 +4713,7 @@ function ChartWorkspaceContent() {
   }, [activeSymbol, selectedSymbolOption.base, widgetbarPage]);
   useEffect(() => {
     const venue = getSymbolVenue(activeSymbol);
-    if (venue === 'expression') return;
+    if (isDerivedVenue(venue)) return;
 
     let cancelled = false;
     const loadSelectedQuote = async () => {
@@ -6142,13 +6164,21 @@ function ChartWorkspaceContent() {
         return;
       }
 
-      // Preserve Yahoo entries already in the catalog (seed lists and live search
+      // Preserve Yahoo and breadth entries already in the catalog (seed lists and live search
       // results) because this effect only resolves crypto exchange tickers.
       setSymbolSearchOptions((current) => {
-        const yahooOptions = current.filter((option) => isYahooFinanceVenue(getSymbolVenue(option.symbol)));
+        const yahooOptions = current.filter((option) => {
+          const venue = getSymbolVenue(option.symbol);
+          return isYahooFinanceVenue(venue) || venue === 'breadth';
+        });
         const catalog = yahooOptions.length > 0
           ? yahooOptions
-          : [...STOCK_SEED_OPTIONS, ...INDEX_SEED_SYMBOL_OPTIONS, ...YAHOO_INSTRUMENT_SEED_OPTIONS];
+          : [
+              ...STOCK_SEED_OPTIONS,
+              ...INDEX_SEED_SYMBOL_OPTIONS,
+              ...MARKET_BREADTH_SEARCH_OPTIONS,
+              ...YAHOO_INSTRUMENT_SEED_OPTIONS,
+            ];
         return [...(nextOptions.length > 0 ? nextOptions : SYMBOL_SEARCH_OPTIONS), ...catalog];
       });
     };
@@ -8311,8 +8341,8 @@ function ChartWorkspaceContent() {
           const confirmedThrough = batch.confirmed
             ? getLastClosedCandleTime(formattedCandles, requestPane.timeframe)
             : null;
-          const isConfirmedExpression =
-            batch.confirmed && getSymbolVenue(requestPane.symbol) === 'expression';
+          const isConfirmedDerivedSeries =
+            batch.confirmed && isDerivedVenue(getSymbolVenue(requestPane.symbol));
           // Fresh initial load drops previously backfilled history, so the
           // exhausted/loading flags for this feed must start over as well.
           historyBackfillRef.current.delete(`${requestPane.symbol}|${requestPane.timeframe}`);
@@ -8331,26 +8361,26 @@ function ChartWorkspaceContent() {
               // A socket/SSE repair can finish while this bootstrap is still in
               // flight. Preserve its newer canonical tail instead of allowing the
               // older HTTP response to roll the pane backward.
-              const liveMerge = pane.candlesConfirmed && !isConfirmedExpression
+              const liveMerge = pane.candlesConfirmed && !isConfirmedDerivedSeries
                 ? mergeOrderedCandleSeries(formattedCandles, pane.candles, {
                     maximumLength: MAX_CANDLE_SERIES_LENGTH,
                   })
                 : null;
-              const candles = isConfirmedExpression
+              const candles = isConfirmedDerivedSeries
                 ? replaceCanonicalCandleSeriesSuffix(pane.candles, formattedCandles, {
                     maximumLength: MAX_CANDLE_SERIES_LENGTH,
                   })
                 : (liveMerge?.candles ?? formattedCandles);
               const candlesConfirmed = batch.confirmed || pane.candlesConfirmed;
               const nextConfirmedThrough = candlesConfirmed
-                ? isConfirmedExpression
+                ? isConfirmedDerivedSeries
                   ? getLastClosedCandleTime(candles, requestPane.timeframe)
                   : Math.max(confirmedThrough ?? 0, pane.confirmedThrough ?? 0) || null
                 : null;
               const preserveSameIdentityViewport =
                 candles.length > 0 &&
                 pane.candles.length > 0 &&
-                (liveMerge !== null || load.cachedApplied || isConfirmedExpression);
+                (liveMerge !== null || load.cachedApplied || isConfirmedDerivedSeries);
               return {
                 ...pane,
                 candles,
@@ -8359,7 +8389,7 @@ function ChartWorkspaceContent() {
                 loading: false,
                 error: null,
                 feedStatus:
-                  getSymbolVenue(requestPane.symbol) === 'expression' && candlesConfirmed
+                  isDerivedVenue(getSymbolVenue(requestPane.symbol)) && candlesConfirmed
                     ? 'live'
                     : pane.feedStatus,
                 lockedPriceToBarRatio: preserveSameIdentityViewport
@@ -8385,7 +8415,7 @@ function ChartWorkspaceContent() {
                 currentPane.timeframe === requestPane.timeframe &&
                 currentPane.candlesConfirmed &&
                 currentPane.candles.length > 0;
-              if (isConfirmedExpression || !hasNewerConfirmedCandles) {
+              if (isConfirmedDerivedSeries || !hasNewerConfirmedCandles) {
                 void candleSnapshotCache.delete(identity);
               }
             } else {

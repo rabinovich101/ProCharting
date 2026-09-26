@@ -25,6 +25,7 @@ import {
   type BacktestRunResource,
 } from '../src/backtests.ts';
 import type { Db } from '../src/db.ts';
+import { toBreadthMembership } from '../src/breadth.ts';
 import {
   ProScriptScreenValidationError,
   type ProScriptScreenApi,
@@ -179,6 +180,8 @@ test('health fails when the configured Python compiler cannot complete a real co
                 python_lowering_ready: true,
                 python_engine_ready: true,
                 candle_revision_triggers_ready: true,
+                series_revision_triggers_ready: true,
+                breadth_marks_ready: true,
               },
             ],
           }
@@ -1645,5 +1648,453 @@ test('a deferred live tail also keeps the legacy token, and is not reported as u
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+  }
+});
+test('breadth answers percent candles, validates before database access and maps failures', async () => {
+  const queries: unknown[][] = [];
+  let failing = false;
+  const db = {
+    query: async (_sql: string, values: unknown[]) => {
+      queries.push(values);
+      if (failing) throw new Error('database down');
+      return {
+        rowCount: 1,
+        rows: [
+          {
+            time: '1767623400000',
+            counted_50: 4,
+            above_open_50: 1,
+            above_high_50: 4,
+            above_low_50: 0,
+            above_close_50: 3,
+          },
+        ],
+      };
+    },
+  } as unknown as Db;
+  const server = createServer(db);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const post = (body: unknown) =>
+      fetch(`http://127.0.0.1:${address.port}/breadth`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    const body = {
+      symbols: ['aapl', 'msft', 'nvda', 'brk-b'],
+      period: 50,
+      interval: '1d',
+      limit: 300,
+      endTime: 1_790_000_000_000,
+    };
+
+    const response = await post(body);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.deepEqual(await response.json(), {
+      candles: [[1_767_623_400_000, 25, 100, 0, 75, 0]],
+      requested: 4,
+      counted: 4,
+    });
+    assert.deepEqual(queries[0], [['AAPL', 'MSFT', 'NVDA', 'BRK-B'], 1_790_000_000_000, 369]);
+
+    for (const invalid of [
+      { ...body, period: 30 },
+      { ...body, interval: '1h' },
+      { ...body, symbols: [] },
+    ]) {
+      const rejected = await post(invalid);
+      assert.equal(rejected.status, 400);
+    }
+    assert.equal(queries.length, 1);
+
+    failing = true;
+    const failed = await post(body);
+    assert.equal(failed.status, 502);
+    assert.deepEqual(await failed.json(), { error: 'Failed to read market breadth.' });
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
+  }
+});
+
+const startBreadthServer = async (
+  db: Db,
+): Promise<{
+  post: (query: string, body: unknown) => Promise<Response>;
+  close: () => Promise<void>;
+}> => {
+  const server = createServer(db);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  return {
+    post: (query, body) =>
+      fetch(`http://127.0.0.1:${address.port}/breadth${query}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      }),
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      }),
+  };
+};
+
+const breadthBody = (overrides: Record<string, unknown> = {}) => ({
+  period: 50,
+  interval: '1d',
+  limit: 300,
+  endTime: 1_790_000_000_000,
+  ...overrides,
+});
+
+const liveBreadthRow = {
+  time: '1767623400000',
+  counted_50: 4,
+  above_open_50: 1,
+  above_high_50: 4,
+  above_low_50: 0,
+  above_close_50: 3,
+};
+
+test('a built universe answers from storage past the live limiter', async () => {
+  const builtList = ['AAPL', 'MSFT', 'NVDA', 'BRK-B'];
+  const storedHash = toBreadthMembership(builtList).hash;
+  const memberships: unknown[][] = [];
+  const storedReads: unknown[][] = [];
+  let liveStarted = 0;
+  let liveReady: () => void = () => {};
+  const bothLiveStarted = new Promise<void>((resolve) => {
+    liveReady = resolve;
+  });
+  let releaseLive: () => void = () => {};
+  const liveGate = new Promise<void>((resolve) => {
+    releaseLive = resolve;
+  });
+  const db = {
+    query: async (text: string, values: unknown[]) => {
+      if (text.includes('from public.market_breadth_universes as universe')) {
+        storedReads.push(values);
+        return {
+          rowCount: 2,
+          rows: [1_767_623_400_000, 1_767_709_800_000].map((time, index) => ({
+            member_count: 4,
+            built: true,
+            symbols_hash: storedHash,
+            pending_hash: null,
+            time,
+            counted: 4,
+            above_open: index,
+            above_high: 4,
+            above_low: 0,
+            above_close: 2 + index,
+          })),
+        };
+      }
+      if (text.includes('insert into public.market_breadth_universes')) {
+        memberships.push(values);
+        return { rowCount: 1, rows: [] };
+      }
+      if (text.includes('from candle_rows')) {
+        liveStarted += 1;
+        if (liveStarted === 2) liveReady();
+        await liveGate;
+        return { rowCount: 1, rows: [liveBreadthRow] };
+      }
+      throw new Error(`Unexpected query: ${text}`);
+    },
+  } as unknown as Db;
+  const { post, close } = await startBreadthServer(db);
+
+  try {
+    const live = [1, 2].map((limit) =>
+      post('', breadthBody({ symbols: builtList, limit, endTime: 1_790_000_000_000 + limit })),
+    );
+    await bothLiveStarted;
+    const busy = await post('', breadthBody({ symbols: builtList, limit: 3 }));
+    assert.equal(busy.status, 429);
+
+    const stored = await post('?universe=sp500', breadthBody());
+    assert.equal(stored.status, 200);
+    assert.equal(stored.headers.get('cache-control'), 'private, no-store');
+    assert.deepEqual(await stored.json(), {
+      candles: [
+        [1_767_623_400_000, 0, 100, 0, 50, 0],
+        [1_767_709_800_000, 25, 100, 0, 75, 0],
+      ],
+      requested: 4,
+      counted: 4,
+    });
+    assert.deepEqual(storedReads[0], ['sp500', 50, 1_790_000_000_000, 320]);
+
+    // The same list in another order and case is not a change.
+    const same = await post(
+      '?universe=sp500',
+      breadthBody({ symbols: ['brk-b', 'nvda', 'msft', 'aapl'] }),
+    );
+    assert.equal(same.status, 200);
+    assert.equal(memberships.length, 0);
+
+    // A new list is registered, and the built list keeps answering until a rebuild adopts it.
+    const changed = await post(
+      '?universe=sp500',
+      breadthBody({ symbols: ['AAPL', 'MSFT', 'NVDA', 'BRK-B', 'AVGO'] }),
+    );
+    assert.equal(changed.status, 200);
+    assert.equal(((await changed.json()) as { requested: number }).requested, 4);
+    assert.equal(memberships.length, 1);
+    assert.deepEqual(memberships[0]!.slice(0, 2), [
+      'sp500',
+      ['AAPL', 'AVGO', 'BRK-B', 'MSFT', 'NVDA'],
+    ]);
+
+    releaseLive();
+    for (const response of await Promise.all(live)) assert.equal(response.status, 200);
+  } finally {
+    releaseLive();
+    await close();
+  }
+});
+
+test('an unbuilt universe uses the live read up to 3,000 names and waits beyond', async () => {
+  let stored: 'absent' | 'unbuilt' = 'absent';
+  const memberships: unknown[][] = [];
+  const liveReads: unknown[][] = [];
+  const db = {
+    query: async (text: string, values: unknown[]) => {
+      if (text.includes('from public.market_breadth_universes as universe')) {
+        if (stored === 'absent') return { rowCount: 0, rows: [] };
+        return {
+          rowCount: 1,
+          rows: [
+            {
+              member_count: 3,
+              built: false,
+              symbols_hash: 'unbuilt-hash',
+              pending_hash: null,
+              time: null,
+              counted: null,
+              above_open: null,
+              above_high: null,
+              above_low: null,
+              above_close: null,
+            },
+          ],
+        };
+      }
+      if (text.includes('insert into public.market_breadth_universes')) {
+        memberships.push(values);
+        return { rowCount: 1, rows: [] };
+      }
+      if (text.includes('from candle_rows')) {
+        liveReads.push(values);
+        return { rowCount: 1, rows: [liveBreadthRow] };
+      }
+      throw new Error(`Unexpected query: ${text}`);
+    },
+  } as unknown as Db;
+  const { post, close } = await startBreadthServer(db);
+
+  try {
+    const small = await post(
+      '?universe=russell2000',
+      breadthBody({ symbols: ['A', 'B', 'C', 'D'] }),
+    );
+    assert.equal(small.status, 200);
+    assert.deepEqual(await small.json(), {
+      candles: [[1_767_623_400_000, 25, 100, 0, 75, 0]],
+      requested: 4,
+      counted: 4,
+    });
+    assert.equal(liveReads.length, 1);
+    assert.equal(memberships.length, 1, 'the list is registered for the first build');
+
+    const preparing = async (query: string, symbols: string[]) => {
+      const response = await post(query, breadthBody({ symbols }));
+      assert.equal(response.status, 503, query);
+      assert.equal(response.headers.get('retry-after'), '60');
+      assert.deepEqual(await response.json(), {
+        error: 'Market breadth for this universe is being prepared.',
+      });
+    };
+    const russell3000 = Array.from({ length: 3_001 }, (_, index) => `R${index}`);
+    await preparing('?universe=russell3000', russell3000);
+    // The history rule is not part of the live read, so us-stocks never falls through to it.
+    await preparing('?universe=us-stocks', ['A', 'B']);
+    assert.equal(liveReads.length, 1);
+    assert.equal(memberships.length, 3);
+
+    for (const state of ['absent', 'unbuilt'] as const) {
+      stored = state;
+      const unavailable = await post('?universe=sp500', breadthBody());
+      assert.equal(unavailable.status, 503, state);
+      assert.deepEqual(await unavailable.json(), {
+        error: 'Market breadth constituents are unavailable.',
+      });
+    }
+    assert.equal(liveReads.length, 1);
+  } finally {
+    await close();
+  }
+});
+
+test('breadth rejects an unknown universe and caps the body by universe', async () => {
+  let queries = 0;
+  const db = {
+    query: async () => {
+      queries += 1;
+      return { rowCount: 0, rows: [] };
+    },
+  } as unknown as Db;
+  const { post, close } = await startBreadthServer(db);
+
+  try {
+    for (const query of ['?universe=sp1500', '?universe=', '?universe=SP500']) {
+      const unknown = await post(query, breadthBody({ symbols: ['AAPL'] }));
+      assert.equal(unknown.status, 400, query);
+    }
+    assert.equal(queries, 0);
+
+    // About 112 KB: over the live read's 64 KB, inside a universe request's 128 KB.
+    const allStocks = Array.from(
+      { length: 8_000 },
+      (_, index) => `SYMBOL${String(index).padStart(4, '0')}`,
+    );
+    const tooLargeForLive = await post('', breadthBody({ symbols: allStocks }));
+    assert.equal(tooLargeForLive.status, 413);
+    assert.deepEqual(await tooLargeForLive.json(), {
+      error: 'Breadth requests are limited to 65,536 bytes.',
+    });
+    const universeList = await post('?universe=us-stocks', breadthBody({ symbols: allStocks }));
+    assert.equal(universeList.status, 503, 'parsed, registered, and waiting for its first build');
+
+    const tooLarge = await post(
+      '?universe=us-stocks',
+      breadthBody({ symbols: allStocks.map((symbol) => symbol.padEnd(30, 'X')) }),
+    );
+    assert.equal(tooLarge.status, 413);
+    assert.deepEqual(await tooLarge.json(), {
+      error: 'Breadth requests are limited to 131,072 bytes.',
+    });
+  } finally {
+    await close();
+  }
+});
+
+test('breadth status reports each universe, the untaken marks and the lease', async () => {
+  let failing = false;
+  const db = {
+    query: async (text: string) => {
+      if (failing) throw new Error('database down');
+      if (text.includes('history_rebuild_pending')) {
+        return {
+          rowCount: 2,
+          rows: [
+            {
+              universe: 'djia',
+              member_count: 30,
+              pending_count: null,
+              pending_since: null,
+              algorithm: 'exact-sum-v1:min0',
+              rebuilt_at: new Date('2026-09-20T02:00:00.000Z'),
+              tail_written_at: new Date('2026-09-25T21:05:00.000Z'),
+              // int8 columns arrive as strings unless db.ts's parser is installed.
+              changed_from: '1790000000000',
+              claimed_from: null,
+              history_rebuild_pending: true,
+              newest_time: '1789000000000',
+              newest_counted: 30,
+            },
+            {
+              universe: 'us-stocks',
+              member_count: 4_100,
+              pending_count: 4_120,
+              pending_since: new Date('2026-09-25T20:00:00.000Z'),
+              algorithm: null,
+              rebuilt_at: null,
+              tail_written_at: null,
+              changed_from: null,
+              claimed_from: null,
+              history_rebuild_pending: false,
+              newest_time: null,
+              newest_counted: null,
+            },
+          ],
+        };
+      }
+      if (text.includes('untaken_marks')) {
+        return {
+          rowCount: 1,
+          rows: [
+            {
+              untaken_marks: 12,
+              owner: 'worker-1:7:lease',
+              locked_until: new Date('2026-09-25T21:08:00.000Z'),
+            },
+          ],
+        };
+      }
+      throw new Error(`Unexpected query: ${text}`);
+    },
+  } as unknown as Db;
+  const server = createServer(db);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const response = await fetch(`http://127.0.0.1:${address.port}/breadth/status`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.deepEqual(await response.json(), {
+      universes: [
+        {
+          universe: 'djia',
+          memberCount: 30,
+          pendingCount: null,
+          pendingSince: null,
+          algorithm: 'exact-sum-v1:min0',
+          rebuiltAt: '2026-09-20T02:00:00.000Z',
+          tailWrittenAt: '2026-09-25T21:05:00.000Z',
+          changedFrom: 1_790_000_000_000,
+          claimedFrom: null,
+          historyRebuildPending: true,
+          newestSession: { time: 1_789_000_000_000, counted: 30 },
+        },
+        {
+          universe: 'us-stocks',
+          memberCount: 4_100,
+          pendingCount: 4_120,
+          pendingSince: '2026-09-25T20:00:00.000Z',
+          algorithm: null,
+          rebuiltAt: null,
+          tailWrittenAt: null,
+          changedFrom: null,
+          claimedFrom: null,
+          historyRebuildPending: false,
+          newestSession: null,
+        },
+      ],
+      untakenMarks: 12,
+      lease: { owner: 'worker-1:7:lease', lockedUntil: '2026-09-25T21:08:00.000Z' },
+    });
+
+    failing = true;
+    const failed = await fetch(`http://127.0.0.1:${address.port}/breadth/status`);
+    assert.equal(failed.status, 502);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+    });
   }
 });

@@ -1,3 +1,4 @@
+import type { MarketBreadthUniverseId } from '@/lib/market-breadth';
 import { YAHOO_SEED_ASSET_CLASS } from '@/lib/marketCatalog';
 
 // Client for the self-hosted market-data lake (services/market-data).
@@ -326,6 +327,96 @@ export const fetchLakeCandleBatchResult = async (
       return null;
     }
     return parsed;
+  } catch {
+    request.signal?.throwIfAborted();
+    return null;
+  }
+};
+
+export interface LakeBreadthRequest {
+  /** Keys the lake's stored breadth; `symbols`, when sent, also updates that universe's list. */
+  universe: MarketBreadthUniverseId;
+  /** Lake (Yahoo-form) constituent tickers; left out when the screen is unavailable. */
+  symbols?: string[];
+  period: number;
+  interval: string;
+  limit: number;
+  endTime: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+export interface LakeBreadthResult {
+  /** Oldest-first [ms, open%, high%, low%, close%, 0] tuples. */
+  candles: LakeCandleTuple[];
+  requested: number;
+  /** Constituents behind the newest candle, or null when there is none. */
+  counted: number | null;
+}
+
+const isPercent = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100;
+
+/** Breadth is a percentage, so zero is a legitimate reading the price tuple parser rejects. */
+export const parseLakeBreadthPayload = (payload: unknown): LakeBreadthResult | null => {
+  if (!isRecord(payload) || !Array.isArray(payload.candles)) return null;
+  const { requested, counted } = payload;
+  if (!isPositiveSafeInteger(requested)) return null;
+  if (counted !== null && (!isPositiveSafeInteger(counted) || counted > requested)) return null;
+
+  const candles: LakeCandleTuple[] = [];
+  let previousTime = 0;
+  for (const value of payload.candles) {
+    if (!Array.isArray(value) || value.length !== 6) return null;
+    const [time, open, high, low, close, volume] = value;
+    if (
+      !isPositiveSafeInteger(time) ||
+      time <= previousTime ||
+      !isPercent(open) ||
+      !isPercent(high) ||
+      !isPercent(low) ||
+      !isPercent(close) ||
+      volume !== 0 ||
+      high < Math.max(open, close) ||
+      low > Math.min(open, close)
+    ) {
+      return null;
+    }
+    previousTime = time;
+    candles.push([time, open, high, low, close, volume]);
+  }
+  if ((counted === null) !== (candles.length === 0)) return null;
+  return { candles, requested, counted };
+};
+
+/** Percent-above-average candles for one constituent list, computed by the lake. */
+export const fetchLakeBreadth = async (
+  request: LakeBreadthRequest,
+): Promise<LakeBreadthResult | null> => {
+  request.signal?.throwIfAborted();
+  if (!MARKET_DATA_URL) return null;
+
+  try {
+    const timeoutSignal = AbortSignal.timeout(request.timeoutMs ?? LAKE_TIMEOUT_MS);
+    const universe = encodeURIComponent(request.universe);
+    const response = await fetch(`${MARKET_DATA_URL}/breadth?universe=${universe}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      // JSON.stringify drops an undefined `symbols`, so the lake reads its stored list.
+      body: JSON.stringify({
+        symbols: request.symbols,
+        period: request.period,
+        interval: request.interval,
+        limit: request.limit,
+        endTime: request.endTime,
+      }),
+      cache: 'no-store',
+      signal: request.signal ? AbortSignal.any([request.signal, timeoutSignal]) : timeoutSignal,
+    });
+    if (!response.ok) return null;
+    const parsed = parseLakeBreadthPayload((await response.json()) as unknown);
+    request.signal?.throwIfAborted();
+    return parsed && parsed.candles.length <= request.limit ? parsed : null;
   } catch {
     request.signal?.throwIfAborted();
     return null;

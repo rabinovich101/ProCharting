@@ -1,5 +1,6 @@
 import 'server-only';
 
+import type { MarketBreadthUniverseId } from '@/lib/market-breadth';
 import { redisJsonCache } from '@/lib/redis-cache';
 import type { MarketCapFilter, MarketCapOperator, UniverseIndexId } from '@/lib/universeFilters';
 
@@ -31,6 +32,40 @@ const TRADINGVIEW_SYMBOLSETS: Partial<Record<UniverseIndexId, string>> = {
   russell2000: 'SYML:TVC;RUT',
   russell3000: 'SYML:TVC;RUA',
 };
+
+/** The lake accepts up to 8,000 members per breadth universe; MM needs more than 4,000. */
+const BREADTH_SCREEN_MAX_ROWS = 8_000;
+
+// Each list is fetched on its own and the results are unioned. The Russell 3000 is the Russell
+// 1000 plus the Russell 2000 by construction, and TradingView's own RUA list (the backtester's
+// russell3000) can return fewer names than that union.
+const BREADTH_SYMBOLSETS: Record<
+  Exclude<MarketBreadthUniverseId, 'us-stocks'>,
+  readonly string[]
+> = {
+  sp500: ['SYML:SP;SPX'],
+  sp400: ['SYML:SP;MID'],
+  sp600: ['SYML:SP;SP600'],
+  nasdaq100: ['SYML:NASDAQ;NDX'],
+  sp100: ['SYML:SP;OEX'],
+  djia: ['SYML:DJ;DJI'],
+  djta: ['SYML:DJ;DJT'],
+  djua: ['SYML:DJ;DJU'],
+  djca: ['SYML:DJ;DJA'],
+  russell1000: ['SYML:TVC;RUI'],
+  russell2000: ['SYML:TVC;RUT'],
+  russell3000: ['SYML:TVC;RUI', 'SYML:TVC;RUT'],
+};
+
+// MM has no index list. It approximates Barchart's all-stocks universe: primary US listings of
+// common stock (ADRs are type `dr`, so they drop out) above $2 at today's price.
+const US_STOCKS_FILTER = [
+  { left: 'type', operation: 'equal', right: 'stock' },
+  { left: 'typespecs', operation: 'has', right: ['common'] },
+  { left: 'exchange', operation: 'in_range', right: ['NYSE', 'NASDAQ', 'AMEX'] },
+  { left: 'is_primary', operation: 'equal', right: true },
+  { left: 'close', operation: 'greater', right: 2 },
+];
 
 export interface ScreenedSecurity {
   symbol: string;
@@ -134,16 +169,44 @@ const rememberScreen = (key: string, rows: ScreenedSecurity[], now: number) => {
   }
 };
 
-const fetchScreen = async (request: ScreenRequest, signal?: AbortSignal) => {
+const postScan = async (body: object, signal?: AbortSignal): Promise<unknown> => {
   const response = await fetch(TRADINGVIEW_SCAN_URL, {
-    body: JSON.stringify(buildScanBody(request)),
+    body: JSON.stringify(body),
     cache: 'no-store',
     headers: { 'content-type': 'application/json' },
     method: 'POST',
     signal,
   });
   if (!response.ok) throw new Error(`TradingView scanner returned HTTP ${response.status}.`);
-  return normalizeScanRows(await response.json());
+  return response.json();
+};
+
+const fetchScreen = async (request: ScreenRequest, signal?: AbortSignal) =>
+  normalizeScanRows(await postScan(buildScanBody(request), signal));
+
+const readCachedScreen = async (
+  key: string,
+  fetchRows: () => Promise<ScreenedSecurity[]>,
+): Promise<ScreenedSecurity[]> => {
+  const now = Date.now();
+  const cached = memoryCache.get(key);
+  if (cached && cached.expiresAt > now) return cached.rows;
+
+  const redisCached = await redisJsonCache.get<ScreenedSecurity[]>(key);
+  if (redisCached) {
+    rememberScreen(key, redisCached, now);
+    return redisCached;
+  }
+
+  try {
+    const rows = await fetchRows();
+    rememberScreen(key, rows, now);
+    await redisJsonCache.set(key, rows, SCREEN_CACHE_MS);
+    return rows;
+  } catch (error) {
+    if (cached) return cached.rows;
+    throw error;
+  }
 };
 
 /**
@@ -158,23 +221,58 @@ export const screenUniverse = async (
   const cap = request.cap;
   const capKey = cap ? `${cap.operator}:${cap.value}:${cap.valueTo ?? ''}` : 'all';
   const key = `backtester:screen:${request.index ?? 'all'}:${capKey}`;
-  const now = Date.now();
-  const cached = memoryCache.get(key);
-  if (cached && cached.expiresAt > now) return cached.rows;
-
-  const redisCached = await redisJsonCache.get<ScreenedSecurity[]>(key);
-  if (redisCached) {
-    rememberScreen(key, redisCached, now);
-    return redisCached;
-  }
-
-  try {
-    const rows = await fetchScreen(request, signal);
-    rememberScreen(key, rows, now);
-    await redisJsonCache.set(key, rows, SCREEN_CACHE_MS);
-    return rows;
-  } catch (error) {
-    if (cached) return cached.rows;
-    throw error;
-  }
+  return readCachedScreen(key, () => fetchScreen(request, signal));
 };
+
+const buildBreadthScanBodies = (universeId: MarketBreadthUniverseId): object[] => {
+  const sharedFields = {
+    options: { lang: 'en' },
+    columns: ['name', 'description', 'market_cap_basic', 'exchange'],
+    sort: { sortBy: 'market_cap_basic', sortOrder: 'desc' },
+    range: [0, BREADTH_SCREEN_MAX_ROWS],
+  };
+  if (universeId === 'us-stocks') {
+    return [{ markets: ['america'], filter: US_STOCKS_FILTER, ...sharedFields }];
+  }
+  return BREADTH_SYMBOLSETS[universeId].map((symbolset) => ({
+    symbols: { symbolset: [symbolset] },
+    filter: [],
+    ...sharedFields,
+  }));
+};
+
+/**
+ * Breadth divides by the member count, so a list TradingView cut short (`totalCount` above the
+ * rows it sent) or an empty one would skew every session. Either fails the screen.
+ */
+const fetchCompleteScan = async (body: object, signal?: AbortSignal) => {
+  const payload = await postScan(body, signal);
+  const rows = normalizeScanRows(payload);
+  const complete =
+    isRecord(payload) &&
+    Array.isArray(payload.data) &&
+    typeof payload.totalCount === 'number' &&
+    payload.totalCount <= payload.data.length;
+  if (!complete) throw new Error('TradingView returned a partial constituent list.');
+  if (rows.length === 0) throw new Error('TradingView returned no constituents.');
+  return rows;
+};
+
+/**
+ * The constituents of one market breadth universe, cached like `screenUniverse`. A universe of
+ * several lists is their union.
+ */
+export const screenBreadthConstituents = (
+  universeId: MarketBreadthUniverseId,
+  signal?: AbortSignal,
+): Promise<ScreenedSecurity[]> =>
+  readCachedScreen(`breadth:screen:${universeId}`, async () => {
+    const lists = await Promise.all(
+      buildBreadthScanBodies(universeId).map((body) => fetchCompleteScan(body, signal)),
+    );
+    const bySymbol = new Map<string, ScreenedSecurity>();
+    for (const row of lists.flat()) {
+      if (!bySymbol.has(row.symbol)) bySymbol.set(row.symbol, row);
+    }
+    return [...bySymbol.values()];
+  });

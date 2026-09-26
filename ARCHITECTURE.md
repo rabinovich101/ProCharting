@@ -251,6 +251,53 @@ viewport scrolls its body. The 715px cap is gone. Gallery:
 - On a short intraday load the first anchored period is partial until older history loads, as on
   TradingView with limited history.
 
+## Market breadth symbols (2026-09-26)
+
+TradingView's breadth symbols chart as `INDEX:S5FI` and siblings: the share of an index's
+constituents above their own 5/20/50/100/150/200-day SMA (`FD`, `TW`, `FI`, `OH`, `OF`, `TH`) for
+the S&P 500, 400, 600 and 100, the Nasdaq 100 and the four Dow averages (`S5`, `S4`, `S6`, `S1`,
+`ND`, `DI`, `DT`, `DU`, `DC`). Yahoo does not carry these series, so they are
+computed from the daily candles the lake already stores. The remaining TradingView statistics
+symbols are listed in [chartsgap.md](chartsgap.md).
+
+- **Catalog.** `lib/market-breadth.ts` holds the 54 symbols, their TradingView names (Barchart's
+  abbreviated Dow labels included), each index's full name and the `INDEX:` parsing. Search rows
+  carry popularity −1 and the full name as a tag, so a real index outranks a breadth row that
+  matches a query the same way and "Dow Jones" still reaches "Dow Indu". Name matching folds `-`
+  into a space (`symbol-search-ranking.ts`), so "Nasdaq 100" finds Yahoo's "NASDAQ-100" before the
+  ND rows. `DCTH` is also a listed stock, so a watchlist upload never resolves a bare ticker to a
+  breadth row (`resolveWatchlistImportSymbols`); breadth needs its `INDEX:` symbol there. The chart venue `breadth` shares the `INDEX:` prefix with Yahoo indices;
+  `getSymbolVenue` checks the breadth tickers first, so `INDEX:^MID` stays an index.
+- **Chart.** `breadth` is a derived venue, like a ratio expression (`isDerivedVenue`): no quote
+  poll, ticker socket, SSE stream or asset-details request, and its HTTP response is the whole
+  feed, so the opening load replaces the series suffix and marks the pane live once confirmed.
+  Unlike expressions it pages history with `endTime`. Its request ceiling is the non-Yahoo 1,000
+  bars. The watchlist details treat it as an index.
+- **Route.** `GET /api/breadth?symbol=S5FI&interval=1d|1w|1M&limit&endTime` takes today's
+  constituents from the TradingView symbolset screen in `lib/backtesterScreen.ts`
+  (`SYML:SP;SPX|MID|SP600|OEX`, `SYML:NASDAQ;NDX`, `SYML:DJ;DJI|DJT|DJU|DJA`; 10-minute cache with
+  stale fallback; the map's type requires a symbolset for every breadth universe, because a
+  missing one would screen the whole market), asks the lake, and caches
+  the answer in Redis for 60 seconds (latest window) or 10 minutes (an `endTime` page). Concurrent
+  identical reads share one lake call. Intraday timeframes answer 400; no constituents or no lake
+  answer 503 with the reason, which the chart's state panel shows.
+- **Lake.** `POST /breadth` in `services/market-data/src/breadth.ts` reads each constituent's
+  latest daily rows through the primary key and, per session, counts the constituents with a full
+  N − 1 close history and how many opened, traded, bottomed and closed above the mean of those
+  closes. That mean is the same test as "above an SMA that includes the price". It is a difference
+  of float8 running sums: `avg() over (rows between …)` has no inverse transition for float8, so a
+  sliding frame re-adds every row and a 600-name 200-day read took 25 s instead of 4 s.
+- **Coverage.** A session is served only when at least half of today's constituents count there
+  and it covers 95% of the best-covered of the previous 20 sessions, so a forming session stored
+  for part of the index is withheld instead of drawn from a different sample. Below 20 members that
+  means every member (Dow Utilities waits for all 15); 20 and 30 tolerate one. Weekly and monthly
+  bars roll the daily readings up (first open, max high, min low, last close) keyed to their first
+  session; the oldest bucket, cut by the lookback, is dropped. Reads are bounded to ten years of
+  sessions per constituent, two concurrent reads per process, with in-flight dedupe.
+- **Limits.** Today's constituents apply to all history. High and low bound the intraday reading
+  rather than record it. There is no live stream, quote row, MCP or ratio-expression support, and
+  the S&P 600, S&P 100 and Dow symbolsets were not verifiable from the build sandbox.
+
 ## Scanner per-share, cash-flow and volume-change fields (2026-09-26)
 
 Thirteen filters, none of which touches `scanner_metrics` or `SCANNER_ALGO_VERSION`.
@@ -6685,7 +6732,7 @@ active layout immediately.
 `ci.yml` runs on pull requests to `main` and pushes to `main`. Trusted pushes and same-repository pull requests run on the repository-scoped `procharts-ci` runner; fork pull requests resolve to `ubuntu-latest` before any job starts, so fork-controlled workflow code cannot execute on the persistent guest. It is **change-gated**:
 a leading `changes` job diffs the push range (or the PR merge base) with plain `git` and
 emits one boolean per area — `packages`, `market_data`, `scanner`, `app`, `python_runner`,
-`kubernetes`, `mobile` — and every downstream job is `if`-gated on its area. Filters are resolved
+`kubernetes`, `mobile`, `migrations` — and every downstream job is `if`-gated on its area. Filters are resolved
 with parallel indexed arrays rather than `declare -A`, so the logic behaves identically
 under the bash 3.2 shipped with macOS.
 
@@ -6693,7 +6740,10 @@ Filters map to consumers, not just to directories: `market_data` includes
 `infra/supabase/**` and `infra/proxy/**` because its tests validate those fixtures,
 `services/*.ts` maps to both service jobs because both Dockerfiles `COPY` it, and
 `mobile` includes `app/procharts/features/auth/lib/**` and `app/procharts/types/**`
-because `app/mobile` imports those sources by relative path. Every
+because `app/mobile` imports those sources by relative path. `migrations`
+(`infra/supabase/migrations/**`) gates `admin-security` alongside `app`, because
+`test:multi-asset-venues` there reads every migration; it is its own area rather than part of
+`app` so a migration-only change does not also build the app image. Every
 failure mode falls **open** — a new branch, a force-push, an unfetchable base, or any
 `.github/workflows/**` edit runs the full matrix.
 
@@ -6718,6 +6768,10 @@ Two invariants worth preserving:
   artifacts it writes stay removable by the next job's checkout. Everything else in
   that job — install, typecheck, lint, the Node suite — runs directly on the runner;
   `app/mobile` is its own pnpm workspace root, so its install is rooted there.
+- **`admin-security`** runs one `app/procharts` Playwright spec, `pane-stale.spec.ts`, in
+  the same image and digest, because `app/procharts/package-lock.json` pins
+  `@playwright/test` to the same version; the two move together. It is the only web e2e
+  spec in CI; the rest of `tests/e2e` still runs locally only.
 
 The `app-image` job builds through Buildx with a GitHub Actions layer cache under a
 `ci-app` scope, kept distinct from `deploy-vm.yml`'s `app` scope because the two bake

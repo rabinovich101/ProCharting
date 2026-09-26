@@ -47,6 +47,12 @@ const normalizeText = (value: string) =>
 
 const splitWords = (value: string) => value.split(/[^a-z0-9]+/).filter(Boolean);
 
+/**
+ * Names spell the same index with and without a hyphen (Yahoo's "NASDAQ-100", TradingView's
+ * "Nasdaq 100"), so name comparisons treat `-` as a space. Tickers keep it: `BRK-B` is exact.
+ */
+const foldNameText = (value: string) => value.replace(/-/g, ' ');
+
 const acronymOf = (words: readonly string[]) =>
   words
     .filter((word) => !ACRONYM_STOPWORDS.has(word))
@@ -106,7 +112,7 @@ const normalizeOption = (
   const cached = normalizedCache.get(option);
   if (cached) return cached;
 
-  const name = normalizeText(option.name);
+  const name = foldNameText(normalizeText(option.name));
   const nameWords = splitWords(name);
   const normalized: NormalizedOption = {
     ticker: normalizeText(getPublicTicker(option.symbol)),
@@ -152,19 +158,20 @@ export const scoreSymbolOption = (
   if (text.length === 0) return 0;
 
   const fields = normalizeOption(option, getPublicTicker);
+  const nameText = foldNameText(text);
 
   if (fields.ticker === text || fields.base === text) return SYMBOL_MATCH_TIER.exactTicker;
-  if (fields.name === text) return SYMBOL_MATCH_TIER.exactName;
+  if (fields.name === nameText) return SYMBOL_MATCH_TIER.exactName;
   if (fields.ticker.startsWith(text) || fields.base.startsWith(text)) {
     return SYMBOL_MATCH_TIER.tickerPrefix;
   }
   if (text.length >= 2 && fields.acronym.startsWith(text)) return SYMBOL_MATCH_TIER.nameAcronym;
-  if (fields.name.startsWith(text)) return SYMBOL_MATCH_TIER.namePrefix;
+  if (fields.name.startsWith(nameText)) return SYMBOL_MATCH_TIER.namePrefix;
   if (fields.nameWords.some((word) => word.startsWith(text))) return SYMBOL_MATCH_TIER.nameWordPrefix;
   if (fields.ticker.includes(text) || fields.base.includes(text)) {
     return SYMBOL_MATCH_TIER.tickerContains;
   }
-  if (fields.name.includes(text)) return SYMBOL_MATCH_TIER.nameContains;
+  if (fields.name.includes(nameText)) return SYMBOL_MATCH_TIER.nameContains;
 
   return fields.metadata.includes(text) ? SYMBOL_MATCH_TIER.metadataContains : null;
 };

@@ -1,3 +1,4 @@
+import { MARKET_BREADTH_SYMBOL_PREFIX, isMarketBreadthChartSymbol } from '@/lib/market-breadth';
 import { parseSymbolExpression } from '@/lib/symbolExpressions';
 
 export const BINANCE_TICKERS_ENDPOINT = '/api/binance/tickers';
@@ -40,6 +41,7 @@ export type Venue =
   | 'forex'
   | 'commodities'
   | 'bonds'
+  | 'breadth'
   | 'expression';
 
 export const VENUE_PREFIXES: Partial<Record<Venue, string>> = {
@@ -53,6 +55,8 @@ export const VENUE_PREFIXES: Partial<Record<Venue, string>> = {
   forex: FOREX_SYMBOL_PREFIX,
   commodities: COMMODITY_SYMBOL_PREFIX,
   bonds: BOND_SYMBOL_PREFIX,
+  // Shares `INDEX:` with the Yahoo indices; `getSymbolVenue` tells them apart by ticker.
+  breadth: MARKET_BREADTH_SYMBOL_PREFIX,
 };
 
 export const VENUE_KLINES_ENDPOINT: Record<Venue, string> = {
@@ -69,6 +73,7 @@ export const VENUE_KLINES_ENDPOINT: Record<Venue, string> = {
   forex: '/api/stocks',
   commodities: '/api/stocks',
   bonds: '/api/stocks',
+  breadth: '/api/breadth',
   expression: '',
 };
 
@@ -84,6 +89,7 @@ export const VENUE_EXCHANGE_LABEL: Record<Venue, string> = {
   forex: 'Forex',
   commodities: 'Commodities',
   bonds: 'Bonds',
+  breadth: 'Market breadth',
   expression: 'Expression',
 };
 
@@ -105,12 +111,15 @@ export const VENUE_TIME_ZONE: Record<Venue, string> = {
   forex: 'America/New_York',
   commodities: 'America/New_York',
   bonds: 'America/New_York',
+  // Built from US equity daily sessions.
+  breadth: 'America/New_York',
   // A multi-symbol expression has no single exchange, so it keeps the neutral clock.
   expression: 'Etc/UTC',
 };
 
 export const getSymbolVenue = (symbol: string): Venue => {
   if (parseSymbolExpression(symbol)) return 'expression';
+  if (isMarketBreadthChartSymbol(symbol)) return 'breadth';
 
   const match = (Object.entries(VENUE_PREFIXES) as [Venue, string][]).find(([, prefix]) =>
     symbol.startsWith(prefix),
@@ -132,6 +141,13 @@ const YAHOO_FINANCE_VENUES: ReadonlySet<Venue> = new Set<Venue>([
 ]);
 
 export const isYahooFinanceVenue = (venue: Venue) => YAHOO_FINANCE_VENUES.has(venue);
+
+/**
+ * Venues whose series the app derives from other series: a ratio expression or a market breadth
+ * index. No provider holds a quote, ticker or profile for them, and no socket streams them, so
+ * their HTTP response is the whole feed.
+ */
+export const isDerivedVenue = (venue: Venue) => venue === 'expression' || venue === 'breadth';
 
 /**
  * Venues trading on a regulated equity tick ($0.01 at or above $1, $0.0001 below). Split out of

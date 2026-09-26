@@ -1,3 +1,198 @@
+# Market breadth group 1b and the R1, R2, R3, MM families — 2026-09-26
+
+`chartsgap.md` group 1b: store each breadth universe's daily session counts in a table the
+market-data worker maintains, so a chart read is one indexed range scan. Then chart the Russell
+1000, 2000, 3000 and all-US-stocks families (`R1`, `R2`, `R3`, `MM` x six periods). Design:
+`services/market-data` owns the table and a `BreadthWorker`; the app still pushes each universe's
+constituent list on every lake call, now as `POST /breadth?universe=<id>`.
+
+Decisions (the sandbox cannot reach TradingView or production, so none of these used live counts):
+- `R3` is the union of `SYML:TVC;RUI` and `SYML:TVC;RUT`. The Russell 3000 is the Russell 1000
+  plus the Russell 2000 by construction, so the union does not depend on `SYML:TVC;RUA` being
+  complete. A breadth screen fails when any of its symbolsets returns no rows or is truncated, so
+  a broken `RUI` cannot turn `R3` into `R2`.
+- Breadth screens are separate from the backtester's `screenUniverse`: the backtester keeps
+  `russell3000` = `SYML:TVC;RUA` unchanged.
+- `MM`: TradingView `america` scan, `type = stock`, `typespecs` has `common`, exchange NYSE,
+  NASDAQ or AMEX, `is_primary = true` (one listing per company), `close > 2` at today's price.
+  A member counts in a session only with at least 126 stored daily rows through that session.
+- Exact sums (`close::numeric`) in the kernel: results no longer depend on how far back a read
+  starts. Values can change by one constituent only at exact ties.
+- Change marks come from migration 037's `record_market_series_revision()`, edited in place to
+  record the earliest changed `stocks`/`1d` time (`market_series_revisions.changed_from`).
+- Tail passes every 5 minutes over the last 45 days; older changes trigger one rebuild in the
+  02:00-12:00 UTC window; every universe also rebuilds weekly. Full lake history is stored.
+- The on-demand path stays as the fallback for unbuilt universes of 3,000 names or fewer, and for
+  app pods that send no `universe`. `MM` answers 503 with `retry-after` until its first build.
+
+## Checklist
+
+- [ ] Migrations: `changed_from` column and function body in 037; new 040 (universes, sessions, leases, marks index).
+- [ ] `services/market-data/src/breadth.ts`: exact kernel for the live and stored row sources, `BREADTH_UNIVERSES`, request parsing with a universe, `buildBreadthPayload`, stored read, membership recording.
+- [ ] `server.ts` universe branches and `GET /breadth/status`; `db.ts` health check for 040 and the 037 function.
+- [ ] `breadth-worker.ts`: lease, marks, tail passes, full builds, night window, pacing, backoff; `config.ts`, `index.ts`.
+- [ ] `verify-breadth.ts` and its npm script.
+- [ ] App: `R1`, `R2`, `R3`, `MM` catalog rows and names; breadth screens with symbolset lists and the `MM` filter; `?universe=` on the lake call; universe-only fallback when the screen fails.
+- [ ] Tests: unit, worker, server, db, real-Postgres equivalence/incremental/race/replay, app, e2e.
+- [ ] Adversarial review workflow over the diff; fix confirmed findings.
+- [ ] Full-stack check: worker builds a local universe, stored reads equal on-demand reads, Playwright and DevTools on `INDEX:R2FI` and `INDEX:MMTH`.
+- [ ] Docs: ARCHITECTURE.md, chartsgap.md, `services/market-data/README.md`, chart feature map, this review.
+- [ ] Commit, push, PR, CI green, merge, clean.
+
+# Market breadth group 1: ND, S1, DI, DT, DU, DC — 2026-09-26
+
+`chartsgap.md` group 1 (session A): the Nasdaq 100, S&P 100 and the four Dow averages over the
+same six periods, on the pipeline PR #511 shipped. Research (web search, two skeptics per family)
+confirmed every family on TradingView; DTOF and DCOF were not found there and are kept for
+consistency. Constituent symbolsets were not reachable from the sandbox.
+
+## Checklist
+
+- [x] Catalog: six universes x six periods with TradingView's labels and a full index name for search.
+- [x] Symbolsets: `nasdaq100` reused; `sp100` `SYML:SP;OEX`, `djia` `SYML:DJ;DJI`, `djta` `SYML:DJ;DJT`, `djua` `SYML:DJ;DJU`, `djca` `SYML:DJ;DJA`; every breadth id must have one at compile time.
+- [x] Search: breadth rows rank below real instruments in the same match tier; index-name tag.
+- [x] Coverage: keep the 95% rule; tests for 15- and 30-name universes; document the small-universe behavior.
+- [x] Unit, route, service and e2e tests for the new families.
+- [x] Review workflow over the diff; fix confirmed findings.
+- [x] Full-stack check with a 15-name Dow Utilities universe.
+- [x] chartsgap.md, ARCHITECTURE.md, chart feature map, this review.
+- [x] Commit and push PR #513, pass CI, merge, and clean the branch.
+
+## Review
+
+What shipped: 36 more breadth symbols (`ND`, `S1`, `DI`, `DT`, `DU`, `DC` x six periods), 54 in
+all, on the #511 pipeline without service changes beyond a comment and tests.
+
+Changes:
+- `lib/market-breadth.ts`: six universes with TradingView's labels ("Dow Indu" etc.) and each
+  index's full name. `lib/backtesterScreen.ts`: `nasdaq100` reused, `sp100`/`djia`/`djta`/`djua`/
+  `djca` symbolsets; the map's type requires a list for every breadth universe.
+- Search: breadth rows carry popularity -1 and the full index name as a tag. Name matching in
+  `symbol-search-ranking.ts` folds `-` into a space, so "Nasdaq 100" finds Yahoo's "NASDAQ-100"
+  before the ND rows (tickers keep the hyphen). `types/market.ts` documents negative popularity.
+- `resolveWatchlistImportSymbols` (`watchlist-symbols.ts`): an uploaded list never resolves a bare
+  ticker to a breadth row. `DCTH` is also Delcath Systems, the only collision among the 54, and a
+  test pins that set against `services/market-data/symbols/us-stocks.txt`.
+- Coverage rule unchanged; tests pin 15/20/30-name behavior. Docs: chartsgap.md (shipped table,
+  verification state, DCTH row, production check SQL with a `fetched_at` filter), ARCHITECTURE.md,
+  chart feature map.
+
+Review workflow (4 dimensions, 2 skeptics per finding): 11 confirmed, 5 refuted. Fixed: DCTH
+watchlist import (medium), "Nasdaq 100" never matching ^NDX, the vacuous `^NDX` e2e check (found
+3 times), the feature-map wording, the stale `popularity` doc, the chartsgap historical-day
+sentence and the stale-row count in the follow-up SQL. Kept and documented: Enter on `DCTH`
+before the directory answers charts the breadth row (the same precedence local crypto matches
+already have), and family-wide queries hitting the 50-row cap.
+
+Verification:
+- Unit: market-breadth 7/7, service breadth 9/9 (+ Postgres case when `BREADTH_TEST_DATABASE_URL`
+  is set), symbol-search-ranking, watchlist-symbols 16/16, watchlist-persistence 11/11,
+  symbol-search suites, multi-asset-venues, mcp-backtester, candle-loading; `tsc` clean.
+- E2E: market-breadth 2/2 (NASDAQ and Nasdaq 100 ordering, dow jones -> DUFI charted, no leaked
+  requests); the ordering assertion fails with `popularity: -1` removed. stock-symbols,
+  watchlist-add-symbol, deep-link-symbol and pane-stale pass.
+- Full stack (seeded PostgreSQL, real market-data service, Redis holding a 15-name `djua` list,
+  `next dev`, Chromium over CDP): "dow jones" listed ^DJI first; DUFI charted with 15 of 15
+  constituents; a Friday stored for 14 of 15 names was withheld and Thursday matched an
+  independent SMA computation; after the 15th row landed and the page reloaded, Friday was served
+  and matched. 0 console errors, 0 exceptions, no leaked requests. The first drive runs timed out
+  on `page.reload()` waiting for `load`; with `waitUntil: 'commit'` the same drive passed and a
+  plain reload of the same flow re-requested `/api/breadth`, so it was the harness, not the app.
+
+Not verified: the S&P 100 and Dow symbolsets against TradingView (blocked from the sandbox).
+Cleanup: scratch PostgreSQL/Redis, `.next-verification`, `.next-e2e`, `test-results`, screenshots
+and temporary configs removed; `tsconfig.json` restored.
+
+
+---
+
+# Market breadth symbols S4FI, S5FI, S6FI — 2026-09-26
+
+TradingView's `INDEX:S5FI` is the share of S&P 500 stocks above their 50-day average. The same
+family covers S&P 400 (`S4`) and S&P 600 (`S6`) over 5/20/50/100/150/200 days (`FD`, `TW`, `FI`,
+`OH`, `OF`, `TH`). Yahoo does not carry these series and TradingView serves them only over its
+chart websocket, which the app does not use, so the series is computed from the daily candles the
+market-data lake already stores.
+
+## Checklist
+
+- [x] Shared catalog `lib/market-breadth.ts`: 3 universes x 6 periods, `INDEX:` symbol parsing, names.
+- [x] Constituents: add S&P 400 (`SYML:SP;MID`) and S&P 600 (`SYML:SP;SP600`) to the TradingView screen fetcher.
+- [x] market-data `POST /breadth`: per-session percent above SMA from stored daily candles, coverage rule, weekly/monthly aggregation.
+- [x] Unit tests and a real-Postgres test for the SQL.
+- [x] App route `GET /api/breadth` with Redis cache, and the lake client call.
+- [x] Chart: `breadth` venue, search catalog rows, no quote/stream/asset-detail requests, history paging.
+- [x] `chartsgap.md`: the TradingView statistical symbols still missing, grouped for later sessions.
+- [x] ARCHITECTURE.md, chart feature map, this review.
+- [x] Playwright + DevTools verification, artifact cleanup.
+- [x] Commit and push PR #511, pass CI, merge, and clean the branch.
+
+## Review
+
+What shipped: 18 chart symbols, `INDEX:S5FI` style, for the S&P 500, 400 and 600 over 5, 20, 50,
+100, 150 and 200 days. They are listed under Indices in Symbol search and deep-link as
+`/?symbol=INDEX:S5FI`.
+
+Changes:
+- `services/market-data/src/breadth.ts`, `POST /breadth`: reads each constituent's latest daily
+  rows and counts, per session, the constituents with a full N - 1 close history and how many
+  opened, traded, bottomed and closed above the mean of those closes (the same test as "above an
+  SMA that includes the price"). The mean is a difference of float8 running sums; a sliding
+  `avg()` frame took 25 s for 600 names at 200 days because float8 `avg` has no inverse
+  transition. A session is served only if at least half the constituents count there and it
+  covers 95% of the best of the previous 20 sessions. Weekly and monthly bars roll up the daily
+  readings. Two reads in flight per process, identical reads shared.
+- `app/api/breadth/route.ts`: constituents from the TradingView symbolset screen
+  (`lib/backtesterScreen.ts`, now also `SYML:SP;MID` and `SYML:SP;SP600`), lake call through
+  `fetchLakeBreadth` in `lib/market-data.ts`, Redis cache 60 s (latest) / 10 min (history page).
+  Intraday timeframes answer 400; missing constituents or lake answer 503 with the reason.
+- Chart: `lib/market-breadth.ts` catalog; venue `breadth` in `symbol-venue.ts` on the `INDEX:`
+  prefix, checked before the Yahoo indices. `isDerivedVenue` groups it with ratio expressions for
+  quote polling, asset details, the logo lookup and the opening-load merge. It pages history.
+  Search rows, the fallback option, the snapshot-cache venue list, the watchlist details (index
+  treatment) and a percent glyph were added.
+- `chartsgap.md`: the TradingView statistics symbols still missing, grouped by build cost, with
+  a suggested session split. ARCHITECTURE.md and the chart feature map were updated.
+
+Verification:
+- Service: `tests/breadth.test.mts` 9/9 including a real PostgreSQL case that matches a JS
+  reference applying the textbook SMA definition; `/breadth` server case added. Full service
+  suite 396 pass, 0 fail, 4 skipped (pre-existing env-gated); `tsc` and `npm run build` clean.
+- App: `tests/market-breadth.test.mts` 6/6 (catalog, venue routing, 0-100 payload parsing, route
+  with TradingView and the lake mocked). `tsc --noEmit` clean; ESLint shows only pre-existing
+  warnings. Related suites pass: candle-loading 94, stock-route 34, symbol-search, asset-details,
+  watchlist-symbols, mcp-backtester, mcp-candles, backtester-service, history-backfill,
+  chart-history.
+- E2E: `tests/e2e/market-breadth.spec.ts` 2/2 (search, URL, legend, loaded bars, no leaked
+  quote/stream/detail requests, 1W request, intraday message). `stock-symbols`, `deep-link-symbol`,
+  `watchlist-add-symbol`, `history-backfill-retry` and `pane-stale` pass except `pane-stale`
+  "a ratio expression is never called stale", which fails identically without this change (it
+  deep-links `AAPL/MSFT`, which the URL sanitizer drops). Filed as a follow-up.
+- Full stack, no mocks between browser and database: local PostgreSQL seeded with 60 real S&P 500
+  tickers x 736 sessions of synthetic daily candles (Yahoo is unreachable from the sandbox), the
+  real market-data service, Redis holding the constituent list (TradingView is unreachable), and
+  `next dev`. Chromium over CDP: Symbol search -> S5FI -> `/api/breadth` 200 with 60/60
+  constituents; newest bar `[13.33, 20, 11.67, 20]` equals an independent computation from the
+  seed; the Friday stored for 30 of 60 names was withheld; legend `O 13.33 H 20.00 L 11.67 C 20.00`;
+  URL `symbol=INDEX:S5FI`; pane held all 300 served bars. `INDEX:S5TH` charted 0% bars.
+  `INDEX:S4FI` answered 503 and the state panel read "S4FI constituents are unavailable right
+  now." 0 console errors, 0 exceptions, no request outside `/api/breadth` and search named a
+  breadth ticker. The only failing requests were the sandbox's blocked crypto and search providers.
+- Read cost on 600 names x 2,800 rows in memory: 1D 0.9-1.7 s, 1W 2.8 s, 1M 3.8 s.
+- `tests/market-breadth.test.mts` was added to the app's aggregate `test` script, but that
+  script already stops at `test:multi-asset-venues`, which fails on the default branch (a
+  migration check on `021_scanner_refresh_queue.sql`). Filed as a follow-up with the e2e case.
+
+Not verified: live TradingView values (unreachable here), and whether `SYML:SP;SP600` returns the
+S&P 600 list; if it does not, `INDEX:S6*` shows the 503 message. Production read time depends on
+the database's storage and cache.
+
+Cleanup: temporary Playwright config, `test-results`, `.next-e2e`, `.next-verification`,
+`services/market-data/dist`, screenshots, and the scratch PostgreSQL and Redis instances were
+removed; `app/procharts/tsconfig.json` was restored.
+
+---
+
 # Scanner Strategies from Community scripts — 2026-09-26
 
 ## Checklist
@@ -71,6 +266,7 @@ Known limits: the list and the scan results are mocked in the browser proofs; li
 come from the scanner service's existing precompute path, which this change does not alter. Long
 strategy names truncate in the editor's three-column row, as the old picker did.
 
+---
 
 # Scanner matches the chart theme and design — 2026-09-25
 
@@ -12687,6 +12883,106 @@ at some concurrencies. With the pre-fix test, `--test-concurrency` 2 and 3 passe
 
 A harness note: in zsh an unquoted `$files` holding a newline-separated file list is one
 argument, so the first "whole suite" attempts ran the fundamentals file alone. Use an array.
+
+# Two red tests on main: ratio-expression stale chip, scanner queue venue guard (2026-09-26)
+
+## Ask
+
+Two `app/procharts` tests fail on the default branch, independent of feature work:
+`pane-stale.spec.ts` > "a ratio expression is never called stale", and
+`test:multi-asset-venues` > "every write into scanner_refresh_queue is filtered to the venues its
+CHECK allows". Find the root cause of each and fix the real defect.
+
+- [x] Reproduce both on a clean worktree off `origin/main` (e56a218)
+- [x] Ratio test: find what the chart really opens
+- [x] Ratio test: open the expression through a saved-layout restore; tighten the title check
+- [x] Queue test: decide between a bad migration and a stale parser
+- [x] Queue test: verify migration 021 against a real Postgres holding forex/commodities/bonds rows
+- [x] Mutation checks for both tests
+- [x] Full `pane-stale.spec.ts` and `test:multi-asset-venues` green
+
+## Review
+
+**Ratio test.** It opened `/?symbol=AAPL%2FMSFT`. `asDeepLinkableSymbol` in `chart-workspace.tsx`
+rejects symbol expressions by design (since 6b4a180, 2026-08-25), so the chart booted on the
+default BTCUSDT. The test was added in #467 on 2026-09-20 and never opened the expression. On a
+machine with network it passed vacuously: the legend title `BTC/USDT` satisfied
+`toContainText('/')`, and a Binance pane opens no relay stream. With no network, the default
+chart never loads and the test times out on `getByLabel(/ OHLC legend pane /)`, which is the
+reported failure. Both were reproduced: a copy of the old spec with unstubbed `/api` and Binance
+aborted fails with that error; the fixed spec passes under the same conditions.
+
+Expressions stay out of `?symbol=`. The deep-link code documents that decision and no product
+reason to change it came up. The test now opens the STRL chart, rewrites the active stored
+layout's first pane to `STOCK:AAPL/STOCK:MSFT` (the form the symbol search persists), clears
+`?symbol=`, and reloads. The reload also gives a fresh stream list, so the "never subscribed"
+check reads only the expression page. The title assertion now requires `STOCK:AAPL/STOCK:MSFT`.
+`openChart` lost its `symbol` parameter, which only this test used.
+
+Mutation note: removing the `expression` venue guard in `isPaneTailStale` does not turn the e2e
+red, because the pane fold never stamps a lapse on an expression (it has no transport). The
+guard itself is covered by the unit test `candle-series.test.mts` > "replay and expression panes
+are never called stale"; the e2e covers the wiring around it.
+
+**Queue test.** Migration 021 is correct. #480 (1d30716, 2026-09-21) aliased the seed's source
+table as `candles`, so its filter became `where candles.venue in ('stocks', 'indices')`. The
+test's regex only accepted an unqualified `where venue in (`. The regex now takes an optional
+`alias.` qualifier; the assertion and its message are otherwise unchanged. Mutations: an
+unfiltered seed fails with the "no filter" message, and a seed filtered to `('stocks', 'forex')`
+fails with `filter admits "forex"`.
+
+Real-Postgres check (throwaway `postgres:15`, minimal `market_candles`/`scanner_metrics`): with
+stocks, indices, forex, commodities and bonds candles in the lake, 021 applied twice without
+error, the seed queued only `stocks:AAPL` and `indices:^GSPC`, and later forex/bonds/commodities
+inserts, updates and deletes did not abort (only the new stocks row was queued).
+
+Neither test runs in CI, which is why both sat on main for days: the `admin-security` job runs
+a fixed list of 13 `app/procharts` node tests that does not include `test:multi-asset-venues`,
+no job runs Playwright, and root `pnpm -r test` skips `app/procharts` (outside the workspace).
+
+**Results.** `pane-stale.spec.ts` 8/8. `test:multi-asset-venues` 7/7. `tsc --noEmit` clean.
+
+# CI: run the two formerly red app/procharts tests in admin-security (2026-09-26)
+
+## Ask
+
+Add `test:multi-asset-venues` and `tests/e2e/pane-stale.spec.ts` (fixed in #510) to the CI
+`admin-security` job.
+
+- [x] Add `npm run test:multi-asset-venues` to the job's node test list
+- [x] Run `pane-stale.spec.ts` in the pinned Playwright image (runner has no sudo)
+- [x] Run the job on migration-only changes too (new `migrations` area)
+- [x] Rehearse the container step locally; run the resolver on #480's diff under bash 3.2
+- [x] ARCHITECTURE.md CI section
+
+## Review
+
+**Node test.** `npm run test:multi-asset-venues` joins the list before the app typecheck.
+
+**Trigger.** `admin-security` ran only on the `app` area. #480, the change that broke the queue
+guard, touched only `infra/supabase/migrations/021_scanner_refresh_queue.sql` and `todo.md`, so
+the job would not have run on it even with the test listed. A new `migrations` area
+(`^infra/supabase/migrations/`) now also gates `admin-security`. It is separate from `app`
+because `app` also gates `app-image`, a Docker build that does not contain the migrations, on a
+runner whose disk has filled before. The `keys` and `patterns` arrays are positionally paired;
+both got their entry appended at the end. The full resolver step, run under macOS bash 3.2 with
+#480's diff, emits `app=false`, `migrations=true`, `market_data=true`, all other areas false.
+This PR edits `.github/workflows/`, so its own CI runs every area and does not exercise the new
+pattern.
+
+**E2E spec.** The step reuses the `mobile` job's image line verbatim
+(`mcr.microsoft.com/playwright:v1.60.0-noble@sha256:9bd26ad9...`). The manifest-list digest was
+re-checked against the tag, and `app/procharts/package-lock.json` pins `@playwright/test`
+1.60.0, the same version. Same flags as `mobile`: runner uid/gid, `--ipc=host`, `HOME=/tmp`,
+`CI=true`. The `node_modules` from the job's `npm ci` is mounted as is. The config's webServer
+readiness probe requests `/`, so `next dev`'s cold compile of the chart page happens inside the
+120s webServer timeout, not inside a test.
+
+**Rehearsal.** In a fresh worktree on this Mac (arm64 variant of the same manifest list),
+`npm ci` inside the container then the spec: 8/8 passed in 32.4s including the dev server
+start; Node 24.15.0 in the image. Files written to the mount are owned by the host user. This
+proves the flags and mounts, not the amd64 runner's speed; the PR's CI run is the first
+measurement on the runner.
 
 # 2026-09-26 — VWAP: TradingView parity on the chart, and a configurable VWAP scanner filter
 
