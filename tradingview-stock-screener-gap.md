@@ -6,6 +6,10 @@ Baseline audit: **2026-09-05**. Candlestick status updated **2026-09-25** after
 filters added (Free float %, Change from open, Volume change and Volume change %, Earnings
 yield %, three per-share values, five cash-flow lines). Other rows were not re-audited.
 
+**Start with [The gap today](#the-gap-today-2026-09-26)** for what is missing and what each part
+costs, then [Ready to build next](#ready-to-build-next-verified-2026-09-26). The category sections
+further down are the row-by-row reference.
+
 Two sources, both captured directly:
 
 1. **TradingView's live "+ Add filter" dialog** on `tradingview.com/screener/` — the authoritative
@@ -57,14 +61,125 @@ Stochastic, Stochastic RSI and MFI shipped on 2026-09-06 and were still scored m
 A 🟡 row counts as *have* (shipped but narrower); a 🟢 row counts as *missing* (derivable, but not
 a filter today).
 
-Plus **12 `ScannerRow` fields with no TradingView equivalent at all** — the four `sr*`/`trendline*`
-pairs, `supertrend`, `macdDivergence`, and the four `percent*` distance-from-extreme readings. Those
-are surplus, not coverage. See *Where we are ahead*, which also lists capabilities (cross-timeframe
+Plus **17 filter fields with no TradingView equivalent at all**: the four distance pairs (S/R
+Breaks, S/R Vol, SNR multi-timeframe, Auto Trend Lines), `supertrend`, `macdDivergence`,
+`proscriptSignal`, and the six `percent*` distance-from-extreme readings. Those are surplus, not
+coverage. See *Where we are ahead*, which also lists capabilities (cross-timeframe
 targets, slope bands, the `outside` operator) that are not separate fields.
 
 **The previous version of this file claimed "roughly 130 line items; we cover about 85, ~65%."
 Both numbers were wrong.** The denominator was a summary, not the catalog, and the biggest
 category in the product — Margins, at 69 filters — was scored as if it had 21.
+
+---
+
+## The gap today (2026-09-26)
+
+165 of TradingView's 261 filters are missing. What decides the cost of each one is the data path
+it needs, not its category.
+
+| Path | What it costs | Missing TradingView filters | Count |
+|---|---|---:|---:|
+| **Fetch** on the 60s fundamentals POST (`FUNDAMENTAL_COLUMNS`) | No rebuild, no migration. Each column grows the per-minute `scanner_fundamentals` rewrite: +10 keys took the average row from ~1,150 to ~1,432 bytes (+25%) | Security info 13, Last trade time 1, Extended hours 13, Income statement 18, Cash-flow estimates 5, Balance sheet 15, Valuation 14, Growth 5, Margins 56, Dividends 5 | 145 |
+| **Snapshot math** in `metrics.ts` | A `SCANNER_ALGO_VERSION` bump. The universe rebuild browns scans out for 36–54 minutes, so batch them and deploy with the market closed | Williams %R, Momentum, Rate of change, Awesome oscillator, Ultimate oscillator, Chaikin money flow, Aroon, Bull bear power, ADR, ADR %, Pivot points ×5, Relative volume at time | 16 |
+| **Undecided** | Fetch 1D-only on the POST (an exception to "technicals come from the lake"), or compute locally once the oscillators above exist | Technical rating, Moving averages rating, Oscillators rating | 3 |
+| **Unconfirmed** | Open the chip on TradingView to find the backing column | Price × average volume | 1 |
+
+Inside the fetch path, some columns return `null` to our anonymous request and need a TradingView
+entitlement or another provider: `altman_z_score`, `piotroski_f_score`, `graham_numbers`,
+`ncavps_ratio`, `number_of_analysts`, `eps_surprise_percent`, `revenue_surprise_percent`,
+`*_forecast_fy`. Next-quarter estimates are live (`earnings_per_share_forecast_next_fq`).
+
+Shipped fields that are narrower than TradingView's (🟡, counted as *have*):
+
+| Filter | What we lack | Path |
+|---|---|---|
+| Sector, Industry, Country, Exchange | Multi-select. Single `is` / `isNot` / `contains` only | Query + UI |
+| Index | A filter ("not in the S&P 500"). It is a universe selector | Query + UI |
+| Performance % | 5Y and All time | Snapshot math |
+| Average volume | 90 days | Snapshot math |
+| Volatility | Week and month | Snapshot math |
+| Candlestick pattern | 2h/4h for indices and non-US listings | Session metadata |
+
+Gaps that are not filters:
+
+| Gap | State |
+|---|---|
+| In list / Not in list, Empty / Not empty on any field | `missing` works on `analystRating` only; no list operator exists |
+| ETFs and ADRs have no identity | On production, 39 of the default top-100 rows are blank tickers (SPY, QQQ, IWM, VOO). A market-cap screen misses TSM, ASML and SKHY. The fundamentals fetch keeps `type='stock'` only |
+| Popular screens gallery | Missing. The "Stock Screener ⌄" button has no handler |
+| Column sets | Forecasts, Balance sheet, Cash flow, Per share are missing. Cash flow has all its data; Per share has 3 of its columns |
+| Watchlist as universe, auto-refresh, display toggles, hide filter bar | Missing |
+| Fundamentals period selector (TTM / FQ / FY) | Every fundamental is one fixed period |
+| Non-US markets, multi-market, currency conversion | US only, USD only |
+
+## Ready to build next (verified 2026-09-26)
+
+Each item below was checked against the code at `0b5b03e` and against live `america/scan`
+responses. Sizes are for one working session, tests and docs included.
+
+1. **Extended-hours prices — 13 filters, fetch path, ~3h.** `premarket_close`, `_open`, `_high`,
+   `_low`, `_change_abs`, `_change_from_open`, `_change_from_open_abs`, `_gap`; `postmarket_close`,
+   `_open`, `_high`, `_low`, `_change_abs`. All live and self-consistent. Coverage matches the
+   shipped pre/post-market change: 24.8% of stocks pre-market, 41.5% post-market. After the close
+   they hold the last session, as on TradingView. The extended-hours carve-out in
+   `tradingview.ts` already covers them. It completes Extended hours (4 → 17) and makes an exact
+   "Pre-market gap" screen possible.
+2. **Popular screens gallery + Bollinger squeeze — UI, design-system flow, ~7h.** TradingView's
+   market-movers pages list 32 screens (`/markets/stocks-usa/market-movers-*`); the full list is in
+   [`stock-screener-filters.md`](stock-screener-filters.md#popular-screens-preset-filter-packs).
+   - **Exact with shipped fields: 23 of the 32.** They include Top gainers, Biggest losers, Most
+     active, Unusual volume, Large-cap, Small-cap, Overbought, Oversold (RSI 70/30), All-time and
+     52-week high/low, and pre-market and after-hours gainers, losers and most active.
+   - **Approximate:** High dividend (TradingView sorts by forward yield; ours is TTM), Highest
+     revenue and Highest net income (ours are fiscal-year, see *Parity defects*).
+   - **Blocked:** Pre-market gappers (item 1), Highest cash (item 6), and the two per-employee
+     screens. Not checked: Penny stocks and Pink sheet stocks, whose filters could not be read.
+   - The squeeze needs two Bollinger chips (upper inside Keltner upper, lower inside Keltner lower).
+     Upper-only overcounts by 21% (2,662 vs 2,191 stocks). The editor keeps one chip per field, so
+     it can only ship as a named screen. About 43% of stocks count as squeezed, so add a "Squeeze
+     fired" screen (Bollinger upper crosses up Keltner upper, 166 stocks that day).
+   - Store screens as a static list, not saved presets, or they fill the user's 20 preset slots.
+3. **In list / Not in list and Empty / Not empty — query + UI + design flow, ~8.5h.** New
+   `in` / `notIn` operators with a `values[]` array. Reusing `is` with an array is unsafe: an old
+   validator would accept it and an empty `value` matches every row. TradingView's own semantics
+   differ by operator: `not_in_range` keeps rows with no value (8,945 = 11,852 − 2,907), `nequal`
+   drops them. Picklists are small and static in `america/metainfo`: sector 21, industry 130,
+   country 76, exchange 5. The MCP normalizer copies filter keys one by one and must pass
+   `values`, or MCP scans silently lose the filter. Empty on P/E is a real screen: 58% of stocks
+   have none.
+4. **ETF and ADR identity, Symbol type, Primary listing — fetch path + one migration, ~10h.**
+   Widen the fundamentals fetch to `stock`, `dr` and `fund` (20,092 rows, so the 20,000 range cap
+   must rise), store `instrument_type`, and add a Symbol type filter. The per-minute writer grows by
+   ~70% in rows and ~46% in bytes. Needs a decision first: about 6,000 ETFs become fully visible in
+   the default sort. `is_primary` must default off: GOOGL, BRK.B, TSM and ASML are secondary
+   listings.
+5. **Remaining oscillators — snapshot math, one batched bump.** Williams %R, Momentum, Rate of
+   change, Awesome oscillator, Ultimate oscillator, Chaikin money flow, Aroon, Bull bear power,
+   ADR (ADR % derives like ATR %). The chart already has each formula. Against TradingView's
+   previous-bar columns on 7 symbols: Aroon exact; W.R, Mom, ROC, BBPower within 1e-4; AO 8e-4;
+   CMF 4e-3; UO 7.5e-2 (Yahoo bar drift). TradingView's parameters: W.R 14, Mom 10, ROC 9, BBPower
+   13, CMF 20, UO 7/14/28, Aroon 14, ADR 14. Bundle them with 90-day average volume and weekly
+   volatility into one bump.
+6. **Balance sheet — 12 filters, plus Cash to debt from Margins, fetch path, ~4.5h.** Columns:
+   `cash_n_equivalents_fq`, `cash_n_short_term_invest_fq`, `goodwill_fq`, `long_term_debt_fq`,
+   `net_debt_fq`, `short_term_debt_fq`, `total_assets_fq`, `total_current_assets_fq`,
+   `total_current_liabilities_fq`, `total_debt_fq`, `total_equity_fq` (not `shrhldrs_equity_fq`),
+   `total_liabilities_fq`; coverage 75–87%. Decide the period first: TradingView's column set is
+   FQ, but its preset bands for cash, long- and short-term debt and total liabilities are FY.
+7. **Technical ratings.** Decide the data path (table above) before building.
+
+## Parity defects in shipped fields
+
+Found while verifying the items above. None is fixed yet.
+
+| Field | Defect | Evidence |
+|---|---|---|
+| `enterpriseValue` | Fetches `enterprise_value_fq` (quarter-end); TradingView's column is `enterprise_value_current` | AAPL 4,198B vs 5,000B; MSFT 2,828B vs 3,885B. One string, same path |
+| `totalRevenue`, `grossProfit`, `netIncome` | Unsuffixed columns are fiscal-year; TradingView's Income statement columns show TTM | AAPL revenue 416.16B vs 466.82B TTM. TradingView's preset bands use FY, and switching changes values in saved screens, so this needs a decision |
+| `performance1y`, `performance6m` | TradingView falls back to since-inception for young listings; ours returns nothing | GOOGN 6M = Y = 5Y = All upstream |
+| `newHigh` / `newLow` "All time" | Reads the lake's history, not the listing's | Symbols backfilled from 2021 can report false all-time highs |
+| `volumeChangePercent` | Yahoo's volumes differ slightly from TradingView's | JPM, KO, TSLA, AMZN within 0.05 points on the same session |
 
 ---
 
@@ -487,7 +602,7 @@ Verified in `ScannerViewBar.tsx`, `ScannerHeader.tsx`, `ScannerIndexSelector.tsx
 | Show description / type / currency toggles | 🟡 | Currency is stored; the display toggles do not exist |
 | Hide filter bar | 🟠 | |
 | Saved screens | ✅ | localStorage + `public.scanner_presets`, `MAX_SCANNER_PRESETS = 20` |
-| **Popular screens gallery** | 🟠 | We have per-field one-tap presets (`STATIC_FILTER_PRESET_SETS`) and user-saved screens, but **no named gallery** — no "Top gainers", "Unusual volume", "Overbought", "Pre-market gappers". Most are already expressible with shipped fields. **Packaging only, and the cheapest visible win here.** |
+| **Popular screens gallery** | 🟠 | Missing. We have per-field one-tap presets (`STATIC_FILTER_PRESET_SETS`) and saved screens, but no named gallery. Most of TradingView's market-movers screens are expressible with shipped fields; see *Ready to build next*, item 2. |
 
 ### Column sets
 
@@ -543,78 +658,17 @@ absent from the live filter dialog.
 
 ---
 
-## Ranked shortlist
+## Shipped from the 2026-09-05 shortlist
 
-### Tier 1 — 🟢 already on the row (catalog entry + arithmetic)
+- **PEG** (2026-09-14, #423) — fetched `price_earnings_growth_ttm`; `peRatio / epsGrowth` missed by
+  1–3%.
+- **CCI, DMI, Stochastic, Stochastic RSI, MFI** (2026-09-06) — computed in the snapshot.
+- **Candlestick pattern** (2026-09-25, #498 and #501).
+- **Earnings yield %, Book value / Revenue / Free cash flow per share, Free float %, the five
+  cash-flow lines, Change from open, Volume change, Volume change %** (2026-09-26, #506).
+- **MACD histogram** — dropped: TradingView's MACD filter offers only Level and Signal.
 
-1. ~~**PEG**~~ — **done 2026-09-14.** Not derivable after all: shipped as `pegRatio` by fetching
-   TradingView's own `price_earnings_growth_ttm`, one column wider on `FUNDAMENTAL_COLUMNS`.
-2. ~~**Earnings yield %**~~ — **done 2026-09-26**, fetched (`earnings_yield`); `1 / peRatio` drops
-   every loss-maker.
-3. ~~**Book value per share**~~ — **done 2026-09-26**, fetched (`book_value_per_share_fq`).
-4. ~~**Revenue per share**~~ — **done 2026-09-26**, fetched (`revenue_per_share_ttm`).
-5. ~~**Free cash flow per share**~~ — **done 2026-09-26**, fetched (`free_cash_flow_per_share_ttm`).
-6. ~~**Free float %**~~ — **done 2026-09-26**, fetched (`float_shares_percent_current`).
-7. ~~**MACD histogram**~~ — **not a gap**: TradingView's MACD filter offers only Level and Signal.
-8. ~~**Volume change and Volume change %**~~ — **done 2026-09-26**, derived from `previous_values.volume`.
-9. ~~**Change from open (absolute)**~~ — **done 2026-09-26**, derived as close − open.
-10. **A "popular screens" gallery** — Top gainers / losers, Volume leaders, Unusual volume,
-    Overbought / Oversold, Pre-market gappers, High dividend, Undervalued, High growth. Every one is
-    already expressible with shipped fields. Packaging, and the most visible item in this document.
-11. **Ship the BB-inside-KC squeeze as a named preset.**
-
-### Tier 2 — 🔵 widen `FUNDAMENTAL_COLUMNS`
-
-One request, one worker, no new dependency, **no `algo_version` bump**
-([tradingview.ts](services/scanner/src/tradingview.ts)). This tier is most of the 165 missing
-filters. Batch by column budget, not by theme. Items 12 and 22 are the exception: they are
-technicals, and the upstream column is a parity check, not the data source (see §3). Item 13 is
-undecided: fetch the ratings on this POST as a 1D-only exception, or compute them in the snapshot
-once item 12 lands.
-
-12. **The oscillator family** — Stochastic, Stochastic RSI, CCI, MFI and DMI shipped
-    (snapshot-computed). Remaining: `W.R`, `Mom`, `ROC`, `AO`, `UO`, `ChaikinMoneyFlow`,
-    `Aroon.Up/Down`, `BBPower`, ADR / ADR %. These belong in `metrics.ts` with one batched
-    `SCANNER_ALGO_VERSION` bump, not in `FUNDAMENTAL_COLUMNS`; the chart formulas already exist
-    and agree with the upstream `[1]` columns to 1e-4 or better on 7 symbols.
-13. **The three ratings** — `Recommend.All`, `Recommend.MA`, `Recommend.Other`.
-14. **Extended-hours OHLC** — 13 filters; `premarket_close` / `postmarket_close` confirmed live.
-15. **Balance sheet (15)** — cash flow's five non-estimate filters shipped 2026-09-26. Balance
-    sheet needs a period decision first: TradingView's column set uses FQ but several preset bands
-    use FY. Neither this nor the cash-flow columns can feed the chart's `FUNDAMENTAL_SPECS`, which
-    needs per-quarter history (`*_fq_h`), not one scalar.
-16. **Income statement remainder** — EBITDA, operating income, basic EPS, R&D. Unblocks EBITDA
-    margin, EV/EBIT, net-debt/EBITDA, ROCE.
-17. **The Margins long tail (56 filters)** — per-share, per-employee, turnover, coverage, buyback.
-    Largest single win by count in the whole document.
-18. **`Perf.5Y` / `Perf.All`, `Volatility.W/.M`, `average_volume_90d_calc`** — three filters the
-    previous version priced as a rebuild.
-19. **Price targets (5) + target performance**, **primary listing**, **symbol type**,
-    **number of shareholders**, **Sharia**, **exchange market**, **IPO block**.
-20. **Dividend continuity** — `continuous_dividend_growth`, `continuous_dividend_payout`, DPS growth.
-21. **Forward multiples and estimates** — the `_estimate` family in Financials and the 7 forward
-    ratios in Valuation.
-22. **Pivot points** — 310 columns; gate behind the
-    dynamic-column budget (`SCANNER_MAX_DYNAMIC_INDICATOR_COLUMNS = 16`) rather than the base scan.
-
-### Tier 3 — 🟣 entitlement-gated
-
-23. **`number_of_analysts`, EPS/revenue surprise, Altman Z, Piotroski F, Graham's number, NCAVPS,
-    `*_forecast_fy`.** The columns exist and are named; they return `null` on our anonymous request.
-    Needs a TradingView entitlement or a second provider — decide which before building around them.
-
-### Tier 4 — structural
-
-24. **`in list` / `not in list` operators** and a general `Empty / Not empty`. Pure query-layer work,
-    no data, and it fixes the most common real complaint (sector multi-select).
-25. **Give ETFs their identity row** — lift the `type='stock'` filter in `scanner_fundamentals` or
-    join `symbol_directory`. SPY already has a scanner row with technicals; it has no sector,
-    industry, market cap or icon.
-26. **Watchlist as a scan universe.**
-27. **Auto-refresh**, **hide filter bar**, **display toggles**.
-28. **A fundamentals period selector** (TTM / Q / SA / annual). Schema, row type and filter grammar
-    all need a period axis. The largest single piece of work here, and it multiplies §4, §6 and §7.
-29. **Non-US markets** — `america/scan` is hardcoded; the lake universe is `us-stocks.txt`.
+Everything still open is under *The gap today* and *Ready to build next*.
 
 ---
 

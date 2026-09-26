@@ -12536,3 +12536,27 @@ missing value read as 0.
 - 10 symbols were backfilled at 1d.
 - The throwaway Postgres, dev server, scanner service, Playwright files, `.next` and the copied
   `.env.local` were removed.
+
+# 2026-09-26 — Gap docs: make the remaining TradingView screener gap readable
+
+`tradingview-stock-screener-gap.md` was patched row by row after #506, so it still read as the
+2026-09-05 audit. It now opens with the current state.
+
+- [x] *The gap today*: the 165 missing filters split by data path. 145 fetch, 16 snapshot math,
+      3 undecided (ratings), 1 unconfirmed. Also the 🟡 narrower fields and the non-filter gaps.
+- [x] *Ready to build next*: seven items with verified columns, costs and blockers. Taken from
+      this session's research workflow; each claim carries its measurement.
+- [x] *Parity defects in shipped fields*: EV is quarter-end, revenue / gross profit / net income
+      are FY, young listings have no performance, all-time highs use lake history.
+- [x] The old tiered shortlist is replaced by a shipped log.
+- [x] `stock-screener-filters.md`: status summary per category, and the popular-screens section
+      replaced with TradingView's 32 market-movers screens read from their pages.
+
+## Review
+
+Docs only. The counts were re-derived: the category rows sum to 165 missing, the path table sums
+to 165, and the screen groups sum to 32. The market-movers list came from TradingView's own nav.
+Five screens' sort columns were read from their pages: Pink sheet sorts by market cap, Most
+expensive and Penny stocks by price, Best performing by 1Y performance, Most volatile by 1D
+volatility. Pink sheet and Penny stocks stay "not checked" because their filters could not be
+read.

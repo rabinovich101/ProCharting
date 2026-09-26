@@ -8,6 +8,31 @@ against the supplied recording, TradingView's official catalog, and the merged
 [implementation (#498)](https://github.com/rabinovich101/ProCharting/pull/498).
 Other sections retain their earlier reference scope; this update is not a full catalog audit.
 
+## ProCharting status (2026-09-26)
+
+This file describes TradingView. ProCharting's coverage is tracked in
+[`tradingview-stock-screener-gap.md`](tradingview-stock-screener-gap.md), which counts against
+TradingView's live **+ Add filter** dialog: **96 of 261 filters**.
+
+| TradingView category | Have | Missing |
+|---|---:|---:|
+| Security info | 12 | 13 |
+| Market data (regular + extended hours) | 24 | 16 |
+| Technicals | 21 | 18 |
+| Financials (income statement, cash flow, balance sheet) | 9 | 38 |
+| Valuation | 10 | 14 |
+| Growth | 4 | 5 |
+| Margins | 13 | 56 |
+| Dividends | 3 | 5 |
+
+145 of the 165 missing filters are columns the scanner could fetch from TradingView on its
+existing 60s request; 16 are technicals it must compute from its own candles. See the gap doc's
+*The gap today* for the full split and *Ready to build next* for verified next steps.
+
+Some rows in this file are not TradingView filters: ISIN, Issuer, Symbol/Name/Description (that
+is search), OBV, Accumulation/Distribution, Volume Oscillator, Chaikin Oscillator, Connors RSI,
+short interest, days to cover, ex-dividend date, pay date, dividend frequency, special dividend.
+
 This file lists the **filter groups and options** available on the **Stocks** scanner / screener page.  
 Add a filter with the **+** button (or `Shift + F`). Many filters also appear as default chips on the top bar.
 
@@ -522,20 +547,34 @@ Multi-horizon returns (also usable as filters).
 
 ## Popular screens (preset filter packs)
 
-Opened from **All stocks → Open screen…**. Names can change; typical packs include:
+Opened from **All stocks → Open screen…**. That dialog was not checked. TradingView's public
+market-movers pages list **32 screens** besides All stocks (read from
+`/markets/stocks-usa/market-movers-*` on 2026-09-26):
 
-- Most capitalized  
-- Volume leaders  
-- Top gainers / Top losers  
-- All-time high / All-time low  
-- Unusual volume  
-- Overbought / Oversold  
-- Strong buy / Strong sell (technical or analyst)  
-- High dividend  
-- Undervalued (low multiples)  
-- High growth  
-- Pre-market gainers / losers / most active / gappers  
-- Post-market gainers / losers / most active  
+| Group | Screens |
+|---|---|
+| Price moves | Top gainers, Biggest losers, Best performing, Most volatile |
+| Activity | Most active, Unusual volume |
+| Extremes | All-time high, All-time low, 52-week high, 52-week low |
+| Technicals | Overbought, Oversold |
+| Size and price | Large-cap, Small-cap, Most expensive, Penny stocks, Pink sheet stocks |
+| Fundamentals | High dividend, High beta, Largest employers, Highest revenue, Highest net income, Highest cash, Highest revenue per employee, Highest profit per employee |
+| Pre-market | Pre-market gainers, Pre-market losers, Pre-market gappers, Most active pre-market |
+| After hours | After-hours gainers, After-hours losers, Most active after hours |
+
+"Undervalued", "High growth", "Volume leaders" and "Strong buy / Strong sell" are not on the list.
+
+ProCharting has no gallery yet. Against shipped fields:
+- **Can be built exactly:** 23 of the 32.
+- **Approximate:**
+  - High dividend: TradingView sorts by forward yield; ours is TTM.
+  - Highest revenue and Highest net income: our values are fiscal-year.
+- **Blocked on a missing field:**
+  - Pre-market gappers: needs `premarket_gap`.
+  - Highest cash: needs the balance sheet.
+  - The two per-employee screens: need the per-employee family.
+- **Not checked:** Penny stocks (sorted by price, ascending) and Pink sheet stocks (sorted by
+  market cap). Their filters could not be read.
 
 You can save your own screen after setting filters.
 
