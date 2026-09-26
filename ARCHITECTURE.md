@@ -6406,7 +6406,7 @@ active layout immediately.
 `ci.yml` runs on pull requests to `main` and pushes to `main`. Trusted pushes and same-repository pull requests run on the repository-scoped `procharts-ci` runner; fork pull requests resolve to `ubuntu-latest` before any job starts, so fork-controlled workflow code cannot execute on the persistent guest. It is **change-gated**:
 a leading `changes` job diffs the push range (or the PR merge base) with plain `git` and
 emits one boolean per area — `packages`, `market_data`, `scanner`, `app`, `python_runner`,
-`kubernetes`, `mobile` — and every downstream job is `if`-gated on its area. Filters are resolved
+`kubernetes`, `mobile`, `migrations` — and every downstream job is `if`-gated on its area. Filters are resolved
 with parallel indexed arrays rather than `declare -A`, so the logic behaves identically
 under the bash 3.2 shipped with macOS.
 
@@ -6414,7 +6414,10 @@ Filters map to consumers, not just to directories: `market_data` includes
 `infra/supabase/**` and `infra/proxy/**` because its tests validate those fixtures,
 `services/*.ts` maps to both service jobs because both Dockerfiles `COPY` it, and
 `mobile` includes `app/procharts/features/auth/lib/**` and `app/procharts/types/**`
-because `app/mobile` imports those sources by relative path. Every
+because `app/mobile` imports those sources by relative path. `migrations`
+(`infra/supabase/migrations/**`) gates `admin-security` alongside `app`, because
+`test:multi-asset-venues` there reads every migration; it is its own area rather than part of
+`app` so a migration-only change does not also build the app image. Every
 failure mode falls **open** — a new branch, a force-push, an unfetchable base, or any
 `.github/workflows/**` edit runs the full matrix.
 
@@ -6439,6 +6442,10 @@ Two invariants worth preserving:
   artifacts it writes stay removable by the next job's checkout. Everything else in
   that job — install, typecheck, lint, the Node suite — runs directly on the runner;
   `app/mobile` is its own pnpm workspace root, so its install is rooted there.
+- **`admin-security`** runs one `app/procharts` Playwright spec, `pane-stale.spec.ts`, in
+  the same image and digest, because `app/procharts/package-lock.json` pins
+  `@playwright/test` to the same version; the two move together. It is the only web e2e
+  spec in CI; the rest of `tests/e2e` still runs locally only.
 
 The `app-image` job builds through Buildx with a GitHub Actions layer cache under a
 `ci-app` scope, kept distinct from `deploy-vm.yml`'s `app` scope because the two bake
