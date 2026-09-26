@@ -714,6 +714,8 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_lowering_ready: true,
                 python_engine_ready: true,
                 candle_revision_triggers_ready: true,
+                series_revision_triggers_ready: true,
+                breadth_marks_ready: true,
               },
             ],
           }
@@ -731,9 +733,14 @@ test('readiness verifies market-data and durable backtest schema', async () => {
     'market_candle_revisions',
     'market_fetch_windows',
     'market_ingestion_state',
+    'market_series_revisions',
+    'market_breadth_universes',
+    'market_breadth_sessions',
+    'market_breadth_leases',
   ]) {
     assert.match(queries[0]!, new RegExp(`public\\.${relation}`));
   }
+  assert.match(queries[0]!, /series_revision\.changed_from/);
   assert.match(queries[0]!, /run\.engine_version/);
   assert.match(queries[0]!, /run\.strategy_language/);
   assert.match(queries[0]!, /run\.strategy_source/);
@@ -766,6 +773,15 @@ test('readiness verifies market-data and durable backtest schema', async () => {
   assert.match(queries[1]!, /market_candles_revision_update/);
   assert.match(queries[1]!, /market_candles_revision_delete/);
   assert.match(queries[1]!, /candle_revision_triggers_ready/);
+  assert.match(queries[1]!, /market_series_revision_insert/);
+  assert.match(queries[1]!, /market_series_revision_update/);
+  assert.match(queries[1]!, /market_series_revision_delete/);
+  assert.match(queries[1]!, /tgfoid = 'public\.record_market_series_revision'::regproc/);
+  assert.match(
+    queries[1]!,
+    /pg_get_functiondef\('public\.record_market_series_revision'::regproc\)/,
+  );
+  assert.match(queries[1]!, /'changed_from'/);
 
   const nullableStrategyLanguageDb = {
     query: async (text: string) =>
@@ -784,6 +800,8 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_lowering_ready: true,
                 python_engine_ready: true,
                 candle_revision_triggers_ready: true,
+                series_revision_triggers_ready: true,
+                breadth_marks_ready: true,
               },
             ],
           }
@@ -808,6 +826,8 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_lowering_ready: true,
                 python_engine_ready: true,
                 candle_revision_triggers_ready: true,
+                series_revision_triggers_ready: true,
+                breadth_marks_ready: true,
               },
             ],
           }
@@ -832,6 +852,8 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_lowering_ready: true,
                 python_engine_ready: true,
                 candle_revision_triggers_ready: true,
+                series_revision_triggers_ready: true,
+                breadth_marks_ready: true,
               },
             ],
           }
@@ -856,6 +878,8 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_lowering_ready: true,
                 python_engine_ready: true,
                 candle_revision_triggers_ready: true,
+                series_revision_triggers_ready: true,
+                breadth_marks_ready: true,
               },
             ],
           }
@@ -880,6 +904,8 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_lowering_ready: true,
                 python_engine_ready: true,
                 candle_revision_triggers_ready: true,
+                series_revision_triggers_ready: true,
+                breadth_marks_ready: true,
               },
             ],
           }
@@ -904,6 +930,8 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_lowering_ready: true,
                 python_engine_ready: true,
                 candle_revision_triggers_ready: true,
+                series_revision_triggers_ready: true,
+                breadth_marks_ready: true,
               },
             ],
           }
@@ -928,6 +956,8 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_lowering_ready: false,
                 python_engine_ready: true,
                 candle_revision_triggers_ready: true,
+                series_revision_triggers_ready: true,
+                breadth_marks_ready: true,
               },
             ],
           }
@@ -952,6 +982,8 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_lowering_ready: true,
                 python_engine_ready: false,
                 candle_revision_triggers_ready: true,
+                series_revision_triggers_ready: true,
+                breadth_marks_ready: true,
               },
             ],
           }
@@ -976,12 +1008,45 @@ test('readiness verifies market-data and durable backtest schema', async () => {
                 python_lowering_ready: true,
                 python_engine_ready: true,
                 candle_revision_triggers_ready: false,
+                series_revision_triggers_ready: true,
+                breadth_marks_ready: true,
               },
             ],
           }
         : { rowCount: 0, rows: [] },
   } as unknown as Db;
   assert.equal(await healthCheck(missingCandleRevisionTriggersDb), false);
+
+  // Market breadth needs the marks the edited 037 trigger body writes: a disabled or repointed
+  // series trigger, or the old body, leaves the worker blind to candle changes.
+  for (const flag of ['series_revision_triggers_ready', 'breadth_marks_ready']) {
+    const missingBreadthMarksDb = {
+      query: async (text: string) =>
+        text.includes('pg_catalog.pg_constraint')
+          ? {
+              rowCount: 1,
+              rows: [
+                {
+                  all_timeframes_ready: true,
+                  date_windows_ready: true,
+                  large_bar_windows_ready: true,
+                  strategy_language_column_ready: true,
+                  lowered_source_column_ready: true,
+                  strategy_languages_ready: true,
+                  python_scope_ready: true,
+                  python_lowering_ready: true,
+                  python_engine_ready: true,
+                  candle_revision_triggers_ready: true,
+                  series_revision_triggers_ready: true,
+                  breadth_marks_ready: true,
+                  [flag]: false,
+                },
+              ],
+            }
+          : { rowCount: 0, rows: [] },
+    } as unknown as Db;
+    assert.equal(await healthCheck(missingBreadthMarksDb), false, flag);
+  }
 
   const failingDb = {
     query: async () => {

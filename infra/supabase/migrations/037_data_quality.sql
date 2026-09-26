@@ -12,13 +12,18 @@ create table if not exists public.market_series_revisions (
   updated_at timestamptz not null default clock_timestamp(),
   primary key (venue, symbol, interval)
 );
+-- Earliest stocks/1d candle time changed since the market-breadth worker last took this series.
+alter table public.market_series_revisions add column if not exists changed_from bigint;
 
 create or replace function public.record_market_series_revision() returns trigger language plpgsql as $$
 begin
-  insert into public.market_series_revisions (venue,symbol,interval)
-  select venue,symbol,interval from changed_rows group by venue,symbol,interval
+  insert into public.market_series_revisions (venue,symbol,interval,changed_from)
+  select venue,symbol,interval,
+         case when venue = 'stocks' and interval = '1d' then min(time) end
+    from changed_rows group by venue,symbol,interval
   on conflict (venue,symbol,interval) do update set
-    revision = public.market_series_revisions.revision + 1, updated_at = clock_timestamp();
+    revision = public.market_series_revisions.revision + 1, updated_at = clock_timestamp(),
+    changed_from = least(public.market_series_revisions.changed_from, excluded.changed_from);
   return null;
 end;
 $$;

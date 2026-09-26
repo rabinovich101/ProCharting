@@ -134,9 +134,19 @@ const recordRequests = (page: Page) => {
 };
 
 const mentionsBreadthTicker = (url: URL) =>
-  /(S[1456]|ND|DI|DT|DU|DC)(FD|TW|FI|OH|OF|TH)/.test(url.search);
+  /(S[1456]|ND|DI|DT|DU|DC|R[123]|MM)(FD|TW|FI|OH|OF|TH)/.test(url.search);
 /** The dialog looks the typed text up; that is a search, not a feed for the charted symbol. */
 const SEARCH_PATHS = new Set(['/api/symbols/search', '/api/stocks/search']);
+
+/** A breadth symbol has no provider quote, ticker, stream or profile to ask for. */
+const findLeakedRequests = (urls: URL[]) =>
+  urls.filter(
+    (url) =>
+      mentionsBreadthTicker(url) &&
+      url.pathname !== '/api/breadth' &&
+      !SEARCH_PATHS.has(url.pathname) &&
+      !url.pathname.startsWith('/_next'),
+  );
 
 test('S5FI and DUFI are found in Symbol search and charted from the breadth route', async ({
   page,
@@ -208,15 +218,55 @@ test('S5FI and DUFI are found in Symbol search and charted from the breadth rout
   await expect(page.getByLabel('DUFI 1D OHLC legend pane 1')).toBeVisible();
   await expect(page).toHaveURL(/symbol=INDEX%3ADUFI|symbol=INDEX:DUFI/);
 
-  // A breadth symbol has no provider quote, ticker, stream or profile to ask for.
-  const leaked = requests.filter(
-    (url) =>
-      mentionsBreadthTicker(url) &&
-      url.pathname !== '/api/breadth' &&
-      !SEARCH_PATHS.has(url.pathname) &&
-      !url.pathname.startsWith('/_next'),
+  expect(findLeakedRequests(requests).map(String)).toEqual([]);
+});
+
+test('R2FI and MMTH are found in Symbol search and charted from the breadth route', async ({
+  page,
+}) => {
+  await installMocks(page);
+  const requests = recordRequests(page);
+  await page.goto('/');
+  await expect(page.getByLabel('BTC/USDT 1D OHLC legend pane 1')).toBeVisible();
+
+  // The Russell 2000 index outranks the breadth rows named after it.
+  await page.getByRole('button', { name: 'Symbol search' }).click();
+  await page.getByRole('tab', { name: 'Indices' }).click();
+  await page.getByLabel('Search symbols').fill('russell');
+  await expect(page.getByRole('option').first()).toContainText('RUT');
+  await page.getByLabel('Search symbols').fill('R2FI');
+  const russellResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/breadth' && url.searchParams.get('symbol') === 'R2FI';
+  });
+  await page
+    .getByRole('option', { name: /R2FI.*Russell 2000 Stocks Above 50-Day Average/ })
+    .click();
+  expect(new URL((await russellResponse).url()).searchParams.get('interval')).toBe('1d');
+  await expect(page.getByLabel('R2FI 1D OHLC legend pane 1')).toBeVisible();
+  await expect(page).toHaveURL(/symbol=INDEX%3AR2FI|symbol=INDEX:R2FI/);
+
+  // MM names no index: TradingView's wording and the ticker both find it.
+  await page.getByRole('button', { name: 'Symbol search' }).click();
+  await page.getByLabel('Search symbols').fill('percent of stocks');
+  await expect(
+    page.getByRole('option', { name: /MMFI.*Percent of Stocks Above 50-Day Average/ }),
+  ).toBeVisible();
+  await page.getByLabel('Search symbols').fill('MMTH');
+  const allStocksResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/breadth' && url.searchParams.get('symbol') === 'MMTH';
+  });
+  await page.getByRole('option', { name: /MMTH.*Percent of Stocks Above 200-Day Average/ }).click();
+  expect(new URL((await allStocksResponse).url()).searchParams.get('interval')).toBe('1d');
+  await expect(page.getByLabel('MMTH 1D OHLC legend pane 1')).toBeVisible();
+  await expect(page).toHaveURL(/symbol=INDEX%3AMMTH|symbol=INDEX:MMTH/);
+  await expect(page.locator('[data-loaded-candles]').first()).not.toHaveAttribute(
+    'data-loaded-candles',
+    '0',
   );
-  expect(leaked.map(String)).toEqual([]);
+
+  expect(findLeakedRequests(requests).map(String)).toEqual([]);
 });
 
 test('breadth charts weekly bars and explains that intraday is unavailable', async ({ page }) => {

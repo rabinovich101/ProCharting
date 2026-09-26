@@ -5,6 +5,7 @@ import {
 } from '../../graceful-shutdown.ts';
 import { config } from './config.ts';
 import { BacktestWorker, createBacktestApi } from './backtests.ts';
+import { BreadthWorker } from './breadth-worker.ts';
 import { createDb } from './db.ts';
 import { createServer } from './server.ts';
 import { loadBacktestUniverse } from './universe.ts';
@@ -41,13 +42,26 @@ const worker = new BacktestWorker(db, {
   retentionMs: config.backtestRetentionDays * 24 * 60 * 60 * 1_000,
   cleanupIntervalMs: config.backtestCleanupIntervalMs,
 });
+const breadthWorker = new BreadthWorker(db, {
+  pollMs: config.breadthPollMs,
+  tailIntervalMs: config.breadthTailIntervalMs,
+  tailHorizonMs: config.breadthTailHorizonDays * 24 * 60 * 60 * 1_000,
+  leaseMs: config.breadthLeaseMs,
+  buildChunkMembers: config.breadthBuildChunkMembers,
+  tailChunkMembers: config.breadthTailChunkMembers,
+  membershipSettleMs: config.breadthMembershipSettleMs,
+  nightStartHourUtc: config.breadthNightStartHourUtc,
+  nightEndHourUtc: config.breadthNightEndHourUtc,
+  maxBuildAgeMs: config.breadthMaxBuildAgeDays * 24 * 60 * 60 * 1_000,
+});
 const server = createServer(db, { backtests, indicators: pythonCompiler, proscriptScreens });
 
 if (config.backtestWorkerEnabled) worker.start();
+if (config.breadthWorkerEnabled) breadthWorker.start();
 
 server.listen(config.port, () => {
   console.log(
-    `[market-data] listening on :${config.port}; backtest universe=${universe.version} (${universe.symbols.length}), worker=${config.backtestWorkerEnabled ? 'on' : 'off'}, python=${pythonCompiler ? 'ast-only' : 'off'}`,
+    `[market-data] listening on :${config.port}; backtest universe=${universe.version} (${universe.symbols.length}), worker=${config.backtestWorkerEnabled ? 'on' : 'off'}, breadth=${config.breadthWorkerEnabled ? 'on' : 'off'}, python=${pythonCompiler ? 'ast-only' : 'off'}`,
   );
 });
 
@@ -58,7 +72,9 @@ const shutdown = (): void => {
   console.log('[market-data] shutting down');
   void runGracefulShutdown({
     closeServer: () => closeHttpServer(server),
-    stopWorkers: () => worker.stop(),
+    stopWorkers: async () => {
+      await Promise.all([worker.stop(), breadthWorker.stop()]);
+    },
     closeDatabase: () => db.end(),
     timeoutMs: shutdownTimeoutFromEnv(process.env.SHUTDOWN_TIMEOUT_MS),
   }).then(
