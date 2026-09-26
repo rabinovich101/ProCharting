@@ -207,6 +207,40 @@ test('a symbol without fundamentals still appears, carrying only its technical d
   assert.equal(row.currency, 'USD');
 });
 
+test('change from open and volume change are read off the stored bar pair', async () => {
+  const base = {
+    as_of: 1_700_000_000_000,
+    high: 344,
+    low: 335,
+    quote_volume: 1,
+    updated_at: '2026-01-01T00:00:00.000Z',
+    fundamental_values: null,
+  };
+  const db = fakeDb([
+    [
+      // `->>` hands the previous volume back as text.
+      { ...base, symbol: 'AAPL', close: 341.07, volume: 30_000_000, previous_volume: '24000000', metric_values: { open: 336.04 } },
+      // A flat, untraded prior session has a volume change but no percentage.
+      { ...base, symbol: 'FLAT', close: 10, volume: 500, previous_volume: '0', metric_values: { open: 10 } },
+      // A single stored bar has no previous volume and no open.
+      { ...base, symbol: 'NEW', close: 10, volume: 500, previous_volume: null, metric_values: {} },
+    ],
+  ]);
+  const { rows } = await loadScannerBaseRows(db, 'stocks', 'scanner-v1');
+  assert.ok(db.calls[0]?.text.includes("metrics.previous_values ->> 'volume' as previous_volume"));
+  const [aapl, flat, fresh] = rows;
+  assert.ok(aapl && flat && fresh);
+  assert.ok(Math.abs((aapl.changeFromOpen ?? Number.NaN) - 5.03) < 1e-9);
+  assert.equal(aapl.volumeChange, 6_000_000);
+  assert.equal(aapl.volumeChangePercent, 25);
+  assert.equal(flat.changeFromOpen, 0);
+  assert.equal(flat.volumeChange, 500);
+  assert.equal(flat.volumeChangePercent, undefined);
+  assert.ok(!('changeFromOpen' in fresh));
+  assert.ok(!('volumeChange' in fresh));
+  assert.ok(!('volumeChangePercent' in fresh));
+});
+
 test('a dot-class ticker keeps its display form and reaches the chart by its hyphen id', async () => {
   const db = fakeDb([
     [

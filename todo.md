@@ -12442,3 +12442,31 @@ keeps that start when its end is dragged.
 - The parallel channel fill uses a white tint, which reads paler than TradingView's 20% fill in
   the dark theme.
 - The `SessionVolumeProfile` unused-import lint error predates this work.
+
+# 2026-09-26 — Scanner: 8 per-share/market fields and 5 cash-flow filters
+
+Picked from a re-verified shortlist of `tradingview-stock-screener-gap.md`. All 13 ride paths that
+need no `SCANNER_ALGO_VERSION` bump and no migration.
+
+Fetched on the 60s fundamentals POST (`FUNDAMENTAL_COLUMNS`, source version v2 → v3):
+`earnings_yield`, `book_value_per_share_fq`, `revenue_per_share_ttm`,
+`free_cash_flow_per_share_ttm`, `float_shares_percent_current`, `cash_f_operating_activities_ttm`,
+`cash_f_investing_activities_ttm`, `cash_f_financing_activities_ttm`, `free_cash_flow_ttm`,
+`neg_capital_expenditures_ttm`.
+
+Derived at base-row assembly in `rows.ts` from lake values already stored: change from open
+(`close − open`), volume change and volume change % (against `previous_values.volume`).
+
+The gap doc's formulas were wrong for 4 of the 5 fundamentals. `price / priceToBook` and
+`price / priceToSales` return the FY figures while TradingView uses FQ/TTM. `1 / peRatio` drops
+every loss-maker. `price / priceToFreeCashFlow` loses negative-FCF stocks.
+
+- [ ] tradingview.ts: 10 columns + NUMERIC_FIELDS; fundamentals-worker.ts source version v3
+- [ ] rows.ts: FUNDAMENTAL_FIELDS + project `previous_values ->> 'volume'` + 3 derived fields
+- [ ] query.ts: ScannerRow, SCANNER_SORT_KEYS, SCANNER_FILTER_FIELDS, SCANNER_NUMERIC_FILTER_FIELDS
+- [ ] scanner-config.ts: labels (TradingView dialog names), catalog groups, input units, EY + volume change % presets
+- [ ] scannerTable.ts export keys/formats for any column placed in a table view
+- [ ] Unit tests: tradingview.test.mts mapping, rows.test.mts derivation, fundamentals storage fixture
+- [ ] e2e spec modeled on scanner-peg.spec.ts
+- [ ] Live verification against america/scan on the local scanner service + verify-procharting
+- [ ] Docs: gap doc rows + stale scorecard, stock-screener-filters.md, ARCHITECTURE.md, feature map
