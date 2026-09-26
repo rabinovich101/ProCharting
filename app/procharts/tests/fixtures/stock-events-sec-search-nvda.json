@@ -1,0 +1,86 @@
+{
+ "took": 84,
+ "timed_out": false,
+ "_shards": {
+  "total": 1,
+  "successful": 1,
+  "skipped": 0,
+  "failed": 0
+ },
+ "hits": {
+  "total": {
+   "value": 1,
+   "relation": "eq"
+  },
+  "max_score": 1003.57776,
+  "hits": [
+   {
+    "_index": "edgar_entity_20260926_040312",
+    "_id": "1045810",
+    "_score": 1003.57776,
+    "_source": {
+     "entity": "NVIDIA CORP (NVDA)",
+     "entity_words": "NVIDIA CORP (NVDA)",
+     "tickers": "NVDA",
+     "rank": 38836018
+    }
+   }
+  ]
+ },
+ "query": {
+  "query": {
+   "bool": {
+    "should": [
+     {
+      "match": {
+       "entity": {
+        "query": "NVDA",
+        "operator": "and"
+       }
+      }
+     },
+     {
+      "match": {
+       "tickers": {
+        "query": "NVDA",
+        "operator": "and",
+        "boost": 100
+       }
+      }
+     },
+     {
+      "exists": {
+       "field": "tickers",
+       "boost": 10
+      }
+     }
+    ],
+    "must": [
+     {
+      "bool": {
+       "should": [
+        {
+         "match": {
+          "entity": {
+           "query": "NVDA",
+           "operator": "and"
+          }
+         }
+        },
+        {
+         "match": {
+          "_id": {
+           "query": "NVDA"
+          }
+         }
+        }
+       ]
+      }
+     }
+    ]
+   }
+  },
+  "from": 0,
+  "size": 10
+ }
+}

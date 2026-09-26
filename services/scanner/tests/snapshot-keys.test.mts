@@ -9,6 +9,7 @@ import {
   scannerVolumeLevelSnapshotValues,
   scannerVolumeZoneOptionsSuffix,
   scannerVolumeZoneSnapshotValues,
+  scannerVwapSnapshotValues,
   type Candle,
   type VolumeZoneOptions,
 } from '../../../packages/scanner-core/src/index.ts';
@@ -47,7 +48,7 @@ const SNAPSHOT_KEYS = {
    * The version the list below was captured at. A key set that changed without this changing is a
    * rollout that reaches no existing row; see `packages/scanner-core/src/version.ts`.
    */
-  version: 'scanner-v11',
+  version: 'scanner-v12',
   keys: [
   'ADX', 'ADX+DI', 'ADX+DI[1]', 'ADX-DI', 'ADX-DI[1]', 'ADX[1]', 'ATLOK', 'ATR', 'ATR[1]',
   'BB.basis', 'BB.basis[1]', 'BB.basis_50', 'BB.basis_50[1]', 'BB.lower', 'BB.lower[1]',
@@ -129,8 +130,12 @@ const SNAPSHOT_KEYS = {
   'Stoch.D_5_3_3[1]', 'Stoch.D_6_3_3', 'Stoch.D_6_3_3[1]', 'Stoch.D_8_3_3', 'Stoch.D_8_3_3[1]',
   'Stoch.K', 'Stoch.K[1]', 'Stoch.K_14_1_3', 'Stoch.K_14_1_3[1]', 'Stoch.K_5_3_3',
   'Stoch.K_5_3_3[1]', 'Stoch.K_6_3_3', 'Stoch.K_6_3_3[1]', 'Stoch.K_8_3_3', 'Stoch.K_8_3_3[1]',
-  'Stoch.RSI.D', 'Stoch.RSI.D[1]', 'Stoch.RSI.K', 'Stoch.RSI.K[1]', 'VWAP', 'VWAP[1]', 'VWMA',
-  'VWMA[1]', 'Volatility.D', 'average_volume_10d_calc', 'average_volume_30d_calc', 'change',
+  'Stoch.RSI.D', 'Stoch.RSI.D[1]', 'Stoch.RSI.K', 'Stoch.RSI.K[1]', 'VWAP',
+  'VWAP.sd', 'VWAP.sd@100Y', 'VWAP.sd@100Y[1]', 'VWAP.sd@10Y', 'VWAP.sd@10Y[1]', 'VWAP.sd@M',
+  'VWAP.sd@M[1]', 'VWAP.sd@Q', 'VWAP.sd@Q[1]', 'VWAP.sd@W', 'VWAP.sd@W[1]', 'VWAP.sd@Y',
+  'VWAP.sd@Y[1]', 'VWAP.sd[1]', 'VWAP@100Y', 'VWAP@100Y[1]', 'VWAP@10Y', 'VWAP@10Y[1]', 'VWAP@M',
+  'VWAP@M[1]', 'VWAP@Q', 'VWAP@Q[1]', 'VWAP@W', 'VWAP@W[1]', 'VWAP@Y', 'VWAP@Y[1]', 'VWAPOK',
+  'VWAP[1]', 'VWMA', 'VWMA[1]', 'Volatility.D', 'average_volume_10d_calc', 'average_volume_30d_calc', 'change',
   'change_abs', 'change_from_open', 'close', 'close[1]', 'gap', 'high', 'high[1]', 'low',
   'low[1]', 'open', 'open[1]', 'relative_volume_10d_calc', 'volume', 'volume[1]'
   ],
@@ -170,7 +175,15 @@ const syntheticDailySeries = (bars: number): Candle[] =>
 const snapshotRowKeys = (
   candles: Candle[],
   zoneSets: readonly VolumeZoneOptions[] = [],
+  earningsTime?: number,
 ): string[] => {
+  // The daily path: a complete history, so every calendar anchor is reachable. Earnings is written
+  // only for a stock whose release date is known, which is why it is not in the pinned set.
+  const vwap = scannerVwapSnapshotValues(candles, {
+    timeZone: 'America/New_York',
+    isCompleteHistory: true,
+    earningsTime,
+  });
   const metrics = computeSeriesMetrics(candles, {
     high: Math.max(...candles.map((candle) => candle.high)),
     low: Math.min(...candles.map((candle) => candle.low)),
@@ -182,10 +195,11 @@ const snapshotRowKeys = (
     ...scannerVolumeLevelSnapshotValues(candles),
     ...scannerVolumeZoneSnapshotValues(candles, zoneSets),
     ...scannerTrendlineSnapshotValues(candles, [AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS]),
+    ...vwap.values,
   };
   return [
     ...Object.keys(written),
-    ...Object.keys(metrics.previousValues).map((key) => `${key}[1]`),
+    ...Object.keys({ ...metrics.previousValues, ...vwap.previousValues }).map((key) => `${key}[1]`),
   ].sort();
 };
 
@@ -258,6 +272,22 @@ test('a registered zone geometry adds its own keys and never the pinned ones', (
     withGeometry.filter((key) => !ZONE_GEOMETRY_CONDITIONAL.test(key)),
     snapshotRowKeys(candles),
     'registering a zone geometry changed a key outside its own signature',
+  );
+});
+
+test('a known earnings release adds the Earnings keys and changes nothing else', () => {
+  const candles = syntheticDailySeries(1_200);
+  // Mid-series, so the report bar and the bar after it both lie inside the tail.
+  const earningsTime = candles[1_000].time;
+  const withEarnings = snapshotRowKeys(candles, [], earningsTime);
+  assert.deepEqual(
+    withEarnings.filter((key) => /^VWAP(?:\.sd)?@E/.test(key)),
+    ['VWAP.sd@E', 'VWAP.sd@E[1]', 'VWAP@E', 'VWAP@E[1]'],
+  );
+  assert.deepEqual(
+    withEarnings.filter((key) => !/^VWAP(?:\.sd)?@E/.test(key)),
+    snapshotRowKeys(candles),
+    'an earnings date changed a key outside the Earnings anchor',
   );
 });
 

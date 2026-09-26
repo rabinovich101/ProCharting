@@ -57,6 +57,11 @@ const rows = [
       MPD: -1,
       'MPD|120': 0,
       'MPD|1W': 0,
+      // Year-anchored VWAP 190 with a deviation of 5: the upper band at x2 is 200, under the
+      // 210 close. The Session VWAP sits at 205, also under it.
+      VWAP: 205,
+      'VWAP@Y': 190,
+      'VWAP.sd@Y': 5,
       // BB(50) on 1h is 10% wide from lower to upper, inside the manual 5%-15% band.
       'BB.upper_50|60': 220,
       'BB.lower_50|60': 200,
@@ -1625,6 +1630,157 @@ test('builds and restores a Bollinger Bands comparison from the filter catalog',
   await expect(restored.getByRole('combobox', { name: 'Target line' })).toHaveValue('lower');
   await expect(restored.getByRole('textbox', { name: 'From percent' })).toHaveValue('5');
   await expect(restored.getByRole('textbox', { name: 'To percent' })).toHaveValue('15');
+});
+
+test('screens price against an anchored VWAP band and restores its settings', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'Volume-Weighted Average Price (VWAP)');
+  const editor = page.getByRole('dialog', { name: 'Volume-Weighted Average Price (VWAP) filter' });
+  await expect(editor.getByLabel('Preset conditions').getByRole('button')).toHaveText([
+    'Price above VWAPBullish bias',
+    'Price below VWAPBearish bias',
+    'Price crosses up VWAPBullish crossover',
+    'Price crosses down VWAPBearish crossover',
+    'Price above Upper BandStretched above the band',
+    'Price below Lower BandStretched below the band',
+    'Price crosses up Upper BandUpside breakout',
+    'Price crosses down Lower BandDownside breakdown',
+  ]);
+  // The list states the settings a tap applies; each preset picks its own plot.
+  await expect(editor.getByText('Session anchor · bands at 1 standard deviation')).toBeVisible();
+  await expect(editor.getByRole('combobox', { name: 'Plot' })).toHaveCount(0);
+  await expect(editor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('1D');
+
+  await editor.getByRole('button', { name: 'Manual setup' }).click();
+  await expect(editor.getByText('Manual setup', { exact: true })).toBeVisible();
+  await editor.getByRole('combobox', { name: 'Plot' }).selectOption('upper');
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('lt');
+  await editor.getByRole('combobox', { name: 'Target', exact: true }).selectOption('price');
+  const settings = editor.locator('summary').filter({ hasText: 'VWAP settings' });
+  await expect(settings).toContainText('Defaults');
+  await settings.click();
+  await expect(editor.getByRole('note', { name: 'Source (H + L + C)/3' })).toBeVisible();
+  const anchor = editor.getByRole('combobox', { name: 'Anchor Period' });
+  // toBeDisabled() retargets an <option> inside a <label> to the label's <select>, which is
+  // enabled, so the options' own state is read through :disabled.
+  await expect(anchor.locator('option:disabled')).toHaveText(['Dividends', 'Splits']);
+  await anchor.selectOption('year');
+  await expect(settings).toContainText('Custom');
+
+  const multiplier = editor.getByRole('spinbutton', { name: 'Bands Multiplier' });
+  const apply = editor.getByRole('button', { name: 'Apply' });
+  await multiplier.fill('-1');
+  await expect(editor.getByRole('alert')).toHaveText('Bands Multiplier: enter 0 or more.');
+  await expect(apply).toBeDisabled();
+  // Off-step values are valid: 0.5 is only the stepper's increment.
+  await multiplier.fill('0.3');
+  await expect(editor.getByRole('alert')).toHaveCount(0);
+  await expect(apply).toBeEnabled();
+  await multiplier.fill('2');
+  await expect(
+    editor.getByText(
+      'Upper Band is VWAP plus 2 standard deviations, anchored at the first bar of each year.',
+    ),
+  ).toBeVisible();
+
+  const appliedRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'vwap');
+  });
+  await apply.click();
+  const appliedUrl = new URL((await appliedRequest).url());
+  expect(JSON.parse(appliedUrl.searchParams.get('filters') ?? '[]')).toEqual([
+    {
+      field: 'vwap',
+      operator: 'lt',
+      value: '',
+      line: 'upper',
+      timeframe: '1D',
+      target: 'price',
+      vwapOptions: { anchor: 'year', bandsMode: 'stdev', bandMultiplier: 2 },
+    },
+  ]);
+  const chip = page.getByRole('button', { name: 'VWAP Year upper ×2 1D below price' });
+  await expect(chip).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+
+  await page.getByRole('textbox', { name: 'Preset name' }).fill('Stretched above the yearly band');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Preset saved locally');
+  const presetId = await page.getByRole('combobox', { name: 'Saved scanner presets' }).inputValue();
+  await page.reload();
+  await page.getByRole('combobox', { name: 'Saved scanner presets' }).selectOption(presetId);
+  await expect(chip).toBeVisible();
+  await chip.click();
+  // The chip's condition is a preset, so it reopens there with its own settings stated.
+  await expect(editor.getByText('Year anchor · bands at 2 standard deviations')).toBeVisible();
+  await expect(editor.getByRole('button', { name: /Price above Upper Band/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await editor.getByRole('button', { name: 'Manual setup' }).click();
+  await expect(editor.getByRole('combobox', { name: 'Plot' })).toHaveValue('upper');
+  await expect(editor.getByRole('combobox', { name: 'Anchor Period' })).toHaveValue('year');
+  await expect(editor.getByRole('spinbutton', { name: 'Bands Multiplier' })).toHaveValue('2');
+  await editor.getByRole('button', { name: 'Reset defaults' }).click();
+  await expect(editor.getByRole('combobox', { name: 'Anchor Period' })).toHaveValue('session');
+  await expect(editor.locator('summary').filter({ hasText: 'VWAP settings' })).toContainText(
+    'Defaults',
+  );
+});
+
+test('a VWAP chip saved before the settings existed keeps screening the Session VWAP', async ({
+  page,
+}) => {
+  await installMocks(page);
+  const legacyChip = { field: 'vwap', operator: 'lt', value: '', target: 'price', timeframe: '1D' };
+  await page.addInitScript(
+    ({ filters }) => {
+      window.localStorage.setItem(
+        'procharting.scannerPresets',
+        JSON.stringify([
+          { id: 'legacy-vwap', name: 'Legacy VWAP', filters, createdAt: 1, updatedAt: 2 },
+        ]),
+      );
+    },
+    {
+      filters: {
+        ...DEFAULT_SCANNER_FILTERS,
+        assetGroups: [...DEFAULT_SCANNER_FILTERS.assetGroups],
+        fieldFilters: [legacyChip],
+      },
+    },
+  );
+  await page.goto('/scanner');
+  const restoredRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    return (
+      requestUrl.pathname === '/api/scanner' &&
+      (requestUrl.searchParams.get('filters') ?? '').includes('vwap')
+    );
+  });
+  await page
+    .getByRole('combobox', { name: 'Saved scanner presets' })
+    .selectOption({ label: 'Legacy VWAP' });
+  expect(
+    JSON.parse(new URL((await restoredRequest).url()).searchParams.get('filters') ?? '[]'),
+  ).toEqual([legacyChip]);
+  const chip = page.getByRole('button', { name: 'VWAP Session 1D below price' });
+  await expect(chip).toBeVisible();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await chip.click();
+  const editor = page.getByRole('dialog', { name: 'Volume-Weighted Average Price (VWAP) filter' });
+  await expect(editor.getByRole('button', { name: /Price above VWAP/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 });
 
 test('applies a TradingView preset condition from the moving-average filter', async ({ page }) => {

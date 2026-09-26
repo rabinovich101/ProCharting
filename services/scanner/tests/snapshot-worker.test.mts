@@ -31,6 +31,8 @@ interface Recorded {
   failNextTail: boolean;
   extremeIntervals: string[];
   tailLimits: Array<number | null>;
+  earningsReads: string[][];
+  firstDailyReads: string[][];
   sourceRevision: number;
   advanceSourceRevisionOnRead: boolean;
 }
@@ -41,6 +43,8 @@ const fakeDb = (
   trendlineSets: Array<{ signature: string; options: Record<string, number> }> = [],
   candlesBySymbol: Record<string, Candle[]> = {},
   usSessionSymbols?: string[],
+  earningsTimes: Record<string, number> = {},
+  firstDailyTimes: Record<string, number> = {},
 ) => {
   clearTrendlineSettingsCache();
   const recorded: Recorded = {
@@ -52,6 +56,8 @@ const fakeDb = (
     failNextTail: false,
     extremeIntervals: [],
     tailLimits: [],
+    earningsReads: [],
+    firstDailyReads: [],
     sourceRevision: 7,
     advanceSourceRevisionOnRead: false,
   };
@@ -79,6 +85,29 @@ const fakeDb = (
       }
       if (text.includes('from public.symbol_directory')) {
         return { rows: (usSessionSymbols ?? (params[0] as string[])).map((symbol) => ({ symbol })) };
+      }
+      if (text.includes('from public.scanner_fundamentals')) {
+        const symbols = params[0] as string[];
+        recorded.earningsReads.push(symbols);
+        return {
+          rows: symbols.flatMap((symbol) =>
+            earningsTimes[symbol] === undefined
+              ? []
+              : [{ symbol, earnings_date: String(earningsTimes[symbol]) }],
+          ),
+        };
+      }
+      // Before the tail branch: this read is a lateral join too.
+      if (text.includes('first_daily_time')) {
+        const symbols = params[1] as string[];
+        recorded.firstDailyReads.push(symbols);
+        return {
+          rows: symbols.flatMap((symbol) =>
+            firstDailyTimes[symbol] === undefined
+              ? []
+              : [{ symbol, first_daily_time: String(firstDailyTimes[symbol]) }],
+          ),
+        };
       }
       if (text.includes('max(high) as high')) {
         recorded.extremeIntervals.push(String(params[2]));
@@ -110,6 +139,7 @@ const fakeDb = (
             bars: (params[6] as number[])[index],
             interval: (params[2] as string[])[index],
             values: JSON.parse((params[12] as string[])[index]),
+            previousValues: JSON.parse((params[13] as string[])[index]),
             sourceRevision: (params[14] as number[])[index],
           });
         });
@@ -200,6 +230,204 @@ test('hourly stock snapshots carry distinct session-aligned two-hour and four-ho
   assert.equal(values['Candle.Ready|120'], 1);
   assert.equal(values['Candle.Ready|240'], 1);
   assert.ok((db.recorded.tailLimits[0] ?? 0) >= OPTIONS.bars * 4 + 4);
+});
+
+test('stock rows carry anchored VWAPs, with Earnings read once per batch', async () => {
+  const db = fakeDb(
+    [
+      { venue: 'stocks', symbol: 'AAPL', interval: '1d' },
+      { venue: 'stocks', symbol: 'MSFT', interval: '1d' },
+    ],
+    { AAPL: 300, MSFT: 300 },
+    [],
+    {},
+    undefined,
+    // The fixture's bars are daily from 2024-01-01; a release on the 280th bar's date.
+    { AAPL: Date.UTC(2024, 0, 1) + 280 * DAY_MS + 21 * 60 * 60 * 1000 },
+  );
+  await drainSnapshotQueue(db as never, OPTIONS);
+  assert.deepEqual(db.recorded.earningsReads, [['AAPL', 'MSFT']]);
+  const bySymbol = Object.fromEntries(
+    db.recorded.upserted.map((row) => [row.symbol, row] as const),
+  );
+  const apple = bySymbol.AAPL as {
+    values: Record<string, number>;
+    previousValues: Record<string, number>;
+  };
+  const microsoft = bySymbol.MSFT as typeof apple;
+  for (const row of [apple, microsoft]) {
+    assert.equal(row.values.VWAPOK, 1);
+    // The daily read is the whole history, so every calendar anchor is written, both bars.
+    for (const key of ['VWAP@W', 'VWAP@Y', 'VWAP@100Y', 'VWAP.sd@Y', 'VWAP.sd']) {
+      assert.equal(typeof row.values[key], 'number', key);
+      assert.equal(typeof row.previousValues[key], 'number', `${key}[1]`);
+    }
+    // The bare Session average is still the base metrics' own key.
+    assert.equal(typeof row.values.VWAP, 'number');
+  }
+  assert.equal(typeof apple.values['VWAP@E'], 'number');
+  assert.equal(typeof apple.previousValues['VWAP@E'], 'number');
+  assert.equal(microsoft.values['VWAP@E'], undefined, 'no known release, no Earnings period');
+});
+
+test('index rows never read earnings dates', async () => {
+  const db = fakeDb([{ venue: 'indices', symbol: '^GSPC', interval: '1d' }], { '^GSPC': 300 });
+  await drainSnapshotQueue(db as never, OPTIONS);
+  assert.deepEqual(db.recorded.earningsReads, []);
+  const values = db.recorded.upserted[0].values as Record<string, number>;
+  assert.equal(values.VWAPOK, 1);
+  assert.equal(values['VWAP@E'], undefined);
+});
+
+test('an intraday tail does not count as the whole history', async () => {
+  // 100 hourly bars are fewer than the read asked for, but hourly history is capped by the
+  // provider, so the first stored bar is not the listing's and a Year cannot start there.
+  const hourly = Array.from({ length: 100 }, (_, index) => ({
+    time: Date.parse('2026-09-01T13:30:00Z') + index * 60 * 60_000,
+    open: 100 + index,
+    high: 101 + index,
+    low: 99 + index,
+    close: 100.5 + index,
+    volume: 1_000,
+  }));
+  const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1h' }], {}, [], {
+    AAPL: hourly,
+  });
+  await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1h'] });
+  const values = db.recorded.upserted[0].values as Record<string, number>;
+  assert.equal(values.VWAPOK, 1);
+  assert.equal(values['VWAP@Y'], undefined);
+  assert.equal(values['VWAP@M'], undefined);
+  assert.equal(typeof values['VWAP.sd'], 'number', 'the latest session starts inside the tail');
+});
+
+/** Monday bars keyed at 00:00 New York, as the lake stores 1w, from Monday 2024-01-01. */
+const weeklyRows = (count: number, firstMonday = Date.parse('2024-01-01T05:00:00Z')): Candle[] =>
+  Array.from({ length: count }, (_, index) => ({
+    time: firstMonday + index * 7 * DAY_MS,
+    open: 100 + index,
+    high: 101 + index,
+    low: 99 + index,
+    close: 100.5 + index,
+    volume: 1_000,
+  }));
+
+const drainWeekly = async (
+  weekly: Candle[],
+  firstDailyTimes: Record<string, number>,
+  interval = '1w',
+) => {
+  const db = fakeDb(
+    [{ venue: 'stocks', symbol: 'AAPL', interval }],
+    {},
+    [],
+    { AAPL: weekly },
+    undefined,
+    {},
+    firstDailyTimes,
+  );
+  await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: [interval] });
+  return { db, values: db.recorded.upserted[0].values as Record<string, number> };
+};
+
+test('a weekly tail is the whole history only when it reaches the first daily bar', async () => {
+  // A listing on Wednesday 2024-01-03: its first week is the tail's first bar, so every calendar
+  // period of that history starts there, as Pine starts them on the first bar.
+  const listing = await drainWeekly(weeklyRows(120), { AAPL: Date.parse('2024-01-03T14:30:00Z') });
+  assert.deepEqual(listing.db.recorded.firstDailyReads, [['AAPL']]);
+  assert.equal(typeof listing.values['VWAP@100Y'], 'number');
+  assert.equal(typeof listing.values['VWAP@10Y'], 'number');
+
+  // AAPL on the local lake: 1w backfilled from 2016, 1d from 1980. Fewer bars than the read asked
+  // for is not the listing, so a Century or Decade that opened before the tail is left out, while
+  // a Year that opened inside it is still written.
+  const backfilled = await drainWeekly(weeklyRows(120), {
+    AAPL: Date.parse('1980-12-12T14:30:00Z'),
+  });
+  assert.equal(backfilled.values['VWAP@100Y'], undefined);
+  assert.equal(backfilled.values['VWAP@10Y'], undefined);
+  assert.equal(typeof backfilled.values['VWAP@Y'], 'number');
+  assert.equal(backfilled.values.VWAPOK, 1);
+
+  // No daily series to compare with: nothing proves where the history starts.
+  const unknown = await drainWeekly(weeklyRows(120), {});
+  assert.equal(unknown.values['VWAP@100Y'], undefined);
+});
+
+test('a weekly read cut by its limit is not the whole history', async () => {
+  const probe = await drainWeekly(weeklyRows(2), {});
+  const readLimit = probe.db.recorded.tailLimits[0];
+  assert.equal(typeof readLimit, 'number');
+  // A full read ending in January 2026 starts well after 2000, and the daily series starts in the
+  // tail's first week. That match alone is not enough: the read filled its limit, so older weekly
+  // bars may have been left unread, and 2000's Century period is out of reach.
+  const firstMonday = Date.parse('2026-01-05T05:00:00Z') - ((readLimit as number) - 1) * 7 * DAY_MS;
+  assert.ok(firstMonday > Date.UTC(2000, 0, 1));
+  const cut = await drainWeekly(weeklyRows(readLimit as number, firstMonday), {
+    AAPL: firstMonday + 2 * DAY_MS + 9.5 * 60 * 60 * 1000,
+  });
+  assert.equal(cut.values['VWAP@100Y'], undefined);
+  // One bar fewer than the limit, same first week: the read is everything stored.
+  const whole = await drainWeekly(weeklyRows((readLimit as number) - 1, firstMonday), {
+    AAPL: firstMonday + 2 * DAY_MS + 9.5 * 60 * 60 * 1000,
+  });
+  assert.equal(typeof whole.values['VWAP@100Y'], 'number');
+});
+
+test('a weekly series older than the daily one proves the daily is not the whole history', async () => {
+  // ^GSPC on the local lake: 1w from April 2025, 1d from five bars in August 2026. The weekly tail
+  // is everything stored, but nothing shows it starts at the listing either.
+  const weekly = weeklyRows(67, Date.parse('2025-04-28T04:00:00Z'));
+  const { values } = await drainWeekly(weekly, { AAPL: Date.parse('2026-08-24T13:30:00Z') });
+  assert.equal(values['VWAP@100Y'], undefined);
+  assert.equal(values['VWAP@10Y'], undefined);
+  assert.equal(typeof values['VWAP@Y'], 'number', 'the 2026 period opens inside the tail');
+});
+
+test('a monthly tail compares its first month with the first daily bar', async () => {
+  const monthly = Array.from({ length: 30 }, (_, index) => ({
+    time: Date.UTC(2024, index, 1, 5),
+    open: 100 + index,
+    high: 101 + index,
+    low: 99 + index,
+    close: 100.5 + index,
+    volume: 1_000,
+  }));
+  const listing = await drainWeekly(monthly, { AAPL: Date.parse('2024-01-17T14:30:00Z') }, '1M');
+  assert.equal(typeof listing.values['VWAP@100Y'], 'number');
+  const backfilled = await drainWeekly(monthly, { AAPL: Date.parse('2023-12-29T14:30:00Z') }, '1M');
+  assert.equal(backfilled.values['VWAP@100Y'], undefined);
+});
+
+test('weekly earnings restart on the bar whose week holds the release', async () => {
+  // Release on Thursday 2026-07-30 after the close; the tail's last bar is its week's Monday.
+  const weekly = Array.from({ length: 30 }, (_, index) => ({
+    time: Date.parse('2026-01-05T05:00:00Z') + index * 7 * DAY_MS,
+    open: 100 + index,
+    high: 101 + index * 2,
+    low: 99 + index,
+    close: 100.5 + index,
+    volume: 1_000 + index,
+  }));
+  const last = weekly.at(-1)!;
+  assert.equal(new Date(last.time).toISOString().slice(0, 10), '2026-07-27');
+  const db = fakeDb(
+    [{ venue: 'stocks', symbol: 'AAPL', interval: '1w' }],
+    {},
+    [],
+    { AAPL: weekly },
+    undefined,
+    { AAPL: Date.parse('2026-07-30T20:33:00Z') },
+  );
+  await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1w'] });
+  const row = db.recorded.upserted[0] as {
+    values: Record<string, number>;
+    previousValues: Record<string, number>;
+  };
+  // One bar into the new period: the average is that bar's own (H + L + C)/3.
+  const ownPrice = (last.high + last.low + last.close) / 3;
+  assert.ok(Math.abs(row.values['VWAP@E'] - ownPrice) < 1e-9);
+  assert.equal(row.previousValues['VWAP@E'], undefined, 'the prior release is unknown');
 });
 
 test('index hourly snapshots do not claim unknown session alignment is ready', async () => {

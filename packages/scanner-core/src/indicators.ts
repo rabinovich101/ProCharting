@@ -7,6 +7,8 @@
 // `node --experimental-strip-types`, exactly as `services/market-data` imports
 // `packages/proscript`. One implementation, so a scanner hit is the same event the chart draws.
 
+import type { VwapAnchor, VwapBandsMode } from './vwap.ts';
+
 export interface Candle {
   time: number;
   open: number;
@@ -17,7 +19,15 @@ export interface Candle {
 }
 
 export type IndicatorPaneKind = 'price' | 'volume' | 'oscillator';
-export type IndicatorSource = 'open' | 'high' | 'low' | 'close' | 'hl2' | 'hlc3' | 'ohlc4';
+export type IndicatorSource =
+  | 'open'
+  | 'high'
+  | 'low'
+  | 'close'
+  | 'hl2'
+  | 'hlc3'
+  | 'ohlc4'
+  | 'hlcc4';
 export type IndicatorMaType = 'EMA' | 'SMA';
 export type IndicatorSmoothingType = 'RMA' | 'SMA' | 'EMA' | 'WMA';
 
@@ -154,6 +164,30 @@ export interface IndicatorSettings {
   automaticTrendLineVersion?: number;
   automaticTrendLineMinLength?: number;
   automaticTrendLineMaxLength?: number;
+  // VWAP inputs (packages/scanner-core/src/vwap.ts). Flat and independently optional because edits
+  // shallow-merge into stored settings and a reset stores `{}`: toggling one band must not rewrite
+  // the others, and every reader falls back to VWAP_DEFAULT_SETTINGS.
+  vwapAnchor?: VwapAnchor;
+  vwapBandsMode?: VwapBandsMode;
+  isVwapBand1Enabled?: boolean;
+  vwapBand1Multiplier?: number;
+  isVwapBand2Enabled?: boolean;
+  vwapBand2Multiplier?: number;
+  isVwapBand3Enabled?: boolean;
+  vwapBand3Multiplier?: number;
+  /** Whole bars to shift the plot right, into the future. ALMA and LSMA read `offset` instead. */
+  plotOffset?: number;
+  /** 'chart', or a longer chart timeframe ('4h', '1w') whose bars the indicator is computed on. */
+  calculationTimeframe?: string;
+  /** Show a longer timeframe's value only on the chart bar that completes its period. */
+  shouldWaitForTimeframeCloses?: boolean;
+  /** Plot nothing while the calculation timeframe is 1D or above. */
+  isHiddenOnDailyPlus?: boolean;
+  /**
+   * Plot colours for indicators with more plots than IndicatorSettings has colour slots (VWAP
+   * has seven lines and three fills), keyed like `lineVisibility`.
+   */
+  plotColors?: Record<string, string>;
 }
 
 export type IndicatorCategory = 'Volume' | 'Trend' | 'Momentum' | 'Volatility' | 'Fundamental';
@@ -274,9 +308,23 @@ export interface IndicatorComputedSeries {
   guideLines?: Array<{ value: number; label?: string }>;
   guideBand?: { from: number; to: number; color: string };
   noData?: boolean;
+  /**
+   * Bars every plot is shifted by (Pine's plot `offset`): the value computed on candle i sits at
+   * index i + plotOffset. Absent means 0.
+   */
+  plotOffset?: number;
 }
 
-export const INDICATOR_SOURCE_OPTIONS: IndicatorSource[] = ['open', 'high', 'low', 'close', 'hl2', 'hlc3', 'ohlc4'];
+export const INDICATOR_SOURCE_OPTIONS: IndicatorSource[] = [
+  'open',
+  'high',
+  'low',
+  'close',
+  'hl2',
+  'hlc3',
+  'ohlc4',
+  'hlcc4',
+];
 export const INDICATOR_MA_TYPE_OPTIONS: IndicatorMaType[] = ['EMA', 'SMA'];
 export const INDICATOR_SMOOTHING_OPTIONS: IndicatorSmoothingType[] = ['RMA', 'SMA', 'EMA', 'WMA'];
 
@@ -308,6 +356,8 @@ export const getSourceValue = (candle: Candle, source: IndicatorSource = 'close'
       return (candle.high + candle.low + candle.close) / 3;
     case 'ohlc4':
       return (candle.open + candle.high + candle.low + candle.close) / 4;
+    case 'hlcc4':
+      return (candle.high + candle.low + candle.close + candle.close) / 4;
     case 'close':
       return candle.close;
     default: {

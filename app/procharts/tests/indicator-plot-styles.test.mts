@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  drawIndicatorFills,
   drawIndicatorMarkers,
   drawIndicatorSeriesLine,
 } from '../features/chart/lib/painters/indicators.ts';
-import { computeIndicatorSeries } from '../lib/indicators.ts';
+import { computeIndicatorSeries, getIndicatorDefinition } from '../lib/indicators.ts';
 import { priceToChartY, priceToScaleValue } from '../features/chart/lib/price-scale.ts';
 import {
   INDICATOR_LINE_STYLES,
@@ -513,4 +514,122 @@ test('plotshape markers reach the canvas as filled triangles that point the righ
     }
     assert.equal(triangle.color, marker.color);
   }
+});
+
+// VWAP: the chain from the settings to band strokes and fills on the canvas.
+const vwapCandles = Array.from({ length: 48 }, (_, index) => {
+  const close = 100 + Math.sin(index / 3) * 4 + index / 10;
+  return {
+    time: Date.UTC(2026, 8, 21) + index * 3_600_000,
+    open: close - 0.4,
+    high: close + 1.2,
+    low: close - 1.1,
+    close,
+    volume: 1_000 + ((index * 37) % 101),
+  };
+});
+
+const paintVwap = (settings: Record<string, unknown>) => {
+  const computed = computeIndicatorSeries(
+    {
+      id: 'vwap-canvas',
+      definitionId: 'vwap',
+      visible: true,
+      settings: { ...getIndicatorDefinition('vwap').defaults, ...settings },
+    } as never,
+    vwapCandles as never,
+    { timeframe: '1h' },
+  );
+  const canvas = createCanvasRecorder();
+  const xForIndex = (index: number) => index * 10;
+  const valueToY = (value: number) => 400 - value * 3;
+  const endIndex = computed.lines[0].values.length - 1;
+  // The price pane's order: fills first, then every line.
+  drawIndicatorFills(canvas.context, computed, 0, endIndex, xForIndex, valueToY);
+  for (const line of computed.lines) {
+    drawIndicatorSeriesLine(canvas.context, line, 0, endIndex, xForIndex, valueToY, 1.25);
+  }
+  return { computed, canvas };
+};
+
+const strokeColors = (strokes: PaintedPath[]) => strokes.map((stroke) => stroke.color);
+
+test('VWAP paints the line, each enabled band pair and its 5% fill', () => {
+  const { canvas } = paintVwap({ isVwapBand2Enabled: true });
+  assert.deepEqual(strokeColors(canvas.strokes), [
+    '#2962FF',
+    '#4CAF50',
+    '#4CAF50',
+    '#808000',
+    '#808000',
+  ]);
+  assert.deepEqual(
+    canvas.fills.map((fill) => fill.color),
+    ['rgba(76, 175, 80, 0.05)', 'rgba(128, 128, 0, 0.05)'],
+  );
+  for (const fill of canvas.fills) {
+    assert.ok(fill.closed, 'a fill is a closed polygon');
+    // Upper edge along every bar, then the lower edge back.
+    assert.equal(fill.points.length, vwapCandles.length * 2);
+  }
+  assert.ok(canvas.strokes.every((stroke) => stroke.width === 1));
+});
+
+test('VWAP band strokes and fills disappear with the band, and with an unchecked Style row', () => {
+  const bandOff = paintVwap({ isVwapBand1Enabled: false }).canvas;
+  assert.deepEqual(strokeColors(bandOff.strokes), ['#2962FF']);
+  assert.equal(bandOff.fills.length, 0);
+  const rowOff = paintVwap({ lineVisibility: { upperBand1: false, bandsFill1: false } }).canvas;
+  assert.deepEqual(strokeColors(rowOff.strokes), ['#2962FF', '#4CAF50']);
+  assert.equal(rowOff.fills.length, 0);
+});
+
+test('VWAP Offset moves every stroke and fill point by whole bars', () => {
+  const base = paintVwap({}).canvas;
+  const shifted = paintVwap({ plotOffset: 3 }).canvas;
+  const shiftedLeft = paintVwap({ plotOffset: -3 }).canvas;
+  base.strokes.forEach((stroke, strokeIndex) => {
+    const right = shifted.strokes[strokeIndex];
+    assert.equal(right.points.length, stroke.points.length);
+    right.points.forEach(([x, y], pointIndex) => {
+      assert.equal(x, stroke.points[pointIndex][0] + 30);
+      assert.equal(y, stroke.points[pointIndex][1]);
+    });
+    const left = shiftedLeft.strokes[strokeIndex];
+    assert.equal(left.points.length, stroke.points.length - 3);
+    left.points.forEach(([x, y], pointIndex) => {
+      assert.equal(x, stroke.points[pointIndex + 3][0] - 30);
+      assert.equal(y, stroke.points[pointIndex + 3][1]);
+    });
+  });
+  assert.equal(shifted.fills[0].points[0][0], base.fills[0].points[0][0] + 30);
+});
+
+test('VWAP on a Timeframe waiting for closes joins its lines across the gaps but leaves them unfilled', () => {
+  const { computed, canvas } = paintVwap({ calculationTimeframe: '4h' });
+  const values = computed.lines[0].values;
+  const closes = values.filter((value) => value !== null).length;
+  assert.ok(
+    values.some((value) => value === null),
+    'bars inside a 4h bucket are empty',
+  );
+  // The line and each band join across the empty bars, as Pine's plot.style_line does.
+  assert.equal(canvas.strokes.length, 3);
+  assert.equal(canvas.strokes[0].points.length, closes);
+  // Pine's fill() defaults to fillgaps = false: no two bucket closes are adjacent, so no bar pair
+  // is filled.
+  assert.equal(canvas.fills.length, 0);
+  // Without waiting, every bar holds the last closed bucket's value and the band fills throughout.
+  const stepped = paintVwap({
+    calculationTimeframe: '4h',
+    shouldWaitForTimeframeCloses: false,
+  });
+  const firstValueIndex = stepped.computed.lines[1].values.findIndex((value) => value !== null);
+  assert.equal(stepped.canvas.fills.length, 1);
+  assert.equal(stepped.canvas.fills[0].points.length, (vwapCandles.length - firstValueIndex) * 2);
+  const broken = paintVwap({
+    calculationTimeframe: '4h',
+    lineStyles: { vwap: 'line-breaks' },
+  }).canvas;
+  assert.equal(strokeColors(broken.strokes).filter((color) => color === '#2962FF').length, 0);
 });

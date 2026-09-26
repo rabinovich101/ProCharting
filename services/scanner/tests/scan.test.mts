@@ -1558,3 +1558,175 @@ test('known extreme nonmatches do not block exports on irrelevant pending candle
     assert.ok(!result.warnings.some((warning) => warning.includes('Candlestick')));
   }
 });
+
+/** The keys one scan asked the snapshot for, across every interval read. */
+const requestedTechnicalKeys = (): string[] =>
+  state.technicalReads.flatMap(([sql, params]) => parseTechnicalProjectionKeys(sql, params));
+
+const VWAP_YEAR_LOWER = {
+  field: 'vwap' as const,
+  operator: 'lt' as const,
+  value: '',
+  target: 'price' as const,
+  line: 'lower',
+  vwapOptions: { anchor: 'year' as const, bandsMode: 'stdev' as const, bandMultiplier: 2 },
+};
+
+test('a saved Session VWAP chip reads the bare key and nothing that needs a marker', async () => {
+  state.technicals = { AAPL: { VWAP: 90 }, MSFT: { VWAP: 110 } };
+  const result = await runScan(
+    fakeDb(state),
+    query({ fieldFilters: [{ field: 'vwap', operator: 'lt', value: '', target: 'price' }] }),
+    { ...OPTIONS, strict: true },
+  );
+  assert.deepEqual(requestedTechnicalKeys(), ['VWAP']);
+  assert.deepEqual(
+    result.rows.map((row) => row.symbol),
+    ['AAPL'],
+  );
+  assert.deepEqual(result.warnings, []);
+  assert.equal(result.coverage.localSeries.complete, true);
+});
+
+test('an anchored VWAP band is answered from the average and its deviation', async () => {
+  // AAPL's lower band is 100 - 2 x 5 = 90, under its 100 close; MSFT's is 120 - 10 = 110.
+  state.technicals = {
+    AAPL: { 'VWAP@Y': 100, 'VWAP.sd@Y': 5, VWAPOK: 1 },
+    MSFT: { 'VWAP@Y': 120, 'VWAP.sd@Y': 5, VWAPOK: 1 },
+  };
+  const result = await runScan(fakeDb(state), query({ fieldFilters: [VWAP_YEAR_LOWER] }), {
+    ...OPTIONS,
+    strict: true,
+  });
+  assert.deepEqual(requestedTechnicalKeys().sort(), ['VWAP.sd@Y', 'VWAP@Y', 'VWAPOK']);
+  assert.deepEqual(
+    result.rows.map((row) => row.symbol),
+    ['AAPL'],
+  );
+  assert.deepEqual(result.warnings, []);
+  assert.equal(result.coverage.localSeries.complete, true);
+});
+
+test('a row the version rebuild has not reached yet is pending, not a non-match', async () => {
+  // MSFT still holds its scanner-v11 row: a compatible row with none of the new keys.
+  state.technicals = { AAPL: { 'VWAP@Y': 100, 'VWAP.sd@Y': 5, VWAPOK: 1 }, MSFT: { VWAP: 99 } };
+  const request = query({ fieldFilters: [VWAP_YEAR_LOWER] });
+  const result = await runScan(fakeDb(state), request, OPTIONS);
+  assert.deepEqual(
+    result.rows.map((row) => row.symbol),
+    ['AAPL'],
+  );
+  assert.ok(
+    result.warnings.includes(
+      'Anchored VWAP values are being calculated for 1 of 2 candidates. Results are incomplete until the snapshot refresh finishes.',
+    ),
+    result.warnings.join(' | '),
+  );
+  assert.equal(result.coverage.localSeries.complete, false);
+  assert.equal(result.coverage.localSeries.candidates, 2);
+  assert.equal(result.coverage.localSeries.evaluated, 1);
+  await assert.rejects(
+    () => runScan(fakeDb(state), request, { ...OPTIONS, strict: true }),
+    /Anchored VWAP values are being calculated/,
+  );
+});
+
+test('a computed row with no value for its anchor is disclosed once per chip', async () => {
+  // Both computed; MSFT's stored history starts inside the current year.
+  state.technicals = { AAPL: { 'VWAP@Y': 100, 'VWAP.sd@Y': 5, VWAPOK: 1 }, MSFT: { VWAPOK: 1 } };
+  const result = await runScan(fakeDb(state), query({ fieldFilters: [VWAP_YEAR_LOWER] }), {
+    ...OPTIONS,
+    strict: true,
+  });
+  assert.deepEqual(
+    result.rows.map((row) => row.symbol),
+    ['AAPL'],
+  );
+  assert.deepEqual(result.warnings, [
+    'VWAP Year 1D has no value for 1 of 2 candidates: their stored 1D history does not reach the start of the current year. The condition cannot match them.',
+  ]);
+  assert.equal(result.coverage.localSeries.complete, true, 'permanent absence is not a wait');
+});
+
+test('a Percentage band on Session reads only the bare key', async () => {
+  state.technicals = { AAPL: { VWAP: 99 }, MSFT: { VWAP: 105 } };
+  const result = await runScan(
+    fakeDb(state),
+    query({
+      fieldFilters: [
+        {
+          field: 'vwap',
+          operator: 'gt',
+          value: '',
+          target: 'price',
+          line: 'upper',
+          vwapOptions: { anchor: 'session', bandsMode: 'percent', bandMultiplier: 1.5 },
+        },
+      ],
+    }),
+    { ...OPTIONS, strict: true },
+  );
+  // AAPL: 99 x 1.015 = 100.485 > 100; MSFT: 106.575 > 100.
+  assert.deepEqual(requestedTechnicalKeys(), ['VWAP']);
+  assert.deepEqual(result.rows.map((row) => row.symbol).sort(), ['AAPL', 'MSFT']);
+  assert.deepEqual(result.warnings, []);
+});
+
+test('Earnings on indices says why it can never match', async () => {
+  state.technicals = { AAPL: { VWAPOK: 1 }, MSFT: { VWAPOK: 1 } };
+  const result = await runScan(
+    fakeDb(state),
+    query({
+      assetGroups: ['indices'],
+      fieldFilters: [
+        {
+          field: 'vwap',
+          operator: 'lt',
+          value: '',
+          target: 'price',
+          vwapOptions: { anchor: 'earnings', bandsMode: 'stdev', bandMultiplier: 1 },
+        },
+      ],
+    }),
+    { ...OPTIONS, venue: 'indices' },
+  );
+  assert.deepEqual(result.warnings, [
+    'VWAP anchored to Earnings is for stocks only; indices have no earnings dates.',
+  ]);
+});
+
+test('a weekly anchored VWAP reads the weekly row and discloses symbols without one', async () => {
+  state.technicalsByInterval = {
+    // Keyed as the weekly row stores them: the `|1W` is which row, not part of the key.
+    '1w': { AAPL: { 'VWAP@M': 95, VWAPOK: 1, close: 100 } },
+  };
+  const result = await runScan(
+    fakeDb(state),
+    query({
+      fieldFilters: [
+        {
+          field: 'vwap',
+          operator: 'lt',
+          value: '',
+          target: 'price',
+          timeframe: '1W',
+          vwapOptions: { anchor: 'month', bandsMode: 'stdev', bandMultiplier: 1 },
+        },
+      ],
+    }),
+    { ...OPTIONS, maintainedIntervals: ['1d', '1h', '1w'] },
+  );
+  assert.deepEqual(requestedTechnicalKeys().sort(), ['VWAP@M', 'VWAPOK', 'close']);
+  assert.ok(
+    result.warnings.includes(
+      'The scanner snapshot does not maintain a 1w series for 1 of 2 candidates, so this condition cannot match them.',
+    ),
+    result.warnings.join(' | '),
+  );
+  assert.ok(!result.warnings.some((warning) => warning.includes('being calculated')));
+  assert.deepEqual(
+    result.rows.map((row) => row.symbol),
+    ['AAPL'],
+  );
+  assert.equal(result.coverage.localSeries.candidates, 1, 'only the row that could carry a value');
+});

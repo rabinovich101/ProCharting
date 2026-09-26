@@ -1,5 +1,6 @@
 import {
   SCANNER_ALGO_VERSION,
+  SCANNER_VWAP_READY_KEY,
   parseScannerTrendlineOptions,
   parseScannerVolumeZoneOptions,
   scannerTrendlineOptionsSuffix,
@@ -242,6 +243,8 @@ export const auditScannerReadiness = async (
             : {};
         const markers = new Set([
           'ATLOK',
+          // Written on every interval's row since scanner-v12, like the trend-line marker.
+          SCANNER_VWAP_READY_KEY,
           ...(interval === '1d' ? ['SRVZOK'] : []),
           ...requirements
             .filter((set) => set.venue === venue && set.interval === interval)

@@ -87,7 +87,7 @@ test(
           low: 90,
           close: 105,
           volume: 1000,
-          values: { ATLOK: 1, SRVZOK: 1 },
+          values: { ATLOK: 1, SRVZOK: 1, VWAPOK: 1 },
           previousValues: {},
         })),
       );
@@ -206,7 +206,7 @@ test(
         `insert into public.scanner_metrics (venue, symbol, interval, as_of, algo_version,
            candle_revision, bars, open, high, low, close, volume, values, previous_values, updated_at)
          values ('stocks', 'AAPL', '1d', 1700000000000, $1, 1, 1, 100, 110, 90, 105, 1000,
-           '{"ATLOK":1,"SRVZOK":1}', '{}', now())`,
+           '{"ATLOK":1,"SRVZOK":1,"VWAPOK":1}', '{}', now())`,
         [SCANNER_ALGO_VERSION],
       );
 

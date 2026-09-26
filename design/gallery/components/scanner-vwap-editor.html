@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Scanner VWAP filter — ProCharting DS</title>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../tokens.css" />
+  <link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page pc-scanner-vwap-page">
+  <header class="spec-header"><div><span class="crumb">Workbench</span><h1>Scanner VWAP filter</h1></div><button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button></header>
+
+  <section class="spec-section" id="vwap-presets">
+    <h2>One-tap conditions, then Manual setup</h2>
+    <div class="pc-scanner-filter-panel pc-scanner-vwap-panel" role="dialog" aria-label="VWAP one-tap conditions" data-extreme-editor style="position: static">
+      <div class="pc-scanner-filter-panel-head"><button type="button" aria-label="Back to filter list">←</button><div class="pc-scanner-trendline-title"><strong>Volume-Weighted Average Price (VWAP)</strong><small>Session anchor · bands at 1 standard deviation</small></div><button type="button" aria-label="Close filters">×</button></div>
+      <div class="pc-scanner-extreme-body">
+        <div class="pc-scanner-filter-parameters" aria-label="VWAP parameters">
+          <label class="pc-scanner-filter-parameter"><span>Timeframe</span><select aria-label="Timeframe"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="1D" selected>1 day</option><option value="1W">1 week</option><option value="1M">1 month</option></select></label>
+        </div>
+        <label class="pc-scanner-filter-panel-search"><span aria-hidden="true">⌕</span><input type="search" aria-label="Search conditions" placeholder="Search" /></label>
+        <div class="pc-scanner-vwap-presets" aria-label="Preset conditions">
+          <button class="pc-scanner-filter-option is-described is-selected" type="button" aria-pressed="true"><span class="pc-menu-copy"><span>Price above VWAP</span><small>Bullish bias</small></span><span class="pc-scanner-filter-option-check" aria-hidden="true">✓</span></button>
+          <button class="pc-scanner-filter-option is-described" type="button" aria-pressed="false"><span class="pc-menu-copy"><span>Price below VWAP</span><small>Bearish bias</small></span></button>
+          <button class="pc-scanner-filter-option is-described" type="button" aria-pressed="false"><span class="pc-menu-copy"><span>Price crosses up VWAP</span><small>Bullish crossover</small></span></button>
+          <button class="pc-scanner-filter-option is-described" type="button" aria-pressed="false"><span class="pc-menu-copy"><span>Price crosses down VWAP</span><small>Bearish crossover</small></span></button>
+          <button class="pc-scanner-filter-option is-described is-hover" type="button" aria-pressed="false"><span class="pc-menu-copy"><span>Price above Upper Band</span><small>Stretched above the band</small></span></button>
+          <button class="pc-scanner-filter-option is-described" type="button" aria-pressed="false"><span class="pc-menu-copy"><span>Price below Lower Band</span><small>Stretched below the band</small></span></button>
+          <button class="pc-scanner-filter-option is-described" type="button" aria-pressed="false"><span class="pc-menu-copy"><span>Price crosses up Upper Band</span><small>Upside breakout</small></span></button>
+          <button class="pc-scanner-filter-option is-described" type="button" aria-pressed="false"><span class="pc-menu-copy"><span>Price crosses down Lower Band</span><small>Downside breakdown</small></span></button>
+        </div>
+        <div class="pc-scanner-extreme-actions"><button class="pc-scanner-vwap-manual" type="button" onclick="document.querySelector('[data-vwap-editor]').scrollIntoView({block: 'start'})"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5H3" /><path d="M12 19H3" /><path d="M14 3v4" /><path d="M16 17v4" /><path d="M21 12h-9" /><path d="M21 19h-5" /><path d="M21 5h-7" /><path d="M8 10v4" /><path d="M8 12H3" /></svg>Manual setup</button></div>
+      </div>
+    </div>
+    <p class="spec-note">The comparable-indicator one-tap list with VWAP's own presets, worded from the
+      price's side. Each preset chooses its plot (VWAP, Upper Band or Lower Band) and its comparison,
+      so the parameters row above the list holds only Timeframe. A preset carries the VWAP settings the
+      editor is holding (the chart's VWAP when there is one), and the list's subtitle states them, so a
+      trader knows which anchor and band width a tap applies. The eight rows are 49px each and scroll
+      inside a list at most 320px tall; the panel stops at 560px. The back arrow returns to the filter list.
+      <b>Manual setup</b> is the footer button with the sliders icon, not a list row; it opens the
+      editor below.</p>
+  </section>
+
+  <section class="spec-section" id="vwap-manual">
+    <h2>Manual setup — Plot, condition, and VWAP settings</h2>
+    <p class="spec-note">Change a value or open the settings in either interactive example. The editor
+      is the shared comparable-indicator editor: Plot joins Timeframe in the parameters row, Condition
+      and Target are the ones every average has, and a Value target adds the USD well.</p>
+    <div class="pc-scanner-extreme-gallery"><form class="pc-scanner-filter-panel pc-scanner-vwap-panel" role="dialog" aria-label="VWAP manual setup, defaults" data-extreme-editor data-vwap-editor data-static="false" style="position: static;">
+  <div class="pc-scanner-filter-panel-head"><button type="button" aria-label="Back to preset conditions">←</button><div class="pc-scanner-trendline-title"><strong>Volume-Weighted Average Price (VWAP)</strong><small>Manual setup</small></div><button type="button" aria-label="Close filters">×</button></div>
+  <div class="pc-scanner-extreme-body">
+    <div class="pc-scanner-filter-parameters" aria-label="VWAP parameters">
+      <label class="pc-scanner-filter-parameter"><span>Plot</span><select aria-label="Plot" name="plot"><option value="vwap" selected>VWAP</option><option value="upper">Upper Band</option><option value="lower">Lower Band</option></select></label>
+      <label class="pc-scanner-filter-parameter"><span>Timeframe</span><select aria-label="Timeframe" name="timeframe"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="1D" selected>1 day</option><option value="1W">1 week</option><option value="1M">1 month</option></select></label>
+    </div>
+    <label class="pc-scanner-extreme-field"><span>Condition</span><select aria-label="Condition" name="operator"><option value="gt">Above</option><option value="gte">Above or equal</option><option value="lt" selected>Below</option><option value="lte">Below or equal</option><option value="crosses">Crosses</option><option value="crossesUp">Crosses up</option><option value="crossesDown">Crosses down</option><option value="between">Between</option><option value="outside">Outside</option><option value="eq">Equal</option><option value="abovePercent">Above %</option><option value="belowPercent">Below %</option></select></label>
+    <label class="pc-scanner-extreme-field"><span>Target</span><select aria-label="Target" name="target"><optgroup label="Target"><option value="value">Value</option><option value="open">Open</option><option value="high">High</option><option value="low">Low</option><option value="price" selected>Price</option></optgroup><optgroup label="Indicators"><option value="sma">Simple Moving Average (SMA)</option><option value="ema">Exponential Moving Average (EMA)</option><option value="bollingerBands">Bollinger Bands</option></optgroup></select></label>
+    <div class="pc-scanner-extreme-field" data-value-row hidden><span>Value</span><div class="pc-scanner-filter-value"><input aria-label="Value" name="value" type="number" step="any" value="100" /><span aria-hidden="true">USD</span></div></div>
+    <p class="pc-scanner-extreme-hint" data-plot-hint></p>
+    <details class="pc-scanner-trendline-settings">
+      <summary class="">VWAP settings <span class="pc-scanner-trendline-status" data-settings-status>Defaults</span></summary>
+      <div class="pc-scanner-trendline-grid pc-scanner-vwap-grid">
+        <label class="pc-scanner-extreme-field" data-anchor-field><span>Anchor Period</span><select aria-label="Anchor Period" name="anchor" aria-describedby="vwap-default-anchor-note"><option value="session" selected>Session</option><option value="week">Week</option><option value="month">Month</option><option value="quarter">Quarter</option><option value="year">Year</option><option value="decade">Decade</option><option value="century">Century</option><option value="earnings">Earnings (stocks only)</option><optgroup label="No dividend or split history" disabled><option value="dividends" disabled>Dividends</option><option value="splits" disabled>Splits</option></optgroup></select></label>
+        <div class="pc-scanner-extreme-field is-fixed" role="note" aria-label="Source (H + L + C)/3"><span>Source</span><strong>(H + L + C)/3</strong></div>
+        <label class="pc-scanner-extreme-field is-dependent-off" data-band-field><span>Bands Calculation Mode</span><select aria-label="Bands Calculation Mode" name="mode" aria-describedby="vwap-default-band-note" disabled><option value="stdev" selected>Standard Deviation</option><option value="percent">Percentage</option></select></label>
+        <label class="pc-scanner-extreme-field is-dependent-off" data-band-field><span>Bands Multiplier</span><input aria-label="Bands Multiplier" name="multiplier" type="number" min="0" step="0.5" value="1" aria-describedby="vwap-default-band-note" disabled /></label>
+      </div>
+      <p class="pc-scanner-extreme-hint"><span id="vwap-default-band-note">Bands Calculation Mode and Bands Multiplier apply to the Upper Band and Lower Band plots.</span> <span id="vwap-default-anchor-note">Dividends and Splits need dividend and split history, which the scanner does not keep. Earnings is for stocks only.</span></p>
+      <button type="button" class="pc-scanner-filter-option" data-reset>Reset defaults</button>
+    </details>
+    <p class="pc-scanner-extreme-error" role="alert" id="vwap-default-error" data-error hidden></p>
+    <div class="pc-scanner-extreme-actions"><button type="submit">Apply</button></div>
+  </div>
+</form><form class="pc-scanner-filter-panel pc-scanner-vwap-panel" role="dialog" aria-label="VWAP manual setup, Year upper band" data-extreme-editor data-vwap-editor data-static="false" style="position: static;">
+  <div class="pc-scanner-filter-panel-head"><button type="button" aria-label="Back to preset conditions">←</button><div class="pc-scanner-trendline-title"><strong>Volume-Weighted Average Price (VWAP)</strong><small>Manual setup</small></div><button type="button" aria-label="Close filters">×</button></div>
+  <div class="pc-scanner-extreme-body">
+    <div class="pc-scanner-filter-parameters" aria-label="VWAP parameters">
+      <label class="pc-scanner-filter-parameter"><span>Plot</span><select aria-label="Plot" name="plot"><option value="vwap">VWAP</option><option value="upper" selected>Upper Band</option><option value="lower">Lower Band</option></select></label>
+      <label class="pc-scanner-filter-parameter"><span>Timeframe</span><select aria-label="Timeframe" name="timeframe"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="1D" selected>1 day</option><option value="1W">1 week</option><option value="1M">1 month</option></select></label>
+    </div>
+    <label class="pc-scanner-extreme-field"><span>Condition</span><select aria-label="Condition" name="operator"><option value="gt">Above</option><option value="gte">Above or equal</option><option value="lt" selected>Below</option><option value="lte">Below or equal</option><option value="crosses">Crosses</option><option value="crossesUp">Crosses up</option><option value="crossesDown">Crosses down</option><option value="between">Between</option><option value="outside">Outside</option><option value="eq">Equal</option><option value="abovePercent">Above %</option><option value="belowPercent">Below %</option></select></label>
+    <label class="pc-scanner-extreme-field"><span>Target</span><select aria-label="Target" name="target"><optgroup label="Target"><option value="value">Value</option><option value="open">Open</option><option value="high">High</option><option value="low">Low</option><option value="price" selected>Price</option></optgroup><optgroup label="Indicators"><option value="sma">Simple Moving Average (SMA)</option><option value="ema">Exponential Moving Average (EMA)</option><option value="bollingerBands">Bollinger Bands</option></optgroup></select></label>
+    <div class="pc-scanner-extreme-field" data-value-row hidden><span>Value</span><div class="pc-scanner-filter-value"><input aria-label="Value" name="value" type="number" step="any" value="100" /><span aria-hidden="true">USD</span></div></div>
+    <p class="pc-scanner-extreme-hint" data-plot-hint></p>
+    <details class="pc-scanner-trendline-settings" open>
+      <summary class="">VWAP settings <span class="pc-scanner-trendline-status" data-settings-status>Custom</span></summary>
+      <div class="pc-scanner-trendline-grid pc-scanner-vwap-grid">
+        <label class="pc-scanner-extreme-field" data-anchor-field><span>Anchor Period</span><select aria-label="Anchor Period" name="anchor" aria-describedby="vwap-custom-anchor-note"><option value="session">Session</option><option value="week">Week</option><option value="month">Month</option><option value="quarter">Quarter</option><option value="year" selected>Year</option><option value="decade">Decade</option><option value="century">Century</option><option value="earnings">Earnings (stocks only)</option><optgroup label="No dividend or split history" disabled><option value="dividends" disabled>Dividends</option><option value="splits" disabled>Splits</option></optgroup></select></label>
+        <div class="pc-scanner-extreme-field is-fixed" role="note" aria-label="Source (H + L + C)/3"><span>Source</span><strong>(H + L + C)/3</strong></div>
+        <label class="pc-scanner-extreme-field" data-band-field><span>Bands Calculation Mode</span><select aria-label="Bands Calculation Mode" name="mode" aria-describedby="vwap-custom-band-note"><option value="stdev" selected>Standard Deviation</option><option value="percent">Percentage</option></select></label>
+        <label class="pc-scanner-extreme-field" data-band-field><span>Bands Multiplier</span><input aria-label="Bands Multiplier" name="multiplier" type="number" min="0" step="0.5" value="2" aria-describedby="vwap-custom-band-note" /></label>
+      </div>
+      <p class="pc-scanner-extreme-hint"><span id="vwap-custom-band-note">Bands Calculation Mode and Bands Multiplier apply to the Upper Band and Lower Band plots.</span> <span id="vwap-custom-anchor-note">Dividends and Splits need dividend and split history, which the scanner does not keep. Earnings is for stocks only.</span></p>
+      <button type="button" class="pc-scanner-filter-option is-hover" data-reset>Reset defaults</button>
+    </details>
+    <p class="pc-scanner-extreme-error" role="alert" id="vwap-custom-error" data-error hidden></p>
+    <div class="pc-scanner-extreme-actions"><button type="submit">Apply</button></div>
+  </div>
+</form></div>
+  </section>
+
+  <section class="spec-section" id="vwap-states">
+    <h2>States — invalid multiplier, band settings off, anchor options</h2>
+    <div class="pc-scanner-extreme-gallery"><form class="pc-scanner-filter-panel pc-scanner-vwap-panel" role="dialog" aria-label="VWAP manual setup, invalid multiplier" data-extreme-editor data-vwap-editor data-static="true" data-scroll-end style="position: static;">
+  <div class="pc-scanner-filter-panel-head"><button type="button" aria-label="Back to preset conditions">←</button><div class="pc-scanner-trendline-title"><strong>Volume-Weighted Average Price (VWAP)</strong><small>Manual setup</small></div><button type="button" aria-label="Close filters">×</button></div>
+  <div class="pc-scanner-extreme-body">
+    <div class="pc-scanner-filter-parameters" aria-label="VWAP parameters">
+      <label class="pc-scanner-filter-parameter"><span>Plot</span><select aria-label="Plot" name="plot"><option value="vwap">VWAP</option><option value="upper">Upper Band</option><option value="lower" selected>Lower Band</option></select></label>
+      <label class="pc-scanner-filter-parameter"><span>Timeframe</span><select aria-label="Timeframe" name="timeframe"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="1D">1 day</option><option value="1W" selected>1 week</option><option value="1M">1 month</option></select></label>
+    </div>
+    <label class="pc-scanner-extreme-field"><span>Condition</span><select aria-label="Condition" name="operator"><option value="gt">Above</option><option value="gte">Above or equal</option><option value="lt">Below</option><option value="lte">Below or equal</option><option value="crosses">Crosses</option><option value="crossesUp" selected>Crosses up</option><option value="crossesDown">Crosses down</option><option value="between">Between</option><option value="outside">Outside</option><option value="eq">Equal</option><option value="abovePercent">Above %</option><option value="belowPercent">Below %</option></select></label>
+    <label class="pc-scanner-extreme-field"><span>Target</span><select aria-label="Target" name="target"><optgroup label="Target"><option value="value">Value</option><option value="open">Open</option><option value="high">High</option><option value="low">Low</option><option value="price" selected>Price</option></optgroup><optgroup label="Indicators"><option value="sma">Simple Moving Average (SMA)</option><option value="ema">Exponential Moving Average (EMA)</option><option value="bollingerBands">Bollinger Bands</option></optgroup></select></label>
+    <div class="pc-scanner-extreme-field" data-value-row hidden><span>Value</span><div class="pc-scanner-filter-value"><input aria-label="Value" name="value" type="number" step="any" value="100" /><span aria-hidden="true">USD</span></div></div>
+    <p class="pc-scanner-extreme-hint" data-plot-hint></p>
+    <details class="pc-scanner-trendline-settings" open>
+      <summary class="is-focus">VWAP settings <span class="pc-scanner-trendline-status" data-settings-status>Custom</span></summary>
+      <div class="pc-scanner-trendline-grid pc-scanner-vwap-grid">
+        <label class="pc-scanner-extreme-field" data-anchor-field><span>Anchor Period</span><select aria-label="Anchor Period" name="anchor" aria-describedby="vwap-invalid-anchor-note"><option value="session">Session</option><option value="week">Week</option><option value="month">Month</option><option value="quarter" selected>Quarter</option><option value="year">Year</option><option value="decade">Decade</option><option value="century">Century</option><option value="earnings">Earnings (stocks only)</option><optgroup label="No dividend or split history" disabled><option value="dividends" disabled>Dividends</option><option value="splits" disabled>Splits</option></optgroup></select></label>
+        <div class="pc-scanner-extreme-field is-fixed" role="note" aria-label="Source (H + L + C)/3"><span>Source</span><strong>(H + L + C)/3</strong></div>
+        <label class="pc-scanner-extreme-field" data-band-field><span>Bands Calculation Mode</span><select aria-label="Bands Calculation Mode" name="mode" aria-describedby="vwap-invalid-band-note"><option value="stdev" selected>Standard Deviation</option><option value="percent">Percentage</option></select></label>
+        <label class="pc-scanner-extreme-field is-invalid" data-band-field><span>Bands Multiplier</span><input aria-label="Bands Multiplier" name="multiplier" type="number" min="0" step="0.5" value="-0.5" aria-describedby="vwap-invalid-band-note vwap-invalid-error" aria-invalid="true" /></label>
+      </div>
+      <p class="pc-scanner-extreme-hint"><span id="vwap-invalid-band-note">Bands Calculation Mode and Bands Multiplier apply to the Upper Band and Lower Band plots.</span> <span id="vwap-invalid-anchor-note">Dividends and Splits need dividend and split history, which the scanner does not keep. Earnings is for stocks only.</span></p>
+      <button type="button" class="pc-scanner-filter-option" data-reset>Reset defaults</button>
+    </details>
+    <p class="pc-scanner-extreme-error" role="alert" id="vwap-invalid-error" data-error>Bands Multiplier: enter 0 or more.</p>
+    <div class="pc-scanner-extreme-actions"><button type="submit" class="is-disabled" disabled>Apply</button></div>
+  </div>
+</form><form class="pc-scanner-filter-panel pc-scanner-vwap-panel" role="dialog" aria-label="VWAP manual setup, band settings off for the VWAP plot" data-extreme-editor data-vwap-editor data-static="true" style="position: static;">
+  <div class="pc-scanner-filter-panel-head"><button type="button" aria-label="Back to preset conditions">←</button><div class="pc-scanner-trendline-title"><strong>Volume-Weighted Average Price (VWAP)</strong><small>Manual setup</small></div><button type="button" aria-label="Close filters">×</button></div>
+  <div class="pc-scanner-extreme-body">
+    <div class="pc-scanner-filter-parameters" aria-label="VWAP parameters">
+      <label class="pc-scanner-filter-parameter"><span>Plot</span><select aria-label="Plot" name="plot"><option value="vwap" selected>VWAP</option><option value="upper">Upper Band</option><option value="lower">Lower Band</option></select></label>
+      <label class="pc-scanner-filter-parameter"><span>Timeframe</span><select aria-label="Timeframe" name="timeframe"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="1D" selected>1 day</option><option value="1W">1 week</option><option value="1M">1 month</option></select></label>
+    </div>
+    <label class="pc-scanner-extreme-field"><span>Condition</span><select aria-label="Condition" name="operator"><option value="gt">Above</option><option value="gte">Above or equal</option><option value="lt">Below</option><option value="lte">Below or equal</option><option value="crosses">Crosses</option><option value="crossesUp">Crosses up</option><option value="crossesDown" selected>Crosses down</option><option value="between">Between</option><option value="outside">Outside</option><option value="eq">Equal</option><option value="abovePercent">Above %</option><option value="belowPercent">Below %</option></select></label>
+    <label class="pc-scanner-extreme-field"><span>Target</span><select aria-label="Target" name="target"><optgroup label="Target"><option value="value">Value</option><option value="open">Open</option><option value="high">High</option><option value="low">Low</option><option value="price" selected>Price</option></optgroup><optgroup label="Indicators"><option value="sma">Simple Moving Average (SMA)</option><option value="ema">Exponential Moving Average (EMA)</option><option value="bollingerBands">Bollinger Bands</option></optgroup></select></label>
+    <div class="pc-scanner-extreme-field" data-value-row hidden><span>Value</span><div class="pc-scanner-filter-value"><input aria-label="Value" name="value" type="number" step="any" value="100" /><span aria-hidden="true">USD</span></div></div>
+    <p class="pc-scanner-extreme-hint" data-plot-hint></p>
+    <details class="pc-scanner-trendline-settings" open>
+      <summary class="">VWAP settings <span class="pc-scanner-trendline-status" data-settings-status>Custom</span></summary>
+      <div class="pc-scanner-trendline-grid pc-scanner-vwap-grid">
+        <label class="pc-scanner-extreme-field" data-anchor-field><span>Anchor Period</span><select aria-label="Anchor Period" name="anchor" aria-describedby="vwap-line-anchor-note"><option value="session">Session</option><option value="week">Week</option><option value="month">Month</option><option value="quarter">Quarter</option><option value="year" selected>Year</option><option value="decade">Decade</option><option value="century">Century</option><option value="earnings">Earnings (stocks only)</option><optgroup label="No dividend or split history" disabled><option value="dividends" disabled>Dividends</option><option value="splits" disabled>Splits</option></optgroup></select></label>
+        <div class="pc-scanner-extreme-field is-fixed" role="note" aria-label="Source (H + L + C)/3"><span>Source</span><strong>(H + L + C)/3</strong></div>
+        <label class="pc-scanner-extreme-field is-dependent-off" data-band-field><span>Bands Calculation Mode</span><select aria-label="Bands Calculation Mode" name="mode" aria-describedby="vwap-line-band-note" disabled><option value="stdev">Standard Deviation</option><option value="percent" selected>Percentage</option></select></label>
+        <label class="pc-scanner-extreme-field is-dependent-off" data-band-field><span>Bands Multiplier</span><input aria-label="Bands Multiplier" name="multiplier" type="number" min="0" step="0.5" value="1.5" aria-describedby="vwap-line-band-note" disabled /></label>
+      </div>
+      <p class="pc-scanner-extreme-hint"><span id="vwap-line-band-note">Bands Calculation Mode and Bands Multiplier apply to the Upper Band and Lower Band plots.</span> <span id="vwap-line-anchor-note">Dividends and Splits need dividend and split history, which the scanner does not keep. Earnings is for stocks only.</span></p>
+      <button type="button" class="pc-scanner-filter-option" data-reset>Reset defaults</button>
+    </details>
+    <p class="pc-scanner-extreme-error" role="alert" id="vwap-line-error" data-error hidden></p>
+    <div class="pc-scanner-extreme-actions"><button type="submit">Apply</button></div>
+  </div>
+</form>
+      <div class="spec-item">
+        <div class="pc-scanner-filter-panel" role="group" aria-label="Anchor Period open" style="position: static; overflow: visible; padding: 14px; margin-bottom: 360px;">
+          <div class="pc-scanner-vwap-popup-stage">
+          <label class="pc-scanner-extreme-field is-focus"><span>Anchor Period</span><select aria-label="Anchor Period"><option value="session">Session</option><option value="week">Week</option><option value="month">Month</option><option value="quarter">Quarter</option><option value="year" selected>Year</option><option value="decade">Decade</option><option value="century">Century</option><option value="earnings">Earnings (stocks only)</option><optgroup label="No dividend or split history" disabled><option value="dividends" disabled>Dividends</option><option value="splits" disabled>Splits</option></optgroup></select></label>
+          <div class="pc-menu" role="listbox" aria-label="Anchor Period options"><span class="pc-menu-item" role="option" aria-selected="false">Session</span><span class="pc-menu-item" role="option" aria-selected="false">Week</span><span class="pc-menu-item" role="option" aria-selected="false">Month</span><span class="pc-menu-item" role="option" aria-selected="false">Quarter</span><span class="pc-menu-item is-active" role="option" aria-selected="true">Year</span><span class="pc-menu-item" role="option" aria-selected="false">Decade</span><span class="pc-menu-item" role="option" aria-selected="false">Century</span><span class="pc-menu-item" role="option" aria-selected="false">Earnings (stocks only)</span><span class="pc-menu-eyebrow" role="presentation">No dividend or split history</span><span class="pc-menu-item is-unavailable" role="option" aria-disabled="true"><span class="pc-menu-label">Dividends</span></span><span class="pc-menu-item is-unavailable" role="option" aria-disabled="true"><span class="pc-menu-label">Splits</span></span></div>
+        </div>
+        </div>
+        <span class="spec-tag">select open · Dividends and Splits unavailable, the reason as the group label</span>
+      </div>
+    </div>
+    <p class="spec-note"><b>Invalid</b>: the multiplier keeps what was typed, its field turns
+      <code>negative</code>, the correction names the field and the rule, and Apply is disabled. Each
+      panel stops at 560px and its body scrolls under the fixed header, so this one is shown scrolled
+      to its end.
+      <b>Band settings off</b>: with Plot on VWAP, Bands Calculation Mode and Bands Multiplier drop to
+      45% and keep their values; the visible note says which plots they apply to, and both fields reference it
+      with <code>aria-describedby</code>. <b>Anchor options</b>: the seven calendar anchors, then
+      Earnings for stocks; Dividends and Splits stay in the list, disabled, under a group label that
+      states why, and the note under the settings says it again in full. On a venue without earnings
+      Earnings joins the disabled group with the label <i>Stocks only</i>. Source is stated, not offered:
+      the scanner computes (H + L + C)/3 only. Offset, Hide on 1D or Above and Wait for timeframe
+      closes do not exist here; a snapshot has no plot shift, no chart and no forming bar.</p>
+  </section>
+
+  <section class="spec-section" id="vwap-chips">
+    <h2>Applied summaries</h2>
+    <div class="pc-scanner-filter-applied" aria-label="VWAP filter examples">
+      <div class="pc-scanner-filter-chip"><button type="button" title="VWAP Session 1D below price">VWAP Session 1D below price</button><button type="button" aria-label="Remove VWAP filter: Price above VWAP">×</button></div>
+      <div class="pc-scanner-filter-chip is-hover"><button type="button" title="VWAP Year upper ×2 1D below price">VWAP Year upper ×2 1D below price</button><button type="button" aria-label="Remove VWAP filter: Price above Upper Band">×</button></div>
+      <div class="pc-scanner-filter-chip is-focus"><button type="button" title="VWAP Quarter lower ×1 1W crosses up price">VWAP Quarter lower ×1 1W crosses up price</button><button type="button" aria-label="Remove VWAP filter: Price crosses down Lower Band">×</button></div>
+      <div class="pc-scanner-filter-chip"><button type="button" title="VWAP Month upper +1.5% 1D below price">VWAP Month upper +1.5% 1D below price</button><button type="button" aria-label="Remove VWAP filter: Price above Upper Band, Percentage mode">×</button></div>
+      <div class="pc-scanner-filter-chip"><button type="button" title="VWAP Earnings lower ×2 4h below price by 0%–2%">VWAP Earnings lower ×2 4h below price by 0%–2%</button><button type="button" aria-label="Remove VWAP filter: Manual setup, Below %">×</button></div>
+    </div>
+    <p class="spec-note">The chip follows the comparable-indicator grammar,
+      <code>[VWAP] [anchor] [plot and width] [timeframe] [condition] [target]</code>, like
+      <code>BB 20 upper 1D below price</code>. The anchor always shows, because a bare VWAP used to mean
+      Session. The plot shows only for a band: <code>upper ×2</code> is two standard deviations,
+      <code>upper +1.5%</code> is Percentage mode. The chip words the stored comparison, the VWAP plot
+      against price, so <i>Price above VWAP</i> reads <code>VWAP Session 1D below price</code>, as every
+      average's chip does. Long summaries ellipsize; the full text is the button's title.</p>
+  </section>
+
+  <section class="spec-section" id="vwap-compact">
+    <h2>Compact width — 390px</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item">
+        <div class="pc-scanner-filter-boundary" style="max-width: 390px; height: 626px;">
+          <button class="pc-scanner-filter-add is-open pc-scanner-filter-edge-trigger" type="button"><span aria-hidden="true">＋</span>Add filter</button>
+          <form class="pc-scanner-filter-panel pc-scanner-vwap-panel" role="dialog" aria-label="VWAP manual setup at 390px" data-extreme-editor data-vwap-editor data-static="true" >
+  <div class="pc-scanner-filter-panel-head"><button type="button" aria-label="Back to preset conditions">←</button><div class="pc-scanner-trendline-title"><strong>Volume-Weighted Average Price (VWAP)</strong><small>Manual setup</small></div><button type="button" aria-label="Close filters">×</button></div>
+  <div class="pc-scanner-extreme-body">
+    <div class="pc-scanner-filter-parameters" aria-label="VWAP parameters">
+      <label class="pc-scanner-filter-parameter"><span>Plot</span><select aria-label="Plot" name="plot"><option value="vwap">VWAP</option><option value="upper" selected>Upper Band</option><option value="lower">Lower Band</option></select></label>
+      <label class="pc-scanner-filter-parameter"><span>Timeframe</span><select aria-label="Timeframe" name="timeframe"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="1D" selected>1 day</option><option value="1W">1 week</option><option value="1M">1 month</option></select></label>
+    </div>
+    <label class="pc-scanner-extreme-field"><span>Condition</span><select aria-label="Condition" name="operator"><option value="gt">Above</option><option value="gte">Above or equal</option><option value="lt" selected>Below</option><option value="lte">Below or equal</option><option value="crosses">Crosses</option><option value="crossesUp">Crosses up</option><option value="crossesDown">Crosses down</option><option value="between">Between</option><option value="outside">Outside</option><option value="eq">Equal</option><option value="abovePercent">Above %</option><option value="belowPercent">Below %</option></select></label>
+    <label class="pc-scanner-extreme-field"><span>Target</span><select aria-label="Target" name="target"><optgroup label="Target"><option value="value">Value</option><option value="open">Open</option><option value="high">High</option><option value="low">Low</option><option value="price" selected>Price</option></optgroup><optgroup label="Indicators"><option value="sma">Simple Moving Average (SMA)</option><option value="ema">Exponential Moving Average (EMA)</option><option value="bollingerBands">Bollinger Bands</option></optgroup></select></label>
+    <div class="pc-scanner-extreme-field" data-value-row hidden><span>Value</span><div class="pc-scanner-filter-value"><input aria-label="Value" name="value" type="number" step="any" value="100" /><span aria-hidden="true">USD</span></div></div>
+    <p class="pc-scanner-extreme-hint" data-plot-hint></p>
+    <details class="pc-scanner-trendline-settings" open>
+      <summary class="">VWAP settings <span class="pc-scanner-trendline-status" data-settings-status>Custom</span></summary>
+      <div class="pc-scanner-trendline-grid pc-scanner-vwap-grid">
+        <label class="pc-scanner-extreme-field" data-anchor-field><span>Anchor Period</span><select aria-label="Anchor Period" name="anchor" aria-describedby="vwap-compact-anchor-note"><option value="session">Session</option><option value="week">Week</option><option value="month">Month</option><option value="quarter">Quarter</option><option value="year" selected>Year</option><option value="decade">Decade</option><option value="century">Century</option><option value="earnings">Earnings (stocks only)</option><optgroup label="No dividend or split history" disabled><option value="dividends" disabled>Dividends</option><option value="splits" disabled>Splits</option></optgroup></select></label>
+        <div class="pc-scanner-extreme-field is-fixed" role="note" aria-label="Source (H + L + C)/3"><span>Source</span><strong>(H + L + C)/3</strong></div>
+        <label class="pc-scanner-extreme-field" data-band-field><span>Bands Calculation Mode</span><select aria-label="Bands Calculation Mode" name="mode" aria-describedby="vwap-compact-band-note"><option value="stdev" selected>Standard Deviation</option><option value="percent">Percentage</option></select></label>
+        <label class="pc-scanner-extreme-field" data-band-field><span>Bands Multiplier</span><input aria-label="Bands Multiplier" name="multiplier" type="number" min="0" step="0.5" value="2" aria-describedby="vwap-compact-band-note" /></label>
+      </div>
+      <p class="pc-scanner-extreme-hint"><span id="vwap-compact-band-note">Bands Calculation Mode and Bands Multiplier apply to the Upper Band and Lower Band plots.</span> <span id="vwap-compact-anchor-note">Dividends and Splits need dividend and split history, which the scanner does not keep. Earnings is for stocks only.</span></p>
+      <button type="button" class="pc-scanner-filter-option" data-reset>Reset defaults</button>
+    </details>
+    <p class="pc-scanner-extreme-error" role="alert" id="vwap-compact-error" data-error hidden></p>
+    <div class="pc-scanner-extreme-actions"><button type="submit">Apply</button></div>
+  </div>
+</form>
+        </div>
+        <span class="spec-tag">390px · the panel keeps its 340px and 12px gutters and its 560px cap; the settings keep two columns</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-scanner-filter-deck" style="width: 390px; max-width: 100%;">
+          <div class="pc-scanner-filter-applied" aria-label="VWAP filter examples" style="flex-wrap: nowrap; overflow-x: auto;">
+      <div class="pc-scanner-filter-chip" style="flex: 0 0 auto; max-width: 100%;"><button type="button" title="VWAP Session 1D below price">VWAP Session 1D below price</button><button type="button" aria-label="Remove VWAP filter: Price above VWAP">×</button></div>
+      <div class="pc-scanner-filter-chip is-hover" style="flex: 0 0 auto; max-width: 100%;"><button type="button" title="VWAP Year upper ×2 1D below price">VWAP Year upper ×2 1D below price</button><button type="button" aria-label="Remove VWAP filter: Price above Upper Band">×</button></div>
+      <div class="pc-scanner-filter-chip is-focus" style="flex: 0 0 auto; max-width: 100%;"><button type="button" title="VWAP Quarter lower ×1 1W crosses up price">VWAP Quarter lower ×1 1W crosses up price</button><button type="button" aria-label="Remove VWAP filter: Price crosses down Lower Band">×</button></div>
+      <div class="pc-scanner-filter-chip" style="flex: 0 0 auto; max-width: 100%;"><button type="button" title="VWAP Month upper +1.5% 1D below price">VWAP Month upper +1.5% 1D below price</button><button type="button" aria-label="Remove VWAP filter: Price above Upper Band, Percentage mode">×</button></div>
+      <div class="pc-scanner-filter-chip" style="flex: 0 0 auto; max-width: 100%;"><button type="button" title="VWAP Earnings lower ×2 4h below price by 0%–2%">VWAP Earnings lower ×2 4h below price by 0%–2%</button><button type="button" aria-label="Remove VWAP filter: Manual setup, Below %">×</button></div>
+    </div>
+        </div>
+        <span class="spec-tag">390px · the chip lane scrolls inside itself; summaries ellipsize</span>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    // What Reset defaults restores when the chart has no VWAP to read: TradingView's defaults.
+    const VWAP_DEFAULTS = { anchor: 'session', mode: 'stdev', multiplier: 1 };
+    const ANCHOR_PERIODS = { session: 'each session', week: 'each week', month: 'each month', quarter: 'each quarter', year: 'each year', decade: 'each decade', century: 'each century', earnings: 'each earnings report' };
+    const TIMEFRAME_SUMMARIES = { '1': '1m', '5': '5m', '15': '15m', '30': '30m', '60': '1h', '120': '2h', '240': '4h', '1D': '1D', '1W': '1W', '1M': '1M' };
+    const describePlot = (plot, mode, multiplier, anchor) => {
+      const period = ANCHOR_PERIODS[anchor];
+      if (plot === 'vwap') return 'VWAP of (H + L + C)/3, weighted by volume from the first bar of ' + period + '.';
+      const sign = plot === 'upper' ? 'plus' : 'minus';
+      const width = mode === 'percent' ? multiplier + '% of VWAP' : multiplier + ' standard deviation' + (Number(multiplier) === 1 ? '' : 's');
+      return (plot === 'upper' ? 'Upper Band' : 'Lower Band') + ' is VWAP ' + sign + ' ' + width + ', anchored at the first bar of ' + period + '.';
+    };
+    const summarizeBand = (plot, mode, multiplier) => {
+      if (plot === 'vwap') return '';
+      if (mode === 'percent') return plot + ' ' + (plot === 'upper' ? '+' : '−') + multiplier + '%';
+      return plot + ' ×' + multiplier;
+    };
+    document.querySelectorAll('[data-vwap-editor]').forEach((form) => {
+      if (form.dataset.static === 'true') return;
+      const field = (name) => form.elements.namedItem(name);
+      const syncEditorState = () => {
+        const plot = field('plot').value;
+        const isBand = plot !== 'vwap';
+        form.querySelectorAll('[data-band-field]').forEach((bandField) => {
+          bandField.classList.toggle('is-dependent-off', !isBand);
+          bandField.querySelector('select, input').disabled = !isBand;
+        });
+        form.querySelector('[data-value-row]').hidden = field('target').value !== 'value';
+        const multiplierInput = field('multiplier');
+        const multiplier = Number(multiplierInput.value);
+        const isMultiplierValid = multiplierInput.value.trim() !== '' && Number.isFinite(multiplier) && multiplier >= 0;
+        const isCustom = field('anchor').value !== VWAP_DEFAULTS.anchor || field('mode').value !== VWAP_DEFAULTS.mode || multiplier !== VWAP_DEFAULTS.multiplier;
+        form.querySelector('[data-settings-status]').textContent = isCustom ? 'Custom' : 'Defaults';
+        form.querySelector('[data-plot-hint]').textContent = describePlot(plot, field('mode').value, multiplierInput.value, field('anchor').value);
+        const error = isBand && !isMultiplierValid ? 'Bands Multiplier: enter 0 or more.' : '';
+        multiplierInput.closest('.pc-scanner-extreme-field').classList.toggle('is-invalid', Boolean(error));
+        if (error) multiplierInput.setAttribute('aria-invalid', 'true');
+        else multiplierInput.removeAttribute('aria-invalid');
+        const errorNode = form.querySelector('[data-error]');
+        errorNode.textContent = error;
+        errorNode.hidden = !error;
+        form.querySelector('[type="submit"]').disabled = Boolean(error);
+        return !error;
+      };
+      form.addEventListener('input', syncEditorState);
+      form.addEventListener('change', syncEditorState);
+      form.querySelector('[data-reset]').addEventListener('click', () => {
+        field('anchor').value = VWAP_DEFAULTS.anchor;
+        field('mode').value = VWAP_DEFAULTS.mode;
+        field('multiplier').value = VWAP_DEFAULTS.multiplier;
+        syncEditorState();
+      });
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (!syncEditorState()) return;
+        const plot = field('plot').value;
+        const anchorLabel = field('anchor').selectedOptions[0].textContent.replace(' (stocks only)', '');
+        const target = field('target').value;
+        const targetLabel = target === 'value' ? field('value').value : field('target').selectedOptions[0].textContent.toLowerCase();
+        const condition = field('operator').selectedOptions[0].textContent.toLowerCase();
+        const summary = ['VWAP', anchorLabel, summarizeBand(plot, field('mode').value, field('multiplier').value), TIMEFRAME_SUMMARIES[field('timeframe').value], condition, targetLabel].filter(Boolean).join(' ');
+        const chipButton = document.querySelector('#vwap-chips .pc-scanner-filter-chip > button');
+        chipButton.textContent = summary;
+        chipButton.title = summary;
+      });
+      syncEditorState();
+    });
+    // Static specimens still need their plot explanation.
+    document.querySelectorAll('[data-vwap-editor][data-static="true"]').forEach((form) => {
+      const field = (name) => form.elements.namedItem(name);
+      form.querySelector('[data-plot-hint]').textContent = describePlot(field('plot').value, field('mode').value, field('multiplier').value, field('anchor').value);
+    });
+    // The invalid specimen opens on its error and disabled Apply, below the 560px fold.
+    document.querySelectorAll('[data-scroll-end] .pc-scanner-extreme-body').forEach((body) => {
+      body.scrollTop = body.scrollHeight;
+    });
+  </script>
+  <script src="../preview.js"></script>
+</body>
+</html>

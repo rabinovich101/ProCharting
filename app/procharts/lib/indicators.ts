@@ -119,6 +119,22 @@ export type {
   VolumeZoneOptionKey,
   VolumeZoneOptions,
 } from '../../../packages/scanner-core/src/indicators.ts';
+export {
+  VWAP_ANCHORS,
+  VWAP_ANCHOR_LABELS,
+  VWAP_BANDS_MODES,
+  VWAP_CHART_TIMEFRAME,
+  VWAP_MAX_PLOT_OFFSET,
+  getCalculationTimeframeStatus,
+  isVwapEventAnchor,
+  resolveVwapSettings,
+} from '../../../packages/scanner-core/src/vwap.ts';
+export type {
+  CalculationTimeframeStatus,
+  VwapAnchor,
+  VwapBandsMode,
+  VwapEventDates,
+} from '../../../packages/scanner-core/src/vwap.ts';
 
 import type {
   ActiveIndicator,
@@ -173,7 +189,6 @@ import {
   calculateSupertrendSeries,
   calculateTwapValues,
   calculateVolatilityStopSeries,
-  calculateVwapValues,
   calculateZigZagSeries,
   changeValues,
   exponentialMovingAverageNullable,
@@ -216,6 +231,14 @@ import {
   VOLUME_SR_ZONE_TIER_INITIALS,
   calculateVolumeSupportResistanceZones,
 } from '../../../packages/scanner-core/src/volume-support-resistance-zones.ts';
+import {
+  VWAP_ANCHOR_LABELS,
+  VWAP_DEFAULT_SETTINGS,
+  calculateVwapIndicatorSeries,
+  getCalculationTimeframeStatus,
+  resolveVwapSettings,
+  type VwapEventDates,
+} from '../../../packages/scanner-core/src/vwap.ts';
 import type { ProScriptShapeKind } from '../../../packages/proscript/src/index.ts';
 import { runProScriptIndicator } from './strategy';
 
@@ -231,7 +254,58 @@ export interface IndicatorSeriesContext {
   timeframe: string;
   live?: boolean;
   asOfTime?: number;
+  /** IANA zone of the symbol's exchange; calendar periods follow its dates. Omitted means UTC. */
+  timeZone?: string;
+  /** Minutes after local midnight when the regular session opens (US equities: 570 = 09:30). */
+  sessionOpenMinutes?: number;
+  /** Exchange-local earnings, dividend and split dates for VWAP's event anchors. */
+  vwapEventDates?: VwapEventDates;
 }
+
+/**
+ * VWAP's seven plots in TradingView's order. The position is the line index, fixed whatever
+ * bands are on, so alert sources and fills keep pointing at the same plot. `key` indexes the
+ * persisted `lineVisibility`, `lineStyles`, `linePriceLines` and `plotColors` records.
+ */
+export const VWAP_PLOTS = [
+  { key: 'vwap', label: 'VWAP', bandIndex: null },
+  { key: 'upperBand1', label: 'Upper Band #1', bandIndex: 0 },
+  { key: 'lowerBand1', label: 'Lower Band #1', bandIndex: 0 },
+  { key: 'upperBand2', label: 'Upper Band #2', bandIndex: 1 },
+  { key: 'lowerBand2', label: 'Lower Band #2', bandIndex: 1 },
+  { key: 'upperBand3', label: 'Upper Band #3', bandIndex: 2 },
+  { key: 'lowerBand3', label: 'Lower Band #3', bandIndex: 2 },
+] as const;
+
+/** One fill per band, between that band's upper and lower plots. */
+export const VWAP_FILLS = [
+  { key: 'bandsFill1', label: 'Bands Fill #1', bandIndex: 0, upper: 1, lower: 2 },
+  { key: 'bandsFill2', label: 'Bands Fill #2', bandIndex: 1, upper: 3, lower: 4 },
+  { key: 'bandsFill3', label: 'Bands Fill #3', bandIndex: 2, upper: 5, lower: 6 },
+] as const;
+
+/** TradingView's band colours (Pine green, olive, teal) and their fills at 95% transparency. */
+const VWAP_DEFAULT_PLOT_COLORS: Record<string, string> = {
+  upperBand1: '#4CAF50',
+  lowerBand1: '#4CAF50',
+  upperBand2: '#808000',
+  lowerBand2: '#808000',
+  upperBand3: '#089981',
+  lowerBand3: '#089981',
+  bandsFill1: 'rgba(76, 175, 80, 0.05)',
+  bandsFill2: 'rgba(128, 128, 0, 0.05)',
+  bandsFill3: 'rgba(8, 153, 129, 0.05)',
+};
+
+/** The VWAP line keeps the `color` slot older layouts stored it in; bands and fills are keyed. */
+export const getVwapPlotColor = (
+  settings: IndicatorSettings,
+  defaults: IndicatorSettings,
+  key: string,
+): string =>
+  key === 'vwap'
+    ? (settings.color ?? defaults.color ?? '#2962FF')
+    : (settings.plotColors?.[key] ?? defaults.plotColors?.[key] ?? VWAP_DEFAULT_PLOT_COLORS[key]);
 /** Histogram colouring is chart presentation, so it stays out of the shared math core. */
 const FOUR_COLOR_POS_RISE = '#26a69a';
 const FOUR_COLOR_POS_FALL = '#b2dfdb';
@@ -1087,8 +1161,50 @@ export const computeIndicatorSeries = (
       };
     }
 
-    case 'vwap':
-      return { lines: [{ label: shortName, color, values: calculateVwapValues(candles, source) }] };
+    case 'vwap': {
+      const vwap = calculateVwapIndicatorSeries(candles, settings, {
+        timeZone: context?.timeZone,
+        sessionOpenMinutes: context?.sessionOpenMinutes,
+        chartTimeframe: context?.timeframe,
+        eventDates: context?.vwapEventDates,
+      });
+      const plotValues = [
+        vwap.vwap,
+        vwap.bands[0].upper,
+        vwap.bands[0].lower,
+        vwap.bands[1].upper,
+        vwap.bands[1].lower,
+        vwap.bands[2].upper,
+        vwap.bands[2].lower,
+      ];
+      const isShown = (key: string, bandIndex: number | null) =>
+        (bandIndex === null || vwap.bands[bandIndex].isEnabled) &&
+        settings.lineVisibility?.[key] !== false;
+      // A switched-off band keeps its line index, hidden, as TradingView keeps the plot with
+      // display none. Hide on 1D or Above leaves the lines shown and empty, so the legend reads
+      // blank values rather than "No data".
+      const lines = VWAP_PLOTS.map((plot, index): IndicatorLineSeries => {
+        const style = normalizeIndicatorLineStyle(settings.lineStyles?.[plot.key]);
+        return {
+          label: plot.label,
+          color: getVwapPlotColor(settings, defaults, plot.key),
+          values: plotValues[index],
+          style,
+          lineWidth: 1,
+          // Pine's plot.style_line joins across empty bars (a Timeframe waiting for closes);
+          // only the "with breaks" styles leave the gap.
+          connectNulls: !style.endsWith('-breaks'),
+          priceLine: settings.linePriceLines?.[plot.key] === true,
+          hidden: !isShown(plot.key, plot.bandIndex),
+        };
+      });
+      const fills = VWAP_FILLS.filter((fill) => isShown(fill.key, fill.bandIndex)).map((fill) => ({
+        upper: fill.upper,
+        lower: fill.lower,
+        color: getVwapPlotColor(settings, defaults, fill.key),
+      }));
+      return { lines, fills: fills.length > 0 ? fills : undefined, plotOffset: vwap.plotOffset };
+    }
 
     case 'twap':
       return { lines: [{ label: shortName, color, values: calculateTwapValues(candles) }] };
@@ -3144,12 +3260,12 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     id: 'vwap',
     name: 'VWAP',
     shortName: 'VWAP',
-    description: 'Session volume weighted average price',
+    description: 'Anchored volume weighted average price with bands',
     category: 'Trend',
     pane: 'price',
     formula: 'vwap',
-    defaults: { source: 'hlc3', color: '#2962ff' },
-    singleton: true,
+    // Not a singleton: TradingView charts several VWAPs at once (a Session and a Year anchor).
+    defaults: { ...VWAP_DEFAULT_SETTINGS, color: '#2962FF', plotColors: VWAP_DEFAULT_PLOT_COLORS },
   },
   {
     id: 'vwma',
@@ -3342,6 +3458,40 @@ export const getIndicatorDefinition = (definitionId: string): IndicatorDefinitio
 export const getIndicatorPane = (indicator: ActiveIndicator): IndicatorPaneKind =>
   indicator.proScript?.pane ?? getIndicatorDefinition(indicator.definitionId).pane;
 
+/**
+ * Where the value an indicator computed on candle `candleIndex` sits in its series. A plot Offset
+ * draws it `plotOffset` bars away. Alerts, and the legend and data window with no crosshair, read
+ * it here (TradingView's legend then shows the latest computed value); a hovered bar reads the
+ * value drawn on it instead.
+ */
+export const getIndicatorComputedValueIndex = (
+  computed: IndicatorComputedSeries | undefined,
+  candleIndex: number,
+): number => candleIndex + (computed?.plotOffset ?? 0);
+
+/**
+ * The status line's title. TradingView appends a VWAP Timeframe other than Chart to the title
+ * ("VWAP · 1W"), labelled as the chart's own timeframe menu labels it; with Chart, and for every
+ * other study, the title is the short name, which alert source ids are built from.
+ */
+export const getIndicatorLegendTitle = (
+  definition: IndicatorDefinition,
+  settings: IndicatorSettings,
+  formatTimeframeLabel: (timeframe: string) => string,
+  chartTimeframe?: string,
+): string => {
+  if (definition.formula !== 'vwap') return definition.shortName;
+  const { calculationTimeframe } = resolveVwapSettings(settings, definition.defaults);
+  // Name the timeframe only when the values come from it. A timeframe the chart's bars cannot
+  // build (the chart moved above it after it was chosen) is calculated on the chart's own bars.
+  const isCalculatedOnTimeframe =
+    calculationTimeframe === chartTimeframe ||
+    getCalculationTimeframeStatus(calculationTimeframe, chartTimeframe) === 'available';
+  return isCalculatedOnTimeframe
+    ? `${definition.shortName} · ${formatTimeframeLabel(calculationTimeframe)}`
+    : definition.shortName;
+};
+
 export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settings: IndicatorSettings): string => {
   const defaults = definition.defaults;
   const period = sanitizePeriod(settings.period, defaults.period ?? 20);
@@ -3359,9 +3509,11 @@ export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settin
   const trim = (value: number) => `${Number(value.toFixed(4))}`;
 
   switch (definition.formula) {
+    // TradingView's status line shows only the Anchor Period: "VWAP Session", "VWAP Year".
+    case 'vwap':
+      return VWAP_ANCHOR_LABELS[resolveVwapSettings(settings, defaults).anchor];
     case 'volume':
     case 'fundamental':
-    case 'vwap':
     case 'twap':
     case '24h-volume':
     case 'obv':

@@ -1,12 +1,16 @@
 import {
   AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
   SCANNER_ALGO_VERSION,
+  getExchangePeriodKey,
   requiredTrendlineBars,
   scannerCandlestickPatternValues,
   scannerDefaultMultiTimeframeLevelValues,
   scannerTrendlineSnapshotValues,
   scannerVolumeLevelSnapshotValues,
   scannerVolumeZoneSnapshotValues,
+  scannerVwapSnapshotValues,
+  type Candle,
+  type VwapBarPeriod,
 } from '../../../packages/scanner-core/src/index.ts';
 
 import {
@@ -18,6 +22,8 @@ import {
   selectCandleSourceRevisions,
   selectCandleExtremes,
   selectCandleTails,
+  selectFirstDailyCandleTimes,
+  selectLatestEarningsTimes,
   upsertSnapshotRows,
   type ClaimedSeries,
   type Db,
@@ -53,6 +59,50 @@ export interface SnapshotWorkerOptions {
 }
 
 const groupKey = (venue: string, interval: string): string => `${venue}|${interval}`;
+
+/** Both venues hold US listings, so their sessions and calendar periods are New York's. */
+const VENUE_TIME_ZONES: Record<Venue, string> = {
+  stocks: 'America/New_York',
+  indices: 'America/New_York',
+};
+
+/** Native bars longer than a day. The lake keys them at their week's Monday or month's 1st. */
+const NATIVE_BAR_PERIODS: Partial<Record<Interval, VwapBarPeriod>> = {
+  '1w': 'week',
+  '1M': 'month',
+};
+
+/**
+ * Whether a series' tail is the instrument's whole history, so its first bar may open every VWAP
+ * period.
+ *
+ * - 1d: the read has no limit, and the stored daily series is taken as the listing's whole
+ *   history, as the All-time high/low filters take it.
+ * - 1w/1M: market-data backfills them in five-year windows and pages further back only when a
+ *   chart asks, so a read shorter than its limit proves only that nothing more is stored. The tail
+ *   counts as whole when it is everything stored and its first bar's week or month holds the first
+ *   daily bar, so both series start at the listing. A weekly or monthly series that starts earlier
+ *   proves the daily one is not the whole history (^GSPC on the local lake: 1w from April 2025, 1d
+ *   from five bars in August 2026), which leaves nothing to measure the weekly one against.
+ * - Intraday: capped by the provider's retention (30 days of 1m, 60 of 5m-30m, 730 of 1h-12h;
+ *   `YAHOO_MAX_LOOKBACK_MS` in services/market-data), so the first stored bar is not the listing's.
+ */
+const isCompleteVwapHistory = (
+  interval: Interval,
+  candles: readonly Candle[],
+  readLimit: number,
+  firstDailyTime: number | undefined,
+  timeZone: string,
+): boolean => {
+  if (interval === '1d') return true;
+  const barPeriod = NATIVE_BAR_PERIODS[interval];
+  if (barPeriod === undefined || firstDailyTime === undefined) return false;
+  if (candles.length === 0 || candles.length >= readLimit) return false;
+  return (
+    getExchangePeriodKey(candles[0].time, barPeriod, timeZone) ===
+    getExchangePeriodKey(firstDailyTime, barPeriod, timeZone)
+  );
+};
 
 const chunksOf = <T>(values: readonly T[], size: number): T[][] => {
   const chunks: T[][] = [];
@@ -168,7 +218,7 @@ export const drainSnapshotQueue = async (
       );
       // Price-extreme filters always read daily base rows. Aggregating the unused intraday
       // histories on every refresh adds a full-history read to the hottest queue entries.
-      const [series, allTime, usSessionSymbols] = await Promise.all([
+      const [series, allTime, usSessionSymbols, earningsTimes, dailyStarts] = await Promise.all([
         selectCandleTails(db, unit.venue, symbols, unit.interval, unit.interval === '1d' ? null : bars),
         unit.interval === '1d'
           ? selectCandleExtremes(db, unit.venue, symbols, unit.interval)
@@ -176,6 +226,13 @@ export const drainSnapshotQueue = async (
         unit.interval === '1h' && unit.venue === 'stocks'
           ? selectScannerUsSessionSymbols(db, symbols)
           : undefined,
+        // Only listed companies report earnings; an index has no release to anchor on.
+        unit.venue === 'stocks' ? selectLatestEarningsTimes(db, symbols) : undefined,
+        // How far back the daily series reaches, which a weekly or monthly tail must match before
+        // its first bar may open a VWAP period.
+        NATIVE_BAR_PERIODS[unit.interval] === undefined
+          ? undefined
+          : selectFirstDailyCandleTimes(db, unit.venue, symbols),
       ]);
       const rows: SnapshotRow[] = [];
       for (const entry of series) {
@@ -235,6 +292,22 @@ export const drainSnapshotQueue = async (
             ),
           );
         }
+        // Anchored VWAPs read the whole tail, because a Year or Decade period opens long before the
+        // base metrics' window does, and they carry previous-bar values of their own.
+        const vwap = scannerVwapSnapshotValues(entry.candles, {
+          timeZone: VENUE_TIME_ZONES[unit.venue],
+          isCompleteHistory: isCompleteVwapHistory(
+            unit.interval,
+            entry.candles,
+            bars,
+            dailyStarts?.get(entry.symbol),
+            VENUE_TIME_ZONES[unit.venue],
+          ),
+          earningsTime: earningsTimes?.get(entry.symbol),
+          barPeriod: NATIVE_BAR_PERIODS[unit.interval],
+        });
+        Object.assign(metrics.values, vwap.values);
+        Object.assign(metrics.previousValues, vwap.previousValues);
         // Auto trend lines, for every settings set a scan has registered. They live here rather
         // than in `computeSeriesMetrics` because each set reads its own window out of the tail
         // above, which is wider than the one the base metrics are computed from.

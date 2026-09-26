@@ -375,6 +375,59 @@ export const selectSupportResistanceCandleTails = async (
 };
 
 /**
+ * The most recent earnings release per symbol, in epoch milliseconds, for the Earnings-anchored
+ * VWAP. One read per snapshot batch. A symbol with no known release has no entry, and its Earnings
+ * keys are then never written: without the date there is no period to accumulate.
+ */
+export const selectLatestEarningsTimes = async (
+  db: DbQueryExecutor,
+  symbols: readonly string[],
+): Promise<Map<string, number>> => {
+  if (symbols.length === 0) return new Map();
+  const result = await db.query(
+    `select symbol, earnings_date
+       from public.scanner_fundamentals
+      where symbol = any($1::text[]) and earnings_date is not null`,
+    [symbols],
+  );
+  const times = new Map<string, number>();
+  for (const row of result.rows as Array<{ symbol: string; earnings_date: unknown }>) {
+    const time = Number(row.earnings_date);
+    if (Number.isFinite(time) && time > 0) times.set(String(row.symbol), time);
+  }
+  return times;
+};
+
+/**
+ * The time of each symbol's first stored daily bar: one indexed probe per symbol under the
+ * `(venue, symbol, interval, time)` primary key. A symbol with no daily bar has no entry.
+ */
+export const selectFirstDailyCandleTimes = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbols: readonly string[],
+): Promise<Map<string, number>> => {
+  const times = new Map<string, number>();
+  if (symbols.length === 0) return times;
+  const result = await db.query(
+    `select requested.symbol, first_daily.time as first_daily_time
+       from unnest($2::text[]) as requested(symbol)
+       cross join lateral (
+         select time from public.market_candles
+          where venue = $1 and symbol = requested.symbol and interval = '1d'
+          order by time asc
+          limit 1
+       ) as first_daily`,
+    [venue, symbols],
+  );
+  for (const row of result.rows as Array<{ symbol: string; first_daily_time: unknown }>) {
+    const time = Number(row.first_daily_time);
+    if (Number.isFinite(time)) times.set(String(row.symbol), time);
+  }
+  return times;
+};
+
+/**
  * The whole stored history's extremes for a symbol batch, which is what "All Time" means here:
  * every candle the lake holds for the series. It is a separate read because the snapshot's tail
  * is bounded at `snapshotBars`, and an all-time high computed from that tail would silently be a

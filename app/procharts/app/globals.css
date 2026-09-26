@@ -4852,11 +4852,26 @@ button.watchlist-advanced-row:hover {
   width: 3px;
 }
 
+/*
+ * The dialog opens clamp(112px, 28.5vh, 288px) from the top. A column whose top gap is a shrinking
+ * spacer keeps every dialog that fits there, and lets a taller one climb until it fits (VWAP's
+ * Inputs tab at a 1008px viewport, as TradingView shows it); only a dialog taller than the viewport
+ * scrolls its body. The bottom gap is the one the old cap left: 31vh - 28.5vh, 12px to 24px.
+ */
 .indicator-settings-backdrop {
-  align-items: flex-start;
+  align-items: center;
   backdrop-filter: none;
   background: transparent;
-  padding-top: clamp(112px, 28.5vh, 288px);
+  flex-direction: column;
+  justify-content: flex-start;
+  padding-bottom: clamp(12px, 2.5vh, 24px);
+  padding-top: 0;
+}
+
+.indicator-settings-backdrop::before {
+  content: "";
+  flex: 0 1 clamp(112px, 28.5vh, 288px);
+  min-height: clamp(12px, 2.5vh, 24px);
 }
 
 .indicator-settings-dialog {
@@ -4866,8 +4881,9 @@ button.watchlist-advanced-row:hover {
     0 2px 6px rgba(0, 0, 0, 0.16),
     0 10px 24px rgba(0, 0, 0, 0.08);
   display: flex;
+  flex: none;
   flex-direction: column;
-  max-height: min(715px, calc(100vh - clamp(124px, 31vh, 312px)));
+  max-height: calc(100vh - 2 * clamp(12px, 2.5vh, 24px));
   transition: width 120ms ease;
   width: min(380px, calc(100vw - 28px));
 }
@@ -5157,6 +5173,284 @@ button.watchlist-advanced-row:hover {
 
 .indicator-settings-checkbox-row {
   min-height: 34px;
+}
+
+/* VWAP's Inputs sections and rows (DESIGN.md indicator-settings-section,
+   indicator-settings-inputs-row). The tab strip's hairline already sits above the first section. */
+.indicator-settings-panel > .indicator-settings-section:first-child {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 0;
+}
+
+/* TradingView draws no hairline between VWAP's sections, and its rhythm, measured on tv-02: the
+   first title 41.5px under the tab strip, a title's centre 41px above a checkbox row's and 49px
+   above a control row's, rows every 50px, a section's last row 67px above the next title. */
+.indicator-settings-section--inputs {
+  border-top: 0;
+  padding-top: 19px;
+}
+
+.indicator-settings-panel > .indicator-settings-section--inputs:first-child {
+  padding-top: 18px;
+}
+
+.indicator-settings-section--inputs > .indicator-settings-section-title,
+.indicator-style-rows--aligned ~ .indicator-settings-section > .indicator-settings-section-title {
+  line-height: var(--type-label-dense-leading);
+}
+
+.indicator-settings-section--inputs > .indicator-settings-section-title {
+  margin-bottom: 12px;
+}
+
+.indicator-settings-section--inputs > .indicator-settings-checkbox-row,
+.indicator-style-rows--aligned ~ .indicator-settings-section > .indicator-settings-checkbox-row {
+  min-height: 29px;
+}
+
+/* VWAP's Style sections, measured on tv-03 and tv-10: the last plot row 58px above OUTPUT VALUES,
+   its centre 40px above Precision's, checkbox rows every 33px, and Values in status line 34px
+   above INPUT VALUES. */
+.indicator-style-rows--aligned ~ .indicator-settings-section {
+  border-top: 0;
+  padding-top: 12px;
+}
+
+.indicator-style-rows--aligned ~ .indicator-settings-section--compact {
+  padding-top: 2px;
+}
+
+.indicator-style-rows--aligned ~ .indicator-settings-section > .indicator-settings-section-title {
+  margin-bottom: 3px;
+}
+
+/* TradingView's measured grid: a label column up to 170px and a 6px gap put every control 176px
+   from the content edge, and the trailing 24px info cell puts the glyph 10px after it. A row without
+   an info button leaves the cell empty; on a narrow phone the label column gives way first. */
+.indicator-settings-row {
+  align-items: center;
+  column-gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 170px) 100px 24px;
+  min-height: 45px;
+  position: relative;
+}
+
+/* A band row is one inline run in TradingView: checkbox, 16px, label, then the multiplier 9px left
+   of the select column. */
+.indicator-settings-row--paired {
+  grid-template-columns: minmax(0, 161px) 100px 24px;
+}
+
+.indicator-settings-row--paired > .indicator-settings-checkbox-row {
+  gap: 16px;
+}
+
+.indicator-settings-row > label:not(.indicator-settings-checkbox-row) {
+  color: var(--text-strong);
+  font-size: var(--type-input-size);
+  font-weight: var(--type-body-dense-weight);
+}
+
+.indicator-settings-row > select,
+.indicator-settings-row > input[type="number"] {
+  background: var(--surface-0);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-strong);
+  font-size: var(--type-input-size);
+  height: 35px;
+  min-width: 0;
+  outline: 0;
+  overflow: hidden;
+  padding: 0 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  width: 100px;
+}
+
+.indicator-settings-row > input[type="number"]:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.indicator-settings-section--inputs .indicator-settings-checkbox-row input[type="checkbox"]:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* The info button and its tooltip (DESIGN.md settings-info, settings-tooltip). */
+.settings-info-tip {
+  display: inline-flex;
+}
+
+.settings-info-button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-circle);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  height: 24px;
+  justify-content: center;
+  padding: 0;
+  width: 24px;
+}
+
+.settings-info-button svg {
+  height: 16px;
+  width: 16px;
+}
+
+/* TradingView's mark: a filled circle in the button's ink, the i or ? knocked out in the dialog's
+   surface so it reads in both themes. */
+.settings-info-glyph {
+  fill: none;
+  stroke: var(--surface-1);
+}
+
+.settings-info-glyph-dot {
+  fill: var(--surface-1);
+}
+
+.settings-info-button:hover,
+.settings-info-tip[data-open="true"] > .settings-info-button {
+  background: var(--surface-2);
+  color: var(--text-strong);
+}
+
+.indicator-settings-panel .settings-info-button:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* A fixed layer placed by SettingsInfoTip, so the dialog's scrolling body cannot clip it. */
+.settings-info-tooltip {
+  background: var(--surface-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-menu);
+  color: var(--text-strong);
+  font-size: var(--type-body-dense-size);
+  font-weight: var(--type-body-dense-weight);
+  line-height: var(--type-body-dense-leading);
+  max-width: 240px;
+  padding: 8px 10px;
+  position: fixed;
+  width: max-content;
+  z-index: 1;
+}
+
+.settings-info-tooltip[hidden] {
+  display: none;
+}
+
+/* VWAP's Style tab as TradingView lays it out (DESIGN.md indicator-style-row): every control in one
+   column 144px from the content edge, right after the labels, shared by the Precision select. */
+.indicator-style-rows--aligned .indicator-style-row {
+  display: grid;
+  grid-template-columns: minmax(0, 144px) auto;
+  justify-content: start;
+}
+
+.indicator-style-rows--aligned ~ .indicator-settings-section > label:not(.indicator-settings-checkbox-row) {
+  grid-template-columns: minmax(0, 128px) 100px;
+  min-height: 45px;
+}
+
+/* A line's colour button (24px square, 8px, 30px line sample) and a fill's checkerboard swatch. The
+   native colour input covers each, transparent, so a click opens the platform picker. */
+.indicator-style-color,
+.indicator-style-fill-swatch {
+  align-items: center;
+  background: var(--surface-0);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: inline-flex;
+  height: 35px;
+  position: relative;
+}
+
+.indicator-style-color {
+  gap: 8px;
+  padding: 0 7px 0 4px;
+  width: 75px;
+}
+
+.indicator-style-color-swatch {
+  border-radius: var(--radius-xs);
+  flex: 0 0 24px;
+  height: 24px;
+}
+
+.indicator-style-color-line {
+  border-top: 1px solid;
+  flex: 0 0 30px;
+  height: 0;
+}
+
+.indicator-style-fill-swatch {
+  padding-left: 4px;
+  width: 35px;
+}
+
+.indicator-style-fill-swatch-checker {
+  background: repeating-conic-gradient(
+      var(--surface-0) 0 25%,
+      color-mix(in srgb, var(--text-muted) 60%, var(--surface-0)) 0 50%
+    )
+    0 0 / 12px 12px;
+  border-radius: var(--radius-xs);
+  display: block;
+  height: 24px;
+  overflow: hidden;
+  width: 24px;
+}
+
+.indicator-style-fill-swatch-color {
+  display: block;
+  height: 100%;
+  width: 100%;
+}
+
+.indicator-style-color > input[type="color"],
+.indicator-style-fill-swatch > input[type="color"] {
+  border: 0;
+  cursor: pointer;
+  height: 100%;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  padding: 0;
+  position: absolute;
+  width: 100%;
+}
+
+.indicator-style-color:hover,
+.indicator-style-fill-swatch:hover {
+  background: var(--surface-2);
+}
+
+.indicator-style-color:has(> input:focus-visible),
+.indicator-style-fill-swatch:has(> input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.indicator-style-color:has(> input:disabled),
+.indicator-style-fill-swatch:has(> input:disabled) {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.indicator-style-color > input[type="color"]:disabled,
+.indicator-style-fill-swatch > input[type="color"]:disabled {
+  cursor: default;
 }
 
 .indicator-visibility-settings {
@@ -8289,6 +8583,16 @@ button.watchlist-advanced-row:hover {
 @media (max-width: 360px), (max-height: 680px) {
   .header-modal-backdrop {
     padding-top: 10px;
+  }
+
+  .indicator-settings-backdrop {
+    padding-bottom: 10px;
+    padding-top: 0;
+  }
+
+  .indicator-settings-backdrop::before {
+    flex-basis: 10px;
+    min-height: 10px;
   }
 
   .indicator-settings-dialog {

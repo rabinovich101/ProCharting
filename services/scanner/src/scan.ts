@@ -36,8 +36,14 @@ import {
   scannerVolumeZoneColumns,
   scannerVolumeZoneOptionsSuffix,
   scannerVolumeZoneReadyColumn,
+  scannerVwapReadyColumn,
+  parseScannerVwapOptions,
+  resolveScannerIndicatorValue,
   normalizeAutomaticTrendLineOptions,
+  SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+  VWAP_ANCHOR_LABELS,
   type AutomaticTrendLineOptions,
+  type ScannerFieldFilter,
   type ScannerQuery,
   type ScannerRow,
   type ScannerTrendlineRequest,
@@ -737,6 +743,40 @@ const snapshotConditionCoverage = <Request extends { timeframe: string }>(
 };
 
 /**
+ * One warning per VWAP chip that cannot match some rows the snapshot has already computed.
+ *
+ * Earnings on indices is its own sentence, because no amount of history would answer it. For the
+ * rest, the rows counted are ready rows with no value: their stored history begins inside the
+ * anchor's current period (a Decade on 1-minute bars, a listing younger than its Year), or, for
+ * Earnings, no release date is known for them.
+ */
+const describeUnreachableVwapFilters = (
+  filters: readonly ScannerFieldFilter[],
+  candidates: readonly ScannerRow[],
+  venue: Venue,
+): string[] =>
+  filters.flatMap((filter) => {
+    const anchor = parseScannerVwapOptions(filter.vwapOptions)?.anchor ?? 'session';
+    const timeframe = filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME;
+    if (anchor === 'earnings' && venue === 'indices') {
+      return ['VWAP anchored to Earnings is for stocks only; indices have no earnings dates.'];
+    }
+    const ready = scannerVwapReadyColumn(filter);
+    const computed = candidates.filter((row) => ready !== null && row.technicals?.[ready] === 1);
+    const unreachable = computed.filter(
+      (row) => resolveScannerIndicatorValue(row, filter) === undefined,
+    ).length;
+    if (unreachable === 0) return [];
+    const reason =
+      anchor === 'earnings'
+        ? 'no earnings date is known for them, or their stored history does not reach the latest release'
+        : `their stored ${timeframe} history does not reach the start of the current ${VWAP_ANCHOR_LABELS[anchor].toLowerCase()}`;
+    return [
+      `VWAP ${VWAP_ANCHOR_LABELS[anchor]} ${timeframe} has no value for ${unreachable} of ${computed.length} candidates: ${reason}. The condition cannot match them.`,
+    ];
+  });
+
+/**
  * Runs one scan entirely against local data.
  *
  * Filtering, sorting and pagination are `applyScannerQuery` -- the same function the app has always
@@ -828,6 +868,21 @@ export const runScan = async (
     collectScannerProScriptSignalRequests(query.fieldFilters),
     options,
   );
+  // Anchored VWAPs and their standard deviations are ordinary snapshot keys, but newer than the
+  // bare `VWAP`: a row the version rebuild has not reached yet carries none of them. Their marker is
+  // read beside them so such a row reads as "not calculated yet" rather than as a non-match.
+  const vwapFilters = (query.fieldFilters ?? []).filter(
+    (filter) => isScannerFieldFilterActive(filter) && scannerVwapReadyColumn(filter) !== null,
+  );
+  const vwapRequests = [
+    ...new Map(
+      vwapFilters.flatMap((filter) => {
+        const column = scannerVwapReadyColumn(filter);
+        const timeframe = filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME;
+        return column === null ? [] : [[column, { column, timeframe }] as const];
+      }),
+    ).values(),
+  ];
   const columns = [
     ...collectScannerIndicatorColumns(query.fieldFilters),
     ...collectScannerCandlestickColumns(query.fieldFilters),
@@ -842,6 +897,7 @@ export const runScan = async (
       scannerProScriptSignalColumn('buy', request.indicatorId, request.sourceHash, request.timeframe),
       scannerProScriptSignalColumn('sell', request.indicatorId, request.sourceHash, request.timeframe),
     ]),
+    ...vwapRequests.map((request) => request.column),
   ];
   const technicals = await loadScannerTechnicals(
     db,
@@ -1120,6 +1176,44 @@ export const runScan = async (
     warnings.push(message);
   }
 
+  // Not `candidatesWithoutLocalFilters()`, for the reason the zone pass gives: that pass keeps the
+  // VWAP chips, and on a row the rebuild has not reached a chip reading a new key answers nothing,
+  // so the rows still waiting would be exactly the rows it drops and the wait would read as zero.
+  const vwapCandidates =
+    vwapRequests.length === 0
+      ? []
+      : filterScannerRows(rows, {
+          ...zoneQuery,
+          fieldFilters: stripScannerLocalFilters(zoneQuery.fieldFilters).filter(
+            (filter) =>
+              filter.field !== 'candlestickPattern' &&
+              scannerVwapReadyColumn(filter) === null &&
+              (!isScannerVolumeLevelField(filter.field) ||
+                scannerVolumeZoneReadyColumn(filter.volumeZoneOptions) === null),
+          ),
+        }).filter(matchesKnownCandlesticks);
+  const vwap = snapshotConditionCoverage(
+    vwapCandidates,
+    vwapRequests,
+    technicals.symbolsByInterval,
+    (row, request) => row.technicals?.[request.column] === 1,
+  );
+  const vwapCoverage: RefineCoverage = {
+    candidates: vwap.candidates,
+    evaluated: vwap.candidates - vwap.pending,
+    complete: vwap.pending === 0,
+  };
+  if (vwap.pending > 0) {
+    const message = `Anchored VWAP values are being calculated for ${vwap.pending} of ${vwap.candidates} candidates. Results are incomplete until the snapshot refresh finishes.`;
+    if (options.strict) throw new ScanUnavailableError(message);
+    warnings.push(message);
+  }
+  // A computed row can still hold no value: its stored history starts inside the anchor's period,
+  // or no earnings date is known. That is permanent, so it is said once per chip, never refused.
+  warnings.push(
+    ...new Set(describeUnreachableVwapFilters(vwapFilters, vwapCandidates, options.venue)),
+  );
+
   // Sparsity is permanent, so it is disclosed rather than refused -- the same call the fundamentals
   // age makes. Strict mode exists to stop a scan answering a condition it could not *yet* evaluate;
   // throwing here would fail every weekly export for good, which is the never-ending wait this
@@ -1128,6 +1222,7 @@ export const runScan = async (
   for (const [interval, { missing, total }] of new Map([
     ...trendline.unmaintained,
     ...proscript.unmaintained,
+    ...vwap.unmaintained,
   ])) {
     warnings.push(
       `The scanner snapshot does not maintain a ${interval} series for ${missing} of ${total} ` +
@@ -1201,7 +1296,9 @@ export const runScan = async (
                   ? defaultSnrCoverage
                   : candlestickCoverage.candidates > 0
                     ? candlestickCoverage
-                    : extremes.coverage),
+                    : vwapCoverage.candidates > 0
+                      ? vwapCoverage
+                      : extremes.coverage),
         complete:
           refined.coverage.complete &&
           extremes.coverage.complete &&
@@ -1209,7 +1306,8 @@ export const runScan = async (
           candlestickCoverage.complete &&
           trendlineCoverage.complete &&
           volumeZoneCoverage.complete &&
-          proscriptCoverage.complete,
+          proscriptCoverage.complete &&
+          vwapCoverage.complete,
       },
     },
   };

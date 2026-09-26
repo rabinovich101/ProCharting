@@ -83,6 +83,12 @@ bucket instead of trusting spoofable forwarding headers. The repository's
 loopback-only Cloudflare Tunnel deployment selects `cf-connecting-ip`
 automatically; Kubernetes explicitly selects ingress-nginx's `x-real-ip`.
 
+`SEC_EDGAR_USER_AGENT` is optional. `/api/stocks/events` sends it as the User-Agent on its SEC
+EDGAR requests (earnings dates for the VWAP Earnings anchor) and defaults to `ProCharting/1.0`.
+Set it to `<App name> <contact email>` in production: `www.sec.gov` refuses requests without a
+contact, while `data.sec.gov` and `efts.sec.gov` accept the default. On the VM it goes in
+`/etc/procharts/app.env`, which the deploy passes to the app container whole.
+
 ### Redis Cache
 
 Docker Compose starts a private Redis cache automatically. It shares cached

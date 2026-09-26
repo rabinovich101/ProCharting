@@ -13,7 +13,10 @@ import type { ActiveIndicator, IndicatorSettings } from '../../../lib/indicators
  * with their own `lookbackBars` option (default 750), not an indicator setting, so they are
  * outside this bound. `24h-volume` derives its window from the interval but degrades
  * gracefully via `rollingSumValues(..., min(window, candles.length))` rather than emitting
- * nulls, so it needs nothing here.
+ * nulls, so it needs nothing here. Anchored VWAP declares no periods either: it has a value from
+ * the first loaded bar, and TradingView also opens the first period at the first bar it loaded.
+ * That period is partial (a Year anchor on 1h starts mid-year) and its values change as history
+ * paging prepends bars; a bounded warmup could not complete a Year or Decade period anyway.
  */
 
 /** The inputs `IndicatorSettings` measures in bars. Every other key is a colour, ratio or enum. */
