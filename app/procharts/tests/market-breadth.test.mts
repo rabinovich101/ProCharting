@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { after, test } from 'node:test';
 
@@ -108,6 +109,23 @@ test('the catalog spells every breadth family and average the way TradingView do
     ],
   );
   assert.equal(findMarketBreadthSymbol('DIFI')?.indexName, 'Dow Jones Industrial Average');
+
+  // A breadth ticker that is also a listed stock must be reached through its INDEX: symbol
+  // (see resolveWatchlistImportSymbols). A new family that adds a collision should fail here.
+  const listedStocks = new Set(
+    readFileSync(
+      new URL('../../../services/market-data/symbols/us-stocks.txt', import.meta.url),
+      'utf8',
+    )
+      .split('\n')
+      .filter((line) => line && !line.startsWith('#')),
+  );
+  assert.deepEqual(
+    MARKET_BREADTH_SYMBOLS.filter(({ ticker }) => listedStocks.has(ticker)).map(
+      ({ ticker }) => ticker,
+    ),
+    ['DCTH'],
+  );
   assert.equal(findMarketBreadthSymbol('s4fi')?.universeId, 'sp400');
   assert.equal(findMarketBreadthSymbol('S6FI')?.name, 'S&P 600 Stocks Above 50-Day Average');
   assert.deepEqual(

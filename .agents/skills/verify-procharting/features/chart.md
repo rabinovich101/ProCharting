@@ -23,9 +23,11 @@ must continue to describe the selected market as saved layouts and data arrive.
   place of the price series, borrow an hourly source series when the pane is coarser than
   `1h`, and degrade to candles above `1D` without losing the selection.
 - `chart-market-breadth`: `INDEX:S5FI` and its 53 siblings (S&P 500/400/600/100, Nasdaq 100 and
-  Dow share above a 5-200 day SMA) are listed under Indices in Symbol search below matching real
-  indices, chart from `/api/breadth` on 1D, 1W and 1M, and never reach a quote, ticker, stream or
-  asset-details request.
+  Dow share above a 5-200 day SMA) are listed under Indices in Symbol search below real indices
+  that match a query the same way (same match tier; a ticker prefix such as `ND` still lists the
+  breadth rows first), chart from `/api/breadth` on 1D, 1W and 1M, and never reach a quote,
+  ticker, stream or asset-details request. Family-wide queries (`breadth`, `stocks`) hit the
+  50-row search cap and list 50 of 54.
 
 ## How to get to it (user POV)
 
@@ -104,8 +106,10 @@ two orders of magnitude below a painted series, never an exact zero.
   `symbol=S5FI&interval=1d`, the URL `symbol=INDEX:S5FI`, the legend `S5FI 1D OHLC legend pane 1`,
   a nonzero `data-loaded-candles`, and no other request whose query names a breadth ticker
   (Symbol search's own lookups excepted). On the Indices tab `NASDAQ` must list `^NDX` and `^IXIC`
-  before `NDFI`; `dow jones` must list `^DJI` first and reach `DUFI … Dow Util Stocks Above
-  50-Day Average`, which charts with the legend `DUFI 1D OHLC legend pane 1`.
+  before `NDFI`, and `Nasdaq 100` must list `^NDX` first; `dow jones` must list `^DJI` first and
+  reach `DUFI … Dow Util Stocks Above 50-Day Average`, which charts with the legend
+  `DUFI 1D OHLC legend pane 1`. A watchlist upload resolves a bare `DCTH` to the stock, never the
+  breadth row (`tests/watchlist-symbols.test.mts`).
 - **Timeframes:** signed in, `/?symbol=INDEX:S4FI` then `#timeframe-menu [data-menu-value="1w"]`
   requests `interval=1w`; `1h` shows the route's message in `.state-panel`:
   `S5FI is built from daily closes and charts on 1D, 1W and 1M only.`

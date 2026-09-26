@@ -183,8 +183,15 @@ test('S5FI and DUFI are found in Symbol search and charted from the breadth rout
   const nasdaqOrder = await page.getByRole('option').allTextContents();
   const nasdaqPosition = (ticker: string) => nasdaqOrder.findIndex((text) => text.includes(ticker));
   expect(nasdaqPosition('IXIC')).toBeGreaterThanOrEqual(0);
+  expect(nasdaqPosition('NDX')).toBeGreaterThanOrEqual(0);
   expect(nasdaqPosition('IXIC')).toBeLessThan(nasdaqPosition('NDFI'));
   expect(nasdaqPosition('NDX')).toBeLessThan(nasdaqPosition('NDFI'));
+
+  // Yahoo names the index "NASDAQ-100" and TradingView names the breadth family "Nasdaq 100";
+  // either spelling puts the index first, so Enter charts ^NDX rather than NDFD.
+  await page.getByLabel('Search symbols').fill('Nasdaq 100');
+  await expect(page.getByRole('option').first()).toContainText('NDX');
+  await expect(page.getByRole('option', { name: /NDFD/ })).toBeVisible();
 
   // TradingView abbreviates the Dow labels; the full index name still finds them.
   await page.getByLabel('Search symbols').fill('dow jones');

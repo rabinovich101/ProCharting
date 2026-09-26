@@ -245,4 +245,39 @@ const symbolsOf = (options: readonly SymbolSearchOption[], query: string, limit?
   );
 }
 
+// --- Names match with or without a hyphen; tickers keep theirs -----------------------------------
+{
+  const index = (ticker: string, name: string, popularity?: number): SymbolSearchOption => ({
+    symbol: `INDEX:${ticker}`,
+    base: ticker,
+    quote: '',
+    name,
+    exchange: 'INDEX',
+    tags: ['index'],
+    categories: ['indices'],
+    color: '#fff',
+    ...(popularity === undefined ? {} : { popularity }),
+  });
+  const catalog = [
+    index('NDFD', 'Nasdaq 100 Stocks Above 5-Day Average', -1),
+    index('^NDX', 'NASDAQ-100'),
+    stock('BRK-B', 'Berkshire Hathaway Inc.', 12),
+  ];
+  // Either spelling ranks the real index above the popularity -1 breadth row.
+  assert.deepEqual(symbolsOf(catalog, 'nasdaq 100'), ['^NDX', 'NDFD']);
+  assert.deepEqual(symbolsOf(catalog, 'Nasdaq-100'), ['^NDX', 'NDFD']);
+  assert.equal(
+    scoreSymbolOption(catalog[1]!, 'all', parseSymbolSearchQuery('nasdaq 100'), getPublicTicker),
+    SYMBOL_MATCH_TIER.exactName,
+  );
+  assert.equal(
+    scoreSymbolOption(catalog[2]!, 'all', parseSymbolSearchQuery('brk-b'), getPublicTicker),
+    SYMBOL_MATCH_TIER.exactTicker,
+  );
+  assert.equal(
+    scoreSymbolOption(catalog[2]!, 'all', parseSymbolSearchQuery('brk b'), getPublicTicker),
+    null,
+  );
+}
+
 console.log('Symbol search ranking passed');

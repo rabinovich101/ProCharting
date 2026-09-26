@@ -56,9 +56,10 @@ the same threshold.
 | Constituents | Today's list, applied to all history (survivorship bias). |
 | High and low | The share of constituents whose session high (low) cleared their average. That bounds the intraday reading; TradingView's bar holds the actual intraday extremes of the live reading. |
 | Timeframes | 1D, 1W, 1M only. Other timeframes show "… is built from daily closes and charts on 1D, 1W and 1M only." |
-| Newest session | Shown only once 95% of the constituents counted over the previous 20 sessions have stored it. Below 20 names that is every name: Dow Utilities (15) waits for all 15 tails, because one missing name moves the reading 6.7 points; Dow Transports (20) and Industrials (30) tolerate one. A historical day missing a member's row is left out of the daily series. There is no live stream; a chart refetches on reload and the route caches the latest window for 60 seconds. |
+| Newest session | Shown only once 95% of the constituents counted over the previous 20 sessions have stored it. Below 20 names that is every name: Dow Utilities (15) waits for all 15 tails, because one missing name moves the reading 6.7 points; Dow Transports (20) and Industrials (30) tolerate one. For Dow Utilities a historical day missing one member's row is also left out of the daily series; larger indexes keep it with one fewer name counted. There is no live stream; a chart refetches on reload and the route caches the latest window for 60 seconds. |
 | Unverified lists | The symbolsets marked **unverified** above were not requested from the sandbox. If one is wrong, that family's charts show "… constituents are unavailable right now." |
 | Quote | No last price or change in the watchlist or the details panel; those rows show dashes. |
+| `DCTH` | Also a listed stock (Delcath Systems). A bare `DCTH` in an uploaded watchlist resolves to the stock; breadth needs `INDEX:DCTH`. In Symbol search the stock lists first once the directory answers, but Enter pressed before that (120 ms debounce plus the lookup) charts `INDEX:DCTH`, the same way a local crypto match wins before the directory today. |
 | Other entry points | MCP `get_candles`, bar-replay sub-bar reads and ratio expressions (`INDEX:S5FI/INDEX:S4FI`) do not accept breadth symbols. |
 
 Measured read cost on a local PostgreSQL with 600 constituents × 2,800 daily rows, data in memory:
@@ -137,7 +138,9 @@ In order:
    `INDEX:S1FI`, `INDEX:DIFI`, `INDEX:DTFI`, `INDEX:DUFI` and `INDEX:DCFI` and compare the
    `X-Breadth-Constituents` header with the member count. For the Dow averages the scanner already
    stores membership: `select count(*) from public.scanner_fundamentals where 'DJ:DJU' = any(index_ids)`
-   should give 15 (30 for `DJ:DJI`, 20 for `DJ:DJT`, 65 for `DJ:DJA`).
+   should give 15 (30 for `DJ:DJI`, 20 for `DJ:DJT`, 65 for `DJ:DJA`). The fundamentals refresh
+   never deletes a symbol the provider stops returning, so add
+   `and fetched_at > now() - interval '1 day'` to leave out former members that were delisted.
 2. Show the last value and change for breadth symbols in the watchlist and the details panel,
    computed from the pane's last two bars.
 3. Refetch `/api/breadth` on a timer while a breadth pane is open during market hours.

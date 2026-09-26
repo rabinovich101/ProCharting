@@ -12,7 +12,10 @@ symbols are listed in [chartsgap.md](chartsgap.md).
 - **Catalog.** `lib/market-breadth.ts` holds the 54 symbols, their TradingView names (Barchart's
   abbreviated Dow labels included), each index's full name and the `INDEX:` parsing. Search rows
   carry popularity −1 and the full name as a tag, so a real index outranks a breadth row that
-  matches a query the same way and "Dow Jones" still reaches "Dow Indu". The chart venue `breadth` shares the `INDEX:` prefix with Yahoo indices;
+  matches a query the same way and "Dow Jones" still reaches "Dow Indu". Name matching folds `-`
+  into a space (`symbol-search-ranking.ts`), so "Nasdaq 100" finds Yahoo's "NASDAQ-100" before the
+  ND rows. `DCTH` is also a listed stock, so a watchlist upload never resolves a bare ticker to a
+  breadth row (`resolveWatchlistImportSymbols`); breadth needs its `INDEX:` symbol there. The chart venue `breadth` shares the `INDEX:` prefix with Yahoo indices;
   `getSymbolVenue` checks the breadth tickers first, so `INDEX:^MID` stays an index.
 - **Chart.** `breadth` is a derived venue, like a ratio expression (`isDerivedVenue`): no quote
   poll, ticker socket, SSE stream or asset-details request, and its HTTP response is the whole

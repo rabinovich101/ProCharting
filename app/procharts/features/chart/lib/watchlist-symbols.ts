@@ -1,5 +1,6 @@
 import type { SymbolSearchCategory, SymbolSearchOption } from '@/features/chart/types/market';
 import type { WatchlistList, WatchlistSection } from '@/features/chart/types/watchlist';
+import { isMarketBreadthChartSymbol } from '../../../lib/market-breadth.ts';
 
 /**
  * Watchlist membership — adding and removing one symbol, kept pure and out of
@@ -227,4 +228,31 @@ export const sanitizeWatchlistSymbolMeta = (value: unknown): SymbolSearchOption[
   }
 
   return options;
+};
+
+/**
+ * Resolves the tokens of an uploaded list against the symbol catalog, in file order and once
+ * each; unmatched tokens are dropped. A token matches a row's full symbol (`STOCK:AAPL`,
+ * `INDEX:S5FI`) or its bare ticker, except that breadth rows need their full symbol: `DCTH` is
+ * Delcath Systems as well as the Dow Composite 200-day breadth code, and TradingView exports
+ * breadth as `INDEX:DCTH`, so a bare ticker means the listed instrument.
+ */
+export const resolveWatchlistImportSymbols = (
+  tokens: readonly string[],
+  catalog: readonly SymbolSearchOption[],
+): string[] => {
+  const symbols: string[] = [];
+  const seen = new Set<string>();
+  for (const token of tokens) {
+    const match = catalog.find(
+      (option) =>
+        option.symbol === token ||
+        (option.base === token && !isMarketBreadthChartSymbol(option.symbol)),
+    );
+    if (match && !seen.has(match.symbol)) {
+      seen.add(match.symbol);
+      symbols.push(match.symbol);
+    }
+  }
+  return symbols;
 };

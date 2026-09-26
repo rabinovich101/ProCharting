@@ -195,6 +195,7 @@ import {
   moveWatchlistSymbol,
   reorderWatchlistSection,
   removeWatchlistSymbol,
+  resolveWatchlistImportSymbols,
   sanitizeWatchlistSymbolMeta,
   upsertWatchlistSymbolMeta,
   watchlistSymbolSet,
@@ -3930,15 +3931,7 @@ function ChartWorkspaceContent() {
         .map((token) => token.trim().toUpperCase())
         .filter(Boolean);
       const catalog = symbolSearchOptions.length > 0 ? symbolSearchOptions : SYMBOL_SEARCH_OPTIONS;
-      const seen = new Set<string>();
-      const symbols: string[] = [];
-      for (const token of tokens) {
-        const match = catalog.find((option) => option.symbol === token || option.base === token);
-        if (match && !seen.has(match.symbol)) {
-          seen.add(match.symbol);
-          symbols.push(match.symbol);
-        }
-      }
+      const symbols = resolveWatchlistImportSymbols(tokens, catalog);
       const now = Date.now();
       const created: WatchlistList = {
         id: `list-${now}`,
