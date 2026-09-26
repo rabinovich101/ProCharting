@@ -172,6 +172,24 @@ jobs:
     if: needs.changes.outputs.market_data == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 20
+    # The breadth store tests apply the real migrations and run the worker against Postgres.
+    # Host port 5433 keeps clear of the data-quality job's service on a shared runner.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: market-data-ci
+          POSTGRES_DB: breadth_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      BREADTH_TEST_DATABASE_URL: postgresql://postgres:market-data-ci@127.0.0.1:5433/breadth_test
+      BREADTH_STORE_TEST_DATABASE_URL: postgresql://postgres:market-data-ci@127.0.0.1:5433/breadth_store_test
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -186,6 +204,9 @@ jobs:
     - name: Install market-data dependencies
       working-directory: services/market-data
       run: npm ci
+
+    - name: Create the breadth store test database
+      run: docker exec ${{ job.services.postgres.id }} createdb -U postgres breadth_store_test
 
     - name: Test and build market-data
       working-directory: services/market-data

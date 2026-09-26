@@ -1,3 +1,4 @@
+import type { MarketBreadthUniverseId } from '@/lib/market-breadth';
 import { YAHOO_SEED_ASSET_CLASS } from '@/lib/marketCatalog';
 
 // Client for the self-hosted market-data lake (services/market-data).
@@ -333,8 +334,10 @@ export const fetchLakeCandleBatchResult = async (
 };
 
 export interface LakeBreadthRequest {
-  /** Lake (Yahoo-form) constituent tickers. */
-  symbols: string[];
+  /** Keys the lake's stored breadth; `symbols`, when sent, also updates that universe's list. */
+  universe: MarketBreadthUniverseId;
+  /** Lake (Yahoo-form) constituent tickers; left out when the screen is unavailable. */
+  symbols?: string[];
   period: number;
   interval: string;
   limit: number;
@@ -395,9 +398,11 @@ export const fetchLakeBreadth = async (
 
   try {
     const timeoutSignal = AbortSignal.timeout(request.timeoutMs ?? LAKE_TIMEOUT_MS);
-    const response = await fetch(`${MARKET_DATA_URL}/breadth`, {
+    const universe = encodeURIComponent(request.universe);
+    const response = await fetch(`${MARKET_DATA_URL}/breadth?universe=${universe}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
+      // JSON.stringify drops an undefined `symbols`, so the lake reads its stored list.
       body: JSON.stringify({
         symbols: request.symbols,
         period: request.period,

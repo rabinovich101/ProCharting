@@ -45,16 +45,18 @@ interface RecordedRequest {
 
 const requests: RecordedRequest[] = [];
 let constituentRows: unknown[] = [];
+const scanPayload = (rows: unknown[], totalCount = rows.length) =>
+  Response.json({ totalCount, data: rows });
+const answerEveryScan = () => scanPayload(constituentRows);
+let scannerResponse: (body: Record<string, unknown>) => Response = answerEveryScan;
 let lakeResponse: () => Response = () => new Response('{}', { status: 503 });
 
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
   const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
   requests.push({ url, body });
-  if (url === 'https://scanner.tradingview.com/america/scan') {
-    return Response.json({ totalCount: constituentRows.length, data: constituentRows });
-  }
-  assert.equal(url, 'https://lake.example.test/breadth');
+  if (url === 'https://scanner.tradingview.com/america/scan') return scannerResponse(body);
+  assert.match(url, /^https:\/\/lake\.example\.test\/breadth\?universe=[a-z0-9-]+$/);
   return lakeResponse();
 }) as typeof fetch;
 
@@ -79,13 +81,19 @@ const { isCandleResponseConfirmed } = await import(
   '../features/chart/lib/candle-response-authority.ts'
 );
 const { parseLakeBreadthPayload } = await import('../lib/market-data.ts');
+const { screenUniverse } = await import('../lib/backtesterScreen.ts');
 const { GET } = await import('../app/api/breadth/route.ts');
 
 const row = (symbol: string) => ({ s: `NYSE:${symbol}`, d: [symbol, symbol, 1e10, 'NYSE'] });
+const symbolsetOf = (body: Record<string, unknown>) =>
+  (body.symbols as { symbolset: string[] } | undefined)?.symbolset[0];
+const scanRequests = () =>
+  requests.filter(({ url }) => url === 'https://scanner.tradingview.com/america/scan');
+const lakeRequests = () => requests.filter(({ url }) => url.startsWith('https://lake.'));
 
 test('the catalog spells every breadth family and average the way TradingView does', () => {
-  assert.equal(MARKET_BREADTH_SYMBOLS.length, 54);
-  assert.equal(new Set(MARKET_BREADTH_SYMBOLS.map(({ ticker }) => ticker)).size, 54);
+  assert.equal(MARKET_BREADTH_SYMBOLS.length, 78);
+  assert.equal(new Set(MARKET_BREADTH_SYMBOLS.map(({ ticker }) => ticker)).size, 78);
   assert.deepEqual(findMarketBreadthSymbol('S5FI'), {
     ticker: 'S5FI',
     universeId: 'sp500',
@@ -109,6 +117,20 @@ test('the catalog spells every breadth family and average the way TradingView do
     ],
   );
   assert.equal(findMarketBreadthSymbol('DIFI')?.indexName, 'Dow Jones Industrial Average');
+  // MM names no index, as TradingView's INDEX:MMTH does.
+  assert.deepEqual(
+    ['R1FI', 'R2TW', 'R3OH', 'MMTH', 'MMFD'].map((ticker) => {
+      const breadth = findMarketBreadthSymbol(ticker);
+      return [breadth?.universeId, breadth?.period, breadth?.name, breadth?.indexName];
+    }),
+    [
+      ['russell1000', 50, 'Russell 1000 Stocks Above 50-Day Average', 'Russell 1000'],
+      ['russell2000', 20, 'Russell 2000 Stocks Above 20-Day Average', 'Russell 2000'],
+      ['russell3000', 100, 'Russell 3000 Stocks Above 100-Day Average', 'Russell 3000'],
+      ['us-stocks', 200, 'Percent of Stocks Above 200-Day Average', 'All US stocks'],
+      ['us-stocks', 5, 'Percent of Stocks Above 5-Day Average', 'All US stocks'],
+    ],
+  );
 
   // A breadth ticker that is also a listed stock must be reached through its INDEX: symbol
   // (see resolveWatchlistImportSymbols). A new family that adds a collision should fail here.
@@ -134,8 +156,7 @@ test('the catalog spells every breadth family and average the way TradingView do
     ),
     [5, 20, 50, 100, 150, 200],
   );
-  assert.equal(findMarketBreadthSymbol('MMFI'), undefined);
-  assert.equal(findMarketBreadthSymbol('R2FI'), undefined);
+  assert.equal(findMarketBreadthSymbol('R4FI'), undefined);
   assert.equal(isMarketBreadthChartSymbol('INDEX:S6TH'), true);
   assert.equal(isMarketBreadthChartSymbol('S6TH'), false);
   assert.equal(isMarketBreadthChartSymbol('INDEX:^MID'), false);
@@ -214,11 +235,14 @@ test('the route sends TradingView constituents in lake form and serves the candl
   );
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), [[1_767_623_400_000, 50, 100, 0, 50, 0]]);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
   assert.equal(response.headers.get('x-breadth-constituents'), '2');
   assert.equal(response.headers.get('x-breadth-counted'), '2');
 
   const [screen, lake] = requests;
   assert.deepEqual(screen?.body.symbols, { symbolset: ['SYML:SP;MID'] });
+  assert.deepEqual(screen?.body.range, [0, 8_000]);
+  assert.equal(lake?.url, 'https://lake.example.test/breadth?universe=sp400');
   assert.deepEqual(lake?.body, {
     symbols: ['BRK-B', 'AAPL'],
     period: 50,
@@ -229,7 +253,9 @@ test('the route sends TradingView constituents in lake form and serves the candl
 });
 
 test('the route answers 503 when constituents or the lake are unavailable', async () => {
+  requests.length = 0;
   constituentRows = [];
+  lakeResponse = () => new Response('{}', { status: 503 });
   const noConstituents = await GET(
     new Request('https://app.test/api/breadth?symbol=S6FI&interval=1d'),
   );
@@ -237,14 +263,39 @@ test('the route answers 503 when constituents or the lake are unavailable', asyn
   assert.deepEqual(await noConstituents.json(), {
     error: { code: 'UNAVAILABLE', message: 'S6FI constituents are unavailable right now.' },
   });
+  // The lake was still asked, for the list it stored.
+  assert.equal(lakeRequests()[0]?.url, 'https://lake.example.test/breadth?universe=sp600');
+  assert.equal('symbols' in (lakeRequests()[0]?.body ?? {}), false);
 
   requests.length = 0;
   constituentRows = [row('MSFT')];
   lakeResponse = () => new Response('{}', { status: 502 });
   const lakeDown = await GET(new Request('https://app.test/api/breadth?symbol=S5TH&interval=1d'));
   assert.equal(lakeDown.status, 503);
+  assert.deepEqual(await lakeDown.json(), {
+    error: { code: 'UNAVAILABLE', message: 'Market breadth data is temporarily unavailable.' },
+  });
   assert.deepEqual(requests[0]?.body.symbols, { symbolset: ['SYML:SP;SPX'] });
   assert.equal(requests[1]?.body.period, 200);
+});
+
+test('without a screen the route charts the list the lake stored for the universe', async () => {
+  requests.length = 0;
+  scannerResponse = () => new Response('{}', { status: 502 });
+  lakeResponse = () =>
+    Response.json({ candles: [[1_767_623_400_000, 20, 60, 10, 40, 0]], requested: 5, counted: 4 });
+
+  const response = await GET(new Request('https://app.test/api/breadth?symbol=S6FD&interval=1d'));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), [[1_767_623_400_000, 20, 60, 10, 40, 0]]);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.equal(response.headers.get('x-breadth-constituents'), '5');
+  assert.equal(response.headers.get('x-breadth-counted'), '4');
+  const [lake] = lakeRequests();
+  assert.equal(lake?.url, 'https://lake.example.test/breadth?universe=sp600');
+  assert.equal('symbols' in (lake?.body ?? {}), false);
+  assert.equal(lake?.body.period, 5);
+  scannerResponse = answerEveryScan;
 });
 
 test('each new family screens its own TradingView constituent list', async () => {
@@ -266,4 +317,125 @@ test('each new family screens its own TradingView constituent list', async () =>
     assert.deepEqual(requests[0]?.body.symbols, { symbolset: [symbolset] }, ticker);
     assert.equal(requests[1]?.body.period, period, ticker);
   }
+});
+
+test('a breadth screen fails on a list TradingView cut short or left empty', async () => {
+  // Russell 3000 is two lists; an empty Russell 2000 half must not chart the Russell 1000 alone.
+  requests.length = 0;
+  scannerResponse = (body) =>
+    scanPayload(symbolsetOf(body) === 'SYML:TVC;RUI' ? [row('AAPL'), row('MSFT')] : []);
+  lakeResponse = () => new Response('{}', { status: 503 });
+  const emptyHalf = await GET(new Request('https://app.test/api/breadth?symbol=R3FI'));
+  assert.equal(emptyHalf.status, 503);
+  assert.deepEqual(await emptyHalf.json(), {
+    error: { code: 'UNAVAILABLE', message: 'R3FI constituents are unavailable right now.' },
+  });
+  assert.deepEqual(
+    scanRequests().map(({ body }) => symbolsetOf(body)),
+    ['SYML:TVC;RUI', 'SYML:TVC;RUT'],
+  );
+  assert.equal(lakeRequests()[0]?.url, 'https://lake.example.test/breadth?universe=russell3000');
+  assert.equal('symbols' in (lakeRequests()[0]?.body ?? {}), false);
+
+  // More matches than rows returned means the list is incomplete.
+  requests.length = 0;
+  scannerResponse = () => scanPayload([row('AAPL'), row('MSFT')], 5_000);
+  lakeResponse = () => Response.json({ candles: [], requested: 4_800, counted: null });
+  const cutShort = await GET(new Request('https://app.test/api/breadth?symbol=MMFI'));
+  assert.equal(cutShort.status, 200);
+  assert.equal(cutShort.headers.get('x-breadth-constituents'), '4800');
+  assert.equal(lakeRequests()[0]?.url, 'https://lake.example.test/breadth?universe=us-stocks');
+  assert.equal('symbols' in (lakeRequests()[0]?.body ?? {}), false);
+  scannerResponse = answerEveryScan;
+});
+
+test('the Russell and all-stocks families screen their own lists', async () => {
+  const scanRows: Record<string, unknown[]> = {
+    'SYML:TVC;RUI': [row('AAPL'), row('BRK.B')],
+    'SYML:TVC;RUT': [row('SMCI'), row('BRK.B')],
+  };
+  scannerResponse = (body) => scanPayload(scanRows[symbolsetOf(body) ?? 'america'] ?? []);
+  lakeResponse = () => Response.json({ candles: [], requested: 1, counted: null });
+
+  const expected: Array<[string, string[], string, string[]]> = [
+    ['R1FI', ['SYML:TVC;RUI'], 'russell1000', ['AAPL', 'BRK-B']],
+    ['R2FI', ['SYML:TVC;RUT'], 'russell2000', ['SMCI', 'BRK-B']],
+    // The union of both lists, each name once.
+    ['R3FI', ['SYML:TVC;RUI', 'SYML:TVC;RUT'], 'russell3000', ['AAPL', 'BRK-B', 'SMCI']],
+  ];
+  for (const [ticker, symbolsets, universe, symbols] of expected) {
+    requests.length = 0;
+    const response = await GET(new Request(`https://app.test/api/breadth?symbol=${ticker}`));
+    assert.equal(response.status, 200, ticker);
+    assert.deepEqual(
+      scanRequests().map(({ body }) => [body.symbols, body.filter, body.range]),
+      symbolsets.map((symbolset) => [{ symbolset: [symbolset] }, [], [0, 8_000]]),
+      ticker,
+    );
+    assert.equal(lakeRequests()[0]?.url, `https://lake.example.test/breadth?universe=${universe}`);
+    assert.deepEqual(lakeRequests()[0]?.body.symbols, symbols, ticker);
+  }
+
+  requests.length = 0;
+  scanRows.america = [row('AAPL'), row('KO')];
+  const allStocks = await GET(new Request('https://app.test/api/breadth?symbol=MMTH'));
+  assert.equal(allStocks.status, 200);
+  const [screen, ...otherScreens] = scanRequests();
+  assert.equal(otherScreens.length, 0);
+  assert.deepEqual(screen?.body, {
+    markets: ['america'],
+    filter: [
+      { left: 'type', operation: 'equal', right: 'stock' },
+      { left: 'typespecs', operation: 'has', right: ['common'] },
+      { left: 'exchange', operation: 'in_range', right: ['NYSE', 'NASDAQ', 'AMEX'] },
+      { left: 'is_primary', operation: 'equal', right: true },
+      { left: 'close', operation: 'greater', right: 2 },
+    ],
+    options: { lang: 'en' },
+    columns: ['name', 'description', 'market_cap_basic', 'exchange'],
+    sort: { sortBy: 'market_cap_basic', sortOrder: 'desc' },
+    range: [0, 8_000],
+  });
+  assert.equal(lakeRequests()[0]?.url, 'https://lake.example.test/breadth?universe=us-stocks');
+  assert.deepEqual(lakeRequests()[0]?.body.symbols, ['AAPL', 'KO']);
+  scannerResponse = answerEveryScan;
+});
+
+test('the backtester keeps its own lists, body and 4,000-row page', async () => {
+  requests.length = 0;
+  // A page TradingView cut short is served as before: the backtester runs on what it gets.
+  scannerResponse = () => scanPayload([row('AAPL')], 2_600);
+  const russell3000 = await screenUniverse({ index: 'russell3000', cap: null });
+  assert.deepEqual(
+    russell3000.map(({ symbol }) => symbol),
+    ['AAPL'],
+  );
+  const nasdaq = await screenUniverse({ index: 'nasdaq', cap: { operator: 'gt', value: 1e9 } });
+  assert.equal(nasdaq.length, 1);
+  assert.deepEqual(
+    scanRequests().map(({ body }) => body),
+    [
+      {
+        symbols: { symbolset: ['SYML:TVC;RUA'] },
+        filter: [],
+        options: { lang: 'en' },
+        columns: ['name', 'description', 'market_cap_basic', 'exchange'],
+        sort: { sortBy: 'market_cap_basic', sortOrder: 'desc' },
+        range: [0, 4_000],
+      },
+      {
+        markets: ['america'],
+        filter: [
+          { left: 'type', operation: 'equal', right: 'stock' },
+          { left: 'exchange', operation: 'equal', right: 'NASDAQ' },
+          { left: 'market_cap_basic', operation: 'greater', right: 1e9 },
+        ],
+        options: { lang: 'en' },
+        columns: ['name', 'description', 'market_cap_basic', 'exchange'],
+        sort: { sortBy: 'market_cap_basic', sortOrder: 'desc' },
+        range: [0, 4_000],
+      },
+    ],
+  );
+  scannerResponse = answerEveryScan;
 });

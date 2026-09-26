@@ -18,7 +18,8 @@
     "repair-period": "node --experimental-strip-types src/repair-period-candles.ts",
     "repair-daily": "node --experimental-strip-types src/repair-daily-candles.ts",
     "repair-adjustments": "node --experimental-strip-types src/repair-candle-adjustments.ts",
-    "repair-terminal-quotes": "node --experimental-strip-types src/repair-terminal-quotes.ts"
+    "repair-terminal-quotes": "node --experimental-strip-types src/repair-terminal-quotes.ts",
+    "verify-breadth": "node --experimental-strip-types src/verify-breadth.ts"
   },
   "dependencies": {
     "dejavu-fonts-ttf": "^2.37.3",

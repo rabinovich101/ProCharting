@@ -98,7 +98,10 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
               target.ordinal, result.status, trade.trade_ordinal, trade.trade,
               fetch_window.claim_token, fetch_window.claim_bucket_start,
               fetch_window.claim_expires_at, candle.source_provider,
-              candle_revision.revision, candle_revision.updated_at
+              candle_revision.revision, candle_revision.updated_at,
+              series_revision.changed_from, breadth_universe.pending_hash,
+              breadth_universe.history_changes_built, breadth_session.above_close,
+              breadth_lease.locked_until
          from public.strategy_backtest_runs as run
          cross join public.strategy_backtest_targets as target
          cross join public.strategy_backtest_results as result
@@ -107,6 +110,10 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
          cross join public.market_candle_revisions as candle_revision
          cross join public.market_fetch_windows as fetch_window
          cross join public.market_ingestion_state as ingestion
+         cross join public.market_series_revisions as series_revision
+         cross join public.market_breadth_universes as breadth_universe
+         cross join public.market_breadth_sessions as breadth_session
+         cross join public.market_breadth_leases as breadth_lease
         limit 0`,
     );
     const capabilities = await db.query(
@@ -220,7 +227,25 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
             )
             and tgenabled <> 'D'
             and not tgisinternal
-       ) as candle_revision_triggers_ready`,
+       ) as candle_revision_triggers_ready,
+       (
+         select count(*) = 3
+           from pg_catalog.pg_trigger
+          where tgrelid = 'public.market_candles'::regclass
+            and tgname in (
+              'market_series_revision_insert',
+              'market_series_revision_update',
+              'market_series_revision_delete'
+            )
+            and tgfoid = 'public.record_market_series_revision'::regproc
+            and tgenabled <> 'D'
+            and not tgisinternal
+       ) as series_revision_triggers_ready,
+       -- The breadth worker only learns of candle changes from the marks this body writes.
+       position(
+         'changed_from' in
+         pg_catalog.pg_get_functiondef('public.record_market_series_revision'::regproc)
+       ) > 0 as breadth_marks_ready`,
     );
     const capabilityRow = capabilities.rows[0] as
       | {
@@ -234,6 +259,8 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
           python_lowering_ready?: boolean;
           python_engine_ready?: boolean;
           candle_revision_triggers_ready?: boolean;
+          series_revision_triggers_ready?: boolean;
+          breadth_marks_ready?: boolean;
         }
       | undefined;
     return (
@@ -246,7 +273,9 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
       capabilityRow.python_scope_ready === true &&
       capabilityRow.python_lowering_ready === true &&
       capabilityRow.python_engine_ready === true &&
-      capabilityRow.candle_revision_triggers_ready === true
+      capabilityRow.candle_revision_triggers_ready === true &&
+      capabilityRow.series_revision_triggers_ready === true &&
+      capabilityRow.breadth_marks_ready === true
     );
   } catch {
     return false;

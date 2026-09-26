@@ -8,7 +8,10 @@
  * daily candles; see `services/market-data/src/breadth.ts`.
  */
 
-/** Index universes, keyed like the TradingView screen that lists their constituents. */
+/**
+ * Constituent universes, keyed like the TradingView screen that lists them. The market-data
+ * lake stores breadth under the same ids (`BREADTH_UNIVERSES` in its `breadth.ts`).
+ */
 export type MarketBreadthUniverseId =
   | 'sp500'
   | 'sp400'
@@ -18,7 +21,11 @@ export type MarketBreadthUniverseId =
   | 'djia'
   | 'djta'
   | 'djua'
-  | 'djca';
+  | 'djca'
+  | 'russell1000'
+  | 'russell2000'
+  | 'russell3000'
+  | 'us-stocks';
 
 export interface MarketBreadthSymbol {
   /** TradingView ticker, e.g. `S5FI`. */
@@ -32,9 +39,10 @@ export interface MarketBreadthSymbol {
   indexName: string;
 }
 
-// `label` is TradingView's own wording, abbreviations included; `indexName` lets search reach
-// the Dow rows by "Dow Jones" or "Industrial". New universes go last: the empty Indices tab
-// lists breadth rows in this order after the index seeds.
+// `label` is TradingView's own wording before "Stocks Above", abbreviations included. MM names
+// no index ("Percent of Stocks Above 50-Day Average"), so its label is "Percent of".
+// `indexName` lets search reach the Dow rows by "Dow Jones" or "Industrial". New universes go
+// last: the empty Indices tab lists breadth rows in this order after the index seeds.
 const MARKET_BREADTH_UNIVERSES = [
   { prefix: 'S5', universeId: 'sp500', label: 'S&P 500', indexName: 'S&P 500' },
   { prefix: 'S4', universeId: 'sp400', label: 'S&P 400', indexName: 'S&P MidCap 400' },
@@ -60,6 +68,10 @@ const MARKET_BREADTH_UNIVERSES = [
     label: 'Dow Comp',
     indexName: 'Dow Jones Composite Average',
   },
+  { prefix: 'R1', universeId: 'russell1000', label: 'Russell 1000', indexName: 'Russell 1000' },
+  { prefix: 'R2', universeId: 'russell2000', label: 'Russell 2000', indexName: 'Russell 2000' },
+  { prefix: 'R3', universeId: 'russell3000', label: 'Russell 3000', indexName: 'Russell 3000' },
+  { prefix: 'MM', universeId: 'us-stocks', label: 'Percent of', indexName: 'All US stocks' },
 ] as const satisfies ReadonlyArray<{
   prefix: string;
   universeId: MarketBreadthUniverseId;

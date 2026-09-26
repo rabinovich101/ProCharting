@@ -26,11 +26,20 @@ import {
 import {
   BREADTH_MAX_BODY_BYTES,
   BREADTH_MAX_IN_FLIGHT,
+  BREADTH_MAX_SYMBOLS,
+  BREADTH_UNIVERSES,
+  BREADTH_UNIVERSE_MAX_BODY_BYTES,
   BreadthValidationError,
+  buildBreadthPayload,
+  isBreadthUniverseId,
   parseBreadthRequest,
   readBreadthPayload,
+  readBreadthStatus,
+  readStoredBreadth,
+  recordBreadthMembership,
   type BreadthPayload,
   type BreadthRequest,
+  type BreadthUniverseId,
 } from './breadth.ts';
 import { getLakeCandles } from './gapfill.ts';
 import { isInterval, type Interval } from './intervals.ts';
@@ -73,6 +82,7 @@ let candleBatchesInFlight = 0;
 const candleBatchReads = new WeakMap<Db, Map<string, Promise<unknown>>>();
 let breadthReadsInFlight = 0;
 const breadthReads = new WeakMap<Db, Map<string, Promise<BreadthPayload>>>();
+const universeBreadthReads = new WeakMap<Db, Map<string, Promise<UniverseBreadthOutcome>>>();
 const PROSCRIPT_SCREEN_MAX_IN_FLIGHT = 2;
 let proscriptScreensInFlight = 0;
 // The runner admits four concurrent compiles and answers 503 beyond that. Stay
@@ -430,20 +440,63 @@ const handleCandleBatch = async (
   }
 };
 
+/** What a universe request answers once its stored row has been read. */
+type UniverseBreadthOutcome =
+  | { kind: 'stored'; payload: BreadthPayload }
+  | { kind: 'unavailable' }
+  | { kind: 'preparing' }
+  | { kind: 'live' };
+
+/**
+ * Reads a universe's stored sessions and registers the list the request carries. Until the
+ * first build commits, a universe the live read can answer (at most `BREADTH_MAX_SYMBOLS` names
+ * and no history rule) falls through to it; any other waits for the worker.
+ */
+const readUniverseBreadth = async (
+  db: Db,
+  breadth: BreadthRequest,
+  universe: BreadthUniverseId,
+): Promise<UniverseBreadthOutcome> => {
+  const stored = await readStoredBreadth(db, universe, breadth);
+  if (breadth.symbols.length > 0) {
+    await recordBreadthMembership(db, universe, breadth.symbols, stored);
+  }
+  if (stored?.built) {
+    return {
+      kind: 'stored',
+      payload: buildBreadthPayload(stored.sessions, stored.memberCount, breadth),
+    };
+  }
+  if (breadth.symbols.length === 0) return { kind: 'unavailable' };
+  if (
+    BREADTH_UNIVERSES[universe].minPriorRows > 0 ||
+    breadth.symbols.length > BREADTH_MAX_SYMBOLS
+  ) {
+    return { kind: 'preparing' };
+  }
+  return { kind: 'live' };
+};
+
 const handleBreadth = async (
   db: Db,
+  url: URL,
   request: http.IncomingMessage,
   res: http.ServerResponse,
   signal: AbortSignal,
 ): Promise<void> => {
+  const universe = url.searchParams.get('universe');
+  if (universe !== null && !isBreadthUniverseId(universe)) {
+    return sendCandleBatchJson(res, 400, { error: `Unknown breadth universe "${universe}".` });
+  }
+  const maxBodyBytes = universe === null ? BREADTH_MAX_BODY_BYTES : BREADTH_UNIVERSE_MAX_BODY_BYTES;
   let breadth: BreadthRequest;
   try {
-    const raw = await readBody(request, BREADTH_MAX_BODY_BYTES);
-    breadth = parseBreadthRequest(JSON.parse(raw) as unknown);
+    const raw = await readBody(request, maxBodyBytes);
+    breadth = parseBreadthRequest(JSON.parse(raw) as unknown, universe);
   } catch (error) {
     if (error instanceof RequestBodyTooLargeError) {
       return sendCandleBatchJson(res, 413, {
-        error: `Breadth requests are limited to ${BREADTH_MAX_BODY_BYTES.toLocaleString('en-US')} bytes.`,
+        error: `Breadth requests are limited to ${maxBodyBytes.toLocaleString('en-US')} bytes.`,
       });
     }
     if (error instanceof BreadthValidationError) {
@@ -455,6 +508,38 @@ const handleBreadth = async (
   try {
     signal.throwIfAborted();
     const key = JSON.stringify(breadth);
+    if (universe !== null) {
+      // A stored read is one indexed range scan, so it shares identical reads but skips the
+      // in-flight limit that guards the live aggregation.
+      let universeReads = universeBreadthReads.get(db);
+      if (!universeReads) {
+        universeReads = new Map();
+        universeBreadthReads.set(db, universeReads);
+      }
+      let universeReading = universeReads.get(key);
+      if (!universeReading) {
+        universeReading = readUniverseBreadth(db, breadth, universe).finally(() => {
+          universeReads?.delete(key);
+        });
+        universeReads.set(key, universeReading);
+      }
+      const outcome = await universeReading;
+      signal.throwIfAborted();
+      if (outcome.kind === 'stored') return sendCandleBatchJson(res, 200, outcome.payload);
+      if (outcome.kind === 'unavailable') {
+        return sendCandleBatchJson(res, 503, {
+          error: 'Market breadth constituents are unavailable.',
+        });
+      }
+      if (outcome.kind === 'preparing') {
+        return sendJson(
+          res,
+          503,
+          { error: 'Market breadth for this universe is being prepared.' },
+          { 'cache-control': 'private, no-store', 'retry-after': '60' },
+        );
+      }
+    }
     let reads = breadthReads.get(db);
     if (!reads) {
       reads = new Map();
@@ -484,6 +569,15 @@ const handleBreadth = async (
     if (signal.aborted) return;
     console.error('[market-data] breadth read failed:', error);
     return sendCandleBatchJson(res, 502, { error: 'Failed to read market breadth.' });
+  }
+};
+
+const handleBreadthStatus = async (db: Db, res: http.ServerResponse): Promise<void> => {
+  try {
+    return sendCandleBatchJson(res, 200, await readBreadthStatus(db));
+  } catch (error) {
+    console.error('[market-data] breadth status read failed:', error);
+    return sendCandleBatchJson(res, 502, { error: 'Failed to read market breadth status.' });
   }
 };
 
@@ -998,7 +1092,10 @@ export const createServer = (db: Db, options: ServerOptions = {}): http.Server =
         );
       }
       if (url.pathname === '/breadth' && request.method === 'POST') {
-        return await handleBreadth(db, request, res, createDisconnectSignal(request, res));
+        return await handleBreadth(db, url, request, res, createDisconnectSignal(request, res));
+      }
+      if (url.pathname === '/breadth/status' && request.method === 'GET') {
+        return await handleBreadthStatus(db, res);
       }
       if (url.pathname === '/ingest' && request.method === 'POST') {
         return await handleIngest(db, request, res);

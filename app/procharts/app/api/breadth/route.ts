@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { apiErrorResponse } from '@/lib/api-error';
-import { screenUniverse } from '@/lib/backtesterScreen';
+import { screenBreadthConstituents } from '@/lib/backtesterScreen';
 import {
   MARKET_BREADTH_TIMEFRAMES,
   findMarketBreadthSymbol,
@@ -33,18 +33,20 @@ const readBreadth = async (
   limit: number,
   endTime: number,
 ): Promise<LakeBreadthResult | null> => {
-  const constituents = await screenUniverse({ index: breadth.universeId, cap: null }).catch(
-    () => [],
-  );
-  if (constituents.length === 0) throw new ConstituentsUnavailableError();
-  return fetchLakeBreadth({
-    symbols: constituents.map(({ symbol }) => symbol),
+  // Without a screen the lake still answers from the list it stored for the universe.
+  const constituents = await screenBreadthConstituents(breadth.universeId).catch(() => null);
+  const symbols = constituents?.length ? constituents.map(({ symbol }) => symbol) : undefined;
+  const result = await fetchLakeBreadth({
+    universe: breadth.universeId,
+    symbols,
     period: breadth.period,
     interval,
     limit,
     endTime,
     timeoutMs: BREADTH_LAKE_TIMEOUT_MS,
   });
+  if (!result && !symbols) throw new ConstituentsUnavailableError();
+  return result;
 };
 
 /** Concurrent charts of one series share a read, and the result is cached in Redis. */
