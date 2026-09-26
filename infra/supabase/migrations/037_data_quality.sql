@@ -12,8 +12,6 @@ create table if not exists public.market_series_revisions (
   updated_at timestamptz not null default clock_timestamp(),
   primary key (venue, symbol, interval)
 );
--- Earliest stocks/1d candle time changed since the market-breadth worker last took this series.
-alter table public.market_series_revisions add column if not exists changed_from bigint;
 
 create or replace function public.record_market_series_revision() returns trigger language plpgsql as $$
 begin
