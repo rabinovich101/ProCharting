@@ -12560,3 +12560,56 @@ Five screens' sort columns were read from their pages: Pink sheet sorts by marke
 expensive and Penny stocks by price, Best performing by 1Y performance, Most volatile by 1D
 volatility. Pink sheet and Penny stocks stay "not checked" because their filters could not be
 read.
+
+# 2026-09-26 — Scanner: make the fundamentals HOT-update test deterministic
+
+CI run 36232810911 (PR #508) failed `full refreshes reuse heap space and preserve symbol-specific
+freshness` with `2250/2500 updates reused heap pages`. #508 does not touch the code under test.
+
+- [x] Reproduce on `postgres:15-alpine` with the CI roles and databases.
+- [x] Find what blocks HOT: per round, count rows whose ctid block changed, and log
+      `pg_stat_activity` between rounds.
+- [x] Fix the test, keeping the 0.9 threshold.
+- [x] Prove the fixed test still fails for fillfactor 100 and for a secondary index.
+- [x] Run the whole scanner suite repeatedly with every CI database set.
+- [x] ARCHITECTURE.md: what frees the reserved space, and what blocks it.
+
+## Review
+
+**Root cause.** Each heap page holds 2 rows and room for one more generation. Round N is HOT only
+if the dead generation from round N-1 has been removed. The test relied on its own reads to prune
+it. A reader prunes only tuples older than its own snapshot's xmin, and that xmin is the oldest
+transaction open anywhere on the server, in any database. `price-extremes-postgres` holds its
+fixture transaction for its whole 3.5 s run (`begin` at line 33, `rollback` at line 251). In the
+CI log it finished at 09:38:42.76, so it started about 09:38:39.3, inside the round loop that
+ended at 09:38:39.56. An xid injected from another database before round 4 reproduces the exact
+CI number, 2250/2500: one blocked round moves 250 rows, one per page. Injected before round 2, the
+result is 1876/2500. A snapshot held in the same database gives the same numbers.
+
+The brief suspected an autovacuum ANALYZE in the same database. That can block pruning too, but
+the CI timeline points to the concurrent suite in another database. Waiting on `backend_xmin` in
+this database would not have caught it: the blocker has an xid and no xmin, in another database.
+
+**Fix.** `VACUUM (VERBOSE)` before each round. VACUUM's horizon counts only this database, and it
+ignores itself. The VERBOSE report's `N are dead but not yet removable` is checked: while it is
+non-zero (a snapshot in this database, e.g. an autovacuum worker passing through), wait 100 ms
+and retry, up to 20 times, then fail with that count. The HOT assertion, its 0.9 threshold and
+`n_tup_upd = 2500` are unchanged.
+
+**Controls, fixed test, PG 15.**
+- No injection: 2500/2500.
+- Other-database xid before round 2 or round 4: 2500/2500 (1876 and 2250 before the fix).
+- Same-database snapshot released after 450 ms: one reclaim waited 523 ms, then 2500/2500.
+- Same-database snapshot never released: fails with
+  `500 dead tuples stayed pinned by a snapshot in this database`.
+- fillfactor 100: `8/2500`. An index on `market_cap`: `0/2500`. Both still fail.
+- PG 16 and PG 17 with an other-database xid: 2500/2500, so the VERBOSE wording matches there.
+
+**Suite, PG 15, all seven CI database URLs.** The whole suite reproduces the CI failure, but only
+at some concurrencies. With the pre-fix test, `--test-concurrency` 2 and 3 passed 6/6, while 4 and
+6 failed 6/6 (`2250/2500` or `2000/2500`). With the fix, concurrency 4 and 6 passed 10/10.
+`npm test` (default concurrency, 13 here) and concurrency 2 passed 5/5 each. Every run: 372 pass,
+1 skipped (the volume-zone URL, which CI does not set either).
+
+A harness note: in zsh an unquoted `$files` holding a newline-separated file list is one
+argument, so the first "whole suite" attempts ran the fundamentals file alone. Use an array.
