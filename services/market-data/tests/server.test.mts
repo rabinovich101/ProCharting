@@ -1834,7 +1834,7 @@ test('a built universe answers from storage past the live limiter', async () => 
       requested: 4,
       counted: 4,
     });
-    assert.deepEqual(storedReads[0], ['sp500', 50, 1_790_000_000_000, 320]);
+    assert.deepEqual(storedReads[0], ['sp500', 50, 1_790_000_000_000, 320, 0.5]);
 
     // The same list in another order and case is not a change.
     const same = await post(

@@ -1,5 +1,24 @@
 # ProCharting Architecture
 
+## Migration replays read no candles (2026-09-26)
+
+`infra/supabase/scripts/supabase.sh` replays every pre-market-data migration whenever any of
+them changes (one fingerprint per phase). Deploy run 36252107689 was cancelled at its 30-minute
+limit inside 013's quarantine scan, a statement that takes 10-12 s on a quiet database. On a replay
+five migrations read all of `market_candles`. Each now skips work that is already done:
+
+| Migration | Replay behavior |
+|---|---|
+| 013 | The quarantine CTE runs only while one of the four integrity checks is missing or not validated. Its positivity test predates 026's venue-scoped rule, so every earlier replay moved valid negative commodity and zero bond prints (CL=F 2020-04-20, `^IRX`) into `market_candles_quarantine`. |
+| 018, 021 | The seeds walk the primary key once per series, as 037 does, instead of grouping every bar. Same rows. |
+| 023 | The dedupe runs only while 024's unique index is missing or invalid. |
+| 026 | A constraint is dropped and re-added only when its definition lacks the widened venues. Re-adding held ACCESS EXCLUSIVE through the whole-lake validation. |
+
+`infra/supabase/tests/market_candles_replay.test.sql` (run by
+`scripts/tests/supabase-migrations.test.sh`) replays the migrations over a seeded lake. It requires
+zero sequential scans of `market_candles`, unchanged rows, quarantine, constraint OIDs and seeds.
+A new migration that touches `market_candles` must keep that true.
+
 ## VWAP: TradingView parity and a configurable scanner filter (2026-09-26)
 
 The chart's VWAP now follows TradingView's built-in `STD;VWAP` (Pine v6, source saved as
@@ -255,48 +274,85 @@ viewport scrolls its body. The 715px cap is gone. Gallery:
 
 TradingView's breadth symbols chart as `INDEX:S5FI` and siblings: the share of an index's
 constituents above their own 5/20/50/100/150/200-day SMA (`FD`, `TW`, `FI`, `OH`, `OF`, `TH`) for
-the S&P 500, 400, 600 and 100, the Nasdaq 100 and the four Dow averages (`S5`, `S4`, `S6`, `S1`,
-`ND`, `DI`, `DT`, `DU`, `DC`). Yahoo does not carry these series, so they are
-computed from the daily candles the lake already stores. The remaining TradingView statistics
-symbols are listed in [chartsgap.md](chartsgap.md).
+the S&P 500, 400, 600 and 100, the Nasdaq 100, the four Dow averages, the Russell 1000, 2000 and
+3000, and all US stocks (`S5`, `S4`, `S6`, `S1`, `ND`, `DI`, `DT`, `DU`, `DC`, `R1`, `R2`, `R3`,
+`MM`), 78 symbols. Yahoo does not carry these series, so they are computed from the daily candles
+the lake already stores. The remaining TradingView statistics symbols are listed in
+[chartsgap.md](chartsgap.md).
 
-- **Catalog.** `lib/market-breadth.ts` holds the 54 symbols, their TradingView names (Barchart's
-  abbreviated Dow labels included), each index's full name and the `INDEX:` parsing. Search rows
-  carry popularity −1 and the full name as a tag, so a real index outranks a breadth row that
-  matches a query the same way and "Dow Jones" still reaches "Dow Indu". Name matching folds `-`
-  into a space (`symbol-search-ranking.ts`), so "Nasdaq 100" finds Yahoo's "NASDAQ-100" before the
-  ND rows. `DCTH` is also a listed stock, so a watchlist upload never resolves a bare ticker to a
-  breadth row (`resolveWatchlistImportSymbols`); breadth needs its `INDEX:` symbol there. The chart venue `breadth` shares the `INDEX:` prefix with Yahoo indices;
-  `getSymbolVenue` checks the breadth tickers first, so `INDEX:^MID` stays an index.
+- **Catalog.** `lib/market-breadth.ts` holds the symbols, their TradingView names (Barchart's
+  abbreviated Dow labels included; `MM` reads "Percent of Stocks Above N-Day Average"), each
+  index's full name and the `INDEX:` parsing. Its universe ids are the lake's
+  `BREADTH_UNIVERSES` keys. Search rows carry popularity −1 and the full name as a tag, so a real
+  index outranks a breadth row that matches a query the same way and "Dow Jones" still reaches
+  "Dow Indu". Name matching folds `-` into a space (`symbol-search-ranking.ts`), so "Nasdaq 100"
+  finds Yahoo's "NASDAQ-100" before the ND rows. `DCTH` is also a listed stock, so a watchlist
+  upload never resolves a bare ticker to a breadth row (`resolveWatchlistImportSymbols`); breadth
+  needs its `INDEX:` symbol there. The chart venue `breadth` shares the `INDEX:` prefix with Yahoo
+  indices; `getSymbolVenue` checks the breadth tickers first, so `INDEX:^MID` stays an index.
 - **Chart.** `breadth` is a derived venue, like a ratio expression (`isDerivedVenue`): no quote
   poll, ticker socket, SSE stream or asset-details request, and its HTTP response is the whole
   feed, so the opening load replaces the series suffix and marks the pane live once confirmed.
   Unlike expressions it pages history with `endTime`. Its request ceiling is the non-Yahoo 1,000
   bars. The watchlist details treat it as an index.
-- **Route.** `GET /api/breadth?symbol=S5FI&interval=1d|1w|1M&limit&endTime` takes today's
-  constituents from the TradingView symbolset screen in `lib/backtesterScreen.ts`
-  (`SYML:SP;SPX|MID|SP600|OEX`, `SYML:NASDAQ;NDX`, `SYML:DJ;DJI|DJT|DJU|DJA`; 10-minute cache with
-  stale fallback; the map's type requires a symbolset for every breadth universe, because a
-  missing one would screen the whole market), asks the lake, and caches
-  the answer in Redis for 60 seconds (latest window) or 10 minutes (an `endTime` page). Concurrent
+- **Constituents.** `screenBreadthConstituents` in `lib/backtesterScreen.ts`, separate from the
+  backtester's `screenUniverse`. Index universes are TradingView symbolset lists (`SYML:SP;SPX`,
+  `SYML:SP;MID|SP600|OEX`, `SYML:NASDAQ;NDX`, `SYML:DJ;DJI|DJT|DJU|DJA`, `SYML:TVC;RUI`,
+  `SYML:TVC;RUT`), each fetched on its own and unioned. `R3` is `RUI` plus `RUT`, the Russell 3000
+  by construction; the backtester keeps `SYML:TVC;RUA`. `MM` is one `america` filter scan: `type`
+  stock, `typespecs` common, exchange NYSE/NASDAQ/AMEX, `is_primary`, close above $2. A screen
+  fails when any symbolset is empty or TradingView's `totalCount` exceeds the rows returned (range
+  8,000), so a broken `RUI` cannot turn `R3` into `R2`. 10-minute cache with stale fallback.
+- **Route.** `GET /api/breadth?symbol=S5FI&interval=1d|1w|1M&limit&endTime` screens the
+  constituents and calls `POST /breadth?universe=<id>` on the lake with them; when the screen fails
+  it calls with the universe alone and the lake answers from the list it stored. It caches the
+  answer in Redis for 60 seconds (latest window) or 10 minutes (an `endTime` page), and concurrent
   identical reads share one lake call. Intraday timeframes answer 400; no constituents or no lake
   answer 503 with the reason, which the chart's state panel shows.
-- **Lake.** `POST /breadth` in `services/market-data/src/breadth.ts` reads each constituent's
-  latest daily rows through the primary key and, per session, counts the constituents with a full
-  N − 1 close history and how many opened, traded, bottomed and closed above the mean of those
-  closes. That mean is the same test as "above an SMA that includes the price". It is a difference
-  of float8 running sums: `avg() over (rows between …)` has no inverse transition for float8, so a
-  sliding frame re-adds every row and a 600-name 200-day read took 25 s instead of 4 s.
-- **Coverage.** A session is served only when at least half of today's constituents count there
-  and it covers 95% of the best-covered of the previous 20 sessions, so a forming session stored
-  for part of the index is withheld instead of drawn from a different sample. Below 20 members that
+- **Kernel.** `services/market-data/src/breadth.ts`. A price is above its N-day SMA exactly when
+  `price × (N − 1) > sum of the N − 1 prior closes`. Closes are summed as `numeric` running sums
+  and each window difference is cast to float8 once, so a count does not depend on how far back a
+  read starts; within 1e-9 of a tie the product is taken in `numeric` too, so a price equal to its
+  prior mean is never above it. One SQL shape serves two row sources: the live read (each
+  constituent's latest rows before `endTime`) and the range read the worker and the verify tool
+  use (every period, from a start time, with 199 prior rows per member). `MM` counts a member only
+  with at least 126 stored rows through the session (`minPriorRows` 125).
+- **Store.** Migration 040: `market_breadth_universes` (built list, pending list, change and
+  rebuild bookkeeping), `market_breadth_sessions` (per universe, period and session: counted and
+  above-open/high/low/close counts) and `market_breadth_leases`. Weekly and monthly bars are rolled
+  up at read time as before. A read of a built universe is one statement that joins the member
+  count to the newest sessions; the window starts at the sessions that clear the half-of-members
+  floor, so a key only some members have does not shift it.
+- **Worker.** `BreadthWorker` (`breadth-worker.ts`) runs in the market-data process where the
+  backtest worker runs (`BREADTH_WORKER_ENABLED` defaults to `BACKTEST_WORKER_ENABLED`). One
+  holder of the `breadth` lease; every write transaction renews it first and keeps the row locked
+  to commit. Each tick it takes the change marks (below) with `for update skip locked`, routes
+  them to the universes whose built or pending list holds the symbol, runs tail passes that
+  replace the stored range from the earliest change (at most 45 days back, 5 minutes apart per
+  universe), and at most one full build in 25-member chunks at 50% duty. A first build, a kernel
+  change or a list that has been stable for 15 minutes rebuilds at any hour (`MM`'s list only in
+  the 02:00-12:00 UTC window); a change older than 45 days or a build older than 7 days rebuilds
+  in that window, once per night. A list more than 10% shorter than the stored one is ignored. A
+  failed pass backs its universe off for 5 minutes. `GET /breadth/status` reports each universe;
+  `npm run verify-breadth` recomputes stored sessions and exits 1 on a mismatch.
+- **Change marks.** Migration 037's `record_market_series_revision()` also records
+  `market_series_revisions.changed_from`, the earliest changed `stocks`/`1d` time, in the candle
+  writer's own transaction. 037 adds the column after its trigger DDL, so a replay locks
+  `market_candles` before `market_series_revisions`, the order candle writers use.
+- **Lake route.** `POST /breadth?universe=<id>`: a built universe reads stored rows (no in-flight
+  limit); an unbuilt one of 3,000 names or fewer uses the live kernel (two reads in flight); `MM`
+  or a larger unbuilt list answers 503 with `retry-after: 60`. A request without `universe` is the
+  old live read, so an older app keeps working. The pushed list is stored when its hash differs.
+- **Coverage.** A session is served only when at least half of the constituents count there and
+  it covers 95% of the best-covered of the previous 20 sessions, so a forming session stored for
+  part of the index is withheld instead of drawn from a different sample. Below 20 members that
   means every member (Dow Utilities waits for all 15); 20 and 30 tolerate one. Weekly and monthly
   bars roll the daily readings up (first open, max high, min low, last close) keyed to their first
-  session; the oldest bucket, cut by the lookback, is dropped. Reads are bounded to ten years of
-  sessions per constituent, two concurrent reads per process, with in-flight dedupe.
+  session; the oldest bucket, cut by the read window, is dropped.
 - **Limits.** Today's constituents apply to all history. High and low bound the intraday reading
-  rather than record it. There is no live stream, quote row, MCP or ratio-expression support, and
-  the S&P 600, S&P 100 and Dow symbolsets were not verifiable from the build sandbox.
+  rather than record it. There is no live stream, quote row, MCP or ratio-expression support. The
+  S&P 600, S&P 100, Dow, `RUI` symbolsets and the `MM` filter fields were not verifiable from the
+  build sandbox.
 
 ## Scanner per-share, cash-flow and volume-change fields (2026-09-26)
 

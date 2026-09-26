@@ -12,8 +12,6 @@ create table if not exists public.market_series_revisions (
   updated_at timestamptz not null default clock_timestamp(),
   primary key (venue, symbol, interval)
 );
--- Earliest stocks/1d candle time changed since the market-breadth worker last took this series.
-alter table public.market_series_revisions add column if not exists changed_from bigint;
 
 create or replace function public.record_market_series_revision() returns trigger language plpgsql as $$
 begin
@@ -36,6 +34,10 @@ create trigger market_series_revision_update after update on public.market_candl
 drop trigger if exists market_series_revision_delete on public.market_candles;
 create trigger market_series_revision_delete after delete on public.market_candles
   referencing old table as changed_rows for each statement execute function public.record_market_series_revision();
+-- Earliest stocks/1d candle time changed since the market-breadth worker last took this series.
+-- It follows the trigger DDL so the migration locks market_candles before this table, the order
+-- candle writers take them in; the function above resolves the column only when it runs.
+alter table public.market_series_revisions add column if not exists changed_from bigint;
 
 -- The trigger DDL holds the candle write lock through this inventory and commit.
 -- Walk the primary key once per series instead of scanning every historical bar.

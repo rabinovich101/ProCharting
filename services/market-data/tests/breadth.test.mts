@@ -426,7 +426,7 @@ test('readStoredBreadth reads one universe row and its sessions, oldest first', 
       sessions,
     },
   );
-  assert.deepEqual(queries[0], ['sp500', 200, breadth.endTime, 11 * 5 + 20]);
+  assert.deepEqual(queries[0], ['sp500', 200, breadth.endTime, 11 * 5 + 20, 0.5]);
 
   const unbuilt = await readStoredBreadth(
     storedDb(sessions, { built: false, pendingHash: 'pending-hash' }),
@@ -839,6 +839,57 @@ test(
           sessions.at(-1),
           { time: tieTime, counted: 1, aboveOpen: 0, aboveHigh: 1, aboveLow: 0, aboveClose: 0 },
           `limit ${limit}`,
+        );
+      }
+    });
+  },
+);
+
+test(
+  'a price on its prior mean is not above it at any period',
+  { skip: !databaseUrl },
+  async () => {
+    // A halted or pegged member: every price equals the mean of the closes before it. The float8
+    // product price x (N - 1) rounds away from that value unless N - 1 is a power of two.
+    assert.notEqual(25.35 * 19, 481.65);
+    assert.notEqual(1.07 * 19, 20.33);
+    const flat = (price: number): Bar[] =>
+      Array.from({ length: 260 }, (_, index) => ({
+        time: FIRST_SESSION + index * DAY_MS,
+        open: price,
+        high: price,
+        low: price,
+        close: price,
+      }));
+    const series = new Map([
+      ['BREADTHTFA', flat(1.07)],
+      ['BREADTHTFB', flat(25.35)],
+    ]);
+    const symbols = [...series.keys()];
+    const newest = FIRST_SESSION + 259 * DAY_MS;
+    const aboveAny = (entry: BreadthSession) =>
+      entry.aboveOpen + entry.aboveHigh + entry.aboveLow + entry.aboveClose > 0;
+
+    await withBreadthCandles(async (client, db) => {
+      for (const [symbol, bars] of series) await insertBars(client, symbol, bars);
+      const range = await selectBreadthSessionCounts(db, symbols, Number.MIN_SAFE_INTEGER, 0);
+      for (const period of BREADTH_PERIODS) {
+        const live = await selectBreadthSessions(
+          db,
+          request({ symbols, period, limit: 30, endTime: newest }),
+        );
+        // The 30 bars and the 20 reference sessions before them.
+        assert.equal(live.length, 50, `live, period ${period}`);
+        assert.equal(live.at(-1)!.time, newest);
+        assert.ok(
+          live.every((entry) => entry.counted === 2 && !aboveAny(entry)),
+          `live, period ${period}`,
+        );
+        const stored = range.filter((entry) => entry.period === period);
+        assert.equal(stored.length, 260 - (period - 1), `range, period ${period}`);
+        assert.ok(
+          stored.every((entry) => entry.counted === 2 && !aboveAny(entry)),
+          `range, period ${period}`,
         );
       }
     });

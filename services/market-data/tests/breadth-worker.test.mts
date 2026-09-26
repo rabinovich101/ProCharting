@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 
@@ -434,6 +436,84 @@ test('a pushed list is adopted once it has been stable for 15 minutes', async (c
   assert.equal(store.universes.get('sp400')!.pendingSymbols, null);
 });
 
+test('a build adopts a pending list only when that list could schedule a build itself', async (context) => {
+  silenceConsole(context);
+  const pending = (symbols: string[], since: number): Partial<StoredBreadthUniverse> => ({
+    pendingSymbols: symbols,
+    pendingHash: toBreadthMembership(symbols).hash,
+    pendingSince: since,
+  });
+  const assertBuiltFrom = (
+    store: FakeBreadthStore,
+    universe: BreadthUniverseId,
+    symbols: string[],
+    label: string,
+  ): void => {
+    const build = store.builds.at(-1)!;
+    assert.equal(build.universe, universe, label);
+    assert.deepEqual(build.symbols, symbols, label);
+    assert.equal(build.symbolsHash, toBreadthMembership(symbols).hash, label);
+    assert.deepEqual(store.universes.get(universe)!.symbols, symbols, label);
+  };
+  const night = Date.UTC(2026, 8, 25, 2, 30);
+
+  // A weekly refresh at night and a kernel change by day, each a minute after a push: the list
+  // may come from a pod with a stale cache, so both builds keep the built list and leave the
+  // pushed one pending until it settles.
+  const refreshed = new FakeBreadthStore(night);
+  refreshed.addBuilt('sp400', members('S4', 400), {
+    rebuiltAt: night - 8 * DAY_MS,
+    ...pending(members('S4', 399), night - MINUTE_MS),
+  });
+  const refreshWorker = createWorker(refreshed);
+  await refreshWorker.runOnce();
+  assertBuiltFrom(refreshed, 'sp400', members('S4', 400), 'the night refresh');
+  assert.deepEqual(refreshed.universes.get('sp400')!.pendingSymbols, members('S4', 399));
+  refreshed.now = night + 15 * MINUTE_MS;
+  await refreshWorker.runOnce();
+  assertBuiltFrom(refreshed, 'sp400', members('S4', 399), 'the settled list');
+  assert.equal(refreshed.universes.get('sp400')!.pendingSymbols, null);
+
+  const kernelChanged = new FakeBreadthStore(AFTERNOON);
+  kernelChanged.addBuilt('djia', members('DI', 30), {
+    algorithm: 'exact-sum-v0:min0',
+    ...pending(members('DI', 31), AFTERNOON - MINUTE_MS),
+  });
+  await createWorker(kernelChanged).runOnce();
+  assertBuiltFrom(kernelChanged, 'djia', members('DI', 30), 'the kernel change');
+  assert.deepEqual(kernelChanged.universes.get('djia')!.pendingSymbols, members('DI', 31));
+
+  // A first build has no list worth keeping, so it takes the newest.
+  const first = new FakeBreadthStore(AFTERNOON);
+  first.push('djta', members('DT', 20));
+  first.now += MINUTE_MS;
+  first.push('djta', members('DT', 21));
+  await createWorker(first).runOnce();
+  assertBuiltFrom(first, 'djta', members('DT', 21), 'the first build');
+
+  // All US stocks adopt a settled list only in the night window, and an unsettled one not even
+  // there.
+  const market = new FakeBreadthStore(AFTERNOON);
+  market.addBuilt('us-stocks', members('MM', 40), {
+    algorithm: 'exact-sum-v0:min125',
+    ...pending(members('MM', 41), AFTERNOON - HOUR_MS),
+  });
+  const marketWorker = createWorker(market);
+  await marketWorker.runOnce();
+  assertBuiltFrom(market, 'us-stocks', members('MM', 40), 'a kernel change by day');
+  market.now = night;
+  await marketWorker.runOnce();
+  assertBuiltFrom(market, 'us-stocks', members('MM', 41), 'the night build');
+  market.universes.get('us-stocks')!.rebuiltAt = night - 8 * DAY_MS;
+  market.now = night + DAY_MS - MINUTE_MS;
+  market.push('us-stocks', members('MM', 42));
+  market.now += MINUTE_MS;
+  await marketWorker.runOnce();
+  assertBuiltFrom(market, 'us-stocks', members('MM', 41), 'a list pushed a minute before');
+  assert.deepEqual(market.universes.get('us-stocks')!.pendingSymbols, members('MM', 42));
+  assert.equal(market.builds.length, 3);
+});
+
 test('tail passes are spaced at least five minutes apart and start at the earliest change', async (context) => {
   silenceConsole(context);
   const store = new FakeBreadthStore(AFTERNOON);
@@ -597,4 +677,46 @@ test('stop() ends a tail pass between chunks without writing', async (context) =
   assert.equal(store.tails.length, 0);
   // The claim stays for the next worker.
   assert.equal(store.universes.get('russell3000')!.claimedFrom, SESSION_TIME);
+});
+
+test('the VM compose file forwards every breadth setting, and an empty one keeps its default', () => {
+  const settings = [
+    ...new Set(
+      readFileSync(new URL('../src/config.ts', import.meta.url), 'utf8').match(
+        /\bBREADTH_[A-Z_]+\b/g,
+      ),
+    ),
+  ];
+  assert.ok(settings.includes('BREADTH_WORKER_ENABLED'));
+  // The container sees only what the environment block lists; the env file only interpolates.
+  const compose = readFileSync(new URL('../docker-compose.yml', import.meta.url), 'utf8');
+  for (const name of settings) {
+    assert.ok(compose.includes(`      ${name}: '\${${name}:-}'\n`), `${name} is forwarded`);
+  }
+
+  // An unset variable reaches the container as an empty string, which config.ts reads as unset.
+  const loadConfig = (breadthValue: string | null): Record<string, unknown> => {
+    const env: NodeJS.ProcessEnv = { ...process.env, BACKTEST_WORKER_ENABLED: '0' };
+    for (const name of settings) {
+      if (breadthValue === null) delete env[name];
+      else env[name] = breadthValue;
+    }
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--experimental-strip-types',
+        '--no-warnings',
+        '--input-type=module',
+        '-e',
+        `import { config } from ${JSON.stringify(new URL('../src/config.ts', import.meta.url).href)};
+         console.log(JSON.stringify(config));`,
+      ],
+      { encoding: 'utf8', timeout: 10_000, env },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout) as Record<string, unknown>;
+  };
+  const unset = loadConfig(null);
+  assert.equal(unset.breadthWorkerEnabled, false, 'it follows BACKTEST_WORKER_ENABLED');
+  assert.deepEqual(loadConfig(''), unset);
 });

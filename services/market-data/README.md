@@ -40,6 +40,35 @@ HTTP, SSE, and MCP candle reads fail closed if the lake is unavailable or
   candle extrema are not provider-certified and therefore never initialize or
   widen the resumable ingestion anchor. The backfill CLI writes directly to
   Postgres in the same bulk shape.
+- `POST /breadth?universe=<id>` — `{ "symbols"?, "period", "interval": "1d|1w|1M", "limit", "endTime" }`
+  → `{ candles, requested, counted }`, the share of a universe's members above their N-day SMA
+  (see "Market breadth" below). `symbols` may be left out when `universe` is given; without
+  `universe` it is required (1 to 3,000) and the read is computed live. 400 for an unknown
+  universe or invalid body, 413 over 128 KB (64 KB without a universe), 429 when two live reads
+  are already running, 503 with `retry-after: 60` while `us-stocks` or an unbuilt list over 3,000
+  names is being prepared.
+- `GET /breadth/status` → per stored universe: member and pending counts, algorithm, last build
+  and tail write, unapplied change times, whether a night rebuild is due and the newest 50-day
+  session; plus untaken change marks and the worker lease.
+
+## Market breadth
+
+The app sends each breadth universe's constituent list with its reads; the lake keeps it in
+`market_breadth_universes` (migration 040), and `BreadthWorker` (`src/breadth-worker.ts`) keeps
+`market_breadth_sessions` equal to the kernel in `src/breadth.ts` over that list and the stored
+daily candles. It runs where `BACKTEST_WORKER_ENABLED` is on unless `BREADTH_WORKER_ENABLED` says
+otherwise, and only the holder of the `breadth` row in `market_breadth_leases` writes. Candle
+writes mark the earliest changed `stocks`/`1d` time in `market_series_revisions.changed_from`
+(migration 037); the worker takes those marks and recomputes the affected range of each universe.
+
+- **Check stored rows:** `npm run verify-breadth -- --universe=all --sessions=300` (in the runtime
+  image: `node dist/services/market-data/src/verify-breadth.js --universe=all`). Exit 1 means a
+  stored session differs from a fresh computation; differences after an unapplied change are
+  reported as pending, and an unbuilt universe prints `not built`.
+- **Force a rebuild** without interrupting reads:
+  `update public.market_breadth_universes set algorithm = null where universe = 'sp500';`
+- **Reset a universe:** `delete from public.market_breadth_universes where universe = 'sp500';`
+  (its sessions cascade). The next chart request stores the list again and the worker rebuilds.
 
 ## Stock serving and cache contract
 
@@ -558,6 +587,16 @@ expected real-`flock` skip on this macOS host).
 | `PYTHON_RUNNER_SOCKET_PATH`                   | empty outside Compose | absolute AST compiler Unix-socket path; Compose uses `/run/python-runner/compiler.sock` |
 | `PYTHON_RUNNER_URL`                           | empty                 | optional HTTP compiler origin for local development; mutually exclusive with the socket |
 | `PYTHON_RUNNER_TIMEOUT_MS`                    | `2000`                | compiler request timeout, clamped to 100–10,000 ms                                      |
+| `BREADTH_WORKER_ENABLED`                      | as backtest worker    | run the market-breadth worker here (`0` off); follows `BACKTEST_WORKER_ENABLED`         |
+| `BREADTH_POLL_MS`                             | `30000`               | worker tick                                                                             |
+| `BREADTH_TAIL_INTERVAL_MS`                    | `300000` (5 min)      | minimum spacing of one universe's tail passes                                           |
+| `BREADTH_TAIL_HORIZON_DAYS`                   | `45`                  | oldest change a tail pass applies; older ones wait for a night rebuild                  |
+| `BREADTH_LEASE_MS`                            | `180000` (min 150000) | worker lease length                                                                     |
+| `BREADTH_BUILD_CHUNK_MEMBERS`                 | `25`                  | members per full-build read                                                             |
+| `BREADTH_TAIL_CHUNK_MEMBERS`                  | `250`                 | members per tail-pass read                                                              |
+| `BREADTH_MEMBERSHIP_SETTLE_MS`                | `900000` (15 min)     | how long a changed list must stay unchanged before a build adopts it                    |
+| `BREADTH_NIGHT_START_HOUR_UTC` / `_END_`      | `2` / `12`            | window for night rebuilds and `us-stocks` list changes                                  |
+| `BREADTH_MAX_BUILD_AGE_DAYS`                  | `7`                   | rebuild a universe whose last full build is older                                       |
 
 App-side candle routing uses `MARKET_DATA_URL` to enable the mandatory lake
 boundary and `MARKET_DATA_TIMEOUT_MS` (default `14000`) for ordinary lake calls.
