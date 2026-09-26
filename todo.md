@@ -1,3 +1,44 @@
+# Market breadth group 1b and the R1, R2, R3, MM families — 2026-09-26
+
+`chartsgap.md` group 1b: store each breadth universe's daily session counts in a table the
+market-data worker maintains, so a chart read is one indexed range scan. Then chart the Russell
+1000, 2000, 3000 and all-US-stocks families (`R1`, `R2`, `R3`, `MM` x six periods). Design:
+`services/market-data` owns the table and a `BreadthWorker`; the app still pushes each universe's
+constituent list on every lake call, now as `POST /breadth?universe=<id>`.
+
+Decisions (the sandbox cannot reach TradingView or production, so none of these used live counts):
+- `R3` is the union of `SYML:TVC;RUI` and `SYML:TVC;RUT`. The Russell 3000 is the Russell 1000
+  plus the Russell 2000 by construction, so the union does not depend on `SYML:TVC;RUA` being
+  complete. A breadth screen fails when any of its symbolsets returns no rows or is truncated, so
+  a broken `RUI` cannot turn `R3` into `R2`.
+- Breadth screens are separate from the backtester's `screenUniverse`: the backtester keeps
+  `russell3000` = `SYML:TVC;RUA` unchanged.
+- `MM`: TradingView `america` scan, `type = stock`, `typespecs` has `common`, exchange NYSE,
+  NASDAQ or AMEX, `is_primary = true` (one listing per company), `close > 2` at today's price.
+  A member counts in a session only with at least 126 stored daily rows through that session.
+- Exact sums (`close::numeric`) in the kernel: results no longer depend on how far back a read
+  starts. Values can change by one constituent only at exact ties.
+- Change marks come from migration 037's `record_market_series_revision()`, edited in place to
+  record the earliest changed `stocks`/`1d` time (`market_series_revisions.changed_from`).
+- Tail passes every 5 minutes over the last 45 days; older changes trigger one rebuild in the
+  02:00-12:00 UTC window; every universe also rebuilds weekly. Full lake history is stored.
+- The on-demand path stays as the fallback for unbuilt universes of 3,000 names or fewer, and for
+  app pods that send no `universe`. `MM` answers 503 with `retry-after` until its first build.
+
+## Checklist
+
+- [ ] Migrations: `changed_from` column and function body in 037; new 040 (universes, sessions, leases, marks index).
+- [ ] `services/market-data/src/breadth.ts`: exact kernel for the live and stored row sources, `BREADTH_UNIVERSES`, request parsing with a universe, `buildBreadthPayload`, stored read, membership recording.
+- [ ] `server.ts` universe branches and `GET /breadth/status`; `db.ts` health check for 040 and the 037 function.
+- [ ] `breadth-worker.ts`: lease, marks, tail passes, full builds, night window, pacing, backoff; `config.ts`, `index.ts`.
+- [ ] `verify-breadth.ts` and its npm script.
+- [ ] App: `R1`, `R2`, `R3`, `MM` catalog rows and names; breadth screens with symbolset lists and the `MM` filter; `?universe=` on the lake call; universe-only fallback when the screen fails.
+- [ ] Tests: unit, worker, server, db, real-Postgres equivalence/incremental/race/replay, app, e2e.
+- [ ] Adversarial review workflow over the diff; fix confirmed findings.
+- [ ] Full-stack check: worker builds a local universe, stored reads equal on-demand reads, Playwright and DevTools on `INDEX:R2FI` and `INDEX:MMTH`.
+- [ ] Docs: ARCHITECTURE.md, chartsgap.md, `services/market-data/README.md`, chart feature map, this review.
+- [ ] Commit, push, PR, CI green, merge, clean.
+
 # Market breadth group 1: ND, S1, DI, DT, DU, DC — 2026-09-26
 
 `chartsgap.md` group 1 (session A): the Nasdaq 100, S&P 100 and the four Dow averages over the
