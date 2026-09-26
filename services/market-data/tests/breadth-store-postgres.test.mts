@@ -34,7 +34,7 @@ import {
   runBreadthTransaction,
   type StoredBreadthUniverse,
 } from '../src/breadth-worker.ts';
-import { createDb, upsertCandlesInTransaction, type DbQueryExecutor } from '../src/db.ts';
+import { createDb, upsertCandlesInTransaction, type Db, type DbQueryExecutor } from '../src/db.ts';
 import type { Interval } from '../src/intervals.ts';
 import { createServer } from '../src/server.ts';
 import type { CandleTuple, Venue } from '../src/types.ts';
@@ -185,6 +185,18 @@ const SESSION_TIMES = (() => {
   return times.reverse();
 })();
 const sessionTime = (index: number): number => SESSION_TIMES[index]!;
+/**
+ * 3,000 weekday sessions up to the last fixture session, oldest first: more history than the
+ * 2,620 sessions a capped stored read holds.
+ */
+const LONG_SESSION_TIMES = (() => {
+  const times: number[] = [];
+  for (let day = Date.UTC(2026, 8, 24); times.length < 3_000; day -= DAY_MS) {
+    const weekday = new Date(day).getUTCDay();
+    if (weekday !== 0 && weekday !== 6) times.push(day + 13.5 * HOUR_MS);
+  }
+  return times.reverse();
+})();
 /** The session that lands during a test; the fixtures stop the day before it. */
 const NEW_SESSION_INDEX = SESSION_COUNT;
 
@@ -205,10 +217,15 @@ const seededRandom = (seed: number) => () => {
 };
 
 /**
- * Unrounded prices from session `first` to `last`. With no price on a cent grid no average ties
- * exactly, so the legacy float8 read and the exact kernel agree on every flag.
+ * Unrounded prices from session `first` to `last` of `times`. With no price on a cent grid no
+ * average ties exactly, so the legacy float8 read and the exact kernel agree on every flag.
  */
-const randomWalk = (seed: number, first = 0, last = SESSION_COUNT - 1): Bar[] => {
+const randomWalk = (
+  seed: number,
+  first = 0,
+  last = SESSION_COUNT - 1,
+  times: readonly number[] = SESSION_TIMES,
+): Bar[] => {
   const random = seededRandom(seed);
   let close = 20 + 80 * random();
   const bars: Bar[] = [];
@@ -216,7 +233,7 @@ const randomWalk = (seed: number, first = 0, last = SESSION_COUNT - 1): Bar[] =>
     const open = close * (1 + (random() - 0.5) * 0.04);
     close = open * (1 + (random() - 0.5) * 0.06);
     bars.push({
-      time: sessionTime(index),
+      time: times[index]!,
       open,
       high: Math.max(open, close) * (1 + random() * 0.02),
       low: Math.min(open, close) * (1 - random() * 0.02),
@@ -870,6 +887,47 @@ test(
           assert.equal((await statusOf('djua')).tailWrittenAt, new Date(clock).toISOString());
           await assertStoredMatchesLive('after a tail pass from the tie');
           await assertCaughtUp('djua', 'the tie');
+
+          // Members whose every price is on the prior mean, at every period, not only at N = 5
+          // where N - 1 is a power of two and a float8 product would be exact too.
+          const flatSymbols = ['BWFLATA', 'BWFLATB'];
+          for (const [index, price] of [1.07, 25.35].entries()) {
+            await writeCandles(
+              flatSymbols[index]!,
+              SESSION_TIMES.slice(SESSION_COUNT - 260, SESSION_COUNT).map((time) => ({
+                time,
+                open: price,
+                high: price,
+                low: price,
+                close: price,
+              })),
+            );
+          }
+          // No universe holds them yet, so the tick clears their marks; the next one builds.
+          await tick(worker);
+          await pushMembership('djca', flatSymbols);
+          await tick(worker);
+          const flatRows = await selectStoredRows('djca');
+          for (const period of BREADTH_PERIODS) {
+            const rows = flatRows.filter((row) => row.period === period);
+            assert.equal(rows.length, 260 - (period - 1), `period ${period}`);
+            assert.deepEqual(
+              rows.filter(
+                (row) =>
+                  row.counted !== 2 ||
+                  row.aboveOpen + row.aboveHigh + row.aboveLow + row.aboveClose > 0,
+              ),
+              [],
+              `period ${period}: two members, none above`,
+            );
+            const query = { period, interval: '1d' as const, limit: 10, endTime: clock };
+            assert.deepEqual(
+              await readStoredPayload('djca', query),
+              await readBreadthPayload(db, liveRequest(flatSymbols, query)),
+              `period ${period}: stored equals on demand`,
+            );
+          }
+          await assertCaughtUp('djca', 'prices on the prior mean');
         },
       );
 
@@ -1352,8 +1410,9 @@ test(
           const stored = (await readStoredBreadth(db, 'djta', liveRequest([], query)))!;
           // The live read counts each member's newest 30 rows. BW01's include the twin, so they
           // reach one session less far back, and the live read's oldest session lacks BW01. The
-          // stored read takes the newest 30 stored sessions, the twin among them, so it never
-          // returns that session.
+          // other two members keep that session above the constituent floor, so the twin takes
+          // no place in the stored window either: it returns the same sessions, with all three
+          // members counted in the oldest.
           const oldest = sessionTime(SESSION_COUNT - 30);
           assert.deepEqual(
             live.map(({ time }) => time).filter((time) => time !== twinTime),
@@ -1361,18 +1420,13 @@ test(
           );
           assert.equal(live[0]!.time, oldest);
           assert.equal(live[0]!.counted, 2);
-          assert.equal(
-            (await selectStoredRows('djta')).find(
-              (row) => row.period === 20 && row.time === oldest,
-            )!.counted,
-            3,
-          );
-          assert.equal(stored.sessions[0]!.time, sessionTime(SESSION_COUNT - 29));
-          assert.deepEqual(live.slice(1), stored.sessions);
+          assert.equal(stored.sessions[0]!.time, oldest);
+          assert.equal(stored.sessions[0]!.counted, 3);
+          assert.deepEqual(stored.sessions.slice(1), live.slice(1));
           assert.ok(
             stored.sessions.some(({ time, counted }) => time === twinTime && counted === 1),
           );
-          // That session only served as a coverage reference, so the payloads agree.
+          // That session only serves as a coverage reference, so the payloads agree.
           for (const [interval, limit] of [
             ['1d', 10],
             ['1w', 5],
@@ -1387,6 +1441,61 @@ test(
           }
         },
       );
+
+      await context.test('a twin daily key takes no place in a capped stored window', async () => {
+        const worker = await startScenario();
+        const members = WALKERS.slice(0, 10);
+        const lastIndex = LONG_SESSION_TIMES.length - 1;
+        for (const [index, symbol] of members.entries()) {
+          await writeCandles(symbol, randomWalk(index + 1, 0, lastIndex, LONG_SESSION_TIMES));
+        }
+        const twinIndex = 2_900;
+        await writeCandles('BW01', [
+          {
+            ...randomWalk(2, 0, lastIndex, LONG_SESSION_TIMES)[twinIndex]!,
+            time: LONG_SESSION_TIMES[twinIndex]! + 2 * HOUR_MS,
+          },
+        ]);
+        await tick(worker);
+        // BW01 is one of djta's ten members and exactly half of djua. The live read's oldest
+        // session keeps five djta members and djua's BW02, enough for the constituent floor.
+        const universes = [
+          ['djta', members],
+          ['djua', ['BW01', 'BW02']],
+        ] as const;
+        for (const [universe, symbols] of universes) {
+          await pushMembership(universe, [...symbols]);
+        }
+        await tick(worker);
+        await tick(worker);
+        for (const [universe] of universes) await assertCaughtUp(universe, 'a long history');
+
+        // A 1M read of 300 bars and a 1w read of 1,000 hold the whole 2,620-session window. Over
+        // two months of end sessions after the twin, the window starts on the first session of
+        // a month and of a week several times: a window one session short would lose that bar.
+        for (let index = twinIndex + 1; index <= twinIndex + 44; index += 1) {
+          for (const [interval, limit] of [
+            ['1M', 300],
+            ['1w', 1_000],
+          ] as const) {
+            const query = {
+              period: 50 as const,
+              interval,
+              limit,
+              endTime: LONG_SESSION_TIMES[index]!,
+            };
+            for (const [universe, symbols] of universes) {
+              const live = await readBreadthPayload(db, liveRequest([...symbols], query));
+              assert.ok(live.candles.length < limit, 'the window caps the read');
+              assert.deepEqual(
+                await readStoredPayload(universe, query),
+                live,
+                `${universe} ${interval} ending at session ${index}`,
+              );
+            }
+          }
+        }
+      });
 
       await context.test('replaying 037 and 040 changes nothing and keeps the marks', async () => {
         const worker = await startScenario();
@@ -1483,6 +1592,140 @@ test(
         await assertCaughtUp('djia', 'after the replay');
         await assertCaughtUp('djca', 'after the replay');
       });
+
+      await context.test(
+        'a replay of 037 or 040 waits for a candle write or a worker transaction in flight',
+        async () => {
+          const worker = await startScenario();
+          const members = WALKERS.slice(0, 3);
+          for (const [index, symbol] of members.entries()) {
+            await writeCandles(symbol, randomWalk(index + 1, 450));
+          }
+          await tick(worker);
+          await pushMembership('djia', members);
+          await tick(worker);
+          const migrations = new Map<string, string>();
+          for (const migration of ['037_data_quality.sql', '040_market_breadth.sql']) {
+            migrations.set(
+              migration,
+              await readFile(
+                new URL(`../../../infra/supabase/migrations/${migration}`, import.meta.url),
+                'utf8',
+              ),
+            );
+          }
+          const waitUntil = async (label: string, sql: string, values: unknown[]) => {
+            for (let attempt = 0; attempt < 400; attempt += 1) {
+              if (((await db.query(sql, values)).rowCount ?? 0) > 0) return;
+              await delay(25);
+            }
+            assert.fail(`timed out waiting until ${label}`);
+          };
+          const settled = async (label: string, work: readonly Promise<unknown>[]) => {
+            const outcomes = await Promise.allSettled(work);
+            assert.deepEqual(
+              outcomes.map((outcome) =>
+                outcome.status === 'fulfilled' ? 'fulfilled' : String(outcome.reason),
+              ),
+              work.map(() => 'fulfilled'),
+              label,
+            );
+          };
+
+          const migrator = await db.connect();
+          const writer = await db.connect();
+          try {
+            const pidOf = async (client: DbQueryExecutor): Promise<number> =>
+              (await client.query('select pg_backend_pid() as pid')).rows[0].pid;
+            const migratorPid = await pidOf(migrator);
+            const writerPid = await pidOf(writer);
+            const waitUntilMigratorWaits = () =>
+              waitUntil(
+                'the replay waits on a lock',
+                'select 1 from pg_locks where pid = $1 and not granted',
+                [migratorPid],
+              );
+
+            // 037: a candle write whose statement is still running when the replay starts. The
+            // replay queues behind it for market_candles; the write's revision trigger then needs
+            // market_series_revisions, which the replay must not hold yet.
+            const writeTime = sessionTime(SESSION_COUNT - 1);
+            await writer.query('begin');
+            const slowWrite = writer.query(
+              `insert into public.market_candles
+                 (venue, symbol, interval, time, open, high, low, close, volume, source_provider)
+               select 'stocks', 'BWLOCK', '1d', $1::bigint, 10, 10, 10, 10, 1000, 'yahoo'
+                 from (select pg_sleep(2)) as pause`,
+              [writeTime],
+            );
+            await waitUntil(
+              'the write holds market_candles',
+              `select 1 from pg_locks
+                where pid = $1 and relation = 'public.market_candles'::regclass and granted`,
+              [writerPid],
+            );
+            const replay037 = migrator.query(migrations.get('037_data_quality.sql')!);
+            await waitUntilMigratorWaits();
+            await settled('the candle write and the 037 replay', [
+              slowWrite.then(() => writer.query('commit')),
+              replay037,
+            ]);
+            assert.equal(await markOf('BWLOCK'), writeTime);
+
+            // 040: a worker transaction that has renewed the lease, and not yet reached its
+            // universe and mark updates, when the replay starts.
+            await writeCandles('BW00', [restate(randomWalk(1, 450).at(-1)!, 1.2)]);
+            const replay040: { started?: Promise<unknown> } = {};
+            // The worker's own statements, with the replay started after its first lease renewal
+            // inside a transaction.
+            const pausedDb = {
+              query: db.query.bind(db),
+              connect: async () => {
+                const client = await db.connect();
+                return {
+                  query: async (text: string, values?: unknown[]) => {
+                    const result = await client.query(text, values);
+                    if (
+                      !replay040.started &&
+                      text.includes('update public.market_breadth_leases')
+                    ) {
+                      replay040.started = migrator.query(migrations.get('040_market_breadth.sql')!);
+                      await waitUntilMigratorWaits();
+                    }
+                    return result;
+                  },
+                  release: (discard?: boolean) => client.release(discard),
+                };
+              },
+            } as unknown as Db;
+            const paused = new BreadthWorker(pausedDb, {
+              workerId: 'breadth-store-test',
+              dependencies: {
+                now: () => clock,
+                sleep: async (ms) => {
+                  clock += ms;
+                },
+              },
+            });
+            clock += TAIL_INTERVAL_MS;
+            const pausedTick = paused.runOnce();
+            for (let attempt = 0; !replay040.started && attempt < 400; attempt += 1) {
+              await delay(25);
+            }
+            assert.ok(replay040.started, 'the worker renewed the lease in a transaction');
+            await settled('the worker tick and the 040 replay', [pausedTick, replay040.started]);
+            assert.deepEqual(logged.errors, [], 'the worker logged a failed pass');
+            assert.equal(await countMarks(), 0);
+          } finally {
+            await writer.query('rollback').catch(() => {});
+            await migrator.query('rollback').catch(() => {});
+            writer.release();
+            migrator.release();
+          }
+          await tick(worker);
+          await assertCaughtUp('djia', 'after the replays');
+        },
+      );
       assertNoStrayWarnings();
     } finally {
       if (server) {

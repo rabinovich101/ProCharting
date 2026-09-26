@@ -22,6 +22,13 @@ import { YAHOO_SYMBOL_PATTERN } from './upstream/stocks.ts';
  * exact tie the answer would depend on how far back the read began. With the exact sum a
  * member's flags at a session depend only on its prior closes, which is what lets a stored full
  * build, a tail pass from any session and the live read agree.
+ *
+ * The product `p * (N - 1)` is rounded the same way near a tie: it is the float8 of the price's
+ * `numeric` cast times N - 1, so a price equal to the prior mean compares equal to `s` and is not
+ * above it at every N. A float8 product lands an ulp off that value unless N - 1 is a power of
+ * two. The exact product on every row makes the kernel about three times slower, so it is used
+ * only when the float8 product is within `BREADTH_NEAR_TIE` of `s`; outside that band both give
+ * the same answer.
  */
 
 /** The averages TradingView publishes breadth for: FD, TW, FI, OH, OF and TH. */
@@ -58,6 +65,11 @@ const EXTRA_SESSIONS = 20;
  */
 const BREADTH_PRIOR_ROWS = 199;
 const LONGEST_PERIOD = Math.max(...BREADTH_PERIODS);
+/**
+ * The relative gap between `p * (N - 1)` and `s` below which the kernel compares exact values.
+ * The float8 product and the price's 15-digit cast differ by under 1e-14 relative, far inside it.
+ */
+const BREADTH_NEAR_TIE = 1e-9;
 
 /** A session is kept when it covers this share of the best-covered of the previous sessions. */
 export const BREADTH_COVERAGE_RATIO = 0.95;
@@ -224,8 +236,8 @@ export const parseBreadthRequest = (
 };
 
 /**
- * Sessions a stored read returns: the sessions the bars span, one extra weekly or monthly bucket
- * (the oldest one read is usually cut short and is dropped) and the extra sessions.
+ * Sessions a stored read's window holds: the sessions the bars span, one extra weekly or monthly
+ * bucket (the oldest one read is usually cut short and is dropped) and the extra sessions.
  */
 export const storedSessionLimit = ({
   interval,
@@ -236,8 +248,8 @@ export const storedSessionLimit = ({
 };
 
 /**
- * Daily rows the live read takes per constituent: the sessions a stored read returns, plus the
- * N - 1 closes before the first counted session.
+ * Daily rows the live read takes per constituent: the sessions a stored read's window holds,
+ * plus the N - 1 closes before the first counted session.
  */
 export const breadthLookbackSessions = (request: BreadthRequest): number =>
   storedSessionLimit(request) + request.period - 1;
@@ -265,11 +277,18 @@ const breadthCountsSql = (
     (period) =>
       `(lag(through, 1) over series - coalesce(lag(through, ${period}) over series, 0))::float8 as prior_sum_${period}`,
   );
+  const above = (price: string, period: number): string => {
+    const product = `${price} * ${period - 1}`;
+    const priorSum = `prior_sum_${period}`;
+    return `case when abs(${product} - ${priorSum}) > ${BREADTH_NEAR_TIE} * abs(${priorSum})
+                 then ${product} > ${priorSum}
+                 else (${price}::numeric * ${period - 1})::float8 > ${priorSum} end`;
+  };
   const counts = periods.flatMap((period) => [
     `count(*) filter (where ${eligible(period)})::int as counted_${period}`,
     ...BREADTH_PRICES.map(
       (price) =>
-        `count(*) filter (where ${eligible(period)} and ${price} * ${period - 1} > prior_sum_${period})::int as above_${price}_${period}`,
+        `count(*) filter (where ${eligible(period)} and ${above(price, period)})::int as above_${price}_${period}`,
     ),
   ]);
   return `with ${candleRows},
@@ -540,6 +559,15 @@ export interface StoredBreadth {
  * The stored sessions for one request, read in the same statement as the list size, so
  * `requested` and the counts always come from one build.
  *
+ * The window starts where the live read's does. That read takes each member's newest rows, so a
+ * time key only some members have (a twin daily key, a stray holiday row, a session still being
+ * written) makes those members reach one session less far back, while the others still reach
+ * the session before the window. The live read keeps that session when the members without the
+ * key pass the constituent floor there, so the key takes one of the `storedSessionLimit` places
+ * only when they do not. Every stored session from the window's start on is returned, so a key
+ * that takes no place still holds its position in the coverage window, as in the live read.
+ * When fewer sessions take a place than the window has, it holds the newest sessions.
+ *
  * @returns null when the universe has never been registered.
  */
 export const readStoredBreadth = async (
@@ -554,16 +582,40 @@ export const readStoredBreadth = async (
             session.above_low, session.above_close
        from public.market_breadth_universes as universe
        left join lateral (
+         select coalesce(
+                  (select placed.time
+                     from public.market_breadth_sessions as placed
+                    where placed.universe = universe.universe and placed.period = $2
+                      and placed.time <= $3
+                      and placed.counted > universe.member_count
+                                           - ceil(universe.member_count * $5::float8)
+                    order by placed.time desc
+                   offset $4::int - 1
+                    limit 1),
+                  (select placed.time
+                     from public.market_breadth_sessions as placed
+                    where placed.universe = universe.universe and placed.period = $2
+                      and placed.time <= $3
+                    order by placed.time desc
+                   offset $4::int - 1
+                    limit 1)) as start_time
+       ) as window_start on true
+       left join lateral (
          select time, counted, above_open, above_high, above_low, above_close
            from public.market_breadth_sessions
           where market_breadth_sessions.universe = universe.universe and period = $2
             and time <= $3
-          order by time desc
-          limit $4
+            and (window_start.start_time is null or time >= window_start.start_time)
        ) as session on universe.rebuilt_at is not null
       where universe.universe = $1
       order by session.time`,
-    [universe, request.period, request.endTime, storedSessionLimit(request)],
+    [
+      universe,
+      request.period,
+      request.endTime,
+      storedSessionLimit(request),
+      BREADTH_CONSTITUENT_RATIO,
+    ],
   );
   const rows = result.rows as Array<{
     member_count: number;

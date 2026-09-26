@@ -52,6 +52,9 @@ create table if not exists public.market_breadth_leases (
   owner text not null,
   locked_until timestamptz not null
 );
+-- Every worker write transaction renews the lease first, so a replay locks this table before the
+-- others the worker writes: it waits for a transaction in flight instead of deadlocking with it.
+alter table public.market_breadth_leases enable row level security;
 
 -- The worker's claim reads only marked stocks/1d series; the index holds at most one entry per stock.
 create index if not exists market_series_revisions_breadth_marks_idx
@@ -60,7 +63,6 @@ create index if not exists market_series_revisions_breadth_marks_idx
 
 alter table public.market_breadth_universes enable row level security;
 alter table public.market_breadth_sessions enable row level security;
-alter table public.market_breadth_leases enable row level security;
 revoke all on public.market_breadth_universes, public.market_breadth_sessions,
               public.market_breadth_leases from public, anon, authenticated;
 grant select, insert, update, delete on public.market_breadth_universes,

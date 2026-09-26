@@ -18,25 +18,56 @@
 
 begin;
 
--- Widen the venue allow-lists (006_market_data_candles.sql, 018_market_candle_revisions.sql).
-alter table public.market_candles drop constraint if exists market_candles_venue;
-alter table public.market_candles
-  add constraint market_candles_venue
-  check (venue in ('stocks', 'indices', 'forex', 'commodities', 'bonds')) not valid;
+-- Every deploy that changes any migration replays this file, so a constraint that already has its
+-- definition below is kept. Re-adding one takes an ACCESS EXCLUSIVE lock that this transaction
+-- holds through the whole-lake validation scan, and that stops every candle read and write.
+do $migration$
+begin
+  -- Widen the venue allow-lists (006_market_data_candles.sql, 018_market_candle_revisions.sql).
+  if not exists (
+    select 1
+      from pg_catalog.pg_constraint
+     where conrelid = 'public.market_candles'::regclass
+       and conname = 'market_candles_venue'
+       and pg_catalog.pg_get_constraintdef(oid) like '%bonds%'
+  ) then
+    alter table public.market_candles drop constraint if exists market_candles_venue;
+    alter table public.market_candles
+      add constraint market_candles_venue
+      check (venue in ('stocks', 'indices', 'forex', 'commodities', 'bonds')) not valid;
+  end if;
 
-alter table public.market_candle_revisions drop constraint if exists market_candle_revisions_venue;
-alter table public.market_candle_revisions
-  add constraint market_candle_revisions_venue
-  check (venue in ('stocks', 'indices', 'forex', 'commodities', 'bonds')) not valid;
+  if not exists (
+    select 1
+      from pg_catalog.pg_constraint
+     where conrelid = 'public.market_candle_revisions'::regclass
+       and conname = 'market_candle_revisions_venue'
+       and pg_catalog.pg_get_constraintdef(oid) like '%bonds%'
+  ) then
+    alter table public.market_candle_revisions drop constraint if exists market_candle_revisions_venue;
+    alter table public.market_candle_revisions
+      add constraint market_candle_revisions_venue
+      check (venue in ('stocks', 'indices', 'forex', 'commodities', 'bonds')) not valid;
+  end if;
 
--- Venue-scope the positivity rule (013_market_candles_integrity.sql:130).
-alter table public.market_candles drop constraint if exists market_candles_ohlc_positive;
-alter table public.market_candles
-  add constraint market_candles_ohlc_positive
-  check (
-    venue in ('commodities', 'bonds')
-    or (open > 0 and high > 0 and low > 0 and close > 0)
-  ) not valid;
+  -- Venue-scope the positivity rule (013_market_candles_integrity.sql:130).
+  if not exists (
+    select 1
+      from pg_catalog.pg_constraint
+     where conrelid = 'public.market_candles'::regclass
+       and conname = 'market_candles_ohlc_positive'
+       and pg_catalog.pg_get_constraintdef(oid) like '%commodities%'
+  ) then
+    alter table public.market_candles drop constraint if exists market_candles_ohlc_positive;
+    alter table public.market_candles
+      add constraint market_candles_ohlc_positive
+      check (
+        venue in ('commodities', 'bonds')
+        or (open > 0 and high > 0 and low > 0 and close > 0)
+      ) not valid;
+  end if;
+end
+$migration$;
 
 -- NOT VALID above keeps the ACCESS EXCLUSIVE window to a catalog update; the
 -- scan below runs under SHARE UPDATE EXCLUSIVE. Same split 013 uses.

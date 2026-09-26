@@ -42,58 +42,82 @@ revoke all on public.market_candles_quarantine from authenticated;
 
 grant select, insert, update on public.market_candles_quarantine to service_role;
 
--- A data-modifying CTE runs to completion even when its RETURNING rows are not
--- consumed. Both branches share the same materialized invalid-row snapshot, so
--- every row is copied before the statement can commit its matching delete.
-with invalid_candles as materialized (
-  select candle.*,
-         concat_ws(
-           '; ',
-           case when not (
-             candle.open > '-Infinity'::double precision and candle.open < 'Infinity'::double precision and
-             candle.high > '-Infinity'::double precision and candle.high < 'Infinity'::double precision and
-             candle.low > '-Infinity'::double precision and candle.low < 'Infinity'::double precision and
-             candle.close > '-Infinity'::double precision and candle.close < 'Infinity'::double precision and
-             candle.volume > '-Infinity'::double precision and candle.volume < 'Infinity'::double precision
-           ) then 'OHLCV contains a non-finite value' end,
-           case when not (
-             candle.open > 0 and candle.high > 0 and candle.low > 0 and candle.close > 0
-           ) then 'OHLC values must be greater than zero' end,
-           case when not (candle.volume >= 0) then 'volume must be nonnegative' end,
-           case when not (
-             candle.high >= candle.open and candle.high >= candle.close and
-             candle.low <= candle.open and candle.low <= candle.close
-           ) then 'high and low must envelope open and close' end
-         ) as quarantine_reason
-    from public.market_candles as candle
-   where not (
-     candle.open > '-Infinity'::double precision and candle.open < 'Infinity'::double precision and
-     candle.high > '-Infinity'::double precision and candle.high < 'Infinity'::double precision and
-     candle.low > '-Infinity'::double precision and candle.low < 'Infinity'::double precision and
-     candle.close > '-Infinity'::double precision and candle.close < 'Infinity'::double precision and
-     candle.volume > '-Infinity'::double precision and candle.volume < 'Infinity'::double precision and
-     candle.open > 0 and candle.high > 0 and candle.low > 0 and candle.close > 0 and
-     candle.volume >= 0 and
-     candle.high >= candle.open and candle.high >= candle.close and
-     candle.low <= candle.open and candle.low <= candle.close
-   )
-), quarantine_write as (
-  insert into public.market_candles_quarantine (
-    venue, symbol, interval, time, open, high, low, close, volume,
-    ingested_at, quarantine_reason
+-- Every deploy that changes any migration replays this file. Once the four checks below are
+-- validated no stored row can break them, so the scan could only find nothing, and it reads the
+-- whole lake: on 2026-09-26 it held a deploy past its 30-minute limit. Its positivity test is also
+-- stricter than the venue-scoped rule 026 installs, so a replay would delete real negative
+-- commodity and bond prints.
+do $migration$
+begin
+  if (
+    select count(*)
+      from pg_catalog.pg_constraint
+     where conrelid = 'public.market_candles'::regclass
+       and conname in (
+         'market_candles_ohlcv_finite',
+         'market_candles_ohlc_positive',
+         'market_candles_volume_nonnegative',
+         'market_candles_high_low_envelope'
+       )
+       and convalidated
+  ) = 4 then
+    return;
+  end if;
+
+  -- A data-modifying CTE runs to completion even when its RETURNING rows are not
+  -- consumed. Both branches share the same materialized invalid-row snapshot, so
+  -- every row is copied before the statement can commit its matching delete.
+  with invalid_candles as materialized (
+    select candle.*,
+           concat_ws(
+             '; ',
+             case when not (
+               candle.open > '-Infinity'::double precision and candle.open < 'Infinity'::double precision and
+               candle.high > '-Infinity'::double precision and candle.high < 'Infinity'::double precision and
+               candle.low > '-Infinity'::double precision and candle.low < 'Infinity'::double precision and
+               candle.close > '-Infinity'::double precision and candle.close < 'Infinity'::double precision and
+               candle.volume > '-Infinity'::double precision and candle.volume < 'Infinity'::double precision
+             ) then 'OHLCV contains a non-finite value' end,
+             case when not (
+               candle.open > 0 and candle.high > 0 and candle.low > 0 and candle.close > 0
+             ) then 'OHLC values must be greater than zero' end,
+             case when not (candle.volume >= 0) then 'volume must be nonnegative' end,
+             case when not (
+               candle.high >= candle.open and candle.high >= candle.close and
+               candle.low <= candle.open and candle.low <= candle.close
+             ) then 'high and low must envelope open and close' end
+           ) as quarantine_reason
+      from public.market_candles as candle
+     where not (
+       candle.open > '-Infinity'::double precision and candle.open < 'Infinity'::double precision and
+       candle.high > '-Infinity'::double precision and candle.high < 'Infinity'::double precision and
+       candle.low > '-Infinity'::double precision and candle.low < 'Infinity'::double precision and
+       candle.close > '-Infinity'::double precision and candle.close < 'Infinity'::double precision and
+       candle.volume > '-Infinity'::double precision and candle.volume < 'Infinity'::double precision and
+       candle.open > 0 and candle.high > 0 and candle.low > 0 and candle.close > 0 and
+       candle.volume >= 0 and
+       candle.high >= candle.open and candle.high >= candle.close and
+       candle.low <= candle.open and candle.low <= candle.close
+     )
+  ), quarantine_write as (
+    insert into public.market_candles_quarantine (
+      venue, symbol, interval, time, open, high, low, close, volume,
+      ingested_at, quarantine_reason
+    )
+    select venue, symbol, interval, time, open, high, low, close, volume,
+           ingested_at, quarantine_reason
+      from invalid_candles
+    on conflict (venue, symbol, interval, time) do nothing
+    returning venue, symbol, interval, time
   )
-  select venue, symbol, interval, time, open, high, low, close, volume,
-         ingested_at, quarantine_reason
-    from invalid_candles
-  on conflict (venue, symbol, interval, time) do nothing
-  returning venue, symbol, interval, time
-)
-delete from public.market_candles as candle
- using invalid_candles as invalid
- where candle.venue = invalid.venue
-   and candle.symbol = invalid.symbol
-   and candle.interval = invalid.interval
-   and candle.time = invalid.time;
+  delete from public.market_candles as candle
+   using invalid_candles as invalid
+   where candle.venue = invalid.venue
+     and candle.symbol = invalid.symbol
+     and candle.interval = invalid.interval
+     and candle.time = invalid.time;
+end
+$migration$;
 
 -- NOT VALID avoids four immediate table scans. New writes are still checked;
 -- the combined VALIDATE command then verifies existing rows in one table pass.

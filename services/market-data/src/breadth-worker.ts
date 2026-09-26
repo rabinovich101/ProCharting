@@ -684,8 +684,7 @@ export class BreadthWorker {
     if (universe.rebuiltAt === null) return 'first';
     if (universe.algorithm !== breadthStoredAlgorithm(universe.universe)) return 'algorithm';
     const { rebuildWindow } = BREADTH_UNIVERSES[universe.universe];
-    const pendingSettled =
-      universe.pendingSince !== null && now - universe.pendingSince >= this.membershipSettleMs;
+    const pendingSettled = this.isPendingSettled(universe, now);
     if (pendingSettled && rebuildWindow === 'any') return 'membership';
     if (nightStart === null || universe.rebuiltAt >= nightStart) return null;
     if (
@@ -696,6 +695,33 @@ export class BreadthWorker {
       return 'night';
     }
     return null;
+  }
+
+  private isPendingSettled(universe: StoredBreadthUniverse, now: number): boolean {
+    return universe.pendingSince !== null && now - universe.pendingSince >= this.membershipSettleMs;
+  }
+
+  /**
+   * The list a build reads and commits. A first build takes the newest list. Any other build
+   * adopts the pending list only when that list could schedule a build of its own: settled and,
+   * for a night universe, in the night window. An unsettled list may come from an app pod with a
+   * stale cache, and adopting it would force a second rebuild once the current list settles.
+   */
+  private selectBuildList(
+    universe: StoredBreadthUniverse,
+    reason: BreadthBuildReason,
+    now: number,
+  ): { symbols: string[]; symbolsHash: string } {
+    const built = { symbols: universe.symbols, symbolsHash: universe.symbolsHash };
+    const { pendingSymbols, pendingHash } = universe;
+    if (pendingSymbols === null || pendingHash === null) return built;
+    const pending = { symbols: pendingSymbols, symbolsHash: pendingHash };
+    if (reason === 'first') return pending;
+    if (!this.isPendingSettled(universe, now)) return built;
+    const adoptsAtThisHour =
+      BREADTH_UNIVERSES[universe.universe].rebuildWindow === 'any' ||
+      breadthNightWindowStart(now, this.nightStartHourUtc, this.nightEndHourUtc) !== null;
+    return adoptsAtThisHour ? pending : built;
   }
 
   /**
@@ -785,8 +811,10 @@ export class BreadthWorker {
   }
 
   /**
-   * Rebuilds every stored session of a universe from its newest list. Nothing is written until
-   * the last chunk is read, so a failed or stopped build leaves the last good rows serving.
+   * Rebuilds every stored session of a universe from its built list, or from the pending one when
+   * the build adopts it. Nothing is written until the last chunk is read, so a failed or stopped
+   * build leaves the last good rows serving. A pending list the build does not adopt stays
+   * pending.
    */
   private async runBuild(
     universe: StoredBreadthUniverse,
@@ -795,7 +823,7 @@ export class BreadthWorker {
   ): Promise<void> {
     const { dependencies } = this;
     const startedAt = dependencies.now();
-    const symbols = universe.pendingSymbols ?? universe.symbols;
+    const { symbols, symbolsHash } = this.selectBuildList(universe, reason, startedAt);
     try {
       const sessions = await this.sumSessionCounts(
         symbols,
@@ -811,7 +839,7 @@ export class BreadthWorker {
         fromTime: BREADTH_FULL_BUILD_FROM,
         sessions,
         symbols,
-        symbolsHash: universe.pendingHash ?? universe.symbolsHash,
+        symbolsHash,
         algorithm: breadthStoredAlgorithm(universe.universe),
         startedAt,
         historyChangesRead: universe.historyChanges,
