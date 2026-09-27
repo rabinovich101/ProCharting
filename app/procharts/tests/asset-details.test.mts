@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { ASSET_DETAIL_STANDARDS, getAssetTypeForVenue } from '../lib/assetDetails';
+import { ASSET_DETAIL_STANDARDS, getAssetTypeForVenue, hasAssetDetails } from '../lib/assetDetails';
+import { VENUE_EXCHANGE_LABEL } from '../features/chart/lib/symbol-venue.ts';
 import {
   normalizeCryptoDetails,
   normalizeFuturesDetails,
@@ -13,6 +14,26 @@ assert.equal(getAssetTypeForVenue('bybit-inverse'), 'futures');
 assert.equal(ASSET_DETAIL_STANDARDS.stock.fields[0]?.key, 'marketCap');
 assert.equal(ASSET_DETAIL_STANDARDS.crypto.fields[1]?.key, 'fullyDilutedMarketCap');
 assert.equal(ASSET_DETAIL_STANDARDS.futures.label, 'Contract highlights');
+
+// One list decides both whether the chart asks /api/asset-details and whether the route answers.
+// Before it existed the chart kept its own skip list (derived venues + indices) and polled the route
+// for forex, commodities and bonds, which the route rejected with a 400 on every poll while the
+// panel printed the stock key-stats block as a column of em dashes.
+assert.deepEqual(
+  Object.keys(VENUE_EXCHANGE_LABEL).filter(hasAssetDetails).sort(),
+  [
+    'binance-coinm',
+    'binance-futures',
+    'binance-spot',
+    'bybit-futures',
+    'bybit-inverse',
+    'bybit-spot',
+    'stocks',
+  ],
+);
+for (const venue of ['indices', 'forex', 'commodities', 'bonds', 'breadth', 'expression']) {
+  assert.equal(hasAssetDetails(venue), false, `${venue} has no asset-details provider`);
+}
 
 const stock = normalizeStockDetails(
   'AAPL',

@@ -7,7 +7,12 @@ import {
   type RefObject,
 } from 'react';
 
-import { ASSET_DETAIL_STANDARDS, type AssetDetails, type AssetType } from '@/lib/assetDetails';
+import {
+  ASSET_DETAIL_STANDARDS,
+  hasAssetDetails,
+  type AssetDetails,
+  type AssetType,
+} from '@/lib/assetDetails';
 import { useDismissLayer } from '@/lib/useDismissLayer';
 import {
   getSymbolVenue,
@@ -258,6 +263,9 @@ export function WatchlistPage({
     getSymbolVenue(activeSymbol) === 'indices' || getSymbolVenue(activeSymbol) === 'breadth';
   const selectedAssetType = getSymbolAssetType(activeSymbol);
   const selectedAssetStandard = ASSET_DETAIL_STANDARDS[selectedAssetType];
+  // Venues with no details provider (indices, forex, commodities, bonds, breadth, expressions)
+  // stop after `Market data`; their key-stats rows could only ever be em dashes.
+  const selectedHasKeyStats = hasAssetDetails(getSymbolVenue(activeSymbol));
   const resolveWatchlistOption = resolveWatchlistSymbolOption;
   const { columns: watchlistColumns, columnWidths } = watchlistDisplaySettings;
   const visibleColumns = visibleWatchlistColumns(watchlistColumns);
@@ -1130,8 +1138,8 @@ export function WatchlistPage({
               </span>
             </div>
           )}
-          {!isSelectedIndex && <div className="wb-details-stats-title">{selectedAssetStandard.label}</div>}
-          {!isSelectedIndex && selectedAssetStandard.fields.map((field) => {
+          {selectedHasKeyStats && <div className="wb-details-stats-title">{selectedAssetStandard.label}</div>}
+          {selectedHasKeyStats && selectedAssetStandard.fields.map((field) => {
             const providerValue = selectedAssetDetails?.fields[field.key];
             const fallbackValue = field.key === 'volume24h' ? selectedQuote?.quoteVolume : null;
             return (

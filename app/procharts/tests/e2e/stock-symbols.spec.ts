@@ -1116,3 +1116,41 @@ test('futures details use contract and derivatives stats', async ({ page }) => {
   await expect(details.getByText('0.01%', { exact: true })).toBeVisible();
   await expect(details.getByText('Crypto · Spot')).toHaveCount(0);
 });
+
+test('bond, forex and commodity details stop at market data without asking for key stats', async ({
+  page,
+}) => {
+  // The request log is the real assertion: the mock answers any venue it does not know with the
+  // crypto fixture, so the panel alone could look right while the chart still polls a route that
+  // 400s these venues in production.
+  const assetDetailsVenues: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/asset-details') {
+      assetDetailsVenues.push(url.searchParams.get('venue') ?? '');
+    }
+  });
+  await signInAsTestUser(page);
+  await installMarketMocks(page);
+
+  for (const [symbol, ticker, description] of [
+    ['BOND:^TNX', '^TNX', 'Bonds · Rates'],
+    ['FOREX:EURUSD=X', 'EURUSD', 'Forex · Spot'],
+    ['COMMODITY:GC=F', 'GC=F', 'Commodities · Futures'],
+  ] as const) {
+    await page.goto(`/?symbol=${encodeURIComponent(symbol)}`);
+    await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText(ticker);
+
+    const details = page.locator('.wb-details');
+    await expect(details.locator('.wb-details-sector')).toHaveText(description);
+    await expect(details.locator('.wb-details-stats-title')).toHaveText(['Market data']);
+    await expect(details.getByText('Day high')).toBeVisible();
+    await expect(details.getByText('Stock key stats')).toHaveCount(0);
+    await expect(details.getByText('Market capitalization')).toHaveCount(0);
+    await expect(details.getByText('52-week low')).toHaveCount(0);
+  }
+
+  expect(
+    assetDetailsVenues.filter((venue) => ['bonds', 'forex', 'commodities'].includes(venue)),
+  ).toEqual([]);
+});

@@ -140,3 +140,22 @@ export const getAssetTypeForVenue = (venue: string): AssetType => {
   if (FUTURES_VENUES.has(venue)) return 'futures';
   return 'crypto';
 };
+
+/**
+ * The venues `/api/asset-details` has a provider for: Finnhub for stocks, CoinGecko for spot,
+ * the exchange itself for futures. The route accepts exactly these, and the chart skips the
+ * request and the key-stats block for every other venue.
+ *
+ * Indices, forex, commodities and bonds are Yahoo-served but have no fundamentals: nothing in
+ * the stock standard (market cap, P/E, EPS, dividend yield, beta, shares) applies to a yield or
+ * a currency pair, and Yahoo's chart metadata carries `fiftyTwoWeekLow: 0` placeholders for the
+ * yields. Breadth and expression series are derived locally and have no provider at all.
+ */
+const ASSET_DETAIL_VENUES: ReadonlySet<string> = new Set([
+  'stocks',
+  'binance-spot',
+  'bybit-spot',
+  ...FUTURES_VENUES,
+]);
+
+export const hasAssetDetails = (venue: string) => ASSET_DETAIL_VENUES.has(venue);

@@ -5090,6 +5090,23 @@ linear/inverse symbols are futures. Crypto futures remain searchable under
 both the Futures and Crypto tabs, but their details are contract details and
 are never labeled as spot.
 
+The asset type is not the same question as "does this venue have details".
+`hasAssetDetails(venue)` in the same module answers the second one, and it is the single
+list both sides read: the route's venue allowlist, the chart's decision to request
+`/api/asset-details` at all, and the details panel's decision to render the key-stats band.
+It is true for `stocks`, Binance/Bybit spot and the four crypto futures venues. Indices,
+forex, commodities and bonds are typed `stock` (for the Day high/low labels, the volume row
+and the poll interval) but have no provider: Finnhub fundamentals do not describe a yield,
+a currency pair or a continuous future, and Yahoo's chart metadata carries
+`fiftyTwoWeekLow: 0` placeholders for the yields. Breadth and ratio expressions are derived
+locally. Those venues stop the panel after `Market data` and never call the route. Before
+the list was shared (2026-09-27), the chart kept its own skip list (derived venues plus
+`indices`) while the route kept a separate allowlist, and forex, commodities and bonds fell
+between them: the chart polled every 60s, production answered `400 INVALID_INPUT`, and the
+panel printed `Stock key stats` as a column of em dashes. The route's `SYMBOL_PATTERN`
+(`[A-Z0-9.]`) would also refuse `^TNX`, `EURUSD=X` and `GC=F`. It also refuses dash-class
+stocks such as `BRK-B` (production `400`, 2026-09-27), which is a separate open defect.
+
 `app/procharts/app/api/asset-details/route.ts` is the same-origin
 provider boundary and owns upstream requests plus response caching. Its
 testable normalizers live in `app/procharts/lib/assetDetailsProviders.ts`;

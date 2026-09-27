@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import type { AssetDetails, AssetType } from '@/lib/assetDetails';
+import { hasAssetDetails, type AssetDetails, type AssetType } from '@/lib/assetDetails';
 import {
   normalizeCryptoDetails,
   normalizeFuturesDetails,
@@ -18,15 +18,6 @@ const STOCK_IDENTITY_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 const CRYPTO_CACHE_MS = 60 * 1000;
 const FUTURES_CACHE_MS = 15 * 1000;
 const SYMBOL_PATTERN = /^[A-Z0-9.]{1,30}$/;
-const ALLOWED_VENUES = new Set([
-  'stocks',
-  'binance-spot',
-  'bybit-spot',
-  'binance-futures',
-  'binance-coinm',
-  'bybit-futures',
-  'bybit-inverse',
-]);
 
 const cache = new Map<string, { details: AssetDetails; expiresAt: number }>();
 // Keyed by version+venue+symbol+base, so rule changes cannot reuse older normalized entries.
@@ -165,7 +156,7 @@ export async function GET(request: Request) {
   const symbol = (searchParams.get('symbol') ?? '').toUpperCase();
   const base = (searchParams.get('base') ?? '').toUpperCase();
 
-  if (!ALLOWED_VENUES.has(venue) || !SYMBOL_PATTERN.test(symbol) || !SYMBOL_PATTERN.test(base)) {
+  if (!hasAssetDetails(venue) || !SYMBOL_PATTERN.test(symbol) || !SYMBOL_PATTERN.test(base)) {
     return apiErrorResponse('Invalid asset details request.', 400);
   }
 

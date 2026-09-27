@@ -2606,6 +2606,12 @@ per asset class — `Market data`, then `Crypto key stats` / `Stock key stats` /
 `Contract highlights`. It is a readout: no hover, active, focus or disabled state. Its
 states are **data** states, drawn in `gallery/components/symbol-details.html`.
 
+The second section appears only where `/api/asset-details` has a provider (`hasAssetDetails`
+in `lib/assetDetails.ts`): stocks, crypto spot and crypto futures. Indices, forex,
+commodities, bonds, market breadth and ratio expressions stop after `Market data` — the
+gallery's market-index state — because none of the stock fundamentals describe a yield, a
+currency pair or a continuous future, and a band of em dashes is not a readout.
+
 The reading ladder is **quote → identity → section → row**, and each rung owns a distinct
 (size, weight, ink) triple. Before this spec three different roles shared 16px/600 — the
 header ticker, the change, and the section heading — so the panel had three first reads and

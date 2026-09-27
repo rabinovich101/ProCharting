@@ -10,6 +10,9 @@ panel layout to remain after a reload.
 - `watchlist-remove`: remove a symbol from its row.
 - `watchlist-persistence`: retain symbols, collapse state, width, and split after reload.
 - `watchlist-daily-change`: use the official previous regular-session close, including when daily candles are incomplete.
+- `watchlist-symbol-details`: the details widget under the list. Stocks, crypto spot and crypto
+  futures add a key-stats band from `/api/asset-details`; indices, forex, commodities, bonds,
+  breadth and expressions stop after `Market data` and never request that route.
 
 ## How to get to it (user POV)
 
@@ -47,6 +50,19 @@ then clean the generated screenshot and trace. Quotes and candles are mocked;
 `tests/stock-snapshots.test.mts` verifies the actual route against null, missing,
 and complete provider rows, premarket placeholders, exchange dates, and overnight
 futures. Live provider evidence is recorded in `docs/verification/alab-quote-audit.md`.
+
+## Symbol details
+
+Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/stock-symbols.spec.ts -g "details|index" --trace on`.
+The signed-in fixture covers the stock, crypto, futures and index panels, and deep-links
+`BOND:^TNX`, `FOREX:EURUSD=X` and `COMMODITY:GC=F`. For those three, require `.wb-details-sector`
+to read `Bonds · Rates` / `Forex · Spot` / `Commodities · Futures`, `.wb-details-stats-title`
+to be exactly `Market data`, and zero `/api/asset-details` requests for their venues. Count the
+requests: the suite's asset-details mock answers any unknown venue with the crypto fixture, so a
+DOM-only check can pass while the chart still polls. Unit coverage is `test:asset-details`
+(`hasAssetDetails` over every venue, and the route's 400 for venues without a provider).
+Yahoo sends `highPrice: 0` / `lowPrice: 0` for the yield indices, so a live `^TNX` panel shows
+`Day high 0.000`; that comes from `/api/stocks/snapshots`, not from this widget's details source.
 
 ## Gotchas
 
