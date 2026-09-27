@@ -48,7 +48,7 @@ const SNAPSHOT_KEYS = {
    * The version the list below was captured at. A key set that changed without this changing is a
    * rollout that reaches no existing row; see `packages/scanner-core/src/version.ts`.
    */
-  version: 'scanner-v12',
+  version: 'scanner-v13',
   keys: [
   'ADX', 'ADX+DI', 'ADX+DI[1]', 'ADX-DI', 'ADX-DI[1]', 'ADX[1]', 'ATLOK', 'ATR', 'ATR[1]',
   'BB.basis', 'BB.basis[1]', 'BB.basis_50', 'BB.basis_50[1]', 'BB.lower', 'BB.lower[1]',
