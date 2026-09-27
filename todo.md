@@ -13497,6 +13497,69 @@ The chart's `?symbol=` deep link (`DEEP_LINKABLE_SYMBOL_PATTERN`) also drops the
 **Merge order.** The branch contains #527's commit and must merge after it. After #527
 squash-merges, drop its commit with `git rebase --onto origin/main origin/claude/hungry-banach-b15cba`.
 
+# Snapshot day range: Yahoo's 0/0 for Treasury yields shown as 0.000 (2026-09-27)
+
+## Ask
+
+`GET /api/stocks/snapshots?symbols=%5ETNX` returned `highPrice: 0, lowPrice: 0`, locally and on
+production, and the details panel's Market data band printed "Day high 0.000" / "Day low 0.000".
+Find where the route reads Yahoo's day range, decide whether Yahoo sends 0/absent or our code maps a
+missing field to 0, and make a missing range non-finite so the panel prints its em dash. Check the
+other yields and the indices. Unit test in `tests/stock-snapshots.test.mts`.
+
+## Checklist
+
+- [x] Raw Yahoo `v8/finance/chart` (same URL shape as `createChartUrl`) for ^TNX ^TYX ^FVX ^IRX
+      ^GSPC ^DJI ^IXIC ^VIX ^RUT GC=F EURUSD=X AAPL
+- [x] `snapshots/route.ts`: `getDayRange()` returns null/null for a 0 or absent side
+- [x] `chart-workspace.tsx`: the two snapshot readers map null to `NaN`
+- [x] Tests: the four captured yields, an absent range, a real range with a negative low
+- [x] Wire check on a local dev server; details panel through Playwright with the fixture session
+- [x] ARCHITECTURE.md, `verify-procharting/features/watchlists.md`
+- [x] Commit, push, PR (merge is the user's)
+
+## Review
+
+**Root cause: Yahoo sends the zeros.** The route parsed `meta.regularMarketDayHigh/Low` with
+`toFiniteNumber`, which accepts `0`, and fell back to `lastPrice` only when the field was absent.
+Yahoo's chart meta for the four CBOE Treasury yields (INDEX, America/Chicago) carries
+`regularMarketDayHigh: 0.0, regularMarketDayLow: 0.0, regularMarketVolume: 0` and
+`fiftyTwoWeekLow: 0.0` while the price is live (^TNX 5.184). Their hourly bars do have a real
+2026-09-25 range (5.162 to 5.230), so the meta zeros are a placeholder, not a quote. ^GSPC ^DJI
+^IXIC ^VIX ^RUT GC=F EURUSD=X AAPL all send a real range.
+
+**Change.** `getDayRange()` in `app/api/stocks/snapshots/route.ts` returns `highPrice: null,
+lowPrice: null` when either side is `0` or absent, else the two values. The `?? lastPrice` fallback
+is gone: it drew a zero-width range at the last price. Negative lows pass (CL=F 2020-04-20). A real
+low of exactly 0.000 would now print `—`, which is a missing value, not a wrong one.
+`Ticker24Entry.highPrice/lowPrice` are `number | null`, which is also what JSON and the Redis copy
+carry. Both snapshot readers in `chart-workspace.tsx` map null to `Number.NaN`, so
+`WatchlistQuote.high/low` stay numbers and `formatWbPrice` prints `WB_NO_VALUE`. The crypto quote
+reader and `lib/scannerProviders.ts` / `lib/assetDetailsProviders.ts` read Binance/Bybit tickers, not
+this route; the mobile app does not read the range. No cache-key bump: old entries live 15 s and
+the client handles both shapes.
+
+**Tests.** `test:stock-snapshots`: 33 tests, 0 failures (27 before + 6 new). Against the old route
+the 5 range tests fail: the yields give `0`, the absent range gives `363.46` (the last price).
+`tsc --noEmit` for app/procharts is clean. Prettier flags `route.ts` lines 134-137 only, which is
+HEAD drift outside this change and left alone.
+
+**Verification.**
+- Local `next dev`, `/api/stocks/snapshots` for the 11 symbols above: the four yields return
+  `highPrice: null, lowPrice: null` with last and change unchanged; ^GSPC 7752.07/7693.08, ^VIX
+  15.94/14.68, GC=F 4351.6/4289.2, EURUSD=X 1.1401/1.14 unchanged.
+- Temporary Playwright spec (deleted) on the e2e web server, `signInAsTestUser`, unmocked snapshot
+  route to live Yahoo: `BOND:^TNX` `^TYX` `^FVX` `^IRX` details show `Day high —` / `Day low —`
+  with prices 5.184 / 5.504 / 5.007 / 4.070; `INDEX:^GSPC` shows `Day high 7,752.07` /
+  `Day low 7,693.08`, `INDEX:^VIX` `15.94` / `14.68`. 6 passed. Console errors were the absent lake
+  (503 on candles), 502/400 from unconfigured services and one DNS failure, none from the panel.
+- Production `/api/asset-details` rejects `venue=bonds`, so the panel's 52-week rows for yields
+  print `—`; Yahoo's `fiftyTwoWeekLow: 0.0` does not reach the UI.
+
+**Not fixed (out of scope).** The same panel still prints `Volume (^TNX) 0`: Yahoo sends
+`regularMarketVolume: 0` for the yields and also for ^VIX, ^RUT and FX pairs, and the route maps an
+absent volume to 0 as well. Changing that touches the watchlist Volume column and `quoteVolume`.
+
 # Crypto routes and the deep link: accept Binance's CJK listings (2026-09-27)
 
 ## Ask

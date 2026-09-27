@@ -566,6 +566,18 @@ FX metadata can differ slightly. Live evidence is in
 `docs/verification/watchlist-percentage-audit.md`; browser proof is in
 `docs/verification/watchlist-percentage-browser-proof.md`.
 
+### Day range can be null (2026-09-27)
+
+`highPrice` and `lowPrice` in a snapshot entry are `number | null`. Yahoo sends
+`regularMarketDayHigh: 0` and `regularMarketDayLow: 0` for a range it does not
+publish; the CBOE Treasury yields `^TNX`, `^TYX`, `^FVX` and `^IRX` do this while
+their price is live. Other symbols omit the fields. In both cases the route returns
+null for both sides. It no longer substitutes the last price, which produced a
+zero-width range. A negative low is kept as a real print. The web client maps null
+to `NaN`, and the details panel's Market data band prints `—`. Volume is
+unchanged: Yahoo's `regularMarketVolume: 0` for these yields (and for `^VIX`,
+`^RUT` and FX pairs) still reaches the panel as 0.
+
 ## Scanner fundamentals storage (2026-09-21)
 
 The scanner joins fundamentals by `symbol`, then applies filters and sorting in

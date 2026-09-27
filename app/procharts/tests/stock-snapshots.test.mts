@@ -33,6 +33,8 @@ const dailyFixtures = new Map<
     chartPreviousClose?: number;
     instrumentType?: string;
     omitCandles?: boolean;
+    // Replaces the default day range; a side left undefined is absent from the payload.
+    dayRange?: { high?: number; low?: number };
   }
 >();
 const requestedUrls: string[] = [];
@@ -59,8 +61,8 @@ const chartPayload = (symbol: string, extended: boolean, interval: string | null
             regularMarketTime: fixture?.quoteTime,
             exchangeTimezoneName: fixture?.timezone,
             instrumentType: fixture?.instrumentType ?? 'EQUITY',
-            regularMarketDayHigh: 310.42,
-            regularMarketDayLow: 301.32,
+            regularMarketDayHigh: fixture?.dayRange ? fixture.dayRange.high : 310.42,
+            regularMarketDayLow: fixture?.dayRange ? fixture.dayRange.low : 301.32,
             regularMarketVolume: 1_000,
             previousClose:
               interval === '60m' ? (fixture ? fixture.previousClose : 303.42) : undefined,
@@ -418,6 +420,70 @@ for (const [symbol, omitCandles] of [
     assert.equal(ticker!.quoteTime, Date.parse('2026-09-18T06:45:03Z'));
   });
 }
+
+// Captured from Yahoo on 2026-09-27: the CBOE Treasury yields publish `0` for both
+// sides of the day range while the quote itself is live.
+for (const [symbol, price, previousClose] of [
+  ['^TNX', 5.184, 5.1619997],
+  ['^TYX', 5.504, 5.461],
+  ['^FVX', 5.007, 5.025],
+  ['^IRX', 4.07, 4.068],
+] as const) {
+  test(`${symbol}: a zero day range is reported as none, not as 0.000`, async () => {
+    dailyFixtures.set(symbol, {
+      timestamps: ['2026-09-24T05:00:00Z', '2026-09-25T05:00:00Z'].map(
+        (time) => Date.parse(time) / 1000,
+      ),
+      closes: [previousClose, price],
+      price,
+      previousClose,
+      quoteTime: 1790362795,
+      timezone: 'America/Chicago',
+      instrumentType: 'INDEX',
+      dayRange: { high: 0, low: 0 },
+    });
+    const [ticker] = await snapshots(`symbols=${encodeURIComponent(symbol)}`);
+    assert.equal(ticker!.highPrice, null);
+    assert.equal(ticker!.lowPrice, null);
+    assert.equal(ticker!.lastPrice, price);
+    assert.equal(ticker!.priceChange, price - previousClose);
+  });
+}
+
+test('an absent day range is reported as none, not as a zero-width range at the last price', async () => {
+  dailyFixtures.set('NORANGE', {
+    timestamps: dailyTimes.map((time) => Date.parse(time) / 1000),
+    closes: [303.25, 340.739990234375, 363.46],
+    price: 363.46,
+    previousClose: 340.74,
+    quoteTime,
+    timezone: 'America/New_York',
+    dayRange: {},
+  });
+  const [ticker] = await snapshots('symbols=NORANGE');
+  assert.equal(ticker!.highPrice, null);
+  assert.equal(ticker!.lowPrice, null);
+  assert.equal(ticker!.lastPrice, 363.46);
+});
+
+test('a real day range passes through, including a negative low', async () => {
+  // CL=F on 2020-04-20: the front month settled below zero.
+  dailyFixtures.set('NEGATIVELOW', {
+    timestamps: ['2020-04-17T04:00:00Z', '2020-04-20T04:00:00Z'].map(
+      (time) => Date.parse(time) / 1000,
+    ),
+    closes: [18.27, -37.63],
+    price: -37.63,
+    previousClose: 18.27,
+    quoteTime: Date.parse('2020-04-20T18:30:00Z') / 1000,
+    timezone: 'America/New_York',
+    instrumentType: 'FUTURE',
+    dayRange: { high: 17.85, low: -40.32 },
+  });
+  const [ticker] = await snapshots('symbols=NEGATIVELOW');
+  assert.equal(ticker!.highPrice, 17.85);
+  assert.equal(ticker!.lowPrice, -40.32);
+});
 
 test('an optional daily-chart failure preserves the authoritative quote', async () => {
   failedRequests.add('NODAILY:1d');
