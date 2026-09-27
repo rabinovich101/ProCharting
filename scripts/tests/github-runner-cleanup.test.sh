@@ -133,7 +133,6 @@ fail() {
 # The runner unit's drop-ins, read from exactly what the installer writes.
 installer="$repository_root/infra/github-runner/install-cleanup.sh"
 restart_dropin="$repository_root/infra/github-runner/30-restart.conf"
-runner_service=actions.runner.rabinovich101-ProCharting.procharts-ci.service
 cleanup_dropin="$(awk '/20-ci-cleanup\.conf <</ { found = 1; next } found && /^UNIT$/ { exit } found' "$installer")"
 
 expect_restart_setting() {
@@ -165,13 +164,15 @@ grep -Fq '/etc/systemd/system/"$runner_service".d/30-restart.conf' "$installer" 
 
 if command -v systemd-analyze >/dev/null; then
   unit_directory="$test_directory/units"
-  mkdir -p "$unit_directory/$runner_service.d"
+  # A name of its own, so drop-ins installed on the CI host itself are never read.
+  fixture_unit=procharts-ci-runner-fixture.service
+  mkdir -p "$unit_directory/$fixture_unit.d"
   # The generated unit's shape, with an ExecStart that exists on this machine.
-  printf '[Service]\nExecStart=/bin/true\nKillMode=process\n' > "$unit_directory/$runner_service"
-  printf '%s\n' "$cleanup_dropin" > "$unit_directory/$runner_service.d/20-ci-cleanup.conf"
-  cp "$restart_dropin" "$unit_directory/$runner_service.d/"
+  printf '[Service]\nExecStart=/bin/true\nKillMode=process\n' > "$unit_directory/$fixture_unit"
+  printf '%s\n' "$cleanup_dropin" > "$unit_directory/$fixture_unit.d/20-ci-cleanup.conf"
+  cp "$restart_dropin" "$unit_directory/$fixture_unit.d/"
   # verify exits 0 after ignoring an unknown key or a bad value, so any output fails.
-  if ! verify_output="$(systemd-analyze verify --man=no "$unit_directory/$runner_service" 2>&1)" ||
+  if ! verify_output="$(systemd-analyze verify --man=no "$unit_directory/$fixture_unit" 2>&1)" ||
     [[ -n $verify_output ]]; then
     fail "systemd-analyze rejected the drop-ins: $verify_output"
   fi

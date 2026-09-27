@@ -13581,7 +13581,7 @@ VM 104 only with approval.
 - [x] Behavior under real systemd 255 (container, PID 1)
 - [x] Measure the e2e step's memory
 - [x] README, ARCHITECTURE.md, `verify-procharting/features/github-actions.md` + index row
-- [x] Commit, push, PR (merge is the user's)
+- [x] Commit, push, PR #533 (merge is the user's)
 - [ ] Install on VM 104 (waiting for the user's approval)
 
 ## Review
@@ -13638,6 +13638,11 @@ Options, for the user to choose:
 1. Raise VM 104's balloon floor to 6 GB and give VM 101 a floor (e.g. 3 GB) so the host can
    reclaim from it.
 2. As a stop-gap without host RAM, a 2 GB swap file in VM 104 (29 GB of disk free).
+
+**Browser check.** No app route changed. As `verify-procharting/features/github-actions.md` step 5
+expects, the Actions run page opened signed-out in the in-app browser returns HTTP 404 (private
+repository), so browser evidence cannot show runner behavior. The proof is the systemd run above,
+the kernel/unit journals on VM 104, and the `gh` API.
 
 **Not done.** The drop-in is not installed on VM 104. `install-cleanup.sh` needs root, an idle
 runner, and the user's approval. After installing, run `systemctl show <unit> -p OOMPolicy -p
