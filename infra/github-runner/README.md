@@ -118,31 +118,52 @@ process in the runner's own cgroup the kernel's first OOM victim. Under
 `OOMPolicy=stop`, any such kill therefore stops the whole service, and nothing
 starts it again.
 
-That is what happened on 2026-09-27. At 15:38 UTC the `admin-security` job of
-run 36329561876 was running the stale-chip Playwright spec. The global OOM killer
-first killed the step's `docker` CLI client and `bash`, which freed almost
-nothing, and then `next dev`. systemd stopped the runner
+That is what happened twice on 2026-09-27, both times in the `admin-security`
+job's stale-chip Playwright step. At 15:38 UTC (run 36329561876) the global OOM
+killer first killed the step's `docker` CLI client and `bash`, which freed
+almost nothing, and then `next dev`. systemd stopped the runner
 (`Failed with result 'oom-kill'`), and every CI and Deploy VM run stayed
 `queued` with `runnerName: null` until the service was started by hand at 19:47.
+At 20:48:45 (run 36335345244) it killed only the `docker` client, and the old
+policy stopped the runner again. The installer for this drop-in was waiting for
+an idle runner at that moment, so it installed and started the service at
+20:49:14.
 
 `30-restart.conf` is installed next to `20-ci-cleanup.conf` and sets:
 
-- `OOMPolicy=continue`: an OOM kill fails only the affected step (exit 137). The
-  listener keeps running and the job-completed cleanup still runs. `kill` would
-  set `memory.oom.group` and take the listener down with the job.
-- `Restart=on-failure` with `RestartSec=30s`: the service comes back if the
-  listener's parent process dies anyway, or if a start fails. Every restart
-  reruns the `20-ci-cleanup.conf` `ExecStartPre` cleanup.
+- `OOMPolicy=continue`: the kill fails the step it hit (exit 137). The listener
+  keeps running and the job-completed cleanup still runs. `kill` would set
+  `memory.oom.group` and take the listener down with the job. The kernel's
+  first victim is usually the step's `docker` CLI client (`oom_score_adj=500`),
+  not the container. The container keeps running until its own processes exit:
+  at 20:48 it outlived its step by 27 seconds. `cleanup.sh` leaves running
+  containers alone, so the next job can start while that memory is still in use.
+- `Restart=on-failure` with `RestartSec=30s`: the service comes back if
+  `runsvc.sh` or its node process dies, or if a start fails. Every restart
+  reruns the `20-ci-cleanup.conf` `ExecStartPre` cleanup. A cleanup that keeps
+  failing, for example while Docker is down, restarts every 30 seconds plus the
+  cleanup time. The start limit (5 starts in 10s) never trips, so nothing
+  escalates. Watch `NRestarts`.
 - `TimeoutStartSec=200s`: that cleanup may take up to 190s (180s plus 10s
   kill-after). The 90s default would fail a slow cleanup and loop it.
 
-A clean exit is still final. The runner's `RunnerService.js` exits 0 after a
-deregistration, a session conflict, or ten consecutive retryable listener
-failures. `systemctl stop` is never undone. If only `Runner.Listener` dies,
-`RunnerService.js` relaunches it after 5 seconds without involving systemd.
-`KillMode=process` is left as generated: a restart after the main process dies
-leaves any surviving listener in place, and the new one then exits on the
-session conflict.
+A clean exit is still final. The runner's `RunnerService.js` exits 0 after any
+listener exit 0, a terminated error (exit 1), a session conflict (exit 5), or
+ten consecutive retryable listener failures. `systemctl stop` is never undone.
+If only `Runner.Listener` dies, `RunnerService.js` relaunches it after 5 seconds
+without involving systemd. `KillMode=process` is left as generated. If the main
+process dies alone, a listener may survive it; the restart's cleanup then defers
+because a listener exists, and the new listener exits on the session conflict.
+
+A listener that dies abruptly leaves its session registered at GitHub. Its
+replacement retries every 30 seconds and gives up after 4 minutes, which is a
+clean exit that `Restart=on-failure` does not repeat. So far the conflict has
+always cleared first:
+- in 1.5 to 3.3 minutes after the 2026-09-19 and 2026-09-20 listener crashes;
+- in 1 minute 38 seconds in the restart proof below.
+
+If a restart ends with the unit `inactive` and the listener log shows
+`Stop retry on SessionConflictException`, start the service again.
 
 Check the effective settings, and after an OOM, the kernel's victim table:
 
@@ -157,19 +178,45 @@ unit with `sudo systemctl kill -s SIGKILL <unit>`. Do not use
 `--kill-whom=main`: with `KillMode=process`, the orphaned listener survives,
 the relaunched listener stops on the session conflict, and the restart looks
 like a failure. Expect `auto-restart` for 30 seconds, then the cleanup lines in
-the unit journal, `NRestarts=1`, and `online` from the runners API.
+the unit journal, `NRestarts=1`, the session conflict retries, and `online` from
+the runners API.
+
+The drop-in was installed on 2026-09-27 at 20:49 UTC from PR #533 (head
+`f28a817a`); the previous configuration is in
+`/var/backups/procharts-ci-cleanup/20260927T204912Z`. That backup has no
+`30-restart.conf`, because none existed. To roll back, delete
+`/etc/systemd/system/<unit>.d/30-restart.conf` and run `systemctl daemon-reload`.
+
+The restart proof ran at 21:10:12 UTC on an idle runner:
+
+| Time (UTC) | Event |
+| --- | --- |
+| 21:10:12 | SIGKILL to every process in the unit; `Failed with result 'signal'` |
+| 21:10:42 | systemd scheduled the restart (counter 1) and reran the cleanup |
+| 21:10:43 | The unit started |
+| 21:10:47 to 21:11:52 | Three session conflict retries |
+| 21:12:25 | `Runner reconnected`, `Listening for Jobs` |
+| 21:12:27 | The next job started |
+
+The runner was offline for 2 minutes 12 seconds.
 
 The policy keeps the runner online; it does not add memory. The guest has
 3.76 GiB, no swap, and little headroom. The stale-chip step's container (`next dev`,
-the Playwright runner, and Chromium) holds about 2.25 GiB of anonymous memory for
-the whole spec. That was 2.24 GiB in the kernel's table at the kill and a 2.25 GiB
-peak in a local run of the same image on four CPUs. So the step was at its normal
-size, not running away, and a `docker run --memory` cap would not have prevented
-this OOM. What varies is `dockerd`: 0.94 GiB at the kill, after `app-image` and
-an image pull, and about 0.4 GiB afterwards. The step passed 15 times on this
-runner before the failure. More headroom needs a higher balloon floor (for
-example 6 GB), which the host can only afford if another guest gives up memory,
-or a swap file inside the guest.
+the Playwright runner, and Chromium) held 2.24 GiB at the 15:38 OOM and 2.52 GiB at
+20:48, where `next dev` alone was 1.69 GiB. A local run of the same image on four
+CPUs peaked at 2.25 GiB. `dockerd` held 0.94 GiB and 0.68 GiB at the two kills and
+about 0.4 GiB when idle. Both the step and the daemon vary by about 0.3 GiB, and
+either can tip the guest over.
+
+A `docker run --memory` cap set at the step's own size would fail the runs where
+it grows. It would not have prevented these two OOMs.
+The step passed 15 times on this runner before the first failure, and again at
+20:58 after the install.
+
+More headroom needs one of these:
+- a higher balloon floor (for example 6 GB), which the host can only afford if
+  another guest gives up memory;
+- a swap file inside the guest.
 
 The Actions runner updates itself while its installation directory remains owned by `gha`. Apply Ubuntu security updates normally and reboot the guest when `/var/run/reboot-required` appears. The guest contains no durable application data; rebuild it from a fresh checksum-verified cloud image instead of restoring mutable CI state.
 

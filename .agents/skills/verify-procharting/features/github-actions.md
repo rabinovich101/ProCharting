@@ -22,7 +22,9 @@
    must print `continue`, `on-failure`, `30s`, and `3min 20s`. Prove a restart only
    while idle, with `systemctl kill -s SIGKILL <unit>` (never `--kill-whom=main`).
    Expect `auto-restart`, cleanup lines in the unit journal 30 seconds later,
-   `NRestarts=1`, and the runner `online` again.
+   `NRestarts=1`, one to four minutes of "A session for this runner already exists"
+   retries, then `Listening for Jobs` and the runner `online` again (2 min 12 s in
+   total on 2026-09-27).
 3. Inspect an actual completed GitHub job. **Complete runner** must succeed and
    log the cleanup invocation and remaining root-disk space. Include a job that
    builds containers; a metadata-only job does not prove reclaimed build space.
