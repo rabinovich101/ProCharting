@@ -1136,7 +1136,7 @@ test('forex, commodity and bond details send no provider request and draw no key
   const details = page.locator('.wb-details');
   // Positive control: the default crypto chart does ask, so the collector is live.
   await expect(details.getByText('Crypto key stats')).toBeVisible();
-  expect(requestedVenues).toContain('binance-spot');
+  await expect.poll(() => requestedVenues).toContain('binance-spot');
 
   const pickSymbol = async (tab: string, query: string, option: RegExp) => {
     await page.getByRole('button', { name: 'Symbol search' }).click();
