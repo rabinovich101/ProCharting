@@ -332,17 +332,17 @@ test('builds run first builds, then kernel changes, then settled lists, then nig
   assert.equal(store.universes.get('djua')!.historyChangesBuilt, 1);
 });
 
-test('a build reads 25-member chunks at half duty and adopts the summed counts', async (context) => {
+test('a build reads 10-member chunks at half duty and adopts the summed counts', async (context) => {
   silenceConsole(context);
   const store = new FakeBreadthStore(AFTERNOON);
   store.readDurationMs = 2_000;
-  store.push('us-stocks', members('MM', 60));
+  store.push('us-stocks', members('MM', 25));
 
   await createWorker(store).runOnce();
 
   assert.deepEqual(
     store.reads.map((read) => read.symbols.length),
-    [25, 25, 10],
+    [10, 10, 5],
   );
   assert.ok(store.reads.every((read) => read.fromTime === BREADTH_FULL_BUILD_FROM));
   assert.ok(store.reads.every((read) => read.minPriorRows === 125));
@@ -352,7 +352,7 @@ test('a build reads 25-member chunks at half duty and adopts the summed counts',
   assert.equal(build!.algorithm, 'exact-sum-v1:min125');
   assert.equal(build!.startedAt, AFTERNOON);
   assert.equal(build!.sessions.length, BREADTH_PERIODS.length);
-  assert.ok(build!.sessions.every((session) => session.counted === 60));
+  assert.ok(build!.sessions.every((session) => session.counted === 25));
   assert.equal(store.universes.get('us-stocks')!.rebuiltAt, AFTERNOON);
 });
 
@@ -578,7 +578,7 @@ test('a failed build backs its universe off for five minutes', async (context) =
   await worker.runOnce();
   const failedAt = store.now;
   assert.equal(store.builds.length, 0);
-  assert.equal(store.reads.length, 2, 'the chunk with the failing member ended the build');
+  assert.equal(store.reads.length, 3, 'the chunk with the failing member ended the build');
 
   store.now = failedAt + TICK_MS;
   await worker.runOnce();

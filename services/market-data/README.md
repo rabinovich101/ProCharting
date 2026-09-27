@@ -45,8 +45,9 @@ HTTP, SSE, and MCP candle reads fail closed if the lake is unavailable or
   (see "Market breadth" below). `symbols` may be left out when `universe` is given; without
   `universe` it is required (1 to 3,000) and the read is computed live. 400 for an unknown
   universe or invalid body, 413 over 128 KB (64 KB without a universe), 429 when two live reads
-  are already running, 503 with `retry-after: 60` while `us-stocks` or an unbuilt list over 3,000
-  names is being prepared.
+  are already running, 503 with `retry-after: 60` while `us-stocks`, or an unbuilt list whose live
+  read would take over 200,000 daily rows (names x lookback), is being prepared. A live read runs
+  in its own transaction under a 20 s `statement_timeout` and answers 502 when it is cancelled.
 - `GET /breadth/status` → per stored universe: member and pending counts, algorithm, last build
   and tail write, unapplied change times, whether a night rebuild is due and the newest 50-day
   session; plus untaken change marks and the worker lease.
@@ -592,7 +593,7 @@ expected real-`flock` skip on this macOS host).
 | `BREADTH_TAIL_INTERVAL_MS`                    | `300000` (5 min)      | minimum spacing of one universe's tail passes                                           |
 | `BREADTH_TAIL_HORIZON_DAYS`                   | `45`                  | oldest change a tail pass applies; older ones wait for a night rebuild                  |
 | `BREADTH_LEASE_MS`                            | `180000` (min 150000) | worker lease length                                                                     |
-| `BREADTH_BUILD_CHUNK_MEMBERS`                 | `25`                  | members per full-build read                                                             |
+| `BREADTH_BUILD_CHUNK_MEMBERS`                 | `10`                  | members per full-build read; one read over 60 s discards the build                      |
 | `BREADTH_TAIL_CHUNK_MEMBERS`                  | `250`                 | members per tail-pass read                                                              |
 | `BREADTH_MEMBERSHIP_SETTLE_MS`                | `900000` (15 min)     | how long a changed list must stay unchanged before a build adopts it                    |
 | `BREADTH_NIGHT_START_HOUR_UTC` / `_END_`      | `2` / `12`            | window for night rebuilds and `us-stocks` list changes                                  |
