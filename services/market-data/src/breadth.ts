@@ -42,12 +42,23 @@ export type BreadthInterval = (typeof BREADTH_INTERVALS)[number];
 export const BREADTH_MAX_BODY_BYTES = 64 * 1024;
 /** A universe request may carry the whole US common-stock list as its membership update. */
 export const BREADTH_UNIVERSE_MAX_BODY_BYTES = 128 * 1024;
-/** The live read's cap: room for a Russell 3000 universe. */
+/** The cap on a request without a universe: room for a Russell 3000 list. */
 export const BREADTH_MAX_SYMBOLS = 3_000;
+/**
+ * The most daily rows an unbuilt universe's live read may take: names x `breadthLookbackSessions`.
+ * The S&P 500's 1D read (503 x 369 rows) took 17-19 s, so a larger read could not finish inside
+ * `BREADTH_LIVE_READ_TIMEOUT_MS` and waits for the universe's first build instead.
+ */
+export const BREADTH_UNBUILT_LIVE_MAX_ROWS = 200_000;
 /** The most names a stored universe holds (`market_breadth_universes_members`). */
 export const BREADTH_UNIVERSE_MAX_SYMBOLS = 8_000;
 export const BREADTH_MAX_BARS = 1_000;
 export const BREADTH_MAX_IN_FLIGHT = 2;
+/**
+ * A live read still running after this is cancelled. The app stops waiting at 25 s, and a read
+ * nobody waits for would keep its in-flight slot and its pool connection until it ended.
+ */
+export const BREADTH_LIVE_READ_TIMEOUT_MS = 20_000;
 
 /** Sessions one bar spans, used only to size the per-symbol lookback. */
 const SESSIONS_PER_BAR: Record<BreadthInterval, number> = { '1d': 1, '1w': 5, '1M': 23 };

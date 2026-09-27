@@ -1650,10 +1650,34 @@ test('a deferred live tail also keeps the legacy token, and is not reported as u
     }
   }
 });
+
+/**
+ * Gives a fake pool the clients a live breadth read takes. Transaction control and `set local`
+ * are recorded in `statements`; every other statement runs through the pool's own `query`.
+ */
+const withBreadthClients = (db: Db, statements: string[] = []): Db =>
+  ({
+    query: (text: string, values?: unknown[]) => db.query(text, values),
+    connect: async () => ({
+      query: async (text: string, values?: unknown[]) => {
+        statements.push(text);
+        return /^(begin|commit|rollback|set local )/.test(text)
+          ? { rowCount: 0, rows: [] }
+          : db.query(text, values);
+      },
+      release: () => {},
+    }),
+  }) as unknown as Db;
+
+/** The first line of each recorded statement: enough to tell the kernel from the rest. */
+const statementHeads = (statements: readonly string[]): string[] =>
+  statements.map((statement) => statement.split('\n')[0]!.trim());
+
 test('breadth answers percent candles, validates before database access and maps failures', async () => {
   const queries: unknown[][] = [];
+  const statements: string[] = [];
   let failing = false;
-  const db = {
+  const pool = {
     query: async (_sql: string, values: unknown[]) => {
       queries.push(values);
       if (failing) throw new Error('database down');
@@ -1672,6 +1696,7 @@ test('breadth answers percent candles, validates before database access and maps
       };
     },
   } as unknown as Db;
+  const db = withBreadthClients(pool, statements);
   const server = createServer(db);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -1702,6 +1727,13 @@ test('breadth answers percent candles, validates before database access and maps
       counted: 4,
     });
     assert.deepEqual(queries[0], [['AAPL', 'MSFT', 'NVDA', 'BRK-B'], 1_790_000_000_000, 369]);
+    // The timeout is local to the read's own transaction, so no other pool user inherits it.
+    assert.deepEqual(statementHeads(statements), [
+      'begin',
+      'set local statement_timeout = 20000',
+      'with candle_rows as (',
+      'commit',
+    ]);
 
     for (const invalid of [
       { ...body, period: 30 },
@@ -1780,7 +1812,7 @@ test('a built universe answers from storage past the live limiter', async () => 
   const liveGate = new Promise<void>((resolve) => {
     releaseLive = resolve;
   });
-  const db = {
+  const db = withBreadthClients({
     query: async (text: string, values: unknown[]) => {
       if (text.includes('from public.market_breadth_universes as universe')) {
         storedReads.push(values);
@@ -1812,7 +1844,7 @@ test('a built universe answers from storage past the live limiter', async () => 
       }
       throw new Error(`Unexpected query: ${text}`);
     },
-  } as unknown as Db;
+  } as unknown as Db);
   const { post, close } = await startBreadthServer(db);
 
   try {
@@ -1865,11 +1897,11 @@ test('a built universe answers from storage past the live limiter', async () => 
   }
 });
 
-test('an unbuilt universe uses the live read up to 3,000 names and waits beyond', async () => {
+test('an unbuilt universe reads live up to 200,000 rows and waits beyond', async () => {
   let stored: 'absent' | 'unbuilt' = 'absent';
   const memberships: unknown[][] = [];
   const liveReads: unknown[][] = [];
-  const db = {
+  const db = withBreadthClients({
     query: async (text: string, values: unknown[]) => {
       if (text.includes('from public.market_breadth_universes as universe')) {
         if (stored === 'absent') return { rowCount: 0, rows: [] };
@@ -1901,7 +1933,7 @@ test('an unbuilt universe uses the live read up to 3,000 names and waits beyond'
       }
       throw new Error(`Unexpected query: ${text}`);
     },
-  } as unknown as Db;
+  } as unknown as Db);
   const { post, close } = await startBreadthServer(db);
 
   try {
@@ -1918,20 +1950,30 @@ test('an unbuilt universe uses the live read up to 3,000 names and waits beyond'
     assert.equal(liveReads.length, 1);
     assert.equal(memberships.length, 1, 'the list is registered for the first build');
 
-    const preparing = async (query: string, symbols: string[]) => {
-      const response = await post(query, breadthBody({ symbols }));
+    const preparing = async (
+      query: string,
+      symbols: string[],
+      overrides: Record<string, unknown> = {},
+    ) => {
+      const response = await post(query, breadthBody({ symbols, ...overrides }));
       assert.equal(response.status, 503, query);
       assert.equal(response.headers.get('retry-after'), '60');
       assert.deepEqual(await response.json(), {
         error: 'Market breadth for this universe is being prepared.',
       });
     };
-    const russell3000 = Array.from({ length: 3_001 }, (_, index) => `R${index}`);
-    await preparing('?universe=russell3000', russell3000);
+    const names = (count: number) => Array.from({ length: count }, (_, index) => `R${index}`);
+    // The S&P 500's daily read is 503 x 369 rows; its weekly read (1,574 rows a name) and the
+    // Russell 1000's daily read (1,015 names) are too long to finish before the timeout.
+    const sp500 = await post('?universe=sp500', breadthBody({ symbols: names(503) }));
+    assert.equal(sp500.status, 200);
+    assert.equal(liveReads.length, 2);
+    await preparing('?universe=sp500', names(503), { interval: '1w' });
+    await preparing('?universe=russell1000', names(1_015));
     // The history rule is not part of the live read, so us-stocks never falls through to it.
     await preparing('?universe=us-stocks', ['A', 'B']);
-    assert.equal(liveReads.length, 1);
-    assert.equal(memberships.length, 3);
+    assert.equal(liveReads.length, 2);
+    assert.equal(memberships.length, 5);
 
     for (const state of ['absent', 'unbuilt'] as const) {
       stored = state;
@@ -1941,7 +1983,49 @@ test('an unbuilt universe uses the live read up to 3,000 names and waits beyond'
         error: 'Market breadth constituents are unavailable.',
       });
     }
-    assert.equal(liveReads.length, 1);
+    assert.equal(liveReads.length, 2);
+  } finally {
+    await close();
+  }
+});
+
+test('a live breadth read sets its timeout in its own transaction and rolls back when cancelled', async () => {
+  const statements: string[] = [];
+  let cancelling = true;
+  const db = withBreadthClients(
+    {
+      query: async (text: string) => {
+        if (!text.includes('from candle_rows')) throw new Error(`Unexpected query: ${text}`);
+        if (cancelling) {
+          throw Object.assign(new Error('canceling statement due to statement timeout'), {
+            code: '57014',
+          });
+        }
+        return { rowCount: 1, rows: [liveBreadthRow] };
+      },
+    } as unknown as Db,
+    statements,
+  );
+  const { post, close } = await startBreadthServer(db);
+
+  try {
+    const symbols = ['AAPL', 'MSFT', 'NVDA', 'BRK-B'];
+    // More cancelled reads than there are slots: each gives its slot back.
+    for (const limit of [1, 2, 3]) {
+      const cancelled = await post('', breadthBody({ symbols, limit }));
+      assert.equal(cancelled.status, 502);
+      assert.deepEqual(await cancelled.json(), { error: 'Failed to read market breadth.' });
+    }
+    assert.deepEqual(statementHeads(statements).slice(0, 4), [
+      'begin',
+      'set local statement_timeout = 20000',
+      'with candle_rows as (',
+      'rollback',
+    ]);
+
+    cancelling = false;
+    const next = await post('', breadthBody({ symbols }));
+    assert.equal(next.status, 200);
   } finally {
     await close();
   }
