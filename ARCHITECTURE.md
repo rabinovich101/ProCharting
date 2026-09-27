@@ -5112,9 +5112,8 @@ locally. Those venues stop the panel after `Market data` and never call the rout
 the list was shared (2026-09-27), the chart kept its own skip list (derived venues plus
 `indices`) while the route kept a separate allowlist, and forex, commodities and bonds fell
 between them: the chart polled every 60s, production answered `400 INVALID_INPUT`, and the
-panel printed `Stock key stats` as a column of em dashes. The route's `SYMBOL_PATTERN`
-(`[A-Z0-9.]`) would also refuse `^TNX`, `EURUSD=X` and `GC=F`. It also refuses dash-class
-stocks such as `BRK-B` (production `400`, 2026-09-27), which is a separate open defect.
+panel printed `Stock key stats` as a column of em dashes. The route's `SYMBOL_PATTERN` would
+also refuse `^TNX`, `EURUSD=X` and `GC=F`, since it has no `^` or `=`.
 
 `app/procharts/app/api/asset-details/route.ts` is the same-origin
 provider boundary and owns upstream requests plus response caching. Its
@@ -5128,7 +5127,15 @@ rendered price. Finnhub fundamentals are retained only when the profile ticker a
 metric response symbol both match the requested Yahoo symbol through the shared class-share-aware
 matcher, and the listing currencies match exactly. This rejects both cross-market collisions such
 as `SKHY`/`000660.KS` and same-currency share-class collisions such as `BRK-B`/`BRK.A`; dot/dash
-aliases for the same class remain equivalent. If Yahoo rejects the lookup or omits the listing
+aliases for the same class remain equivalent. The route's symbol pattern
+(`^[A-Z0-9][A-Z0-9.-]{0,29}$`) accepts Yahoo's dash class form, which is what the chart sends for
+`STOCK:BF-B`; before 2026-09-27 it had no `-`, so every dash-class stock got `400` and an all-em-dash
+key-stats table. The symbol reaches Finnhub unchanged: Finnhub answers the dash and dot forms
+identically and echoes the dot form (`BF-B` -> `BF.B`), which the matcher accepts. For some issuers
+Finnhub keeps one listing and resolves every class to it (`BRK-B` -> `BRK.A`, `LEN-B` -> `LEN`,
+`HEI-A` -> `HEI`, measured 2026-09-27), so those symbols now get `200` with empty `fields` from the
+guard above. That is intended: the Class A figures are not the Class B chart's. Dash keys were never
+written before the pattern change, so the cache version did not move. If Yahoo rejects the lookup or omits the listing
 currency, the route fails closed: it serves an already cached canonical result when available and
 otherwise returns `502` instead of trusting Finnhub alone. Currency identifiers remain
 case-sensitive so quote subunits such as Yahoo's `GBp` are never treated as equivalent to `GBP`.
