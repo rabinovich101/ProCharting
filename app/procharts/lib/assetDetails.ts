@@ -63,6 +63,11 @@ export interface AssetDetails {
   classification?: { sector: string | null; industry: string | null };
   currency: string;
   fields: Partial<Record<AssetDetailFieldKey, number | string | null>>;
+  /**
+   * The unit of `priceCurrency` fields, when it is not `currency`. Only futures set it: an inverse
+   * contract quotes in USD but reports turnover and open interest in the coin it settles in.
+   */
+  priceCurrency?: string;
   quote?: {
     change: number;
     changePercent: number;
