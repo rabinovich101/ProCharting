@@ -5166,8 +5166,7 @@ measured 2026-09-27: CoinGecko lists `币安人生` and `牛来` under those sym
 `niu-lai`, one coin each, prices within 0.1% of Binance's), and fapi answers the percent-encoded
 symbol from `ticker/24hr`, `premiumIndex` and `openInterest`, with `exchangeInfo` carrying the same
 string the normalizer matches. The candle and quote routes and the chart's `?symbol=` deep link
-admit them the same way (see "Binance's CJK listings on the crypto routes" below), except spot
-`币安人生U` on `/api/binance`. If Yahoo rejects the lookup or omits the listing
+admit them the same way (see "Binance's CJK listings on the crypto routes" below). If Yahoo rejects the lookup or omits the listing
 currency, the route fails closed: it serves an already cached canonical result when available and
 otherwise returns `502` instead of trusting Finnhub alone. Currency identifiers remain
 case-sensitive so quote subunits such as Yahoo's `GBp` are never treated as equivalent to `GBP`.
@@ -8487,16 +8486,17 @@ or timeframes does not churn browser websocket connections.
 
 Binance lists 11 instruments with CJK names: spot `币安人生U`, `币安人生USD1`, `币安人生USDC`,
 `币安人生USDT`, `牛来USDC`, `牛来USDT`, and USD-M `哈基米USDT`, `币安人生USDT`, `我踏马来了USDT`,
-`牛来USDT`, `龙虾USDT`. Bybit and COIN-M list none. Every symbol check on the crypto chart path adds
-`\p{Lo}` under the `u` flag and keeps its own length bounds:
+`牛来USDT`, `龙虾USDT`. Bybit and COIN-M list none. Every symbol check on the crypto chart path, and
+the MCP candle tool, adds `\p{Lo}` under the `u` flag and keeps its own length bounds:
 
 | Check | Pattern |
 |---|---|
-| `/api/binance` (spot klines) | `^[A-Z0-9\p{Lo}]{6,16}$` |
+| `/api/binance` (spot klines) | `^[A-Z0-9\p{Lo}]{3,16}$` |
 | `/api/binance/futures` (USD-M klines) | `^[A-Z0-9\p{Lo}]{3,24}$` |
 | `/api/crypto/quotes` (every crypto venue) | `^[A-Z0-9_\p{Lo}]{3,30}$` |
-| `/api/binance/ticker24` (the mobile watchlist) | `^[A-Z0-9\p{Lo}]{5,20}$` |
+| `/api/binance/ticker24` (the mobile watchlist) | `^[A-Z0-9\p{Lo}]{3,20}$` |
 | `DEEP_LINKABLE_SYMBOL_PATTERN` (`?symbol=`) | `^(?:([A-Z_]+):)?[\^A-Z0-9\p{Lo}._=-]{1,40}$` |
+| `lib/mcp/candles.ts` (`backtest_proscript`) | spot as `/api/binance`, futures as `/api/binance/futures` |
 
 `Lo` letters are caseless, so each route's `.toUpperCase()` still folds every accepted string
 (`牛来usdt` -> `牛来USDT`). Without `u`, `\p{Lo}` matches the literal text `p{Lo}`. All CJK letters
@@ -8514,11 +8514,18 @@ These routes call Binance directly. `services/market-data` has no Binance code, 
 never persisted. It appears only in route-local `Map` keys and in the Redis keys
 `crypto:quotes:<venue>:<list>` and `binance:ticker24:<list>`, which node-redis stores as UTF-8.
 
-**Gap.** The spot floor of 6 still refuses `币安人生U` (5 code points). It refuses 81 of the 1,368
-spot listings the catalog offers, ASCII ones included: `BTCU` and `TUSDT` get `400` on spot klines
-in production while `/api/crypto/quotes` answers `200` for them (measured 2026-09-27). This is a
-length problem, not a script one. The MCP candle tool (`lib/mcp/candles.ts`) still checks both
-Binance markets against the ASCII `^[A-Z0-9]{6,16}$`, so it refuses every CJK symbol.
+**Length bounds.** The spot bounds come from exchangeInfo, not from the usual `BASEQUOTE` shape.
+Counted with `[...s].length` over TRADING symbols (2026-09-27), spot runs from 3 to 15 code points
+and USD-M from 4 to 17. 81 of the 1,368 spot pairs are shorter than 6: `REU` (3), 34 of 4
+(`BTCU`, `ETHU` and `SOLU` on Binance's `U` quote asset, `WTRY`, `SEUR`, `UIDR`), and 46 of 5
+(`TUSDT`, `GUSDT`, `币安人生U`). Until 2026-09-27 the spot klines floor was 6 and ticker24's was 5.
+The catalog (`/api/binance/tickers`) lists all 81, so picking one opened a chart with "No candles
+returned" and "Feed degraded", while `/api/crypto/quotes` answered `200` for the same symbol. Both
+spot floors are now 3. The caps (16, 20) stay above the longest spot pair (`BROCCOLI714USDT`, 15).
+The futures route's 3-24 already covered USD-M, including the 17-character `LGELECTRONICSUSDT`.
+`lib/mcp/candles.ts` checked both markets against the ASCII `^[A-Z0-9]{6,16}$`, which refused CJK
+symbols, the short spot pairs, the 16 USD-M perpetuals under 6 and the three of 17. It now applies
+each route's pattern. Remeasure against exchangeInfo before tightening any of these bounds.
 
 The reusable browser QA checklist for this app is
 `app/procharts/CHART_QA.md`.

@@ -24,8 +24,9 @@ export async function GET(request: Request) {
   const symbols = (searchParams.get('symbols') ?? '')
     .split(',')
     .map((symbol) => symbol.trim().toUpperCase())
-    // `\p{Lo}` admits Binance's CJK listings (牛来USDT); those letters are caseless.
-    .filter((symbol) => /^[A-Z0-9\p{Lo}]{5,20}$/u.test(symbol))
+    // `\p{Lo}` admits Binance's CJK listings (牛来USDT); those letters are caseless. The floor
+    // is the shortest TRADING spot listing (REU, 3), the same as `/api/binance`.
+    .filter((symbol) => /^[A-Z0-9\p{Lo}]{3,20}$/u.test(symbol))
     .slice(0, MAX_SYMBOLS);
 
   if (symbols.length === 0) {

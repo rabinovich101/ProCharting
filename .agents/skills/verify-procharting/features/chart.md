@@ -15,10 +15,11 @@ must continue to describe the selected market as saved layouts and data arrive.
   Binance's CJK listings (`牛来USDT` spot and perpetual, `币安人生USDT`, `龙虾USDT`) fill "Crypto key
   stats" and "Contract highlights" too. Their charts load candles and the 24h high/low fill.
   `/?symbol=牛来USDT` and `/?symbol=BINANCE_FUTURES:牛来USDT` deep-link, and a Symbol search pick
-  (type `牛来`) stays in the URL. Exception: spot `币安人生U` (5 code points) still gets `400` from
-  `/api/binance`, whose 6-16 length rule also refuses ASCII listings such as `BTCU`. Route
-  coverage is `npm run test:crypto-cjk-symbols`, and `deep-link-symbol.spec.ts` covers the deep
-  link. Spot `牛来USDT` has 19 daily bars and the perpetual 29 (2026-09-27), so the older-history
+  (type `牛来`) stays in the URL. Spot `币安人生U` (5 code points) and the short ASCII spot pairs
+  (`REU` 3, `BTCU` 4, `TUSDT` 5) chart too: `/api/binance` takes 3-16 code points since
+  2026-09-27. Their history starts at listing (`BTCU` 2026-01-20, `币安人生U` 2026-04-21, `REU`
+  2026-06-30), so the older-history page comes back empty. Route coverage is
+  `npm run test:crypto-cjk-symbols`, and `deep-link-symbol.spec.ts` covers the deep link. Spot `牛来USDT` has 19 daily bars and the perpetual 29 (2026-09-27), so the older-history
   page comes back empty and SMA 20 has no value on spot. fapi's socket can be silent on some
   networks, BTCUSDT included; the futures live bar then moves on the quote poll. Bybit Inverse
   `BTCUSD` reads "Minimum tick 0.10 USD" while volume and open interest stay in BTC.

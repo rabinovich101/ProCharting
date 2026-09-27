@@ -17,8 +17,9 @@ export async function GET(request: Request) {
   const endTime = searchParams.get('endTime');
 
   // `\p{Lo}` admits Binance's CJK listings (牛来USDT). Those letters are caseless, so the
-  // `.toUpperCase()` above still folds every accepted string.
-  if (!/^[A-Z0-9\p{Lo}]{6,16}$/u.test(symbol)) {
+  // `.toUpperCase()` above still folds every accepted string. The bounds are the TRADING
+  // spot listings measured on exchangeInfo 2026-09-27: 3 (REU; BTCU, 币安人生U) to 15 code points.
+  if (!/^[A-Z0-9\p{Lo}]{3,16}$/u.test(symbol)) {
     return apiErrorResponse('Invalid Binance symbol.', 400);
   }
 
