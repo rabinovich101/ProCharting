@@ -557,7 +557,7 @@ FX metadata can differ slightly. Live evidence is in
 `docs/verification/watchlist-percentage-audit.md`; browser proof is in
 `docs/verification/watchlist-percentage-browser-proof.md`.
 
-### Day range can be null (2026-09-27)
+### Day range and volume can be null (2026-09-27)
 
 `highPrice` and `lowPrice` in a snapshot entry are `number | null`. Yahoo sends
 `regularMarketDayHigh: 0` and `regularMarketDayLow: 0` for a range it does not
@@ -565,9 +565,21 @@ publish; the CBOE Treasury yields `^TNX`, `^TYX`, `^FVX` and `^IRX` do this whil
 their price is live. Other symbols omit the fields. In both cases the route returns
 null for both sides. It no longer substitutes the last price, which produced a
 zero-width range. A negative low is kept as a real print. The web client maps null
-to `NaN`, and the details panel's Market data band prints `—`. Volume is
-unchanged: Yahoo's `regularMarketVolume: 0` for these yields (and for `^VIX`,
-`^RUT` and FX pairs) still reaches the panel as 0.
+to `NaN`, and the details panel's Market data band prints `—`.
+
+`volume` and `quoteVolume` are `number | null` too (`getVolume()` in the route).
+Yahoo sends `regularMarketVolume: 0` for symbols that publish no volume: the four
+yields, `^VIX`, `^VVIX`, `^RUT`, `^SOX`, `^FTSE`, `^GDAXI`, `^N225`, `^HSI` and FX
+pairs such as `EURUSD=X` (checked 2026-09-27). `DX-Y.NYB` omits the field.
+`instrumentType` cannot separate these from real volume, because `^GSPC`, `^DJI`
+and `^IXIC` are also `INDEX`. The hourly bars can: a zero-filled symbol has 0 on
+every bar of the 5-day lookback. So the route returns null when the field is
+absent, or when it is 0 and no hourly bar in the lookback has volume. A 0 with
+volume on an earlier bar is an untraded session and stays 0. One consequence: an
+equity with no prints for the whole 5-day window (a long halt) shows `—`, not 0.
+Both snapshot readers map null to `NaN`. The watchlist Volume column and the
+details panel print `—`. The Advanced view sorts a non-finite value as the lowest,
+and its CSV export leaves that cell blank.
 
 ## Scanner fundamentals storage (2026-09-21)
 
