@@ -12,6 +12,12 @@ must continue to describe the selected market as saved layouts and data arrive.
   `/api/asset-details`. Yahoo dash-class tickers (`STOCK:BF-B`) are accepted and filled; a class
   Finnhub resolves to a sibling (`BRK-B` answers as `BRK.A`) stays em dashes by design. Route
   coverage is `npm run test:asset-details`; e2e specs mock the route (see Gotchas).
+  Binance's CJK listings (`牛来USDT` spot and perpetual, `币安人生USDT`, `龙虾USDT`) fill "Crypto key
+  stats" and "Contract highlights" too. Reach them through Symbol search (type `牛来`), not
+  `/?symbol=`: the deep link's pattern is ASCII-only and drops them. Their chart candles and the
+  spot 24h high/low stay empty, because `/api/binance`, `/api/binance/futures` and
+  `/api/crypto/quotes` still answer `400`. Bybit Inverse `BTCUSD` reads "Minimum tick 0.10 USD"
+  while volume and open interest stay in BTC.
 
 - `chart-direct`: open the default chart at `/`.
 - `chart-deep-link`: retain the requested symbol when an account layout restores.
