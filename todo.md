@@ -13559,3 +13559,87 @@ HEAD drift outside this change and left alone.
 **Not fixed (out of scope).** The same panel still prints `Volume (^TNX) 0`: Yahoo sends
 `regularMarketVolume: 0` for the yields and also for ^VIX, ^RUT and FX pairs, and the route maps an
 absent volume to 0 as well. Changing that touches the watchlist Volume column and `quoteVolume`.
+
+# CI runner: keep the listener through a job OOM and restart it on failure (2026-09-27)
+
+## Ask
+
+The `procharts-ci` runner (Proxmox VM 104) was OOM-killed at 15:38 UTC and its unit stayed
+`failed (Result: oom-kill)` for four hours (`Restart=no`, `OOMPolicy=stop`). Add a tracked
+drop-in with `Restart=on-failure`, a `RestartSec`, and an `OOMPolicy` decision, installed by
+`infra/github-runner/install-cleanup.sh`, with test coverage. Find what used the memory and
+recommend more RAM or build limits. Update the runner README and the feature map. Install on
+VM 104 only with approval.
+
+## Checklist
+
+- [x] Kernel OOM table and unit journal on VM 104; match the job with `gh run list`/jobs API
+- [x] Proxmox host memory, VM balloon state, auto-balloon target
+- [x] `infra/github-runner/30-restart.conf` + installer (install and back up)
+- [x] `scripts/tests/github-runner-cleanup.test.sh` covers the drop-in, installer wiring, and
+      `systemd-analyze verify` of both drop-ins
+- [x] Behavior under real systemd 255 (container, PID 1)
+- [x] Measure the e2e step's memory
+- [x] README, ARCHITECTURE.md, `verify-procharting/features/github-actions.md` + index row
+- [x] Commit, push, PR (merge is the user's)
+- [ ] Install on VM 104 (waiting for the user's approval)
+
+## Review
+
+**What happened.** Run 36329561876 (PR #525, `claude/optimistic-bell-294fdf`): `app-image`
+ended 15:33:31, `admin-security` started 15:33:34. Its "Run the stale-chip end-to-end spec" step
+pulled the Playwright image (15:35:50-15:36:54) and started the container at 15:36:55. At 15:38:26 a
+global OOM fired. The guest has 3.76 GiB managed (the balloon holds 4.24 GiB of the 8 GiB), no swap.
+Resident at the first kill: `next dev` 1.41 GiB, `dockerd` 0.94 GiB, Playwright runner/worker and
+`next dev` parent 0.57 GiB, Chromium 0.24 GiB, runner 0.17 GiB. Kill order: the step's `docker`
+CLI client (8.7 MB, `oom_score_adj=500`), then `bash` (adj 500), then `next-server` (1.48 GB).
+The first two freed nothing but sat in the runner unit's cgroup, so `OOMPolicy=stop` stopped the
+unit: `Failed with result 'oom-kill'`, and the job was lost. It is the only OOM in the journal
+(from 2026-08-31). The step arrived on 2026-09-26 (#512) and had passed 15 times on this runner.
+The PR #525 diff is small TypeScript and not the spec CI runs.
+
+**Why OOMPolicy=continue.** The runner sets `oom_score_adj=500` on job processes so the kernel
+kills them before the runner. Those processes live in the runner unit's cgroup, so under `stop`
+any global OOM takes the listener down. `continue` fails just the step (exit 137) and lets
+the job-completed cleanup run. `kill` sets `memory.oom.group` and kills the listener too.
+`Restart=on-failure` + `RestartSec=30s` covers a dead `runsvc.sh`/node or a failed start.
+`TimeoutStartSec=200s` was added because each (re)start runs the 20-ci-cleanup ExecStartPre,
+bounded at 190s, while the unit's default start timeout is 90s. Without it, a slow cleanup
+would fail the start and loop. Clean exits (deregistration, session conflict, 10 retryable
+listener failures) and `systemctl stop` stay final.
+
+**Tests.** `bash scripts/tests/github-runner-cleanup.test.sh` passes on macOS (systemd part prints
+SKIP) and on Ubuntu 24.04 / systemd 255.4-1ubuntu8.17 as a non-root `gha` user. 16 distinct mutations
+were all caught, among them:
+- OOMPolicy stop/kill, Restart=no, RestartSec 5s, a later override
+- an empty `ExecStartPre=`
+- TimeoutStartSec 90s, missing, `5min`, or a later override
+- an unknown key or section, parsed by `systemd-analyze`
+- the cleanup ExecStartPre removed
+- the install or backup line removed
+
+**Behavior (systemd 255 as PID 1 in a container, fixture shaped like runsvc.sh, KillMode=process).**
+Without the drop-in, OOM-killing an adj-500 process in the unit's cgroup gives
+`Failed with result 'oom-kill'` and the unit stays failed. That is the incident. With it, the unit logs
+"A process of this unit has been killed by the OOM killer" and stays active with the same main
+PID. `systemctl kill -s SIGKILL` gives `auto-restart`, a restart 30s later, `NRestarts=1`, and the
+ExecStartPre stand-in ran again. `systemctl stop` stays stopped.
+
+**Capacity recommendation.** More headroom, not a limit. Locally, the same Playwright image on
+4 CPUs holds 2.25 GiB anon for the whole spec (8 passed). The kernel's table had the same processes
+at 2.24 GiB, so the step was at its normal size. A `--memory` cap would not have prevented the
+OOM. What swung was `dockerd`: 0.94 GiB at the kill, about 0.41 GiB afterwards. The "8 GB max"
+never arrives: Proxmox 9.1.1 `pvestatd` grows balloons only below the node's 80%
+`ballooning-target`, and the host is at about 85% (26.6 of 31.2 GiB, 639 MB of host swap in use).
+VM 102 (production) is fixed at 18 GB and uses 16.5 GB. VM 101 (thefiscalwire) is fixed at 6 GB
+and reports 3.3 GB free.
+
+Options, for the user to choose:
+1. Raise VM 104's balloon floor to 6 GB and give VM 101 a floor (e.g. 3 GB) so the host can
+   reclaim from it.
+2. As a stop-gap without host RAM, a 2 GB swap file in VM 104 (29 GB of disk free).
+
+**Not done.** The drop-in is not installed on VM 104. `install-cleanup.sh` needs root, an idle
+runner, and the user's approval. After installing, run `systemctl show <unit> -p OOMPolicy -p
+Restart -p RestartUSec -p TimeoutStartUSec`. Then, while idle, run `systemctl kill -s SIGKILL
+<unit>` and check that the runner comes back `online`.

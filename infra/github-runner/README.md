@@ -159,11 +159,17 @@ the relaunched listener stops on the session conflict, and the restart looks
 like a failure. Expect `auto-restart` for 30 seconds, then the cleanup lines in
 the unit journal, `NRestarts=1`, and `online` from the runners API.
 
-The e2e step's memory demand is the capacity question. `next dev` alone held
-1.4 GiB at the kill, `dockerd` 0.9 GiB, and the Playwright runner and Chromium
-another 0.8 GiB, in a 3.76 GiB guest with no swap. The step passed 15 times on
-this runner before that. `dockerd` has since fallen to about 0.4 GiB, so the
-margin depends on what earlier jobs left in the daemon.
+The policy keeps the runner online; it does not add memory. The guest has
+3.76 GiB, no swap, and little headroom. The stale-chip step's container (`next dev`,
+the Playwright runner, and Chromium) holds about 2.25 GiB of anonymous memory for
+the whole spec. That was 2.24 GiB in the kernel's table at the kill and a 2.25 GiB
+peak in a local run of the same image on four CPUs. So the step was at its normal
+size, not running away, and a `docker run --memory` cap would not have prevented
+this OOM. What varies is `dockerd`: 0.94 GiB at the kill, after `app-image` and
+an image pull, and about 0.4 GiB afterwards. The step passed 15 times on this
+runner before the failure. More headroom needs a higher balloon floor (for
+example 6 GB), which the host can only afford if another guest gives up memory,
+or a swap file inside the guest.
 
 The Actions runner updates itself while its installation directory remains owned by `gha`. Apply Ubuntu security updates normally and reboot the guest when `/var/run/reboot-required` appears. The guest contains no durable application data; rebuild it from a fresh checksum-verified cloud image instead of restoring mutable CI state.
 
