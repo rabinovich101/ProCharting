@@ -58,6 +58,16 @@ const marketCurrencyBySymbol = new Map<string, string | null>([
   ['YHDOWN', 'USD'],
 ]);
 
+/**
+ * What Finnhub echoes as the profile ticker and metric symbol, when it is not the request itself.
+ * Finnhub answers a class share's dash and dot forms identically and always echoes the dot form;
+ * for some issuers it resolves either form to a sibling class (BRK-B -> BRK.A, measured 2026-09-27).
+ */
+const finnhubTickerBySymbol = new Map<string, string>([
+  ['BF-B', 'BF.B'],
+  ['BRK-B', 'BRK.A'],
+]);
+
 const profileCurrencyBySymbol = new Map<string, string>([
   ['SKHY', 'KRW'],
   ['YHCCY', 'GBp'],
@@ -102,14 +112,14 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
       marketCapitalization: 120_000,
       name: 'Finnhub listing',
       shareOutstanding: 700,
-      ticker: symbol,
+      ticker: finnhubTickerBySymbol.get(symbol) ?? symbol,
     });
   }
 
   if (url.hostname === 'finnhub.io' && url.pathname.endsWith('/stock/metric')) {
     const symbol = url.searchParams.get('symbol') ?? '';
     return Response.json({
-      symbol,
+      symbol: finnhubTickerBySymbol.get(symbol) ?? symbol,
       metric: {
         beta: 1.2,
         dividendYieldIndicatedAnnual: 1.5,
@@ -221,6 +231,61 @@ test('missing Yahoo currency fails closed instead of trusting Finnhub currency',
   assert.deepEqual(await response.json(), {
     error: { code: 'UNAVAILABLE', message: 'Failed to load asset details.' },
   });
+});
+
+test('a Yahoo dash-class symbol returns the fundamentals Finnhub echoes in dot form', async () => {
+  const seen: URL[] = [];
+  const inner = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    seen.push(new URL(input instanceof Request ? input.url : String(input)));
+    return inner(input as never, init as never);
+  }) as typeof globalThis.fetch;
+
+  try {
+    const response = await loadStockDetails('BF-B');
+    const body = (await response.json()) as {
+      details: { currency: string; fields: Record<string, unknown>; symbol: string };
+    };
+
+    assert.equal(response.status, 200);
+    assert.equal(body.details.symbol, 'BF-B');
+    assert.equal(body.details.currency, 'USD');
+    assert.equal(body.details.fields.peRatioTtm, 19.6);
+    assert.equal(body.details.fields.marketCap, 120_000_000_000);
+    // Yahoo only knows the dash form, and Finnhub takes it as readily as the dot form.
+    assert.deepEqual(
+      seen
+        .filter((url) => url.hostname === 'finnhub.io')
+        .map((url) => url.searchParams.get('symbol')),
+      ['BF-B', 'BF-B'],
+    );
+    assert.ok(seen.some((url) => url.pathname.endsWith('/v8/finance/chart/BF-B')));
+  } finally {
+    globalThis.fetch = inner;
+  }
+});
+
+test('a dash-class symbol Finnhub resolves to a sibling class keeps no fundamentals', async () => {
+  // Accepting the dash must not let Class A figures render on the Class B chart.
+  const response = await loadStockDetails('BRK-B');
+  const body = (await response.json()) as {
+    details: { currency: string; fields: Record<string, unknown> };
+  };
+
+  assert.equal(response.status, 200);
+  assert.equal(body.details.currency, 'USD');
+  assert.deepEqual(body.details.fields, {});
+});
+
+test('a symbol starting with a separator is still rejected', async () => {
+  for (const symbol of ['-B', '.B']) {
+    const response = await loadStockDetails(symbol);
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), {
+      error: { code: 'INVALID_INPUT', message: 'Invalid asset details request.' },
+    });
+  }
 });
 
 test('sector and industry ride the details response, outside the key-stats map', async () => {
