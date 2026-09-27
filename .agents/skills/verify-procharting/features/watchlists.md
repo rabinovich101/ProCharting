@@ -62,6 +62,8 @@ to be exactly `Market data`, and zero `/api/asset-details` requests for their ve
 requests: the suite's asset-details mock answers any unknown venue with the crypto fixture, so a
 DOM-only check can pass while the chart still polls. Unit coverage is `test:asset-details`
 (`hasAssetDetails` over every venue, and the route's 400 for venues without a provider).
+The Market data rows come from `/api/stocks/snapshots`, not from this widget's details source;
+see "Unpublished day range" below for the yields' `0`/`0` range.
 
 The same test stubs `/api/stocks/snapshots` per symbol with the route's null shape and requires
 the `Market data` rows exactly: `^TNX` reads `Day high —`, `Day low —`, `Volume —`; `EURUSD=X`
@@ -79,6 +81,7 @@ print `NaN`.
 
 - **Missing previous-session candle regression:** run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/watchlist-previous-close.spec.ts --trace on`. The fixture obtains tickers from the actual snapshot route with mocked Yahoo hourly metadata and incomplete daily rows. Verify ALAB, MSFT, and MCD watchlist prices and signed changes, including uncharted rows, selected-symbol details, and timeframe changes. Inspect CDP Console/Network diagnostics and screenshots, then clean generated artifacts. Live comparisons and feed-delay limits are recorded in `docs/verification/watchlist-percentage-audit.md`.
 - Snapshot baselines come from hourly `meta.previousClose`, never the request-window `chartPreviousClose` or an older valid daily candle. Missing daily evidence yields an undated baseline; missing official quote metadata leaves that symbol unavailable or on its existing cached quote.
+- **Unpublished day range:** Yahoo sends a `0`/`0` day range for the Treasury yields (`BOND:^TNX`, `^TYX`, `^FVX`, `^IRX`). The snapshot route returns `highPrice: null, lowPrice: null` when a key is absent or a positive last price lies outside the range (a real `0`, such as `^IRX` at a 0 print, is kept), and the details panel's Market data band must print `Day high —` and `Day low —`, never `0.000` or the last price. `test:stock-snapshots` covers the route. For the panel, open `/?symbol=BOND:%5ETNX` signed in with `signInAsTestUser` against the unmocked snapshot route and compare `.wb-details-stat-row` with `INDEX:^GSPC`, which keeps a real range. Its volume is null too and prints `Volume —` (see "Symbol details" above).
 
 - `Add symbol` and `Symbol search` share a dialog but have different user outcomes.
 - Remove controls appear on hover; assert their accessibility label after hovering.

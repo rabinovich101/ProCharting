@@ -216,6 +216,14 @@ export const normalizeFuturesDetails = ({
   const tickSize =
     toFiniteNumber(priceFilter.tickSize) ??
     (isRecord(binancePriceFilter) ? toFiniteNumber(binancePriceFilter.tickSize) : null);
+  // The tick is a price, so it is in the quote coin. That differs from the settle coin only on
+  // inverse contracts: Bybit BTCUSD ticks 0.1 USD while its turnover and open interest are BTC.
+  const priceCurrency =
+    typeof contract.quoteCoin === 'string'
+      ? contract.quoteCoin
+      : typeof contract.quoteAsset === 'string'
+        ? contract.quoteAsset
+        : undefined;
   const contractTypeRaw = contract.contractType;
   const contractType = compactContractType(contractTypeRaw);
   const perpetual =
@@ -262,6 +270,7 @@ export const normalizeFuturesDetails = ({
       tickSize,
       expiryTime,
     }),
+    priceCurrency,
     quote:
       last !== null &&
       change !== null &&
