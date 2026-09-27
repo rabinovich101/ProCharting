@@ -58,6 +58,16 @@ const marketCurrencyBySymbol = new Map<string, string | null>([
   ['YHDOWN', 'USD'],
 ]);
 
+/**
+ * What Finnhub echoes as the profile ticker and metric symbol, when it is not the request itself.
+ * Finnhub answers a class share's dash and dot forms identically and always echoes the dot form;
+ * for some issuers it resolves either form to a sibling class (BRK-B -> BRK.A, measured 2026-09-27).
+ */
+const finnhubTickerBySymbol = new Map<string, string>([
+  ['BF-B', 'BF.B'],
+  ['BRK-B', 'BRK.A'],
+]);
+
 const profileCurrencyBySymbol = new Map<string, string>([
   ['SKHY', 'KRW'],
   ['YHCCY', 'GBp'],
@@ -102,14 +112,14 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
       marketCapitalization: 120_000,
       name: 'Finnhub listing',
       shareOutstanding: 700,
-      ticker: symbol,
+      ticker: finnhubTickerBySymbol.get(symbol) ?? symbol,
     });
   }
 
   if (url.hostname === 'finnhub.io' && url.pathname.endsWith('/stock/metric')) {
     const symbol = url.searchParams.get('symbol') ?? '';
     return Response.json({
-      symbol,
+      symbol: finnhubTickerBySymbol.get(symbol) ?? symbol,
       metric: {
         beta: 1.2,
         dividendYieldIndicatedAnnual: 1.5,
@@ -221,6 +231,215 @@ test('missing Yahoo currency fails closed instead of trusting Finnhub currency',
   assert.deepEqual(await response.json(), {
     error: { code: 'UNAVAILABLE', message: 'Failed to load asset details.' },
   });
+});
+
+test('a Yahoo dash-class symbol returns the fundamentals Finnhub echoes in dot form', async () => {
+  const seen: URL[] = [];
+  const inner = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    seen.push(new URL(input instanceof Request ? input.url : String(input)));
+    return inner(input as never, init as never);
+  }) as typeof globalThis.fetch;
+
+  try {
+    const response = await loadStockDetails('BF-B');
+    const body = (await response.json()) as {
+      details: { currency: string; fields: Record<string, unknown>; symbol: string };
+    };
+
+    assert.equal(response.status, 200);
+    assert.equal(body.details.symbol, 'BF-B');
+    assert.equal(body.details.currency, 'USD');
+    assert.equal(body.details.fields.peRatioTtm, 19.6);
+    assert.equal(body.details.fields.marketCap, 120_000_000_000);
+    // Yahoo only knows the dash form, and Finnhub takes it as readily as the dot form.
+    assert.deepEqual(
+      seen
+        .filter((url) => url.hostname === 'finnhub.io')
+        .map((url) => url.searchParams.get('symbol')),
+      ['BF-B', 'BF-B'],
+    );
+    assert.ok(seen.some((url) => url.pathname.endsWith('/v8/finance/chart/BF-B')));
+  } finally {
+    globalThis.fetch = inner;
+  }
+});
+
+test('a dash-class symbol Finnhub resolves to a sibling class keeps no fundamentals', async () => {
+  // Accepting the dash must not let Class A figures render on the Class B chart.
+  const response = await loadStockDetails('BRK-B');
+  const body = (await response.json()) as {
+    details: { currency: string; fields: Record<string, unknown> };
+  };
+
+  assert.equal(response.status, 200);
+  assert.equal(body.details.currency, 'USD');
+  assert.deepEqual(body.details.fields, {});
+});
+
+test('a symbol starting with a separator is still rejected', async () => {
+  for (const symbol of ['-B', '.B']) {
+    const response = await loadStockDetails(symbol);
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), {
+      error: { code: 'INVALID_INPUT', message: 'Invalid asset details request.' },
+    });
+  }
+});
+
+/** Built the way the chart builds it, so CJK arrives percent-encoded. */
+const loadDetails = (venue: string, symbol: string, base: string) =>
+  GET(
+    new Request(
+      `https://app.example.test/api/asset-details?${new URLSearchParams({ base, symbol, venue })}`,
+    ),
+  );
+
+test('a Binance CJK spot pair asks CoinGecko for its CJK symbol', async () => {
+  // CoinGecko lists 币安人生 under that symbol (id `bianrensheng`, the only coin with it, measured
+  // 2026-09-27); `.toLowerCase()` leaves it unchanged.
+  const requestedSymbols: (string | null)[] = [];
+  const inner = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.hostname === 'api.coingecko.com') {
+      requestedSymbols.push(url.searchParams.get('symbols'));
+      return Response.json(
+        url.searchParams.get('symbols') === '币安人生'
+          ? [
+              {
+                circulating_supply: 1_000_000_000,
+                current_price: 0.493158,
+                id: 'bianrensheng',
+                market_cap: 493_154_476,
+                symbol: '币安人生',
+                total_volume: 2_170_389,
+              },
+            ]
+          : [],
+      );
+    }
+    return inner(input as never, init as never);
+  }) as typeof globalThis.fetch;
+
+  try {
+    const response = await loadDetails('binance-spot', '币安人生USDT', '币安人生');
+    const body = (await response.json()) as {
+      details: { base: string; fields: Record<string, unknown>; symbol: string };
+    };
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(requestedSymbols, ['币安人生']);
+    assert.equal(body.details.symbol, '币安人生USDT');
+    assert.equal(body.details.base, '币安人生');
+    assert.equal(body.details.fields.marketCap, 493_154_476);
+    assert.equal(body.details.fields.circulatingSupply, 1_000_000_000);
+  } finally {
+    globalThis.fetch = inner;
+  }
+});
+
+test('a Binance CJK perpetual round-trips to fapi and finds its own contract', async () => {
+  const fapiRequests: URL[] = [];
+  const inner = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.hostname !== 'fapi.binance.com') return inner(input as never, init as never);
+
+    fapiRequests.push(url);
+    if (url.pathname === '/fapi/v1/exchangeInfo') {
+      return Response.json({
+        symbols: [
+          // Listed first, so a lookup that ignored the symbol would pick this tick size.
+          {
+            contractType: 'PERPETUAL',
+            filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.10' }],
+            marginAsset: 'USDT',
+            symbol: 'BTCUSDT',
+          },
+          {
+            contractType: 'PERPETUAL',
+            filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.0000100' }],
+            marginAsset: 'USDT',
+            symbol: '牛来USDT',
+          },
+        ],
+      });
+    }
+    // fapi answers an unknown symbol with -1121, so only the upper-cased form gets data.
+    if (url.searchParams.get('symbol') !== '牛来USDT') {
+      return Response.json({ code: -1121, msg: 'Invalid symbol.' }, { status: 400 });
+    }
+    if (url.pathname === '/fapi/v1/ticker/24hr') {
+      return Response.json({
+        highPrice: '0.1139570',
+        lastPrice: '0.1058300',
+        lowPrice: '0.1022120',
+        priceChange: '0.0011500',
+        priceChangePercent: '1.099',
+        quoteVolume: '50022394.73987',
+        symbol: '牛来USDT',
+        volume: '472664000',
+      });
+    }
+    if (url.pathname === '/fapi/v1/premiumIndex') {
+      return Response.json({
+        lastFundingRate: '0.00005398',
+        markPrice: '0.10581000',
+        nextFundingTime: 1_790_553_600_000,
+        symbol: '牛来USDT',
+      });
+    }
+    if (url.pathname === '/fapi/v1/openInterest') {
+      return Response.json({ openInterest: '318086449', symbol: '牛来USDT' });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  }) as typeof globalThis.fetch;
+
+  try {
+    // Lower-case ASCII suffix: `.toUpperCase()` folds it and leaves the CJK part as it is.
+    const response = await loadDetails('binance-futures', '牛来usdt', '牛来');
+    const body = (await response.json()) as {
+      details: {
+        fields: Record<string, unknown>;
+        quote?: { last: number };
+        symbol: string;
+      };
+    };
+
+    assert.equal(response.status, 200);
+    assert.equal(body.details.symbol, '牛来USDT');
+    assert.equal(body.details.fields.tickSize, 0.00001);
+    assert.equal(body.details.fields.settlementAsset, 'USDT');
+    assert.equal(body.details.fields.openInterest, 318_086_449 * 0.10581);
+    assert.equal(body.details.quote?.last, 0.10583);
+    const symbolRequests = fapiRequests.filter((url) => url.pathname !== '/fapi/v1/exchangeInfo');
+    assert.equal(symbolRequests.length, 3);
+    for (const url of symbolRequests) {
+      assert.equal(url.search, '?symbol=%E7%89%9B%E6%9D%A5USDT');
+    }
+  } finally {
+    globalThis.fetch = inner;
+  }
+});
+
+test('letters that are not caseless, emoji, spaces and over-long symbols are still rejected', async () => {
+  const rejected = [
+    // A lower-case letter with no upper case: `.toUpperCase()` could not fold it.
+    ['ĸUSDT', 'ĸ'],
+    ['ÉUSDT', 'É'],
+    ['🚀USDT', '🚀'],
+    ['币安 人生USDT', '币安 人生'],
+    ['币安/人生USDT', '币安/人生'],
+    // 31 code points: the cap counts characters, not UTF-16 units or bytes.
+    ['币'.repeat(31), '币'],
+  ];
+  for (const [symbol, base] of rejected) {
+    const response = await loadDetails('binance-spot', symbol, base);
+
+    assert.equal(response.status, 400, symbol);
+  }
 });
 
 test('sector and industry ride the details response, outside the key-stats map', async () => {

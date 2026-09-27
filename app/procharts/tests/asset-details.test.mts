@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { formatAssetDetailValue } from '../features/chart/lib/widgetbar-format';
 import { ASSET_DETAIL_STANDARDS, getAssetTypeForVenue } from '../lib/assetDetails';
 import {
   normalizeCryptoDetails,
@@ -176,6 +177,66 @@ assert.equal(crypto.assetType, 'crypto');
 assert.equal(crypto.fields.volumeToMarketCap, 0.025);
 assert.equal(crypto.fields.maxSupply, undefined);
 assert.equal(crypto.quote?.last, 64_100);
+
+// Shapes as api.bybit.com returned BTCUSD on 2026-09-27: turnover24h and openInterestValue are
+// BTC, the tick is USD.
+const bybitInverse = normalizeFuturesDetails({
+  base: 'BTC',
+  contractPayload: {
+    result: {
+      list: [
+        {
+          baseCoin: 'BTC',
+          contractType: 'InversePerpetual',
+          priceFilter: { tickSize: '0.10' },
+          quoteCoin: 'USD',
+          settleCoin: 'BTC',
+          symbol: 'BTCUSD',
+        },
+      ],
+    },
+  },
+  symbol: 'BTCUSD',
+  tickerPayload: {
+    result: {
+      list: [
+        {
+          fundingRate: '0.00002945',
+          highPrice24h: '85107.70',
+          lastPrice: '84404.00',
+          lowPrice24h: '83763.60',
+          markPrice: '84404.00',
+          openInterestValue: '5497.52',
+          prevPrice24h: '84043.50',
+          price24hPcnt: '0.004289',
+          symbol: 'BTCUSD',
+          turnover24h: '1387.3768',
+          volume24h: '117403683',
+        },
+      ],
+    },
+  },
+  venue: 'bybit-inverse',
+});
+const tickSizeField = ASSET_DETAIL_STANDARDS.futures.fields.find(
+  (field) => field.key === 'tickSize',
+)!;
+const openInterestField = ASSET_DETAIL_STANDARDS.futures.fields.find(
+  (field) => field.key === 'openInterest',
+)!;
+assert.equal(bybitInverse.currency, 'BTC');
+assert.equal(bybitInverse.priceCurrency, 'USD');
+assert.equal(
+  formatAssetDetailValue(tickSizeField, bybitInverse.fields.tickSize, bybitInverse),
+  '0.10 USD',
+);
+assert.equal(
+  formatAssetDetailValue(openInterestField, bybitInverse.fields.openInterest, bybitInverse),
+  '5.50 K BTC',
+);
+// Stocks and spot crypto set no `priceCurrency`; their prices keep `currency`.
+const epsField = ASSET_DETAIL_STANDARDS.stock.fields.find((field) => field.key === 'epsTtm')!;
+assert.equal(formatAssetDetailValue(epsField, stock.fields.epsTtm, stock), '8.30 USD');
 
 const futures = normalizeFuturesDetails({
   base: 'BTC',
