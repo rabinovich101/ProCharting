@@ -33,6 +33,7 @@ for existing_file in \
   /etc/systemd/system/procharts-ci-cleanup.service \
   /etc/systemd/system/procharts-ci-cleanup.timer \
   /etc/systemd/system/"$runner_service".d/20-ci-cleanup.conf \
+  /etc/systemd/system/"$runner_service".d/30-restart.conf \
   /usr/local/sbin/procharts-ci-cleanup; do
   if [[ -f "$existing_file" ]]; then
     cp --parents --preserve=all "$existing_file" "$backup_directory/"
@@ -93,9 +94,11 @@ Wants=docker.service
 [Service]
 ExecStartPre=/usr/bin/timeout --kill-after=10s 180s /usr/local/lib/procharts-ci/cleanup.sh --idle
 UNIT
+install -m 0644 "$script_directory/30-restart.conf" /etc/systemd/system/"$runner_service".d/
 
 systemctl daemon-reload
 systemctl enable --now procharts-ci-cleanup.timer
 systemctl start "$runner_service"
 systemctl is-active "$runner_service"
+systemctl show "$runner_service" -p OOMPolicy -p Restart -p RestartUSec -p TimeoutStartUSec
 echo "Cleanup installed. Previous configuration: $backup_directory"

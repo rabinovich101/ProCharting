@@ -9,7 +9,7 @@ ProCharts uses two repository-scoped runners. They have distinct labels and trus
 
 ## CI guest
 
-VM 104 is an Ubuntu 24.04 cloud-image guest with four vCPUs, 4 GB guaranteed / 8 GB maximum ballooned RAM, a 40 GB thin-provisioned disk, DHCP on `vmbr0`, and the QEMU guest agent. Proxmox firewalling is enabled on its virtual NIC. Guest UFW denies inbound traffic except SSH from the Proxmox bridge gateway and allows outbound traffic required by GitHub, package repositories, and GHCR.
+VM 104 is an Ubuntu 24.04 cloud-image guest with four vCPUs, 4 GB guaranteed / 8 GB maximum ballooned RAM, a 40 GB thin-provisioned disk, DHCP on `vmbr0`, and the QEMU guest agent. In practice it runs at the 4 GB floor (`free -m` reports 3.8 GB, no swap): Proxmox's `pvestatd` grows a balloon above its minimum only while host memory use is under the node's `ballooning-target` (default 80%), and the host sits near 85% with production VM 102 fixed at 18 GB. Proxmox firewalling is enabled on its virtual NIC. Guest UFW denies inbound traffic except SSH from the Proxmox bridge gateway and allows outbound traffic required by GitHub, package repositories, and GHCR.
 
 The runner VLAN has IPv4 routing but no routed IPv6. The guest disables IPv6 through `/etc/sysctl.d/60-procharts-ci-ipv4.conf` and uses a loopback `dnsmasq` resolver with `filter-AAAA`; `/etc/resolv.conf` points to `127.0.0.1`. Filtering at DNS is necessary because BuildKit has its own resolver path and otherwise selects unreachable Docker Hub or CloudFront AAAA records. Remove these settings only after adding a working IPv6 default route.
 
@@ -52,8 +52,9 @@ sudo journalctl -u actions.runner.rabinovich101-ProCharting.procharts-ci.service
 
 ### Disk cleanup
 
-Install or update the tracked cleanup scripts on VM 104 as root, from a copy of
-this directory. Wait until its current Actions job finishes first:
+Install or update the tracked cleanup scripts and the runner's systemd drop-ins
+(see [Restart and OOM policy](#restart-and-oom-policy)) on VM 104 as root, from
+a copy of this directory. Wait until its current Actions job finishes first:
 
 ```bash
 sudo bash infra/github-runner/install-cleanup.sh
@@ -107,6 +108,62 @@ builders and their unused Docker state, reducing root usage from 100% to 21%
 workstation key through `proxmox`; `runner` and `root` have locked passwords.
 The guest IP is DHCP-managed, so discover it with the guest agent rather than
 the obsolete workstation `104vm` alias.
+
+### Restart and OOM policy
+
+The unit the runner's `svc.sh` generates sets neither `Restart=` nor
+`OOMPolicy=`, so it inherits `Restart=no` and systemd's `DefaultOOMPolicy=stop`.
+The runner gives every job step process `oom_score_adj=500`, which makes a job
+process in the runner's own cgroup the kernel's first OOM victim. Under
+`OOMPolicy=stop`, any such kill therefore stops the whole service, and nothing
+starts it again.
+
+That is what happened on 2026-09-27. At 15:38 UTC the `admin-security` job of
+run 36329561876 was running the stale-chip Playwright spec. The global OOM killer
+first killed the step's `docker` CLI client and `bash`, which freed almost
+nothing, and then `next dev`. systemd stopped the runner
+(`Failed with result 'oom-kill'`), and every CI and Deploy VM run stayed
+`queued` with `runnerName: null` until the service was started by hand at 19:47.
+
+`30-restart.conf` is installed next to `20-ci-cleanup.conf` and sets:
+
+- `OOMPolicy=continue`: an OOM kill fails only the affected step (exit 137). The
+  listener keeps running and the job-completed cleanup still runs. `kill` would
+  set `memory.oom.group` and take the listener down with the job.
+- `Restart=on-failure` with `RestartSec=30s`: the service comes back if the
+  listener's parent process dies anyway, or if a start fails. Every restart
+  reruns the `20-ci-cleanup.conf` `ExecStartPre` cleanup.
+- `TimeoutStartSec=200s`: that cleanup may take up to 190s (180s plus 10s
+  kill-after). The 90s default would fail a slow cleanup and loop it.
+
+A clean exit is still final. The runner's `RunnerService.js` exits 0 after a
+deregistration, a session conflict, or ten consecutive retryable listener
+failures. `systemctl stop` is never undone. If only `Runner.Listener` dies,
+`RunnerService.js` relaunches it after 5 seconds without involving systemd.
+`KillMode=process` is left as generated: a restart after the main process dies
+leaves any surviving listener in place, and the new one then exits on the
+session conflict.
+
+Check the effective settings, and after an OOM, the kernel's victim table:
+
+```bash
+systemctl show actions.runner.rabinovich101-ProCharting.procharts-ci.service \
+  -p OOMPolicy -p Restart -p RestartUSec -p TimeoutStartUSec -p NRestarts
+sudo journalctl -k --since '-1 day' | grep -E 'invoked oom-killer|Killed process'
+```
+
+To prove a restart, wait until no job is running and kill every process in the
+unit with `sudo systemctl kill -s SIGKILL <unit>`. Do not use
+`--kill-whom=main`: with `KillMode=process`, the orphaned listener survives,
+the relaunched listener stops on the session conflict, and the restart looks
+like a failure. Expect `auto-restart` for 30 seconds, then the cleanup lines in
+the unit journal, `NRestarts=1`, and `online` from the runners API.
+
+The e2e step's memory demand is the capacity question. `next dev` alone held
+1.4 GiB at the kill, `dockerd` 0.9 GiB, and the Playwright runner and Chromium
+another 0.8 GiB, in a 3.76 GiB guest with no swap. The step passed 15 times on
+this runner before that. `dockerd` has since fallen to about 0.4 GiB, so the
+margin depends on what earlier jobs left in the daemon.
 
 The Actions runner updates itself while its installation directory remains owned by `gha`. Apply Ubuntu security updates normally and reboot the guest when `/var/run/reboot-required` appears. The guest contains no durable application data; rebuild it from a fresh checksum-verified cloud image instead of restoring mutable CI state.
 
