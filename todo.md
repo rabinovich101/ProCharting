@@ -13409,3 +13409,90 @@ the Finnhub behavior and the sibling-class result.
 
 **Out of scope, found here.** Binance COIN-M symbols contain `_` (`BTCUSD_PERP`), which the pattern
 still rejects: production returns `400` for `venue=binance-coinm&symbol=BTCUSD_PERP&base=BTC`.
+
+# Asset details: accept Binance's CJK listings; futures tick in the quote coin (2026-09-27)
+
+## Ask
+
+`/api/asset-details` answered `400 INVALID_INPUT` for the 11 Binance instruments with CJK names
+(spot `币安人生U`, `币安人生USD1`, `币安人生USDC`, `币安人生USDT`, `牛来USDC`, `牛来USDT`; USD-M `哈基米USDT`,
+`币安人生USDT`, `我踏马来了USDT`, `牛来USDT`, `龙虾USDT`), so their details panel was always empty.
+Decide whether the route should accept them after checking what CoinGecko and fapi do with them,
+and fix it if so. Lower priority: Bybit inverse labelled the tick size with `settleCoin`
+(BTCUSD showed "0.10 BTC" for a USD tick).
+
+## Checklist
+
+- [x] Confirm the 11 symbols against production `/api/binance/tickers` and `/api/binance/futures/tickers`
+- [x] CoinGecko `coins/markets?symbols=` for `币安人生` and `牛来`, with `include_tokens=all`, vs Binance price
+- [x] fapi `ticker/24hr`, `premiumIndex`, `openInterest`, `exchangeInfo` for the 5 perpetuals
+- [x] Client path: `getSymbolVenue`, fallback `base` for a bare CJK symbol
+- [x] Pattern: `\p{Lo}` under `u`, stacked on #527 (leading-character rule and 30 cap kept)
+- [x] Route tests: spot, perpetual with a lower-case suffix and a decoy contract, rejections
+- [x] Bybit inverse tick: `priceCurrency` from the quote coin, unit test with the formatter
+- [x] Trial merge with the COIN-M commit (`ffd8f451`, other worktree): clean, 1 + 16 tests pass
+- [x] Browser before/after through Symbol search, real route and providers
+- [x] ARCHITECTURE.md asset-details paragraph, `verify-procharting/features/chart.md`
+
+## Review
+
+**Decision.** Accept them. Both providers already handle the symbols; only the pattern stopped
+them.
+- CoinGecko lists `币安人生` (id `bianrensheng`, "BinanceLife") and `牛来` (id `niu-lai`) under those
+  symbols, one coin each even with `include_tokens=all`. Prices were 0.4932 vs Binance 0.4936 and
+  0.10568 vs 0.10571. `.toLowerCase()` leaves them unchanged.
+- fapi answers `?symbol=%E7%89%9B%E6%9D%A5USDT` from all three per-symbol endpoints and echoes the CJK
+  symbol. `exchangeInfo` carries the same string, so `normalizeFuturesDetails` finds the contract.
+
+**Pattern.** `/^[A-Z0-9\p{Lo}][A-Z0-9\p{Lo}.-]{0,29}$/u`, built on #527's `/^[A-Z0-9][A-Z0-9.-]{0,29}$/`.
+- `Lo` rather than `L`: none of the 141,062 `Lo` code points has a case mapping, so `.toUpperCase()`
+  still folds every accepted string (`牛来usdt` -> `牛来USDT`). `\p{L}` would admit 777 lowercase
+  letters it cannot fold (`ĸ`) and 102 whose upper case changes length (`ß` -> `SS`).
+- The `u` flag is required. Without it `\p{Lo}` is a literal, and the CJK tests fail.
+- With `u`, the 30 cap counts code points.
+- Across all six production crypto catalogs, only COIN-M's 20 `_` symbols still fail; `_` belongs
+  to the COIN-M change.
+- `CACHE_VERSION` stays `v4`: CJK keys were never written.
+
+**Tick label.** `AssetDetails.priceCurrency` comes from the contract's quote coin (Bybit `quoteCoin`,
+Binance `quoteAsset`). The `priceCurrency` format uses it before `currency`.
+- Quote and settle coin differ only on inverse contracts: 26 Bybit inverse and 30 Binance COIN-M,
+  versus 0 of 885 Bybit linear and 0 of 907 USD-M.
+- `CACHE_VERSION` stays `v4`. Futures entries live 15 s, and an older entry renders as before until
+  it expires. A bump would evict every 15-minute stock entry.
+- The code sits beside `tickSize` and after `fields`, away from the lines the COIN-M commit rewrites.
+  `git merge-tree` against `ffd8f451` is clean.
+
+**Tests.** `npm run test:asset-details`: unit suite passes and the route suite is 16/16, up from 13.
+Each check was also run against a broken version to confirm it fails:
+- #527's pattern: the spot and perpetual tests fail.
+- `\p{L}`: the rejection test fails.
+- No `u` flag: the spot and perpetual tests fail.
+- Formatter reading only `currency`: the unit test fails with `0.10 BTC`.
+
+`tsc --noEmit` is clean.
+
+**Browser.** A throwaway Playwright spec (deleted) used `signInAsTestUser`, no market mocks, and the
+real route and providers. It picked each instrument through Symbol search.
+- Before (#527's code): `牛来USDT` spot, `币安人生USDT` spot, `牛来USDT` and `龙虾USDT` perpetuals all
+  got `400 INVALID_INPUT` and every key stat `—`. BTCUSD showed "Minimum tick 0.10 BTC".
+- After: all `200`.
+  - `牛来` spot: market cap `106.72 M USD`, ATH `0.162447 USD`, supply `1.00 B 牛来`.
+  - `币安人生` spot: `494.02 M USD`.
+  - `牛来USDT` perpetual: OI `33.96 M USDT`, funding `0.01%`, tick `0.00001 USDT`, price and 24h
+    high/low filled.
+  - BTCUSD: "Minimum tick 0.10 USD", with volume `1.40 K BTC` and OI `5.50 K BTC`.
+- Other 4xx/5xx appeared in both runs and are unrelated: `/api/indicators` 503 (no local service),
+  `chart_layouts` 401 (fixture token).
+
+**Still broken for these symbols (not in this change).** The same browser runs show these routes
+answering `400` for every CJK symbol, so the chart has no candles and spot 24h high/low stay `—`:
+- `/api/binance` (`/^[A-Z0-9]{6,16}$/`)
+- `/api/binance/futures` (`/^[A-Z0-9]{3,24}$/`)
+- `/api/crypto/quotes` (`/^[A-Z0-9_]{3,30}$/`)
+- `/api/binance/ticker24` (`/^[A-Z0-9]{5,20}$/`)
+
+The chart's `?symbol=` deep link (`DEEP_LINKABLE_SYMBOL_PATTERN`) also drops them.
+
+**Merge order.** The branch contains #527's commit and must merge after it. After #527
+squash-merges, drop its commit with `git rebase --onto origin/main origin/claude/hungry-banach-b15cba`.
