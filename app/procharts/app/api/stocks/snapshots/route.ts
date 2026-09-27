@@ -9,6 +9,7 @@ import {
   isValidStockSymbol,
   normalizeStockSymbol,
   type MarketSession,
+  type YahooChartMeta,
 } from '../_lib';
 import { loadSessionChartShared } from '../session-chart';
 
@@ -33,8 +34,9 @@ interface Ticker24Entry {
   instrumentType: string | null;
   priceChange: number;
   priceChangePercent: number;
-  highPrice: number;
-  lowPrice: number;
+  // null when Yahoo publishes no day range; see getDayRange().
+  highPrice: number | null;
+  lowPrice: number | null;
   volume: number;
   quoteVolume: number;
   // Which session the exchange is in, so watchlist rows can say why a price is not
@@ -49,6 +51,15 @@ interface Ticker24Entry {
 }
 
 let cache: { key: string; expiresAt: number; entries: Ticker24Entry[] } | null = null;
+
+// Yahoo sends `0` for a day range it does not publish (the CBOE Treasury yields ^TNX,
+// ^TYX, ^FVX and ^IRX carry `regularMarketDayHigh: 0, regularMarketDayLow: 0`) and
+// omits the fields for others. Neither is a range, so both sides are null: the details
+// panel then prints its em dash instead of 0.000, or a zero-width range at the last price.
+const getDayRange = ({ regularMarketDayHigh: high, regularMarketDayLow: low }: YahooChartMeta) =>
+  high === undefined || low === undefined || high === 0 || low === 0
+    ? { highPrice: null, lowPrice: null }
+    : { highPrice: high, lowPrice: low };
 
 const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry> => {
   // Intraday metadata supplies the official previous close, independently of
@@ -70,8 +81,7 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
       : undefined;
   const quoteTime =
     chartData.meta.regularMarketTime === undefined ? null : chartData.meta.regularMarketTime * 1000;
-  const highPrice = chartData.meta.regularMarketDayHigh ?? lastPrice;
-  const lowPrice = chartData.meta.regularMarketDayLow ?? lastPrice;
+  const { highPrice, lowPrice } = getDayRange(chartData.meta);
   const volume = chartData.meta.regularMarketVolume ?? 0;
   const priceChange = lastPrice - previousClose;
 
