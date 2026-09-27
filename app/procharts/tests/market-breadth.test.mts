@@ -50,12 +50,17 @@ const scanPayload = (rows: unknown[], totalCount = rows.length) =>
 const answerEveryScan = () => scanPayload(constituentRows);
 let scannerResponse: (body: Record<string, unknown>) => Response = answerEveryScan;
 let lakeResponse: () => Response = () => new Response('{}', { status: 503 });
+const holdingsNotFound = () => new Response('Not found', { status: 404 });
+let holdingsResponse: (url: string) => Response = holdingsNotFound;
 
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
   const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
   requests.push({ url, body });
   if (url === 'https://scanner.tradingview.com/america/scan') return scannerResponse(body);
+  if (url.startsWith('https://www.ishares.com/') || url.startsWith('https://www.blackrock.com/')) {
+    return holdingsResponse(url);
+  }
   assert.match(url, /^https:\/\/lake\.example\.test\/breadth\?universe=[a-z0-9-]+$/);
   return lakeResponse();
 }) as typeof fetch;
@@ -230,7 +235,7 @@ test('the route sends TradingView constituents in lake form and serves the candl
 
   const response = await GET(
     new Request(
-      'https://app.test/api/breadth?symbol=S4FI&interval=1w&limit=5000&endTime=1790000000000',
+      'https://app.test/api/breadth?symbol=NDFI&interval=1w&limit=5000&endTime=1790000000000',
     ),
   );
   assert.equal(response.status, 200);
@@ -240,9 +245,9 @@ test('the route sends TradingView constituents in lake form and serves the candl
   assert.equal(response.headers.get('x-breadth-counted'), '2');
 
   const [screen, lake] = requests;
-  assert.deepEqual(screen?.body.symbols, { symbolset: ['SYML:SP;MID'] });
+  assert.deepEqual(screen?.body.symbols, { symbolset: ['SYML:NASDAQ;NDX'] });
   assert.deepEqual(screen?.body.range, [0, 8_000]);
-  assert.equal(lake?.url, 'https://lake.example.test/breadth?universe=sp400');
+  assert.equal(lake?.url, 'https://lake.example.test/breadth?universe=nasdaq100');
   assert.deepEqual(lake?.body, {
     symbols: ['BRK-B', 'AAPL'],
     period: 50,
@@ -302,8 +307,6 @@ test('each new family screens its own TradingView constituent list', async () =>
   lakeResponse = () => Response.json({ candles: [], requested: 1, counted: null });
   constituentRows = [row('XOM')];
   const expected: Array<[string, string, number]> = [
-    ['NDFI', 'SYML:NASDAQ;NDX', 50],
-    ['S1TW', 'SYML:SP;OEX', 20],
     ['DITH', 'SYML:DJ;DJI', 200],
     ['DTOH', 'SYML:DJ;DJT', 100],
     ['DUFD', 'SYML:DJ;DJU', 5],
@@ -438,4 +441,172 @@ test('the backtester keeps its own lists, body and 4,000-row page', async () => 
     ],
   );
   scannerResponse = answerEveryScan;
+});
+
+const ISHARES_FILE_URL = (id: number, slug: string) =>
+  `https://www.ishares.com/us/products/${id}/${slug}/latest-holdings.csv`;
+const BLACKROCK_DOCUMENT_URL = (id: number) =>
+  'https://www.blackrock.com/varnish-api/blk-one01-product-data/product-data/api/v1/get-fund-document' +
+  '?appType=PRODUCT_PAGE&appSubType=ISHARES&targetSite=us-ishares&locale=en_US' +
+  `&userType=individual&component=holdings&portfolioId=${id}`;
+const quoted = (fields: string[]) => fields.map((field) => `"${field}"`).join(',');
+/** An iShares holdings file: eight key/value lines, a blank line, the header, then rows. */
+const holdingsFile = (fund: string, header: string, rows: string[]) =>
+  [
+    fund,
+    'Fund Holdings as of,"Sep 24, 2026"',
+    'Inception Date,"May 22, 2000"',
+    'Shares Outstanding,"123,400,000.00"',
+    'Stock,"-"',
+    'Bond,"-"',
+    'Cash,"-"',
+    'Other,"-"',
+    '',
+    header,
+    ...rows,
+    '',
+    '',
+  ].join('\n');
+const CORE_HEADER =
+  'Ticker,Name,Type,Sector,Asset Class,Market Value,Notional Value,Quantity,Price,Location,' +
+  'Exchange,Currency,FX Rate,Market Currency,Accrual Date,Market Weight,Notional Weight';
+const coreRow = (ticker: string, type: string, assetClass: string, name = ticker) =>
+  quoted([
+    ticker,
+    name,
+    type,
+    'Industrials',
+    assetClass,
+    '1,631,124,894.32',
+    '1,631,124,894.32',
+    '12,345.00',
+    '132.12',
+    'United States',
+    'New York Stock Exchange Inc.',
+    'USD',
+    '1.00',
+    'USD',
+    '-',
+    '0.25',
+    '0.25',
+  ]);
+// OEF's file has no Type column and puts Weight (%) before Notional Value.
+const OEF_HEADER =
+  'Ticker,Name,Sector,Asset Class,Market Value,Weight (%),Notional Value,Quantity,Price,' +
+  'Location,Exchange,Currency,FX Rate,Market Currency,Accrual Date';
+const oefRow = (ticker: string, assetClass: string) =>
+  quoted([
+    ticker,
+    ticker,
+    'Information Technology',
+    assetClass,
+    '1,000.00',
+    '1.00',
+    '1,000.00',
+    '1.00',
+    '1.00',
+    'United States',
+    'NASDAQ',
+    'USD',
+    '1.00',
+    'USD',
+    '-',
+  ]);
+const tickers = (prefix: string, count: number) =>
+  Array.from({ length: count }, (_, index) => `${prefix}${String(index).padStart(3, '0')}`);
+const holdingsRequests = () =>
+  requests.filter(({ url }) => /^https:\/\/www\.(ishares|blackrock)\.com\//.test(url));
+
+test('the S&P 400 family reads the equity holdings of the iShares ETF that replicates it', async () => {
+  requests.length = 0;
+  const members = tickers('M', 358);
+  holdingsResponse = () =>
+    new Response(
+      holdingsFile('iShares Core S&P Mid-Cap ETF', CORE_HEADER, [
+        // A class share is spelled with a space, and a quoted name may hold a comma.
+        coreRow('MOG A', 'EQUITY', 'Equity', 'MOOG INC, CLASS A'),
+        ...members.map((ticker) => coreRow(ticker, 'EQUITY', 'Equity')),
+        // A name held only through a swap is still a member; a swap on a held name is a repeat.
+        coreRow('FG', 'SWAP', 'Equity'),
+        coreRow('M000', 'SWAP', 'Equity'),
+        coreRow('-', 'WARRANT', 'Equity'),
+        coreRow('OMWT', 'WARRANT', 'Equity'),
+        coreRow('FAZ6', 'INDEX', 'Futures'),
+        coreRow('XTSLA', 'STIF', 'Money Market'),
+        coreRow('USD', 'CASH', 'Cash'),
+        coreRow('UBFUT', 'COLLATERAL', 'Cash Collateral and Margins'),
+      ]),
+      { headers: { 'content-type': 'text/plain; charset=utf-8' } },
+    );
+  lakeResponse = () => Response.json({ candles: [], requested: 360, counted: null });
+
+  const response = await GET(new Request('https://app.test/api/breadth?symbol=S4FI&interval=1d'));
+  assert.equal(response.status, 200);
+  assert.equal(scanRequests().length, 0);
+  assert.deepEqual(
+    holdingsRequests().map(({ url }) => url),
+    [ISHARES_FILE_URL(239763, 'ishares-core-sp-midcap-etf')],
+  );
+  assert.equal(lakeRequests()[0]?.url, 'https://lake.example.test/breadth?universe=sp400');
+  assert.deepEqual(lakeRequests()[0]?.body.symbols, ['MOG-A', ...members, 'FG']);
+  holdingsResponse = holdingsNotFound;
+});
+
+test('an HTML page answered as the holdings file falls through to the BlackRock document', async () => {
+  requests.length = 0;
+  const members = tickers('H', 89);
+  holdingsResponse = (url) =>
+    url.startsWith('https://www.ishares.com/')
+      ? new Response('<!DOCTYPE html><html><body>iShares S&P 100 ETF</body></html>', {
+          headers: { 'content-type': 'text/csv;charset=UTF-8' },
+        })
+      : new Response(
+          holdingsFile('iShares S&P 100 ETF', OEF_HEADER, [
+            oefRow('BRK B', 'Equity'),
+            ...members.map((ticker) => oefRow(ticker, 'Equity')),
+            oefRow('ESZ6', 'Futures'),
+            oefRow('USD', 'Cash'),
+          ]),
+          { headers: { 'content-type': 'text/csv' } },
+        );
+  lakeResponse = () => Response.json({ candles: [], requested: 90, counted: null });
+
+  const response = await GET(new Request('https://app.test/api/breadth?symbol=S1TW&interval=1d'));
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    holdingsRequests().map(({ url }) => url),
+    [ISHARES_FILE_URL(239723, 'ishares-sp-100-etf'), BLACKROCK_DOCUMENT_URL(239723)],
+  );
+  assert.equal(lakeRequests()[0]?.url, 'https://lake.example.test/breadth?universe=sp100');
+  assert.deepEqual(lakeRequests()[0]?.body.symbols, ['BRK-B', ...members]);
+  assert.equal(lakeRequests()[0]?.body.period, 20);
+  holdingsResponse = holdingsNotFound;
+});
+
+test('a holdings file with fewer members than the index floor is not a constituent list', async () => {
+  requests.length = 0;
+  // 539 names: one short of the S&P 600 floor, from both sources.
+  holdingsResponse = () =>
+    new Response(
+      holdingsFile(
+        'iShares Core S&P Small-Cap ETF',
+        CORE_HEADER,
+        tickers('S', 539).map((ticker) => coreRow(ticker, 'EQUITY', 'Equity')),
+      ),
+    );
+  lakeResponse = () => new Response('{}', { status: 503 });
+
+  const response = await GET(new Request('https://app.test/api/breadth?symbol=S6TH&interval=1d'));
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {
+    error: { code: 'UNAVAILABLE', message: 'S6TH constituents are unavailable right now.' },
+  });
+  assert.deepEqual(
+    holdingsRequests().map(({ url }) => url),
+    [ISHARES_FILE_URL(239774, 'ishares-core-sp-smallcap-etf'), BLACKROCK_DOCUMENT_URL(239774)],
+  );
+  // The lake is still asked, for the list it stored.
+  assert.equal(lakeRequests()[0]?.url, 'https://lake.example.test/breadth?universe=sp600');
+  assert.equal('symbols' in (lakeRequests()[0]?.body ?? {}), false);
+  holdingsResponse = holdingsNotFound;
 });
