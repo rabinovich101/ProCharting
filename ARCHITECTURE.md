@@ -1668,8 +1668,10 @@ wrapper is hovered or it takes keyboard focus — DESIGN.md § Panels → Row ac
 The wrapper is also the row's native draggable surface and owns the symbol/section
 data attributes used by browser tests and drop routing.
 
-The details half is covered by three green `stock-symbols.spec.ts` tests reading
-`.wb-details` for stock, crypto and futures; the list half is covered by
+The details half is covered by four green `stock-symbols.spec.ts` tests reading
+`.wb-details`: stock, crypto and futures, plus forex/commodity/bond, which counts
+`/api/asset-details` requests (none may carry those venues) and requires `Market data`
+to be the only band. The list half is covered by
 `watchlist-add-symbol.spec.ts` (add, the run of several adds, the already-added
 mark, reload survival, remove) and `watchlist-ordering.spec.ts` (same-section and
 cross-section symbol moves, section order, and reload persistence). Both menus and
@@ -5073,6 +5075,17 @@ Binance/Bybit spot symbols are crypto, and Binance USD-M/Coin-M plus Bybit
 linear/inverse symbols are futures. Crypto futures remain searchable under
 both the Futures and Crypto tabs, but their details are contract details and
 are never labeled as spot.
+
+`ASSET_DETAILS_VENUES` in the same module lists the venues the route has a
+provider for: stocks, Binance/Bybit spot and the four crypto futures venues. The
+route rejects every other venue with 400, and the client uses the same set twice:
+the details effect in `chart-workspace.tsx` sends no request (and clears its
+loading flag) for any other venue, and `watchlist-page.tsx` draws the key-stats
+band only for these venues. Forex, commodities and bonds are Yahoo-charted and
+typed `stock` for their Day high/low labels, but no provider serves their stats.
+Before the shared set they polled `/api/asset-details` every 60s for a 400 and
+rendered `Stock key stats` full of em dashes. Indices, market breadth and ratio
+expressions have no provider either and show only `Market data`.
 
 `app/procharts/app/api/asset-details/route.ts` is the same-origin
 provider boundary and owns upstream requests plus response caching. Its
