@@ -11,6 +11,7 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - `scanner-strategies`: screen stocks by a Community strategy's buy or sell marker.
 - `scanner-vwap`: screen price against an anchored VWAP or its bands with the chart study's
   Anchor Period, Bands Calculation Mode and multiplier.
+- `scanner-performance`: the Performance view's 1W/1M/3M/6M/YTD/1Y columns and their filters.
 - `scanner-presets`: save and reopen a named screen.
 - `scanner-export`: download results as CSV or PDF and inspect the content.
 
@@ -212,11 +213,31 @@ plus the `VWAPOK` readiness marker (`scanner-v12`).
     passes `vwapOptions` and rejects bad ones).
   - `services/data-quality` `scanner-audit` tests count `VWAPOK` as a readiness marker.
 - **Live parity:** run the local scanner service (see [data-quality operations](data-quality.md)),
-  let the snapshot worker rebuild rows to `scanner-v12`, then compare `POST /scan` result sets
+  let the snapshot worker rebuild rows to `scanner-v12` or later, then compare `POST /scan` result sets
   with values recomputed from the lake's candles. Decade and Century depend on how far the
   lake's daily history reaches; the local lake starts most daily series in 2021.
 - **Theme and width:** check the dialog in dark and light and at 390px; the gallery reference is
   `design/gallery/components/scanner-vwap-editor.html`.
+
+## Performance
+
+`scanner-performance`: the Performance table view (`1W`, `1M`, `3M`, `6M`, `YTD`, `1Y`) and the
+six `performance*` filters read `Perf.*` from the daily snapshot row. Since `scanner-v13` they match
+TradingView: last close against the open of the last bar dated on or before the last bar's New
+York date minus 7/30/90/180/365 days; YTD against the open of the year's first bar.
+
+- **Service tests:** `rtk proxy node --experimental-strip-types --test services/scanner/tests/metrics.test.mts`
+  pins CRWV's six TradingView values from real lake bars and the winter/summer 13:30Z/14:30Z
+  stamp case.
+- **Live parity:** backfill daily bars for a symbol list with `services/market-data/src/backfill.ts`,
+  run the local scanner service (see `services/scanner/scripts/local-env.sh`), wait for the daily
+  rows to carry the current version, then compare `POST /scan` `performance*` fields with the
+  same `Perf.*` columns from `america/scan`. Expect about 0.01 points: the lake rounds
+  split-adjusted prices to two decimals (XLE's 2025-09-25 open is 45.17 against 45.165).
+  A listing younger than the window has no value here; TradingView shows since-inception.
+- **UI:** sign in with the fixture session, open `/scanner`, choose the `Performance` tab, search
+  `CRWV`, and read the row (2026-09-25 close: `+9.72%`, `+0.81%`, `-7.97%`, `+11.71%`, `+18.48%`,
+  `-32.66%`).
 
 ## Theme
 

@@ -235,7 +235,8 @@ viewport scrolls its body. The 715px cap is gone. Gallery:
   York date (`barPeriod` gives weekly and monthly bars their close dates). Only the latest release
   is known, so on the report bar the previous-bar value is left out rather than accumulated across
   the report. A new release reaches the snapshot on the symbol's next candle change.
-- **Version.** `SCANNER_ALGO_VERSION` is `scanner-v12`, with v11 compatible. v12 is in both
+- **Version.** These keys shipped as `scanner-v12`, with v11 compatible (the current version is
+  `scanner-v13`, which moved the performance columns). v12 and v13 are in both
   `SCANNER_ACCURATE_EXTREME_VERSIONS` and `SCANNER_ACCURATE_CANDLESTICK_VERSIONS`; missing from the
   second, every candlestick filter would stop matching on rebuilt rows.
 - **Query** (`query.ts`). `ScannerFieldFilter.vwapOptions { anchor, bandsMode, bandMultiplier }`
@@ -3302,9 +3303,10 @@ Suppressing a column while a row is older is a separate decision from compatibil
 calendar-window definition, and `loadScannerBaseRows` withholds extremes on that basis rather than
 on "not the newest" — otherwise every additive bump would take the New high / New low filters dark
 for the whole of its rebuild. `SCANNER_ACCURATE_CANDLESTICK_VERSIONS` does the same for `Candle.*`.
-A bump that does not change those families adds its version to both lists: the current
-`scanner-v12` (anchored VWAP keys, v11 compatible) is in both, and leaving it out of the
-candlestick list would have stopped every pattern filter matching on rebuilt rows.
+A bump that does not change those families adds its version to both lists: `scanner-v12`
+(anchored VWAP keys, v11 compatible) and the current `scanner-v13` (performance columns, v12
+compatible) are in both, and leaving either out of the candlestick list would have stopped every
+pattern filter matching on rebuilt rows.
 
 Indicator settings are the chart's shipped defaults from `INDICATOR_DEFINITIONS`. That is the point
 of `packages/scanner-core`: a scanner hit describes the same event the chart draws. Changing one is a
@@ -3342,6 +3344,20 @@ indicator timeframes. `52W` is 364 days; `1M`/`3M`/`6M` subtract calendar months
 clamping. `computeSeriesMetrics` already holds their candle tail, so they cost no extra read. A series that does not
 reach back through a window gets **no key** rather than a shorter window's answer, the same
 distinction `performanceOver` draws: a listing eight months old has no 52-week high.
+
+The performance columns (`Perf.W`, `Perf.1M`, `Perf.3M`, `Perf.6M`, `Perf.Y`) follow TradingView's
+definition, verified against `america/scan` on 24 US stocks and ETFs (2026-09-25 close, all within
+0.02 points): the last close against the **open** of the last bar dated on or before the last
+bar's exchange-local date minus 7, 30, 90, 180 or 365 calendar days. A weekend target falls back
+to the Friday before it. Dates come from `resolveExchangeDays` in the venue's zone
+(`VENUE_TIME_ZONES`, New York), not from millisecond arithmetic, because a daily bar is stamped
+13:30Z in summer and 14:30Z in winter and a same-date winter anchor would fall past a millisecond
+cutoff. `Perf.YTD` is the last close against the open of the year's first bar. Before
+`scanner-v13` the windows anchored on the close with 91 and 182 days for 3M and 6M (CRWV 3M
+−9.31 against TradingView's −7.97). A young listing still gets no key where TradingView falls
+back to since-inception, which the screener gap doc records. Older rows keep serving the previous
+definition during the v13 rebuild; the family is not gated, because a value a few points off is
+closer to right than a blank column on six filters.
 
 `All` is the exception, and the reason is `snapshotBars`. The tail is bounded at 1,000 bars, so an
 all-time high taken from it would silently be a four-year high. `selectCandleExtremes` aggregates

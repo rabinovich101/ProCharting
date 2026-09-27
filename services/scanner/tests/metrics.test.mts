@@ -181,6 +181,65 @@ test('performance windows are calendar-anchored and absent when history is short
   assert.ok(!('Perf.Y' in young.values));
 });
 
+test('performance matches TradingView: the open of the bar on or before the date N days back', () => {
+  // Real CRWV lake bars around each anchor, as `[time, open, high, low, close, volume]`. The
+  // expected values were returned by `scanner.tradingview.com/america/scan` for NASDAQ:CRWV after
+  // the 2026-09-25 close. The Monday after each weekend target is present so an "on or after"
+  // reading would pick it.
+  const bars: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
+    [1758720600000, 132.82, 133.8, 124.0601, 133.4, 26409243], // 2025-09-24
+    [1758807000000, 130.075, 138.95, 125.8, 126.66, 48895644], // 2025-09-25: Y
+    [1758893400000, 127.915, 129.38, 119.5, 120.34, 29939282],
+    [1767191400000, 73.49, 73.675, 70.43, 71.61, 18122831], // 2025-12-31
+    [1767364200000, 73.93, 81.17, 73.16, 79.32, 30050016], // 2026-01-02: YTD
+    [1774531800000, 86.85, 88.26, 80.16, 80.45, 18468525],
+    [1774618200000, 78.41, 79.4, 73.22, 74.81, 22249516], // 2026-03-27: 6M (03-29 is a Sunday)
+    [1774877400000, 75.31, 75.46, 67.1501, 69.15, 27322027],
+    [1782394200000, 105.28, 106.54, 98.42, 98.76, 21775782],
+    [1782480600000, 95.18, 98.09, 93.5, 96.58, 47710996], // 2026-06-26: 3M (06-27 is a Saturday)
+    [1782739800000, 98.38, 98.47, 89.55, 95.51, 21983453],
+    [1787664600000, 88.27, 90.25, 87.5, 88.04, 14224404],
+    [1787751000000, 86.89, 89.9107, 86.75, 88.01, 14058068], // 2026-08-26: 1M
+    [1787837400000, 90.75, 91.81, 86.51, 86.8, 19874007],
+    [1789651800000, 81.45, 82.43, 78.27, 79.88, 79521618],
+    [1789738200000, 79.83, 81.74, 79.16, 81.36, 66344211], // 2026-09-18: W
+    [1790256600000, 88.905, 91.1225, 85.9362, 90.13, 33687935],
+    [1790343000000, 90.365, 90.91, 86.8, 87.59, 23558051], // 2026-09-25
+  ];
+  const candles = bars.map(([time, open, high, low, close, volume]) => ({
+    time, open, high, low, close, volume,
+  }));
+  const metrics = computeSeriesMetrics(candles, null, 'America/New_York');
+  assert.ok(metrics);
+  const tradingView = {
+    'Perf.W': 9.72065639483904,
+    'Perf.1M': 0.8056162964668003,
+    'Perf.3M': -7.9743643622609826,
+    'Perf.6M': 11.70769034561919,
+    'Perf.Y': -32.66192581203151,
+    'Perf.YTD': 18.476937643717022,
+  };
+  for (const [key, expected] of Object.entries(tradingView)) {
+    assert.ok(Math.abs(metrics.values[key] - expected) < 1e-9, `${key}: ${metrics.values[key]}`);
+  }
+});
+
+test('performance anchors by exchange date, so a winter bar an hour later is still that day', () => {
+  // A daily bar is stamped at the New York open: 14:30Z in winter, 13:30Z in summer. From
+  // 2026-04-01, one month back is 2026-03-02, whose bar sits an hour past the same instant.
+  const bar = (time: number, open: number, close: number): Candle => ({
+    time, open, high: Math.max(open, close) + 1, low: Math.min(open, close) - 1, close, volume: 1_000,
+  });
+  const candles = [
+    bar(Date.UTC(2026, 1, 27, 14, 30), 50, 51),
+    bar(Date.UTC(2026, 2, 2, 14, 30), 60, 61),
+    bar(Date.UTC(2026, 3, 1, 13, 30), 70, 72),
+  ];
+  const metrics = computeSeriesMetrics(candles, null, 'America/New_York');
+  assert.ok(metrics);
+  assert.equal(metrics.values['Perf.1M'], ((72 - 60) / 60) * 100);
+});
+
 test('atrPercent has no stored key, because both sides derive it from ATR and price', () => {
   const metrics = computeSeriesMetrics(buildCandles(300));
   assert.ok(metrics);
