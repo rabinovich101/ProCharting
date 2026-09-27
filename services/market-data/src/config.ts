@@ -51,7 +51,7 @@ export const config = {
   breadthTailIntervalMs: intFromEnv(process.env.BREADTH_TAIL_INTERVAL_MS, 5 * 60_000),
   breadthTailHorizonDays: intFromEnv(process.env.BREADTH_TAIL_HORIZON_DAYS, 45),
   breadthLeaseMs: intFromEnv(process.env.BREADTH_LEASE_MS, 3 * 60_000),
-  breadthBuildChunkMembers: intFromEnv(process.env.BREADTH_BUILD_CHUNK_MEMBERS, 25),
+  breadthBuildChunkMembers: intFromEnv(process.env.BREADTH_BUILD_CHUNK_MEMBERS, 10),
   breadthTailChunkMembers: intFromEnv(process.env.BREADTH_TAIL_CHUNK_MEMBERS, 250),
   // Longer than the app's 10-minute constituent cache, so pods still holding the previous list
   // cannot make the worker rebuild twice.
