@@ -24,12 +24,14 @@ import {
   type Db,
 } from './db.ts';
 import {
+  BREADTH_LIVE_READ_TIMEOUT_MS,
   BREADTH_MAX_BODY_BYTES,
   BREADTH_MAX_IN_FLIGHT,
-  BREADTH_MAX_SYMBOLS,
+  BREADTH_UNBUILT_LIVE_MAX_ROWS,
   BREADTH_UNIVERSES,
   BREADTH_UNIVERSE_MAX_BODY_BYTES,
   BreadthValidationError,
+  breadthLookbackSessions,
   buildBreadthPayload,
   isBreadthUniverseId,
   parseBreadthRequest,
@@ -41,6 +43,7 @@ import {
   type BreadthRequest,
   type BreadthUniverseId,
 } from './breadth.ts';
+import { runBreadthTransaction } from './breadth-worker.ts';
 import { getLakeCandles } from './gapfill.ts';
 import { isInterval, type Interval } from './intervals.ts';
 import { settledCandleBatchEndTime } from './candle-batch-settlement.ts';
@@ -449,8 +452,9 @@ type UniverseBreadthOutcome =
 
 /**
  * Reads a universe's stored sessions and registers the list the request carries. Until the
- * first build commits, a universe the live read can answer (at most `BREADTH_MAX_SYMBOLS` names
- * and no history rule) falls through to it; any other waits for the worker.
+ * first build commits, a universe the live read can answer (at most
+ * `BREADTH_UNBUILT_LIVE_MAX_ROWS` rows and no history rule) falls through to it; any other waits
+ * for the worker.
  */
 const readUniverseBreadth = async (
   db: Db,
@@ -470,7 +474,7 @@ const readUniverseBreadth = async (
   if (breadth.symbols.length === 0) return { kind: 'unavailable' };
   if (
     BREADTH_UNIVERSES[universe].minPriorRows > 0 ||
-    breadth.symbols.length > BREADTH_MAX_SYMBOLS
+    breadth.symbols.length * breadthLookbackSessions(breadth) > BREADTH_UNBUILT_LIVE_MAX_ROWS
   ) {
     return { kind: 'preparing' };
   }
@@ -556,7 +560,12 @@ const handleBreadth = async (
         );
       }
       breadthReadsInFlight += 1;
-      reading = readBreadthPayload(db, breadth).finally(() => {
+      // `set local` bounds this read only. Without it a read the app has stopped waiting for
+      // keeps its slot, its pool connection and the disk until it ends.
+      reading = runBreadthTransaction(db, async (client) => {
+        await client.query(`set local statement_timeout = ${BREADTH_LIVE_READ_TIMEOUT_MS}`);
+        return readBreadthPayload(client, breadth);
+      }).finally(() => {
         breadthReadsInFlight -= 1;
         reads?.delete(key);
       });

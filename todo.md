@@ -13289,6 +13289,60 @@ skipped. `tsc --noEmit` for `services/scanner` is clean.
 were backfilled from 2022-01-01. A v12 scanner started from main cannot read v13 rows and will
 rewrite them to v12.
 
+# Market breadth charts from 2026-09-26 not loading in production — 2026-09-27
+
+The user saw `INDEX:S5FI` show "Market data unavailable / Market breadth data is temporarily
+unavailable." and asked which other charts created on 2026-09-26 fail the same way. Those are the
+78 breadth symbols of PRs #511, #513 and #515 (13 universes x 6 periods); the other merges of that
+day add no chart symbols. A sweep of `/api/breadth` with 8 requests in flight found 76 of 78
+failing, but that sweep was itself load: one request at a time, S5, ND and DI already loaded,
+while S4, S6, S1, R1, R2, R3 and MM did not.
+
+Causes, from `/breadth/status`, the market-data logs and `pg_stat_activity` on the VM:
+- No universe had a stored build 7 hours after the deploy, so every read fell to the live kernel
+  (at most 2 in flight, 429 beyond). The live read had no `statement_timeout`, and an abandoned
+  one kept its slot, a connection of the 4-connection pool and the disk: a Russell 2000 read sat
+  in `DataFileRead` for over 4 minutes while every other universe answered 429.
+- The worker builds a universe only after its first request registers the list. The S&P 500's
+  first build then failed after 463 s on the 60 s per-read timeout, and the Russell 2000's after
+  2,683 s with no live read running. One slow 25-member read discards the whole build.
+- `SYML:SP;MID`, `SYML:SP;SP600` and `SYML:SP;OEX` return 0 rows from TradingView's scanner, so
+  S4, S6 and S1 never had a list ("constituents are unavailable right now"). Yahoo was checked at
+  the user's request and has no list either: quoteSummary `components` is empty for `^MID`,
+  `^SP600` and `^OEX`, its screener's `indices` filter knows only `^SPX`, `^DJI`, `^NDX`, `^RUT`
+  and `^IXIC`, and its components pages say "not available". The user chose iShares ETF holdings.
+
+## Checklist
+
+- [x] Lake: run the live breadth read in its own transaction under a 20 s `set local
+      statement_timeout`, so an abandoned read ends before the app's 25 s wait does.
+- [x] Lake: an unbuilt universe reads live only up to 200,000 daily rows (names x lookback);
+      larger reads answer "being prepared" instead of holding a slot. `BREADTH_MAX_SYMBOLS` keeps
+      validating requests without a universe.
+- [x] Worker: full builds read 10 members per statement (was 25), in `config.ts` and the class
+      default.
+- [x] App: S4, S6 and S1 read the latest holdings file of IJH, IJR and OEF
+      (`ishares.com/.../latest-holdings.csv`, then BlackRock's `get-fund-document`); the body is
+      checked (fund name on line 1, header columns, 360 / 540 / 90 floor).
+- [x] Tests: server, worker and route tests; market-data suite against Postgres 17; e2e spec.
+- [x] Docs: chartsgap.md, ARCHITECTURE.md, services/market-data/README.md, feature map.
+- [ ] Deploy, then verify all 78 symbols in production one request at a time and in the chart.
+
+## Review
+
+- Production before the fix, with no competing live reads: Dow averages built in 10-90 s,
+  Nasdaq 100 in 119 s, S&P 500 in 640 s (second attempt), Russell 1000 in 1,493 s. After those,
+  all 36 S5/ND/DI/DT/DU/DC symbols answered 200 with 300 bars in under 2 s on 1D and 1W.
+- The real IJH, IJR and OEF files through the route give 400, 603 and 101 names, including
+  `MOG-A` and `BRK-B`; no cash, futures, money-market or collateral code gets through. The VM's
+  app container fetched the OEF file (200, 17 KB).
+- Tests: market-data `npm test` against `postgres:17-alpine` 446 pass, 0 fail, 2 skipped;
+  `npm run build` clean; app `tsc` clean; `test:market-breadth` 14/14; Playwright
+  `market-breadth.spec.ts` 3/3. Prettier drift in server.ts and server.test.mts equals HEAD's.
+- Not changed: the app still shows one message for 429, 502 and "being prepared" (the lake's
+  reason is dropped by `fetchLakeBreadth`), and a browser disconnect still does not cancel a lake
+  read; the 20 s timeout bounds it.
+
 # Snapshot day range: Yahoo's 0/0 for Treasury yields shown as 0.000 (2026-09-27)
 
 ## Ask

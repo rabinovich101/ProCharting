@@ -188,10 +188,15 @@ and the stored sessions and worker by `services/market-data/tests/breadth-store-
   lookup. Build a database from every pre-market-data migration (stub `auth.users` with
   `raw_user_meta_data`), seed `market_candles` daily rows, put each list in Redis under
   `procharting:v1:breadth:screen:<universe>` as `[{symbol, name, exchange, type, marketCap}]`
-  (TradingView is unreachable from the sandbox), run `services/market-data` with
+  (TradingView is unreachable from the sandbox; S4/S6/S1 read iShares holdings files, which the route test stubs), run `services/market-data` with
   `BACKTEST_WORKER_ENABLED=0 BREADTH_WORKER_ENABLED=1 BREADTH_POLL_MS=3000
   BREADTH_TAIL_INTERVAL_MS=10000`, and start Next with `MARKET_DATA_URL` and `REDIS_URL`. Then:
-  the first chart of a universe answers from the live path and registers the list; `GET
+  the first chart of a universe answers from the live path when its read takes at most 200,000
+  daily rows (names x lookback: the S&P 500's 5-, 20- and 50-day daily series at 300 bars, the
+  Dow averages), and otherwise answers 503 until built (R1/R2/R3, and S5FI in a pane wide enough
+  to ask for 400 bars); either way it registers the list. A live read over 20 s is cancelled by
+  its `statement_timeout` and answers 502, shown as `Market breadth data is temporarily
+  unavailable.`; `GET
   /breadth/status` on the lake shows `rebuiltAt` a few seconds later; after clearing the route's
   `procharting:v1:breadth:v1:*` keys the same chart must return identical candles from storage;
   `INDEX:MMFI` answers 503 (state panel: `Market breadth data is temporarily unavailable.`) until

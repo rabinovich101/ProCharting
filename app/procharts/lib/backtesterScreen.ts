@@ -36,18 +36,57 @@ const TRADINGVIEW_SYMBOLSETS: Partial<Record<UniverseIndexId, string>> = {
 /** The lake accepts up to 8,000 members per breadth universe; MM needs more than 4,000. */
 const BREADTH_SCREEN_MAX_ROWS = 8_000;
 
+/**
+ * The S&P 400, 600 and 100 have no constituent list on TradingView (its scanner returns 0 rows
+ * for `SYML:SP;MID`, `SP600` and `OEX`) or on Yahoo. The iShares ETFs that replicate them
+ * publish their full holdings daily, so the fund's equity holdings are the list.
+ */
+type IsharesBreadthUniverseId = 'sp400' | 'sp600' | 'sp100';
+
+interface IsharesHoldingsSource {
+  portfolioId: number;
+  slug: string;
+  /** Line 1 of the holdings file; anything else is an HTML page or another fund's file. */
+  fundName: string;
+  /** Fewer equity rows than this means a truncated or wrong file. */
+  minMembers: number;
+}
+
+const ISHARES_HOLDINGS: Record<IsharesBreadthUniverseId, IsharesHoldingsSource> = {
+  sp400: {
+    portfolioId: 239763,
+    slug: 'ishares-core-sp-midcap-etf',
+    fundName: 'iShares Core S&P Mid-Cap ETF',
+    minMembers: 360,
+  },
+  sp600: {
+    portfolioId: 239774,
+    slug: 'ishares-core-sp-smallcap-etf',
+    fundName: 'iShares Core S&P Small-Cap ETF',
+    minMembers: 540,
+  },
+  sp100: {
+    portfolioId: 239723,
+    slug: 'ishares-sp-100-etf',
+    fundName: 'iShares S&P 100 ETF',
+    minMembers: 90,
+  },
+};
+const ISHARES_TIMEOUT_MS = 10_000;
+
+const isIsharesBreadthUniverse = (
+  universeId: MarketBreadthUniverseId,
+): universeId is IsharesBreadthUniverseId => Object.hasOwn(ISHARES_HOLDINGS, universeId);
+
 // Each list is fetched on its own and the results are unioned. The Russell 3000 is the Russell
 // 1000 plus the Russell 2000 by construction, and TradingView's own RUA list (the backtester's
 // russell3000) can return fewer names than that union.
 const BREADTH_SYMBOLSETS: Record<
-  Exclude<MarketBreadthUniverseId, 'us-stocks'>,
+  Exclude<MarketBreadthUniverseId, 'us-stocks' | IsharesBreadthUniverseId>,
   readonly string[]
 > = {
   sp500: ['SYML:SP;SPX'],
-  sp400: ['SYML:SP;MID'],
-  sp600: ['SYML:SP;SP600'],
   nasdaq100: ['SYML:NASDAQ;NDX'],
-  sp100: ['SYML:SP;OEX'],
   djia: ['SYML:DJ;DJI'],
   djta: ['SYML:DJ;DJT'],
   djua: ['SYML:DJ;DJU'],
@@ -224,7 +263,9 @@ export const screenUniverse = async (
   return readCachedScreen(key, () => fetchScreen(request, signal));
 };
 
-const buildBreadthScanBodies = (universeId: MarketBreadthUniverseId): object[] => {
+const buildBreadthScanBodies = (
+  universeId: Exclude<MarketBreadthUniverseId, IsharesBreadthUniverseId>,
+): object[] => {
   const sharedFields = {
     options: { lang: 'en' },
     columns: ['name', 'description', 'market_cap_basic', 'exchange'],
@@ -258,6 +299,114 @@ const fetchCompleteScan = async (body: object, signal?: AbortSignal) => {
   return rows;
 };
 
+/** The fields of one CSV line. Holdings quote every value, and numbers carry thousands commas. */
+const parseCsvLine = (line: string): string[] => {
+  const fields: string[] = [];
+  let field = '';
+  let quoted = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index];
+    if (quoted) {
+      if (char !== '"') field += char;
+      else if (line[index + 1] === '"') {
+        field += '"';
+        index += 1;
+      } else quoted = false;
+    } else if (char === '"') quoted = true;
+    else if (char === ',') {
+      fields.push(field);
+      field = '';
+    } else field += char;
+  }
+  fields.push(field);
+  return fields;
+};
+
+/**
+ * The members in an iShares holdings file: its equity rows, less warrants. A swap row is kept,
+ * because a name the fund holds only through a swap is still an index member. Cash, futures,
+ * money-market and collateral rows carry ticker-like codes (`USD`, `XTSLA`), so the asset class
+ * decides, not the ticker. Columns are found by header name: the funds' layouts differ.
+ *
+ * @throws Error when the file is not this fund's holdings or holds fewer than `minMembers`.
+ */
+const parseIsharesHoldings = (text: string, source: IsharesHoldingsSource): ScreenedSecurity[] => {
+  const lines = text.split(/\r?\n/);
+  if (lines[0]?.trim() !== source.fundName) {
+    throw new Error(`iShares did not return the ${source.fundName} holdings.`);
+  }
+  const headerIndex = lines.findIndex((line) => line.startsWith('Ticker,'));
+  const header = headerIndex < 0 ? [] : parseCsvLine(lines[headerIndex] ?? '');
+  const tickerColumn = header.indexOf('Ticker');
+  const assetClassColumn = header.indexOf('Asset Class');
+  if (tickerColumn < 0 || assetClassColumn < 0) {
+    throw new Error(`The ${source.fundName} holdings have no Ticker and Asset Class columns.`);
+  }
+  const nameColumn = header.indexOf('Name');
+  const typeColumn = header.indexOf('Type');
+  const exchangeColumn = header.indexOf('Exchange');
+
+  const seen = new Set<string>();
+  const rows: ScreenedSecurity[] = [];
+  for (const line of lines.slice(headerIndex + 1)) {
+    if (!line.trim()) continue;
+    const fields = parseCsvLine(line);
+    if (fields[assetClassColumn] !== 'Equity') continue;
+    if (typeColumn >= 0 && fields[typeColumn] === 'WARRANT') continue;
+    // Class shares are spelled with a space (`BRK B`); the lake spells them `BRK-B`.
+    const symbol = normalizeSymbol((fields[tickerColumn] ?? '').trim().replace(/\s+/g, '-'));
+    if (!SYMBOL_PATTERN.test(symbol) || seen.has(symbol)) continue;
+    seen.add(symbol);
+    rows.push({
+      symbol,
+      name: (nameColumn >= 0 ? fields[nameColumn] : undefined) || symbol,
+      exchange: (exchangeColumn >= 0 ? fields[exchangeColumn] : undefined) || 'US',
+      type: 'Common stock',
+      marketCap: 0,
+    });
+  }
+  if (rows.length < source.minMembers) {
+    throw new Error(
+      `The ${source.fundName} holdings list ${rows.length} members, fewer than ${source.minMembers}.`,
+    );
+  }
+  return rows;
+};
+
+/**
+ * The fund's holdings from the file its product page links, then from BlackRock's document API,
+ * which serves the same file uncached. Both answer an HTML page with a 200 when a URL is stale,
+ * so only the parsed body decides.
+ */
+const fetchIsharesHoldings = async (
+  source: IsharesHoldingsSource,
+  signal?: AbortSignal,
+): Promise<ScreenedSecurity[]> => {
+  const urls = [
+    `https://www.ishares.com/us/products/${source.portfolioId}/${source.slug}/latest-holdings.csv`,
+    'https://www.blackrock.com/varnish-api/blk-one01-product-data/product-data/api/v1/get-fund-document' +
+      '?appType=PRODUCT_PAGE&appSubType=ISHARES&targetSite=us-ishares&locale=en_US' +
+      `&userType=individual&component=holdings&portfolioId=${source.portfolioId}`,
+  ];
+  let lastError: unknown;
+  for (const url of urls) {
+    try {
+      const timeout = AbortSignal.timeout(ISHARES_TIMEOUT_MS);
+      const response = await fetch(url, {
+        cache: 'no-store',
+        headers: { 'user-agent': 'Mozilla/5.0 (compatible; ProCharting/1.0)' },
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+      if (!response.ok) throw new Error(`iShares returned HTTP ${response.status}.`);
+      return parseIsharesHoldings(await response.text(), source);
+    } catch (error) {
+      signal?.throwIfAborted();
+      lastError = error;
+    }
+  }
+  throw lastError;
+};
+
 /**
  * The constituents of one market breadth universe, cached like `screenUniverse`. A universe of
  * several lists is their union.
@@ -267,6 +416,9 @@ export const screenBreadthConstituents = (
   signal?: AbortSignal,
 ): Promise<ScreenedSecurity[]> =>
   readCachedScreen(`breadth:screen:${universeId}`, async () => {
+    if (isIsharesBreadthUniverse(universeId)) {
+      return fetchIsharesHoldings(ISHARES_HOLDINGS[universeId], signal);
+    }
     const lists = await Promise.all(
       buildBreadthScanBodies(universeId).map((body) => fetchCompleteScan(body, signal)),
     );

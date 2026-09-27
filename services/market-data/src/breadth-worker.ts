@@ -543,7 +543,9 @@ export class BreadthWorker {
     this.tailIntervalMs = Math.max(0, options.tailIntervalMs ?? 5 * 60_000);
     this.tailHorizonMs = Math.max(DAY_MS, options.tailHorizonMs ?? 45 * DAY_MS);
     this.leaseMs = Math.max(MIN_LEASE_MS, options.leaseMs ?? 3 * 60_000);
-    this.buildChunkMembers = Math.max(1, options.buildChunkMembers ?? 25);
+    // One chunk over the 60 s statement timeout discards the whole build. At 25 members a
+    // Russell 2000 build lost 45 minutes to a single slow chunk; 10 leaves headroom.
+    this.buildChunkMembers = Math.max(1, options.buildChunkMembers ?? 10);
     this.tailChunkMembers = Math.max(1, options.tailChunkMembers ?? 250);
     this.membershipSettleMs = Math.max(0, options.membershipSettleMs ?? 15 * 60_000);
     this.nightStartHourUtc = options.nightStartHourUtc ?? 2;

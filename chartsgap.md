@@ -20,18 +20,18 @@ are listed under Indices in Symbol search, below real indices that match a query
 | Prefix | Index | Constituent list | Names | Shipped |
 |---|---|---|---:|---|
 | `S5` | S&P 500 | `SYML:SP;SPX` (used by the backtester) | ~503 | PR #511 |
-| `S4` | S&P 400 | `SYML:SP;MID` (matches TradingView's `SP:MID` components page) | ~400 | PR #511 |
-| `S6` | S&P 600 | `SYML:SP;SP600` **unverified** | ~600 | PR #511 |
+| `S4` | S&P 400 | iShares IJH holdings (`SYML:SP;MID` returns 0 rows; replaced 2026-09-27) | 400 | PR #511 |
+| `S6` | S&P 600 | iShares IJR holdings (`SYML:SP;SP600` returns 0 rows; replaced 2026-09-27) | 603 | PR #511 |
 | `ND` | Nasdaq 100 | `SYML:NASDAQ;NDX` (used by the backtester) | ~101 | group 1 |
-| `S1` | S&P 100 | `SYML:SP;OEX` **unverified**; TradingView has an `SP:OEX` components page | ~101 | group 1 |
-| `DI` | Dow Industrials | `SYML:DJ;DJI` **unverified** here; third-party scanner clients report 30 rows | 30 | group 1 |
-| `DT` | Dow Transports | `SYML:DJ;DJT` **unverified** | 20 | group 1 |
-| `DU` | Dow Utilities | `SYML:DJ;DJU` **unverified** | 15 | group 1 |
-| `DC` | Dow Composite | `SYML:DJ;DJA` **unverified** | 65 | group 1 |
-| `R1` | Russell 1000 | `SYML:TVC;RUI` **unverified**; `TVC:RUI` is in TradingView's screener index list | ~1,000 | group 1b |
+| `S1` | S&P 100 | iShares OEF holdings (`SYML:SP;OEX` returns 0 rows; replaced 2026-09-27) | 101 | group 1 |
+| `DI` | Dow Industrials | `SYML:DJ;DJI` (30 rows in production, 2026-09-27) | 30 | group 1 |
+| `DT` | Dow Transports | `SYML:DJ;DJT` (20 rows in production) | 20 | group 1 |
+| `DU` | Dow Utilities | `SYML:DJ;DJU` (15 rows in production) | 15 | group 1 |
+| `DC` | Dow Composite | `SYML:DJ;DJA` (65 rows in production) | 65 | group 1 |
+| `R1` | Russell 1000 | `SYML:TVC;RUI` (1,015 rows in production) | ~1,000 | group 1b |
 | `R2` | Russell 2000 | `SYML:TVC;RUT` (used by the backtester) | ~2,000 | group 1b |
 | `R3` | Russell 3000 | `SYML:TVC;RUI` plus `SYML:TVC;RUT` (the Russell 3000 is the other two by construction) | ~3,000 | group 1b |
-| `MM` | All US stocks | TradingView `america` scan: `type` stock, `typespecs` common, NYSE/NASDAQ/AMEX, `is_primary`, close above $2; field names **unverified** | ~4,000-5,000 | group 1b |
+| `MM` | All US stocks | TradingView `america` scan: `type` stock, `typespecs` common, NYSE/NASDAQ/AMEX, `is_primary`, close above $2 (4,197 rows in production) | ~4,000-5,000 | group 1b |
 
 TradingView names the families with Barchart's labels: "Nasdaq 100", "S&P 100", "Dow Indu",
 "Dow Tran", "Dow Util", "Dow Comp" and "Russell 1000/2000/3000" followed by "Stocks Above N-Day
@@ -64,8 +64,8 @@ the same threshold.
 | High and low | The share of constituents whose session high (low) cleared their average. That bounds the intraday reading; TradingView's bar holds the actual intraday extremes of the live reading. |
 | Timeframes | 1D, 1W, 1M only. Other timeframes show "… is built from daily closes and charts on 1D, 1W and 1M only." |
 | Newest session | Shown only once 95% of the constituents counted over the previous 20 sessions have stored it. Below 20 names that is every name: Dow Utilities (15) waits for all 15 tails, because one missing name moves the reading 6.7 points; Dow Transports (20) and Industrials (30) tolerate one. For Dow Utilities a historical day missing one member's row is also left out of the daily series; larger indexes keep it with one fewer name counted. There is no live stream; a chart refetches on reload and the route caches the latest window for 60 seconds. |
-| Unverified lists | The symbolsets marked **unverified** above were not requested from the sandbox. If one is wrong, that family's charts show "… constituents are unavailable right now." until the lake has stored a list for it, after which it serves that list. `R3` fails whenever `RUI` or `RUT` fails. |
-| First open after deploy | A universe's first chart request stores its list, and the worker then builds its history (about a minute for the index families, a few minutes for `MM`). Until then families of 3,000 names or fewer are computed on each read, and `MM` shows "Market breadth data is temporarily unavailable." |
+| Constituent sources | TradingView and Yahoo keep no S&P 400, 600 or 100 list (their scanner, components pages and screener return 0 rows), so those three families read the holdings of the iShares ETF that replicates the index: equity rows, swaps kept, warrants, cash, futures, money-market and collateral rows dropped. The file is the fund's latest published holdings, usually two or three business days old. A file with fewer names than 360 / 540 / 90, or an HTML page in its place, fails the screen. A fund's holdings change more often than an index list (a name held only through a swap can come and go), and any change becomes a pending list the lake rebuilds after its 15-minute settle, at any hour. When a screen fails, the family's charts show "… constituents are unavailable right now." until the lake has stored a list for it, after which it serves that list. `R3` fails whenever `RUI` or `RUT` fails. |
+| First open after deploy | A universe's first chart request stores its list, and the worker then builds its history, smallest universe first. Production first builds on 2026-09-27 took 10-90 s for each Dow average, 2 minutes for the Nasdaq 100, 11 minutes for the S&P 500 and 25 minutes for the Russell 1000; the Russell 2000, Russell 3000 and `MM` take longer, and the whole queue runs one build at a time. Until then reads of at most 200,000 daily rows (at 300 bars: the S&P 500's 5-, 20- and 50-day daily series, Nasdaq 100 daily and weekly, the Dow averages) are computed on each read, and the rest show "Market breadth data is temporarily unavailable." |
 | Freshness | Stored sessions follow candle writes within about 6 minutes (5-minute tail passes). A restatement older than 45 days reaches stored history in the next 02:00-12:00 UTC window. |
 | Quote | No last price or change in the watchlist or the details panel; those rows show dashes. |
 | `DCTH` | Also a listed stock (Delcath Systems). A bare `DCTH` in an uploaded watchlist resolves to the stock; breadth needs `INDEX:DCTH`. In Symbol search the stock lists first once the directory answers, but Enter pressed before that (120 ms debounce plus the lookup) charts `INDEX:DCTH`, the same way a local crypto match wins before the directory today. |
@@ -89,7 +89,7 @@ shipped (see above).
 | Prefix | Index | TradingView example | Symbolset | Names | Note |
 |---|---|---|---|---:|---|
 | `R2` | Russell 2000 | `INDEX:R2FI` (verified) | `SYML:TVC;RUT` (used by the backtester) | ~2,000 | Shipped in group 1b. |
-| `R1` | Russell 1000 | Barchart list | `SYML:TVC;RUI` **unverified** | ~1,000 | Shipped in group 1b. |
+| `R1` | Russell 1000 | Barchart list | `SYML:TVC;RUI` | ~1,000 | Shipped in group 1b. |
 | `R3` | Russell 3000 | Barchart list | `SYML:TVC;RUI` + `SYML:TVC;RUT` | ~3,000 | Shipped in group 1b. |
 | `MM` | All US stocks | `INDEX:MMTH` "Percent of Stocks Above 200-Day Average" (verified) | `america` filter scan (see above) | ~4,000-5,000 | Shipped in group 1b. |
 
@@ -143,14 +143,10 @@ unreachable from the sandbox. If Yahoo serves them, each needs one `INDEX_SEEDS`
 
 In order:
 
-1. Confirm in production that each **unverified** symbolset returns its index: open `INDEX:S6FI`,
-   `INDEX:S1FI`, `INDEX:DIFI`, `INDEX:DTFI`, `INDEX:DUFI`, `INDEX:DCFI`, `INDEX:R1FI`, `INDEX:R3FI`
-   and `INDEX:MMFI` and compare the `X-Breadth-Constituents` header with the member count
-   (`R3` should be about 3,000, `MM` 4,000-5,000). For the Dow averages the scanner already
-   stores membership: `select count(*) from public.scanner_fundamentals where 'DJ:DJU' = any(index_ids)`
-   should give 15 (30 for `DJ:DJI`, 20 for `DJ:DJT`, 65 for `DJ:DJA`). The fundamentals refresh
-   never deletes a symbol the provider stops returning, so add
-   `and fetched_at > now() - interval '1 day'` to leave out former members that were delisted.
+1. Done 2026-09-27: `GET /breadth/status` stored 30, 20, 15 and 65 names for the Dow averages,
+   1,015 for `R1`, 1,938 for `R2`, 2,953 for `R3` and 4,197 for `MM`. `SYML:SP;SP600` and
+   `SYML:SP;OEX` (and `SYML:SP;MID`) returned 0 rows, so `S4`, `S6` and `S1` moved to iShares
+   holdings. Still open: compare the `S4`/`S6`/`S1` counts with the iShares file after the deploy.
 2. After the first deploy of group 1b, open one symbol per family so each universe stores its
    list, watch `GET /breadth/status` on the lake until all 13 have `rebuiltAt`, then run
    `node dist/services/market-data/src/verify-breadth.js --universe=all` in the worker container
