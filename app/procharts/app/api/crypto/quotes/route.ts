@@ -129,7 +129,8 @@ export async function GET(request: Request) {
   const symbols = (searchParams.get('symbols') ?? '')
     .split(',')
     .map((symbol) => symbol.trim().toUpperCase())
-    .filter((symbol) => /^[A-Z0-9_]{3,30}$/.test(symbol))
+    // `\p{Lo}` admits Binance's CJK listings (牛来USDT); those letters are caseless.
+    .filter((symbol) => /^[A-Z0-9_\p{Lo}]{3,30}$/u.test(symbol))
     .slice(0, MAX_SYMBOLS);
 
   if (!isCryptoVenue(venue)) {
