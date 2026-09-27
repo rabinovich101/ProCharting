@@ -13559,3 +13559,25 @@ HEAD drift outside this change and left alone.
 **Not fixed (out of scope).** The same panel still prints `Volume (^TNX) 0`: Yahoo sends
 `regularMarketVolume: 0` for the yields and also for ^VIX, ^RUT and FX pairs, and the route maps an
 absent volume to 0 as well. Changing that touches the watchlist Volume column and `quoteVolume`.
+
+# Market breadth: production verification of #522 — 2026-09-27
+
+Closes the open "Deploy, then verify" item of the 2026-09-27 breadth entry above.
+
+- The #522 deploy (run 36333443798) sat `queued` from 16:29 to 19:47 UTC: the `procharts-ci`
+  runner service on VM 104 had been OOM-killed at 15:38 and its unit has `Restart=no` and
+  `OOMPolicy=stop`. `sudo systemctl start` brought it back; the run then succeeded and released
+  `sha-e2ba203` for both the app and market-data. The restart policy is a separate task.
+- After the deploy, S1FI, S4FI and S6FI were opened one at a time to register their lists:
+  `/breadth/status` stored 101, 400 and 603 names. First builds at 10-member chunks: sp100 217 s,
+  sp400 529 s, sp600 772 s, with no statement timeout. Before the builds S4FI's live read was
+  cancelled at 20 s as designed and S6FI answered "being prepared".
+- Sequential sweep of all 78 symbols on 1D, 1W and 1M: 234 of 234 answered 200 with candles, none
+  over 3 s.
+- `verify-breadth --universe=all` in the market-data container: exit 0, 0 mismatches in all 13
+  universes (R1, R3 and MM had candle changes the worker had not applied yet, reported as pending).
+- In the production chart, INDEX:S5FI, S1FI, S4FI and S6FI render with 300 1D candles and no
+  error panel (S5FI and S1FI screenshotted; S4FI and S6FI read from the DOM because the Browser
+  pane was hidden).
+
+- [x] Deploy, then verify all 78 symbols in production one request at a time and in the chart.
