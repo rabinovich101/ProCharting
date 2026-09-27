@@ -30,7 +30,15 @@
    builds containers; a metadata-only job does not prove reclaimed build space.
 4. Confirm a subsequent job starts, the runner stays online, and disk use remains
    bounded. Verify the separate production runner remains online.
-5. Try the Actions UI with an isolated Playwright browser and inspect Console and
+5. For the two Playwright steps in `ci.yml` (`admin-security` stale-chip spec,
+   `mobile` end-to-end specs), read `/proc/<pid>/oom_score_adj` on VM 104 while the
+   step runs: every container process (`next-server` or `expo start`, the Playwright
+   runner, `headless_shell`) must be 1000, and the step's `bash` and `docker` 500.
+   Never induce an OOM on VM 104 or VM 102. To prove victim selection, run the step
+   in a memory-limited `docker:29.1-dind` lab as a non-root `docker`-group user at
+   500; see "Which process an OOM kills" in `infra/github-runner/README.md`. After a
+   real OOM, the `Killed process` line must end in `oom_score_adj:1000`.
+6. Try the Actions UI with an isolated Playwright browser and inspect Console and
    Network/DevTools. A signed-out browser gets HTTP 404 for this private repository;
    record that limitation and use authenticated `gh` API/logs for operational proof.
    Never insert a GitHub token into page content or browser URLs.

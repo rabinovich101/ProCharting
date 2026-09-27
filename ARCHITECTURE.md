@@ -7319,6 +7319,16 @@ restart finish the startup cleanup (up to 190 seconds). The guest's usable memor
 is its 4 GB balloon floor, because the Proxmox host runs above its 80% ballooning
 target.
 
+Which process an OOM kills is set per step. Docker starts a container's processes
+at `oom_score_adj=0`, below the step's own 500, so both 2026-09-27 OOMs first
+killed the step's 8 MB `docker` client. That freed nothing, and the container
+kept running after its step had failed. The two Playwright steps in `ci.yml`
+(the `admin-security` stale-chip spec and the `mobile` specs) therefore run their
+container with `--oom-score-adj=1000`. An OOM now kills `next dev`, `expo start`
+or Chromium, and the still-attached client ends the step only after the container
+has been removed. Chromium can no longer lower its renderers to 200/300 and logs
+the EACCES, which is harmless.
+
 VM 102 keeps the separate `procharts-vm` label and remains the production deployment boundary. It runs the live service containers, so ordinary CI never schedules there. Kubernetes image publication and cluster deployment remain GitHub-hosted: publication deliberately verifies provenance with `--deny-self-hosted-runners`, and deployment writes the production kubeconfig into its transient job environment. The operational inventory and recovery procedure live in `infra/github-runner/README.md`.
 
 ### 1.2 Supabase Microservice Boundary
