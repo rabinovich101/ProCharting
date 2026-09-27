@@ -313,8 +313,14 @@ the lake already stores. The remaining TradingView statistics symbols are listed
   bars. The watchlist details treat it as an index.
 - **Constituents.** `screenBreadthConstituents` in `lib/backtesterScreen.ts`, separate from the
   backtester's `screenUniverse`. Index universes are TradingView symbolset lists (`SYML:SP;SPX`,
-  `SYML:SP;MID|SP600|OEX`, `SYML:NASDAQ;NDX`, `SYML:DJ;DJI|DJT|DJU|DJA`, `SYML:TVC;RUI`,
-  `SYML:TVC;RUT`), each fetched on its own and unioned. `R3` is `RUI` plus `RUT`, the Russell 3000
+  `SYML:NASDAQ;NDX`, `SYML:DJ;DJI|DJT|DJU|DJA`, `SYML:TVC;RUI`, `SYML:TVC;RUT`), each fetched on
+  its own and unioned. TradingView and Yahoo return no list for the S&P 400, 600 and 100
+  (`SYML:SP;MID|SP600|OEX` answer 0 rows), so those read the latest holdings file of the iShares
+  ETF that replicates each (IJH, IJR, OEF: `ishares.com/us/products/<id>/<slug>/latest-holdings.csv`,
+  then BlackRock's `get-fund-document` API). Both answer a 200 HTML page for a stale URL, so the
+  body decides: line 1 must be the fund's name, columns are found by header, members are the
+  `Asset Class` Equity rows less warrants (swaps kept; cash, futures, money-market and collateral
+  codes look like tickers), `BRK B` becomes `BRK-B`, and fewer than 360 / 540 / 90 names fails. `R3` is `RUI` plus `RUT`, the Russell 3000
   by construction; the backtester keeps `SYML:TVC;RUA`. `MM` is one `america` filter scan: `type`
   stock, `typespecs` common, exchange NYSE/NASDAQ/AMEX, `is_primary`, close above $2. A screen
   fails when any symbolset is empty or TradingView's `totalCount` exceeds the rows returned (range
@@ -345,7 +351,7 @@ the lake already stores. The remaining TradingView statistics symbols are listed
   to commit. Each tick it takes the change marks (below) with `for update skip locked`, routes
   them to the universes whose built or pending list holds the symbol, runs tail passes that
   replace the stored range from the earliest change (at most 45 days back, 5 minutes apart per
-  universe), and at most one full build in 25-member chunks at 50% duty. A first build, a kernel
+  universe), and at most one full build in 10-member chunks at 50% duty. A first build, a kernel
   change or a list that has been stable for 15 minutes rebuilds at any hour (`MM`'s list only in
   the 02:00-12:00 UTC window); a change older than 45 days or a build older than 7 days rebuilds
   in that window, once per night. A list more than 10% shorter than the stored one is ignored. A
@@ -356,9 +362,12 @@ the lake already stores. The remaining TradingView statistics symbols are listed
   writer's own transaction. 037 adds the column after its trigger DDL, so a replay locks
   `market_candles` before `market_series_revisions`, the order candle writers use.
 - **Lake route.** `POST /breadth?universe=<id>`: a built universe reads stored rows (no in-flight
-  limit); an unbuilt one of 3,000 names or fewer uses the live kernel (two reads in flight); `MM`
-  or a larger unbuilt list answers 503 with `retry-after: 60`. A request without `universe` is the
-  old live read, so an older app keeps working. The pushed list is stored when its hash differs.
+  limit); an unbuilt one whose read takes at most 200,000 daily rows (names x lookback; at 300
+  bars that is the S&P 500's 5-, 20- and 50-day daily series, not a Russell list) uses the live
+  kernel: two reads in flight, each under a 20 s `set local statement_timeout` so an abandoned
+  read cannot keep a slot and a pool connection. `MM` or a larger unbuilt read answers 503 with
+  `retry-after: 60`. A request without `universe` is the old live read, so an older app keeps
+  working. The pushed list is stored when its hash differs.
 - **Coverage.** A session is served only when at least half of the constituents count there and
   it covers 95% of the best-covered of the previous 20 sessions, so a forming session stored for
   part of the index is withheld instead of drawn from a different sample. Below 20 members that
@@ -5144,9 +5153,8 @@ locally. Those venues stop the panel after `Market data` and never call the rout
 the list was shared (2026-09-27), the chart kept its own skip list (derived venues plus
 `indices`) while the route kept a separate allowlist, and forex, commodities and bonds fell
 between them: the chart polled every 60s, production answered `400 INVALID_INPUT`, and the
-panel printed `Stock key stats` as a column of em dashes. The route's `SYMBOL_PATTERN`
-(`[A-Z0-9.]`) would also refuse `^TNX`, `EURUSD=X` and `GC=F`. It also refuses dash-class
-stocks such as `BRK-B` (production `400`, 2026-09-27), which is a separate open defect.
+panel printed `Stock key stats` as a column of em dashes. The route's `SYMBOL_PATTERN` would
+also refuse `^TNX`, `EURUSD=X` and `GC=F`, since it has no `^` or `=`.
 
 `app/procharts/app/api/asset-details/route.ts` is the same-origin
 provider boundary and owns upstream requests plus response caching. Its
@@ -5160,7 +5168,15 @@ rendered price. Finnhub fundamentals are retained only when the profile ticker a
 metric response symbol both match the requested Yahoo symbol through the shared class-share-aware
 matcher, and the listing currencies match exactly. This rejects both cross-market collisions such
 as `SKHY`/`000660.KS` and same-currency share-class collisions such as `BRK-B`/`BRK.A`; dot/dash
-aliases for the same class remain equivalent. If Yahoo rejects the lookup or omits the listing
+aliases for the same class remain equivalent. The route's symbol pattern
+(`^[A-Z0-9][A-Z0-9.-]{0,29}$`) accepts Yahoo's dash class form, which is what the chart sends for
+`STOCK:BF-B`; before 2026-09-27 it had no `-`, so every dash-class stock got `400` and an all-em-dash
+key-stats table. The symbol reaches Finnhub unchanged: Finnhub answers the dash and dot forms
+identically and echoes the dot form (`BF-B` -> `BF.B`), which the matcher accepts. For some issuers
+Finnhub keeps one listing and resolves every class to it (`BRK-B` -> `BRK.A`, `LEN-B` -> `LEN`,
+`HEI-A` -> `HEI`, measured 2026-09-27), so those symbols now get `200` with empty `fields` from the
+guard above. That is intended: the Class A figures are not the Class B chart's. Dash keys were never
+written before the pattern change, so the cache version did not move. If Yahoo rejects the lookup or omits the listing
 currency, the route fails closed: it serves an already cached canonical result when available and
 otherwise returns `502` instead of trusting Finnhub alone. Currency identifiers remain
 case-sensitive so quote subunits such as Yahoo's `GBp` are never treated as equivalent to `GBP`.

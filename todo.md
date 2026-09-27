@@ -13289,6 +13289,127 @@ skipped. `tsc --noEmit` for `services/scanner` is clean.
 were backfilled from 2022-01-01. A v12 scanner started from main cannot read v13 rows and will
 rewrite them to v12.
 
+# Market breadth charts from 2026-09-26 not loading in production — 2026-09-27
+
+The user saw `INDEX:S5FI` show "Market data unavailable / Market breadth data is temporarily
+unavailable." and asked which other charts created on 2026-09-26 fail the same way. Those are the
+78 breadth symbols of PRs #511, #513 and #515 (13 universes x 6 periods); the other merges of that
+day add no chart symbols. A sweep of `/api/breadth` with 8 requests in flight found 76 of 78
+failing, but that sweep was itself load: one request at a time, S5, ND and DI already loaded,
+while S4, S6, S1, R1, R2, R3 and MM did not.
+
+Causes, from `/breadth/status`, the market-data logs and `pg_stat_activity` on the VM:
+- No universe had a stored build 7 hours after the deploy, so every read fell to the live kernel
+  (at most 2 in flight, 429 beyond). The live read had no `statement_timeout`, and an abandoned
+  one kept its slot, a connection of the 4-connection pool and the disk: a Russell 2000 read sat
+  in `DataFileRead` for over 4 minutes while every other universe answered 429.
+- The worker builds a universe only after its first request registers the list. The S&P 500's
+  first build then failed after 463 s on the 60 s per-read timeout, and the Russell 2000's after
+  2,683 s with no live read running. One slow 25-member read discards the whole build.
+- `SYML:SP;MID`, `SYML:SP;SP600` and `SYML:SP;OEX` return 0 rows from TradingView's scanner, so
+  S4, S6 and S1 never had a list ("constituents are unavailable right now"). Yahoo was checked at
+  the user's request and has no list either: quoteSummary `components` is empty for `^MID`,
+  `^SP600` and `^OEX`, its screener's `indices` filter knows only `^SPX`, `^DJI`, `^NDX`, `^RUT`
+  and `^IXIC`, and its components pages say "not available". The user chose iShares ETF holdings.
+
+## Checklist
+
+- [x] Lake: run the live breadth read in its own transaction under a 20 s `set local
+      statement_timeout`, so an abandoned read ends before the app's 25 s wait does.
+- [x] Lake: an unbuilt universe reads live only up to 200,000 daily rows (names x lookback);
+      larger reads answer "being prepared" instead of holding a slot. `BREADTH_MAX_SYMBOLS` keeps
+      validating requests without a universe.
+- [x] Worker: full builds read 10 members per statement (was 25), in `config.ts` and the class
+      default.
+- [x] App: S4, S6 and S1 read the latest holdings file of IJH, IJR and OEF
+      (`ishares.com/.../latest-holdings.csv`, then BlackRock's `get-fund-document`); the body is
+      checked (fund name on line 1, header columns, 360 / 540 / 90 floor).
+- [x] Tests: server, worker and route tests; market-data suite against Postgres 17; e2e spec.
+- [x] Docs: chartsgap.md, ARCHITECTURE.md, services/market-data/README.md, feature map.
+- [ ] Deploy, then verify all 78 symbols in production one request at a time and in the chart.
+
+## Review
+
+- Production before the fix, with no competing live reads: Dow averages built in 10-90 s,
+  Nasdaq 100 in 119 s, S&P 500 in 640 s (second attempt), Russell 1000 in 1,493 s. After those,
+  all 36 S5/ND/DI/DT/DU/DC symbols answered 200 with 300 bars in under 2 s on 1D and 1W.
+- The real IJH, IJR and OEF files through the route give 400, 603 and 101 names, including
+  `MOG-A` and `BRK-B`; no cash, futures, money-market or collateral code gets through. The VM's
+  app container fetched the OEF file (200, 17 KB).
+- Tests: market-data `npm test` against `postgres:17-alpine` 446 pass, 0 fail, 2 skipped;
+  `npm run build` clean; app `tsc` clean; `test:market-breadth` 14/14; Playwright
+  `market-breadth.spec.ts` 3/3. Prettier drift in server.ts and server.test.mts equals HEAD's.
+- Not changed: the app still shows one message for 429, 502 and "being prepared" (the lake's
+  reason is dropped by `fetchLakeBreadth`), and a browser disconnect still does not cancel a lake
+  read; the 20 s timeout bounds it.
+
+# Asset details: accept Yahoo dash-class symbols (2026-09-27)
+
+## Ask
+
+`app/api/asset-details/route.ts` validated `symbol` and `base` with `/^[A-Z0-9.]{1,30}$/`, which has
+no `-`. The chart sends Yahoo's dash form for class shares (`STOCK:BRK-B` -> `symbol=BRK-B`), so
+production answered `400 INVALID_INPUT` and the details panel showed "Stock key stats" as em dashes
+for every dash-class stock. Widen the pattern, confirm which form Finnhub wants and whether the
+profile/metric identity match still passes, decide on `CACHE_VERSION`, add a route test, verify in
+the browser with the e2e fixture session.
+
+## Checklist
+
+- [x] Probe Finnhub `profile2` and `metric` with dash and dot forms for 13 class shares
+- [x] `SYMBOL_PATTERN` -> `/^[A-Z0-9][A-Z0-9.-]{0,29}$/` (leading alphanumeric, like the scanner's
+      `SYMBOL_TOKEN`; no `^`, no `_`)
+- [x] Route tests: BF-B 200 with fields, BRK-B 200 with no fields, leading `-`/`.` still 400
+- [x] Browser: `/?symbol=STOCK:BF-B` and `STOCK:BRK-B`, fixture session, real route, before/after
+- [x] ARCHITECTURE.md asset-details paragraph, `verify-procharting/features/chart.md`
+
+## Review
+
+**Change.** One line in the route: `SYMBOL_PATTERN = /^[A-Z0-9][A-Z0-9.-]{0,29}$/`. The symbol is
+passed to Finnhub and Yahoo unchanged.
+
+**Finnhub form.** Finnhub answers `BRK-B` and `BRK.B` identically (same profile, same 126 metric
+keys) and always echoes the dot form. `BRKB`, `BRK/B` and `BRK B` return `{}`. So no rewrite is
+needed; `stockSymbolsMatch` already treats `BF.B` and `BF-B` as one class. What Finnhub returns per
+class, measured today:
+- Same class, fields kept: `BF-B` -> `BF.B`, `MOG-A` -> `MOG.A`, `CWEN-A` -> `CWEN.A`.
+- Sibling class, fields dropped by the identity guard: `BRK-B` -> `BRK.A`, `BF-A` -> `BF.B`,
+  `LEN-B` -> `LEN`, `HEI-A` -> `HEI`, `GEF-B` -> `GEF`, `UHAL-B` -> `UHAL`, `BIO-B` -> `BIO`,
+  `CRD-A` -> `CRD.B`. `LGF-A` has no profile.
+
+**BRK-B still shows em dashes, by design.** It now gets `200` with `fields: {}` instead of `400`.
+Finnhub's only Berkshire listing is Class A (52-week high 806,102.8, 1.44 M shares), and the guard
+exists so those numbers never render on the Class B chart. The price row's currency label renders
+only from `details.currency` for stocks, so the 400 had blanked it too; BRK-B's response now carries
+`USD`.
+
+**Cache.** `CACHE_VERSION` stays `v4`. Dash keys were never written (they 400'd), and normalized
+output for existing keys is unchanged. `BRK-B` and `BRK.B` are separate keys, both valid.
+
+**Tests.** `npm run test:asset-details`: normalizer suite passes; route suite 13 of 13 (was 10). The
+Finnhub stub now echoes the dot form or a sibling class for BF-B/BRK-B, as the real API does, and
+the BF-B test asserts both Finnhub calls and the Yahoo chart path received `BF-B`. All three new
+tests fail with the old pattern restored. `eslint` on the route is clean.
+
+**Browser.** Temporary Playwright spec (deleted) with `signInAsTestUser`, `/api/asset-details` left
+real with `FINNHUB_API_KEY` exported, `/api/stocks` proxied to production because there is no local
+`MARKET_DATA_URL`. The chart requests `venue=stocks&symbol=BF-B&base=BF-B`.
+- Old pattern: BF-B and BRK-B both `400`, all eight key stats `—`, price without currency.
+- New pattern: BF-B `200`, Market capitalization `12.07 B USD`, P/E `16.74`, EPS `1.5513 USD`,
+  dividend yield `1.46%`, beta `0.2`, 52-week `31.92`/`22.61 USD`, shares `458.86 M`, price
+  `26.16 USD`. BRK-B `200`, `fields: {}`, key stats `—`.
+- Console/network errors, the same in both phases and unrelated: `503 /api/indicators` (no local
+  indicator service) and `401 /rest/v1/chart_layouts` (fixture token).
+
+**Premises that did not hold.** `hasAssetDetails` does not exist in `lib/assetDetails.ts`; venue
+gating is the route's `ALLOWED_VENUES` plus the client's derived-venue/indices check in
+`chart-workspace.tsx`. ARCHITECTURE.md did not list this as an open defect; it claimed dot/dash
+aliases were equivalent, which the pattern contradicted. That paragraph now describes the pattern,
+the Finnhub behavior and the sibling-class result.
+
+**Out of scope, found here.** Binance COIN-M symbols contain `_` (`BTCUSD_PERP`), which the pattern
+still rejects: production returns `400` for `venue=binance-coinm&symbol=BTCUSD_PERP&base=BTC`.
+
 # Details panel: bonds, forex and commodities stop polling /api/asset-details (2026-09-27)
 
 Production answered `GET /api/asset-details?base=^TNX&symbol=^TNX&venue=bonds` with
@@ -13361,8 +13482,9 @@ from this change.
 - Yahoo's snapshot sends `highPrice: 0` / `lowPrice: 0` / `volume: 0` for `^TNX` and `^TYX`, so
   the live panel shows `Day high 0.000` / `Day low 0.000`. This comes from `/api/stocks/snapshots`,
   not asset-details.
-- `SYMBOL_PATTERN` rejects dash-class stocks: production
-  `/api/asset-details?venue=stocks&symbol=BRK-B&base=BRK-B` returns 400.
+- `SYMBOL_PATTERN` rejected dash-class stocks: production
+  `/api/asset-details?venue=stocks&symbol=BRK-B&base=BRK-B` returned 400. Fixed on main by #527,
+  merged into this branch.
 
 # Market data: Yahoo placeholder zeros print as dashes (2026-09-27)
 
@@ -13449,4 +13571,5 @@ Yahoo, no market mocks):
 different instants; a live price crossing a stale day high would show `—` until a later poll.
 Checked only on a closed market (Sunday).
 
-**Merge order.** Stacked on #525: rebase onto `main` after #525 squash-merges.
+**Merge order.** Stacked on #525: after #525 squash-merges, retarget this PR to `main` and merge
+`main` in.
