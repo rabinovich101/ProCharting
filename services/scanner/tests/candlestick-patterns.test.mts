@@ -446,7 +446,8 @@ test('snapshot metrics evaluate the current candle without duplicating unused pr
 });
 
 test('additive algorithm version schedules a rebuild while retaining older compatible rows', () => {
-  assert.equal(SCANNER_ALGO_VERSION, 'scanner-v12');
+  assert.equal(SCANNER_ALGO_VERSION, 'scanner-v13');
+  assert.ok(scannerCompatibleAlgoVersions(SCANNER_ALGO_VERSION).includes('scanner-v12'));
   assert.ok(scannerCompatibleAlgoVersions(SCANNER_ALGO_VERSION).includes('scanner-v11'));
   assert.ok(scannerCompatibleAlgoVersions(SCANNER_ALGO_VERSION).includes('scanner-v10'));
 });

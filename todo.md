@@ -13215,3 +13215,76 @@ Decisions:
 
 **Local state touched.** The scanner agent rebuilt the local `scanner_metrics` to v12 and
 backfilled NVDA 1d for 2026-09-25. A v11 scanner started from main will rewrite those rows.
+
+# Scanner performance columns: TradingView's Perf.* definition (2026-09-27)
+
+## Ask
+
+`services/scanner/src/metrics.ts` computed `Perf.W/1M/3M/6M/Y` differently from TradingView's
+columns of the same name. TradingView: last close against the **open** of the daily bar on or before
+(last bar's exchange-local date − 7/30/90/180/365 days). Ours anchored on the **close** and used 91
+and 182 days for 3M and 6M. Match TradingView, diff about 20 US stocks and ETFs, keep null for a
+young listing, decide on a version bump, update tests and docs.
+
+## Checklist
+
+- [x] `performanceOver`: anchor on the open; windows in calendar days 7/30/90/180/365; compare
+      exchange-local dates (`resolveExchangeDays`), not milliseconds
+- [x] `computeSeriesMetrics` takes the exchange zone; the snapshot worker passes `VENUE_TIME_ZONES`
+- [x] `SCANNER_ALGO_VERSION` → `scanner-v13`, v12 compatible, v13 in both accuracy lists
+- [x] Tests: CRWV's six TradingView values from real lake bars, the 13:30Z/14:30Z DST stamp case,
+      version pins in `candlestick-patterns` and `snapshot-keys`
+- [x] Diff 24 symbols against `america/scan` (prod lake candles, then the local v13 service)
+- [x] UI: `/scanner` Performance view on the local service
+- [x] ARCHITECTURE.md, `verify-procharting/features/scanner.md`
+
+## Review
+
+**Change.** `performanceOver` now reads the anchor bar's open and finds it by exchange date:
+`days = resolveExchangeDays(candles, timeZone)`, target = last day − N, anchor = last bar with
+day ≤ target. `PERFORMANCE_WINDOWS` holds days, not milliseconds. YTD was already correct and is
+unchanged. `computeSeriesMetrics(candles, allTime, timeZone)` gets the zone from the snapshot worker
+(New York for both venues); without one it uses UTC, which gives the same dates for Yahoo's
+13:30Z/14:30Z daily stamps.
+
+**Version bump: yes.** The values move on the ordinary refresh path, and `enqueueStaleSeries`
+only re-enqueues rows below the exact writer version, so halted or delisted symbols would keep the
+old numbers forever and nothing would move before Monday's bars. The registry/sweep exception does
+not apply: these keys are not registry-backed. v13 lists v12 as compatible, so the universe keeps
+answering during the rebuild. v13 is in `SCANNER_ACCURATE_EXTREME_VERSIONS` and
+`SCANNER_ACCURATE_CANDLESTICK_VERSIONS`, otherwise extremes and candlestick filters would go dark on
+rebuilt rows. The performance family is not gated during the rebuild: old rows serve the previous
+definition, which is a few points off, rather than blanks. Expect the usual post-deploy latency
+brownout while the worker restamps the universe (v8 about 36 min, v9 about 54 min).
+
+**Diff against TradingView** (`america/scan`, 2026-09-25 close; AAPL MSFT NVDA AMZN GOOGL META TSLA
+AMD NFLX PLTR CRWV JPM XOM KO SOXX QQQ SPY IWM XLE TLT GLD DIA ARKK SMH; 144 values):
+- Production lake candles through `/api/stocks`, run through the new code: max |ours − TV| 0.0152,
+  143 of 144 within 0.005. The old formula on the same candles: max 10.29.
+- The one residual is XLE Perf.Y. The lake stores the split-adjusted 2025-09-25 open as 45.17;
+  TradingView's implied open is 45.165. The rule is the same; the price is rounded.
+- CRWV: W 9.72, 1M 0.81, 3M −7.97, 6M 11.71, Y −32.66, YTD 18.48, all equal to TradingView
+  (old: 7.66, −0.48, −9.31, 17.08, −30.85).
+- Local end to end: backfilled the 24 symbols into the local lake and ran this branch's scanner
+  service. All 24 daily rows restamped to `scanner-v13` within 5 s. `POST /scan` performance fields
+  against TradingView: 144 values, max 0.0128.
+- Filters on the local service: `performance3m < -8` no longer returns CRWV (the old −9.31 would
+  have), and `< -4.5` now returns SOXX (the old −2.93 would not have).
+- UI: `/scanner` on a local Next dev server (fixture session) → Performance → CRWV shows
+  `+9.72% +0.81% -7.97% +11.71% +18.48% -32.66%`; SOXX shows
+  `+9.56% +11.83% -4.78% +75.22% +85.60% +116.45%`. `/api/scanner` calls all 200. Console errors
+  were the fixture token's 401s on `rest/v1/scanner_presets` and chart-page requests made before
+  navigating, none from the scanner.
+
+**Tests.** `services/scanner`: 397 tests, 0 failures, 9 skipped (Postgres-only). Both new
+performance tests fail on the old formula. `services/data-quality`: 75 tests, 0 failures, 13
+skipped. `tsc --noEmit` for `services/scanner` is clean.
+
+**Known limits.**
+- A listing younger than a window still gets no key; TradingView falls back to since-inception
+  (already recorded in `tradingview-stock-screener-gap.md`).
+- 1h/1w/1M rows also carry `Perf.*` under the new rule, but base rows read only `1d`.
+
+**Local state touched.** The local `scanner_metrics` rows are now `scanner-v13`, and the 24 symbols
+were backfilled from 2022-01-01. A v12 scanner started from main cannot read v13 rows and will
+rewrite them to v12.
