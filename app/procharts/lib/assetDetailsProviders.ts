@@ -182,7 +182,13 @@ export const normalizeFuturesDetails = ({
     : ((binanceContracts.find((candidate) => isRecord(candidate) && candidate.symbol === symbol) as
         | Record<string, unknown>
         | undefined) ?? {});
-  const premium = isRecord(premiumPayload) ? premiumPayload : {};
+  // COIN-M's premiumIndex answers `?symbol=` with a one-element array; USD-M answers with the object.
+  const premium =
+    Array.isArray(premiumPayload) && isRecord(premiumPayload[0])
+      ? premiumPayload[0]
+      : isRecord(premiumPayload)
+        ? premiumPayload
+        : {};
   const openInterestPayloadRecord = isRecord(openInterestPayload) ? openInterestPayload : {};
 
   const markPrice =
@@ -239,7 +245,17 @@ export const normalizeFuturesDetails = ({
         : typeof contract.quoteAsset === 'string'
           ? contract.quoteAsset
           : 'USD';
-  const fundingRate = toFiniteNumber(ticker.fundingRate) ?? toFiniteNumber(premium.lastFundingRate);
+  // A COIN-M contract settles in the coin but is sized and priced in USD, and volume and open
+  // interest above are USD notional, so its figures are labelled with the quote asset.
+  const valueCurrency =
+    venue === 'binance-coinm' && typeof contract.quoteAsset === 'string'
+      ? contract.quoteAsset
+      : settlementAsset;
+  // A delivery contract pays no funding; Binance still reports its lastFundingRate as "0.00000000".
+  const fundingRate =
+    expiryTime !== null
+      ? null
+      : (toFiniteNumber(ticker.fundingRate) ?? toFiniteNumber(premium.lastFundingRate));
   const nextFundingTime =
     toPositiveTimestamp(ticker.nextFundingTime) ?? toPositiveTimestamp(premium.nextFundingTime);
   const last = toFiniteNumber(ticker.lastPrice) ?? markPrice;
@@ -257,13 +273,13 @@ export const normalizeFuturesDetails = ({
   return {
     assetType: 'futures',
     base,
-    currency: settlementAsset,
+    currency: valueCurrency,
     fields: withoutNullFields({
       volume24h,
       openInterest,
       contractType,
       contractSize:
-        contractSize === null ? null : `${contractSize.toLocaleString('en-US')} ${settlementAsset}`,
+        contractSize === null ? null : `${contractSize.toLocaleString('en-US')} ${valueCurrency}`,
       settlementAsset,
       fundingRate: fundingRate === null ? null : fundingRate * 100,
       nextFundingTime,
