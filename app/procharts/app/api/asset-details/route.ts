@@ -17,7 +17,9 @@ const STOCK_CACHE_MS = 15 * 60 * 1000;
 const STOCK_IDENTITY_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 const CRYPTO_CACHE_MS = 60 * 1000;
 const FUTURES_CACHE_MS = 15 * 1000;
-const SYMBOL_PATTERN = /^[A-Z0-9.]{1,30}$/;
+// `-` is Yahoo's class-share separator (BRK-B, BF-B), which is what the chart sends for stocks.
+// Finnhub resolves the dash and dot forms identically, so the symbol is passed through unchanged.
+const SYMBOL_PATTERN = /^[A-Z0-9][A-Z0-9.-]{0,29}$/;
 
 const cache = new Map<string, { details: AssetDetails; expiresAt: number }>();
 // Keyed by version+venue+symbol+base, so rule changes cannot reuse older normalized entries.

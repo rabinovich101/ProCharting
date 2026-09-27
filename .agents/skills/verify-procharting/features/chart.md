@@ -8,6 +8,10 @@ must continue to describe the selected market as saved layouts and data arrive.
 - `chart-daily-quote-change`: selected-symbol details keep the daily snapshot's
   change across chart timeframes. See [daily stock percentage](watchlists.md#daily-stock-percentage)
   for `stock-daily-change.spec.ts` and the separate provider-route coverage.
+- `chart-details-key-stats`: the watchlist panel's "Stock key stats" come from
+  `/api/asset-details`. Yahoo dash-class tickers (`STOCK:BF-B`) are accepted and filled; a class
+  Finnhub resolves to a sibling (`BRK-B` answers as `BRK.A`) stays em dashes by design. Route
+  coverage is `npm run test:asset-details`; e2e specs mock the route (see Gotchas).
 
 - `chart-direct`: open the default chart at `/`.
 - `chart-deep-link`: retain the requested symbol when an account layout restores.
@@ -216,6 +220,12 @@ and the stored sessions and worker by `services/market-data/tests/breadth-store-
 - `bar-density.spec.ts` at 390px and `candle-long-idle.spec.ts` "reload paints IndexedDB
   first" fail on a clean checkout. Diff failures by test name against the baseline, not by
   count.
+- The stock-details specs (`stock-symbols.spec.ts` and the others that mention
+  `/api/asset-details`) fulfil that route themselves, so they do not prove its validation or
+  provider identity rules. To drive the real route, leave it
+  unmocked and export `FINNHUB_API_KEY` before `playwright test`: the web server inherits the
+  shell environment beneath the config's own `env`. There is no `MARKET_DATA_URL` locally, so
+  proxy `/api/stocks` to production with `page.route` for a chart with candles.
 
 
 ## Current stock candles during history repair
