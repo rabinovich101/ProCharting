@@ -104,7 +104,8 @@ export const formatAssetDetailValue = (
     return `${formatWbCompact(numericValue)}${suffix}`;
   }
   if (field.format === 'priceCurrency') {
-    const suffix = details?.currency ? ` ${details.currency}` : '';
+    const unit = details?.priceCurrency ?? details?.currency;
+    const suffix = unit ? ` ${unit}` : '';
     return `${formatWbPrice(numericValue)}${suffix}`;
   }
   if (field.format === 'percent') {

@@ -17,7 +17,11 @@ const STOCK_CACHE_MS = 15 * 60 * 1000;
 const STOCK_IDENTITY_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 const CRYPTO_CACHE_MS = 60 * 1000;
 const FUTURES_CACHE_MS = 15 * 1000;
-const SYMBOL_PATTERN = /^[A-Z0-9.]{1,30}$/;
+// `-` is Yahoo's class-share separator (BRK-B, BF-B), which is what the chart sends for stocks.
+// Finnhub resolves the dash and dot forms identically, so the symbol is passed through unchanged.
+// `\p{Lo}` admits Binance's CJK listings (币安人生USDT, base 币安人生). Those letters are caseless, so
+// `.toUpperCase()` still folds every accepted string: only the ASCII part has a case.
+const SYMBOL_PATTERN = /^[A-Z0-9\p{Lo}][A-Z0-9\p{Lo}.-]{0,29}$/u;
 const ALLOWED_VENUES = new Set([
   'stocks',
   'binance-spot',

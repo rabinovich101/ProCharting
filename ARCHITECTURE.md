@@ -5135,7 +5135,26 @@ rendered price. Finnhub fundamentals are retained only when the profile ticker a
 metric response symbol both match the requested Yahoo symbol through the shared class-share-aware
 matcher, and the listing currencies match exactly. This rejects both cross-market collisions such
 as `SKHY`/`000660.KS` and same-currency share-class collisions such as `BRK-B`/`BRK.A`; dot/dash
-aliases for the same class remain equivalent. If Yahoo rejects the lookup or omits the listing
+aliases for the same class remain equivalent. The route's symbol pattern
+(`^[A-Z0-9][A-Z0-9.-]{0,29}$`) accepts Yahoo's dash class form, which is what the chart sends for
+`STOCK:BF-B`; before 2026-09-27 it had no `-`, so every dash-class stock got `400` and an all-em-dash
+key-stats table. The symbol reaches Finnhub unchanged: Finnhub answers the dash and dot forms
+identically and echoes the dot form (`BF-B` -> `BF.B`), which the matcher accepts. For some issuers
+Finnhub keeps one listing and resolves every class to it (`BRK-B` -> `BRK.A`, `LEN-B` -> `LEN`,
+`HEI-A` -> `HEI`, measured 2026-09-27), so those symbols now get `200` with empty `fields` from the
+guard above. That is intended: the Class A figures are not the Class B chart's. Dash keys were never
+written before the pattern change, so the cache version did not move. The pattern also admits
+`\p{Lo}` under the `u` flag (`^[A-Z0-9\p{Lo}][A-Z0-9\p{Lo}.-]{0,29}$`) for Binance's CJK listings:
+six spot pairs on bases `币安人生` and `牛来`, and five USD-M perpetuals (`哈基米USDT`, `币安人生USDT`,
+`我踏马来了USDT`, `牛来USDT`, `龙虾USDT`), which got `400` before 2026-09-27. `Lo` letters are
+caseless, so `.toUpperCase()` still folds every accepted string (`牛来usdt` -> `牛来USDT`); `\p{L}`
+would admit 777 lowercase letters it cannot fold. Both providers take the symbols as they are,
+measured 2026-09-27: CoinGecko lists `币安人生` and `牛来` under those symbols (ids `bianrensheng`,
+`niu-lai`, one coin each, prices within 0.1% of Binance's), and fapi answers the percent-encoded
+symbol from `ticker/24hr`, `premiumIndex` and `openInterest`, with `exchangeInfo` carrying the same
+string the normalizer matches. The candle routes (`/api/binance`, `/api/binance/futures`),
+`/api/crypto/quotes` and the chart's `?symbol=` deep link keep their own ASCII patterns and still
+reject these symbols. If Yahoo rejects the lookup or omits the listing
 currency, the route fails closed: it serves an already cached canonical result when available and
 otherwise returns `502` instead of trusting Finnhub alone. Currency identifiers remain
 case-sensitive so quote subunits such as Yahoo's `GBp` are never treated as equivalent to `GBP`.
@@ -5146,6 +5165,11 @@ seconds; a stale cached value is returned on a transient upstream failure.
 The server-side in-memory and Redis asset-details keys carry an explicit version so a deployment
 does not reuse entries normalized under older provider-identity rules; shared HTTP caching remains
 bounded by the advertised TTL.
+Futures details are labelled with `currency`, the settlement asset, except `priceCurrency`-format
+fields (the minimum tick), which use `priceCurrency`, the contract's quote coin (Bybit `quoteCoin`,
+Binance `quoteAsset`). The two differ only on inverse contracts: Bybit BTCUSD ticks `0.10 USD`
+while its `turnover24h` and `openInterestValue` are BTC. Stocks and spot crypto set no
+`priceCurrency`, so their prices keep `currency`.
 Missing provider fields remain absent and render as an em dash rather than an
 estimate. The browser treats these details as supplementary, so metadata
 failure does not interrupt candles, streaming, watchlist quotes, or chart
