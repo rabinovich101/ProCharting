@@ -21,6 +21,7 @@ import {
   calculateVwapValues,
   exponentialMovingAverageValues,
   hullMovingAverageValues,
+  resolveExchangeDays,
   scannerCandlestickPatternValues,
   scannerIndicatorColumn,
   scannerMacdPivotDivergenceValues,
@@ -77,15 +78,16 @@ const DEFAULTS = {
   // them, and a second copy here would be free to drift from the one the filters actually use.
 } as const;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** Calendar windows for the performance columns, which are timeframe-independent by definition. */
+/**
+ * Calendar-day windows for the performance columns, which are timeframe-independent by definition.
+ * These are TradingView's `Perf.*` spans, verified against its scanner: 3M is 90 days, 6M is 180.
+ */
 const PERFORMANCE_WINDOWS: ReadonlyArray<readonly [string, number]> = [
-  ['Perf.W', 7 * DAY_MS],
-  ['Perf.1M', 30 * DAY_MS],
-  ['Perf.3M', 91 * DAY_MS],
-  ['Perf.6M', 182 * DAY_MS],
-  ['Perf.Y', 365 * DAY_MS],
+  ['Perf.W', 7],
+  ['Perf.1M', 30],
+  ['Perf.3M', 90],
+  ['Perf.6M', 180],
+  ['Perf.Y', 365],
 ];
 
 /**
@@ -144,24 +146,29 @@ const column = (field: ScannerIndicatorField, length?: string, line?: string): s
   scannerIndicatorColumn(field, length, undefined, 0, line);
 
 /**
- * The percentage change from the close `windowMs` of wall-clock earlier — the first bar at or
- * before that instant, so a holiday or a halted session shifts the anchor rather than dropping the
- * figure. Returns null when the history does not reach back that far, which is a real distinction:
- * a young listing has no one-year performance, it does not have zero.
+ * TradingView's `Perf.*`: the last close against the open of the last bar dated on or before the
+ * last bar's exchange-local date minus `windowDays`, so a weekend or holiday shifts the anchor to
+ * the session before it rather than dropping the figure. Dates are compared rather than instants
+ * because a daily bar is stamped an hour later in winter, which would push a same-date anchor
+ * past a millisecond cutoff. Returns null when the history does not reach back that far, which is
+ * a real distinction: a young listing has no one-year performance, it does not have zero.
  */
-const performanceOver = (candles: Candle[], asOf: number, windowMs: number): number | null => {
-  const target = asOf - windowMs;
+const performanceOver = (
+  candles: Candle[],
+  days: readonly number[],
+  windowDays: number,
+): number | null => {
+  const target = days[days.length - 1] - windowDays;
   let anchor: Candle | null = null;
   for (let index = candles.length - 1; index >= 0; index -= 1) {
-    const candle = candles[index];
-    if (candle.time <= target) {
-      anchor = candle;
+    if (days[index] <= target) {
+      anchor = candles[index];
       break;
     }
   }
-  if (!anchor || anchor.close <= 0) return null;
+  if (!anchor || !(anchor.open > 0)) return null;
   const close = candles[candles.length - 1].close;
-  return ((close - anchor.close) / anchor.close) * 100;
+  return ((close - anchor.open) / anchor.open) * 100;
 };
 
 /**
@@ -221,10 +228,13 @@ const averageOfLast = (values: readonly number[], period: number): number | null
  * Returns null when the history is too short to describe anything: a single bar has no change, no
  * average and no indicator, and writing zeros for it would make an empty series look like a flat
  * one to every filter.
+ *
+ * `timeZone` is the exchange's, which dates the bars for the performance windows; UTC when absent.
  */
 export const computeSeriesMetrics = (
   candles: Candle[],
   allTime?: SeriesExtremes | null,
+  timeZone?: string,
 ): SeriesMetrics | null => {
   if (candles.length < 2) return null;
 
@@ -269,8 +279,9 @@ export const computeSeriesMetrics = (
     put(values, column('relativeVolume'), last.volume / averageVolume10);
   }
 
-  for (const [key, windowMs] of PERFORMANCE_WINDOWS) {
-    put(values, key, performanceOver(candles, last.time, windowMs));
+  const days = resolveExchangeDays(candles, timeZone);
+  for (const [key, windowDays] of PERFORMANCE_WINDOWS) {
+    put(values, key, performanceOver(candles, days, windowDays));
   }
   put(values, 'Perf.YTD', performanceYtd(candles, last.time));
 

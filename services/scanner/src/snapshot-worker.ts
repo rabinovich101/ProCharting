@@ -239,6 +239,7 @@ export const drainSnapshotQueue = async (
         let metrics: SeriesMetrics | null = computeSeriesMetrics(
           entry.candles.slice(-options.bars),
           allTime?.get(entry.symbol),
+          VENUE_TIME_ZONES[unit.venue],
         );
         if (!metrics && entry.candles.length === 1) {
           const candle = entry.candles[0];

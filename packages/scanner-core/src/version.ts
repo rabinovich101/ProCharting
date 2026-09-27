@@ -16,17 +16,21 @@
  * nobody. The bump is what asks the worker to enrich every row, and listing the previous version
  * as compatible is what keeps the universe answering from the old rows while it does.
  */
-export const SCANNER_ALGO_VERSION = 'scanner-v12';
+export const SCANNER_ALGO_VERSION = 'scanner-v13';
 
 /**
  * V4/V5 add or correct price extremes, V6 adds oscillator keys, V7 adds default SNR levels, V8
  * adds the weekly and monthly S/R Vol tiers and their scores, and V9 adds the merged S/R Vol
  * zones that replace them. V10 adds the 44 candlestick pattern flags; V11 corrects their Pine
- * comparison precision. V12 adds the anchored VWAP keys and their standard deviations. Readers
- * retain older rows during rebuilds, but gate corrected metric families separately so those fields
- * remain unavailable until recomputed.
+ * comparison precision. V12 adds the anchored VWAP keys and their standard deviations. V13 moves
+ * the performance columns to TradingView's definition (anchor bar's open, 90/180-day 3M/6M, dated
+ * by the exchange's calendar); an older row serves the previous definition until rebuilt, which is
+ * closer to right than a blank column. Readers retain older rows during rebuilds, but gate
+ * corrected metric families separately so those fields remain unavailable until recomputed.
  */
 export const scannerCompatibleAlgoVersions = (algoVersion: string): readonly string[] => {
+  if (algoVersion === 'scanner-v13')
+    return ['scanner-v13', ...scannerCompatibleAlgoVersions('scanner-v12')];
   if (algoVersion === 'scanner-v12')
     return ['scanner-v12', ...scannerCompatibleAlgoVersions('scanner-v11')];
   if (algoVersion === 'scanner-v11')
@@ -62,6 +66,7 @@ export const scannerCompatibleAlgoVersions = (algoVersion: string): readonly str
  * rebuild does not require -- only rows predating the correction have to be held back.
  */
 export const SCANNER_ACCURATE_EXTREME_VERSIONS: readonly string[] = [
+  'scanner-v13',
   'scanner-v12',
   'scanner-v11',
   'scanner-v10',
@@ -74,6 +79,7 @@ export const SCANNER_ACCURATE_EXTREME_VERSIONS: readonly string[] = [
 
 /** Earlier pattern flags use raw float comparisons and must be rebuilt before serving. */
 export const SCANNER_ACCURATE_CANDLESTICK_VERSIONS: readonly string[] = [
+  'scanner-v13',
   'scanner-v12',
   'scanner-v11',
 ];
