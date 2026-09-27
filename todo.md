@@ -13363,3 +13363,90 @@ from this change.
   not asset-details.
 - `SYMBOL_PATTERN` rejects dash-class stocks: production
   `/api/asset-details?venue=stocks&symbol=BRK-B&base=BRK-B` returns 400.
+
+# Market data: Yahoo placeholder zeros print as dashes (2026-09-27)
+
+The right widget bar's details panel printed `Day high 0.000` / `Day low 0.000` /
+`Volume (^TNX) 0` for `BOND:^TNX`, and `Volume (EURUSD=X) 0` for `FOREX:EURUSD=X`. Follow-up to
+the "Found, not fixed here" note of the entry above; stacked on its PR (#525).
+
+## Root cause
+
+Yahoo's chart `meta` sends explicit `0` for figures it does not have, and
+`/api/stocks/snapshots` passed them through (`?? 0` also turned a missing volume into `0`).
+Measured live on 2026-09-27 against Yahoo directly:
+- `^TNX` / `^TYX` / `^FVX` / `^IRX`: `regularMarketDayHigh: 0`, `regularMarketDayLow: 0`,
+  `regularMarketVolume: 0`, last 4.07 to 5.50.
+- Spot FX (EURUSD, GBPUSD, USDJPY, USDCNY) and `^VIX`, `^RUT`, `^N225`, `^FTSE`, `^GDAXI`: a
+  real range, volume `0`. `DX-Y.NYB`: volume key absent. Hourly bars: zero volume on all of them.
+- Real volume: `ZN=F` / `ZB=F` / `ZT=F` / `UB=F` (bonds venue), every commodity checked, `^GSPC`,
+  `^DJI`, `^IXIC`, equities.
+
+## Decision
+
+- Fix in the snapshot route, so the watchlist rows, the advanced view and the details panel all
+  get it. Null on the wire; the client maps null to the quote's existing `NaN` "unavailable".
+- Day range: void both ends when a positive last price is outside `[low, high]` or a key is
+  missing. Both ends together, because `^TNX`'s low `0` is below its last and passes a
+  one-sided check. Zeros are not dropped as such (`^IRX` real 0, `CL=F` -37.63).
+- Volume: null when missing, or `0` on `INDEX` / `CURRENCY`. Not per venue: bonds mixes
+  volumeless yields with Treasury futures, indices mixes `^GSPC` with `^VIX`. Yahoo tags `ZN=F`
+  `FUTURE` or `ALTSYMBOL` depending on the request, so the rule names the volumeless types.
+- Details panel volume row: dashed per instrument for bonds and indices; absent for forex, the
+  one venue where no instrument has volume (same reasoning as #525 removing the all-dash
+  key-stats band). Label plain `Volume` for commodities and bonds too; `Volume (^TNX)` only
+  repeated the ticker.
+- Gallery/DESIGN.md: the market-index state said "no volume row" while the app rendered one
+  and live `^GSPC` has 2.64 B. The gallery was the stale side: the index state gains its
+  volume row, and new bond-yield and forex states are drawn.
+
+## Checklist
+
+- [x] Rebase onto #525 (`claude/optimistic-bell-294fdf`): its e2e test and watchlists.md section are extended here
+- [x] Gallery `symbol-details.html`: index volume row, bond-yield state, forex state, spec note
+- [x] `design/DESIGN.md` § Symbol details widget: the dash-vs-absent rule
+- [x] Route: `resolveDayRange`, `resolveVolume`, explicit null `quoteVolume`, cache key `v4`
+- [x] `chart-workspace.tsx`: null to `NaN` at the watchlist poll and the selected-symbol poll
+- [x] `watchlist-page.tsx`: no volume row for forex; plain `Volume` for commodities and bonds
+- [x] `watchlist-dialogs.tsx`: advanced-view sort and CSV treat a non-finite volume as missing
+- [x] Unit: 10 cases in `tests/stock-snapshots.test.mts`
+- [x] E2E: extend "bond, forex and commodity details" with a per-symbol snapshot stub
+- [x] Live browser check against real Yahoo; gallery vs app comparison
+- [x] ARCHITECTURE.md, verify-procharting watchlists map
+
+## Review
+
+**Change.** `app/api/stocks/snapshots/route.ts` returns `highPrice`, `lowPrice`, `volume`,
+`quoteVolume` as `number | null`. `quoteVolume` is set null explicitly (`lastPrice * null` is
+0). Cache key `v3` to `v4` so a blue-green neighbour's cached zeros are not served. A missing
+day-range key now gives null instead of the old `?? lastPrice` (a fabricated zero-width
+range). The native app reads only last price and change from this route.
+
+**Tests.**
+- `npm run test:stock-snapshots`: 37/37 (27 existing + 10 new). On the pre-fix route 6 of the
+  10 fail (`^TNX`, `^IRX` zero range, `^FVX` zero low, `EURUSD=X`, low above last, absent
+  keys); the other 4 guard against over-dropping (`CL=F` negative, `^GSPC` volume, `ZN=F`
+  `ALTSYMBOL`, equity `0` volume).
+- `tsc --noEmit` (app/procharts): clean. ESLint on the three source files: clean.
+- `playwright test stock-symbols.spec.ts watchlist-previous-close.spec.ts stock-daily-change.spec.ts`:
+  20/20. The extended test fails on the pre-fix `watchlist-page.tsx` (`Volume (^TNX)` row).
+  It waits for `.wb-details-price` before reading rows, so a dash printed while the quote is
+  still out cannot satisfy it.
+
+**Live check** (`next dev` on 127.0.0.1:3100, e2e session, real `/api/stocks/snapshots` to
+Yahoo, no market mocks):
+- Before: `^TNX` rows `Day high 0.000`, `Day low 0.000`, `Volume (^TNX) 0`; `EURUSD=X`
+  `Volume (EURUSD=X) 0`; `^VIX` `Volume 0`.
+- After: `^TNX` `Day high —`, `Day low —`, `Volume —` (wire: all four null); `EURUSD=X`
+  `Day high 1.14010`, `Day low 1.14000`, no volume row; `^VIX` `Volume —`; `ZN=F`
+  `Volume 2.83 M`; `^GSPC` `Volume 2.64 B`; `AAPL` unchanged.
+- Advanced view with `^TNX, EURUSD=X, AAPL, ^GSPC, ^VIX, ZN=F`: Vol descending
+  `2.64 B, 29.65 M, 2.83 M, —, —, —`, ascending the reverse; the CSV volume cell is empty for
+  the three, not `NaN`.
+- Gallery vs app: `Market data` rows identical for the bond-yield and forex states.
+
+**Known limit, not observed.** The range test compares two Yahoo fields that may update at
+different instants; a live price crossing a stale day high would show `—` until a later poll.
+Checked only on a closed market (Sunday).
+
+**Merge order.** Stacked on #525: rebase onto `main` after #525 squash-merges.

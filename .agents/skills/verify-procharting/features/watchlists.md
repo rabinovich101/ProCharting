@@ -12,7 +12,8 @@ panel layout to remain after a reload.
 - `watchlist-daily-change`: use the official previous regular-session close, including when daily candles are incomplete.
 - `watchlist-symbol-details`: the details widget under the list. Stocks, crypto spot and crypto
   futures add a key-stats band from `/api/asset-details`; indices, forex, commodities, bonds,
-  breadth and expressions stop after `Market data` and never request that route.
+  breadth and expressions stop after `Market data` and never request that route. A day range
+  or volume Yahoo does not publish prints `—`; forex has no volume row.
 
 ## How to get to it (user POV)
 
@@ -61,8 +62,18 @@ to be exactly `Market data`, and zero `/api/asset-details` requests for their ve
 requests: the suite's asset-details mock answers any unknown venue with the crypto fixture, so a
 DOM-only check can pass while the chart still polls. Unit coverage is `test:asset-details`
 (`hasAssetDetails` over every venue, and the route's 400 for venues without a provider).
-Yahoo sends `highPrice: 0` / `lowPrice: 0` for the yield indices, so a live `^TNX` panel shows
-`Day high 0.000`; that comes from `/api/stocks/snapshots`, not from this widget's details source.
+
+The same test stubs `/api/stocks/snapshots` per symbol with the route's null shape and requires
+the `Market data` rows exactly: `^TNX` reads `Day high —`, `Day low —`, `Volume —`; `EURUSD=X`
+has a real range and **no** volume row; `GC=F` keeps `Volume 137.07 K`. It waits for
+`.wb-details-price` first, because a dash printed before the quote lands would pass a
+dash-only check. The stub proves only the client side. The route's side is
+`npm run test:stock-snapshots` (Yahoo placeholder zeros become null; `^IRX`'s real 0, `CL=F`'s
+negative print, an equity's 0 volume and `^GSPC`'s aggregate volume survive). For live proof,
+curl the local route with `symbols=%5ETNX,EURUSD%3DX,%5EGSPC,%5EVIX,ZN%3DF`: expect `null` range
+and volume for `^TNX`, `null` volume for `EURUSD=X` and `^VIX`, and real figures for `^GSPC`
+and `ZN=F`. The advanced view (Vol sort, Download CSV) must group and blank the null volumes, not
+print `NaN`.
 
 ## Gotchas
 

@@ -33,10 +33,12 @@ interface Ticker24Entry {
   instrumentType: string | null;
   priceChange: number;
   priceChangePercent: number;
-  highPrice: number;
-  lowPrice: number;
-  volume: number;
-  quoteVolume: number;
+  // Null means Yahoo has no such figure for this instrument; see resolveDayRange and
+  // resolveVolume for how its placeholder zeros are told apart from real ones.
+  highPrice: number | null;
+  lowPrice: number | null;
+  volume: number | null;
+  quoteVolume: number | null;
   // Which session the exchange is in, so watchlist rows can say why a price is not
   // moving.
   session: MarketSession;
@@ -49,6 +51,31 @@ interface Ticker24Entry {
 }
 
 let cache: { key: string; expiresAt: number; entries: Ticker24Entry[] } | null = null;
+
+// An index or a currency pair has no traded volume of its own, so Yahoo's 0 there means
+// "not published" (^VIX, ^TNX, EURUSD=X). The few indices that publish an aggregate
+// (^GSPC, ^DJI, ^IXIC) send a non-zero figure and keep it. Equities, ETFs and futures keep
+// a 0: an untraded session is real.
+const VOLUMELESS_INSTRUMENT_TYPES = new Set(['INDEX', 'CURRENCY']);
+
+/**
+ * Yahoo fills the day range of instruments it has no range for with 0 (the Treasury
+ * yields), so a range that cannot contain the last price is reported as unavailable,
+ * both ends together. Zero alone is not the test: ^IRX has printed a real 0 and CL=F a
+ * negative close, which is also why the check needs a positive last price.
+ */
+const resolveDayRange = (lastPrice: number, high?: number, low?: number) =>
+  high === undefined ||
+  low === undefined ||
+  (lastPrice > 0 && (high < lastPrice || low > lastPrice))
+    ? { highPrice: null, lowPrice: null }
+    : { highPrice: high, lowPrice: low };
+
+const resolveVolume = (volume?: number, instrumentType?: string) =>
+  volume === undefined ||
+  (volume === 0 && instrumentType !== undefined && VOLUMELESS_INSTRUMENT_TYPES.has(instrumentType))
+    ? null
+    : volume;
 
 const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry> => {
   // Intraday metadata supplies the official previous close, independently of
@@ -70,9 +97,15 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
       : undefined;
   const quoteTime =
     chartData.meta.regularMarketTime === undefined ? null : chartData.meta.regularMarketTime * 1000;
-  const highPrice = chartData.meta.regularMarketDayHigh ?? lastPrice;
-  const lowPrice = chartData.meta.regularMarketDayLow ?? lastPrice;
-  const volume = chartData.meta.regularMarketVolume ?? 0;
+  const { highPrice, lowPrice } = resolveDayRange(
+    lastPrice,
+    chartData.meta.regularMarketDayHigh,
+    chartData.meta.regularMarketDayLow,
+  );
+  const volume = resolveVolume(
+    chartData.meta.regularMarketVolume,
+    chartData.meta.instrumentType,
+  );
   const priceChange = lastPrice - previousClose;
 
   return {
@@ -88,7 +121,8 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
     highPrice,
     lowPrice,
     volume,
-    quoteVolume: lastPrice * volume,
+    // Explicit, because `lastPrice * null` is 0, the very figure this replaces.
+    quoteVolume: volume === null ? null : lastPrice * volume,
     session: getMarketSession(chartData.meta.tradingWindows, now),
   };
 };
@@ -132,7 +166,8 @@ export async function GET(request: Request) {
     return apiErrorResponse('Provide symbols as a comma separated list.', 400);
   }
 
-  const key = `v3:${extended ? 'x' : 'r'}:${symbols.join(',')}`;
+  // v4: unavailable ranges and volumes are null, not Yahoo's placeholder 0.
+  const key = `v4:${extended ? 'x' : 'r'}:${symbols.join(',')}`;
   const now = Date.now();
   if (cache && cache.key === key && cache.expiresAt > now) {
     return NextResponse.json({ tickers: cache.entries });

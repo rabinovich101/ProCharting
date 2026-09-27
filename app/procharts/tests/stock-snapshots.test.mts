@@ -37,6 +37,8 @@ const dailyFixtures = new Map<
 >();
 const requestedUrls: string[] = [];
 const failedRequests = new Set<string>();
+/** Per-symbol `meta` fields laid over the defaults; an `undefined` value omits the key. */
+const metaOverrides = new Map<string, Record<string, number | string | undefined>>();
 
 const chartPayload = (symbol: string, extended: boolean, interval: string | null) => {
   const fixture = extended ? undefined : dailyFixtures.get(symbol);
@@ -66,6 +68,7 @@ const chartPayload = (symbol: string, extended: boolean, interval: string | null
               interval === '60m' ? (fixture ? fixture.previousClose : 303.42) : undefined,
             chartPreviousClose: fixture ? fixture.chartPreviousClose : 303.42,
             currentTradingPeriod: windows,
+            ...metaOverrides.get(symbol),
           },
           timestamp: fixture?.omitCandles ? undefined : timestamps,
           indicators: fixture?.omitCandles
@@ -498,3 +501,154 @@ test('the cache key separates the two response shapes', async () => {
   const extendedAgain = await snapshots('symbols=NVDA&extended=1');
   assert.equal((extendedAgain[0]!.extendedChangePercent as number).toFixed(2), '0.90');
 });
+
+/**
+ * Yahoo's placeholders, as captured live on 2026-09-27 (markets closed): the Treasury yields
+ * send 0 for the day range and volume, spot FX and most indices send a 0 volume, and
+ * DX-Y.NYB omits the volume key. Real zeros and negatives must survive: ^IRX has printed 0
+ * and CL=F closed at -37.63 on 2020-04-20.
+ */
+const rangeAndVolumeCases: {
+  name: string;
+  symbol: string;
+  meta: Record<string, number | string | undefined>;
+  expected: { highPrice: number | null; lowPrice: number | null; volume: number | null };
+}[] = [
+  {
+    name: 'a yield with placeholder zeros reports no range and no volume',
+    symbol: '^TNX',
+    meta: {
+      instrumentType: 'INDEX',
+      regularMarketPrice: 5.184,
+      regularMarketDayHigh: 0,
+      regularMarketDayLow: 0,
+      regularMarketVolume: 0,
+    },
+    expected: { highPrice: null, lowPrice: null, volume: null },
+  },
+  {
+    name: 'a real zero print keeps its zero range',
+    symbol: '^IRX',
+    meta: {
+      instrumentType: 'INDEX',
+      regularMarketPrice: 0,
+      regularMarketDayHigh: 0,
+      regularMarketDayLow: 0,
+      regularMarketVolume: 0,
+    },
+    expected: { highPrice: 0, lowPrice: 0, volume: null },
+  },
+  {
+    name: 'a zero low under a positive last is possible and kept',
+    symbol: '^FVX',
+    meta: {
+      instrumentType: 'INDEX',
+      regularMarketPrice: 4.07,
+      regularMarketDayHigh: 4.088,
+      regularMarketDayLow: 0,
+      regularMarketVolume: 0,
+    },
+    expected: { highPrice: 4.088, lowPrice: 0, volume: null },
+  },
+  {
+    name: 'a negative futures print keeps its range and volume',
+    symbol: 'CL=F',
+    meta: {
+      instrumentType: 'FUTURE',
+      regularMarketPrice: -37.63,
+      regularMarketDayHigh: 17.85,
+      regularMarketDayLow: -40.32,
+      regularMarketVolume: 247_947,
+    },
+    expected: { highPrice: 17.85, lowPrice: -40.32, volume: 247_947 },
+  },
+  {
+    name: 'a currency pair keeps a range that touches last but has no volume',
+    symbol: 'EURUSD=X',
+    meta: {
+      instrumentType: 'CURRENCY',
+      regularMarketPrice: 1.1401,
+      regularMarketDayHigh: 1.1401,
+      regularMarketDayLow: 1.14,
+      regularMarketVolume: 0,
+    },
+    expected: { highPrice: 1.1401, lowPrice: 1.14, volume: null },
+  },
+  {
+    name: 'an index that publishes an aggregate volume keeps it',
+    symbol: '^GSPC',
+    meta: {
+      instrumentType: 'INDEX',
+      regularMarketPrice: 7743.41,
+      regularMarketDayHigh: 7752.07,
+      regularMarketDayLow: 7693.08,
+      regularMarketVolume: 2_644_756_000,
+    },
+    expected: { highPrice: 7752.07, lowPrice: 7693.08, volume: 2_644_756_000 },
+  },
+  {
+    name: 'a Treasury future tagged ALTSYMBOL keeps its volume',
+    symbol: 'ZN=F',
+    meta: {
+      instrumentType: 'ALTSYMBOL',
+      regularMarketPrice: 104.96875,
+      regularMarketDayHigh: 105.046875,
+      regularMarketDayLow: 104.53125,
+      regularMarketVolume: 2_831_420,
+    },
+    expected: { highPrice: 105.046875, lowPrice: 104.53125, volume: 2_831_420 },
+  },
+  {
+    name: 'an untraded equity session keeps its zero volume',
+    symbol: 'THIN',
+    meta: {
+      instrumentType: 'EQUITY',
+      regularMarketPrice: 12.5,
+      regularMarketDayHigh: 12.5,
+      regularMarketDayLow: 12.5,
+      regularMarketVolume: 0,
+    },
+    expected: { highPrice: 12.5, lowPrice: 12.5, volume: 0 },
+  },
+  {
+    name: 'a low above last voids the whole range, not just the low',
+    symbol: 'SKEW',
+    meta: {
+      instrumentType: 'EQUITY',
+      regularMarketPrice: 309.38,
+      regularMarketDayHigh: 312.1,
+      regularMarketDayLow: 309.5,
+      regularMarketVolume: 1_000,
+    },
+    expected: { highPrice: null, lowPrice: null, volume: 1_000 },
+  },
+  {
+    name: 'absent range and volume keys are unavailable, not last price and zero',
+    symbol: 'DX-Y.NYB',
+    meta: {
+      instrumentType: 'INDEX',
+      regularMarketPrice: 101.035,
+      regularMarketDayHigh: undefined,
+      regularMarketDayLow: undefined,
+      regularMarketVolume: undefined,
+    },
+    expected: { highPrice: null, lowPrice: null, volume: null },
+  },
+];
+
+for (const { name, symbol, meta, expected } of rangeAndVolumeCases) {
+  test(`${symbol}: ${name}`, async () => {
+    metaOverrides.set(symbol, meta);
+    const [ticker] = await snapshots(`symbols=${encodeURIComponent(symbol)}`);
+
+    assert.equal(ticker!.lastPrice, meta.regularMarketPrice);
+    assert.equal(ticker!.highPrice, expected.highPrice);
+    assert.equal(ticker!.lowPrice, expected.lowPrice);
+    assert.equal(ticker!.volume, expected.volume);
+    // `lastPrice * null` is 0 in JavaScript, so the dollar volume is checked on its own.
+    assert.equal(
+      ticker!.quoteVolume,
+      expected.volume === null ? null : (meta.regularMarketPrice as number) * expected.volume,
+    );
+  });
+}

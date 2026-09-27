@@ -255,9 +255,14 @@ export function WatchlistAdvancedView({
                       : column === 'extendedChangePercent'
                         ? row.quote?.extendedChangePercent
                         : row.quote?.volume;
-              const aValue = pick(a) ?? -Infinity;
-              const bValue = pick(b) ?? -Infinity;
-              return sign * (aValue - bValue);
+              // A missing figure, including the NaN a quote carries for "unavailable" (a
+              // yield's or a currency pair's volume), sorts with the missing ones; a NaN
+              // left in would make the comparator answer NaN and scramble the column.
+              const sortValue = (row: AdvancedRow) => {
+                const value = pick(row);
+                return value !== undefined && Number.isFinite(value) ? value : -Infinity;
+              };
+              return sign * (sortValue(a) - sortValue(b));
             });
           }
 
@@ -282,7 +287,7 @@ export function WatchlistAdvancedView({
                 row.quote ? row.quote.change : '',
                 row.quote ? row.quote.changePercent : '',
                 row.quote?.extendedChangePercent ?? '',
-                row.quote ? row.quote.volume : '',
+                row.quote && Number.isFinite(row.quote.volume) ? row.quote.volume : '',
               ];
               lines.push(cells.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','));
             }
