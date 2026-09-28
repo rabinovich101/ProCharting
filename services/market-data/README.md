@@ -85,6 +85,15 @@ writes mark the earliest changed `stocks`/`1d` time in `market_series_revisions.
   quarantine repair, and upsert. PostgreSQL atomically ranks `alpaca_sip` above
   `yahoo`, `legacy`, and `external`, while allowing same-source revisions. A
   Yahoo fallback therefore cannot downgrade an already settled SIP row.
+- A key is stored as the caller spelled it, so a US class share or unit can also
+  live under the catalogue and Alpaca dot form (`BRK.B`, `AAC.U`) next to the
+  Yahoo form (`BRK-B`). Alpaca serves the dot form only up to 1d, and 1w/1M
+  come only from Yahoo, which answers the dot form with `Not Found`. A Yahoo
+  request therefore tries the key as given and, only on that symbol-level
+  `Not Found` for a single-letter dot suffix, retries once as `BRK-B` (`AAC-UN`
+  for a `.U` unit). The resolved spelling is kept per process; the stored key
+  and provenance do not change. Exchange suffixes Yahoo serves as given
+  (`LI.V`, `VOD.L`) are never respelled.
 - Alpaca's trading calendar removes pre/post-market source rows and supplies
   actual opens/closes, including early closes. Hourly and larger intraday
   requests use 30-minute SIP source bars; regular-session 1h rows start at
