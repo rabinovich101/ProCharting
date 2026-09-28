@@ -245,40 +245,44 @@ test('change from open and volume change are read off the stored bar pair', asyn
   assert.equal(bare.volumeChangePercent, 25);
 });
 
-test('a dot-class ticker keeps its display form and reaches the chart by its hyphen id', async () => {
-  const db = fakeDb([
-    [
-      {
-        symbol: 'BRK.B',
-        as_of: 1_700_000_000_000,
-        close: 400,
-        high: 401,
-        low: 399,
-        volume: 10,
-        quote_volume: 4_000,
-        metric_values: {},
-        updated_at: '2026-01-01T00:00:00.000Z',
-        name: 'Berkshire Hathaway',
-        market: 'NYSE',
-        currency: 'USD',
-        sector: 'Finance',
-        industry: null,
-        country: 'United States',
-        icon_url: null,
-        index_ids: ['SP:SPX'],
-        earnings_next_date: null,
-        earnings_date: null,
-        fundamental_values: { marketCap: 900 },
-      },
-    ],
-  ]);
+test('each row reaches the chart by its own lake key, dots included', async () => {
+  const listing = (symbol: string) => ({
+    symbol,
+    as_of: 1_700_000_000_000,
+    close: 400,
+    high: 401,
+    low: 399,
+    volume: 10,
+    quote_volume: 4_000,
+    metric_values: {},
+    updated_at: '2026-01-01T00:00:00.000Z',
+    name: 'Listing',
+    market: 'NYSE',
+    currency: 'USD',
+    sector: 'Finance',
+    industry: null,
+    country: 'United States',
+    icon_url: null,
+    index_ids: symbol === 'BRK.B' ? ['SP:SPX'] : [],
+    earnings_next_date: null,
+    earnings_date: null,
+    fundamental_values: symbol === 'BRK.B' ? { marketCap: 900 } : {},
+  });
+  const db = fakeDb([[listing('BRK.B'), listing('BRK-B'), listing('AAC.U'), listing('F5SIE.DE')]]);
   const { rows } = await loadScannerBaseRows(db, 'stocks', 'scanner-v1');
-  const [row] = rows;
-  assert.ok(row);
-  assert.equal(row.symbol, 'BRK.B');
-  assert.equal(row.id, 'STOCK:BRK-B');
-  assert.deepEqual(row.indexIds, ['SP:SPX']);
-  assert.equal(row.marketCap, 900);
+  // `BRK.B` and `BRK-B` are two lake keys; one id for both hid one of them on a later page.
+  // Yahoo serves neither `AAC-U` nor `F5SIE-DE`, which a dot-to-hyphen id used to open.
+  assert.deepEqual(
+    rows.map((row) => [row.symbol, row.id]),
+    [
+      ['BRK.B', 'STOCK:BRK.B'],
+      ['BRK-B', 'STOCK:BRK-B'],
+      ['AAC.U', 'STOCK:AAC.U'],
+      ['F5SIE.DE', 'STOCK:F5SIE.DE'],
+    ],
+  );
+  assert.deepEqual(rows[0]?.indexIds, ['SP:SPX']);
+  assert.equal(rows[0]?.marketCap, 900);
 });
 
 test('the new oscillator columns are projected under the keys the snapshot writes', async () => {

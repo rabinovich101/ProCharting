@@ -81,6 +81,26 @@ volume for `^TNX`, `null` volume for `EURUSD=X` and `^VIX`, and real figures for
 `ZN=F`. The advanced view (Vol sort, Download CSV) must group and blank the null volumes, not
 print `NaN`. See "Unpublished day range" below for the unmocked-route check.
 
+## Dot-form class shares and units
+
+`BRK.B` (a symbol-search seed in `STOCK_SEEDS`) and units such as `AAC.U` are `BRK-B` and `AAC-UN` at Yahoo. The app's
+Yahoo builder (`fetchYahooChartData`, behind snapshots, asset-details and the session chart) asks
+for the key as given. Only after a symbol-level `Not Found` does it retry once in Yahoo's
+spelling. Exchange suffixes (`LI.V`, `F5SIE.DE`) are asked once, as given.
+
+- **Run:** `npm run test:stock-snapshots` in `app/procharts`. It covers BRK.B with the remembered
+  spelling, AAC.U under `AAC-UN`, LI.V and F5SIE.DE asked once, a `Bad Request` and a 503 not
+  respelled, and an unknown dot key asked in both spellings and left out.
+- **Live:** with `next dev` on 3100 and no market mocks,
+  `/api/stocks/snapshots?symbols=BRK.B,AAC.U,F5SIE.DE,LI.V` must return all four under the
+  requested keys; before the fix it answered 502 for BRK.B and AAC.U. Deep-link
+  `/?symbol=STOCK:BRK.B` and `/?symbol=STOCK:AAC.U`; `.wb-details-price` must show a price, not
+  `—`. The route check is the one that separates the fix: when a lake serves the chart
+  (`MARKET_DATA_URL` set, or `/api/stocks` proxied to production), the details price can fall
+  back to the pane's last close while the snapshot still fails.
+- `stock-symbols.spec.ts`'s `installMarketMocks` answers every snapshot with AAPL, so BRK.B looks
+  fixed under it whether or not it is.
+
 ## Details performance tiles
 
 Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/symbol-performance.spec.ts --trace on`.

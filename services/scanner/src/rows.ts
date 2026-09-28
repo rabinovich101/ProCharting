@@ -249,9 +249,6 @@ export const loadScannerBaseRows = async (
     const rowAsOf = finite(raw.as_of) ?? null;
     if (rowAsOf !== null && (asOf === null || rowAsOf > asOf)) asOf = rowAsOf;
 
-    // Dot-class display tickers reach the chart through their Yahoo hyphen form, matching the id
-    // the upstream normalizer produced.
-    const chartSymbol = symbol.replaceAll('.', '-');
     const technicals: Record<string, number> = {};
     for (const column of BASE_TECHNICAL_COLUMNS) {
       // Compatible versions retain the same base indicators, but a row written before the
@@ -268,7 +265,10 @@ export const loadScannerBaseRows = async (
     }
 
     const row: ScannerRow = {
-      id: `${idPrefix}${chartSymbol}`,
+      // The lake key as stored, so the chart opens the series this row was scanned from. `BRK.B`
+      // and `BRK-B` are separate lake keys and rows; the dot form is the one Alpaca serves, and
+      // Yahoo has no `AAC-U` (units are `AAC-UN`) or `F5SIE-DE` (exchange suffixes keep the dot).
+      id: `${idPrefix}${symbol}`,
       symbol,
       name: text(raw.name) ?? symbol,
       assetGroup,

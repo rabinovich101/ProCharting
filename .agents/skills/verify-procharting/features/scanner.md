@@ -262,6 +262,18 @@ A theme toggled on the chart but not saved is not persisted, so neither page reo
 - A saved local preset is not proof of cross-device account synchronization.
 
 
+## Row chart ids for dot-form keys
+
+A stock or index row opens `/?symbol=` with its lake key as stored: `STOCK:BRK.B`, `STOCK:AAC.U`,
+`STOCK:F5SIE.DE`. `BRK-B` is a separate lake key with its own row and id.
+
+- **Run:** `rtk proxy node --experimental-strip-types --test services/scanner/tests/rows.test.mts`
+  ("each row reaches the chart by its own lake key, dots included").
+- `tests/e2e/scanner.spec.ts` intercepts the scanner route with its own rows, so it never runs the
+  service's id builder. For the destination, deep-link `/?symbol=STOCK:AAC.U` and require the
+  `Symbol search` button to read `AAC.U` and `.wb-details-price` to show a quote (see the
+  watchlists map, "Dot-form class shares and units").
+
 ## Continuous readiness and long lookbacks
 
 The scanner maintains all eleven canonical lake intervals by default. Default trend lines and S/R Vol readiness are precomputed; 15,000-bar custom trend-line settings use registered snapshots instead of the capped request path. Pending initial sweeps remain visible, and an evaluated no-line/no-zone result is complete.
