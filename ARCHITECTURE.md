@@ -7380,6 +7380,19 @@ seven-day prune omitted volumes and running orphaned builders, which filled the
 root filesystem on 2026-09-20. Installation, recovery, and verification procedures
 are tracked in `infra/github-runner/README.md`.
 
+The runner service must survive memory exhaustion in a job. The runner marks job
+step processes `oom_score_adj=500`, so the kernel kills a job process in the
+runner's own cgroup first. The generated unit inherited `DefaultOOMPolicy=stop`
+and `Restart=no`. On 2026-09-27, OOM kills during the `admin-security`
+Playwright step took the only CI runner offline twice, the first time for four
+hours. The tracked `30-restart.conf` drop-in, installed that day, sets
+`OOMPolicy=continue`: an OOM fails the step it hit, and the listener keeps
+running. `Restart=on-failure` after 30 seconds covers
+a dead listener parent or a failed start. `TimeoutStartSec=200s` lets every
+restart finish the startup cleanup (up to 190 seconds). The guest's usable memory
+is its 4 GB balloon floor, because the Proxmox host runs above its 80% ballooning
+target.
+
 While the account has included GitHub-hosted minutes, `ci.yml`'s heavy jobs run on `ubuntu-latest` instead of this guest; §1.0 **Runner placement** covers the switch back. `changes`, `ci-required`, `ci-runner.yml` and `deploy-vm.yml`'s build always run here.
 
 VM 102 keeps the separate `procharts-vm` label and remains the production deployment boundary. It runs the live service containers, so ordinary CI never schedules there. Kubernetes image publication and cluster deployment remain GitHub-hosted: publication deliberately verifies provenance with `--deny-self-hosted-runners`, and deployment writes the production kubeconfig into its transient job environment. The operational inventory and recovery procedure live in `infra/github-runner/README.md`.

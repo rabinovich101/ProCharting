@@ -13883,3 +13883,144 @@ What #525 still adds:
 
 Checks after the merge: `test:asset-details` 1/1 and 17/17, `tsc --noEmit` clean, and
 `playwright test tests/e2e/stock-symbols.spec.ts` 18/18.
+
+# CI runner: keep the listener through a job OOM and restart it on failure (2026-09-27)
+
+## Ask
+
+The `procharts-ci` runner (Proxmox VM 104) was OOM-killed at 15:38 UTC and its unit stayed
+`failed (Result: oom-kill)` for four hours (`Restart=no`, `OOMPolicy=stop`). Add a tracked
+drop-in with `Restart=on-failure`, a `RestartSec`, and an `OOMPolicy` decision, installed by
+`infra/github-runner/install-cleanup.sh`, with test coverage. Find what used the memory and
+recommend more RAM or build limits. Update the runner README and the feature map. Install on
+VM 104 only with approval.
+
+## Checklist
+
+- [x] Kernel OOM table and unit journal on VM 104; match the job with `gh run list`/jobs API
+- [x] Proxmox host memory, VM balloon state, auto-balloon target
+- [x] `infra/github-runner/30-restart.conf` + installer (install and back up)
+- [x] `scripts/tests/github-runner-cleanup.test.sh` covers the drop-in, installer wiring, and
+      `systemd-analyze verify` of both drop-ins
+- [x] Behavior under real systemd 255 (container, PID 1)
+- [x] Measure the e2e step's memory
+- [x] README, ARCHITECTURE.md, `verify-procharting/features/github-actions.md` + index row
+- [x] Commit, push, PR #533 (merge is the user's)
+- [x] Install on VM 104 (approved), read-only verification, restart proof (approved), remove staging copy
+
+## Review
+
+**What happened.** Run 36329561876 (PR #525, `claude/optimistic-bell-294fdf`): `app-image`
+ended 15:33:31, `admin-security` started 15:33:34. Its "Run the stale-chip end-to-end spec" step
+pulled the Playwright image (15:35:50-15:36:54) and started the container at 15:36:55. At 15:38:26 a
+global OOM fired. The guest has 3.76 GiB managed (the balloon holds 4.24 GiB of the 8 GiB), no swap.
+Resident at the first kill: `next dev` 1.41 GiB, `dockerd` 0.94 GiB, Playwright runner/worker and
+`next dev` parent 0.57 GiB, Chromium 0.24 GiB, runner 0.17 GiB. Kill order: the step's `docker`
+CLI client (8.7 MB, `oom_score_adj=500`), then `bash` (adj 500), then `next-server` (1.48 GB).
+The first two freed nothing but sat in the runner unit's cgroup, so `OOMPolicy=stop` stopped the
+unit: `Failed with result 'oom-kill'`, and the job was lost. It is the only OOM in the journal
+(from 2026-08-31). The step arrived on 2026-09-26 (#512) and had passed 15 times on this runner.
+The PR #525 diff is small TypeScript and not the spec CI runs.
+
+**Why OOMPolicy=continue.** The runner sets `oom_score_adj=500` on job processes so the kernel
+kills them before the runner. Those processes live in the runner unit's cgroup, so under `stop`
+any global OOM takes the listener down. `continue` fails just the step (exit 137) and lets
+the job-completed cleanup run. `kill` sets `memory.oom.group` and kills the listener too.
+`Restart=on-failure` + `RestartSec=30s` covers a dead `runsvc.sh`/node or a failed start.
+`TimeoutStartSec=200s` was added because each (re)start runs the 20-ci-cleanup ExecStartPre,
+bounded at 190s, while the unit's default start timeout is 90s. Without it, a slow cleanup
+would fail the start and loop. Clean exits (deregistration, session conflict, 10 retryable
+listener failures) and `systemctl stop` stay final.
+
+**Tests.** `bash scripts/tests/github-runner-cleanup.test.sh` passes on macOS (systemd part prints
+SKIP) and on Ubuntu 24.04 / systemd 255.4-1ubuntu8.17 as a non-root `gha` user. 16 distinct mutations
+were all caught, among them:
+- OOMPolicy stop/kill, Restart=no, RestartSec 5s, a later override
+- an empty `ExecStartPre=`
+- TimeoutStartSec 90s, missing, `5min`, or a later override
+- an unknown key or section, parsed by `systemd-analyze`
+- the cleanup ExecStartPre removed
+- the install or backup line removed
+
+**Behavior (systemd 255 as PID 1 in a container, fixture shaped like runsvc.sh, KillMode=process).**
+Without the drop-in, OOM-killing an adj-500 process in the unit's cgroup gives
+`Failed with result 'oom-kill'` and the unit stays failed. That is the incident. With it, the unit logs
+"A process of this unit has been killed by the OOM killer" and stays active with the same main
+PID. `systemctl kill -s SIGKILL` gives `auto-restart`, a restart 30s later, `NRestarts=1`, and the
+ExecStartPre stand-in ran again. `systemctl stop` stays stopped.
+
+**Capacity recommendation.** More headroom, not a limit. Locally, the same Playwright image on
+4 CPUs holds 2.25 GiB anon for the whole spec (8 passed). The kernel's table had the same processes
+at 2.24 GiB, so the step was at its normal size. A `--memory` cap would not have prevented the
+OOM. What swung was `dockerd`: 0.94 GiB at the kill, about 0.41 GiB afterwards. The "8 GB max"
+never arrives: Proxmox 9.1.1 `pvestatd` grows balloons only below the node's 80%
+`ballooning-target`, and the host is at about 85% (26.6 of 31.2 GiB, 639 MB of host swap in use).
+VM 102 (production) is fixed at 18 GB and uses 16.5 GB. VM 101 (thefiscalwire) is fixed at 6 GB
+and reports 3.3 GB free.
+
+Options, for the user to choose:
+1. Raise VM 104's balloon floor to 6 GB and give VM 101 a floor (e.g. 3 GB) so the host can
+   reclaim from it.
+2. As a stop-gap without host RAM, a 2 GB swap file in VM 104 (29 GB of disk free).
+
+**Browser check.** No app route changed. As `verify-procharting/features/github-actions.md` step 5
+expects, the Actions run page opened signed-out in the in-app browser returns HTTP 404 (private
+repository), so browser evidence cannot show runner behavior. The proof is the systemd run above,
+the kernel/unit journals on VM 104, and the `gh` API.
+
+**Install (2026-09-27 20:49 UTC, approved).** The live cleanup scripts, `20-ci-cleanup.conf`
+and the cleanup service/timer were already byte-identical to the tracked files, so the only change
+was the new drop-in. The files were staged in `~/procharts-ci-install-f28a817a` and checksummed.
+A transient root unit waited for no `Runner.Worker` and then ran `install-cleanup.sh`, so the SSH
+session could not interrupt it. It ran at 20:49:12 and backed up to
+`/var/backups/procharts-ci-cleanup/20260927T204912Z`. It printed `OOMPolicy=continue`,
+`Restart=on-failure`, `RestartUSec=30s` and `TimeoutStartUSec=3min 20s`.
+
+**Second OOM.** The idle gap it caught was not a normal one. At 20:48:45 the kernel OOM-killed
+the stale-chip step's `docker` client (`oom_score_adj=500`) in job 108696665048 (run 36335345244,
+PR #527, already merged). The old `OOMPolicy=stop` then shut the runner down (`oom-kill` at
+20:49:13). The installer started it 2 s later with the new policy. This time the container held
+2.52 GiB (`next dev` 1.69 GiB) and `dockerd` 0.68 GiB. The container lived until 20:49:14, 27 s
+after its step failed.
+
+**Read-only verification (workflow, 4 agents).** All four lenses passed:
+- **Config.** Hashes and modes match; `NeedDaemonReload=no`; no other drop-ins or manager
+  defaults override; `systemd-analyze verify` is clean.
+- **Runtime.** The first two jobs after the install succeeded, and their "Complete runner" hook
+  succeeded. That included an `admin-security` whose stale-chip step passed at 20:58. No OOM
+  since.
+- **Regression.** Hook line, timer, lock directory and backup contents check out, and
+  `procharts-vm` is untouched.
+- **Adversarial.** Four concerns taken into the README:
+  - an OOM that kills only the `docker` client leaves the container running into the next
+    job, because `cleanup.sh` keeps running containers;
+  - listener exit 1 is also a clean, final exit;
+  - a failing cleanup restarts every 30 s without escalation;
+  - a rollback must delete `30-restart.conf`.
+
+It also found a stale `/usr/local/sbin/procharts-ci-cleanup` from 2026-08-31 that nothing
+references. It predates this work and was left alone.
+
+**Restart proof (approved).** A transient unit waited for an idle runner and at 21:10:12 ran
+`systemctl kill -s SIGKILL` on the unit (runsvc.sh, node, Runner.Listener; no job running).
+Timeline:
+- `Failed with result 'signal'`.
+- 21:10:42: restart scheduled (counter 1) and the ExecStartPre cleanup reran.
+- 21:10:43: started.
+- Session conflict at 21:10:47, 21:11:19 and 21:11:52.
+- 21:12:25: `Runner reconnected` and `Listening for Jobs`.
+- 21:12:27: next job.
+
+Offline 2 min 12 s, `NRestarts=1`, and the old PIDs are gone. The runner's diag logs show the
+same conflict after the 2026-09-19/20 listener crashes, cleared in 1.5 to 3.3 min. The listener
+gives up after 4 min with a clean exit, which `Restart=on-failure` does not repeat. That case is
+now in the README.
+
+**Cleanup.** The staging copy on VM 104 was removed. The transient install and proof units
+collected themselves, and there are no failed units.
+
+**Open for the user.**
+- Capacity: raise the balloon floor to 6 GB plus a floor for VM 101, or add a 2 GB swap file in
+  VM 104.
+- Steer OOM kills at the e2e container (`docker run --oom-score-adj`), so a kill frees real memory
+  and does not orphan the container. That is a separate change to `ci.yml`.
