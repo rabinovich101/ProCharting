@@ -40,6 +40,7 @@ const snapshotWorker = new SnapshotWorker(databases.background, {
   bars: config.snapshotBars,
   batchSize: config.snapshotBatchSize,
   concurrency: config.snapshotConcurrency,
+  cpuWorkers: config.snapshotCpuWorkers,
   idlePollMs: config.snapshotIdlePollMs,
   leaseMs: config.snapshotLeaseMs,
 });
@@ -160,7 +161,7 @@ process.on('SIGINT', () => shutdown());
 
 server.listen(config.port, () => {
   console.log(
-    `[scanner] listening on :${config.port}; algo=${SCANNER_ALGO_VERSION}, intervals=${config.snapshotIntervals.join(',')}, snapshot worker=${config.snapshotWorkerEnabled ? 'on' : 'off'}, fundamentals worker=${config.fundamentalsWorkerEnabled ? 'on' : 'off'}, symbol directory worker=${config.symbolDirectoryWorkerEnabled ? 'on' : 'off'}, symbol classification worker=${config.symbolClassificationWorkerEnabled ? 'on' : 'off'}`,
+    `[scanner] listening on :${config.port}; algo=${SCANNER_ALGO_VERSION}, intervals=${config.snapshotIntervals.join(',')}, snapshot worker=${config.snapshotWorkerEnabled ? `on (${Math.min(config.snapshotCpuWorkers, config.snapshotConcurrency)} cpu)` : 'off'}, fundamentals worker=${config.fundamentalsWorkerEnabled ? 'on' : 'off'}, symbol directory worker=${config.symbolDirectoryWorkerEnabled ? 'on' : 'off'}, symbol classification worker=${config.symbolClassificationWorkerEnabled ? 'on' : 'off'}`,
   );
 });
 

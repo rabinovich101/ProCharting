@@ -3613,11 +3613,14 @@ byte-identical rewrite of the forming candle appears in no transition table and 
 the ten-second live-tail poll cannot spin the worker.
 
 A dirty series is recomputed from its stored tail rather than advanced from persisted recursive
-state. That costs a few milliseconds and keeps the whole universe current for a fraction of one core,
-while removing the possibility of a persisted EMA drifting from the candles behind it. Migration 021
-records the reasoning and the condition — 1m/5m ingestion — that would make an incremental path worth
-its complexity. A series with too little history has its snapshot row deleted rather than left stale:
-a delisted symbol must stop answering scans, not keep answering with numbers nothing backs.
+state, which removes the possibility of a persisted EMA drifting from the candles behind it. Migration
+021 records the reasoning and the condition — 1m/5m ingestion — that would make an incremental path
+worth its complexity. The recomputation is not a few milliseconds any more: a daily row reads the
+whole history for VWAP, levels and zones, and a registered 15,000-bar trend line takes about a second.
+It runs on a worker-thread pool, not on the event loop that serves scans and the leadership
+heartbeat; see _Snapshot calculation pool (2026-09-28)_ under _Stock price and support scanner
+recovery_. A series with too little history has its snapshot row deleted rather than left stale: a
+delisted symbol must stop answering scans, not keep answering with numbers nothing backs.
 
 ### Conditions rebuilt per scan
 
@@ -9971,8 +9974,9 @@ under _Conditions rebuilt per scan_.
 1,425 daily bars — 0.583 ms under 1,500 bars, rising to 3.73 ms past 8,000 — against ~6.7 ms for one
 trend-line set. Cheap per symbol; the sweep is not. A full pass of a 12,956-symbol daily universe on
 that fixture is ~1.1 minutes with nothing registered, 2.5 minutes with one trend-line set and 7.8
-minutes at the registry cap, because the sweep runs on one leader-elected thread and
-`snapshotConcurrency` overlaps awaits rather than the synchronous per-symbol work.
+minutes at the registry cap, measured with the per-symbol work inline on one leader-elected thread.
+It now runs on `SCANNER_SNAPSHOT_CPU_WORKERS` threads, one by default, so the pass takes about as long
+while no longer blocking the event loop; `snapshotConcurrency` overlaps awaits only.
 `SCANNER_VOLUME_ZONE_SWEEP_RETRY_MS` is therefore 30 minutes where the trend-line one is 5. The
 retry window has to exceed a real sweep: a scan run while one is draining sees its own pending rows,
 and if it read that as a lost sweep it would re-fire onto the same bottleneck, re-inserting rows
@@ -10063,3 +10067,40 @@ source revision and indicator values. Custom trend-line sweep retries enqueue on
 snapshots lacking the requested completion marker, current algorithm, or current
 source revision. A completed
 calculation with no support line is complete and does not restart the sweep.
+
+### Snapshot calculation pool (2026-09-28)
+
+Moving WAL to NVMe cleared the storage stall, but the scanner still ran each 50-symbol snapshot
+batch synchronously on the thread that serves HTTP scans, `/health` and the advisory-lock
+leadership heartbeat (every 5 s, 3 s timeout). A daily unit reads full histories and computes VWAP,
+S/R levels, zones and trend lines per symbol, so one unit could hold the event loop for seconds
+during a re-seed.
+
+- `services/scanner/src/snapshot-calculation.ts`: `calculateSnapshotMetrics`, the per-symbol step
+  of `drainSnapshotQueue`, as a pure function of plain data (candles, venue, interval, extremes,
+  the US-session flag, the complete-VWAP-history flag, the earnings time, and the registered trend
+  line, zone and ProScript sets). Everything that needs the database is resolved by the drain first.
+  Its output is byte-identical to the old inline loop, so `SCANNER_ALGO_VERSION` did not change.
+- `snapshot-calculation-pool.ts` / `snapshot-calculation-worker.ts`: a `worker_threads` pool.
+  Threads start on the first calculation, so taking leadership costs nothing. A thread that crashes
+  is replaced on the next job, and a failed calculation rejects only its own job. Running plus queued
+  jobs are capped at `snapshotConcurrency`, which is the most `mapConcurrent` ever has in flight.
+- Size: `SCANNER_SNAPSHOT_CPU_WORKERS`, default 1, clamped to 1..`SCANNER_SNAPSHOT_CONCURRENCY`. One
+  thread keeps the calculation on one core, as before, and frees the event loop. The Kubernetes
+  worker pod is limited to one CPU and pins it to 1. Raise it on the VM only after checking `nproc`
+  and the load from Postgres and the app slots.
+- The drain keeps claims, revisions, candle reads, row writes and queue completion on the main
+  thread. `SnapshotWorker.stop()` aborts the drain, closes the pool (terminating running
+  calculations) and then waits for the drain, which releases unfinished claims with the note
+  `released: snapshot worker stopped`. A leadership handover no longer waits for a long batch.
+- `SnapshotWorker.loop` sleeps `SCANNER_SNAPSHOT_IDLE_POLL_MS` when every claimed series failed. A
+  release clears the lease and the claim orders by `enqueued_at`, so a worker that fails every job
+  would otherwise re-read the same 200 histories as fast as Postgres serves them.
+- The image build runs one calculation through the compiled pool after `tsc`
+  (`services/scanner/Dockerfile`), because a missing worker entry leaves `/health` and scans green
+  while every snapshot job fails. The smoke check runs under `node --input-type=module -e`, and
+  Node refuses to start a file worker under `--input-type`, so when the parent carries that flag
+  the pool passes the other flags as an explicit `execArgv`. Otherwise it passes none and threads
+  inherit the parent's flags: Node rejects V8 and per-process flags such as
+  `--max-old-space-size` in an explicit list, so passing one always would fail every thread of a
+  scanner started with a heap flag.
