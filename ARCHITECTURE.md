@@ -5469,8 +5469,11 @@ from the market-data lake's precomputed snapshot. No scan request reaches a thir
 still loads directly in `lib/scannerProviders.ts` — Binance 24-hour ticker plus exchange-info
 payloads for spot/USD-M/COIN-M, and Bybit ticker plus instrument payloads for spot/linear/inverse —
 because those groups always read the exchanges directly, never TradingView, and the lake
-deliberately does not hold their candles. Dot-class display tickers use Yahoo's hyphen form only in
-their internal `STOCK:` chart id. A failed provider or asset group is reported as a warning while
+deliberately does not hold their candles. A stock or index row's chart id is its lake key as stored
+(`STOCK:BRK.B`, `STOCK:AAC.U`, `STOCK:F5SIE.DE`), so the chart opens the series the row was scanned
+from. Until 2026-09-28 it was the key with every `.` turned into `-`. That opened `AAC-U` and
+`F5SIE-DE`, which Yahoo does not serve, and gave the separate `BRK.B` and `BRK-B` rows one id, so
+the client's load-more dedupe could drop one of them. A failed provider or asset group is reported as a warning while
 successful groups remain usable, and the engine's own message is preserved rather than flattened
 into "temporarily unavailable", because "the snapshot does not maintain `RSI|5`" is actionable and
 the generic text is not. Five-second crypto caches use the existing resilient Redis L2 helper with a
