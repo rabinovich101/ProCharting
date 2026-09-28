@@ -13725,10 +13725,10 @@ client (never on VM 104 or VM 102), and CI still passes. This is the open `ci.ym
 - [x] Read VM 104 (read-only): kernel 6.8.0-139-generic, `docker.io` 29.1.3, containerd 2.2.1,
   runc 1.3.4, rootful, no `daemon.json`, socket `root:docker 660`, `gha` uid 1001 in `docker`.
   `dockerd` -500, `containerd` -999; the highest value on the idle guest is 100 (`systemd --user`).
-- [x] Lab runs, two passing and two under memory pressure (below).
+- [x] Lab runs on 2026-09-27 (UTC), two passing and two under memory pressure (below).
 - [x] actionlint 1.7.12 (with shellcheck): 0 findings before and after the edit.
 - [x] README "Which process an OOM kills", ARCHITECTURE.md runner section, feature map item 5.
-- [ ] CI on VM 104: `admin-security` and `mobile` pass; container `oom_score_adj` read during the
+- [x] CI on VM 104: `admin-security` and `mobile` pass; container `oom_score_adj` read during the
   step.
 
 ## Review
@@ -13775,6 +13775,22 @@ Playwright would relaunch it and finish the spec, and the attached client would 
 **Lab gotcha.** `echo 500 > /proc/self/oom_score_adj` in bash prints `write error: Invalid
 argument` but still sets 500: the newline arrives as a second write, which the kernel rejects.
 Use `printf 500`.
+
+**CI on VM 104 (PR #535, run 36359285486).** All 11 checks passed. The stale-chip step printed
+`8 passed (1.3m)` and the mobile step `40 passed (1.1m)`, both with `--oom-score-adj=1000` in the
+command. Both jobs' "Complete runner" cleanup succeeded. A read-only watcher on VM 104 (`runner`,
+reading `/proc/<pid>/oom_score_adj` every 2 s) recorded every `gha` process during both steps:
+
+| Step | 1000 | 500 | 0 |
+| --- | --- | --- | --- |
+| mobile (2026-09-27 23:39 UTC) | Playwright runner (`MainThread`, peak 1027 MiB), `sh`, `dotslash`, Metro (`React Native De`), `chrome-headless` | step `bash`, `docker` | `runsvc.sh`, `node`, `Runner.Listener`, `Runner.Worker` |
+| stale-chip (23:57 UTC) | `next-server` (peak 1356 MiB), Playwright runner (`MainThread`), `sh`, `chrome-headless` | step `bash`, `docker` | the same four runner processes |
+
+So the value takes effect for the non-root `gha` on the real runner.
+
+**Cleanup.** Removed the lab container, both volumes (`oomlab-ws`, `oomlab-docker`) and the
+`docker:29.1-dind`, `rhysd/actionlint` and `alpine` images I pulled; the watcher left nothing on
+VM 104.
 
 **Not changed.** This adds no memory; an OOM still fails the step. The capacity decision (a 6 GB
 balloon floor, or a swap file in the guest) stays with the user.

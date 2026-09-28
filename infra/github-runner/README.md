@@ -210,7 +210,7 @@ running on its own: at 20:48 it outlived its step by 27 seconds. `cleanup.sh`
 leaves running containers alone, so the next job could start while that memory
 was still in use.
 
-Since 2026-09-28 the two Playwright steps in `.github/workflows/ci.yml`
+With PR #535 the two Playwright steps in `.github/workflows/ci.yml`
 (`admin-security`'s stale-chip spec and the `mobile` job's end-to-end specs) run
 their container with `--oom-score-adj=1000`:
 
@@ -232,8 +232,8 @@ This adds no memory: an OOM still fails the step. Give any new step that runs a
 large container the same flag. After an OOM, the `Killed process` line should
 end in `oom_score_adj:1000`; a victim at 500 is a step's own process.
 
-This was verified on 2026-09-28 in a lab that runs the step exactly as `ci.yml`
-does. Docker 29.1.5 and runc 1.3.4 (VM 104 has 29.1.3 and 1.3.4) ran in a
+This was verified on 2026-09-27 (UTC) in a lab that runs the step exactly as
+`ci.yml` does. Docker 29.1.5 and runc 1.3.4 (VM 104 has 29.1.3 and 1.3.4) ran in a
 privileged `docker:29.1-dind` container limited to 3000 MiB without swap and to
 4 CPUs. A non-root `gha` in the `docker` group ran the step at
 `oom_score_adj=500`, with `dockerd` and `containerd` at -500. The limit makes
@@ -249,6 +249,11 @@ with `DEBUG=pw:browser`; CI does not set it.
 | With the flag | 8 passed in 29.9 s; every container process at 1000; one EACCES line from Chromium per renderer (9) |
 | Without the flag, 800 MiB pressure | First kill: `docker` (8 MB anonymous, 500), step exit 137. The container ran on for 118 s; `next-server` (0) and a renderer (300) were killed 114 s after the client. |
 | With the flag, 800 MiB pressure | One kill: `next-server` (1.30 GiB anonymous, 1000). The client exited 1 after 3.4 s, with the container already removed. |
+
+On VM 104 itself, in CI run 36359285486 (2026-09-27 23:36 UTC), both steps
+passed with the flag, and every container process read 1000 during the step:
+`next-server`, `chrome-headless`, the Playwright runner, and Metro in the mobile
+step. The step's `bash` and `docker` read 500.
 
 The policy keeps the runner online; it does not add memory. The guest has
 3.76 GiB, no swap, and little headroom. The stale-chip step's container (`next dev`,
