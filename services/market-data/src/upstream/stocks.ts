@@ -1483,6 +1483,152 @@ export const canonicalizePeriodCandles = (
   return [...byUtcPeriod.values()].sort((left, right) => left.time - right.time);
 };
 
+/** The New York calendar period a time falls in, as its first date's UTC midnight. */
+const newYorkPeriodOf = (time: number, interval: '1w' | '1M'): number =>
+  canonicalPeriodOpen(exchangeDayStart(time, NEW_YORK_TIME_ZONE), interval);
+
+/** The first date of the period after `period` (both as UTC midnights). */
+const nextPeriodOpen = (period: number, interval: '1w' | '1M'): number => {
+  const date = new Date(period);
+  return interval === '1w'
+    ? period + 7 * DAY_MS
+    : Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+};
+
+/** New York midnight of a period's first date: Yahoo's own key for a US period. */
+const newYorkPeriodKey = (period: number): number => {
+  const date = new Date(period);
+  return newYorkDateTimeToEpoch(
+    [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()],
+    [0, 0],
+  );
+};
+
+/**
+ * Replaces each settled weekly or monthly bar of a New York stock with the aggregate of the
+ * lake's own SIP daily bars for that period.
+ *
+ * The lake takes 1w/1M only from Yahoo, while its settled daily rows since 2020-07-27 are SIP,
+ * so the two intervals disagree wherever Yahoo's period bar is not the sum of those days. Yahoo
+ * still served every one of these on 2026-09-28, so refetching fixes none of them:
+ *
+ *   - Yahoo's period bar is wrong. SPY, QQQ, IWM, XLE and UVXY open the week of 2024-09-02 and
+ *     the month of 2024-09 at the 2024-08-29 close, unadjusted for their later splits: XLE's
+ *     90.94 (2 x 45.47) became that bar's high and UVXY's 22.77 (113.85 / 5) its low. Yahoo's
+ *     daily bars for those sessions are right.
+ *   - Yahoo's daily bar is wrong and its period bar inherits it: CVX 2021-06-17 low 96.31, where
+ *     SIP has 105.6225.
+ *   - The providers adjust differently: every AMC week of 2020 closes 1.63 times its last SIP
+ *     day, because SIP's history is adjusted for the 2022 APE distribution and Yahoo's is not.
+ *
+ * A period is rebuilt only when every daily bar in it is SIP and the daily response covers the
+ * whole period. Periods before 2020-07-27 keep Yahoo's bar, which agrees with their Yahoo daily
+ * rows, and so does July 2020, which straddles the SIP start. The forming period stays Yahoo's.
+ * A rebuilt bar is keyed at New York midnight of its first date and ranked as SIP, so a later
+ * Yahoo response for that period cannot restore Yahoo's bar.
+ */
+export const rebuildSettledPeriodCandles = (
+  periods: readonly SourcedCandle[],
+  dailies: readonly SourcedCandle[],
+  interval: '1w' | '1M',
+  coverageStart: number,
+  coverageEnd: number,
+  now: number,
+): SourcedCandle[] => {
+  const formingPeriod = newYorkPeriodOf(now, interval);
+  const coveredFrom = exchangeDayStart(coverageStart, NEW_YORK_TIME_ZONE);
+  const daysByPeriod = new Map<number, SourcedCandle[]>();
+  for (const daily of [...dailies].sort((left, right) => left.time - right.time)) {
+    const period = newYorkPeriodOf(daily.time, interval);
+    daysByPeriod.set(period, [...(daysByPeriod.get(period) ?? []), daily]);
+  }
+  return periods.map((candle) => {
+    const period = newYorkPeriodOf(candle.time, interval);
+    const days = daysByPeriod.get(period);
+    if (
+      !days ||
+      period >= formingPeriod ||
+      period < coveredFrom ||
+      nextPeriodOpen(period, interval) - 1 > coverageEnd ||
+      days.some((day) => day.sourceProvider !== 'alpaca_sip')
+    ) {
+      return candle;
+    }
+    return {
+      time: newYorkPeriodKey(period),
+      open: days[0].open,
+      high: Math.max(...days.map((day) => day.high)),
+      low: Math.min(...days.map((day) => day.low)),
+      close: days[days.length - 1].close,
+      volume: days.reduce((sum, day) => sum + day.volume, 0),
+      sourceProvider: 'alpaca_sip',
+    };
+  });
+};
+
+/**
+ * Fetches the verified SIP daily bars behind a New York stock's settled periods -- the same
+ * request the lake's own settled 1d rows come from -- and rebuilds those periods from them.
+ *
+ * Returns null when nothing applies: no Alpaca access, a non-New-York listing, or no settled
+ * period at or after the SIP start. A degraded or failed daily request can be missing sessions
+ * (a SIP row whose verification could not run is withheld, and a fallback is Yahoo's), so it
+ * rebuilds nothing and marks the result degraded; stored SIP-ranked bars then stand.
+ */
+const rebuildSettledPeriodsFromSip = async (
+  symbol: string,
+  interval: '1w' | '1M',
+  candles: readonly SourcedCandle[],
+  timeZone: string,
+  now: number,
+  timeoutMs: number,
+  signal?: AbortSignal,
+  validationOptions: ValidateCandleOptions = {},
+): Promise<{ candles: SourcedCandle[]; degraded: boolean } | null> => {
+  if (timeZone !== NEW_YORK_TIME_ZONE || !hasAlpacaIntradayAccess(symbol, '1d')) return null;
+  const formingPeriod = newYorkPeriodOf(now, interval);
+  const settled = candles
+    .map((candle) => newYorkPeriodOf(candle.time, interval))
+    .filter((period) => period < formingPeriod);
+  if (settled.length === 0) return null;
+  const start = Math.max(
+    newYorkPeriodKey(Math.min(...settled)),
+    ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
+  );
+  const end = nextPeriodOpen(Math.max(...settled), interval) - 1;
+  if (end < start) return null;
+  try {
+    const daily = await fetchStockCandlesWithProvider(
+      symbol,
+      '1d',
+      start,
+      end,
+      // Calendar days bound the session count, so the SIP leg is never truncated.
+      Math.min(10_000, Math.ceil((end - start) / DAY_MS) + 1),
+      timeoutMs,
+      signal,
+      validationOptions,
+    );
+    if (daily.degraded) return { candles: [...candles], degraded: true };
+    return {
+      candles: rebuildSettledPeriodCandles(
+        candles,
+        daily.candles,
+        interval,
+        daily.coverageStart,
+        daily.coverageEnd,
+        now,
+      ),
+      degraded: false,
+    };
+  } catch {
+    // Same contract as the forming recoveries: a failed request only costs the rebuild, while
+    // a caller that aborted still gets its abort.
+    signal?.throwIfAborted();
+    return { candles: [...candles], degraded: true };
+  }
+};
+
 // Bounds the forming-bar recovery well inside `liveTailFetchTimeoutMs`, which covers the
 // daily request and this one together.
 const FORMING_CANDLE_RECOVERY_TIMEOUT_MS = 2_500;
@@ -1842,15 +1988,32 @@ const fetchYahooCandles = async (
         ...(dailyRecovery.candle ? [dailyRecovery.candle] : []),
       ]
     : canonicalCandles;
+  const rangeCandles = recoveredCandles
+    .filter((candle) => candle.time >= startTime && candle.time <= endTime)
+    .map((candle): SourcedCandle => ({ ...candle, sourceProvider: 'yahoo' }));
+  // Settled weeks and months of a US stock follow the lake's SIP daily bars, not Yahoo's.
+  const sipRebuild =
+    interval === '1w' || interval === '1M'
+      ? await rebuildSettledPeriodsFromSip(
+          symbol,
+          interval,
+          rangeCandles,
+          exchangeTimeZone,
+          now,
+          timeoutMs,
+          signal,
+          validationOptions,
+        )
+      : null;
   return {
-    candles: recoveredCandles
-      .filter((candle) => candle.time >= startTime && candle.time <= endTime)
-      .map((candle) => ({ ...candle, sourceProvider: 'yahoo' })),
+    candles: sipRebuild?.candles ?? rangeCandles,
     provider: 'yahoo',
     providers: ['yahoo'],
     coverageStart: start,
     coverageEnd: endTime,
-    degraded: dailyRecovery?.degraded ?? periodRecovery?.degraded ?? false,
+    degraded:
+      (dailyRecovery?.degraded ?? periodRecovery?.degraded ?? false) ||
+      (sipRebuild?.degraded ?? false),
   };
 };
 
