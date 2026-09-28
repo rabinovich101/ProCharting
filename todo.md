@@ -13843,6 +13843,13 @@ never leaves CI on GitHub; it does, because only that token can write variables,
 names `gh variable set CI_RUNNER --body self-hosted`. Rejected: pagination beyond 100 runs a day
 (max seen 87), a push race between list and re-run (seconds, recoverable).
 
+**Live API smoke test (GET-only fetch, no writes possible).** `runMonitor` against the real
+repository: the runs list accepted the millisecond `created>=` filter and returned 88 runs including
+36409597586. The per-attempt jobs endpoint returned 200, and no refusals were found. The check-run
+annotations endpoint answers for a job id (108892102351), so job id = check-run id. Browser: the
+isolated browser gets `404` for the private run page (network `404`, one console error for that
+load), as the feature map predicts; the proof is the authenticated `gh` output above.
+
 **Open.** The refused-job shape is inferred, not observed; the monitor logs every unstarted hosted
 job with its annotation so the first real month-end confirms it. `deploy-vm.yml`'s build stays on
 VM 104. `CI_RUNNER` is left at `self-hosted` until the token exists; without the token the
