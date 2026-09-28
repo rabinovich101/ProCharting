@@ -1495,6 +1495,16 @@ const nextPeriodOpen = (period: number, interval: '1w' | '1M'): number => {
     : Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
 };
 
+/**
+ * The latest daily key a period can hold: its last date at 15:00 UTC, after that date's session
+ * open (13:30 or 14:30 UTC). Asking SIP for the period up to here, and not up to the next period's
+ * midnight, lets the 1d leg count as settled by 21:45 UTC that day. Up to midnight it counted as
+ * unsettled until 06:45 UTC the next day -- hours after New York's midnight had settled the period
+ * -- and every period of the request fell back to Yahoo's daily rows in between.
+ */
+const periodDailyEnd = (period: number, interval: '1w' | '1M'): number =>
+  nextPeriodOpen(period, interval) - DAY_MS + 15 * 60 * 60 * 1000;
+
 /** New York midnight of a period's first date: Yahoo's own key for a US period. */
 const newYorkPeriodKey = (period: number): number => {
   const date = new Date(period);
@@ -1524,6 +1534,13 @@ const newYorkPeriodKey = (period: number): number => {
  * A period is rebuilt only when every daily bar in it is SIP and the daily response covers the
  * whole period. Periods before 2020-07-27 keep Yahoo's bar, which agrees with their Yahoo daily
  * rows, and so does July 2020, which straddles the SIP start. The forming period stays Yahoo's.
+ *
+ * A period holding a session where SIP and Yahoo disagree (`disputes`, whatever the verdict) keeps
+ * Yahoo's bar too. There the SIP day is the suspect one: NYSE's busted opening trades of
+ * 2023-01-24 are the open of LLY's SIP bar (384.44 against Yahoo's 346.63), so SIP's own intraday
+ * bars "confirm" them, and a clamped extreme can still be one (WMT's clamped week still reaches
+ * 50.63 against Yahoo's 48.85). Rebuilding from those days would copy a wrong 1D into a right 1W.
+ *
  * A rebuilt bar is keyed at New York midnight of its first date and ranked as SIP, so a later
  * Yahoo response for that period cannot restore Yahoo's bar.
  */
@@ -1534,9 +1551,13 @@ export const rebuildSettledPeriodCandles = (
   coverageStart: number,
   coverageEnd: number,
   now: number,
+  disputes: readonly Pick<SipDailyExtremeDispute, 'time'>[] = [],
 ): SourcedCandle[] => {
   const formingPeriod = newYorkPeriodOf(now, interval);
   const coveredFrom = exchangeDayStart(coverageStart, NEW_YORK_TIME_ZONE);
+  const disputedPeriods = new Set(
+    disputes.map((dispute) => newYorkPeriodOf(dispute.time, interval)),
+  );
   const daysByPeriod = new Map<number, SourcedCandle[]>();
   for (const daily of [...dailies].sort((left, right) => left.time - right.time)) {
     const period = newYorkPeriodOf(daily.time, interval);
@@ -1549,7 +1570,8 @@ export const rebuildSettledPeriodCandles = (
       !days ||
       period >= formingPeriod ||
       period < coveredFrom ||
-      nextPeriodOpen(period, interval) - 1 > coverageEnd ||
+      periodDailyEnd(period, interval) > coverageEnd ||
+      disputedPeriods.has(period) ||
       days.some((day) => day.sourceProvider !== 'alpaca_sip')
     ) {
       return candle;
@@ -1567,13 +1589,21 @@ export const rebuildSettledPeriodCandles = (
 };
 
 /**
+ * Bounds the SIP daily leg inside `liveTailFetchTimeoutMs` (8s), which also covers the Yahoo
+ * period request and the forming-bar recovery before it. On the caller's deadline a slow leg
+ * would discard Yahoo's forming bar with it.
+ */
+const SETTLED_PERIOD_REBUILD_TIMEOUT_MS = 4_000;
+
+/**
  * Fetches the verified SIP daily bars behind a New York stock's settled periods -- the same
  * request the lake's own settled 1d rows come from -- and rebuilds those periods from them.
  *
  * Returns null when nothing applies: no Alpaca access, a non-New-York listing, or no settled
- * period at or after the SIP start. A degraded or failed daily request can be missing sessions
- * (a SIP row whose verification could not run is withheld, and a fallback is Yahoo's), so it
- * rebuilds nothing and marks the result degraded; stored SIP-ranked bars then stand.
+ * period at or after the SIP start. A degraded, failed or timed-out daily request is not the set of
+ * days the lake keeps: with Yahoo's reference unreadable SIP passes unchecked, a session whose
+ * 30-minute check failed is served from Yahoo's row, and a fallback is Yahoo's. So it rebuilds
+ * nothing and marks the result degraded; stored SIP-ranked bars then stand.
  */
 const rebuildSettledPeriodsFromSip = async (
   symbol: string,
@@ -1595,8 +1625,9 @@ const rebuildSettledPeriodsFromSip = async (
     newYorkPeriodKey(Math.min(...settled)),
     ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
   );
-  const end = nextPeriodOpen(Math.max(...settled), interval) - 1;
+  const end = periodDailyEnd(Math.max(...settled), interval);
   if (end < start) return null;
+  const deadline = AbortSignal.timeout(SETTLED_PERIOD_REBUILD_TIMEOUT_MS);
   try {
     const daily = await fetchStockCandlesWithProvider(
       symbol,
@@ -1605,8 +1636,8 @@ const rebuildSettledPeriodsFromSip = async (
       end,
       // Calendar days bound the session count, so the SIP leg is never truncated.
       Math.min(10_000, Math.ceil((end - start) / DAY_MS) + 1),
-      timeoutMs,
-      signal,
+      Math.min(timeoutMs, SETTLED_PERIOD_REBUILD_TIMEOUT_MS),
+      signal ? AbortSignal.any([signal, deadline]) : deadline,
       validationOptions,
     );
     if (daily.degraded) return { candles: [...candles], degraded: true };
@@ -1618,12 +1649,13 @@ const rebuildSettledPeriodsFromSip = async (
         daily.coverageStart,
         daily.coverageEnd,
         now,
+        daily.disputes,
       ),
       degraded: false,
     };
   } catch {
-    // Same contract as the forming recoveries: a failed request only costs the rebuild, while
-    // a caller that aborted still gets its abort.
+    // Same contract as the forming recoveries: our own deadline or a failed request only costs
+    // the rebuild, while a caller that aborted still gets its abort.
     signal?.throwIfAborted();
     return { candles: [...candles], degraded: true };
   }

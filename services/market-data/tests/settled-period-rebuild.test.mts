@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import {
   fetchStockCandlesWithProvider,
@@ -253,21 +254,47 @@ test('a rebuilt bar is keyed at New York midnight of its first date in both offs
   assert.deepEqual(week, bar('2024-12-02T05:00:00Z', [10.5, 12.5, 10, 12, 300], 'alpaca_sip'));
 });
 
-// ---------------------------------------------------------------------------
-// The full 1w request: Yahoo's weekly rows, then SIP daily rows for the settled weeks.
+test('a period holding a disputed session keeps its Yahoo bar', () => {
+  const yahoo = bar(LABOR_DAY_WEEK, [558.35, 560.81, 539.44, 540.36, 220_583_100], 'yahoo');
+  assert.deepEqual(
+    rebuildSettledPeriodCandles(
+      [yahoo],
+      SPY_LABOR_DAY_DAYS,
+      '1w',
+      yahoo.time,
+      Date.parse('2024-09-09T00:00:00Z'),
+      NOW,
+      [{ time: SPY_LABOR_DAY_DAYS[1]!.time }],
+    ),
+    [yahoo],
+  );
+});
 
-const yahooChart = (
-  interval: string,
-  rows: readonly [string, ...Ohlcv][],
-): Record<string, unknown> => ({
+// ---------------------------------------------------------------------------
+// The full 1w/1M request: Yahoo's period rows, then verified SIP daily rows for the settled ones.
+
+type Row = [time: string, ...Ohlcv];
+
+interface ProviderFixture {
+  now: string;
+  /** Yahoo `1wk`/`1mo` rows at their keys. */
+  yahooPeriods: Row[];
+  /** Yahoo `1d` rows at the session open: the SIP check's reference and the fallback. */
+  yahooDays: Row[];
+  /** SIP daily bars by New York date. */
+  sipDays: Row[];
+  /** SIP 30-minute bars, answered to the check of a disputed session. */
+  sipHalfHours?: Row[];
+  alpacaKeys?: boolean;
+  alpacaBarsStatus?: number;
+  alpacaDelayMs?: number;
+}
+
+const yahooChart = (rows: readonly Row[]): Record<string, unknown> => ({
   chart: {
     result: [
       {
-        meta: {
-          exchangeTimezoneName: 'America/New_York',
-          regularMarketTime: NOW / 1000,
-          dataGranularity: interval,
-        },
+        meta: { exchangeTimezoneName: 'America/New_York' },
         timestamp: rows.map(([time]) => Date.parse(time) / 1000),
         indicators: {
           quote: [
@@ -286,81 +313,51 @@ const yahooChart = (
   },
 });
 
-const YAHOO_SPY_WEEKS: [string, ...Ohlcv][] = [
-  ['2024-09-02T04:00:00Z', 558.35, 560.81, 539.44, 540.36, 220_583_100],
-  ['2024-09-09T04:00:00Z', 544.65, 563.03, 539.96, 562.01, 243_219_100],
-];
-const SIP_SPY_DAYS: [string, ...Ohlcv][] = [
-  ['2024-09-03', 560.47, 560.81, 549.51, 552.08, 60_600_113],
-  ['2024-09-04', 550.2, 554.43, 549.46, 550.95, 47_224_939],
-  ['2024-09-05', 550.89, 553.7995, 547.1, 549.61, 44_264_258],
-  ['2024-09-06', 549.94, 551.6, 539.44, 540.36, 68_493_805],
-  ['2024-09-09', 544.65, 547.71, 542.68, 546.41, 40_445_822],
-  ['2024-09-10', 548.36, 549.15, 543.38, 548.79, 36_394_579],
-  ['2024-09-11', 548.7, 555.36, 539.96, 554.42, 75_248_608],
-  ['2024-09-12', 555.01, 559.4, 552.74, 559.09, 51_892_735],
-  ['2024-09-13', 559.71, 563.03, 559.45, 562.01, 39_310_501],
-];
+const alpacaBars = (rows: readonly Row[], time: (row: Row) => string) =>
+  rows.map((row) => ({ t: time(row), o: row[1], h: row[2], l: row[3], c: row[4], v: row[5] }));
 
-const withMockedProviders = async (
-  options: { alpacaKeys: boolean; alpacaBarsStatus?: number },
+const withProviders = async (
+  fixture: ProviderFixture,
   run: (requests: URL[]) => Promise<void>,
 ): Promise<void> => {
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;
   const originalKey = process.env.ALPACA_API_KEY;
   const originalSecret = process.env.ALPACA_SECRET_KEY;
-  if (options.alpacaKeys) {
-    process.env.ALPACA_API_KEY = 'test-key';
-    process.env.ALPACA_SECRET_KEY = 'test-secret';
-  } else {
+  if (fixture.alpacaKeys === false) {
     delete process.env.ALPACA_API_KEY;
     delete process.env.ALPACA_SECRET_KEY;
+  } else {
+    process.env.ALPACA_API_KEY = 'test-key';
+    process.env.ALPACA_SECRET_KEY = 'test-secret';
   }
-  Date.now = () => NOW;
+  const now = Date.parse(fixture.now);
+  Date.now = () => now;
   const requests: URL[] = [];
-  globalThis.fetch = (async (input) => {
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     requests.push(url);
+    if (url.hostname.endsWith('alpaca.markets') && fixture.alpacaDelayMs !== undefined) {
+      await delay(fixture.alpacaDelayMs, undefined, { signal: init?.signal ?? undefined });
+    }
     if (url.hostname === 'api.alpaca.markets') {
-      return new Response(
-        JSON.stringify(
-          SIP_SPY_DAYS.map(([date]) => ({ date, open: '09:30', close: '16:00' })),
-        ),
-        { status: 200 },
-      );
+      const sessions = fixture.sipDays.map(([date]) => ({ date, open: '09:30', close: '16:00' }));
+      return new Response(JSON.stringify(sessions), { status: 200 });
     }
     if (url.hostname === 'data.alpaca.markets') {
-      if (options.alpacaBarsStatus !== undefined) {
-        return new Response('{"message":"unavailable"}', { status: options.alpacaBarsStatus });
+      if (fixture.alpacaBarsStatus !== undefined) {
+        return new Response('{"message":"unavailable"}', { status: fixture.alpacaBarsStatus });
       }
-      return new Response(
-        JSON.stringify({
-          bars: SIP_SPY_DAYS.map(([date, o, h, l, c, v]) => ({
-            t: `${date}T04:00:00Z`,
-            o,
-            h,
-            l,
-            c,
-            v,
-          })),
-          next_page_token: null,
-        }),
-        { status: 200 },
-      );
+      const bars =
+        url.searchParams.get('timeframe') === '1Day'
+          ? // Alpaca labels a daily bar on its New York date; any hour of that date works.
+            alpacaBars(fixture.sipDays, ([date]) => `${date}T12:00:00Z`)
+          : alpacaBars(fixture.sipHalfHours ?? [], ([time]) => time);
+      return new Response(JSON.stringify({ bars, next_page_token: null }), { status: 200 });
     }
     const interval = url.searchParams.get('interval');
-    if (interval === '1wk') {
-      return new Response(JSON.stringify(yahooChart('1wk', YAHOO_SPY_WEEKS)), { status: 200 });
-    }
-    // Yahoo's daily rows for the same sessions: the SIP reference and the fallback.
     return new Response(
-      JSON.stringify(
-        yahooChart(
-          '1d',
-          SIP_SPY_DAYS.map(([date, ...values]) => [`${date}T13:30:00Z`, ...values]),
-        ),
-      ),
+      JSON.stringify(yahooChart(interval === '1d' ? fixture.yahooDays : fixture.yahooPeriods)),
       { status: 200 },
     );
   }) as typeof fetch;
@@ -376,63 +373,256 @@ const withMockedProviders = async (
   }
 };
 
-const WEEKS_START = Date.parse('2024-09-02T04:00:00Z');
-const WEEKS_END = Date.parse('2024-09-09T04:00:00Z');
+const fromRows = (rows: readonly Row[], sourceProvider: SourcedCandle['sourceProvider']) =>
+  rows.map(([time, ...values]) => bar(time, values, sourceProvider));
+
+// SPY, weeks of 2024-09-02 and 2024-09-09: Yahoo's rows, SIP's days as production stored them,
+// and Yahoo's own daily rows for the same sessions (no SIP extreme beyond them).
+const SPY_WEEKS: Row[] = [
+  ['2024-09-02T04:00:00Z', 558.35, 560.81, 539.44, 540.36, 220_583_100],
+  ['2024-09-09T04:00:00Z', 544.65, 563.03, 539.96, 562.01, 243_219_100],
+];
+const SPY_SEPTEMBER_DAYS: Row[] = [
+  ['2024-09-03', 560.47, 560.81, 549.51, 552.08, 60_600_113],
+  ['2024-09-04', 550.2, 554.43, 549.46, 550.95, 47_224_939],
+  ['2024-09-05', 550.89, 553.7995, 547.1, 549.61, 44_264_258],
+  ['2024-09-06', 549.94, 551.6, 539.44, 540.36, 68_493_805],
+  ['2024-09-09', 544.65, 547.71, 542.68, 546.41, 40_445_822],
+  ['2024-09-10', 548.36, 549.15, 543.38, 548.79, 36_394_579],
+  ['2024-09-11', 548.7, 555.36, 539.96, 554.42, 75_248_608],
+  ['2024-09-12', 555.01, 559.4, 552.74, 559.09, 51_892_735],
+  ['2024-09-13', 559.71, 563.03, 559.45, 562.01, 39_310_501],
+  ['2024-09-16', 561.74, 563.11, 559.9, 562.84, 36_656_122],
+  ['2024-09-17', 565.1, 566.58, 560.795, 563.07, 49_320_970],
+  ['2024-09-18', 563.74, 568.69, 560.83, 561.4, 59_044_937],
+  ['2024-09-19', 571.01, 572.88, 568.08, 570.98, 75_315_470],
+  ['2024-09-20', 567.84, 569.31, 565.17, 568.25, 77_503_110],
+  ['2024-09-23', 569.34, 570.3325, 568.1, 569.67, 44_116_922],
+  ['2024-09-24', 570.48, 571.36, 567.6, 571.3, 46_805_672],
+  ['2024-09-25', 571.14, 571.89, 568.91, 570.04, 38_428_587],
+  ['2024-09-26', 574.38, 574.71, 569.9, 572.3, 48_336_004],
+  ['2024-09-27', 573.39, 574.22, 570.42, 571.47, 42_100_928],
+  ['2024-09-30', 570.42, 574.38, 568.08, 573.76, 63_655_448],
+];
+const sessionOpenRows = (days: readonly Row[], hour: string): Row[] =>
+  days.map(([date, ...values]) => [`${date}T${hour}:00Z`, ...values]);
+const SPY_FIXTURE = {
+  yahooPeriods: SPY_WEEKS,
+  yahooDays: sessionOpenRows(SPY_SEPTEMBER_DAYS.slice(0, 9), '13:30'),
+  sipDays: SPY_SEPTEMBER_DAYS.slice(0, 9),
+};
+const SPY_REBUILT_WEEKS = [
+  bar('2024-09-02T04:00:00Z', [560.47, 560.81, 539.44, 540.36, 220_583_115], 'alpaca_sip'),
+  bar('2024-09-09T04:00:00Z', [544.65, 563.03, 539.96, 562.01, 243_292_245], 'alpaca_sip'),
+];
+const SPY_START = Date.parse('2024-09-02T04:00:00Z');
+const SPY_END = Date.parse('2024-09-09T04:00:00Z');
+const hosts = (requests: readonly URL[]) =>
+  requests.map((url) => url.searchParams.get('interval') ?? url.searchParams.get('timeframe') ?? url.hostname);
 
 test('a 1w request returns settled weeks rebuilt from verified SIP daily rows', async () => {
-  await withMockedProviders({ alpacaKeys: true }, async (requests) => {
-    const result = await fetchStockCandlesWithProvider(
-      'SPY',
-      '1w',
-      WEEKS_START,
-      WEEKS_END,
-      10,
-      1_000,
-    );
+  await withProviders({ now: '2026-09-28T18:00:00Z', ...SPY_FIXTURE }, async (requests) => {
+    const result = await fetchStockCandlesWithProvider('SPY', '1w', SPY_START, SPY_END, 10, 1_000);
     assert.equal(result.degraded, false);
     assert.deepEqual(result.providers, ['yahoo']);
-    assert.deepEqual(result.candles, [
-      bar('2024-09-02T04:00:00Z', [560.47, 560.81, 539.44, 540.36, 220_583_115], 'alpaca_sip'),
-      bar('2024-09-09T04:00:00Z', [544.65, 563.03, 539.96, 562.01, 243_292_245], 'alpaca_sip'),
-    ]);
-    const bars = requests.find((url) => url.hostname === 'data.alpaca.markets');
-    assert.equal(bars?.searchParams.get('timeframe'), '1Day');
+    assert.deepEqual(result.candles, SPY_REBUILT_WEEKS);
+    // One of each: the period rows, the SIP calendar and days, and Yahoo's days as the reference.
+    assert.deepEqual(hosts(requests).sort(), ['1Day', '1d', '1wk', 'api.alpaca.markets']);
   });
+});
+
+test('weeks and months are rebuilt from the first minute after New York midnight', async () => {
+  // SIP's daily leg used to count as unsettled until 06:45 UTC after the period's last day, so
+  // for hours after New York's midnight every period fell back to Yahoo's rows. 04:30 UTC on a
+  // Monday is 00:30 New York under EDT.
+  await withProviders({ now: '2024-09-16T04:30:00Z', ...SPY_FIXTURE }, async (requests) => {
+    const result = await fetchStockCandlesWithProvider('SPY', '1w', SPY_START, SPY_END, 10, 1_000);
+    assert.equal(result.degraded, false);
+    assert.deepEqual(result.candles, SPY_REBUILT_WEEKS);
+    assert.ok(hosts(requests).includes('1Day'));
+  });
+
+  // The first of the month, 00:30 New York.
+  const month: Row = ['2024-09-01T04:00:00Z', 558.35, 574.71, 539.44, 573.76, 1_044_988_300];
+  await withProviders(
+    {
+      now: '2024-10-01T04:30:00Z',
+      yahooPeriods: [month],
+      yahooDays: sessionOpenRows(SPY_SEPTEMBER_DAYS, '13:30'),
+      sipDays: SPY_SEPTEMBER_DAYS,
+    },
+    async () => {
+      const result = await fetchStockCandlesWithProvider(
+        'SPY',
+        '1M',
+        Date.parse(month[0]),
+        Date.parse(month[0]),
+        10,
+        1_000,
+      );
+      assert.equal(result.degraded, false);
+      assert.deepEqual(result.candles, [
+        bar(month[0], [560.47, 574.71, 539.44, 573.76, 1_045_159_530], 'alpaca_sip'),
+      ]);
+    },
+  );
+
+  // Winter: LLY's week of 2023-01-16 (Martin Luther King Day) at 00:30 New York under EST.
+  const week: Row = ['2023-01-16T05:00:00Z', 361.6199951171875, 362, 341.5799865722656, 346.07000732421875, 12_787_700];
+  const days: Row[] = [
+    ['2023-01-17', 361.62, 362, 356.55, 357.74, 2_435_381],
+    ['2023-01-18', 356.32, 359, 351.58, 352.01, 2_302_261],
+    ['2023-01-19', 352.37, 355.8, 350.42, 351.08, 2_658_332],
+    ['2023-01-20', 347, 349.065, 341.58, 346.07, 5_377_204],
+  ];
+  await withProviders(
+    {
+      now: '2023-01-23T05:30:00Z',
+      yahooPeriods: [week],
+      yahooDays: sessionOpenRows(days, '14:30'),
+      sipDays: days,
+    },
+    async () => {
+      const result = await fetchStockCandlesWithProvider(
+        'LLY',
+        '1w',
+        Date.parse(week[0]),
+        Date.parse(week[0]),
+        10,
+        1_000,
+      );
+      assert.deepEqual(result.candles, [
+        bar(week[0], [361.62, 362, 341.58, 346.07, 12_773_178], 'alpaca_sip'),
+      ]);
+    },
+  );
+});
+
+test("a Yahoo daily bad print is no SIP dispute, so CVX's week is still rebuilt", async () => {
+  // SIP's low sits above Yahoo's 96.31, so the SIP check raises no claim for 2021-06-17.
+  const week: Row = ['2021-06-14T04:00:00Z', 108.18, 110.51, 96.31, 103.03, 65_497_700];
+  const days: Row[] = [
+    ['2021-06-14', 108.18, 108.96, 106.83, 107.97, 9_744_968],
+    ['2021-06-15', 108.41, 110.48, 108.39, 110.3, 11_887_599],
+    ['2021-06-16', 110.03, 110.51, 108.9, 109.67, 10_681_480],
+    ['2021-06-17', 109.24, 109.9836, 105.6225, 107.07, 16_418_262],
+    ['2021-06-18', 105.25, 106.27, 102.91, 103.03, 30_449_039],
+  ];
+  const yahooDays: Row[] = [
+    ['2021-06-14T13:30:00Z', 108.18, 108.96, 106.83, 107.97, 9_051_900],
+    ['2021-06-15T13:30:00Z', 108.41, 110.48, 108.39, 110.3, 10_540_200],
+    ['2021-06-16T13:30:00Z', 110.03, 110.51, 108.9, 109.67, 9_283_300],
+    ['2021-06-17T13:30:00Z', 109.24, 109.98, 96.31, 107.07, 14_337_800],
+    ['2021-06-18T13:30:00Z', 105.25, 106.27, 102.91, 103.03, 22_284_500],
+  ];
+  await withProviders(
+    { now: '2026-09-28T18:00:00Z', yahooPeriods: [week], yahooDays, sipDays: days },
+    async (requests) => {
+      const result = await fetchStockCandlesWithProvider(
+        'CVX',
+        '1w',
+        Date.parse(week[0]),
+        Date.parse(week[0]),
+        10,
+        1_000,
+      );
+      assert.deepEqual(result.candles, [
+        bar(week[0], [108.18, 110.51, 102.91, 103.03, 79_181_348], 'alpaca_sip'),
+      ]);
+      assert.ok(!hosts(requests).includes('30Min'));
+    },
+  );
+});
+
+test("a week holding NYSE's busted 2023-01-24 open keeps Yahoo's bar", async () => {
+  // LLY's SIP bar for 2023-01-24 opens at the busted 384.44 and its low is the busted 302.14;
+  // SIP's own first 30-minute bar carries both, so the check confirms them rather than refuting.
+  const week: Row = ['2023-01-23T05:00:00Z', 346.6099853515625, 352.17999267578125, 340.2200012207031, 342.1000061035156, 13_088_700];
+  const days: Row[] = [
+    ['2023-01-23', 346.61, 346.61, 340.22, 342.21, 3_403_129],
+    ['2023-01-24', 384.44, 384.44, 302.14, 346.39, 2_242_466],
+    ['2023-01-25', 345.55, 349.78, 345.1, 349.73, 2_503_525],
+    ['2023-01-26', 351, 352.18, 346.73, 348.01, 2_576_176],
+    ['2023-01-27', 346.11, 348.09, 341.5255, 342.1, 2_360_473],
+  ];
+  const yahooDays: Row[] = [
+    ['2023-01-23T14:30:00Z', 346.61, 346.61, 340.22, 342.21, 3_403_100],
+    ['2023-01-24T14:30:00Z', 346, 346.63, 341.36, 346.39, 2_242_500],
+    ['2023-01-25T14:30:00Z', 345.55, 349.78, 345.1, 349.73, 2_503_300],
+    ['2023-01-26T14:30:00Z', 351, 352.18, 346.73, 348.01, 2_576_200],
+    ['2023-01-27T14:30:00Z', 346.11, 348.09, 341.53, 342.1, 2_363_600],
+  ];
+  const sipHalfHours: Row[] = [
+    ['2023-01-24T14:30:00Z', 384.44, 384.44, 302.14, 344.92, 357_696],
+    ['2023-01-24T15:00:00Z', 344.71, 344.93, 341.63, 342.07, 260_137],
+    ['2023-01-24T20:30:00Z', 345.64, 346.63, 344.765, 346.34, 338_297],
+  ];
+  await withProviders(
+    { now: '2026-09-28T18:00:00Z', yahooPeriods: [week], yahooDays, sipDays: days, sipHalfHours },
+    async (requests) => {
+      const result = await fetchStockCandlesWithProvider(
+        'LLY',
+        '1w',
+        Date.parse(week[0]),
+        Date.parse(week[0]),
+        10,
+        1_000,
+      );
+      assert.equal(result.degraded, false);
+      assert.deepEqual(result.candles, fromRows([week], 'yahoo'));
+      assert.ok(hosts(requests).includes('30Min'));
+    },
+  );
+});
+
+test('a slow SIP leg costs only the rebuild, not the forming week', async () => {
+  // Wednesday of the week of 2024-09-09: that week is forming, the one before it settled. The
+  // caller's own deadline (the live tail's 8s) is still running when the rebuild gives up.
+  const forming: Row = ['2024-09-09T04:00:00Z', 544.65, 555.36, 539.96, 554.42, 152_089_009];
+  await withProviders(
+    {
+      now: '2024-09-11T18:00:00Z',
+      ...SPY_FIXTURE,
+      yahooPeriods: [SPY_WEEKS[0]!, forming],
+      alpacaDelayMs: 60_000,
+    },
+    async () => {
+      const started = performance.now();
+      const result = await fetchStockCandlesWithProvider(
+        'SPY',
+        '1w',
+        SPY_START,
+        SPY_END,
+        10,
+        8_000,
+        AbortSignal.timeout(8_000),
+      );
+      assert.ok(performance.now() - started < 6_000);
+      assert.equal(result.degraded, true);
+      assert.deepEqual(result.candles, fromRows([SPY_WEEKS[0]!, forming], 'yahoo'));
+    },
+  );
 });
 
 test('a 1w request whose SIP leg fails returns Yahoo weeks, degraded', async () => {
-  await withMockedProviders({ alpacaKeys: true, alpacaBarsStatus: 403 }, async () => {
-    const result = await fetchStockCandlesWithProvider(
-      'SPY',
-      '1w',
-      WEEKS_START,
-      WEEKS_END,
-      10,
-      1_000,
-    );
-    assert.equal(result.degraded, true);
-    assert.deepEqual(
-      result.candles,
-      YAHOO_SPY_WEEKS.map(([time, ...values]) => bar(time, values, 'yahoo')),
-    );
-  });
+  await withProviders(
+    { now: '2026-09-28T18:00:00Z', ...SPY_FIXTURE, alpacaBarsStatus: 403 },
+    async () => {
+      const result = await fetchStockCandlesWithProvider('SPY', '1w', SPY_START, SPY_END, 10, 1_000);
+      assert.equal(result.degraded, true);
+      assert.deepEqual(result.candles, fromRows(SPY_WEEKS, 'yahoo'));
+    },
+  );
 });
 
 test('without Alpaca access a 1w request makes no daily request', async () => {
-  await withMockedProviders({ alpacaKeys: false }, async (requests) => {
-    const result = await fetchStockCandlesWithProvider(
-      'SPY',
-      '1w',
-      WEEKS_START,
-      WEEKS_END,
-      10,
-      1_000,
-    );
-    assert.equal(result.degraded, false);
-    assert.equal(result.candles[0]!.open, 558.35);
-    assert.deepEqual(
-      requests.map((url) => url.searchParams.get('interval')),
-      ['1wk'],
-    );
-  });
+  await withProviders(
+    { now: '2026-09-28T18:00:00Z', ...SPY_FIXTURE, alpacaKeys: false },
+    async (requests) => {
+      const result = await fetchStockCandlesWithProvider('SPY', '1w', SPY_START, SPY_END, 10, 1_000);
+      assert.equal(result.degraded, false);
+      assert.deepEqual(result.candles, fromRows(SPY_WEEKS, 'yahoo'));
+      assert.deepEqual(hosts(requests), ['1wk']);
+    },
+  );
 });
