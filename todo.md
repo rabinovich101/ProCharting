@@ -14491,3 +14491,105 @@ contracts.
       (24h) 659.09 M USD, Open interest 1.22 B USD, Contract type Perpetual, Contract size 100 USD,
       Settlement asset BTC, Funding rate −0.0000%, Next funding Sep 28, 08:00, Minimum tick
       0.10 USD, Expiry —. Spec, config, screenshot and `.next-e2e` deleted afterwards.
+
+# PostgreSQL WAL storage runbook — 2026-09-28
+
+On September 21 a Codex session moved production WAL from the rotational `/dev/sdb1` disk to an
+8 GiB NVMe logical volume, the same day as PR #483 (the migration ran 16:04:18 to 16:06:23 UTC;
+#483 merged at 16:09:27 UTC). Its documentation was never committed, so ARCHITECTURE.md still put WAL
+on `/dev/sdb1` with 26 GiB free in `vg_fast`. This lands that documentation from a snapshot of
+the session's uncommitted files (`.git/cleanup-backup-2026-09-28/codex-scanner-recovery.*`). That
+snapshot is a local backup on the machine that ran the branch cleanup; it is not pushed and will
+be removed. The snapshot-calculation worker pool from the same session is a separate change and
+is not here.
+
+- [x] `docs/runbooks/postgres-wal-storage.md` from the snapshot, with the fixes below.
+- [x] ARCHITECTURE.md "VM 102 storage topology": WAL volume, UUID, mounts, 18 GiB left in `vg_fast`.
+- [x] ARCHITECTURE.md "Stock price and support scanner recovery (2026-09-21)": one sentence on
+      the move, linking the runbook.
+- [x] verify-procharting `features/data-quality.md`: "WAL storage recovery" section before
+      "Shared database write pressure".
+- [x] Check the runbook's repo-checkable claims against origin/main.
+- [x] Review fixes: `/var/tmp` retention, rollback step 3 order, container identity, #483 order,
+      snapshot citation.
+- [ ] Host-only claims need a read-only check on the VM: the current fstab and drop-in contents,
+      the retained directory, the retention values, and whether the `/var/tmp` evidence exists.
+
+## Review
+
+**Changes to the snapshot runbook.**
+- The filesystem UUID, PostgreSQL system identifier and script SHA256 are now in the runbook.
+  Before, verification pointed only at files under `/var/tmp/procharting-wal-migration/`.
+  Upstream systemd ages `/var/tmp` after 30 days, but Ubuntu 24.04's packaged
+  `tmpfiles.d/tmp.conf` comments that rule out, so the files stay unless a local rule or a manual
+  cleanup removes them.
+- The snapshot runbook named the reviewed script
+  `/var/tmp/procharting-wal-migration/reviewed-migrate-postgres-wal.sh`; the same session's
+  `todo-live-price-diagnosis.md` notes name `/var/tmp/procharting-reviewed-wal-migrate.sh`. Both
+  are listed, and the runbook says to identify the script by hash.
+- Rollback step 1 now gives `docker stop --timeout -1 supabase-db` and warns against
+  `supabase.sh stop`/`restart`: the pinned upstream `run.sh` runs `docker compose down` or
+  `up --force-recreate`, and the `db` service has no `stop_grace_period`, so Compose force-kills
+  PostgreSQL after 10 s. Step 5 gives `docker start supabase-db`.
+
+**Checked against origin/main (`bfe64123`).**
+- Container name `supabase-db` and mount `./volumes/db/data:/var/lib/postgresql/data`: upstream
+  `docker/docker-compose.yml` at the pinned ref `172a14fe` (`SUPPORTED_SUPABASE_DOCKER_REF` in
+  `infra/supabase/scripts/supabase.sh`), fetched from GitHub.
+- Runtime dir `/home/ooo/procharts-supabase/runtime`: the default in `scripts/deploy-vm.sh` and
+  `infra/supabase/README.md`. With the mount above, the host data path and the container WAL
+  path in the runbook table are right.
+- `max_wal_size=2GB`: `infra/supabase/scripts/market-data-wal.sql`, which leaves `fsync` and
+  `full_page_writes` alone.
+- "No application `.env` or Compose file changed": no tracked file mentions `pg_wal` except a
+  test's `pg_wal_lsn_diff`. Nothing in the repo reproduces the WAL mounts or the Docker drop-in,
+  so the runbook is the only record of that host configuration.
+- `scripts/deploy-vm.sh` and `.github/workflows/` never stop, restart or recreate `supabase-db`.
+  They run Compose for the app, scanner, market-data and data-quality stacks, and
+  `supabase.sh migrate`, which uses `docker compose exec -T db psql`.
+- 18 GiB free = the 26 GiB ARCHITECTURE.md recorded minus the 8 GiB volume. 1 min 57 s =
+  16:04:26 to 16:06:23 UTC in the session's timeline.
+- Relative links from ARCHITECTURE.md and `features/data-quality.md` resolve (`test -f`).
+- The production host runs Ubuntu 24.04.4 (`docs/benchmarks/2026-09-12/server-discovery.jsonl`).
+
+**Checked against the reviewed script, not the host.** The Codex worktree's
+`.cache/migrate-postgres-wal.sh` (read, not modified) has the runbook's SHA256 `ff97793c…`. It
+confirms the drop-in name `20-procharting-postgres-wal.conf` and its `RequiresMountsFor` line,
+ext4 (`mkfs.ext4`), the fstab comment plus UUID and bind lines now quoted in the runbook, the
+`pg_wal.hdd-before-nvme-<UTC>` naming, the `/var/tmp/procharting-wal-migration` state directory
+with `wal.uuid` and `identity` (`container_id`, `image_id`, `system_identifier`), and
+`docker stop --timeout=-1` followed by `docker start`.
+
+**Not checkable without the VM.** The current fstab and drop-in contents, the retained
+`pg_wal.hdd-before-nvme-20260921T160418Z` directory, the replication and retention values at
+migration time, and whether the `/var/tmp` evidence still exists. No SSH or production access
+was used.
+
+**Left alone.** `docs/reviews/2026-09-06-chart-infrastructure.md` still says 26 GiB unallocated;
+it is a dated review. The "Operate" section of `infra/supabase/README.md` describes the WAL
+settings without the NVMe move; a pointer there is a possible follow-up. The session's additions
+to `todo-live-price-diagnosis.md`, `todo-chart-delay-review.md` and `todo-scanner-support-price.md`
+and its rewrite of old `todo.md` checkboxes were not ported. The `todo-live-price-diagnosis.md`
+hunk also rewrites an old checkbox in that file and ends with a four-CPU claim that
+ARCHITECTURE.md contradicts (three CPUs) and that belongs to the worker-pool change. The
+`todo-chart-delay-review.md` hunk mixes the WAL script review with unrelated sections. The
+migration timeline is in the repo only as the values the runbook carries and the UTC times
+above.
+
+**Review fixes.**
+- The first commit said systemd-tmpfiles can remove the `/var/tmp` evidence. That is upstream
+  systemd's rule; Ubuntu 24.04's packaged `tmp.conf` comments it out. The host's own tmpfiles
+  config was not read. Runbook and this entry corrected.
+- Rollback step 3 unmounted the `pg_wal` bind while the Docker drop-in still listed it in
+  `RequiresMountsFor`, without saying how. `RequiresMountsFor` adds `Requires=`, so
+  `systemctl stop` on that mount unit would stop `docker.service` and every container. The step
+  now removes the fstab lines and the drop-in, runs `daemon-reload`, checks `RequiresMountsFor`
+  and `findmnt --verify`, then runs a plain `umount`, and forbids `systemctl stop` on the unit.
+- Verification and rollback no longer require "the same container". The recorded `container_id`
+  changes whenever `supabase.sh restart` or an image change recreates `supabase-db`; the system
+  identifier and the `stat -c %d` device numbers decide the check.
+- The move finished about 3 minutes before #483 merged, not after it.
+- The snapshot path is marked as a local, unpushed backup.
+
+**Tests.** Docs only. No app behaviour changed, so no Playwright or verify-procharting run
+applies. `git diff --check` is clean.
