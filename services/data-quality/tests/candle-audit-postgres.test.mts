@@ -795,6 +795,101 @@ test(
         assert.equal(row.high, 688);
         assert.equal(row.volume, 99_000_000);
       });
+
+      await context.test(
+        "a week rebuilt at the session open yields to Yahoo's anchor-keyed row",
+        async () => {
+          await reset();
+          // With no anchor in Yahoo's response, the daily rebuild keys the forming week
+          // at its first session open (09:30 New York). Yahoo's own row, keyed at the
+          // exchange's Monday midnight, is keyed earlier and must replace it.
+          const sessionOpen = formingWeek + 9.5 * 3_600_000;
+          await upsertCandlesDetailed(db, 'stocks', 'VST', '1w', [
+            weeklyBar(138.08, 138.33, 136.99, 137.09, 270_557, sessionOpen),
+          ]);
+          const result = await upsertCandlesDetailed(db, 'stocks', 'VST', '1w', [
+            weeklyBar(138.08, 138.33, 135.77, 137.05, 602_549),
+          ]);
+          assert.equal(result.rejected, 0);
+          assert.deepEqual(
+            (
+              await db.query(`select time from public.market_candles where interval = '1w'`)
+            ).rows.map((row) => row.time),
+            [formingWeek],
+          );
+        },
+      );
+
+      await context.test(
+        "a zero-volume Yahoo restatement of a US stock's intraday row keeps its volume",
+        async () => {
+          await reset();
+          // VST 2026-09-28: Yahoo re-served the NYSE minute fifteen minutes back with its
+          // prices intact and volume 0, then restored it; SIP settles it a minute later.
+          const minuteKey = Date.UTC(2026, 8, 28, 13, 31);
+          const minuteBar = (volume: number, close: number, sourceProvider = 'yahoo') =>
+            ({
+              time: minuteKey,
+              open: 137.51,
+              high: 137.655,
+              low: 137.27,
+              close,
+              volume,
+              sourceProvider,
+            }) as SourcedCandle;
+          const minuteRow = async (interval = '1m', symbol = 'VST') =>
+            (
+              await db.query(
+                `select close, volume, source_provider from public.market_candles
+                  where symbol = $1 and interval = $2`,
+                [symbol, interval],
+              )
+            ).rows[0];
+
+          await upsertCandlesDetailed(db, 'stocks', 'VST', '1m', [minuteBar(9_299, 137.27)]);
+          assert.deepEqual(
+            await upsertCandlesDetailed(db, 'stocks', 'VST', '1m', [minuteBar(0, 137.27)]),
+            { changed: 0, rejected: 0 },
+            'an identical-price zero-volume restatement is not a write',
+          );
+          await upsertCandlesDetailed(db, 'stocks', 'VST', '1m', [minuteBar(0, 137.28)]);
+          assert.deepEqual(await minuteRow(), {
+            close: 137.28,
+            volume: 9_299,
+            source_provider: 'yahoo',
+          });
+          // The settled consolidated bar still replaces the whole row, volume included.
+          await upsertCandlesDetailed(db, 'stocks', 'VST', '1m', [
+            minuteBar(9_455, 137.27, 'alpaca_sip'),
+          ]);
+          assert.deepEqual(await minuteRow(), {
+            close: 137.27,
+            volume: 9_455,
+            source_provider: 'alpaca_sip',
+          });
+
+          // The 5m bucket containing that minute dipped the same way.
+          await upsertCandlesDetailed(db, 'stocks', 'VST', '5m', [
+            { ...minuteBar(310_882, 137.4), time: Date.UTC(2026, 8, 28, 13, 30) },
+          ]);
+          await upsertCandlesDetailed(db, 'stocks', 'VST', '5m', [
+            { ...minuteBar(72_921, 137.4), time: Date.UTC(2026, 8, 28, 13, 30) },
+          ]);
+          assert.equal((await minuteRow('5m')).volume, 310_882);
+
+          // Daily bars and other venues keep taking the provider's latest volume.
+          await upsertCandlesDetailed(db, 'stocks', 'VST', '1d', [
+            { ...minuteBar(41_845, 137.3), time: Date.UTC(2026, 8, 28, 13, 30) },
+          ]);
+          await upsertCandlesDetailed(db, 'stocks', 'VST', '1d', [
+            { ...minuteBar(9_299, 137.27), time: Date.UTC(2026, 8, 28, 13, 30) },
+          ]);
+          assert.equal((await minuteRow('1d')).volume, 9_299);
+          await upsertCandlesDetailed(db, 'indices', '^GSPC', '1m', [minuteBar(500, 137.27)]);
+          await upsertCandlesDetailed(db, 'indices', '^GSPC', '1m', [minuteBar(0, 137.28)]);
+          assert.equal((await minuteRow('1m', '^GSPC')).volume, 0);
+        },
+      );
     } finally {
       await roundedOutputDb.end();
       if (ownsFixture) {

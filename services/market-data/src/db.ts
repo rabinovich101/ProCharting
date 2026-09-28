@@ -366,7 +366,16 @@ const upsertCandlesWithExecutor = async (
                    else excluded.high end`;
   const mergedLow = `case when ${forming} then least(existing.low, excluded.low)
                   else excluded.low end`;
-  const mergedVolume = `case when ${forming} then greatest(existing.volume, excluded.volume)
+  // Yahoo restates a US stock's intraday row with its prices intact and its volume
+  // zeroed: for NYSE and NYSE Arca listings, the minute fifteen minutes back, all session,
+  // and every Yahoo bucket containing it (observed 2026-09-28: VST 09:30 V228662 -> V0,
+  // 5m 09:30 V310882 -> V72921). Its own later rows restore the volume, and SIP (a higher
+  // rank) still replaces the whole row once it settles, so only the same-source
+  // restatement keeps the larger volume.
+  const intradayStockRestatement = `$1 = 'stocks' and $3 not in ('1d','1w','1M')
+       and excluded.source_provider = 'yahoo' and existing.source_provider = 'yahoo'`;
+  const mergedVolume = `case when (${forming}) or (${intradayStockRestatement})
+                       then greatest(existing.volume, excluded.volume)
                      else excluded.volume end`;
   const upsertSql = `insert into public.market_candles as existing
        (venue, symbol, interval, time, open, high, low, close, volume, source_provider)

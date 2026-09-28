@@ -271,6 +271,22 @@ inside the visible viewport; a price label on an empty plot is not sufficient.
 The feed remains unconfirmed until the full repair completes. Inspect CDP Runtime
 and Network evidence and remove generated screenshots/traces after inspection.
 
+## Forming weekly and monthly bars at the opening bell
+
+On 1W and 1M the newest bar belongs to the current period from the first poll of the
+session, for NYSE/NYSE Arca names (VST, SPY, IWM) as well as NASDAQ ones. Before
+2026-09-28 those NYSE/Arca charts showed the previous period's close for the first 15
+minutes after the bell because Yahoo's period row was an empty placeholder until 09:45
+New York. The rebuild from daily bars is covered by
+`services/market-data/tests/stocks-upstream.test.mts` (healthy Monday, empty anchor,
+absent anchor, a later session, a month, closed session, no prints, 429, abort), and the
+earlier-anchor replacement by the Postgres case in
+`services/data-quality/tests/candle-audit-postgres.test.mts`. The live check needs a
+session's first 15 minutes: tap `/api/stocks/stream?series=VST|1w&series=SPY|1w&series=NVDA|1w`
+from 09:30 New York and require every series' first `bars` event to end on the current
+week's anchor (for example `2026-09-28T04:00:00Z`). A `bars` event carries only changed
+rows (`lib/stock-stream.ts`), so read the tail after applying each batch by time.
+
 ## Weekly and monthly bars east of UTC
 
 London forex under BST and European/Asian indices draw one 1W/1M bar per period, keyed at

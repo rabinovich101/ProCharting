@@ -15120,3 +15120,21 @@ narrowly, and leave production data alone.
   - Running it is a production write for the user to approve.
 - Until that reset runs, a drop of about 60 in the warning is not a trustworthy signal. Weekly and
   monthly results will also start to show the BRK.B/BRK-B pair, as daily already does.
+
+# 2026-09-28 — Opening bell: NYSE/Arca forming 1W/1M bar and zero-volume intraday restatements
+
+Observed live 09:31–10:18 ET on production (stream tap of every timeframe, HTTP, Brave, TradingView/Yahoo reference).
+VST, SPY and IWM had no forming 2026-09-28 week until 09:45:18 ET while the quote was live. For NYSE/Arca names,
+Yahoo zeroes the volume of the minute at now-15m all session, and the lake stores that over the real volume.
+
+## Checklist
+
+- [ ] Rebuild a forming 1w/1M bar from Yahoo's daily bars when the period response has no row for the running session (`services/market-data/src/upstream/stocks.ts`)
+- [ ] Skip that rebuild when the quote metadata shows no volume today, and outside the regular session
+- [ ] Keep the larger volume when Yahoo restates its own US-stock intraday row (`services/market-data/src/db.ts`)
+- [ ] Unit tests with fixtures built from the 2026-09-28 Yahoo payload shapes (healthy Monday, null anchor, absent anchor, Tuesday, closed session, 429)
+- [ ] Postgres-backed test on a throwaway PostgreSQL cluster: V0 restatement keeps volume; SIP still replaces the tuple
+- [ ] Full market-data and data-quality test suites
+- [ ] Adversarial review of the diff
+- [ ] ARCHITECTURE.md and verify-procharting feature map
+- [ ] Commit, push, PR, merge, clean up
