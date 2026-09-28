@@ -518,18 +518,25 @@ test('a live deadline during the SIP intraday check keeps Yahoo, forming bar inc
 });
 
 test('an empty SIP intraday answer keeps the row unverified and is asked again later', async () => {
-  await withProviders(spy(695.47, { rangeResponse: 'empty' }), async (requests) => {
-    const empty = await fetchStockCandlesWithProvider('SPY', '1d', SPY_OPEN, SPY_OPEN, 10, 1_000);
-    assert.equal(empty.candles[0]!.low, 69.005);
-    assert.equal(empty.disputes?.[0]?.verdict, 'unverifiable');
-    assert.equal(empty.degraded, false);
-    assert.equal(rangeRequests(requests), 1);
-  });
-  await withProviders(spy(695.47), async (requests) => {
-    const later = await fetchStockCandlesWithProvider('SPY', '1d', SPY_OPEN, SPY_OPEN, 10, 1_000);
-    assert.equal(later.candles[0]!.low, 689.425);
-    assert.equal(rangeRequests(requests), 1);
-  });
+  const asked = Date.parse('2026-09-28T15:00:00Z');
+  await withClock(asked, () =>
+    withProviders(spy(695.47, { rangeResponse: 'empty' }), async (requests) => {
+      const empty = await fetchStockCandlesWithProvider('SPY', '1d', SPY_OPEN, SPY_OPEN, 10, 1_000);
+      assert.equal(empty.candles[0]!.low, 69.005);
+      assert.equal(empty.disputes?.[0]?.verdict, 'unverifiable');
+      assert.equal(empty.degraded, false);
+      // Not on every poll: the empty answer holds for ten minutes.
+      await fetchStockCandlesWithProvider('SPY', '1d', SPY_OPEN, SPY_OPEN, 10, 1_000);
+      assert.equal(rangeRequests(requests), 1);
+    }),
+  );
+  await withClock(asked + 10 * 60 * 1000 + 1, () =>
+    withProviders(spy(695.47), async (requests) => {
+      const later = await fetchStockCandlesWithProvider('SPY', '1d', SPY_OPEN, SPY_OPEN, 10, 1_000);
+      assert.equal(later.candles[0]!.low, 689.425);
+      assert.equal(rangeRequests(requests), 1);
+    }),
+  );
 });
 
 test('a failed Yahoo reference serves the settled SIP rows unchecked, asking Yahoo once', async () => {

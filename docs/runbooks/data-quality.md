@@ -363,14 +363,18 @@ That trades provider budget back for detection latency. Raising
 **A candle that "does not exist on TradingView"** (a daily wick far outside the session, as SPY
 2026-02-02 had at 69.005) is usually a print Alpaca's SIP daily bar kept. The audit refuses it when
 Yahoo and SIP's own 30-minute bars both miss it, but only when it reaches that window. To repair
-named symbols now, from the market-data runtime:
+named symbols now, inside the market-data container (the image holds only the compiled `dist/`,
+and its environment already carries `DATABASE_URL` and the Alpaca keys):
 
 ```bash
-npm run repair-adjustments -- --symbols=SPY,IVW --intervals=1d
-npm run repair-adjustments -- --symbols=SPY,IVW --intervals=1d --apply --audit-file=/tmp/sip-daily-repair.jsonl
+node dist/services/market-data/src/repair-candle-adjustments.js --symbols=SPY,IVW --intervals=1d
+node dist/services/market-data/src/repair-candle-adjustments.js --symbols=SPY,IVW --intervals=1d --apply --audit-file=/tmp/sip-daily-repair.jsonl
 ```
 
-The first is a dry run printing the planned replacements. A `period_extreme_mismatch` that survives
+The first is a dry run printing the planned replacements. It compares every stored SIP daily row
+of those symbols, so read it before `--apply`: a refused print is a low-only or high-only change;
+anything else is an Alpaca restatement to understand first. From a source checkout the same
+command is `npm run repair-adjustments -- ...`. A `period_extreme_mismatch` that survives
 it is one the guard could not prove: look for `provider_disagreement` in the logs. `confirmed`
 means SIP's intraday bars carry the print as well (NYSE 2023-01-24 busted opening trades, SNDL
 2021-02-11), and no automatic rule prefers Yahoo there.

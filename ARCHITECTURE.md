@@ -721,7 +721,8 @@ tail. Period keys are read one hour later, which puts both a New York midnight k
 in winter) and a thin symbol's last-trade key inside their own period. A pass holds a one-hour
 lease and books the daily cadence only when it completes. It reports and does not repair. Stored bad rows are
 repaired by the audit as its windows reach them, or at once with
-`npm run repair-adjustments -- --symbols=... --intervals=1d`.
+`repair-adjustments --symbols=... --intervals=1d` (in the runtime image,
+`node dist/services/market-data/src/repair-candle-adjustments.js`).
 
 ## Scheduled candle maintenance — September 16, 2026
 

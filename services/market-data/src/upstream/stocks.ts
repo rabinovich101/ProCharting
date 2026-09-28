@@ -970,6 +970,12 @@ const SIP_SESSION_RANGE_CONCURRENCY = 4;
 /** Settled sessions do not change, so a verdict is fetched once per process and price basis. */
 const SIP_SESSION_RANGE_CACHE_LIMIT = 4_096;
 
+/**
+ * An empty answer may be a provider gap, so it is asked again, but not on every ten-second poll of
+ * a charted thin symbol whose session only printed in the auctions.
+ */
+const SIP_SESSION_EMPTY_RETRY_MS = 10 * 60 * 1000;
+
 export type SipDailyExtremeVerdict = 'refuted' | 'confirmed' | 'unverifiable' | 'withheld';
 
 /**
@@ -1068,6 +1074,7 @@ export const resolveSipDailyExtremeClaims = <T extends Candle>(
 };
 
 const sipSessionRangeCache = new Map<string, SessionPriceRange>();
+const sipSessionEmptyUntil = new Map<string, number>();
 
 /** SIP's regular-session high and low from its 30-minute bars; null when the session has none. */
 const fetchSipSessionRange = async (
@@ -1102,7 +1109,7 @@ const fetchSipSessionRange = async (
  * Refuses settled SIP daily extremes that neither Yahoo nor SIP's own regular-session bars reach.
  * Only sessions Yahoo disputes cost an extra request. A session whose intraday request fails is
  * withheld: the caller serves Yahoo's row for it and the result is degraded so an auditor
- * retries. An empty answer is not cached, since a later request may hold the bars.
+ * retries. An empty answer is remembered for `SIP_SESSION_EMPTY_RETRY_MS` only.
  */
 export const verifySipDailyCandles = async <T extends Candle>(
   symbol: string,
@@ -1144,6 +1151,10 @@ export const verifySipDailyCandles = async <T extends Candle>(
           sessionRanges.set(time, cached);
           return;
         }
+        if ((sipSessionEmptyUntil.get(cacheKey) ?? 0) > Date.now()) {
+          sessionRanges.set(time, null);
+          return;
+        }
         try {
           const range = await fetchSipSessionRange(
             symbol,
@@ -1154,11 +1165,10 @@ export const verifySipDailyCandles = async <T extends Candle>(
             signal,
           );
           sessionRanges.set(time, range);
-          if (!range) return;
-          if (sipSessionRangeCache.size >= SIP_SESSION_RANGE_CACHE_LIMIT) {
-            sipSessionRangeCache.delete(sipSessionRangeCache.keys().next().value!);
-          }
-          sipSessionRangeCache.set(cacheKey, range);
+          const cache: Map<string, unknown> = range ? sipSessionRangeCache : sipSessionEmptyUntil;
+          if (cache.size >= SIP_SESSION_RANGE_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+          if (range) sipSessionRangeCache.set(cacheKey, range);
+          else sipSessionEmptyUntil.set(cacheKey, Date.now() + SIP_SESSION_EMPTY_RETRY_MS);
         } catch (error) {
           signal?.throwIfAborted();
           degraded = true;
