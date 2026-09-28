@@ -246,6 +246,10 @@ const hasSameCandleValues = (left: Candle, right: Candle): boolean =>
  * the larger volume the same way, because Yahoo re-serves the NYSE/Arca minute fifteen
  * minutes back with volume 0 all session. Its prices must still match exactly, and a
  * stored SIP row is compared exactly: the upsert's rank keeps it whole.
+ *
+ * A stored SIP daily row whose extremes are narrower than the provider's, with the same open,
+ * close and volume, is one the extreme check clamped, fetched now without that check. The upsert
+ * keeps it (`unclampedSipDaily` in market-data's db.ts), so it holds the provider's bar too.
  */
 const holdsMergedCandle =
   (interval: Interval, now: number, venue: Venue) =>
@@ -269,7 +273,15 @@ const holdsMergedCandle =
       stored.high === provider.high &&
       stored.low === provider.low &&
       stored.close === provider.close &&
-      stored.volume >= provider.volume);
+      stored.volume >= provider.volume) ||
+    (interval === '1d' &&
+      provider.sourceProvider === 'alpaca_sip' &&
+      stored.sourceProvider === 'alpaca_sip' &&
+      stored.open === provider.open &&
+      stored.close === provider.close &&
+      stored.volume === provider.volume &&
+      stored.low >= provider.low &&
+      stored.high <= provider.high);
 
 const compareCandles = <T extends Candle>(
   expected: readonly T[],
@@ -405,6 +417,21 @@ export const auditCandleSeries = async (
     providerDegraded: batch.degraded,
     invalid: inRange.length - valid.length,
   });
+  // SIP daily extremes Yahoo does not reach. Refuted ones arrive already clamped and are
+  // repaired by the comparison below like any revision; the rest are kept as SIP sent them
+  // and only reported, because no second independent source settles them.
+  const disputes = (batch.disputes ?? []).filter(
+    (dispute) => dispute.time >= window.start && dispute.time <= window.end,
+  );
+  if (disputes.length > 0) {
+    details.sipDailyDisputes = {
+      refuted: disputes.filter((dispute) => dispute.verdict === 'refuted').length,
+      confirmed: disputes.filter((dispute) => dispute.verdict === 'confirmed').length,
+      unverifiable: disputes.filter((dispute) => dispute.verdict === 'unverifiable').length,
+      withheld: disputes.filter((dispute) => dispute.verdict === 'withheld').length,
+      samples: disputes.slice(0, AUDIT_SAMPLE_LIMIT),
+    };
+  }
   const incompleteCoverage =
     !Number.isFinite(batch.coverageStart) ||
     !Number.isFinite(batch.coverageEnd) ||

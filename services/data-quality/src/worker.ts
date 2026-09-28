@@ -17,6 +17,7 @@ import {
   prioritizeActiveSeries,
 } from './db.ts';
 import { syncGitHubIssues } from './github-issues.ts';
+import { auditLakeConsistency } from './lake-consistency.ts';
 import { errorCategory, errorCode, logQualityEvent } from './logger.ts';
 import { sendQualityNotifications } from './notifications.ts';
 import { auditStockQuotes } from './quote-audit.ts';
@@ -48,6 +49,9 @@ export const auditDelayMs = (
     return result.nextCursor === null ? config.historyRecheckMs : config.pollMs;
   return config.recheckMs;
 };
+
+/** How long one lake consistency pass may hold its lease before another worker may retry it. */
+const CONSISTENCY_TURN_MS = 3_600_000;
 
 /** Spend at least 80% of productive discovery time between database batches. */
 export const discoveryPauseMs = (databaseElapsedMs: number): number =>
@@ -119,6 +123,18 @@ export class QualityWorker {
     });
     this.startMaintenance('session-census', this.config.sessionCensusMs, () =>
       this.censusSessions(),
+    );
+    this.tasks.push(
+      this.supervise('maintenance:lake-consistency', async () => {
+        // Held for one turn up front, like the scanner's full sweep: a pass killed mid-flight
+        // (it takes minutes) must not book the whole cadence and skip the rest of the universe.
+        if (!(await claimMaintenance(this.db, 'lake-consistency', CONSISTENCY_TURN_MS))) {
+          return false;
+        }
+        await this.auditConsistency();
+        await recordMaintenance(this.db, 'lake-consistency', this.config.consistencyAuditMs);
+        return true;
+      }),
     );
     this.startMaintenance('retention', 3_600_000, () =>
       pruneQualityEvents(this.db, this.config.retentionDays),
@@ -261,7 +277,29 @@ export class QualityWorker {
         status: outcome.status,
         ...details,
       });
+    // Kept as SIP sent them (its intraday bars carry the extreme too), so nothing repairs them.
+    const disputes = outcome.details.sipDailyDisputes as
+      | { confirmed: number; unverifiable: number }
+      | undefined;
+    if (disputes && disputes.confirmed + disputes.unverifiable > 0)
+      logQualityEvent('warn', 'provider_disagreement', {
+        series: auditJobKey(job),
+        ...disputes,
+      });
     await this.auditSeriesQuote(job);
+  }
+
+  /** Every stock series against itself across intervals; see `lake-consistency.ts`. */
+  private async auditConsistency(): Promise<void> {
+    const summary = await auditLakeConsistency(this.db, {
+      batchSize: 100,
+      signal: this.controller.signal,
+      pause: (databaseElapsedMs) =>
+        delay(discoveryPauseMs(databaseElapsedMs), undefined, { signal: this.controller.signal }),
+      save: (issue) => saveQualityIssue(this.db, 'candles', issue),
+      resolve: (keys) => resolveQualityIssues(this.db, keys),
+    });
+    logQualityEvent(summary.issues > 0 ? 'warn' : 'info', 'lake_consistency', { ...summary });
   }
 
   private async auditQuotes(symbols: string[]): Promise<boolean> {

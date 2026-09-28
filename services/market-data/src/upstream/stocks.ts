@@ -546,6 +546,8 @@ export interface StockCandleFetchResult {
   coverageEnd: number;
   /** True when usable fallback data survived an attempted provider-leg failure. */
   degraded: boolean;
+  /** Settled SIP daily extremes Yahoo does not reach; see `verifySipDailyCandles`. */
+  disputes?: SipDailyExtremeDispute[];
 }
 
 export const getStockProviderMode = (
@@ -937,6 +939,257 @@ const fetchAlpacaCandles = async (
     degraded: false,
     settlementEnds,
   };
+};
+
+// ---------------------------------------------------------------------------
+// SIP daily extreme verification
+//
+// Alpaca's SIP `1Day` bar can carry a print its own intraday bars exclude: SPY 2026-02-02 reports
+// a 69.005 low while its 30-minute bars bottom at 689.425 and Yahoo shows 689.42. The upsert ranks
+// `alpaca_sip` above Yahoo, so such a row would replace Yahoo's correct one and stay. Neither
+// reference is enough alone: in a 200-symbol sample, 69 SIP daily extremes sat outside the
+// 30-minute bars and every one of them was a real print Yahoo also reports (NFLX 2025-01-21 high
+// 91.64), and Yahoo's thin-name rows are often a single print. An extreme is refused only when
+// both fail to reach it.
+//
+// The check is best effort: when a reference cannot be read, SIP's rows pass as they came and the
+// result is degraded. A row an earlier check clamped cannot be widened back by such a pass,
+// because the upsert keeps a same-source daily SIP row whose open, close and volume are unchanged
+// and whose extremes are narrower (`upsertCandlesWithExecutor` in db.ts).
+
+/**
+ * How far a settled SIP daily high or low may sit beyond both references before it is refused.
+ * The bad prints the 2026-09-28 census found were 20-99% out; Yahoo reaches SIP's extremes within
+ * 1% on 99.95% of sampled sessions once the two closes put them on one price basis.
+ */
+const SIP_DAILY_EXTREME_TOLERANCE = 0.01;
+
+/** Distinct sessions whose 30-minute bars are fetched at once while verifying one response. */
+const SIP_SESSION_RANGE_CONCURRENCY = 4;
+
+/** Settled sessions do not change, so a verdict is fetched once per process and price basis. */
+const SIP_SESSION_RANGE_CACHE_LIMIT = 4_096;
+
+/**
+ * An empty answer may be a provider gap, so it is asked again, but not on every ten-second poll of
+ * a charted thin symbol whose session only printed in the auctions.
+ */
+const SIP_SESSION_EMPTY_RETRY_MS = 10 * 60 * 1000;
+
+export type SipDailyExtremeVerdict = 'refuted' | 'confirmed' | 'unverifiable' | 'withheld';
+
+/**
+ * A settled SIP daily extreme Yahoo does not reach. A `refuted` extreme was replaced by SIP's own
+ * regular-session reach. `confirmed` (SIP's intraday bars carry it too) and `unverifiable` (the
+ * session has no regular-session bars) extremes were kept as SIP sent them. A `withheld` session's
+ * intraday request failed, so Yahoo's whole row stands for it in this result.
+ */
+export interface SipDailyExtremeDispute {
+  time: number;
+  side: 'low' | 'high';
+  sip: number;
+  /** Yahoo's extreme on the SIP row's price basis: scaled by the ratio of the two closes. */
+  yahoo: number;
+  /** SIP's regular-session reach on this side, including the bar's open and close. */
+  intraday: number | null;
+  verdict: SipDailyExtremeVerdict;
+}
+
+export type SipDailyExtremeClaim = Omit<SipDailyExtremeDispute, 'intraday' | 'verdict'>;
+
+export interface SessionPriceRange {
+  low: number;
+  high: number;
+}
+
+/** Extremes of settled SIP daily bars that Yahoo's bar for the same session does not reach. */
+export const findSipDailyExtremeClaims = (
+  sipCandles: readonly Candle[],
+  yahooCandles: readonly Candle[],
+): SipDailyExtremeClaim[] => {
+  const yahooByTime = new Map(yahooCandles.map((candle) => [candle.time, candle]));
+  return sipCandles.flatMap((candle) => {
+    const yahoo = yahooByTime.get(candle.time);
+    if (!yahoo || !(yahoo.close > 0) || !(candle.close > 0)) return [];
+    // Yahoo quotes are split-adjusted only and SIP also removes spin-offs, so a whole
+    // pre-spin-off history differs by one factor. The closes carry that factor.
+    const basis = candle.close / yahoo.close;
+    const claims: SipDailyExtremeClaim[] = [];
+    const yahooLow = yahoo.low * basis;
+    if (candle.low < yahooLow * (1 - SIP_DAILY_EXTREME_TOLERANCE)) {
+      claims.push({ time: candle.time, side: 'low', sip: candle.low, yahoo: yahooLow });
+    }
+    const yahooHigh = yahoo.high * basis;
+    if (candle.high > yahooHigh * (1 + SIP_DAILY_EXTREME_TOLERANCE)) {
+      claims.push({ time: candle.time, side: 'high', sip: candle.high, yahoo: yahooHigh });
+    }
+    return claims;
+  });
+};
+
+/**
+ * Settles each claim against SIP's own regular-session range. The reach includes the bar's open
+ * and close because the opening and closing crosses print outside the 30-minute bars (CTNT
+ * 2024-05-20 closed at its high). A refused extreme is clamped to that reach, which keeps the row
+ * a single-provider SIP observation and a valid OHLC envelope. A claimed session missing from
+ * `sessionRanges` was not checked and is listed in `withheld`; `null` means it has no bars.
+ */
+export const resolveSipDailyExtremeClaims = <T extends Candle>(
+  candles: readonly T[],
+  claims: readonly SipDailyExtremeClaim[],
+  sessionRanges: ReadonlyMap<number, SessionPriceRange | null>,
+): { candles: T[]; disputes: SipDailyExtremeDispute[]; withheld: Set<number> } => {
+  const verified = new Map(candles.map((candle) => [candle.time, { ...candle }]));
+  const withheld = new Set<number>();
+  const disputes = claims.map<SipDailyExtremeDispute>((claim) => {
+    const candle = verified.get(claim.time)!;
+    const range = sessionRanges.get(claim.time);
+    if (range === undefined) {
+      withheld.add(claim.time);
+      return { ...claim, intraday: null, verdict: 'withheld' };
+    }
+    if (range === null) return { ...claim, intraday: null, verdict: 'unverifiable' };
+    if (claim.side === 'low') {
+      const reach = Math.min(range.low, candle.open, candle.close);
+      if (candle.low >= reach * (1 - SIP_DAILY_EXTREME_TOLERANCE)) {
+        return { ...claim, intraday: reach, verdict: 'confirmed' };
+      }
+      candle.low = reach;
+      return { ...claim, intraday: reach, verdict: 'refuted' };
+    }
+    const reach = Math.max(range.high, candle.open, candle.close);
+    if (candle.high <= reach * (1 + SIP_DAILY_EXTREME_TOLERANCE)) {
+      return { ...claim, intraday: reach, verdict: 'confirmed' };
+    }
+    candle.high = reach;
+    return { ...claim, intraday: reach, verdict: 'refuted' };
+  });
+  return {
+    candles: candles
+      .filter((candle) => !withheld.has(candle.time))
+      .map((candle) => verified.get(candle.time)!),
+    disputes,
+    withheld,
+  };
+};
+
+const sipSessionRangeCache = new Map<string, SessionPriceRange>();
+const sipSessionEmptyUntil = new Map<string, number>();
+
+/** SIP's regular-session high and low from its 30-minute bars; null when the session has none. */
+const fetchSipSessionRange = async (
+  symbol: string,
+  openTime: number,
+  closeTime: number,
+  timeoutMs: number,
+  headers: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<SessionPriceRange | null> => {
+  const url = new URL(`${ALPACA_DATA_BASE}/v2/stocks/${encodeURIComponent(symbol)}/bars`);
+  url.searchParams.set('timeframe', '30Min');
+  url.searchParams.set('start', new Date(openTime).toISOString());
+  url.searchParams.set('end', new Date(closeTime).toISOString());
+  // A regular session holds at most 13 half-hour bars, so one page always covers it.
+  url.searchParams.set('limit', '100');
+  url.searchParams.set('feed', 'sip');
+  url.searchParams.set('adjustment', 'split,spin-off');
+  const { candles } = parseAlpacaPage(
+    await fetchJson(url, timeoutMs, headers, false, signal),
+    symbol,
+  );
+  const session = candles.filter((candle) => candle.time >= openTime && candle.time < closeTime);
+  if (session.length === 0) return null;
+  return {
+    low: Math.min(...session.map((candle) => candle.low)),
+    high: Math.max(...session.map((candle) => candle.high)),
+  };
+};
+
+/**
+ * Refuses settled SIP daily extremes that neither Yahoo nor SIP's own regular-session bars reach.
+ * Only sessions Yahoo disputes cost an extra request. A session whose intraday request fails is
+ * withheld: the caller serves Yahoo's row for it and the result is degraded so an auditor
+ * retries. An empty answer is remembered for `SIP_SESSION_EMPTY_RETRY_MS` only.
+ */
+export const verifySipDailyCandles = async <T extends Candle>(
+  symbol: string,
+  sipCandles: readonly T[],
+  yahooCandles: readonly Candle[],
+  sessionCloses: ReadonlyMap<number, number>,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<{
+  candles: T[];
+  disputes: SipDailyExtremeDispute[];
+  withheld: Set<number>;
+  degraded: boolean;
+}> => {
+  const claims = findSipDailyExtremeClaims(sipCandles, yahooCandles);
+  if (claims.length === 0) {
+    return { candles: [...sipCandles], disputes: [], withheld: new Set(), degraded: false };
+  }
+  const headers = getAlpacaHeaders();
+  if (!headers) {
+    return { ...resolveSipDailyExtremeClaims(sipCandles, claims, new Map()), degraded: true };
+  }
+  const candlesByTime = new Map(sipCandles.map((candle) => [candle.time, candle]));
+  const sessionTimes = [...new Set(claims.map((claim) => claim.time))];
+  const sessionRanges = new Map<number, SessionPriceRange | null>();
+  let degraded = false;
+  for (let index = 0; index < sessionTimes.length; index += SIP_SESSION_RANGE_CONCURRENCY) {
+    await Promise.all(
+      sessionTimes.slice(index, index + SIP_SESSION_RANGE_CONCURRENCY).map(async (time) => {
+        const closeTime = sessionCloses.get(time);
+        if (closeTime === undefined) {
+          degraded = true;
+          return;
+        }
+        // The close identifies the adjustment basis: a later split restates the whole session.
+        const cacheKey = `${symbol}:${String(time)}:${String(candlesByTime.get(time)?.close)}`;
+        const cached = sipSessionRangeCache.get(cacheKey);
+        if (cached) {
+          sessionRanges.set(time, cached);
+          return;
+        }
+        if ((sipSessionEmptyUntil.get(cacheKey) ?? 0) > Date.now()) {
+          sessionRanges.set(time, null);
+          return;
+        }
+        try {
+          const range = await fetchSipSessionRange(
+            symbol,
+            time,
+            closeTime,
+            timeoutMs,
+            headers,
+            signal,
+          );
+          sessionRanges.set(time, range);
+          const cache: Map<string, unknown> = range ? sipSessionRangeCache : sipSessionEmptyUntil;
+          if (cache.size >= SIP_SESSION_RANGE_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+          if (range) sipSessionRangeCache.set(cacheKey, range);
+          else sipSessionEmptyUntil.set(cacheKey, Date.now() + SIP_SESSION_EMPTY_RETRY_MS);
+        } catch (error) {
+          signal?.throwIfAborted();
+          degraded = true;
+          console.warn(
+            `[market-data] could not verify SIP daily extremes for ${symbol} at ` +
+              `${new Date(time).toISOString()}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }),
+    );
+  }
+  const resolved = resolveSipDailyExtremeClaims(sipCandles, claims, sessionRanges);
+  for (const dispute of resolved.disputes) {
+    if (dispute.verdict !== 'refuted') continue;
+    console.warn(
+      `[market-data] refused SIP daily ${dispute.side} ${String(dispute.sip)} for ${symbol} at ` +
+        `${new Date(dispute.time).toISOString()} (Yahoo ${dispute.yahoo.toFixed(4)}, ` +
+        `SIP intraday ${String(dispute.intraday)})`,
+    );
+  }
+  return { ...resolved, degraded };
 };
 
 // ---------------------------------------------------------------------------
@@ -1685,6 +1938,7 @@ export const fetchStockCandlesForPersistence = async (
   }
   const providerLegRejected = yahooState.status === 'rejected' || alpacaState.status === 'rejected';
   if (!yahooResult) {
+    // Settled SIP daily rows pass unchecked here; the upsert keeps any row a check clamped.
     return {
       ...alpacaResult!,
       degraded: alpacaResult!.degraded || providerLegRejected,
@@ -1696,11 +1950,28 @@ export const fetchStockCandlesForPersistence = async (
       degraded: yahooResult.degraded || providerLegRejected,
     };
   }
+  let verified: Awaited<ReturnType<typeof verifySipDailyCandles<SourcedCandle>>> | null = null;
+  if (interval === '1d') {
+    try {
+      verified = await verifySipDailyCandles(
+        symbol,
+        alpacaResult.candles,
+        yahooResult.candles,
+        alpacaResult.settlementEnds,
+        timeoutMs,
+        signal,
+      );
+    } catch {
+      // The shared live deadline stopped the check after Yahoo completed. Keep Yahoo's rows,
+      // forming bar included; the settled SIP rows wait for a poll that can check them.
+      return { ...yahooResult, degraded: true };
+    }
+  }
 
   return {
     candles: mergeStockCandleSources(
       yahooResult.candles,
-      alpacaResult.candles,
+      verified?.candles ?? alpacaResult.candles,
       interval,
       now,
       alpacaResult.settlementEnds,
@@ -1709,7 +1980,12 @@ export const fetchStockCandlesForPersistence = async (
     providers: ['yahoo', 'alpaca'],
     coverageStart: yahooResult.coverageStart,
     coverageEnd: yahooResult.coverageEnd,
-    degraded: yahooResult.degraded || alpacaResult.degraded || providerLegRejected,
+    degraded:
+      yahooResult.degraded ||
+      alpacaResult.degraded ||
+      providerLegRejected ||
+      (verified?.degraded ?? false),
+    ...(verified ? { disputes: verified.disputes } : {}),
   };
 };
 
@@ -1736,10 +2012,26 @@ export const fetchStockCandlesWithProvider = async (
   const safeLimit = Math.max(1, Math.min(10_000, Math.floor(limit)));
   let alpacaError: unknown;
   let emptyAlpacaResult: StockCandleFetchResult | null = null;
+  // A settled daily SIP row is checked against Yahoo. Ask for it alongside SIP; the fallback
+  // below reuses the same answer instead of asking twice.
+  let yahooReference: Promise<StockCandleFetchResult> | null = null;
   if (
     supportsAlpacaIntradayHistory(symbol, interval) &&
     isAlpacaSipRangeComplete(interval, endTime)
   ) {
+    if (interval === '1d') {
+      yahooReference = fetchYahooCandles(
+        symbol,
+        interval,
+        startTime,
+        endTime,
+        timeoutMs,
+        signal,
+        validationOptions,
+      );
+      // Awaited below on every path that uses it; this only marks an abandoned one as handled.
+      yahooReference.catch(() => undefined);
+    }
     try {
       const alpacaResult = await fetchAlpacaCandles(
         symbol,
@@ -1751,48 +2043,64 @@ export const fetchStockCandlesWithProvider = async (
         signal,
       );
       if (alpacaResult !== null && alpacaResult.candles.length > 0) {
-        if (
-          interval === '1d' &&
-          startTime < ALPACA_DAILY_CANONICAL_HISTORY_START_MS &&
-          alpacaResult.candles.length < safeLimit
-        ) {
-          try {
-            const yahooResult = await fetchYahooCandles(
-              symbol,
-              interval,
-              startTime,
-              endTime,
-              timeoutMs,
-              signal,
-              validationOptions,
-            );
-            const merged = mergeStockCandleSources(
-              yahooResult.candles,
-              alpacaResult.candles,
-              interval,
-              Date.now(),
-              alpacaResult.settlementEnds,
-            );
-            const candles = merged.slice(-safeLimit);
-            return {
-              candles,
-              provider: 'alpaca',
-              providers: ['yahoo', 'alpaca'],
-              coverageStart:
-                merged.length > safeLimit && candles.length > 0
-                  ? candles[0].time
-                  : Math.min(yahooResult.coverageStart, alpacaResult.coverageStart),
-              coverageEnd: Math.max(yahooResult.coverageEnd, alpacaResult.coverageEnd),
-              degraded: yahooResult.degraded || alpacaResult.degraded,
-            };
-          } catch (error) {
-            signal?.throwIfAborted();
-            // The settled consolidated suffix is still usable when the older
-            // credential-free prefix is temporarily unavailable.
-            return { ...alpacaResult, degraded: true };
-          }
+        if (!yahooReference) return alpacaResult;
+        let yahooResult: StockCandleFetchResult;
+        try {
+          yahooResult = await yahooReference;
+        } catch {
+          signal?.throwIfAborted();
+          // The settled rows still serve, unchecked; the upsert keeps any row a check clamped.
+          return { ...alpacaResult, degraded: true };
         }
-        return alpacaResult;
+        const verified = await verifySipDailyCandles(
+          symbol,
+          alpacaResult.candles,
+          yahooResult.candles,
+          alpacaResult.settlementEnds,
+          timeoutMs,
+          signal,
+        );
+        const withPrefix =
+          startTime < ALPACA_DAILY_CANONICAL_HISTORY_START_MS &&
+          alpacaResult.candles.length < safeLimit;
+        // A session whose check failed keeps Yahoo's whole row, as it does in the live merge.
+        const yahooRows = withPrefix
+          ? yahooResult.candles
+          : yahooResult.candles.filter((candle) => verified.withheld.has(candle.time));
+        if (yahooRows.length === 0) {
+          return {
+            candles: verified.candles,
+            provider: alpacaResult.provider,
+            providers: alpacaResult.providers,
+            coverageStart: alpacaResult.coverageStart,
+            coverageEnd: alpacaResult.coverageEnd,
+            degraded: alpacaResult.degraded || verified.degraded,
+            disputes: verified.disputes,
+          };
+        }
+        const merged = mergeStockCandleSources(
+          yahooRows,
+          verified.candles,
+          interval,
+          Date.now(),
+          alpacaResult.settlementEnds,
+        );
+        const candles = merged.slice(-safeLimit);
+        return {
+          candles,
+          provider: 'alpaca',
+          providers: ['yahoo', 'alpaca'],
+          coverageStart: !withPrefix
+            ? alpacaResult.coverageStart
+            : merged.length > safeLimit && candles.length > 0
+              ? candles[0].time
+              : Math.min(yahooResult.coverageStart, alpacaResult.coverageStart),
+          coverageEnd: withPrefix
+            ? Math.max(yahooResult.coverageEnd, alpacaResult.coverageEnd)
+            : alpacaResult.coverageEnd,
+          degraded: yahooResult.degraded || alpacaResult.degraded || verified.degraded,
+          disputes: verified.disputes,
+        };
       }
       emptyAlpacaResult = alpacaResult;
     } catch (error) {
@@ -1803,15 +2111,16 @@ export const fetchStockCandlesWithProvider = async (
   }
 
   signal?.throwIfAborted();
-  const yahooResult = await fetchYahooCandles(
-    symbol,
-    interval,
-    startTime,
-    endTime,
-    timeoutMs,
-    signal,
-    validationOptions,
-  );
+  const yahooResult = await (yahooReference ??
+    fetchYahooCandles(
+      symbol,
+      interval,
+      startTime,
+      endTime,
+      timeoutMs,
+      signal,
+      validationOptions,
+    ));
   if (yahooResult.candles.length === 0) {
     const yahooCoverage = yahooResult.coverageEnd - yahooResult.coverageStart;
     if (alpacaError !== undefined) {

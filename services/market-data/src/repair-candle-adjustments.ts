@@ -1,4 +1,4 @@
-/** Re-fetch stored SIP tuples after changing corporate-action adjustment policy. */
+/** Re-fetch stored SIP tuples after changing their adjustment or verification policy. */
 /* eslint-disable no-console -- This maintenance CLI writes its JSONL audit to stdout. */
 import { open } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -32,6 +32,7 @@ export interface AdjustmentRepairPlan {
 interface AdjustmentRepairOptions {
   apply: boolean;
   symbols: string[] | null;
+  intervals: Interval[] | null;
   auditFile: string | undefined;
 }
 
@@ -59,6 +60,7 @@ export interface AdjustmentRepairDependencies {
 export const parseAdjustmentRepairArgs = (argv: readonly string[]): AdjustmentRepairOptions => {
   let apply = false;
   let symbols: string[] | null = null;
+  let intervals: Interval[] | null = null;
   let auditFile: string | undefined;
   const seen = new Set<string>();
   for (const arg of argv) {
@@ -72,12 +74,18 @@ export const parseAdjustmentRepairArgs = (argv: readonly string[]): AdjustmentRe
       if (symbols.some((symbol) => !/^[A-Z0-9][A-Z0-9.-]*$/.test(symbol))) {
         throw new Error('--symbols must contain comma-separated stock symbols.');
       }
+    } else if (name === '--intervals' && value.length > 0) {
+      const names = [...new Set(value.split(',').map((interval) => interval.trim()))];
+      if (!names.every(isInterval)) {
+        throw new Error('--intervals must contain comma-separated lake intervals.');
+      }
+      intervals = names;
     } else if (name === '--audit-file' && value.length > 0) auditFile = value;
     else throw new Error(`Unknown or malformed option: ${arg}.`);
   }
   if (apply && !auditFile)
     throw new Error('--apply requires --audit-file=PATH for original tuples.');
-  return { apply, symbols, auditFile };
+  return { apply, symbols, intervals, auditFile };
 };
 
 /** Exact-key, whole-tuple repair; absent, ambiguous and fallback rows cannot replace SIP. */
@@ -102,7 +110,17 @@ export const planAdjustmentRepair = (
       validateCandle(after) !== null
     ) {
       plan.unavailableTimes.push(before.time);
-    } else if (FIELDS.every((field) => before[field] === after[field])) {
+    } else if (
+      FIELDS.every((field) => before[field] === after[field]) ||
+      // An adjustment moves every price. Only a stored row the extreme check clamped differs
+      // from SIP's bar by narrower extremes alone; a fetch that could not run the check must
+      // not restore the refused print (see upsertCandlesWithExecutor in db.ts).
+      (before.open === after.open &&
+        before.close === after.close &&
+        before.volume === after.volume &&
+        after.low <= before.low &&
+        after.high >= before.high)
+    ) {
       plan.unchanged += 1;
     } else {
       plan.replacements.push({ before, after });
@@ -232,8 +250,9 @@ const main = async (): Promise<void> => {
       `select distinct symbol, interval from public.market_candles
         where venue = 'stocks' and source_provider = 'alpaca_sip'
           and ($1::text[] is null or symbol = any($1::text[]))
+          and ($2::text[] is null or interval = any($2::text[]))
         order by symbol, interval`,
-      [options.symbols],
+      [options.symbols, options.intervals],
     );
     const keys = selected.rows.map(
       (row: { symbol: string; interval: string }): AdjustmentRepairKey => {
