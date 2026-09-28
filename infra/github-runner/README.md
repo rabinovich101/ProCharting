@@ -80,6 +80,17 @@ ordinary running containers remain. Local Docker cache is intentionally
 disposable; registry/GitHub Actions caches are unaffected. This policy assumes
 one runner on this dedicated CI VM with no application data.
 
+One image is kept on purpose: the newest `mcr.microsoft.com/playwright` image, which
+the stale-chip and mobile steps run in. Before each prune, `cleanup.sh` creates a
+container named `procharts-ci-keep-playwright` from it, never started and labelled
+`procharts-ci.keep`, and prunes with `--filter label!=procharts-ci.keep`. Prune never
+removes an image a container uses, so that image stays and everything else goes as
+before. The newest image is picked by creation date on every run, so a Playwright bump
+moves the hold to the new image and the old one is pruned in the same cleanup. With no
+Playwright image present, no keeper is created. The kept image costs 3.72 GB of the
+40 GB disk under the containerd image store (compressed content plus the unpacked
+snapshot). See [Keeping the Playwright image](#keeping-the-playwright-image) for why.
+
 A runner systemd `ExecStartPre` runs the same cleanup before accepting jobs,
 covering interrupted jobs and reboots that never reach the completion hook.
 `procharts-ci-cleanup.timer` remains a daily fallback while the runner is stopped.
@@ -360,6 +371,55 @@ killed:
 A kill of the `next build` worker fails the step with "Process from config.webServer was
 not able to start" (exit 1), not 137, so check the OOM line before reading a build
 failure as a code problem.
+
+Next to dockerd's RSS, each row and the "Largest dockerd RSS" line give dockerd's Go
+heap from `GET /debug/vars` on the Docker socket, which dockerd serves whatever its
+debug setting: the MiB in use, and the MiB freed but not yet returned to the kernel.
+
+#### Keeping the Playwright image
+
+Until the keeper in `cleanup.sh`, every job pulled the 2.7 GB Playwright image again,
+because the prune after each job removed it. On VM 104 the pull took 70 s of the
+stale-chip step in run 36383295194 and 62 s in run 36388211852, and the mobile job pays it
+too. dockerd grew during those pulls, before the container existed, from 403 to 966 MiB
+and from 632 to 988 MiB, and stayed there for the rest of the step. In the first run
+MemAvailable then fell to 8 MiB.
+
+What that growth is, measured on Docker 29.1.5 with the containerd image store (VM 104
+runs 29.1.3 with the same store), in a `docker:29.1-dind` lab sampling every second:
+
+- The pull is dockerd's work. Under the containerd image store dockerd fetches the
+  layers itself and streams them into containerd, which unpacks them. dockerd went from
+  67 to 201 MiB, with 136 MiB of Go heap in use at the end. Starting a container from
+  the image once it was present moved dockerd by 1 MiB.
+- That heap is not given back while the step runs. dockerd is idle after a pull, and
+  Go only collects on its two-minute forced GC; until then the heap stayed in use and
+  RSS stayed at 201 MiB. After that GC, 72 MiB was still in use and 66 MiB was freed but
+  kept by the runtime under the default `GOGC=100`, and RSS was still 197 MiB.
+- Docker has no call that makes it return that memory. `GOMEMLIMIT=120MiB` in dockerd's
+  environment lowered the peak to 164 MiB and let the runtime return 57 MiB after the
+  forced GC (RSS 110 MiB), but only after the two minutes had passed. It is not
+  installed; keeping the image avoids the pull, so there is nothing to give back.
+
+The lab's growth (134 MiB) is smaller than VM 104's (356-563 MiB), which also starts
+from a larger idle dockerd; the mechanism is what the lab establishes. Two CI runs
+after the installation below give VM 104's figures without the pull: in the second,
+the stale-chip step must show no `Unable to find image` line, and its "Largest dockerd
+RSS" line gives dockerd's size with no pull.
+
+To install on VM 104, from a checkout or copy of this branch's `infra/github-runner/`
+(the installer exits without changes while a job is running; run it again after):
+
+```bash
+sudo bash infra/github-runner/install-cleanup.sh
+```
+
+It reinstalls `cleanup.sh`, `job-completed.sh` and both drop-ins, backs up the previous
+configuration under `/var/backups/procharts-ci-cleanup/<timestamp>/`, and restarts the
+runner. The first job after it still pulls the image; its completion hook creates the
+keeper, and from the second job on the image is present. To roll back, reinstall the
+previous `cleanup.sh` from that backup and remove the keeper with
+`docker rm procharts-ci-keep-playwright`; the next prune then removes the image.
 
 The Actions runner updates itself while its installation directory remains owned by `gha`. Apply Ubuntu security updates normally and reboot the guest when `/var/run/reboot-required` appears. The guest contains no durable application data; rebuild it from a fresh checksum-verified cloud image instead of restoring mutable CI state.
 

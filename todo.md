@@ -13924,3 +13924,58 @@ check, `next dev --turbopack` (2167 MiB) or `MALLOC_ARENA_MAX=2`.
 **Not changed.** This does not add memory to VM 104; the balloon floor or swap decision stays open.
 The per-job pull of the Playwright image, and dockerd's growth during it, are a separate lever in
 `cleanup.sh`.
+
+# CI runner: keep the Playwright image across jobs (2026-09-28)
+
+`cleanup.sh` pruned every image after each job, so both Playwright steps (`admin-security`'s
+stale-chip spec, `mobile`) pulled the 2.7 GB image again in every job, and dockerd grew during the
+pull (VM 104: 403 → 966 MiB in run 36383295194, 632 → 988 MiB in run 36388211852), in the step
+that runs the guest out of memory. Stacked on #540 → #535 → #533.
+
+## Checklist
+
+- [x] Measure the pull on VM 104 from the #540 job logs (time, dockerd RSS)
+- [x] Find VM 104's image store (containerd snapshotter, from the `app-image` job's `docker info`)
+- [x] Lab on `docker:29.1-dind` (same store): dockerd RSS and Go heap during and after a pull, container start without a pull, `GOMEMLIMIT`
+- [x] `cleanup.sh`: keep the newest `mcr.microsoft.com/playwright` image with a labelled, never-started keeper container and a `label!=` prune filter
+- [x] Lab: the real cleanup against leftovers, twice, on a version bump, with no Playwright image
+- [x] `github-runner-cleanup.test.sh`: keeper selection, replacement, filtered prune, the no-image run; three mutations caught
+- [x] `memory-report.sh`: dockerd's Go heap (in use, freed but held) from `/debug/vars`
+- [x] Runner README, ARCHITECTURE.md, verify-procharting github-actions map
+- [ ] Install on VM 104 (host step, the user): `sudo bash infra/github-runner/install-cleanup.sh`
+- [ ] Second CI run after the install: no pull; dockerd's size without it
+
+## Review
+
+**Change.** Before its prune, `cleanup.sh` finds the newest `mcr.microsoft.com/playwright` image
+(`docker image ls` by creation date), replaces the `procharts-ci-keep-playwright` container with a
+never-started one from that image labelled `procharts-ci.keep`, and runs the same
+`docker system prune --all --force` with `--filter label!=procharts-ci.keep`. Prune never removes an
+image a container uses, so the image stays; everything else is pruned as before. A Playwright bump
+moves the keeper to the newer image and the old one goes in the same cleanup. The `--idle` startup
+and timer cleanups do the same. Disk: one image, 3.72 GB under the containerd store.
+
+**What the pull did to dockerd.** VM 104 uses the containerd image store, under which dockerd
+fetches the layers itself. In the Docker 29.1.5 lab a pull took dockerd from 67 to 201 MiB (136 MiB
+of Go heap in use); a container start from a present image added 1 MiB. The heap stayed in use until
+Go's two-minute forced GC, and after it the runtime kept 66 MiB freed but unreturned (RSS 197 MiB).
+Docker cannot be told to return it. `GOMEMLIMIT=120MiB` lowered the peak to 164 MiB and returned 57 MiB
+after the GC (RSS 110 MiB), but only once the two minutes had passed, longer than the step; not
+installed. The lab's growth is smaller than VM 104's; the no-pull figure on VM 104 comes from the
+second CI run after the install.
+
+**Verification.**
+- Lab (`docker:29.1-dind`, containerd store, hostname `procharts-ci`, the real `cleanup.sh
+  --job-completed`): removed a stopped container, a network, two unused images and 4 build-cache
+  objects (so `label!=` is accepted for build cache); kept the Playwright image, an image used by a
+  running container, and that container. A second run changed nothing. With a newer image in the
+  repository the keeper moved to it and the 3.72 GB image was deleted. With no Playwright image, no
+  keeper and exit 0.
+- `bash scripts/tests/github-runner-cleanup.test.sh`: PASS. Removing the label filter, sorting the
+  wrong way, or dropping the keeper each fails it.
+- shellcheck: `cleanup.sh` and `memory-report.sh` clean.
+- Step-time saving expected from the job logs: the 62-70 s pull, in each of the two Playwright jobs.
+
+**Host step for the user.** On VM 104, with no job running:
+`sudo bash infra/github-runner/install-cleanup.sh` from this branch's `infra/github-runner/`.
+The first job after it still pulls; from the second job on the image is present.

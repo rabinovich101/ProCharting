@@ -9,6 +9,7 @@ mkdir "$test_directory/bin"
 export CLEANUP_SCRIPT="$repository_root/infra/github-runner/cleanup.sh"
 export DOCKER_CALLS="$test_directory/docker-calls"
 export TEST_HOST=procharts-ci TEST_WORKER=0 TEST_LISTENER=0 TEST_LOCK_BUSY=0 TEST_DOCKER_FAILURE=0
+export TEST_PLAYWRIGHT_IMAGES=1 TEST_KEEPER=1
 export GITHUB_ACTIONS=true RUNNER_NAME=procharts-ci
 export DOCKER_HOST=tcp://remote.example:2376 DOCKER_CONTEXT=remote DOCKER_TLS_VERIFY=1
 
@@ -38,6 +39,14 @@ case "$1 $2" in
     echo 'ordinary application'
     echo 'custom buildx_buildkit_shared0'
     ;;
+  'image ls')
+    # Unsorted on purpose: the newer image must win, not the first line.
+    if [[ $TEST_PLAYWRIGHT_IMAGES == 1 ]]; then
+      echo '2026-01-20 10:00:00 +0000 UTC|sha256:older'
+      echo '2026-05-11 19:36:49 +0000 UTC|sha256:newer'
+    fi
+    ;;
+  'container inspect') [[ $TEST_KEEPER == 1 ]] ;;
   'system prune') [[ $TEST_DOCKER_FAILURE == 0 ]] || exit 7 ;;
   'volume ls')
     echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -103,7 +112,11 @@ run_cleanup --job-completed
 cat > "$test_directory/expected" <<'EXPECTED'
 ps --all --format {{.ID}} {{.Names}}
 rm --force --volumes abandoned
-system prune --all --force
+image ls --no-trunc --format {{.CreatedAt}}|{{.ID}} mcr.microsoft.com/playwright
+container inspect procharts-ci-keep-playwright
+container rm --force procharts-ci-keep-playwright
+container create --name procharts-ci-keep-playwright --label procharts-ci.keep sha256:newer true
+system prune --all --force --filter label!=procharts-ci.keep
 volume ls --filter dangling=true --format {{.Name}}
 volume rm aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 volume rm buildx_buildkit_builder-3b983cec-60b1-41ab-8ef1-9fb06724f32c0_state
@@ -114,6 +127,24 @@ TEST_WORKER=0
 TEST_LISTENER=0
 run_cleanup --idle
 diff -u "$test_directory/expected" "$DOCKER_CALLS"
+
+# Without a Playwright image, and without a keeper from an earlier run, nothing is held.
+TEST_PLAYWRIGHT_IMAGES=0
+TEST_KEEPER=0
+run_cleanup --job-completed
+cat > "$test_directory/expected-without-image" <<'EXPECTED'
+ps --all --format {{.ID}} {{.Names}}
+rm --force --volumes abandoned
+image ls --no-trunc --format {{.CreatedAt}}|{{.ID}} mcr.microsoft.com/playwright
+container inspect procharts-ci-keep-playwright
+system prune --all --force --filter label!=procharts-ci.keep
+volume ls --filter dangling=true --format {{.Name}}
+volume rm aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+volume rm buildx_buildkit_builder-3b983cec-60b1-41ab-8ef1-9fb06724f32c0_state
+EXPECTED
+diff -u "$test_directory/expected-without-image" "$DOCKER_CALLS"
+TEST_PLAYWRIGHT_IMAGES=1
+TEST_KEEPER=1
 
 TEST_DOCKER_FAILURE=1
 if run_cleanup --job-completed; then
@@ -183,4 +214,4 @@ fi
 bash -n "$repository_root/infra/github-runner/cleanup.sh"
 bash -n "$repository_root/infra/github-runner/job-completed.sh"
 bash -n "$repository_root/infra/github-runner/install-cleanup.sh"
-echo 'PASS: production/context guards, worker/listener exclusion, lock contention, local Docker enforcement, scoped deletion, Docker failure, restart drop-in, shell syntax.'
+echo 'PASS: production/context guards, worker/listener exclusion, lock contention, local Docker enforcement, scoped deletion, newest Playwright image kept, Docker failure, restart drop-in, shell syntax.'

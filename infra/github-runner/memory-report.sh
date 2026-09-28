@@ -21,15 +21,25 @@ guest_oom_kills() {
   awk '$1 == "oom_kill" {print $2}' /proc/vmstat
 }
 
+# dockerd's Go heap from its /debug/vars (served on the API socket whatever the debug
+# setting): the MiB in use, and the MiB freed but not yet returned to the kernel. The
+# second part is RSS that a pull leaves behind until Go's scavenger gives it back.
+dockerd_heap() {
+  curl --silent --max-time 2 --unix-socket /var/run/docker.sock http://localhost/debug/vars 2>/dev/null |
+    python3 -c 'import json, sys; m = json.load(sys.stdin)["memstats"]; print(m["HeapInuse"] >> 20, (m["HeapIdle"] - m["HeapReleased"]) >> 20)' 2>/dev/null
+}
+
 sample_memory() {
   local started="$SECONDS" elapsed samples=0 container_id='' cgroup_directory=''
-  local available_kib dockerd_kib anon_bytes anon_kib top_processes
-  local min_available_kib='' max_dockerd_kib=0 max_anon_kib=0 max_anon_processes='' max_anon_at=0
+  local available_kib dockerd_kib heap heap_text anon_bytes anon_kib top_processes
+  local min_available_kib='' max_dockerd_kib=0 max_dockerd_heap='' max_anon_kib=0 max_anon_processes='' max_anon_at=0
 
   while :; do
     elapsed="$((SECONDS - started))"
     available_kib="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)"
     dockerd_kib="$(ps -o rss= -C dockerd | awk '{total += $1} END {print total + 0}')"
+    heap="$(dockerd_heap)"
+    heap_text="${heap:+heap $(cut -d ' ' -f 1 <<<"$heap") in use, $(cut -d ' ' -f 2 <<<"$heap") free}"
     if [[ -z $cgroup_directory && -s $cidfile ]]; then
       container_id="$(<"$cidfile")"
       cgroup_directory="$(find /sys/fs/cgroup -maxdepth 4 -type d -name "*${container_id}*" -print -quit 2>/dev/null)"
@@ -48,20 +58,23 @@ sample_memory() {
     if [[ -z $min_available_kib ]] || ((available_kib < min_available_kib)); then
       min_available_kib="$available_kib"
     fi
-    ((dockerd_kib > max_dockerd_kib)) && max_dockerd_kib="$dockerd_kib"
+    if ((dockerd_kib > max_dockerd_kib)); then
+      max_dockerd_kib="$dockerd_kib"
+      max_dockerd_heap="$heap_text"
+    fi
     if ((anon_kib > max_anon_kib)); then
       max_anon_kib="$anon_kib"
       max_anon_processes="$top_processes"
       max_anon_at="$elapsed"
     fi
     if ((samples % 5 == 0)); then
-      printf '  %4ds  available %5d MiB  dockerd %4d MiB  container %5d MiB  %s\n' \
-        "$elapsed" "$((available_kib / 1024))" "$((dockerd_kib / 1024))" \
+      printf '  %4ds  available %5d MiB  dockerd %4d MiB (%s)  container %5d MiB  %s\n' \
+        "$elapsed" "$((available_kib / 1024))" "$((dockerd_kib / 1024))" "${heap_text:-heap unknown}" \
         "$((anon_kib / 1024))" "$top_processes" >>"$timeline_file"
     fi
     printf '%s\n' \
       "Lowest MemAvailable on the runner: $((min_available_kib / 1024)) MiB" \
-      "Largest dockerd RSS: $((max_dockerd_kib / 1024)) MiB" \
+      "Largest dockerd RSS: $((max_dockerd_kib / 1024)) MiB (${max_dockerd_heap:-heap unknown})" \
       "Largest container anonymous memory: $((max_anon_kib / 1024)) MiB at ${max_anon_at}s (${max_anon_processes:-no processes})" \
       >"$summary_file.next"
     # Renamed into place so the kill below never leaves a half-written summary.
