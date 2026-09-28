@@ -13818,7 +13818,7 @@ includes 1,000 Actions minutes a month, and `Detect changed areas` / `CI require
 - [x] Re-run reads the current `CI_RUNNER` (attempt 2 of `python-runner` on `procharts-ci`)
 - [x] Read-only review workflow (4 reviewers + 4 skeptics); confirmed findings fixed
 - [x] ARCHITECTURE.md §1.0 Runner placement + runner isolation, `infra/github-runner/README.md`, feature map
-- [ ] Owner: create `CI_RUNNER_BUDGET_TOKEN` (account Plan: read, repo Variables: read and write)
+- [x] Owner: created `CI_RUNNER_BUDGET_TOKEN` (account Plan: read, repo Variables: read and write)
 
 ## Review
 
@@ -13850,7 +13850,18 @@ annotations endpoint answers for a job id (108892102351), so job id = check-run 
 isolated browser gets `404` for the private run page (network `404`, one console error for that
 load), as the feature map predicts; the proof is the authenticated `gh` output above.
 
+**Token.** Fine-grained, account **Plan: read** (under the token page's *Account* tab) plus this
+repository's **Variables: read and write**. A first token created with defaults got `403
+plan=read` on usage and `404` on the variables endpoint (repository not selected). The working
+token's real usage rows were `Actions actions_linux minutes 22 0` and
+`Actions actions_storage gigabyte-hours 16.58 0`. That is the shape `summarizeActionsMinutes`
+reads, and fed to `chooseRunner` it decides `github-hosted` (22 of 1000, switch point 900).
+
+**VM 104 again.** Run 36413629141 (dadc4792) ran on VM 104 while `CI_RUNNER` was `self-hosted`,
+and `admin-security`'s Playwright step was killed with exit 137, the known guest OOM. With the token
+saved, `CI_RUNNER` went to `github-hosted` and `gh run rerun --failed` put `admin-security` on a
+GitHub runner, where it passed in 232 s and `CI required` went green (attempt 2).
+
 **Open.** The refused-job shape is inferred, not observed; the monitor logs every unstarted hosted
 job with its annotation so the first real month-end confirms it. `deploy-vm.yml`'s build stays on
-VM 104. `CI_RUNNER` is left at `self-hosted` until the token exists; without the token the
-monitor could not move CI back.
+VM 104. The monitor first runs after merge; until then nothing moves `CI_RUNNER` back.
