@@ -238,8 +238,10 @@ their container with `--oom-score-adj=1000`:
 
 - Every process in the container starts at 1000. Nothing else on the guest is
   above 500 (the step's `bash` and `docker`), so the kernel kills a container
-  process, and among those the largest: `next dev`, `expo start` or Chromium.
-  That frees real memory.
+  process, and among those the largest: in the stale-chip step the `next build`
+  worker or `next start` (see
+  [the production server](#what-the-stale-chip-step-holds-and-the-production-server)),
+  in the mobile step `expo start`, or Chromium. That frees real memory.
 - The `docker` client is still attached. It waits until the container has
   exited and been removed, then exits non-zero and fails the step. Nothing is
   left running for the next job.
@@ -298,6 +300,92 @@ More headroom needs one of these:
 - a higher balloon floor (for example 6 GB), which the host can only afford if
   another guest gives up memory;
 - a swap file inside the guest.
+
+#### What the stale-chip step holds, and the production server
+
+Under `next dev`, the step's memory is mostly the dev server's compiler. `next dev`
+compiles the chart page on the first request and keeps that compiler resident for the
+whole spec. With PR #540 the step sets `E2E_NEXT_SERVER=production`: the Playwright
+config's webServer runs `next build --no-lint && exec next start`
+(`app/procharts/playwright.config.ts`), so the compile finishes before Chromium starts
+and the tests run against `next start`.
+
+The build needs Next's build worker. nextra adds a custom `webpack` hook to the config,
+and Next then compiles in the build's main process, which keeps its compile memory
+through the type check that follows. `NEXT_WEBPACK_BUILD_WORKER=1`, which the e2e
+webServer sets, turns `experimental.webpackBuildWorker` on in `next.config.ts`. Unset,
+the value stays `undefined`, so the Dockerfile and deploy builds are unchanged. With and
+without the worker, the server output differs only in the per-build salted
+server-action ids.
+
+Lab measurements (pinned Playwright image, arm64 Docker Desktop, container anonymous
+memory, largest 1 s sample):
+
+| Step | 4-CPU quota (14 CPUs visible) | 4 pinned CPUs, `CIRCLE_NODE_TOTAL=4` |
+| --- | --- | --- |
+| `next dev` (before) | 2313 MiB; `next-server` 1458 MiB for the whole run | 2398 MiB; `next-server` 2218 MiB while compiling, 1485 MiB after |
+| `next build`, no build worker | 2886-2973 MiB (compile 1.8 GiB kept through a 1.25 GiB type check) | not measured |
+| Production step (after) | 1598 MiB during the build, about 0.8 GiB during the tests | 2343 MiB during the build (compile worker 2136 MiB), about 0.8 GiB during the tests |
+
+The two CPU setups disagree about the build. `next-server` under the quota matches what
+VM 104 recorded for `next dev` (1.36 to 1.69 GiB), and the no-worker `app-image` build
+passes on VM 104 every time, which the pinned figures would not allow. Neither
+`NODE_OPTIONS=--max-old-space-size=1024` nor `webpackMemoryOptimizations` lowered the
+compile worker: over 1 GiB of it is native memory (SWC, buffers) that the V8 heap limit
+does not bound. Under a 2000 MiB container cap, `next dev` lost `next-server` to the OOM
+killer and all 8 tests failed; the production step passed 8/8.
+
+On VM 104, CI run 36383295194 (2026-09-28, still on `next dev`, with `memory-report.sh`):
+
+| Time in step | MemAvailable | dockerd | Container | Largest processes |
+| --- | --- | --- | --- | --- |
+| 0 s | 2749 MiB | 403 MiB | pulling the image | |
+| 50 s | 2200 MiB | 966 MiB | pulling the image | |
+| 100 s | 110 MiB | 937 MiB | 2111 MiB | `next-server` 1331, Chromium 329 |
+| 160 s | 32 MiB | 911 MiB | 2254 MiB | `next-server` 1409, Playwright 359, Chromium 281 |
+
+The lowest MemAvailable was 8 MiB. Nothing was OOM-killed: the guest has no swap, so it
+evicted its page cache instead, and the step slowed until tests 1 and 8 timed out. That is
+the "test 1 fails on this runner" pattern of 2026-09-27 and 2026-09-28. dockerd grew by
+about 560 MiB while pulling the 2.7 GB Playwright image and kept it. The image is pulled
+in every job because `cleanup.sh` prunes all unused images after each job.
+
+With the production server, CI run 36388211852 (same day, same runner):
+
+| | `next dev` (run 36383295194) | Production server (run 36388211852) |
+| --- | --- | --- |
+| Lowest MemAvailable | 8 MiB | 390 MiB |
+| Container's largest anonymous memory | 2295 MiB (`next-server` 1348) | 1742 MiB at 98 s (the build's compile worker 1571) |
+| Container during the tests | 2.1-2.3 GiB | 0.5-0.7 GiB |
+| dockerd's largest RSS | 967 MiB | 988 MiB |
+| Result | 6 passed, 2 timed out (tests 1 and 8) | 8 passed (test 1 in 5.0 s) |
+| Step | 230 s, of which the image pull 70 s | 204 s, of which the image pull 62 s |
+
+The build's compile worker on VM 104 (1571 MiB) sits between the lab's quota and pinned
+figures. The peak moved from the tests, where it lasted the whole spec, to about 60 s of
+build before Chromium starts.
+
+The production build downloads the Google Fonts that `app/layout.tsx` imports. A failed
+download fails `next build`, where `next dev` falls back to a system font, so a Google
+Fonts outage fails this step as it already fails `app-image`.
+
+#### Reading `memory-report.sh`
+
+`.github/workflows/ci.yml` wraps the step's `docker run` in `memory-report.sh`, which
+samples every 2 s from outside the container and prints, whether or not anything was
+killed:
+
+- a timeline, one row per 10 s, in a collapsed group;
+- the lowest `MemAvailable` on the guest, which decides whether the step is killed;
+- dockerd's largest RSS;
+- the container's largest anonymous memory and the processes holding it;
+- the guest's OOM kills during the step, from `/proc/vmstat`. A kill during the build
+  ends the container at once, and `--rm` removes its cgroup, so the container's own
+  `memory.events` can vanish before a sample reads it.
+
+A kill of the `next build` worker fails the step with "Process from config.webServer was
+not able to start" (exit 1), not 137, so check the OOM line before reading a build
+failure as a code problem.
 
 The Actions runner updates itself while its installation directory remains owned by `gha`. Apply Ubuntu security updates normally and reboot the guest when `/var/run/reboot-required` appears. The guest contains no durable application data; rebuild it from a fresh checksum-verified cloud image instead of restoring mutable CI state.
 

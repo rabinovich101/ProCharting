@@ -20,6 +20,15 @@ const nextConfig: NextConfig = {
   // `NEXT_DIST_DIR=.next-e2e` and leaves `.next` to whoever is developing. Production never
   // sets it — the Dockerfile and `setup-vm-caddy.sh` read `.next` paths directly.
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
+  experimental: {
+    // Next compiles in a child process that exits when the compile is done, unless the config
+    // has a custom `webpack` hook, which nextra adds. Then the compile runs in the build's main
+    // process and keeps its memory through the type check and trace collection that follow.
+    // The e2e build on the CI runner (VM 104, 3.76 GiB) sets this to get the child back; see
+    // the e2e server comment in playwright.config.ts. Unset, the value stays `undefined`, so
+    // production builds are unchanged.
+    webpackBuildWorker: process.env.NEXT_WEBPACK_BUILD_WORKER === "1" || undefined,
+  },
   // Ship a self-contained server bundle so the production image carries only the
   // traced runtime instead of a full `node_modules`, and so the VM never has to
   // run `npm ci` to boot a release.

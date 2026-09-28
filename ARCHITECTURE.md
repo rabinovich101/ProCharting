@@ -6928,7 +6928,9 @@ Two invariants worth preserving:
 - **`admin-security`** runs one `app/procharts` Playwright spec, `pane-stale.spec.ts`, in
   the same image and digest, because `app/procharts/package-lock.json` pins
   `@playwright/test` to the same version; the two move together. It is the only web e2e
-  spec in CI; the rest of `tests/e2e` still runs locally only.
+  spec in CI; the rest of `tests/e2e` still runs locally only. CI runs it against a
+  production build (`E2E_NEXT_SERVER=production`: `next build` then `next start`) to fit
+  the runner's memory; local runs keep `next dev`.
 
 **Runner placement.** The nine heavy jobs read the `CI_RUNNER` repository variable in
 `runs-on`: `github-hosted` sends them to `ubuntu-latest`, and any other value, or none, keeps
@@ -7398,10 +7400,23 @@ at `oom_score_adj=0`, below the step's own 500, so both 2026-09-27 OOMs first
 killed the step's 8 MB `docker` client. That freed nothing, and the container
 kept running after its step had failed. The two Playwright steps in `ci.yml`
 (the `admin-security` stale-chip spec and the `mobile` specs) therefore run their
-container with `--oom-score-adj=1000`. An OOM now kills `next dev`, `expo start`
-or Chromium, and the still-attached client ends the step only after the container
-has been removed. Chromium can no longer lower its renderers to 200/300 and logs
-the EACCES, which is harmless.
+container with `--oom-score-adj=1000`. An OOM now kills the container's largest
+process (the `next build` worker or `next start` in the stale-chip step, `expo start`
+in the mobile step, or Chromium), and the still-attached client ends the step only
+after the container has been removed. Chromium can no longer lower its renderers to
+200/300 and logs the EACCES, which is harmless.
+
+The stale-chip step also holds less memory. Under `next dev` it held about 2.3 GiB for
+the whole spec, most of it the dev server's resident compiler (2.24 and 2.52 GiB at the
+two 2026-09-27 OOMs). It now sets `E2E_NEXT_SERVER=production`, and
+`app/procharts/playwright.config.ts` then builds the app and serves it with `next start`,
+so the compile ends before Chromium starts. That build needs `NEXT_WEBPACK_BUILD_WORKER=1`:
+nextra's custom `webpack` hook otherwise keeps Next compiling in the build's main process,
+which holds that memory through the type check. Production builds leave the variable
+unset and are unchanged. `infra/github-runner/memory-report.sh` wraps the step and prints
+the guest's lowest `MemAvailable`, dockerd's RSS, the container's largest anonymous memory
+and the guest's OOM kills during the step. The measurements are in "What the stale-chip
+step holds" in `infra/github-runner/README.md`.
 
 While the account has included GitHub-hosted minutes, `ci.yml`'s heavy jobs run on `ubuntu-latest` instead of this guest; §1.0 **Runner placement** covers the switch back. `changes`, `ci-required`, `ci-runner.yml` and `deploy-vm.yml`'s build always run here.
 
