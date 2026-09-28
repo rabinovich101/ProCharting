@@ -269,7 +269,7 @@ Everything in `/issues` has a `kind`. What each one means:
 | `scanner_fundamentals_stale` | Fundamentals older than the threshold. | Fundamentals worker in the scanner service, not here. |
 | `worker_failed` | A maintenance action threw. | `details.errorCode` carries the SQLSTATE. Clears only after that same action succeeds. |
 | `period_extreme_mismatch` | A settled week/month and its daily bars disagree on the high or low by more than 5%. | See [Wrong values, not missing ones](#wrong-values-not-missing-ones). `details.samples` names the period and the daily bar. |
-| `period_close_mismatch` | A settled period's close is more than 5% from its last daily close: two adjustment bases. | Compare the series' 1D and 1W charts; re-fetch the older provider's rows once the basis is understood. |
+| `period_close_mismatch` | A settled period's close is more than 5% from its last daily close: two adjustment bases, or the last daily session is missing. | `details.samples[].sessions` below the period's trading days means a gap (see [A specific symbol has a gap](#a-specific-symbol-has-a-gap)); a steady ratio across many periods means two bases. |
 | `duplicate_daily_session` | Two daily rows for one New York session. | `npm --prefix services/market-data run repair-daily -- --dry-run`, then without `--dry-run`. |
 
 Issue keys are grouped by source, kind, venue and interval — one key covers many symbols, and

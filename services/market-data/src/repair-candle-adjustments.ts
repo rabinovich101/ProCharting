@@ -110,7 +110,17 @@ export const planAdjustmentRepair = (
       validateCandle(after) !== null
     ) {
       plan.unavailableTimes.push(before.time);
-    } else if (FIELDS.every((field) => before[field] === after[field])) {
+    } else if (
+      FIELDS.every((field) => before[field] === after[field]) ||
+      // An adjustment moves every price. Only a stored row the extreme check clamped differs
+      // from SIP's bar by narrower extremes alone; a fetch that could not run the check must
+      // not restore the refused print (see upsertCandlesWithExecutor in db.ts).
+      (before.open === after.open &&
+        before.close === after.close &&
+        before.volume === after.volume &&
+        after.low <= before.low &&
+        after.high >= before.high)
+    ) {
       plan.unchanged += 1;
     } else {
       plan.replacements.push({ before, after });

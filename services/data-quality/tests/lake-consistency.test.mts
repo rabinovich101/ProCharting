@@ -71,7 +71,6 @@ test('the sweep pages through every daily series in key order and pauses between
   const resolved: string[] = [];
   const pauses: number[] = [];
   const summary = await auditLakeConsistency(db as never, {
-    now: Date.parse('2026-09-28T18:00:00Z'),
     batchSize: 2,
     pause: async (elapsed) => {
       pauses.push(elapsed);

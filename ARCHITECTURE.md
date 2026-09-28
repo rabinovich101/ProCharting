@@ -691,23 +691,35 @@ observation and lets the existing same-source revision path repair stored rows. 
 Yahoo disputes cost the extra Alpaca request (31 of 69,581 sampled sessions), and a settled
 session's verdict is cached per process under its close.
 
-The check fails closed. A settled SIP daily row whose check cannot run is withheld from the result
-rather than returned unchecked, because a same-source revision would otherwise restore a print an
-earlier check refused. A failed Yahoo reference fails the settled SIP leg (the Yahoo fallback then
-serves the range) and fails the live 1d fetch; a failed 30-minute request withholds only that
-session and marks the result degraded. Callers already treat an absent row as "keep what is
-stored".
+The check is best effort, and the store makes a repair stick. When Yahoo cannot be read, SIP's
+settled rows pass unchecked and the result is degraded (a 1D history page still answers during a
+Yahoo outage; the reference is requested alongside SIP and the fallback reuses it). A session whose
+30-minute request fails is served from Yahoo's whole row, as the live merge already does, so
+backfill cannot step past a hole; a live deadline during the check keeps Yahoo's result, forming
+bar included. What protects a repaired row is `unclampedSipDaily` in `upsertCandlesWithExecutor`
+(db.ts): a same-source SIP daily update whose open, close and volume are unchanged and whose
+extremes are only wider is the unchecked bar of a row the check clamped, and it is not applied.
+An adjustment moves every price, so this cannot block one. `repair-adjustments` plans the same way,
+and the audit counts such a stored row as holding the provider's bar.
 
 Two cases stay as SIP sent them. When SIP's intraday bars carry the print too (SNDL 2021-02-11;
 the NYSE 2023-01-24 opening trades, later busted, which Alpaca's trade history still holds for T
 at 15.15 and 22.84), there is no second independent source, so the dispute is reported
-(`provider_disagreement`) and not repaired. A session Yahoo does not hold cannot be disputed.
+(`provider_disagreement`) and not repaired. A session Yahoo does not hold cannot be disputed. A
+bad print that is itself the bar's open or close is not refused either: the reach includes both,
+and the close sets Yahoo's price basis. The consistency sweep below reports such a bar as a period
+mismatch.
 
 `services/data-quality/src/lake-consistency.ts` adds a provider-free daily sweep of every stock
-series: settled 1w/1M extremes against their daily bars (`period_extreme_mismatch`, 5%), period
-closes against the last daily close (`period_close_mismatch`, an adjustment-basis split such as
-AMC 2020 at 1.63x), and two daily rows for one New York session (`duplicate_daily_session`, found on
-33 of 53 sampled symbols for 2026-09-08). It reports and does not repair. Stored bad rows are
+series: 1w/1M extremes against their daily bars (`period_extreme_mismatch`, 5%), period closes
+against the last daily close (`period_close_mismatch`: an adjustment-basis split such as AMC 2020
+at 1.63x, or a missing last session, which the `sessions` and `lastDailyTime` evidence shows), and
+two daily rows for one New York session (`duplicate_daily_session`, found on 33 of 53 sampled
+symbols for 2026-09-08). A period is compared only when the daily history covers it from its first
+day and has a later session, which leaves out listings, the forming period and a lagging daily
+tail. Period keys are read one hour later, which puts both a New York midnight key (an hour early
+in winter) and a thin symbol's last-trade key inside their own period. A pass holds a one-hour
+lease and books the daily cadence only when it completes. It reports and does not repair. Stored bad rows are
 repaired by the audit as its windows reach them, or at once with
 `npm run repair-adjustments -- --symbols=... --intervals=1d`.
 

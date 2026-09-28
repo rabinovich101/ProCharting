@@ -219,6 +219,17 @@ test('a disputed extreme without SIP intraday bars is kept as unverifiable', () 
   const resolved = resolveSipDailyExtremeClaims([candle], claims, sessionRanges(fixture));
   assert.equal(resolved.disputes[0]!.verdict, 'unverifiable');
   assert.deepEqual(resolved.candles, [candle]);
+  assert.equal(resolved.withheld.size, 0);
+});
+
+test('a disputed session that was not checked is withheld', () => {
+  const fixture = REFUSED['SPY 2026-02-02']!;
+  const candle = sipCandle(fixture);
+  const claims = findSipDailyExtremeClaims([candle], [yahooCandle(fixture)]);
+  const resolved = resolveSipDailyExtremeClaims([candle], claims, new Map());
+  assert.equal(resolved.disputes[0]!.verdict, 'withheld');
+  assert.deepEqual(resolved.candles, []);
+  assert.deepEqual([...resolved.withheld], [candle.time]);
 });
 
 test('a session Yahoo does not hold cannot be disputed', () => {
@@ -248,18 +259,26 @@ test('the reach includes the opening and closing prints', () => {
   assert.equal(resolved.candles[0]!.low, 90);
 });
 
-const SPY = REFUSED['SPY 2026-02-02']!;
-const SPY_OPEN = Date.parse(SPY.open);
-const SPY_CLOSE = Date.parse('2026-02-02T21:00:00Z');
-
-interface ProviderStub {
+interface ProviderScenario {
+  symbol: string;
+  /** New York calendar date of the session. */
+  date: string;
+  sessionOpen: string;
+  sessionClose: string;
+  sip: [open: number, high: number, low: number, close: number, volume: number];
+  /** Yahoo daily rows as [session open ISO, open, high, low, close]. */
+  yahoo: [string, number, number, number, number][];
+  /** SIP 30-minute bars as [time ISO, low, high]. */
+  bars30: [string, number, number][];
   yahooStatus?: number;
-  rangeStatus?: number;
+  yahooNoData?: boolean;
+  /** 'hang' never answers until the request is aborted. */
+  rangeResponse?: number | 'hang' | 'empty';
 }
 
-/** Answers the calendar, SIP 1Day/30Min and Yahoo 1d requests for SPY 2026-02-02. */
-const withSpyProviders = async (
-  stub: ProviderStub,
+/** Answers the calendar, SIP 1Day/30Min and Yahoo 1d requests of one scenario. */
+const withProviders = async (
+  scenario: ProviderScenario,
   run: (requests: URL[]) => Promise<void>,
 ): Promise<void> => {
   const originalFetch = globalThis.fetch;
@@ -268,61 +287,90 @@ const withSpyProviders = async (
   process.env.ALPACA_API_KEY = 'test-key';
   process.env.ALPACA_SECRET_KEY = 'test-secret';
   const requests: URL[] = [];
-  globalThis.fetch = (async (input) => {
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  globalThis.fetch = (async (input, init) => {
     const url = new URL(String(input));
     requests.push(url);
     if (url.hostname === 'api.alpaca.markets') {
-      return new Response(JSON.stringify([{ date: '2026-02-02', open: '09:30', close: '16:00' }]));
+      const open = new Date(scenario.sessionOpen).toLocaleTimeString('en-GB', {
+        timeZone: 'America/New_York',
+        hour12: false,
+      });
+      const close = new Date(scenario.sessionClose).toLocaleTimeString('en-GB', {
+        timeZone: 'America/New_York',
+        hour12: false,
+      });
+      return json([{ date: scenario.date, open: open.slice(0, 5), close: close.slice(0, 5) }]);
     }
     if (url.hostname === 'query2.finance.yahoo.com') {
-      if (stub.yahooStatus) return new Response('{}', { status: stub.yahooStatus });
-      const [open, high, low, close] = SPY.yahoo;
-      return new Response(
-        JSON.stringify({
-          chart: {
-            result: [
-              {
-                timestamp: [SPY_OPEN / 1000],
-                indicators: {
-                  quote: [
-                    { open: [open], high: [high], low: [low], close: [close], volume: [79286500] },
-                  ],
-                },
-              },
-            ],
-            error: null,
+      if (scenario.yahooStatus) return json({}, scenario.yahooStatus);
+      if (scenario.yahooNoData) {
+        return json(
+          {
+            chart: {
+              result: null,
+              error: { code: 'Not Found', description: 'No data found, symbol may be delisted' },
+            },
           },
-        }),
-      );
+          404,
+        );
+      }
+      const rows = scenario.yahoo;
+      return json({
+        chart: {
+          result: [
+            {
+              timestamp: rows.map(([time]) => Date.parse(time) / 1000),
+              indicators: {
+                quote: [
+                  {
+                    open: rows.map((row) => row[1]),
+                    high: rows.map((row) => row[2]),
+                    low: rows.map((row) => row[3]),
+                    close: rows.map((row) => row[4]),
+                    volume: rows.map(() => 1_000),
+                  },
+                ],
+              },
+            },
+          ],
+          error: null,
+        },
+      });
     }
     assert.equal(url.hostname, 'data.alpaca.markets');
+    assert.equal(url.searchParams.get('feed'), 'sip');
+    assert.equal(url.searchParams.get('adjustment'), 'split,spin-off');
     if (url.searchParams.get('timeframe') === '30Min') {
-      if (stub.rangeStatus) return new Response('{}', { status: stub.rangeStatus });
-      assert.equal(url.searchParams.get('start'), new Date(SPY_OPEN).toISOString());
-      assert.equal(url.searchParams.get('feed'), 'sip');
-      assert.equal(url.searchParams.get('adjustment'), 'split,spin-off');
-      return new Response(
-        JSON.stringify({
-          bars: [
-            // Pre-market and post-market bars are outside the session and ignored.
-            { t: '2026-02-02T13:00:00Z', o: 688.9, h: 689.69, l: 681.94, c: 688.62, v: 357202 },
-            { t: '2026-02-02T14:30:00Z', o: 689.58, h: 693.84, l: 689.425, c: 692.7, v: 11811998 },
-            { t: '2026-02-02T17:30:00Z', o: 696.23, h: 696.93, l: 696.05, c: 696.41, v: 2164560 },
-            { t: '2026-02-02T20:30:00Z', o: 695.81, h: 695.96, l: 695.08, c: 695.46, v: 13121603 },
-            { t: '2026-02-02T21:00:00Z', o: 695.47, h: 695.91, l: 694.94, c: 695.65, v: 6017963 },
-          ],
-          next_page_token: null,
-        }),
-      );
+      assert.equal(url.searchParams.get('start'), new Date(scenario.sessionOpen).toISOString());
+      const response = scenario.rangeResponse;
+      if (response === 'hang') {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+        });
+      }
+      if (typeof response === 'number') return json({}, response);
+      return json({
+        bars:
+          response === 'empty'
+            ? []
+            : scenario.bars30.map(([time, low, high]) => ({
+                t: time,
+                o: low,
+                h: high,
+                l: low,
+                c: high,
+                v: 1,
+              })),
+        next_page_token: null,
+      });
     }
     assert.equal(url.searchParams.get('timeframe'), '1Day');
-    const [open, high, low, close, volume] = SPY.sip;
-    return new Response(
-      JSON.stringify({
-        bars: [{ t: '2026-02-02T05:00:00Z', o: open, h: high, l: low, c: close, v: volume }],
-        next_page_token: null,
-      }),
-    );
+    const [open, high, low, close, volume] = scenario.sip;
+    return json({
+      bars: [{ t: `${scenario.date}T05:00:00Z`, o: open, h: high, l: low, c: close, v: volume }],
+      next_page_token: null,
+    });
   }) as typeof fetch;
   try {
     await run(requests);
@@ -337,17 +385,46 @@ const withSpyProviders = async (
 
 const rangeRequests = (requests: readonly URL[]): number =>
   requests.filter((url) => url.searchParams.get('timeframe') === '30Min').length;
+const yahooRequests = (requests: readonly URL[]): number =>
+  requests.filter((url) => url.hostname === 'query2.finance.yahoo.com').length;
+
+/**
+ * SPY 2026-02-02 as the providers served it. Every test gets its own SIP close: the verdict
+ * cache is keyed by it, so no test can lean on a verdict an earlier one fetched.
+ */
+const spy = (close: number, overrides: Partial<ProviderScenario> = {}): ProviderScenario => ({
+  symbol: 'SPY',
+  date: '2026-02-02',
+  sessionOpen: '2026-02-02T14:30:00Z',
+  sessionClose: '2026-02-02T21:00:00Z',
+  sip: [689.58, 696.93, 69.005, close, 79_286_521],
+  yahoo: [['2026-02-02T14:30:00Z', 689.58, 696.93, 689.42, close]],
+  bars30: [
+    // Pre-market and post-market bars are outside the session and ignored.
+    ['2026-02-02T13:00:00Z', 681.94, 689.69],
+    ['2026-02-02T14:30:00Z', 689.425, 693.84],
+    ['2026-02-02T17:30:00Z', 696.05, 696.93],
+    ['2026-02-02T21:00:00Z', 694.94, 695.91],
+  ],
+  ...overrides,
+});
+const SPY_OPEN = Date.parse('2026-02-02T14:30:00Z');
+const SPY_CLOSE = Date.parse('2026-02-02T21:00:00Z');
+const AFTER_SETTLEMENT = SPY_CLOSE + ALPACA_SIP_DELAY_MS + 60_000;
+
+const withClock = async (now: number, run: () => Promise<void>): Promise<void> => {
+  const originalNow = Date.now;
+  Date.now = () => now;
+  try {
+    await run();
+  } finally {
+    Date.now = originalNow;
+  }
+};
 
 test('a settled SIP-only daily fetch refuses the SPY 2026-02-02 bad print', async () => {
-  await withSpyProviders({}, async (requests) => {
-    const result = await fetchStockCandlesWithProvider(
-      'SPY',
-      '1d',
-      SPY_OPEN,
-      SPY_OPEN,
-      10,
-      1_000,
-    );
+  await withProviders(spy(695.41), async (requests) => {
+    const result = await fetchStockCandlesWithProvider('SPY', '1d', SPY_OPEN, SPY_OPEN, 10, 1_000);
     assert.deepEqual(result.candles, [
       {
         time: SPY_OPEN,
@@ -362,16 +439,10 @@ test('a settled SIP-only daily fetch refuses the SPY 2026-02-02 bad print', asyn
     assert.equal(result.degraded, false);
     assert.deepEqual(result.providers, ['alpaca']);
     assert.deepEqual(result.disputes, [
-      {
-        time: SPY_OPEN,
-        side: 'low',
-        sip: 69.005,
-        yahoo: 689.42,
-        intraday: 689.425,
-        verdict: 'refuted',
-      },
+      { time: SPY_OPEN, side: 'low', sip: 69.005, yahoo: 689.42, intraday: 689.425, verdict: 'refuted' },
     ]);
     assert.equal(rangeRequests(requests), 1);
+    assert.equal(yahooRequests(requests), 1);
 
     // A settled session is verified once per process.
     const again = await fetchStockCandlesWithProvider('SPY', '1d', SPY_OPEN, SPY_OPEN, 10, 1_000);
@@ -381,76 +452,152 @@ test('a settled SIP-only daily fetch refuses the SPY 2026-02-02 bad print', asyn
 });
 
 test('the live daily merge refuses a settled SIP bad print before it replaces Yahoo', async () => {
-  const originalNow = Date.now;
-  Date.now = () => SPY_CLOSE + ALPACA_SIP_DELAY_MS + 60_000;
-  try {
-    await withSpyProviders({}, async () => {
+  await withClock(AFTER_SETTLEMENT, () =>
+    withProviders(spy(695.43), async (requests) => {
+      const result = await fetchStockCandlesForPersistence('SPY', '1d', SPY_OPEN, Date.now(), 10, 1_000);
+      const row = result.candles.find((candle) => candle.time === SPY_OPEN);
+      assert.equal(row?.sourceProvider, 'alpaca_sip');
+      assert.equal(row?.low, 689.425);
+      assert.equal(row?.volume, 79_286_521);
+      assert.equal(result.disputes?.[0]?.verdict, 'refuted');
+      assert.equal(rangeRequests(requests), 1);
+    }),
+  );
+});
+
+test('a failed SIP intraday check serves Yahoo for that session in the live merge', async () => {
+  await withClock(AFTER_SETTLEMENT, () =>
+    withProviders(spy(695.44, { rangeResponse: 503 }), async () => {
+      const result = await fetchStockCandlesForPersistence('SPY', '1d', SPY_OPEN, Date.now(), 10, 5_000);
+      const row = result.candles.find((candle) => candle.time === SPY_OPEN);
+      assert.equal(row?.sourceProvider, 'yahoo');
+      assert.equal(row?.low, 689.42);
+      assert.equal(result.degraded, true);
+      assert.equal(result.disputes?.[0]?.verdict, 'withheld');
+    }),
+  );
+});
+
+test('a failed SIP intraday check serves Yahoo for that session in a settled fetch', async () => {
+  await withProviders(spy(695.45, { rangeResponse: 503 }), async () => {
+    const result = await fetchStockCandlesWithProvider('SPY', '1d', SPY_OPEN, SPY_OPEN, 10, 5_000);
+    // Present, so backfill cannot move past a hole; Yahoo's rank never replaces a stored SIP row.
+    assert.equal(result.candles.length, 1);
+    assert.equal(result.candles[0]!.sourceProvider, 'yahoo');
+    assert.equal(result.candles[0]!.low, 689.42);
+    assert.deepEqual(result.providers, ['yahoo', 'alpaca']);
+    assert.equal(result.degraded, true);
+    assert.equal(result.disputes?.[0]?.verdict, 'withheld');
+  });
+});
+
+test('a live deadline during the SIP intraday check keeps Yahoo, forming bar included', async () => {
+  await withClock(AFTER_SETTLEMENT, () =>
+    withProviders(spy(695.46, { rangeResponse: 'hang' }), async () => {
+      // gapfill's live deadline; a plain timer, because AbortSignal.timeout does not hold the
+      // event loop open while the only pending work is the hanging request.
+      const deadline = new AbortController();
+      const timer = setTimeout(
+        () => deadline.abort(new DOMException('live deadline', 'TimeoutError')),
+        300,
+      );
       const result = await fetchStockCandlesForPersistence(
         'SPY',
         '1d',
         SPY_OPEN,
         Date.now(),
         10,
-        1_000,
-      );
-      const row = result.candles.find((candle) => candle.time === SPY_OPEN);
-      assert.equal(row?.sourceProvider, 'alpaca_sip');
-      assert.equal(row?.low, 689.425);
-      assert.equal(row?.volume, 79_286_521);
-      assert.equal(result.disputes?.[0]?.verdict, 'refuted');
-    });
-  } finally {
-    Date.now = originalNow;
-  }
+        5_000,
+        deadline.signal,
+      ).finally(() => clearTimeout(timer));
+      assert.deepEqual(result.providers, ['yahoo']);
+      assert.equal(result.degraded, true);
+      assert.equal(result.candles.find((candle) => candle.time === SPY_OPEN)?.low, 689.42);
+    }),
+  );
 });
 
-test('a failed SIP intraday check withholds the row and degrades the result', async () => {
-  const originalFetch = globalThis.fetch;
-  await withSpyProviders({ rangeStatus: 503 }, async () => {
-    const stubbed = globalThis.fetch;
-    // A distinct close (the cache's price basis) keeps this out of the per-process verdict cache.
-    globalThis.fetch = (async (input) => {
-      const url = new URL(String(input));
-      if (url.searchParams.get('timeframe') === '1Day') {
-        return new Response(
-          JSON.stringify({
-            bars: [
-              { t: '2026-02-02T05:00:00Z', o: 689.58, h: 696.93, l: 69.004, c: 695.42, v: 1 },
-            ],
-            next_page_token: null,
-          }),
-        );
-      }
-      return stubbed(input);
-    }) as typeof fetch;
-    const result = await fetchStockCandlesWithProvider('SPY', '1d', SPY_OPEN, SPY_OPEN, 10, 5_000);
-    // Absent, not unchecked: a stored row that an earlier check repaired stays as it is.
-    assert.deepEqual(result.candles, []);
-    assert.equal(result.degraded, true);
-    assert.equal(result.disputes?.[0]?.verdict, 'withheld');
+test('an empty SIP intraday answer keeps the row unverified and is asked again later', async () => {
+  await withProviders(spy(695.47, { rangeResponse: 'empty' }), async (requests) => {
+    const empty = await fetchStockCandlesWithProvider('SPY', '1d', SPY_OPEN, SPY_OPEN, 10, 1_000);
+    assert.equal(empty.candles[0]!.low, 69.005);
+    assert.equal(empty.disputes?.[0]?.verdict, 'unverifiable');
+    assert.equal(empty.degraded, false);
+    assert.equal(rangeRequests(requests), 1);
   });
-  assert.equal(globalThis.fetch, originalFetch);
+  await withProviders(spy(695.47), async (requests) => {
+    const later = await fetchStockCandlesWithProvider('SPY', '1d', SPY_OPEN, SPY_OPEN, 10, 1_000);
+    assert.equal(later.candles[0]!.low, 689.425);
+    assert.equal(rangeRequests(requests), 1);
+  });
 });
 
-test('a failed Yahoo reference never returns settled SIP daily rows unchecked', async () => {
-  await withSpyProviders({ yahooStatus: 503 }, async (requests) => {
-    // The settled leg fails over to Yahoo, which is down too.
-    await assert.rejects(
-      fetchStockCandlesWithProvider('SPY', '1d', SPY_OPEN, SPY_OPEN, 10, 5_000),
-      /Yahoo Finance returned no chart data/,
-    );
+test('a failed Yahoo reference serves the settled SIP rows unchecked, asking Yahoo once', async () => {
+  await withProviders(spy(695.48, { yahooStatus: 503 }), async (requests) => {
+    const result = await fetchStockCandlesWithProvider('SPY', '1d', SPY_OPEN, SPY_OPEN, 10, 5_000);
+    // The upsert keeps a row an earlier check clamped (db.ts `unclampedSipDaily`).
+    assert.equal(result.candles[0]!.low, 69.005);
+    assert.equal(result.candles[0]!.sourceProvider, 'alpaca_sip');
+    assert.equal(result.degraded, true);
+    assert.equal(rangeRequests(requests), 0);
+    assert.equal(yahooRequests(requests), 3, 'one request, three attempts');
+  });
+  await withClock(AFTER_SETTLEMENT, () =>
+    withProviders(spy(695.48, { yahooStatus: 503 }), async () => {
+      const result = await fetchStockCandlesForPersistence('SPY', '1d', SPY_OPEN, Date.now(), 10, 5_000);
+      assert.equal(result.candles.find((candle) => candle.time === SPY_OPEN)?.low, 69.005);
+      assert.equal(result.degraded, true);
+    }),
+  );
+});
+
+test('a Yahoo answer without the session raises no claim', async () => {
+  await withProviders(spy(695.49, { yahooNoData: true }), async (requests) => {
+    const result = await fetchStockCandlesWithProvider('SPY', '1d', SPY_OPEN, SPY_OPEN, 10, 1_000);
+    assert.equal(result.candles[0]!.low, 69.005);
+    assert.deepEqual(result.disputes, []);
     assert.equal(rangeRequests(requests), 0);
   });
-  const originalNow = Date.now;
-  Date.now = () => SPY_CLOSE + ALPACA_SIP_DELAY_MS + 60_000;
-  try {
-    await withSpyProviders({ yahooStatus: 503 }, async () => {
-      await assert.rejects(
-        fetchStockCandlesForPersistence('SPY', '1d', SPY_OPEN, Date.now(), 10, 5_000),
-        /Yahoo Finance returned no chart data/,
+});
+
+test('a first daily request across the Alpaca floor refuses KODK 2020-07-28 inside the Yahoo prefix merge', async () => {
+  const kodk = REFUSED['KODK 2020-07-28']!;
+  await withProviders(
+    {
+      symbol: 'KODK',
+      date: '2020-07-28',
+      sessionOpen: '2020-07-28T13:30:00Z',
+      sessionClose: '2020-07-28T20:00:00Z',
+      sip: kodk.sip,
+      yahoo: [
+        // The credential-free prefix before the Alpaca floor, then the disputed session.
+        ['2020-07-24T13:30:00Z', 2.1, 2.2, 2.05, 2.13],
+        ['2020-07-28T13:30:00Z', ...kodk.yahoo],
+      ],
+      bars30: [['2020-07-28T13:30:00Z', 7.62, 11.8]],
+    },
+    async (requests) => {
+      const result = await fetchStockCandlesWithProvider(
+        'KODK',
+        '1d',
+        Date.parse('2020-07-24T00:00:00Z'),
+        Date.parse('2020-07-28T13:30:00Z'),
+        10,
+        1_000,
       );
-    });
-  } finally {
-    Date.now = originalNow;
-  }
+      assert.deepEqual(
+        result.candles.map((candle) => [
+          new Date(candle.time).toISOString(),
+          candle.sourceProvider,
+          candle.low,
+        ]),
+        [
+          ['2020-07-24T13:30:00.000Z', 'yahoo', 2.05],
+          ['2020-07-28T13:30:00.000Z', 'alpaca_sip', 7.62],
+        ],
+      );
+      assert.equal(result.disputes?.[0]?.verdict, 'refuted');
+      assert.equal(yahooRequests(requests), 1);
+    },
+  );
 });

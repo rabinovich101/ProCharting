@@ -979,6 +979,7 @@ test(
 
           const stubProviders = (options: {
             yahooStatus?: number;
+            yahooNoData?: boolean;
             rangeStatus?: number;
             sipClose?: number;
           }) =>
@@ -991,6 +992,20 @@ test(
               }
               if (url.hostname === 'query2.finance.yahoo.com') {
                 if (options.yahooStatus) return json({}, options.yahooStatus);
+                if (options.yahooNoData) {
+                  return json(
+                    {
+                      chart: {
+                        result: null,
+                        error: {
+                          code: 'Not Found',
+                          description: 'No data found, symbol may be delisted',
+                        },
+                      },
+                    },
+                    404,
+                  );
+                }
                 return json({
                   chart: {
                     result: [
@@ -1069,15 +1084,25 @@ test(
             });
             assert.deepEqual(await storedLow(), { low: 689.425, source_provider: 'alpaca_sip' });
 
-            // Yahoo down: the settled leg fails over to Yahoo, which fails too. Nothing is written.
+            // Yahoo down: SIP's bar comes back unchecked (degraded). The upsert keeps the
+            // clamped row, so the audit reads unresolved and retries rather than restoring 69.005.
             const yahooDown = await audit({ yahooStatus: 503 });
-            assert.equal(yahooDown.status, 'unavailable');
+            assert.equal(yahooDown.status, 'unresolved');
+            assert.equal(yahooDown.details.providerDegraded, true);
+            assert.deepEqual(await storedLow(), { low: 689.425, source_provider: 'alpaca_sip' });
+
+            // Yahoo answers without the session: no claim, not degraded. The unchecked bar only
+            // widens the stored one, so the stored row holds it and the audit is healthy.
+            const yahooMissing = await audit({ yahooNoData: true });
+            assert.equal(yahooMissing.status, 'healthy');
+            assert.equal(yahooMissing.changed, 0);
             assert.deepEqual(await storedLow(), { low: 689.425, source_provider: 'alpaca_sip' });
 
             // The intraday check fails for a restated close (a new price basis, so no cached
-            // verdict): the row is withheld, not written back unchecked.
+            // verdict): Yahoo's row stands for the session and cannot replace the stored SIP row.
             const rangeDown = await audit({ rangeStatus: 503, sipClose: 695.42 });
-            assert.equal(rangeDown.status, 'unavailable');
+            assert.equal(rangeDown.status, 'unresolved');
+            assert.equal(rangeDown.details.providerDegraded, true);
             assert.deepEqual(await storedLow(), { low: 689.425, source_provider: 'alpaca_sip' });
 
             // Healthy again: the repaired row matches the provider, so nothing changes.
@@ -1107,8 +1132,8 @@ test(
           ): SourcedCandle => ({ time, open, high, low, close, volume: 1, sourceProvider });
           // Week of 2026-02-02 as production held it: SPY's Monday low is a SIP bad print.
           const week = ['2026-02-02', '2026-02-03', '2026-02-04', '2026-02-05', '2026-02-06'];
-          const dailies = (lowMonday: number, scale = 1) =>
-            week.map((date, index) =>
+          const dailies = (lowMonday: number, scale = 1, dates = week) =>
+            dates.map((date, index) =>
               bar(day(date), [
                 690 * scale,
                 697 * scale,
@@ -1116,15 +1141,21 @@ test(
                 691 * scale,
               ]),
             );
-          const weekly = (scale = 1, high = 697) =>
-            bar(Date.parse('2026-02-02T05:00:00Z'), [690 * scale, high * scale, 676 * scale, 691 * scale], 'yahoo');
-          const seed = async (symbol: string, daily: SourcedCandle[], periods: SourcedCandle[]) => {
-            // One earlier session, so the daily history covers the whole week.
+          const weekly = (scale = 1, high = 697, time = Date.parse('2026-02-02T05:00:00Z')) =>
+            bar(time, [690 * scale, high * scale, 676 * scale, 691 * scale], 'yahoo');
+          const seed = async (
+            symbol: string,
+            daily: SourcedCandle[],
+            periods: SourcedCandle[],
+            options: { before?: boolean; after?: boolean; interval?: '1w' | '1M' } = {},
+          ) => {
+            // Sessions on either side, so the daily history covers the week and has moved past it.
             await upsertCandlesDetailed(db, 'stocks', symbol, '1d', [
-              bar(day('2026-01-30'), [690, 695, 687, 692]),
+              ...(options.before === false ? [] : [bar(day('2026-01-30'), [690, 695, 687, 692])]),
               ...daily,
+              ...(options.after === false ? [] : [bar(day('2026-02-09'), [691, 695, 688, 692])]),
             ]);
-            await upsertCandlesDetailed(db, 'stocks', symbol, '1w', periods);
+            await upsertCandlesDetailed(db, 'stocks', symbol, options.interval ?? '1w', periods);
             await db.query(
               `insert into public.data_quality_jobs (venue, symbol, interval, mode)
                values ('stocks', $1, '1d', 'tail')`,
@@ -1138,11 +1169,44 @@ test(
           // XLE 2024-09-02: a weekly high no daily reached.
           await seed('XLE', dailies(686), [weekly(1, 1_390)]);
           // QQQ 2026-09-08: a second daily row for one session, keyed at the quote time.
-          await seed('QQQ', [...dailies(686), bar(day('2026-02-03', '20:00'), [690, 697, 676, 691])], [weekly()]);
+          await seed('QQQ', [...dailies(686), bar(day('2026-02-03', '20:00'), [690, 697, 676, 691])], [
+            weekly(),
+          ]);
+          // Not comparable yet: the daily history has not moved past the week (forming period or
+          // a lagging daily tail), or it starts mid-week (a listing).
+          await seed('FORMING', dailies(69.005), [weekly()], { after: false });
+          // LISTED's week also traded Monday and Tuesday before the lake's history begins.
+          await seed(
+            'LISTED',
+            dailies(686).slice(2),
+            [bar(Date.parse('2026-02-02T05:00:00Z'), [690, 697, 600, 691], 'yahoo')],
+            { before: false },
+          );
+          // A thin symbol's month keyed at its last trade (2026-03-31 16:00 New York) is March's.
+          const march = ['2026-03-02', '2026-03-31'];
+          await upsertCandlesDetailed(db, 'stocks', 'THIN', '1d', [
+            bar(day('2026-02-27'), [1, 1, 1, 1]),
+            ...march.map((date) => bar(day(date), [0.9, 0.95, 0.85, 0.9])),
+            bar(day('2026-04-01'), [0.5, 0.5, 0.45, 0.45]),
+            bar(day('2026-05-01'), [0.5, 0.5, 0.45, 0.45]),
+          ]);
+          await upsertCandlesDetailed(db, 'stocks', 'THIN', '1M', [
+            bar(day('2026-03-31', '20:00'), [0.9, 0.95, 0.85, 0.9], 'yahoo'),
+          ]);
+          await db.query(
+            `insert into public.data_quality_jobs (venue, symbol, interval, mode)
+             values ('stocks', 'THIN', '1d', 'tail')`,
+          );
+          // A week whose Friday never reached the lake: its close differs, and the evidence
+          // says four sessions.
+          await seed('GAPPY', dailies(686).slice(0, 4), [weekly(1, 697)].map((row) => ({
+            ...row,
+            close: 760,
+            high: 760,
+          })));
 
           const sweep = () =>
             auditLakeConsistency(db, {
-              now: Date.parse('2026-09-28T18:00:00Z'),
               batchSize: 2,
               pause: async () => undefined,
               save: (issue) => saveQualityIssue(db, 'candles', issue),
@@ -1157,19 +1221,25 @@ test(
             ).rows;
 
           const first = await sweep();
-          assert.equal(first.series, 5);
+          assert.equal(first.series, 9);
           assert.deepEqual(
             (await openIssues()).map((issue) => issue.issue_key),
             [
               'consistency:stocks:AMC:period_close_mismatch',
+              'consistency:stocks:GAPPY:period_close_mismatch',
               'consistency:stocks:QQQ:duplicate_daily_session',
               'consistency:stocks:SPY:period_extreme_mismatch',
               'consistency:stocks:XLE:period_extreme_mismatch',
             ],
           );
-          const spy = (await openIssues()).find((issue) => issue.kind === 'period_extreme_mismatch');
+          const issues = await openIssues();
+          const spy = issues.find((issue) => issue.issue_key.includes(':SPY:'));
           assert.equal(spy.details.samples[0].dailyLow, 69.005);
           assert.equal(spy.details.samples[0].dailyLowTime, day('2026-02-02'));
+          assert.equal(spy.details.samples[0].sessions, 5);
+          const gappy = issues.find((issue) => issue.issue_key.includes(':GAPPY:'));
+          assert.equal(gappy.details.samples[0].sessions, 4);
+          assert.equal(gappy.details.samples[0].lastDailyTime, day('2026-02-05'));
 
           // The audit repairs SPY's Monday; the next sweep closes its issue and keeps the rest.
           await upsertCandlesDetailed(db, 'stocks', 'SPY', '1d', [
@@ -1180,6 +1250,7 @@ test(
             (await openIssues()).map((issue) => issue.issue_key),
             [
               'consistency:stocks:AMC:period_close_mismatch',
+              'consistency:stocks:GAPPY:period_close_mismatch',
               'consistency:stocks:QQQ:duplicate_daily_session',
               'consistency:stocks:XLE:period_extreme_mismatch',
             ],

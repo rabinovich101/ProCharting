@@ -84,9 +84,11 @@ writes mark the earliest changed `stocks`/`1d` time in `market_series_revisions.
 - A settled SIP daily high or low that Yahoo (on the SIP close's price basis)
   and SIP's own regular-session 30Min bars both miss by more than 1% is a print
   the daily bar kept and should not have (SPY 2026-02-02 low 69.005 against
-  689.42). It is clamped to SIP's intraday reach. A row whose check cannot run
-  is withheld, never returned unchecked, so a same-source revision cannot
-  restore a refused print; a failed Yahoo reference fails the 1d SIP leg.
+  689.42). It is clamped to SIP's intraday reach. The check is best effort:
+  with Yahoo unreadable SIP passes unchecked (degraded), and a session whose
+  30Min request fails is served from Yahoo's row. A clamped row stays clamped
+  because the upsert skips a same-source SIP daily update that only widens the
+  extremes with the same open, close and volume.
 - Every tuple retains its whole-row provenance through validation, dedupe,
   quarantine repair, and upsert. PostgreSQL atomically ranks `alpaca_sip` above
   `yahoo`, `legacy`, and `external`, while allowing same-source revisions. A

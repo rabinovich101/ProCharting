@@ -14,7 +14,8 @@ import type { QualityIssue } from './types.ts';
  *   opening trades Alpaca kept (NYSE 2023-01-24: T, VZ, WMT, LLY), a Yahoo period high no daily
  *   supports (XLE week of 2024-09-02, 90.94 against daily highs of 45).
  * - `period_close_mismatch`: a settled period's close and its last daily close differ by more
- *   than 5%, so the two intervals sit on different adjustment bases (AMC 2020, a steady 1.63x).
+ *   than 5%: the two intervals sit on different adjustment bases (AMC 2020, a steady 1.63x), or
+ *   the period's last daily session is missing (`sessions` and `lastDailyTime` tell which).
  *   Those periods are left out of the extreme check, which would otherwise fire on every one.
  * - `duplicate_daily_session`: two daily rows for one New York session (QQQ 2026-09-08 at 13:30Z
  *   and 20:00Z). `npm run repair-daily` in market-data folds them.
@@ -67,15 +68,15 @@ export const selectConsistencySymbols = async (
 };
 
 /**
- * One read over a batch of series. A period counts only when it is settled (not the one `now` is
- * in) and the daily history already covered its first day, so a listing mid-week is not a
- * mismatch. Period keys sit at New York midnight give or take an hour of DST, so twelve hours
- * later is always inside the period they open.
+ * One read over a batch of series. A period counts only when the daily history covers it from its
+ * first day and has already moved past it, so a listing mid-week, the forming period and a daily
+ * tail that lags are not mismatches. A period key sits at New York midnight, an hour early in
+ * winter, or at the period's last trade (thin symbols): one hour later is inside that period
+ * either way.
  */
 export const findConsistencyViolations = async (
   db: Db,
   symbols: readonly string[],
-  now: number,
   tolerance = CONSISTENCY_TOLERANCE,
 ): Promise<ConsistencyFinding[]> => {
   if (symbols.length === 0) return [];
@@ -96,28 +97,25 @@ export const findConsistencyViolations = async (
                  from public.market_candles
                 where venue = 'stocks' and interval = '1d' and symbol = any($1::text[])) rows
      ), history as (
-       select symbol, min(session) as first_session from daily group by symbol
-     ), clock as (
-       select date_trunc('week', to_timestamp($2 / 1000.0) at time zone 'America/New_York')::date
-                as week,
-              date_trunc('month', to_timestamp($2 / 1000.0) at time zone 'America/New_York')::date
-                as month
+       select symbol, min(session) as first_session, max(session) as last_session
+         from daily group by symbol
      ), periods as (
        select candle.symbol, candle.interval, candle.time, candle.high, candle.low, candle.close,
               date_trunc(case candle.interval when '1w' then 'week' else 'month' end,
                 (to_timestamp(candle.time / 1000.0) at time zone 'America/New_York')
-                  + interval '12 hours')::date as period
+                  + interval '1 hour')::date as period
          from public.market_candles candle
         where candle.venue = 'stocks' and candle.interval in ('1w', '1M')
           and candle.symbol = any($1::text[])
      ), settled as (
-       select periods.* from periods
-         join history using (symbol) cross join clock
+       select periods.* from periods join history using (symbol)
         where history.first_session <= periods.period
-          and periods.period < case periods.interval when '1w' then clock.week else clock.month end
+          and history.last_session >= periods.period
+            + case periods.interval when '1w' then interval '7 days' else interval '1 month' end
      ), daily_periods as (
        -- Aggregate before joining: a join on a per-row CASE cannot be hashed.
        select symbol, interval, period, max(high) as daily_high, min(low) as daily_low,
+              count(*)::int as sessions, max(time) as last_time,
               (array_agg(close order by time desc))[1] as last_close,
               (array_agg(time order by high desc))[1] as high_time,
               (array_agg(time order by low))[1] as low_time
@@ -128,8 +126,8 @@ export const findConsistencyViolations = async (
      ), rollup as (
        select settled.symbol, settled.interval, settled.period, settled.time,
               settled.high, settled.low, settled.close, daily_periods.daily_high,
-              daily_periods.daily_low, daily_periods.last_close, daily_periods.high_time,
-              daily_periods.low_time
+              daily_periods.daily_low, daily_periods.sessions, daily_periods.last_time,
+              daily_periods.last_close, daily_periods.high_time, daily_periods.low_time
          from settled join daily_periods using (symbol, interval, period)
      )
      select 'duplicate_daily_session' as kind, symbol, '1d' as interval, session::text as period,
@@ -137,18 +135,20 @@ export const findConsistencyViolations = async (
        from daily group by symbol, session having count(*) > 1
      union all
      select 'period_close_mismatch', symbol, interval, period::text, time,
-            jsonb_build_object('close', close, 'lastDailyClose', last_close)
-       from rollup where abs(close / last_close - 1) > $3
+            jsonb_build_object('close', close, 'lastDailyClose', last_close,
+              'lastDailyTime', last_time, 'sessions', sessions)
+       from rollup where abs(close / last_close - 1) > $2
      union all
      select 'period_extreme_mismatch', symbol, interval, period::text, time,
             jsonb_build_object('high', high, 'low', low, 'dailyHigh', daily_high,
-              'dailyLow', daily_low, 'dailyHighTime', high_time, 'dailyLowTime', low_time)
+              'dailyLow', daily_low, 'dailyHighTime', high_time, 'dailyLowTime', low_time,
+              'sessions', sessions)
        from rollup
-      where abs(close / last_close - 1) <= $3
-        and (daily_low < low * (1 - $3) or daily_high > high * (1 + $3)
-             or low < daily_low * (1 - $3) or high > daily_high * (1 + $3))
+      where abs(close / last_close - 1) <= $2
+        and (daily_low < low * (1 - $2) or daily_high > high * (1 + $2)
+             or low < daily_low * (1 - $2) or high > daily_high * (1 + $2))
      order by symbol, kind, time`,
-    [symbols, now, tolerance],
+    [symbols, tolerance],
   );
   return result.rows.map((row) => ({ ...row, time: Number(row.time) }));
 };
@@ -191,7 +191,6 @@ export const summarizeConsistency = (
 };
 
 export interface ConsistencyAuditOptions {
-  now: number;
   batchSize: number;
   signal?: AbortSignal;
   /** Called with each batch's database time; the worker yields to live traffic in between. */
@@ -222,7 +221,7 @@ export const auditLakeConsistency = async (
     const started = Date.now();
     const symbols = await selectConsistencySymbols(db, afterSymbol, options.batchSize);
     if (symbols.length === 0) return summary;
-    const findings = await findConsistencyViolations(db, symbols, options.now);
+    const findings = await findConsistencyViolations(db, symbols);
     const { issues, resolvedKeys } = summarizeConsistency(symbols, findings);
     for (const issue of issues) await options.save(issue);
     await options.resolve(resolvedKeys);

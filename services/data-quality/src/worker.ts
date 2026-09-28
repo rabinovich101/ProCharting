@@ -50,6 +50,9 @@ export const auditDelayMs = (
   return config.recheckMs;
 };
 
+/** How long one lake consistency pass may hold its lease before another worker may retry it. */
+const CONSISTENCY_TURN_MS = 3_600_000;
+
 /** Spend at least 80% of productive discovery time between database batches. */
 export const discoveryPauseMs = (databaseElapsedMs: number): number =>
   Math.max(5_000, Math.ceil(databaseElapsedMs * 4));
@@ -121,8 +124,17 @@ export class QualityWorker {
     this.startMaintenance('session-census', this.config.sessionCensusMs, () =>
       this.censusSessions(),
     );
-    this.startMaintenance('lake-consistency', this.config.consistencyAuditMs, () =>
-      this.auditConsistency(),
+    this.tasks.push(
+      this.supervise('maintenance:lake-consistency', async () => {
+        // Held for one turn up front, like the scanner's full sweep: a pass killed mid-flight
+        // (it takes minutes) must not book the whole cadence and skip the rest of the universe.
+        if (!(await claimMaintenance(this.db, 'lake-consistency', CONSISTENCY_TURN_MS))) {
+          return false;
+        }
+        await this.auditConsistency();
+        await recordMaintenance(this.db, 'lake-consistency', this.config.consistencyAuditMs);
+        return true;
+      }),
     );
     this.startMaintenance('retention', 3_600_000, () =>
       pruneQualityEvents(this.db, this.config.retentionDays),
@@ -280,7 +292,6 @@ export class QualityWorker {
   /** Every stock series against itself across intervals; see `lake-consistency.ts`. */
   private async auditConsistency(): Promise<void> {
     const summary = await auditLakeConsistency(this.db, {
-      now: Date.now(),
       batchSize: 100,
       signal: this.controller.signal,
       pause: (databaseElapsedMs) =>

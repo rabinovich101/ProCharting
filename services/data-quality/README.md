@@ -146,8 +146,10 @@ included, is checked in `services/market-data/src/upstream/stocks.ts`: a high or
 (rescaled by the ratio of the closes) and SIP's own regular-session 30-minute bars (with the bar's
 open and close) both miss by more than 1% is refused and clamped to SIP's intraday reach. The audit
 then sees a revision and repairs the stored row like any other (`status: repaired`,
-`details.sipDailyDisputes.refuted`). A row whose check cannot run is left out of the batch, so it
-reads `unavailable` and the stored row stands. Where Yahoo disagrees but SIP's intraday bars carry
+`details.sipDailyDisputes.refuted`). When a reference cannot be read the batch is degraded, so the
+audit reads `unresolved` and retries; the repaired row stands, because the upsert does not widen a
+clamped SIP daily row back and the audit counts it as holding the provider's bar. Where Yahoo
+disagrees but SIP's intraday bars carry
 the print too (SNDL 2021-02-11, the NYSE 2023-01-24 opening trades later busted), no second
 independent source settles it: the row is kept, counted as `confirmed` and logged as
 `provider_disagreement`.
@@ -160,11 +162,14 @@ stored 1w/1M rows. No provider is called, and nothing is repaired: which row is 
 | Kind | Means | Seen on 2026-09-28 |
 | --- | --- | --- |
 | `period_extreme_mismatch` | A settled week/month's high or low and its daily bars' extremes differ by more than 5%, either way. | SPY/IVW/VZ/UBS/NVDA daily bad prints; T, WMT, XOM, UNH, LLY, PLTR, NIO on 2023-01-24; XLE and UVXY weekly bars around 2024-09-02 |
-| `period_close_mismatch` | A settled period's close and its last daily close differ by more than 5%: the intervals sit on different adjustment bases. Those periods are left out of the extreme check. | AMC 2020, a steady 1.63x |
+| `period_close_mismatch` | A settled period's close and its last daily close differ by more than 5%: the intervals sit on different adjustment bases, or the period's last daily session is missing (`sessions`, `lastDailyTime`). Those periods are left out of the extreme check. | AMC 2020, a steady 1.63x |
 | `duplicate_daily_session` | Two daily rows for one New York session. `npm run repair-daily` in market-data folds them. | 33 of 53 sampled symbols on 2026-09-08 (13:30Z and ~20:00Z) |
 
-Issues are per series and kind (`consistency:stocks:<symbol>:<kind>`) with up to 20 samples; a
-series that comes back clean closes them. 5% sits above the seams between the two providers
+A period is compared only when the daily history covers it from its first day and has a later
+session, so a listing, the forming period and a lagging daily tail are left alone. A pass holds a
+one-hour lease and books the daily cadence only when it finishes, so one killed by a deploy is
+retried within the hour. Issues are per series and kind (`consistency:stocks:<symbol>:<kind>`) with
+up to 20 samples; a series that comes back clean closes them. 5% sits above the seams between the two providers
 measured on 55 symbols (spin-off and dividend adjustments, opening-print definitions: all under
 2%). Stocks only: the grouping uses New York calendar weeks and months. A full pass is about 11 ms
 of database time per series.
