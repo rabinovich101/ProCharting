@@ -178,6 +178,10 @@ frames are in `design/qa/2026-09-26-vwap/`.
     crypto, forex and expression panes never ask, and their event-anchored VWAP never resets.
   - A live `/api/stocks/events` call reaches Yahoo and SEC EDGAR. Keep live probes to a few
     symbols; the loader spaces SEC requests 150 ms apart and caches each list for an hour.
+  - A dot-form stock key is asked of Yahoo as given, then in Yahoo's spelling on a 404: `BRK.B`
+    as `BRK-B`, the unit `AAC.U` as `AAC-UN`. `AAC-U` is also a Yahoo 404 (recorded 2026-09-28).
+    `test:stock-events` covers both; live, `/api/stocks/events?symbol=STOCK%3AAAC.U` must not list
+    `dividends` or `splits` in `unavailable`.
   - The VWAP entry in the `signed-out-auth.spec.ts` settings audit runs after "adds every
     built-in indicator", which was failing before it reached VWAP when this map was written.
     Check that test's state before reading its result as VWAP evidence.

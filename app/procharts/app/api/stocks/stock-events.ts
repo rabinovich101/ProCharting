@@ -8,7 +8,7 @@ import {
 } from '@/features/chart/lib/symbol-venue';
 import { lakeVenueForSymbol } from '@/lib/market-data';
 import { redisJsonCache, setBoundedCacheEntry } from '@/lib/redis-cache';
-import { isValidStockSymbol, YAHOO_CHART_BASE } from './_lib';
+import { isValidStockSymbol, YAHOO_CHART_BASE, yahooDotSuffixAlternative } from './_lib';
 
 /**
  * Corporate event dates for the VWAP Earnings, Dividends and Splits anchors.
@@ -179,7 +179,7 @@ export const createEmptyStockEvents = ({
   splits: [],
 });
 
-/** The SEC and Yahoo spelling of a class share: `BRK.B` becomes `BRK-B`, anything else is kept. */
+/** The SEC spelling of a class share: `BRK.B` becomes `BRK-B`, anything else is kept. */
 const toHyphenClassShare = (ticker: string) => ticker.replace(DOT_CLASS_SHARE_PATTERN, '$1-$2');
 
 // ---------------------------------------------------------------------------------------------
@@ -629,14 +629,16 @@ export const createStockEventsLoader = (
   };
 
   /**
-   * Yahoo answers `BRK.B` with 404 and `BRK-B` with data, while `VOD.L` is a London listing that
-   * only exists with the dot. The ticker is tried as given first, the hyphen spelling on a 404.
+   * Yahoo answers `BRK.B` and `AAC.U` with 404 and `BRK-B` and `AAC-UN` with data, while `VOD.L`
+   * is a London listing that only exists with the dot. The ticker is tried as given first, Yahoo's
+   * spelling (`yahooDotSuffixAlternative`) on a 404.
    */
   const loadCorporateEvents = async (
     ticker: string,
     timeZone: string,
   ): Promise<LoadedEventList<YahooCorporateEvents>> => {
-    const candidates = [...new Set([ticker, toHyphenClassShare(ticker)])];
+    const alternative = yahooDotSuffixAlternative(ticker);
+    const candidates = alternative === null ? [ticker] : [ticker, alternative];
     let lastError: unknown = null;
     for (const candidate of candidates) {
       try {
