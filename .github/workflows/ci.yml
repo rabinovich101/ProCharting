@@ -419,9 +419,14 @@ jobs:
     # exited and been removed. Chromium can no longer move its renderers down to 200/300 (an
     # unprivileged process cannot go below the value it started with); it logs the EACCES and
     # carries on. See "Restart and OOM policy" in infra/github-runner/README.md.
+    #
+    # memory-report.sh samples the guest and this container from outside and prints the lowest
+    # MemAvailable, dockerd's RSS and the container's peak when the step ends, killed or not.
     - name: Run the stale-chip end-to-end spec
       run: |
+        bash infra/github-runner/memory-report.sh "$RUNNER_TEMP/stale-chip.cid" \
         docker run --rm \
+          --cidfile "$RUNNER_TEMP/stale-chip.cid" \
           --user "$(id -u):$(id -g)" \
           --ipc=host \
           --oom-score-adj=1000 \
