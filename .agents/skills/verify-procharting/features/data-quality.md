@@ -57,6 +57,27 @@ The candle PostgreSQL regression also uses a session with `extra_float_digits=0`
 Discovery pacing tests hold the pause after a productive commit and prove another page cannot begin early. Conflict-only pages must skip the pause, and cancellation must stop before the next page while preserving the earlier commit.
 
 
+## Dot-form class shares and units on 1w/1M
+
+A lake key such as `BRK.B` or `AAC.U` (catalogue and Alpaca spelling) gets 1d from Alpaca, but
+1w/1M only from Yahoo, which spells them `BRK-B` and `AAC-UN`. The upstream retries a
+single-letter dot suffix once in Yahoo's spelling after a symbol-level `Not Found`.
+
+- **Run:** `rtk proxy node --experimental-strip-types --test services/market-data/tests/stocks-upstream.test.mts`.
+  It covers BRK.B weekly with the remembered spelling, AAC.U monthly, MOG.B forming-daily
+  recovery under `MOG-B`, LI.V and F5SIE.DE served as given, and VOD.L's pre-listing
+  `Bad Request` not being retried. It also covers an unknown dot key, which asks both
+  spellings and stays empty.
+- **Live provider:** call `fetchStockCandlesForPersistence` from `services/market-data`
+  without Alpaca credentials. BRK.B 1w should return bars after asking `BRK.B` then `BRK-B`,
+  and LI.V should ask only `LI.V`.
+- **Production, after deploy (read-only):** repeat the recorded weekly near-support scan
+  (see [the scanner map](scanner.md#support-snapshot-recovery-under-write-pressure)). The
+  "does not maintain a 1w series" count should fall by the roughly 60 dot keys once their
+  data-quality 1w tail jobs rerun: up to 6 hours of backoff plus the queue lag.
+- **Expected to remain:** warrants and rights (Yahoo returns one invalid snapshot row and no
+  history, and Alpaca has no 1w), delisted symbols, and queue backlog.
+
 ## WAL storage recovery
 
 VM 102 keeps WAL on an 8 GiB NVMe logical volume while table/index data remains on

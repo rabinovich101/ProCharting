@@ -24,6 +24,7 @@ import {
   YAHOO_SYMBOL_PATTERN,
   YAHOO_MAX_LOOKBACK_MS,
   YAHOO_MAX_REQUEST_SPAN_MS,
+  yahooDotSuffixAlternative,
 } from '../src/upstream/stocks.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -2935,6 +2936,43 @@ for (const { symbol, sessionStart, timeZone, offsetSeconds } of [
   });
 }
 
+test('a dot class-share key recovers its forming daily row under the spelling Yahoo answered', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const now = (SESSION_START_S + 2_400) * 1000;
+  const requested: string[] = [];
+  Date.now = () => now;
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    const symbol = decodeURIComponent(url.pathname.split('/').at(-1)!);
+    const interval = url.searchParams.get('interval') ?? '';
+    requested.push(`${symbol} ${interval}`);
+    if (symbol === 'MOG.B') {
+      return new Response(
+        JSON.stringify({
+          chart: {
+            result: null,
+            error: { code: 'Not Found', description: 'No data found, symbol may be delisted' },
+          },
+        }),
+        { status: 404 },
+      );
+    }
+    const payload = interval === '1m' ? minutePayload() : dailyPayloadWithMalformedFormingRow();
+    return new Response(JSON.stringify(payload), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const result = await fetchStockCandlesWithProvider('MOG.B', '1d', now - 8 * DAY, now, 300, 1_000);
+    assert.deepEqual(requested, ['MOG.B 1d', 'MOG-B 1d', 'MOG-B 1m']);
+    assert.equal(result.degraded, false);
+    assert.equal(result.candles.at(-1)?.time, SESSION_START_S * 1000);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
 for (const recoveryOutcome of ['failed', 'empty'] as const) {
   test(`${recoveryOutcome} recovery omits a malformed current daily row and marks the history degraded`, async () => {
     const originalFetch = globalThis.fetch;
@@ -3629,4 +3667,178 @@ test("a real delisted symbol's payload is exhaustion, and is not distinguishable
   // and on the warrants and rights Yahoo has never carried -- which are live instruments.
   // See scripts/audit-tail-freshness.sh's header on that population.
   assert.deepEqual(parseYahooCandles(delisted, 'ZZQQXX9'), []);
+});
+
+test('only a single-letter dot suffix has a Yahoo alternative spelling', () => {
+  assert.equal(yahooDotSuffixAlternative('BRK.B'), 'BRK-B');
+  assert.equal(yahooDotSuffixAlternative('MKC.V'), 'MKC-V');
+  assert.equal(yahooDotSuffixAlternative('AAC.U'), 'AAC-UN');
+  for (const symbol of ['BRK-B', 'AAPL', '^GSPC', 'F5SIE.DE', '7203.T', '0700.HK', 'EURUSD=X']) {
+    assert.equal(yahooDotSuffixAlternative(symbol), null, symbol);
+  }
+});
+
+// Recorded from Yahoo on 2026-09-28: `BRK.B`, `AAC.U` and `AAC-U` answer HTTP 404 with this body
+// on every interval, while `BRK-B` and `AAC-UN` serve full history. `VOD.L` answers HTTP 400
+// `Bad Request` for a window before its listing.
+const yahooNotFound = () =>
+  new Response(
+    JSON.stringify({
+      chart: {
+        result: null,
+        error: { code: 'Not Found', description: 'No data found, symbol may be delisted' },
+      },
+    }),
+    { status: 404 },
+  );
+
+const yahooPeriodPayload = (times: readonly string[]) =>
+  new Response(
+    JSON.stringify({
+      chart: {
+        result: [
+          {
+            meta: { exchangeTimezoneName: 'America/New_York' },
+            timestamp: times.map((time) => utc(time) / 1_000),
+            indicators: {
+              quote: [
+                {
+                  open: times.map(() => 100),
+                  high: times.map(() => 110),
+                  low: times.map(() => 90),
+                  close: times.map(() => 105),
+                  volume: times.map(() => 1_000),
+                },
+              ],
+            },
+          },
+        ],
+        error: null,
+      },
+    }),
+    { status: 200 },
+  );
+
+const WEEKS = ['2026-08-31T04:00:00Z', '2026-09-07T04:00:00Z'];
+
+const withYahoo = async (
+  respond: (symbol: string, interval: string) => Response,
+  run: (requested: string[]) => Promise<void>,
+) => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const requested: string[] = [];
+  Date.now = () => utc('2026-09-12T00:00:00Z');
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    const symbol = decodeURIComponent(url.pathname.split('/').at(-1)!);
+    const interval = url.searchParams.get('interval') ?? '';
+    requested.push(symbol);
+    return respond(symbol, interval);
+  }) as typeof fetch;
+  try {
+    await run(requested);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+};
+
+const fetchWeeks = (symbol: string) =>
+  fetchStockCandlesWithProvider(
+    symbol,
+    '1w',
+    utc('2026-08-31T00:00:00Z'),
+    utc('2026-09-12T00:00:00Z'),
+    10,
+    1_000,
+  );
+
+test('a dot class-share key gets weekly bars from the hyphen spelling and remembers it', async () => {
+  await withYahoo(
+    (symbol) => (symbol === 'BRK-B' ? yahooPeriodPayload(WEEKS) : yahooNotFound()),
+    async (requested) => {
+      const first = await fetchWeeks('BRK.B');
+      assert.deepEqual(requested, ['BRK.B', 'BRK-B']);
+      assert.deepEqual(
+        first.candles.map((candle) => candle.time),
+        WEEKS.map(utc),
+      );
+      assert.equal(first.degraded, false);
+
+      await fetchWeeks('BRK.B');
+      assert.deepEqual(requested, ['BRK.B', 'BRK-B', 'BRK-B']);
+    },
+  );
+});
+
+test('a dot unit key gets monthly bars from the -UN spelling', async () => {
+  const months = ['2026-07-01T04:00:00Z', '2026-08-01T04:00:00Z'];
+  await withYahoo(
+    (symbol) => (symbol === 'AAC-UN' ? yahooPeriodPayload(months) : yahooNotFound()),
+    async (requested) => {
+      const result = await fetchStockCandlesWithProvider(
+        'AAC.U',
+        '1M',
+        utc('2026-07-01T00:00:00Z'),
+        utc('2026-09-01T00:00:00Z'),
+        10,
+        1_000,
+      );
+      assert.deepEqual(requested, ['AAC.U', 'AAC-UN']);
+      assert.deepEqual(
+        result.candles.map((candle) => candle.time),
+        months.map(utc),
+      );
+    },
+  );
+});
+
+test('an exchange suffix Yahoo serves as given is never respelled', async () => {
+  for (const symbol of ['LI.V', 'F5SIE.DE']) {
+    await withYahoo(
+      (requestedSymbol) => (requestedSymbol === symbol ? yahooPeriodPayload(WEEKS) : yahooNotFound()),
+      async (requested) => {
+        const result = await fetchWeeks(symbol);
+        assert.deepEqual(requested, [symbol]);
+        assert.equal(result.candles.length, 2);
+      },
+    );
+  }
+});
+
+test("a known symbol's pre-listing window is not mistaken for an unknown spelling", async () => {
+  await withYahoo(
+    () =>
+      new Response(
+        JSON.stringify({
+          chart: {
+            result: null,
+            error: {
+              code: 'Bad Request',
+              description: "Data doesn't exist for startDate = 315532800, endDate = 347155200",
+            },
+          },
+        }),
+        { status: 400 },
+      ),
+    async (requested) => {
+      const result = await fetchWeeks('VOD.L');
+      assert.deepEqual(requested, ['VOD.L']);
+      assert.deepEqual(result.candles, []);
+    },
+  );
+});
+
+test('an unknown dot key asks both spellings every time and still reads as exhausted', async () => {
+  await withYahoo(
+    () => yahooNotFound(),
+    async (requested) => {
+      const first = await fetchWeeks('ZZQQX.B');
+      assert.deepEqual(first.candles, []);
+      assert.equal(first.degraded, false);
+      await fetchWeeks('ZZQQX.B');
+      assert.deepEqual(requested, ['ZZQQX.B', 'ZZQQX-B', 'ZZQQX.B', 'ZZQQX-B']);
+    },
+  );
 });
