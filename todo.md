@@ -14866,3 +14866,144 @@ main thread.
 
 **Not verified.** No browser check: nothing user-facing changed and scan rows are identical.
 Production behaviour (CPU, heartbeat, gate timing) needs the post-deploy list above.
+
+# 2026-09-28 — Integration: PRs #533, #535, #540, #541, #528, #531, #536, #537, #538, #539 on main
+
+## Ask
+
+Codex was merging all the open PRs and handed the remaining conflicts to Claude Desktop. The task:
+build one integration branch from the latest `origin/main` (`a9149372`, the #525 merge). Merge the
+latest heads in this order: the CI stack #533 → #535 → #540 → #541, then #528, #531, #536, #537,
+#538 and #539. Use real merge commits so each PR keeps its history. Resolve conflicts with minimal
+edits and keep every PR's change, checklist and review. Fix #539's `git diff --check` error. Open
+one PR for Codex to verify and merge. Do not merge or close any source PR, force-push, delete a
+branch, edit AGENTS.md/CLAUDE.md/.env, or touch production.
+
+## Checklist
+
+- [x] Fast-forward the worktree branch to `origin/main` `a9149372`. It had no commits of its own.
+- [x] Trial-merge all ten heads with `git merge-tree` to list the conflicts in advance.
+- [x] Merge each head with `git merge --no-ff` and resolve its conflicts. Resolved merges are
+  listed below.
+- [x] Fix #539's extra blank line at EOF in `features/scanner.md` as a separate commit (`c04f686e`).
+- [x] Line-preservation check. For each PR, every non-blank line it adds relative to `a9149372`
+  must be in HEAD's copy of the file.
+- [x] Invariants on the final HEAD (see Review).
+- [x] `git diff --check origin/main HEAD`, unit suites, `tsc` for app and scanner, scanner build,
+  actionlint, and the runner shell/budget tests.
+- [x] Re-fetch every PR head and `origin/main` before pushing. Nothing moved.
+- [x] Open the integration PR. Do not merge it.
+
+## Review
+
+**Included heads (re-fetched just before pushing; unchanged since the merges):**
+
+| PR | Branch | Head |
+| --- | --- | --- |
+| #533 | `claude/elastic-swirles-2eef23` | `859c5c2f32b076d6ab0f4d805269890709ba6b1b` |
+| #535 | `claude/exciting-vaughan-ab2aec` | `f902556c2c9a75cb85eac8fa2ae029d7163a4e41` |
+| #540 | `claude/ci-e2e-production-server` | `1b16e6c4d38348a88aa9dda3e4848334ee515101` |
+| #541 | `claude/ci-keep-playwright-image` | `fd3db9e9d4d4b5b468c51ff75f53d99fddc8458a` |
+| #528 | `claude/vigorous-haibt-784f27` | `29c17d783a1a56241fcdcf3e972f27c22b5465e5` |
+| #531 | `claude/binance-short-spot-symbols` | `eaceface7a86498fda8671033b19cfefdf809e6a` |
+| #536 | `claude/coinm-asset-details` | `b73fa94c711e83fb5c38ff974719641607d7cf1e` |
+| #537 | `claude/wal-storage-runbook` | `9cc9198a78eee2e48dd5f1e48f003c43e17b33a5` |
+| #538 | `claude/symbol-performance-returns` | `d04268c1ab34100721e1cd46933cfc0095e06cc5` |
+| #539 | `claude/scanner-snapshot-calc-pool` | `a52868e00a17ef8f85830a22c1de5c3841ec42f4` |
+
+All ten had already merged `a9149372`, so no source-to-main conflict remained. The conflicts were
+between the PRs.
+
+**Conflicts resolved:**
+- #533: clean.
+- #535 (`features/README.md`, `ARCHITECTURE.md`, `todo.md`): #535 contains #533's first commits and
+  extends them. Took #535's feature-map row, a superset of #533's. Added #535's "Which process an
+  OOM kills" paragraph ahead of #542's runner-placement line. Kept #535's todo entry after #533's.
+- #540 (`features/README.md`, `ARCHITECTURE.md`, `todo.md`): took #540's feature-map row (adds the
+  `memory-report.sh` summary) and #540's rewrite of the OOM paragraph (`next build`/`next start` and
+  the production e2e server). Appended #540's todo entry. After this merge the tree equals #540's
+  plus four lines of #533's `infra/github-runner/README.md` note on `CI_RUNNER=github-hosted`, which
+  only #533's later main merges carry.
+- #541: clean (#540's head is its ancestor).
+- #528, #531, #536, #537, #539 (`todo.md` only): both sides appended entries at the end. Kept the
+  integration side's entries, then the PR's, with one blank line between.
+- #538 (`features/watchlists.md`, `ARCHITECTURE.md`, `todo.md`):
+  - `watchlists.md`: kept #528's reworded `watchlist-details` item (the dashes, no forex volume row)
+    and added #538's `watchlist-details-performance` item below it. Kept #528's "A fifth test"
+    paragraph, followed by #538's new `## Details performance tiles` section.
+  - `ARCHITECTURE.md` (watchlist test coverage): kept #528's sentence about the Market data test and
+    #538's `symbol-performance.spec.ts` sentence in one paragraph. The text is unchanged; the lines
+    are rewrapped.
+  - `todo.md`: appended.
+- Auto-merged overlaps checked by hand:
+  - `watchlist-page.tsx`: #528's `selectedHasVolumeRow` and volume label beside #538's
+    `SymbolPerformance` block.
+  - `asset-details/route.ts`: #536's pattern with #538's performance code and cache `v5`.
+  - `asset-details-route.test.mts`: 17 tests on main, plus 2 from #536 and 20 from #538, gives 39.
+    The only 5 deleted main lines are the same 5 that #538 deletes.
+  - `ci.yml`: #538 adds the `scanner_symbol_directory_test` database and the `test:asset-details` /
+    `test:widgetbar-performance-format` steps on top of #541.
+  - `design/DESIGN.md` and `symbol-details.html`: #528 and #538 both edit them.
+
+**Line-preservation check.** #528 and #538 each "miss" only the lines of the rewrapped
+`ARCHITECTURE.md` sentence above. #531, #536, #537, #539 and #541 miss nothing. The lines that
+#533, #535 and #540 miss are absent from #541's head as well. They are the earlier wording that the
+later stack commits replaced: feature-map rows, the OOM paragraph, `ci.yml` comments,
+`memory-report.sh` variables, and the shell-test PASS line. No line that #541 still carries was lost.
+
+**Invariants on HEAD:**
+- `SYMBOL_PATTERN` in `app/api/asset-details/route.ts` is
+  `/^[A-Z0-9\p{Lo}][A-Z0-9\p{Lo}._-]{0,29}$/u`, which keeps #536's underscore.
+- The `BTCUSD_PERP` tests are in both `asset-details.test.mts` and `asset-details-route.test.mts`.
+- #525's `venues without a details provider are rejected before any upstream request` is present.
+- `CACHE_VERSION = 'v5'`, from #538. #536 had kept `v4`.
+- #528's null-volume/range handling (`stock-snapshots` route, `selectedHasVolumeRow`) sits beside
+  #538's Performance/Returns UI.
+- The `runs-on` expressions in `ci.yml` are character-for-character the same as #542's on main.
+- All ten heads are ancestors of HEAD, and no `# ` heading in `todo.md` is duplicated.
+
+**Validation (this worktree, after `npm ci` in `app/procharts` and `services/scanner`):**
+- `git diff --check origin/main HEAD`: clean, after the #539 EOF fix.
+- actionlint 1.7.12 (`rhysd/actionlint` image, ShellCheck 0.11.0): 0 errors in 6 workflows. The
+  image was removed afterwards.
+- `bash scripts/tests/github-runner-cleanup.test.sh`: PASS. The systemd-analyze parse is skipped
+  on macOS. `node --test scripts/tests/ci-runner-budget.test.mjs`: 14/14.
+- `app/procharts` suites:
+  - The PRs' own: `test:asset-details` 1/1 + 58/58, `test:stock-snapshots` 50/50,
+    `test:mcp-candles` 9/9, `test:crypto-cjk-symbols` 12/12, `test:widgetbar-performance-format`
+    11/11, `test:watchlist-symbols` 16/16, `test:multi-asset-venues` 7/7.
+  - The rest of CI's `admin-security` list: admin-credentials 1, admin-login-rate-limit 11, ready 3,
+    release-contract 7, api-error ok, backtester-service 18, stock-stream-route 12,
+    design-token-parity ok, drawing-storage 17, session-volume-profile 13,
+    chart-layout-persistence 21, chart-auto-trend-line-settings 7, auth-middleware 15. All pass.
+  - `npx tsc -p tsconfig.json --noEmit`: clean.
+- `services/scanner`: `npm test` 423 tests, 413 pass, 10 skipped (the PostgreSQL suites, including
+  #538's `symbol-directory-postgres`, skip without their database URLs), 0 fail. `npm run build`
+  clean.
+**Browser verification (reported by Codex, in its own worktree on `c888bb1d`, the last PR merge
+before the EOF-only commit):**
+- All ten current PR heads are ancestors of `c888bb1d`. This was checked after the auto-fix
+  sessions pushed.
+- `stock-symbols`, `symbol-performance`, `watchlist-previous-close` and `stock-daily-change`
+  Playwright: 28/28.
+- 10/10 more cases passed with CDP Runtime/Console/Network capture, and 4/4 scanner UI cases
+  (daily/weekly support, custom preset) passed. Codex inspected two scanner screenshots.
+- No runtime exceptions and no console errors. No response of 400 or above on the affected
+  market/details routes.
+- Fixture limits:
+  - `/api/indicators` 503 and the mocked account's `/rest/v1/chart_layouts` 401, because the
+    backing services are not running.
+  - Requests cancelled by navigation.
+  - An external SKHY icon blocked by ORB.
+  - Scanner responses were mocked. Codex plans the production worker health, queue and real-scan
+    checks for after deploy.
+- Codex's CI/infra union review found no lost changes.
+- Codex deleted two already-merged remote branches and five safe local branches. Uncommitted and
+  unmerged work was left in place.
+
+**Not done here:**
+- No Playwright, `next build`, or Docker image build in this worktree. Codex ran the browser
+  checks above, and CI builds the images.
+- The PostgreSQL-gated scanner suites run only in CI.
+- Nothing was deployed. Migration `041_symbol_directory_fund_details.sql` (#538) applies on deploy.
+- The source PRs stay open for Codex to close after this one merges.
