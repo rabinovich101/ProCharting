@@ -68,12 +68,16 @@ const getAssetStatusLabel = (assetType: AssetType) => {
   return 'Market open';
 };
 
+// Only the Yahoo venues and market breadth render this row (see selectedHasVolumeRow). On the
+// Yahoo venues `option.base` is the ticker itself, so `Volume (${option.base})` only repeated
+// the header (`Volume (^TNX)`). The fallthrough is now reached only by forex, whose row is not
+// rendered.
 const getBaseVolumeLabel = (symbol: string, option: SymbolSearchOption) =>
   getSymbolVenue(symbol) === 'expression'
     ? 'Expression volume'
     : getSymbolVenue(symbol) === 'stocks'
       ? 'Volume (shares)'
-      : getSymbolVenue(symbol) === 'indices' || getSymbolVenue(symbol) === 'breadth'
+      : ['indices', 'breadth', 'commodities', 'bonds'].includes(getSymbolVenue(symbol))
         ? 'Volume'
       : `Volume (${option.base})`;
 
@@ -267,6 +271,11 @@ export function WatchlistPage({
   // heading over a column of em dashes, so the details stop at Market data, as TradingView's
   // do for a currency pair.
   const hasKeyStats = ASSET_DETAILS_VENUES.has(getSymbolVenue(activeSymbol));
+  // Forex is the one venue where no instrument publishes volume, so its row is absent rather
+  // than a permanent em dash. Bonds and indices keep the row: each mixes instruments with and
+  // without volume (ZN=F and ^TNX, ^GSPC and ^VIX), and the snapshot's null dashes the figure.
+  const selectedHasVolumeRow =
+    (selectedAssetType === 'stock' || isSelectedIndex) && getSymbolVenue(activeSymbol) !== 'forex';
   const resolveWatchlistOption = resolveWatchlistSymbolOption;
   const { columns: watchlistColumns, columnWidths } = watchlistDisplaySettings;
   const visibleColumns = visibleWatchlistColumns(watchlistColumns);
@@ -1129,7 +1138,7 @@ export function WatchlistPage({
               </WbValue>
             </span>
           </div>
-          {(selectedAssetType === 'stock' || isSelectedIndex) && (
+          {selectedHasVolumeRow && (
             <div className="wb-details-stat-row">
               <span>{getBaseVolumeLabel(activeSymbol, selectedSymbolOption)}</span>
               <span>

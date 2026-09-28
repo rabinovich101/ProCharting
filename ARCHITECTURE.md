@@ -566,29 +566,54 @@ FX metadata can differ slightly. Live evidence is in
 `docs/verification/watchlist-percentage-audit.md`; browser proof is in
 `docs/verification/watchlist-percentage-browser-proof.md`.
 
-### Day range and volume can be null (2026-09-27)
+## Snapshot day range and volume placeholders (2026-09-27)
 
-`highPrice` and `lowPrice` in a snapshot entry are `number | null`. Yahoo sends
-`regularMarketDayHigh: 0` and `regularMarketDayLow: 0` for a range it does not
-publish; the CBOE Treasury yields `^TNX`, `^TYX`, `^FVX` and `^IRX` do this while
-their price is live. Other symbols omit the fields. In both cases the route returns
-null for both sides. It no longer substitutes the last price, which produced a
-zero-width range. A negative low is kept as a real print. The web client maps null
-to `NaN`, and the details panel's Market data band prints `—`.
+`/api/stocks/snapshots` reports `highPrice`, `lowPrice`, `volume` and `quoteVolume` as
+`null` when Yahoo has no figure, instead of passing Yahoo's placeholder `0` through. Measured
+live on 2026-09-27 (market closed): `^TNX`, `^TYX`, `^FVX` and `^IRX` send
+`regularMarketDayHigh: 0`, `regularMarketDayLow: 0` and `regularMarketVolume: 0`; spot FX
+pairs and `^VIX`, `^RUT`, `^N225`, `^FTSE`, `^GDAXI` send a real range with volume `0`;
+`DX-Y.NYB` omits the volume key. Their hourly bars carry no volume either. Treasury futures,
+commodities, `^GSPC`/`^DJI`/`^IXIC` and equities carry real volume.
 
-`volume` and `quoteVolume` are `number | null` too (`getVolume()` in the route).
-Yahoo sends `regularMarketVolume: 0` for symbols that publish no volume: the four
-yields, `^VIX`, `^VVIX`, `^RUT`, `^SOX`, `^FTSE`, `^GDAXI`, `^N225`, `^HSI` and FX
-pairs such as `EURUSD=X` (checked 2026-09-27). `DX-Y.NYB` omits the field.
-`instrumentType` cannot separate these from real volume, because `^GSPC`, `^DJI`
-and `^IXIC` are also `INDEX`. The hourly bars can: a zero-filled symbol has 0 on
-every bar of the 5-day lookback. So the route returns null when the field is
-absent, or when it is 0 and no hourly bar in the lookback has volume. A 0 with
-volume on an earlier bar is an untraded session and stays 0. One consequence: an
-equity with no prints for the whole 5-day window (a long halt) shows `—`, not 0.
-Both snapshot readers map null to `NaN`. The watchlist Volume column and the
-details panel print `—`. The Advanced view sorts a non-finite value as the lowest,
-and its CSV export leaves that cell blank.
+- **Day range:** both ends are null when either key is missing, or when the last price is
+  positive and the high is below it or the low above it. The pair goes together because
+  `^TNX`'s low `0` is below its last price and would pass a one-sided test. A zero alone is
+  not the test: `^IRX` has printed a real 0 and `CL=F` closed at -37.63 on 2020-04-20, so with
+  a last price at or below zero the check is skipped. #524 shipped first with "null when either
+  end is `0` or missing"; this replaced it because that also blanked a real `0` range (`^IRX`
+  at a 0 print) and a real `0` low under a positive high. Every case #524 tested still holds.
+- **Volume** (`getVolume()`): null when the key is missing, or when it is `0`, the instrument
+  is an `INDEX` or `CURRENCY`, and no hourly bar in the 5-day lookback carries volume. Symbols
+  that send the `0` (checked 2026-09-27): the four yields, `^VIX`, `^VVIX`, `^RUT`, `^SOX`,
+  `^FTSE`, `^GDAXI`, `^N225`, `^HSI` and FX pairs; `DX-Y.NYB` omits the key. Both signals must
+  agree. The type alone would blank `^GSPC`'s real `0` before a session's first print (it is an
+  `INDEX` that publishes volume); the bars alone would blank an equity or future with no prints
+  for five days (a long halt), whose `0` is real. #526 shipped first with the bar test alone;
+  the type guard was added when the two met, and every case #526 tested still holds. The rule
+  names the volumeless types rather than the traded ones because Yahoo tags the same Treasury
+  future `FUTURE` on one request and `ALTSYMBOL` on another.
+- **`quoteVolume`** is null with the volume, set explicitly because `lastPrice * null` is 0.
+- The response cache key moved to `v4`, so a blue-green neighbour's cached zeros are not
+  served for their 15s.
+
+The two ingestion sites in `chart-workspace.tsx` (watchlist poll, selected-symbol poll) map
+`null` to `NaN`, the quote's existing "unavailable" value — `resolveWatchlistQuote` already
+used it for a symbol that only has a streamed price — so every formatter prints `—`. The
+advanced view sorts a non-finite volume with the missing values and exports it as an empty
+CSV cell; a `NaN` used to make the comparator answer `NaN` and print `NaN` in the file. The
+native app reads only `lastPrice`, `priceChange` and `priceChangePercent` from this route.
+
+In the details panel the volume row stays for indices and bonds, whose venues mix
+instruments with and without volume (`^GSPC` and `^VIX`, `ZN=F` and `^TNX`), and is absent
+for forex, where no instrument has any. Its label is plain `Volume` for indices, breadth,
+commodities and bonds; `Volume (<base>)` only repeated the ticker there (`Volume (^TNX)`).
+Spec: `design/DESIGN.md` § Symbol details widget.
+
+Known limit, not observed: the range test compares two Yahoo fields that may not update at
+the same instant. If a live `regularMarketPrice` crosses a `regularMarketDayHigh` that has not
+caught up yet, the range reads `—` until a later poll. The live check above ran on a closed
+market.
 
 ## Scanner fundamentals storage (2026-09-21)
 
@@ -1702,10 +1727,12 @@ wrapper is hovered or it takes keyboard focus — DESIGN.md § Panels → Row ac
 The wrapper is also the row's native draggable surface and owns the symbol/section
 data attributes used by browser tests and drop routing.
 
-The details half is covered by four green `stock-symbols.spec.ts` tests reading
-`.wb-details`: stock, crypto and futures, plus forex/commodity/bond, which counts
+The details half is covered by five green `stock-symbols.spec.ts` tests reading
+`.wb-details`: stock, crypto and futures; forex/commodity/bond, which counts
 `/api/asset-details` requests (none may carry those venues) and requires `Market data`
-to be the only band. The list half is covered by
+to be the only band; and the Market data test, which stubs `/api/stocks/snapshots` with
+the route's null shape and requires the exact rows (`^TNX` all `—`, no volume row for
+`EURUSD=X`, `GC=F`'s real volume). The list half is covered by
 `watchlist-add-symbol.spec.ts` (add, the run of several adds, the already-added
 mark, reload survival, remove) and `watchlist-ordering.spec.ts` (same-section and
 cross-section symbol moves, section order, and reload persistence). Both menus and

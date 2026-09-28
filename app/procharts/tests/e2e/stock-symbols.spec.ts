@@ -1170,3 +1170,78 @@ test('forex, commodity and bond details send no provider request and draw no key
 
   expect(requestedVenues.filter((venue) => ['forex', 'commodities', 'bonds'].includes(venue))).toEqual([]);
 });
+
+test('market data prints the day range and volume Yahoo does not publish as dashes', async ({
+  page,
+}) => {
+  await signInAsTestUser(page);
+  await installMarketMocks(page);
+  // The snapshot route's shape for these three, as live Yahoo fed it on 2026-09-27: the yield's
+  // placeholder zeros and the pair's zero volume arrive as null. Registered after the suite's
+  // mocks, so it wins over their AAPL-for-everything answer.
+  const snapshotsByTicker: Record<string, Record<string, number | string | null>> = {
+    '^TNX': {
+      lastPrice: 5.184,
+      priceChange: 0.022,
+      priceChangePercent: 0.43,
+      highPrice: null,
+      lowPrice: null,
+      volume: null,
+      quoteVolume: null,
+    },
+    'EURUSD=X': {
+      lastPrice: 1.1401,
+      priceChange: 0.0021,
+      priceChangePercent: 0.18,
+      highPrice: 1.1401,
+      lowPrice: 1.14,
+      volume: null,
+      quoteVolume: null,
+    },
+    'GC=F': {
+      lastPrice: 4321.2,
+      priceChange: 23.2,
+      priceChangePercent: 0.54,
+      highPrice: 4351.6,
+      lowPrice: 4289.2,
+      volume: 137_070,
+      quoteVolume: 592_306_884,
+    },
+  };
+  await page.route(
+    (url) => url.pathname === '/api/stocks/snapshots',
+    async (route) => {
+      const symbols = new URL(route.request().url()).searchParams.get('symbols')?.split(',') ?? [];
+      await route.fulfill({
+        body: JSON.stringify({
+          tickers: symbols
+            .filter((symbol) => symbol in snapshotsByTicker)
+            .map((symbol) => ({ symbol, session: 'closed', ...snapshotsByTicker[symbol] })),
+        }),
+        contentType: 'application/json',
+        status: 200,
+      });
+    },
+  );
+
+  const details = page.locator('.wb-details');
+  for (const [symbol, ticker, price, rows] of [
+    // Every figure unavailable, and the label no longer repeats the ticker (`Volume (^TNX)`).
+    ['BOND:^TNX', '^TNX', '5.184', [/^Day high\s*—$/, /^Day low\s*—$/, /^Volume\s*—$/]],
+    // A real range, and no volume row at all: no forex instrument publishes one.
+    ['FOREX:EURUSD=X', 'EURUSD', '1.14010', [/^Day high\s*1\.14010$/, /^Day low\s*1\.14000$/]],
+    [
+      'COMMODITY:GC=F',
+      'GC=F',
+      '4,321.20',
+      [/^Day high\s*4,351\.60$/, /^Day low\s*4,289\.20$/, /^Volume\s*137\.07\sK$/],
+    ],
+  ] as const) {
+    await page.goto(`/?symbol=${encodeURIComponent(symbol)}`);
+    await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText(ticker);
+    // The price proves this symbol's snapshot has landed, so a dash below means "unavailable"
+    // and not "still loading".
+    await expect(details.locator('.wb-details-price')).toHaveText(price);
+    await expect(details.locator('.wb-details-stat-row')).toHaveText([...rows]);
+  }
+});
