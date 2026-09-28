@@ -21,7 +21,9 @@ const FUTURES_CACHE_MS = 15 * 1000;
 // Finnhub resolves the dash and dot forms identically, so the symbol is passed through unchanged.
 // `\p{Lo}` admits Binance's CJK listings (币安人生USDT, base 币安人生). Those letters are caseless, so
 // `.toUpperCase()` still folds every accepted string: only the ASCII part has a case.
-const SYMBOL_PATTERN = /^[A-Z0-9\p{Lo}][A-Z0-9\p{Lo}.-]{0,29}$/u;
+// `_` is Binance's contract suffix separator: every COIN-M symbol the chart lists is shaped like
+// `BTCUSD_PERP`. Like `.` and `-`, it cannot start a symbol.
+const SYMBOL_PATTERN = /^[A-Z0-9\p{Lo}][A-Z0-9\p{Lo}._-]{0,29}$/u;
 
 const cache = new Map<string, { details: AssetDetails; expiresAt: number }>();
 // Keyed by version+venue+symbol+base, so rule changes cannot reuse older normalized entries.

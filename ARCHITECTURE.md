@@ -5176,7 +5176,7 @@ metric response symbol both match the requested Yahoo symbol through the shared 
 matcher, and the listing currencies match exactly. This rejects both cross-market collisions such
 as `SKHY`/`000660.KS` and same-currency share-class collisions such as `BRK-B`/`BRK.A`; dot/dash
 aliases for the same class remain equivalent. The route's symbol pattern
-(`^[A-Z0-9][A-Z0-9.-]{0,29}$`) accepts Yahoo's dash class form, which is what the chart sends for
+accepts Yahoo's dash class form, which is what the chart sends for
 `STOCK:BF-B`; before 2026-09-27 it had no `-`, so every dash-class stock got `400` and an all-em-dash
 key-stats table. The symbol reaches Finnhub unchanged: Finnhub answers the dash and dot forms
 identically and echoes the dot form (`BF-B` -> `BF.B`), which the matcher accepts. For some issuers
@@ -5184,7 +5184,7 @@ Finnhub keeps one listing and resolves every class to it (`BRK-B` -> `BRK.A`, `L
 `HEI-A` -> `HEI`, measured 2026-09-27), so those symbols now get `200` with empty `fields` from the
 guard above. That is intended: the Class A figures are not the Class B chart's. Dash keys were never
 written before the pattern change, so the cache version did not move. The pattern also admits
-`\p{Lo}` under the `u` flag (`^[A-Z0-9\p{Lo}][A-Z0-9\p{Lo}.-]{0,29}$`) for Binance's CJK listings:
+`\p{Lo}` under the `u` flag for Binance's CJK listings:
 six spot pairs on bases `币安人生` and `牛来`, and five USD-M perpetuals (`哈基米USDT`, `币安人生USDT`,
 `我踏马来了USDT`, `牛来USDT`, `龙虾USDT`), which got `400` before 2026-09-27. `Lo` letters are
 caseless, so `.toUpperCase()` still folds every accepted string (`牛来usdt` -> `牛来USDT`); `\p{L}`
@@ -5204,11 +5204,28 @@ seconds; a stale cached value is returned on a transient upstream failure.
 The server-side in-memory and Redis asset-details keys carry an explicit version so a deployment
 does not reuse entries normalized under older provider-identity rules; shared HTTP caching remains
 bounded by the advertised TTL.
-Futures details are labelled with `currency`, the settlement asset, except `priceCurrency`-format
-fields (the minimum tick), which use `priceCurrency`, the contract's quote coin (Bybit `quoteCoin`,
-Binance `quoteAsset`). The two differ only on inverse contracts: Bybit BTCUSD ticks `0.10 USD`
-while its `turnover24h` and `openInterestValue` are BTC. Stocks and spot crypto set no
-`priceCurrency`, so their prices keep `currency`.
+Binance COIN-M symbols contain an underscore (`BTCUSD_PERP`; the chart lists only COIN-M
+perpetuals), and the pattern had none, so every COIN-M details request got `400` and the panel
+got no contract details until 2026-09-28. The pattern is now
+`^[A-Z0-9\p{Lo}][A-Z0-9\p{Lo}._-]{0,29}$`. `_` is in the continuation class only, so `_PERP` is
+rejected like `-B` and `.B`. No COIN-M key was ever written, so the cache version did not move. dapi
+answers `ticker/24hr` and `premiumIndex` for one symbol with a one-element array, and the
+normalizer unwraps both. The COIN-M funding rate, next funding time and mark price come from the
+unwrapped `premiumIndex`.
+Futures details are labelled with `currency`, except `priceCurrency`-format fields (the minimum
+tick), which use `priceCurrency`, the contract's quote coin (Bybit `quoteCoin`, Binance
+`quoteAsset`). `currency` is the settlement asset on every venue except Binance COIN-M, where it is
+the quote asset (USD). The COIN-M normalizer computes volume as `baseVolume` times the mark price and
+open interest as contracts times the contract size (100 USD for `BTCUSD_PERP`), so both are USD
+notional, and the contract size is quoted in USD. The `Settlement asset` row still reads BTC. Bybit
+inverse keeps the settle coin because Bybit reports `turnover24h` and `openInterestValue` in BTC:
+Bybit BTCUSD shows volume and open interest in BTC with a `0.10 USD` tick, while Binance
+`BTCUSD_PERP` shows all of them in USD. Each label follows how its number is produced, so the two
+inverse venues are not meant to match. A contract with an expiry gets no funding rate, because
+Binance reports `lastFundingRate` as `0` for delivery contracts. This has no visible effect today:
+the Binance catalogs list only perpetuals, and Bybit already sends an empty `fundingRate` for dated
+contracts (measured 2026-09-28). Stocks and spot crypto set no `priceCurrency`, so their prices keep
+`currency`.
 Missing provider fields remain absent and render as an em dash rather than an
 estimate. The browser treats these details as supplementary, so metadata
 failure does not interrupt candles, streaming, watchlist quotes, or chart

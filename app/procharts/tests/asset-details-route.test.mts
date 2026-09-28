@@ -442,6 +442,115 @@ test('letters that are not caseless, emoji, spaces and over-long symbols are sti
   }
 });
 
+test('a Binance COIN-M perpetual reaches dapi and is valued in USD, settled in BTC', async () => {
+  // Shapes as dapi.binance.com returned them on 2026-09-28: ticker/24hr and premiumIndex answer
+  // `?symbol=` with a one-element array, openInterest with an object.
+  const dapiRequests: URL[] = [];
+  const inner = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.hostname !== 'dapi.binance.com') return inner(input as never, init as never);
+
+    dapiRequests.push(url);
+    if (url.pathname === '/dapi/v1/exchangeInfo') {
+      return Response.json({
+        symbols: [
+          {
+            baseAsset: 'BTC',
+            contractSize: 100,
+            contractType: 'PERPETUAL',
+            deliveryDate: 4_133_404_800_000,
+            filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.1' }],
+            marginAsset: 'BTC',
+            quoteAsset: 'USD',
+            symbol: 'BTCUSD_PERP',
+          },
+        ],
+      });
+    }
+    if (url.searchParams.get('symbol') !== 'BTCUSD_PERP') {
+      return Response.json({ code: -1121, msg: 'Invalid symbol.' }, { status: 400 });
+    }
+    if (url.pathname === '/dapi/v1/ticker/24hr') {
+      return Response.json([
+        {
+          baseVolume: '7777.9',
+          highPrice: '85106.4',
+          lastPrice: '83258.7',
+          lowPrice: '83150.0',
+          priceChange: '-1116.7',
+          priceChangePercent: '-1.323',
+          symbol: 'BTCUSD_PERP',
+          volume: '6563241',
+        },
+      ]);
+    }
+    if (url.pathname === '/dapi/v1/premiumIndex') {
+      return Response.json([
+        {
+          lastFundingRate: '-0.00000387',
+          markPrice: '83260.41731791',
+          nextFundingTime: 1_790_582_400_000,
+          symbol: 'BTCUSD_PERP',
+        },
+      ]);
+    }
+    if (url.pathname === '/dapi/v1/openInterest') {
+      return Response.json({ openInterest: '12181440', symbol: 'BTCUSD_PERP' });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  }) as typeof globalThis.fetch;
+
+  try {
+    const response = await loadDetails('binance-coinm', 'BTCUSD_PERP', 'BTC');
+    const body = (await response.json()) as {
+      details: {
+        currency: string;
+        fields: Record<string, unknown>;
+        priceCurrency?: string;
+        quote?: { last: number };
+        symbol: string;
+      };
+    };
+
+    assert.equal(response.status, 200);
+    assert.equal(body.details.symbol, 'BTCUSD_PERP');
+    assert.equal(body.details.currency, 'USD');
+    assert.equal(body.details.priceCurrency, 'USD');
+    assert.equal(body.details.fields.contractSize, '100 USD');
+    assert.equal(body.details.fields.settlementAsset, 'BTC');
+    assert.equal(body.details.fields.fundingRate, -0.00000387 * 100);
+    assert.equal(body.details.fields.nextFundingTime, 1_790_582_400_000);
+    // Open interest is contracts times the 100 USD contract size, volume is BTC times the mark
+    // price that only the unwrapped premiumIndex array supplies.
+    assert.equal(body.details.fields.openInterest, 12_181_440 * 100);
+    assert.equal(body.details.fields.volume24h, 7777.9 * 83_260.41731791);
+    assert.equal(body.details.quote?.last, 83_258.7);
+    const symbolRequests = dapiRequests.filter((url) => url.pathname !== '/dapi/v1/exchangeInfo');
+    assert.deepEqual(symbolRequests.map((url) => url.pathname).sort(), [
+      '/dapi/v1/openInterest',
+      '/dapi/v1/premiumIndex',
+      '/dapi/v1/ticker/24hr',
+    ]);
+    for (const url of symbolRequests) {
+      assert.equal(url.search, '?symbol=BTCUSD_PERP');
+    }
+  } finally {
+    globalThis.fetch = inner;
+  }
+});
+
+test('a symbol starting with an underscore is still rejected', async () => {
+  for (const symbol of ['_PERP', '_B']) {
+    const response = await loadDetails('binance-coinm', symbol, 'BTC');
+
+    assert.equal(response.status, 400, symbol);
+    assert.deepEqual(await response.json(), {
+      error: { code: 'INVALID_INPUT', message: 'Invalid asset details request.' },
+    });
+  }
+});
+
 test('sector and industry ride the details response, outside the key-stats map', async () => {
   const response = await loadStockDetails('YHCCY');
   const body = (await response.json()) as {

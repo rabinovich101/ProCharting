@@ -288,5 +288,93 @@ assert.equal(futures.fields.openInterest, 6_410_000_000);
 assert.equal(futures.fields.fundingRate, 0.01);
 assert.equal(futures.fields.tickSize, 0.1);
 assert.equal(futures.quote?.last, 64_100);
+// USD-M figures stay labelled with the margin asset.
+assert.equal(futures.currency, 'USDT');
+
+// Shapes as dapi.binance.com returned them on 2026-09-27: ticker/24hr and premiumIndex are
+// one-element arrays, and exchangeInfo lists the quarterlies beside the perpetual.
+const coinMContracts = {
+  symbols: [
+    {
+      baseAsset: 'BTC',
+      contractSize: 100,
+      contractType: 'CURRENT_QUARTER',
+      deliveryDate: 1_798_185_600_000,
+      filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.1' }],
+      marginAsset: 'BTC',
+      quoteAsset: 'USD',
+      symbol: 'BTCUSD_261225',
+    },
+    {
+      baseAsset: 'BTC',
+      contractSize: 100,
+      contractType: 'PERPETUAL',
+      deliveryDate: 4_133_404_800_000,
+      filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.1' }],
+      marginAsset: 'BTC',
+      quoteAsset: 'USD',
+      symbol: 'BTCUSD_PERP',
+    },
+  ],
+};
+const coinM = normalizeFuturesDetails({
+  base: 'BTC',
+  contractPayload: coinMContracts,
+  openInterestPayload: { openInterest: '12387252', symbol: 'BTCUSD_PERP' },
+  premiumPayload: [
+    {
+      lastFundingRate: '-0.00001006',
+      markPrice: '84365.7',
+      nextFundingTime: 1_790_524_800_000,
+      symbol: 'BTCUSD_PERP',
+    },
+  ],
+  symbol: 'BTCUSD_PERP',
+  tickerPayload: [
+    {
+      baseVolume: '5693.2',
+      highPrice: '85106.4',
+      lastPrice: '84366.8',
+      lowPrice: '83772.0',
+      priceChange: '318.9',
+      priceChangePercent: '0.379',
+      symbol: 'BTCUSD_PERP',
+      volume: '4813767',
+    },
+  ],
+  venue: 'binance-coinm',
+});
+// Sized, priced and valued in USD, settled in BTC.
+assert.equal(coinM.currency, 'USD');
+assert.equal(coinM.fields.contractType, 'Perpetual');
+assert.equal(coinM.fields.contractSize, '100 USD');
+assert.equal(coinM.fields.settlementAsset, 'BTC');
+assert.equal(coinM.fields.openInterest, 1_238_725_200);
+assert.equal(coinM.fields.fundingRate, -0.001006);
+assert.equal(coinM.fields.nextFundingTime, 1_790_524_800_000);
+assert.equal(coinM.fields.expiryTime, undefined);
+assert.equal(coinM.quote?.last, 84_366.8);
+
+const coinMQuarterly = normalizeFuturesDetails({
+  base: 'BTC',
+  contractPayload: coinMContracts,
+  openInterestPayload: { openInterest: '729024', symbol: 'BTCUSD_261225' },
+  premiumPayload: [
+    {
+      lastFundingRate: '0.00000000',
+      markPrice: '85495.1',
+      nextFundingTime: 0,
+      symbol: 'BTCUSD_261225',
+    },
+  ],
+  symbol: 'BTCUSD_261225',
+  tickerPayload: [{ baseVolume: '174.2', lastPrice: '85490.0', symbol: 'BTCUSD_261225' }],
+  venue: 'binance-coinm',
+});
+assert.equal(coinMQuarterly.fields.contractType, 'Current quarter');
+assert.equal(coinMQuarterly.fields.expiryTime, 1_798_185_600_000);
+// A delivery contract pays no funding, so Binance's zero rate is not shown as 0.00%.
+assert.equal(coinMQuarterly.fields.fundingRate, undefined);
+assert.equal(coinMQuarterly.fields.nextFundingTime, undefined);
 
 console.log('Asset detail standards and provider normalization passed');
