@@ -890,6 +890,60 @@ test(
           assert.equal((await minuteRow('1m', '^GSPC')).volume, 0);
         },
       );
+
+      await context.test(
+        "the auditor accepts a stored intraday volume above Yahoo's zeroed restatement",
+        async () => {
+          await reset();
+          // The minute fifteen minutes back is still Yahoo's (SIP has not settled it) and
+          // Yahoo serves it with volume 0; the lake keeps the volume it already stored.
+          const restated = candle(now - 15 * minute);
+          await upsertCandlesDetailed(db, job.venue, job.symbol, job.interval, [restated]);
+          const window = planCandleAuditWindow(job, now);
+          const audit = (provided: SourcedCandle) =>
+            auditCandleSeries(
+              db,
+              job,
+              { now, timeoutMs: 1000 },
+              {
+                ...defaultCandleAuditIo,
+                fetch: async () => ({
+                  candles: [provided],
+                  provider: 'yahoo',
+                  providers: ['yahoo'],
+                  degraded: false,
+                  coverageStart: window.start,
+                  coverageEnd: window.end,
+                }),
+                recordCoverage: undefined,
+              },
+            );
+          const zeroed = await audit({ ...restated, volume: 0 });
+          assert.equal(zeroed.status, 'healthy');
+          assert.equal(zeroed.remaining, 0);
+          const volume = async () =>
+            (
+              await db.query('select volume from public.market_candles where symbol = $1', [
+                job.symbol,
+              ])
+            ).rows[0].volume;
+          assert.equal(await volume(), 1000);
+
+          // A price revision still lands (a live update inside the SIP delay), volume kept.
+          const revised = await audit({ ...restated, close: 101, high: 102, volume: 0 });
+          assert.equal(revised.status, 'healthy');
+          assert.equal(revised.remaining, 0);
+          assert.equal(revised.changed, 1);
+          assert.deepEqual(
+            (
+              await db.query('select close, volume from public.market_candles where symbol = $1', [
+                job.symbol,
+              ])
+            ).rows[0],
+            { close: 101, volume: 1000 },
+          );
+        },
+      );
     } finally {
       await roundedOutputDb.end();
       if (ownsFixture) {

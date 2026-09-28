@@ -834,17 +834,21 @@ export const selectLatestCandlesForSymbols = async (
   return symbols.map((symbol) => ({ symbol, candles: grouped.get(symbol) ?? [] }));
 };
 
-export const selectRangeCandles = async (
+const selectRangeRows = async (
   db: DbQueryExecutor,
   venue: Venue,
   symbol: string,
   interval: Interval,
   start: number,
   end: number,
-): Promise<Candle[]> => {
+  withSourceProvider: boolean,
+): Promise<unknown[]> => {
   const canonical = canonicalCandlePredicate('candle', interval, '$2');
+  const columns =
+    'candle.time, candle.open, candle.high, candle.low, candle.close, candle.volume' +
+    (withSourceProvider ? ', candle.source_provider as "sourceProvider"' : '');
   const result = await db.query(
-    `select candle.time, candle.open, candle.high, candle.low, candle.close, candle.volume
+    `select ${columns}
        from public.market_candles as candle
       where candle.venue = $1 and candle.symbol = $2 and candle.interval = $3
         and candle.time >= $4 and candle.time <= $5
@@ -852,8 +856,29 @@ export const selectRangeCandles = async (
       order by candle.time asc`,
     [venue, symbol, interval, start, end],
   );
-  return result.rows as Candle[];
+  return result.rows;
 };
+
+export const selectRangeCandles = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  start: number,
+  end: number,
+): Promise<Candle[]> =>
+  (await selectRangeRows(db, venue, symbol, interval, start, end, false)) as Candle[];
+
+/** `selectRangeCandles` with each row's provenance, for checks that follow the upsert's rules. */
+export const selectRangeSourcedCandles = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  start: number,
+  end: number,
+): Promise<SourcedCandle[]> =>
+  (await selectRangeRows(db, venue, symbol, interval, start, end, true)) as SourcedCandle[];
 
 /** Latest bounded tail inside an explicit range, returned oldest-first. */
 export const selectLatestCandlesInRange = async (

@@ -2885,7 +2885,10 @@ reason to bypass the canonical lake.
   stored Yahoo row of a US stock's intraday interval keeps the larger volume. For NYSE
   and NYSE Arca listings Yahoo re-serves the minute fifteen minutes back with its prices
   intact and its volume zeroed, all session, and every Yahoo bucket containing that
-  minute dips with it; SIP still replaces the whole row once it settles.
+  minute dips with it; SIP still replaces the whole row once it settles. The
+  data-quality auditor applies the same rule when it compares, reading provenance
+  through `selectRangeSourcedCandles`, so a stored Yahoo row above Yahoo's zeroed
+  restatement is not an unresolved defect while a stored SIP row is still compared exactly.
 - **Provider spelling of dot-form keys (2026-09-28).** The lake stores a key as
   the caller spelled it. A US class share or unit therefore exists under the
   catalogue/Alpaca dot form (`BRK.B`, `AAC.U`; symbol directory, fundamentals,
@@ -3057,7 +3060,9 @@ otherwise the whole series fails closed as a possible real schedule regime. A on
   the first poll. A healthy response always has a row for today's exchange day (the
   anchor row itself on the first session, a quote-time row later), so
   `recoverFormingPeriodCandles` (`upstream/stocks.ts`) runs only when that row is
-  missing, while the session is open, and when quote metadata reports volume today.
+  missing, while the session is open, and once the quote clock shows a print in the
+  session (`regularMarketVolume` cannot say that: Yahoo carries the last session's volume
+  forward until the next print).
   It fetches Yahoo `1d` for the period, which brings the daily recovery with it,
   replaces the period's rows with those days, and lets `canonicalizePeriodCandles`
   key the result at Yahoo's anchor (the first session open when the response has no

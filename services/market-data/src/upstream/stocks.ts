@@ -1351,11 +1351,11 @@ const recoverFormingDailyCandle = async (
   }
 };
 
-/** Today's session volume from Yahoo's quote metadata, or undefined when it is absent. */
-const readRegularMarketVolume = (payload: unknown): number | undefined => {
+/** The time of the last regular-session trade in Yahoo's quote metadata, in epoch milliseconds. */
+const readRegularMarketTime = (payload: unknown): number | undefined => {
   const result = (payload as { chart?: { result?: unknown[] } })?.chart?.result?.[0];
-  const meta = (result as { meta?: { regularMarketVolume?: unknown } })?.meta;
-  return toFiniteNumber(meta?.regularMarketVolume);
+  const meta = (result as { meta?: { regularMarketTime?: unknown } })?.meta;
+  return toEpochMs(meta?.regularMarketTime);
 };
 
 interface PeriodCandleRecovery {
@@ -1383,9 +1383,10 @@ interface PeriodCandleRecovery {
  * `canonicalizePeriodCandles`, which keys the period at Yahoo's anchor when the response
  * carries one. Yahoo's own row replaces this one on the first poll that finds it filled.
  *
- * Quote metadata reporting no volume today means no prints to fold, so the two extra
- * requests are skipped. That also leaves venues without volume (indices, forex) on Yahoo's
- * rows as before.
+ * A quote clock from before the session opened means nothing has printed yet, so there is
+ * nothing to fold and the two extra requests are skipped. `regularMarketVolume` cannot say
+ * the same: Yahoo carries the last session's volume forward until the next print (SUMAU on
+ * 2026-09-28 at 12:00 New York: quote time Friday 20:00, volume 150).
  */
 const recoverFormingPeriodCandles = async (
   symbol: string,
@@ -1408,7 +1409,8 @@ const recoverFormingPeriodCandles = async (
   if (candles.some((candle) => exchangeDayStart(candle.time, timeZone) === sessionDay)) {
     return null;
   }
-  if (readRegularMarketVolume(payload) === 0) return null;
+  const quoteTime = readRegularMarketTime(payload);
+  if (quoteTime === undefined || quoteTime < session.start) return null;
 
   const periodOf = (time: number): number =>
     canonicalPeriodOpen(exchangeDayStart(time, timeZone), interval);

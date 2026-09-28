@@ -15129,12 +15129,62 @@ Yahoo zeroes the volume of the minute at now-15m all session, and the lake store
 
 ## Checklist
 
-- [ ] Rebuild a forming 1w/1M bar from Yahoo's daily bars when the period response has no row for the running session (`services/market-data/src/upstream/stocks.ts`)
-- [ ] Skip that rebuild when the quote metadata shows no volume today, and outside the regular session
-- [ ] Keep the larger volume when Yahoo restates its own US-stock intraday row (`services/market-data/src/db.ts`)
-- [ ] Unit tests with fixtures built from the 2026-09-28 Yahoo payload shapes (healthy Monday, null anchor, absent anchor, Tuesday, closed session, 429)
-- [ ] Postgres-backed test on a throwaway PostgreSQL cluster: V0 restatement keeps volume; SIP still replaces the tuple
-- [ ] Full market-data and data-quality test suites
-- [ ] Adversarial review of the diff
-- [ ] ARCHITECTURE.md and verify-procharting feature map
+- [x] Rebuild a forming 1w/1M bar from Yahoo's daily bars when the period response has no row for the running session (`services/market-data/src/upstream/stocks.ts`)
+- [x] Skip that rebuild outside the regular session and while the quote clock predates the session (no print yet)
+- [x] Keep the larger volume when Yahoo restates its own US-stock intraday row (`services/market-data/src/db.ts`)
+- [x] Make the data-quality auditor compare with the same rule, reading provenance (`services/data-quality/src/candle-audit.ts`)
+- [x] Unit tests with fixtures built from the 2026-09-28 Yahoo payload shapes (healthy Monday, null anchor, absent anchor, Tuesday, month, closed session, no prints, 429, abort)
+- [x] Postgres-backed tests on throwaway PostgreSQL 17 and 15 containers: V0 restatement keeps volume, SIP still replaces the tuple, earlier anchor replaces a session-open key, auditor stays healthy
+- [x] Full market-data and data-quality test suites, type checks, `opening-bell-freshness.spec.ts`
+- [x] Adversarial review of the diff
+- [x] ARCHITECTURE.md and verify-procharting feature map
 - [ ] Commit, push, PR, merge, clean up
+
+## Review
+
+**Observed (production, 2026-09-28 09:31–10:18 ET).** An SSE tap of every timeframe (VST, NVDA, SPY, then CRM, IWM, QQQ, META, MU,
+APP, STRL), HTTP `/api/stocks`, a signed-out headless 1D chart, the user's Brave tab and TradingView/Yahoo reference quotes.
+- NYSE/Arca VST, SPY and IWM had no 2026-09-28 week until 09:45:18 ET; `/api/stocks` still said `x-candle-confirmed: true`,
+  `refresh: fresh`. NASDAQ names were live from the first poll.
+- NYSE/Arca 1D was the minute fold for the same 15 minutes: open 137.67 vs the official 138.08 (CRM 224.20 vs 224.97), volume
+  without the opening minute, updating once a minute.
+- For NYSE/Arca names Yahoo zeroes the volume of the minute at now-15m all session, and the lake stored it (VST 09:30
+  V228662 -> V0, 5m 09:30 V310882 -> V72921).
+- Intraday bars of every stock are the last completed minute; the running minute is never stored.
+
+**Changed.**
+- `recoverFormingPeriodCandles` (`services/market-data/src/upstream/stocks.ts`): when a `1wk`/`1mo` response has no row for
+  today's exchange day during the regular session, and the quote clock shows a print in the session, fetch Yahoo `1d` for the
+  period (with its own forming-bar recovery) and let `canonicalizePeriodCandles` regroup the days at Yahoo's anchor. One
+  2.5-second deadline for the nested requests; a failure costs only the forming bar (`degraded: true`), a caller abort still aborts.
+- `upsertCandlesWithExecutor` (`services/market-data/src/db.ts`): a Yahoo row restating a stored Yahoo row of a US stock's
+  intraday interval keeps `greatest(volume)`. SIP (higher rank) still replaces the whole row.
+- `holdsMergedCandle` (`services/data-quality/src/candle-audit.ts`, renamed from `holdsMergedFormingCandle`): the auditor
+  accepts that stored Yahoo volume. Its reads now use `selectRangeSourcedCandles` so a stored SIP row is still compared exactly.
+- `app/procharts/tests/e2e/opening-bell-freshness.spec.ts`: its `1wk` fixture has no row for the running session, so the
+  expected provider requests now include the weekly rebuild.
+
+**Verified.**
+- market-data `npm test` 449 pass / 7 skipped; data-quality `npm test` against a throwaway Postgres 15.19 (all four test databases,
+  as in CI) 92 pass / 7 skipped (the session-census cases need another database); `tsc --noEmit` clean for both.
+- `candle-audit-postgres.test.mts` 25/25 on Postgres 17 and 15.19. The new cases fail on the pre-change `db.ts` / `candle-audit.ts`.
+  The new upstream tests fail on the pre-change `stocks.ts` (6 of 9; the other 3 guard against extra requests).
+- `opening-bell-freshness.spec.ts` 3/3 (MCD, AAPL, NVDA) on port 3100.
+- Live Yahoo shapes checked before coding: a healthy Monday `1wk` row is today's bar at the anchor; a healthy mid-month `1mo` has a
+  quote-time row for today; Yahoo's final VST 09:30 minute is V228693 (so keeping the larger volume does not pin an inflated value).
+
+**Adversarial review (3 lenses, each finding verified).**
+- Fixed: the auditor compared intraday volume exactly, so every NYSE/Arca intraday tail audit would have gone `unresolved` and
+  opened `candle_gap` issues during the session. The first fix dropped the stored-provenance check and broke the existing
+  "stronger provenance" Postgres case; provenance is now read and required.
+- Fixed: `regularMarketVolume === 0` never fires for an untraded name (Yahoo carries Friday's volume forward: SUMAU V150), so the
+  rebuild would have cost 1wk+1d+1m per poll all session. The gate is now the quote clock.
+- Refuted: holiday Mondays / weekend month starts do not trigger the rebuild on healthy data. Live 1wk payloads show Yahoo serves
+  a quote-time row whenever the anchor and the quote fall on different dates.
+
+**Not done / open.**
+- The NYSE 15-minute window can only be observed at the next opening bell: rerun the stream tap from 09:30 ET after deploy and
+  require every VST/SPY/IWM `1w` first event to end on the current week's anchor.
+- The 1D open during the first 15 minutes is still Yahoo's pre-handover minute (137.67 vs 138.08); no free source has the opening
+  print before 09:45.
+- `fresh` still means "the provider answered", not "the tail is current" (fix 2), and the running minute is still never stored (fix 3).

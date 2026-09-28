@@ -279,7 +279,8 @@ session, for NYSE/NYSE Arca names (VST, SPY, IWM) as well as NASDAQ ones. Before
 minutes after the bell because Yahoo's period row was an empty placeholder until 09:45
 New York. The rebuild from daily bars is covered by
 `services/market-data/tests/stocks-upstream.test.mts` (healthy Monday, empty anchor,
-absent anchor, a later session, a month, closed session, no prints, 429, abort), and the
+absent anchor, a later session, a month, closed session, no prints yet with a stale
+carried-forward volume, 429, abort), and the
 earlier-anchor replacement by the Postgres case in
 `services/data-quality/tests/candle-audit-postgres.test.mts`. The live check needs a
 session's first 15 minutes: tap `/api/stocks/stream?series=VST|1w&series=SPY|1w&series=NVDA|1w`

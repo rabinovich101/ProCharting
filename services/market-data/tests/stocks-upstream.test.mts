@@ -3886,17 +3886,18 @@ const MONDAY_28TH: PeriodBar = {
   volume: 5_100_000,
 };
 
+// The quote clock defaults to a trade three minutes into the session.
 const periodChart = (
   session: { start: number; end: number },
   rows: readonly (readonly [time: number, bar: PeriodBar | null])[],
-  regularMarketVolume = 1_587_193,
+  { regularMarketTime = session.start + 180_000, regularMarketVolume = 1_587_193 } = {},
 ) => ({
   chart: {
     result: [
       {
         meta: {
           exchangeTimezoneName: 'America/New_York',
-          regularMarketTime: rows.at(-1)![0] / 1_000,
+          regularMarketTime: regularMarketTime / 1_000,
           regularMarketVolume,
           currentTradingPeriod: {
             regular: {
@@ -4159,13 +4160,15 @@ test("a month missing its live row folds only that month's daily bars at the mon
   );
 });
 
-for (const { name, now, regularMarketVolume } of [
+for (const { name, now, quote } of [
+  { name: 'after the closing bell', now: MONDAY_SESSION.end + 1_000, quote: {} },
   {
-    name: 'after the closing bell',
-    now: MONDAY_SESSION.end + 1_000,
-    regularMarketVolume: 1_587_193,
+    // SUMAU at 12:00 New York on 2026-09-28: Yahoo keeps Friday's quote clock and carries
+    // its volume forward until the next print.
+    name: 'with no prints today',
+    now: MONDAY_SESSION.start + 9_000_000,
+    quote: { regularMarketTime: utc('2026-09-25T20:00:00Z'), regularMarketVolume: 150 },
   },
-  { name: 'with no prints today', now: MONDAY_SESSION.start + 189_000, regularMarketVolume: 0 },
 ]) {
   test(`an empty week anchor ${name} costs no extra request`, async () => {
     await withPeriodYahoo(
@@ -4177,7 +4180,7 @@ for (const { name, now, regularMarketVolume } of [
               [utc('2026-09-21T04:00:00Z'), WEEK_OF_21ST],
               [utc('2026-09-28T04:00:00Z'), null],
             ],
-            regularMarketVolume,
+            quote,
           ),
         ),
       },
