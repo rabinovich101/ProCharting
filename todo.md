@@ -15007,3 +15007,116 @@ before the EOF-only commit):**
 - The PostgreSQL-gated scanner suites run only in CI.
 - Nothing was deployed. Migration `041_symbol_directory_fund_details.sql` (#538) applies on deploy.
 - The source PRs stay open for Codex to close after this one merges.
+
+---
+
+# 2026-09-28 — Weekly scanner coverage gap: dot-form class shares and units never got 1w/1M
+
+After the PR integration (#543, release `bcf210f`), the recorded weekly near-support scan warned
+that 306 of 22,583 stock candidates have no maintained 1w series. The task was to classify them,
+separating legitimate exclusions from a maintenance or discovery defect, fix any code defect
+narrowly, and leave production data alone.
+
+## Checklist
+
+- [x] Trace the warning's population (`scan.ts` `snapshotConditionCoverage`, `rows.ts` `loadScannerTechnicals`).
+- [x] Clear the scanner and #539. A 1w row exists whenever the lake holds any 1w candle for the key.
+- [x] Trace who writes stock 1w candles: data-quality audit jobs and chart reads; the nightly job writes 1d only.
+- [x] Write a read-only classification query and validate every bucket locally with rolled-back fixtures.
+- [x] The user ran it in production: 305 gap rows.
+- [x] Root-cause the defect bucket with a read-only investigation workflow (4 investigators, 3 adversarial verifiers).
+- [x] Fix at the Yahoo request boundary only (`services/market-data/src/upstream/stocks.ts`).
+- [x] Regression tests: 5 of the 7 new tests fail on the unfixed source, and all 113 in the file pass with the fix.
+- [x] Full market-data and data-quality suites, typecheck, and a live Yahoo check.
+- [x] Adversarial review workflow (3 lenses, each finding verified).
+- [x] Update the market-data README, ARCHITECTURE.md and the data-quality feature map.
+
+## Review
+
+**Production classification** (read-only query, the user ran it; 305 rows):
+
+| Bucket | Rows | What it is |
+| --- | ---: | --- |
+| Dot key whose hyphen twin has weekly (BRK.B, BF.B, MOG.A, …) | 24 | defect |
+| Provider verified empty: 35 fresh `.U` units (AAC.U, …) | 35 | same defect |
+| Provider verified empty: delisted or expired (ABMD, ALXN, ATVI, …) | 31 | legitimate |
+| Provider unavailable: warrants and rights (ABLVW, BIDWR, …) plus AIIA.U | 214 | provider gap, and one defect row |
+| Audit never ran (F5SIE.DE) | 1 | data-quality queue backlog |
+
+**Root cause (about 60 keys).**
+- The lake stores a key as the caller spelled it. The catalogue (TradingView names), data-quality
+  discovery and chart seeds use the dot form (`BRK.B`, `AAC.U`).
+- Alpaca serves the dot form up to 1d. Weekly and monthly have no Alpaca timeframe, so they go
+  to Yahoo with the dot spelling verbatim. Yahoo spells these `BRK-B` and `AAC-UN`.
+- Yahoo answers the dot form with a symbol-level `Not Found`. `parseYahooCandles` parses that as
+  empty, and the auditor records `verified-empty-history`.
+- As a result the dot key had fresh daily bars but never a weekly or monthly bar.
+
+**Fix.**
+- `fetchYahooCandles` requests the key as given. Only on `chart.error.code === 'Not Found'` for
+  `^[A-Z]{1,5}\.[A-Z]$` does it retry once as `X-Y` (`X-UN` for `.U`).
+- A resolved spelling is kept per process. The forming-daily recovery uses it too.
+- The lake key, provenance, `parseYahooCandles` and its delisted-is-empty rule are unchanged.
+- Exchange suffixes Yahoo serves as given (`LI.V`, `VOD.L`, `F5SIE.DE`) are never respelled.
+- A known symbol's pre-listing `Bad Request` never triggers a retry.
+
+**Verification.**
+- `stocks-upstream.test.mts`: 113 pass, 7 new; 5 of those fail on the unfixed source.
+- market-data suite: 440 pass, 7 Postgres-gated skipped.
+- data-quality suite: 62 pass, 13 skipped.
+- `tsc --noEmit` is clean for both services.
+- Live Yahoo, no database:
+  - BRK.B 1w: 18 bars via `BRK-B`.
+  - BRK.B 1M: 13 bars in one request (the remembered spelling).
+  - BF.B → `BF-B`, AAC.U → `AAC-UN`.
+  - LI.V, F5SIE.DE and BRK-B were asked once as given.
+  - An unknown `ZZQQX.B` asked both spellings and returned `[]`.
+- Local end to end. This worktree's market-data service (no Alpaca, background workers off) ran
+  against the local dev database, which held no BRK rows before.
+  - `/candles?symbol=BRK.B&interval=1w` stored the rows under the `BRK.B` key with `yahoo`
+    provenance and Monday 04:00Z keys.
+  - It queued the `scanner_refresh_queue` row and recorded the ingestion state.
+- Browser. A throwaway Playwright spec (`signInAsTestUser`, no market mocks, deleted after)
+  opened `/?symbol=STOCK:BRK.B` and switched the Timeframe to 1 week.
+  - `/api/stocks` returned 200 with 300 weekly bars, and the lake then held 323 (2020-07-27 to
+    2026-09-28).
+  - The screenshot shows weekly candles through September 2026. There were no CDP runtime
+    exceptions.
+  - The failing requests were all outside this change:
+    - `/api/indicators` 503: the service is not running locally.
+    - `chart_layouts` 401: the fixture session.
+    - `/api/asset-details` and `/api/stocks/snapshots` 502 for BRK.B: the app's own Yahoo
+      builder, a follow-up.
+
+**Adversarial review.**
+- One low-severity finding confirmed. Pre-fix `market_fetch_windows` rows with bars=0 feed the
+  backfill's 30-day empty-history cache. A manual full (non-tail) 1w/1M backfill of a dot key
+  within 30 days of deploy can skip a history slice. The scheduled job is 1d-only, and chart reads
+  cool down for only an hour. The data-quality history audit, which never reads that cache,
+  refills the slice. Documented as a rollout caveat; no code change.
+- Four findings rejected. A failed respelling request throwing instead of returning `[]` is
+  correct: returning `[]` would re-certify BRK.B as empty. The foreign-suffix collision predates
+  this change on the Alpaca side.
+
+**Not done (separate decisions).**
+- Warrants and rights stay without 1w/1M: Yahoo returns one invalid snapshot row and no history.
+  Covering them needs Alpaca 1Week or derivation from SIP 1d.
+- BRK.B and BRK-B remain two scanner rows, and only the dot key joins fundamentals.
+- The app's own Yahoo builder (`app/api/stocks/_lib.ts`) and the scanner's unit chart id
+  (`AAC-U`) still use spellings Yahoo does not serve.
+- No production data was changed. The dot keys' history cursors will NOT recover in time on their
+  own. In the production CSV, 58 of the 60 had a mid-cycle 1w history job whose cursor sits about
+  a decade back, past a window already certified empty under the wrong spelling.
+  - After deploy, the tail job would add about 4 recent weeks, and history would keep walking
+    back.
+  - The recent decade would stay empty for days to weeks while the scanner evaluates weekly
+    conditions across the hole.
+  - `docs/runbooks/2026-09-28-dot-key-weekly-audit-reset.sql` restarts those 60 keys' 1w/1M
+    history from now and moves their tail/history jobs to the head of the queue.
+  - It is a dry run by default and applies only with `-v apply=1`. It skips leased jobs. Run it
+    only after deploy.
+  - It was validated with rolled-back local fixtures: exactly the 1w/1M jobs for listed keys
+    changed. A leased job, a 1d job, an unlisted key and the indices venue were untouched.
+  - Running it is a production write for the user to approve.
+- Until that reset runs, a drop of about 60 in the warning is not a trustworthy signal. Weekly and
+  monthly results will also start to show the BRK.B/BRK-B pair, as daily already does.

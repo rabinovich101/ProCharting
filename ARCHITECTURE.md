@@ -2881,6 +2881,22 @@ reason to bypass the canonical lake.
   repair, and persistence. PostgreSQL atomically ranks `alpaca_sip` above
   `yahoo`, `legacy`, and `external`, permits settled same-source restatements,
   and prevents a transient Yahoo fallback from downgrading a settled SIP row.
+- **Provider spelling of dot-form keys (2026-09-28).** The lake stores a key as
+  the caller spelled it. A US class share or unit therefore exists under the
+  catalogue/Alpaca dot form (`BRK.B`, `AAC.U`; symbol directory, fundamentals,
+  data-quality discovery, chart seeds) and under the Yahoo form (`BRK-B`; the
+  nightly NASDAQ Trader sweep, scanner chart ids). Alpaca serves the dot form
+  up to 1d, while 1w/1M come only from Yahoo, which answered the dot form
+  `Not Found`, parsed as a verified-empty history. About 60 dot keys had daily
+  scanner rows but no weekly or monthly series. `fetchYahooCandles` now tries
+  the key as given and, only on a symbol-level `Not Found` for
+  `^[A-Z]{1,5}\.[A-Z]$`, retries once as `X-Y` (`X-UN` for units). It keeps
+  the resolved spelling per process. Stored keys, provenance and genuine
+  exchange suffixes (`LI.V`, `VOD.L`) are unchanged. The two keys still
+  appear as separate scanner rows (only the dot key joins fundamentals), and
+  the app's own Yahoo builder in `app/api/stocks/_lib.ts` still requests the
+  dot form. Warrants and rights stay without 1w/1M: Yahoo carries no history
+  for them, and Alpaca has no weekly timeframe here.
 - **Stock availability recovery (2026-09-08).** The symbol-wide adjustment gate
   from PR #378 was reverted after its initial baseline made ordinary stock reads
   wait for all stored intervals to be repaired. An unavailable old minute range

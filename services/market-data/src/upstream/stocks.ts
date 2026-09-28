@@ -942,6 +942,34 @@ const fetchAlpacaCandles = async (
 // ---------------------------------------------------------------------------
 // Yahoo (credential-free fallback for everything)
 
+const DOT_SUFFIX_SYMBOL_PATTERN = /^([A-Z]{1,5})\.([A-Z])$/;
+
+/**
+ * Yahoo's spelling of a US class share or unit whose lake key uses the dot form.
+ *
+ * The catalogue (TradingView names) and Alpaca spell these `BRK.B` and `AAC.U`; Yahoo spells them
+ * `BRK-B` and, for NYSE and NYSE American units, `AAC-UN`, and answers the dot form with a
+ * symbol-level `Not Found`. Alpaca serves such a key only up to 1d, so without this spelling a dot
+ * key never got a 1w or 1M bar and its weekly and monthly scans could not reach it. The same shape
+ * is also a genuine Yahoo exchange suffix (`LI.V`, `VOD.L`), so this is only ever a second attempt
+ * after the key as given was not found.
+ */
+export const yahooDotSuffixAlternative = (symbol: string): string | null => {
+  const match = symbol.match(DOT_SUFFIX_SYMBOL_PATTERN);
+  if (!match) return null;
+  return match[2] === 'U' ? `${match[1]}-UN` : `${match[1]}-${match[2]}`;
+};
+
+// `Not Found` is Yahoo's answer to an unknown symbol for any window. A known symbol asked about a
+// window before its listing answers `Bad Request` ("Data doesn't exist for startDate") instead, so
+// it never triggers a respelling.
+const isYahooSymbolNotFound = (payload: unknown): boolean =>
+  (payload as { chart?: { error?: { code?: unknown } | null } } | null)?.chart?.error?.code ===
+  'Not Found';
+
+/** Lake key -> the alternative spelling Yahoo answered. Only a resolved spelling is kept. */
+const yahooResolvedSpellings = new Map<string, string>();
+
 export const parseYahooCandles = (
   payload: unknown,
   symbol: string,
@@ -1358,14 +1386,27 @@ const fetchYahooCandles = async (
       degraded: false,
     };
   }
-  const url = new URL(`${YAHOO_CHART_BASE}/${encodeURIComponent(symbol)}`);
-  url.searchParams.set('period1', String(Math.max(0, Math.floor(start / 1000))));
-  url.searchParams.set('period2', String(Math.ceil(sourceEnd / 1000)));
-  url.searchParams.set('interval', yahooInterval);
-  url.searchParams.set('events', 'div,splits');
-  url.searchParams.set('includePrePost', 'false');
+  const requestChart = (yahooSymbol: string): Promise<unknown> => {
+    const url = new URL(`${YAHOO_CHART_BASE}/${encodeURIComponent(yahooSymbol)}`);
+    url.searchParams.set('period1', String(Math.max(0, Math.floor(start / 1000))));
+    url.searchParams.set('period2', String(Math.ceil(sourceEnd / 1000)));
+    url.searchParams.set('interval', yahooInterval);
+    url.searchParams.set('events', 'div,splits');
+    url.searchParams.set('includePrePost', 'false');
+    return fetchJson(url, timeoutMs, {}, true, signal);
+  };
 
-  const payload = await fetchJson(url, timeoutMs, {}, true, signal);
+  let yahooSymbol = yahooResolvedSpellings.get(symbol) ?? symbol;
+  let payload = await requestChart(yahooSymbol);
+  const alternative = yahooSymbol === symbol ? yahooDotSuffixAlternative(symbol) : null;
+  if (alternative && isYahooSymbolNotFound(payload)) {
+    const alternativePayload = await requestChart(alternative);
+    if (!isYahooSymbolNotFound(alternativePayload)) {
+      yahooResolvedSpellings.set(symbol, alternative);
+      yahooSymbol = alternative;
+      payload = alternativePayload;
+    }
+  }
   const sourceInterval = AGGREGATED_INTERVAL_MS[interval] === undefined ? interval : '1h';
   const candles = parseYahooCandles(payload, symbol, sourceInterval).filter(
     (candle) =>
@@ -1406,7 +1447,7 @@ const fetchYahooCandles = async (
   const dailyRecovery =
     interval === '1d'
       ? await recoverFormingDailyCandle(
-          symbol,
+          yahooSymbol,
           canonicalCandles,
           payload,
           startTime,
