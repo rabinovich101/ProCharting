@@ -9,7 +9,7 @@ import {
 
 import {
   ASSET_DETAIL_STANDARDS,
-  hasAssetDetails,
+  ASSET_DETAILS_VENUES,
   type AssetDetails,
   type AssetType,
 } from '@/lib/assetDetails';
@@ -267,9 +267,10 @@ export function WatchlistPage({
     getSymbolVenue(activeSymbol) === 'indices' || getSymbolVenue(activeSymbol) === 'breadth';
   const selectedAssetType = getSymbolAssetType(activeSymbol);
   const selectedAssetStandard = ASSET_DETAIL_STANDARDS[selectedAssetType];
-  // Venues with no details provider (indices, forex, commodities, bonds, breadth, expressions)
-  // stop after `Market data`; their key-stats rows could only ever be em dashes.
-  const selectedHasKeyStats = hasAssetDetails(getSymbolVenue(activeSymbol));
+  // The key-stats band exists only where a provider can fill it. Elsewhere it would be a
+  // heading over a column of em dashes, so the details stop at Market data, as TradingView's
+  // do for a currency pair.
+  const hasKeyStats = ASSET_DETAILS_VENUES.has(getSymbolVenue(activeSymbol));
   // Forex is the one venue where no instrument publishes volume, so its row is absent rather
   // than a permanent em dash. Bonds and indices keep the row: each mixes instruments with and
   // without volume (ZN=F and ^TNX, ^GSPC and ^VIX), and the snapshot's null dashes the figure.
@@ -1147,8 +1148,8 @@ export function WatchlistPage({
               </span>
             </div>
           )}
-          {selectedHasKeyStats && <div className="wb-details-stats-title">{selectedAssetStandard.label}</div>}
-          {selectedHasKeyStats && selectedAssetStandard.fields.map((field) => {
+          {hasKeyStats && <div className="wb-details-stats-title">{selectedAssetStandard.label}</div>}
+          {hasKeyStats && selectedAssetStandard.fields.map((field) => {
             const providerValue = selectedAssetDetails?.fields[field.key];
             const fallbackValue = field.key === 'volume24h' ? selectedQuote?.quoteVolume : null;
             return (

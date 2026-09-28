@@ -102,8 +102,8 @@ import {
 import { connectStockStream } from '@/features/chart/lib/stock-stream-connection';
 import {
   ASSET_DETAIL_STANDARDS,
+  ASSET_DETAILS_VENUES,
   getAssetTypeForVenue,
-  hasAssetDetails,
   type AssetDetails,
   type AssetType,
 } from '@/lib/assetDetails';
@@ -4669,8 +4669,8 @@ function ChartWorkspaceContent() {
   useEffect(() => {
     if (widgetbarPage !== 'watchlist') return;
     const venue = getSymbolVenue(activeSymbol);
-    if (!hasAssetDetails(venue)) {
-      // These venues have no provider metadata at all, so their rows are not
+    if (!ASSET_DETAILS_VENUES.has(venue)) {
+      // No provider serves this venue (the route answers 400), so its rows are not
       // waiting on anything and must not shimmer.
       setAssetDetailsLoading(false);
       return;

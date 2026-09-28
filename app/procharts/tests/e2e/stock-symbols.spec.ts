@@ -1117,19 +1117,63 @@ test('futures details use contract and derivatives stats', async ({ page }) => {
   await expect(details.getByText('Crypto · Spot')).toHaveCount(0);
 });
 
-test('bond, forex and commodity details stop at market data without asking for key stats', async ({
+test('forex, commodity and bond details send no provider request and draw no key-stats band', async ({
   page,
 }) => {
-  // The request log is the real assertion: the mock answers any venue it does not know with the
-  // crypto fixture, so the panel alone could look right while the chart still polls a route that
-  // 400s these venues in production.
-  const assetDetailsVenues: string[] = [];
+  await signInAsTestUser(page);
+  await installMarketMocks(page);
+  // The stub above answers every venue, so a request the real route would reject with 400 is
+  // invisible in the UI. Count the requests instead.
+  const requestedVenues: string[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());
     if (url.pathname === '/api/asset-details') {
-      assetDetailsVenues.push(url.searchParams.get('venue') ?? '');
+      requestedVenues.push(url.searchParams.get('venue') ?? '');
     }
   });
+  await page.goto('/');
+
+  const details = page.locator('.wb-details');
+  // Positive control: the default crypto chart does ask, so the collector is live.
+  await expect(details.getByText('Crypto key stats')).toBeVisible();
+  await expect.poll(() => requestedVenues).toContain('binance-spot');
+
+  const pickSymbol = async (tab: string, query: string, option: RegExp) => {
+    await page.getByRole('button', { name: 'Symbol search' }).click();
+    await page.getByRole('tab', { name: tab }).click();
+    await page.getByLabel('Search symbols').fill(query);
+    await page.getByRole('option', { name: option }).first().click();
+  };
+
+  for (const instrument of [
+    { tab: 'Forex', query: 'EURUSD', option: /EURUSD=X.*Euro \/ US Dollar/i, ticker: 'EURUSD=X', market: 'Forex · Spot' },
+    { tab: 'Futures', query: 'gold', option: /GC=F.*Gold/i, ticker: 'GC=F', market: 'Commodities · Futures' },
+    { tab: 'Bonds', query: 'TNX', option: /\^TNX.*US 10 Year Treasury Yield/i, ticker: '^TNX', market: 'Bonds · Rates' },
+  ]) {
+    await pickSymbol(instrument.tab, instrument.query, instrument.option);
+    await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText(instrument.ticker);
+    // Nothing is pending, so the line settles on the asset-class description, not a skeleton.
+    await expect(details.locator('.wb-details-sector')).toHaveText(instrument.market);
+    // Market data is the only band: no "Stock key stats" heading over a column of dashes.
+    await expect(details.locator('.wb-details-stats-title')).toHaveText(['Market data']);
+  }
+
+  // Requests leave in order, so once this one is out any forex, commodity or bond request
+  // would already have been counted.
+  const stockRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === '/api/asset-details' && url.searchParams.get('venue') === 'stocks';
+  });
+  await pickSymbol('Stocks', 'AAPL', /AAPL.*Apple Inc/i);
+  await stockRequest;
+  await expect(details.getByText('Stock key stats')).toBeVisible();
+
+  expect(requestedVenues.filter((venue) => ['forex', 'commodities', 'bonds'].includes(venue))).toEqual([]);
+});
+
+test('market data prints the day range and volume Yahoo does not publish as dashes', async ({
+  page,
+}) => {
   await signInAsTestUser(page);
   await installMarketMocks(page);
   // The snapshot route's shape for these three, as live Yahoo fed it on 2026-09-27: the yield's
@@ -1180,47 +1224,24 @@ test('bond, forex and commodity details stop at market data without asking for k
     },
   );
 
-  for (const [symbol, ticker, description, price, rows] of [
+  const details = page.locator('.wb-details');
+  for (const [symbol, ticker, price, rows] of [
     // Every figure unavailable, and the label no longer repeats the ticker (`Volume (^TNX)`).
-    [
-      'BOND:^TNX',
-      '^TNX',
-      'Bonds · Rates',
-      '5.184',
-      [/^Day high\s*—$/, /^Day low\s*—$/, /^Volume\s*—$/],
-    ],
+    ['BOND:^TNX', '^TNX', '5.184', [/^Day high\s*—$/, /^Day low\s*—$/, /^Volume\s*—$/]],
     // A real range, and no volume row at all: no forex instrument publishes one.
-    [
-      'FOREX:EURUSD=X',
-      'EURUSD',
-      'Forex · Spot',
-      '1.14010',
-      [/^Day high\s*1\.14010$/, /^Day low\s*1\.14000$/],
-    ],
+    ['FOREX:EURUSD=X', 'EURUSD', '1.14010', [/^Day high\s*1\.14010$/, /^Day low\s*1\.14000$/]],
     [
       'COMMODITY:GC=F',
       'GC=F',
-      'Commodities · Futures',
       '4,321.20',
       [/^Day high\s*4,351\.60$/, /^Day low\s*4,289\.20$/, /^Volume\s*137\.07\sK$/],
     ],
   ] as const) {
     await page.goto(`/?symbol=${encodeURIComponent(symbol)}`);
     await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText(ticker);
-
-    const details = page.locator('.wb-details');
-    await expect(details.locator('.wb-details-sector')).toHaveText(description);
-    await expect(details.locator('.wb-details-stats-title')).toHaveText(['Market data']);
     // The price proves this symbol's snapshot has landed, so a dash below means "unavailable"
     // and not "still loading".
     await expect(details.locator('.wb-details-price')).toHaveText(price);
     await expect(details.locator('.wb-details-stat-row')).toHaveText([...rows]);
-    await expect(details.getByText('Stock key stats')).toHaveCount(0);
-    await expect(details.getByText('Market capitalization')).toHaveCount(0);
-    await expect(details.getByText('52-week low')).toHaveCount(0);
   }
-
-  expect(
-    assetDetailsVenues.filter((venue) => ['bonds', 'forex', 'commodities'].includes(venue)),
-  ).toEqual([]);
 });

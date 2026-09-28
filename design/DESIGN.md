@@ -2606,23 +2606,27 @@ per asset class — `Market data`, then `Crypto key stats` / `Stock key stats` /
 `Contract highlights`. It is a readout: no hover, active, focus or disabled state. Its
 states are **data** states, drawn in `gallery/components/symbol-details.html`.
 
-The second section appears only where `/api/asset-details` has a provider (`hasAssetDetails`
-in `lib/assetDetails.ts`): stocks, crypto spot and crypto futures. Indices, forex,
-commodities, bonds, market breadth and ratio expressions stop after `Market data` — the
-gallery's market-index state — because none of the stock fundamentals describe a yield, a
-currency pair or a continuous future, and a band of em dashes is not a readout.
+**The key-stats band appears only where a provider fills it.** That is the venues
+`/api/asset-details` serves (`ASSET_DETAILS_VENUES`: stocks, crypto spot, crypto futures).
+Indices, market breadth, ratio expressions, forex, commodities and bonds stop at `Market data`,
+the layout of the gallery's market-index cell, because a heading over a column of `—` promises
+data nothing can supply. TradingView's widget shows no stats section for a currency pair either
+(FX:EURUSD, checked 2026-09-27). Its commodity-futures `Contract highlights` (open interest,
+contract size, front month) and bond `Key terms` (coupon, maturity) need fields no provider here
+carries.
 
 `Market data` follows the same line one level down: **a missing figure is a dash, a missing row
 is a venue fact.** Yahoo sends `0` for the day high, day low and volume of instruments it has
 no figure for (the Treasury yields, spot FX, `^VIX`, `^RUT`), and `/api/stocks/snapshots` turns
 those into `null` so `Day high` / `Day low` / `Volume` print `—`. The volume row stays for
 indices and bonds because both venues are mixed — `^GSPC` publishes billions next to a `^VIX`
-that publishes nothing, and the Treasury futures trade millions next to yields that trade
-none — so only the figure can say. Forex is the one venue where no instrument publishes
-volume, so its volume row is absent rather than a permanent dash. The row exists only on the
-Yahoo venues and market breadth (crypto carries its volume in the key-stats band) and reads `Volume (shares)` for
-stocks and plain `Volume` everywhere else; the old `Volume (<base>)` printed the ticker itself
-there (`Volume (^TNX)`). Drawn as the gallery's market-index, bond-yield and forex states.
+that publishes nothing, and the Treasury futures trade millions next to yields that trade none
+— so only the figure can say. Forex is the one venue where no instrument publishes volume, so
+its volume row is absent rather than a permanent dash. The row exists only on the Yahoo venues
+and market breadth (crypto carries its volume in the key-stats band) and reads
+`Volume (shares)` for stocks and plain `Volume` everywhere else; the old `Volume (<base>)`
+printed the ticker itself there (`Volume (^TNX)`). Drawn as the gallery's market-index,
+bond-yield and forex states.
 
 The reading ladder is **quote → identity → section → row**, and each rung owns a distinct
 (size, weight, ink) triple. Before this spec three different roles shared 16px/600 — the

@@ -10,10 +10,9 @@ panel layout to remain after a reload.
 - `watchlist-remove`: remove a symbol from its row.
 - `watchlist-persistence`: retain symbols, collapse state, width, and split after reload.
 - `watchlist-daily-change`: use the official previous regular-session close, including when daily candles are incomplete.
-- `watchlist-symbol-details`: the details widget under the list. Stocks, crypto spot and crypto
-  futures add a key-stats band from `/api/asset-details`; indices, forex, commodities, bonds,
-  breadth and expressions stop after `Market data` and never request that route. A day range
-  or volume Yahoo does not publish prints `—`; forex has no volume row.
+- `watchlist-details`: the selected symbol's details widget; key stats appear only for venues
+  `/api/asset-details` serves. A day range or volume Yahoo does not publish prints `—`; forex has no
+  volume row.
 
 ## How to get to it (user POV)
 
@@ -52,29 +51,33 @@ then clean the generated screenshot and trace. Quotes and candles are mocked;
 and complete provider rows, premarket placeholders, exchange dates, and overnight
 futures. Live provider evidence is recorded in `docs/verification/alab-quote-audit.md`.
 
-## Symbol details
+## Selected-symbol details
 
-Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/stock-symbols.spec.ts -g "details|index" --trace on`.
-The signed-in fixture covers the stock, crypto, futures and index panels, and deep-links
-`BOND:^TNX`, `FOREX:EURUSD=X` and `COMMODITY:GC=F`. For those three, require `.wb-details-sector`
-to read `Bonds · Rates` / `Forex · Spot` / `Commodities · Futures`, `.wb-details-stats-title`
-to be exactly `Market data`, and zero `/api/asset-details` requests for their venues. Count the
-requests: the suite's asset-details mock answers any unknown venue with the crypto fixture, so a
-DOM-only check can pass while the chart still polls. Unit coverage is `test:asset-details`
-(`hasAssetDetails` over every venue, and the route's 400 for venues without a provider).
-The Market data rows come from `/api/stocks/snapshots`, not from this widget's details source;
-see "Unpublished day range" below for the yields' `0`/`0` range.
+Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/stock-symbols.spec.ts --trace on`.
+Its four `.wb-details` tests cover stock, crypto spot, futures, and forex/commodity/bond.
+`/api/asset-details` is stubbed and answers every venue, so a request the real route would
+reject never shows in the UI. The forex/commodity/bond test therefore counts requests instead.
+It picks EURUSD=X (Forex tab), GC=F (Futures tab) and ^TNX (Bonds tab), requires `Market data`
+as the only `.wb-details-stats-title` and the asset-class line (`Forex · Spot`), and uses a
+later AAPL request as the ordering barrier before asserting that no forex, commodities or bonds
+request was sent.
 
-The same test stubs `/api/stocks/snapshots` per symbol with the route's null shape and requires
-the `Market data` rows exactly: `^TNX` reads `Day high —`, `Day low —`, `Volume —`; `EURUSD=X`
-has a real range and **no** volume row; `GC=F` keeps `Volume 137.07 K`. It waits for
-`.wb-details-price` first, because a dash printed before the quote lands would pass a
-dash-only check. The stub proves only the client side. The route's side is
-`npm run test:stock-snapshots` (Yahoo placeholder zeros become null; `^IRX`'s real 0, `CL=F`'s
-negative print, an equity's 0 volume and `^GSPC`'s aggregate volume survive). For live proof,
-curl the local route with `symbols=%5ETNX,EURUSD%3DX,%5EGSPC,%5EVIX,ZN%3DF`: expect `null` range
-and volume for `^TNX`, `null` volume for `EURUSD=X` and `^VIX`, and real figures for `^GSPC`
-and `ZN=F`. The advanced view (Vol sort, Download CSV) must group and blank the null volumes, not
+For network evidence against the real route, run `next dev` on 3100 with the e2e Supabase env
+and a fabricated session in `sb-127-auth-token`, then deep-link `/?symbol=FOREX:EURUSD=X`,
+`COMMODITY:GC=F` or `BOND:^TNX`. The DevTools network list must show no `/api/asset-details`
+request for those venues; the route itself still answers 400 for them by design.
+
+A fifth test, `market data prints the day range and volume Yahoo does not publish as dashes`,
+deep-links `BOND:^TNX`, `FOREX:EURUSD=X` and `COMMODITY:GC=F`, stubs `/api/stocks/snapshots` per
+symbol with the route's null shape, and requires the `Market data` rows exactly: `^TNX` reads
+`Day high —`, `Day low —`, `Volume —`; `EURUSD=X` has a real range and **no** volume row; `GC=F`
+keeps `Volume 137.07 K`. It waits for `.wb-details-price` first, because a dash printed before the
+quote lands would pass a dash-only check. The stub proves only the client side. The route's side
+is `npm run test:stock-snapshots` (Yahoo placeholder zeros become null; `^IRX`'s real 0, `CL=F`'s
+negative print, an equity's 0 volume and `^GSPC`'s aggregate volume survive). For live proof, curl
+the local route with `symbols=%5ETNX,EURUSD%3DX,%5EGSPC,%5EVIX,ZN%3DF`: expect `null` range and
+volume for `^TNX`, `null` volume for `EURUSD=X` and `^VIX`, and real figures for `^GSPC` and
+`ZN=F`. The advanced view (Vol sort, Download CSV) must group and blank the null volumes, not
 print `NaN`.
 
 ## Gotchas
