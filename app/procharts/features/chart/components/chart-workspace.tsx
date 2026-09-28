@@ -2086,13 +2086,14 @@ const createPaneHoverState = (): PaneHoverState => ({
   indicatorId: null,
 });
 const KNOWN_VENUE_PREFIXES = new Set(Object.values(VENUE_PREFIXES));
-const DEEP_LINKABLE_SYMBOL_PATTERN = /^(?:([A-Z_]+):)?[\^A-Z0-9._=-]{1,40}$/;
+const DEEP_LINKABLE_SYMBOL_PATTERN = /^(?:([A-Z_]+):)?[\^A-Z0-9\p{Lo}._=-]{1,40}$/u;
 /**
  * The `?symbol=` values the chart can round-trip: exactly the shape a pane stores, carrying
  * a venue prefix this build knows. An unknown prefix is not harmless — `getSymbolVenue`
  * falls back to `binance-spot`, so `FOO:AAPL` would quietly be charted as a Binance pair
  * named `FOO:AAPL`. Symbol expressions are out of scope: they carry characters the pattern
- * rejects, so they are dropped from the URL rather than written back unreadably.
+ * rejects, so they are dropped from the URL rather than written back unreadably. `\p{Lo}`
+ * admits Binance's CJK listings (`BINANCE_FUTURES:牛来USDT`); those letters are caseless.
  */
 const asDeepLinkableSymbol = (value: string) => {
   const symbol = value.trim().toUpperCase();

@@ -13702,6 +13702,109 @@ rewrite by `next dev` reverted.
   1_000_000` and 100k bars), run on 3100 once it was free: 1 passed. The other e2e specs stub the
   snapshot JSON, so the route change does not reach them.
 
+# Market breadth: production verification of #522 — 2026-09-27
+
+Closes the open "Deploy, then verify" item of the 2026-09-27 breadth entry above.
+
+- The #522 deploy (run 36333443798) sat `queued` from 16:29 to 19:47 UTC: the `procharts-ci`
+  runner service on VM 104 had been OOM-killed at 15:38 and its unit has `Restart=no` and
+  `OOMPolicy=stop`. `sudo systemctl start` brought it back; the run then succeeded and released
+  `sha-e2ba203` for both the app and market-data. The restart policy is a separate task.
+- After the deploy, S1FI, S4FI and S6FI were opened one at a time to register their lists:
+  `/breadth/status` stored 101, 400 and 603 names. First builds at 10-member chunks: sp100 217 s,
+  sp400 529 s, sp600 772 s, with no statement timeout. Before the builds S4FI's live read was
+  cancelled at 20 s as designed and S6FI answered "being prepared".
+- Sequential sweep of all 78 symbols on 1D, 1W and 1M: 234 of 234 answered 200 with candles, none
+  over 3 s.
+- `verify-breadth --universe=all` in the market-data container: exit 0, 0 mismatches in all 13
+  universes (R1, R3 and MM had candle changes the worker had not applied yet, reported as pending).
+- In the production chart, INDEX:S5FI, S1FI, S4FI and S6FI render with 300 1D candles and no
+  error panel (S5FI and S1FI screenshotted; S4FI and S6FI read from the DOM because the Browser
+  pane was hidden).
+
+- [x] Deploy, then verify all 78 symbols in production one request at a time and in the chart.
+
+# Crypto routes and the deep link: accept Binance's CJK listings (2026-09-27)
+
+## Ask
+
+After #529, `/api/asset-details` accepted Binance's 11 CJK-named instruments, but a browser run
+still showed `400` for every CJK symbol from `/api/binance` (spot candles), `/api/binance/futures`,
+`/api/crypto/quotes` (spot 24h high/low stayed `—`) and `/api/binance/ticker24`. The chart's
+`DEEP_LINKABLE_SYMBOL_PATTERN` dropped `/?symbol=牛来USDT`. Check what each upstream and any storage
+does with a CJK symbol, widen each pattern with `\p{Lo}` under `u` keeping each route's length
+rules, add route tests, and verify 牛来USDT spot and `BINANCE_FUTURES:牛来USDT` in the browser.
+
+## Checklist
+
+- [x] Build on #529 (`chart-details-key-stats` existed only there); replayed onto main after #529 merged
+- [x] Upstreams: spot and fapi `klines`, spot `ticker/24hr?symbols=`, fapi full `ticker/24hr`, spot and fapi sockets
+- [x] Storage: `services/market-data`, Redis keys, route-local caches
+- [x] Length bounds vs every TRADING listing in both exchangeInfo payloads
+- [x] Widen 4 routes + `DEEP_LINKABLE_SYMBOL_PATTERN`
+- [x] Route tests `tests/crypto-cjk-symbol-routes.test.mts`, `test:crypto-cjk-symbols`, aggregate `test`, CI job list
+- [x] e2e: CJK case in `deep-link-symbol.spec.ts`
+- [x] Browser: live spec, no market mocks, spot + futures + BTCUSDT futures control + Symbol search pick
+- [x] ARCHITECTURE.md, `verify-procharting/features/chart.md`
+- [x] Chip for the spot length floor and `lib/mcp/candles.ts`
+
+## Review
+
+**Upstreams (measured 2026-09-27).** All take the percent-encoded symbol and echo the CJK string:
+- `api.binance.com/api/v3/klines?symbol=%E7%89%9B%E6%9D%A5USDT` and the fapi equivalent: `200` with bars.
+- Spot `ticker/24hr?symbols=["牛来USDT","BTCUSDT"]` returns both entries. fapi's full book
+  contains all 5 CJK perpetuals.
+- The spot socket acks `牛来usdt@kline_1m` and streams events with `s: "牛来USDT"`. fapi's socket
+  acks but sends nothing from this network, BTCUSDT included, so a futures pane's live bar here
+  comes from the quote-poll fallback.
+
+**Storage.** None. These routes call Binance directly; `services/market-data` has no Binance code.
+The symbol reaches only route-local `Map` keys and the Redis keys `crypto:quotes:...` and
+`binance:ticker24:...`, stored as UTF-8 by node-redis.
+
+**Patterns.** `\p{Lo}` added to each character class, `u` flag added, bounds unchanged:
+`/api/binance` `{6,16}`, `/api/binance/futures` `{3,24}`, `/api/crypto/quotes` `{3,30}` (keeps
+`_` for COIN-M), `/api/binance/ticker24` `{5,20}`, deep link `{1,40}`. COIN-M's route was not
+touched: COIN-M lists no CJK symbols.
+
+**Gap left open (chip spawned).** Spot `币安人生U` is 5 code points, so `/api/binance` still answers
+`400` for it. The same floor refuses 81 of 1,368 spot listings our catalog offers, ASCII included:
+production `/api/binance?symbol=BTCU` is `400` while `/api/crypto/quotes` for it is `200`. It is a
+length defect, and the task said to keep length rules, so it is left for a separate change. The
+MCP candle tool (`lib/mcp/candles.ts`) still uses ASCII `{6,16}` for both Binance markets; same chip.
+
+**Tests.**
+- `npm run test:crypto-cjk-symbols`: 10/10 pass. With the four route edits reverse-applied, 7 of
+  10 fail; the 3 that pass are the rejection cases.
+- Coverage:
+  - encoded upstream URL for spot and futures klines;
+  - `牛来usdt` folds to `牛来USDT`;
+  - length bounds (`币安人生U` and `BTCU` refused on spot; `我踏马来了USDT` accepted and 25 code points
+    refused on futures);
+  - `яUSDT`, `éthUSDT`, emoji, `-` and space refused;
+  - spot quotes' JSON `symbols=` list, futures quotes filtered from the full book, ticker24.
+- `deep-link-symbol.spec.ts`: 7/7, including the new CJK case. It asserts the futures request
+  carries `symbol=牛来USDT` and the URL keeps `BINANCE_FUTURES:牛来USDT` after the account layout
+  restores.
+- `test:candle-loading` 94/94, `test:asset-details` 1 + 16, `test:multi-asset-venues` 7/7,
+  `test:symbol-expressions` pass. `tsc --noEmit` clean.
+
+**Browser.** Throwaway Playwright spec (deleted), `signInAsTestUser`, no market mocks, real routes
+and Binance:
+- `/?symbol=牛来USDT`: `/api/binance` `200`, 19 daily bars (the pair is 19 days old). Quotes `200`,
+  24h high 0.11432 / low 0.10168. Key stats filled. URL keeps `牛来USDT`.
+- `/?symbol=BINANCE_FUTURES:牛来USDT`: `/api/binance/futures` `200`, 29 bars. 24h high 0.11450 /
+  low 0.10196. Contract highlights filled.
+- The older-history page returns 0 bars for both, which is correct: nothing older exists. SMA 20
+  has no value on spot with 19 bars.
+- Control `BINANCE_FUTURES:BTCUSDT`: 300 bars, same panel layout.
+- Symbol search `牛来` lists spot USDC, spot USDT and the perpetual. Picking the perpetual writes
+  `?symbol=BINANCE_FUTURES%3A%E7%89%9B%E6%9D%A5USDT`; the old pattern removed the param.
+- Before: production answered `400` from spot klines, futures klines and quotes for `牛来USDT`.
+
+**Base.** Built on #529's branch; #527 and #529 squash-merged to main during the work, so the two
+commits were replayed onto main (a66feaae, same tree as #529's head) and the PR targets main.
+
 # Asset details route: pin the 400 for venues without a provider (2026-09-28)
 
 PR #525 was opened as a fix for the bonds/forex/commodities `/api/asset-details` 400s. #523 landed
