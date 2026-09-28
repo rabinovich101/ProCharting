@@ -46,6 +46,12 @@ export const config = {
   snapshotWorkerEnabled: process.env.SCANNER_SNAPSHOT_WORKER_ENABLED?.trim() !== '0',
   snapshotBatchSize: intFromEnv(process.env.SCANNER_SNAPSHOT_BATCH_SIZE, 200),
   snapshotConcurrency: intFromEnv(process.env.SCANNER_SNAPSHOT_CONCURRENCY, 4),
+  // Worker threads that run the per-symbol snapshot calculation, so a 50-symbol batch never blocks
+  // the event loop that serves scans, /health and the leadership heartbeat. Clamped to
+  // 1..`snapshotConcurrency`. The default of 1 keeps the calculation on one core, as the inline
+  // drain had it; the main thread is left with reads, clones, writes and requests. Raise it only on
+  // a host with spare cores. The Kubernetes worker pod is limited to one CPU and pins it to 1.
+  snapshotCpuWorkers: intFromEnv(process.env.SCANNER_SNAPSHOT_CPU_WORKERS, 1),
   snapshotIdlePollMs: intFromEnv(process.env.SCANNER_SNAPSHOT_IDLE_POLL_MS, 5_000),
   snapshotLeaseMs: intFromEnv(process.env.SCANNER_SNAPSHOT_LEASE_MS, 120_000),
 
@@ -149,13 +155,15 @@ export const config = {
     7 * 24 * 3_600_000,
   ),
   // How long a claimed sweep suppresses the next claim for the same geometry. It has to exceed a
-  // real sweep, and a sweep is the whole 1d universe recomputed with every registered cost on one
-  // leader-elected thread -- `snapshotConcurrency` overlaps awaits, not the synchronous per-symbol
-  // work. Measured here: 1.1 minutes with nothing registered, 2.5 with one trend-line set, 7.8 at
-  // the registry cap, on a fixture whose median symbol holds 1,425 daily bars; a to-inception
-  // depth and a VM core put the worst case at 15-25 minutes. Re-firing early is not free -- once
-  // `completeRefresh` has deleted finished rows, a second sweep re-inserts them and the finished
-  // fraction is recomputed on the same bottleneck -- while too long only delays the repair of a
-  // genuinely lost sweep, which `selectVolumeZoneSweepCoverage` reports as a number meanwhile.
+  // real sweep, and a sweep is the whole 1d universe recomputed with every registered cost by one
+  // leader-elected process -- `snapshotConcurrency` overlaps awaits, and the per-symbol work runs
+  // on `snapshotCpuWorkers` threads (one by default, the same single core the inline drain used).
+  // Measured with the calculation inline: 1.1 minutes with nothing registered, 2.5 with one
+  // trend-line set, 7.8 at the registry cap, on a fixture whose median symbol holds 1,425 daily
+  // bars; a to-inception depth and a VM core put the worst case at 15-25 minutes. Re-firing early
+  // is not free -- once `completeRefresh` has deleted finished rows, a second sweep re-inserts them
+  // and the finished fraction is recomputed on the same bottleneck -- while too long only delays
+  // the repair of a genuinely lost sweep, which `selectVolumeZoneSweepCoverage` reports as a number
+  // meanwhile.
   volumeZoneSweepRetryMs: intFromEnv(process.env.SCANNER_VOLUME_ZONE_SWEEP_RETRY_MS, 30 * 60_000),
 };

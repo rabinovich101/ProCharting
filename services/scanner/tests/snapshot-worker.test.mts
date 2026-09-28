@@ -6,6 +6,7 @@ import {
   SCANNER_ALGO_VERSION,
   type Candle,
 } from '../../../packages/scanner-core/src/index.ts';
+import { SnapshotCalculationPool } from '../src/snapshot-calculation-pool.ts';
 import { drainSnapshotQueue } from '../src/snapshot-worker.ts';
 import { clearTrendlineSettingsCache } from '../src/trendline-settings.ts';
 
@@ -28,6 +29,7 @@ interface Recorded {
   completed: string[];
   deleted: string[];
   released: string[];
+  releaseErrors: string[];
   failNextTail: boolean;
   extremeIntervals: string[];
   tailLimits: Array<number | null>;
@@ -53,6 +55,7 @@ const fakeDb = (
     completed: [],
     deleted: [],
     released: [],
+    releaseErrors: [],
     failNextTail: false,
     extremeIntervals: [],
     tailLimits: [],
@@ -155,6 +158,7 @@ const fakeDb = (
       }
       if (text.includes('set locked_until = null')) {
         recorded.released.push(...(params[1] as string[]));
+        recorded.releaseErrors.push(params[3] as string);
         return { rows: [], rowCount: 0 };
       }
       return { rows: [], rowCount: 0 };
@@ -177,6 +181,116 @@ test('an empty queue does no work at all', async () => {
   db.recorded.claims = 1; // force the claim to return nothing
   const summary = await drainSnapshotQueue(db as never, OPTIONS);
   assert.deepEqual(summary, { claimed: 0, written: 0, removed: 0, failed: 0 });
+});
+
+test('cancellation releases claimed units without loading histories for unstarted work', async () => {
+  const queue = Array.from({ length: 150 }, (_, index) => ({
+    venue: 'stocks',
+    symbol: `STOCK${index}`,
+    interval: '1d',
+  }));
+  const db = fakeDb(queue, Object.fromEntries(queue.map((entry) => [entry.symbol, 2])));
+  const controller = new AbortController();
+  let calculations = 0;
+  // Three 50-symbol units, two at a time. Each calculation hangs until the abort, which fires
+  // once both running units are inside one.
+  const summary = await drainSnapshotQueue(
+    db as never,
+    { ...OPTIONS, concurrency: 2 },
+    () =>
+      new Promise<never>((_resolve, reject) => {
+        controller.signal.addEventListener('abort', () => reject(new Error('pool is stopped')), {
+          once: true,
+        });
+        calculations += 1;
+        if (calculations === 2) controller.abort(new Error('stopped'));
+      }),
+    controller.signal,
+  );
+  assert.equal(calculations, 2);
+  assert.equal(
+    db.recorded.tailLimits.length,
+    2,
+    'the third unit must not load its history after stop',
+  );
+  assert.equal(summary.failed, 150);
+  assert.equal(db.recorded.released.length, 150);
+  // An interrupted batch did not fail; its note must not read like an error from the calculation.
+  assert.deepEqual([...new Set(db.recorded.releaseErrors)], ['released: snapshot worker stopped']);
+  assert.deepEqual(db.recorded.completed, []);
+  assert.deepEqual(db.recorded.upserted, []);
+});
+
+test('rows written through calculation threads equal the inline rows', async () => {
+  // One unit per interval, each on the path that needs a value resolved on the main thread: the
+  // daily extremes and registered sets, the hourly session listing, the weekly first daily bar.
+  const weekly = Array.from({ length: 120 }, (_, index) => ({
+    time: Date.parse('2024-01-01T05:00:00Z') + index * 7 * DAY_MS,
+    open: 100 + index,
+    high: 101 + index * 2,
+    low: 99 + index,
+    close: 100.5 + index,
+    volume: 1_000 + index,
+  }));
+  const hourly = [
+    [10, 12], [12, 14], [14, 12], [12, 10],
+  ].map(([open, close], hour) => ({
+    time: Date.parse('2026-09-24T13:30:00Z') + hour * 60 * 60_000,
+    open,
+    close,
+    high: 16,
+    low: 4,
+    volume: 100,
+  }));
+  const drain = async (pool?: SnapshotCalculationPool) => {
+    const db = fakeDb(
+      [
+        { venue: 'stocks', symbol: 'AAPL', interval: '1d' },
+        { venue: 'indices', symbol: '^GSPC', interval: '1d' },
+        { venue: 'stocks', symbol: 'HOURLY', interval: '1h' },
+        { venue: 'stocks', symbol: 'WEEKLY', interval: '1w' },
+      ],
+      { AAPL: 2_000, '^GSPC': 300 },
+      [
+        { signature: '', options: { ...AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS } },
+        {
+          signature: '@7:750:3:3:0.35:0:0',
+          options: { ...AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS, pivotBars: 7 },
+        },
+      ],
+      { HOURLY: hourly, WEEKLY: weekly },
+      undefined,
+      {
+        AAPL: Date.UTC(2024, 0, 1) + 280 * DAY_MS + 21 * 60 * 60 * 1000,
+        WEEKLY: Date.parse('2025-07-30T20:33:00Z'),
+      },
+      { WEEKLY: Date.parse('2024-01-03T14:30:00Z') },
+    );
+    const summary = await drainSnapshotQueue(
+      db as never,
+      { ...OPTIONS, intervals: ['1d', '1h', '1w'] },
+      pool ? (request) => pool.calculate(request) : undefined,
+    );
+    const rows = [...db.recorded.upserted].sort((left, right) =>
+      `${left.symbol}|${left.interval}`.localeCompare(`${right.symbol}|${right.interval}`),
+    );
+    return { summary, rows };
+  };
+  const inline = await drain();
+  const pool = new SnapshotCalculationPool(2, OPTIONS.concurrency);
+  try {
+    const pooled = await drain(pool);
+    assert.deepEqual(pooled.summary, { claimed: 4, written: 4, removed: 0, failed: 0 });
+    assert.deepEqual(pooled.rows, inline.rows);
+  } finally {
+    await pool.close();
+  }
+  const bySymbol = Object.fromEntries(inline.rows.map((row) => [row.symbol, row.values]));
+  const values = bySymbol as Record<string, Record<string, number>>;
+  assert.equal(values.AAPL['ATLOK@7:750:3:3:0.35:0:0'], 1);
+  assert.equal(typeof values.AAPL['VWAP@E'], 'number');
+  assert.equal(values.HOURLY['Candle.Ready|240'], 1);
+  assert.equal(typeof values.WEEKLY['VWAP@100Y'], 'number');
 });
 
 test('a drained series is written once and leaves the queue', async () => {

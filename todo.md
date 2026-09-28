@@ -13620,3 +13620,87 @@ gate. The route still answers 400 for unserved venues; the client no longer asks
   `highPrice: 0, lowPrice: 0` for it (production too). That was a snapshot-route problem, split
   off and fixed in #524.
 - Forex rows show `Volume (EURUSD=X) 0`. TradingView shows no volume for a currency pair.
+
+# 2026-09-28 — Scanner: snapshot calculations on a worker-thread pool
+
+A Codex session (2026-09-21) left a worker-thread pool for the scanner's snapshot calculations
+uncommitted. Its `snapshot-calculation.ts` was extracted from the loop as it was before VWAP,
+one-bar candlestick patterns, 1h session candlesticks and the `timeZone` argument landed, so it
+could not be applied as-is: it would have dropped those values from every row with no error.
+This lands the pool with the calculation re-extracted from the current `drainSnapshotQueue`.
+Source: `.git/cleanup-backup-2026-09-28/codex-scanner-recovery.*`. The live probe spec
+`app/procharts/tests/e2e/scanner-live-quality.spec.ts` and the WAL runbook are not part of this.
+
+- [x] `snapshot-calculation.ts`: `calculateSnapshotMetrics` re-extracted from origin/main's
+      per-symbol loop, same write order (base metrics with the venue time zone, one-bar fallback
+      with candlestick patterns, 1h session candlesticks, 1d levels/SRVZOK/zones, VWAP values and
+      previous values, trend lines, ProScript). `VENUE_TIME_ZONES` and `NATIVE_BAR_PERIODS` moved
+      here. The US-session flag and the complete-VWAP-history flag are resolved on the main thread.
+- [x] `snapshot-calculation-pool.ts` / `-worker.ts` from the Codex snapshot. Added: threads drop
+      `--input-type` from inherited flags (Node refuses a file worker under it, which broke every
+      job when the pool was loaded from `node --input-type=module -e`).
+- [x] `drainSnapshotQueue(db, options, calculate?, signal?)`: injectable calculator, abort checks
+      before each read, aborted units released with `released: snapshot worker stopped`.
+- [x] `SnapshotWorker`: pool per leadership term, `stop()` aborts, closes the pool, then waits.
+      Idle sleep when every claimed series failed. No warning line on stop.
+- [x] `SCANNER_SNAPSHOT_CPU_WORKERS` (config.ts, default 1, clamped to 1..concurrency), passed in
+      `index.ts` (startup line shows `snapshot worker=on (N cpu)`), `docker-compose.yml`
+      passthrough, pinned to 1 in the Kubernetes worker config (1-CPU pod limit).
+- [x] Dockerfile build stage: one calculation through the compiled pool next to the scanner-core
+      import check, with a 30 s guard.
+- [x] Tests: `snapshot-calculation-pool.test.mts` (11), cancellation and pool-versus-inline drain
+      tests in `snapshot-worker.test.mts`, back-off and threaded end-to-end tests in
+      `worker-lifecycle.test.mts`, `snapshot-keys.test.mts` rebuilt on `calculateSnapshotMetrics`.
+- [x] ARCHITECTURE.md (drain cost paragraph, zone sweep cost, new _Snapshot calculation pool_
+      section), verify-procharting `features/scanner.md` "CPU-heavy snapshot calculations".
+- [ ] After deploy (the migration-021 re-seed re-queues the universe on every deploy):
+  - [ ] Startup log reads `snapshot worker=on (1 cpu)`.
+  - [ ] `/health` answers promptly while the drain runs (time a few `curl` calls).
+  - [ ] No `Scanner leader heartbeat timed out` or `worker leadership failed` lines, and no run of
+        `snapshot drain: 0 written, 0 removed, N failed` lines.
+  - [ ] `min(scanner_metrics.updated_at)` and the queue depth move: snapshots advance.
+  - [ ] `gate_scanner_scan` stays under its 12 s budget during the re-seed.
+  - [ ] Host CPU with one calculation thread; raise `SCANNER_SNAPSHOT_CPU_WORKERS` only after
+        checking `nproc` (ARCHITECTURE.md says 3 vCPUs, the Codex note says 4).
+
+## Review
+
+**Change.** The per-symbol step of the snapshot drain is a pure function that runs on one worker
+thread by default, so HTTP scans, `/health` and the 3 s leadership heartbeat are no longer queued
+behind a 50-symbol batch. Reads, writes and queue bookkeeping stay on the main thread.
+`SCANNER_ALGO_VERSION` is unchanged because the rows are byte-identical.
+
+**Parity.**
+- A scratch harness drove origin/main's `drainSnapshotQueue` and this branch's over the same fake
+  database (1d stocks and indices with registered trend-line, zone and ProScript sets, 0-, 1-,
+  300-, 1,200-, 2,000- and 3,000-bar series and earnings; 1h with and without the US session; 1h
+  indices; 1w complete, backfilled, unknown and limit-cut; 1M; 1w indices; 4h round the clock; 1d
+  with weekend gaps and uneven keys; 5m with a 1,500 lookback; 1m one bar). The raw insert,
+  delete, complete and release parameters were byte-identical for main, the new inline path and
+  the pool with 1 and 2 threads.
+- The harness caught each Codex-era omission when put back in on purpose: no `timeZone`, no VWAP
+  previous values, no one-bar candlestick patterns.
+- `snapshot-keys.test.mts` now calls `calculateSnapshotMetrics`. That exposed `SRVZOK`: the drain
+  has written it on every daily row since #468 and the data-quality audit reads it, but the old
+  composed key list lacked it and one assertion claimed the writer did not write it. The key is
+  added to the pinned list and the assertion corrected. The writer did not change, so no bump.
+
+**Tests.**
+- `node --experimental-strip-types --test tests/snapshot-calculation-pool.test.mts
+  tests/snapshot-worker.test.mts tests/snapshot-keys.test.mts tests/worker-lifecycle.test.mts`:
+  54/54 (39/39 for the three existing files before the change).
+- `npm test`: 412 tests, 403 pass, 9 skipped (PostgreSQL suites without their URLs), 0 fail.
+- `npm run build` clean; the compiled pool round trip under `node --input-type=module -e` matched
+  the direct result.
+- `docker build -f services/scanner/Dockerfile .`: passed, build log
+  `snapshot calculation worker ok: close 11.5, 48 values`. The same check passed inside the runtime
+  image. With the worker `.js` removed from `dist`, the check fails at once with
+  `Cannot find module`. Image removed afterwards.
+- The Codex 15,100-bar responsiveness test asserted `finished === false` on a clock. It is split
+  into a 15,100-bar parity test (HTTP latency during the pooled run is reported, not asserted:
+  about 120 probes, max 4.4 ms, while the inline calculation took about 1.2 s) and an
+  Atomics-gated busy-thread test that is deterministic.
+- The back-off test fails without the back-off (664 claims in 50 ms instead of 1).
+
+**Not verified.** No browser check: nothing user-facing changed and scan rows are identical.
+Production behaviour (CPU, heartbeat, gate timing) needs the post-deploy list above.

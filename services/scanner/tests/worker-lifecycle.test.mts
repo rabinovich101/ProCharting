@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { FundamentalsWorker } from '../src/fundamentals-worker.ts';
-import { SnapshotWorker } from '../src/snapshot-worker.ts';
+import { SnapshotWorker, drainSnapshotQueue } from '../src/snapshot-worker.ts';
 import {
   SymbolClassificationWorker,
   refreshSymbolClassification,
@@ -19,8 +19,8 @@ const deferred = <T>() => {
   return { promise, resolve };
 };
 
-const waitFor = async (condition: () => boolean): Promise<void> => {
-  const deadline = Date.now() + 1_000;
+const waitFor = async (condition: () => boolean, timeoutMs = 1_000): Promise<void> => {
+  const deadline = Date.now() + timeoutMs;
   while (!condition()) {
     if (Date.now() >= deadline) throw new Error('Timed out waiting for worker lifecycle state.');
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -89,6 +89,97 @@ test('worker cancellation also covers an idle poll reached after stop begins', a
   const stopping = worker.stop();
   claim.resolve({ rows: [], rowCount: 0 });
   await assertStopsPromptly(stopping);
+});
+
+const SNAPSHOT_OPTIONS = {
+  intervals: ['1d'],
+  bars: 1_000,
+  batchSize: 200,
+  concurrency: 1,
+  idlePollMs: LONG_SLEEP_MS,
+  leaseMs: 120_000,
+};
+
+const CLAIMED_ROW = {
+  venue: 'stocks',
+  symbol: 'AAPL',
+  interval: '1d',
+  enqueuedAt: '2026-09-28 00:00:00',
+};
+
+test('snapshot worker pauses when every claimed series failed instead of re-claiming at once', { timeout: 10_000 }, async () => {
+  // A release clears the lease and the claim orders by age, so the same rows come straight back.
+  let claims = 0;
+  let releases = 0;
+  const db = {
+    query: async (text: string) => {
+      if (text.includes('for update skip locked')) {
+        claims += 1;
+        // A real round trip yields to timers; without this a spinning loop would starve the test.
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        return { rows: [CLAIMED_ROW], rowCount: 1 };
+      }
+      if (text.includes('cross join lateral')) throw new Error('candle read failed');
+      if (text.includes('set locked_until = null')) releases += 1;
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  const worker = new SnapshotWorker(db as never, SNAPSHOT_OPTIONS);
+
+  worker.start();
+  try {
+    await waitFor(() => releases === 1);
+    // Without the pause the loop claims again on every pass; 50 ms is hundreds of passes.
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+    assert.equal(claims, 1);
+  } finally {
+    await assertStopsPromptly(worker.stop());
+  }
+});
+
+test('the running snapshot worker computes rows on its calculation threads', async () => {
+  const candles = Array.from({ length: 300 }, (_, index) => ({
+    time: Date.UTC(2024, 0, 1) + index * 86_400_000,
+    open: 100 + index,
+    high: 101 + index,
+    low: 99 + index,
+    close: 100.5 + index,
+    volume: 1_000 + index,
+  }));
+  const fakeDb = () => {
+    let claims = 0;
+    const inserts: string[] = [];
+    return {
+      inserts,
+      query: async (text: string, params: unknown[] = []) => {
+        if (text.includes('for update skip locked')) {
+          claims += 1;
+          const rows = claims === 1 ? [CLAIMED_ROW] : [];
+          return { rows, rowCount: rows.length };
+        }
+        if (text.includes('cross join lateral')) {
+          return { rows: candles.map((candle) => ({ symbol: 'AAPL', ...candle })) };
+        }
+        if (text.includes('insert into public.scanner_metrics')) {
+          inserts.push(JSON.stringify(params));
+          return { rows: [], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 0 };
+      },
+    };
+  };
+  const inline = fakeDb();
+  await drainSnapshotQueue(inline as never, SNAPSHOT_OPTIONS);
+  const threaded = fakeDb();
+  const worker = new SnapshotWorker(threaded as never, { ...SNAPSHOT_OPTIONS, cpuWorkers: 4 });
+  try {
+    worker.start();
+    // The first calculation also starts the thread and loads its modules.
+    await waitFor(() => threaded.inserts.length === 1, 20_000);
+    assert.deepEqual(threaded.inserts, inline.inserts);
+  } finally {
+    await worker.stop();
+  }
 });
 
 test('fundamentals worker stop interrupts its refresh interval', async () => {

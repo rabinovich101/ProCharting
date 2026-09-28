@@ -19,9 +19,14 @@ COPY services/scanner/src ./services/scanner/src
 COPY packages/scanner-core/src ./packages/scanner-core/src
 COPY packages/proscript/src ./packages/proscript/src
 WORKDIR /workspace/services/scanner
+# The second check runs one calculation through the compiled worker-thread pool. A missing or
+# broken worker entry leaves /health and scans green while every snapshot job fails, so it has to
+# fail the build instead.
 RUN npm run build && \
     node --input-type=module -e \
-      "const core = await import('./dist/packages/scanner-core/src/index.js'); if (typeof core.applyScannerQuery !== 'function') throw new Error('Compiled scanner-core ESM export is missing.');"
+      "const core = await import('./dist/packages/scanner-core/src/index.js'); if (typeof core.applyScannerQuery !== 'function') throw new Error('Compiled scanner-core ESM export is missing.');" && \
+    node --input-type=module -e \
+      "const { SnapshotCalculationPool } = await import('./dist/services/scanner/src/snapshot-calculation-pool.js'); const { calculateSnapshotMetrics } = await import('./dist/services/scanner/src/snapshot-calculation.js'); const candles = [0, 1].map((day) => ({ time: Date.UTC(2024, 0, 2 + day), open: 10, high: 11 + day, low: 9, close: 10.5 + day, volume: 100 })); const request = { candles, venue: 'stocks', interval: '1d', metricBars: 1000, usSession: false, isCompleteVwapHistory: true, trendlineOptions: [], volumeZoneOptions: [], studies: [] }; const pool = new SnapshotCalculationPool(1, 1); const guard = setTimeout(() => { console.error('Snapshot calculation worker did not answer within 30 s.'); process.exit(1); }, 30000); try { const metrics = await pool.calculate(request); if (metrics?.close !== 11.5 || JSON.stringify(metrics) !== JSON.stringify(calculateSnapshotMetrics(request))) throw new Error('Compiled snapshot calculation worker returned a wrong result.'); console.log('snapshot calculation worker ok: close ' + metrics.close + ', ' + Object.keys(metrics.values).length + ' values'); } finally { clearTimeout(guard); await pool.close(); }"
 
 FROM node:22-bookworm-slim AS runtime-deps
 
