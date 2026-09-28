@@ -7,7 +7,12 @@ import {
   type RefObject,
 } from 'react';
 
-import { ASSET_DETAIL_STANDARDS, type AssetDetails, type AssetType } from '@/lib/assetDetails';
+import {
+  ASSET_DETAIL_STANDARDS,
+  ASSET_DETAILS_VENUES,
+  type AssetDetails,
+  type AssetType,
+} from '@/lib/assetDetails';
 import { useDismissLayer } from '@/lib/useDismissLayer';
 import {
   getSymbolVenue,
@@ -258,6 +263,10 @@ export function WatchlistPage({
     getSymbolVenue(activeSymbol) === 'indices' || getSymbolVenue(activeSymbol) === 'breadth';
   const selectedAssetType = getSymbolAssetType(activeSymbol);
   const selectedAssetStandard = ASSET_DETAIL_STANDARDS[selectedAssetType];
+  // The key-stats band exists only where a provider can fill it. Elsewhere it would be a
+  // heading over a column of em dashes, so the details stop at Market data, as TradingView's
+  // do for a currency pair.
+  const hasKeyStats = ASSET_DETAILS_VENUES.has(getSymbolVenue(activeSymbol));
   const resolveWatchlistOption = resolveWatchlistSymbolOption;
   const { columns: watchlistColumns, columnWidths } = watchlistDisplaySettings;
   const visibleColumns = visibleWatchlistColumns(watchlistColumns);
@@ -1130,8 +1139,8 @@ export function WatchlistPage({
               </span>
             </div>
           )}
-          {!isSelectedIndex && <div className="wb-details-stats-title">{selectedAssetStandard.label}</div>}
-          {!isSelectedIndex && selectedAssetStandard.fields.map((field) => {
+          {hasKeyStats && <div className="wb-details-stats-title">{selectedAssetStandard.label}</div>}
+          {hasKeyStats && selectedAssetStandard.fields.map((field) => {
             const providerValue = selectedAssetDetails?.fields[field.key];
             const fallbackValue = field.key === 'volume24h' ? selectedQuote?.quoteVolume : null;
             return (
