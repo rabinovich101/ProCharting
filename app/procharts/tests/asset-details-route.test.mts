@@ -1,10 +1,28 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { after, test } from 'node:test';
+import type { AssetDetails } from '../lib/assetDetails.ts';
 
 const NEXT_SERVER_STUB = `data:text/javascript,${encodeURIComponent(
   'export const NextResponse = { json: (body, init) => Response.json(body, init) };',
 )}`;
+
+/** Every key the route reads or writes through Redis, when a test turns REDIS_URL on. */
+const redisStore = new Map<string, string>();
+(globalThis as { assetDetailsRedisStore?: Map<string, string> }).assetDetailsRedisStore =
+  redisStore;
+const REDIS_STUB = `data:text/javascript,${encodeURIComponent(`
+export const createClient = () => {
+  const store = globalThis.assetDetailsRedisStore;
+  return {
+    isReady: false,
+    on() { return this; },
+    async connect() { this.isReady = true; return this; },
+    destroy() {},
+    async get(key) { return store.get(key) ?? null; },
+    async set(key, value) { store.set(key, value); return 'OK'; },
+  };
+};`)}`;
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -13,6 +31,9 @@ registerHooks({
     }
     if (specifier === 'next/server') {
       return { shortCircuit: true, url: NEXT_SERVER_STUB };
+    }
+    if (specifier === 'redis') {
+      return { shortCircuit: true, url: REDIS_STUB };
     }
     if (specifier.startsWith('@/')) {
       return {
@@ -41,12 +62,162 @@ process.env.FINNHUB_API_KEY = 'test-token';
 process.env.SCANNER_URL = 'http://scanner.test';
 delete process.env.REDIS_URL;
 
+/** TradingView's `nav_total_return.*` as the scanner relays it, including cells to be rejected. */
+const SOXX_NAV_TOTAL_RETURN = {
+  '1M': 8.95,
+  '3M': -3.03,
+  YTD: 90.49,
+  '1Y': 114.1,
+  '3Y': 276.34,
+  '5Y': 'n/a',
+  '10Y': 300,
+};
+
+const FUND_CLASSIFICATION = { sector: 'Miscellaneous', industry: 'Investment Trusts/Mutual Funds' };
+const ETF_TYPE = { instrumentType: 'fund', typespecs: ['etf'] };
+const COMMON_STOCK_TYPE = { instrumentType: 'stock', typespecs: ['common'] };
+
 /** What the scanner's `/symbols/classification` returns, keyed by symbol. */
-const classificationBySymbol = new Map<string, { sector: string | null; industry: string | null }>([
-  ['YHCCY', { sector: 'Electronic Technology', industry: 'Semiconductors' }],
-  ['YHPART', { sector: 'Finance', industry: null }],
-  ['YHBLANK', { sector: null, industry: null }],
+const classificationBySymbol = new Map<
+  string,
+  {
+    instrumentType?: unknown;
+    typespecs?: unknown;
+    sector: string | null;
+    industry: string | null;
+    navTotalReturn?: unknown;
+  }
+>([
+  ['YHCCY', { ...COMMON_STOCK_TYPE, sector: 'Electronic Technology', industry: 'Semiconductors' }],
+  ['YHPART', { ...COMMON_STOCK_TYPE, sector: 'Finance', industry: null }],
+  ['YHBLANK', { ...COMMON_STOCK_TYPE, sector: null, industry: null }],
+  // A stock row never carries NAV data in practice; it is here to prove the route ignores it.
+  [
+    'YHSTOCK',
+    {
+      ...COMMON_STOCK_TYPE,
+      sector: 'Technology Services',
+      industry: 'Packaged Software',
+      navTotalReturn: { '1M': 1 },
+    },
+  ],
+  ['YHETF', { ...ETF_TYPE, ...FUND_CLASSIFICATION, navTotalReturn: SOXX_NAV_TOTAL_RETURN }],
+  [
+    'YHETFNONAV',
+    {
+      ...ETF_TYPE,
+      ...FUND_CLASSIFICATION,
+      navTotalReturn: { '1M': null, '3M': null, YTD: null, '1Y': null, '3Y': null, '5Y': null },
+    },
+  ],
+  [
+    'YHNAVONLY',
+    { ...ETF_TYPE, sector: null, industry: null, navTotalReturn: SOXX_NAV_TOTAL_RETURN },
+  ],
+  // Yahoo calls CHIP `EQUITY`; TradingView lists it as a fund with the `etf` typespec.
+  ['YHCHIP', { ...ETF_TYPE, ...FUND_CLASSIFICATION, navTotalReturn: SOXX_NAV_TOTAL_RETURN }],
+  // Yahoo calls MRWAS `MUTUALFUND`; TradingView lists it as a common stock.
+  [
+    'YHMRWAS',
+    { ...COMMON_STOCK_TYPE, ...FUND_CLASSIFICATION, navTotalReturn: SOXX_NAV_TOTAL_RETURN },
+  ],
+  // A closed-end fund is a TradingView `fund` that still gets the stock block and no Total view.
+  [
+    'YHCEF',
+    {
+      instrumentType: 'fund',
+      typespecs: ['closedend'],
+      ...FUND_CLASSIFICATION,
+      navTotalReturn: SOXX_NAV_TOTAL_RETURN,
+    },
+  ],
+  // What a scanner deployed before `instrumentType` existed returns: no type, so Yahoo decides.
+  ['YHOLDROW', { ...FUND_CLASSIFICATION, navTotalReturn: SOXX_NAV_TOTAL_RETURN }],
+  [
+    'YHMALFORMED',
+    { instrumentType: '', typespecs: ['etf', '', 3, null], sector: '', industry: null },
+  ],
+  ['YHSPECSTEXT', { instrumentType: 'fund', typespecs: 'etf', ...FUND_CLASSIFICATION }],
+  // Migration 041 leaves the column NULL until the first v2 identity pass writes the row.
+  [
+    'YHUNWRITTEN',
+    {
+      instrumentType: 'fund',
+      typespecs: null,
+      ...FUND_CLASSIFICATION,
+      navTotalReturn: SOXX_NAV_TOTAL_RETURN,
+    },
+  ],
 ]);
+
+/**
+ * Daily bars (exchange date, open, close) for the symbols that exercise the performance tiles.
+ * Against the last close of 200: 1W anchors at 200, 1M at 160, 3M on the Friday before its Saturday
+ * target at 100, 6M and YTD at 80, 1Y and the since-inception 3Y/5Y at 50.
+ */
+const PERFORMANCE_BARS: readonly [string, number, number][] = [
+  ['2025-09-25', 50, 50],
+  ['2026-01-02', 80, 80],
+  ['2026-06-26', 100, 100],
+  ['2026-08-26', 160, 160],
+  ['2026-09-18', 200, 200],
+  ['2026-09-25', 190, 200],
+];
+
+const instrumentTypeBySymbol = new Map<string, string>([
+  ['YHSTOCK', 'EQUITY'],
+  ['YHCACHE', 'EQUITY'],
+  ['YHETF', 'ETF'],
+  ['YHETFNONAV', 'ETF'],
+  ['YHNAVONLY', 'MUTUALFUND'],
+  ['YHCHIP', 'EQUITY'],
+  ['YHMRWAS', 'MUTUALFUND'],
+  ['YHCEF', 'EQUITY'],
+  ['YHOLDROW', 'ETF'],
+  // Not in the directory at all.
+  ['YHMISSETF', 'ETF'],
+  // The scanner answers 503 for this one.
+  ['YHDOWNETF', 'ETF'],
+  ['YHSPECSTEXT', 'ETF'],
+  ['YHUNWRITTEN', 'ETF'],
+  ['YHQUOTELATER', 'EQUITY'],
+  ['YHQUOTESAME', 'EQUITY'],
+  // The scanner answers 503 for this one too; its test turns Redis on.
+  ['YHBLIPETF', 'ETF'],
+  // The scanner answers 400 for this one.
+  ['YHREJECTED', 'ETF'],
+  // The scanner fetch rejects for these two: a refused connection and a timeout.
+  ['YHREFUSEDETF', 'ETF'],
+  ['YHTIMEOUTETF', 'ETF'],
+]);
+
+/**
+ * Yahoo's `regularMarketPrice` / `regularMarketTime` (seconds) for the symbols that test the last
+ * price path. Every other daily payload quotes 200, the last close, with no time, so the price never
+ * moves the tiles there.
+ */
+const QUOTE_PRICE = 210;
+const quoteBySymbol = new Map<string, { regularMarketPrice: number; regularMarketTime: number }>([
+  // Mon 2026-09-28 15:00 in New York: a session after the last bar's Friday.
+  [
+    'YHQUOTELATER',
+    {
+      regularMarketPrice: QUOTE_PRICE,
+      regularMarketTime: Date.parse('2026-09-28T19:00:00Z') / 1000,
+    },
+  ],
+  // Fri 2026-09-25 16:00 in New York: the last bar's own session.
+  [
+    'YHQUOTESAME',
+    {
+      regularMarketPrice: QUOTE_PRICE,
+      regularMarketTime: Date.parse('2026-09-25T20:00:00Z') / 1000,
+    },
+  ],
+]);
+
+/** Every Yahoo chart URL requested, so tests can check the range and that it is fetched once. */
+const yahooRequests: URL[] = [];
 
 const marketCurrencyBySymbol = new Map<string, string | null>([
   ['SKHY', 'USD'],
@@ -75,6 +246,37 @@ const profileCurrencyBySymbol = new Map<string, string>([
   ['YHFAIL', 'KRW'],
   ['YHNOCUR', 'KRW'],
 ]);
+
+const yahooDailyPayload = (
+  instrumentType: string,
+  quote: { regularMarketPrice: number; regularMarketTime?: number } = { regularMarketPrice: 200 },
+) => ({
+  chart: {
+    error: null,
+    result: [
+      {
+        indicators: {
+          quote: [
+            {
+              close: PERFORMANCE_BARS.map(([, , close]) => close),
+              high: PERFORMANCE_BARS.map(([, , close]) => close),
+              low: PERFORMANCE_BARS.map(([, open]) => open),
+              open: PERFORMANCE_BARS.map(([, open]) => open),
+              volume: PERFORMANCE_BARS.map(() => 1_000),
+            },
+          ],
+        },
+        meta: {
+          currency: 'USD',
+          exchangeTimezoneName: 'America/New_York',
+          instrumentType,
+          ...quote,
+        },
+        timestamp: PERFORMANCE_BARS.map(([date]) => Date.parse(`${date}T13:30:00Z`) / 1000),
+      },
+    ],
+  },
+});
 
 const yahooChartPayload = (currency: string | null) => ({
   chart: {
@@ -131,8 +333,11 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 
   if (url.hostname === 'scanner.test' && url.pathname === '/symbols/classification') {
     const requested = (url.searchParams.get('symbols') ?? '').split(',').filter(Boolean);
-    if (requested.includes('YHDOWN')) {
+    if (['YHDOWN', 'YHDOWNETF', 'YHBLIPETF'].some((symbol) => requested.includes(symbol))) {
       return Response.json({ error: 'The scanner is temporarily unavailable.' }, { status: 503 });
+    }
+    if (requested.includes('YHREJECTED')) {
+      return Response.json({ error: 'symbols contains an invalid ticker.' }, { status: 400 });
     }
     return Response.json({
       results: requested
@@ -142,7 +347,12 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
   }
 
   if (url.pathname.includes('/v8/finance/chart/')) {
+    yahooRequests.push(url);
     const symbol = decodeURIComponent(url.pathname.split('/').at(-1) ?? '');
+    const instrumentType = instrumentTypeBySymbol.get(symbol);
+    if (instrumentType) {
+      return Response.json(yahooDailyPayload(instrumentType, quoteBySymbol.get(symbol)));
+    }
     if (symbol === 'YHFAIL') {
       return Response.json({ error: 'provider unavailable' }, { status: 503 });
     }
@@ -631,8 +841,375 @@ test('crypto never asks the scanner for a sector', async () => {
       seen.some((href) => href.includes('/symbols/classification')),
       false,
     );
+    // Performance tiles are a stocks-venue block; crypto keeps its single provider call.
+    assert.equal(
+      seen.some((href) => href.includes('/v8/finance/chart/')),
+      false,
+    );
   } finally {
     globalThis.fetch = inner;
+  }
+});
+
+test('a stock gets Performance tiles from the one Yahoo read that also supplies its currency', async () => {
+  const before = yahooRequests.length;
+  const response = await loadStockDetails('YHSTOCK');
+  const body = (await response.json()) as { details: AssetDetails };
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.details.performance, {
+    kind: 'performance',
+    price: { '1W': 0, '1M': 25, '3M': 100, '6M': 150, YTD: 150, '1Y': 300 },
+    // Only funds have a Total view, whatever the directory row carries.
+    total: null,
+  });
+  assert.deepEqual(body.details.classification, {
+    sector: 'Technology Services',
+    industry: 'Packaged Software',
+  });
+
+  const requests = yahooRequests.slice(before);
+  assert.equal(requests.length, 1);
+  const rangeDays =
+    (Number(requests[0].searchParams.get('period2')) -
+      Number(requests[0].searchParams.get('period1'))) /
+    86_400;
+  // 5Y reaches 1826 days before the last session, which itself trails today by a weekend or more.
+  assert.ok(rangeDays >= 1826 + 7, `the daily range is only ${rangeDays} days`);
+});
+
+test('an ETF gets Returns tiles plus the NAV total return from the directory row', async () => {
+  const response = await loadStockDetails('YHETF');
+  const body = (await response.json()) as { details: AssetDetails };
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.details.performance, {
+    kind: 'returns',
+    // The bars start a year back, so 3Y and 5Y are since-inception.
+    price: { '1M': 25, '3M': 100, YTD: 150, '1Y': 300, '3Y': 300, '5Y': 300 },
+    // The non-numeric 5Y cell becomes a dash; the 10Y cell is not a Returns period at all.
+    total: { '1M': 8.95, '3M': -3.03, YTD: 90.49, '1Y': 114.1, '3Y': 276.34, '5Y': null },
+  });
+});
+
+test('an ETF whose NAV cells are all empty has no Total view', async () => {
+  const response = await loadStockDetails('YHETFNONAV');
+  const body = (await response.json()) as { details: AssetDetails };
+
+  assert.equal(response.status, 200);
+  assert.equal(body.details.performance?.kind, 'returns');
+  assert.equal(body.details.performance?.total, null);
+  assert.deepEqual(body.details.classification, {
+    sector: 'Miscellaneous',
+    industry: 'Investment Trusts/Mutual Funds',
+  });
+});
+
+test('a directory row with NAV data but no sector still supplies the Total view', async () => {
+  // The scanner returns every directory row, sector or not; classification must still be absent
+  // when only the type and the NAV are there.
+  const response = await loadStockDetails('YHNAVONLY');
+  const body = (await response.json()) as { details: AssetDetails };
+
+  assert.equal(response.status, 200);
+  assert.equal('classification' in body.details, false);
+  assert.equal(body.details.performance?.kind, 'returns');
+  assert.equal(body.details.performance?.total?.YTD, 90.49);
+});
+
+const PRICE_RETURNS = { '1M': 25, '3M': 100, YTD: 150, '1Y': 300, '3Y': 300, '5Y': 300 };
+const PRICE_PERFORMANCE = { '1W': 0, '1M': 25, '3M': 100, '6M': 150, YTD: 150, '1Y': 300 };
+const SOXX_TOTAL = { '1M': 8.95, '3M': -3.03, YTD: 90.49, '1Y': 114.1, '3Y': 276.34, '5Y': null };
+
+test("TradingView's fund/etf wins over Yahoo's EQUITY: an ETF gets Returns", async () => {
+  const response = await loadStockDetails('YHCHIP');
+  const body = (await response.json()) as { details: AssetDetails };
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.details.performance, {
+    kind: 'returns',
+    price: PRICE_RETURNS,
+    total: SOXX_TOTAL,
+  });
+});
+
+test("TradingView's stock/common wins over Yahoo's MUTUALFUND: no Returns, no Total", async () => {
+  const response = await loadStockDetails('YHMRWAS');
+  const body = (await response.json()) as { details: AssetDetails };
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.details.performance, {
+    kind: 'performance',
+    price: PRICE_PERFORMANCE,
+    total: null,
+  });
+});
+
+test('a closed-end fund gets the stock block although it is a TradingView fund', async () => {
+  // Its row carries NAV data, so a null `total` also shows the Total view follows the kind rather
+  // than `type === 'fund'`.
+  const response = await loadStockDetails('YHCEF');
+  const body = (await response.json()) as { details: AssetDetails };
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.details.performance, {
+    kind: 'performance',
+    price: PRICE_PERFORMANCE,
+    total: null,
+  });
+});
+
+test('Yahoo picks the block when the directory has no row for the symbol', async () => {
+  const response = await loadStockDetails('YHMISSETF');
+  const body = (await response.json()) as { details: AssetDetails };
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.details.performance, {
+    kind: 'returns',
+    price: PRICE_RETURNS,
+    total: null,
+  });
+  assert.equal('classification' in body.details, false);
+});
+
+test('Yahoo picks the block when the directory lookup fails', async () => {
+  const response = await loadStockDetails('YHDOWNETF');
+  const body = (await response.json()) as { details: AssetDetails };
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.details.performance, {
+    kind: 'returns',
+    price: PRICE_RETURNS,
+    total: null,
+  });
+  assert.equal('classification' in body.details, false);
+});
+
+test('Yahoo picks the block for a row from a scanner that predates the type fields', async () => {
+  // Deploy skew: the app can reach a scanner still on the old contract, whose rows have no type.
+  const response = await loadStockDetails('YHOLDROW');
+  const body = (await response.json()) as { details: AssetDetails };
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.details.performance, {
+    kind: 'returns',
+    price: PRICE_RETURNS,
+    total: SOXX_TOTAL,
+  });
+});
+
+test('a fund row whose typespecs were never written lets Yahoo pick the block', async () => {
+  // Read as `[]`, the unwritten column would have made this ETF a non-ETF under TradingView's rule.
+  const response = await loadStockDetails('YHUNWRITTEN');
+  const body = (await response.json()) as { details: AssetDetails };
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.details.performance, {
+    kind: 'returns',
+    price: PRICE_RETURNS,
+    total: SOXX_TOTAL,
+  });
+});
+
+test('a fund row with non-array typespecs reads as untyped instead of throwing', async () => {
+  const response = await loadStockDetails('YHSPECSTEXT');
+  const body = (await response.json()) as { details: AssetDetails };
+
+  assert.equal(response.status, 200);
+  // Untyped, so Yahoo's `ETF` decides rather than TradingView's rule over an empty list.
+  assert.equal(body.details.performance?.kind, 'returns');
+  // The row survived parsing; a throw there would have dropped the classification with it.
+  assert.deepEqual(body.details.classification, FUND_CLASSIFICATION);
+});
+
+test('the directory client drops blank types and non-string or blank typespecs', async () => {
+  const { fetchSymbolClassification } = await import('../lib/symbol-directory-service.ts');
+  const rows = await fetchSymbolClassification(['YHMALFORMED', 'YHSPECSTEXT']);
+
+  assert.deepEqual(rows, [
+    {
+      symbol: 'YHMALFORMED',
+      instrumentType: null,
+      typespecs: ['etf'],
+      sector: null,
+      industry: null,
+      navTotalReturn: null,
+    },
+    {
+      symbol: 'YHSPECSTEXT',
+      instrumentType: 'fund',
+      typespecs: null,
+      ...FUND_CLASSIFICATION,
+      navTotalReturn: null,
+    },
+  ]);
+});
+
+test('no usable candles leave the block out instead of failing the details', async () => {
+  const response = await loadStockDetails('YHEMPTY');
+  const body = (await response.json()) as { details: AssetDetails };
+
+  assert.equal(response.status, 200);
+  assert.equal(body.details.currency, 'USD');
+  assert.equal('performance' in body.details, false);
+});
+
+test('a v4 cache entry, written before performance existed, is not served', async () => {
+  // Serving it would hide the block for a whole 15-minute TTL after the deploy.
+  const stale: AssetDetails = {
+    assetType: 'stock',
+    base: 'YHCACHE',
+    currency: 'EUR',
+    fields: {},
+    symbol: 'YHCACHE',
+    updatedAt: 0,
+  };
+  redisStore.set('procharting:v1:asset-details:v4:stocks:YHCACHE:YHCACHE', JSON.stringify(stale));
+  process.env.REDIS_URL = 'redis://redis.test:6379';
+  try {
+    const response = await loadStockDetails('YHCACHE');
+    const body = (await response.json()) as { details: AssetDetails };
+
+    assert.equal(response.status, 200);
+    assert.equal(body.details.currency, 'USD');
+    assert.equal(body.details.performance?.kind, 'performance');
+    assert.equal(redisStore.has('procharting:v1:asset-details:v5:stocks:YHCACHE:YHCACHE'), true);
+  } finally {
+    delete process.env.REDIS_URL;
+  }
+});
+
+/** The route's percent for the quote against an anchor open, in the same float order. */
+const quoteReturn = (anchorOpen: number) => (QUOTE_PRICE / anchorOpen - 1) * 100;
+
+test("Yahoo's last price from a later session is the numerator and moves L to its date", async () => {
+  // Monday's row is still null-filled while it trades, so the bars end on Friday 09-25 at 200.
+  const response = await loadStockDetails('YHQUOTELATER');
+  const body = (await response.json()) as { details: AssetDetails };
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.details.performance, {
+    kind: 'performance',
+    price: {
+      // L is Mon 09-28: 1W's target is 09-21, which resolves back to the 09-18 bar.
+      '1W': quoteReturn(200),
+      '1M': quoteReturn(160),
+      '3M': quoteReturn(100),
+      '6M': quoteReturn(80),
+      YTD: quoteReturn(80),
+      // 2025-09-28 resolves back to the 2025-09-25 bar.
+      '1Y': quoteReturn(50),
+    },
+    total: null,
+  });
+});
+
+test("Yahoo's last price from the last bar's session replaces that bar's close", async () => {
+  const response = await loadStockDetails('YHQUOTESAME');
+  const body = (await response.json()) as { details: AssetDetails };
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.details.performance?.price, {
+    // L stays Fri 09-25, so 1W still anchors on the 09-18 bar, now against 210 rather than 200.
+    '1W': quoteReturn(200),
+    '1M': quoteReturn(160),
+    '3M': quoteReturn(100),
+    '6M': quoteReturn(80),
+    YTD: quoteReturn(80),
+    '1Y': quoteReturn(50),
+  });
+});
+
+test('a scanner failure keeps its fallback answer for a minute in this process, never in Redis', async () => {
+  // Built without the directory row, the answer uses Yahoo's type and has no sector. Cached for the
+  // full TTL, a scanner blip would show a TradingView ETF that Yahoo calls EQUITY as a stock for 15
+  // minutes on every app instance.
+  const scannerRequests: string[] = [];
+  const inner = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const href = input instanceof Request ? input.url : String(input);
+    if (href.includes('/symbols/classification')) scannerRequests.push(href);
+    return inner(input as never, init as never);
+  }) as typeof globalThis.fetch;
+  process.env.REDIS_URL = 'redis://redis.test:6379';
+  try {
+    const first = await loadStockDetails('YHBLIPETF');
+    const body = (await first.json()) as { details: AssetDetails };
+
+    assert.equal(first.status, 200);
+    assert.equal(body.details.performance?.kind, 'returns');
+    assert.equal(first.headers.get('Cache-Control'), 's-maxage=60, stale-while-revalidate=60');
+    assert.equal(
+      redisStore.has('procharting:v1:asset-details:v5:stocks:YHBLIPETF:YHBLIPETF'),
+      false,
+    );
+
+    // Inside the minute the process answers from memory and does not ask the scanner again.
+    const second = await loadStockDetails('YHBLIPETF');
+    assert.equal(second.status, 200);
+    assert.deepEqual(((await second.json()) as { details: AssetDetails }).details, body.details);
+    assert.equal(scannerRequests.length, 1);
+  } finally {
+    delete process.env.REDIS_URL;
+    globalThis.fetch = inner;
+  }
+});
+
+test('a refused connection or a timeout reaching the scanner is cached like a 5xx', async () => {
+  // Neither is a SymbolDirectoryError: fetch rejects with a TypeError when the connection is
+  // refused and with an AbortError when the client's timeout fires.
+  const rejectionBySymbol = new Map<string, Error>([
+    ['YHREFUSEDETF', new TypeError('fetch failed')],
+    ['YHTIMEOUTETF', new DOMException('This operation was aborted', 'AbortError')],
+  ]);
+  const inner = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.pathname === '/symbols/classification') {
+      const rejection = rejectionBySymbol.get(url.searchParams.get('symbols') ?? '');
+      if (rejection) throw rejection;
+    }
+    return inner(input as never, init as never);
+  }) as typeof globalThis.fetch;
+  process.env.REDIS_URL = 'redis://redis.test:6379';
+  try {
+    for (const symbol of rejectionBySymbol.keys()) {
+      const response = await loadStockDetails(symbol);
+      const body = (await response.json()) as { details: AssetDetails };
+
+      assert.equal(response.status, 200, symbol);
+      // Built without the row, so Yahoo's ETF type picks the block.
+      assert.equal(body.details.performance?.kind, 'returns', symbol);
+      assert.equal(
+        response.headers.get('Cache-Control'),
+        's-maxage=60, stale-while-revalidate=60',
+        symbol,
+      );
+      assert.equal(
+        redisStore.has(`procharting:v1:asset-details:v5:stocks:${symbol}:${symbol}`),
+        false,
+        symbol,
+      );
+    }
+  } finally {
+    delete process.env.REDIS_URL;
+    globalThis.fetch = inner;
+  }
+});
+
+test('a scanner 4xx is its final answer for the ticker, so the details keep the full TTL', async () => {
+  process.env.REDIS_URL = 'redis://redis.test:6379';
+  try {
+    const response = await loadStockDetails('YHREJECTED');
+
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Cache-Control'), 's-maxage=900, stale-while-revalidate=900');
+    assert.equal(
+      redisStore.has('procharting:v1:asset-details:v5:stocks:YHREJECTED:YHREJECTED'),
+      true,
+    );
+  } finally {
+    delete process.env.REDIS_URL;
   }
 });
 

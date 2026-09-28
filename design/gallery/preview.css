@@ -1214,6 +1214,136 @@ html, body {
 }
 .pc-details-frame.is-narrow { width: 204px; }
 .pc-details-frame.is-wide { width: 520px; }
+/* TradingView's measured widget: 300px inside the frame's two borders, 268px of content. */
+.pc-details-frame.is-ref { width: 302px; }
+
+/* Performance (stocks) / Returns (ETF, mutual fund) — the details body's last section.
+   The head IS the section band above, made a baseline row: title left, Price | Total
+   right. The block is the query container, so the column count follows the width the
+   tiles really get — a classic scrollbar in the body takes width the widget's own
+   size does not know about. */
+.pc-details .perf {
+  --perf-tint-low: 8%;
+  --perf-tint-medium: 16%;
+  --perf-tint-high: 24%;
+  container-type: inline-size;
+}
+/* Light keeps TradingView's 10/20/30 ladder. Dark stops at 24% because negative ink
+   on a 30% negative tint is 4.04:1 at 13px; at 24% it is 4.60:1. */
+[data-theme="light"] .pc-details .perf {
+  --perf-tint-low: 10%;
+  --perf-tint-medium: 20%;
+  --perf-tint-high: 30%;
+}
+.pc-details .perf-head {
+  align-items: baseline;
+  display: flex;
+  gap: var(--space-4);
+  justify-content: space-between;
+}
+.pc-details .perf-title { min-width: 0; }
+/* The loading pill stays inline so the band keeps its own line box: a bare block
+   pill would collapse the head by ~5px and the tiles would jump when data lands. */
+.pc-details .perf-title > .pc-skeleton { display: inline-block; vertical-align: middle; }
+.pc-details .perf-toggle { display: flex; flex: none; gap: var(--space-7); }
+/* Inherits the band's line box (font: inherit) so the head is the same height with
+   and without the toggle; the 1px underline hangs below it on a -1px margin. Every
+   band property the option must not take — caps, tracking, 600, section ink — is
+   reset by name. */
+.pc-details .perf-option {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  letter-spacing: var(--type-label-dense-tracking);
+  margin: 0 0 -1px;
+  padding: 0;
+  text-transform: none;
+}
+/* Hover previews the underline where the selection would land — the sortable
+   header's 45% caret, applied to a text tab. */
+.pc-details .perf-option[aria-checked="false"]:hover,
+.pc-details .perf-option.is-hover {
+  border-bottom-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+/* `tab-selected`: strong ink + accent line, no fill. */
+.pc-details .perf-option[aria-checked="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--text-strong);
+  cursor: default;
+}
+.pc-details .perf-option:focus-visible,
+.pc-details .perf-option.is-focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.pc-details .perf-tiles {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: var(--space-4) 0 0;
+}
+/* 248px = 3 x 77.33 + 2 x 8: the narrowest grid whose tile still holds the widest
+   value under 100,000% ("99,999.99%", 76.72px in Rubik 13/600 tabular). Below it
+   three tiles cannot hold a four-digit value at any whole-px size >= 11px, so the
+   grid drops a column instead of the value dropping a size. */
+@container (width < 248px) {
+  .pc-details .perf-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.pc-details .perf-tiles > .pc-skeleton { height: 40px; }
+/* One formula for every tile: fill = the tile's tint colour at its level. None is its
+   own ink at the low level, so an empty tile reads as the same object, just quiet. */
+.pc-details .perf-tile {
+  --perf-ink: var(--text-muted);
+  --perf-tint: var(--text-muted);
+  --perf-level: var(--perf-tint-low);
+  align-items: center;
+  background: color-mix(in srgb, var(--perf-tint) var(--perf-level), transparent);
+  border-radius: var(--radius-xs);
+  display: flex;
+  flex-direction: column-reverse;
+  height: 40px;
+  justify-content: center;
+  margin: 0;
+  min-width: 0;
+  padding-top: var(--space-2);
+}
+.pc-details .perf-tile[data-tone="up"] { --perf-ink: var(--positive); --perf-tint: var(--positive); }
+.pc-details .perf-tile[data-tone="down"] { --perf-ink: var(--negative); --perf-tint: var(--negative); }
+.pc-details .perf-tile[data-level="medium"] { --perf-level: var(--perf-tint-medium); }
+.pc-details .perf-tile[data-level="high"] { --perf-level: var(--perf-tint-high); }
+/* 18px and 16px lines are TradingView's, set in px: the token leadings (18.6 / 15)
+   would move the label's top edge off tile top + 22. The ellipsis is a guard, not a
+   layout — the column rule above keeps every value under 100,000% whole. */
+.pc-details .perf-tile > dd {
+  color: var(--perf-ink);
+  font-size: var(--type-body-dense-strong-size);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--type-body-dense-strong-weight);
+  line-height: 18px;
+  margin: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Null and exact zero both print U+2212 in none ink. Zero keeps the up-low fill. */
+.pc-details .perf-tile > dd[data-empty="true"] { color: var(--text-muted); }
+.pc-details .perf-tile > dt {
+  color: var(--text-strong);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-body-dense-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  line-height: 16px;
+  padding-bottom: var(--space-1);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
 
 .pc-session-quote {
   align-items: baseline;

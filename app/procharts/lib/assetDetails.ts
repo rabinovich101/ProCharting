@@ -48,6 +48,33 @@ export interface AssetDetailStandard {
   fields: readonly AssetDetailFieldDefinition[];
 }
 
+export type AssetPerformancePeriod = '1W' | '1M' | '3M' | '6M' | 'YTD' | '1Y' | '3Y' | '5Y';
+
+/** `performance` is TradingView's stock "Performance" block; `returns` is its ETF/fund "Returns". */
+export type AssetPerformanceKind = 'performance' | 'returns';
+
+/** Percent returns keyed by period; `null` is a period with no value (the tile shows a dash). */
+export type AssetPerformanceValues = Partial<Record<AssetPerformancePeriod, number | null>>;
+
+/**
+ * The details pane's Performance / Returns tiles.
+ *
+ * `price` is computed from daily bars. `total` is the NAV total return the symbol directory stores,
+ * present only for `returns` when at least one period has a value -- the pane hides its
+ * Price/Total toggle when it is `null`.
+ */
+export interface AssetPerformance {
+  kind: AssetPerformanceKind;
+  price: AssetPerformanceValues;
+  total: AssetPerformanceValues | null;
+}
+
+/** The tiles each kind shows, in display order. */
+export const ASSET_PERFORMANCE_PERIODS = {
+  performance: ['1W', '1M', '3M', '6M', 'YTD', '1Y'],
+  returns: ['1M', '3M', 'YTD', '1Y', '3Y', '5Y'],
+} as const satisfies Record<AssetPerformanceKind, readonly AssetPerformancePeriod[]>;
+
 export interface AssetDetails {
   assetType: AssetType;
   base: string;
@@ -63,6 +90,13 @@ export interface AssetDetails {
   classification?: { sector: string | null; industry: string | null };
   currency: string;
   fields: Partial<Record<AssetDetailFieldKey, number | string | null>>;
+  /**
+   * Performance / Returns tiles, stocks venue only.
+   *
+   * Its own field for the same reason as `classification`: everything in `fields` renders as a
+   * key-stats row. Absent when the daily bars could not be read, so the pane omits the block.
+   */
+  performance?: AssetPerformance;
   /**
    * The unit of `priceCurrency` fields, when it is not `currency`. Only futures set it: an inverse
    * contract quotes in USD but reports turnover and open interest in the coin it settles in.

@@ -14593,3 +14593,163 @@ above.
 
 **Tests.** Docs only. No app behaviour changed, so no Playwright or verify-procharting run
 applies. `git diff --check` is clean.
+
+# 2026-09-28 — Symbol details: TradingView's "Performance" (stocks) and "Returns" (ETFs) blocks
+
+Landed from an earlier session that stopped at its usage limit with all of this uncommitted (the
+work was started 2026-09-27; its tracked diff and untracked files were saved under
+`.git/cleanup-backup-2026-09-28/etf-performance.*`). Ported onto a fresh branch off origin/main
+(bfe64123), then finished.
+
+The user recorded TradingView's right-panel symbol details (CRWV and SOXX) and asked for a
+performance block for stocks and a returns block for ETFs, named exactly as TradingView names them
+for each asset. Live survey of TradingView's widget (anonymous, 2026-09-27, plus its webpack
+source) and a formula oracle fitted on 757 cases across eight markets against
+`scanner.tradingview.com`:
+
+- Title "Performance" for stocks (also indices, crypto, forex, futures), tiles `1W 1M 3M 6M YTD 1Y`.
+- Title "Returns" for ETFs and mutual funds, tiles `1M 3M YTD 1Y 3Y 5Y`, with a `Price | Total`
+  toggle (Price is the default and resets on every symbol switch; hidden when no total data).
+- Price values are TradingView's `Perf.*`: last price / OPEN of the daily bar at or before
+  (last bar's exchange date − 7/30/90/180/365/1095 days) − 1; YTD anchors on the open of the
+  year's first bar; 5Y is 1826 days and resolves to the first bar on or after (US majority and
+  the SOXX tile in the recording). A window longer than the listing falls back to since-inception.
+- Total values are TradingView's `nav_total_return.*` (a NAV provider series; not derivable from
+  price bars). User decision 2026-09-27: read them from TradingView server-side. The scanner
+  service stays the one TradingView caller: its 6h directory pass fetches them.
+- Formatting: 2 decimals, no plus sign, U+2212 minus, thousands comma at 1,000% and up, missing →
+  `−`. Tint by magnitude: ≥10 / ≥5 / ≥0 → .3/.2/.1 of the up color, ≤−10 / ≤−5 / else → .3/.2/.1
+  of the down color; none → neutral.
+- The CRWV numbers in the recording were two sessions stale on TradingView's side (they match the
+  formula as of 2026-09-23 exactly); current TradingView values match the formula.
+
+Scope: stocks and ETFs in the `stocks` venue only (the request).
+
+- [x] Extract the recording; live TradingView survey (labels, values, toggle, tints, geometry,
+      empty states); formula oracle vs the TradingView scanner; codebase map.
+- [x] Design: gallery specimen in `design/gallery/components/symbol-details.html` (tiles × 7 tint
+      states + none, title, Price|Total toggle, pending), DESIGN.md § Symbol performance, tokens
+      in both themes.
+- [x] Scanner service: migration 041 (`symbol_directory.instrument_typespecs text[]` +
+      `nav_total_return jsonb`); the 6h directory pass fetches `typespecs` and
+      `nav_total_return.1M/3M/YTD/1Y/3Y/5Y` (`SYMBOL_DIRECTORY_SOURCE_VERSION` v2);
+      `/symbols/classification` returns every listed row with type, typespecs (null until
+      written) and NAV; tests.
+- [x] App server: `lib/asset-performance.ts` (TradingView formula on exchange dates, Yahoo's
+      `regularMarketPrice` as the numerator); `/api/asset-details` computes `performance` beside
+      the Finnhub call (one Yahoo fetch widened to 5Y), block kind from TradingView's
+      `isEtf(type, typespecs)` via the directory row with Yahoo `instrumentType` as the fallback,
+      total from the same row, `CACHE_VERSION` v5; route tests.
+- [x] UI: `symbol-performance.tsx` + `watchlist-page.tsx` block + CSS from the promoted tokens;
+      pending skeleton for the stocks venue only.
+- [x] Port onto origin/main: `git apply --3way` of the tracked patch plus the 7 untracked files.
+      Conflicts resolved by hand: `route.ts` (main's `ASSET_DETAILS_VENUES` gate and `\p{Lo}`/dash
+      `SYMBOL_PATTERN` kept, `AssetPerformance` added, `STOCK_IDENTITY_LOOKBACK_MS` dropped),
+      `assetDetails.ts` (`priceCurrency?` kept beside `performance?`), ARCHITECTURE.md,
+      `features/watchlists.md` (both sections kept), todo.md (this entry appended).
+- [x] Unit tests for the last-price path: same-session close replacement, a later session moving
+      L (YTD missing only when that session is the year's first), stale / zero / negative / NaN /
+      infinite prices ignored. Route tests whose Yahoo stub sets `regularMarketTime`.
+- [x] Cache fix: a scanner lookup failure (5xx, timeout, refused connection) keeps the answer 60s
+      in process, skips Redis and sends `s-maxage=60`; unset `SCANNER_URL` and a scanner 4xx
+      cache the full TTL. Route tests for each case: a 503, a fetch that rejects with a
+      `TypeError` (refused connection) and one that rejects with an `AbortError` (timeout), a
+      400, and the unset case (`tests/asset-details-route-unconfigured.test.mts`, because the
+      client reads `SCANNER_URL` at module scope).
+- [x] Doc fixes: a first-session listing is five dashes plus YTD (DESIGN.md, gallery prose,
+      feature map; the all-null e2e case is labelled all-null); scanner README "no v2 identity
+      pass"; ARCHITECTURE.md "757 cases"; ARCHITECTURE.md's stale claim that the scanner's Perf
+      columns differ (#521 moved them to the same anchor rule).
+- [x] `services/scanner/tests/symbol-directory-postgres.test.mts` against a real PostgreSQL,
+      gated on `SCANNER_SYMBOL_DIRECTORY_TEST_DATABASE_URL`; wired into ci.yml's scanner env and
+      createdb list.
+- [x] CI app list: `test:asset-details` and `test:widgetbar-performance-format`.
+- [x] Verify: unit, typecheck, e2e on port 3101. Playwright measurements of the block compared
+      with the gallery specimen in both themes. Selenium screenshots of static DOM snapshots
+      compared with the Playwright screenshots: a cross-engine check, not a live session and not
+      a comparison with the gallery.
+- [x] ARCHITECTURE.md, verify-procharting `features/watchlists.md`; review below.
+
+## Review
+
+**Change.** The details pane ends with TradingView's Performance (stocks: `1W 1M 3M 6M YTD 1Y`)
+or Returns (ETFs and funds TradingView lists as ETFs: `1M 3M YTD 1Y 3Y 5Y`, Price | Total) block.
+Price returns are computed in `/api/asset-details` from one 5Y Yahoo daily read; the kind and the
+NAV total returns come from the scanner's `symbol_directory` row, written by the 6h directory
+pass (source version v2, migration 041).
+
+**Finished here, beyond the port.**
+- `computeAssetPerformance` now also rejects a non-finite last price (it only checked `> 0`).
+- `loadDirectoryRow` returns `{ row, failed }`. `failed` is true only when `SCANNER_URL` is set
+  and the lookup threw something other than a scanner 4xx. The GET handler then caches for 60s
+  in process, skips `redisJsonCache.set` and sends `s-maxage=60`. Without this, a scanner blip
+  typed an ETF such as CHIP from Yahoo (`EQUITY` → "Performance") for the 15-minute TTL on every
+  instance through Redis.
+- The Postgres suite applies 022 and 027, writes a v1-shaped row, applies 041 twice (the deploy
+  replays the phase) and checks the row reads back `typespecs: null`, then runs the v2 upsert
+  and checks `'{}'` vs NULL typespecs, SQL NULL vs jsonb `null` NAV, a JSON null inside a
+  series, the widened select (unclassified rows returned, unlisted absent, classification kept
+  through the upsert) and overwrite on the next pass.
+
+**Tests (all run in this worktree after the last code edit, including the review fix below).**
+- `npm run test:asset-details`: asset-details.test.mts 1/1; route + unconfigured route +
+  asset-performance 55/55 (36 + 1 + 18).
+- `npm run test:widgetbar-performance-format` 11/11. `npm run test:design-token-parity` passes
+  (9 canvas-chrome tokens, 2132 var() references declared). `npx tsc -p tsconfig.json --noEmit`
+  exit 0.
+- Playwright `symbol-performance.spec.ts` + `stock-symbols.spec.ts` on port 3101 (temp config
+  over the base one): 25/25.
+- `services/scanner`: `npm test` with `SCANNER_SYMBOL_DIRECTORY_TEST_DATABASE_URL` set to a
+  throwaway `postgres:15-alpine` container: 409 tests, 400 pass, 9 skipped (the other Postgres
+  suites, whose env vars were not set), 0 fail; the new suite ran (1 + 4 subtests).
+  `npm run build` exit 0.
+- Each new test was checked against a mutated implementation: dropping the same-session
+  replacement, giving the pushed bar a real open, removing the `* 1000` on
+  `regularMarketTime`, treating failures as success, treating 4xx as transient, skipping the
+  `SCANNER_URL` check, writing the JSON text `null`, and storing NULL for empty typespecs each
+  fail at least one test.
+
+**Review fix.** Two review findings, both accepted.
+- The transient-failure test covered only a scanner 503. A refused connection (`TypeError`) and
+  a timeout (`AbortError`) are not `SymbolDirectoryError`s, and narrowing `failed` to
+  `SymbolDirectoryError` still passed every test. New route test: the scanner fetch rejects with
+  each of them; the answer is 200, uses Yahoo's block kind, sends `s-maxage=60` and writes no v5
+  Redis key. Narrowing `failed` to `SymbolDirectoryError` fails it, and so does excluding only
+  `AbortError`.
+- The Verify checkbox said Selenium was compared with the gallery specimen. It was compared with
+  the Playwright screenshots, from static DOM snapshots. The line now says so. The UI comparison
+  below is from the first run; the fix touched no UI and it was not repeated.
+
+**UI comparison (gallery specimen = the design reference).** Throwaway Playwright spec with the
+e2e mocks, AAPL (gallery values) and SOXX Price and Total, light and dark via the persisted
+layout plus a reload. Measured against the gallery's `#perf-ref-stock`, `#perf-live`,
+`#perf-ref-total`:
+- Dark: head top, head height (28.72), grid top (52.72), tile height, gaps, radius, value and
+  label offsets, font size/weight/line height/tracking/case, every ink and fill match. The only
+  difference is the content width, 269px in the app against the specimen's 268px frame, from
+  the widget bar's default width (outside this block); tiles are 84.33px against 84px.
+- Light: geometry and type match; inks are TradingView's measured light values (`#089981`,
+  `#f23645`, `#22ab94`/`#f7525f` tints, `#2962ff` toggle), which the gallery page documents as
+  the expected light difference and the e2e ink test asserts.
+- Selenium (headless Chrome) rendered static DOM snapshots of the same app states served from
+  the dev server; cropped to the block they match the Playwright screenshots with a maximum
+  channel difference of 6-8 (anti-aliasing), 0 pixels over 40.
+- Nothing needed fixing. The head appears 1px higher in the element screenshots only; measured
+  offsets are equal to 0.01px, and the shift comes from different fractional page offsets.
+
+**Deploy expectations.**
+- Migration 041 changes the pre-market-data phase fingerprint, so the whole pre phase replays
+  (041 is `add column if not exists`, safe to replay; the deadlock retry is in deploy-vm.sh).
+- `SYMBOL_DIRECTORY_SOURCE_VERSION` v2 restamps every row on the first 6h pass. Until then
+  `instrument_typespecs` is NULL and ETFs are typed from Yahoo.
+- The v2 directory request carries 15 columns instead of 8 (about 1.4x the response). It must
+  finish inside `SCANNER_SYMBOL_DIRECTORY_TIMEOUT_MS` (15s default). After deploy, read
+  `symbol_directory_runs` durations and outcomes; a timeout there stalls symbol search refreshes.
+- `CACHE_VERSION` v5 invalidates cached asset details once.
+
+**Open.**
+- No scanner readiness gate on 041. The VM deploy runs migrations before the scanner
+  (deploy-vm.sh), so it does not block this path.
+- The original session should not be resumed to push the same work.
+- Open PRs touching the same files (#525, #526, #528, #530, #531, #533, #535; all touch todo.md);
+  whichever lands second rebases.

@@ -1,22 +1,43 @@
 import { NextResponse } from 'next/server';
-import { ASSET_DETAILS_VENUES, type AssetDetails, type AssetType } from '@/lib/assetDetails';
+import {
+  ASSET_DETAILS_VENUES,
+  type AssetDetails,
+  type AssetPerformance,
+  type AssetType,
+} from '@/lib/assetDetails';
+import {
+  ASSET_PERFORMANCE_LOOKBACK_MS,
+  computeAssetPerformance,
+  getAssetPerformanceKind,
+  getTradingViewPerformanceKind,
+} from '@/lib/asset-performance';
 import {
   normalizeCryptoDetails,
   normalizeFuturesDetails,
   normalizeStockDetails,
 } from '@/lib/assetDetailsProviders';
 import { redisJsonCache, setBoundedCacheEntry } from '@/lib/redis-cache';
-import { fetchSymbolClassification } from '@/lib/symbol-directory-service';
+import {
+  fetchSymbolClassification,
+  isSymbolDirectoryConfigured,
+  SymbolDirectoryError,
+  type SymbolClassificationMatch,
+} from '@/lib/symbol-directory-service';
 import { apiErrorResponse } from '@/lib/api-error';
-import { fetchYahooChartData } from '../stocks/_lib';
+import { fetchYahooChartData, type YahooChartData } from '../stocks/_lib';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const STOCK_CACHE_MS = 15 * 60 * 1000;
-const STOCK_IDENTITY_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 const CRYPTO_CACHE_MS = 60 * 1000;
 const FUTURES_CACHE_MS = 15 * 1000;
+/**
+ * How long a stock answer built without its directory row is kept, in this process only. The
+ * scanner may list the symbol, so the answer can carry Yahoo's block kind (an ETF such as CHIP as
+ * "Performance") and no sector; see `loadDirectoryRow`.
+ */
+const DIRECTORY_FAILURE_CACHE_MS = 60 * 1000;
 // `-` is Yahoo's class-share separator (BRK-B, BF-B), which is what the chart sends for stocks.
 // Finnhub resolves the dash and dot forms identically, so the symbol is passed through unchanged.
 // `\p{Lo}` admits Binance's CJK listings (币安人生USDT, base 币安人生). Those letters are caseless, so
@@ -28,9 +49,10 @@ const SYMBOL_PATTERN = /^[A-Z0-9\p{Lo}][A-Z0-9\p{Lo}._-]{0,29}$/u;
 const cache = new Map<string, { details: AssetDetails; expiresAt: number }>();
 // Keyed by version+venue+symbol+base, so rule changes cannot reuse older normalized entries.
 const CACHE_MAX_ENTRIES = 500;
-// v4 adds `classification`; a v3 entry has none, and serving one would render the fallback line
-// for the whole 15 minutes of its TTL.
-const CACHE_VERSION = 'v4';
+// Bump whenever a new optional field joins the payload: an older entry lacks it and would be served
+// without it for a whole TTL. v4 added `classification` (a v3 entry rendered the fallback line); v5
+// adds `performance` (a v4 entry would hide the Performance / Returns block).
+const CACHE_VERSION = 'v5';
 
 const fetchJson = async (url: string | URL): Promise<unknown> => {
   const response = await fetch(url, { cache: 'no-store' });
@@ -41,7 +63,24 @@ const fetchJson = async (url: string | URL): Promise<unknown> => {
   return data;
 };
 
-const loadStockDetails = async (symbol: string, base: string): Promise<AssetDetails> => {
+/**
+ * One Yahoo daily read serves both the currency and the performance tiles.
+ *
+ * The range reaches back far enough for every Returns window, not just the few days the currency
+ * needs; see `ASSET_PERFORMANCE_LOOKBACK_MS`. Candles may be empty -- the currency lives in `meta`.
+ */
+const fetchStockMarket = (symbol: string): Promise<YahooChartData> => {
+  const endTime = Date.now();
+  return fetchYahooChartData(symbol, '1d', endTime, endTime - ASSET_PERFORMANCE_LOOKBACK_MS, {
+    allowEmptyCandles: true,
+  });
+};
+
+const loadStockDetails = async (
+  symbol: string,
+  base: string,
+  market: Promise<YahooChartData>,
+): Promise<AssetDetails> => {
   const apiKey = process.env.FINNHUB_API_KEY;
   if (!apiKey) throw new Error('Finnhub API key is not configured.');
 
@@ -53,13 +92,10 @@ const loadStockDetails = async (symbol: string, base: string): Promise<AssetDeta
   metricUrl.searchParams.set('metric', 'all');
   metricUrl.searchParams.set('token', apiKey);
 
-  const marketEndTime = Date.now();
   const [profilePayload, metricResult, marketResult] = await Promise.all([
     fetchJson(profileUrl),
     fetchJson(metricUrl).catch(() => ({})),
-    fetchYahooChartData(symbol, '1d', marketEndTime, marketEndTime - STOCK_IDENTITY_LOOKBACK_MS, {
-      allowEmptyCandles: true,
-    }),
+    market,
   ]);
   const marketCurrency = marketResult.meta.currency?.trim();
   if (!marketCurrency) {
@@ -129,21 +165,77 @@ const loadFuturesDetails = async (
   });
 };
 
+interface DirectoryLookup {
+  row: SymbolClassificationMatch | null;
+  /** The scanner is configured but did not answer, so `row: null` does not mean "not listed". */
+  failed: boolean;
+}
+
+const NO_DIRECTORY_LOOKUP: DirectoryLookup = { row: null, failed: false };
+
 /**
- * Classification is fetched beside the provider call, never inside it.
+ * The symbol directory row (type, classification and NAV total return) is fetched beside the
+ * provider call, never inside it.
  *
  * `loadStockDetails` throws when Finnhub is unconfigured or failing, and the route answers 502. If
  * this lookup lived in there, a Finnhub outage would also hide a sector already sitting in our own
- * database. Failures degrade to `null`, which the details pane renders as its per-asset-class
+ * database. Failures degrade to `row: null`, which the details pane renders as its per-asset-class
  * fallback -- exactly the behaviour that shipped before classification existed.
+ *
+ * `failed` tells the caller not to keep that fallback for a full TTL. It is false when no scanner is
+ * configured (a steady state: the answer will not change) and for a 4xx, the scanner's final answer
+ * for this ticker, whose token rule is stricter than `SYMBOL_PATTERN`. A 5xx, a timeout or a refused
+ * connection can clear within a minute.
  */
-const loadClassification = async (
-  symbol: string,
-): Promise<AssetDetails['classification'] | null> => {
+const loadDirectoryRow = async (symbol: string): Promise<DirectoryLookup> => {
+  if (!isSymbolDirectoryConfigured()) return NO_DIRECTORY_LOOKUP;
   try {
     const [match] = await fetchSymbolClassification([symbol]);
-    if (!match || (match.sector === null && match.industry === null)) return null;
-    return { sector: match.sector, industry: match.industry };
+    return { row: match ?? null, failed: false };
+  } catch (error) {
+    const rejected =
+      error instanceof SymbolDirectoryError && error.status >= 400 && error.status < 500;
+    return { row: null, failed: !rejected };
+  }
+};
+
+const toClassification = (
+  row: SymbolClassificationMatch | null,
+): AssetDetails['classification'] | null =>
+  row && (row.sector !== null || row.industry !== null)
+    ? { sector: row.sector, industry: row.industry }
+    : null;
+
+/**
+ * Performance tiles from the shared Yahoo read, degrading to `null` on its own.
+ *
+ * Nothing here may fail the route: Yahoo failing already fails it through the currency, and empty
+ * candles (or anything else unusable) just leave the block out. `total` comes from the directory
+ * row, whose parser already returns `null` unless some period has a value.
+ *
+ * The kind follows TradingView's type and typespecs from the directory row. Yahoo's
+ * `instrumentType` decides only when there is no typed row: the symbol is not in the directory, the
+ * lookup failed, the scanner predates the type fields, or no identity pass has written the row's
+ * typespecs yet.
+ */
+const loadPerformance = async (
+  market: Promise<YahooChartData>,
+  directoryRow: Promise<SymbolClassificationMatch | null>,
+): Promise<AssetPerformance | null> => {
+  try {
+    const [{ candles, meta }, row] = await Promise.all([market, directoryRow]);
+    const kind =
+      row?.instrumentType != null && row.typespecs !== null
+        ? getTradingViewPerformanceKind(row.instrumentType, row.typespecs)
+        : getAssetPerformanceKind(meta.instrumentType);
+    const price = computeAssetPerformance(candles, kind, meta.exchangeTimezoneName, {
+      price: meta.regularMarketPrice,
+      // Yahoo sends seconds.
+      time: meta.regularMarketTime === undefined ? undefined : meta.regularMarketTime * 1000,
+    });
+    if (!price) return null;
+    const total = kind === 'returns' ? (row?.navTotalReturn ?? null) : null;
+    return { kind, price, total };
   } catch {
     return null;
   }
@@ -188,25 +280,39 @@ export async function GET(request: Request) {
   }
 
   try {
-    // In parallel, so the classification read costs no latency on top of the provider fan-out.
-    const [loaded, classification] = await Promise.all([
-      assetType === 'stock'
-        ? loadStockDetails(symbol, base)
+    // Only equities are classified and have performance tiles; crypto and futures reach this route
+    // too and have neither. Started together, so the directory read and the long Yahoo range cost no
+    // latency on top of the provider fan-out.
+    const market = assetType === 'stock' ? fetchStockMarket(symbol) : null;
+    const directory =
+      assetType === 'stock' ? loadDirectoryRow(symbol) : Promise.resolve(NO_DIRECTORY_LOOKUP);
+    const directoryRow = directory.then((lookup) => lookup.row);
+    const [loaded, { row, failed: directoryFailed }, performance] = await Promise.all([
+      market
+        ? loadStockDetails(symbol, base, market)
         : assetType === 'futures'
           ? loadFuturesDetails(venue, symbol, base)
           : loadCryptoDetails(symbol, base),
-      // Only equities are classified; crypto and futures reach this route too and have no sector.
-      assetType === 'stock' ? loadClassification(symbol) : Promise.resolve(null),
+      directory,
+      market ? loadPerformance(market, directoryRow) : Promise.resolve(null),
     ]);
-    const details: AssetDetails = classification ? { ...loaded, classification } : loaded;
-    setBoundedCacheEntry(cache, key, { details, expiresAt: now + ttl }, CACHE_MAX_ENTRIES);
-    await redisJsonCache.set(redisKey, details, ttl);
+    const classification = toClassification(row);
+    const details: AssetDetails = {
+      ...loaded,
+      ...(classification ? { classification } : {}),
+      ...(performance ? { performance } : {}),
+    };
+    // An answer built without the directory row stays out of Redis, so the next request after the
+    // in-process minute asks the scanner again instead of serving the fallback for 15 minutes.
+    const cacheMs = directoryFailed ? DIRECTORY_FAILURE_CACHE_MS : ttl;
+    setBoundedCacheEntry(cache, key, { details, expiresAt: now + cacheMs }, CACHE_MAX_ENTRIES);
+    if (!directoryFailed) await redisJsonCache.set(redisKey, details, ttl);
 
     return NextResponse.json(
       { details },
       {
         headers: {
-          'Cache-Control': `s-maxage=${Math.floor(ttl / 1000)}, stale-while-revalidate=${Math.floor(ttl / 1000)}`,
+          'Cache-Control': `s-maxage=${Math.floor(cacheMs / 1000)}, stale-while-revalidate=${Math.floor(cacheMs / 1000)}`,
         },
       },
     );

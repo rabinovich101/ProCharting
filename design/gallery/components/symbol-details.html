@@ -512,6 +512,450 @@
       <code>.wb-details-sector</code> is unchanged by this spec — only what fills it changed.</p>
   </section>
 
+  <section class="spec-section" id="performance">
+    <h2>performance / returns — the last section, six tiles instead of rows</h2>
+    <div class="state-grid">
+
+      <div class="state-cell">
+        <span class="tone">stock · Performance · 1W 1M 3M 6M YTD 1Y (300px widget, 268px content)</span>
+        <div class="pc-details-frame is-ref">
+          <div class="pc-details">
+            <div class="body" style="padding-top: 12px;">
+              <div class="band" style="border-top: 0; margin-top: 0; padding-top: 0;">Stock key stats</div>
+              <div class="stat"><span>52-week low</span><span>169.21 USD</span></div>
+              <div class="stat"><span>Shares outstanding</span><span>14.84 B</span></div>
+          <div class="perf" role="group" aria-labelledby="perf-ref-stock-title" id="perf-ref-stock">
+            <div class="band perf-head">
+              <span class="perf-title" id="perf-ref-stock-title">Performance</span>
+            </div>
+            <dl class="perf-tiles">
+              <div class="perf-tile" data-tone="up" data-level="low"><dt>1W</dt><dd>0.94%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="medium"><dt>1M</dt><dd>9.92%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>3M</dt><dd>24.03%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>6M</dt><dd>34.33%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>YTD</dt><dd>25.28%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1Y</dt><dd>34.70%</dd></div>
+            </dl>
+          </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell">
+        <span class="tone">ETF · Returns · Price checked — live: click, or arrow keys once focused</span>
+        <div class="pc-details-frame is-ref">
+          <div class="pc-details">
+            <div class="body" style="padding-top: 12px;">
+              <div class="band" style="border-top: 0; margin-top: 0; padding-top: 0;">Key stats</div>
+              <div class="stat"><span>AUM</span><span>48.32 B</span></div>
+              <div class="stat"><span>Dividend yield (indicated)</span><span>0.22%</span></div>
+          <div class="perf" role="group" aria-labelledby="perf-live-title" id="perf-live">
+            <div class="band perf-head">
+              <span class="perf-title" id="perf-live-title">Returns</span>
+              <div class="perf-toggle" role="radiogroup" aria-label="Return basis">
+                <button class="perf-option" type="button" role="radio" aria-checked="true" tabindex="0" data-basis="price">Price</button>
+                <button class="perf-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-basis="total">Total</button>
+              </div>
+            </div>
+            <dl class="perf-tiles" id="perf-live-tiles">
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1M</dt><dd>11.83%</dd></div>
+              <div class="perf-tile" data-tone="down" data-level="low"><dt>3M</dt><dd>−4.78%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>YTD</dt><dd>85.60%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1Y</dt><dd>116.45%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>3Y</dt><dd>270.27%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>5Y</dt><dd>267.30%</dd></div>
+            </dl>
+          </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell">
+        <span class="tone">ETF · Returns · Total checked (NAV total return)</span>
+        <div class="pc-details-frame is-ref">
+          <div class="pc-details">
+            <div class="body" style="padding-top: 12px;">
+              <div class="band" style="border-top: 0; margin-top: 0; padding-top: 0;">Key stats</div>
+              <div class="stat"><span>AUM</span><span>48.32 B</span></div>
+              <div class="stat"><span>Dividend yield (indicated)</span><span>0.22%</span></div>
+          <div class="perf" role="group" aria-labelledby="perf-ref-total-title" id="perf-ref-total">
+            <div class="band perf-head">
+              <span class="perf-title" id="perf-ref-total-title">Returns</span>
+              <div class="perf-toggle" role="radiogroup" aria-label="Return basis">
+                <button class="perf-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-basis="price">Price</button>
+                <button class="perf-option" type="button" role="radio" aria-checked="true" tabindex="0" data-basis="total">Total</button>
+              </div>
+            </div>
+            <dl class="perf-tiles">
+              <div class="perf-tile" data-tone="up" data-level="medium"><dt>1M</dt><dd>8.95%</dd></div>
+              <div class="perf-tile" data-tone="down" data-level="low"><dt>3M</dt><dd>−3.03%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>YTD</dt><dd>90.49%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1Y</dt><dd>114.10%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>3Y</dt><dd>276.34%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>5Y</dt><dd>275.34%</dd></div>
+            </dl>
+          </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell">
+        <span class="tone">ETF · no total-return values — the toggle is not rendered</span>
+        <div class="pc-details-frame is-ref">
+          <div class="pc-details">
+            <div class="body" style="padding-top: 12px;">
+              <div class="band" style="border-top: 0; margin-top: 0; padding-top: 0;">Key stats</div>
+              <div class="stat"><span>AUM</span><span>2.10 M</span></div>
+              <div class="stat"><span>Dividend yield (indicated)</span><span>—</span></div>
+          <div class="perf" role="group" aria-labelledby="perf-ref-nototal-title" id="perf-ref-nototal">
+            <div class="band perf-head">
+              <span class="perf-title" id="perf-ref-nototal-title">Returns</span>
+            </div>
+            <dl class="perf-tiles">
+              <div class="perf-tile" data-tone="up" data-level="low"><dt>1M</dt><dd>1.58%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="low"><dt>3M</dt><dd>1.58%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="low"><dt>YTD</dt><dd>1.58%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="low"><dt>1Y</dt><dd>1.58%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="low"><dt>3Y</dt><dd>1.58%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="low"><dt>5Y</dt><dd>1.58%</dd></div>
+            </dl>
+          </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell">
+        <span class="tone">first-session listing · every window but YTD is null</span>
+        <div class="pc-details-frame is-ref">
+          <div class="pc-details">
+            <div class="body" style="padding-top: 12px;">
+              <div class="band" style="border-top: 0; margin-top: 0; padding-top: 0;">Stock key stats</div>
+              <div class="stat"><span>52-week low</span><span>—</span></div>
+              <div class="stat"><span>Shares outstanding</span><span>41.20 M</span></div>
+          <div class="perf" role="group" aria-labelledby="perf-young-title" id="perf-young">
+            <div class="band perf-head">
+              <span class="perf-title" id="perf-young-title">Performance</span>
+            </div>
+            <dl class="perf-tiles">
+              <div class="perf-tile"><dt>1W</dt><dd data-empty="true"><span aria-hidden="true">−</span><span class="pc-sr-only">no data</span></dd></div>
+              <div class="perf-tile"><dt>1M</dt><dd data-empty="true"><span aria-hidden="true">−</span><span class="pc-sr-only">no data</span></dd></div>
+              <div class="perf-tile"><dt>3M</dt><dd data-empty="true"><span aria-hidden="true">−</span><span class="pc-sr-only">no data</span></dd></div>
+              <div class="perf-tile"><dt>6M</dt><dd data-empty="true"><span aria-hidden="true">−</span><span class="pc-sr-only">no data</span></dd></div>
+              <div class="perf-tile" data-tone="down" data-level="high"><dt>YTD</dt><dd>−12.44%</dd></div>
+              <div class="perf-tile"><dt>1Y</dt><dd data-empty="true"><span aria-hidden="true">−</span><span class="pc-sr-only">no data</span></dd></div>
+            </dl>
+          </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell is-frozen">
+        <span class="tone">loading — the kind is not known yet: no title, no labels, no toggle</span>
+        <div class="pc-details-frame is-ref">
+          <div class="pc-details">
+            <div class="body" style="padding-top: 12px;">
+              <div class="band" style="border-top: 0; margin-top: 0; padding-top: 0;">Stock key stats</div>
+              <div class="stat"><span>52-week low</span><span><span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 72px;"></span></span></div>
+              <div class="stat"><span>Shares outstanding</span><span><span class="pc-skeleton pc-skeleton-text" style="height: 11px; width: 56px;"></span></span></div>
+              <div class="perf" id="perf-pending" aria-busy="true">
+                <div class="band perf-head">
+                  <span class="perf-title"><span class="pc-skeleton pc-skeleton-text" aria-hidden="true" style="height: 11px; width: 84px;"></span></span>
+                </div>
+                <div class="perf-tiles" aria-hidden="true">
+                  <span class="pc-skeleton"></span><span class="pc-skeleton"></span><span class="pc-skeleton"></span>
+                  <span class="pc-skeleton"></span><span class="pc-skeleton"></span><span class="pc-skeleton"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <h2 style="margin-top: 22px;">tint ladder — seven data states, the zero quirk, and the raw-value boundary</h2>
+    <div class="state-grid">
+
+      <div class="state-cell">
+        <span class="tone">labels here name the rule, not a period</span>
+        <div class="pc-details-frame is-ref">
+          <div class="pc-details">
+            <div class="body" style="padding-top: 12px;">
+          <div class="perf" role="group" aria-labelledby="perf-ladder-title" id="perf-ladder">
+            <div class="band perf-head">
+              <span class="perf-title" id="perf-ladder-title">Performance</span>
+            </div>
+            <dl class="perf-tiles">
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>≥ 10</dt><dd>11.83%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="medium"><dt>≥ 5</dt><dd>5.09%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="low"><dt>≥ 0</dt><dd>0.87%</dd></div>
+              <div class="perf-tile" data-tone="down" data-level="low"><dt>&gt; −5</dt><dd>−4.78%</dd></div>
+              <div class="perf-tile" data-tone="down" data-level="medium"><dt>&gt; −10</dt><dd>−7.97%</dd></div>
+              <div class="perf-tile" data-tone="down" data-level="high"><dt>≤ −10</dt><dd>−17.46%</dd></div>
+              <div class="perf-tile"><dt>null</dt><dd data-empty="true"><span aria-hidden="true">−</span><span class="pc-sr-only">no data</span></dd></div>
+              <div class="perf-tile" data-tone="up" data-level="low"><dt>exactly 0</dt><dd data-empty="true"><span aria-hidden="true">−</span><span class="pc-sr-only">0.00%</span></dd></div>
+              <div class="perf-tile" data-tone="up" data-level="medium"><dt>9.996 raw</dt><dd>10.00%</dd></div>
+            </dl>
+          </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell">
+        <span class="tone">exact zero · YTD prints − in none ink on the up-low fill</span>
+        <div class="pc-details-frame is-ref">
+          <div class="pc-details">
+            <div class="body" style="padding-top: 12px;">
+          <div class="perf" role="group" aria-labelledby="perf-zero-title" id="perf-zero">
+            <div class="band perf-head">
+              <span class="perf-title" id="perf-zero-title">Performance</span>
+            </div>
+            <dl class="perf-tiles">
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1W</dt><dd>12.55%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1M</dt><dd>12.55%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>3M</dt><dd>12.55%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>6M</dt><dd>12.55%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="low"><dt>YTD</dt><dd data-empty="true"><span aria-hidden="true">−</span><span class="pc-sr-only">0.00%</span></dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1Y</dt><dd>12.55%</dd></div>
+            </dl>
+          </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <h2 style="margin-top: 22px;">Price | Total — the one interactive part (forced states)</h2>
+    <div class="state-grid">
+      <div class="state-cell"><span class="tone">rest · Price checked</span><div class="pc-details-frame is-ref"><div class="pc-details"><div class="body" style="padding-top: 0;">
+          <div class="perf" role="group" aria-labelledby="perf-t-rest-title" id="perf-t-rest">
+            <div class="band perf-head">
+              <span class="perf-title" id="perf-t-rest-title">Returns</span>
+              <div class="perf-toggle" role="radiogroup" aria-label="Return basis">
+                <button class="perf-option" type="button" role="radio" aria-checked="true" tabindex="0" data-basis="price">Price</button>
+                <button class="perf-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-basis="total">Total</button>
+              </div>
+            </div>
+          </div>
+      </div></div></div></div>
+      <div class="state-cell"><span class="tone">hover · Total (underline preview at 45%)</span><div class="pc-details-frame is-ref"><div class="pc-details"><div class="body" style="padding-top: 0;">
+          <div class="perf" role="group" aria-labelledby="perf-t-hover-title" id="perf-t-hover">
+            <div class="band perf-head">
+              <span class="perf-title" id="perf-t-hover-title">Returns</span>
+              <div class="perf-toggle" role="radiogroup" aria-label="Return basis">
+                <button class="perf-option" type="button" role="radio" aria-checked="true" tabindex="0" data-basis="price">Price</button>
+                <button class="perf-option is-hover" type="button" role="radio" aria-checked="false" tabindex="-1" data-basis="total">Total</button>
+              </div>
+            </div>
+          </div>
+      </div></div></div></div>
+      <div class="state-cell"><span class="tone">checked · Total</span><div class="pc-details-frame is-ref"><div class="pc-details"><div class="body" style="padding-top: 0;">
+          <div class="perf" role="group" aria-labelledby="perf-t-total-title" id="perf-t-total">
+            <div class="band perf-head">
+              <span class="perf-title" id="perf-t-total-title">Returns</span>
+              <div class="perf-toggle" role="radiogroup" aria-label="Return basis">
+                <button class="perf-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-basis="price">Price</button>
+                <button class="perf-option" type="button" role="radio" aria-checked="true" tabindex="0" data-basis="total">Total</button>
+              </div>
+            </div>
+          </div>
+      </div></div></div></div>
+      <div class="state-cell"><span class="tone">keyboard focus · Price</span><div class="pc-details-frame is-ref"><div class="pc-details"><div class="body" style="padding-top: 0;">
+          <div class="perf" role="group" aria-labelledby="perf-t-focus-title" id="perf-t-focus">
+            <div class="band perf-head">
+              <span class="perf-title" id="perf-t-focus-title">Returns</span>
+              <div class="perf-toggle" role="radiogroup" aria-label="Return basis">
+                <button class="perf-option is-focus" type="button" role="radio" aria-checked="true" tabindex="0" data-basis="price">Price</button>
+                <button class="perf-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-basis="total">Total</button>
+              </div>
+            </div>
+          </div>
+      </div></div></div></div>
+    </div>
+
+    <h2 style="margin-top: 22px;">width range — 3 columns from a 248px grid, 2 below it</h2>
+    <div class="width-grid">
+
+      <div class="state-cell">
+        <span class="tone">204px — 2 columns; the last tile shows the &ge; 100,000% guard</span>
+        <div class="pc-details-frame is-narrow">
+          <div class="pc-details">
+            <div class="body" style="padding-top: 12px;">
+          <div class="perf" role="group" aria-labelledby="perf-w204-title" id="perf-w204">
+            <div class="band perf-head">
+              <span class="perf-title" id="perf-w204-title">Performance</span>
+            </div>
+            <dl class="perf-tiles">
+              <div class="perf-tile" data-tone="up" data-level="medium"><dt>1W</dt><dd>9.39%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1M</dt><dd>22.14%</dd></div>
+              <div class="perf-tile" data-tone="down" data-level="high"><dt>3M</dt><dd>−18.07%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>6M</dt><dd>196.42%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>YTD</dt><dd>627.56%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1Y</dt><dd>1,746.78%</dd></div>
+            </dl>
+          </div>
+          <div class="perf" role="group" aria-labelledby="perf-w204g-title" id="perf-w204g">
+            <div class="band perf-head">
+              <span class="perf-title" id="perf-w204g-title">Performance</span>
+            </div>
+            <dl class="perf-tiles">
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1W</dt><dd>99,999.99%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1M</dt><dd>12,345.67%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>3M</dt><dd>1,746.78%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>6M</dt><dd>116.45%</dd></div>
+              <div class="perf-tile" data-tone="down" data-level="high"><dt>YTD</dt><dd>−99.99%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1Y</dt><dd>123,456.78%</dd></div>
+            </dl>
+          </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell">
+        <span class="tone">281px frame · 247px grid — still 2 columns</span>
+        <div class="pc-details-frame" style="width: 281px;">
+          <div class="pc-details">
+            <div class="body" style="padding-top: 12px;">
+          <div class="perf" role="group" aria-labelledby="perf-w281-title" id="perf-w281">
+            <div class="band perf-head">
+              <span class="perf-title" id="perf-w281-title">Performance</span>
+            </div>
+            <dl class="perf-tiles">
+              <div class="perf-tile" data-tone="up" data-level="medium"><dt>1W</dt><dd>9.39%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1M</dt><dd>22.14%</dd></div>
+              <div class="perf-tile" data-tone="down" data-level="high"><dt>3M</dt><dd>−18.07%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>6M</dt><dd>196.42%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>YTD</dt><dd>627.56%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1Y</dt><dd>1,746.78%</dd></div>
+            </dl>
+          </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell">
+        <span class="tone">282px frame · 248px grid — 3 columns hold the worst case</span>
+        <div class="pc-details-frame" style="width: 282px;">
+          <div class="pc-details">
+            <div class="body" style="padding-top: 12px;">
+          <div class="perf" role="group" aria-labelledby="perf-w282-title" id="perf-w282">
+            <div class="band perf-head">
+              <span class="perf-title" id="perf-w282-title">Performance</span>
+            </div>
+            <dl class="perf-tiles">
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1W</dt><dd>99,999.99%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1M</dt><dd>12,345.67%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>3M</dt><dd>1,746.78%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>6M</dt><dd>116.45%</dd></div>
+              <div class="perf-tile" data-tone="down" data-level="high"><dt>YTD</dt><dd>−99.99%</dd></div>
+              <div class="perf-tile" data-tone="down" data-level="high"><dt>1Y</dt><dd>−35.97%</dd></div>
+            </dl>
+          </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="state-cell">
+        <span class="tone">520px — the maximum; tiles stretch, still 3 per row</span>
+        <div class="pc-details-frame is-wide">
+          <div class="pc-details">
+            <div class="body" style="padding-top: 12px;">
+          <div class="perf" role="group" aria-labelledby="perf-w520-title" id="perf-w520">
+            <div class="band perf-head">
+              <span class="perf-title" id="perf-w520-title">Performance</span>
+            </div>
+            <dl class="perf-tiles">
+              <div class="perf-tile" data-tone="up" data-level="medium"><dt>1W</dt><dd>9.39%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1M</dt><dd>22.14%</dd></div>
+              <div class="perf-tile" data-tone="down" data-level="high"><dt>3M</dt><dd>−18.07%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>6M</dt><dd>196.42%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>YTD</dt><dd>627.56%</dd></div>
+              <div class="perf-tile" data-tone="up" data-level="high"><dt>1Y</dt><dd>1,746.78%</dd></div>
+            </dl>
+          </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <p class="spec-note"><strong>Two kinds, one block.</strong> Stocks and every symbol that is not
+      a fund get <code>Performance</code> with <code>1W 1M 3M 6M YTD 1Y</code>. ETFs and mutual funds
+      get <code>Returns</code> with <code>1M 3M YTD 1Y 3Y 5Y</code> and the <code>Price | Total</code>
+      switch. The heading is the panel's own section band: the DOM text is exactly
+      <code>Performance</code> or <code>Returns</code> and the band uppercases it. The block is the
+      body's last section. It is not rendered for a symbol whose details carry no performance
+      values. When they do, it always renders, even when five tiles are dashes: TradingView draws a
+      first-session listing that way, with only YTD filled.</p>
+
+    <p class="spec-note"><strong>Geometry is TradingView's.</strong> Three equal columns
+      (<code>minmax(0, 1fr)</code>, so a long value can never widen its column) with 8px column and
+      row gaps, 8px below the head. A tile is 40px tall, <code>--radius-xs</code>, 4px top padding,
+      content centred. The value is 13px/600 tabular on an 18px line; the label is 11px/400,
+      uppercase, micro-cap tracking, on a 16px line with 2px under it. The two line heights are set
+      in px, not from the leading tokens, so the value's box starts at tile top + 4 and the label's at
+      tile top + 22 in any font. The label is the <code>&lt;dt&gt;</code> and comes first in the DOM;
+      <code>column-reverse</code> draws the value on top.</p>
+
+    <p class="spec-note"><strong>Fill = tint colour at a level, from the raw value.</strong> v &ge; 10
+      high, v &ge; 5 medium, v &ge; 0 low; v &le; &minus;10 high, v &le; &minus;5 medium, otherwise low;
+      null is none. The test reads the raw number, so 9.996 prints <code>10.00%</code> on the medium
+      fill. The levels are 10 / 20 / 30% in light (TradingView's) and 8 / 16 / 24% in dark, where
+      negative ink on a 30% negative tint measures 4.04:1 and 24% brings it to 4.60:1. A null prints
+      <code>&minus;</code> (U+2212) in muted ink on muted ink at the low level, so an empty tile is the
+      same object, only quiet. <strong>An exact zero also prints <code>&minus;</code> but keeps the up-low
+      fill</strong>: TradingView tests the text for truthiness and the colour for v &ge; 0, and parity
+      keeps that. Screen readers hear <code>no data</code> for a null and <code>0.00%</code> for a zero,
+      never "minus".</p>
+
+    <p class="spec-note"><strong>Loading is not empty.</strong> The kind comes back with the data, so
+      while the details are pending the block cannot know its title, its labels or whether it has a
+      toggle. It draws a text skeleton where the title goes and six 40px block skeletons
+      (<code>--radius-xs</code>, the tile's own radius) where the tiles go, on the same grid, so
+      nothing moves when the values land. An all-null result differs from it on four channels: a real
+      title, six period labels, six dashes, and no sweep. The pill sits <em>inline</em> in the title so
+      the band keeps its line box. Only venues whose details route can return performance draw the
+      skeleton at all.</p>
+
+    <p class="spec-note"><strong>Price | Total.</strong> A <code>role="radiogroup"</code>
+      (<code>aria-label="Return basis"</code>) of two <code>role="radio"</code> buttons with a roving
+      tabindex: Tab lands on the checked one, arrow keys move the choice and the focus, Space and
+      Enter select. Rest is quiet ink with a transparent 1px underline; hover on the unchecked option
+      paints that underline at 45% of its ink, the sortable header's preview; checked is the
+      <code>tab-selected</code> pair — strong ink, accent line, no fill; keyboard focus is a 2px
+      <code>--focus-ring</code> outline, 2px out. It inherits the band's line box and hangs its
+      underline on a &minus;1px margin, so the head is the same height with or without it. Price is the
+      default, the choice resets to Price on every symbol change, and with no total values the switch
+      is not rendered — it is never drawn disabled.</p>
+
+    <p class="spec-note"><strong>Narrow rule: drop a column, never a size.</strong> In Rubik 13/600
+      tabular, <code>1,746.78%</code> is 68.25px and <code>99,999.99%</code> 76.72px. At the 204px
+      minimum the grid is 170&ndash;171px, a third of it is 51.7px, and even at 11px
+      <code>1,746.78%</code> is 57.75px — TradingView's 12px-under-240px rule cannot fit our font. So the
+      block is a size container and the grid goes to 2 columns below 248px (3 &times; 77.33 + 16), the
+      narrowest grid whose tile still holds the widest value under 100,000%. At 204px two columns give
+      81.5px tiles. Anything wider clips with an ellipsis instead of overprinting — a guard for data
+      errors, not a layout.</p>
+
+    <p class="spec-note"><strong>Light ink.</strong> The app reaches every ink here through
+      <code>--wb-perf-*</code> aliases that are the tokens drawn on this page in dark and TradingView's
+      measured values in light (<code>#089981</code> / <code>#f23645</code> values,
+      <code>#22ab94</code> / <code>#f7525f</code> tints, <code>#707070</code> none, <code>#2962ff</code>
+      toggle). A light comparison against this page therefore differs on ink and matches on geometry,
+      as the rest of the widget does.</p>
+  </section>
+
   <section class="spec-section">
     <h2>light-theme parity note</h2>
     <p class="spec-note">The app reads every ink on this page through the widget bar's own
@@ -535,6 +979,38 @@
   }
   for (const slot of document.querySelectorAll('[data-link]')) {
     slot.replaceWith(document.getElementById('dt-link').content.cloneNode(true));
+  }
+  // Price | Total on the live block: a radiogroup with a roving tabindex. Arrow keys move the
+  // choice and the focus together; the forced-state cells stay exactly as drawn.
+  const PERF_BASIS = {
+    price: [['up', 'high', '11.83%'], ['down', 'low', '−4.78%'], ['up', 'high', '85.60%'], ['up', 'high', '116.45%'], ['up', 'high', '270.27%'], ['up', 'high', '267.30%']],
+    total: [['up', 'medium', '8.95%'], ['down', 'low', '−3.03%'], ['up', 'high', '90.49%'], ['up', 'high', '114.10%'], ['up', 'high', '276.34%'], ['up', 'high', '275.34%']],
+  };
+  const perfLive = document.getElementById('perf-live');
+  const perfOptions = [...perfLive.querySelectorAll('.perf-option')];
+  function selectPerfBasis(option, moveFocus) {
+    for (const other of perfOptions) {
+      const checked = other === option;
+      other.setAttribute('aria-checked', String(checked));
+      other.tabIndex = checked ? 0 : -1;
+    }
+    const tiles = perfLive.querySelectorAll('.perf-tile');
+    PERF_BASIS[option.dataset.basis].forEach(([tone, level, text], index) => {
+      tiles[index].dataset.tone = tone;
+      tiles[index].dataset.level = level;
+      tiles[index].querySelector('dd').textContent = text;
+    });
+    if (moveFocus) option.focus();
+  }
+  for (const option of perfOptions) {
+    option.addEventListener('click', () => selectPerfBasis(option, false));
+    option.addEventListener('keydown', (event) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const next = perfOptions[(perfOptions.indexOf(option) + step + perfOptions.length) % perfOptions.length];
+      selectPerfBasis(next, true);
+    });
   }
 </script>
 </body>

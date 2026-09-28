@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import pg from 'pg';
+
+import {
+  selectSymbolClassification,
+  updateSymbolClassification,
+  upsertSymbolDirectory,
+  type NavTotalReturn,
+  type SymbolDirectoryRow,
+} from '../src/db.ts';
+import { SYMBOL_DIRECTORY_SOURCE_VERSION } from '../src/symbol-directory-worker.ts';
+
+const databaseUrl = process.env.SCANNER_SYMBOL_DIRECTORY_TEST_DATABASE_URL;
+const migrationDirectory = new URL('../../../infra/supabase/migrations/', import.meta.url);
+
+const readMigration = (name: string) => readFile(new URL(name, migrationDirectory), 'utf8');
+
+const SOXX_NAV: NavTotalReturn = {
+  '1M': 8.95,
+  '3M': -3.03,
+  YTD: 90.49,
+  '1Y': 114.1,
+  '3Y': 276.34,
+  '5Y': null,
+};
+
+const directoryRow = (
+  symbol: string,
+  instrumentType: string,
+  typespecs: string[],
+  navTotalReturn: NavTotalReturn | null,
+): SymbolDirectoryRow => ({
+  symbol,
+  name: `${symbol} listing`,
+  exchange: 'NASDAQ',
+  instrumentType,
+  typespecs,
+  currency: 'USD',
+  country: 'United States',
+  iconUrl: null,
+  marketCap: 1_000_000,
+  navTotalReturn,
+});
+
+/**
+ * The directory SQL the scanner unit tests only fake: the 11-array `unnest` upsert, the
+ * comma-joined typespecs split by `string_to_array`, the NAV text cast to jsonb, and the widened
+ * classification select. Migrations 022 and 027 build the table as production had it before 041;
+ * 041 is then applied the way a deploy applies it, over live v1 rows, and replayed, because a new
+ * migration changes the phase fingerprint and the whole pre-market-data phase runs again.
+ *
+ * Run against an empty, disposable database; everything, roles included, is rolled back.
+ */
+await test(
+  'symbol directory v2 columns round-trip through PostgreSQL',
+  { skip: !databaseUrl, timeout: 30_000 },
+  async (t) => {
+    const db = new pg.Client({ connectionString: databaseUrl });
+    await db.connect();
+    try {
+      await db.query('begin');
+      const existing = await db.query<{ total: number }>(
+        "select count(*)::int as total from information_schema.tables where table_schema = 'public'",
+      );
+      assert.equal(existing.rows[0].total, 0, 'Use an empty, dedicated disposable database');
+      for (const role of ['anon', 'authenticated', 'service_role']) {
+        const existingRole = await db.query('select 1 from pg_roles where rolname = $1', [role]);
+        if (existingRole.rowCount === 0) await db.query(`create role ${role}`);
+      }
+      await db.query(await readMigration('022_symbol_directory.sql'));
+      await db.query(await readMigration('027_symbol_directory_classification.sql'));
+      const fundDetailsMigration = await readMigration('041_symbol_directory_fund_details.sql');
+
+      await t.test('041 over a v1 row leaves both new columns NULL, and replays', async () => {
+        // The v1 writer's statement: no typespecs, no NAV.
+        await db.query(
+          `insert into public.symbol_directory
+             (symbol, name, exchange, instrument_type, currency, source_version)
+           values ('OLDETF', 'Old ETF', 'NYSE Arca', 'fund', 'USD', 'tradingview-directory-v1')`,
+        );
+        await updateSymbolClassification(db, [
+          { symbol: 'OLDETF', sector: 'Miscellaneous', industry: 'Investment Trusts/Mutual Funds' },
+        ]);
+        await db.query(fundDetailsMigration);
+        await db.query(fundDetailsMigration);
+
+        const [row] = await selectSymbolClassification(db, ['OLDETF']);
+        assert.equal(row.instrumentType, 'fund');
+        // NULL, not `[]`: the app must fall back to Yahoo rather than read the ETF as a non-ETF.
+        assert.equal(row.typespecs, null);
+        assert.equal(row.navTotalReturn, null);
+        assert.equal(row.sector, 'Miscellaneous');
+      });
+
+      await t.test('the v2 upsert stores typespecs and NAV with one spelling each', async () => {
+        const written = await upsertSymbolDirectory(
+          db,
+          [
+            directoryRow('SOXX', 'fund', ['etf'], SOXX_NAV),
+            directoryRow('ADRX', 'dr', [], null),
+            directoryRow('AAPL', 'stock', ['common'], null),
+            directoryRow('FUNDETF', 'stock', ['fund', 'etf'], null),
+            directoryRow('OLDETF', 'fund', ['etf'], SOXX_NAV),
+          ],
+          SYMBOL_DIRECTORY_SOURCE_VERSION,
+        );
+        assert.equal(written, 5);
+
+        const stored = await db.query<{
+          symbol: string;
+          typespecs: string[] | null;
+          typespecs_is_null: boolean;
+          nav_is_sql_null: boolean;
+          nav_type: string | null;
+          five_year_type: string | null;
+          source_version: string;
+        }>(
+          `select symbol,
+                  instrument_typespecs as typespecs,
+                  instrument_typespecs is null as typespecs_is_null,
+                  nav_total_return is null as nav_is_sql_null,
+                  jsonb_typeof(nav_total_return) as nav_type,
+                  jsonb_typeof(nav_total_return -> '5Y') as five_year_type,
+                  source_version
+             from public.symbol_directory
+            order by symbol`,
+        );
+        const bySymbol = new Map(stored.rows.map((row) => [row.symbol, row]));
+
+        // A row with no tokens is '{}', so NULL keeps meaning "no v2 pass wrote this row".
+        assert.deepEqual(bySymbol.get('ADRX')?.typespecs, []);
+        assert.equal(bySymbol.get('ADRX')?.typespecs_is_null, false);
+        assert.deepEqual(bySymbol.get('FUNDETF')?.typespecs, ['fund', 'etf']);
+        assert.deepEqual(bySymbol.get('SOXX')?.typespecs, ['etf']);
+        assert.deepEqual(bySymbol.get('OLDETF')?.typespecs, ['etf']);
+
+        // No NAV series is SQL NULL, never a jsonb `null` that `is null` would miss.
+        for (const symbol of ['ADRX', 'AAPL', 'FUNDETF']) {
+          assert.equal(bySymbol.get(symbol)?.nav_is_sql_null, true, symbol);
+          assert.equal(bySymbol.get(symbol)?.nav_type, null, symbol);
+        }
+        assert.equal(bySymbol.get('SOXX')?.nav_type, 'object');
+        // A blank period inside a series is a JSON null inside the object.
+        assert.equal(bySymbol.get('SOXX')?.five_year_type, 'null');
+        for (const row of stored.rows) {
+          assert.equal(row.source_version, SYMBOL_DIRECTORY_SOURCE_VERSION);
+        }
+      });
+
+      await t.test('the select returns every listed row, classified or not', async () => {
+        const rows = await selectSymbolClassification(db, [
+          'SOXX',
+          'ADRX',
+          'AAPL',
+          'FUNDETF',
+          'OLDETF',
+          'NOTLISTED',
+        ]);
+        const bySymbol = new Map(rows.map((row) => [row.symbol, row]));
+
+        assert.equal(rows.length, 5);
+        assert.equal(bySymbol.has('NOTLISTED'), false);
+        assert.deepEqual(bySymbol.get('SOXX'), {
+          symbol: 'SOXX',
+          instrumentType: 'fund',
+          typespecs: ['etf'],
+          sector: null,
+          industry: null,
+          classificationFetchedAt: null,
+          navTotalReturn: SOXX_NAV,
+        });
+        assert.deepEqual(bySymbol.get('ADRX')?.typespecs, []);
+        assert.equal(bySymbol.get('ADRX')?.navTotalReturn, null);
+        assert.deepEqual(bySymbol.get('FUNDETF')?.typespecs, ['fund', 'etf']);
+        // The upsert's explicit column list leaves the classification pass's columns alone.
+        assert.equal(bySymbol.get('OLDETF')?.sector, 'Miscellaneous');
+        assert.equal(typeof bySymbol.get('OLDETF')?.classificationFetchedAt, 'string');
+        assert.deepEqual(bySymbol.get('OLDETF')?.navTotalReturn, SOXX_NAV);
+      });
+
+      await t.test(
+        'a later pass overwrites NAV and typespecs instead of keeping them',
+        async () => {
+          await upsertSymbolDirectory(
+            db,
+            [directoryRow('SOXX', 'fund', [], null)],
+            SYMBOL_DIRECTORY_SOURCE_VERSION,
+          );
+          const [row] = await selectSymbolClassification(db, ['SOXX']);
+          assert.deepEqual(row.typespecs, []);
+          assert.equal(row.navTotalReturn, null);
+          const raw = await db.query<{ nav_is_sql_null: boolean }>(
+            `select nav_total_return is null as nav_is_sql_null
+             from public.symbol_directory where symbol = 'SOXX'`,
+          );
+          assert.equal(raw.rows[0].nav_is_sql_null, true);
+        },
+      );
+    } finally {
+      await db.query('rollback').catch(() => {});
+      await db.end();
+    }
+  },
+);
