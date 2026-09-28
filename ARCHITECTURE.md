@@ -2883,6 +2883,14 @@ reason to bypass the canonical lake.
   repair, and persistence. PostgreSQL atomically ranks `alpaca_sip` above
   `yahoo`, `legacy`, and `external`, permits settled same-source restatements,
   and prevents a transient Yahoo fallback from downgrading a settled SIP row.
+  One exception to same-source restatement (2026-09-28): a Yahoo row restating a
+  stored Yahoo row of a US stock's intraday interval keeps the larger volume. For NYSE
+  and NYSE Arca listings Yahoo re-serves the minute fifteen minutes back with its prices
+  intact and its volume zeroed, all session, and every Yahoo bucket containing that
+  minute dips with it; SIP still replaces the whole row once it settles. The
+  data-quality auditor applies the same rule when it compares, reading provenance
+  through `selectRangeSourcedCandles`, so a stored Yahoo row above Yahoo's zeroed
+  restatement is not an unresolved defect while a stored SIP row is still compared exactly.
 - **Provider spelling of dot-form keys (2026-09-28).** The lake stores a key as
   the caller spelled it. A US class share or unit therefore exists under the
   catalogue/Alpaca dot form (`BRK.B`, `AAC.U`; symbol directory, fundamentals,
@@ -3047,9 +3055,27 @@ otherwise the whole series fails closed as a possible real schedule regime. A on
   key, so historical pagination never pays for the extra request; no prints in the
   session means no bar; and the real daily row supersedes it on the next poll that
   finds it filled, as does the settled `alpaca_sip` row later.
+- **The running session's week or month is rebuilt from daily bars when Yahoo's
+  period response has no row for it (2026-09-28).** Yahoo publishes that row of a
+  `1wk`/`1mo` response as the same placeholder as the daily one. On a period's first
+  session the row is the whole period, so the series ended on the previous period:
+  VST, SPY and IWM served the 09-21 week (VST close 138.46) from the opening bell until
+  09:45:18 New York while the quote traded 136-137; NASDAQ names had their week from
+  the first poll. A healthy response always has a row for today's exchange day (the
+  anchor row itself on the first session, a quote-time row later), so
+  `recoverFormingPeriodCandles` (`upstream/stocks.ts`) runs only when that row is
+  missing, while the session is open, and once the quote clock shows a print in the
+  session (`regularMarketVolume` cannot say that: Yahoo carries the last session's volume
+  forward until the next print).
+  It fetches Yahoo `1d` for the period, which brings the daily recovery with it,
+  replaces the period's rows with those days, and lets `canonicalizePeriodCandles`
+  key the result at Yahoo's anchor (the first session open when the response has no
+  anchor, which Yahoo's earlier-keyed row later replaces). The daily and minute
+  requests share one 2.5-second deadline, and a failure costs only the forming bar.
 - **Weekly and monthly candles are Yahoo-only and calendar-canonicalized.**
-  Alpaca exposes no `1Week`/`1Month` timeframe, and neither interval is derived
-  from daily bars, so `1w`/`1M` come straight from Yahoo `1wk`/`1mo`. Yahoo does
+  Alpaca exposes no `1Week`/`1Month` timeframe, and apart from the rebuild above
+  neither interval is derived from daily bars, so `1w`/`1M` come straight from Yahoo
+  `1wk`/`1mo`. Yahoo does
   not return a single bar for the period currently forming: it returns the
   settled part keyed at the period open *plus* an extra row keyed by
   `regularMarketTime`, the live quote clock. Since the primary key is

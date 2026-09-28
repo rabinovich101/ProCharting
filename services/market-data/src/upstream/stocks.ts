@@ -1351,6 +1351,111 @@ const recoverFormingDailyCandle = async (
   }
 };
 
+/** The time of the last regular-session trade in Yahoo's quote metadata, in epoch milliseconds. */
+const readRegularMarketTime = (payload: unknown): number | undefined => {
+  const result = (payload as { chart?: { result?: unknown[] } })?.chart?.result?.[0];
+  const meta = (result as { meta?: { regularMarketTime?: unknown } })?.meta;
+  return toEpochMs(meta?.regularMarketTime);
+};
+
+interface PeriodCandleRecovery {
+  /** The period response's rows with the forming period rebuilt from daily bars. */
+  candles: Candle[] | null;
+  degraded: boolean;
+}
+
+/**
+ * Rebuilds a forming week or month from Yahoo's daily bars when the period response has
+ * no row for the running session.
+ *
+ * Yahoo publishes the running session's row of a `1wk`/`1mo` response the same way it does
+ * the daily one (see `recoverFormingDailyCandle`): a placeholder that `parseYahooCandles`
+ * drops. On the first session of a period that row is the whole period, so the series ends
+ * on the previous one. Observed 2026-09-28 (a Monday): VST, SPY and IWM served the 09-21
+ * week, close 138.46 for VST, from the opening bell until 09:45:18 New York while the quote
+ * traded 136-137; NASDAQ names had their week from the first poll. Later in a period the
+ * settled days survive and only today is missing, so the bar holds the previous close.
+ *
+ * A healthy response always carries a row for today's exchange day -- on the period's first
+ * session the anchor row itself (09-28T04:00Z), on later sessions a row at the quote time --
+ * so a missing one is the only trigger and a healthy series costs no extra request. The daily
+ * fetch brings its own forming-bar recovery; the days are regrouped by
+ * `canonicalizePeriodCandles`, which keys the period at Yahoo's anchor when the response
+ * carries one. Yahoo's own row replaces this one on the first poll that finds it filled.
+ *
+ * A quote clock from before the session opened means nothing has printed yet, so there is
+ * nothing to fold and the two extra requests are skipped. `regularMarketVolume` cannot say
+ * the same: Yahoo carries the last session's volume forward until the next print (SUMAU on
+ * 2026-09-28 at 12:00 New York: quote time Friday 20:00, volume 150).
+ */
+const recoverFormingPeriodCandles = async (
+  symbol: string,
+  interval: '1w' | '1M',
+  candles: readonly Candle[],
+  payload: unknown,
+  timeZone: string,
+  startTime: number,
+  endTime: number,
+  timeoutMs: number,
+  now: number,
+  signal?: AbortSignal,
+  validationOptions: ValidateCandleOptions = {},
+): Promise<PeriodCandleRecovery | null> => {
+  const session = readRegularSessionWindow(payload);
+  if (!session) return null;
+  if (now < session.start || now >= session.end) return null;
+  if (session.start < startTime || session.start > endTime) return null;
+  const sessionDay = exchangeDayStart(session.start, timeZone);
+  if (candles.some((candle) => exchangeDayStart(candle.time, timeZone) === sessionDay)) {
+    return null;
+  }
+  const quoteTime = readRegularMarketTime(payload);
+  if (quoteTime === undefined || quoteTime < session.start) return null;
+
+  const periodOf = (time: number): number =>
+    canonicalPeriodOpen(exchangeDayStart(time, timeZone), interval);
+  const formingPeriod = periodOf(session.start);
+  // One deadline for the daily request and the minute request inside it, so a slow
+  // opening-bell feed costs the forming bar and never the settled periods.
+  const deadline = AbortSignal.timeout(FORMING_CANDLE_RECOVERY_TIMEOUT_MS);
+  try {
+    const daily = await fetchYahooCandles(
+      symbol,
+      '1d',
+      session.start - INTERVAL_MS[interval],
+      now,
+      Math.min(timeoutMs, FORMING_CANDLE_RECOVERY_TIMEOUT_MS),
+      signal ? AbortSignal.any([signal, deadline]) : deadline,
+      validationOptions,
+    );
+    const formingDays = daily.candles
+      .filter((candle) => periodOf(candle.time) === formingPeriod)
+      .map(({ time, open, high, low, close, volume }) => ({
+        time,
+        open,
+        high,
+        low,
+        close,
+        volume,
+      }));
+    if (!formingDays.some((candle) => exchangeDayStart(candle.time, timeZone) === sessionDay)) {
+      return { candles: null, degraded: daily.degraded };
+    }
+    return {
+      candles: [
+        ...candles.filter((candle) => periodOf(candle.time) !== formingPeriod),
+        ...formingDays,
+      ],
+      degraded: daily.degraded,
+    };
+  } catch {
+    // Same contract as the daily recovery: our own deadline or a failed request only costs
+    // the forming bar, while a caller that aborted still gets its abort.
+    signal?.throwIfAborted();
+    return { candles: null, degraded: true };
+  }
+};
+
 const fetchYahooCandles = async (
   symbol: string,
   interval: Interval,
@@ -1424,6 +1529,23 @@ const fetchYahooCandles = async (
     }
   )?.chart?.result?.[0];
   const timestamps = firstResult?.timestamp;
+  const exchangeTimeZone = resolveExchangeTimeZone(firstResult?.meta?.exchangeTimezoneName);
+  const periodRecovery =
+    interval === '1w' || interval === '1M'
+      ? await recoverFormingPeriodCandles(
+          symbol,
+          interval,
+          candles,
+          payload,
+          exchangeTimeZone,
+          startTime,
+          endTime,
+          timeoutMs,
+          now,
+          signal,
+          validationOptions,
+        )
+      : null;
   // 1w/1M cannot use the fixed-width aggregator (a week is not floor(t/7d) and
   // a month is not a fixed width), and passing them through untouched is what
   // let Yahoo's live `regularMarketTime` row become a new primary key on every
@@ -1432,14 +1554,14 @@ const fetchYahooCandles = async (
     ? aggregateCandles(candles, aggregationIntervalMs)
     : interval === '1w' || interval === '1M'
       ? canonicalizePeriodCandles(
-          candles,
+          periodRecovery?.candles ?? candles,
           interval,
           Array.isArray(timestamps)
             ? timestamps
                 .filter((time): time is number => typeof time === 'number')
                 .map((time) => time * 1000)
             : [],
-          resolveExchangeTimeZone(firstResult?.meta?.exchangeTimezoneName),
+          exchangeTimeZone,
         )
       : candles;
   // Yahoo can return a null or impossible running-session row. Recover from its
@@ -1475,7 +1597,7 @@ const fetchYahooCandles = async (
     providers: ['yahoo'],
     coverageStart: start,
     coverageEnd: endTime,
-    degraded: dailyRecovery?.degraded ?? false,
+    degraded: dailyRecovery?.degraded ?? periodRecovery?.degraded ?? false,
   };
 };
 

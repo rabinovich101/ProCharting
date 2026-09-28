@@ -3842,3 +3842,420 @@ test('an unknown dot key asks both spellings every time and still reads as exhau
     },
   );
 });
+
+// Shapes recorded from Yahoo on 2026-09-28, the Monday the NYSE week went missing at the
+// opening bell. A healthy `1wk` response on a period's first session carries today's bar at
+// the week anchor; a later session carries it at the quote time. VST served the previous week
+// until 09:45:18 New York because that row was an empty placeholder.
+interface PeriodBar {
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+const MONDAY_SESSION = { start: utc('2026-09-28T13:30:00Z'), end: utc('2026-09-28T20:00:00Z') };
+const TUESDAY_SESSION = { start: utc('2026-09-29T13:30:00Z'), end: utc('2026-09-29T20:00:00Z') };
+const WEEK_OF_14TH: PeriodBar = {
+  open: 144,
+  high: 146.11,
+  low: 139.62,
+  close: 140.67,
+  volume: 23_879_600,
+};
+const WEEK_OF_21ST: PeriodBar = {
+  open: 142,
+  high: 142.64,
+  low: 135.98,
+  close: 138.46,
+  volume: 22_234_200,
+};
+const FRIDAY_25TH: PeriodBar = {
+  open: 138.96,
+  high: 140.1,
+  low: 136.025,
+  close: 138.46,
+  volume: 4_899_200,
+};
+const MONDAY_28TH: PeriodBar = {
+  open: 138.08,
+  high: 138.33,
+  low: 135.77,
+  close: 136.95,
+  volume: 5_100_000,
+};
+
+// The quote clock defaults to a trade three minutes into the session.
+const periodChart = (
+  session: { start: number; end: number },
+  rows: readonly (readonly [time: number, bar: PeriodBar | null])[],
+  { regularMarketTime = session.start + 180_000, regularMarketVolume = 1_587_193 } = {},
+) => ({
+  chart: {
+    result: [
+      {
+        meta: {
+          exchangeTimezoneName: 'America/New_York',
+          regularMarketTime: regularMarketTime / 1_000,
+          regularMarketVolume,
+          currentTradingPeriod: {
+            regular: {
+              start: session.start / 1_000,
+              end: session.end / 1_000,
+              gmtoffset: -14_400,
+              timezone: 'EDT',
+            },
+          },
+        },
+        timestamp: rows.map(([time]) => time / 1_000),
+        indicators: {
+          quote: [
+            {
+              open: rows.map(([, bar]) => bar?.open ?? null),
+              high: rows.map(([, bar]) => bar?.high ?? null),
+              low: rows.map(([, bar]) => bar?.low ?? null),
+              close: rows.map(([, bar]) => bar?.close ?? null),
+              volume: rows.map(([, bar]) => bar?.volume ?? null),
+            },
+          ],
+        },
+      },
+    ],
+    error: null,
+  },
+});
+
+// VST's first three regular-session minutes on 2026-09-28, as Yahoo serves them now.
+const MONDAY_MINUTES: readonly (readonly [number, PeriodBar])[] = [
+  [
+    MONDAY_SESSION.start,
+    { open: 138.08, high: 138.33, low: 137.61, close: 137.67, volume: 228_693 },
+  ],
+  [
+    MONDAY_SESSION.start + 60_000,
+    { open: 137.51, high: 137.655, low: 137.27, close: 137.27, volume: 9_410 },
+  ],
+  [
+    MONDAY_SESSION.start + 120_000,
+    { open: 137.26, high: 137.31, low: 136.99, close: 137.09, volume: 32_454 },
+  ],
+];
+const MONDAY_FOLD = { open: 138.08, high: 138.33, low: 136.99, close: 137.09, volume: 270_557 };
+
+const withPeriodYahoo = async (
+  responses: Record<string, () => Response>,
+  run: (requested: string[]) => Promise<void>,
+  now: number,
+) => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const requested: string[] = [];
+  Date.now = () => now;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    init?.signal?.throwIfAborted();
+    const interval = new URL(String(input)).searchParams.get('interval') ?? '';
+    requested.push(interval);
+    const respond = responses[interval];
+    assert.ok(respond, `unexpected Yahoo interval ${interval}`);
+    return respond();
+  }) as typeof fetch;
+  try {
+    await run(requested);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+};
+
+const json = (body: unknown) => () => new Response(JSON.stringify(body), { status: 200 });
+const weeks = (now: number) =>
+  fetchStockCandlesWithProvider('VST', '1w', now - 28 * DAY, now, 10, 1_000);
+const sourced = (time: number, bar: PeriodBar) => ({ time, ...bar, sourceProvider: 'yahoo' });
+
+test("a healthy first-session week is Yahoo's anchor row and costs no extra request", async () => {
+  const now = MONDAY_SESSION.start + 189_000;
+  await withPeriodYahoo(
+    {
+      '1wk': json(
+        periodChart(MONDAY_SESSION, [
+          [utc('2026-09-21T04:00:00Z'), WEEK_OF_21ST],
+          [utc('2026-09-28T04:00:00Z'), MONDAY_28TH],
+        ]),
+      ),
+    },
+    async (requested) => {
+      const result = await weeks(now);
+      assert.deepEqual(requested, ['1wk']);
+      assert.deepEqual(result.candles.at(-1), sourced(utc('2026-09-28T04:00:00Z'), MONDAY_28TH));
+    },
+    now,
+  );
+});
+
+test("an empty first-session week anchor is rebuilt from Yahoo's daily and minute bars", async () => {
+  const now = MONDAY_SESSION.start + 189_000;
+  await withPeriodYahoo(
+    {
+      '1wk': json(
+        periodChart(MONDAY_SESSION, [
+          [utc('2026-09-14T04:00:00Z'), WEEK_OF_14TH],
+          [utc('2026-09-21T04:00:00Z'), WEEK_OF_21ST],
+          [utc('2026-09-28T04:00:00Z'), null],
+        ]),
+      ),
+      '1d': json(
+        periodChart(MONDAY_SESSION, [
+          [utc('2026-09-25T13:30:00Z'), FRIDAY_25TH],
+          [MONDAY_SESSION.start, null],
+        ]),
+      ),
+      '1m': json(periodChart(MONDAY_SESSION, MONDAY_MINUTES)),
+    },
+    async (requested) => {
+      const result = await weeks(now);
+      assert.deepEqual(requested, ['1wk', '1d', '1m']);
+      assert.equal(result.degraded, false);
+      assert.deepEqual(result.candles, [
+        sourced(utc('2026-09-14T04:00:00Z'), WEEK_OF_14TH),
+        sourced(utc('2026-09-21T04:00:00Z'), WEEK_OF_21ST),
+        sourced(utc('2026-09-28T04:00:00Z'), MONDAY_FOLD),
+      ]);
+    },
+    now,
+  );
+});
+
+test('a rebuilt week without a provider anchor keys at the first session open', async () => {
+  // The upsert accepts Yahoo's later anchor-keyed row: it is keyed earlier, which the
+  // forming-period key rule allows (db.ts), and it deletes this row in the same period.
+  const now = MONDAY_SESSION.start + 189_000;
+  await withPeriodYahoo(
+    {
+      '1wk': json(periodChart(MONDAY_SESSION, [[utc('2026-09-21T04:00:00Z'), WEEK_OF_21ST]])),
+      '1d': json(
+        periodChart(MONDAY_SESSION, [
+          [utc('2026-09-25T13:30:00Z'), FRIDAY_25TH],
+          [MONDAY_SESSION.start, null],
+        ]),
+      ),
+      '1m': json(periodChart(MONDAY_SESSION, MONDAY_MINUTES)),
+    },
+    async () => {
+      const result = await weeks(now);
+      assert.deepEqual(result.candles.at(-1), sourced(MONDAY_SESSION.start, MONDAY_FOLD));
+    },
+    now,
+  );
+});
+
+test("a later session's missing live row folds the settled days and today at the week anchor", async () => {
+  const now = TUESDAY_SESSION.start + 600_000;
+  const tuesday: PeriodBar = {
+    open: 137.2,
+    high: 137.9,
+    low: 136.8,
+    close: 137.5,
+    volume: 400_000,
+  };
+  await withPeriodYahoo(
+    {
+      '1wk': json(
+        periodChart(TUESDAY_SESSION, [
+          [utc('2026-09-21T04:00:00Z'), WEEK_OF_21ST],
+          [utc('2026-09-28T04:00:00Z'), MONDAY_28TH],
+          [now - 10_000, null],
+        ]),
+      ),
+      '1d': json(
+        periodChart(TUESDAY_SESSION, [
+          [utc('2026-09-25T13:30:00Z'), FRIDAY_25TH],
+          [MONDAY_SESSION.start, MONDAY_28TH],
+          [TUESDAY_SESSION.start, tuesday],
+        ]),
+      ),
+    },
+    async (requested) => {
+      const result = await fetchStockCandlesWithProvider(
+        'VST',
+        '1w',
+        now - 28 * DAY,
+        now,
+        10,
+        1_000,
+      );
+      assert.deepEqual(requested, ['1wk', '1d']);
+      assert.deepEqual(
+        result.candles.at(-1),
+        sourced(utc('2026-09-28T04:00:00Z'), {
+          open: 138.08,
+          high: 138.33,
+          low: 135.77,
+          close: 137.5,
+          volume: 5_500_000,
+        }),
+      );
+    },
+    now,
+  );
+});
+
+test("a month missing its live row folds only that month's daily bars at the month anchor", async () => {
+  const now = MONDAY_SESSION.start + 189_000;
+  const monthToDate: PeriodBar = {
+    open: 136.5,
+    high: 154.9,
+    low: 134.9,
+    close: 138.46,
+    volume: 82_717_700,
+  };
+  const firstOfMonth: PeriodBar = {
+    open: 136.5,
+    high: 154.9,
+    low: 134.9,
+    close: 150,
+    volume: 70_000_000,
+  };
+  await withPeriodYahoo(
+    {
+      '1mo': json(
+        periodChart(MONDAY_SESSION, [
+          [utc('2026-08-01T04:00:00Z'), { ...monthToDate, volume: 95_774_600 }],
+          [utc('2026-09-01T04:00:00Z'), monthToDate],
+          [now - 9_000, null],
+        ]),
+      ),
+      '1d': json(
+        periodChart(MONDAY_SESSION, [
+          [utc('2026-08-31T13:30:00Z'), { ...FRIDAY_25TH, volume: 1 }],
+          [utc('2026-09-01T13:30:00Z'), firstOfMonth],
+          [utc('2026-09-25T13:30:00Z'), FRIDAY_25TH],
+          [MONDAY_SESSION.start, null],
+        ]),
+      ),
+      '1m': json(periodChart(MONDAY_SESSION, MONDAY_MINUTES)),
+    },
+    async (requested) => {
+      const result = await fetchStockCandlesWithProvider(
+        'VST',
+        '1M',
+        now - 62 * DAY,
+        now,
+        10,
+        1_000,
+      );
+      assert.deepEqual(requested, ['1mo', '1d', '1m']);
+      assert.deepEqual(
+        result.candles.at(-1),
+        sourced(utc('2026-09-01T04:00:00Z'), {
+          open: 136.5,
+          high: 154.9,
+          low: 134.9,
+          close: MONDAY_FOLD.close,
+          volume: 70_000_000 + FRIDAY_25TH.volume + MONDAY_FOLD.volume,
+        }),
+      );
+    },
+    now,
+  );
+});
+
+for (const { name, now, quote } of [
+  { name: 'after the closing bell', now: MONDAY_SESSION.end + 1_000, quote: {} },
+  {
+    // SUMAU at 12:00 New York on 2026-09-28: Yahoo keeps Friday's quote clock and carries
+    // its volume forward until the next print.
+    name: 'with no prints today',
+    now: MONDAY_SESSION.start + 9_000_000,
+    quote: { regularMarketTime: utc('2026-09-25T20:00:00Z'), regularMarketVolume: 150 },
+  },
+]) {
+  test(`an empty week anchor ${name} costs no extra request`, async () => {
+    await withPeriodYahoo(
+      {
+        '1wk': json(
+          periodChart(
+            MONDAY_SESSION,
+            [
+              [utc('2026-09-21T04:00:00Z'), WEEK_OF_21ST],
+              [utc('2026-09-28T04:00:00Z'), null],
+            ],
+            quote,
+          ),
+        ),
+      },
+      async (requested) => {
+        const result = await weeks(now);
+        assert.deepEqual(requested, ['1wk']);
+        assert.equal(result.degraded, false);
+        assert.deepEqual(result.candles.at(-1), sourced(utc('2026-09-21T04:00:00Z'), WEEK_OF_21ST));
+      },
+      now,
+    );
+  });
+}
+
+test("a rate-limited daily feed costs the settled weeks nothing and cannot spend the caller's budget", async () => {
+  const now = MONDAY_SESSION.start + 189_000;
+  await withPeriodYahoo(
+    {
+      '1wk': json(
+        periodChart(MONDAY_SESSION, [
+          [utc('2026-09-21T04:00:00Z'), WEEK_OF_21ST],
+          [utc('2026-09-28T04:00:00Z'), null],
+        ]),
+      ),
+      '1d': () =>
+        new Response('{"error":"rate limited"}', { status: 429, headers: { 'retry-after': '30' } }),
+    },
+    async () => {
+      const startedAt = performance.now();
+      const result = await fetchStockCandlesWithProvider(
+        'VST',
+        '1w',
+        now - 28 * DAY,
+        now,
+        10,
+        8_000,
+      );
+      const elapsed = performance.now() - startedAt;
+      assert.equal(result.degraded, true);
+      assert.deepEqual(result.candles, [sourced(utc('2026-09-21T04:00:00Z'), WEEK_OF_21ST)]);
+      assert.ok(elapsed < 6_000, `rebuild took ${Math.round(elapsed)}ms, expected under 6000ms`);
+    },
+    now,
+  );
+});
+
+test('an aborted daily request still aborts the weekly caller', async () => {
+  const now = MONDAY_SESSION.start + 189_000;
+  const controller = new AbortController();
+  await withPeriodYahoo(
+    {
+      '1wk': json(
+        periodChart(MONDAY_SESSION, [
+          [utc('2026-09-21T04:00:00Z'), WEEK_OF_21ST],
+          [utc('2026-09-28T04:00:00Z'), null],
+        ]),
+      ),
+      '1d': () => {
+        controller.abort();
+        throw new DOMException('Aborted', 'AbortError');
+      },
+    },
+    async () => {
+      await assert.rejects(
+        fetchStockCandlesWithProvider(
+          'VST',
+          '1w',
+          now - 28 * DAY,
+          now,
+          10,
+          1_000,
+          controller.signal,
+        ),
+      );
+    },
+    now,
+  );
+});

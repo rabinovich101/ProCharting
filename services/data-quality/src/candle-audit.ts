@@ -1,6 +1,7 @@
 import {
   logFetchWindow,
   selectRangeCandles,
+  selectRangeSourcedCandles,
   updateIngestionState,
   upsertCandlesDetailed,
   upsertCandlesInTransactionDetailed,
@@ -124,7 +125,7 @@ export const persistAuditedCandles = async (
       await client.query('rollback');
       return { status: 'concurrent-change' };
     }
-    const initial = await selectRangeCandles(
+    const initial = await selectRangeSourcedCandles(
       client,
       job.venue,
       job.symbol,
@@ -140,7 +141,7 @@ export const persistAuditedCandles = async (
       job.interval,
       candles,
     );
-    const final = await selectRangeCandles(
+    const final = await selectRangeSourcedCandles(
       client,
       job.venue,
       job.symbol,
@@ -240,10 +241,15 @@ const hasSameCandleValues = (left: Candle, right: Candle): boolean =>
  * would report a landed repair as unresolved on every attempt until the period
  * rolls over. The test is one-sided: a stored bar narrower than the provider's is
  * still a defect.
+ *
+ * A Yahoo row restating a stored Yahoo row of a US stock's intraday interval keeps
+ * the larger volume the same way, because Yahoo re-serves the NYSE/Arca minute fifteen
+ * minutes back with volume 0 all session. Its prices must still match exactly, and a
+ * stored SIP row is compared exactly: the upsert's rank keeps it whole.
  */
-const holdsMergedFormingCandle =
+const holdsMergedCandle =
   (interval: Interval, now: number, venue: Venue) =>
-  (provider: SourcedCandle, stored: Candle): boolean =>
+  (provider: SourcedCandle, stored: Candle & { sourceProvider?: string }): boolean =>
     hasSameCandleValues(provider, stored) ||
     ((interval === '1w' || interval === '1M') &&
       provider.sourceProvider === 'yahoo' &&
@@ -252,6 +258,17 @@ const holdsMergedFormingCandle =
       stored.close === provider.close &&
       stored.high >= provider.high &&
       stored.low <= provider.low &&
+      stored.volume >= provider.volume) ||
+    (venue === 'stocks' &&
+      interval !== '1d' &&
+      interval !== '1w' &&
+      interval !== '1M' &&
+      provider.sourceProvider === 'yahoo' &&
+      stored.sourceProvider === 'yahoo' &&
+      stored.open === provider.open &&
+      stored.high === provider.high &&
+      stored.low === provider.low &&
+      stored.close === provider.close &&
       stored.volume >= provider.volume);
 
 const compareCandles = <T extends Candle>(
@@ -276,7 +293,7 @@ const compareCandles = <T extends Candle>(
 
 export const defaultCandleAuditIo: CandleAuditIo = {
   fetch: fetchStockCandlesForPersistence,
-  read: selectRangeCandles,
+  read: selectRangeSourcedCandles,
   upsert: upsertCandlesDetailed,
   captureRevision: captureCandleAuditRevision,
   persistAndRead: persistAuditedCandles,
@@ -466,7 +483,7 @@ export const auditCandleSeries = async (
   }
   // Both reads use the merge's rule, so a stored forming bar that already holds the
   // provider's extremes is neither a defect nor an unresolved repair.
-  const isSameCandle = holdsMergedFormingCandle(job.interval, options.now, job.venue);
+  const isSameCandle = holdsMergedCandle(job.interval, options.now, job.venue);
   const before = compareCandles(candles, initial, isSameCandle);
   const settledThrough =
     job.venue === 'stocks' || job.venue === 'indices'
