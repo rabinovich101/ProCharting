@@ -12,9 +12,11 @@ import {
   normalizeAutomaticTrendLineOptions,
   scannerProScriptReadyColumn,
   scannerVolumeZoneOptionsSuffix,
+  scannerVwapSnapshotValues,
   type Candle,
   type VolumeZoneOptions,
 } from '../../../packages/scanner-core/src/index.ts';
+import { computeSeriesMetrics } from '../src/metrics.ts';
 import { calculateSnapshotMetrics, type SnapshotCalculation } from '../src/snapshot-calculation.ts';
 import { SnapshotCalculationPool } from '../src/snapshot-calculation-pool.ts';
 import { AAPL_DAILY_BARS } from './fixtures/aapl-daily.ts';
@@ -222,6 +224,43 @@ test('a weekly row with a complete VWAP history is identical through the pool', 
   assert.equal(typeof complete?.previousValues['VWAP@10Y'], 'number');
   assert.equal(typeof complete?.values['VWAP@E'], 'number');
   assert.equal(partial?.values['VWAP@100Y'], undefined, 'the flag must cross the thread');
+});
+
+test('a round-the-clock 4h stock row is dated in New York time, inline and through the pool', async () => {
+  // Bars every four hours from 00:00 UTC: the 00:00 bar is the previous evening in New York, so the
+  // day a bar falls on, and with it the performance windows and the anchored VWAP periods, depend
+  // on the venue time zone reaching both calls.
+  const candles = Array.from({ length: 1_200 }, (_, index) => {
+    const close = 100 + index * 0.05 + Math.sin(index / 5) * 3;
+    return {
+      time: Date.UTC(2026, 2, 1) + index * 4 * HOUR,
+      open: close - 0.5,
+      high: close + 1,
+      low: close - 1,
+      close,
+      volume: 1_000 + index,
+    };
+  });
+  const [metrics] = await calculateBothWays([
+    request({ candles, interval: '4h', isCompleteVwapHistory: false }),
+  ]);
+  const tail = candles.slice(-1_000);
+  const newYork = computeSeriesMetrics(tail, undefined, 'America/New_York');
+  const utc = computeSeriesMetrics(tail);
+  const newYorkVwap = scannerVwapSnapshotValues(candles, {
+    timeZone: 'America/New_York',
+    isCompleteHistory: false,
+  });
+  const utcVwap = scannerVwapSnapshotValues(candles, { timeZone: 'Etc/UTC', isCompleteHistory: false });
+  for (const key of ['Perf.W', 'Perf.1M', 'Perf.3M']) {
+    // Without this the fixture would not tell the two zones apart.
+    assert.notEqual(newYork?.values[key], utc?.values[key], key);
+    assert.equal(metrics?.values[key], newYork?.values[key], key);
+  }
+  for (const key of ['VWAP@W', 'VWAP@M', 'VWAP@Q']) {
+    assert.notEqual(newYorkVwap.values[key], utcVwap.values[key], key);
+    assert.equal(metrics?.values[key], newYorkVwap.values[key], key);
+  }
 });
 
 test('one-bar and empty series match the inline result through the pool', async () => {
@@ -432,6 +471,30 @@ test('a pool loaded from node --input-type=module -e still starts its threads', 
   const { stdout } = await promisify(execFile)(
     process.execPath,
     ['--experimental-strip-types', '--no-warnings', '--input-type=module', '-e', script],
+    { cwd: fileURLToPath(new URL('..', import.meta.url)) },
+  );
+  assert.equal(stdout.trim(), String(dailySeries(1)[0].close));
+});
+
+test('a pool in a process started with a V8 heap flag still starts its threads', { timeout: 30_000 }, async () => {
+  // Node rejects V8 and per-process flags in an explicit worker `execArgv` but accepts them when a
+  // worker inherits them, so the pool must not pass the parent's flags back unless it dropped one.
+  // No `--input-type` here: the promise chain runs as a CommonJS `-e` script.
+  const poolModule = new URL('../src/snapshot-calculation-pool.ts', import.meta.url).href;
+  const script = `
+    import(${JSON.stringify(poolModule)}).then(async ({ SnapshotCalculationPool }) => {
+      const pool = new SnapshotCalculationPool(1, 1);
+      try {
+        const metrics = await pool.calculate(${JSON.stringify(request({ candles: dailySeries(1) }))});
+        console.log(metrics.close);
+      } finally {
+        await pool.close();
+      }
+    });
+  `;
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    ['--experimental-strip-types', '--no-warnings', '--max-old-space-size=512', '-e', script],
     { cwd: fileURLToPath(new URL('..', import.meta.url)) },
   );
   assert.equal(stdout.trim(), String(dailySeries(1)[0].close));

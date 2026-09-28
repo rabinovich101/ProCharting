@@ -13636,9 +13636,11 @@ Source: `.git/cleanup-backup-2026-09-28/codex-scanner-recovery.*`. The live prob
       with candlestick patterns, 1h session candlesticks, 1d levels/SRVZOK/zones, VWAP values and
       previous values, trend lines, ProScript). `VENUE_TIME_ZONES` and `NATIVE_BAR_PERIODS` moved
       here. The US-session flag and the complete-VWAP-history flag are resolved on the main thread.
-- [x] `snapshot-calculation-pool.ts` / `-worker.ts` from the Codex snapshot. Added: threads drop
-      `--input-type` from inherited flags (Node refuses a file worker under it, which broke every
-      job when the pool was loaded from `node --input-type=module -e`).
+- [x] `snapshot-calculation-pool.ts` / `-worker.ts` from the Codex snapshot. Added: when the
+      parent carries `--input-type`, threads get the other flags as an explicit `execArgv` (Node
+      refuses a file worker under it, which broke every job when the pool was loaded from
+      `node --input-type=module -e`). Otherwise no `execArgv` is passed and threads inherit, because
+      Node rejects V8 flags such as `--max-old-space-size` in an explicit list.
 - [x] `drainSnapshotQueue(db, options, calculate?, signal?)`: injectable calculator, abort checks
       before each read, aborted units released with `released: snapshot worker stopped`.
 - [x] `SnapshotWorker`: pool per leadership term, `stop()` aborts, closes the pool, then waits.
@@ -13648,9 +13650,26 @@ Source: `.git/cleanup-backup-2026-09-28/codex-scanner-recovery.*`. The live prob
       passthrough, pinned to 1 in the Kubernetes worker config (1-CPU pod limit).
 - [x] Dockerfile build stage: one calculation through the compiled pool next to the scanner-core
       import check, with a 30 s guard.
-- [x] Tests: `snapshot-calculation-pool.test.mts` (11), cancellation and pool-versus-inline drain
-      tests in `snapshot-worker.test.mts`, back-off and threaded end-to-end tests in
+- [x] Tests: `snapshot-calculation-pool.test.mts` (13), cancellation and pool-versus-inline drain
+      tests in `snapshot-worker.test.mts`, back-off, stop and threaded end-to-end tests in
       `worker-lifecycle.test.mts`, `snapshot-keys.test.mts` rebuilt on `calculateSnapshotMetrics`.
+- [x] Review fixes:
+  - [x] Pool: `execArgv` only when `--input-type` was dropped (above). Test: the pool in a child
+        started with `--max-old-space-size=512`; it fails with `ERR_WORKER_INVALID_EXEC_ARGV` when
+        the old always-explicit list is put back.
+  - [x] Test that a round-the-clock 4h stock row takes New York dates in both `timeZone` calls
+        (`Perf.W/1M/3M`, `VWAP@W/M/Q` differ from UTC for this fixture). Dropping either argument
+        fails it.
+  - [x] `SnapshotWorker.stop()` test: 150 claims at concurrency 1, stop during the first candle
+        read. Asserts one candle read, every claim released with `released: snapshot worker
+        stopped`, no warning line, a prompt stop. Removing the abort line or the `running` check
+        fails it.
+  - [x] The threaded end-to-end test records its threads and asserts `stop()` terminated each one,
+        and has a 30 s timeout. Without `calculationPool.close()` it now fails instead of leaving
+        the file's process hanging.
+  - [x] Docs: heartbeat is every 5 s with a 3 s timeout (was "3 s heartbeat"); scanner README
+        gets the `SCANNER_SNAPSHOT_CPU_WORKERS` row and loses the "few milliseconds" sentence;
+        the live near-support re-run added to the post-deploy list and the feature map.
 - [x] ARCHITECTURE.md (drain cost paragraph, zone sweep cost, new _Snapshot calculation pool_
       section), verify-procharting `features/scanner.md` "CPU-heavy snapshot calculations".
 - [ ] After deploy (the migration-021 re-seed re-queues the universe on every deploy):
@@ -13662,12 +13681,17 @@ Source: `.git/cleanup-backup-2026-09-28/codex-scanner-recovery.*`. The live prob
   - [ ] `gate_scanner_scan` stays under its 12 s budget during the re-seed.
   - [ ] Host CPU with one calculation thread; raise `SCANNER_SNAPSHOT_CPU_WORKERS` only after
         checking `nproc` (ARCHITECTURE.md says 3 vCPUs, the Codex note says 4).
+  - [ ] Re-run the recorded daily and weekly near-support scan through `/scanner` and record
+        response time, row count, coverage warnings and pending calculations. Baseline: a 502
+        after 21.4 s on release 8370fa8, after the WAL move and before this pool. Do not land
+        `scanner-live-quality.spec.ts` for it.
 
 ## Review
 
 **Change.** The per-symbol step of the snapshot drain is a pure function that runs on one worker
-thread by default, so HTTP scans, `/health` and the 3 s leadership heartbeat are no longer queued
-behind a 50-symbol batch. Reads, writes and queue bookkeeping stay on the main thread.
+thread by default, so HTTP scans, `/health` and the leadership heartbeat (every 5 s, 3 s timeout)
+are no longer queued behind a 50-symbol batch. Reads, writes and queue bookkeeping stay on the
+main thread.
 `SCANNER_ALGO_VERSION` is unchanged because the rows are byte-identical.
 
 **Parity.**
@@ -13688,14 +13712,19 @@ behind a 50-symbol batch. Reads, writes and queue bookkeeping stay on the main t
 **Tests.**
 - `node --experimental-strip-types --test tests/snapshot-calculation-pool.test.mts
   tests/snapshot-worker.test.mts tests/snapshot-keys.test.mts tests/worker-lifecycle.test.mts`:
-  54/54 (39/39 for the three existing files before the change).
-- `npm test`: 412 tests, 403 pass, 9 skipped (PostgreSQL suites without their URLs), 0 fail.
+  57/57 after the review fixes (54/54 before them; 39/39 for the three existing files before the
+  change).
+- `npm test`: 415 tests, 406 pass, 9 skipped (PostgreSQL suites without their URLs), 0 fail.
 - `npm run build` clean; the compiled pool round trip under `node --input-type=module -e` matched
-  the direct result.
+  the direct result, and so did the compiled pool loaded from a file under
+  `node --max-old-space-size=700`.
+- Still failing, by design: `--input-type` together with a V8 flag (the filtered explicit list
+  still carries the V8 flag). No deploy path starts the scanner that way.
 - `docker build -f services/scanner/Dockerfile .`: passed, build log
-  `snapshot calculation worker ok: close 11.5, 48 values`. The same check passed inside the runtime
-  image. With the worker `.js` removed from `dist`, the check fails at once with
-  `Cannot find module`. Image removed afterwards.
+  `snapshot calculation worker ok: close 11.5, 48 values`, before and after the review fixes. The
+  first round also ran the check inside the runtime image; the second ran one calculation there
+  under `node --max-old-space-size=700` (close 11.5). With the worker `.js` removed from `dist`,
+  the check fails at once with `Cannot find module`. Images removed afterwards.
 - The Codex 15,100-bar responsiveness test asserted `finished === false` on a clock. It is split
   into a 15,100-bar parity test (HTTP latency during the pooled run is reported, not asserted:
   about 120 probes, max 4.4 ms, while the inline calculation took about 1.2 s) and an

@@ -308,10 +308,13 @@ must stay identical, and the proof is service-side.
   tests/snapshot-calculation-pool.test.mts tests/snapshot-worker.test.mts
   tests/snapshot-keys.test.mts tests/worker-lifecycle.test.mts`. These cover
   pool-versus-inline equality (daily with zones, trend lines and a study; hourly
-  US session; weekly complete VWAP; 15,100-bar trend lines), HTTP answering while
-  a thread is busy, bounded admission, thread crash and replacement, a missing
-  worker entry, cancellation on stop, the all-failed back-off, and the key list
-  built from `calculateSnapshotMetrics`.
+  US session; weekly complete VWAP; 15,100-bar trend lines), New York dating of a
+  round-the-clock 4h stock row, HTTP answering while a thread is busy, bounded
+  admission, thread crash and replacement, a missing worker entry, a pool started
+  under `--input-type` or a V8 heap flag, cancellation on stop (drain and
+  `SnapshotWorker.stop()`: stop note, no candle read after stop, no thread left
+  running), the all-failed back-off, and the key list built from
+  `calculateSnapshotMetrics`.
 - After `npm run build`, run one calculation through
   `dist/services/scanner/src/snapshot-calculation-pool.js`. The image build does
   the same after `tsc`; its log line reads `snapshot calculation worker ok`.
@@ -321,5 +324,11 @@ must stay identical, and the proof is service-side.
   repeated `snapshot drain: ... failed` lines, confirm `scanner_metrics.updated_at`
   advances, and keep `gate_scanner_scan` under its 12 s budget
   (`PROCHARTS_SCANNER_PROBE_BUDGET_SECONDS`). Every job failing points at the
-  worker entry, not at the database.
+  worker entry, not at the database. Then re-run the recorded daily and weekly
+  near-support scan through the `/scanner` UI and record response time, row
+  count, coverage warnings and pending calculations. The baseline before the
+  pool, on release 8370fa8 after the WAL move, was a 502 after 21.4 s. Do not
+  land a probe spec for this (the Codex `scanner-live-quality.spec.ts` stays
+  out). If it still times out, compare scanner CPU and heartbeat failures with
+  Postgres wait events before blaming storage again.
 

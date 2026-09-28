@@ -9772,9 +9772,10 @@ calculation with no support line is complete and does not restart the sweep.
 ### Snapshot calculation pool (2026-09-28)
 
 Moving WAL to NVMe cleared the storage stall, but the scanner still ran each 50-symbol snapshot
-batch synchronously on the thread that serves HTTP scans, `/health` and the 3-second advisory-lock
-heartbeat. A daily unit reads full histories and computes VWAP, S/R levels, zones and trend lines
-per symbol, so one unit could hold the event loop for seconds during a re-seed.
+batch synchronously on the thread that serves HTTP scans, `/health` and the advisory-lock
+leadership heartbeat (every 5 s, 3 s timeout). A daily unit reads full histories and computes VWAP,
+S/R levels, zones and trend lines per symbol, so one unit could hold the event loop for seconds
+during a re-seed.
 
 - `services/scanner/src/snapshot-calculation.ts`: `calculateSnapshotMetrics`, the per-symbol step
   of `drainSnapshotQueue`, as a pure function of plain data (candles, venue, interval, extremes,
@@ -9798,6 +9799,9 @@ per symbol, so one unit could hold the event loop for seconds during a re-seed.
   would otherwise re-read the same 200 histories as fast as Postgres serves them.
 - The image build runs one calculation through the compiled pool after `tsc`
   (`services/scanner/Dockerfile`), because a missing worker entry leaves `/health` and scans green
-  while every snapshot job fails. The pool drops `--input-type` from the flags a thread inherits,
-  since Node refuses to start a file worker under it and the smoke check runs under
-  `node --input-type=module -e`.
+  while every snapshot job fails. The smoke check runs under `node --input-type=module -e`, and
+  Node refuses to start a file worker under `--input-type`, so when the parent carries that flag
+  the pool passes the other flags as an explicit `execArgv`. Otherwise it passes none and threads
+  inherit the parent's flags: Node rejects V8 and per-process flags such as
+  `--max-old-space-size` in an explicit list, so passing one always would fail every thread of a
+  scanner started with a heap flag.

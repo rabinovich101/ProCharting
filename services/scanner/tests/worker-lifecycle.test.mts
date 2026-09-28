@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Worker } from 'node:worker_threads';
 
 import { FundamentalsWorker } from '../src/fundamentals-worker.ts';
 import { SnapshotWorker, drainSnapshotQueue } from '../src/snapshot-worker.ts';
@@ -137,7 +138,63 @@ test('snapshot worker pauses when every claimed series failed instead of re-clai
   }
 });
 
-test('the running snapshot worker computes rows on its calculation threads', async () => {
+test('snapshot worker stop releases unfinished claims with the stop note and reads nothing more', { timeout: 10_000 }, async () => {
+  // 150 claims are three 50-symbol units at concurrency 1. Stop lands while the first unit's candle
+  // read is in flight, so that unit is interrupted after its read and the other two before theirs.
+  const claimedRows = Array.from({ length: 150 }, (_, index) => ({
+    ...CLAIMED_ROW,
+    symbol: `S${index}`,
+  }));
+  const candleRead = deferred<{ rows: unknown[]; rowCount: number }>();
+  let claims = 0;
+  let candleReads = 0;
+  const released: string[] = [];
+  const releaseNotes: string[] = [];
+  const db = {
+    query: async (text: string, params: unknown[] = []) => {
+      if (text.includes('for update skip locked')) {
+        claims += 1;
+        const rows = claims === 1 ? claimedRows : [];
+        return { rows, rowCount: rows.length };
+      }
+      if (text.includes('cross join lateral')) {
+        candleReads += 1;
+        return candleRead.promise;
+      }
+      if (text.includes('set locked_until = null')) {
+        released.push(...(params[1] as string[]));
+        releaseNotes.push(params[3] as string);
+      }
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  const warnings: unknown[][] = [];
+  const originalWarn = console.warn;
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args);
+  };
+  const worker = new SnapshotWorker(db as never, SNAPSHOT_OPTIONS);
+  try {
+    worker.start();
+    await waitFor(() => candleReads === 1);
+    const stopping = worker.stop();
+    candleRead.resolve({ rows: [], rowCount: 0 });
+    await assertStopsPromptly(stopping);
+    assert.equal(candleReads, 1, 'a unit read candles after stop');
+    assert.deepEqual([...new Set(releaseNotes)], ['released: snapshot worker stopped']);
+    assert.deepEqual(
+      [...released].sort(),
+      claimedRows.map((row) => row.symbol).sort(),
+    );
+    // An interrupted drain is not a failed one.
+    assert.deepEqual(warnings, []);
+  } finally {
+    console.warn = originalWarn;
+    await worker.stop();
+  }
+});
+
+test('the running snapshot worker computes rows on its calculation threads', { timeout: 30_000 }, async () => {
   const candles = Array.from({ length: 300 }, (_, index) => ({
     time: Date.UTC(2024, 0, 1) + index * 86_400_000,
     open: 100 + index,
@@ -172,13 +229,34 @@ test('the running snapshot worker computes rows on its calculation threads', asy
   await drainSnapshotQueue(inline as never, SNAPSHOT_OPTIONS);
   const threaded = fakeDb();
   const worker = new SnapshotWorker(threaded as never, { ...SNAPSHOT_OPTIONS, cpuWorkers: 4 });
+  // A thread stop() leaves running keeps this file's process alive after every test has passed,
+  // which no test timeout reports. Recording the threads turns that leak into a failed assertion.
+  const threads = new Set<Worker>();
+  const terminated = new Set<Worker>();
+  const { postMessage, terminate } = Worker.prototype;
+  Worker.prototype.postMessage = function (this: Worker, ...args: Parameters<Worker['postMessage']>) {
+    threads.add(this);
+    return postMessage.apply(this, args);
+  };
+  Worker.prototype.terminate = function (this: Worker) {
+    terminated.add(this);
+    return terminate.call(this);
+  };
   try {
     worker.start();
     // The first calculation also starts the thread and loads its modules.
     await waitFor(() => threaded.inserts.length === 1, 20_000);
     assert.deepEqual(threaded.inserts, inline.inserts);
+    await worker.stop();
+    assert.ok(threads.size > 0, 'the calculation must run on a thread');
+    for (const thread of threads) assert.ok(terminated.has(thread), 'stop left a thread running');
   } finally {
     await worker.stop();
+    Worker.prototype.postMessage = postMessage;
+    Worker.prototype.terminate = terminate;
+    await Promise.all(
+      [...threads].filter((thread) => !terminated.has(thread)).map((thread) => terminate.call(thread)),
+    );
   }
 });
 

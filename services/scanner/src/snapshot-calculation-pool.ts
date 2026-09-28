@@ -15,11 +15,15 @@ interface CalculationWorker {
 }
 
 /**
- * The parent's Node flags without `--input-type`. A worker inherits the parent's flags, and Node
- * refuses to start a worker from a file under `--input-type`, so a pool loaded from
- * `node --input-type=module -e` (the image build's smoke check) would fail every job.
+ * The parent's Node flags without `--input-type`, or undefined when there is none to drop.
+ *
+ * A worker inherits the parent's flags, and Node refuses to start a worker from a file under
+ * `--input-type`, so a pool loaded from `node --input-type=module -e` (the image build's smoke
+ * check) would fail every job. The filtered list is passed only in that case: Node validates an
+ * explicit `execArgv` and rejects V8 and per-process flags such as `--max-old-space-size`, which
+ * it accepts when a worker inherits them.
  */
-const workerExecArgv = (): string[] => {
+const workerExecArgv = (): string[] | undefined => {
   const args: string[] = [];
   for (let index = 0; index < process.execArgv.length; index += 1) {
     const arg = process.execArgv[index];
@@ -29,7 +33,7 @@ const workerExecArgv = (): string[] => {
     }
     if (!arg.startsWith('--input-type=')) args.push(arg);
   }
-  return args;
+  return args.length === process.execArgv.length ? undefined : args;
 };
 
 /**
@@ -116,8 +120,9 @@ export class SnapshotCalculationPool {
   }
 
   private createWorker(): CalculationWorker {
+    const execArgv = workerExecArgv();
     const entry: CalculationWorker = {
-      worker: new Worker(this.workerUrl, { execArgv: workerExecArgv() }),
+      worker: new Worker(this.workerUrl, execArgv ? { execArgv } : {}),
       retired: false,
     };
     this.workers.add(entry);
