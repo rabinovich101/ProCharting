@@ -13624,8 +13624,8 @@ gate. The route still answers 400 for unserved venues; the client no longer asks
 # PostgreSQL WAL storage runbook — 2026-09-28
 
 On September 21 a Codex session moved production WAL from the rotational `/dev/sdb1` disk to an
-8 GiB NVMe logical volume, the same day as PR #483 (cutover 16:04:18 to 16:06:23 UTC; #483
-merged at 16:09:27 UTC). Its documentation was never committed, so ARCHITECTURE.md still put WAL
+8 GiB NVMe logical volume, the same day as PR #483 (the migration ran 16:04:18 to 16:06:23 UTC;
+#483 merged at 16:09:27 UTC). Its documentation was never committed, so ARCHITECTURE.md still put WAL
 on `/dev/sdb1` with 26 GiB free in `vg_fast`. This lands that documentation from a snapshot of
 the session's uncommitted files (`.git/cleanup-backup-2026-09-28/codex-scanner-recovery.*`). That
 snapshot is a local backup on the machine that ran the branch cleanup; it is not pushed and will
@@ -13707,7 +13707,8 @@ above.
 
 **Review fixes.**
 - The first commit said systemd-tmpfiles can remove the `/var/tmp` evidence. That is upstream
-  systemd's rule; on this Ubuntu 24.04 host it is commented out. Runbook and this entry corrected.
+  systemd's rule; Ubuntu 24.04's packaged `tmp.conf` comments it out. The host's own tmpfiles
+  config was not read. Runbook and this entry corrected.
 - Rollback step 3 unmounted the `pg_wal` bind while the Docker drop-in still listed it in
   `RequiresMountsFor`, without saying how. `RequiresMountsFor` adds `Requires=`, so
   `systemctl stop` on that mount unit would stop `docker.service` and every container. The step
