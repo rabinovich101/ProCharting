@@ -5168,9 +5168,9 @@ would admit 777 lowercase letters it cannot fold. Both providers take the symbol
 measured 2026-09-27: CoinGecko lists `币安人生` and `牛来` under those symbols (ids `bianrensheng`,
 `niu-lai`, one coin each, prices within 0.1% of Binance's), and fapi answers the percent-encoded
 symbol from `ticker/24hr`, `premiumIndex` and `openInterest`, with `exchangeInfo` carrying the same
-string the normalizer matches. The candle routes (`/api/binance`, `/api/binance/futures`),
-`/api/crypto/quotes` and the chart's `?symbol=` deep link keep their own ASCII patterns and still
-reject these symbols. If Yahoo rejects the lookup or omits the listing
+string the normalizer matches. The candle and quote routes and the chart's `?symbol=` deep link
+admit them the same way (see "Binance's CJK listings on the crypto routes" below), except spot
+`币安人生U` on `/api/binance`. If Yahoo rejects the lookup or omits the listing
 currency, the route fails closed: it serves an already cached canonical result when available and
 otherwise returns `502` instead of trusting Finnhub alone. Currency identifiers remain
 case-sensitive so quote subunits such as Yahoo's `GBp` are never treated as equivalent to `GBP`.
@@ -8485,6 +8485,43 @@ Historical candles are loaded through the local API route, which validates symbo
 and interval inputs before proxying Binance klines. Live updates use a persistent
 Binance websocket with `SUBSCRIBE` and `UNSUBSCRIBE` messages so changing symbols
 or timeframes does not churn browser websocket connections.
+
+#### Binance's CJK listings on the crypto routes
+
+Binance lists 11 instruments with CJK names: spot `币安人生U`, `币安人生USD1`, `币安人生USDC`,
+`币安人生USDT`, `牛来USDC`, `牛来USDT`, and USD-M `哈基米USDT`, `币安人生USDT`, `我踏马来了USDT`,
+`牛来USDT`, `龙虾USDT`. Bybit and COIN-M list none. Every symbol check on the crypto chart path adds
+`\p{Lo}` under the `u` flag and keeps its own length bounds:
+
+| Check | Pattern |
+|---|---|
+| `/api/binance` (spot klines) | `^[A-Z0-9\p{Lo}]{6,16}$` |
+| `/api/binance/futures` (USD-M klines) | `^[A-Z0-9\p{Lo}]{3,24}$` |
+| `/api/crypto/quotes` (every crypto venue) | `^[A-Z0-9_\p{Lo}]{3,30}$` |
+| `/api/binance/ticker24` (the mobile watchlist) | `^[A-Z0-9\p{Lo}]{5,20}$` |
+| `DEEP_LINKABLE_SYMBOL_PATTERN` (`?symbol=`) | `^(?:([A-Z_]+):)?[\^A-Z0-9\p{Lo}._=-]{1,40}$` |
+
+`Lo` letters are caseless, so each route's `.toUpperCase()` still folds every accepted string
+(`牛来usdt` -> `牛来USDT`). Without `u`, `\p{Lo}` matches the literal text `p{Lo}`. All CJK letters
+here are in the BMP, so the bounds count the same with or without `u`.
+
+The upstreams take the symbols percent-encoded (measured 2026-09-27): api.binance.com and fapi
+`klines`, spot `ticker/24hr?symbols=["牛来USDT",...]`, and fapi's full `ticker/24hr` book all
+return the CJK string unchanged. The spot socket streams `牛来usdt@kline_1m`, and the coordinator
+matches its `s` field lower-cased. fapi's socket delivered nothing from the test network, BTCUSDT
+included, so a futures pane's live bar comes from the quote-poll fallback
+(`reviseFormingCandleFromQuote`). That makes `/api/crypto/quotes` the only live source for
+`BINANCE_FUTURES:牛来USDT` there.
+
+These routes call Binance directly. `services/market-data` has no Binance code, so the symbol is
+never persisted. It appears only in route-local `Map` keys and in the Redis keys
+`crypto:quotes:<venue>:<list>` and `binance:ticker24:<list>`, which node-redis stores as UTF-8.
+
+**Gap.** The spot floor of 6 still refuses `币安人生U` (5 code points). It refuses 81 of the 1,368
+spot listings the catalog offers, ASCII ones included: `BTCU` and `TUSDT` get `400` on spot klines
+in production while `/api/crypto/quotes` answers `200` for them (measured 2026-09-27). This is a
+length problem, not a script one. The MCP candle tool (`lib/mcp/candles.ts`) still checks both
+Binance markets against the ASCII `^[A-Z0-9]{6,16}$`, so it refuses every CJK symbol.
 
 The reusable browser QA checklist for this app is
 `app/procharts/CHART_QA.md`.
