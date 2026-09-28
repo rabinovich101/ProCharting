@@ -38,6 +38,16 @@
    in a memory-limited `docker:29.1-dind` lab as a non-root `docker`-group user at
    500; see "Which process an OOM kills" in `infra/github-runner/README.md`. After a
    real OOM, the `Killed process` line must end in `oom_score_adj:1000`.
+6. In a completed `admin-security` job, open the "Run the stale-chip end-to-end spec"
+   step. The `[WebServer]` lines must show `next build` finishing and then `next start`
+   warning about `output: standalone`, followed by `8 passed`. After the test summary,
+   `infra/github-runner/memory-report.sh` must print its collapsed timeline and the
+   summary lines: the lowest `MemAvailable`, dockerd's largest RSS, the container's
+   largest anonymous memory with its processes, and `OOM kills on the runner during this
+   step: 0`. A nonzero OOM count with a "Process from config.webServer was not able to
+   start" failure is a build-phase OOM, not a code failure. To reproduce locally, run the
+   spec with `E2E_NEXT_SERVER=production` in `app/procharts`; the build takes about a
+   minute.
 6. Try the Actions UI with an isolated Playwright browser and inspect Console and
    Network/DevTools. A signed-out browser gets HTTP 404 for this private repository;
    record that limitation and use authenticated `gh` API/logs for operational proof.

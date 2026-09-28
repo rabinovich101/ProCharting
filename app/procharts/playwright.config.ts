@@ -11,6 +11,17 @@ const adminCredentialsFile = path.join(process.cwd(), 'test-results', 'admin-cre
 
 process.env.PROCHARTS_ADMIN_CREDENTIALS_FILE = adminCredentialsFile;
 
+// `next dev` compiles each route on first request and keeps the compiler resident. On the CI
+// runner (VM 104, 3.76 GiB, no swap) `next-server` held 1.2-1.4 GiB for the whole spec and
+// the container 2.3 GiB, which left the guest 8 MiB (CI run 36383295194).
+// `E2E_NEXT_SERVER=production` builds once and serves the build with `next start`, so the
+// compile ends before Chromium starts and the tests run against a small server; the
+// measurements are in infra/github-runner/README.md. CI sets it; local runs keep `next dev`.
+// `next start` warns that it "does not work with output: standalone" and serves the build
+// anyway. Linting is off because the app does not install ESLint.
+const useProductionServer = process.env.E2E_NEXT_SERVER === 'production';
+const serverAddress = `--hostname 127.0.0.1 --port ${PORT}`;
+
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: false,
@@ -18,11 +29,16 @@ export default defineConfig({
   reporter: 'list',
   workers: 1,
   webServer: {
-    command: `./node_modules/.bin/next dev --hostname 127.0.0.1 --port ${PORT}`,
+    command: useProductionServer
+      ? `sh -c "./node_modules/.bin/next build --no-lint && exec ./node_modules/.bin/next start ${serverAddress}"`
+      : `./node_modules/.bin/next dev ${serverAddress}`,
     url: baseURL,
     reuseExistingServer: false,
-    timeout: 120_000,
+    // The build takes about 2 minutes on the CI runner.
+    timeout: useProductionServer ? 360_000 : 120_000,
     env: {
+      // Read by next.config.ts, and only by `next build`.
+      NEXT_WEBPACK_BUILD_WORKER: '1',
       // Its own build directory, so an e2e run and a dev server on another port stop
       // overwriting each other's manifests in `.next`. Set here rather than only in
       // `pretest:e2e` so a bare `playwright test` gets it too.
