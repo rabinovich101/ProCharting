@@ -78,13 +78,13 @@ negative print, an equity's 0 volume and `^GSPC`'s aggregate volume survive). Fo
 the local route with `symbols=%5ETNX,EURUSD%3DX,%5EGSPC,%5EVIX,ZN%3DF`: expect `null` range and
 volume for `^TNX`, `null` volume for `EURUSD=X` and `^VIX`, and real figures for `^GSPC` and
 `ZN=F`. The advanced view (Vol sort, Download CSV) must group and blank the null volumes, not
-print `NaN`.
+print `NaN`. See "Unpublished day range" below for the unmocked-route check.
 
 ## Gotchas
 
 - **Missing previous-session candle regression:** run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/watchlist-previous-close.spec.ts --trace on`. The fixture obtains tickers from the actual snapshot route with mocked Yahoo hourly metadata and incomplete daily rows. Verify ALAB, MSFT, and MCD watchlist prices and signed changes, including uncharted rows, selected-symbol details, and timeframe changes. Inspect CDP Console/Network diagnostics and screenshots, then clean generated artifacts. Live comparisons and feed-delay limits are recorded in `docs/verification/watchlist-percentage-audit.md`.
 - Snapshot baselines come from hourly `meta.previousClose`, never the request-window `chartPreviousClose` or an older valid daily candle. Missing daily evidence yields an undated baseline; missing official quote metadata leaves that symbol unavailable or on its existing cached quote.
-- **Unpublished day range:** Yahoo sends a `0`/`0` day range for the Treasury yields (`BOND:^TNX`, `^TYX`, `^FVX`, `^IRX`). The snapshot route returns `highPrice: null, lowPrice: null` when a key is absent or a positive last price lies outside the range (a real `0`, such as `^IRX` at a 0 print, is kept), and the details panel's Market data band must print `Day high —` and `Day low —`, never `0.000` or the last price. `test:stock-snapshots` covers the route. For the panel, open `/?symbol=BOND:%5ETNX` signed in with `signInAsTestUser` against the unmocked snapshot route and compare `.wb-details-stat-row` with `INDEX:^GSPC`, which keeps a real range. Its volume is null too and prints `Volume —` (see "Symbol details" above).
+- **Unpublished day range:** Yahoo sends a `0`/`0` day range for the Treasury yields (`BOND:^TNX`, `^TYX`, `^FVX`, `^IRX`). The snapshot route returns `highPrice: null, lowPrice: null` when a key is absent or a positive last price lies outside the range (a real `0`, such as `^IRX` at a 0 print, is kept), and the details panel's Market data band must print `Day high —` and `Day low —`, never `0.000` or the last price. `test:stock-snapshots` covers the route. For the panel, open `/?symbol=BOND:%5ETNX` signed in with `signInAsTestUser` against the unmocked snapshot route and compare `.wb-details-stat-row` with `INDEX:^GSPC`, which keeps a real range. Its volume is null too and prints `Volume —` (see "Selected-symbol details" above).
 
 - `Add symbol` and `Symbol search` share a dialog but have different user outcomes.
 - Remove controls appear on hover; assert their accessibility label after hovering.

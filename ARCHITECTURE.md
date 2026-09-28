@@ -1721,10 +1721,12 @@ wrapper is hovered or it takes keyboard focus — DESIGN.md § Panels → Row ac
 The wrapper is also the row's native draggable surface and owns the symbol/section
 data attributes used by browser tests and drop routing.
 
-The details half is covered by four green `stock-symbols.spec.ts` tests reading
-`.wb-details`: stock, crypto and futures, plus forex/commodity/bond, which counts
+The details half is covered by five green `stock-symbols.spec.ts` tests reading
+`.wb-details`: stock, crypto and futures; forex/commodity/bond, which counts
 `/api/asset-details` requests (none may carry those venues) and requires `Market data`
-to be the only band. The list half is covered by
+to be the only band; and the Market data test, which stubs `/api/stocks/snapshots` with
+the route's null shape and requires the exact rows (`^TNX` all `—`, no volume row for
+`EURUSD=X`, `GC=F`'s real volume). The list half is covered by
 `watchlist-add-symbol.spec.ts` (add, the run of several adds, the already-added
 mark, reload survival, remove) and `watchlist-ordering.spec.ts` (same-section and
 cross-section symbol moves, section order, and reload persistence). Both menus and
