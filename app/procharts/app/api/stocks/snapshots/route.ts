@@ -9,6 +9,7 @@ import {
   isValidStockSymbol,
   normalizeStockSymbol,
   type MarketSession,
+  type YahooChartData,
   type YahooChartMeta,
 } from '../_lib';
 import { loadSessionChartShared } from '../session-chart';
@@ -37,8 +38,9 @@ interface Ticker24Entry {
   // null when Yahoo publishes no day range; see getDayRange().
   highPrice: number | null;
   lowPrice: number | null;
-  volume: number;
-  quoteVolume: number;
+  // null when Yahoo publishes no volume; see getVolume().
+  volume: number | null;
+  quoteVolume: number | null;
   // Which session the exchange is in, so watchlist rows can say why a price is not
   // moving.
   session: MarketSession;
@@ -61,6 +63,18 @@ const getDayRange = ({ regularMarketDayHigh: high, regularMarketDayLow: low }: Y
     ? { highPrice: null, lowPrice: null }
     : { highPrice: high, lowPrice: low };
 
+// Yahoo sends `regularMarketVolume: 0` for a symbol that publishes no volume (^TNX, ^VIX,
+// ^RUT, ^FTSE, EURUSD=X) and omits the field for others (DX-Y.NYB). `instrumentType`
+// cannot tell these apart, since ^GSPC is an INDEX with real volume. The hourly bars
+// can: every bar of a zero-filled symbol is 0 too. A 0 with volume on an earlier bar in
+// the lookback is a real untraded session and stays 0.
+const getVolume = ({ meta, candles }: YahooChartData) => {
+  const volume = meta.regularMarketVolume;
+  if (volume === undefined) return null;
+  if (volume === 0 && !candles.some((candle) => candle.volume > 0)) return null;
+  return volume;
+};
+
 const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry> => {
   // Intraday metadata supplies the official previous close, independently of
   // missing daily OHLC rows and the request window's chartPreviousClose.
@@ -82,7 +96,7 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
   const quoteTime =
     chartData.meta.regularMarketTime === undefined ? null : chartData.meta.regularMarketTime * 1000;
   const { highPrice, lowPrice } = getDayRange(chartData.meta);
-  const volume = chartData.meta.regularMarketVolume ?? 0;
+  const volume = getVolume(chartData);
   const priceChange = lastPrice - previousClose;
 
   return {
@@ -98,7 +112,7 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
     highPrice,
     lowPrice,
     volume,
-    quoteVolume: lastPrice * volume,
+    quoteVolume: volume === null ? null : lastPrice * volume,
     session: getMarketSession(chartData.meta.tradingWindows, now),
   };
 };
