@@ -138,6 +138,20 @@ const FUTURES_VENUES = new Set([
   'bybit-inverse',
 ]);
 
+/**
+ * The venues `/api/asset-details` has a provider for: Finnhub stocks, CoinGecko spot and the
+ * Binance/Bybit contract APIs. The route rejects every other venue with 400, so the client asks
+ * only for these and the details pane draws a key-stats band only for these. Forex, commodities
+ * and bonds are Yahoo-charted but no provider serves their stats; indices, market breadth and
+ * ratio expressions have none either.
+ */
+export const ASSET_DETAILS_VENUES: ReadonlySet<string> = new Set([
+  'stocks',
+  'binance-spot',
+  'bybit-spot',
+  ...FUTURES_VENUES,
+]);
+
 const YAHOO_NON_CRYPTO_VENUES = new Set(['stocks', 'forex', 'commodities', 'bonds']);
 
 export const getAssetTypeForVenue = (venue: string): AssetType => {
