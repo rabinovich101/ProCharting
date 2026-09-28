@@ -13679,9 +13679,10 @@ Scope: stocks and ETFs in the `stocks` venue only (the request).
       infinite prices ignored. Route tests whose Yahoo stub sets `regularMarketTime`.
 - [x] Cache fix: a scanner lookup failure (5xx, timeout, refused connection) keeps the answer 60s
       in process, skips Redis and sends `s-maxage=60`; unset `SCANNER_URL` and a scanner 4xx
-      cache the full TTL. Route tests for all three
-      (`tests/asset-details-route-unconfigured.test.mts` for the unset case, because the client
-      reads `SCANNER_URL` at module scope).
+      cache the full TTL. Route tests for each case: a 503, a fetch that rejects with a
+      `TypeError` (refused connection) and one that rejects with an `AbortError` (timeout), a
+      400, and the unset case (`tests/asset-details-route-unconfigured.test.mts`, because the
+      client reads `SCANNER_URL` at module scope).
 - [x] Doc fixes: a first-session listing is five dashes plus YTD (DESIGN.md, gallery prose,
       feature map; the all-null e2e case is labelled all-null); scanner README "no v2 identity
       pass"; ARCHITECTURE.md "757 cases"; ARCHITECTURE.md's stale claim that the scanner's Perf
@@ -13690,8 +13691,10 @@ Scope: stocks and ETFs in the `stocks` venue only (the request).
       gated on `SCANNER_SYMBOL_DIRECTORY_TEST_DATABASE_URL`; wired into ci.yml's scanner env and
       createdb list.
 - [x] CI app list: `test:asset-details` and `test:widgetbar-performance-format`.
-- [x] Verify: unit, typecheck, e2e on port 3101, Playwright + Selenium comparison with the
-      gallery specimen in both themes.
+- [x] Verify: unit, typecheck, e2e on port 3101. Playwright measurements of the block compared
+      with the gallery specimen in both themes. Selenium screenshots of static DOM snapshots
+      compared with the Playwright screenshots: a cross-engine check, not a live session and not
+      a comparison with the gallery.
 - [x] ARCHITECTURE.md, verify-procharting `features/watchlists.md`; review below.
 
 ## Review
@@ -13715,9 +13718,9 @@ pass (source version v2, migration 041).
   series, the widened select (unclassified rows returned, unlisted absent, classification kept
   through the upsert) and overwrite on the next pass.
 
-**Tests (all run in this worktree after the last code edit).**
+**Tests (all run in this worktree after the last code edit, including the review fix below).**
 - `npm run test:asset-details`: asset-details.test.mts 1/1; route + unconfigured route +
-  asset-performance 54/54 (35 + 1 + 18).
+  asset-performance 55/55 (36 + 1 + 18).
 - `npm run test:widgetbar-performance-format` 11/11. `npm run test:design-token-parity` passes
   (9 canvas-chrome tokens, 2132 var() references declared). `npx tsc -p tsconfig.json --noEmit`
   exit 0.
@@ -13732,6 +13735,17 @@ pass (source version v2, migration 041).
   `regularMarketTime`, treating failures as success, treating 4xx as transient, skipping the
   `SCANNER_URL` check, writing the JSON text `null`, and storing NULL for empty typespecs each
   fail at least one test.
+
+**Review fix.** Two review findings, both accepted.
+- The transient-failure test covered only a scanner 503. A refused connection (`TypeError`) and
+  a timeout (`AbortError`) are not `SymbolDirectoryError`s, and narrowing `failed` to
+  `SymbolDirectoryError` still passed every test. New route test: the scanner fetch rejects with
+  each of them; the answer is 200, uses Yahoo's block kind, sends `s-maxage=60` and writes no v5
+  Redis key. Narrowing `failed` to `SymbolDirectoryError` fails it, and so does excluding only
+  `AbortError`.
+- The Verify checkbox said Selenium was compared with the gallery specimen. It was compared with
+  the Playwright screenshots, from static DOM snapshots. The line now says so. The UI comparison
+  below is from the first run; the fix touched no UI and it was not repeated.
 
 **UI comparison (gallery specimen = the design reference).** Throwaway Playwright spec with the
 e2e mocks, AAPL (gallery values) and SOXX Price and Total, light and dark via the persisted

@@ -186,6 +186,9 @@ const instrumentTypeBySymbol = new Map<string, string>([
   ['YHBLIPETF', 'ETF'],
   // The scanner answers 400 for this one.
   ['YHREJECTED', 'ETF'],
+  // The scanner fetch rejects for these two: a refused connection and a timeout.
+  ['YHREFUSEDETF', 'ETF'],
+  ['YHTIMEOUTETF', 'ETF'],
 ]);
 
 /**
@@ -1037,6 +1040,48 @@ test('a scanner failure keeps its fallback answer for a minute in this process, 
     assert.equal(second.status, 200);
     assert.deepEqual(((await second.json()) as { details: AssetDetails }).details, body.details);
     assert.equal(scannerRequests.length, 1);
+  } finally {
+    delete process.env.REDIS_URL;
+    globalThis.fetch = inner;
+  }
+});
+
+test('a refused connection or a timeout reaching the scanner is cached like a 5xx', async () => {
+  // Neither is a SymbolDirectoryError: fetch rejects with a TypeError when the connection is
+  // refused and with an AbortError when the client's timeout fires.
+  const rejectionBySymbol = new Map<string, Error>([
+    ['YHREFUSEDETF', new TypeError('fetch failed')],
+    ['YHTIMEOUTETF', new DOMException('This operation was aborted', 'AbortError')],
+  ]);
+  const inner = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.pathname === '/symbols/classification') {
+      const rejection = rejectionBySymbol.get(url.searchParams.get('symbols') ?? '');
+      if (rejection) throw rejection;
+    }
+    return inner(input as never, init as never);
+  }) as typeof globalThis.fetch;
+  process.env.REDIS_URL = 'redis://redis.test:6379';
+  try {
+    for (const symbol of rejectionBySymbol.keys()) {
+      const response = await loadStockDetails(symbol);
+      const body = (await response.json()) as { details: AssetDetails };
+
+      assert.equal(response.status, 200, symbol);
+      // Built without the row, so Yahoo's ETF type picks the block.
+      assert.equal(body.details.performance?.kind, 'returns', symbol);
+      assert.equal(
+        response.headers.get('Cache-Control'),
+        's-maxage=60, stale-while-revalidate=60',
+        symbol,
+      );
+      assert.equal(
+        redisStore.has(`procharting:v1:asset-details:v5:stocks:${symbol}:${symbol}`),
+        false,
+        symbol,
+      );
+    }
   } finally {
     delete process.env.REDIS_URL;
     globalThis.fetch = inner;
