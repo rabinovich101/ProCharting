@@ -13,11 +13,15 @@ must continue to describe the selected market as saved layouts and data arrive.
   Finnhub resolves to a sibling (`BRK-B` answers as `BRK.A`) stays em dashes by design. Route
   coverage is `npm run test:asset-details`; e2e specs mock the route (see Gotchas).
   Binance's CJK listings (`牛来USDT` spot and perpetual, `币安人生USDT`, `龙虾USDT`) fill "Crypto key
-  stats" and "Contract highlights" too. Reach them through Symbol search (type `牛来`), not
-  `/?symbol=`: the deep link's pattern is ASCII-only and drops them. Their chart candles and the
-  spot 24h high/low stay empty, because `/api/binance`, `/api/binance/futures` and
-  `/api/crypto/quotes` still answer `400`. Bybit Inverse `BTCUSD` reads "Minimum tick 0.10 USD"
-  while volume and open interest stay in BTC.
+  stats" and "Contract highlights" too. Their charts load candles and the 24h high/low fill.
+  `/?symbol=牛来USDT` and `/?symbol=BINANCE_FUTURES:牛来USDT` deep-link, and a Symbol search pick
+  (type `牛来`) stays in the URL. Exception: spot `币安人生U` (5 code points) still gets `400` from
+  `/api/binance`, whose 6-16 length rule also refuses ASCII listings such as `BTCU`. Route
+  coverage is `npm run test:crypto-cjk-symbols`, and `deep-link-symbol.spec.ts` covers the deep
+  link. Spot `牛来USDT` has 19 daily bars and the perpetual 29 (2026-09-27), so the older-history
+  page comes back empty and SMA 20 has no value on spot. fapi's socket can be silent on some
+  networks, BTCUSDT included; the futures live bar then moves on the quote poll. Bybit Inverse
+  `BTCUSD` reads "Minimum tick 0.10 USD" while volume and open interest stay in BTC.
 
 - `chart-direct`: open the default chart at `/`.
 - `chart-deep-link`: retain the requested symbol when an account layout restores.
