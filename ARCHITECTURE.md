@@ -664,6 +664,53 @@ The inventory bootstrap seeds `revision` 0, which is what an absent row and ever
 `/status` reports the measured sweep age per mode and interval — how long ago the least recently checked series was verified, and null while any series there has never been reached — because the configured recheck interval is a floor on re-examination rather than a cadence the universe can hold. The service exposes private liveness, schema/progress health, status, issue history, and Prometheus metrics on port 8095. JSON logs and database events retain bounded diagnostics. An optional deployment secret enables grouped GitHub issues with deduplication, updates, recovery closure and recurrence reopening; tokens never reach the browser. VM and Kubernetes release paths deploy and validate this worker. Sweep cadence depends on provider capacity and catalogue size; minimum recheck intervals are not whole-market freshness guarantees. Operational limits, configuration, and rollback instructions are in `services/data-quality/README.md`, and the diagnostic procedure for a reported gap or a scanner readiness message is in `docs/runbooks/data-quality.md`.
 
 
+## SIP daily bad prints and cross-interval checks (2026-09-28)
+
+SPY's 1D candle for 2026-02-02 showed a low of 69.005; the session traded above 689 (Yahoo and
+TradingView 689.42). The value is Alpaca's: its SIP `1Day` bar reports `l: 69.005` while its own
+30-minute bars bottom at 689.425. The upsert ranks `alpaca_sip` above Yahoo, so once the session
+settled that bar replaced Yahoo's correct row. The data-quality audit fetched through the same path
+and compared the bad row with itself, so it reported `healthy` for eight months.
+
+A census of 13.2M SIP daily bars (12,531 symbols since 2020-07-27) found the same shape on IVW
+2023-11-09, MRK 2021-06-11, VZ 2026-01-08, NVDA 2024-06-10 (high), TSLA 2021-03-01/04 (highs),
+UBS 2022-08-30, KODK 2020-07-28, DHY 2026-04-30 and ZJYL 2023-12-18. Neither reference works alone:
+
+- SIP daily extremes outside the 30-minute bars are mostly real. In 200 random symbols, 69 of
+  75,520 sessions had one, and Yahoo agreed with SIP on every one (NFLX 2025-01-21 high 91.64 is
+  an after-bell print, ICLN and CBOE are auction prints).
+- Yahoo is poor on thin names (single-print rows such as AMPGZ, volume 7 against SIP's 34,857).
+
+So a settled SIP daily extreme is refused only when both miss it by more than 1%
+(`verifySipDailyCandles` in `services/market-data/src/upstream/stocks.ts`). Yahoo is compared on
+the SIP bar's price basis, scaled by the ratio of the closes (Yahoo quotes are split-adjusted only,
+SIP also removes spin-offs: CTNT differs by 150x). The 30-minute reach includes the bar's open and
+close, because the opening and closing crosses print outside those bars (CTNT 2024-05-20 closed at
+its high). A refused extreme is clamped to SIP's intraday reach, which keeps the row one provider's
+observation and lets the existing same-source revision path repair stored rows. Only sessions
+Yahoo disputes cost the extra Alpaca request (31 of 69,581 sampled sessions), and a settled
+session's verdict is cached per process under its close.
+
+The check fails closed. A settled SIP daily row whose check cannot run is withheld from the result
+rather than returned unchecked, because a same-source revision would otherwise restore a print an
+earlier check refused. A failed Yahoo reference fails the settled SIP leg (the Yahoo fallback then
+serves the range) and fails the live 1d fetch; a failed 30-minute request withholds only that
+session and marks the result degraded. Callers already treat an absent row as "keep what is
+stored".
+
+Two cases stay as SIP sent them. When SIP's intraday bars carry the print too (SNDL 2021-02-11;
+the NYSE 2023-01-24 opening trades, later busted, which Alpaca's trade history still holds for T
+at 15.15 and 22.84), there is no second independent source, so the dispute is reported
+(`provider_disagreement`) and not repaired. A session Yahoo does not hold cannot be disputed.
+
+`services/data-quality/src/lake-consistency.ts` adds a provider-free daily sweep of every stock
+series: settled 1w/1M extremes against their daily bars (`period_extreme_mismatch`, 5%), period
+closes against the last daily close (`period_close_mismatch`, an adjustment-basis split such as
+AMC 2020 at 1.63x), and two daily rows for one New York session (`duplicate_daily_session`, found on
+33 of 53 sampled symbols for 2026-09-08). It reports and does not repair. Stored bad rows are
+repaired by the audit as its windows reach them, or at once with
+`npm run repair-adjustments -- --symbols=... --intervals=1d`.
+
 ## Scheduled candle maintenance — September 16, 2026
 
 `.github/workflows/market-data-daily-tail.yml` is the only scheduled candle work in the

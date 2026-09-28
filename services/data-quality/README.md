@@ -134,6 +134,41 @@ exists (logging `session_census_index_missing`), and the runbook has the one-tim
 census is pruned to its window on every refresh, so the table stays small and one oversized
 generation cannot pin the peak.
 
+## Checks that do not trust the audited provider
+
+The candle audit asks the provider that wrote a row and compares, so a defect in that provider's
+own data passes it. SPY 2026-02-02 carried Alpaca's SIP daily low of 69.005 (the session traded
+above 689; Yahoo and TradingView show 689.42) and every audit of it reported `healthy`. Two checks
+now look past the audited provider.
+
+**SIP daily extremes against two references.** Every settled SIP daily row the lake fetches, audits
+included, is checked in `services/market-data/src/upstream/stocks.ts`: a high or low that Yahoo
+(rescaled by the ratio of the closes) and SIP's own regular-session 30-minute bars (with the bar's
+open and close) both miss by more than 1% is refused and clamped to SIP's intraday reach. The audit
+then sees a revision and repairs the stored row like any other (`status: repaired`,
+`details.sipDailyDisputes.refuted`). A row whose check cannot run is left out of the batch, so it
+reads `unavailable` and the stored row stands. Where Yahoo disagrees but SIP's intraday bars carry
+the print too (SNDL 2021-02-11, the NYSE 2023-01-24 opening trades later busted), no second
+independent source settles it: the row is kept, counted as `confirmed` and logged as
+`provider_disagreement`.
+
+**The lake against itself** (`src/lake-consistency.ts`). Once per
+`DATA_QUALITY_CONSISTENCY_AUDIT_MS` the worker reads every stock series that has a daily audit job,
+100 at a time with the discovery pause in between, and compares its stored daily rows with its
+stored 1w/1M rows. No provider is called, and nothing is repaired: which row is wrong takes one.
+
+| Kind | Means | Seen on 2026-09-28 |
+| --- | --- | --- |
+| `period_extreme_mismatch` | A settled week/month's high or low and its daily bars' extremes differ by more than 5%, either way. | SPY/IVW/VZ/UBS/NVDA daily bad prints; T, WMT, XOM, UNH, LLY, PLTR, NIO on 2023-01-24; XLE and UVXY weekly bars around 2024-09-02 |
+| `period_close_mismatch` | A settled period's close and its last daily close differ by more than 5%: the intervals sit on different adjustment bases. Those periods are left out of the extreme check. | AMC 2020, a steady 1.63x |
+| `duplicate_daily_session` | Two daily rows for one New York session. `npm run repair-daily` in market-data folds them. | 33 of 53 sampled symbols on 2026-09-08 (13:30Z and ~20:00Z) |
+
+Issues are per series and kind (`consistency:stocks:<symbol>:<kind>`) with up to 20 samples; a
+series that comes back clean closes them. 5% sits above the seams between the two providers
+measured on 55 symbols (spin-off and dividend adjustments, opening-print definitions: all under
+2%). Stocks only: the grouping uses New York calendar weeks and months. A full pass is about 11 ms
+of database time per series.
+
 ## Scanner readiness
 
 Every turn reads the series whose candles changed in the last three turns; a whole-inventory pass runs on its own `DATA_QUALITY_SCANNER_FULL_AUDIT_MS` lease. A candle write is the only staleness a partial pass can observe, so only the full pass resolves an issue: an algorithm version change, a deleted snapshot, a newly registered settings set and a missing ready marker leave the revision untouched, and absent issues in a partial pass mean unexamined, not recovered. The full pass reads the complete maintained inventory in bounded pages. It checks missing snapshots, algorithm versions, candle values, captured source revisions, default and registered trend-line completion markers, default and registered S/R Vol markers, malformed settings, and stale fundamentals. It inserts missing refresh-queue entries without changing pending work, generations, attempts, or active leases. A queued calculation stays an open issue until a later audit verifies its result. A valid calculation that found no line or zone is ready.
@@ -186,6 +221,7 @@ The existing environment files are not changed by this implementation. Supply th
 | `DATA_QUALITY_UNSUSPECTED_DEFER_MS` | `21600000`; how long a trusted series skips the provider |
 | `DATA_QUALITY_UNSUSPECTED_FLOOR_MS` | `86400000`; every series is provider-audited at least this often |
 | `DATA_QUALITY_SCANNER_FULL_AUDIT_MS` | `3600000`; cadence of the whole-inventory pass |
+| `DATA_QUALITY_CONSISTENCY_AUDIT_MS` | `86400000`; cadence of the provider-free cross-interval check |
 | `DATA_QUALITY_ALERT_REPEAT_MS`    | `3600000`                                     |
 | `DATA_QUALITY_RETENTION_DAYS`     | `30`                                          |
 
