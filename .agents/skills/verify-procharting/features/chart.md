@@ -292,6 +292,26 @@ from 09:30 New York and require every series' first `bars` event to end on the c
 week's anchor (for example `2026-09-28T04:00:00Z`). A `bars` event carries only changed
 rows (`lib/stock-stream.ts`), so read the tail after applying each batch by time.
 
+## Settled weekly and monthly stock bars match the daily bars
+
+For a US stock, a settled 1W/1M bar since 2020-07-27 is the aggregate of the 1D bars the same
+chart shows: first open, highest high, lowest low, last close, summed volume. Before this, the
+bars came from Yahoo's own weekly/monthly feed and disagreed with 1D: SPY/QQQ/IWM/XLE/UVXY's week
+of 2024-09-02 opened at the previous Thursday's close (XLE's weekly high 90.94 against daily
+highs of 45, UVXY's low 22.77 against daily lows above 112), CVX's week of 2021-06-14 reached a
+low of 96.31 no daily bar has, and AMC's 2020 weeks closed 1.63 times their last daily close.
+The rebuild is covered by `services/market-data/tests/settled-period-rebuild.test.mts` (those
+periods from production values, the SIP start, the forming period, New York midnight keys, the
+full 1w/1M request including 00:30 New York after a rollover in both offsets, CVX through the SIP
+check, LLY's busted 2023-01-24 week keeping Yahoo's bar, SUMAU's untraded sessions, MSN's
+cent rounding, a slow SIP leg after a slow Yahoo, a backfill-sized budget, a failed SIP leg, no
+Alpaca access) and the SIP-ranked write by the Postgres
+case in `services/data-quality/tests/candle-audit-postgres.test.mts`. The live check, once the
+deploy's audit has re-walked the series: `/api/stocks?symbol=XLE&interval=1w&endTime=1728000000000`
+has week `2024-09-02T04:00:00Z` with open 44.90 and high 44.96, and summing that week's
+`interval=1d` rows gives the same open, high, low, close and volume. Periods before 2020-07-27,
+July 2020 and the forming period keep Yahoo's bar.
+
 ## Weekly and monthly bars east of UTC
 
 London forex under BST and European/Asian indices draw one 1W/1M bar per period, keyed at

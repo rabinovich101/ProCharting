@@ -799,6 +799,53 @@ test(
       });
 
       await context.test(
+        'a settled week rebuilt from SIP days replaces the Yahoo week and outranks later Yahoo rows',
+        async () => {
+          await reset();
+          const settled = formingWeek - 7 * 86_400_000;
+          // SPY's week of 2024-09-02 as Yahoo serves it: opened at the 2024-08-29 close.
+          const yahoo = weeklyBar(558.35, 560.81, 539.44, 540.36, 220_583_100, settled);
+          const rebuilt: SourcedCandle = {
+            ...weeklyBar(560.47, 560.81, 539.44, 540.36, 220_583_115, settled),
+            sourceProvider: 'alpaca_sip',
+          };
+          const weeks = async () =>
+            (
+              await db.query(
+                `select time, open, volume, source_provider from public.market_candles
+                  where interval = '1w' order by time`,
+              )
+            ).rows;
+          await upsertCandlesDetailed(db, 'stocks', 'SPY', '1w', [yahoo]);
+          assert.deepEqual(await upsertCandlesDetailed(db, 'stocks', 'SPY', '1w', [rebuilt]), {
+            changed: 1,
+            rejected: 0,
+          });
+          // A later Yahoo response for the period (its SIP leg failed) cannot restore Yahoo's bar.
+          assert.deepEqual(await upsertCandlesDetailed(db, 'stocks', 'SPY', '1w', [yahoo]), {
+            changed: 0,
+            rejected: 1,
+          });
+          assert.deepEqual(await weeks(), [
+            { time: settled, open: 560.47, volume: 220_583_115, source_provider: 'alpaca_sip' },
+          ]);
+
+          // A thin symbol's Yahoo week keyed at its last trade moves to the period key.
+          await reset();
+          await upsertCandlesDetailed(db, 'stocks', 'SPY', '1w', [
+            { ...yahoo, time: settled + 2 * 86_400_000 + 16 * 3_600_000 },
+          ]);
+          assert.deepEqual(await upsertCandlesDetailed(db, 'stocks', 'SPY', '1w', [rebuilt]), {
+            changed: 1,
+            rejected: 0,
+          });
+          assert.deepEqual(await weeks(), [
+            { time: settled, open: 560.47, volume: 220_583_115, source_provider: 'alpaca_sip' },
+          ]);
+        },
+      );
+
+      await context.test(
         "a week rebuilt at the session open yields to Yahoo's anchor-keyed row",
         async () => {
           await reset();
