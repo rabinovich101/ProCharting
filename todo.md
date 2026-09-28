@@ -13866,6 +13866,24 @@ GitHub runner, where it passed in 232 s and `CI required` went green (attempt 2)
 job with its annotation so the first real month-end confirms it. `deploy-vm.yml`'s build stays on
 VM 104. The monitor first runs after merge; until then nothing moves `CI_RUNNER` back.
 
+# Asset details route: pin the 400 for venues without a provider (2026-09-28)
+
+PR #525 was opened as a fix for the bonds/forex/commodities `/api/asset-details` 400s. #523 landed
+the same fix on main first (`ASSET_DETAILS_VENUES` gating the route, the client fetch and the
+key-stats band), so merging main took #523's code, tests and docs in every file both touched.
+
+What #525 still adds:
+
+- [x] `tests/asset-details-route.test.mts`: indices, forex, commodities and bonds get a 400 from
+      `GET` with no upstream request. The symbols are pattern-valid, so the venue alone refuses.
+- [x] `verify-procharting/features/README.md`: the Watchlists row lists the details widget and
+      `stock-symbols.spec.ts`.
+
+## Review
+
+Checks after the merge: `test:asset-details` 1/1 and 17/17, `tsc --noEmit` clean, and
+`playwright test tests/e2e/stock-symbols.spec.ts` 18/18.
+
 # CI runner: keep the listener through a job OOM and restart it on failure (2026-09-27)
 
 ## Ask
