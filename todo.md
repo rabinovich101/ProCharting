@@ -13672,3 +13672,22 @@ contracts.
 
 **Not changed, seen on the way.**
 - The panel prints the funding rate with four decimals, so a live -0.000429% shows as −0.0004%.
+- The same rounding prints a live COIN-M rate of -0.000046% as "−0.0000%" (read 2026-09-28 in
+  the review-fix run below). COIN-M rates are often that small.
+
+## Review fixes (2026-09-28)
+
+- [x] ARCHITECTURE.md quoted three symbol patterns in the present tense: the ASCII one (from
+      before 2026-09-27) in the dash-class sentence, the `\p{Lo}` one without `_` in the CJK
+      sentence, and the current one in the COIN-M paragraph. The first two no longer quote a
+      regex; the COIN-M paragraph holds the only full pattern. Neither edited line is in a hunk of
+      the open PRs #530 or #531 (`git merge-tree` against both branches is clean).
+- [x] Reran the required checks. `npm run test:asset-details`: normalizer file 1/1, route file
+      18/18. `npx tsc --noEmit -p .` and `npx tsc --noEmit -p . --incremental false`: exit 0.
+- [x] Throwaway Playwright spec on 3102 (`signInAsTestUser`, no market mocks):
+      `GET /api/asset-details?venue=binance-coinm&symbol=BTCUSD_PERP&base=BTC` → 200 from live
+      dapi, `currency` USD, `contractSize` `100 USD`, `settlementAsset` BTC, `fundingRate`
+      -0.000046; `_PERP` and `_B` → 400. `/?symbol=BINANCE_COINM:BTCUSD_PERP` panel rows: Volume
+      (24h) 659.09 M USD, Open interest 1.22 B USD, Contract type Perpetual, Contract size 100 USD,
+      Settlement asset BTC, Funding rate −0.0000%, Next funding Sep 28, 08:00, Minimum tick
+      0.10 USD, Expiry —. Spec, config, screenshot and `.next-e2e` deleted afterwards.

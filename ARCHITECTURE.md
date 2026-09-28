@@ -5137,7 +5137,7 @@ metric response symbol both match the requested Yahoo symbol through the shared 
 matcher, and the listing currencies match exactly. This rejects both cross-market collisions such
 as `SKHY`/`000660.KS` and same-currency share-class collisions such as `BRK-B`/`BRK.A`; dot/dash
 aliases for the same class remain equivalent. The route's symbol pattern
-(`^[A-Z0-9][A-Z0-9.-]{0,29}$`) accepts Yahoo's dash class form, which is what the chart sends for
+accepts Yahoo's dash class form, which is what the chart sends for
 `STOCK:BF-B`; before 2026-09-27 it had no `-`, so every dash-class stock got `400` and an all-em-dash
 key-stats table. The symbol reaches Finnhub unchanged: Finnhub answers the dash and dot forms
 identically and echoes the dot form (`BF-B` -> `BF.B`), which the matcher accepts. For some issuers
@@ -5145,7 +5145,7 @@ Finnhub keeps one listing and resolves every class to it (`BRK-B` -> `BRK.A`, `L
 `HEI-A` -> `HEI`, measured 2026-09-27), so those symbols now get `200` with empty `fields` from the
 guard above. That is intended: the Class A figures are not the Class B chart's. Dash keys were never
 written before the pattern change, so the cache version did not move. The pattern also admits
-`\p{Lo}` under the `u` flag (`^[A-Z0-9\p{Lo}][A-Z0-9\p{Lo}.-]{0,29}$`) for Binance's CJK listings:
+`\p{Lo}` under the `u` flag for Binance's CJK listings:
 six spot pairs on bases `币安人生` and `牛来`, and five USD-M perpetuals (`哈基米USDT`, `币安人生USDT`,
 `我踏马来了USDT`, `牛来USDT`, `龙虾USDT`), which got `400` before 2026-09-27. `Lo` letters are
 caseless, so `.toUpperCase()` still folds every accepted string (`牛来usdt` -> `牛来USDT`); `\p{L}`
