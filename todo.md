@@ -13620,3 +13620,55 @@ gate. The route still answers 400 for unserved venues; the client no longer asks
   `highPrice: 0, lowPrice: 0` for it (production too). That was a snapshot-route problem, split
   off and fixed in #524.
 - Forex rows show `Volume (EURUSD=X) 0`. TradingView shows no volume for a currency pair.
+
+# 2026-09-28 — Asset details: COIN-M symbols reach the route, funding from the array premiumIndex, figures in USD
+
+`/api/asset-details` answered `400` for every Binance COIN-M symbol, because its symbol pattern had
+no `_` and every COIN-M symbol the chart lists is shaped like `BTCUSD_PERP` (production still
+answers `400` for `venue=binance-coinm&symbol=BTCUSD_PERP&base=BTC`, read 2026-09-28). Commit
+ffd8f451 (branch `claude/jovial-noyce-d40636`, never pushed) had fixed the normalizer side but not
+the pattern, so on its own it was unreachable.
+
+- [x] Cherry-pick ffd8f451: unwrap dapi's one-element `premiumIndex` array; label COIN-M `currency`
+      and contract size with the quote asset (USD), settlement row stays BTC; drop funding on
+      contracts with an expiry. Message reworded: the tick was already USD through
+      `priceCurrency` (#529). One 104-column fixture line in its test hunk wrapped.
+- [x] `route.ts`: `SYMBOL_PATTERN` is `^[A-Z0-9\p{Lo}][A-Z0-9\p{Lo}._-]{0,29}$`. `_` is in the
+      continuation class only, with `-` last so it is not a range. `CACHE_VERSION` stays `v4`: no
+      COIN-M key was ever written.
+- [x] Route test: `venue=binance-coinm&symbol=BTCUSD_PERP&base=BTC` against stubbed dapi (live
+      shapes from 2026-09-28) → 200, `currency` and `priceCurrency` USD, `contractSize` `100 USD`,
+      `settlementAsset` BTC, funding rate, next funding, open interest and a volume that needs
+      the unwrapped mark price; the three symbol requests go to dapi with `?symbol=BTCUSD_PERP`.
+      `_PERP` and `_B` → 400.
+- [x] ARCHITECTURE.md (asset-details labelling paragraph: the `_`, the array unwrap, COIN-M in USD
+      against Bybit inverse in BTC), verify-procharting `features/chart.md`.
+
+## Review
+
+**Change.** One character class in the route plus the cherry-picked normalizer commit. USD-M,
+Bybit and spot output is unchanged; the expiry rule changes nothing visible today, because the
+Binance catalogs list only perpetuals and Bybit already sends an empty `fundingRate` for dated
+contracts.
+
+**Tests.**
+- `npm run test:asset-details`: normalizer file 1/1, route file 18/18 (16 before the new tests).
+- Mutation checks: with the old pattern the COIN-M route test fails (17/18); with origin/main's
+  normalizer and the new pattern it fails on `currency` (`BTC` instead of `USD`).
+- `npx tsc --noEmit -p .` clean. ESLint on `route.ts` and `assetDetailsProviders.ts` clean.
+  Prettier drift left in `route.ts` and `asset-details.test.mts` is already on main.
+- CI does not run `test:asset-details`.
+
+**Browser (throwaway Playwright spec, `next dev` on 3102, `signInAsTestUser`, no market mocks).**
+- `GET /api/asset-details?venue=binance-coinm&symbol=BTCUSD_PERP&base=BTC` → 200 from live dapi:
+  `currency` USD, `contractSize` `100 USD`, `settlementAsset` BTC, `fundingRate` -0.000429.
+- `/?symbol=BINANCE_COINM:BTCUSD_PERP`: the panel sent one
+  `asset-details?base=BTC&symbol=BTCUSD_PERP&venue=binance-coinm` → 200. `Futures · Contract`,
+  currency USD, Contract highlights: Volume (24h) 650.52 M USD, Open interest 1.22 B USD,
+  Perpetual, Contract size 100 USD, Settlement asset BTC, Funding rate −0.0004%, Next funding
+  Sep 28, 08:00, Minimum tick 0.10 USD, Expiry —.
+- Other failed requests on the page were unrelated: `/api/indicators` 503 (no local service) and
+  Supabase `rest/v1/chart_layouts` 401 (fabricated session).
+
+**Not changed, seen on the way.**
+- The panel prints the funding rate with four decimals, so a live -0.000429% shows as −0.0004%.

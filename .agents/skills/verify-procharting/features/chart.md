@@ -18,6 +18,11 @@ must continue to describe the selected market as saved layouts and data arrive.
   spot 24h high/low stay empty, because `/api/binance`, `/api/binance/futures` and
   `/api/crypto/quotes` still answer `400`. Bybit Inverse `BTCUSD` reads "Minimum tick 0.10 USD"
   while volume and open interest stay in BTC.
+  Binance COIN-M `/?symbol=BINANCE_COINM:BTCUSD_PERP` fills "Contract highlights" in USD: volume,
+  open interest, "Contract size 100 USD" and "Minimum tick 0.10 USD", plus a funding rate, the next
+  funding time and "Settlement asset BTC". Before 2026-09-28 the route answered `400` for every
+  COIN-M symbol (the `_`), so the panel got no contract details. The e2e stub cannot show this;
+  check it against the unmocked route with a throwaway spec that only calls `signInAsTestUser`.
 
 - `chart-direct`: open the default chart at `/`.
 - `chart-deep-link`: retain the requested symbol when an account layout restores.
