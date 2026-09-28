@@ -13855,3 +13855,72 @@ VM 104.
 
 **Not changed.** This adds no memory; an OOM still fails the step. The capacity decision (a 6 GB
 balloon floor, or a swap file in the guest) stays with the user.
+
+# CI: the stale-chip e2e runs against a production build (2026-09-28)
+
+The `admin-security` stale-chip step (`tests/e2e/pane-stale.spec.ts` in the Playwright image) was
+exhausting VM 104 (3.76 GiB, no swap): OOM kills on 2026-09-27 and 2026-09-28, and test-1 timeouts
+on PRs whose diff could not reach the spec (#525). Stacked on #535 → #533.
+
+## Checklist
+
+- [x] Measure the step in a local lab (pinned Playwright image, container cgroup sampled every 1 s)
+- [x] Find what holds the memory: `next dev`'s resident compiler; `next build` without the build worker
+- [x] Rule out heap caps, `webpackMemoryOptimizations`, skipping the type check, Turbopack dev, `MALLOC_ARENA_MAX`
+- [x] `E2E_NEXT_SERVER=production` in `playwright.config.ts`: `next build --no-lint && exec next start`
+- [x] `NEXT_WEBPACK_BUILD_WORKER=1` gate in `next.config.ts` (production builds unchanged)
+- [x] Compare build output with and without the worker
+- [x] `infra/github-runner/memory-report.sh` around the CI step
+- [x] Real-CI before (run 36383295194, `next dev`) and after runs on VM 104
+- [x] Adversarial review (18 read-only agents; 10 of 14 findings survived, all addressed)
+- [x] Runner README, ARCHITECTURE.md, verify-procharting github-actions map
+
+## Review
+
+**What held the memory.** Under `next dev` the dev server compiles the chart page on the first
+request and keeps its compiler resident for the whole spec. On VM 104 (run 36383295194) the
+container held 2.1-2.3 GiB (`next-server` 1.2-1.4 GiB, Chromium about 0.3, the Playwright processes
+about 0.5), and dockerd grew from 0.40 to 0.97 GiB while pulling the 2.7 GB Playwright image, which
+it pulls in every job because `cleanup.sh` prunes images. MemAvailable fell to 8 MiB. Nothing was
+killed that time; the guest thrashed its page cache, and tests 1 and 8 timed out.
+
+**Change.**
+- `playwright.config.ts`: `E2E_NEXT_SERVER=production` swaps the webServer to
+  `next build --no-lint && exec next start` (timeout 360 s; the x64 build takes about 2 min).
+  Local runs keep `next dev`.
+- `next.config.ts`: `experimental.webpackBuildWorker` is on when `NEXT_WEBPACK_BUILD_WORKER=1`,
+  which the e2e webServer sets. nextra adds a custom `webpack` hook, and Next then compiles in the
+  build's main process and keeps that memory through the type check. The lab build peaked at
+  2886-2973 MiB without the worker and 1499-1684 MiB with it. Unset, the value stays `undefined`,
+  so the Dockerfile and deploy builds are unchanged. With and without the worker the server output
+  differs only in the per-build salted server-action ids (and the chunk and module ids derived from
+  them); every other server chunk is byte-identical.
+- `ci.yml`: the step sets `E2E_NEXT_SERVER=production` and runs inside `memory-report.sh`.
+- `infra/github-runner/memory-report.sh`: samples MemAvailable, dockerd's RSS and the container
+  cgroup's anonymous memory with its processes every 2 s from outside the container, and prints a
+  timeline and summary when the step ends. The OOM count comes from `/proc/vmstat` before and after,
+  because a kill during the build ends the container and `--rm` removes its cgroup first.
+
+**Lab (arm64 Docker Desktop).** With a 4-CPU quota the step's peak fell from 2313 to 1598 MiB and
+the tests ran at about 0.8 GiB. With 4 pinned CPUs the build's compile worker reached 2136 MiB and
+the two peaks nearly met (2398 vs 2343 MiB); the quota numbers match VM 104's recorded `next dev`.
+Under a 2000 MiB container cap `next dev` lost `next-server` to the OOM killer and 8/8 tests failed;
+the production step passed 8/8. `NODE_OPTIONS=--max-old-space-size=1024` did not lower the compile
+worker (over 1 GiB of it is native), and neither did `webpackMemoryOptimizations`, skipping the type
+check, `next dev --turbopack` (2167 MiB) or `MALLOC_ARENA_MAX=2`.
+
+**Verification.**
+- `E2E_NEXT_SERVER=production playwright test tests/e2e/pane-stale.spec.ts` on macOS: 8 passed;
+  `useBuildWorker: "true"` in the build diagnostics. Default mode: 8 passed on `next dev`.
+- Lab, the exact CI command through `memory-report.sh`: 8 passed. A capped `next dev` run reported
+  "OOM kills on the runner during this step: 1".
+- `tsc --noEmit`, actionlint 1.7 (with shellcheck) and shellcheck: clean.
+- VM 104, same day: run 36383295194 (`next dev`, before) against run 36388211852 (production
+  server, after). Lowest MemAvailable 8 → 390 MiB; container peak 2295 → 1742 MiB, now during
+  the build (compile worker 1571 MiB) instead of throughout the tests (0.5-0.7 GiB now); tests
+  6 passed + 2 timed out → 8 passed (test 1 5.0 s); step 230 → 204 s; OOM kills 0 in both. dockerd
+  grew by about 0.36-0.56 GiB during the image pull in both runs.
+
+**Not changed.** This does not add memory to VM 104; the balloon floor or swap decision stays open.
+The per-job pull of the Playwright image, and dockerd's growth during it, are a separate lever in
+`cleanup.sh`.
