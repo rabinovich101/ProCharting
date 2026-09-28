@@ -6886,7 +6886,7 @@ active layout immediately.
 
 ### 1.0 Continuous Integration
 
-`ci.yml` runs on pull requests to `main` and pushes to `main`. Trusted pushes and same-repository pull requests run on the repository-scoped `procharts-ci` runner; fork pull requests resolve to `ubuntu-latest` before any job starts, so fork-controlled workflow code cannot execute on the persistent guest. It is **change-gated**:
+`ci.yml` runs on pull requests to `main` and pushes to `main`. Trusted pushes and same-repository pull requests run on the repository-scoped `procharts-ci` runner, or on `ubuntu-latest` for the heavy jobs while GitHub-hosted minutes remain (see **Runner placement** below); fork pull requests resolve to `ubuntu-latest` before any job starts, so fork-controlled workflow code cannot execute on the persistent guest. It is **change-gated**:
 a leading `changes` job diffs the push range (or the PR merge base) with plain `git` and
 emits one boolean per area — `packages`, `market_data`, `scanner`, `app`, `python_runner`,
 `kubernetes`, `mobile`, `migrations` — and every downstream job is `if`-gated on its area. Filters are resolved
@@ -6929,6 +6929,55 @@ Two invariants worth preserving:
   the same image and digest, because `app/procharts/package-lock.json` pins
   `@playwright/test` to the same version; the two move together. It is the only web e2e
   spec in CI; the rest of `tests/e2e` still runs locally only.
+
+**Runner placement.** The nine heavy jobs read the `CI_RUNNER` repository variable in
+`runs-on`: `github-hosted` sends them to `ubuntu-latest`, and any other value, or none, keeps
+them on `procharts-ci`. `changes` and `ci-required` always run on `procharts-ci`: GitHub bills
+every job at least one minute, and those two finish in about ten seconds, so on GitHub they would
+cost ~2 minutes per run (~1,100 a month at September 2026's 544 runs).
+
+`ci-runner.yml` sets the variable. It runs on `procharts-ci`, never on GitHub, because it has to
+run exactly when GitHub-hosted minutes are gone: hourly, after every CI run while CI is on GitHub,
+after failed CI runs otherwise, and on dispatch. `scripts/ci-runner-budget.mjs` decides:
+
+- It reads the account-wide Actions minutes for the UTC calendar month from
+  `/users/{owner}/settings/billing/usage/summary`. The account's included minutes reset on the
+  1st. At `CI_GITHUB_MINUTES_QUOTA - CI_GITHUB_MINUTES_RESERVE` used (defaults 1000 and 100), or
+  on any paid usage, CI moves to VM 104.
+- It scans the last 24 hours of failed CI runs for hosted jobs GitHub refused to start: no runner,
+  no steps, and `failure`, the shape of a job blocked because the account is out of minutes and
+  paid usage is off. A `cancelled` job of that shape counts only when its check-run annotation
+  names billing, because GitHub also cancels jobs it cannot place during a hosted-runner outage
+  ("not acquired by Runner of type hosted"). One refusal in the current month sets
+  `CI_RUNNER_EXHAUSTED_MONTH` and keeps VM 104 until the month changes, even if the usage report
+  lags. The newest same-repository run of that branch and event is re-run through
+  `rerun-failed-jobs`. A re-run reads repository variables at re-run time (verified on PR #542: a
+  job re-run after `CI_RUNNER` changed to `self-hosted` ran on `procharts-ci`), so the refused jobs
+  land on VM 104. An older run is skipped, because its re-run would cancel the newer run through the
+  concurrency group. A run past its second attempt is skipped too. A run refused under the previous
+  month is re-run whichever side CI is on, since the reset gives it minutes again.
+- Every failure to read usage or to parse the settings picks VM 104 and fails the job.
+- `CI_RUNNER_MODE` is the owner's switch: `auto` (default), or `github-hosted` / `self-hosted` to
+  pin one side.
+
+The usage read and the variable writes need the `CI_RUNNER_BUDGET_TOKEN` secret, a fine-grained
+token with account **Plan: read** and this repository's **Variables: read and write**;
+`GITHUB_TOKEN` cannot read billing or write variables, so nothing else can move `CI_RUNNER`. If
+the token is missing, expired, revoked, or lacks Variables access, `CI_RUNNER` stays where it is:
+the job warns while that already means VM 104, and fails every run while it is `github-hosted`,
+naming the manual fallback `gh variable set CI_RUNNER --body self-hosted`. Fine-grained tokens
+expire, so its expiry is the date the owner has to replace it. The workflow has no `pull_request`
+trigger: scheduled and `workflow_run` runs execute the default branch's script, and a dispatch runs
+the ref it names. The job shares VM 104 and the `gha` account with the self-hosted CI jobs, so a
+compromise of that guest exposes the token; revoke and reissue it whenever the guest is rebuilt.
+
+Measured on PR #542's full run (every area): the nine heavy jobs took 15-213 s each on
+`ubuntu-latest` and ran in parallel, about 22 billable minutes in total, against ~28 job-minutes
+run one at a time on VM 104. `market-data`, `app-image` and `admin-security` were each ~25-30%
+faster than on VM 104.
+`deploy-vm.yml`'s image build stays on `procharts-ci`: it is not a check, and its ~200 runs a month
+would spend the included minutes on releases. The Kubernetes workflows are GitHub-hosted by design
+and draw on the same minutes; they are dispatch-only and had no runs in September 2026.
 
 The `app-image` job builds through Buildx with a GitHub Actions layer cache under a
 `ci-app` scope, kept distinct from `deploy-vm.yml`'s `app` scope because the two bake
@@ -7330,6 +7379,8 @@ are absent, preventing an idle-check race with a newly accepted job. The former
 seven-day prune omitted volumes and running orphaned builders, which filled the
 root filesystem on 2026-09-20. Installation, recovery, and verification procedures
 are tracked in `infra/github-runner/README.md`.
+
+While the account has included GitHub-hosted minutes, `ci.yml`'s heavy jobs run on `ubuntu-latest` instead of this guest; §1.0 **Runner placement** covers the switch back. `changes`, `ci-required`, `ci-runner.yml` and `deploy-vm.yml`'s build always run here.
 
 VM 102 keeps the separate `procharts-vm` label and remains the production deployment boundary. It runs the live service containers, so ordinary CI never schedules there. Kubernetes image publication and cluster deployment remain GitHub-hosted: publication deliberately verifies provenance with `--deny-self-hosted-runners`, and deployment writes the production kubeconfig into its transient job environment. The operational inventory and recovery procedure live in `infra/github-runner/README.md`.
 
