@@ -778,9 +778,9 @@ const isYahooSymbolNotFound = (body: string) => {
 };
 
 /**
- * Dot key -> the alternative spelling Yahoo answered, kept for the life of the process so a polled
- * symbol (BRK.B is a default watchlist seed) asks once, not twice. Only a resolved spelling is
- * kept, so the map is bounded by the listed class shares and units.
+ * Dot key -> the alternative spelling Yahoo answered, kept for the life of the process so a symbol
+ * the watchlist or chart polls asks once, not twice. Only a resolved spelling is kept, so the map
+ * is bounded by the listed class shares and units.
  */
 const yahooResolvedSpellings = new Map<string, string>();
 
