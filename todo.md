@@ -15188,3 +15188,53 @@ Yahoo does not serve:
 - `stock-events.ts` sends `AAC-U` for units, the same class of bug. It is a separate task
   (spawned as its own session).
 - No production data was changed.
+
+# 2026-09-28 — Corporate events for dot-form unit keys: ask Yahoo for `AAC-UN`
+
+`loadCorporateEvents` in `app/procharts/app/api/stocks/stock-events.ts` retried a Yahoo 404 with
+`toHyphenClassShare`, which turns `AAC.U` into `AAC-U`. Yahoo answers both with 404 `Not Found` and
+spells NYSE and NYSE American units `AAC-UN`, so dividends and splits for every dot-form unit key
+were always reported unavailable. Follow-up to #544 and #545.
+
+## Checklist
+
+- [x] Wait for `yahooDotSuffixAlternative` to reach `app/api/stocks/_lib.ts` on origin/main (#545).
+- [x] Live premise check: Yahoo chart `AAC.U` 404, `AAC-U` 404, `AAC-UN` 200 (NYQ, 63 daily bars, no events).
+- [x] Regression test for `STOCK:AAC.U` (asks `AAC.U`, then `AAC-UN`); confirm it fails on the unfixed source.
+- [x] Change only the Yahoo candidate in `loadCorporateEvents`; keep `toHyphenClassShare` for SEC.
+- [x] `test:stock-events`, `tsc --noEmit`, live route and loader check.
+- [x] ARCHITECTURE.md and the chart feature map (VWAP gotchas).
+
+## Review
+
+**Change.**
+- The Yahoo candidates are now `[ticker]` plus `yahooDotSuffixAlternative(ticker)` when it is not
+  null (`X.Y` -> `X-Y`, `X.U` -> `X-UN`), the rule #544 and #545 use. The retry still fires only on
+  HTTP 404.
+- `toHyphenClassShare` still feeds the SEC search and the SEC cache key (`AAC-U`, `BRK-B`). Its
+  comment now says SEC only.
+- No `CACHE_VERSION` bump. A failed load is never written to the shared cache (only a 60 s
+  in-process backoff), so no stored `AAC.U` value needs flushing.
+
+**Verification.**
+- New test `loader retries a dotted unit with the -UN spelling on a Yahoo 404`: on the unfixed
+  source it fails with `unavailable: ['dividends', 'splits']` (the stub answers `AAC-U` with 500).
+  With the fix, `test:stock-events` passes 31/31, including the BRK.B test.
+- `npx tsc -p tsconfig.json --noEmit` in `app/procharts`: clean.
+- Live loader, same process, origin/main copy vs this branch, no shared cache:
+
+  | Symbol | origin/main | This branch |
+  | --- | --- | --- |
+  | `STOCK:AAC.U` | `AAC.U` 404 -> `AAC-U` 404, dividends and splits unavailable | `AAC.U` 404 -> `AAC-UN` 200, nothing unavailable |
+  | `STOCK:BRK.B` | `BRK.B` 404 -> `BRK-B` 200, 1 split, 48 earnings | same |
+  | `STOCK:NVDA` | `NVDA` 200, 56 dividends, 6 splits, 94 earnings | same |
+
+- Local `next dev` (no env files, no Redis): `GET /api/stocks/events?symbol=STOCK%3AAAC.U` answered
+  200 `{"symbol":"STOCK:AAC.U","timeZone":"America/New_York","earnings":[],"dividends":[],"splits":[]}`
+  with no `unavailable`. The browser console's two errors came from the home page's own requests
+  (`/api/stocks?symbol=^TNX` 502, `/api/indicators` 503; no lake or indicator service locally).
+
+**Not done here.**
+- No production data was touched. The SEC spelling of units (`AAC-U`) is a separate question and
+  was left as is.
+- The VWAP Playwright spec mocks `/api/stocks/events`, so it was not rerun; it cannot see this change.
