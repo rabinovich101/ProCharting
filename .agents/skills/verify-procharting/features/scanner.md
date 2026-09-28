@@ -331,4 +331,3 @@ must stay identical, and the proof is service-side.
   land a probe spec for this (the Codex `scanner-live-quality.spec.ts` stays
   out). If it still times out, compare scanner CPU and heartbeat failures with
   Postgres wait events before blaming storage again.
-
