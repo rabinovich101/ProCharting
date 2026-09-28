@@ -15071,8 +15071,22 @@ narrowly, and leave production data alone.
   - BF.B → `BF-B`, AAC.U → `AAC-UN`.
   - LI.V, F5SIE.DE and BRK-B were asked once as given.
   - An unknown `ZZQQX.B` asked both spellings and returned `[]`.
-- There is no browser surface. The production proof is the recorded weekly scan after deploy,
-  once the dot keys' 1w tail jobs rerun.
+- Local end to end. This worktree's market-data service (no Alpaca, background workers off) ran
+  against the local dev database, which held no BRK rows before.
+  - `/candles?symbol=BRK.B&interval=1w` stored the rows under the `BRK.B` key with `yahoo`
+    provenance and Monday 04:00Z keys.
+  - It queued the `scanner_refresh_queue` row and recorded the ingestion state.
+- Browser. A throwaway Playwright spec (`signInAsTestUser`, no market mocks, deleted after)
+  opened `/?symbol=STOCK:BRK.B` and switched the Timeframe to 1 week.
+  - `/api/stocks` returned 200 with 300 weekly bars, and the lake then held 323 (2020-07-27 to
+    2026-09-28).
+  - The screenshot shows weekly candles through September 2026. There were no CDP runtime
+    exceptions.
+  - The failing requests were all outside this change:
+    - `/api/indicators` 503: the service is not running locally.
+    - `chart_layouts` 401: the fixture session.
+    - `/api/asset-details` and `/api/stocks/snapshots` 502 for BRK.B: the app's own Yahoo
+      builder, a follow-up.
 
 **Adversarial review.**
 - One low-severity finding confirmed. Pre-fix `market_fetch_windows` rows with bars=0 feed the
@@ -15090,5 +15104,19 @@ narrowly, and leave production data alone.
 - BRK.B and BRK-B remain two scanner rows, and only the dot key joins fundamentals.
 - The app's own Yahoo builder (`app/api/stocks/_lib.ts`) and the scanner's unit chart id
   (`AAC-U`) still use spellings Yahoo does not serve.
-- No production data was changed. The dot keys' 1w history cursors will walk back on their own.
-  Pulling their jobs forward would be a production write and needs approval.
+- No production data was changed. The dot keys' history cursors will NOT recover in time on their
+  own. In the production CSV, 58 of the 60 had a mid-cycle 1w history job whose cursor sits about
+  a decade back, past a window already certified empty under the wrong spelling.
+  - After deploy, the tail job would add about 4 recent weeks, and history would keep walking
+    back.
+  - The recent decade would stay empty for days to weeks while the scanner evaluates weekly
+    conditions across the hole.
+  - `docs/runbooks/2026-09-28-dot-key-weekly-audit-reset.sql` restarts those 60 keys' 1w/1M
+    history from now and moves their tail/history jobs to the head of the queue.
+  - It is a dry run by default and applies only with `-v apply=1`. It skips leased jobs. Run it
+    only after deploy.
+  - It was validated with rolled-back local fixtures: exactly the 1w/1M jobs for listed keys
+    changed. A leased job, a 1d job, an unlisted key and the indices venue were untouched.
+  - Running it is a production write for the user to approve.
+- Until that reset runs, a drop of about 60 in the warning is not a trustworthy signal. Weekly and
+  monthly results will also start to show the BRK.B/BRK-B pair, as daily already does.

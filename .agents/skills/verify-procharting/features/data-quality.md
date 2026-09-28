@@ -71,10 +71,19 @@ single-letter dot suffix once in Yahoo's spelling after a symbol-level `Not Foun
 - **Live provider:** call `fetchStockCandlesForPersistence` from `services/market-data`
   without Alpaca credentials. BRK.B 1w should return bars after asking `BRK.B` then `BRK-B`,
   and LI.V should ask only `LI.V`.
-- **Production, after deploy (read-only):** repeat the recorded weekly near-support scan
-  (see [the scanner map](scanner.md#support-snapshot-recovery-under-write-pressure)). The
-  "does not maintain a 1w series" count should fall by the roughly 60 dot keys once their
-  data-quality 1w tail jobs rerun: up to 6 hours of backoff plus the queue lag.
+- **Browser:** sign in with `signInAsTestUser` and use no market mocks, with `MARKET_DATA_URL`
+  pointing at a market-data service on the local dev database. Open `/?symbol=STOCK:BRK.B` and
+  choose Timeframe → `1 week`. Require a 200 `/api/stocks` weekly response with bars and weekly
+  candles on the canvas. The `/api/stocks/snapshots` and `/api/asset-details` 502s for BRK.B come
+  from the app's own Yahoo builder, not the lake.
+- **Production, after deploy:**
+  1. Run `docs/runbooks/2026-09-28-dot-key-weekly-audit-reset.sql` as a dry run, then with
+     `-v apply=1` (a user-approved write). The dot keys' history cursors were mid-cycle past an
+     already certified window.
+  2. Re-run `docs/runbooks/scanner-weekly-coverage-gap.sql` (read-only) and the recorded weekly
+     near-support scan (see [the scanner map](scanner.md#support-snapshot-recovery-under-write-pressure)).
+  3. Expect the roughly 60 dot keys to leave the gap once their tail and history jobs run, with
+     full weekly history, not only the last 4 weeks.
 - **Expected to remain:** warrants and rights (Yahoo returns one invalid snapshot row and no
   history, and Alpaca has no 1w), delisted symbols, and queue backlog.
 
