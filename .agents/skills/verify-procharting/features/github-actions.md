@@ -48,7 +48,18 @@
    start" failure is a build-phase OOM, not a code failure. To reproduce locally, run the
    spec with `E2E_NEXT_SERVER=production` in `app/procharts`; the build takes about a
    minute.
-7. Try the Actions UI with an isolated Playwright browser and inspect Console and
+7. After `cleanup.sh` with the Playwright keeper is installed on VM 104, the second CI run
+   on VM 104 after that (`CI_RUNNER` not `github-hosted`; hosted runners always pull) must not
+   pull the image: the stale-chip and mobile steps start with no
+   `Unable to find image 'mcr.microsoft.com/playwright…'` line, and the stale-chip step's
+   `memory-report.sh` timeline shows no container-less first minute. Its "Largest dockerd
+   RSS" line reports the Go heap in use and freed-but-held; compare it with a pulling run
+   (run 36388211852: 988 MiB). On the runner, `docker ps --all --filter label=procharts-ci.keep`
+   lists one `Created` container `procharts-ci-keep-playwright`, and `docker image ls
+   mcr.microsoft.com/playwright` lists one image. `bash scripts/tests/github-runner-cleanup.test.sh`
+   covers the keeper's selection (newest by creation date), its replacement, the filtered
+   prune, and the run without any Playwright image.
+8. Try the Actions UI with an isolated Playwright browser and inspect Console and
    Network/DevTools. A signed-out browser gets HTTP 404 for this private repository;
    record that limitation and use authenticated `gh` API/logs for operational proof.
    Never insert a GitHub token into page content or browser URLs.

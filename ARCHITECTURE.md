@@ -7373,7 +7373,12 @@ CI Docker state is disposable at each job boundary. The runner's synchronous
 `infra/github-runner/` as `gha`, with a three-minute timeout and a shared lock.
 Cleanup removes unused Docker resources, anonymous test volumes, action-created
 Buildx volumes, and abandoned action-created builder containers. Other named
-volumes and ordinary running containers remain. The single-runner VM has no
+volumes and ordinary running containers remain. The newest `mcr.microsoft.com/playwright`
+image also remains, held by a created, never-started container labelled
+`procharts-ci.keep`, which the prune's `label!=procharts-ci.keep` filter spares; a newer
+Playwright image takes over the hold and the old one is pruned. Before this, every job
+re-pulled the 2.7 GB image (60-70 s), and the pull grew dockerd's RSS by 0.36-0.56 GiB,
+which it kept for the rest of the job, during the memory-bound stale-chip step. The single-runner VM has no
 durable application data; registry/GitHub Actions caches remain outside this
 cleanup boundary. A systemd startup hook covers interrupted jobs that never
 reach teardown. The daily fallback only runs while both the listener and worker

@@ -13,6 +13,8 @@ cleanup_runner() {
   local containers container_id container_name volumes volume_name
   local builder_pattern='^buildx_buildkit_builder-[0-9a-f-]{36}[0-9]+$'
   local volume_pattern='^buildx_buildkit_builder-[0-9a-f-]{36}[0-9]+_state$'
+  local playwright_repository=mcr.microsoft.com/playwright
+  local keeper_name=procharts-ci-keep-playwright keep_label=procharts-ci.keep keep_image
 
   if [[ $(hostname) != procharts-ci ]]; then
     echo 'Refusing CI cleanup outside procharts-ci.' >&2
@@ -56,9 +58,23 @@ cleanup_runner() {
     fi
   done <<< "$containers"
 
+  # Keep the newest Playwright image across jobs. Every job used to pull it again (2.7 GB,
+  # about 70 s), and dockerd kept the memory that pull took for the rest of the job. A
+  # created, never-started container carrying $keep_label holds the image: prune never
+  # removes an image a container uses, and the label filter below spares that container.
+  # Only the newest image of the repository is held, so a version bump frees the old one.
+  keep_image="$(docker image ls --no-trunc --format '{{.CreatedAt}}|{{.ID}}' "$playwright_repository" |
+    sort -r | awk -F '|' 'NR == 1 {print $2}')"
+  if docker container inspect "$keeper_name" >/dev/null 2>&1; then
+    docker container rm --force "$keeper_name" >/dev/null
+  fi
+  if [[ -n $keep_image ]]; then
+    docker container create --name "$keeper_name" --label "$keep_label" "$keep_image" true >/dev/null
+  fi
+
   # Removes stopped containers, unused images/networks, and the engine cache.
   # Actions' registry/GitHub cache remains available for subsequent builds.
-  docker system prune --all --force
+  docker system prune --all --force --filter "label!=$keep_label"
 
   volumes="$(docker volume ls --filter dangling=true --format '{{.Name}}')"
   while read -r volume_name; do
