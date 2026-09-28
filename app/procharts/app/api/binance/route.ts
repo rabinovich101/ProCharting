@@ -16,7 +16,9 @@ export async function GET(request: Request) {
   const limit = searchParams.get('limit') || '100';
   const endTime = searchParams.get('endTime');
 
-  if (!/^[A-Z0-9]{6,16}$/.test(symbol)) {
+  // `\p{Lo}` admits Binance's CJK listings (牛来USDT). Those letters are caseless, so the
+  // `.toUpperCase()` above still folds every accepted string.
+  if (!/^[A-Z0-9\p{Lo}]{6,16}$/u.test(symbol)) {
     return apiErrorResponse('Invalid Binance symbol.', 400);
   }
 
