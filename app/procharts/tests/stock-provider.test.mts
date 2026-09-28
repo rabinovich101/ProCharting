@@ -11,6 +11,7 @@ import {
   parseTradingViewSearchLogoUrls,
   supportsAlpacaIntradayHistory,
   TRADINGVIEW_STOCK_SCAN_URL,
+  yahooDotSuffixAlternative,
   type StockCandle,
   type YahooChartData,
 } from '../app/api/stocks/_lib.ts';
@@ -242,6 +243,13 @@ try {
   );
   assert.equal(stockSymbolsMatch('BRK.B', 'BRK-B'), true);
   assert.equal(stockSymbolsMatch('APC.DE', 'APC-DE'), false);
+  // Same cases as the market-data upstream's copy of this rule.
+  assert.equal(yahooDotSuffixAlternative('BRK.B'), 'BRK-B');
+  assert.equal(yahooDotSuffixAlternative('MKC.V'), 'MKC-V');
+  assert.equal(yahooDotSuffixAlternative('AAC.U'), 'AAC-UN');
+  for (const symbol of ['BRK-B', 'AAPL', '^GSPC', 'F5SIE.DE', '7203.T', '0700.HK', 'EURUSD=X']) {
+    assert.equal(yahooDotSuffixAlternative(symbol), null, symbol);
+  }
   assert.deepEqual(
     parseTradingViewSearchLogoUrls(
       {

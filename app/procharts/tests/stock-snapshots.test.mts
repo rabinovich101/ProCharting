@@ -41,6 +41,10 @@ const dailyFixtures = new Map<
 >();
 const requestedUrls: string[] = [];
 const failedRequests = new Set<string>();
+/** Spellings Yahoo does not know, answered as it answers `BRK.B`: HTTP 404 with `Not Found`. */
+const unknownToYahoo = new Set<string>();
+/** Answered as Yahoo answers a known symbol's pre-listing window: HTTP 400 with `Bad Request`. */
+const badRequests = new Set<string>();
 /** Per-symbol `meta` fields laid over the defaults; an `undefined` value omits the key. */
 const metaOverrides = new Map<string, Record<string, number | string | undefined>>();
 /** Per-symbol hourly bar volumes, ahead of a daily fixture's `volume.bars` and the default. */
@@ -103,6 +107,14 @@ globalThis.fetch = (async (input) => {
   const interval = url.searchParams.get('interval');
   if (failedRequests.has(`${symbol}:${interval}`)) {
     return new Response('Provider unavailable', { status: 503 });
+  }
+  if (unknownToYahoo.has(symbol)) {
+    const error = { code: 'Not Found', description: 'No data found, symbol may be delisted' };
+    return new Response(JSON.stringify({ chart: { result: null, error } }), { status: 404 });
+  }
+  if (badRequests.has(symbol)) {
+    const error = { code: 'Bad Request', description: "Data doesn't exist for startDate" };
+    return new Response(JSON.stringify({ chart: { result: null, error } }), { status: 400 });
   }
   const extended = url.searchParams.get('includePrePost') === 'true';
   return new Response(JSON.stringify(chartPayload(symbol, extended, interval)), { status: 200 });
@@ -825,3 +837,69 @@ for (const { name, symbol, meta, bars, expected } of rangeAndVolumeCases) {
     );
   });
 }
+
+const requestedSymbols = () =>
+  requestedUrls.map((url) => decodeURIComponent(new URL(url).pathname.split('/').pop() ?? ''));
+
+test('a dot class share is quoted from the spelling Yahoo answers, under its own key', async () => {
+  unknownToYahoo.add('BRK.B');
+  const [ticker] = await snapshots('symbols=BRK.B');
+  assert.equal(ticker!.symbol, 'BRK.B');
+  assert.equal(ticker!.lastPrice, 309.38);
+  assert.deepEqual(requestedSymbols().sort(), ['BRK-B', 'BRK-B', 'BRK.B', 'BRK.B']);
+
+  // The resolved spelling is remembered, so the next poll asks Yahoo once per interval.
+  const tickers = await snapshots('symbols=BRK.B,AAPL');
+  assert.deepEqual(
+    tickers.map((entry) => entry.symbol),
+    ['BRK.B', 'AAPL'],
+  );
+  assert.deepEqual(requestedSymbols().sort(), ['AAPL', 'AAPL', 'BRK-B', 'BRK-B']);
+});
+
+test('a dot unit is quoted from the -UN spelling', async () => {
+  unknownToYahoo.add('AAC.U');
+  unknownToYahoo.add('AAC-U');
+  const [ticker] = await snapshots('symbols=AAC.U');
+  assert.equal(ticker!.symbol, 'AAC.U');
+  assert.deepEqual(requestedSymbols().sort(), ['AAC-UN', 'AAC-UN', 'AAC.U', 'AAC.U']);
+});
+
+test('an exchange suffix Yahoo serves as given is asked for once', async () => {
+  const tickers = await snapshots('symbols=LI.V,F5SIE.DE');
+  assert.deepEqual(
+    tickers.map((entry) => entry.symbol),
+    ['LI.V', 'F5SIE.DE'],
+  );
+  assert.deepEqual(requestedSymbols().sort(), ['F5SIE.DE', 'F5SIE.DE', 'LI.V', 'LI.V']);
+});
+
+test('a dot key is respelled only after a symbol-level Not Found', async () => {
+  badRequests.add('MOG.A');
+  failedRequests.add('MOG.B:60m');
+  const tickers = await snapshots('symbols=MOG.A,MOG.B,AAPL');
+  assert.deepEqual(
+    tickers.map((entry) => entry.symbol),
+    ['AAPL'],
+  );
+  assert.deepEqual(
+    requestedSymbols().filter((symbol) => symbol.startsWith('MOG')),
+    ['MOG.A', 'MOG.A', 'MOG.B', 'MOG.B'],
+  );
+});
+
+test('an unknown dot key asks both spellings and is left out', async () => {
+  unknownToYahoo.add('ZZQQX.B');
+  unknownToYahoo.add('ZZQQX-B');
+  const tickers = await snapshots('symbols=ZZQQX.B,AAPL');
+  assert.deepEqual(
+    tickers.map((entry) => entry.symbol),
+    ['AAPL'],
+  );
+  assert.deepEqual(
+    requestedSymbols()
+      .filter((symbol) => symbol.startsWith('ZZQQX'))
+      .sort(),
+    ['ZZQQX-B', 'ZZQQX-B', 'ZZQQX.B', 'ZZQQX.B'],
+  );
+});

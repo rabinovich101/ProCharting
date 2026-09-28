@@ -15120,3 +15120,71 @@ narrowly, and leave production data alone.
   - Running it is a production write for the user to approve.
 - Until that reset runs, a drop of about 60 in the warning is not a trustworthy signal. Weekly and
   monthly results will also start to show the BRK.B/BRK-B pair, as daily already does.
+
+# 2026-09-28 — Dot keys: the app's Yahoo builder and the scanner chart id
+
+## Ask
+
+After #544 (market-data retries a dot key in Yahoo's spelling), two places still sent spellings
+Yahoo does not serve:
+1. The app's own Yahoo builder (`app/procharts/app/api/stocks/_lib.ts`), behind snapshots,
+   asset-details and the session chart. `STOCK:BRK.B` got 404s there.
+2. `services/scanner/src/rows.ts` built the chart id with `symbol.replaceAll('.', '-')`, which
+   opened `AAC-U` and `F5SIE-DE`.
+
+## Checklist
+
+- [x] Wait for #544 to merge; reuse its `yahooDotSuffixAlternative` semantics.
+- [x] `fetchYahooChartData`: ask as given, retry once in Yahoo's spelling only after a body-level
+      `Not Found`, remember the resolved spelling per process.
+- [x] Scanner row id = the lake key as stored.
+- [x] Tests that fail on the old code (3 snapshot-route tests, 1 scanner rows test).
+- [x] Live Playwright before/after against Yahoo.
+- [x] ARCHITECTURE.md, the watchlists/scanner/data-quality feature maps.
+- [x] Adversarial review.
+
+## Review
+
+**App builder.**
+- `fetchYahooJson` throws `YahooSymbolNotFoundError` (same message as before) when a non-ok body
+  has `chart.error.code === 'Not Found'`.
+- `fetchYahooChartData` asks for the normalized key as given. On that error, and only for
+  `^[A-Z]{1,5}\.[A-Z]$`, it retries once as `X-Y` (`X-UN` for `.U`). The resolved spelling is
+  kept in a positive-only per-process map.
+- The helper is a copy of #544's, because the app cannot import from `services/market-data`. A
+  table test pins the same cases.
+- The requested key stays the identity of the returned data. Exchange suffixes (`LI.V`,
+  `F5SIE.DE`), a `Bad Request` and a 503 are never respelled.
+
+**Scanner id.**
+- The id is `${idPrefix}${symbol}`. The old form sent AAC.U and F5SIE.DE to spellings Yahoo does
+  not serve.
+- It also gave the BRK.B and BRK-B rows one id, and `ScannerClient` dedupes load-more pages by
+  `row.id`.
+- `row.id` has two consumers: the chart navigation and that dedupe.
+- The dot key is the spelling Alpaca serves, and the one fundamentals join on.
+
+**Verification.**
+- `stock-snapshots` 55/55. The new BRK.B, AAC.U and unknown-key tests fail on the old `_lib.ts`.
+- `stock-provider` passes. `asset-details-route` 39/39.
+- Scanner suite 413 pass, 10 Postgres-gated skips. The new rows test fails on the old
+  `replaceAll`.
+- `tsc --noEmit` is clean for the app and the scanner.
+- Playwright `stock-symbols`, `watchlist-extended-hours`, `watchlist-columns` and `scanner`: 130
+  passed.
+- Live Yahoo through a throwaway spec (no market mocks, deleted after):
+  - Before: `/api/stocks/snapshots` 502 for BRK.B and AAC.U, and `.wb-details-price` `—`.
+  - After: BRK.B 505.54 and AAC.U 10.18 under their own keys. F5SIE.DE and LI.V are unchanged.
+
+**Adversarial review** (four read-only lenses, two skeptics per finding).
+- The retry-correctness, scanner-id-consumer and chart-destination lenses found nothing.
+- Confirmed: the comment and the watchlists map called BRK.B a "default seed". The default
+  watchlist is crypto-only; BRK.B is a symbol-search seed. Fixed.
+- Refuted, but the doc was tightened anyway. With a lake serving the chart, `.wb-details-price`
+  can fall back to the pane's last close while the snapshot still fails. So the map now names
+  the route response as the check that separates the fix.
+
+**Not done.**
+- `stock-events.ts` sends `AAC-U` for units, the same class of bug. It is a separate task
+  (spawned as its own session).
+- No production data was changed.
