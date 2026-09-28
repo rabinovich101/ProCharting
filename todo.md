@@ -14024,3 +14024,97 @@ collected themselves, and there are no failed units.
   VM 104.
 - Steer OOM kills at the e2e container (`docker run --oom-score-adj`), so a kill frees real memory
   and does not orphan the container. That is a separate change to `ci.yml`.
+
+# CI runner: an OOM kills the e2e container, not the step's `docker` client (2026-09-28)
+
+## Ask
+
+Both OOMs on `procharts-ci` (VM 104) on 2026-09-27 killed the stale-chip step's 8 MB `docker`
+client first. The runner starts step processes at `oom_score_adj=500` and Docker starts the
+container's at 0. Killing the client freed nothing, failed the step with 137, and left the
+container running into the next job (27 s at 20:48). Make the container's processes the first
+victims, and check the `mobile` job. Verify: the flag works for the non-root `gha`, Chromium's own
+`oom_score_adj` writes survive a base of 1000, a controlled OOM kills the container and not the
+client (never on VM 104 or VM 102), and CI still passes. This is the open `ci.yml` item from #533.
+
+## Plan
+
+- [x] Branch from #533's head (`0aaafb97`), which has the README section and drop-in that `main`
+  lacks. Open the PR against `main`: `ci.yml` only runs for PRs into `main`, so a PR based on
+  #533's branch would get no CI.
+- [x] `--oom-score-adj=1000` on the two Playwright `docker run`s in `ci.yml` (`admin-security`
+  stale-chip spec, `mobile` specs). No other step runs a large container on `procharts-ci`:
+  `publish-kubernetes-images.yml`'s `docker run` is on `ubuntu-latest`, and the `app-image`
+  contract checks and the `python-runner` smoke container are small or capped at 128m.
+- [x] Read VM 104 (read-only): kernel 6.8.0-139-generic, `docker.io` 29.1.3, containerd 2.2.1,
+  runc 1.3.4, rootful, no `daemon.json`, socket `root:docker 660`, `gha` uid 1001 in `docker`.
+  `dockerd` -500, `containerd` -999; the highest value on the idle guest is 100 (`systemd --user`).
+- [x] Lab runs on 2026-09-27 (UTC), two passing and two under memory pressure (below).
+- [x] actionlint 1.7.12 (with shellcheck): 0 findings before and after the edit.
+- [x] README "Which process an OOM kills", ARCHITECTURE.md runner section, feature map item 5.
+- [x] CI on VM 104: `admin-security` and `mobile` pass; container `oom_score_adj` read during the
+  step.
+
+## Review
+
+**Why 1000.** The kernel scores a candidate as its RSS, swap and page tables plus
+`oom_score_adj` thousandths of total memory (RAM plus swap; VM 104 has no swap). On 3.76 GiB the
+client's 500 is worth 1.88 GiB, more than `next dev` at 1.4 to 1.7 GiB. At 1000 every container
+process outranks every other process on the guest, and the largest one goes first. `--memory` is
+not the tool here, for the reason #533 recorded: a cap at the step's own size fails the runs where
+it grows.
+
+**Non-root `gha`.** `dockerd` writes the value through runc as root, so the client's uid does not
+matter. The lab ran the step as a non-root `docker`-group user.
+
+**Chromium.** runc writes 1000 with `CAP_SYS_RESOURCE`, which also sets the process's
+`oom_score_adj_min` to 1000. The container runs `--user` without that capability, so Chromium's
+writes of 200 and 300 to its renderers fail with EACCES. Chromium logs
+`zygote_host_impl_linux.cc:279] Failed to adjust OOM score of renderer with pid N: Permission
+denied (13)` and carries on; the spec passes and the renderers stay at 1000.
+
+**Lab.** `docker:29.1-dind` (Docker 29.1.5, containerd 2.2.0, runc 1.3.4), privileged, on Docker
+Desktop's arm64 kernel 7.0.12, 4 CPUs (`--cpuset-cpus 0-3`), 3000 MiB with swap disabled. So the
+OOM is a memory-cgroup OOM inside the lab, never a global one in Docker Desktop's VM, where the
+local Supabase stack runs. A memcg OOM scores candidates with the same `oom_badness`, the limit in
+place of total memory. Inside: `gha` uid 1001 in `docker`, `dockerd` and `containerd` at -500, the
+step script identical to the `ci.yml` step, started at 500. `node_modules` came from `npm ci` in
+`node:22-bookworm` on a volume holding `git archive HEAD`. A sampler read every process's
+`oom_score_adj` and RSS each second, and a watcher timestamped `oom_kill` in `memory.events`. For
+the pressure runs, 800 MiB of tmpfs that no process owns stood in for `dockerd`'s 0.7 to 0.9 GiB
+at the production kills.
+
+| Run | Result |
+| --- | --- |
+| P0: no flag | 8 passed (30.4 s). Container processes 0, renderers 200 and 300, no EACCES. |
+| P: flag | 8 passed (29.9 s). `next-server` (peak 1407 MiB), Playwright runner and every `headless_shell` at 1000; step `bash` and `docker` 500; nine EACCES lines, one per renderer. |
+| B0: no flag, 800 MiB | First kill `(docker) anon-rss:8252kB oom_score_adj:500`. The client exited 137 at +250.7 s and the container ran on for 118.3 s. 114 s after the client, the kernel killed `next-server` (1.31 GiB, 0) and a renderer (300). This matches the 15:38 incident. |
+| B1: flag, 800 MiB | One kill `(next-server) anon-rss:1361160kB oom_score_adj:1000`. The table listed every container process at 1000, `bash`/`docker` at 500 and the daemons at -500. The client exited 1 3.4 s after the kill, with the container already removed. |
+
+In B0, at 3000 MiB the client scored about 390k pages and `next-server` about 347k, the same
+ordering as production. After `next-server` died in B1, every remaining test failed at once on the
+dead web server, so the container ended within 3.4 s. If Chromium were the victim instead,
+Playwright would relaunch it and finish the spec, and the attached client would wait for that too.
+
+**Lab gotcha.** `echo 500 > /proc/self/oom_score_adj` in bash prints `write error: Invalid
+argument` but still sets 500: the newline arrives as a second write, which the kernel rejects.
+Use `printf 500`.
+
+**CI on VM 104 (PR #535, run 36359285486).** All 11 checks passed. The stale-chip step printed
+`8 passed (1.3m)` and the mobile step `40 passed (1.1m)`, both with `--oom-score-adj=1000` in the
+command. Both jobs' "Complete runner" cleanup succeeded. A read-only watcher on VM 104 (`runner`,
+reading `/proc/<pid>/oom_score_adj` every 2 s) recorded every `gha` process during both steps:
+
+| Step | 1000 | 500 | 0 |
+| --- | --- | --- | --- |
+| mobile (2026-09-27 23:39 UTC) | Playwright runner (`MainThread`, peak 1027 MiB), `sh`, `dotslash`, Metro (`React Native De`), `chrome-headless` | step `bash`, `docker` | `runsvc.sh`, `node`, `Runner.Listener`, `Runner.Worker` |
+| stale-chip (23:57 UTC) | `next-server` (peak 1356 MiB), Playwright runner (`MainThread`), `sh`, `chrome-headless` | step `bash`, `docker` | the same four runner processes |
+
+So the value takes effect for the non-root `gha` on the real runner.
+
+**Cleanup.** Removed the lab container, both volumes (`oomlab-ws`, `oomlab-docker`) and the
+`docker:29.1-dind`, `rhysd/actionlint` and `alpine` images I pulled; the watcher left nothing on
+VM 104.
+
+**Not changed.** This adds no memory; an OOM still fails the step. The capacity decision (a 6 GB
+balloon floor, or a swap file in the guest) stays with the user.

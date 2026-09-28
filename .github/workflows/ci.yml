@@ -416,11 +416,21 @@ jobs:
     # above is used as mounted (runner and image are both Linux x64). The config's webServer
     # probes `/`, so `next dev`'s cold compile of the chart page lands inside its 120s start
     # timeout rather than inside a test.
+    #
+    # `--oom-score-adj=1000` makes this container's processes the kernel's first OOM victims.
+    # The runner starts every step at 500 and the container at 0, so on 2026-09-27 two OOMs
+    # on the runner guest killed this step's 8 MB `docker` client first. That freed nothing,
+    # and the container kept running after the step had failed. At 1000 the kernel kills
+    # `next dev` or Chromium instead, and the client stays attached until the container has
+    # exited and been removed. Chromium can no longer move its renderers down to 200/300 (an
+    # unprivileged process cannot go below the value it started with); it logs the EACCES and
+    # carries on. See "Restart and OOM policy" in infra/github-runner/README.md.
     - name: Run the stale-chip end-to-end spec
       run: |
         docker run --rm \
           --user "$(id -u):$(id -g)" \
           --ipc=host \
+          --oom-score-adj=1000 \
           --env CI=true \
           --env HOME=/tmp \
           --volume "$PWD:/workspace" \
@@ -665,12 +675,15 @@ jobs:
     # container is not otherwise privileged. `--ipc=host` is Chromium's documented
     # requirement -- Docker's default 64 MB /dev/shm crashes tabs under load. The
     # node_modules installed by the step above is used as mounted; the runner and the
-    # container are both Linux x64, so one install serves both.
+    # container are both Linux x64, so one install serves both. `--oom-score-adj=1000`
+    # makes an OOM kill `expo start` or Chromium rather than this step's `docker` client;
+    # the admin-security job's stale-chip step explains why.
     - name: Run mobile end-to-end specs
       run: |
         docker run --rm \
           --user "$(id -u):$(id -g)" \
           --ipc=host \
+          --oom-score-adj=1000 \
           --env CI=true \
           --env HOME=/tmp \
           --volume "$PWD:/workspace" \

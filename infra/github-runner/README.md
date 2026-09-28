@@ -155,11 +155,9 @@ an idle runner at that moment, so it installed and started the service at
 
 - `OOMPolicy=continue`: the kill fails the step it hit (exit 137). The listener
   keeps running and the job-completed cleanup still runs. `kill` would set
-  `memory.oom.group` and take the listener down with the job. The kernel's
-  first victim is usually the step's `docker` CLI client (`oom_score_adj=500`),
-  not the container. The container keeps running until its own processes exit:
-  at 20:48 it outlived its step by 27 seconds. `cleanup.sh` leaves running
-  containers alone, so the next job can start while that memory is still in use.
+  `memory.oom.group` and take the listener down with the job. Which process
+  the kernel kills is set by `oom_score_adj`, not by this drop-in; see
+  [Which process an OOM kills](#which-process-an-oom-kills).
 - `Restart=on-failure` with `RestartSec=30s`: the service comes back if
   `runsvc.sh` or its node process dies, or if a start fails. Every restart
   reruns the `20-ci-cleanup.conf` `ExecStartPre` cleanup. A cleanup that keeps
@@ -221,6 +219,63 @@ The restart proof ran at 21:10:12 UTC on an idle runner:
 | 21:12:27 | The next job started |
 
 The runner was offline for 2 minutes 12 seconds.
+
+#### Which process an OOM kills
+
+The runner starts every job step process at `oom_score_adj=500`, and Docker
+starts a container's processes at 0. The kernel ranks OOM candidates by their
+memory plus `oom_score_adj` thousandths of the guest's memory. On 3.76 GiB the
+500 is worth 1.88 GiB, more than `next dev` at 1.4 to 1.7 GiB. Both 2026-09-27
+OOMs therefore killed the stale-chip step's 8 MB `docker` client first. That
+freed nothing and failed the step with exit 137, while the container kept
+running on its own: at 20:48 it outlived its step by 27 seconds. `cleanup.sh`
+leaves running containers alone, so the next job could start while that memory
+was still in use.
+
+With PR #535 the two Playwright steps in `.github/workflows/ci.yml`
+(`admin-security`'s stale-chip spec and the `mobile` job's end-to-end specs) run
+their container with `--oom-score-adj=1000`:
+
+- Every process in the container starts at 1000. Nothing else on the guest is
+  above 500 (the step's `bash` and `docker`), so the kernel kills a container
+  process, and among those the largest: `next dev`, `expo start` or Chromium.
+  That frees real memory.
+- The `docker` client is still attached. It waits until the container has
+  exited and been removed, then exits non-zero and fails the step. Nothing is
+  left running for the next job.
+- `dockerd` applies the value as root, so it works although `gha` is not root.
+- Chromium tries to move its renderers down to 200 and 300. An unprivileged
+  process cannot lower its `oom_score_adj` below the value a privileged process
+  (here runc) set, so those writes fail with EACCES. Chromium logs
+  `Failed to adjust OOM score of renderer with pid N: Permission denied (13)`
+  and carries on, and the renderers stay at 1000.
+
+This adds no memory: an OOM still fails the step. Give any new step that runs a
+large container the same flag. After an OOM, the `Killed process` line should
+end in `oom_score_adj:1000`; a victim at 500 is a step's own process.
+
+This was verified on 2026-09-27 (UTC) in a lab that runs the step exactly as
+`ci.yml` does. Docker 29.1.5 and runc 1.3.4 (VM 104 has 29.1.3 and 1.3.4) ran in a
+privileged `docker:29.1-dind` container limited to 3000 MiB without swap and to
+4 CPUs. A non-root `gha` in the `docker` group ran the step at
+`oom_score_adj=500`, with `dockerd` and `containerd` at -500. The limit makes
+the OOM a memory-cgroup one, which ranks candidates with the same formula as a
+global OOM, the limit taking the place of the guest's memory. In the two
+pressure runs, 800 MiB of tmpfs that no process owns stood in for `dockerd`'s
+0.7 to 0.9 GiB. Chromium's stderr, where the EACCES lines appear, was captured
+with `DEBUG=pw:browser`; CI does not set it.
+
+| Run | Result |
+| --- | --- |
+| Without the flag | 8 passed in 30.4 s; renderers at 200 and 300 |
+| With the flag | 8 passed in 29.9 s; every container process at 1000; one EACCES line from Chromium per renderer (9) |
+| Without the flag, 800 MiB pressure | First kill: `docker` (8 MB anonymous, 500), step exit 137. The container ran on for 118 s; `next-server` (0) and a renderer (300) were killed 114 s after the client. |
+| With the flag, 800 MiB pressure | One kill: `next-server` (1.30 GiB anonymous, 1000). The client exited 1 after 3.4 s, with the container already removed. |
+
+On VM 104 itself, in CI run 36359285486 (2026-09-27 23:36 UTC), both steps
+passed with the flag, and every container process read 1000 during the step:
+`next-server`, `chrome-headless`, the Playwright runner, and Metro in the mobile
+step. The step's `bash` and `docker` read 500.
 
 The policy keeps the runner online; it does not add memory. The guest has
 3.76 GiB, no swap, and little headroom. The stale-chip step's container (`next dev`,
