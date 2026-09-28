@@ -10,6 +10,7 @@ panel layout to remain after a reload.
 - `watchlist-remove`: remove a symbol from its row.
 - `watchlist-persistence`: retain symbols, collapse state, width, and split after reload.
 - `watchlist-daily-change`: use the official previous regular-session close, including when daily candles are incomplete.
+- `watchlist-details`: the selected symbol's details widget; key stats appear only for venues `/api/asset-details` serves.
 
 ## How to get to it (user POV)
 
@@ -47,6 +48,22 @@ then clean the generated screenshot and trace. Quotes and candles are mocked;
 `tests/stock-snapshots.test.mts` verifies the actual route against null, missing,
 and complete provider rows, premarket placeholders, exchange dates, and overnight
 futures. Live provider evidence is recorded in `docs/verification/alab-quote-audit.md`.
+
+## Selected-symbol details
+
+Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/stock-symbols.spec.ts --trace on`.
+Its four `.wb-details` tests cover stock, crypto spot, futures, and forex/commodity/bond.
+`/api/asset-details` is stubbed and answers every venue, so a request the real route would
+reject never shows in the UI. The forex/commodity/bond test therefore counts requests instead.
+It picks EURUSD=X (Forex tab), GC=F (Futures tab) and ^TNX (Bonds tab), requires `Market data`
+as the only `.wb-details-stats-title` and the asset-class line (`Forex · Spot`), and uses a
+later AAPL request as the ordering barrier before asserting that no forex, commodities or bonds
+request was sent.
+
+For network evidence against the real route, run `next dev` on 3100 with the e2e Supabase env
+and a fabricated session in `sb-127-auth-token`, then deep-link `/?symbol=FOREX:EURUSD=X`,
+`COMMODITY:GC=F` or `BOND:^TNX`. The DevTools network list must show no `/api/asset-details`
+request for those venues; the route itself still answers 400 for them by design.
 
 ## Gotchas
 

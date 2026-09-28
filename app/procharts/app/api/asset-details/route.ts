@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import type { AssetDetails, AssetType } from '@/lib/assetDetails';
+import { ASSET_DETAILS_VENUES, type AssetDetails, type AssetType } from '@/lib/assetDetails';
 import {
   normalizeCryptoDetails,
   normalizeFuturesDetails,
@@ -22,15 +22,6 @@ const FUTURES_CACHE_MS = 15 * 1000;
 // `\p{Lo}` admits Binance's CJK listings (币安人生USDT, base 币安人生). Those letters are caseless, so
 // `.toUpperCase()` still folds every accepted string: only the ASCII part has a case.
 const SYMBOL_PATTERN = /^[A-Z0-9\p{Lo}][A-Z0-9\p{Lo}.-]{0,29}$/u;
-const ALLOWED_VENUES = new Set([
-  'stocks',
-  'binance-spot',
-  'bybit-spot',
-  'binance-futures',
-  'binance-coinm',
-  'bybit-futures',
-  'bybit-inverse',
-]);
 
 const cache = new Map<string, { details: AssetDetails; expiresAt: number }>();
 // Keyed by version+venue+symbol+base, so rule changes cannot reuse older normalized entries.
@@ -169,7 +160,7 @@ export async function GET(request: Request) {
   const symbol = (searchParams.get('symbol') ?? '').toUpperCase();
   const base = (searchParams.get('base') ?? '').toUpperCase();
 
-  if (!ALLOWED_VENUES.has(venue) || !SYMBOL_PATTERN.test(symbol) || !SYMBOL_PATTERN.test(base)) {
+  if (!ASSET_DETAILS_VENUES.has(venue) || !SYMBOL_PATTERN.test(symbol) || !SYMBOL_PATTERN.test(base)) {
     return apiErrorResponse('Invalid asset details request.', 400);
   }
 
