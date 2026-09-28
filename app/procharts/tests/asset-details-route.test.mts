@@ -529,7 +529,7 @@ test('crypto never asks the scanner for a sector', async () => {
 
 test('venues without a details provider are rejected before any upstream request', async () => {
   // Forex, commodities and bonds are Yahoo-served but have no fundamentals, so the route has no
-  // provider for them and the chart must not ask (see hasAssetDetails). The symbols are
+  // provider for them and the chart must not ask (see ASSET_DETAILS_VENUES). The symbols are
   // pattern-valid on purpose: the venue alone has to be enough to refuse.
   const seen: string[] = [];
   const inner = globalThis.fetch;

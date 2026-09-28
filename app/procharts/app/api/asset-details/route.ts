@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { hasAssetDetails, type AssetDetails, type AssetType } from '@/lib/assetDetails';
+import { ASSET_DETAILS_VENUES, type AssetDetails, type AssetType } from '@/lib/assetDetails';
 import {
   normalizeCryptoDetails,
   normalizeFuturesDetails,
@@ -160,7 +160,7 @@ export async function GET(request: Request) {
   const symbol = (searchParams.get('symbol') ?? '').toUpperCase();
   const base = (searchParams.get('base') ?? '').toUpperCase();
 
-  if (!hasAssetDetails(venue) || !SYMBOL_PATTERN.test(symbol) || !SYMBOL_PATTERN.test(base)) {
+  if (!ASSET_DETAILS_VENUES.has(venue) || !SYMBOL_PATTERN.test(symbol) || !SYMBOL_PATTERN.test(base)) {
     return apiErrorResponse('Invalid asset details request.', 400);
   }
 

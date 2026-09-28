@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { formatAssetDetailValue } from '../features/chart/lib/widgetbar-format';
-import { ASSET_DETAIL_STANDARDS, getAssetTypeForVenue, hasAssetDetails } from '../lib/assetDetails';
-import { VENUE_EXCHANGE_LABEL } from '../features/chart/lib/symbol-venue.ts';
+import {
+  ASSET_DETAIL_STANDARDS,
+  ASSET_DETAILS_VENUES,
+  getAssetTypeForVenue,
+} from '../lib/assetDetails';
 import {
   normalizeCryptoDetails,
   normalizeFuturesDetails,
@@ -12,29 +15,19 @@ assert.equal(getAssetTypeForVenue('stocks'), 'stock');
 assert.equal(getAssetTypeForVenue('binance-spot'), 'crypto');
 assert.equal(getAssetTypeForVenue('binance-futures'), 'futures');
 assert.equal(getAssetTypeForVenue('bybit-inverse'), 'futures');
+// The route serves exactly these venues and the client asks for no other. Yahoo forex, commodity
+// and bond symbols chart through the stock route, but a details request for one is a 400 on every
+// poll, and the details pane must not draw a key-stats band that nothing can fill.
+assert.deepEqual(
+  [...ASSET_DETAILS_VENUES].sort(),
+  ['binance-coinm', 'binance-futures', 'binance-spot', 'bybit-futures', 'bybit-inverse', 'bybit-spot', 'stocks'],
+);
+for (const venue of ['forex', 'commodities', 'bonds', 'indices', 'breadth', 'expression']) {
+  assert.equal(ASSET_DETAILS_VENUES.has(venue), false, `${venue} has no asset-details provider`);
+}
 assert.equal(ASSET_DETAIL_STANDARDS.stock.fields[0]?.key, 'marketCap');
 assert.equal(ASSET_DETAIL_STANDARDS.crypto.fields[1]?.key, 'fullyDilutedMarketCap');
 assert.equal(ASSET_DETAIL_STANDARDS.futures.label, 'Contract highlights');
-
-// One list decides both whether the chart asks /api/asset-details and whether the route answers.
-// Before it existed the chart kept its own skip list (derived venues + indices) and polled the route
-// for forex, commodities and bonds, which the route rejected with a 400 on every poll while the
-// panel printed the stock key-stats block as a column of em dashes.
-assert.deepEqual(
-  Object.keys(VENUE_EXCHANGE_LABEL).filter(hasAssetDetails).sort(),
-  [
-    'binance-coinm',
-    'binance-futures',
-    'binance-spot',
-    'bybit-futures',
-    'bybit-inverse',
-    'bybit-spot',
-    'stocks',
-  ],
-);
-for (const venue of ['indices', 'forex', 'commodities', 'bonds', 'breadth', 'expression']) {
-  assert.equal(hasAssetDetails(venue), false, `${venue} has no asset-details provider`);
-}
 
 const stock = normalizeStockDetails(
   'AAPL',
