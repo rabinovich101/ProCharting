@@ -35,6 +35,8 @@ const dailyFixtures = new Map<
     omitCandles?: boolean;
     // Replaces the default day range; a side left undefined is absent from the payload.
     dayRange?: { high?: number; low?: number };
+    // Replaces the default volume; `market` left undefined is absent from the payload.
+    volume?: { market?: number; bars: (number | null)[] };
   }
 >();
 const requestedUrls: string[] = [];
@@ -63,7 +65,7 @@ const chartPayload = (symbol: string, extended: boolean, interval: string | null
             instrumentType: fixture?.instrumentType ?? 'EQUITY',
             regularMarketDayHigh: fixture?.dayRange ? fixture.dayRange.high : 310.42,
             regularMarketDayLow: fixture?.dayRange ? fixture.dayRange.low : 301.32,
-            regularMarketVolume: 1_000,
+            regularMarketVolume: fixture?.volume ? fixture.volume.market : 1_000,
             previousClose:
               interval === '60m' ? (fixture ? fixture.previousClose : 303.42) : undefined,
             chartPreviousClose: fixture ? fixture.chartPreviousClose : 303.42,
@@ -79,7 +81,7 @@ const chartPayload = (symbol: string, extended: boolean, interval: string | null
                     high: closes,
                     low: closes,
                     close: closes,
-                    volume: [100, 100],
+                    volume: fixture?.volume?.bars ?? [100, 100],
                   },
                 ],
               },
@@ -483,6 +485,87 @@ test('a real day range passes through, including a negative low', async () => {
   const [ticker] = await snapshots('symbols=NEGATIVELOW');
   assert.equal(ticker!.highPrice, 17.85);
   assert.equal(ticker!.lowPrice, -40.32);
+});
+
+// Captured from Yahoo on 2026-09-27 (1h bars, 5-day window): these symbols send
+// `regularMarketVolume: 0` and a 0 on every hourly bar. ^VIX is an INDEX like ^GSPC,
+// which does publish volume, so only the bars tell the two apart.
+for (const [symbol, instrumentType, price, previousClose] of [
+  ['^TNX', 'INDEX', 5.184, 5.1619997],
+  ['^VIX', 'INDEX', 14.87, 15.67],
+  ['EURUSD=X', 'CURRENCY', 1.1401, 1.138],
+] as const) {
+  test(`${symbol}: a zero volume on zero-volume bars is reported as none, not as 0`, async () => {
+    dailyFixtures.set(symbol, {
+      timestamps: ['2026-09-24T05:00:00Z', '2026-09-25T05:00:00Z'].map(
+        (time) => Date.parse(time) / 1000,
+      ),
+      closes: [previousClose, price],
+      price,
+      previousClose,
+      quoteTime: 1790362795,
+      timezone: 'America/New_York',
+      instrumentType,
+      volume: { market: 0, bars: [0, null] },
+    });
+    const [ticker] = await snapshots(`symbols=${encodeURIComponent(symbol)}`);
+    assert.equal(ticker!.volume, null);
+    assert.equal(ticker!.quoteVolume, null);
+    assert.equal(ticker!.lastPrice, price);
+  });
+}
+
+test('an absent volume is reported as none, not as 0', async () => {
+  // DX-Y.NYB omits `regularMarketVolume` altogether.
+  dailyFixtures.set('DX-Y.NYB', {
+    timestamps: ['2026-09-24T04:00:00Z', '2026-09-25T04:00:00Z'].map(
+      (time) => Date.parse(time) / 1000,
+    ),
+    closes: [101.1, 101.2],
+    price: 101.2,
+    previousClose: 101.1,
+    quoteTime: 1790362795,
+    timezone: 'America/New_York',
+    instrumentType: 'INDEX',
+    volume: { bars: [0, 0] },
+  });
+  const [ticker] = await snapshots('symbols=DX-Y.NYB');
+  assert.equal(ticker!.volume, null);
+  assert.equal(ticker!.quoteVolume, null);
+});
+
+test('a zero volume is kept when earlier bars traded: an untraded session, not a placeholder', async () => {
+  dailyFixtures.set('UNTRADED', {
+    timestamps: dailyTimes.map((time) => Date.parse(time) / 1000),
+    closes: [303.25, 340.739990234375, 363.46],
+    price: 363.46,
+    previousClose: 340.74,
+    quoteTime,
+    timezone: 'America/New_York',
+    volume: { market: 0, bars: [1_200, 800, 0] },
+  });
+  const [ticker] = await snapshots('symbols=UNTRADED');
+  assert.equal(ticker!.volume, 0);
+  assert.equal(ticker!.quoteVolume, 0);
+});
+
+test('a real volume passes through with its quote volume', async () => {
+  // ^GSPC is an INDEX that publishes volume.
+  dailyFixtures.set('^GSPC', {
+    timestamps: ['2026-09-24T13:30:00Z', '2026-09-25T13:30:00Z'].map(
+      (time) => Date.parse(time) / 1000,
+    ),
+    closes: [7700.5, 7720.25],
+    price: 7720.25,
+    previousClose: 7700.5,
+    quoteTime: 1790362795,
+    timezone: 'America/New_York',
+    instrumentType: 'INDEX',
+    volume: { market: 2_644_756_000, bars: [310_000_000, 290_000_000] },
+  });
+  const [ticker] = await snapshots(`symbols=${encodeURIComponent('^GSPC')}`);
+  assert.equal(ticker!.volume, 2_644_756_000);
+  assert.equal(ticker!.quoteVolume, 7720.25 * 2_644_756_000);
 });
 
 test('an optional daily-chart failure preserves the authoritative quote', async () => {

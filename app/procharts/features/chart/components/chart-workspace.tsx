@@ -3559,11 +3559,11 @@ function ChartWorkspaceContent() {
               last: ticker.lastPrice,
               change: ticker.priceChange,
               changePercent: ticker.priceChangePercent,
-              // null when Yahoo publishes no day range; NaN prints as the em dash.
+              // null when Yahoo publishes no day range or volume; NaN prints as the em dash.
               high: ticker.highPrice ?? Number.NaN,
               low: ticker.lowPrice ?? Number.NaN,
-              volume: ticker.volume,
-              quoteVolume: ticker.quoteVolume,
+              volume: ticker.volume ?? Number.NaN,
+              quoteVolume: ticker.quoteVolume ?? Number.NaN,
               session: ticker.session,
               extendedChangePercent: ticker.extendedChangePercent,
             };
@@ -4736,11 +4736,11 @@ function ChartWorkspaceContent() {
             last: entry.lastPrice,
             change: entry.priceChange,
             changePercent: entry.priceChangePercent,
-            // null when Yahoo publishes no day range; NaN prints as the em dash.
+            // null when Yahoo publishes no day range or volume; NaN prints as the em dash.
             high: entry.highPrice ?? Number.NaN,
             low: entry.lowPrice ?? Number.NaN,
-            volume: entry.volume,
-            quoteVolume: entry.quoteVolume,
+            volume: entry.volume ?? Number.NaN,
+            quoteVolume: entry.quoteVolume ?? Number.NaN,
             session: entry.session,
           },
         }));
