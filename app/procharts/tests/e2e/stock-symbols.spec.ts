@@ -1116,3 +1116,57 @@ test('futures details use contract and derivatives stats', async ({ page }) => {
   await expect(details.getByText('0.01%', { exact: true })).toBeVisible();
   await expect(details.getByText('Crypto · Spot')).toHaveCount(0);
 });
+
+test('forex, commodity and bond details send no provider request and draw no key-stats band', async ({
+  page,
+}) => {
+  await signInAsTestUser(page);
+  await installMarketMocks(page);
+  // The stub above answers every venue, so a request the real route would reject with 400 is
+  // invisible in the UI. Count the requests instead.
+  const requestedVenues: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/asset-details') {
+      requestedVenues.push(url.searchParams.get('venue') ?? '');
+    }
+  });
+  await page.goto('/');
+
+  const details = page.locator('.wb-details');
+  // Positive control: the default crypto chart does ask, so the collector is live.
+  await expect(details.getByText('Crypto key stats')).toBeVisible();
+  await expect.poll(() => requestedVenues).toContain('binance-spot');
+
+  const pickSymbol = async (tab: string, query: string, option: RegExp) => {
+    await page.getByRole('button', { name: 'Symbol search' }).click();
+    await page.getByRole('tab', { name: tab }).click();
+    await page.getByLabel('Search symbols').fill(query);
+    await page.getByRole('option', { name: option }).first().click();
+  };
+
+  for (const instrument of [
+    { tab: 'Forex', query: 'EURUSD', option: /EURUSD=X.*Euro \/ US Dollar/i, ticker: 'EURUSD=X', market: 'Forex · Spot' },
+    { tab: 'Futures', query: 'gold', option: /GC=F.*Gold/i, ticker: 'GC=F', market: 'Commodities · Futures' },
+    { tab: 'Bonds', query: 'TNX', option: /\^TNX.*US 10 Year Treasury Yield/i, ticker: '^TNX', market: 'Bonds · Rates' },
+  ]) {
+    await pickSymbol(instrument.tab, instrument.query, instrument.option);
+    await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText(instrument.ticker);
+    // Nothing is pending, so the line settles on the asset-class description, not a skeleton.
+    await expect(details.locator('.wb-details-sector')).toHaveText(instrument.market);
+    // Market data is the only band: no "Stock key stats" heading over a column of dashes.
+    await expect(details.locator('.wb-details-stats-title')).toHaveText(['Market data']);
+  }
+
+  // Requests leave in order, so once this one is out any forex, commodity or bond request
+  // would already have been counted.
+  const stockRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === '/api/asset-details' && url.searchParams.get('venue') === 'stocks';
+  });
+  await pickSymbol('Stocks', 'AAPL', /AAPL.*Apple Inc/i);
+  await stockRequest;
+  await expect(details.getByText('Stock key stats')).toBeVisible();
+
+  expect(requestedVenues.filter((venue) => ['forex', 'commodities', 'bonds'].includes(venue))).toEqual([]);
+});

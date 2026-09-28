@@ -13560,6 +13560,67 @@ HEAD drift outside this change and left alone.
 `regularMarketVolume: 0` for the yields and also for ^VIX, ^RUT and FX pairs, and the route maps an
 absent volume to 0 as well. Changing that touches the watchlist Volume column and `quoteVolume`.
 
+# 2026-09-27 — Details widget: no asset-details request or key-stats band for forex, commodities and bonds
+
+The right bar's details effect sent `/api/asset-details` for every venue except derived ones and
+`indices`, and repeated it every 60s. The route serves only stocks, crypto spot and crypto
+futures, and its symbol pattern also rejects `=` and `^`, so EURUSD=X, GC=F and ^TNX got a 400 on
+every poll while the panel was open. `getAssetTypeForVenue` types those venues `stock`, so the
+panel drew `Stock key stats` with eight em dashes.
+
+- [x] Reproduce: production answers 400 for `venue=forex|commodities|bonds`; locally the
+      old code sent `asset-details?...venue=forex` → 400 and drew the `STOCK KEY STATS` band.
+- [x] Check TradingView's details widget: FX:EURUSD has no stats section (price, status, News,
+      Performance, Seasonals, Technicals). COMEX:GC1! has `Contract highlights` (volume, open
+      interest, contract size, front month) and TVC:US10Y has `Key terms` (coupon, maturity).
+      No provider here carries those fields, so the band is dropped rather than relabelled.
+- [x] `lib/assetDetails.ts`: `ASSET_DETAILS_VENUES`, the one list of venues with a provider.
+      The route imports it in place of its own `ALLOWED_VENUES`.
+- [x] `chart-workspace.tsx`: the details effect skips every venue outside the set and clears
+      the loading flag, so nothing shimmers. This replaces the `isDerivedVenue || indices` check.
+- [x] `watchlist-page.tsx`: the key-stats band is drawn only for venues in the set. This
+      replaces `!isSelectedIndex`, so it also drops the all-dash `Crypto key stats` band that
+      ratio expressions showed (they never had a quote or a details fetch).
+- [x] Unit: `tests/asset-details.test.mts` pins the set and that forex, commodities, bonds,
+      indices, breadth and expression are outside it.
+- [x] e2e: `stock-symbols.spec.ts` "forex, commodity and bond details send no provider request
+      and draw no key-stats band".
+- [x] ARCHITECTURE.md (Asset Detail Standards, watchlist test coverage), DESIGN.md § Symbol
+      details widget, verify-procharting `features/watchlists.md`.
+
+## Review
+
+**Change.** One set, three users: the route's venue gate, the client fetch gate and the band
+gate. The route still answers 400 for unserved venues; the client no longer asks.
+
+**Tests.**
+- `stock-symbols.spec.ts` baseline before the change: 17/17. After: 18/18. `deep-link-symbol`
+  6/6 and `pane-stale` 8/8 (they also stub asset-details).
+- The new test was run against the unfixed client: it fails on the band assertion
+  (`Stock key stats` present). With only the fetch change reverted it fails on the request
+  count (`["forex", "commodities", "bonds"]`), so each half is guarded on its own.
+- The e2e stub answers every venue with 200, so the test counts requests instead of looking
+  for a 400. The default BTCUSDT request is the positive control, and a later AAPL request is
+  the ordering barrier.
+- `test:asset-details` (1 + 10) and `test:multi-asset-venues` (7) pass. `tsc` clean. ESLint on
+  the touched files: one error, `SessionVolumeProfile` unused at `chart-workspace.tsx:76`,
+  already on main.
+
+**Browser (Chrome DevTools, `next dev` on 3100, e2e Supabase env, fabricated session).**
+- Old client, `/?symbol=FOREX:EURUSD=X`: `GET /api/asset-details?base=EURUSD%3DX&symbol=EURUSD%3DX&venue=forex [400]`,
+  and the panel ends in `STOCK KEY STATS` with eight `—`.
+- Fixed client: EURUSD=X for 72s with the page visible (the 5s snapshot poll kept firing), then
+  GC=F and ^TNX. None of them sent an `/api/asset-details` request, so there were no 400s. The only
+  requests were the default layout's BTCUSDT ones, aborted when the deep link switched the
+  symbol. The panel reads identity, `Forex · Spot` / `Commodities · Futures` / `Bonds · Rates`,
+  the quote, the session, then `MARKET DATA` (Day high, Day low, Volume) and nothing after it.
+
+**Not changed, seen on the way.**
+- ^TNX showed `Day high 0.000` / `Day low 0.000`: `/api/stocks/snapshots` returned
+  `highPrice: 0, lowPrice: 0` for it (production too). That was a snapshot-route problem, split
+  off and fixed in #524.
+- Forex rows show `Volume (EURUSD=X) 0`. TradingView shows no volume for a currency pair.
+
 # Market breadth: production verification of #522 — 2026-09-27
 
 Closes the open "Deploy, then verify" item of the 2026-09-27 breadth entry above.
