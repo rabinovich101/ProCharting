@@ -10089,6 +10089,20 @@ button.watchlist-advanced-row:hover {
   --wb-primary-text: var(--accent-contrast);
   --wb-selected-outline: var(--text-strong);
   --wb-font: var(--font-ui);
+  /* Performance / Returns tiles (design/DESIGN.md § Symbol performance). The dark tint ladder is
+     8/16/24% rather than TradingView's 10/20/30%: down ink on a 30% down tint is 4.04:1, on 24%
+     4.60:1. Light values are TradingView's; an alias left out there inherits the bar's own. */
+  --wb-perf-up: var(--wb-up);
+  --wb-perf-down: var(--wb-down);
+  --wb-perf-up-tint: var(--wb-up);
+  --wb-perf-down-tint: var(--wb-down);
+  --wb-perf-none: var(--wb-muted);
+  --wb-perf-tint-low: 8%;
+  --wb-perf-tint-medium: 16%;
+  --wb-perf-tint-high: 24%;
+  --wb-perf-toggle: var(--wb-muted);
+  --wb-perf-toggle-active: var(--wb-text);
+  --wb-perf-toggle-line: var(--accent);
 }
 
 .chart-terminal[data-theme='light'] {
@@ -10109,6 +10123,14 @@ button.watchlist-advanced-row:hover {
   --wb-primary-bg: #2e2e2e;
   --wb-primary-text: #ffffff;
   --wb-selected-outline: #0f0f0f;
+  --wb-perf-up: #089981;
+  --wb-perf-down-tint: #f7525f;
+  --wb-perf-tint-low: 10%;
+  --wb-perf-tint-medium: 20%;
+  --wb-perf-tint-high: 30%;
+  --wb-perf-toggle: var(--wb-text);
+  --wb-perf-toggle-active: #2962ff;
+  --wb-perf-toggle-line: #2962ff;
 }
 
 .wb-container {
@@ -11065,6 +11087,152 @@ button.watchlist-advanced-row:hover {
   flex: none;
   font-variant-numeric: tabular-nums;
   font-weight: var(--type-body-dense-strong-weight);
+  white-space: nowrap;
+}
+
+/* ---- Performance / Returns block: design/DESIGN.md "Symbol performance" ---- */
+/* A size container, so the column count follows the width the tiles actually get: a classic
+   scrollbar in .wb-details-body takes width that the widget-bar width does not know about. */
+.wb-details-perf {
+  container-type: inline-size;
+}
+
+/* Rides on the section band: <div class="wb-details-stats-title wb-details-perf-head">. */
+.wb-details-perf-head {
+  align-items: baseline;
+  display: flex;
+  gap: var(--space-4);
+  justify-content: space-between;
+}
+
+.wb-details-perf-title {
+  min-width: 0;
+}
+
+.wb-details-perf-title > .skeleton {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.wb-details-perf-toggle {
+  display: flex;
+  flex: none;
+  gap: var(--space-7);
+}
+
+/* Parent-qualified so every option rule outranks `.wb-container :where(button)` (border: 0,
+   color: inherit) whatever the source order. The -1px margin hangs the underline outside the
+   band's line box, so the head is the same height with or without the toggle. */
+.wb-details-perf-toggle > .wb-details-perf-option {
+  background: none;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  color: var(--wb-perf-toggle);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-label-dense-weight);
+  letter-spacing: var(--type-label-dense-tracking);
+  margin: 0 0 -1px;
+  padding: 0;
+  text-transform: none;
+}
+
+.wb-details-perf-toggle > .wb-details-perf-option[aria-checked='false']:hover {
+  border-bottom-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+
+.wb-details-perf-toggle > .wb-details-perf-option[aria-checked='true'] {
+  border-bottom-color: var(--wb-perf-toggle-line);
+  color: var(--wb-perf-toggle-active);
+  cursor: default;
+}
+
+.wb-details-perf-toggle > .wb-details-perf-option:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.wb-details-perf-tiles {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: var(--space-4) 0 0;
+}
+
+/* 248 = 3 x 77.33 + 16: the narrowest grid whose tile still holds 99,999.99% in Rubik. */
+@container (width < 248px) {
+  .wb-details-perf-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.wb-details-perf-tiles > .skeleton {
+  height: 40px;
+}
+
+.wb-details-perf-tile {
+  --wb-perf-tile-ink: var(--wb-perf-none);
+  --wb-perf-tile-tint: var(--wb-perf-none);
+  --wb-perf-tile-level: var(--wb-perf-tint-low);
+  align-items: center;
+  background: color-mix(in srgb, var(--wb-perf-tile-tint) var(--wb-perf-tile-level), transparent);
+  border-radius: var(--radius-xs);
+  display: flex;
+  flex-direction: column-reverse;
+  height: 40px;
+  justify-content: center;
+  margin: 0;
+  min-width: 0;
+  padding-top: var(--space-2);
+}
+
+.wb-details-perf-tile[data-tone='up'] {
+  --wb-perf-tile-ink: var(--wb-perf-up);
+  --wb-perf-tile-tint: var(--wb-perf-up-tint);
+}
+
+.wb-details-perf-tile[data-tone='down'] {
+  --wb-perf-tile-ink: var(--wb-perf-down);
+  --wb-perf-tile-tint: var(--wb-perf-down-tint);
+}
+
+.wb-details-perf-tile[data-level='medium'] {
+  --wb-perf-tile-level: var(--wb-perf-tint-medium);
+}
+
+.wb-details-perf-tile[data-level='high'] {
+  --wb-perf-tile-level: var(--wb-perf-tint-high);
+}
+
+/* Line heights in px, not the leading tokens, so the value's box starts at tile top + 4 and the
+   label's at tile top + 22 in any font. */
+.wb-details-perf-tile > dd {
+  color: var(--wb-perf-tile-ink);
+  font-size: var(--type-body-dense-strong-size);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--type-body-dense-strong-weight);
+  line-height: 18px;
+  margin: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An exact zero keeps the up fill but prints its dash in the none ink, as on TradingView. */
+.wb-details-perf-tile > dd[data-empty='true'] {
+  color: var(--wb-perf-none);
+}
+
+.wb-details-perf-tile > dt {
+  color: var(--wb-text);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-body-dense-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  line-height: 16px;
+  padding-bottom: var(--space-1);
+  text-transform: uppercase;
   white-space: nowrap;
 }
 

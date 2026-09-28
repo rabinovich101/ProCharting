@@ -28,8 +28,78 @@ let baseLoadGate: Promise<void> | null = null;
 const symbolDirectoryQueries: string[] = [];
 const classificationQueries: string[] = [];
 
+/** Directory rows the classification lookup can see, as node-postgres returns them. */
+const CLASSIFICATION_ROWS = [
+  {
+    symbol: 'AAOI',
+    instrument_type: 'stock',
+    instrument_typespecs: ['common'],
+    sector: 'Electronic Technology',
+    industry: 'Semiconductors',
+    classification_fetched_at: '2026-01-01T00:00:00.000Z',
+    nav_total_return: null,
+  },
+  {
+    // A fund the 48h classification pass has not reached yet: its returns are all it has.
+    symbol: 'SOXX',
+    instrument_type: 'fund',
+    instrument_typespecs: ['etf'],
+    sector: null,
+    industry: null,
+    classification_fetched_at: null,
+    nav_total_return: {
+      '1M': 8.953674123295983,
+      '3M': -3.0313992544126496,
+      YTD: 90.49293581552573,
+      '1Y': 114.10283663045384,
+      '3Y': 276.3420970338216,
+      '5Y': 275.3414729728643,
+    },
+  },
+  {
+    // The column is untyped jsonb, so the read path must not trust its contents.
+    symbol: 'ODDNAV',
+    instrument_type: 'fund',
+    instrument_typespecs: ['closedend'],
+    sector: 'Miscellaneous',
+    industry: 'Investment Trusts/Mutual Funds',
+    classification_fetched_at: '2026-01-01T00:00:00.000Z',
+    nav_total_return: { '1M': '4.2', '3M': 1.5, YTD: null, extra: 9 },
+  },
+  {
+    // An OTC common stock nothing has classified: its type is still the answer the pane needs.
+    symbol: 'MRWAS',
+    instrument_type: 'stock',
+    instrument_typespecs: ['common'],
+    sector: null,
+    industry: null,
+    classification_fetched_at: null,
+    nav_total_return: null,
+  },
+  {
+    // An ETF with no NAV series and no classification.
+    symbol: 'CHIP',
+    instrument_type: 'fund',
+    instrument_typespecs: ['etf'],
+    sector: null,
+    industry: null,
+    classification_fetched_at: null,
+    nav_total_return: null,
+  },
+  {
+    // Written before the typespecs column existed; node-postgres hands its NULL back as null.
+    symbol: 'BABA',
+    instrument_type: 'dr',
+    instrument_typespecs: null,
+    sector: 'Retail Trade',
+    industry: 'Internet Retail',
+    classification_fetched_at: '2026-01-01T00:00:00.000Z',
+    nav_total_return: null,
+  },
+];
+
 const db = {
-  query: async (text: string) => {
+  query: async (text: string, params: unknown[] = []) => {
     if (text.includes('to_regclass')) {
       return {
         rows: [{
@@ -113,16 +183,8 @@ const db = {
     }
     if (text.includes('classification_fetched_at')) {
       classificationQueries.push(text);
-      return {
-        rows: [
-          {
-            symbol: 'AAOI',
-            sector: 'Electronic Technology',
-            industry: 'Semiconductors',
-            classification_fetched_at: '2026-01-01T00:00:00.000Z',
-          },
-        ],
-      };
+      const requested = new Set(params[0] as string[]);
+      return { rows: CLASSIFICATION_ROWS.filter((row) => requested.has(row.symbol)) };
     }
     if (text.includes('from public.symbol_directory) as symbols')) {
       return { rows: [{ symbols: 12_345, fetched_at: '2026-01-01T00:00:00.000Z', age_ms: 5_000 }] };
@@ -426,13 +488,93 @@ test('GET /symbols/classification returns the sector and industry for a batch', 
   assert.equal(payload.total, 1);
   assert.deepEqual(payload.results[0], {
     symbol: 'AAOI',
+    instrumentType: 'stock',
+    typespecs: ['common'],
     sector: 'Electronic Technology',
     industry: 'Semiconductors',
     classificationFetchedAt: '2026-01-01T00:00:00.000Z',
+    navTotalReturn: null,
   });
   // Lower case in, upper case out: the directory stores upper-case tickers, so a request that did
   // not normalise would silently match nothing.
   assert.ok(classificationQueries.length > 0);
+});
+
+test('GET /symbols/classification carries fund NAV returns, even with no sector', async () => {
+  classificationQueries.length = 0;
+  const response = await fetch(`${base}/symbols/classification?symbols=soxx,ODDNAV`);
+  assert.equal(response.status, 200);
+  const payload = (await response.json()) as { results: unknown[]; total: number };
+  assert.equal(payload.total, 2);
+  assert.deepEqual(payload.results, [
+    {
+      symbol: 'SOXX',
+      instrumentType: 'fund',
+      typespecs: ['etf'],
+      sector: null,
+      industry: null,
+      classificationFetchedAt: null,
+      navTotalReturn: {
+        '1M': 8.953674123295983,
+        '3M': -3.0313992544126496,
+        YTD: 90.49293581552573,
+        '1Y': 114.10283663045384,
+        '3Y': 276.3420970338216,
+        '5Y': 275.3414729728643,
+      },
+    },
+    {
+      symbol: 'ODDNAV',
+      instrumentType: 'fund',
+      typespecs: ['closedend'],
+      sector: 'Miscellaneous',
+      industry: 'Investment Trusts/Mutual Funds',
+      classificationFetchedAt: '2026-01-01T00:00:00.000Z',
+      // Only finite numbers survive the read, and every period is present, null or not.
+      navTotalReturn: { '1M': null, '3M': 1.5, YTD: null, '1Y': null, '3Y': null, '5Y': null },
+    },
+  ]);
+});
+
+test('GET /symbols/classification returns every listed row, classified or not', async () => {
+  classificationQueries.length = 0;
+  const response = await fetch(`${base}/symbols/classification?symbols=MRWAS,chip,BABA`);
+  assert.equal(response.status, 200);
+  const payload = (await response.json()) as { results: unknown[]; total: number };
+  assert.equal(payload.total, 3);
+  assert.deepEqual(payload.results, [
+    {
+      symbol: 'MRWAS',
+      instrumentType: 'stock',
+      typespecs: ['common'],
+      sector: null,
+      industry: null,
+      classificationFetchedAt: null,
+      navTotalReturn: null,
+    },
+    {
+      symbol: 'CHIP',
+      instrumentType: 'fund',
+      typespecs: ['etf'],
+      sector: null,
+      industry: null,
+      classificationFetchedAt: null,
+      navTotalReturn: null,
+    },
+    {
+      symbol: 'BABA',
+      instrumentType: 'dr',
+      // A NULL column (no v2 pass has written the row) stays null, so the app falls back to Yahoo
+      // instead of reading every unwritten fund as a non-ETF.
+      typespecs: null,
+      sector: 'Retail Trade',
+      industry: 'Internet Retail',
+      classificationFetchedAt: '2026-01-01T00:00:00.000Z',
+      navTotalReturn: null,
+    },
+  ]);
+  // The query itself admits unclassified rows; the pane needs their type to pick its block.
+  assert.doesNotMatch(classificationQueries[0] ?? '', /is not null/);
 });
 
 test('an empty symbols list is an answer, not an error', async () => {

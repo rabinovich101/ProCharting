@@ -11,6 +11,7 @@ panel layout to remain after a reload.
 - `watchlist-persistence`: retain symbols, collapse state, width, and split after reload.
 - `watchlist-daily-change`: use the official previous regular-session close, including when daily candles are incomplete.
 - `watchlist-details`: the selected symbol's details widget; key stats appear only for venues `/api/asset-details` serves.
+- `watchlist-details-performance`: the details pane's last section, TradingView's Performance (stocks) / Returns (ETFs, with a Price | Total switch) tiles.
 
 ## How to get to it (user POV)
 
@@ -64,6 +65,42 @@ For network evidence against the real route, run `next dev` on 3100 with the e2e
 and a fabricated session in `sb-127-auth-token`, then deep-link `/?symbol=FOREX:EURUSD=X`,
 `COMMODITY:GC=F` or `BOND:^TNX`. The DevTools network list must show no `/api/asset-details`
 request for those venues; the route itself still answers 400 for them by design.
+
+## Details performance tiles
+
+Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/symbol-performance.spec.ts --trace on`.
+The signed-in fixture deep-links `/?symbol=STOCK:<ticker>` and switches symbols through
+**Symbol search** → **Stocks**. `/api/asset-details` is stubbed per symbol with the route's
+`details.performance` shape (`kind`, `price`, `total`), so the spec proves the pane, not the
+arithmetic (`test:asset-details` covers that) or the ETF classification (server-side).
+
+- **Stock:** `.wb-details-perf-title` reads `Performance` (the band uppercases it); tiles
+  `1W 1M 3M 6M YTD 1Y`, values with U+2212 minus and comma thousands (`1,746.78%`); tint from
+  the raw value (`9.996` prints `10.00%` on `data-level="medium"`); no radiogroup.
+- **ETF:** `Returns`, tiles `1M 3M YTD 1Y 3Y 5Y`, radiogroup `Return basis`. `Price` is checked
+  first; click **Total** for the NAV values; arrow keys move choice and focus together, wrapping;
+  Space/Enter select. Any symbol change, including back to a cached one, starts on Price.
+- **No total / empty tiles:** no radiogroup when `total` is `null`. An all-null result still
+  renders six `−` tiles (`dd[data-empty="true"]`, sr-only `no data`); a first-session listing has
+  five and a YTD value (TLIE's stubbed YTD is an exact zero: `−` on the up/low fill, sr-only
+  `0.00%`).
+- **Pending:** hold the stocks-venue details request. `.wb-details-perf[aria-busy="true"]` holds a
+  title pill and six 40px skeletons on the same grid, with no group role; crypto draws nothing.
+- **Geometry and ink:** 3 columns at the default 302px widget (2 below a 248px grid), tiles 40px
+  tall with 8px gaps, value at tile top + 4, label at + 22. Light resolves to TradingView's hexes
+  (`#089981`, `#f23645`, `#22ab94`/`#f7525f` at 10/20/30%, `#2962ff` toggle); dark to the app
+  tokens at 8/16/24%. Switch themes through the persisted layout plus a reload.
+- **Server side, outside the browser:** `npm --prefix app/procharts run test:asset-details` covers
+  the formula, Yahoo's last price as the numerator (same-session close replacement, a later
+  session moving L, stale or non-positive prices ignored), the block kind from the directory row
+  with Yahoo as the fallback, and the cache rule: a scanner 5xx or timeout keeps the answer 60s in
+  process with no Redis write, while an unset `SCANNER_URL` or a scanner 4xx caches the full 15
+  minutes (`tests/asset-details-route-unconfigured.test.mts`). The directory SQL (typespecs `'{}'`
+  vs NULL, SQL NULL vs jsonb `null` NAV, the widened select) is
+  `services/scanner/tests/symbol-directory-postgres.test.mts`; it skips unless
+  `SCANNER_SYMBOL_DIRECTORY_TEST_DATABASE_URL` points at an empty disposable database.
+- **Not covered:** the live route against real Yahoo bars and a real directory row; the e2e server
+  cannot download Rubik, so text widths use the fallback font.
 
 ## Gotchas
 

@@ -1,5 +1,6 @@
 import 'server-only';
 import { readApiErrorMessage } from './api-error.ts';
+import { ASSET_PERFORMANCE_PERIODS, type AssetPerformanceValues } from './assetDetails.ts';
 
 /**
  * Client for the scanner service's symbol directory (`GET /symbols`).
@@ -109,24 +110,55 @@ export const searchSymbolDirectory = async (
 
 export interface SymbolClassificationMatch {
   symbol: string;
+  /** TradingView's `type` (`stock`, `fund`, `dr`); `null` from a scanner that predates the field. */
+  instrumentType: string | null;
+  /**
+   * TradingView's `typespecs` (`etf`, `closedend`, `common`, ...); blank entries are dropped.
+   * `null` when the scanner has not written them yet (or predates the field), which the route must
+   * treat as untyped: `[]` is a real answer (a depositary receipt) and would read every fund as a
+   * non-ETF.
+   */
+  typespecs: string[] | null;
   sector: string | null;
   industry: string | null;
+  /** TradingView's `nav_total_return.*` for funds; `null` when no period has a value. */
+  navTotalReturn: AssetPerformanceValues | null;
 }
 
 const isClassificationMatch = (value: unknown): value is SymbolClassificationMatch =>
   isRecord(value) && typeof value.symbol === 'string' && value.symbol.length > 0;
 
+const parseTypespecs = (value: unknown): string[] | null =>
+  Array.isArray(value)
+    ? value.filter((spec): spec is string => typeof spec === 'string' && spec.length > 0)
+    : null;
+
+/** Keeps only the six Returns periods and only finite numbers, so a malformed cell is a dash. */
+const parseNavTotalReturn = (value: unknown): AssetPerformanceValues | null => {
+  if (!isRecord(value)) return null;
+  const parsed: AssetPerformanceValues = {};
+  let hasValue = false;
+  for (const period of ASSET_PERFORMANCE_PERIODS.returns) {
+    const cell = value[period];
+    const finite = typeof cell === 'number' && Number.isFinite(cell) ? cell : null;
+    parsed[period] = finite;
+    if (finite !== null) hasValue = true;
+  }
+  return hasValue ? parsed : null;
+};
+
 /**
- * Sector and industry for a batch of exact symbols.
+ * TradingView's type, typespecs, sector, industry and fund NAV total return for a batch of exact
+ * symbols.
  *
  * Separate from the search client above because it answers a different question: search runs on a
  * keystroke, this runs once per charted symbol. It keeps the same short timeout for the same
  * reason -- the details pane already renders a correct per-asset-class fallback when this returns
  * nothing, so waiting on a slow scanner would trade a working line for a stalled one.
  *
- * A symbol with no classification is simply absent from the result, so the caller cannot tell
- * "unknown symbol" from "known but unclassified" -- and does not need to, because both fall back to
- * the same text.
+ * Every symbol the directory lists comes back, even with a null sector and industry, because the
+ * details route reads its type to pick the Performance or Returns block. Only a symbol the
+ * directory does not list is absent. One row answers all of it, so the route asks the scanner once.
  */
 export const fetchSymbolClassification = async (
   symbols: readonly string[],
@@ -160,8 +192,14 @@ export const fetchSymbolClassification = async (
 
     return payload.results.filter(isClassificationMatch).map((entry) => ({
       symbol: entry.symbol,
+      instrumentType:
+        typeof entry.instrumentType === 'string' && entry.instrumentType
+          ? entry.instrumentType
+          : null,
+      typespecs: parseTypespecs(entry.typespecs),
       sector: typeof entry.sector === 'string' && entry.sector ? entry.sector : null,
       industry: typeof entry.industry === 'string' && entry.industry ? entry.industry : null,
+      navTotalReturn: parseNavTotalReturn(entry.navTotalReturn),
     }));
   } finally {
     clearTimeout(timeout);

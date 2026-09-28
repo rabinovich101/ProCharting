@@ -791,18 +791,54 @@ export const selectFundamentalsFreshness = async (
 // on a scan cadence; search wants every chartable instrument and changes by the hour, not the
 // minute.
 
+/** The periods TradingView publishes a fund's NAV total return for. */
+export type NavTotalReturnPeriod = '1M' | '3M' | 'YTD' | '1Y' | '3Y' | '5Y';
+
+/** Percent per period; a period the provider left blank is null rather than absent. */
+export type NavTotalReturn = Record<NavTotalReturnPeriod, number | null>;
+
+/**
+ * Builds the six-period object from a per-period reader, or null when every period is blank.
+ *
+ * Shared by the provider parser and the jsonb reader so both apply the same "all blank means no
+ * returns" rule. The writer relies on it: a row with no returns reaches the table as SQL NULL, so
+ * NULL is the column's one spelling of "no NAV series".
+ */
+export const readNavTotalReturn = (
+  readPeriod: (period: NavTotalReturnPeriod) => number | null,
+): NavTotalReturn | null => {
+  const returns: NavTotalReturn = {
+    '1M': readPeriod('1M'),
+    '3M': readPeriod('3M'),
+    YTD: readPeriod('YTD'),
+    '1Y': readPeriod('1Y'),
+    '3Y': readPeriod('3Y'),
+    '5Y': readPeriod('5Y'),
+  };
+  return Object.values(returns).some((value) => value !== null) ? returns : null;
+};
+
 export interface SymbolDirectoryRow {
   symbol: string;
   name: string;
   exchange: string;
   instrumentType: string;
+  /** Subtype tokens such as `etf` or `closedend`; empty when the provider sent none (every dr). */
+  typespecs: string[];
   currency: string;
   country: string | null;
   iconUrl: string | null;
   marketCap: number | null;
+  /** Null when every period is blank -- every stock and depositary receipt, and some funds. */
+  navTotalReturn: NavTotalReturn | null;
 }
 
-export interface SymbolDirectoryMatch extends SymbolDirectoryRow {
+/**
+ * Search renders identity only, so a keystroke never carries the fund return figures or the
+ * subtype the details pane decides its block kind with.
+ */
+export interface SymbolDirectoryMatch
+  extends Omit<SymbolDirectoryRow, 'navTotalReturn' | 'typespecs'> {
   /** Relevance tier; lower wins. Mirrors the client's `SYMBOL_MATCH_TIER`. */
   tier: number;
 }
@@ -855,6 +891,20 @@ export const finishSymbolDirectoryRun = async (
  * `INSERT ... ON CONFLICT DO UPDATE SET <explicit list>` never touches a column named in neither.
  * Adding them here to "keep the statement complete" would blank every classification in the table
  * every six hours.
+ *
+ * `nav_total_return` is the opposite case: this pass owns it, and it is overwritten rather than
+ * coalesced. The figures move every trading day, so keeping an old value through a blank response
+ * would show a wrong number, while null only hides the details pane's Total toggle -- which is what
+ * TradingView does when all six periods are blank. A row without returns is sent as SQL NULL, never
+ * as the JSON text `null`, which would store a jsonb null: two spellings of "no NAV series" that
+ * `is null` tells apart.
+ *
+ * `instrument_typespecs` is identity too, owned and overwritten here like `instrument_type`. It
+ * travels as one comma-joined string per row and is split back with `string_to_array`: `unnest`
+ * flattens a 2-D `text[][]` into one list of tokens, and JSON text would need a per-row
+ * `jsonb_array_elements_text` subquery plus a `coalesce`, because an empty JSON array aggregates to
+ * NULL. `string_to_array('', ',')` is `'{}'`, so a row with no tokens stores an empty array and
+ * NULL stays reserved for rows no v2 pass has written. The parser drops any token holding a comma.
  */
 export const upsertSymbolDirectory = async (
   db: DbQueryExecutor,
@@ -865,20 +915,24 @@ export const upsertSymbolDirectory = async (
   const result = await db.query(
     `insert into public.symbol_directory
        (symbol, name, exchange, instrument_type, currency, country, icon_url, market_cap,
-        source_version, fetched_at)
-     select symbol, name, exchange, instrument_type, currency, country, icon_url, market_cap, $9, now()
+        nav_total_return, instrument_typespecs, source_version, fetched_at)
+     select symbol, name, exchange, instrument_type, currency, country, icon_url, market_cap,
+            nav_total_return::jsonb, string_to_array(instrument_typespecs, ','), $9, now()
        from unnest(
          $1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[],
-         $8::double precision[]
-       ) as rows(symbol, name, exchange, instrument_type, currency, country, icon_url, market_cap)
+         $8::double precision[], $10::text[], $11::text[]
+       ) as rows(symbol, name, exchange, instrument_type, currency, country, icon_url, market_cap,
+                 nav_total_return, instrument_typespecs)
      on conflict (symbol) do update set
        name = excluded.name,
        exchange = excluded.exchange,
        instrument_type = excluded.instrument_type,
+       instrument_typespecs = excluded.instrument_typespecs,
        currency = excluded.currency,
        country = excluded.country,
        icon_url = excluded.icon_url,
        market_cap = excluded.market_cap,
+       nav_total_return = excluded.nav_total_return,
        source_version = excluded.source_version,
        fetched_at = now()`,
     [
@@ -891,6 +945,8 @@ export const upsertSymbolDirectory = async (
       rows.map((r) => r.iconUrl),
       rows.map((r) => r.marketCap),
       sourceVersion,
+      rows.map((r) => (r.navTotalReturn === null ? null : JSON.stringify(r.navTotalReturn))),
+      rows.map((r) => r.typespecs.join(',')),
     ],
   );
   return result.rowCount ?? 0;
@@ -1025,8 +1081,21 @@ export interface SymbolClassificationRow {
   industry: string | null;
 }
 
+/**
+ * What the details pane reads for one symbol. `instrumentType`, `typespecs` and `navTotalReturn`
+ * ride along although the 6h identity pass writes them, not the classification pass: the pane asks
+ * one question per charted symbol, and a second endpoint would double that round trip.
+ * `instrumentType` and `typespecs` are what the pane applies TradingView's ETF rule to.
+ */
 export interface SymbolClassificationMatch extends SymbolClassificationRow {
+  instrumentType: string;
+  /**
+   * Empty for a depositary receipt. `null` for a row no v2 identity pass has written yet: the
+   * column is NULL until then, and reading it as `[]` would make every fund look like a non-ETF.
+   */
+  typespecs: string[] | null;
   classificationFetchedAt: string | null;
+  navTotalReturn: NavTotalReturn | null;
 }
 
 /**
@@ -1091,12 +1160,37 @@ export const updateSymbolClassification = async (
 };
 
 /**
+ * Reads the stored jsonb back into the six-period shape. Defensive because the column is untyped
+ * jsonb: a period that is missing or not a finite number reads as null, and an object with nothing
+ * usable reads as null, so the caller never has to tell "no returns" from "unusable returns".
+ */
+const storedNavTotalReturn = (value: unknown): NavTotalReturn | null => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const stored = new Map<string, unknown>(Object.entries(value));
+  return readNavTotalReturn((period) => {
+    const entry = stored.get(period);
+    return typeof entry === 'number' && Number.isFinite(entry) ? entry : null;
+  });
+};
+
+/**
+ * node-postgres parses `text[]` into a string array and NULL into null. NULL is a row no v2 pass has
+ * written yet and stays `null`, so the caller can tell "not fetched" from "no tokens" (`'{}'`, a
+ * depositary receipt) and fall back to its own source instead of misreading every fund.
+ */
+const storedTypespecs = (value: unknown): string[] | null =>
+  Array.isArray(value)
+    ? value.filter((token): token is string => typeof token === 'string' && token.length > 0)
+    : null;
+
+/**
  * Per-symbol lookup for the details pane.
  *
- * Rows with no classification are omitted rather than returned with two nulls: "not in the
- * directory" and "in the directory but never classified" are the same answer to the caller, which
- * falls back to its per-asset-class constant either way. Collapsing them here keeps the client from
- * needing a sentinel to tell them apart.
+ * Every directory row that matches is returned, classified or not: the pane decides between its
+ * stock "Performance" and ETF "Returns" blocks from `instrumentType` and `typespecs`, and it needs
+ * them for a listing the 48h classification pass has not reached as much as for one it has. A
+ * symbol the directory does not list is absent, which tells the caller to fall back to its own
+ * sources.
  */
 export const selectSymbolClassification = async (
   db: DbQueryExecutor,
@@ -1104,24 +1198,30 @@ export const selectSymbolClassification = async (
 ): Promise<SymbolClassificationMatch[]> => {
   if (symbols.length === 0) return [];
   const result = await db.query(
-    `select symbol, sector, industry, classification_fetched_at::text as classification_fetched_at
+    `select symbol, instrument_type, instrument_typespecs, sector, industry,
+            classification_fetched_at::text as classification_fetched_at, nav_total_return
        from public.symbol_directory
-      where symbol = any($1::text[])
-        and (sector is not null or industry is not null)`,
+      where symbol = any($1::text[])`,
     [symbols],
   );
   return result.rows.map((row) => {
     const record = row as {
       symbol: string;
+      instrument_type: string;
+      instrument_typespecs: unknown;
       sector: string | null;
       industry: string | null;
       classification_fetched_at: string | null;
+      nav_total_return: unknown;
     };
     return {
       symbol: record.symbol,
+      instrumentType: record.instrument_type,
+      typespecs: storedTypespecs(record.instrument_typespecs),
       sector: record.sector,
       industry: record.industry,
       classificationFetchedAt: record.classification_fetched_at,
+      navTotalReturn: storedNavTotalReturn(record.nav_total_return),
     };
   });
 };

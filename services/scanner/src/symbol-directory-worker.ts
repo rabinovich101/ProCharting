@@ -25,8 +25,15 @@ export interface SymbolDirectoryRefreshSummary {
   error?: string;
 }
 
-/** Identifies the shape of what was fetched, so a column change is visible in the run history. */
-export const SYMBOL_DIRECTORY_SOURCE_VERSION = 'tradingview-directory-v1';
+/**
+ * Identifies the shape of what was fetched, so a column change is visible in the run history.
+ *
+ * Bumping it is safe: the prune deletes rows of another version only after a successful upsert of
+ * at least `minPruneRows`, and that upsert has just restamped every listing the provider still
+ * returns. The rows it removes are exactly the ones an unbumped run would remove. v2 added the fund
+ * NAV total returns and the instrument typespecs.
+ */
+export const SYMBOL_DIRECTORY_SOURCE_VERSION = 'tradingview-directory-v2';
 
 /**
  * One refresh of the searchable symbol directory.

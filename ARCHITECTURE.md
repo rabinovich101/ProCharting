@@ -1613,9 +1613,17 @@ _symbol's_ precision rather than a magnitude guess (so XRP reads 1.0802 and not
 as `88.33 M` joined by U+202F NARROW NO-BREAK SPACE. `formatAssetDetailValue`
 dispatches the asset-details table's per-field formats on top of those.
 `WB_NARROW_SPACE`, `WB_MINUS` (U+2212, not a hyphen) and `wbPriceDecimals` have
-no callers outside the module and stay private.
+no callers outside the module and stay private. The Performance / Returns tiles have their own
+pair: `formatWbPerformance` prints two decimals, rounded, comma thousands (`1,746.78%`,
+`toLocaleString('en-US')` so the viewer's locale cannot change it), U+2212 for minus and no plus;
+a missing value or an exact zero prints the U+2212 dash (not the `WB_NO_VALUE` em dash) with an
+`srText` for the caller's sr-only span, and a non-zero value that rounds to zero prints an
+unsigned `0.00%`. `getWbPerformanceTint` maps the raw value to `{ tone, level }` (≥10 high, ≥5
+medium, else low, in the value's direction; zero is up/low, TradingView's quirk; missing is
+`null`).
 
-Five components render it, all of them stateless:
+Five components render it, all of them stateless (the watchlist page's `SymbolPerformance` leaf,
+described with the page below, is the one exception):
 `components/widgetbar.tsx` is the shell — resizer, collapse toggle, the open
 page, and the icon rail (`WB_RAIL_PAGES`/`WB_RAIL_EXTRAS` are private to it).
 Every rail button is account-gated: a signed-out click calls `openAuthPanel`
@@ -1682,6 +1690,24 @@ only when the relay reports a `pre`/`post` session. `WbCaretIcon`,
 and the two symbol→label helpers that keep callers behind
 (`getSymbolAssetType`, `getSymbolMarketDescription`) come from elsewhere.
 
+The details body ends with the Performance / Returns block, `components/symbol-performance.tsx`
+(design/DESIGN.md § Symbol performance). `kind` comes from `AssetDetails.performance` and nothing
+in the UI re-derives it: `performance` shows `1W 1M 3M 6M YTD 1Y`, `returns` shows
+`1M 3M YTD 1Y 3Y 5Y` plus a `Price | Total` radiogroup when `total` has a value. The title's DOM
+text is exactly TradingView's (`Performance` / `Returns`) inside the existing section band, which
+uppercases it. It renders as `<SymbolPerformance key={activeSymbol}>` and owns React state for the
+Price | Total choice only. That is safe under the render-loop contract because the choice changes
+nothing but these tiles (no chart pixels, nothing persisted); the `key` remount is what resets it
+to Price on every symbol change, TradingView's behaviour, including between two symbols whose
+details are already cached (the case where the block would otherwise stay mounted). While the
+stocks venue's details are pending, `SymbolPerformancePending` draws a title pill and six 40px
+skeletons with `aria-busy`; other venues' routes never return performance, so they draw nothing.
+The block root is a CSS size container and its grid drops from 3 to 2 columns below a 248px grid,
+because a classic scrollbar in `.wb-details-body` takes width `widgetbarWidth` does not know about.
+Ink comes through `--wb-perf-*` aliases on `.chart-terminal`: dark maps to app tokens on an
+8/16/24% tint ladder (4.5:1 for the pink ink), light uses TradingView's measured hexes at
+10/20/30%.
+
 Rows sit inside a `.wb-row-wrap`, which exists primarily so the remove control can be
 a *sibling* of the row: the row is itself a `<button>`, and the grid template is
 computed from the user's column widths, so the control can be neither nested nor
@@ -1693,7 +1719,10 @@ data attributes used by browser tests and drop routing.
 The details half is covered by four green `stock-symbols.spec.ts` tests reading
 `.wb-details`: stock, crypto and futures, plus forex/commodity/bond, which counts
 `/api/asset-details` requests (none may carry those venues) and requires `Market data`
-to be the only band. The list half is covered by
+to be the only band. `symbol-performance.spec.ts` covers the Performance / Returns strings and
+geometry, the switch by click and keys and its reset on symbol change, the no-total and
+first-session tiles, the pending skeleton, the crypto gate, and both themes' inks. The list half
+is covered by
 `watchlist-add-symbol.spec.ts` (add, the run of several adds, the already-added
 mark, reload survival, remove) and `watchlist-ordering.spec.ts` (same-section and
 cross-section symbol moves, section order, and reload persistence). Both menus and
@@ -5159,8 +5188,9 @@ reject these symbols. If Yahoo rejects the lookup or omits the listing
 currency, the route fails closed: it serves an already cached canonical result when available and
 otherwise returns `502` instead of trusting Finnhub alone. Currency identifiers remain
 case-sensitive so quote subunits such as Yahoo's `GBp` are never treated as equivalent to `GBP`.
-The identity-only Yahoo request accepts valid listing metadata even when the requested window
-contains no candles. Stock data is cached
+One Yahoo daily request over `ASSET_PERFORMANCE_LOOKBACK_MS` (1826 + 14 days) supplies both the
+listing currency and the performance tiles; valid listing metadata still resolves the currency when
+the window contains no candles, and the performance block is then omitted. Stock data is cached
 for 15 minutes, crypto tokenomics for 60 seconds, and futures metadata for 15
 seconds; a stale cached value is returned on a transient upstream failure.
 The server-side in-memory and Redis asset-details keys carry an explicit version so a deployment
@@ -5175,6 +5205,40 @@ Missing provider fields remain absent and render as an em dash rather than an
 estimate. The browser treats these details as supplementary, so metadata
 failure does not interrupt candles, streaming, watchlist quotes, or chart
 interaction.
+
+**Performance / Returns tiles.** For the `stocks` venue the route adds `details.performance =
+{ kind, price, total }` (its own field, not `fields`, which renders as the key-stats table). The
+Yahoo read above is shared by two consumers: the currency still fails the route closed, while
+`computeAssetPerformance` (`lib/asset-performance.ts`) degrades on its own and the field is omitted
+when there are no usable bars. `price` reproduces TradingView's `Perf.*` (verified against its
+scanner on 757 cases across eight markets): `last close / open(anchor) − 1`, on exchange-local
+session dates
+(`meta.exchangeTimezoneName`, integer day numbers, never ms, because Yahoo's session-open stamps
+move by an hour across DST). With L the last bar's date, 1W/1M/3M/6M/1Y/3Y anchor on the last bar
+on or before L − 7/30/90/180/365/1095 days; 5Y on the first bar on or after L − 1826 (the US
+majority and the SOXX tile in the user's recording; TradingView is not consistent here); YTD on
+the first bar of L's year. A listing younger than the window reports since-inception, and a
+single-bar history gives nulls except YTD, both as TradingView does. The numerator is Yahoo's
+`meta.regularMarketPrice`, as TradingView divides by its last price. When `regularMarketTime` falls
+on the last bar's session it replaces that bar's close (Yahoo can round the close: CHIP 25.39 against
+25.395 moved every tile by 0.02). When it falls on a later session, whose row Yahoo leaves
+null-filled while it trades, it becomes a new last bar with no open: L moves to its date, and YTD on
+the year's first session reads as missing rather than guessed. A price older than the last bar, or
+not a positive finite number, is ignored and the last close stands. It is still served behind the
+15-minute cache, so the tiles are not live. The kind follows TradingView's
+classification, not Yahoo's: `getTradingViewPerformanceKind(type, typespecs)` mirrors the widget's
+`isEtf` (`fund` with `etf` or `mutual`, `stock` with `fund` and `etf`, `structured` with `etn` →
+`returns`; everything else, closed-end funds and unit trusts included → `performance`), from the
+directory row described under the symbol directory below. Yahoo's `meta.instrumentType`
+(`ETF`/`MUTUALFUND`) decides only when the directory has no row, the lookup failed, the scanner
+predates the type fields, or the row's typespecs are not written yet (`null`); Yahoo alone
+mislabels about 4% of TradingView's ETFs as `EQUITY` and the OTC stock MRWAS as `MUTUALFUND`.
+`total` exists only for `returns`: TradingView's `nav_total_return.*`, a NAV series with
+distributions reinvested that no candle series can reproduce, relayed by the same directory row.
+The scanner's Perf filter columns (`services/scanner/src/metrics.ts` `performanceOver`, #521) use
+the same open anchor on exchange dates, duplicated there; they differ in using the last daily close,
+in having no 3Y/5Y, and in returning null rather than since-inception for a listing younger than the
+window.
 
 Price precision is per instrument, not per magnitude. `getPriceDecimals(symbol, value)`
 derives a symbol's decimals from the values its feed delivers — exchanges send prices
@@ -5981,8 +6045,9 @@ indices or crypto groups, including legacy fixed-period moving-average filters.
 `services/scanner` also owns the searchable symbol directory behind that dialog. A
 `SymbolDirectoryWorker` refreshes `public.symbol_directory` every six hours (a listing directory
 changes by the hour at most, so the fundamentals worker's one-minute cadence would be pure provider
-traffic), writing ticker, company name, exchange, instrument type, currency, country, logo URL and
-market cap for every `stock`, `fund` and `dr` in the US universe. It is a separate table from
+traffic), writing ticker, company name, exchange, instrument type and TradingView typespecs,
+currency, country, logo URL, market cap and, for funds, NAV total returns for every `stock`, `fund`
+and `dr` in the US universe. It is a separate table from
 `scanner_fundamentals` on purpose: that snapshot filters to `type = 'stock'` and would hide every
 ETF, and it answers scans rather than keystrokes. Failure semantics match the fundamentals worker --
 recorded in `symbol_directory_runs`, previous rows keep serving -- and the post-refresh prune that
@@ -6009,18 +6074,47 @@ symbol the directory's prune has removed, and a blank upstream field coalesces t
 rather than erasing it. Runs are recorded in `symbol_classification_runs`; a failure is swallowed
 and the previous rows keep serving.
 
+The 6h identity pass also owns two columns the details pane needs for funds (migration
+`041_symbol_directory_fund_details.sql`). `instrument_typespecs text[]` holds TradingView's subtype
+tokens (funds `{etf}` 6,080, `{closedend}` 395, `{unit}` 194, `{reit}` 1; stocks `{common}` or
+`{preferred}`; depositary receipts arrive as `['']` and are stored as `{}`), because `type =
+'fund'` alone would count closed-end funds and unit trusts as ETFs. The upsert sends each row's
+tokens comma-joined and splits them with `string_to_array(x, ',')`, the `index_ids` encoding, since
+`unnest` flattens a 2-D array; the parser drops comma-bearing tokens. NULL in the column means only
+that no v2 pass has written the row, and the lookup returns it as `typespecs: null` so the app falls
+back to Yahoo instead of reading every unwritten fund as a non-ETF. `nav_total_return jsonb` holds
+the six NAV total-return periods (`1M 3M YTD 1Y 3Y 5Y`); it is SQL NULL when all are blank (every
+stock and depositary receipt, and funds such as CHIP) and the writer never sends the JSON text
+`null`. Both columns are overwritten rather than coalesced: the returns move every trading day, so
+a stale value is a wrong number, while null only hides the pane's Price | Total switch, as
+TradingView does. Adding them raised the directory response from 2.59 MB to 3.79 MB decoded, so no
+second, fund-only request was added. ETNs (`structured`) and mutual funds never reach the directory
+(it carries only `stock`, `fund` and `dr`, and the scan leaves mutual funds out), so their block is
+Yahoo's call. `SYMBOL_DIRECTORY_SOURCE_VERSION` moved to `tradingview-directory-v2`; the bump cannot
+shrink the directory, because the prune deletes rows of another version only after a successful
+upsert of at least `symbolDirectoryMinPruneRows` has restamped every live listing.
+
 `GET /symbols/classification?symbols=A,B,C` serves a bounded batch of exact symbols (indexed
-primary-key probes, so it sits outside `/scan`'s admission control like `/symbols`). A symbol that
-is unknown or unclassified is simply absent from the results, because both mean the same thing to
-the caller. `/api/asset-details` fetches it through `fetchSymbolClassification` **beside** the
+primary-key probes, so it sits outside `/scan`'s admission control like `/symbols`). It returns one
+row per requested symbol the directory lists, classified or not, shaped `{ symbol, instrumentType,
+typespecs, sector, industry, classificationFetchedAt, navTotalReturn }`; unclassified rows come
+back because the pane needs their type to choose between Performance and Returns, and only a symbol
+the directory does not list is absent. The route attaches `classification` only when the row has
+a sector or an industry. `/api/asset-details` fetches it through `fetchSymbolClassification` **beside** the
 Finnhub/Yahoo fan-out rather than inside `loadStockDetails`: that loader throws when Finnhub is
 unconfigured or failing, and a provider outage must not hide a sector already sitting in our own
-database. It merges onto `AssetDetails.classification` -- deliberately not into `fields`, which
-renders as the key-stats table -- and the cache version moved to `v4` so no `v3` entry can serve the
-pane a fallback for its whole 15-minute TTL. The details pane renders `sector · industry` under the
+database. When `SCANNER_URL` is set and the lookup fails with anything but a 4xx (a 5xx, a timeout,
+a refused connection), the answer is built without the row, so it has Yahoo's block kind and no
+sector, and it is cached for 60 seconds in that process only: no Redis write and `s-maxage=60`. A
+scanner blip therefore cannot show an ETF such as CHIP as "Performance" for the 15-minute TTL. An
+unset `SCANNER_URL` (a steady state) and a 4xx (the scanner's final answer for that ticker) cache
+normally. It merges onto `AssetDetails.classification` -- deliberately not into `fields`, which
+renders as the key-stats table -- and the cache version is `v5`: `v4` added `classification` so no
+`v3` entry could serve the pane a fallback for its whole 15-minute TTL, and `v5` adds `performance`
+so no `v4` entry can hide the Performance / Returns block for a TTL. The details pane renders `sector · industry` under the
 company name, falling back to the per-asset-class description (`Stocks · Equity`, `Crypto · Spot`)
 for crypto, forex, futures and anything the directory does not carry. See
-`design/DESIGN.md` § Symbol classification.
+`design/DESIGN.md` § Symbol classification and § Symbol performance.
 
 The scanner renders in the chart's theme. `useChartTheme`
 (`features/chart/lib/use-chart-theme.ts`) reads `theme` from the

@@ -16,6 +16,7 @@ fundamentals on a fixed cadence; no user request ever waits on a third party.
 | Price, volume, and every technical indicator | `market_candles` → `scanner_metrics` |
 | Sector, industry, country, market cap, valuation, margins, dividends, earnings dates, analyst rating, index membership | `scanner_fundamentals`, refreshed in the background |
 | Extended-hours quotes | `scanner_fundamentals` — the candle series deliberately excludes pre/post-market rows, so they have no canonical home in the lake |
+| Fund NAV total returns (1M, 3M, YTD, 1Y, 3Y, 5Y) | `symbol_directory.nav_total_return`, refreshed by the 6h directory pass — NAV based with distributions reinvested, so no candle series can produce them |
 
 ## Endpoints
 
@@ -25,6 +26,10 @@ fundamentals on a fixed cadence; no user request ever waits on a third party.
 - `GET /symbols?q=&limit=` — ranked symbol search over `symbol_directory`, for the chart's Symbol
   search dialog. One indexed query per keystroke, so it sits outside `/scan`'s in-flight admission
   control. Relevance tiers mirror the browser's ranking module; ties break on market cap.
+- `GET /symbols/classification?symbols=A,B` — instrument type, TradingView typespecs, sector,
+  industry and fund NAV total returns (`navTotalReturn`) for a bounded batch of exact symbols, for
+  the chart's details pane. Every symbol the directory lists is returned, classified or not; one it
+  does not list is absent. `typespecs` is `null` for a row no v2 identity pass has written yet.
 - `POST /scan` — `{ venue, query, offset, limit, strict? }`, where `query` is the app's own
   `ScannerFilterState`. Returns `{ algoVersion, rows, total, offset, limit, updatedAt, warnings,
   coverage }`. Responses are `private, no-store`. Beyond the in-flight bound the boundary returns a

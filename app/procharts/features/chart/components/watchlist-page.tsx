@@ -45,6 +45,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { MARKET_SESSION_LABEL, MarketSessionGlyph, PriceFlash, type MarketSession } from './market-session';
 import { WbValue } from './widgetbar-value';
 import { SymbolLogo } from './symbol-logo';
+import { SymbolPerformance, SymbolPerformancePending } from './symbol-performance';
 import { WbIcon } from './widgetbar-icon';
 
 const WbCaretIcon = () => (
@@ -1154,6 +1155,15 @@ export function WatchlistPage({
               </div>
             );
           })}
+          {selectedAssetDetails?.performance ? (
+            // Keyed by symbol so the Price | Total choice starts on Price for every symbol.
+            <SymbolPerformance key={activeSymbol} performance={selectedAssetDetails.performance} />
+          ) : (
+            // Only the stocks venue's details can carry performance; anywhere else a skeleton
+            // would promise a block that never lands.
+            assetDetailsPending &&
+            getSymbolVenue(activeSymbol) === 'stocks' && <SymbolPerformancePending />
+          )}
         </div>
       </div>
     </div>
