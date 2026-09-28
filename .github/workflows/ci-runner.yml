@@ -2,8 +2,8 @@ name: CI runner
 
 # Chooses where ci.yml's heavy jobs run by setting the CI_RUNNER repository variable:
 # `github-hosted` while the account's included Actions minutes last, `self-hosted` (VM 104)
-# once they are nearly used up or GitHub refuses to start a hosted job, whose run it then re-runs
-# on VM 104. The logic and its settings are in scripts/ci-runner-budget.mjs.
+# once they are nearly used up or GitHub refuses to start a hosted job, whose run it then re-runs.
+# The logic and its settings are in scripts/ci-runner-budget.mjs.
 on:
   schedule:
     - cron: '7 * * * *'

@@ -13804,3 +13804,46 @@ and Binance:
 
 **Base.** Built on #529's branch; #527 and #529 squash-merged to main during the work, so the two
 commits were replayed onto main (a66feaae, same tree as #529's head) and the PR targets main.
+
+# CI: GitHub-hosted runners until the free minutes run out, then VM 104 (2026-09-28)
+
+Ask: run the CI checks on GitHub's compute until the account's included minutes are used up, then
+return to VM 104. Owner's answers: GitHub blocks jobs at the limit (no paid overage), the plan
+includes 1,000 Actions minutes a month, and `Detect changed areas` / `CI required` stay on VM 104.
+
+- [x] `ci.yml`: the nine heavy jobs read `vars.CI_RUNNER`; `github-hosted` means `ubuntu-latest`, anything else VM 104
+- [x] `ci-runner.yml` on VM 104 (hourly, after CI runs, dispatch) + `scripts/ci-runner-budget.mjs`
+- [x] `scripts/tests/ci-runner-budget.test.mjs` (14 tests), run from the `market-data` job
+- [x] Proof run on GitHub-hosted runners (PR #542, run 36409597586)
+- [x] Re-run reads the current `CI_RUNNER` (attempt 2 of `python-runner` on `procharts-ci`)
+- [x] Read-only review workflow (4 reviewers + 4 skeptics); confirmed findings fixed
+- [x] ARCHITECTURE.md §1.0 Runner placement + runner isolation, `infra/github-runner/README.md`, feature map
+- [ ] Owner: create `CI_RUNNER_BUDGET_TOKEN` (account Plan: read, repo Variables: read and write)
+
+## Review
+
+**Design.** The heavy jobs' `runs-on` reads the `CI_RUNNER` repository variable, and unset means
+VM 104, so the change does nothing until the variable says `github-hosted`. The monitor runs on
+VM 104 because it has to run exactly when hosted minutes are gone. It switches CI to VM 104 at
+`quota - reserve` (1000 - 100) from the account-wide billing usage summary for the UTC month. It
+also switches when it finds a hosted job GitHub refused to start (`failure`, no runner, no steps;
+`cancelled` only with a billing annotation). A refusal pins VM 104 until the month changes, and the
+monitor re-runs the newest same-repository run of that branch.
+
+**Measured.** September 2026 had 544 CI runs. A full run on VM 104 is ~28 job-minutes run one at a
+time. On `ubuntu-latest` the nine heavy jobs ran in parallel and cost about 22 billable minutes;
+`market-data` 213 s, `app-image` 188 s and `admin-security` 196 s against ~280/270/275 s on VM 104.
+The two small jobs would bill ~2 minutes a run on GitHub (~1,100 a month), which is why they stay
+on VM 104. At that rate 1,000 minutes last a few days of each month.
+
+**Review findings fixed.** A run refused just before 00:00 UTC on the last day was never re-run.
+The invalid-mode/quota tests passed with the validation deleted, and the log-injection test was
+vacuous; mutation checks now kill all seven targeted mutants. ARCHITECTURE claimed a broken token
+never leaves CI on GitHub; it does, because only that token can write variables, so the job now
+names `gh variable set CI_RUNNER --body self-hosted`. Rejected: pagination beyond 100 runs a day
+(max seen 87), a push race between list and re-run (seconds, recoverable).
+
+**Open.** The refused-job shape is inferred, not observed; the monitor logs every unstarted hosted
+job with its annotation so the first real month-end confirms it. `deploy-vm.yml`'s build stays on
+VM 104. `CI_RUNNER` is left at `self-hosted` until the token exists; without the token the
+monitor could not move CI back.

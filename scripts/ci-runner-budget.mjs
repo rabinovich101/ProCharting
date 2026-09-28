@@ -13,7 +13,10 @@ const defaultQuotaMinutes = 1000;
 const defaultReserveMinutes = 100;
 // A run is re-run at most twice by this monitor, so a job GitHub keeps refusing cannot loop.
 const maxRerunAttempt = 2;
-const blockedRunWindowMs = 24 * 60 * 60 * 1000;
+const refusedRunWindowMs = 24 * 60 * 60 * 1000;
+const billingRefusalPattern = /spending limit|account payments|billing|budget/i;
+const manualFallbackHint =
+  'run `gh variable set CI_RUNNER --body self-hosted` and replace CI_RUNNER_BUDGET_TOKEN';
 
 class GitHubApiError extends Error {
   constructor(method, path, status, body) {
@@ -46,17 +49,26 @@ export function summarizeActionsMinutes(summary) {
   return { usedMinutes, paidAmount };
 }
 
-/**
- * A hosted job GitHub never started: it failed without a runner or a single step. That is how
- * a job ends when the account is out of included minutes and paid usage is blocked.
- */
-export function isBlockedHostedJob(job) {
+/** A hosted job that never got a runner or ran a single step. */
+export function isUnstartedHostedJob(job) {
   return (
-    job.conclusion === 'failure' &&
     !job.runner_name &&
     (job.steps?.length ?? 0) === 0 &&
     (job.labels ?? []).includes('ubuntu-latest')
   );
+}
+
+/**
+ * Whether GitHub refused to start a hosted job because the account is out of included minutes
+ * and paid usage is blocked. Such a job fails without a runner or a step. A cancelled unstarted
+ * job counts only when its annotation names billing: GitHub cancels jobs it cannot place on a
+ * hosted runner during an outage ("not acquired by Runner of type hosted"), and those must not
+ * pin VM 104 for the month.
+ */
+export function isRefusedHostedJob(job, annotationText) {
+  if (!isUnstartedHostedJob(job)) return false;
+  if (job.conclusion === 'failure') return true;
+  return job.conclusion === 'cancelled' && billingRefusalPattern.test(annotationText);
 }
 
 /** Pure placement decision; every path that cannot prove minutes remain picks VM 104. */
@@ -64,7 +76,7 @@ export function chooseRunner({
   mode,
   month,
   exhaustedMonth,
-  blockedJobCount,
+  refusedJobCount,
   usage,
   usageError,
   quotaMinutes,
@@ -73,11 +85,11 @@ export function chooseRunner({
   if (mode === githubHostedRunner || mode === selfHostedRunner) {
     return { runner: mode, exhaustedMonth, reason: `CI_RUNNER_MODE pins ${mode}` };
   }
-  if (blockedJobCount > 0) {
+  if (refusedJobCount > 0) {
     return {
       runner: selfHostedRunner,
       exhaustedMonth: month,
-      reason: `GitHub refused to start ${blockedJobCount} hosted job(s) in ${month}`,
+      reason: `GitHub refused to start ${refusedJobCount} hosted job(s) in ${month}`,
     };
   }
   if (exhaustedMonth === month) {
@@ -122,6 +134,11 @@ function parseMinutes(value, fallback) {
   return parsed;
 }
 
+/** Keeps text from GitHub on one log line, so it cannot start a workflow command. */
+function toLogLine(text) {
+  return String(text).replace(/[\r\n]+/g, ' ');
+}
+
 function createGitHubClient(fetchImpl, apiUrl) {
   return async function requestGitHub(token, method, path, body) {
     const response = await fetchImpl(`${apiUrl}${path}`, {
@@ -144,8 +161,8 @@ function createGitHubClient(fetchImpl, apiUrl) {
  * Lists recent CI runs whose latest attempt has hosted jobs GitHub refused to start, marking
  * which ones are the newest run of their concurrency group and therefore safe to re-run.
  */
-async function findBlockedRuns({ requestGitHub, token, repository, now, log }) {
-  const since = new Date(now.getTime() - blockedRunWindowMs).toISOString();
+async function findRefusedRuns({ requestGitHub, token, repository, now, log }) {
+  const since = new Date(now.getTime() - refusedRunWindowMs).toISOString();
   const query = new URLSearchParams({ created: `>=${since}`, per_page: '100' });
   const { workflow_runs: runs } = await requestGitHub(
     token,
@@ -159,7 +176,7 @@ async function findBlockedRuns({ requestGitHub, token, repository, now, log }) {
     if (!newestRunByGroup.has(group)) newestRunByGroup.set(group, run.id);
   }
 
-  const blockedRuns = [];
+  const refusedRuns = [];
   for (const run of runs) {
     if (run.status !== 'completed' || run.conclusion !== 'failure') continue;
     const { jobs } = await requestGitHub(
@@ -167,25 +184,33 @@ async function findBlockedRuns({ requestGitHub, token, repository, now, log }) {
       'GET',
       `/repos/${repository}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`,
     );
-    const blockedJobs = jobs.filter(isBlockedHostedJob);
-    if (blockedJobs.length === 0) continue;
-    for (const job of blockedJobs) {
+    const refusedJobs = [];
+    for (const job of jobs.filter(isUnstartedHostedJob)) {
+      // A job's id is also its check-run id.
       const annotations = await requestGitHub(
         token,
         'GET',
         `/repos/${repository}/check-runs/${job.id}/annotations`,
       ).catch(() => []);
-      const message = annotations.map((annotation) => annotation.message).join(' | ');
-      log(`Run ${run.id} attempt ${run.run_attempt}: "${job.name}" never started. ${message}`);
+      const annotationText = annotations.map((annotation) => annotation.message).join(' | ');
+      const refused = isRefusedHostedJob(job, annotationText);
+      log(
+        toLogLine(
+          `Run ${run.id} attempt ${run.run_attempt}: "${job.name}" never started ` +
+            `(${job.conclusion}, ${refused ? 'refused' : 'not a refusal'}). ${annotationText}`,
+        ),
+      );
+      if (refused) refusedJobs.push(job);
     }
-    blockedRuns.push({
+    if (refusedJobs.length === 0) continue;
+    refusedRuns.push({
       run,
-      blockedJobs,
+      refusedJobs,
       isNewestInGroup: newestRunByGroup.get(`${run.event}:${run.head_branch}`) === run.id,
       isFork: run.head_repository?.full_name !== repository,
     });
   }
-  return blockedRuns;
+  return refusedRuns;
 }
 
 async function setRepositoryVariable({ requestGitHub, token, repository, name, value }) {
@@ -201,8 +226,8 @@ async function setRepositoryVariable({ requestGitHub, token, repository, name, v
 }
 
 /**
- * Reads usage and blocked jobs, writes CI_RUNNER (and CI_RUNNER_EXHAUSTED_MONTH), and re-runs
- * blocked CI runs once they will land on VM 104.
+ * Reads usage and refused jobs, writes CI_RUNNER (and CI_RUNNER_EXHAUSTED_MONTH), and re-runs
+ * refused CI runs once they can start.
  * @returns {{ decision: object, failed: boolean, reruns: number[] }}
  */
 export async function runMonitor({ env, fetchImpl = fetch, now = new Date(), log = console.log }) {
@@ -221,7 +246,7 @@ export async function runMonitor({ env, fetchImpl = fetch, now = new Date(), log
   let failed = false;
   const reportError = (message) => {
     failed = true;
-    log(`::error::${message}`);
+    log(`::error::${toLogLine(message)}`);
   };
 
   let mode = (env.CI_RUNNER_MODE || 'auto').trim();
@@ -239,10 +264,10 @@ export async function runMonitor({ env, fetchImpl = fetch, now = new Date(), log
     mode = selfHostedRunner;
   }
 
-  let blockedRuns = [];
+  let refusedRuns = [];
   if (actionsToken) {
     try {
-      blockedRuns = await findBlockedRuns({
+      refusedRuns = await findRefusedRuns({
         requestGitHub,
         token: actionsToken,
         repository,
@@ -255,13 +280,14 @@ export async function runMonitor({ env, fetchImpl = fetch, now = new Date(), log
   } else {
     log('::warning::GITHUB_TOKEN is not set; skipping the scan for jobs GitHub refused to start');
   }
-  const blockedJobCount = blockedRuns
-    .filter(({ run }) => formatUtcMonth(new Date(run.created_at)) === month)
-    .reduce((count, { blockedJobs }) => count + blockedJobs.length, 0);
+  const isFromEarlierMonth = (run) => formatUtcMonth(new Date(run.created_at)) !== month;
+  const refusedJobCount = refusedRuns
+    .filter(({ run }) => !isFromEarlierMonth(run))
+    .reduce((count, { refusedJobs }) => count + refusedJobs.length, 0);
 
   let usage = null;
   let usageError = null;
-  if (mode === 'auto' && blockedJobCount === 0 && storedExhaustedMonth !== month) {
+  if (mode === 'auto' && refusedJobCount === 0 && storedExhaustedMonth !== month) {
     if (!budgetToken) {
       usageError = 'CI_RUNNER_BUDGET_TOKEN is not set';
     } else {
@@ -285,7 +311,7 @@ export async function runMonitor({ env, fetchImpl = fetch, now = new Date(), log
     mode,
     month,
     exhaustedMonth: storedExhaustedMonth,
-    blockedJobCount,
+    refusedJobCount,
     usage,
     usageError,
     quotaMinutes,
@@ -300,9 +326,14 @@ export async function runMonitor({ env, fetchImpl = fetch, now = new Date(), log
   }
   // ci.yml sends every value other than github-hosted to VM 104, unset included.
   let effectiveRunner = storedRunner === githubHostedRunner ? githubHostedRunner : selfHostedRunner;
+  // The budget token is the only credential that can write repository variables; without a
+  // working one, CI stays wherever CI_RUNNER already sends it.
+  const strandedHint = effectiveRunner === githubHostedRunner ? `; ${manualFallbackHint}` : '';
   if (variableWrites.length > 0 && !budgetToken) {
     if (effectiveRunner !== decision.runner) {
-      reportError(`CI_RUNNER_BUDGET_TOKEN is not set, so CI cannot move to ${decision.runner}`);
+      reportError(
+        `CI_RUNNER_BUDGET_TOKEN is not set, so CI cannot move to ${decision.runner}${strandedHint}`,
+      );
     } else {
       log('::warning::CI_RUNNER_BUDGET_TOKEN is not set; CI stays on VM 104');
     }
@@ -313,28 +344,30 @@ export async function runMonitor({ env, fetchImpl = fetch, now = new Date(), log
         log(`Set ${name}=${value}`);
         if (name === 'CI_RUNNER') effectiveRunner = decision.runner;
       } catch (error) {
-        reportError(`Could not set ${name}: ${error.message}`);
+        const hint = name === 'CI_RUNNER' ? strandedHint : '';
+        reportError(`Could not set ${name}: ${error.message}${hint}`);
       }
     }
   }
 
   const reruns = [];
-  if (effectiveRunner === selfHostedRunner) {
-    for (const { run, isNewestInGroup, isFork } of blockedRuns) {
-      // A superseded run would cancel its replacement through ci.yml's concurrency group, and
-      // a fork's jobs always resolve to ubuntu-latest, so neither is re-run.
-      if (!isNewestInGroup || isFork || run.run_attempt > maxRerunAttempt) continue;
-      try {
-        await requestGitHub(
-          actionsToken,
-          'POST',
-          `/repos/${repository}/actions/runs/${run.id}/rerun-failed-jobs`,
-        );
-        reruns.push(run.id);
-        log(`Re-ran the failed jobs of run ${run.id} on VM 104`);
-      } catch (error) {
-        reportError(`Could not re-run run ${run.id}: ${error.message}`);
-      }
+  for (const { run, isNewestInGroup, isFork } of refusedRuns) {
+    // A run refused under last month's minutes can start on either side now; one refused this
+    // month would only be refused again unless CI is on VM 104.
+    if (effectiveRunner !== selfHostedRunner && !isFromEarlierMonth(run)) continue;
+    // A superseded run would cancel its replacement through ci.yml's concurrency group, and a
+    // fork's jobs always resolve to ubuntu-latest, so neither is re-run.
+    if (!isNewestInGroup || isFork || run.run_attempt > maxRerunAttempt) continue;
+    try {
+      await requestGitHub(
+        actionsToken,
+        'POST',
+        `/repos/${repository}/actions/runs/${run.id}/rerun-failed-jobs`,
+      );
+      reruns.push(run.id);
+      log(`Re-ran the failed jobs of run ${run.id}`);
+    } catch (error) {
+      reportError(`Could not re-run run ${run.id}: ${error.message}`);
     }
   }
 
