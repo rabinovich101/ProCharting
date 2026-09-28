@@ -23,9 +23,31 @@ The repository runner is registered with the single custom label `procharts-ci`.
 
 `.github/workflows/ci.yml` routes pushes and same-repository pull requests to `procharts-ci`. A fork pull request resolves to `ubuntu-latest`, so fork-controlled workflow code never reaches the persistent guest. `.github/workflows/deploy-vm.yml` builds images on `procharts-ci`, then deploys on `procharts-vm` only after the build succeeds.
 
+The nine heavy CI jobs run on `ubuntu-latest` instead while the repository variable `CI_RUNNER` is `github-hosted`. `.github/workflows/ci-runner.yml` runs on `procharts-ci` and sets it: `github-hosted` while the account's included Actions minutes last, `self-hosted` once `CI_GITHUB_MINUTES_QUOTA - CI_GITHUB_MINUTES_RESERVE` are used or GitHub refuses to start a hosted job. It then re-runs the refused run here. `changes`, `ci-required` and the monitor itself always run on `procharts-ci`, so VM 104 must stay online in both modes. ARCHITECTURE.md §1.0 **Runner placement** has the full rules.
+
+| Setting | Kind | Meaning |
+| --- | --- | --- |
+| `CI_RUNNER` | variable, written by the monitor | `github-hosted` or `self-hosted`; unset means `procharts-ci` |
+| `CI_RUNNER_MODE` | variable | `auto` (default); `github-hosted` or `self-hosted` pins one side |
+| `CI_GITHUB_MINUTES_QUOTA` | variable | included Linux minutes per month; default 1000 |
+| `CI_GITHUB_MINUTES_RESERVE` | variable | minutes left unused as a margin for usage-report lag; default 100 |
+| `CI_RUNNER_EXHAUSTED_MONTH` | variable, written by the monitor | `YYYY-MM` in which GitHub refused a job; VM 104 until the month changes |
+| `CI_RUNNER_BUDGET_TOKEN` | secret | fine-grained token: account **Plan: read**, this repository's **Variables: read and write** |
+
+Check the current placement and the monitor's last decisions with:
+
+```bash
+gh variable list --repo rabinovich101/ProCharting
+gh run list --repo rabinovich101/ProCharting --workflow ci-runner.yml --limit 5
+```
+
+To keep CI on VM 104 regardless of minutes, set `CI_RUNNER_MODE` to `self-hosted` and run the workflow once (`gh workflow run ci-runner.yml`), and set `CI_RUNNER` to `self-hosted` directly if the change must apply before that run finishes. In `auto` mode the monitor overwrites a hand-set `CI_RUNNER` on its next run.
+
+`CI_RUNNER_BUDGET_TOKEN` is the only credential that can change `CI_RUNNER`. If the **CI runner** workflow fails with HTTP 401 or 403, or says the token is not set, while `CI_RUNNER` is `github-hosted`, CI stays on GitHub until someone acts: run `gh variable set CI_RUNNER --repo rabinovich101/ProCharting --body self-hosted`, then replace the token with `gh secret set CI_RUNNER_BUDGET_TOKEN --repo rabinovich101/ProCharting`. Replace it before its expiry date, and whenever VM 104 is rebuilt.
+
 Kubernetes publication and deployment remain GitHub-hosted. Publication verifies provenance with `--deny-self-hosted-runners`, while deployment handles the production kubeconfig. Moving either job would weaken its current trust boundary.
 
-All actions scheduled on the self-hosted runners are pinned to full commit SHAs, and the repository setting `sha_pinning_required` enforces that rule. The repository defaults `GITHUB_TOKEN` to read-only; individual jobs add only the package permissions they require. Registration tokens are short-lived and must never be stored in the repository, Proxmox VM configuration, or cloud-init metadata.
+All actions scheduled on the self-hosted runners are pinned to full commit SHAs, and the repository setting `sha_pinning_required` enforces that rule. The repository defaults `GITHUB_TOKEN` to read-only; individual jobs add only the package permissions they require, except `ci-runner.yml`'s `choose` job, which adds `actions: write` to re-run refused CI runs and `checks: read` for their annotations. Registration tokens are short-lived and must never be stored in the repository, Proxmox VM configuration, or cloud-init metadata.
 
 ## Operations
 

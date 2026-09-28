@@ -25,7 +25,7 @@ not a claim that every ProCharting feature is covered.
 | [Scanner VWAP filter](scanner.md#vwap) | `/scanner` → Add filter → Volume-Weighted Average Price (VWAP) | `scanner.spec.ts -g "VWAP"`, `test:scanner-vwap`, `test:scanner-vwap-mcp`, `services/scanner/tests/vwap-snapshot.test.mts` |
 | [Documentation](documentation.md) | Backtester documentation link, `/docs`, desktop sidebar, mobile Menu | `docs.spec.ts`, `docs-smoke.mjs` |
 | [Chart drawings: parallel channel, regression trend, info line](drawings.md) | Chart left rail, line-tools menu | `drawing-tv-parity.spec.ts`, `test:drawing-tv-parity` |
-| [GitHub Actions runner cleanup and restart policy](github-actions.md) | Actions job logs, Runners settings, VM 104 administration | `scripts/tests/github-runner-cleanup.test.sh`, live job logs, disk measurements, `systemctl show` restart settings, container `oom_score_adj` |
+| [GitHub Actions runner cleanup, restart policy and placement](github-actions.md) | Actions job logs, Runners settings, Actions variables, **CI runner** workflow, VM 104 administration | `scripts/tests/github-runner-cleanup.test.sh`, `scripts/tests/ci-runner-budget.test.mjs`, live job logs and disk measurements, `systemctl show` restart settings, container `oom_score_adj` |
 
 Native mobile, the other chart drawings, indicators other than VWAP, alerts, replay, custom strategies,
 backtesting, admin, and MCP/service operations have additional tests elsewhere in the repo.
