@@ -15,6 +15,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The heavy jobs run on GitHub-hosted runners while the CI_RUNNER repository variable is
+  # `github-hosted`, and on VM 104 otherwise; ci-runner.yml sets it from the account's included
+  # Actions minutes. `changes` and `ci-required` stay on VM 104: GitHub bills every job at least
+  # a minute, and these two finish in seconds.
   changes:
     name: Detect changed areas
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
@@ -106,7 +110,7 @@ jobs:
     name: Build packages
     needs: changes
     if: needs.changes.outputs.packages == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 20
 
     steps:
@@ -170,7 +174,7 @@ jobs:
   market-data:
     needs: changes
     if: needs.changes.outputs.market_data == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 20
     # The breadth store tests apply the real migrations and run the worker against Postgres.
     # Host port 5433 keeps clear of the data-quality job's service on a shared runner.
@@ -220,6 +224,7 @@ jobs:
         bash scripts/tests/setup-vm-caddy.test.sh
         bash scripts/tests/caddy-routing.test.sh
         bash scripts/tests/github-runner-cleanup.test.sh
+        node --test scripts/tests/ci-runner-budget.test.mjs
 
     - name: Build production market-data image
       run: docker build --tag procharting-market-data:ci -f services/market-data/Dockerfile .
@@ -237,7 +242,7 @@ jobs:
   scanner:
     needs: changes
     if: needs.changes.outputs.scanner == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 15
 
     # Four of the scanner's suites assert rules PostgreSQL enforces rather than the module does --
@@ -317,7 +322,7 @@ jobs:
   data-quality:
     needs: changes
     if: needs.changes.outputs.data_quality == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 15
     services:
       postgres:
@@ -367,7 +372,7 @@ jobs:
     # migration-only PR (#480) is exactly the change its queue guard exists for. Not folded
     # into `app`, which also gates the app-image build the migrations are not part of.
     if: needs.changes.outputs.app == 'true' || needs.changes.outputs.migrations == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 15
 
     steps:
@@ -451,7 +456,7 @@ jobs:
   app-image:
     needs: changes
     if: needs.changes.outputs.app == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 25
 
     steps:
@@ -491,7 +496,7 @@ jobs:
   python-runner:
     needs: changes
     if: needs.changes.outputs.python_runner == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 10
 
     steps:
@@ -601,7 +606,7 @@ jobs:
   kubernetes:
     needs: changes
     if: needs.changes.outputs.kubernetes == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -629,7 +634,7 @@ jobs:
     name: Mobile app
     needs: changes
     if: needs.changes.outputs.mobile == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 20
 
     steps:
