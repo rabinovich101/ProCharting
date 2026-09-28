@@ -13681,7 +13681,10 @@ contracts.
       before 2026-09-27) in the dash-class sentence, the `\p{Lo}` one without `_` in the CJK
       sentence, and the current one in the COIN-M paragraph. The first two no longer quote a
       regex; the COIN-M paragraph holds the only full pattern. Neither edited line is in a hunk of
-      the open PRs #530 or #531 (`git merge-tree` against both branches is clean).
+      the open PRs #530 or #531: `git merge-tree` auto-merges `ARCHITECTURE.md` with both
+      branches. `todo.md` and `features/chart.md` conflict with both, from 89698556 (both append
+      at the end of `todo.md` and edit the same `chart.md` paragraph); the PR that lands second
+      keeps both sides.
 - [x] Reran the required checks. `npm run test:asset-details`: normalizer file 1/1, route file
       18/18. `npx tsc --noEmit -p .` and `npx tsc --noEmit -p . --incremental false`: exit 0.
 - [x] Throwaway Playwright spec on 3102 (`signInAsTestUser`, no market mocks):
